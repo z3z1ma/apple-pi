@@ -14,6 +14,7 @@ body {
   text-rendering: optimizeLegibility;
   overflow: hidden;
   cursor: default;
+  accent-color: var(--ink);
 }
 #root {
   height: 100%;
@@ -135,7 +136,7 @@ button.proc[aria-current="true"]:focus-visible {
 /* ---------- controls ---------- */
 .btn {
   height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--s3);
   border: 1px solid var(--line-2);
   background: var(--bg);
   color: var(--fg);
@@ -146,6 +147,7 @@ button.proc[aria-current="true"]:focus-visible {
 }
 .btn:hover {
   background: var(--bg-3);
+  border-color: var(--fg-3);
 }
 .btn:active {
   background: var(--line);
@@ -172,7 +174,7 @@ button.proc[aria-current="true"]:focus-visible {
 }
 .stop {
   color: var(--fail);
-  border-color: color-mix(in srgb, var(--fail) 45%, var(--line-2));
+  border-color: var(--line-2);
 }
 .stop::before {
   content: "";
@@ -329,6 +331,7 @@ dialog {
   max-width: none;
   max-height: calc(var(--app-height, 100dvh) - var(--s6));
   overflow-x: hidden;
+  overscroll-behavior: contain;
   padding: var(--dialog-pad);
 }
 dialog::backdrop {
@@ -650,7 +653,7 @@ dialog .form .row {
 .table-wrap th,
 .table-wrap td {
   border-bottom: 1px solid var(--line);
-  padding: 3px var(--s5) 3px 0;
+  padding: var(--s1) var(--s5) var(--s1) 0;
   text-align: left;
   vertical-align: top;
 }
@@ -658,8 +661,25 @@ dialog .form .row {
   color: var(--fg-3);
   font-weight: 500;
 }
+.table-wrap tbody tr:has(td):hover {
+  background-color: var(--bg-2);
+}
 .table-wrap tr:last-child td {
   border-bottom: 0;
+}
+
+/* Forced colors suppress inset shadows and custom select arrows. */
+@media (forced-colors: active) {
+  select {
+    appearance: auto;
+    padding-right: var(--s2);
+  }
+  :is(.row, .need)[aria-current="true"],
+  [role="option"][aria-selected="true"],
+  .btn[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 /* arriving at an entry or a card: a faint grey that fades once */

@@ -47,6 +47,7 @@ dialog.palette:not([open]) {
 .palette-head:has(.palette-field:focus-visible) {
   border-bottom-color: var(--ink);
 }
+.palette-clear,
 .palette-close {
   display: grid;
   place-items: center;
@@ -56,6 +57,11 @@ dialog.palette:not([open]) {
   border: 0;
   background: transparent;
 }
+.palette-clear {
+  font: 500 var(--sans-s)/1 var(--f-sans);
+  color: var(--fg-2);
+}
+.palette-clear:hover,
 .palette-close:hover {
   background: var(--bg-3);
 }
@@ -85,7 +91,7 @@ dialog.palette:not([open]) {
 .palette-lines [role="option"] {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--s3);
   height: 36px;
   padding: 0 var(--s2);
   border: 1px solid transparent;
@@ -108,7 +114,18 @@ dialog.palette:not([open]) {
   display: grid;
   place-items: center;
 }
-.palette-lines .glyph::before {
+.palette-lines .glyph svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  color: var(--fg-3);
+}
+.palette-lines [aria-selected="true"] .glyph svg {
+  color: var(--fg);
+}
+.palette-lines .glyph:empty::before {
   content: "";
 }
 .palette-lines .glyph.needs::before {
@@ -128,11 +145,16 @@ dialog.palette:not([open]) {
 .palette-lines .what {
   flex: none;
   max-width: 60%;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.palette-lines .what + .kbd {
+  margin-left: auto;
+}
 .palette-lines .hint {
+  text-align: end;
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -166,15 +188,33 @@ dialog.palette:not([open]) {
   color: var(--fg);
 }
 .palette[data-mode="search"] .palette-lines [role="option"] {
-  padding-left: calc(var(--s2) + 16px + 10px);
+  padding-left: calc(var(--s2) + var(--s4) + var(--s3));
 }
 .palette-lines .what.found {
   flex: 1;
   max-width: none;
-  font: 400 var(--mono-s)/1.2 var(--f-mono);
+  font: 400 var(--mono)/1.6 var(--f-mono);
   color: var(--fg-2);
+  display: flex;
+}
+/* Give the match first claim on the row, then the context immediately beside it. */
+.palette-lines .found > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.palette-lines .found .before {
+  display: flex;
+  justify-content: end;
+  max-width: 40%;
+  flex-shrink: 0;
+}
+.palette-lines .before bdi {
+  flex: none;
 }
 .palette-lines .found mark {
+  flex: none;
+  max-width: 60%;
   background: none;
   color: var(--fg);
   font-weight: 600;
@@ -211,6 +251,7 @@ dialog.palette:not([open]) {
   .palette-close svg {
     display: block;
   }
+  .palette-scope .kbd,
   .palette-close .kbd {
     display: none;
   }
@@ -240,6 +281,7 @@ dialog.palette:not([open]) {
 
 @media (pointer: coarse) {
   .palette-head .palette-scope,
+  .palette-clear,
   .palette-close,
   .palette .palette-lines [role="option"] {
     min-height: 44px;

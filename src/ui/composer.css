@@ -1,7 +1,12 @@
 /* A writing surface: delivery above the words, draft tools and the send decision below them. */
 .composer {
-  margin: 0 var(--s5) var(--s4);
-  border: 1px solid var(--line-2);
+  --draft-inset: var(--s5);
+  position: relative;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--ink);
+  grid-template-columns: minmax(0, 1fr);
+  overscroll-behavior: contain;
   background: var(--bg);
   display: grid;
   container: composer / inline-size;
@@ -21,7 +26,7 @@
   gap: var(--s1) var(--s2);
   min-width: 0;
   min-height: var(--s6);
-  padding: var(--s2) var(--s3);
+  padding: var(--s1) var(--draft-inset);
   border-bottom: 1px solid var(--line);
   background: var(--bg-2);
 }
@@ -39,7 +44,7 @@
   padding: 0 var(--s2);
   border: 0;
   background: transparent;
-  font: 500 var(--sans)/1 var(--f-sans);
+  font: 500 var(--mono)/1.4 var(--f-mono);
   color: var(--fg);
   white-space: nowrap;
   min-width: 0;
@@ -55,17 +60,17 @@
   color: var(--fg-3);
 }
 /* Recipient and its controls form one unit; removal is a secondary action in that unit. */
-.picked {
+.composer .picked {
   display: inline-flex;
   align-items: center;
   min-width: 0;
   max-width: 100%;
 }
 .composer .to .picked {
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--line);
   background: var(--bg);
 }
-.picked .remove {
+.composer .picked .remove {
   flex: none;
   border: 1px solid var(--line-2);
   border-left: 0;
@@ -75,7 +80,7 @@
   padding: 0;
   color: var(--fg-2);
 }
-.picked .remove:hover {
+.composer .picked .remove:hover {
   background: var(--bg-3);
   color: var(--fg);
 }
@@ -83,10 +88,16 @@
   border: 0;
   border-inline-start: 1px solid var(--line);
   background: transparent;
-  height: var(--s5);
+  height: auto;
+  align-self: stretch;
+  min-height: var(--s5);
 }
 .composer .to .picked .remove:hover {
   background: var(--bg-3);
+}
+.composer .picked .remove:active,
+.composer .to .picked .remove:active {
+  background: var(--line);
 }
 .recipient .addr[data-tip]::after {
   left: 0;
@@ -178,6 +189,12 @@
   min-width: 0;
   max-height: calc(var(--app-height, 100dvh) * 0.2);
   overflow: auto;
+}
+.composer .refs-row .picked {
+  align-items: stretch;
+}
+.composer .refs-row .picked .remove {
+  height: auto;
 }
 .refs-row .picked > .ref {
   flex: 0 1 auto;
@@ -274,9 +291,9 @@
   min-width: 0;
   resize: none;
   field-sizing: content;
-  min-height: calc(var(--s6) + var(--s4));
+  min-height: calc(2 * var(--s6));
   max-height: calc(var(--app-height, 100dvh) * 0.3);
-  padding: var(--s3) var(--s4) var(--s2);
+  padding: var(--s4) var(--draft-inset) var(--s2);
   font: 400 var(--sans-l)/1.5 var(--f-sans);
   color: var(--fg);
   background: none;
@@ -299,7 +316,7 @@
   justify-content: space-between;
   align-items: center;
   gap: var(--s2);
-  padding: var(--s1) var(--s2) var(--s2);
+  padding: var(--s1) var(--draft-inset) var(--s3) calc(var(--draft-inset) - var(--s2));
   min-width: 0;
   background: var(--bg);
 }
@@ -320,7 +337,8 @@
 }
 .composer .send,
 .composer .send-advance {
-  height: var(--s6);
+  min-height: calc(var(--s6) + var(--s1));
+  height: auto;
   min-width: 0;
   padding: 0 var(--s3);
   white-space: normal;
@@ -328,11 +346,20 @@
   text-align: center;
 }
 .composer .send {
-  min-width: min(7rem, 100%);
+  min-width: min(8rem, 100%);
+  gap: var(--s3);
+  font-weight: 600;
   flex: 0 1 auto;
+  justify-content: center;
 }
 .composer .send:not(.primary) {
   color: var(--fg-2);
+}
+.composer .send:disabled {
+  opacity: 1;
+  background: var(--bg-3);
+  border-color: transparent;
+  color: var(--fg-3);
 }
 .composer .send span {
   display: -webkit-box;
@@ -343,6 +370,7 @@
   overflow-wrap: anywhere;
 }
 .composer .send-advance {
+  flex: none;
   white-space: nowrap;
   border-color: transparent;
   background: transparent;
@@ -357,10 +385,13 @@
 .composer .send-advance:active {
   background: var(--bg-3);
 }
-@container composer (max-width: 30rem) {
-  .composer-tool-label {
+@container composer (max-width: 34rem) {
+  .composer-tool-label,
+  .mention-label {
     display: none;
   }
+}
+@container composer (max-width: 30rem) {
   .composer .send,
   .composer .send-advance {
     font-size: var(--sans-s);
@@ -406,7 +437,7 @@
 .mentions [role="option"] {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--s2);
   min-height: var(--s6);
   padding: var(--s1) var(--s2);
   border: 1px solid transparent;
@@ -433,20 +464,29 @@
   white-space: nowrap;
 }
 .mentions .purpose {
-  margin-left: var(--s2);
-  font-weight: 400;
-  color: var(--fg-3);
+  display: block;
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+  color: var(--fg-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .mentions [data-group^="Entries"] .what,
 .mentions [data-group="Tasks"] .what {
   font-weight: 400;
 }
 .mentions [data-group="Files"] .what {
-  font: 400 var(--mono)/1.2 var(--f-mono);
+  display: flex;
+  font: 400 var(--mono)/1.4 var(--f-mono);
+}
+.mentions .path .tail {
+  flex: none;
+  max-width: calc(100% - 1ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .mentions .hint {
-  flex: 1 0 auto;
-  max-width: 55%;
+  flex: none;
+  max-width: 40%;
   margin-left: auto;
   text-align: right;
   overflow: hidden;
@@ -475,16 +515,12 @@
 
 @media (max-width: 760px) {
   .composer {
-    flex: none;
-    max-height: 55%;
-    overflow-y: auto;
-    margin: 0 var(--s2) var(--s2);
+    --draft-inset: var(--s3);
   }
   .composer textarea {
+    min-height: 48px;
+    padding-block: var(--s2);
     font-size: 16px;
-  }
-  .mentions .hint {
-    display: none;
   }
 }
 
@@ -800,18 +836,18 @@
 }
 .composer[data-codebase] .to .picked {
   border-color: transparent;
-  border-radius: var(--s2);
   background: var(--bg-2);
 }
-.composer[data-codebase] :is(.composer-attach, .send, .send-advance) {
-  border-radius: var(--s2);
-}
-.composer[data-codebase] .recipient > .addr {
+.composer .recipient > .addr,
+.composer .starts > .addr {
   height: auto;
   min-height: var(--s5);
   padding-block: var(--s1);
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.composer .starts .model {
+  white-space: nowrap;
 }
 .composer[data-codebase] textarea {
   min-height: calc(2 * var(--s6));
@@ -837,15 +873,6 @@
   place-items: center;
   width: 20px;
   font: 500 var(--sans-l)/1 var(--f-mono);
-}
-.composer[data-codebase] .send {
-  justify-content: center;
-}
-.composer[data-codebase] .send:disabled {
-  opacity: 1;
-  background: var(--bg-2);
-  border-color: transparent;
-  color: var(--fg-3);
 }
 .composer-advance-glyph {
   display: none;
@@ -888,7 +915,8 @@
     min-height: 44px;
     min-width: 44px;
   }
-  .composer .to :is(button.remove, select, button.addr) {
+  .composer .to :is(button.remove, select, button.addr),
+  .composer .refs-row button.remove {
     min-height: 44px;
     min-width: 44px;
   }
@@ -897,44 +925,162 @@
   }
 }
 
-/* The conversation draft shares an inset across its delivery line, prose and controls. */
-.main[data-place="trajectory"] > .composer {
-  --draft-inset: var(--s3);
-  grid-template-columns: minmax(0, 1fr);
+/* Delivery occupies the top rail. Keep writing tools beside the send decision. */
+.composer .to .composer-mention {
+  color: var(--fg);
+  border-color: var(--line-2);
+  background: var(--bg);
 }
-.main[data-place="trajectory"] > .composer :is(.to, textarea, .composer-toolbar) {
+.composer .to:has(.picked) .composer-mention {
+  border-color: transparent;
+  color: var(--fg-2);
+  background: none;
+}
+.composer .to .composer-attach:hover,
+.composer-attach:has(+ :popover-open) {
+  background: var(--bg-3);
+  border-color: var(--line-2);
+  color: var(--fg);
+}
+.composer .draft-size {
+  margin-left: auto;
+  padding: 0;
+}
+.composer .send-glyph {
+  flex: none;
+}
+.composer .composer-tools svg {
+  width: var(--s4);
+  height: var(--s4);
+}
+.composer .composer-tools .composer-attach {
+  gap: var(--s2);
+}
+.composer:not([data-codebase])
+  > :is(.answering, .refs-row, .composer-attachments, .acts, .drafting, .prompt-stash, .paste-offer) {
   padding-inline: var(--draft-inset);
 }
-.main[data-place="trajectory"] > .composer textarea::placeholder {
-  color: var(--fg-3);
-  opacity: 1;
+.composer[data-expanded="true"] {
+  max-height: 80%;
 }
-.main[data-place="trajectory"] > .composer .composer-toolbar {
-  border-top: 1px solid var(--line);
-  padding-block: var(--s1);
+.composer[data-expanded="true"] textarea {
+  field-sizing: fixed;
+  height: calc(var(--app-height, 100dvh) * 0.42);
+  max-height: none;
+  line-height: 1.65;
+}
+.composer[data-dropping] .write {
+  position: relative;
+}
+.composer[data-dropping] .write::after {
+  content: "Drop to attach";
+  position: absolute;
+  inset: var(--s1);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  border: 1px solid var(--ink);
   background: var(--bg-2);
+  color: var(--fg);
+  font: 600 var(--sans-l)/1.4 var(--f-sans);
 }
-.main[data-place="trajectory"] > .composer .send {
-  justify-content: center;
+.prompt-library {
+  position-area: top span-right;
+  margin: 0 0 var(--s1);
+  width: min(400px, 100vw - var(--s4));
+  max-height: min(360px, var(--app-height, 100dvh) * 0.55);
+  padding: var(--s1);
+  overflow-y: auto;
+  scroll-padding-top: calc(var(--s6) + var(--s3));
+}
+.prompt-filter {
+  position: sticky;
+  top: 0;
+  padding: var(--s1) var(--s1) var(--s2);
+  background: var(--bg-float);
+}
+.prompt-filter input {
+  width: 100%;
+  height: var(--s6);
+  padding: 0 var(--s2);
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: 0;
 }
 @media (max-width: 760px) {
-  .main[data-place="trajectory"] > .composer {
-    --draft-inset: var(--s2);
+  .prompt-library {
+    position-area: none;
+    inset: auto 0 calc(var(--s6) * 2);
+    margin-inline: auto;
+  }
+  .prompt-filter input {
+    font-size: 16px;
   }
 }
-/* At the smallest dock width, let actions wrap as units rather than squashing their targets. */
-@container composer (max-width: 19rem) {
-  .composer-toolbar {
-    flex-wrap: wrap;
-  }
-  .composer-send-actions {
-    margin-inline-start: auto;
-  }
-}
-.composer:not([data-codebase]) .recipient .addr {
-  min-height: var(--s5);
-  height: auto;
-  padding-block: var(--s1);
+.prompt-library button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s1) var(--s2);
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  padding: var(--s2);
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--line);
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.prompt-library strong {
+  font: 500 var(--mono-l)/1.4 var(--f-mono);
+}
+.prompt-library button:hover {
+  background: var(--bg-3);
+}
+.prompt-library .description {
+  grid-column: 1 / -1;
+  color: var(--fg-2);
+}
+@container composer (max-width: 34rem) {
+  .composer .to {
+    gap: var(--s1);
+  }
+  .composer .composer-toolbar {
+    padding: var(--s1) var(--s2) var(--s2);
+  }
+  .composer .composer-tools {
+    gap: 0;
+  }
+  .composer .send {
+    gap: var(--s1);
+  }
+}
+@container composer (max-width: 24rem) {
+  .composer .send-glyph,
+  .composer .to > .label {
+    display: none;
+  }
+  .composer .composer-toolbar {
+    gap: var(--s1);
+    padding: var(--s1);
+  }
+  .composer:not([data-codebase]) .to:not(:has(.picked)) .mention-label {
+    display: inline;
+  }
+  .composer[data-codebase] .to .mention-label {
+    display: none;
+  }
+}
+@container composer (max-width: 21rem) {
+  .composer:not([data-codebase]) .to:not(:has(.picked)) .mention-label {
+    display: none;
+  }
+}
+@container composer (max-width: 18rem) {
+  .composer .composer-toolbar {
+    flex-wrap: wrap;
+  }
+  .composer .composer-send-actions {
+    margin-inline-start: auto;
+  }
 }

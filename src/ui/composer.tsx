@@ -41,6 +41,7 @@ import { RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal
 import { revealCodebaseComposer } from "./codebase-compose-events.ts";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
+import { Path } from "./path.tsx";
 import { matchingPrompts, slashAt, usePrompts } from "./prompts.ts";
 import { offerUndo } from "./presentation-undo.tsx";
 import { go, paths } from "./route.ts";
@@ -317,6 +318,114 @@ export function startAgent() {
   go(paths.floor);
 }
 
+// Browsing the library is not typing a slash: leave both the words and the selection alone until a choice.
+function PromptLibrary({ disabled, insert }: { disabled: boolean; insert: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("");
+  const catalog = usePrompts(open);
+  const templates = catalog && matchingPrompts(catalog, filter.toLowerCase().trim());
+  const layer = useRef<HTMLDivElement>(null);
+  return (
+    <>
+      <button
+        type="button"
+        className="composer-attach"
+        popoverTarget="prompt-library"
+        disabled={disabled}
+        aria-label="Insert saved prompt"
+        title="Insert saved prompt (/)"
+      >
+        <svg
+          viewBox="0 0 20 20"
+          width="20"
+          height="20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          aria-hidden="true"
+        >
+          <path d="M6 3H3v14h3m8-14h3v14h-3M12 4 8 16" />
+        </svg>
+        <span className="composer-tool-label">Prompts</span>
+      </button>
+      <div
+        popover="auto"
+        className="prompt-library"
+        id="prompt-library"
+        ref={layer}
+        onToggle={(event) => {
+          const visible = event.newState === "open";
+          setOpen(visible);
+          if (!visible) setFilter("");
+          if (visible && matchMedia("(pointer: fine)").matches) layer.current?.querySelector("input")?.focus();
+        }}
+      >
+        <div className="prompt-filter">
+          <input
+            type="search"
+            placeholder="Filter saved prompts"
+            aria-label="Filter saved prompts"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || !["Enter", "ArrowDown"].includes(e.key)) return;
+              e.preventDefault();
+              const first = layer.current?.querySelector("button");
+              if (e.key === "Enter") first?.click();
+              else first?.focus();
+            }}
+          />
+        </div>
+        {templates?.map((template) => (
+          <button
+            key={template.id}
+            type="button"
+            onClick={() => {
+              layer.current?.hidePopover();
+              insert(template.id);
+            }}
+          >
+            <strong>/{template.name}</strong>
+            <span className="count">{template.source}</span>
+            {template.description && <span className="description">{template.description}</span>}
+          </button>
+        ))}
+        {!templates?.length && (
+          <p className="empty" role="status">
+            {catalog?.length ? "No matching prompts" : templates ? "No saved prompts" : "Loading…"}
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
+function DraftSize({ expanded, toggle }: { expanded: boolean; toggle: () => void }) {
+  const label = expanded ? "Collapse draft" : "Expand draft";
+  return (
+    <button
+      className="composer-attach draft-size"
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-expanded={expanded}
+      onClick={toggle}
+    >
+      <svg
+        viewBox="0 0 16 16"
+        width="16"
+        height="16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        aria-hidden="true"
+      >
+        <path d={expanded ? "M2 9h5v5m2-12v5h5M7 9l-5 5m7-7 5-5" : "M2 9v5h5m2-12h5v5M2 14l5-5m2-2 5-5"} />
+      </svg>
+    </button>
+  );
+}
+
 type ComposerProps = {
   state?: HostState | undefined;
   to: Addressee | null;
@@ -348,6 +457,7 @@ export function Composer({
   const [shownFor, setShownFor] = useState(context);
   const [placed, setPlaced] = useState<Placed | null>(null);
   const [offered, setOffered] = useState<Placed | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [recorded, setRecorded] = useState<string | null>(null);
   const [done, setDone] = useState<Done[]>([]);
@@ -377,6 +487,7 @@ export function Composer({
   const [launches, setLaunches] = useState<string[]>([]);
 
   if (context !== shownFor) {
+    setExpanded(false);
     setShownFor(context);
     setMessage(readDraft(context));
     setRecorded(null);
@@ -426,7 +537,7 @@ export function Composer({
     setLoadingPrompt(false);
     setPromptError("");
     return () => void ++promptRequest.current;
-  }, [context, message.text, caret, live]);
+  }, [context, message.text, live]);
 
   useEffect(() => {
     if (!mentionOpen) return;
@@ -472,6 +583,10 @@ export function Composer({
   const written = read<string[]>(WRITTEN, []);
   function expandPrompt(id: string, start: number, end: number) {
     if (!live) return;
+    // Refocusing from the prompt library can dispatch select after the request starts.
+    // Compare the actual DOM selection, not a render's potentially stale caret.
+    const area = input.current!;
+    const { selectionStart, selectionEnd } = area;
     const request = ++promptRequest.current;
     setLoadingPrompt(true);
     setPromptError("");
@@ -479,6 +594,7 @@ export function Composer({
       ({ text }) => {
         if (request !== promptRequest.current) return;
         setLoadingPrompt(false);
+        if (area.selectionStart !== selectionStart || area.selectionEnd !== selectionEnd) return;
         const expanded = message.text.slice(0, start) + text + message.text.slice(end);
         setClosedAt(tokenAt(expanded, start + text.length)?.start ?? -1);
         caretNext.current = start + text.length;
@@ -830,6 +946,7 @@ export function Composer({
     attachments.dismiss();
     writeOrigin((m) => ({ ...EMPTY, fresh, acts: m.acts }));
     if (currentContext.current === shownFor) {
+      setExpanded(false);
       setPlaced(null);
       setPasteOffer(null);
       focusFor = shownFor;
@@ -882,7 +999,12 @@ export function Composer({
     if (sendKey(event)) {
       event.preventDefault();
       void send(event.metaKey || event.ctrlKey);
-    } else if (event.key === "Escape") event.currentTarget.blur();
+    } else if (event.key === "Escape") {
+      if (expanded) {
+        event.preventDefault();
+        setExpanded(false);
+      } else event.currentTarget.blur();
+    }
   }
 
   function pendingPromptKey(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -967,6 +1089,7 @@ export function Composer({
       }
       setStashError("");
       writeOrigin(() => EMPTY);
+      setExpanded(false);
       setPlaced(null);
       setPasteOffer(null);
       setStash(listStash());
@@ -1268,10 +1391,14 @@ export function Composer({
     setClosedAt(-1);
     edit(text, text.length);
   }
+  function toggleSize() {
+    setExpanded(!expanded);
+    input.current?.focus({ preventScroll: true });
+  }
   function renderRecipients() {
     return (
       <>
-        <div className="to" hidden={!codebase && !addressing}>
+        <div className="to" hidden={!codebase && !addressing && acts > 0}>
           <span className="label">To</span>
           {codebase && !addressed && (
             <span className="composer-no-recipient" id="codebase-no-recipient">
@@ -1305,6 +1432,29 @@ export function Composer({
           ))}
           {renderTaskChip()}
           {renderFreshChip()}
+          {renderMentionButton()}
+          {!addressed && !codebase && (
+            <button
+              className="composer-attach new-recipient"
+              type="button"
+              disabled={!live || loadingPrompt}
+              onClick={startAgent}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+              >
+                <path d="M8 2v12M2 8h12" />
+              </svg>
+              New agent
+            </button>
+          )}
+          {!codebase && <DraftSize expanded={expanded} toggle={toggleSize} />}
         </div>
       </>
     );
@@ -1438,6 +1588,18 @@ export function Composer({
         title={why || label}
       >
         <span>{label}</span>
+        <svg
+          className="send-glyph"
+          viewBox="0 0 16 16"
+          width="16"
+          height="16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          aria-hidden="true"
+        >
+          <path d="M2 8h12M8 2l6 6-6 6" />
+        </svg>
       </button>
     );
   }
@@ -1457,7 +1619,7 @@ export function Composer({
         <span className="composer-mention-glyph" aria-hidden="true">
           @
         </span>
-        <span className="composer-tool-label">Mention</span>
+        <span className="mention-label">{addressed || codebase ? "Mention" : "Choose recipient"}</span>
       </button>
     );
   }
@@ -1473,7 +1635,7 @@ export function Composer({
         className="btn send-advance"
         disabled={sendDisabled() || !saying}
         aria-label={advanceLabel}
-        title={codebase ? `${advanceLabel} (Ctrl/⌘+Enter)` : "Ctrl/⌘+Enter"}
+        title={`${advanceLabel} (Ctrl/⌘+Enter)`}
         onClick={() => void send(true)}
       >
         <span>{advanceLabel}</span>
@@ -1496,12 +1658,12 @@ export function Composer({
     return (
       <div className="composer-toolbar">
         <div className="composer-tools" aria-label="Draft tools">
-          {renderMentionButton()}
           <AttachmentButton
             disabled={!live || attachments.uploading}
             add={(files) => void attachments.add(files)}
             input={input}
           />
+          <PromptLibrary key={context} disabled={!live || loadingPrompt} insert={choosePrompt} />
           <button
             type="button"
             className="composer-attach stash-button"
@@ -1593,10 +1755,14 @@ export function Composer({
                 >
                   <span className="lead">{row.mark ? <Mark state={state} name={row.mark} size="xs" /> : row.lead}</span>
                   <span className="what">
-                    {row.label}
+                    {row.group === "Files" ? <Path value={row.label} /> : row.label}
                     {row.purpose && <span className="purpose">{row.purpose}</span>}
                   </span>
-                  {row.hint && <span className="hint">{row.hint}</span>}
+                  {row.hint && (
+                    <span className="hint" title={row.hint}>
+                      {row.hint}
+                    </span>
+                  )}
                 </li>
               </Fragment>
             ))}
@@ -1705,12 +1871,20 @@ export function Composer({
       <form
         className="composer"
         {...composerSurface(codebase)}
+        data-expanded={expanded}
         data-empty={emptyDraft(message, answering, offered) || undefined}
         onSubmit={(event) => (event.preventDefault(), void send())}
         onDragOver={(event) => {
-          if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          if (live && !attachments.uploading) event.currentTarget.dataset.dropping = "";
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+            delete event.currentTarget.dataset.dropping;
         }}
         onDrop={(event) => {
+          delete event.currentTarget.dataset.dropping;
           if (!event.dataTransfer.files.length) return;
           event.preventDefault();
           if (live && !event.currentTarget.hasAttribute("aria-busy"))

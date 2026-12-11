@@ -194,9 +194,7 @@ function BufferTabs({
     menu.open(event.currentTarget, point, tab.path, tabActions(tab, store, askClose, reveal));
   };
   useEffect(() => {
-    bar.current
-      ?.querySelector('[role="tab"][aria-selected="true"]')
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    bar.current?.querySelector(".codebase-tab[data-active]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [state.active]);
   return (
     <>
@@ -464,8 +462,9 @@ function BufferStatus({ tab }: { tab: Buffer }) {
           : "Saved";
   return (
     <footer className="codebase-buffer-foot fact-line">
-      <span>{status}</span>
-      <span title={tab.file.revision}>{tab.file.revision.replace("sha256:", "").slice(0, 8)}</span>
+      <span role="status" title={tab.file.revision}>
+        {status}
+      </span>
     </footer>
   );
 }

@@ -7,7 +7,16 @@ import { isArchived, openNeeds, useTiers, type Need, type Tiers } from "./attent
 import { choosePrompt, startAgent, writeTo } from "./composer.tsx";
 import { listDrafts } from "./drafts.ts";
 import { activity, indexOf, stops, stopsAll, type Ring } from "./facts.ts";
-import { Mark, viewTitle } from "./marks.tsx";
+import {
+  FloorGlyph,
+  TimeGlyph,
+  TasksGlyph,
+  ObservationsGlyph,
+  CodebaseGlyph,
+  GitGlyph,
+  Mark,
+  viewTitle,
+} from "./marks.tsx";
 import { openPlace, openView, Workspace } from "./instruments.tsx";
 import { roster } from "./rail.tsx";
 import { Kbd, KEYS } from "./keys.tsx";
@@ -663,7 +672,16 @@ function SearchStatus({
 function lineClass(line: Line) {
   return line.stop ? "stopping" : line.id === "more" ? "more" : line.ended ? "ended" : "";
 }
+const placeGlyphs = new Map([
+  ["floor", FloorGlyph],
+  ["time", TimeGlyph],
+  ["tasks", TasksGlyph],
+  ["observations", ObservationsGlyph],
+  ["codebase", CodebaseGlyph],
+  ["git-changes", GitGlyph],
+]);
 function LineContent({ line, state, mode }: { line: Line; state: HostState | undefined; mode: Mode }) {
+  const Icon = placeGlyphs.get(line.id);
   return (
     <>
       {mode === "go" &&
@@ -676,13 +694,15 @@ function LineContent({ line, state, mode }: { line: Line; state: HostState | und
             needs={line.needs ?? false}
           />
         ) : (
-          <span className={`glyph${line.needs ? " needs" : ""}`} />
+          <span className={`glyph${line.needs ? " needs" : ""}`}>{Icon && <Icon />}</span>
         ))}
       {line.found ? (
         <span className="what found">
-          {line.label.slice(0, line.found[0])}
+          <span className="before">
+            <bdi>{line.label.slice(0, line.found[0])}</bdi>
+          </span>
           <mark>{line.label.slice(...line.found)}</mark>
-          {line.label.slice(line.found[1])}
+          <span>{line.label.slice(line.found[1])}</span>
         </span>
       ) : line.sub ? (
         <span className="what">
@@ -796,6 +816,8 @@ function PaletteHead({
       <input
         ref={input}
         className="palette-field"
+        autoComplete="off"
+        spellCheck={false}
         placeholder={mode === "search" ? "Search records" : "Go to or do anything"}
         value={query}
         autoFocus
@@ -809,6 +831,21 @@ function PaletteHead({
           if (!e.nativeEvent.isComposing) keyDown(e, mode, query, shown, at, navigate, setMode, run);
         }}
       />
+      {query && (
+        <button
+          type="button"
+          className="palette-clear"
+          aria-label="Clear search"
+          onClick={() => {
+            setQuery("");
+            setPages(1);
+            navigate(0);
+            input.current?.focus();
+          }}
+        >
+          Clear
+        </button>
+      )}
       <button
         type="button"
         className="btn small palette-scope"
@@ -820,6 +857,11 @@ function PaletteHead({
         }}
       >
         Records
+        {mode === "go" && (
+          <span aria-hidden="true">
+            <Kbd of={KEYS.palette.search} />
+          </span>
+        )}
       </button>
       <button type="button" className="palette-close" aria-label="Close command palette" onClick={close}>
         <Kbd of={KEYS.anywhere.close} />

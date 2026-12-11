@@ -337,6 +337,11 @@ function HistorySearch({
       <input
         type="search"
         aria-label="Find commits"
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || !event.shiftKey || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          next(-1);
+        }}
         placeholder="Find message, author, ref, hash…"
         value={query}
         onChange={(event) => {
@@ -352,12 +357,19 @@ function HistorySearch({
         type="button"
         className="btn small"
         aria-label="Previous match"
+        title="Previous match (Shift+Enter)"
         disabled={!results.length}
         onClick={() => next(-1)}
       >
         ↑
       </button>
-      <button type="submit" className="btn small" aria-label="Next match" disabled={!results.length}>
+      <button
+        type="submit"
+        className="btn small"
+        aria-label="Next match"
+        title="Next match (Enter)"
+        disabled={!results.length}
+      >
         ↓
       </button>
     </form>

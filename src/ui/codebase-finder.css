@@ -76,23 +76,26 @@ dialog.palette.codebase-finder {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: center;
-  gap: 3px;
+  gap: var(--s1);
   height: auto;
   min-height: 44px;
-  padding: var(--s2) var(--s3);
+  padding: var(--s2);
   cursor: pointer;
 }
 .codebase-finder-results .palette-lines .what {
   max-width: none;
+  font: 500 var(--mono)/1.4 var(--f-mono);
 }
 .codebase-finder-list-label,
 .codebase-finder-preview-head {
-  min-height: 31px;
+  height: var(--s6);
   padding: var(--s2) var(--s4);
 }
 .codebase-finder-list-label {
   position: sticky;
   top: 0;
+  display: flex;
+  align-items: center;
   z-index: 1;
   background: var(--bg-float);
   border-bottom: 1px solid var(--line);
@@ -113,13 +116,9 @@ dialog.palette.codebase-finder {
 }
 .codebase-finder-empty {
   padding: var(--s5) var(--s4);
-  color: var(--fg);
-  overflow-wrap: anywhere;
-}
-.codebase-finder-preview p {
-  margin: var(--s2) 0 0;
   color: var(--fg-2);
-  font-size: var(--sans-s);
+  font: var(--mono)/1.5 var(--f-mono);
+  overflow-wrap: anywhere;
 }
 .codebase-finder-preview {
   display: flex;
@@ -139,14 +138,18 @@ dialog.palette.codebase-finder {
   color: var(--fg-2);
 }
 .codebase-finder-preview p {
-  padding: 0 var(--s4);
+  padding: var(--s3) var(--s4);
+  color: var(--fg-2);
+  font: var(--mono)/1.5 var(--f-mono);
 }
 .codebase-finder-preview pre {
   min-height: 0;
   margin: 0;
   padding: var(--s3) var(--s4);
   overflow: auto;
-  font: var(--mono-s)/1.55 var(--f-mono);
+  overscroll-behavior: contain;
+  tab-size: 4;
+  font: var(--mono)/1.55 var(--f-mono);
   color: var(--fg);
 }
 .codebase-finder-help {

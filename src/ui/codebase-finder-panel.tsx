@@ -115,7 +115,7 @@ export function FinderPanel<T>({
           </ul>
           {!results.length && (
             <div className="codebase-finder-empty" role="status">
-              <strong>{status}</strong>
+              {status}
             </div>
           )}
         </div>

@@ -172,6 +172,7 @@ const setTaskStatus = (task: TaskInfo, status: string, outcome?: string, complet
 
 function CloseTaskForm({ task, done, cancel }: { task: TaskInfo; done: () => void; cancel: () => void }) {
   const live = useContext(Live);
+  const [saving, setSaving] = useState(false);
   const [outcome, setOutcome] = useState("Closed by the human");
   const [completion, setCompletion] = useState<Completion>("unspecified");
   return (
@@ -179,7 +180,13 @@ function CloseTaskForm({ task, done, cancel }: { task: TaskInfo; done: () => voi
       className="form status-form task-close-form"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (await setTaskStatus(task, "closed", outcome.trim(), completion)) done();
+        if (saving || !live || !outcome.trim()) return;
+        setSaving(true);
+        try {
+          if (await setTaskStatus(task, "closed", outcome.trim(), completion)) done();
+        } finally {
+          setSaving(false);
+        }
       }}
     >
       <label>
@@ -210,7 +217,7 @@ function CloseTaskForm({ task, done, cancel }: { task: TaskInfo; done: () => voi
         <button type="button" className="btn" onClick={cancel}>
           Keep {task.status}
         </button>
-        <button className="btn primary" disabled={!live || !outcome.trim()}>
+        <button className="btn primary" aria-busy={saving} disabled={saving || !live || !outcome.trim()}>
           Close
         </button>
       </div>
@@ -351,8 +358,6 @@ function TaskHeader({
               </button>
             </>
           )}
-          <span aria-hidden="true">/</span>
-          <span aria-current="page">#{task.id}</span>
         </nav>
         <TaskDetail task={task} state={state} messages={messages} />
       </div>
@@ -364,10 +369,19 @@ function TaskHeader({
         </div>
       </div>
       <div className="task-status-line">
-        {status && <p className="status-fact">{status}</p>}
+        {status && (
+          <p className="status-fact">
+            {status}
+            {summary?.status?.outcome && (
+              <>
+                {": "}
+                <span className="task-outcome">{summary.status.outcome}</span>
+              </>
+            )}
+          </p>
+        )}
         <AdmissionNotice task={task} summary={summary} />
       </div>
-      {summary?.status?.outcome && <p className="task-outcome">{summary.status.outcome}</p>}
       {task.status === "blocked" && <BlockerDetails task={task} />}
       <dl className="task-facts">
         <Participants task={task} state={state} />
@@ -872,6 +886,7 @@ function Tabs({
       data-overflow={index >= fit || undefined}
       className="btn"
       role="tab"
+      aria-selected={view.path === current}
       aria-current={view.path === current}
       title={viewTitle(view.path)}
       onClick={() => onOpen(view.path)}
@@ -883,18 +898,37 @@ function Tabs({
   return (
     <div className="tabs instruments" role="tablist" aria-label="Task views">
       <div className="tabs-builtins">
-        <button className="btn" role="tab" aria-current={!current} onClick={() => onOpen(null)}>
+        <button
+          className="btn"
+          role="tab"
+          aria-selected={!current}
+          aria-current={!current}
+          onClick={() => onOpen(null)}
+        >
           Messages <span className="count">{messages}</span>
         </button>
-        <button className="btn" role="tab" aria-current={current === "decisions"} onClick={() => onOpen("decisions")}>
+        <button
+          className="btn"
+          role="tab"
+          aria-selected={current === "decisions"}
+          aria-current={current === "decisions"}
+          onClick={() => onOpen("decisions")}
+        >
           Decisions
         </button>
-        <button className="btn" role="tab" aria-current={current === "files"} onClick={() => onOpen("files")}>
+        <button
+          className="btn"
+          role="tab"
+          aria-selected={current === "files"}
+          aria-current={current === "files"}
+          onClick={() => onOpen("files")}
+        >
           Files
         </button>
         <button
           className="btn"
           role="tab"
+          aria-selected={current === "coordination"}
           aria-current={current === "coordination"}
           onClick={() => onOpen("coordination")}
         >
@@ -1215,10 +1249,28 @@ function TaskLine({
   );
 }
 
-function EmptyTaskList({ total, shown }: { total: number; shown: boolean }) {
+function TaskListHead({
+  total,
+  open,
+  closed,
+  expanded,
+}: {
+  total: number;
+  open: number;
+  closed: number;
+  expanded: boolean;
+}) {
   if (!total) return <p className="empty">No tasks yet</p>;
-  if (!shown) return <p className="empty">No match</p>;
-  return null;
+  if (!open && !closed) return <p className="empty">No match</p>;
+  if (!open && !expanded) return null;
+  return (
+    <div className="task-column-head label" aria-hidden="true">
+      <span>Task</span>
+      <span>Views</span>
+      <span>Agents</span>
+      <span>Updated</span>
+    </div>
+  );
 }
 
 function isTaskListKey(event: KeyEvent) {
@@ -1255,7 +1307,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
       value ? url.searchParams.set(key, value === true ? "1" : String(value)) : url.searchParams.delete(key);
     history.replaceState(null, "", url.pathname + url.search);
   }
-  const select = (id: number) => (setAt(id), remember({ at: id }));
+  const select = (id: number | null) => (setAt(id), remember({ at: id }));
   const rows = () => [...list.current!.querySelectorAll<HTMLButtonElement>(".task-line > .t")];
 
   useEffect(() => {
@@ -1284,8 +1336,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   function onKeyDown(event: KeyEvent) {
     if (event.key === "Escape" && at && isTaskListKey(event)) {
       event.preventDefault();
-      setAt(null);
-      remember({ at: null });
+      select(null);
       return;
     }
     const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[event.key];
@@ -1315,55 +1366,85 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   const groups = GROUPS.map(
     ([name, holds]) => [name, tree.filter((task) => holds(task) && matches(task, name, viewsOf(task), words))] as const,
   );
-  const shown = groups.some(([, group]) => group.length) || closed.length;
+  const visibleOpen = groups.reduce((sum, [, group]) => sum + group.length, 0);
+  function openFirstMatch() {
+    const first = rows()[0];
+    if (first) first.click();
+    else if (closedToggle.current && !closedOpen) {
+      closedToggle.current.click();
+      closedToggle.current.focus();
+    }
+  }
+  function updateFilter(value: string) {
+    setFilter(value);
+    remember({ q: value });
+    if (list.current?.parentElement) list.current.parentElement.scrollTop = 0;
+  }
 
   return (
-    <section className="tasks-page" onKeyDown={onKeyDown}>
+    <section
+      className="tasks-page"
+      onKeyDown={onKeyDown}
+      onClick={(event) => {
+        if (
+          at &&
+          !(event.target as HTMLElement).closest("button, input, .filter, [popover], dialog") &&
+          !getSelection()?.toString()
+        )
+          select(null);
+      }}
+    >
       <header className="viewhead">
         <div className="titles">
           <h1>
-            Tasks <span className="task-open-count">{open.length} open</span>
+            Tasks{" "}
+            <span className="task-open-count" role="status">
+              {words.length ? `${visibleOpen} of ${open.length} open` : `${open.length} open`}
+            </span>
           </h1>
         </div>
-        <label className="filter">
+        <div className="filter">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="6.5" cy="6.5" r="4" />
+            <path d="m9.5 9.5 4 4" />
+          </svg>
           <input
             ref={field}
             type="search"
-            placeholder="Filter"
+            placeholder="Filter tasks"
             aria-label="Filter tasks"
             value={filter}
-            onChange={(event) => (setFilter(event.target.value), remember({ q: event.target.value }))}
+            onChange={(event) => updateFilter(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
-                setFilter("");
-                remember({ q: "" });
+                updateFilter("");
                 event.currentTarget.blur();
               }
-              if (event.key === "Enter") {
-                const first = rows()[0];
-                if (first) first.click();
-                else if (closedToggle.current && !closedOpen) {
-                  closedToggle.current.click();
-                  closedToggle.current.focus();
-                }
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                (rows().at(event.key === "ArrowDown" ? 0 : -1) ?? closedToggle.current)?.focus();
               }
+              if (event.key === "Enter") openFirstMatch();
             }}
             autoComplete="off"
             spellCheck={false}
           />
-          {!filter && <Kbd of={KEYS.tasks.filter} />}
-        </label>
+          {filter ? (
+            <button
+              type="button"
+              className="filter-clear"
+              aria-label="Clear task filter"
+              onClick={() => (updateFilter(""), field.current?.focus())}
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          ) : (
+            <Kbd of={KEYS.tasks.filter} />
+          )}
+        </div>
       </header>
       <div className="task-list" ref={list}>
-        <EmptyTaskList total={state.tasks.length} shown={Boolean(shown)} />
-        {groups.some(([, group]) => group.length) && (
-          <div className="task-column-head label" aria-hidden="true">
-            <span>Task</span>
-            <span>Views</span>
-            <span>Agents</span>
-            <span>Updated</span>
-          </div>
-        )}
+        <TaskListHead total={state.tasks.length} open={visibleOpen} closed={closed.length} expanded={closedOpen} />
         {groups.map(
           ([name, group]) =>
             group.length > 0 && (

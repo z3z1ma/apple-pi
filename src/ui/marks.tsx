@@ -132,6 +132,39 @@ export function PinGlyph({ on = false }: { on?: boolean }) {
   );
 }
 
+export function FloorGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5h-4.5zM2.5 9h4.5v4.5h-4.5zM9 9h4.5v4.5h-4.5z" />
+    </svg>
+  );
+}
+
+export function TimeGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M13.5 2v12M2.5 4.5h11M7 8h6.5M4.5 11.5h9" />
+    </svg>
+  );
+}
+
+export function TasksGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2.5 3.5h3v3h-3zM8.5 5h5M8.5 11.5h5" />
+      <path d="M2 9.5h4v4H2z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function ObservationsGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
+    </svg>
+  );
+}
+
 export function CodebaseGlyph() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">

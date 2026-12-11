@@ -11,8 +11,9 @@
 .viewhead.task-bar {
   display: grid;
   flex: none;
-  gap: var(--s3);
-  padding: var(--s4) var(--task-inline) var(--s4);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+  padding: var(--s4) var(--task-inline);
   border-bottom: 1px solid var(--line);
 }
 .task-header-top,
@@ -31,6 +32,7 @@
   flex: 1 1 16rem;
   overflow-wrap: anywhere;
   line-height: 1.2;
+  text-wrap: pretty;
 }
 .task-crumbs {
   display: flex;
@@ -59,7 +61,11 @@
   overflow-wrap: anywhere;
 }
 .task-outcome {
-  font: 400 var(--sans)/1.5 var(--f-sans);
+  display: block;
+  max-width: var(--prose);
+  margin-top: var(--s2);
+  color: var(--fg);
+  font: 400 var(--sans-l)/1.55 var(--f-sans);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -126,9 +132,13 @@
   border: 0;
   background: none;
   text-align: left;
+  max-width: 100%;
 }
 .participant b {
-  font: 500 var(--sans)/1 var(--f-sans);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 500 var(--mono)/1.4 var(--f-mono);
   color: var(--fg);
 }
 .participant:hover b {
@@ -196,24 +206,25 @@
 }
 .task-section-head > .ref {
   margin-inline-start: auto;
+  min-width: 0;
 }
 .task-description,
 .task-children {
   display: grid;
-  gap: var(--s4);
-  padding-bottom: var(--s5);
-  margin-bottom: var(--s5);
+  gap: var(--s3);
+  padding-bottom: var(--s4);
+  margin-bottom: var(--s4);
   border-bottom: 1px solid var(--line);
   min-width: 0;
 }
 .task-brief {
   min-width: 0;
+  overflow-wrap: anywhere;
   font: 400 var(--sans-l)/1.65 var(--f-sans);
 }
 .task-children ul {
   list-style: none;
   display: grid;
-  gap: var(--s2);
   margin: 0;
   padding: 0;
 }
@@ -225,6 +236,10 @@
   min-width: 0;
 }
 .task-children li > button {
+  flex: 1;
+  min-width: 0;
+  padding-block: var(--s1);
+  font: 500 var(--sans)/1.5 var(--f-sans);
   white-space: normal;
   text-align: left;
   overflow-wrap: anywhere;
@@ -260,10 +275,12 @@
   padding-block: var(--s4);
 }
 .task-view .task-message > .mg {
+  overflow-wrap: anywhere;
   text-align: left;
   padding: var(--s1) 0 0;
 }
 .task-view .task-message > .bd {
+  grid-template-columns: minmax(0, 1fr);
   padding: 0;
   gap: var(--s2);
   min-width: 0;
@@ -276,6 +293,7 @@
   margin: 0;
 }
 .task-view .task-message .said {
+  overflow-wrap: anywhere;
   font: 400 var(--sans-l)/1.55 var(--f-sans);
   min-width: 0;
 }
@@ -442,23 +460,31 @@
 .link-group > .relation {
   font: 500 var(--mono)/1.4 var(--f-mono);
   color: var(--fg);
+  overflow-wrap: anywhere;
 }
 .link-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  gap: 2px var(--s3);
+  gap: var(--s1) var(--s3);
   min-width: 0;
-  padding: 2px 0;
+  padding-block: var(--s2);
+}
+.link-row + .link-row {
+  border-top: 1px solid var(--line);
 }
 .link-row > .ref,
 .link-row > .end {
   justify-self: start;
+  height: auto;
+  min-height: var(--s5);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
 }
 .link-row > .end {
-  min-height: 22px;
   display: inline-flex;
-  gap: 6px;
+  gap: var(--s1);
   align-items: center;
   min-width: 0;
   font: 400 var(--mono-s)/1.4 var(--f-mono);
@@ -467,12 +493,12 @@
 }
 .link-row > .by {
   display: inline-flex;
-  gap: 6px;
+  gap: var(--s1);
   align-items: center;
-  font: 400 var(--mono-s)/1 var(--f-mono);
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
   color: var(--fg-3);
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
@@ -557,7 +583,7 @@
   max-height: 60vh;
   overflow: auto;
   border: 1px solid var(--line-2);
-  background: var(--bg);
+  background: var(--bg-float);
   box-shadow: var(--shadow);
 }
 .tabs-rest:popover-open {
@@ -596,6 +622,10 @@
   box-shadow: inset 0 -2px var(--ink);
   border: 0;
 }
+.tabs.instruments .btn[aria-current="true"]:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
 .tabs .count {
   color: var(--fg-3);
 }
@@ -633,12 +663,11 @@
   margin-left: 6px;
 }
 .task-message .request {
-  padding: 2px 5px;
-  border: 1px solid var(--line-2);
-  color: var(--fg);
+  color: var(--fg-3);
 }
 .task-message .request.open {
-  border-color: var(--fg);
+  color: var(--fg);
+  font-weight: 500;
 }
 
 @media (max-width: 760px) {
@@ -662,11 +691,12 @@
 .task-blocker {
   flex: 1 0 100%;
   min-width: 0;
-  padding: var(--s2) var(--s3);
-  border-left: 2px solid var(--line-2);
+  padding-block: var(--s2);
   overflow-wrap: anywhere;
 }
 .task-blocker > p {
+  max-width: var(--prose);
+  font: 400 var(--sans-l)/1.55 var(--f-sans);
   margin: var(--s1) 0;
   white-space: pre-wrap;
 }
@@ -704,9 +734,4 @@
   display: grid;
   align-items: stretch;
   gap: var(--s3);
-}
-
-/* Let a reference use the full sidebar width; attribution belongs on its own quiet line. */
-.link-row:has(> :is(.ref-chip, .external-ref)) > :is(.ref, .by) {
-  grid-column: 1 / -1;
 }

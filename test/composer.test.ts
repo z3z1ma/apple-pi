@@ -437,6 +437,19 @@ test("prompt slash and palette choices insert literal editable text without send
     assert.equal(await page.locator(".composer button.send").innerText(), "Send to Mira + Sol");
     await page.locator('.composer .refs-row [data-ref="message:17"]').waitFor();
 
+    await field.fill("@Sol replace this please");
+    await field.evaluate((area: HTMLTextAreaElement) => area.setSelectionRange(5, 17));
+    await page.getByRole("button", { name: "Insert saved prompt" }).click();
+    const filter = page.getByRole("searchbox", { name: "Filter saved prompts" });
+    await filter.fill("Unique fixture description");
+    await page.locator(".prompt-library button", { hasText: "Unique fixture description" }).waitFor();
+    assert.equal(await field.inputValue(), "@Sol replace this please");
+    await filter.press("Enter");
+    await until(
+      async () => (await field.inputValue()) === `@Sol ${body} please`,
+      "library replaces just the selection",
+    );
+    assert.deepEqual(rows(stateDir, "SELECT body FROM messages"), before);
     await field.fill("@Sol /tmp/local/file");
     assert.equal(await page.locator("#mention-list:popover-open").count(), 0);
     assert.equal(await field.inputValue(), "@Sol /tmp/local/file");

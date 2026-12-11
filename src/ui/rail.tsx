@@ -28,7 +28,17 @@ import { agentFileDrop } from "./rail-drop.ts";
 import { Path, viewName } from "./instruments.tsx";
 import { Kbd, KEYS, openKeySheet, typing } from "./keys.tsx";
 import { RailToggle, useCompactRail } from "./layout.tsx";
-import { CodebaseGlyph, GitGlyph, HumanMark, Mark, PinGlyph } from "./marks.tsx";
+import {
+  FloorGlyph,
+  TimeGlyph,
+  TasksGlyph,
+  ObservationsGlyph,
+  CodebaseGlyph,
+  GitGlyph,
+  HumanMark,
+  Mark,
+  PinGlyph,
+} from "./marks.tsx";
 import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
@@ -330,18 +340,19 @@ function RollUp({
         <span className="chev" aria-hidden="true">
           {open ? "▾" : "▸"}
         </span>
-        <span>{below.length} agents</span>
+        <span className="branch-size">
+          {below.length} {below.length === 1 ? "agent" : "agents"}
+        </span>
         {unread > 0 && <Unread count={unread} />}
         {asks > 0 && (
           <span className="rollup-asks attn-fact" title={`${asks} asks`}>
             <i className="need-dot" />
-            {asks}
+            <span className="rail-label">{asks}</span>
           </span>
         )}
         {working > 0 && <span>{working} working</span>}
         {idle > 0 && <span>{idle} idle</span>}
         {quiet > 0 && <span>{quiet} quiet</span>}
-        <span className="spend">{dollars(spend)}</span>
       </button>
       {depth === 0 && (
         <button
@@ -411,11 +422,15 @@ function matches(state: HostState, tiers: Tiers, t: TrajectoryInfo, words: strin
 }
 
 // The agents that have something new, in the floor's order of need.
+function hasUnread(t: TrajectoryInfo, tiers: Tiers) {
+  return (tiers.unseen.get(t.name) ?? 0) > 0 && !tiers.done.has(t.name) && !tiers.snoozed.has(t.name);
+}
+
 function unreadOf(state: HostState, tiers: Tiers) {
   const { order } = indexOf(state);
   return roster(state)
     .map(({ t }) => t)
-    .filter((t) => (tiers.unseen.get(t.name) ?? 0) > 0 && !tiers.done.has(t.name) && !tiers.snoozed.has(t.name))
+    .filter((t) => hasUnread(t, tiers))
     .sort((a, b) => needOf(state, a) - needOf(state, b) || order.get(a.name)! - order.get(b.name)!);
 }
 
@@ -475,7 +490,15 @@ function agentTree(state: HostState, place: Place, tiers: Tiers, folds: Record<s
   const rows: RosterItem[] = words.length
     ? found.map(({ t }) => ({ kind: "row", t, depth: 0, under: topOf(state, t)?.name }))
     : shown.filter((t) => !children.has(t.name)).flatMap((t) => node(t, 0));
-  return { current, below, isOpen, found, rows, filtering: words.length > 0 };
+  return {
+    current,
+    below,
+    isOpen,
+    found,
+    rows,
+    filtering: words.length > 0,
+    count: words.length ? found.length : shown.length,
+  };
 }
 
 type AgentTree = ReturnType<typeof agentTree>;
@@ -503,7 +526,12 @@ function foldAgent(
   else if (event.code === "ArrowLeft" && parent) go(paths.trajectory(parent));
 }
 
-function nextUnread(event: KeyboardEvent, state: HostState, tiers: Tiers, current: TrajectoryInfo | undefined) {
+function nextUnread(
+  event: Pick<KeyboardEvent, "preventDefault">,
+  state: HostState,
+  tiers: Tiers,
+  current: TrajectoryInfo | undefined,
+) {
   const next = unreadOf(state, tiers).find((t) => t !== current);
   if (!next) return;
   event.preventDefault();
@@ -577,6 +605,38 @@ function SearchGlyph() {
   );
 }
 
+type RailModel = { state: HostState; tiers: Tiers; tree: AgentTree };
+
+function RosterHeading({ model, compact }: { model: RailModel | null; compact: boolean }) {
+  return (
+    <h2 className="label sec-h">
+      <span className="rail-label">Agents</span>{" "}
+      <span className="count" title={model?.tree.filtering ? "Matching agents" : "Agents in the roster"}>
+        {model?.tree.count}
+      </span>
+      {model &&
+        !compact &&
+        roster(model.state).some(({ t }) => t !== model.tree.current && hasUnread(t, model.tiers)) && (
+          <button
+            className="next-unread"
+            aria-label="Next unread agent"
+            aria-keyshortcuts="u"
+            title="Next unread agent · u"
+            onClick={(event) => nextUnread(event, model.state, model.tiers, model.tree.current)}
+          >
+            Next unread <Kbd of={KEYS.anywhere.unread} />
+          </button>
+        )}
+      <button className="add" onClick={startAgent} aria-label="Start an agent" title="Start an agent">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M8 2v12M2 8h12" />
+        </svg>
+        <span className="rail-label">New</span>
+      </button>
+    </h2>
+  );
+}
+
 function Agents({
   state,
   place,
@@ -647,54 +707,63 @@ function Agents({
   const { marker, drawn } = useGrowing<HTMLParagraphElement>(rows.length);
   return (
     <>
-      {compact && (
-        <button
-          ref={filterButton}
-          className="compact-filter"
-          data-filtering={filtering || undefined}
-          popoverTarget="rail-filter"
-          aria-label="Filter agents"
-          title="Filter agents · f"
-        >
-          <SearchGlyph />
-        </button>
-      )}
-      <div className="agent-filter" id="rail-filter" ref={search} popover={compact ? "auto" : undefined}>
-        <div className="filter">
-          <SearchGlyph />
-          <input
-            ref={field}
-            type="search"
-            placeholder="Filter agents"
+      <div className="roster-tools">
+        <RosterHeading compact={compact} model={{ state, tiers, tree }} />
+        {compact && (
+          <button
+            ref={filterButton}
+            className="compact-filter"
+            data-filtering={filtering || undefined}
+            popoverTarget="rail-filter"
             aria-label="Filter agents"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                setFilter("");
-                if (compact) search.current?.hidePopover();
-                else event.currentTarget.blur();
-              }
-              if (event.key === "Enter" && found[0]) {
-                if (compact) search.current?.hidePopover();
-                go(paths.trajectory(found[0].t.name));
-              }
-            }}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          {filter ? (
-            <button
-              type="button"
-              className="filter-clear"
-              aria-label="Clear agent filter"
-              onClick={() => (setFilter(""), field.current?.focus())}
-            >
-              <span aria-hidden="true">×</span>
-            </button>
-          ) : (
-            <Kbd of={KEYS.rail.filter} />
-          )}
+            title="Filter agents · f"
+          >
+            <SearchGlyph />
+          </button>
+        )}
+        <div className="agent-filter" id="rail-filter" ref={search} popover={compact ? "auto" : undefined}>
+          <div className="filter">
+            <SearchGlyph />
+            <input
+              ref={field}
+              type="search"
+              placeholder="Filter agents"
+              aria-label="Filter agents"
+              value={filter}
+              onChange={(event) => {
+                const roster = event.currentTarget.closest(".roster");
+                if (roster && roster.getBoundingClientRect().top < roster.parentElement!.getBoundingClientRect().top) {
+                  roster.scrollIntoView({ block: "start" });
+                }
+                setFilter(event.target.value);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setFilter("");
+                  if (compact) search.current?.hidePopover();
+                  else event.currentTarget.blur();
+                }
+                if (event.key === "Enter" && found[0]) {
+                  if (compact) search.current?.hidePopover();
+                  go(paths.trajectory(found[0].t.name));
+                }
+              }}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            {filter ? (
+              <button
+                type="button"
+                className="filter-clear"
+                aria-label="Clear agent filter"
+                onClick={() => (setFilter(""), field.current?.focus())}
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            ) : (
+              <Kbd of={KEYS.rail.filter} />
+            )}
+          </div>
         </div>
       </div>
       <div className="agents">
@@ -923,9 +992,7 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
   return (
     <section className="go-to" aria-label="Go to">
       <button className="row go" title="Floor" aria-current={place.view === "floor"} onClick={() => go(paths.floor)}>
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5h-4.5zM2.5 9h4.5v4.5h-4.5zM9 9h4.5v4.5h-4.5z" />
-        </svg>
+        <FloorGlyph />
         <span className="rail-label">Floor</span>
       </button>
       <button
@@ -934,9 +1001,7 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
         aria-current={place.view === "timeline"}
         onClick={() => go(paths.timeline())}
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M13.5 2v12M2.5 4.5h11M7 8h6.5M4.5 11.5h9" />
-        </svg>
+        <TimeGlyph />
         <span className="rail-label">Time</span>
       </button>
       <button
@@ -946,13 +1011,15 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
         aria-current={place.view === "tasks" || place.view === "task"}
         onClick={() => go(paths.tasks)}
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2.5 3.5h3v3h-3zM8.5 5h5M8.5 11.5h5" />
-          <path d="M2 9.5h4v4H2z" fill="currentColor" stroke="none" />
-        </svg>
+        <TasksGlyph />
         <span className="rail-label">Tasks</span>
         {asks && <i className="need-dot" />}
-        {open.length > 0 && <span className="count">{open.length}</span>}
+        <span className="tasks-access">
+          {open.length > 0 && <span className="count">{open.length}</span>}
+          <span aria-hidden="true">
+            <Kbd of={KEYS.anywhere.tasks} />
+          </span>
+        </span>
       </button>
       <button
         className="row go"
@@ -960,13 +1027,12 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
         aria-current={place.view === "observations"}
         onClick={() => go(paths.observations())}
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
-        </svg>
+        <ObservationsGlyph />
         <span className="rail-label">Observations</span>
       </button>
       <button
         className="row go"
+        data-place="codebase"
         title="Codebase"
         aria-current={place.view === "codebase"}
         onClick={() => go(paths.codebase)}
@@ -1004,7 +1070,7 @@ function RailDrawer({
   state: HostState | undefined;
   place: Place;
   needs: Need[];
-  model: { state: HostState; tiers: Tiers; tree: AgentTree } | null;
+  model: RailModel | null;
   filter: string;
   setFilter: (filter: string) => void;
   setOpen: (id: string, open: boolean) => void;
@@ -1017,15 +1083,7 @@ function RailDrawer({
           {state && <NeedsYou state={state} needs={needs} />}
 
           <section className="roster">
-            <h2 className="label sec-h">
-              <span className="rail-label">Agents</span>{" "}
-              <span className="count" title="Agents in the roster">
-                {model ? primaryAgents(model.state).filter((t) => !model.tiers.done.has(t.name)).length : ""}
-              </span>
-              <button className="add" onClick={startAgent} aria-label="Start an agent" title="Start an agent">
-                +
-              </button>
-            </h2>
+            {!model && <RosterHeading compact={compact} model={null} />}
             {model && (
               <Agents
                 {...model}
@@ -1045,7 +1103,7 @@ function RailDrawer({
           {model && <AgentLibrary state={model.state} tiers={model.tiers} />}
           <div className="rail-utilities">
             {state && (
-              <button className="settings-open" onClick={openSettings} title="Settings">
+              <button className="settings-open" aria-label="Settings" onClick={openSettings} title="Settings">
                 <span className="rail-label">Settings</span>
                 <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
                   <path d="M2.5 4h11m-11 4h11m-11 4h11M6 2.5v3m4.5 1v3m-5 1v3" />
@@ -1054,12 +1112,12 @@ function RailDrawer({
             )}
             <button
               type="button"
-              className="key-sheet-open"
+              className="key-sheet-open key-hint"
               aria-label="Keyboard shortcuts"
               title="Keyboard shortcuts"
               onClick={openKeySheet}
             >
-              ?
+              <Kbd of={KEYS.anywhere.help} />
             </button>
             <RailToggle compact={compact} />
           </div>

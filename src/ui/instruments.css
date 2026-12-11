@@ -569,20 +569,13 @@ button.btn.queue-option[data-recorded]:disabled {
   padding-left: var(--s3);
 }
 
-/* while a view is the page the composer is one line until it holds something, so focus alone moves nothing */
-:root[data-view-page] .composer {
-  margin: var(--s2) var(--s3);
-}
-:root[data-view-page]
-  .composer:not(:has(textarea:not(:placeholder-shown), .drafting, .answering, .refs-row, .acts))
-  > :not(.write) {
+/* On a full-page instrument, leave the frame its height until the human starts writing. */
+:root[data-view-page] .composer[data-empty]:not(:focus-within, [data-expanded="true"]) :is(.to, .composer-toolbar) {
   display: none;
 }
-:root[data-view-page]
-  .composer:not(:has(textarea:not(:placeholder-shown), .drafting, .answering, .refs-row, .acts))
-  textarea {
-  field-sizing: fixed;
-  height: 44px;
+:root[data-view-page] .composer[data-empty]:not(:focus-within, [data-expanded="true"]) textarea {
+  min-height: 44px;
+  padding-block: var(--s2);
 }
 
 /* a view's name after its diamond */

@@ -9,7 +9,7 @@
 }
 .codebase-grep-location,
 .codebase-grep-snippet {
-  font: var(--mono-s)/1.25 var(--f-mono);
+  font: var(--mono-s)/1.4 var(--f-mono);
 }
 .codebase-grep-location {
   display: flex;
@@ -43,17 +43,21 @@
 }
 .codebase-grep-preview-line {
   display: grid;
-  grid-template-columns: 7ch minmax(0, 1fr);
+  grid-template-columns: 8ch minmax(0, 1fr);
   min-width: max-content;
 }
 .codebase-grep-preview-line > code {
   font: inherit;
 }
 .codebase-grep-line-number {
+  user-select: none;
+  border-inline-end: 1px solid var(--line-2);
+  margin-inline-end: var(--s2);
   color: var(--fg-3);
   text-align: right;
-  padding-inline-end: var(--s3);
+  padding-inline-end: var(--s2);
 }
 .codebase-grep-preview-line[data-match] {
   background: var(--select);
+  box-shadow: var(--chosen);
 }

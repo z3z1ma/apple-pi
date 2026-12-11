@@ -10,8 +10,11 @@ export type ChatDetail = "conversation" | "tools" | "full";
 export function ChatMode({ detail, onChange }: { detail: ChatDetail; onChange: (detail: ChatDetail) => void }) {
   return (
     <label className="chat-mode">
-      <span>Record detail</span>
-      <select value={detail} onChange={(event) => onChange(event.currentTarget.value as ChatDetail)}>
+      <select
+        aria-label="Record detail"
+        value={detail}
+        onChange={(event) => onChange(event.currentTarget.value as ChatDetail)}
+      >
         <option value="conversation">Conversation</option>
         <option value="tools">Tools</option>
         <option value="full">Full</option>

@@ -36,13 +36,18 @@
   width: 100%;
   padding: var(--s2) 0;
   border: 0;
-  border-bottom: 1px solid var(--line);
   background: none;
   color: var(--fg-2);
   text-align: left;
   font: 400 var(--mono-s)/1.4 var(--f-mono);
   font-variant-numeric: tabular-nums;
   white-space: normal;
+}
+/* A leader continues the summary rather than underlining the next message. */
+.activity-fold::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
 }
 .activity-label,
 .activity-facts {
@@ -58,6 +63,7 @@
 }
 .activity-fold b {
   color: var(--fg);
+  font-size: var(--mono);
   font-weight: 600;
 }
 .activity-fold .sq {
@@ -75,6 +81,12 @@
 .activity-fold:hover {
   background: var(--bg-2);
   color: var(--fg);
+}
+.activity-fold:active {
+  background: var(--bg-3);
+}
+.activity-fold[aria-expanded="true"]::after {
+  border-color: var(--line-2);
 }
 .coordination-working {
   color: var(--ok);
@@ -94,6 +106,9 @@
     display: grid;
     justify-items: start;
   }
+  .activity-fold::after {
+    display: none;
+  }
   .activity-facts {
     padding-inline-start: calc(var(--s2) + var(--s3));
   }
@@ -110,11 +125,13 @@
   padding: var(--s1) var(--s5);
   background: var(--bg-2);
 }
-.record-toolbar .chat-mode {
-  font: 500 var(--mono-s)/1 var(--f-mono);
-}
 .record-toolbar .chat-mode select {
-  font-weight: 500;
+  font-weight: 600;
+  border: 1px solid var(--line-2);
+  background-color: var(--bg);
+}
+.record-toolbar .chat-mode select:hover {
+  border-color: var(--fg-3);
 }
 .record-toolbar .decision-history-toggle {
   border: 0;
@@ -149,15 +166,6 @@
   }
   .record-toolbar .record-find-toggle .kbd {
     display: none;
-  }
-}
-@container record (max-width: 22rem) {
-  .chat-mode > span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
   }
 }
 

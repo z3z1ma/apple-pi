@@ -14,7 +14,7 @@
   max-width: var(--prose);
 }
 /* a view an agent wrote in its words keeps its own look */
-@scope (.md) to (.inline-view) {
+@scope (.md) to (.inline-view, .output) {
   :scope p {
     white-space: pre-line;
   }
@@ -27,7 +27,11 @@
     font: 600 var(--sans-l)/1.4 var(--f-sans);
     letter-spacing: -0.01em;
     color: var(--fg);
-    margin-top: var(--s2);
+    margin: var(--s2) 0 0;
+    text-wrap: balance;
+  }
+  :scope > :is(h1, h2, h3, h4, h5, h6):first-child {
+    margin-top: 0;
   }
   :scope h4,
   :scope h5,
@@ -44,20 +48,23 @@
     display: grid;
     gap: var(--s1);
   }
-  :scope li > ul,
-  :scope li > ol {
+  :scope li > * + :is(p, blockquote, pre) {
+    margin-top: var(--s2);
+  }
+  :scope li > :is(ul, ol) {
     margin-top: var(--s1);
   }
   :scope li::marker {
+    font-variant-numeric: tabular-nums;
     color: var(--fg-3);
   }
   :scope li:has(> input[type="checkbox"]) {
     list-style: none;
   }
   :scope code {
-    font: 400 0.9em/1 var(--f-mono);
+    font: 400 var(--mono-l)/1.4 var(--f-mono);
     color: var(--fg);
-    padding: 0 2px;
+    letter-spacing: normal;
     box-shadow: inset 0 -1px var(--line-2);
   }
   :scope pre {
@@ -90,6 +97,7 @@
   :scope table {
     border-collapse: collapse;
     font-size: var(--sans);
+    font-variant-numeric: tabular-nums;
     justify-self: start;
     display: block;
     overflow-x: auto;
@@ -97,14 +105,21 @@
   }
   :scope th,
   :scope td {
-    border: 1px solid var(--line);
-    padding: var(--s1) var(--s2);
+    border-bottom: 1px solid var(--line);
+    padding: var(--s2) var(--s3);
+    min-width: 8ch;
     text-align: left;
     vertical-align: top;
+  }
+  :scope tbody tr:hover {
+    background: var(--bg-2);
   }
   :scope th {
     border-bottom-color: var(--line-2);
     font-weight: 600;
+  }
+  :scope :is(th, td)[align="right"] {
+    text-align: right;
   }
   :scope caption {
     text-align: start;

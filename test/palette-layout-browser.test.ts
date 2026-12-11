@@ -6,7 +6,9 @@ test("command palette keeps the keyboard choice in view and exposes record searc
   const host = await startHost(
     tempDir("palette-state-"),
     tempDir("palette-work-"),
-    scriptedProvider({ Mira: [say("The calibration passed.")] }).faux,
+    scriptedProvider({
+      Mira: [say("After several attempts we checked all the instruments and the calibration passed.")],
+    }).faux,
   );
   await send(host, "Mira", "Run the check.");
   await settled(host);
@@ -34,6 +36,18 @@ test("command palette keeps the keyboard choice in view and exposes record searc
   assert.ok(await search.evaluate((element) => element === document.activeElement));
   await search.fill("calibration");
   await palette.getByRole("option", { name: /calibration/ }).waitFor();
+  const match = palette.locator(".found mark").first();
+  assert.ok(
+    await match.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const line = node.parentElement!.getBoundingClientRect();
+      return box.left >= line.left && box.right <= line.right && node.scrollWidth <= node.clientWidth;
+    }),
+    "long context cannot push the match out of view",
+  );
+  await palette.getByRole("button", { name: "Clear search" }).tap();
+  assert.equal(await search.inputValue(), "");
+  assert.ok(await search.evaluate((element) => element === document.activeElement));
   await palette.getByRole("button", { name: "Close command palette" }).tap();
   await palette.waitFor({ state: "hidden" });
 });

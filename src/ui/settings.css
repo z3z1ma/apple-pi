@@ -34,7 +34,7 @@
 #settings section {
   display: grid;
   min-width: 0;
-  gap: var(--s2);
+  gap: var(--s3);
   padding-block: var(--s4);
 }
 #settings section + section {
@@ -64,13 +64,15 @@
   font: var(--mono-s)/1.4 var(--f-mono);
 }
 #settings .sound-toggle {
+  cursor: pointer;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: var(--s2);
 }
 #settings .sound-toggle input {
-  width: auto;
-  accent-color: var(--ink);
+  width: var(--s4);
+  height: var(--s4);
+  cursor: pointer;
   margin: 0;
 }
 @media (max-width: 480px) {
@@ -78,5 +80,11 @@
   .settings-foot,
   #settings .settings-body {
     padding-inline: var(--s3);
+  }
+}
+
+@media (pointer: coarse) {
+  #settings :is(.btn, select, .sound-toggle) {
+    min-height: 44px;
   }
 }

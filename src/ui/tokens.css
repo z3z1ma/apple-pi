@@ -5,17 +5,17 @@
 
   --bg: light-dark(#ffffff, #0b0b0b);
   --bg-2: light-dark(#fafafa, #141414);
-  --bg-3: light-dark(#f2f2f2, #1c1c1c);
+  --bg-3: light-dark(#efefef, #202020);
   --bg-float: light-dark(#ffffff, #171717);
-  --line: light-dark(#e8e8e8, #262626);
-  --line-2: light-dark(#d4d4d4, #363636);
+  --line: light-dark(#e3e3e3, #2c2c2c);
+  --line-2: light-dark(#cccccc, #424242);
   --fg: light-dark(#171717, #ededed);
-  --fg-2: light-dark(#525252, #b0b0b0);
-  --fg-3: light-dark(#6b6b6b, #8a8a8a);
+  --fg-2: light-dark(#525252, #bdbdbd);
+  --fg-3: light-dark(#626262, #9c9c9c);
 
   --ink: var(--fg);
   --on-ink: var(--bg);
-  --select: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.07));
+  --select: light-dark(rgb(0 0 0 / 0.065), rgb(255 255 255 / 0.095));
   /* a chosen row or entry: over the faint fill, an ink bar at its left edge */
   --chosen: inset 2px 0 var(--ink);
   --meter: light-dark(#171717, #9a9a9a);
@@ -29,12 +29,12 @@
   --hatch: repeating-linear-gradient(-45deg, var(--line-2) 0 1px, transparent 1px 5px);
   --shadow-rim: light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.9));
   --shadow-near: light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.5));
-  --shadow-far: light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.75));
+  --shadow-far: light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.58));
   --shadow-lift: light-dark(rgb(255 255 255 / 0), rgb(255 255 255 / 0.08));
   --shadow:
     0 0 0 1px var(--shadow-rim), 0 2px 4px -1px var(--shadow-near), 0 20px 40px -12px var(--shadow-far),
     inset 0 1px var(--shadow-lift);
-  --scrim: light-dark(rgb(10 10 10 / 0.24), rgb(0 0 0 / 0.62));
+  --scrim: light-dark(rgb(10 10 10 / 0.24), rgb(0 0 0 / 0.48));
 
   --term-bg: #0a0a0a;
   --term-fg: #ededed;

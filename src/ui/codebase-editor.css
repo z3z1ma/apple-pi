@@ -33,8 +33,11 @@
 .codebase-editor-tools button {
   color: var(--fg);
   border: 1px solid var(--line-2);
-  border-radius: var(--s1);
+  background: var(--bg);
   padding: var(--s1) var(--s2);
+}
+.codebase-editor-tools button:hover {
+  background: var(--bg-3);
 }
 .codebase-editor-empty {
   color: var(--fg-3);

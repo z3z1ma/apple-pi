@@ -27,8 +27,6 @@ test("the composer keeps the writing surface and the grouped send controls usabl
     tempDir("composer-layout-work-"),
     scriptedProvider({ Mira: [], Sol: [say("A review is ready.")] }).faux,
   );
-  await host.call(null, "start", { name: "Sol", message: "Review the brief." });
-  await settled(host);
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
@@ -39,6 +37,8 @@ test("the composer keeps the writing surface and the grouped send controls usabl
   const field = composer.locator("textarea");
   const toolbar = composer.locator(".composer-toolbar");
   await field.fill("Review the evidence and note any uncertainty.\n\nKeep the existing draft intact.");
+  await host.call(null, "start", { name: "Sol", message: "Review the brief." });
+  await settled(host);
   const send = composer.locator("button.send");
   const next = composer.getByRole("button", { name: "Send and next" });
   const attach = composer.getByRole("button", { name: "Add attachments" });
@@ -74,6 +74,14 @@ test("the composer keeps the writing surface and the grouped send controls usabl
       "no horizontal overflow",
     );
   }
+  const original = await field.inputValue();
+  const compact = (await field.boundingBox())!;
+  await composer.getByRole("button", { name: "Expand draft" }).click();
+  assert.ok((await field.boundingBox())!.height > compact.height);
+  assert.ok(await field.evaluate((area) => area === document.activeElement));
+  await field.press("Escape");
+  assert.equal((await field.boundingBox())!.height, compact.height);
+  assert.equal(await field.inputValue(), original);
   await checkPicker(page, composer);
   await composer
     .locator('input[type="file"]')
@@ -86,4 +94,13 @@ test("the composer keeps the writing surface and the grouped send controls usabl
   assert.match(await field.inputValue(), /Keep the existing draft intact/);
   await composer.locator(".composer-attachment", { hasText: "notes.txt" }).waitFor();
   assert.equal(await send.innerText(), "Send to Mira");
+  await page.goto(server.url);
+  const draft = page.getByRole("textbox", { name: "Message draft" });
+  await draft.fill("Review this draft.");
+  await page.locator("form.composer .new-recipient").click();
+  await page.locator("form.composer .starts").waitFor();
+  assert.equal(await draft.inputValue(), "Review this draft.");
+  assert.ok(await draft.evaluate((area) => area === document.activeElement));
+  await page.getByRole("button", { name: "Do not start a new agent" }).click();
+  await draft.fill("");
 });

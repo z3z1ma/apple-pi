@@ -4,14 +4,16 @@
   height: 100%;
   overflow: auto;
   container: task-register / inline-size;
-  --task-columns: minmax(0, 5fr) minmax(0, 2.4fr) minmax(0, 2.1fr) 11ch var(--s6);
+  --task-columns: minmax(0, 5fr) minmax(0, 2.4fr) minmax(0, 2.1fr) calc(var(--s6) * 2 + var(--s3)) var(--s6);
   scroll-padding-block-start: calc(var(--s6) * 4);
 }
 .tasks-page > .viewhead {
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: var(--s5) var(--s5) var(--s4);
+  flex-wrap: nowrap;
+  padding-block: var(--s4);
+  padding-inline: max(var(--s5), calc((100% - var(--measure)) / 2 + var(--s5)));
   background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
@@ -29,14 +31,14 @@
   font-variant-numeric: tabular-nums;
 }
 .tasks-page .viewhead .filter {
+  margin: 0;
   flex: 0 1 calc(var(--s6) * 9);
   min-width: 0;
 }
 .tasks-page .filter input {
   height: var(--s6);
   min-width: 0;
-  background: var(--bg-2);
-  border-color: var(--line-2);
+  background: var(--bg);
   font: 400 var(--sans)/1 var(--f-sans);
 }
 .tasks-page .filter .kbd {
@@ -46,7 +48,7 @@
   display: block;
   max-width: var(--measure);
   margin-inline: auto;
-  padding: var(--s3) var(--s5) var(--s6);
+  padding: var(--s2) var(--s5) var(--s6);
 }
 .tasks-page .task-column-head,
 .tasks-page .task-line {
@@ -62,19 +64,30 @@
 .task-column-head > :nth-child(4) {
   text-align: right;
 }
+/* Let each title borrow empty cells without moving any populated column. */
+@container task-register (width > 30rem) {
+  .tasks-page .task-line:has(> .task-views[hidden]) > .t {
+    grid-column-end: views-end;
+  }
+  .tasks-page .task-line:has(> .task-views[hidden]):not(:has([data-agent])) > .t {
+    grid-column-end: agents-end;
+  }
+  .task-list:not(:has(.task-views:not([hidden]))) .task-column-head > :nth-child(2),
+  .task-list:not(:has(.fits [data-agent])) .task-column-head > :nth-child(3) {
+    visibility: hidden;
+  }
+}
 .tasks-page .task-group {
   display: block;
-  margin-bottom: var(--s5);
+  margin-bottom: var(--s4);
 }
 .tasks-page .group-h {
   margin: 0;
-  padding: var(--s2) var(--s3);
-  gap: var(--s3);
+  padding: var(--s3) var(--s3) var(--s1);
+  gap: var(--s2);
   align-items: center;
   border-top: 1px solid var(--line-2);
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-2);
-  color: var(--fg-2);
+  color: var(--fg);
   font: 500 var(--mono-s)/1.35 var(--f-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -197,6 +210,9 @@
 .tasks-page .fits.on {
   grid-area: agents;
 }
+.tasks-page .fits.on:not(:has([data-agent])) {
+  display: none;
+}
 .tasks-page .fits-line {
   position: relative;
   flex: 0 1 auto;
@@ -298,9 +314,15 @@
   .tasks-page > .viewhead {
     padding: var(--s4) var(--s3);
   }
+  .tasks-page .viewhead .titles {
+    flex-basis: auto;
+  }
+  .tasks-page .viewhead .filter {
+    flex-basis: 44%;
+  }
   .tasks-page .task-column-head,
   .tasks-page .task-line {
-    grid-template-columns: minmax(0, 4fr) minmax(0, 2fr) minmax(0, 1.6fr) 11ch var(--s5);
+    grid-template-columns: minmax(0, 4fr) minmax(0, 2fr) minmax(0, 1.6fr) calc(var(--s6) * 2 + var(--s3)) var(--s5);
     gap: var(--s2);
   }
   .task-line .participant-name {
@@ -312,6 +334,8 @@
     display: none;
   }
   .tasks-page > .viewhead {
+    gap: var(--s2);
+    padding-block: var(--s3);
     flex-wrap: wrap;
   }
   .tasks-page .viewhead :is(.titles, .filter) {
@@ -322,6 +346,12 @@
     grid-template-areas: "title title title actions" "views agents updated updated";
     gap: 0 var(--s2);
     padding-block: var(--s1);
+  }
+  .tasks-page .task-line:has(> .task-views[hidden]) .fits.on {
+    grid-column: 1 / 3;
+  }
+  .tasks-page .task-line:not(:has(.fits [data-agent])) .task-views {
+    grid-column: 1 / 3;
   }
   .tasks-page .task-line > .t {
     min-height: var(--s5);

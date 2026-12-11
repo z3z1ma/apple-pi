@@ -1,10 +1,9 @@
-/* the agent's hue on the one edge that identifies the record */
 .record-view {
   height: 100%;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  box-shadow: inset 0 2px var(--a);
+  container: record / inline-size;
 }
 .viewhead.record-head {
   --record-head-inset: var(--s5);
@@ -16,14 +15,20 @@
   border-bottom: 1px solid var(--line);
   anchor-name: --record-head;
 }
-.record-view {
-  container: record / inline-size;
+/* Put the state with the agent, not in the row of model and accounting facts. */
+.record-head > .mark.lg {
+  width: var(--s6);
+  height: var(--s6);
 }
-.record-head .titles {
+.viewhead.record-head .titles {
   grid-column: 2;
-  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
 }
-.record-head h1 {
+.viewhead.record-head h1 {
+  font-weight: 680;
+  letter-spacing: -0.035em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -51,7 +56,6 @@
   margin: 0 var(--s5) 0 0;
 }
 /* Secondary record controls sit alongside text rather than reading as fields. */
-.record-toolbar .chat-mode select,
 .record-toolbar .record-find-toggle,
 .record-head .idle-wake-control {
   border: 0;
@@ -83,16 +87,22 @@
   font: inherit;
   color: var(--fg);
 }
-.record-head .state-fact {
-  font-weight: 500;
+.record-head .head-state {
+  flex: none;
+  color: var(--fg-2);
+  font: 500 var(--mono)/1.4 var(--f-mono);
 }
-.record-head .head-state,
+.record-head .head-state[data-failed="true"] {
+  color: var(--fail);
+}
 .record-head .head-more {
   display: none;
 }
 /* Facts use the full reading width, not the space left over by header actions. */
-.head-facts {
+.fact-line.head-facts {
   grid-column: 2 / -1;
+  font-size: var(--mono-s);
+  column-gap: var(--s4);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -114,33 +124,39 @@
     overflow: visible;
   }
 }
+.record-head .stop > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 20ch;
+}
+@container record (max-width: 40rem) {
+  .record-head .stop-name {
+    display: none;
+  }
+  .viewhead.record-head .titles {
+    flex-wrap: wrap;
+    gap: 0 var(--s2);
+  }
+  .viewhead.record-head h1 {
+    max-width: 100%;
+  }
+}
 @container record (max-width: 30rem) {
   .viewhead.record-head {
     --record-head-inset: var(--s3);
     gap: var(--s2);
     padding-block: var(--s2);
   }
-  .record-head .mark.lg {
-    width: var(--s6);
-    height: var(--s6);
-  }
-  .record-head .titles {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px var(--s2);
-  }
-  .record-head h1 {
-    max-width: 100%;
+  .viewhead.record-head h1 {
     font-size: var(--sans-l);
   }
   .record-head .actions {
     gap: var(--s1);
   }
   .record-head .head-state {
-    display: inline;
-    font: 400 var(--mono-s)/1.25 var(--f-mono);
-    color: var(--fg-2);
+    flex-shrink: 1;
+    overflow-wrap: anywhere;
+    font-size: var(--mono-s);
   }
   .record-head .head-more {
     display: inline-flex;
@@ -375,6 +391,30 @@
 /* Conversation fills the pane; keep the prose measure for other reading surfaces. */
 .record-view[data-detail="conversation"] .log-in .said {
   --prose: none;
+  row-gap: var(--s3);
+  line-height: 1.65;
+}
+/* Give messages a byline and hanging mark. Dense tool rows keep the small signature. */
+.record-view[data-detail="conversation"] .log .author .by b {
+  font-size: var(--mono-l);
+  font-weight: 650;
+}
+.record-view[data-detail="conversation"] .log .author .mark {
+  width: var(--s5);
+  height: var(--s5);
+}
+.record-view[data-detail="conversation"] .log .you-mark {
+  margin: var(--s1);
+  width: var(--s4);
+  height: var(--s4);
+}
+@container (width > 40rem) {
+  .record-view[data-detail="conversation"] .log .bd:has(> .author) {
+    padding-block: var(--s4);
+  }
+  .record-view[data-detail="conversation"] .log .bd > .author ~ .said {
+    margin-inline-start: var(--s6);
+  }
 }
 .log .entry {
   scroll-margin-top: var(--s4);
@@ -407,10 +447,10 @@
   font-weight: 500;
 }
 .entry > .bd {
-  padding: 14px 0 var(--s3);
+  padding: var(--s3) 0;
   min-width: 0;
   display: grid;
-  gap: 10px;
+  gap: var(--s2);
   align-content: start;
 }
 .entry.chosen > .bd,
@@ -657,8 +697,8 @@
   padding: var(--s2) var(--s3);
   max-height: calc(100cqh - var(--s6) * 3);
   overflow: auto;
-  background: var(--bg-2);
-  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  border-inline-start: 1px solid var(--line-2);
+  font: 400 var(--mono)/1.5 var(--f-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -687,7 +727,7 @@
 }
 .args {
   margin: 0;
-  padding-left: 14px;
+  padding-left: var(--s3);
   font: 400 var(--mono-s)/1.5 var(--f-mono);
   display: grid;
   gap: 2px;
@@ -753,7 +793,10 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--fg-3);
-  padding: var(--s1) 0 6px;
+  padding: var(--s1) 0;
+  min-width: 0;
+  align-self: center;
+  overflow-wrap: anywhere;
 }
 .output + .output .stream-label {
   padding-top: var(--s3);
@@ -808,7 +851,9 @@
   position: relative;
   border: 0;
   background: none;
-  padding: 2px 0;
+  padding: var(--s1) 0;
+  white-space: normal;
+  text-align: left;
   color: var(--fg-2);
   font: 400 var(--mono-s)/1.4 var(--f-mono);
   text-decoration: underline;
@@ -869,7 +914,19 @@
   background: var(--bg);
 }
 
-/* copy and wrap for one output, on its first line at the right, shown while the output is pointed at or focused */
+/* Share the stream heading with its tools. Never lay permanent controls over selectable output. */
+.output:has(> .stream-label) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.output:has(> .stream-label) > :not(.stream-label, .out-tools) {
+  grid-column: 1 / -1;
+}
+.output > .stream-label + .out-tools {
+  position: static;
+  align-self: center;
+  margin-block-end: var(--s1);
+}
+
 .out-tools {
   position: absolute;
   top: 0;
@@ -880,17 +937,15 @@
   opacity: 0;
   z-index: 1;
   background: var(--bg);
-  box-shadow:
-    -1px 0 0 var(--bg),
-    0 0 0 1px var(--line-2);
+  border: 1px solid var(--line);
 }
 .output:hover > .out-tools,
 .output:focus-within > .out-tools {
   opacity: 1;
 }
 .out-tools button {
-  height: 20px;
-  padding: 0 6px;
+  height: var(--s5);
+  padding: 0 var(--s2);
   border: 0;
   background: none;
   color: var(--fg-2);
@@ -902,6 +957,9 @@
 .out-tools button:hover {
   color: var(--fg);
   background: var(--bg-3);
+}
+.out-tools button:active {
+  background: var(--line);
 }
 .out-tools button[aria-pressed="true"] {
   color: var(--fg);
@@ -1120,7 +1178,8 @@
   padding-top: 18px;
 }
 .mg .turn-no {
-  color: var(--fg-2);
+  color: var(--fg);
+  font-weight: 600;
 }
 
 /* the line under a turn's head: what the agent did in it, and the control that folds it */
@@ -1131,6 +1190,7 @@
 .group-fold {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--s1) var(--s3);
   width: 100%;
   min-width: 0;
@@ -1168,7 +1228,12 @@
 }
 .turn-fold:hover,
 .group-fold:hover {
+  background: var(--bg-2);
   color: var(--fg);
+}
+.turn-fold:active,
+.group-fold:active {
+  background: var(--bg-3);
 }
 .turn.working .turn-fold b::before {
   content: "";
@@ -1281,6 +1346,8 @@
 }
 .turn-at {
   flex: none;
+  color: var(--fg-2);
+  font-weight: 500;
   padding-inline: var(--s2);
   white-space: nowrap;
 }
@@ -1496,6 +1563,9 @@
     display: flex;
   }
   .out-tools {
+    position: static;
+    justify-self: end;
+    margin-block-end: var(--s1);
     opacity: 1;
   }
 }
@@ -1531,6 +1601,9 @@
     display: flex;
   }
   .out-tools {
+    position: static;
+    justify-self: end;
+    margin-block-end: var(--s1);
     opacity: 1;
   }
 }
@@ -1605,7 +1678,11 @@
     min-width: 44px;
     min-height: 44px;
   }
-  .turn-bar button {
+  .turn-bar button,
+  .turn-fold,
+  .group-fold,
+  .out-fold,
+  .out-tools button {
     min-height: 44px;
   }
   .turn-step {

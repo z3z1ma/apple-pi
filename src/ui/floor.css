@@ -10,7 +10,9 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s2) var(--s4);
-  padding: var(--s3) var(--s5);
+  padding: var(--s2) var(--s5);
+  min-height: calc(var(--s6) * 2 + var(--s3));
+  align-content: center;
 }
 .floor-title {
   display: flex;
@@ -33,6 +35,9 @@
 .floor-head .fact-line b {
   font-weight: 600;
 }
+.floor-head .fact-line :is(.attn-fact, .fail-fact) b {
+  color: inherit;
+}
 .density {
   margin-left: auto;
   display: inline-flex;
@@ -41,6 +46,8 @@
 }
 .density .btn {
   min-height: var(--s5);
+  min-width: calc(var(--s6) * 2);
+  justify-content: center;
   font: 500 var(--sans-s)/1 var(--f-sans);
   color: var(--fg-2);
 }
@@ -142,8 +149,14 @@
 }
 .floor-empty {
   padding: var(--s5);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--s4);
+  min-height: calc(var(--s6) * 6);
+  height: 100%;
   font: 400 var(--mono)/1.5 var(--f-mono);
-  color: var(--fg-3);
+  color: var(--fg-2);
 }
 
 /* the bench: the quiet agents, marks with names on one line under the desks; the rest are counted */
@@ -260,14 +273,14 @@
 
 /* a desk: a fixed frame, the agent's hue on its top edge; header, conversation, footer */
 .desk {
-  container: desk / inline-size;
+  container: desk / size;
   display: grid;
   grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   background: var(--bg);
   outline: 1px solid var(--line);
-  box-shadow: inset 0 2px var(--a);
+  box-shadow: inset 0 1px var(--a);
 }
 .desk-top {
   display: grid;
@@ -312,8 +325,8 @@
 }
 .desk-h .nm {
   white-space: nowrap;
-  font: 600 var(--sans-l)/1.2 var(--f-sans);
-  letter-spacing: -0.01em;
+  font: 600 var(--display)/1.1 var(--f-sans);
+  letter-spacing: -0.035em;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -337,7 +350,7 @@
   color: var(--fg-2);
   font-variant-numeric: tabular-nums;
 }
-.desk-h .state b {
+.desk-h .state b:not(.attn-fact, .fail-fact) {
   color: var(--fg);
   font-weight: 600;
 }
@@ -361,20 +374,16 @@
   opacity: 0.78;
 }
 
-/* the conversation: from the top while it fits, else anchored to the bottom with older turns cut at the top */
+/* Keep a full reading column under the masthead, with the newest words at the foot. */
 .desk-b {
   display: flex;
   flex-direction: column;
   gap: var(--s3);
   min-height: 0;
   overflow: hidden;
-  padding: 0 var(--s4) var(--s4) calc(var(--s4) + 44px + var(--s3));
+  padding: 0 var(--s4) var(--s4);
 }
-@container desk (width < 380px) {
-  .desk-b {
-    padding-inline-start: var(--s4);
-  }
-}
+
 .talk {
   flex: 1;
   position: relative;
@@ -386,15 +395,17 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
 }
 .talk .clip[data-over="true"] {
-  justify-content: flex-end;
   mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.15), #000 var(--s6));
 }
 .lines {
+  flex: none;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s4);
-  max-width: 72ch;
+  max-width: var(--prose);
 }
 .lines .md {
   font: 400 var(--sans-l)/var(--s5) var(--f-sans);
@@ -404,9 +415,14 @@
 .lines .md p {
   text-wrap: pretty;
 }
-.said {
+.said,
+.lines .reply {
   display: grid;
+  min-width: 0;
   gap: var(--s1);
+}
+.lines .reply > .by {
+  display: none;
 }
 .said .md {
   color: var(--fg-2);
@@ -461,7 +477,7 @@
   font: 400 var(--mono-s)/var(--s4) var(--f-mono);
   color: var(--fg-2);
   white-space: pre-wrap;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 .did .out .err {
   color: var(--fail);
@@ -506,7 +522,7 @@
   font: 400 var(--mono-s)/var(--lh) var(--f-mono);
   color: var(--fg-2);
   white-space: pre-wrap;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 .tail.out .err {
   color: var(--fail);
@@ -518,7 +534,7 @@
   display: grid;
   gap: var(--s3);
   min-width: 0;
-  max-width: 72ch;
+  max-width: var(--prose);
 }
 .now:empty {
   display: none;
@@ -566,12 +582,61 @@
   background: var(--fail);
 }
 .desk-fail p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   font: 400 var(--mono-s)/1.5 var(--f-mono);
   overflow-wrap: anywhere;
 }
 .desk-ask .btn,
 .desk-fail .btn {
   align-self: end;
+}
+
+/* Spend the limited height on the latest work and on actions, not on gutters.
+   Even in the shortest two-row grid a long failure must not push Retry below the clip. */
+@container desk (height < 300px) {
+  .desk-h .nm {
+    font-size: var(--sans-l);
+    letter-spacing: normal;
+  }
+  .lines .md {
+    font-size: var(--sans);
+    line-height: calc(var(--s4) + var(--s1));
+  }
+  .lines {
+    gap: var(--s2);
+  }
+  .desk-h {
+    grid-template-columns: var(--s6) minmax(0, 1fr) auto;
+    padding-block: var(--s3) var(--s2);
+  }
+  .desk-h > .mark {
+    width: var(--s6);
+    height: var(--s6);
+  }
+  .desk-b {
+    padding-inline-start: var(--s4);
+    padding-bottom: var(--s2);
+    gap: var(--s2);
+  }
+  .now {
+    gap: var(--s1);
+  }
+  .desk-ask .q,
+  .desk-fail p {
+    -webkit-line-clamp: 2;
+  }
+  .now:has(.desk-ask, .desk-fail) :is(.pending, .term-fact) {
+    display: none;
+  }
+  .now:has(.desk-ask) .desk-fail p {
+    -webkit-line-clamp: 1;
+  }
+  .now:has(.desk-fail) .desk-ask .q {
+    -webkit-line-clamp: 1;
+  }
 }
 
 /* the footer: one fixed line, Stop at its right end */
@@ -599,7 +664,12 @@
   line-height: var(--s4);
 }
 .desk-f .facts > :first-child {
-  color: var(--fg-2);
+  color: var(--fg);
+  font-weight: 500;
+}
+.desk-f .label,
+.desk-f .focus {
+  display: none;
 }
 .desk-f .stop {
   flex: none;
@@ -622,6 +692,110 @@
   position: absolute;
   inset: 0 auto 0 0;
   background: var(--meter);
+}
+
+/* A single wide desk reads like an open spread. Keep the readings and Stop
+   in the outer margin so the words have a comfortable, bounded measure. */
+@container floor (width >= 52rem) and (height >= 24rem) {
+  .desk:only-child:not([data-empty="true"]) {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) min(26cqw, calc(var(--s6) * 9));
+    .desk-f {
+      grid-column: 2;
+      grid-row: 1 / 3;
+      height: auto;
+      padding: var(--s5);
+      border-top: 0;
+      border-left: 1px solid var(--line);
+      flex-direction: column;
+      align-items: stretch;
+      font-size: var(--mono);
+    }
+    .desk-f .facts {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-content: start;
+      gap: var(--s5);
+      overflow: auto;
+    }
+    .desk-f .facts > * {
+      display: block;
+      overflow: visible;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: left;
+      color: var(--fg);
+    }
+    .facts .label {
+      display: block;
+      margin-bottom: var(--s2);
+    }
+    .facts .focus {
+      order: -2;
+      font: 500 var(--sans-l)/1.4 var(--f-sans);
+    }
+    .facts .model {
+      order: -1;
+    }
+    .facts .ctx .bar {
+      display: block;
+      width: 100%;
+      margin-bottom: var(--s2);
+    }
+    .desk-b {
+      padding: var(--s4) var(--s6) var(--s6);
+      border-top: 1px solid var(--line);
+    }
+    .desk-h {
+      padding: var(--s5) var(--s6);
+    }
+    .lines {
+      gap: var(--s5);
+    }
+    .lines .reply > .by {
+      display: flex;
+    }
+  }
+}
+
+/* Until the first entry the agent's own mark and address are the whole page. */
+@container desk (height >= 300px) {
+  .desk[data-empty="true"]:has(.now:empty) .desk-top {
+    grid-row: 1 / 3;
+    grid-column: 1;
+    align-self: center;
+    position: relative;
+    display: block;
+  }
+  .desk[data-empty="true"] .pin {
+    position: absolute;
+    top: 0;
+    right: var(--s2);
+  }
+  .desk[data-empty="true"] .desk-h {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: var(--s4);
+    text-align: center;
+    width: 100%;
+    padding: var(--s5) var(--s6);
+  }
+  .desk[data-empty="true"] .desk-h .titles {
+    max-width: 100%;
+  }
+  .desk[data-empty="true"] .desk-h > .mark {
+    width: calc(var(--s6) * 2);
+    height: calc(var(--s6) * 2);
+  }
+  .desk[data-empty="true"] .desk-h .nm {
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .desk[data-empty="true"] .state {
+    justify-content: center;
+  }
+  .desk[data-empty="true"] .desk-b:has(.now:empty) {
+    display: none;
+  }
 }
 
 /* rows: one line per agent, in two columns where the floor is wide */
@@ -651,7 +825,8 @@
 }
 .lane-open {
   display: grid;
-  grid-template-columns: 20px minmax(0, max-content) auto minmax(0, 1fr) auto auto auto;
+  font: 400 var(--mono-s)/1 var(--f-mono);
+  grid-template-columns: 20px minmax(0, min(18cqw, 16ch)) minmax(0, 16ch) minmax(0, 1fr) auto auto auto;
   grid-template-areas: "mark name state line unread cost age";
   gap: var(--s2);
   align-items: center;
@@ -681,7 +856,7 @@
   font: 500 var(--sans)/1 var(--f-sans);
 }
 .lane .nm .name {
-  max-width: min(20cqw, 24ch);
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -691,6 +866,8 @@
   color: var(--fg-2);
 }
 .lane .word {
+  overflow: hidden;
+  text-overflow: ellipsis;
   grid-area: state;
   white-space: nowrap;
   font: 500 var(--mono-s)/1 var(--f-mono);
@@ -761,13 +938,33 @@
 .lane[data-quiet="true"] .mark svg {
   opacity: 0.78;
 }
+/* Prefer one useful preview over two fragments when the grid splits into columns. */
+@container lane (width < 640px) {
+  .lane .line:has(.last:not(:empty)) .purpose,
+  .lane .age,
+  .lane .unread:empty {
+    display: none;
+  }
+  .lane .purpose {
+    max-width: 100%;
+  }
+  .lane-open {
+    grid-template-columns: 20px minmax(0, 16cqw) minmax(0, 16ch) minmax(0, 1fr) auto auto;
+    grid-template-areas: "mark name state line unread cost";
+  }
+}
+@container lane (width < 560px) {
+  .lane-open:has(+ .btn) .cost {
+    display: none;
+  }
+}
 /* Keep the state and latest work readable when columns run out of room. */
 @container floor (width < 450px) {
   .lane {
     height: calc(var(--s6) + var(--s5));
   }
   .lane-open {
-    grid-template-columns: 20px minmax(0, 1fr) auto auto;
+    grid-template-columns: 20px minmax(0, 1fr) fit-content(36cqw) auto;
     grid-template-areas:
       "mark name state unread"
       "mark line line line";
@@ -778,12 +975,8 @@
   .lane .nm .name {
     max-width: none;
   }
-  .lane :is(.cost, .age, .unread:empty),
-  .lane .line:has(.last:not(:empty)) .purpose {
+  .lane .cost {
     display: none;
-  }
-  .lane .purpose {
-    max-width: 100%;
   }
 }
 

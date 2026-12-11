@@ -31,7 +31,7 @@ test("floor rows keep agent state and latest work in a narrow touch viewport", a
 
   await page.keyboard.press("v");
   await page.waitForURL(/density=desks/);
-  const pin = page.locator(".desk .pin");
+  const pin = page.locator(`.desk[data-name="${agent}"] .pin`);
   await pin.waitFor();
   assert.equal(await pin.evaluate((el) => getComputedStyle(el).opacity), "1", "touch users can find the pin");
 });

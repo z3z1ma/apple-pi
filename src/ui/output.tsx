@@ -137,7 +137,7 @@ function OutputTools({
           Wrap
         </button>
       )}
-      <Copy value={value} />
+      <Copy value={value} label="Copy output" />
     </span>
   );
 }
@@ -213,7 +213,7 @@ export function Output(props: OutputProps) {
   const { open, setOpen, wrap, setWrap, long, frame, lines, shown, first, hidden, measuring } = layout;
   const { picked, onMouseUp, onKeyDown } = useLinePicking(layout, props);
   const fold = (where: string) => (
-    <button className="out-fold" onClick={() => setOpen(true)}>
+    <button type="button" className="out-fold" onClick={() => setOpen(true)}>
       {hidden} {where} {hidden === 1 ? "line" : "lines"} · {bytes(new Blob([value]).size)}
     </button>
   );
@@ -243,7 +243,7 @@ export function Output(props: OutputProps) {
       />
       {hidden > 0 && head && fold("more")}
       {open && (
-        <button className="out-fold" onClick={() => setOpen(false)}>
+        <button type="button" className="out-fold" onClick={() => setOpen(false)}>
           fold
         </button>
       )}

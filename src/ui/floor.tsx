@@ -1,7 +1,7 @@
 // The floor: the agents in the order of their need when the human arrives (what asks them, what failed, what was cut
 // off, what works, then pinned and recently active quiet agents), as desks or as rows. While the human looks nothing
 // drawn moves; a new agent takes the next free place. A desk is a fixed frame that reads like a short conversation:
-// it reads from the top while it fits, else its newest text sits at the bottom and older turns are clipped from the top.
+// its newest text sits at the bottom and older turns are clipped from the top.
 import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -23,6 +23,7 @@ import {
   topOf,
   useNow,
 } from "./facts.ts";
+import { startAgent } from "./composer.tsx";
 import { Path } from "./instruments.tsx";
 import { Kbd, KEYS, typing } from "./keys.tsx";
 import { agentStyle, HumanMark, Mark, PinGlyph } from "./marks.tsx";
@@ -295,6 +296,7 @@ function Conversation({
       </div>
     ) : part.kind === "words" ? (
       <div key={part.key} className="reply">
+        <Author state={state} who={t.name} />
         <Words text={part.text} said={{ ref: `entry:${t.name}/${part.key}`, agent: t.name }} />
       </div>
     ) : (
@@ -312,6 +314,7 @@ function Conversation({
   if (streamed)
     drawn.push(
       <div key="streaming" className="reply">
+        <Author state={state} who={t.name} />
         <Words text={streamed}>
           <span className="caret" />
         </Words>
@@ -360,7 +363,9 @@ function Now({ state, t, needs }: { state: HostState; t: TrajectoryInfo; needs: 
       {doing.failed && (
         <div className="desk-fail">
           <i className="fail-mark" />
-          <p className="fail-fact">{doing.detail}</p>
+          <p className="fail-fact" title={doing.detail}>
+            {doing.detail}
+          </p>
           <button className="btn small" disabled={!reachable} onClick={() => retryAgent(t.name)}>
             Retry
           </button>
@@ -382,6 +387,10 @@ function Now({ state, t, needs }: { state: HostState; t: TrajectoryInfo; needs: 
 function activityClass(t: TrajectoryInfo, doing: ReturnType<typeof activity>) {
   if (doing.needs && t.state !== "running") return "attn-fact";
   return doing.failed ? "fail-fact" : "";
+}
+
+function emptyDesk(t: TrajectoryInfo, doing: ReturnType<typeof activity>) {
+  return t.last_seq === null && !t.pending && !doing.needs && !doing.failed && t.state === "idle";
 }
 
 function Desk({
@@ -408,7 +417,14 @@ function Desk({
   const doing = activity(state, t, now);
   const live = Boolean(streamingText(partial)) || doing.foreground?.state === "running" || doing.ring === "inferring";
   return (
-    <article className="desk" style={agentStyle(state, t.name)} data-name={t.name} data-live={live} data-quiet={quiet}>
+    <article
+      className="desk"
+      style={agentStyle(state, t.name)}
+      data-name={t.name}
+      data-live={live}
+      data-quiet={quiet}
+      data-empty={emptyDesk(t, doing)}
+    >
       <div className="desk-top">
         <button className="desk-h" data-agent={t.name} onClick={() => go(paths.trajectory(t.name))}>
           <Mark state={state} name={t.name} size="lg" ring={quiet ? null : doing.ring} needs={doing.needs} />
@@ -449,9 +465,13 @@ function DeskFooter({ state, t }: { state: HostState; t: TrajectoryInfo }) {
     <footer className="desk-f">
       {/* the less important facts drop first; spend and context are never cut */}
       <span className="facts pieces">
-        <span>{dollars(t.cost)}</span>
+        <span className="spend">
+          <span className="label">Spend</span>
+          {dollars(t.cost)}
+        </span>
         {context && (
           <span className="ctx" title="The host's estimate of the context its last inference sent">
+            <span className="label">Context · est.</span>
             <span className="bar">
               <i style={{ width: `${Math.min(100, (context.used / context.window) * 100)}%` }} />
             </span>
@@ -459,10 +479,17 @@ function DeskFooter({ state, t }: { state: HostState; t: TrajectoryInfo }) {
           </span>
         )}
         <span className="model">
-          {(t.model ?? state.model).split("/").pop()} · effort {t.effort ?? "default"}
+          <span className="label">Model</span>
+          {(t.model ?? state.model).split("/").pop()}
+          <span className="effort"> · effort {t.effort ?? "default"}</span>
         </span>
         {t.cwd !== state.cwd && <Path value={t.cwd} />}
-        {focus && <span className="focus">focus {focus.title}</span>}
+        {focus && (
+          <button className="link focus" title={focus.title} onClick={() => go(paths.task(focus.id))}>
+            <span className="label">Task</span>
+            {focus.title}
+          </button>
+        )}
       </span>
       <button
         className="btn small stop"
@@ -516,7 +543,9 @@ function Lane({
           <span className="name">{t.name}</span>
           {pinned && <PinGlyph on />}
         </span>
-        <span className={`word ${activityClass(t, doing)}`}>{doing.word}</span>
+        <span className={`word ${activityClass(t, doing)}`} title={doing.words}>
+          {doing.word}
+        </span>
         <span className="line">
           {t.purpose && <span className="purpose">{t.purpose}</span>}
           <LaneLast t={t} ask={ask} doing={doing} />
@@ -604,7 +633,7 @@ function Lanes({
 // What changed since the human last looked, each clause naming what it counts.
 function Since({ state, needs, changed, now }: { state: HostState; needs: Need[]; changed: Set<string>; now: number }) {
   const agents = primaryAgents(state).filter((t) => changed.has(t.name));
-  const finished = agents.filter((t) => activity(state, t, now).word === "settled");
+  const finished = agents.filter((t) => ["finished", "settled"].includes(activity(state, t, now).word));
   const interrupted = agents.filter((t) => activity(state, t, now).word === "interrupted");
   const failed = agents.filter((t) => activity(state, t, now).failed);
   const asking = needs.filter((need) => need.who && changed.has(need.who));
@@ -626,10 +655,10 @@ function Since({ state, needs, changed, now }: { state: HostState; needs: Need[]
       items: finished.map((t) => ({ key: t.name, name: t.name, open: () => go(paths.trajectory(t.name)) })),
     },
   ].filter((clause) => clause.items.length);
-  // Keep one stable strip on the desktop. Counts are never truncated by long agent names.
+  if (!clauses.length) return null;
   return (
     <p className="since fact-line">
-      {clauses.length > 0 && <span className="label">Since you looked</span>}
+      <span className="label">Since you looked</span>
       {clauses.map((clause) => (
         <span key={clause.verb} className={`clause ${clause.verb.replace(/ /g, "-")}`}>
           <span>
@@ -727,7 +756,12 @@ function Bench({
       <div className="bench-line" ref={line}>
         {list(false)}
       </div>
-      <button className="bench-more" popoverTarget="bench-all" hidden={over === 0}>
+      <button
+        className="bench-more"
+        popoverTarget="bench-all"
+        aria-label={`Show bench, ${over} more agents`}
+        hidden={over === 0}
+      >
         +{over}
       </button>
       <div popover="auto" id="bench-all" className="bench-all" onToggle={(event) => setOpen(event.newState === "open")}>
@@ -992,7 +1026,16 @@ export function Floor({
         {drawn.length > 0 && density === "rows" && (
           <Lanes state={state} drawn={drawn} now={now} fresh={fresh} needs={needs} quiet={tiers!.quiet} pins={pins} />
         )}
-        {ready && !drawn.length && <p className="floor-empty">No agents on the floor</p>}
+        {ready && !drawn.length && (
+          <div className="floor-empty">
+            <p>No agents on the floor</p>
+            {!lead && (
+              <button className="btn primary" onClick={startAgent}>
+                Start an agent
+              </button>
+            )}
+          </div>
+        )}
       </div>
       {density === "desks" && bench.length > 0 && (
         <Bench state={state} agents={bench} grouped={!lead} away={new Set(drawn.map((t) => t.name))} />

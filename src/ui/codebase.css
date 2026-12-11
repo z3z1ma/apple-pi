@@ -10,7 +10,7 @@
 .codebase-bar {
   flex: none;
   display: flex;
-  gap: var(--s3);
+  gap: var(--s1) var(--s3);
   align-items: center;
   padding: var(--s2) var(--s3);
   min-height: 40px;
@@ -37,8 +37,9 @@
   fill: none;
   stroke: currentcolor;
 }
-.codebase-find {
+.codebase-toolbar-find .codebase-find {
   display: flex;
+  height: 28px;
   align-items: center;
   gap: var(--s2);
 }
@@ -62,8 +63,14 @@
 .codebase-toolbar-side {
   margin-inline-start: auto;
 }
-.codebase-toolbar-side > .link {
-  padding: var(--s1) var(--s2);
+.codebase-toolbar-side > .link,
+.codebase-buffer-actions > .link {
+  padding: var(--s1);
+  min-height: 28px;
+}
+.codebase-toolbar-side > .link:hover,
+.codebase-buffer-actions > .link:hover {
+  background: var(--bg-3);
 }
 .codebase-split {
   flex: 1;
@@ -105,8 +112,8 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: var(--s5);
+  height: var(--s5);
   padding: 0;
   border: 0;
   background: transparent;
@@ -131,6 +138,8 @@
   border-bottom: 1px solid var(--line);
   background: var(--bg-2);
   overflow-x: auto;
+  scrollbar-width: thin;
+  overscroll-behavior-inline: contain;
 }
 .codebase-tab {
   flex: none;
@@ -139,10 +148,18 @@
   min-width: 0;
   border-right: 1px solid var(--line);
   border-top: 2px solid transparent;
+  color: var(--fg-2);
+  font: var(--mono)/1.4 var(--f-mono);
+}
+.codebase-tab:not([data-active]):hover {
+  background: var(--bg-3);
+  color: var(--fg);
 }
 .codebase-tab[data-active] {
   background: var(--bg);
   border-top-color: var(--ink);
+  color: var(--fg);
+  font-weight: 500;
 }
 .codebase-tab[data-preview] > [role="tab"] {
   font-style: italic;
@@ -157,7 +174,7 @@
   align-items: center;
   gap: var(--s2);
   height: 100%;
-  max-width: 210px;
+  max-width: min(32ch, 75cqw);
   min-width: 0;
   text-align: left;
 }
@@ -165,34 +182,44 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.codebase-tab-close {
+.codebase-tab .codebase-tab-close {
   align-self: center;
+  min-width: var(--s5);
+  min-height: var(--s5);
   color: var(--fg-3);
   font: var(--mono-l)/1 var(--f-mono);
 }
 .codebase-tab:not(:hover, :focus-within, [data-active]) .codebase-tab-close {
   opacity: 0;
 }
-.codebase-tab-close:hover {
+.codebase-tab .codebase-tab-close:hover {
   color: var(--fg);
-  background: var(--bg-3);
+  background: var(--line);
+}
+.codebase-tab button:active,
+.codebase-files-toggle:active,
+.codebase-tree-refresh:active,
+.codebase-file-more:active {
+  background: var(--line-2);
 }
 .codebase-dirty,
 .codebase-conflict-dot,
 .codebase-updated-dot {
   display: inline-block;
-  width: 6px;
-  height: 6px;
+  width: var(--s2);
+  height: var(--s2);
   flex: none;
-  background: var(--fg);
-  border-radius: 50%;
+}
+.codebase-dirty {
+  background: var(--hatch);
+  border-bottom: 1px solid var(--fg-2);
 }
 .codebase-conflict-dot {
   background: var(--attn-mark);
 }
 .codebase-updated-dot {
-  background: transparent;
-  border: 1px solid var(--fg-2);
+  height: 2px;
+  background: var(--fg-2);
 }
 .codebase-buffer {
   flex: 1;
@@ -207,8 +234,9 @@
   padding: var(--s2) var(--s3);
   border-bottom: 1px solid var(--line);
 }
-.codebase-buffer-path {
+.codebase-buffer-path.fact-line {
   display: flex;
+  flex-wrap: nowrap;
   align-items: baseline;
   gap: var(--s1);
   min-width: 92px;
@@ -221,9 +249,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.codebase-buffer-path > span:empty {
+  display: none;
+}
 .codebase-buffer-path b {
   flex-shrink: 0;
-  max-width: 70%;
+  max-width: calc(100% - var(--s1));
   font-weight: 600;
   color: var(--fg);
 }
@@ -248,6 +279,8 @@
 }
 .codebase-buffer-actions {
   display: flex;
+  min-width: 0;
+  margin-inline-start: auto;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s2);
@@ -263,8 +296,17 @@
   border-bottom: 1px solid var(--line);
 }
 .codebase-conflict > span {
-  flex: 1;
-  color: var(--attn);
+  flex: 1 1 16ch;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}
+.codebase-conflict > span::before {
+  content: "";
+  display: inline-block;
+  width: var(--s2);
+  height: var(--s2);
+  margin-inline-end: var(--s2);
+  background: var(--attn-mark);
 }
 .codebase-error > span {
   flex: 1;
@@ -287,6 +329,7 @@
 }
 .codebase-update > span {
   flex: 1;
+  font: var(--mono-s)/1.4 var(--f-mono);
   color: var(--fg-2);
 }
 .codebase-review-caption {
@@ -294,15 +337,17 @@
 }
 .codebase-attach-receipt:not(:empty) {
   flex: none;
+  overflow-wrap: anywhere;
   padding: var(--s1) var(--s3);
   color: var(--fg-2);
-  font-size: var(--sans-s);
+  font: var(--mono-s)/1.4 var(--f-mono);
   border-top: 1px solid var(--line);
 }
-.codebase-buffer-foot {
+.codebase-buffer-foot.fact-line {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  font-size: var(--mono-s);
+  background: var(--bg-2);
   flex: none;
   padding: var(--s1) var(--s3);
   border-top: 1px solid var(--line);
@@ -349,12 +394,12 @@
 
 /* These controls care about the width of the editor, not the workbench. */
 @container (width < 24rem) {
-  .codebase-buffer-path {
+  .codebase-buffer-path.fact-line {
     flex-basis: 100%;
     min-width: 0;
   }
   .codebase-buffer-actions {
-    margin-inline-start: auto;
+    gap: var(--s1);
   }
 }
 
@@ -362,6 +407,7 @@
   .codebase-tab:not(:hover, :focus-within, [data-active]) .codebase-tab-close {
     opacity: 1;
   }
+  .codebase-tab .codebase-tab-close,
   .codebase-file-more,
   .codebase-tree-refresh {
     width: 44px;

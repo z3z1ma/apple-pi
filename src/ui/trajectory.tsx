@@ -1950,11 +1950,12 @@ function ItemMargin({ props, ancestral }: { props: ItemProps; ancestral: boolean
   const first = item.entries[0];
   return (
     <div className="mg">
+      {turn !== null && <span className="turn-no">turn {turn}</span>}
       <b>#{first.seq}</b>
       <When at={first.entry.timestamp} />
-      {turn !== null && <span className="turn-no">turn {turn}</span>}
       {kindOf(item, records)
         .split(" · ")
+        .filter((part) => !props.concise || !["you", "prose", "message"].includes(part))
         .map((part) => (
           <span key={part}>{part}</span>
         ))}
@@ -2557,7 +2558,6 @@ function ActiveFacts({
 }) {
   return (
     <>
-      <b className="state-fact">{activity(state, info, Date.now()).word}</b>
       {info.pending > 0 && <span>{info.pending} queued</span>}
       <span>
         <ModelForm name={name} info={info} fallback={state.model}>
@@ -2714,7 +2714,10 @@ function RecordHeaderActions({
           data-tip={state ? stops(state, name) : undefined}
           onClick={() => api.stopTrajectory(name)}
         >
-          Stop <Kbd of={KEYS.anywhere.stop} />
+          <span>
+            Stop <span className="stop-name">{name}</span>
+          </span>{" "}
+          <Kbd of={KEYS.anywhere.stop} />
         </button>
       )}
       {state && info && <ManageAgent state={state} info={info} needs={needs} />}
@@ -2723,6 +2726,10 @@ function RecordHeaderActions({
       </button>
     </div>
   );
+}
+function recordStatus(state: HostState | undefined, info: TrajectoryInfo | undefined, connected: boolean) {
+  if (connected && state && info) return activity(state, info, Date.now());
+  return { word: connected ? "retired" : "last known", ring: null, needs: false, failed: false };
 }
 function RecordHeader({
   state,
@@ -2739,15 +2746,20 @@ function RecordHeader({
   entryCount: number;
   needs: Need[];
 }) {
-  const active = state && info;
+  const connected = useContext(Live);
+  const status = recordStatus(state, info, connected);
   const hasFacts = info ?? retired;
   const facts = useId();
   return (
     <header className="viewhead record-head">
-      {state && <Mark state={state} name={name} id={retired?.id} size="lg" />}
+      {state && <Mark state={state} name={name} id={retired?.id} size="lg" ring={status.ring} needs={status.needs} />}
       <div className="titles">
         <h1 title={name}>{name}</h1>
-        {hasFacts && <span className="head-state">{active ? activity(state, info, Date.now()).word : "retired"}</span>}
+        {hasFacts && (
+          <span className="head-state" data-failed={status.failed}>
+            {status.word}
+          </span>
+        )}
       </div>
       {hasFacts && <RecordHeaderActions state={state} info={info} name={name} needs={needs} facts={facts} />}
       {hasFacts && (
@@ -3775,7 +3787,7 @@ export function TrajectoryView({
             name={name}
             state={state}
             info={info}
-            empty={entries.length === 0 && !partial}
+            empty={info?.last_seq === null && !partial}
             anchors={anchors}
             onWrite={onWrite}
           />

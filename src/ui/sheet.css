@@ -18,7 +18,7 @@ dialog.sheet {
   align-items: center;
   gap: var(--s1) var(--s2);
   padding: var(--s2) var(--s3) var(--s2) var(--sheet-inset);
-  background: var(--bg);
+  background: var(--bg-2);
   border-bottom: 1px solid var(--line);
 }
 .sheet-h .label {
@@ -227,6 +227,9 @@ dialog.sheet {
   .sheet-h {
     flex-wrap: wrap;
   }
+  .sheet-h .kbd {
+    display: none;
+  }
   .sheet-h .btn {
     min-height: var(--s6);
   }
@@ -237,4 +240,23 @@ dialog.sheet {
 }
 dialog.sheet:focus-visible {
   outline: none;
+}
+
+/* Leave enough room for the question above a landscape keyboard. */
+@media (max-height: 480px) {
+  dialog.sheet {
+    margin-top: var(--s2);
+    max-height: calc(var(--app-height, 100dvh) - var(--s4));
+  }
+  .sheet .item {
+    padding-block: var(--s3);
+    gap: var(--s3);
+  }
+}
+@media (pointer: coarse) {
+  .sheet-h .btn,
+  .sheet .act .btn,
+  .sheet .option {
+    min-height: 44px;
+  }
 }

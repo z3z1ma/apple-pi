@@ -42,10 +42,7 @@
 .git-author-choice select {
   min-width: 0;
   width: 100%;
-  color: var(--fg);
-  background: var(--bg);
-  padding: var(--s2);
-  border: 1px solid var(--line-2);
+  height: var(--s6);
 }
 .git-author-evidence {
   min-width: 0;
@@ -55,6 +52,9 @@
 }
 .git-author-evidence > summary {
   cursor: pointer;
+}
+.git-author-evidence > summary:hover {
+  color: var(--fg);
 }
 .git-author-evidence pre {
   padding: var(--s2);
@@ -89,6 +89,7 @@
 }
 .git-author-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s2);
 }

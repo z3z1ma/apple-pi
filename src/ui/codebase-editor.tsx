@@ -63,16 +63,16 @@ const baseOptions = {
     [data-selection-action-popover] {
       display: var(--codebase-selection-action-display, flex) !important;
       padding: 0;
-      --diffs-widget-shadow: none;
+      --diffs-widget-shadow: var(--shadow);
       --diffs-widget-border: var(--line);
       --diffs-widget-bg: var(--bg-float);
-      border-radius: var(--s1);
+      border-radius: 0;
     }
     .codebase-selection-action {
       display: inline-flex;
       align-items: center;
       gap: var(--s1);
-      min-height: 24px;
+      min-height: var(--s6);
       font: 500 var(--sans-s)/1 var(--f-sans);
       color: var(--fg-2);
       background: transparent;
@@ -80,6 +80,10 @@ const baseOptions = {
       border-radius: inherit;
       padding: 0 var(--s2);
       cursor: pointer;
+    }
+    .codebase-selection-action:focus-visible {
+      outline: 2px solid var(--ink);
+      outline-offset: -2px;
     }
     .codebase-selection-action:hover,
     .codebase-selection-action:focus-visible {

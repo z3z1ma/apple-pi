@@ -425,12 +425,19 @@ export function HostBar({
       )}
       {state && (
         <>
-          <button className="cell do-anything" onClick={onPalette} aria-label="Go to or do anything">
+          <button
+            className="cell do-anything"
+            aria-haspopup="dialog"
+            onClick={onPalette}
+            aria-label="Go to or do anything"
+          >
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <circle cx="7" cy="7" r="4.5" />
               <path d="M10.5 10.5 14 14" />
             </svg>
-            <span className="hint">Search</span>
+            <span className="hint">
+              Search<span> or run a command</span>
+            </span>
             <Kbd of={KEYS.anywhere.palette} />
           </button>
           <button
@@ -451,7 +458,7 @@ export function HostBar({
           </span>
           <span className="group acts">
             <CheckpointDialog lost={lost} stateDir={state.host.state_dir} />
-            <button className="btn theme" aria-label="Light or dark" onClick={toggleTheme}>
+            <button className="btn theme" title="Switch theme" aria-label="Light or dark" onClick={toggleTheme}>
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <circle cx="8" cy="8" r="5.5" />
                 <path d="M8 2.5v11a5.5 5.5 0 0 0 0-11z" fill="currentColor" />

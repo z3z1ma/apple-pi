@@ -36,10 +36,10 @@
   --trees-icon-nudge-override: 0px;
   --trees-indent-guide-bg-override: var(--line-2);
   --trees-git-added-color-override: var(--ok);
-  --trees-git-modified-color-override: var(--attn);
+  --trees-git-modified-color-override: var(--fg);
   --trees-git-untracked-color-override: var(--fg-2);
   --trees-git-deleted-color-override: var(--fail);
-  --trees-git-renamed-color-override: var(--attn);
+  --trees-git-renamed-color-override: var(--fg);
 }
 .codebase-tree-notice {
   display: flex;
@@ -51,7 +51,7 @@
   color: var(--fg-3);
   border-top: 1px solid var(--line);
   overflow-wrap: anywhere;
-  font-size: var(--sans-s);
+  font: var(--mono-s)/1.4 var(--f-mono);
 }
 .codebase-tree-notice[role="alert"] {
   color: var(--fail);
