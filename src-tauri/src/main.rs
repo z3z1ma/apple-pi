@@ -184,6 +184,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .title("Apple Pi")
         .inner_size(1280.0, 840.0)
         .incognito(true)
+        .initialization_script(include_str!("web-links.js"))
         .on_navigation(move |url| may_navigate(url, allowed.get()))
         .on_new_window(move |url, _| {
             if may_open_external(&url, external.get()) {

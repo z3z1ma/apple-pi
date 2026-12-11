@@ -1,0 +1,15 @@
+// WKWebView sends target=_blank anchor navigations through the workspace-only
+// navigation policy first. A user-initiated window.open goes directly to the
+// shell's new-window handler, which validates the URL and denies the popup.
+(() => {
+  if (window !== window.top || location.protocol !== "http:") return;
+  function follow(event) {
+    if (!event.isTrusted || event.defaultPrevented || event.button !== (event.type === "click" ? 0 : 1)) return;
+    const link = event.target.closest?.('a[target="_blank"][href]');
+    if (!link || !["http:", "https:"].includes(link.protocol) || link.origin === location.origin) return;
+    event.preventDefault();
+    window.open(link.href, "_blank", "noopener,noreferrer");
+  }
+  document.addEventListener("click", follow, true);
+  document.addEventListener("auxclick", follow, true);
+})();

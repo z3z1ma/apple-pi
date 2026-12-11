@@ -48,7 +48,7 @@ import { RegisterFilter } from "./register-filter.tsx";
 import { agentStyle, HumanMark, Mark, viewTitle } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
 import { Copy, When } from "./shell.tsx";
-import { externalLabel, RefChip, Words } from "./words.tsx";
+import { RefChip, Words } from "./words.tsx";
 import { SentAttachments } from "./record-attachments.tsx";
 import { useFileMenu } from "./file-menu.tsx";
 import "./tasks.css";
@@ -792,13 +792,7 @@ function LinkEnd({ value, state }: { value: string; state?: HostState | undefine
         {taskTitle(state, Number(key)) ?? value}
       </button>
     );
-  if (/^https?:\/\//i.test(value))
-    return (
-      <a className="ref external-ref" href={value} title={value} target="_blank" rel="noopener noreferrer">
-        {externalLabel(value)}
-      </a>
-    );
-  if (/^(entry|file|message|observation):/.test(value)) return <RefChip value={value} />;
+  if (/^(?:https?:\/\/|(?:entry|file|message|observation):)/i.test(value)) return <RefChip value={value} />;
   return <span className="end">{value}</span>;
 }
 

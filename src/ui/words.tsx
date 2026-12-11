@@ -134,7 +134,7 @@ function revisionLabel(revision: string | null) {
 }
 
 // The short face keeps the domain and destination; the original URL remains the href and title.
-export function externalLabel(value: string) {
+function externalLabel(value: string) {
   try {
     const url = new URL(value);
     return `${url.host}${url.pathname === "/" ? "" : compact(url.pathname, 48)}${compact(url.search, 32)}${compact(url.hash, 24)}`;
@@ -259,7 +259,31 @@ export function RefName({ value }: { value: string }) {
   );
 }
 
+// Keep the real destination on the anchor. In particular, let the browser or
+// webview offer its native link menu instead of the enclosing entry/agent menu.
+function WebLink({ href, children }: { href: string; children?: ReactNode }) {
+  return (
+    <a
+      className={children == null ? "ref external-ref" : undefined}
+      href={href}
+      title={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onPointerDown={(event) => event.stopPropagation()}
+      onContextMenu={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      {children ?? externalLabel(href)}
+    </a>
+  );
+}
+
 export function RefChip({ value }: { value: string }) {
+  return /^https?:\/\//i.test(value) ? <WebLink href={value} /> : <WorkspaceChip value={value} />;
+}
+
+function WorkspaceChip({ value }: { value: string }) {
   const { open } = useContext(Workspace);
   const said = useContext(Saying);
   const parsed = parse(value);
@@ -366,12 +390,7 @@ function rehypeTypingCaret() {
 const components: Components = {
   a: ({ href = "", children }) => {
     if (isRef(href)) return <RefChip value={href} />;
-    if (/^https?:\/\//i.test(href))
-      return (
-        <a href={href} title={href} target="_blank" rel="noopener noreferrer">
-          {children}
-        </a>
-      );
+    if (/^https?:\/\//i.test(href)) return <WebLink href={href}>{children}</WebLink>;
     return (
       <span>
         {children} <span className="md-addr">{href}</span>
