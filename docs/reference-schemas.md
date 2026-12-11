@@ -30,6 +30,7 @@ HTTP discovery lists built-in operations regardless of whether the caller can ex
 | `consult` | Yes | Yes | Model or HTTP |
 | `consultation_get` | Yes | Yes | Model or HTTP |
 | `consultation_cancel` | Yes | Yes | Model or HTTP |
+| `ephemeral_get` | Yes | Yes | Model or HTTP |
 | `attentiveness` | Yes | Yes | Model or HTTP |
 | `task_control` | Yes | Yes | Model or HTTP |
 | `checkpoint` | Yes | Yes | Model only |
@@ -42,6 +43,8 @@ HTTP discovery lists built-in operations regardless of whether the caller can ex
 | `introspect` | Yes | Yes | Model or HTTP |
 | `verify` | Yes | Yes | Model or HTTP |
 | `consultation_decide` | No | Yes | Human HTTP only |
+| `ephemeral_ask` | No | Yes | Human HTTP only |
+| `ephemeral_cancel` | No | Yes | Human HTTP only |
 | `elicitation_answer` | No | Yes | Human HTTP only |
 | `deadline` | No | Yes | HTTP (human or scoped trajectory) |
 | `budget` | No | Yes | Human HTTP only |
@@ -125,7 +128,7 @@ Aliases are not independently advertised. The browser HTTP column denotes dispat
 
 ## Record schema compatibility
 
-Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`, `694417728`, `-590142963`, `-282950918`, `364188529`, `1862499682`. Unknown IDs are refused; native Pi sessions use a different record format.
+Current browser record schema ID: `-1728100590`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`, `694417728`, `-590142963`, `-282950918`, `364188529`, `1862499682`, `833866407`. Unknown IDs are refused; native Pi sessions use a different record format.
 
 ## Browser parameter declarations
 
@@ -1692,6 +1695,23 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
   "properties": {
     "id": {
       "type": "integer"
+    }
+  }
+}
+```
+
+### Browser ephemeral_get
+
+```json schema
+{
+  "type": "object",
+  "required": [
+    "id"
+  ],
+  "properties": {
+    "id": {
+      "type": "integer",
+      "minimum": 1
     }
   }
 }
@@ -3348,6 +3368,62 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
       "type": "integer"
     },
     "decision": {}
+  }
+}
+```
+
+### Browser ephemeral_ask
+
+```json schema
+{
+  "type": "object",
+  "required": [
+    "sourceId",
+    "question"
+  ],
+  "properties": {
+    "sourceId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "entry": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "question": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20000
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      },
+      "maxItems": 32
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### Browser ephemeral_cancel
+
+```json schema
+{
+  "type": "object",
+  "required": [
+    "id"
+  ],
+  "properties": {
+    "id": {
+      "type": "integer",
+      "minimum": 1
+    }
   }
 }
 ```

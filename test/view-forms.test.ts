@@ -333,3 +333,137 @@ test("a grid takes unequal columns and spans, and a narrow frame gives it one co
       .locator(".instrument .canvas .view-error", { hasText: "span names e, which is not a child of this Grid" })
       .waitFor();
   }));
+
+test("a tree keeps selection and expansion in view state, with accessible keyboard navigation in a vertical split", () =>
+  workspace(async (page, dir) => {
+    const path = join(dir, "instruments", "tree.json");
+    writeFileSync(
+      path,
+      JSON.stringify({
+        state: { selected: "a", expanded: ["src"] },
+        root: "split",
+        elements: {
+          split: {
+            type: "Split",
+            props: {
+              sizes: [1, 2],
+              direction: "vertical",
+              minSizes: [120, 170],
+              labels: ["Files", "Detail"],
+              fill: true,
+            },
+            children: ["tree", "detail"],
+          },
+          tree: {
+            type: "TreeList",
+            props: {
+              label: "Changed files",
+              items: [
+                {
+                  id: "src",
+                  label: "src",
+                  children: [
+                    { id: "a", label: "a.ts", marker: "M" },
+                    { id: "sub", label: "sub", children: [{ id: "b", label: "b.ts" }] },
+                  ],
+                },
+                { id: "readme", label: "README.md" },
+              ],
+              selected: { $bindState: "/selected" },
+              expanded: { $bindState: "/expanded" },
+            },
+          },
+          detail: { type: "Heading", props: { text: { $state: "/selected" }, level: 2 } },
+        },
+      }),
+    );
+    await page.locator(".instruments button", { hasText: "tree" }).click();
+    const split = page.locator(".instrument .canvas .view-split");
+    const tree = split.getByRole("tree", { name: "Changed files" });
+    const handle = split.getByRole("separator", { name: "Resize Files" });
+    await handle.waitFor();
+    assert.equal(await handle.getAttribute("aria-orientation"), "horizontal");
+    const upper = split.locator(".split-pane").first();
+    const height = async () => (await upper.boundingBox())!.height;
+    const before = await height();
+    await handle.focus();
+    await page.keyboard.press("ArrowDown");
+    assert.ok(Math.abs((await height()) - before - 16) <= 2, "down grows the top pane");
+    await page.keyboard.press("Home");
+    assert.ok(Math.abs((await height()) - 120) <= 1, "Home reaches the minimum");
+    await page.keyboard.press("End");
+    assert.ok(Math.abs((await split.locator(".split-pane").last().boundingBox())!.height - 170) <= 1);
+
+    const row = (name: string) => tree.getByRole("treeitem", { name, exact: true });
+    const heading = (name: string) => split.getByRole("heading", { name, exact: true });
+    await heading("a").waitFor();
+    assert.equal(await tree.getByRole("treeitem").count(), 4);
+    assert.equal(await row("sub").getAttribute("aria-expanded"), "false");
+    assert.equal(await row("sub").getAttribute("aria-level"), "2");
+    await tree.focus();
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await tree.getAttribute("aria-activedescendant"), await row("sub").getAttribute("id"));
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await row("sub").getAttribute("aria-expanded"), "true");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await heading("b").waitFor();
+    assert.equal(await row("b.ts").getAttribute("aria-selected"), "true");
+    assert.equal(await row("b.ts").getAttribute("aria-level"), "3");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await row("sub").getAttribute("aria-expanded"), "false");
+    assert.equal(await row("b.ts").count(), 0);
+    await heading("b").waitFor(); // Folding need not change the selected detail.
+    await row("src").locator(".tree-chevron").click();
+    assert.equal(await row("sub").count(), 0);
+    await row("README.md").click();
+    await heading("readme").waitFor();
+    assert.equal(await row("README.md").getAttribute("aria-selected"), "true");
+  }));
+
+test("three split panes resize adjacent tracks independently and report actual constrained sizes", () =>
+  workspace(async (page, dir) => {
+    const path = join(dir, "instruments", "trio.json");
+    writeFileSync(
+      path,
+      JSON.stringify({
+        root: "split",
+        elements: {
+          split: {
+            type: "Split",
+            props: {
+              sizes: [1, 10, 1],
+              minSizes: [100, 180, 100],
+              labels: ["First", "Middle", "Last"],
+              stackBelow: 0,
+              collapsible: true,
+            },
+            children: ["a", "b", "c"],
+          },
+          ...Object.fromEntries(
+            ["a", "b", "c"].map((key) => [key, { type: "Heading", props: { text: key, level: 2 } }]),
+          ),
+        },
+      }),
+    );
+    await page.locator(".instruments button", { hasText: "trio" }).click();
+    const split = page.locator(".instrument .canvas .view-split");
+    const handle = split.getByRole("separator", { name: "Resize First" });
+    await handle.waitFor();
+    const pane = (i: number) => split.locator(".split-pane").nth(i);
+    const width = async (i: number) => (await pane(i).boundingBox())!.width;
+    const third = await width(2);
+    assert.ok(Math.abs((await width(0)) - 100) <= 1);
+    await handle.focus();
+    await page.keyboard.press("End");
+    assert.ok(Math.abs((await width(1)) - 180) <= 1);
+    assert.ok(Math.abs((await width(2)) - third) <= 1, "the other pane has not moved");
+    assert.equal(await handle.getAttribute("aria-valuenow"), await handle.getAttribute("aria-valuemax"));
+    const first = await width(0);
+    await split.getByRole("button", { name: "Fold First" }).click();
+    await pane(0).waitFor({ state: "hidden" });
+    await split.getByRole("button", { name: "Show First" }).click();
+    await pane(0).waitFor();
+    assert.ok(Math.abs((await width(0)) - first) <= 1, "unfold restores the resized track");
+  }));

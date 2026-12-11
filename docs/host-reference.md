@@ -22,7 +22,7 @@ curl -sS --fail-with-body \
 | Model only | `bash`, `monitor`, `terminal`, `checkpoint`, `select`, `yield`, `exit` |
 | Model and HTTP | All other advertised built-in model tools, subject to caller checks |
 | HTTP only | `stop`, `retire`, `deadline` |
-| HTTP, human only | `budget`, `elicitation_answer`, `consultation_decide` |
+| HTTP, human only | `budget`, `elicitation_answer`, `consultation_decide`, `ephemeral_ask`, `ephemeral_cancel` |
 
 Discovery is not permission. The model-only operations `checkpoint`, `select`, `yield` and `exit` are listed by HTTP discovery but are refused when called from a script. `task_join`, `task_leave` and `elicit` require a trajectory caller; a human calling `runs` must specify a trajectory. Held agent callers are refused before invocation. `stop` and `retire` are restricted to descendants for agent callers, and `deadline` can target any task, the calling trajectory or its descendants.
 
@@ -37,6 +37,10 @@ Discovery is not permission. The model-only operations `checkpoint`, `select`, `
 ## Structured questions and deliberation
 
 Use [elicitation and consultation](elicitation.md) for typed human answers, independent task-participant recommendations and recorded disagreement. These are host records, not agent-authored view state. Human authority is separate from model advice.
+
+## Ephemeral questions
+
+The human can call `ephemeral_ask({sourceId, entry?, question, refs?})` to ask one independent question about a committed trajectory cut. `sourceId` is the immutable trajectory ID (not its name); `entry` is an exact committed entry ID, or omit it for the latest committed entry. A branch starts with a bounded text projection of that cut and the source's current model selection. It has SDK read, grep, find, ls and general-purpose bash in the source's current working directory, plus read-only SQL, exact retained entry and prior ephemeral answer lookup. It is instructed to make no edits or change the workspace and cannot call host lifecycle, messaging or mutation operations. The shell is not a sandbox: it runs under the host user, without source bearer identity, and a file read observes the current filesystem, not a historical checkout. It creates no trajectory and changes no source stack. Exploration is bounded to 12 model turns, 24 tool calls, five minutes total and 60 seconds per shell call; calls, bounded results, state and cumulative model cost are recorded on the branch. References are retained pointers; relevant quoted evidence must be supplied in the question. The operation returns `id`, `ref` and `branch`; the result can be read with `ephemeral_get({id})` by the human or a trajectory. The human can cancel a running question using `ephemeral_cancel({id})`. Results remain addressable as `ephemeral:<id>` after completion or source retirement; interrupted questions are not automatically retried. Any subsequent question is a new branch, with prior evidence supplied explicitly. The browser history lists the latest 50 matching records by source ID and/or exact evidence reference; older results remain obtainable by ID. Usage cost is retained on the branch itself, not attributed to a source agent or task.
 
 ## Message attachments
 

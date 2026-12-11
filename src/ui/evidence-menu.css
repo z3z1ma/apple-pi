@@ -1,0 +1,16 @@
+.evidence-menu {
+  width: max-content;
+  min-width: min(16rem, calc(100vw - 8px));
+  max-width: min(22rem, calc(100vw - 8px));
+}
+.evidence-menu-label {
+  color: var(--fg-3);
+  padding: var(--s2);
+  font: 500 var(--sans-s)/1.35 var(--f-sans);
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.evidence-menu button:focus-visible {
+  background: var(--bg-3);
+  outline-offset: -2px;
+}

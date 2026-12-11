@@ -12,11 +12,12 @@ import { AnnotationButton } from "./annotations.tsx";
 import { When } from "./shell.tsx";
 import { useRoute } from "./route.ts";
 import { ViewContext, Workspace, useTheme, reads, type ViewHost } from "./views/host.tsx";
-import { CapturedDiff } from "./views/review-diff.tsx";
+import { CapturedDiff, type AuthorLineSelection } from "./views/review-diff.tsx";
+import { GitAuthorPanel } from "./git-author.tsx";
 import { draftOf, useReview } from "./views/review-lines.tsx";
 import "./workspace-changes.css";
 
-type Reading<T> = { value: T } | { error: string } | null;
+export type Reading<T> = { value: T } | { error: string } | null;
 const statusLabel: Record<string, string> = {
   A: "Added",
   M: "Modified",
@@ -26,47 +27,82 @@ const statusLabel: Record<string, string> = {
   "?": "Untracked",
 };
 
-function ChangeReview({ dir, task }: { dir: string; task: number | null }) {
+export function ChangeReview({
+  dir,
+  task,
+  compact = false,
+  currentPatch,
+}: {
+  dir: string;
+  task: number | null;
+  compact?: boolean;
+  currentPatch?: WorkspacePatch | undefined;
+}) {
   const { draft, open } = useContext(Workspace);
-  const { drafts, remove } = useReview(dir);
-  const mine = drafts;
+  const { drafts: mine, remove, set } = useReview(dir);
+  const [expanded, setExpanded] = useState(false);
   if (!mine.length) return null;
   const first = mine[0]!;
   const revision = first.ref.match(/@(sha256:[a-f0-9]{64})#/)?.[1] ?? "";
+  const title = `Your change review · ${mine.length} ${mine.length === 1 ? "comment" : "comments"}`;
+  const list = (
+    <ol className="rv-list">
+      {mine.map((comment) => (
+        <li key={comment.id}>
+          <button
+            className="rv-jump"
+            onClick={() => {
+              if (currentPatch && comment.source === currentPatch.path)
+                set((review) => ({ ...review, focus: { id: comment.id, at: Date.now() } }));
+              else open(comment.ref);
+            }}
+          >
+            <span className="rv-at">{comment.label}</span>
+            <span className="rv-text">{comment.text}</span>
+          </button>
+          <button
+            className="rv-remove"
+            aria-label={`Remove comment on ${comment.label}`}
+            onClick={() => remove(comment.id)}
+          >
+            ×
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+  const send = (
+    <button
+      className="btn primary"
+      onClick={() => draft({ task, path: first.source, revision, refs: mine.map((c) => c.ref), text: draftOf(mine) })}
+    >
+      Draft change review
+    </button>
+  );
   return (
-    <section className="rv-strip" aria-label="Workspace change review">
-      <span className="label">
-        Your change review · {mine.length} {mine.length === 1 ? "comment" : "comments"}
-      </span>
-      <ol className="rv-list">
-        {mine.map((comment) => (
-          <li key={comment.id}>
-            <button className="rv-jump" onClick={() => open(comment.ref)}>
-              <span className="rv-at">{comment.label}</span>
-              <span className="rv-text">{comment.text}</span>
+    <section className="rv-strip" data-review-compact={compact || undefined} aria-label="Workspace change review">
+      {compact ? (
+        <>
+          <div className="git-review-toolbar">
+            <button className="link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              {expanded ? "▾" : "▸"} {title}
             </button>
-            <button
-              className="rv-remove"
-              aria-label={`Remove comment on ${comment.label}`}
-              onClick={() => remove(comment.id)}
-            >
-              ×
-            </button>
-          </li>
-        ))}
-      </ol>
-      <button
-        className="btn primary"
-        onClick={() => draft({ task, path: first.source, revision, refs: mine.map((c) => c.ref), text: draftOf(mine) })}
-      >
-        Draft change review
-      </button>
+            {send}
+          </div>
+          {expanded && list}
+        </>
+      ) : (
+        <>
+          <span className="label">{title}</span>
+          {list}
+          {send}
+        </>
+      )}
     </section>
   );
 }
 
-function PatchReading({ reading }: { reading: Reading<WorkspacePatch> }) {
-  const { pick, open } = useContext(Workspace);
+export function PatchReading({ reading, compact = false }: { reading: Reading<WorkspacePatch>; compact?: boolean }) {
   if (!reading) return <p role="status">Capturing patch…</p>;
   if ("error" in reading)
     return (
@@ -74,44 +110,65 @@ function PatchReading({ reading }: { reading: Reading<WorkspacePatch> }) {
         {reading.error}
       </p>
     );
-  const patch = reading.value;
+  return <PatchView patch={reading.value} compact={compact} key={reading.value.revision} />;
+}
+
+function PatchView({ patch, compact }: { patch: WorkspacePatch; compact: boolean }) {
+  const { pick, open } = useContext(Workspace);
+  const [authorTarget, setAuthorTarget] = useState<AuthorLineSelection | "history" | null | undefined>();
   const ref = `file:${patch.path}@${patch.revision}`;
   return (
-    <section className="workspace-patch" aria-label="Captured Git patch">
-      <p className="fact-line">
-        Captured snapshot · <When at={patch.readAt} />
-      </p>
-      <div className="workspace-change-actions">
-        <button className="btn small" onClick={() => pick(ref)}>
-          Attach patch
-        </button>
-        <AnnotationButton reference={ref} label={`${patch.file} · ${changeSourceLabel[patch.source]}`} />
-        <button className="link" onClick={() => open(ref)}>
-          Open exact patch
-        </button>
-      </div>
+    <section className="workspace-patch" data-fill={compact || undefined} aria-label="Captured Git patch">
+      <GitAuthorPanel
+        patch={patch}
+        target={authorTarget}
+        onClose={() => setAuthorTarget(undefined)}
+        onAsk={() => setAuthorTarget("history")}
+        onNew={() => setAuthorTarget(null)}
+      />
       <CapturedDiff
+        onAskAuthor={(selection) => setAuthorTarget(selection ?? null)}
         path={patch.path}
         file={patch.file}
         text={patch.text}
         revision={patch.revision}
         source={patch.source}
+        compact={compact}
+        evidence={
+          <details className="d-evidence">
+            <summary title={`${patch.revision} · Captured ${patch.readAt}`}>Patch evidence</summary>
+            <div className="d-evidence-actions">
+              <span className="fact-line workspace-captured" title={patch.revision}>
+                Captured snapshot · <When at={patch.readAt} />
+              </span>
+              <button className="btn small" onClick={() => pick(ref)}>
+                Attach patch
+              </button>
+              <AnnotationButton
+                reference={ref}
+                label={`${patch.file} · ${changeSourceLabel[patch.source]}`}
+                buttonText="Comment on patch"
+              />
+              <button className="btn small" onClick={() => open(ref)}>
+                Open exact patch
+              </button>
+              <span className="fact-line">Unchanged gaps are not read from the live filesystem.</span>
+            </div>
+          </details>
+        }
       />
-      <p className="fact-line">
-        Select a diff line number to attach or comment; shift-click to extend. Unchanged gaps are not read from the live
-        filesystem.
-      </p>
     </section>
   );
 }
 
 // The snapshot and the path list are independent reads. Selecting a file captures a fresh, exact patch, not an assumed
 // revision of the earlier list. Refresh is explicit, and superseded async results cannot replace a newer selection.
-function useChangeReadings() {
-  const [source, setSource] = useState<ChangeSource>("unstaged");
+export function useChangeReadings() {
+  const [{ source, requested }, setComparison] = useState<{ source: ChangeSource; requested?: RevisionPair }>({
+    source: "unstaged",
+  });
   const [refresh, setRefresh] = useState(0);
   const [filter, setFilter] = useState("");
-  const [requested, setRequested] = useState<RevisionPair>();
   const [listing, setListing] = useState<Reading<WorkspaceChangesList>>(null);
   const [file, setFile] = useState<string | null>(null);
   const [patch, setPatch] = useState<Reading<WorkspacePatch>>(null);
@@ -157,12 +214,24 @@ function useChangeReadings() {
   }, [file, source, listing]);
   return {
     source,
+    requested,
     filter,
     setFilter,
     selectSource: (next: ChangeSource) => {
+      if (next === source && !requested) return;
       reset();
-      setRequested(undefined);
-      setSource(next);
+      setComparison({ source: next });
+    },
+    selectWorktree: (next: Exclude<ChangeSource, "revisions">, path: string) => {
+      if (next !== source) {
+        setListing(null);
+        setFilter("");
+        setComparison({ source: next });
+      }
+      if (next !== source || path !== file) {
+        setPatch(null);
+        setFile(path);
+      }
     },
     refresh: () => {
       setListing(null);
@@ -171,12 +240,16 @@ function useChangeReadings() {
     },
     compare: (pair: RevisionPair) => {
       reset();
-      setRequested(pair);
+      setComparison({ source: "revisions", requested: pair });
     },
     waitingForRevisions: source === "revisions" && !requested,
     listing,
     file,
     patch,
+    clearFile: () => {
+      setFile(null);
+      setPatch(null);
+    },
     select: (path: string) => {
       if (file !== path) {
         setPatch(null);
@@ -186,7 +259,7 @@ function useChangeReadings() {
   };
 }
 
-function RevisionControls({ compare }: { compare: (pair: RevisionPair) => void }) {
+export function RevisionControls({ compare }: { compare: (pair: RevisionPair) => void }) {
   const [base, setBase] = useState("HEAD~1");
   const [target, setTarget] = useState("HEAD");
   return (
@@ -212,11 +285,11 @@ function RevisionControls({ compare }: { compare: (pair: RevisionPair) => void }
   );
 }
 
-function ResolvedRevisions({ pair }: { pair: RevisionPair }) {
+export function ResolvedRevisions({ pair }: { pair: RevisionPair }) {
   return (
     <div className="workspace-resolved fact-line">
       <span>
-        From commit: <code>{pair.base}</code>
+        From commit: <code>{pair.base === "empty-tree" ? "Empty tree" : pair.base}</code>
       </span>
       <span>
         To commit: <code>{pair.target}</code>
@@ -225,7 +298,7 @@ function ResolvedRevisions({ pair }: { pair: RevisionPair }) {
   );
 }
 
-function FileRow({
+export function FileRow({
   item,
   selected,
   select,
@@ -384,13 +457,14 @@ function ChangeList({
   );
 }
 
-function useChangeContext(task: number | null): ViewHost {
+export function useChangeContext(task: number | null): ViewHost {
   const workspace = useContext(Workspace);
   const theme = useTheme();
   const dir = workspace.state?.tasks.find((t) => t.id === task)?.dir ?? workspace.state?.cwd ?? "workspace-changes";
   return {
     dir,
     reviewScope: `workspace-changes:${task ?? "current"}:${dir}`,
+    reviewReferences: "/workspace-diffs/",
     theme,
     attach: workspace.pick,
     draft: () => {},

@@ -17,6 +17,7 @@ const TOOLS = [
   "elicit",
   "elicitation_cancel",
   "elicitation_get",
+  "ephemeral_get",
   "exit",
   "fork",
   "introspect",

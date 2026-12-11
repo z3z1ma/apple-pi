@@ -7,7 +7,6 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
-  type PointerEvent,
   type ReactNode,
 } from "react";
 import type { UIElement } from "@json-render/core";
@@ -16,6 +15,7 @@ import { createPortal } from "react-dom";
 import type { layout as schemas } from "../../instruments/components/layout.ts";
 import { Kbd as Keys } from "../keys.tsx";
 import { Words } from "../words.tsx";
+import { SplitPanes } from "../split-panes.tsx";
 import "./layout.css";
 import type { Renderers, ViewProps } from "./registry.tsx";
 
@@ -129,81 +129,10 @@ export const layout: Renderers<typeof schemas> = {
   },
   Split: ({ props, bindings, children }) => {
     const [sizes, setSizes] = useHeld(props.sizes, bindings?.sizes);
-    const [folded, setFolded] = useState(false);
-    const row = useRef<HTMLDivElement>(null);
-    const panes = Children.toArray(children);
-    const weights = panes.map((_, i) => sizes[i] ?? 100 / panes.length);
-    const template = weights
-      .flatMap((w, i) => [...(i ? [i === 1 && folded ? "var(--s5)" : "1px"] : []), `minmax(160px, ${w}fr)`])
-      .slice(folded ? 1 : 0)
-      .join(" ");
-    const share = (i: number) => Math.round((100 * weights[i]!) / (weights[i]! + weights[i + 1]!));
-    const resize = (i: number, by: number) => {
-      const panes = row.current!.children;
-      const a = panes[2 * i]!.getBoundingClientRect().width;
-      const b = panes[2 * i + 2]!.getBoundingClientRect().width;
-      const left = Math.min(Math.max(a + by, 160), a + b - 160);
-      const pair = weights[i]! + weights[i + 1]!;
-      setSizes(
-        weights.map((w, j) =>
-          j === i ? (pair * left) / (a + b) : j === i + 1 ? (pair * (a + b - left)) / (a + b) : w,
-        ),
-      );
-    };
-    const drag = (i: number) => (start: PointerEvent<HTMLDivElement>) => {
-      const handle = start.currentTarget;
-      handle.setPointerCapture(start.pointerId);
-      let x = start.clientX;
-      handle.onpointermove = (move) => {
-        resize(i, move.clientX - x);
-        x = move.clientX;
-      };
-      handle.onpointerup = () => (handle.onpointermove = handle.onpointerup = null);
-    };
-    const step = (i: number) => (e: KeyboardEvent) => {
-      const by = { ArrowLeft: -16, ArrowRight: 16 }[e.key];
-      if (!by) return;
-      e.preventDefault();
-      resize(i, e.shiftKey ? by * 4 : by);
-    };
     return (
-      <div className={filled("view-split", props.fill)} data-panes={panes.length} data-folded={folded || undefined}>
-        <div className="split-row" ref={row} style={{ "--split": template } as CSSProperties}>
-          {panes.flatMap((pane, i) => [
-            ...(i
-              ? [
-                  <div key={`h${i}`} className="split-gutter">
-                    {!(i === 1 && folded) && (
-                      <div
-                        className="split-handle"
-                        role="separator"
-                        aria-orientation="vertical"
-                        aria-label="Resize panes"
-                        aria-valuenow={share(i - 1)}
-                        tabIndex={0}
-                        onPointerDown={drag(i - 1)}
-                        onKeyDown={step(i - 1)}
-                      />
-                    )}
-                    {i === 1 && props.collapsible && (
-                      <button
-                        className="split-fold"
-                        aria-expanded={!folded}
-                        aria-label={folded ? "Show the first pane" : "Fold the first pane"}
-                        onClick={() => setFolded(!folded)}
-                      >
-                        {folded ? "›" : "‹"}
-                      </button>
-                    )}
-                  </div>,
-                ]
-              : []),
-            <div key={i} className="split-pane">
-              {pane}
-            </div>,
-          ])}
-        </div>
-      </div>
+      <SplitPanes {...props} sizes={sizes} onSizesChange={setSizes} className="view-split">
+        {children}
+      </SplitPanes>
     );
   },
   Tabs: ({ props, bindings, children }) => {

@@ -28,11 +28,11 @@ import { agentFileDrop } from "./rail-drop.ts";
 import { Path, viewName } from "./instruments.tsx";
 import { Kbd, KEYS, KeyHint, typing } from "./keys.tsx";
 import { Strip, useLayout } from "./layout.tsx";
-import { GitGlyph, HumanMark, Mark, PinGlyph, SideViewsGlyph } from "./marks.tsx";
+import { GitGlyph, HumanMark, Mark, PinGlyph } from "./marks.tsx";
 import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
-import { go, openSide, paths, recentlyClosedTabs, reopenSide, sideTabs, type Place } from "./route.ts";
+import { go, openSide, paths, type Place } from "./route.ts";
 import { hangUpTerminal, openTerminal, terminalFacts } from "./terminal.tsx";
 import { useGrowing } from "./windowing.ts";
 import "./rail.css";
@@ -874,26 +874,10 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
         </svg>
         Observations
       </button>
-      <button className="row go" onClick={() => openSide("changes:")}>
+      <button className="row go" aria-current={place.view === "changes"} onClick={() => go(paths.changes)}>
         <GitGlyph />
         Git changes
       </button>
-      <div className="side-nav-row">
-        <button className="row go" onClick={() => openSide("browse:")}>
-          <SideViewsGlyph />
-          Side views
-        </button>
-        {recentlyClosedTabs().some((tab) => !sideTabs().includes(tab)) && (
-          <button
-            className="side-nav-control"
-            aria-label="Reopen closed side view"
-            title="Reopen closed side view"
-            onClick={reopenSide}
-          >
-            ↶
-          </button>
-        )}
-      </div>
       <div className="agent-places">
         <PlacesNav />
       </div>

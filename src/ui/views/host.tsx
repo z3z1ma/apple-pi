@@ -75,6 +75,7 @@ export const reads = {
   commands: api.commands,
   timeline: api.timeline,
   taskMessages: api.taskMessages,
+  mentions: api.mentions,
   openChoices: api.openChoices,
   instruments: api.instruments,
   sql: api.introspect,
@@ -91,6 +92,8 @@ export type Emitting = { current: { element: UIElement; event?: unknown } | null
 export type ViewHost = {
   dir: string;
   reviewScope?: string;
+  // Shared evidence can be cited in a message to any agent, not just on the current task.
+  reviewReferences?: string;
   theme: "light" | "dark";
   attach: (ref: string) => void;
   draft: (text: string, refs?: string[]) => void;

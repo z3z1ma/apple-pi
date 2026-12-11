@@ -14,6 +14,7 @@ export type WorkspaceChangesList = {
   source: ChangeSource;
   revisions?: RevisionPair;
   files: WorkspaceChange[];
+  mutationState: GitMutationState | null;
   truncated: boolean;
   readAt: string;
 };
@@ -27,3 +28,58 @@ export type WorkspacePatch = {
   text: string;
   readAt: string;
 };
+
+// An explicit empty base is valid only for a true root commit. Unlike a missing form value,
+// this marker survives list/capture round trips without needing to write an empty tree object.
+export const emptyTreeBase = "empty-tree";
+
+export type GitCommit = {
+  id: string;
+  parents: string[];
+  subject: string;
+  author: string;
+  date: string; // ISO author date
+  body?: string;
+};
+export type GitRef = {
+  name: string;
+  shortName: string;
+  kind: "local" | "remote" | "tag";
+  commit: string;
+  symbolicTarget?: string;
+};
+export type WorkspaceHistory = {
+  root: string;
+  head: string | null;
+  currentBranch: string | null;
+  scope?: string; // resolved tip when the history is scoped to a ref/commit
+  commits: GitCommit[];
+  refs: GitRef[];
+  workingTree: Record<"staged" | "unstaged" | "untracked", number | null>;
+  mutationState: GitMutationState | null;
+  truncated: boolean;
+  refsTruncated: boolean;
+  shallow: boolean;
+  readAt: string;
+};
+
+// An optimistic guard on the repository, checked-out ref and semantic index contents. It does
+// not freeze live worktree bytes or prevent a separate Git process from starting afterwards.
+export type GitMutationState = {
+  root: string;
+  head: string | null;
+  currentBranch: string | null;
+  index: string;
+};
+export type GitMutationRequest = { expected: GitMutationState } & (
+  | { action: "stage"; source: "unstaged" | "untracked"; path: string }
+  | { action: "stage-paths"; files: { path: string; source: "unstaged" | "untracked" }[] }
+  | { action: "unstage"; path: string }
+  | { action: "unstage-paths"; paths: string[] }
+  | { action: "commit"; message: string; body?: string }
+  | { action: "create-branch"; name: string; startCommit: string }
+  | { action: "switch-branch"; name: string; commit: string }
+  | { action: "rename-branch"; name: string; newName: string; commit: string }
+  | { action: "delete-branch"; name: string; commit: string }
+);
+export type GitMutationResult = { mutationState: GitMutationState | null };

@@ -1,5 +1,6 @@
 import { decisionHistoryStore, installDecisionHistory } from "./decision-history.ts";
 import { consultationSchema, consultationStore } from "./consultation-store.ts";
+import { ephemeralSchema, ephemeralStore } from "./ephemeral-store.ts";
 import { elicitationSchema, elicitationStore } from "./elicitation-store.ts";
 import { usageHistory } from "./usage-history.ts";
 import type { UsageGroup, UsagePeriod } from "./core/usage-history.ts";
@@ -597,7 +598,7 @@ CREATE TABLE IF NOT EXISTS terminal_events (
   note TEXT,
   created_at TEXT NOT NULL
 );
-${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}
+${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}${ephemeralSchema}
 -- Clear quiescence synchronously with activity, including ancestors, even if a scheduler
 -- check sees only the state before and after a short run or membership change.
 ${quiescenceResetTrigger("quiescence_member_join", "AFTER INSERT ON participation WHEN NEW.left_at IS NULL", "SELECT NEW.task_id")}
@@ -777,6 +778,7 @@ const beforeAttentiveness = -590142963;
 const beforeBlockedStatus = -282950918;
 const beforeClosureRelease = 364188529;
 const beforeElicitations = 1862499682;
+const beforeEphemeralBranches = 833866407;
 // Used by startup migration and the generated operator reference.
 export const recordSchemaVersions = {
   current: schemaId,
@@ -794,6 +796,7 @@ export const recordSchemaVersions = {
     beforeBlockedStatus,
     beforeClosureRelease,
     beforeElicitations,
+    beforeEphemeralBranches,
   ],
 };
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
@@ -867,7 +870,7 @@ function migrateBlockedStatus(db: DatabaseSync) {
   }
 }
 
-// The decision substrate is additive; existing wait projections need their new event types.
+// The decision and ephemeral question substrates are additive; older wait projections need their new event types.
 function migrateElicitations(db: DatabaseSync) {
   db.exec("BEGIN IMMEDIATE;");
   try {
@@ -925,7 +928,7 @@ function openDatabase(path: string) {
   try {
     const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
     const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
-    if (version === beforeElicitations) migrateElicitations(db);
+    if ([beforeElicitations, beforeEphemeralBranches].includes(version)) migrateElicitations(db);
     else if (!empty) migrateDatabase(db, version);
     if (!empty && db.prepare("PRAGMA user_version").get()!.user_version !== schemaId) {
       throw new Refusal(
@@ -1385,6 +1388,7 @@ export function openStore(path: string) {
     taskExecution: taskExecutionStore(db),
     elicitations,
     consultations: consultationStore(db),
+    ephemeral: ephemeralStore(db),
     decisions: decisionHistoryStore(db),
 
     transaction,

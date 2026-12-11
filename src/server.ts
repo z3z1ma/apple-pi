@@ -34,7 +34,9 @@ import { isImageMimeType, MAX_ATTACHMENT_BYTES } from "./core/attachments.ts";
 import { readJson, send, refuse } from "./server-http.ts";
 import { mentionEntries } from "./mention-entries.ts";
 import { getPrompt, listPrompts } from "./prompt-library.ts";
-import { captureWorkspacePatch, changeSource, listWorkspaceChanges } from "./workspace-changes.ts";
+import { captureWorkspacePatch, changeSource, listWorkspaceChanges, workspaceHistory } from "./workspace-changes.ts";
+import { mutateWorkspaceGit } from "./workspace-git-mutations.ts";
+import { workspaceAttribution } from "./workspace-attribution.ts";
 const requestAcceptsJson = (request: IncomingMessage) => request.headers.accept?.includes("application/json") ?? false;
 
 const sendJson = (response: ServerResponse, status: number, value: unknown) =>
@@ -55,6 +57,11 @@ interface Call {
   body: any;
   // The calling trajectory's name, or null for the human.
   caller: string | null;
+}
+
+function checkEphemeralControl(caller: string | null, name: string) {
+  if (caller !== null && ["ephemeral_ask", "ephemeral_cancel"].includes(name))
+    refuse(403, "Only the human can start or cancel an ephemeral question.");
 }
 
 function decisionInteger(name: string, value: string, minimum: number) {
@@ -110,6 +117,31 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
 
   const routes: [string, RegExp, (call: Call) => unknown][] = [
     ["GET", /^\/api\/state$/, () => host.state()],
+    [
+      "GET",
+      /^\/api\/ephemeral$/,
+      ({ caller, url }) => {
+        if (caller !== null) refuse(403, "Only the human can list ephemeral questions.");
+        const sourceId = url.searchParams.get("sourceId");
+        const ref = url.searchParams.get("ref");
+        if (!sourceId && !ref) refuse(400, "Specify sourceId or ref.");
+        return host.store.ephemeral.list(sourceId || null, ref || null);
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/ephemeral\/(\d+)$/,
+      ({ caller, params: [id] }) => {
+        if (caller !== null) refuse(403, "Only the human can read ephemeral questions here.");
+        const n = decisionInteger("ephemeral branch ID", id!, 1);
+        try {
+          return host.store.ephemeral.get(n);
+        } catch (error) {
+          if (error instanceof Error && error.message === `No ephemeral branch ${n}.`) refuse(404, error.message);
+          throw error;
+        }
+      },
+    ],
     ["GET", /^\/api\/decisions$/, ({ url }) => host.store.decisions.page(decisionHistoryFilter(url.searchParams))],
     [
       "GET",
@@ -129,6 +161,14 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ["GET", /^\/api\/models$/, () => host.models],
     [
       "GET",
+      /^\/api\/workspace\/history$/,
+      ({ caller, url }) => {
+        if (caller !== null) refuse(403, "Only the human can inspect workspace Git history.");
+        return workspaceHistory(host.cwd, url.searchParams.get("ref") ?? undefined);
+      },
+    ],
+    [
+      "GET",
       /^\/api\/workspace\/changes$/,
       ({ caller, url }) => {
         if (caller !== null) refuse(403, "Only the human can inspect workspace Git changes.");
@@ -136,6 +176,22 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
           base: url.searchParams.get("base") ?? "",
           target: url.searchParams.get("target") ?? "",
         });
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/workspace\/git\/mutate$/,
+      ({ caller, body }) => {
+        if (caller !== null) refuse(403, "Only the human can mutate workspace Git.");
+        return mutateWorkspaceGit(host.cwd, body);
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/workspace\/changes\/attribution$/,
+      ({ caller, url }) => {
+        if (caller !== null) refuse(403, "Only the human can inspect workspace Git attribution.");
+        return workspaceAttribution(host, url.searchParams);
       },
     ],
     [
@@ -415,6 +471,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       async ({ params: [requestedName], body, caller, request, response, url }) => {
         // Aliases use the same proposal restrictions as their canonical operation.
         const name = canonicalOperationName(requestedName!);
+        checkEphemeralControl(caller, name);
         // A client that goes away ends its call's work, such as a query still running.
         const gone = new AbortController();
         response.on("close", () => gone.abort());
@@ -582,7 +639,11 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         method === "POST"
           ? await readJson(
               request,
-              path === "/api/attachments" ? Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4096 : undefined,
+              path === "/api/attachments"
+                ? Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4096
+                : path === "/api/workspace/git/mutate"
+                  ? 128 * 1024
+                  : undefined,
             )
           : undefined;
       const value = await handle({

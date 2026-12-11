@@ -69,9 +69,13 @@
   border-bottom: 0;
 }
 .workspace-patch {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  gap: var(--s2);
+  min-height: 0;
+}
+.workspace-patch[data-fill] {
+  flex: 1;
 }
 .workspace-revisions,
 .workspace-resolved {

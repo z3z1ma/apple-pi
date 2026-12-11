@@ -1,0 +1,96 @@
+.ephemeral-result {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--s3);
+  min-width: 0;
+  padding: var(--s3);
+  overflow-wrap: anywhere;
+}
+.ephemeral-answer-head,
+.ephemeral-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  min-width: 0;
+}
+.ephemeral-answer-head {
+  width: 100%;
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.ephemeral-tag {
+  padding: 2px var(--s1);
+  border: 1px solid var(--line-2);
+  color: var(--fg-2);
+  font-size: var(--sans-s);
+}
+.ephemeral-close {
+  align-self: end;
+}
+.ephemeral-question {
+  width: 100%;
+  color: var(--fg-2);
+  min-width: 0;
+  font-size: var(--sans-s);
+}
+.ephemeral-question summary {
+  cursor: pointer;
+}
+.ephemeral-question pre {
+  max-height: 15rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  padding: var(--s2);
+  background: var(--bg-2);
+  margin-block: var(--s2);
+  font: var(--mono-s)/1.4 var(--f-mono);
+}
+.ephemeral-answer-words {
+  width: 100%;
+  min-width: 0;
+}
+.ephemeral-followup {
+  display: grid;
+  gap: var(--s2);
+  width: 100%;
+}
+.ephemeral-followup label {
+  display: grid;
+  gap: var(--s1);
+}
+.ephemeral-followup textarea,
+.git-author-panel textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  padding: var(--s2);
+}
+
+.ephemeral-exploration {
+  width: 100%;
+  min-width: 0;
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+}
+.ephemeral-exploration summary {
+  cursor: pointer;
+}
+.ephemeral-exploration ol {
+  padding-inline-start: var(--s4);
+}
+.ephemeral-exploration li {
+  margin-block: var(--s2);
+}
+.ephemeral-exploration pre {
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  padding: var(--s2);
+  background: var(--bg-2);
+  font: var(--mono-s)/1.4 var(--f-mono);
+}

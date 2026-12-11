@@ -1355,6 +1355,15 @@
   background: var(--bg);
   font: 400 var(--sans)/1.5 var(--f-sans);
 }
+.side-thread-quote {
+  margin: 0;
+  padding: var(--s2);
+  border-left: 2px solid var(--line-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 10em;
+  overflow: auto;
+}
 @container (max-width: 40rem) {
   .entry-form {
     width: min(400px, calc(100vw - var(--s5)));

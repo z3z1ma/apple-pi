@@ -1,0 +1,402 @@
+import { useContext, useEffect, useState } from "react";
+import type { EphemeralBranch } from "../core/ephemeral.ts";
+import type {
+  WorkspaceAttribution as Attribution,
+  AttributionCandidate as Candidate,
+} from "../core/workspace-attribution.ts";
+import { changeSourceLabel, type WorkspacePatch } from "../core/workspace-changes.ts";
+import { askEphemeral, ephemeralForRef, workspaceAttribution, type HostState } from "./api.ts";
+import { EphemeralResult, errorText } from "./ephemeral.tsx";
+import { Workspace } from "./views/host.tsx";
+import type { AuthorLineSelection } from "./views/review-diff.tsx";
+import "./git-author.css";
+
+const patchRef = (patch: WorkspacePatch) => `file:${patch.path}@${patch.revision}`;
+const targetLabel = (selection?: AuthorLineSelection) =>
+  selection
+    ? `${selection.side} ${selection.from === selection.to ? `line ${selection.from}` : `lines ${selection.from}–${selection.to}`}`
+    : "file patch";
+
+function useAttribution(patch: WorkspacePatch, selection?: AuthorLineSelection) {
+  const [reading, setReading] = useState<{ value: Attribution } | { error: string }>();
+  useEffect(() => {
+    const abort = new AbortController();
+    void workspaceAttribution(patch.revision, selection, abort.signal)
+      .then((attribution) => {
+        if (abort.signal.aborted) return;
+        setReading({ value: attribution });
+      })
+      .catch((error: unknown) => {
+        if (!abort.signal.aborted) setReading({ error: errorText(error) });
+      });
+    return () => abort.abort();
+  }, [patch.revision, selection]);
+  return reading;
+}
+
+function boundedExcerpt(text: string, size: number) {
+  return text.length <= size
+    ? text
+    : `${text.slice(0, size)}\n[Excerpt ends here; review the full attached patch reference.]`;
+}
+
+function authorQuestion(patch: WorkspacePatch, question: string, selection?: AuthorLineSelection) {
+  const excerpt = selection ? selection.quote.join("\n") : patch.text;
+  return [
+    `Question from the human: ${question.trim()}`,
+    `You are being asked as a possible contributor, not as a verified author. Explain what you know from your own context and the captured evidence. Be explicit if you cannot establish authorship or recall why these changes were made. Explore and validate as needed, but make no edits and do not contact the original agent.`,
+    `Git file: ${patch.file}\nComparison: ${changeSourceLabel[patch.source]}\nScope: ${targetLabel(selection)}\nCaptured evidence: ${selection?.ref ?? patchRef(patch)}`,
+    `Captured ${selection ? "lines" : "patch"}:\n${boundedExcerpt(excerpt, 12000)}`,
+  ].join("\n\n");
+}
+
+function AttributionFacts({ attribution, selected }: { attribution: Attribution; selected?: Candidate | undefined }) {
+  const { open } = useContext(Workspace);
+  return (
+    <details className="git-author-evidence">
+      <summary>
+        {attribution.candidates.length
+          ? `${attribution.candidates.length} possible ${attribution.candidates.length === 1 ? "agent" : "agents"} · evidence and limitations`
+          : "No agent authorship match · evidence and limitations"}
+      </summary>
+      {attribution.recommended && <p className="fact-line">{attribution.recommended.reason}</p>}
+      {attribution.gitAuthors.length > 0 && (
+        <div className="git-author-git-facts">
+          <p className="fact-line">
+            Git {attribution.scope === "lines" ? "line" : "file"} authors (commit metadata, not agent identity)
+          </p>
+          <ul>
+            {attribution.gitAuthors.map((author, i) => (
+              <li key={`${author.commit}-${i}`}>
+                {author.name} · <code title={author.commit}>{author.commit.slice(0, 8)}</code>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {selected && (
+        <ul className="git-author-reasons">
+          {selected.evidence.map((item, i) => (
+            <li key={`${item.ref}-${i}`}>
+              <span>{item.reason}</span>
+              {item.ref && (item.ref.startsWith("entry:") || item.ref.startsWith("file:")) ? (
+                <button className="link" onClick={() => open(item.ref)}>
+                  Evidence
+                </button>
+              ) : (
+                <small>{item.ref}</small>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {attribution.limitations.map((text, i) => (
+        <p className="fact-line" key={i}>
+          {text}
+        </p>
+      ))}
+      {attribution.truncated && <p className="fact-line">Evidence search was bounded; candidates may be incomplete.</p>}
+    </details>
+  );
+}
+
+function AgentChoice({
+  agentId,
+  choose,
+  state,
+  busy,
+}: {
+  agentId: string;
+  choose: (id: string) => void;
+  state?: HostState | undefined;
+  busy: boolean;
+}) {
+  const agents = [...(state?.trajectories ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <label className="git-author-choice">
+      Choose an agent
+      <select value={agentId} onChange={(event) => choose(event.target.value)} disabled={busy}>
+        <option value="">Choose an agent…</option>
+        {agents.map((agent) => (
+          <option key={agent.id} value={agent.id}>
+            {agent.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function AttributionStatus({
+  reading,
+  agentId,
+  choose,
+  state,
+  busy,
+}: {
+  reading: { value: Attribution } | { error: string } | undefined;
+  agentId: string;
+  choose: (id: string) => void;
+  state?: HostState | undefined;
+  busy: boolean;
+}) {
+  if (!reading)
+    return (
+      <p className="fact-line" role="status">
+        Finding the right agent…
+      </p>
+    );
+  const fallback = <AgentChoice agentId={agentId} choose={choose} state={state} busy={busy} />;
+  if ("error" in reading)
+    return (
+      <>
+        <p className="view-error" role="alert">
+          Could not resolve a recipient: {reading.error}
+        </p>
+        {fallback}
+      </>
+    );
+  const { recommended } = reading.value;
+  const selected = reading.value.candidates.find((c) => c.agentId === recommended?.agentId);
+  return (
+    <>
+      {recommended ? (
+        <p className="fact-line git-author-route">
+          <strong>Asking {recommended.agentName}</strong> ·{" "}
+          {recommended.kind === "fallback" ? "Contextual fallback" : "Best match"}
+        </p>
+      ) : (
+        fallback
+      )}
+      <AttributionFacts attribution={reading.value} selected={selected} />
+    </>
+  );
+}
+
+function AuthorTarget({ patch, selection }: { patch: WorkspacePatch; selection?: AuthorLineSelection | undefined }) {
+  return (
+    <>
+      <p className="git-author-target">
+        <strong>{patch.file}</strong> · {targetLabel(selection)}
+      </p>
+      {selection && (
+        <details className="git-author-evidence">
+          <summary>Selected code</summary>
+          <pre>{boundedExcerpt(selection.quote.join("\n"), 4000)}</pre>
+        </details>
+      )}
+    </>
+  );
+}
+
+function AuthorForm({
+  patch,
+  selection,
+  onAnswered,
+  state,
+}: {
+  patch: WorkspacePatch;
+  selection?: AuthorLineSelection | undefined;
+  onAnswered: (branch: EphemeralBranch) => void;
+  state?: HostState | undefined;
+}) {
+  const reading = useAttribution(patch, selection);
+  const [manual, setManual] = useState("");
+  const [question, setQuestion] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const attribution = reading && "value" in reading ? reading.value : undefined;
+  const recommended = attribution?.recommended;
+  const agentId = recommended?.agentId ?? manual;
+  const submit = async () => {
+    if (!agentId || !question.trim() || busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = await askEphemeral({
+        sourceId: agentId,
+        ...(recommended?.entry ? { entry: recommended.entry } : {}),
+        question: authorQuestion(patch, question, selection),
+        refs: [...new Set([patchRef(patch), selection?.ref ?? patchRef(patch)])],
+      });
+      setQuestion("");
+      onAnswered(result.branch);
+    } catch (error) {
+      setError(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      className="git-author-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      <AuthorTarget patch={patch} selection={selection} />
+      <AttributionStatus reading={reading} agentId={manual} choose={setManual} state={state} busy={busy} />
+      <label className="git-author-choice">
+        Question
+        <textarea
+          rows={3}
+          value={question}
+          maxLength={4000}
+          onChange={(event) => setQuestion(event.target.value)}
+          disabled={busy}
+          placeholder="Why did we make this change?"
+        />
+      </label>
+      <div className="ephemeral-actions">
+        <button className="btn small primary" disabled={!question.trim() || !agentId || busy}>
+          {busy ? "Starting…" : "Ask"}
+        </button>
+        <span className="fact-line">A side question from the agent’s context. No edits requested.</span>
+      </div>
+      {error && (
+        <p className="view-error" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+function usePatchQuestions(ref: string) {
+  const [branches, setBranches] = useState<EphemeralBranch[]>([]);
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    const abort = new AbortController();
+    void ephemeralForRef(ref, abort.signal)
+      .then((rows) => {
+        if (abort.signal.aborted) return;
+        setBranches((previous) =>
+          [...new Map([...rows, ...previous].map((branch) => [branch.id, branch])).values()].sort(
+            (a, b) => b.id - a.id,
+          ),
+        );
+      })
+      .catch((error: unknown) => {
+        if (!abort.signal.aborted) setError(errorText(error));
+      });
+    return () => abort.abort();
+  }, [ref]);
+  return {
+    branches,
+    error,
+    add: (branch: EphemeralBranch) => setBranches((old) => [branch, ...old.filter((item) => item.id !== branch.id)]),
+  };
+}
+
+/** Kept with the captured patch; closing or navigating does not cancel retained questions. */
+export function GitAuthorPanel({
+  patch,
+  target,
+  onClose,
+  onAsk,
+  onNew,
+}: {
+  patch: WorkspacePatch;
+  target: AuthorLineSelection | "history" | null | undefined;
+  onClose: () => void;
+  onAsk: () => void;
+  onNew: () => void;
+}) {
+  const { state } = useContext(Workspace);
+  const { branches, error, add } = usePatchQuestions(patchRef(patch));
+  const [answer, setAnswer] = useState<number>();
+  const [askedTarget, setAskedTarget] = useState<AuthorLineSelection | null | undefined>();
+  const activeAnswer = answer ?? branches[0]?.id;
+  if (target === undefined) return <QuestionHistoryLink count={branches.length} onAsk={onAsk} />;
+  const showingForm = target !== "history" && (target !== askedTarget || activeAnswer === undefined);
+  return (
+    <section className="git-author-panel" aria-label="Ask">
+      <header className="git-author-header">
+        <strong>Ask</strong>
+        <span className="fact-line">Ephemeral question</span>
+        <button type="button" className="btn small" onClick={onClose} aria-label="Close Ask panel">
+          ×
+        </button>
+      </header>
+      {error && (
+        <p className="view-error" role="alert">
+          Could not read earlier questions: {error}
+        </p>
+      )}
+      {showingForm ? (
+        <AuthorForm
+          key={target ? `${target.side}:${target.from}:${target.to}` : "file"}
+          patch={patch}
+          selection={target ?? undefined}
+          state={state}
+          onAnswered={(branch) => {
+            add(branch);
+            setAnswer(branch.id);
+            setAskedTarget(target);
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          className="btn small git-author-another"
+          onClick={() => {
+            setAskedTarget(undefined);
+            if (target === "history") onNew();
+          }}
+        >
+          Ask another question…
+        </button>
+      )}
+      <PatchAnswers branches={branches} activeAnswer={activeAnswer} setAnswer={setAnswer} />
+    </section>
+  );
+}
+
+function QuestionHistoryLink({ count, onAsk }: { count: number; onAsk: () => void }) {
+  return count ? (
+    <button type="button" className="git-author-history link" onClick={onAsk}>
+      Questions on this patch · {count}
+    </button>
+  ) : null;
+}
+
+function PatchAnswers({
+  branches,
+  activeAnswer,
+  setAnswer,
+}: {
+  branches: EphemeralBranch[];
+  activeAnswer: number | undefined;
+  setAnswer: (id: number) => void;
+}) {
+  const { state, open } = useContext(Workspace);
+  return (
+    <>
+      {branches.length > 0 && (
+        <div className="git-author-results">
+          {branches.length > 1 && (
+            <label className="git-author-choice">
+              Answer
+              <select value={activeAnswer} onChange={(event) => setAnswer(Number(event.target.value))}>
+                {branches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.sourceName} · question #{branch.id}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {activeAnswer && (
+            <>
+              <button type="button" className="link git-author-open" onClick={() => open(`ephemeral:${activeAnswer}`)}>
+                Open answer beside
+              </button>
+              <EphemeralResult id={activeAnswer} state={state} />
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}

@@ -1,6 +1,6 @@
 // A cited reference opened beside the work: a file with its cited lines marked, an image in a fixed frame, or an
 // entry or message drawn as the record draws it. Each can be attached to the human's next message.
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState, type MouseEvent } from "react";
 import { parseReference } from "../references.ts";
 import * as api from "./api.ts";
 import { type HostState, type MessageRecord, type StoredEntry, type TaskFile } from "./api.ts";
@@ -11,7 +11,17 @@ import { blocksText, Output } from "./trajectory.tsx";
 import type { DeliveryDetails } from "./api.ts";
 import { deliveredWords } from "./record-facts.ts";
 import { Pictures, SentAttachments } from "./record-attachments.tsx";
-import { AnnotationButton, AnnotatedImage } from "./annotations.tsx";
+import { AnnotationButton, AnnotatedImage, useAnnotation } from "./annotations.tsx";
+import {
+  copyEvidence,
+  elementOf,
+  isMenuKey,
+  menuPoint,
+  selectedLines,
+  selectionContainsPoint,
+  useEvidenceMenu,
+} from "./evidence-menu.tsx";
+import type { MenuPoint } from "./context-menu.ts";
 import "./evidence.css";
 
 export function PanelHead({ what, whose, onClose }: { what: string; whose?: string | undefined; onClose: () => void }) {
@@ -75,29 +85,107 @@ function FileHeading({
   );
 }
 
+function filePick(range: Range, line: number) {
+  return line >= range.from && line <= range.to ? range : { from: line, to: line };
+}
+
 function FileContents({
   path,
   file,
   range,
   choose,
+  setRange,
 }: {
   path: string;
   file: TaskFile | undefined;
   range: Range;
   choose: (n: number, extend: boolean) => void;
+  setRange: (range: Range) => void;
 }) {
+  const { pick } = useContext(Workspace);
+  const annotate = useAnnotation();
+  const view = useRef<HTMLDivElement>(null);
+  const menu = useEvidenceMenu();
+  useEffect(() => menu.close(), [path, file?.revision]);
+  const open = (source: HTMLElement, point: MenuPoint, chosen: Range, words?: string) => {
+    if (!file?.ok) return;
+    const reference = `file:${path}@${file.revision}#L${chosen.from}-L${chosen.to}`;
+    const label = `${path.split("/").pop()} · lines ${chosen.from}–${chosen.to}`;
+    const quote =
+      words ??
+      file.text
+        .split("\n")
+        .slice(chosen.from - 1, chosen.to)
+        .join("\n");
+    const actions = [
+      { label: "Attach", description: "Add the exact line reference to your draft", run: () => pick(reference) },
+      { label: "Copy text", description: "Copy the selected words", run: () => copyEvidence(quote) },
+      {
+        label: "Copy reference",
+        description: "Copy the revisioned line reference",
+        run: () => copyEvidence(reference),
+      },
+    ];
+    if (annotate)
+      actions.unshift({
+        label: "Comment",
+        description: "Write a comment on this evidence",
+        run: () => {
+          getSelection()?.removeAllRanges();
+          annotate({ reference, label, quote });
+        },
+      });
+    setRange(chosen);
+    menu.open(source, point, label, actions, words !== undefined);
+  };
+  const contextLine = (event: MouseEvent<HTMLDivElement>, line: number) => {
+    const point = { x: event.clientX, y: event.clientY };
+    let target = filePick(range, line);
+    let words: string | undefined;
+    if (selectionContainsPoint(point)) {
+      const picked = selectedLines((node) => {
+        const row = elementOf(node)?.closest<HTMLElement>(".line[data-line]");
+        return row && view.current?.contains(row) ? Number(row.dataset.line) : undefined;
+      });
+      if (!picked) return;
+      target = { from: Math.min(picked.anchor, picked.head), to: Math.max(picked.anchor, picked.head) };
+      words = getSelection()!.toString();
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    open(event.currentTarget, point, target, words);
+  };
   return (
-    <div className="file-view">
+    <div className="file-view" ref={view}>
       {file?.ok &&
         !isImage(path) &&
         file.text.split("\n").map((line, i) => (
-          <div key={i} className={i + 1 >= range.from && i + 1 <= range.to ? "line marked" : "line"}>
-            <button className="n" tabIndex={-1} onClick={(event) => choose(i + 1, event.shiftKey)}>
+          <div
+            key={i}
+            data-line={i + 1}
+            className={i + 1 >= range.from && i + 1 <= range.to ? "line marked" : "line"}
+            onPointerDown={(event) => {
+              if (event.button === 2) event.preventDefault();
+            }}
+            onContextMenu={(event) => contextLine(event, i + 1)}
+          >
+            <button
+              className="n"
+              tabIndex={-1}
+              aria-label={`Line ${i + 1}`}
+              onClick={(event) => choose(i + 1, event.shiftKey)}
+              onKeyDown={(event) => {
+                if (!isMenuKey(event)) return;
+                event.preventDefault();
+                open(event.currentTarget, menuPoint(event.currentTarget), filePick(range, i + 1));
+              }}
+            >
               {i + 1}
             </button>
             <pre>{line}</pre>
           </div>
         ))}
+      {menu.menu}
     </div>
   );
 }
@@ -239,7 +327,7 @@ function FileEvidence({ value, onClose }: { value: string; onClose: () => void }
       ) : (
         <>
           <FileHeading path={path} pinned={pinned} file={file} marked={marked} />
-          <FileContents path={path} file={file} range={range} choose={choose} />
+          <FileContents path={path} file={file} range={range} choose={choose} setRange={setRange} />
           {file?.ok && (
             <FileAttachment path={path} revision={file.revision} text={file.text} shown={shown} setRange={setRange} />
           )}

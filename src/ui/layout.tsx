@@ -6,9 +6,9 @@ import { openNeeds, type Need } from "./attention.ts";
 import { agentFileDrop } from "./rail-drop.ts";
 import { activity, Live, useNow } from "./facts.ts";
 import { KEYS, Kbd } from "./keys.tsx";
-import { GitGlyph, Mark, SideViewsGlyph } from "./marks.tsx";
+import { GitGlyph, Mark } from "./marks.tsx";
 import { decodePreference, layoutPreference } from "./preferences.ts";
-import { go, openSide, paths, type Place } from "./route.ts";
+import { go, paths, type Place } from "./route.ts";
 
 type Layout = ReturnType<typeof layoutPreference.parse>;
 
@@ -144,17 +144,10 @@ export function Strip({
         className="strip-destination"
         title="Git changes"
         aria-label="Git changes"
-        onClick={() => openSide("changes:")}
+        aria-current={place.view === "changes"}
+        onClick={() => go(paths.changes)}
       >
         <GitGlyph />
-      </button>
-      <button
-        className="strip-destination"
-        title="Side views"
-        aria-label="Side views"
-        onClick={() => openSide("browse:")}
-      >
-        <SideViewsGlyph />
       </button>
       {needs.length > 0 && (
         <button className="strip-needs" onClick={() => openNeeds()} aria-label={`${needs.length} waiting for you`}>

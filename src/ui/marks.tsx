@@ -143,14 +143,6 @@ export function GitGlyph() {
   );
 }
 
-export function SideViewsGlyph() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M2.5 2.5h11v11h-11zM9 2.5v11" />
-    </svg>
-  );
-}
-
 // A view's name: its file name without the suffix, in Title Case; for a view written in a message, its first heading or
 // question when its source is at hand, else its author when its reference names one.
 export const viewTitle = (path: string, source?: string | null) =>

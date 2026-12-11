@@ -140,7 +140,7 @@ function linkedRef(text: string) {
   const url = new URL(text);
   if (url.origin !== location.origin) return null;
   const panel = url.searchParams.get("panel") ?? "";
-  if (panel.startsWith("file:")) return panel;
+  if (/^(file|ephemeral):/.test(panel)) return panel;
   if (panel.startsWith("view:")) return `file:${panel.slice("view:".length)}`;
   const view = url.searchParams.get("instrument");
   if (view) return `file:${view}`;
@@ -160,7 +160,8 @@ const purposeOf = (t: TrajectoryInfo) => (t as TrajectoryInfo & { purpose?: stri
 
 const gets = (name: string) => `${name} gets it when it finishes this step`;
 
-const isReference = (value: string) => /^(entry|file|message|task|link|trajectory|agent|view):\S+$/.test(value);
+const isReference = (value: string) =>
+  /^(entry|file|message|task|link|trajectory|agent|view|ephemeral):\S+$/.test(value);
 
 // A parameter's value as printed: a reference by what it points to, words quoted unless plain, anything else as written.
 function Value({ value, plain }: { value: unknown; plain?: boolean }): ReactNode {
@@ -1587,6 +1588,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
       )}
       <form
         className="composer"
+        data-empty={emptyDraft(message, answering, offered) || undefined}
         onSubmit={(event) => (event.preventDefault(), void send())}
         onDragOver={(event) => {
           if (event.dataTransfer.types.includes("Files")) event.preventDefault();
@@ -1841,6 +1843,10 @@ function makeSendLabel(acts: number, saying: boolean, sendLabel: string) {
 }
 function attachmentParams(message: Message) {
   return message.attachments.length ? { attachments: message.attachments.map((file) => file.id) } : {};
+}
+
+function emptyDraft(message: Message, answering: HumanRequest | null, offered: Placed | null) {
+  return !hasWords(message) && !message.acts.length && !answering && !offered;
 }
 
 function hasWords(message: Message) {

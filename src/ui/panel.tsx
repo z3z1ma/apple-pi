@@ -1,6 +1,7 @@
 // The side panel beside the main area: an inference's exact stack, a referenced file, or the messages between agents.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
+import { EphemeralResult } from "./ephemeral.tsx";
 import {
   type HostState,
   type Inference,
@@ -428,6 +429,7 @@ const SPECIAL_TAB_LABELS: Record<string, string> = {
   changes: "Changes",
   stack: "Stack",
   compare: "Stack edit",
+  ephemeral: "Ephemeral answer",
 };
 function tabLabel(address: string, state?: HostState): string {
   const colon = address.indexOf(":");
@@ -726,7 +728,9 @@ function SideBrowser({ state, close }: { state: HostState | undefined; close: ()
               event.preventDefault();
               const value = reference.trim();
               if (value)
-                openSide(/^(file|entry|message|view|stack|compare|exchange):/.test(value) ? value : `file:${value}`);
+                openSide(
+                  /^(file|entry|message|view|stack|compare|exchange|ephemeral):/.test(value) ? value : `file:${value}`,
+                );
             }}
           >
             <label htmlFor="side-reference">File path or evidence reference</label>
@@ -869,6 +873,15 @@ export function Panel({
   };
   let content;
   if (panel.startsWith("agent:")) content = <AgentBeside name={panel.slice(6)} state={state} close={close} />;
+  else if (/^ephemeral:\d+$/.test(panel))
+    content = (
+      <>
+        <PanelHead what="Ephemeral answer" onClose={close} />
+        <div className="side-page">
+          <EphemeralResult id={Number(panel.slice(10))} state={state} />
+        </div>
+      </>
+    );
   else if (panel.startsWith("terminal:")) {
     const id = panel.slice(9);
     content =

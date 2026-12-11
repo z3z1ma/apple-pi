@@ -758,3 +758,17 @@
     gap: var(--s2);
   }
 }
+
+/* The Git workbench is primarily a review surface. Keep feedback one click away without spending a large
+   portion of the diff viewport on an empty composer. A reference, draft, or focus immediately restores it. */
+.main[data-place="changes"] > .composer[data-empty]:not(:focus-within) {
+  margin: var(--s1) var(--s3) var(--s2);
+}
+.main[data-place="changes"] > .composer[data-empty]:not(:focus-within) :is(.to, .composer-toolbar) {
+  display: none;
+}
+.main[data-place="changes"] > .composer[data-empty]:not(:focus-within) textarea {
+  min-height: 36px;
+  padding: var(--s2) var(--s3);
+  font-size: var(--sans);
+}

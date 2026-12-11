@@ -1,4 +1,4 @@
-import type { Api, AssistantMessage, Message, Model, ThinkingLevel } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, Context, Message, Model, ThinkingLevel } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { Consultation, ConsultationResponse } from "./core/consultation.ts";
 import { validateElicitationAnswer } from "./core/elicitation.ts";
@@ -126,7 +126,36 @@ export function branchFailure(participantId: string, error: unknown): Consultati
   return { participantId, recommendation: "", rationale: "", error: (error as Error).message.slice(0, 1000) };
 }
 
-/** Exactly one bounded model request per participant per round. No SDK agent loop or tools. */
+/** Shared bounded model request for isolated branches. */
+export async function completeBranchRequest(
+  runtime: ModelRuntime,
+  model: Model<Api>,
+  context: Context,
+  effort: string,
+  signal: AbortSignal,
+) {
+  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT)]);
+  requestSignal.throwIfAborted();
+  let abort!: () => void;
+  const timeout = new Promise<never>((_, reject) => {
+    abort = () => reject(new Error(signal.aborted ? "Branch cancelled." : "Branch timed out."));
+    requestSignal.addEventListener("abort", abort, { once: true });
+  });
+  try {
+    return await Promise.race([
+      runtime.completeSimple(model, context, {
+        signal: requestSignal,
+        maxTokens: Math.min(MAX_OUTPUT, model.maxTokens),
+        ...(effort === "off" ? {} : { reasoning: effort as ThinkingLevel }),
+      }),
+      timeout,
+    ]);
+  } finally {
+    requestSignal.removeEventListener("abort", abort);
+  }
+}
+
+/** Exactly one bounded model request per participant per round. */
 export async function runBranch(
   runtime: ModelRuntime,
   model: Model<Api>,
@@ -134,26 +163,9 @@ export async function runBranch(
   c: Consultation,
   signal: AbortSignal,
 ) {
-  const deadline = AbortSignal.timeout(REQUEST_TIMEOUT);
-  const requestSignal = AbortSignal.any([signal, deadline]);
-  const timeout = new Promise<never>((_, reject) => {
-    requestSignal.addEventListener(
-      "abort",
-      () => reject(new Error(signal.aborted ? "Branch cancelled." : "Branch timed out.")),
-      { once: true },
-    );
-  });
   let reply: AssistantMessage | undefined;
   try {
-    requestSignal.throwIfAborted();
-    reply = await Promise.race([
-      runtime.completeSimple(model, branchPrompt(c, snapshot), {
-        signal: requestSignal,
-        maxTokens: Math.min(MAX_OUTPUT, model.maxTokens),
-        ...(snapshot.effort === "off" ? {} : { reasoning: snapshot.effort as ThinkingLevel }),
-      }),
-      timeout,
-    ]);
+    reply = await completeBranchRequest(runtime, model, branchPrompt(c, snapshot), snapshot.effort, signal);
     return { response: parseBranchResponse(c, snapshot.id, reply), usage: reply.usage, outcome: "success" };
   } catch (error) {
     return {

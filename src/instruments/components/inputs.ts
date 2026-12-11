@@ -5,6 +5,35 @@ const option = z.strictObject({ id: z.string().min(1), label: z.string(), previe
 const item = z.object({ id: z.string().min(1), label: z.string(), detail: z.string().nullish() });
 const required = z.boolean().optional();
 
+type TreeNode = {
+  id: string;
+  label: string;
+  detail?: string | null | undefined;
+  marker?: string | undefined;
+  children?: TreeNode[] | undefined;
+};
+const treeNode: z.ZodType<TreeNode> = z.strictObject({
+  id: z.string().min(1),
+  label: z.string(),
+  detail: z.string().nullish(),
+  marker: z.string().optional(),
+  get children(): z.ZodOptional<z.ZodArray<z.ZodType<TreeNode>>> {
+    return z.array(treeNode).optional();
+  },
+});
+
+const treeItems = z.array(treeNode).superRefine((items, ctx) => {
+  const seen = new Set<string>();
+  const visit = (nodes: TreeNode[]) => {
+    for (const node of nodes) {
+      if (seen.has(node.id)) ctx.addIssue({ code: "custom", message: `Tree item "${node.id}" appears more than once` });
+      seen.add(node.id);
+      if (node.children) visit(node.children);
+    }
+  };
+  visit(items);
+});
+
 export const inputs = {
   Choice: {
     props: z.strictObject({
@@ -124,6 +153,24 @@ export const inputs = {
           { id: "204", label: "Fixture 204" },
         ],
         selected: { $bindState: "/selected" },
+      },
+    },
+  },
+  TreeList: {
+    props: z.strictObject({
+      label: z.string(),
+      items: treeItems,
+      selected: z.string().nullish(),
+      expanded: z.array(z.string()).optional(),
+    }),
+    description:
+      "A hierarchical navigation list, with collapsible parents and selectable rows. Each item has a unique id, label, optional detail, marker (short text), and optional children (the same shape). Bind selected (an item id) and expanded (parent ids) with $bindState to keep them in view state. Omit expanded to start with all parents open, or use [] to start folded. Arrow keys move focus and expand or fold; Enter or Space selects the focused row.",
+    example: {
+      type: "TreeList",
+      props: {
+        label: "Files",
+        items: [{ id: "src", label: "src", children: [{ id: "main", label: "main.ts", marker: "M" }] }],
+        selected: { $bindState: "/file" },
       },
     },
   },

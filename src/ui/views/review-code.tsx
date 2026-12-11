@@ -1,13 +1,33 @@
 // Numbered lines the human reads, filters, picks and comments on: a file (Code) or a command's output (Output).
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import type { StoredEntry } from "../api.ts";
 import { entryLine } from "../record-facts.ts";
+import {
+  useEvidenceMenu,
+  menuPoint,
+  isMenuKey,
+  selectionContainsPoint,
+  selectedLines,
+  elementOf,
+} from "../evidence-menu.tsx";
+import type { MenuPoint } from "../context-menu.ts";
 import { KEYS } from "../keys.tsx";
 import { keyTitle } from "./common.tsx";
 import { fileName } from "./file-facts.ts";
 import { useLive, useView, useViewFile, within } from "./host.tsx";
 import {
   AgentNote,
+  contextPick,
+  lineMenuActions,
   found,
   Hanging,
   keyOf,
@@ -72,6 +92,7 @@ function Lines({
   const { dir, attach } = useView();
   const [picked, setPicked] = useState<{ anchor: number; head: number } | null>(null);
   const [writing, setWriting] = useState<Writing>(null);
+  const menu = useEvidenceMenu();
   const [wrap, setWrap] = useState(false);
   const [query, setQuery] = useState("");
   const [hit, setHit] = useState(-1);
@@ -82,6 +103,7 @@ function Lines({
   const scroller = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   useFrame(root, bar);
+  useEffect(() => menu.close(), [prefix]);
   useEffect(() => setPicked((p) => (p && Math.max(p.anchor, p.head) <= lines.length ? p : null)), [lines.length]);
   useLayoutEffect(() => {
     if (follow && atEnd && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
@@ -125,7 +147,48 @@ function Lines({
     if (next !== undefined) go(next, extend);
   };
   const comment = () => picked && setWriting({ text: "" });
+  const openLineMenu = (next: { anchor: number; head: number }, sourceElement: HTMLElement, point: MenuPoint) => {
+    const [from, to] = [Math.min(next.anchor, next.head), Math.max(next.anchor, next.head)];
+    const ref = `${prefix}L${from}-L${to}`;
+    setPicked(next);
+    setWriting(null);
+    menu.open(
+      sourceElement,
+      point,
+      labelOf(from, to),
+      lineMenuActions({
+        ref,
+        text: lines.slice(from - 1, to).join("\n"),
+        comment: () => {
+          setPicked(next);
+          setWriting({ text: "" });
+        },
+        attach: () => attach(ref),
+      }),
+    );
+  };
+  const contextLine = (event: MouseEvent<HTMLElement>, line: number) => {
+    if (event.defaultPrevented) return;
+    const point = { x: event.clientX, y: event.clientY };
+    const next = selectionContainsPoint(point)
+      ? selectedLines((node) => {
+          const row = elementOf(node)?.closest<HTMLElement>(".d-row[data-line]");
+          return row && root.current?.contains(row) ? Number(row.dataset.line) : undefined;
+        })
+      : contextPick(picked, line);
+    if (!next) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openLineMenu(next, event.currentTarget, point);
+  };
   const onKey = (event: KeyboardEvent) => {
+    if (isMenuKey(event) && picked && event.target === event.currentTarget) {
+      event.preventDefault();
+      event.stopPropagation();
+      const source = root.current?.querySelector<HTMLElement>("[data-head]") ?? (event.currentTarget as HTMLElement);
+      openLineMenu(picked, source, menuPoint(source));
+      return;
+    }
     const act = {
       ArrowDown: () => step(1, event.shiftKey),
       ArrowUp: () => step(-1, event.shiftKey),
@@ -178,12 +241,26 @@ function Lines({
       const editing = editingAt(writing, comments, to, n);
       rows.push(
         <div key={n} className="d-line">
-          <div className="d-row" aria-selected={n >= from && n <= to}>
+          <div
+            className="d-row"
+            aria-selected={n >= from && n <= to}
+            data-line={n}
+            onPointerDown={(e) => {
+              if (e.button === 2) e.preventDefault();
+            }}
+            onContextMenu={(e) => contextLine(e, n)}
+          >
             <button
               className="d-ln"
               aria-label={`line ${n}`}
               data-head={picked?.head === n || undefined}
               onClick={(e) => pickLine(n, e.shiftKey)}
+              onKeyDown={(e) => {
+                if (!isMenuKey(e)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                openLineMenu(contextPick(picked, n), e.currentTarget, menuPoint(e.currentTarget));
+              }}
             >
               {n}
             </button>
@@ -291,6 +368,7 @@ function Lines({
           <AgentNote key={i} note={note} where="reply" />
         ))}
       </div>
+      {menu.menu}
     </figure>
   );
 }

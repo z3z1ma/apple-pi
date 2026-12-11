@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type RefObject } from "react";
 import type { z } from "zod";
 import type { lineNote } from "../../instruments/components/review.ts";
+import { copyEvidence } from "../evidence-menu.tsx";
 import { KEYS, Kbd } from "../keys.tsx";
 import { agentStyle, HumanMark, Mark } from "../marks.tsx";
 import { refPattern, Words } from "../words.tsx";
@@ -118,7 +119,10 @@ export function reveal(root: HTMLElement | null, selector: string) {
 
 type Keyed = { target: EventTarget | null; key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean };
 export const keyOf = (event: Keyed) =>
-  (event.target as HTMLElement).closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey
+  (event.target as HTMLElement).closest("textarea, input, [role=menu]") ||
+  event.metaKey ||
+  event.ctrlKey ||
+  event.altKey
     ? ""
     : event.key;
 
@@ -167,25 +171,30 @@ let made = 0;
 // The human's messages on this view's task, as the host recorded them, with the references each carries.
 export type Sent = { id: number; at: string; body: string; refs: string[] };
 function useSent() {
-  const { dir, live } = useView();
+  const { dir, live, reviewReferences } = useView();
   const task = live.state?.tasks.find((t) => t.dir === dir)?.id;
-  const messages = useLive(task === undefined ? null : () => live.read.taskMessages(task), `messages:${task}`);
-  return useMemo(
-    () => ({
-      sent: (messages ?? [])
-        .filter((m) => m.sender === null && m.kind === "message")
-        .map((m): Sent => ({
-          id: m.id,
-          at: m.created_at,
-          body: m.body,
-          refs: [
-            ...new Set([...(m.body.match(refPattern) ?? []), ...(m.refs ? (JSON.parse(m.refs) as string[]) : [])]),
-          ],
-        })),
-      latest: Math.max(0, ...(messages ?? []).map((m) => m.id)),
-    }),
-    [messages],
+  const messages = useLive(
+    reviewReferences || task === undefined ? null : () => live.read.taskMessages(task),
+    `messages:${task}`,
   );
+  const mentions = useLive(
+    reviewReferences ? () => live.read.mentions(reviewReferences) : null,
+    `review:${reviewReferences}`,
+  );
+  return useMemo(() => {
+    const recorded = reviewReferences
+      ? (mentions?.messages ?? []).filter((m) => m.author === null && m.kind === "message")
+      : (messages ?? []).filter((m) => m.sender === null && m.kind === "message");
+    return {
+      sent: recorded.map((m): Sent => ({
+        id: m.id,
+        at: m.created_at,
+        body: m.body,
+        refs: [...new Set([...(m.body.match(refPattern) ?? []), ...(m.refs ? (JSON.parse(m.refs) as string[]) : [])])],
+      })),
+      latest: Math.max(0, ...(reviewReferences ? recorded : (messages ?? [])).map((m) => m.id)),
+    };
+  }, [mentions, messages, reviewReferences]);
 }
 
 export function useReview(dir: string) {
@@ -210,7 +219,7 @@ export function useReview(dir: string) {
       ...r,
       comments: comment.id
         ? r.comments.map((c) => (c.id === comment.id ? { ...c, text: comment.text } : c))
-        : [...r.comments, { ...comment, id: ++made, after: r.latest }],
+        : [...r.comments, { ...comment, id: ++made, after: Math.max(r.latest, latest) }],
     }));
   const remove = (id: number) => set((r) => ({ ...r, comments: r.comments.filter((c) => c.id !== id) }));
   const drafts = value.comments.filter((c) => !sent.some((m) => m.id > c.after && m.refs.includes(c.ref)));
@@ -387,6 +396,33 @@ export function PickActions({
       </button>
     </span>
   );
+}
+
+// A right-click in a picked range keeps it. Outside it, the clicked line becomes the new pick.
+type PickedLines = { anchor: number; head: number };
+export const lineInPick = (pick: PickedLines, line: number) =>
+  line >= Math.min(pick.anchor, pick.head) && line <= Math.max(pick.anchor, pick.head);
+export function contextPick(picked: PickedLines | null, line: number): PickedLines {
+  return picked && lineInPick(picked, line) ? picked : { anchor: line, head: line };
+}
+
+export function lineMenuActions({
+  ref,
+  text,
+  comment,
+  attach,
+}: {
+  ref: string;
+  text: string;
+  comment: () => void;
+  attach: () => void;
+}) {
+  return [
+    { label: "Comment", description: "Write a review comment on these lines", run: comment },
+    { label: "Attach", description: "Add the exact line reference to your draft", run: attach },
+    { label: "Copy text", description: "Copy the selected lines", run: () => copyEvidence(text) },
+    { label: "Copy reference", description: "Copy the revisioned line reference", run: () => copyEvidence(ref) },
+  ];
 }
 
 // A count of the human's comments on a place: hatched while drafts, solid once sent.

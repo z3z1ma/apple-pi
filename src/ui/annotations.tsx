@@ -13,6 +13,7 @@ import { Workspace } from "./views/host.tsx";
 import "./annotations.css";
 
 const Annotate = createContext<((target: Annotation) => void) | null>(null);
+export const useAnnotation = () => useContext(Annotate);
 
 // The host, not the evidence surface, owns the editor. A pointer selection can disappear, or an image dialog close,
 // without losing the exact target that was captured when the human chose Comment.
@@ -69,8 +70,14 @@ export function AnnotationProvider({
   );
 }
 
-export function AnnotationButton({ reference, label, quote, onOpen }: Annotation & { onOpen?: () => void }) {
-  const annotate = useContext(Annotate);
+export function AnnotationButton({
+  reference,
+  label,
+  quote,
+  onOpen,
+  buttonText = "Comment",
+}: Annotation & { onOpen?: () => void; buttonText?: string }) {
+  const annotate = useAnnotation();
   return (
     annotate && (
       <button
@@ -81,7 +88,7 @@ export function AnnotationButton({ reference, label, quote, onOpen }: Annotation
           annotate({ reference, label, ...(quote === undefined ? {} : { quote }) });
         }}
       >
-        Comment
+        {buttonText}
       </button>
     )
   );

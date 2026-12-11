@@ -1,7 +1,7 @@
 import { DecisionHistory } from "./decision-history.tsx";
 import { RecordFind, findScope, revealHit } from "./record-find.tsx";
 import { hitLine, type RecordHit } from "./record-find-model.ts";
-import { AnnotationButton } from "./annotations.tsx";
+import { AnnotationButton, useAnnotation } from "./annotations.tsx";
 import {
   useRecordData,
   useRecordFolds,
@@ -114,6 +114,7 @@ import { agentStyle, Mark } from "./marks.tsx";
 import { Kbd, KEYS, pickedLines, typing } from "./keys.tsx";
 import { go, paths, setParam, useRoute } from "./route.ts";
 import { ask } from "./controls.tsx";
+import { copyEvidence, isMenuKey, menuPoint, selectionContainsPoint, useEvidenceMenu } from "./evidence-menu.tsx";
 import { clearMenuPoint, showMenu, type MenuPoint } from "./context-menu.ts";
 import { Copy, Glyph, When } from "./shell.tsx";
 import { InferenceRim } from "./inference-rim.tsx";
@@ -610,7 +611,7 @@ function OperationArguments({ args }: { args: Record<string, unknown> }) {
         <div key={key}>
           <dt>{key}</dt>
           <dd>
-            {typeof value === "string" && /^(entry|file|message):\S+$/.test(value) ? (
+            {typeof value === "string" && /^(entry|file|message|ephemeral):\S+$/.test(value) ? (
               <RefChip value={value} />
             ) : (
               text(value)
@@ -1441,7 +1442,7 @@ function ModelForm({
 type Passage = { words: string; reference: string };
 type ForkPoint = { id: string; seq: number; edit?: { seq: number; text: string }; passage?: Passage };
 function passagePrompt(passage: Passage) {
-  return `Selected passage (${passage.reference}):\n${passage.words.trim().replace(/^/gm, "> ")}\n\nPlease independently assess this passage. `;
+  return `Selected passage (${passage.reference}):\n${passage.words.replace(/^/gm, "> ")}`;
 }
 
 function forkFormKey(at: ForkPoint | null, info: TrajectoryInfo | undefined) {
@@ -1449,24 +1450,8 @@ function forkFormKey(at: ForkPoint | null, info: TrajectoryInfo | undefined) {
 }
 
 function forkTitle(from: string, at: ForkPoint | null) {
-  if (at?.passage) return `Side-Thread from this selection · ${from} #${at.seq}`;
   return at?.edit ? `Edit and fork ${from} from #${at.edit.seq}` : `Fork ${from} from #${at?.seq}`;
 }
-function ForkSubmit({ selected }: { selected: boolean }) {
-  return selected ? (
-    <button className="btn primary" value="beside">
-      Start Side-Thread
-    </button>
-  ) : (
-    <>
-      <button className="btn primary">Fork</button>
-      <button className="btn" value="beside">
-        Fork beside
-      </button>
-    </>
-  );
-}
-
 function ForkForm({
   from,
   at,
@@ -1507,8 +1492,7 @@ function ForkForm({
     else go(paths.trajectory(name));
   }
   const edit = at?.edit;
-  const passage = at?.passage;
-  const firstMessage = passage ? passagePrompt(passage) : (edit?.text ?? "");
+  const firstMessage = edit?.text ?? "";
   const formKey = forkFormKey(at, info);
   return (
     <div
@@ -1533,10 +1517,113 @@ function ForkForm({
         />
         <ModelFields info={info} fallback={fallback} models={models} />
         <div className="row">
-          <ForkSubmit selected={Boolean(passage)} />
+          <button className="btn primary">Fork</button>
+          <button className="btn" value="beside">
+            Fork beside
+          </button>
         </div>
       </form>
     </div>
+  );
+}
+
+// An independent assessment of a committed passage, not a worker agent. Keep the quote and
+// immutable source cut separate from the editable question so the exact selection is always carried.
+function SideThreadForm({ from, at, sourceId }: { from: string; at: ForkPoint | null; sourceId: string | undefined }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const inFlight = useRef(false);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+  const passage = at?.passage;
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!sourceId || !at || !passage || inFlight.current) return;
+    const form = event.currentTarget;
+    const question = (form.elements.namedItem("question") as HTMLTextAreaElement).value.trim();
+    if (!question) return;
+    inFlight.current = true;
+    setWorking(true);
+    setError("");
+    try {
+      const result = await api.askEphemeral({
+        sourceId,
+        entry: at.id,
+        question: `${passagePrompt(passage)}\n\n${question}`,
+        refs: [passage.reference],
+      });
+      ref.current?.hidePopover();
+      form.reset();
+      setParam("panel", `ephemeral:${result.id}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      inFlight.current = false;
+      setWorking(false);
+    }
+  }
+  return (
+    <div
+      id="side-thread-form"
+      className="entry-form"
+      popover="auto"
+      ref={ref}
+      onToggle={(e) => {
+        if (e.newState === "open") {
+          setError("");
+          ref.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+        }
+      }}
+    >
+      <form className="form" key={forkFormKey(at, undefined)} onSubmit={submit} aria-busy={working}>
+        <span className="label">
+          Side-Thread from this selection · {from} #{at?.seq}
+        </span>
+        {passage && (
+          <blockquote className="side-thread-quote" title={passage.reference}>
+            {passage.words}
+          </blockquote>
+        )}
+        <textarea
+          name="question"
+          className="words"
+          rows={3}
+          aria-label="Question"
+          required
+          defaultValue="Please independently assess this passage."
+        />
+        <p className="label">
+          Explore from this entry and answer without making edits. No new agent or automatic reply.
+        </p>
+        {error && (
+          <p className="fail-fact" role="alert">
+            {error}
+          </p>
+        )}
+        <button className="btn primary" disabled={working || !sourceId}>
+          Start Side-Thread
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function RecordForkForms({
+  from,
+  at,
+  info,
+  fallback,
+}: {
+  from: string;
+  at: ForkPoint | null;
+  info?: TrajectoryInfo | undefined;
+  fallback?: string | undefined;
+}) {
+  const passage = at?.passage ? at : null;
+  return (
+    <>
+      <ForkForm from={from} at={passage ? null : at} info={info} fallback={fallback} />
+      <SideThreadForm from={from} at={passage} sourceId={info?.id} />
+    </>
   );
 }
 
@@ -1656,6 +1743,7 @@ type Acts = {
   attach: (reference: string) => void;
   send: (item: Item, reference: string) => void;
   more: (item: Item, button: HTMLElement, point?: MenuPoint) => void;
+  selectionMenu: (source: HTMLElement, point?: MenuPoint) => boolean;
 };
 
 // The props an item is drawn from; an item is drawn again only when one of them changes.
@@ -1942,6 +2030,12 @@ const entrySteps: Record<string, number> = { ArrowDown: 1, j: 1, ArrowUp: -1, k:
 function modifiedEntryKey(event: import("react").KeyboardEvent<HTMLElement>) {
   return event.metaKey || event.ctrlKey || event.altKey || typing(event.target);
 }
+function entrySelectionMenuKey(event: import("react").KeyboardEvent<HTMLElement>, act: Acts) {
+  if (!isMenuKey(event) || !act.selectionMenu(event.currentTarget)) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  return true;
+}
 function itemEvents({ act, item, chosen }: ItemProps, keys: Record<string, () => void>) {
   return {
     onFocus: (event: import("react").FocusEvent<HTMLElement>) =>
@@ -1954,14 +2048,21 @@ function itemEvents({ act, item, chosen }: ItemProps, keys: Record<string, () =>
       if (event.button === 2 && !typing(event.target)) event.preventDefault();
     },
     onContextMenu: (event: import("react").MouseEvent<HTMLElement>) => {
-      if (typing(event.target)) return;
+      if (event.defaultPrevented || typing(event.target)) return;
+      const point = { x: event.clientX, y: event.clientY };
+      if (act.selectionMenu(event.currentTarget, point)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       const button = event.currentTarget.querySelector<HTMLElement>(".entry-actions .more");
       if (!button) return;
       event.preventDefault();
-      act.more(item, button, { x: event.clientX, y: event.clientY });
+      act.more(item, button, point);
     },
     onKeyDown: (event: import("react").KeyboardEvent<HTMLElement>) => {
       if (modifiedEntryKey(event)) return;
+      if (entrySelectionMenuKey(event, act)) return;
       if (event.key === "Escape" && chosen && event.target === event.currentTarget) {
         event.stopPropagation();
         return act.choose(null);
@@ -2323,6 +2424,24 @@ function quoteSelection(log: HTMLElement | null): SelectedQuote | undefined {
   return { words: chosen.toString(), reference, entry: article.dataset.entry!, prose: proseSelection(chosen, article) };
 }
 // Only a committed assistant passage can seed an independent fork. The exact entry remains the cut point.
+function selectionMenuPoint(source: HTMLElement, point?: MenuPoint) {
+  if (point) return point;
+  const rect = getSelection()!.getRangeAt(0).getBoundingClientRect();
+  return rect.width ? { x: rect.left, y: rect.bottom } : menuPoint(source);
+}
+function selectionForkPoint(
+  quote: SelectedQuote,
+  item: Item | undefined,
+  live: boolean,
+  archived: boolean,
+): ForkPoint | undefined {
+  if (!live || archived || !quote.prose || !item || !assistantOf(item)) return;
+  const first = item.entries[0];
+  return { id: first.entry.id, seq: first.seq, passage: quote };
+}
+function selectionContextAvailable(info: TrajectoryInfo | undefined, live: boolean) {
+  return Boolean(live && info && info.id !== "workspace");
+}
 function AskForkSelection({
   quote,
   item,
@@ -2336,10 +2455,10 @@ function AskForkSelection({
   archived: boolean;
   ask: (item: Item, at: ForkPoint) => void;
 }) {
-  if (!live || archived || !quote.prose || !item || !assistantOf(item)) return null;
-  const first = item.entries[0];
+  const at = selectionForkPoint(quote, item, live, archived);
+  if (!item || !at) return null;
   return (
-    <button type="button" onClick={() => ask(item, { id: first.entry.id, seq: first.seq, passage: quote })}>
+    <button type="button" onClick={() => ask(item, at)}>
       Side-Thread
     </button>
   );
@@ -2742,6 +2861,7 @@ export function TrajectoryView({
   const live = useContext(Live);
   const now = useNow();
   const info = retired ? undefined : state?.trajectories.find((t) => t.name === name);
+  const selectionLive = selectionContextAvailable(info, live);
   const key = retired?.id ?? name;
   const { entries, older, newer, since, inferences, calls, records, stackEdits, refresh } = useRecordData(
     name,
@@ -2786,6 +2906,8 @@ export function TrajectoryView({
   const innerRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const quoteRef = useRef<HTMLDivElement>(null);
+  const textMenu = useEvidenceMenu();
+  const annotate = useAnnotation();
   const follow = useRef(true);
   const placed = useRef(false);
   const where = useRef<Place | null>(null);
@@ -2903,15 +3025,71 @@ export function TrajectoryView({
       }
     });
   }
-  const latest = useRef({ choose, entries, pick, ownerAt, float });
-  latest.current = { choose, entries, pick, ownerAt, float };
+  function openSelectionMenu(source: HTMLElement, point?: MenuPoint) {
+    const quote = quoteSelection(source);
+    if (!quote || (point && !selectionContainsPoint(point))) return false;
+    const at = selectionMenuPoint(source, point);
+    const clear = () => {
+      getSelection()?.removeAllRanges();
+      setQuote(null);
+    };
+    const actions = [
+      {
+        label: "Quote",
+        description: "Insert the selected words in your message",
+        run: () => {
+          clear();
+          onQuote(quote.words, quote.reference);
+        },
+      },
+      {
+        label: "Attach",
+        description: "Add the exact selection reference to your draft",
+        run: () => {
+          clear();
+          pick(quote.reference);
+        },
+      },
+    ];
+    const item = itemOf.get(quote.entry);
+    const forkPoint = selectionForkPoint(quote, item, selectionLive, Boolean(retired));
+    if (item && forkPoint)
+      actions.push({
+        label: "Side-Thread",
+        description: "Ask about this passage in a side thread",
+        run: () => {
+          clear();
+          act.fork(item, forkPoint);
+        },
+      });
+    if (annotate)
+      actions.push({
+        label: "Comment",
+        description: "Write a comment on these words",
+        run: () => {
+          clear();
+          annotate({ reference: quote.reference, label: `${name} · selection`, quote: quote.words });
+        },
+      });
+    actions.push({
+      label: "Copy text",
+      description: "Copy only the selected words",
+      run: () => copyEvidence(quote.words),
+    });
+    if (quoteRef.current?.matches(":popover-open")) quoteRef.current.hidePopover();
+    setQuote(null);
+    textMenu.open(source, at, "Selected text", actions, true);
+    return true;
+  }
+  const latest = useRef({ choose, entries, pick, ownerAt, float, openSelectionMenu });
+  latest.current = { choose, entries, pick, ownerAt, float, openSelectionMenu };
   const act = useMemo<Acts>(
     () => ({
       choose: (item) => latest.current.choose(item),
       select,
       fork: (item, at) => {
         setForkAt(at);
-        latest.current.float("fork-form", item);
+        latest.current.float(at.passage ? "side-thread-form" : "fork-form", item);
       },
       editFork: (item) => {
         const all = latest.current.entries;
@@ -2925,6 +3103,7 @@ export function TrajectoryView({
         setSendRef(reference);
         latest.current.float("send-form", item);
       },
+      selectionMenu: (source, point) => latest.current.openSelectionMenu(source, point),
       more: (item, button, point) => {
         getSelection()?.removeAllRanges();
         setQuote(null);
@@ -3193,10 +3372,10 @@ export function TrajectoryView({
       if (selected) setQuote(selected);
     }
     const clear = () => getSelection()?.isCollapsed && setQuote(null);
-    const keyed = (event: globalThis.KeyboardEvent) => event.shiftKey && offer();
+    const keyed = (event: globalThis.KeyboardEvent) => event.shiftKey && !textMenu.isOpen() && offer();
     const log = logRef.current!;
     const pointer = (event: PointerEvent) => {
-      if (event.button === 0 && !menuRef.current?.matches(":popover-open")) offer();
+      if (event.button === 0 && !menuRef.current?.matches(":popover-open") && !textMenu.isOpen()) offer();
     };
     addEventListener("pointerup", pointer);
     addEventListener("keyup", keyed);
@@ -3694,7 +3873,7 @@ export function TrajectoryView({
           focused={!full}
         />
       </div>
-      {!retired && <ForkForm from={name} at={forkAt} info={info} fallback={state?.model} />}
+      {!retired && <RecordForkForms from={name} at={forkAt} info={info} fallback={state?.model} />}
       <SendForm from={name} reference={sendRef} state={state} />
       <div className="log-frame">
         <Glyph className="chat-watermark">
@@ -3716,6 +3895,7 @@ export function TrajectoryView({
         {drawArrivals()}
       </div>
       {drawMenu()}
+      {textMenu.menu}
       <div popover="manual" className="quote-tools" ref={quoteRef} onPointerDown={(event) => event.preventDefault()}>
         {quote && (
           <>
@@ -3735,7 +3915,7 @@ export function TrajectoryView({
             <AskForkSelection
               quote={quote}
               item={itemOf.get(quote.entry)}
-              live={live}
+              live={selectionLive}
               archived={Boolean(retired)}
               ask={(item, at) => {
                 getSelection()?.removeAllRanges();

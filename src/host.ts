@@ -1,4 +1,5 @@
 import { createConsultations } from "./consultation.ts";
+import { createEphemeralBranches } from "./ephemeral.ts";
 import { snapshotContext } from "./consultation-branch.ts";
 import { elicitationAnswerOperation, elicitationOperations } from "./elicitation-operations.ts";
 import { taskBudgetText } from "./task-accounting.ts";
@@ -248,6 +249,33 @@ export async function createHost({
         effort: t.effort ?? defaultEffort,
         context: snapshotContext(contexts.current(t).stack, Math.max(1000, Math.floor(chosen.contextWindow * 1.5))),
       };
+    },
+  });
+  const ephemeral = createEphemeralBranches({
+    store,
+    runtime: modelRuntime,
+    changed: emitState,
+    toolServices: {
+      hostId: identity.id,
+      reserve: (signal) => admission.reserve(DEFAULT_LOAD, signal),
+      read: (...args) => reader.query(...args),
+    },
+    snapshot: (source, entry) => {
+      const history = store.entries(source.id);
+      const cut = entry === undefined ? history.at(-1) : history.find((row) => row.entry.id === entry);
+      if (entry !== undefined && !cut) throw new Error(`Source has no committed entry ${entry}.`);
+      const choice = source.model ? resolveModel(source.model) : model;
+      const common = { model: choice, effort: source.effort ?? defaultEffort };
+      if (cut)
+        return {
+          ...common,
+          entry: cut.entry.id,
+          seq: cut.seq,
+          stackVersionId: cut.stack_version_id,
+          stack: contexts.stackAt(source.id, cut.seq),
+        };
+      const current = contexts.current(source);
+      return { ...common, entry: null, seq: current.through, stackVersionId: current.version.id, stack: current.stack };
     },
   });
   const admission = createAdmission(BASH_BUDGET, (reading) => {
@@ -792,6 +820,7 @@ export async function createHost({
     ...tasks.operations,
     ...elicitationOperations(store, emitState, (requester) => notify("need", requester)),
     ...consultations.operations,
+    ...ephemeral.operations,
     attentivenessOperation(store, emitState),
     taskExecutionOperation(store, { cancel: cancelTaskWork, resume: resumeTaskWork, changed: emitState }),
     defineOperation({
@@ -1769,6 +1798,7 @@ export async function createHost({
 
   const controls = [
     ...consultations.controls,
+    ...ephemeral.controls,
     elicitationAnswerOperation(store, emitState),
     defineOperation({
       name: "deadline",
@@ -1841,6 +1871,7 @@ export async function createHost({
   // wait for the human.
   async function stopAll() {
     consultations.suspendAll();
+    await ephemeral.suspendAll();
     const live = terminals.list().map((t) => `${t.id} (opened by ${t.opened_by})`);
     await made!.pause();
     await commands.cancelOwned(WORKSPACE, "because the human stopped all work");
@@ -1854,6 +1885,7 @@ export async function createHost({
         : "",
     );
     consultations.cancelAll();
+    ephemeral.resume();
   }
 
   let stopping: Promise<void> | undefined;
@@ -1861,6 +1893,7 @@ export async function createHost({
     stopping ??= (async () => {
       closed = true;
       consultations.close();
+      await ephemeral.close();
       if (rewinds.size) await Promise.allSettled(rewinds.values());
       clearTimeout(waitTimer);
       idleAttention.stop();

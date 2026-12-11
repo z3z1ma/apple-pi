@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { display as schemas } from "../../instruments/components/display.ts";
+import { CommitGraph } from "../git-history.tsx";
 import { KEYS } from "../keys.tsx";
 import {
   formatted,
@@ -150,6 +151,29 @@ function treeSummary(node: TreeNode, format: Format) {
 export const display: Renderers<typeof schemas> = {
   ...graph,
   ...dated,
+
+  CommitGraph: (view) => {
+    const { nodes } = view.props;
+    const selection = useSelection(view, nodes);
+    const select = (id: string, now = false) => {
+      const node = nodes.find((item) => item.id === id);
+      if (node) selection.select(node, now);
+    };
+    return (
+      <CommitGraph
+        nodes={nodes}
+        selected={nodes.find(selection.is)?.id}
+        onSelect={select}
+        onActivate={(id) => select(id, true)}
+        renderRow={(node) => (
+          <span className="git-graph-content">
+            <span className="git-subject">{node.label}</span>
+            {node.facts && <span className="git-graph-name">{node.facts}</span>}
+          </span>
+        )}
+      />
+    );
+  },
 
   Status: ({ props }) => (
     <StatusMark status={props.status} {...(props.label === undefined ? {} : { label: props.label })} />

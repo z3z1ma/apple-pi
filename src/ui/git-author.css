@@ -1,0 +1,96 @@
+.git-author-panel {
+  flex: none;
+  min-width: 0;
+  max-height: 48%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--line-2);
+}
+.git-author-header {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  background: var(--bg-3);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-bottom: 1px solid var(--line);
+}
+.git-author-header > .btn {
+  margin-inline-start: auto;
+}
+.git-author-form,
+.git-author-results {
+  min-width: 0;
+  padding: var(--s3);
+  display: grid;
+  gap: var(--s2);
+}
+.git-author-target {
+  overflow-wrap: anywhere;
+  font-size: var(--sans-s);
+}
+.git-author-choice {
+  display: grid;
+  gap: var(--s1);
+  min-width: 0;
+  color: var(--fg-2);
+  font: var(--sans-s)/1.3 var(--f-sans);
+}
+.git-author-choice select {
+  min-width: 0;
+  width: 100%;
+  color: var(--fg);
+  background: var(--bg);
+  padding: var(--s2);
+  border: 1px solid var(--line-2);
+}
+.git-author-evidence {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+}
+.git-author-evidence > summary {
+  cursor: pointer;
+}
+.git-author-evidence pre {
+  padding: var(--s2);
+  max-height: 8rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font: var(--mono-s)/1.4 var(--f-mono);
+}
+.git-author-evidence > p,
+.git-author-evidence > div,
+.git-author-evidence > ul {
+  margin-block: var(--s1);
+}
+.git-author-evidence ul {
+  padding-inline-start: var(--s4);
+}
+.git-author-reasons li > .link {
+  margin-inline-start: var(--s2);
+}
+.git-author-history,
+.git-author-open {
+  align-self: start;
+  justify-self: start;
+  font-size: var(--sans-s);
+}
+.git-author-history,
+.git-author-another {
+  margin: var(--s2) var(--s3);
+}
+.git-author-results {
+  border-top: 1px solid var(--line);
+}
+.git-author-results .ephemeral-result {
+  padding: 0;
+}
+/* Authored side inspectors don't have the workbench's constrained height. */
+.workspace-patch:not([data-fill]) > .git-author-panel {
+  max-height: 28rem;
+}

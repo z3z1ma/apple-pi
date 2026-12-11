@@ -1356,6 +1356,151 @@ button.d-ln:focus-visible {
   font: 400 var(--mono-s)/1 var(--f-mono);
 }
 
+/* A captured patch is its own reading pane. Its toolbar never belongs to the code scroller, so long lines and
+   successive hunks do not move the controls (or force the enclosing workspace to scroll). */
+.rv-diff[data-captured] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: min(68vh, 42rem);
+  font-size: var(--mono-l);
+}
+.rv-diff[data-captured][data-fill] {
+  flex: 1;
+  max-height: none;
+  border: 0;
+}
+.rv-diff[data-captured] .rv-bar {
+  position: static;
+  flex: none;
+  gap: var(--s1) var(--s2);
+}
+.rv-diff[data-captured] .rv-tools {
+  margin-left: 0;
+}
+.rv-diff[data-captured] :is(.d-hunk-tools, .rv-tools, .rv-fact, .d-viewed) {
+  flex-shrink: 0;
+}
+.d-hunk-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.d-evidence {
+  min-width: 0;
+  margin-left: auto;
+}
+.d-evidence[open] {
+  flex: 1 0 100%;
+}
+.d-evidence summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--fg-2);
+  font: 500 var(--sans-s)/1.5 var(--f-sans);
+}
+.d-evidence summary:hover {
+  color: var(--fg);
+}
+.d-evidence-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  padding-block: var(--s2);
+}
+.d-evidence-actions .fact-line:last-child {
+  flex-basis: 100%;
+}
+.rv-diff[data-captured] :is(.rv-pick, .d-pick-hint) {
+  flex: 1 0 100%;
+}
+.d-pick-hint {
+  font: 400 var(--sans-s)/1.3 var(--f-sans);
+  color: var(--fg-3);
+}
+.d-captured-scroll {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  align-content: start;
+}
+.d-captured-scroll .d-file-head {
+  top: 0;
+}
+.d-captured-scroll :is(.d-row, .d-ln) {
+  scroll-margin-block: var(--s2);
+}
+.rv-diff[data-captured] .d-hunk-head {
+  padding-inline: var(--s3);
+}
+.rv-diff[data-captured] .d-range {
+  color: var(--fg-2);
+  font-weight: 500;
+}
+.rv-diff[data-captured] .d-add,
+.rv-diff[data-captured] .d-row[data-kind="+"] :is(.d-sign, .chg) {
+  color: var(--ok);
+}
+.rv-diff[data-captured] .d-del,
+.rv-diff[data-captured] .d-row[data-kind="-"] :is(.d-sign, .chg) {
+  color: var(--fail);
+}
+.rv-diff[data-captured] .d-row[data-kind="+"] .d-sign {
+  box-shadow: inset 2px 0 var(--ok);
+}
+.rv-diff[data-captured] .d-row[data-kind="-"] .d-sign {
+  box-shadow: inset 2px 0 var(--fail);
+}
+.rv-diff[data-captured] .d-row[data-kind="-"] .d-code {
+  color: var(--fg);
+}
+.rv-diff[data-captured] .d-row .chg {
+  font-weight: 650;
+}
+.rv-diff[data-captured] .d-row[data-kind="-"] .chg {
+  text-decoration: line-through;
+  text-decoration-color: var(--fail);
+}
+/* Keep the unified line numbers and sign reachable when a reader pans across long code. */
+.d-captured-scroll .d-line .d-ln,
+.d-captured-scroll .d-line .d-sign {
+  position: sticky;
+  z-index: 1;
+  background: var(--bg);
+}
+.d-captured-scroll .d-line .d-ln:first-child {
+  left: 0;
+}
+.d-captured-scroll .d-line .d-ln:nth-child(2) {
+  left: var(--ln);
+}
+.d-captured-scroll .d-line .d-sign {
+  left: calc(var(--ln) * 2);
+}
+.d-captured-scroll .d-line button.d-ln:hover {
+  background: var(--bg-3);
+}
+.d-captured-scroll .d-line .d-row[aria-selected="true"] :is(.d-ln, .d-sign) {
+  background: var(--bg-3);
+}
+.d-captured-scroll .d-hunk-head {
+  position: sticky;
+  left: 0;
+  max-width: 100cqw;
+}
+/* A wide line can make the whole code grid wider than the viewport; annotations and its editor must not grow with it. */
+.d-captured-scroll .rv-hang {
+  max-width: min(100%, 100cqw, 76ch);
+}
+.rv-diff[data-captured] .d-row[aria-selected="true"] .d-ln[aria-pressed="true"] {
+  font-weight: 650;
+  color: var(--fg);
+  box-shadow: inset 0 -1px var(--ink);
+}
+
 /* what hangs under a line: the agent's notes, then what the human sent, then their drafts and the editor */
 .rv-hang {
   position: sticky;

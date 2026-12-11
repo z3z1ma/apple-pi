@@ -148,6 +148,32 @@ export const display = {
       },
     },
   },
+  CommitGraph: {
+    props: z.strictObject({
+      nodes: z.array(
+        z.strictObject({
+          id: z.string().min(1),
+          parents: z.array(z.string().min(1)),
+          label: z.string(),
+          facts: z.string().optional(),
+        }),
+      ),
+      selected: picked,
+    }),
+    events: ["press"],
+    description: `A compact Git-style history of unique node ids in child-before-parent order. Each node's parents list identifies its older ancestors; its first parent continues the main lane, other parents fork. Parents outside the supplied history have dashed lanes. Wide histories scroll. ${selecting("node")}`,
+    example: {
+      type: "CommitGraph",
+      props: {
+        nodes: [
+          { id: "merge", parents: ["main", "branch"], label: "Merge fixes", facts: "Mira · today" },
+          { id: "branch", parents: ["root"], label: "Fix parser" },
+          { id: "main", parents: ["root"], label: "Update docs" },
+          { id: "root", parents: [], label: "Initial commit" },
+        ],
+      },
+    },
+  },
   Feed: {
     props: z.strictObject({
       items: z.array(

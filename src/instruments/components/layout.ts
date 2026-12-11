@@ -48,11 +48,15 @@ export const layout = {
     props: z.strictObject({
       sizes: z.array(z.number().positive()).min(2).max(3),
       collapsible: z.boolean().optional(),
+      direction: z.enum(["horizontal", "vertical"]).optional(),
+      minSizes: z.array(z.number().positive()).min(2).max(3).optional(),
+      labels: z.array(z.string().min(1)).min(2).max(3).optional(),
+      stackBelow: z.number().nonnegative().optional(),
       fill,
     }),
     children: true,
     description:
-      'An application screen in two or three panes, one per child, sized by sizes (relative, such as [30, 70]); the human drags the hairline between them. Bind sizes with $bindState to keep them in view state. collapsible lets the human fold the first pane. With fill each pane scrolls inside. Panes stack when the frame is too narrow for them. Master-detail: a SelectList bound to /selected in the first pane; in the second, an element with repeat over the same rows whose child has "visible": {"$item": "id", "eq": {"$state": "/selected"}}.',
+      'An application screen in two or three panes, one per child, sized by sizes (relative, such as [30, 70]); the human drags the hairline or resizes it with the arrow, Home and End keys. direction defaults to horizontal (side by side); vertical gives top and bottom panes and needs fill for resizing. minSizes gives each pane a minimum pixel length (default 160); labels name the pane controls. stackBelow optionally sets the horizontal stacking width in pixels (default 480 for two panes, 896 for three). Bind sizes with $bindState to keep them in view state. collapsible lets the human fold the first pane. With fill each pane scrolls inside. Panes stack when the frame is too narrow for them. Master-detail: a SelectList bound to /selected in the first pane; in the second, an element with repeat over the same rows whose child has "visible": {"$item": "id", "eq": {"$state": "/selected"}}.',
     example: { type: "Split", props: { sizes: [30, 70], collapsible: true }, children: ["list", "detail"] },
   },
   Tabs: {

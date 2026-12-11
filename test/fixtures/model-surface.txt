@@ -439,7 +439,7 @@ Record an attributed observation with its body, optional subject reference and s
 }
 
 # tool link
-Record an attributed, directed assertion `from` one reference `relation` `to` another, such as task:3 rhymes-with file:/abs/path@sha256:<hex>; `relation` is any word you choose. The host records you, the time and your current entry; it delivers nothing and changes nothing else. References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, observation:<id>, link:<id>, file:<absolute path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; @<revision> names an observed revision.
+Record an attributed, directed assertion `from` one reference `relation` `to` another, such as task:3 rhymes-with file:/abs/path@sha256:<hex>; `relation` is any word you choose. The host records you, the time and your current entry; it delivers nothing and changes nothing else. References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, observation:<id>, link:<id>, ephemeral:<id>, file:<absolute path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; @<revision> names an observed revision.
 {
   "type": "object",
   "required": [
@@ -1535,6 +1535,21 @@ Cancel an active consultation and any linked pending elicitation; only requester
   "properties": {
     "id": {
       "type": "integer"
+    }
+  }
+}
+
+# tool ephemeral_get
+Read the retained question, answer, source cut and state of an ephemeral branch referenced as ephemeral:<id>. This does not contact the source agent.
+{
+  "type": "object",
+  "required": [
+    "id"
+  ],
+  "properties": {
+    "id": {
+      "type": "integer",
+      "minimum": 1
     }
   }
 }
@@ -3155,4 +3170,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-12714
+12790

@@ -1,0 +1,59 @@
+.git-branch-actions {
+  flex: none;
+  display: grid;
+  justify-items: start;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.git-branch-actions-target {
+  display: flex;
+  gap: var(--s2);
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+  font: 600 var(--mono-s)/1.3 var(--f-mono);
+}
+.git-branch-actions-target > span:first-child {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.git-branch-actions-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+.git-branch-form {
+  display: grid;
+  align-self: stretch;
+  justify-self: stretch;
+  gap: var(--s2);
+  padding: var(--s2);
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  min-width: 0;
+}
+.git-branch-form h3 {
+  font: 650 var(--sans-s)/1.3 var(--f-sans);
+}
+.git-branch-form label,
+.git-branch-target {
+  display: grid;
+  min-width: 0;
+  gap: var(--s1);
+}
+.git-branch-form label {
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+}
+.git-branch-form input {
+  width: 100%;
+  min-width: 0;
+  padding: var(--s1) var(--s2);
+  height: 28px;
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  color: var(--fg);
+  font: var(--mono-s)/1.3 var(--f-mono);
+}

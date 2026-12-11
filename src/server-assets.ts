@@ -20,7 +20,7 @@ const files: Record<string, [string, string]> = {
 // Each view of the workspace has its own address, and every one of them is the same page.
 const staticFile = (path: string): [string, string] | undefined =>
   files[path] ??
-  (/^\/((agent|t|task|terminal)\/[^/]+|view\/[^/]+\/[^/]+|timeline|tasks)$/.test(path)
+  (/^\/((agent|t|task|terminal)\/[^/]+|view\/[^/]+\/[^/]+|timeline|tasks|changes)$/.test(path)
     ? page
     : /^\/fonts\/[\w.-]+\.woff2?$/.test(path)
       ? [resourceFile(`dist/ui/fonts/${basename(path)}`), `font/${path.split(".").pop()}`]

@@ -1,5 +1,5 @@
 // The view is the URL: / is the floor, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
-// terminal, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
+// terminal, /changes the Git workspace, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
 // (panel=stack:<inference> or panel=file:<reference>, repeated tab= for side tabs) and the entry or instrument to show; line=[stdout:|stderr:]<n>
 // names an output line in that entry.
 import { useEffect, useState } from "react";
@@ -11,6 +11,7 @@ export type Place =
   | { view: "terminal"; id: string }
   | { view: "timeline" }
   | { view: "tasks" }
+  | { view: "changes" }
   | { view: "observations"; id?: number }
   | { view: "place"; agent: string; name: string };
 
@@ -20,6 +21,7 @@ export const paths = {
   floor: "/",
   timeline: () => "/timeline",
   tasks: "/tasks",
+  changes: "/changes",
   observations: (id?: number) => `/observations${id === undefined ? "" : `/${id}`}`,
   trajectory: (name: string, entry?: string, line?: string) =>
     `/agent/${enc(name)}${entry ? `?entry=${enc(entry)}${line ? `&line=${enc(line)}` : ""}` : ""}`,
@@ -41,11 +43,16 @@ function place(): Place {
   if (agent && name) return { view: "place", agent: decodeURIComponent(agent), name: decodeURIComponent(name) };
   const [, kind, value] = /^\/(agent|t|task|terminal)\/([^/]+)$/.exec(path) ?? [];
   if (value) return detailPlace(kind, value);
-  if (location.pathname === "/timeline") return { view: "timeline" };
-  const observation = /^\/observations(?:\/(\d+))?$/.exec(location.pathname);
+  return sharedPlace(path);
+}
+
+function sharedPlace(path: string): Place {
+  if (path === "/timeline") return { view: "timeline" };
+  const observation = /^\/observations(?:\/(\d+))?$/.exec(path);
   if (observation)
     return observation[1] ? { view: "observations", id: Number(observation[1]) } : { view: "observations" };
-  if (location.pathname === "/tasks") return { view: "tasks" };
+  if (path === "/tasks") return { view: "tasks" };
+  if (path === paths.changes) return { view: "changes" };
   return { view: "floor" };
 }
 

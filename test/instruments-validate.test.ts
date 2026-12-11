@@ -90,6 +90,20 @@ const view = (elements: Record<string, unknown>, extra: Record<string, unknown> 
     elements: { page: { type: "Stack", props: {}, children: Object.keys(elements) }, ...elements },
   });
 
+test("a tree rejects duplicate IDs across different levels", () =>
+  rejects(
+    view({
+      tree: {
+        type: "TreeList",
+        props: {
+          label: "Files",
+          items: [{ id: "same", label: "Directory", children: [{ id: "same", label: "File" }] }],
+        },
+      },
+    }),
+    /Tree item "same" appears more than once/,
+  ));
+
 test("every registered component's example is a valid element", () => {
   for (const [type, def] of Object.entries(components as Record<string, ComponentDef>)) {
     const result = validateInstrument(

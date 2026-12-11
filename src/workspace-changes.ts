@@ -1,9 +1,13 @@
-import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, lstat, realpath, readFile, writeFile, link, unlink } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import {
   changeSources,
+  emptyTreeBase,
+  type GitCommit,
+  type GitMutationState,
+  type GitRef,
+  type WorkspaceHistory,
   type ChangeSource,
   type RevisionPair,
   type WorkspaceChange,
@@ -11,65 +15,17 @@ import {
   type WorkspacePatch,
 } from "./core/workspace-changes.ts";
 
-const LIST_BYTES = 1024 * 1024;
+import { git, repoRoot, readHead, tryMutationState, sameMutationState, oid, LIST_BYTES } from "./workspace-git.ts";
+
 const PATCH_BYTES = 256 * 1024;
 const MAX_FILES = 1000;
-const TIMEOUT = 5000;
+const MAX_COMMITS = 200;
+const MAX_REFS = 1000;
 
 export function changeSource(value: unknown): ChangeSource {
   if (typeof value !== "string" || !changeSources.includes(value as ChangeSource))
     throw new Error("Choose a Git comparison source.");
   return value as ChangeSource;
-}
-
-// Do not inherit a command's alternate index, Git directory, pathspec or config override. No shell, external diff,
-// textconv, fsmonitor, or optional index writes. Output and duration are limited independently of repo size.
-function git(cwd: string, args: string[], maxBuffer: number, differences = false): Promise<string> {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
-  return new Promise((resolve, reject) => {
-    execFile(
-      "git",
-      [
-        "--no-optional-locks",
-        "--no-replace-objects",
-        "--literal-pathspecs",
-        "-c",
-        "core.fsmonitor=false",
-        "-c",
-        "core.quotePath=false",
-        ...args,
-      ],
-      {
-        cwd,
-        timeout: TIMEOUT,
-        maxBuffer,
-        encoding: "buffer",
-        env: { ...env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1" },
-      },
-      (error, stdout, stderr) => {
-        if (error && !(differences && error.code === 1 && !stderr.length)) {
-          reject(
-            new Error(
-              error.killed || error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"
-                ? "Git read exceeded its time or output limit."
-                : `Git read failed: ${stderr.toString("utf8").trim().slice(0, 500) || error.message}`,
-            ),
-          );
-          return;
-        }
-        try {
-          resolve(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(stdout));
-        } catch {
-          reject(new Error("Git returned non-UTF-8 data; this inspector shows UTF-8 paths and patches only."));
-        }
-      },
-    );
-  });
-}
-
-async function repoRoot(cwd: string) {
-  const top = await git(cwd, ["rev-parse", "--show-toplevel"], 8192);
-  return realpath(top.replace(/\r?\n$/, ""));
 }
 
 const diff = [
@@ -81,7 +37,6 @@ const diff = [
   "--ignore-submodules=none",
   "--submodule=short",
 ];
-const oid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 async function resolveCommit(root: string, revision: string) {
   // Git revision arguments must be printable; reject control characters before invoking Git.
   // oxlint-disable-next-line no-control-regex
@@ -97,8 +52,13 @@ async function resolveCommit(root: string, revision: string) {
 async function resolvePair(root: string, source: ChangeSource, revisions?: RevisionPair, pinned = false) {
   if (source !== "revisions") return undefined;
   if (!revisions) throw new Error("Choose both commit revisions.");
-  if (pinned && (!oid.test(revisions.base) || !oid.test(revisions.target)))
+  if (pinned && (!pinnedBase(revisions.base) || !oid.test(revisions.target)))
     throw new Error("Capture requires the resolved commit OIDs from the revision comparison.");
+  if (revisions.base === emptyTreeBase) {
+    const target = await resolveCommit(root, revisions.target);
+    if ((await commitParents(root, target)).length) throw new Error("Only a root commit has an empty comparison base.");
+    return { base: emptyTreeBase, target };
+  }
   const [base, target] = await Promise.all([
     resolveCommit(root, revisions.base),
     resolveCommit(root, revisions.target),
@@ -106,9 +66,25 @@ async function resolvePair(root: string, source: ChangeSource, revisions?: Revis
   return { base, target };
 }
 
+function pinnedBase(base: string) {
+  return base === emptyTreeBase || oid.test(base);
+}
+
+async function commitParents(root: string, target: string) {
+  // Unlike revision traversal, the commit object itself preserves parents even at shallow boundaries.
+  const raw = await git(root, ["cat-file", "commit", target], LIST_BYTES);
+  return raw
+    .split("\n\n", 1)[0]!
+    .split("\n")
+    .filter((line) => line.startsWith("parent "))
+    .map((line) => line.slice(7));
+}
+
 function comparison(source: ChangeSource, revisions?: RevisionPair) {
-  if (source === "staged") return ["--cached"];
-  return revisions ? [revisions.base, revisions.target] : [];
+  if (revisions?.base === emptyTreeBase)
+    return ["diff-tree", ...diff.slice(1), "--root", "--no-commit-id", "-r", revisions.target];
+  if (source === "staged") return [...diff, "--cached"];
+  return revisions ? [...diff, revisions.base, revisions.target] : diff;
 }
 
 function listed(text: string, source: ChangeSource): WorkspaceChange[] {
@@ -126,11 +102,11 @@ function listed(text: string, source: ChangeSource): WorkspaceChange[] {
   return [...files.values()];
 }
 
-async function filesAt(root: string, source: ChangeSource, revisions?: RevisionPair, file?: string) {
+export async function filesAt(root: string, source: ChangeSource, revisions?: RevisionPair, file?: string) {
   const args =
     source === "untracked"
       ? ["ls-files", "--others", "--exclude-standard", "-z"]
-      : [...diff, ...comparison(source, revisions), "--name-status", "-z"];
+      : [...comparison(source, revisions), "--name-status", "-z"];
   return listed(await git(root, [...args, "--", ...(file === undefined ? [] : [file])], LIST_BYTES), source);
 }
 
@@ -141,18 +117,21 @@ export async function listWorkspaceChanges(
 ): Promise<WorkspaceChangesList> {
   const root = await repoRoot(cwd);
   const revisions = await resolvePair(root, source, requested);
+  const before = revisions ? null : await tryMutationState(root);
   const files = await filesAt(root, source, revisions);
+  const after = before ? await tryMutationState(root) : null;
   return {
     root,
     source,
     ...(revisions ? { revisions } : {}),
+    mutationState: sameMutationState(before, after) ? before : null,
     files: files.slice(0, MAX_FILES),
     truncated: files.length > MAX_FILES,
     readAt: new Date().toISOString(),
   };
 }
 
-function safeRelative(path: string) {
+export function safeRelative(path: string) {
   if (
     !path ||
     isAbsolute(path) ||
@@ -175,6 +154,7 @@ async function untrackedPatch(root: string, file: string) {
     [
       ...diff,
       "--no-index",
+      "--full-index",
       "--src-prefix=a/",
       "--dst-prefix=b/",
       "--output-indicator-new=+",
@@ -245,8 +225,8 @@ export async function captureWorkspacePatch(
       : await git(
           root,
           [
-            ...diff,
             ...comparison(source, revisions),
+            "--full-index",
             "--src-prefix=a/",
             "--dst-prefix=b/",
             "--unified=3",
@@ -260,7 +240,9 @@ export async function captureWorkspacePatch(
         );
   boundedPatch(patch);
   // Context is part of the retained bytes so a reference is meaningful even after the index or working tree moves.
-  const commits = revisions ? `From commit: ${revisions.base}\nTo commit: ${revisions.target}\n` : "";
+  const commits = revisions
+    ? `${revisions.base === emptyTreeBase ? "From empty tree" : `From commit: ${revisions.base}`}\nTo commit: ${revisions.target}\n`
+    : "";
   const text = `Workspace Git comparison: ${source}\nRepository: ${JSON.stringify(root)}\nPath: ${JSON.stringify(file)}\n${commits}\n${patch}`;
   return {
     root,
@@ -269,6 +251,183 @@ export async function captureWorkspacePatch(
     file,
     text,
     ...(await retainPatch(shared, text)),
+    readAt: new Date().toISOString(),
+  };
+}
+
+const refPrefixes = ["refs/heads/", "refs/remotes/", "refs/tags/"] as const;
+
+function parseRef(line: string): GitRef | undefined {
+  const [name, type, object, peeledType, peeled, symbolicTarget] = line.split("\0");
+  const commit = type === "commit" ? object : peeledType === "commit" ? peeled : undefined;
+  if (!name || !commit || !oid.test(commit)) return undefined;
+  const prefix = refPrefixes.find((candidate) => name.startsWith(candidate));
+  if (!prefix) return undefined;
+  const kind = prefix === "refs/heads/" ? "local" : prefix === "refs/remotes/" ? "remote" : "tag";
+  return { name, shortName: name.slice(prefix.length), kind, commit, ...(symbolicTarget ? { symbolicTarget } : {}) };
+}
+
+async function readRefs(root: string) {
+  const text = await git(
+    root,
+    [
+      "for-each-ref",
+      `--count=${MAX_REFS + 1}`,
+      "--sort=refname",
+      "--format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(symref)",
+      ...refPrefixes.map((prefix) => prefix.slice(0, -1)),
+    ],
+    LIST_BYTES,
+  );
+  const lines = text.split("\n").filter(Boolean);
+  // Tags of trees/blobs are not commit references and have no row in this graph.
+  const refs = lines
+    .slice(0, MAX_REFS)
+    .map(parseRef)
+    .filter((ref) => ref !== undefined);
+  return { refs, refsTruncated: lines.length > MAX_REFS };
+}
+
+const logOptions = [
+  "log",
+  "--no-color",
+  "--no-patch",
+  "--no-notes",
+  "--no-decorate",
+  "--no-show-signature",
+  "--encoding=utf-8",
+];
+
+function clip(text: string, max: number) {
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+function parseCommits(text: string): GitCommit[] {
+  if (!text) return [];
+  const fields = text.split("\0");
+  if (fields.pop() !== "" || fields.length % 6) throw new Error("Git returned incomplete commit metadata.");
+  const commits: GitCommit[] = [];
+  for (let i = 0; i < fields.length; i += 6) {
+    const [id, parentIds, subject, author, date, body] = fields.slice(i, i + 6) as [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+    const parents = parentIds ? parentIds.split(" ") : [];
+    if (!oid.test(id) || !parents.every((parent) => oid.test(parent)))
+      throw new Error("Git returned invalid commit identifiers.");
+    commits.push({
+      id,
+      parents,
+      subject: clip(subject, 1024),
+      author: clip(author, 512),
+      date,
+      ...(body ? { body: clip(body.trimEnd(), 4000) } : {}),
+    });
+  }
+  return commits;
+}
+
+async function restoreShallowParents(root: string, commits: GitCommit[]) {
+  const boundaries = commits.filter((commit) => !commit.parents.length);
+  if (!boundaries.length) return;
+  // No traversal is needed to see actual parents of these commits, even if the parent objects
+  // are not present locally. Disable the shallow boundary rule for this single no-walk read.
+  const text = await git(
+    root,
+    [
+      "--shallow-file",
+      "",
+      ...logOptions,
+      "--no-walk",
+      "--format=%H %P",
+      ...boundaries.map((commit) => commit.id),
+      "--",
+    ],
+    LIST_BYTES,
+  );
+  const parents = new Map(
+    text
+      .trim()
+      .split("\n")
+      .map((line) => {
+        const [id, ...parents] = line.trim().split(" ");
+        return [id, parents] as const;
+      }),
+  );
+  for (const commit of boundaries) commit.parents = parents.get(commit.id) ?? [];
+}
+
+async function readHistory(root: string, tips: string[], shallow: boolean) {
+  const commits = tips.length
+    ? parseCommits(
+        await git(
+          root,
+          [
+            ...logOptions,
+            "--topo-order",
+            `--max-count=${MAX_COMMITS + 1}`,
+            "-z",
+            "--format=%H%x00%P%x00%s%x00%an%x00%aI%x00%b",
+            ...tips,
+            "--",
+          ],
+          4 * LIST_BYTES,
+        ),
+      )
+    : [];
+  const visible = commits.slice(0, MAX_COMMITS);
+  if (shallow) await restoreShallowParents(root, visible);
+  return { commits: visible, truncated: commits.length > MAX_COMMITS };
+}
+
+async function countChanges(root: string, source: "staged" | "unstaged" | "untracked") {
+  try {
+    return (await filesAt(root, source)).length;
+  } catch {
+    // A large or unreadable path list must not make its group look clean or hide the history.
+    return null;
+  }
+}
+
+async function stableHistoryState(
+  root: string,
+  before: GitMutationState | null,
+  head: Awaited<ReturnType<typeof readHead>>,
+) {
+  if (!before || before.head !== head.head || before.currentBranch !== head.currentBranch) return null;
+  return sameMutationState(before, await tryMutationState(root)) ? before : null;
+}
+
+export async function workspaceHistory(cwd: string, ref?: string): Promise<WorkspaceHistory> {
+  const root = await repoRoot(cwd);
+  const before = await tryMutationState(root);
+  const [headState, refState, shallowText, scope, staged, unstaged, untracked] = await Promise.all([
+    readHead(root),
+    readRefs(root),
+    git(root, ["rev-parse", "--is-shallow-repository"], 8192),
+    ref === undefined ? undefined : resolveCommit(root, ref),
+    countChanges(root, "staged"),
+    countChanges(root, "unstaged"),
+    countChanges(root, "untracked"),
+  ]);
+  const shallow = shallowText.trim() === "true";
+  const allTips = new Set(refState.refs.map((ref) => ref.commit));
+  if (headState.head) allTips.add(headState.head);
+  const history = await readHistory(root, scope ? [scope] : [...allTips], shallow);
+  const stable = await stableHistoryState(root, before, headState);
+  return {
+    root,
+    ...headState,
+    ...refState,
+    ...history,
+    ...(scope ? { scope } : {}),
+    shallow,
+    mutationState: stable,
+    workingTree: { staged, unstaged, untracked },
     readAt: new Date().toISOString(),
   };
 }

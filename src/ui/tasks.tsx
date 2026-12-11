@@ -754,7 +754,7 @@ function LinkEnd({ value, state }: { value: string; state?: HostState | undefine
         {externalLabel(value)}
       </a>
     );
-  if (/^(entry|file|message|observation):/.test(value)) return <RefChip value={value} />;
+  if (/^(entry|file|message|observation|ephemeral):/.test(value)) return <RefChip value={value} />;
   return <span className="end">{value}</span>;
 }
 

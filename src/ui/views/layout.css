@@ -4,7 +4,6 @@
 .canvas,
 .column,
 .grid-cell,
-.split-pane,
 .tab-panel,
 .view-section > .stack,
 .view-scroll > .stack {
@@ -13,18 +12,34 @@
 
 /* fill: a region the height is handed to; a fill child or a Scroll takes the rest and scrolls inside, the others keep
    their height. The host's frame hands its height to a view whose root fills. A narrow frame flows as a page instead. */
-:is(.canvas:has(> .fill), .stack.fill, .fill > .split-row > .split-pane, .fill > .grid-cell, .fill > .tab-panel):has(
-  > :is(.fill, .view-scroll)
-) {
+:is(
+  .canvas:has(> .fill),
+  .stack.fill,
+  .fill.view-split > .split-row > .split-pane,
+  .fill > .grid-cell,
+  .fill > .tab-panel
+):has(> :is(.fill, .view-scroll)) {
   display: flex;
   flex-direction: column;
 }
-:is(.canvas:has(> .fill), .stack.fill, .fill > .split-row > .split-pane, .fill > .grid-cell, .fill > .tab-panel)
+:is(
+    .canvas:has(> .fill),
+    .stack.fill,
+    .fill.view-split > .split-row > .split-pane,
+    .fill > .grid-cell,
+    .fill > .tab-panel
+  )
   > :is(.fill, .view-scroll) {
   flex: 1 1 0;
   min-height: 0;
 }
-:is(.canvas:has(> .fill), .stack.fill, .fill > .split-row > .split-pane, .fill > .grid-cell, .fill > .tab-panel)
+:is(
+    .canvas:has(> .fill),
+    .stack.fill,
+    .fill.view-split > .split-row > .split-pane,
+    .fill > .grid-cell,
+    .fill > .tab-panel
+  )
   > :not(.fill, .view-scroll) {
   flex: none;
 }
@@ -50,7 +65,13 @@
   .canvas > .fill {
     contain: none;
   }
-  :is(.canvas:has(> .fill), .stack.fill, .fill > .split-row > .split-pane, .fill > .grid-cell, .fill > .tab-panel)
+  :is(
+      .canvas:has(> .fill),
+      .stack.fill,
+      .fill.view-split > .split-row > .split-pane,
+      .fill > .grid-cell,
+      .fill > .tab-panel
+    )
     > :is(.fill, .view-scroll) {
     flex: none;
   }
@@ -126,143 +147,17 @@
 }
 
 .view-split {
-  container-type: inline-size;
-  min-width: 0;
   border: 1px solid var(--line);
 }
-.view-split.fill {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
-}
-.split-row {
-  display: grid;
-  grid-template-columns: var(--split);
-}
-.split-pane {
-  min-width: 0;
+.view-split > .split-row > :where(.split-pane:not([hidden])) {
   padding: var(--s4);
   display: grid;
   align-content: start;
   gap: var(--s3);
 }
-.view-split.fill .split-pane {
-  min-height: 0;
-  overflow: auto;
-}
-.view-split[data-folded] .split-pane:first-child {
-  display: none;
-}
-.split-gutter {
-  position: relative;
-  background: var(--line);
-}
-.split-handle {
-  position: absolute;
-  inset: 0 calc(-1 * var(--s1));
-  z-index: 1;
-  cursor: col-resize;
-  touch-action: none;
-}
-.split-handle::after {
-  content: "";
-  position: absolute;
-  inset: 0 var(--s1);
-}
-.split-handle:hover::after {
-  background: var(--fg-3);
-}
-.split-handle:active::after {
-  background: var(--ink);
-}
-.split-handle:focus-visible {
-  outline: 0;
-}
-.split-handle:focus-visible::after {
-  inset: 0 3px;
-  background: var(--ink);
-}
-.split-fold {
-  position: absolute;
-  top: var(--s3);
-  left: 0;
-  translate: -50% 0;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid var(--line-2);
-  background: var(--bg);
-  font: 500 var(--mono-l)/1 var(--f-mono);
-  color: var(--fg-2);
-}
-.split-fold:hover {
-  background: var(--bg-3);
-  color: var(--fg);
-}
-.split-fold:active {
-  background: var(--line);
-}
-.view-split[data-folded] .split-gutter {
-  background: none;
-  border-right: 1px solid var(--line);
-}
-.view-split[data-folded] .split-fold {
-  inset: var(--s3) 0 auto;
-  width: auto;
-  translate: none;
-  border: 0;
-}
-@container (width < 30rem) {
-  .split-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .view-split.fill .split-pane {
-    min-height: auto;
-    overflow: visible;
-  }
-  .split-gutter {
-    height: 1px;
-  }
-  .split-handle {
-    display: none;
-  }
-  .split-fold {
-    top: 0;
-    left: auto;
-    right: var(--s3);
-    translate: 0 -50%;
-    rotate: 90deg;
-  }
-  .view-split[data-folded] .split-gutter {
-    height: var(--s5);
-    border: 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .view-split[data-folded] .split-fold {
-    inset: 0 var(--s3) auto auto;
-    width: 20px;
-    translate: none;
-  }
-}
-@container (width < 56rem) {
-  [data-panes="3"] > .split-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  [data-panes="3"] .split-gutter {
-    height: 1px;
-  }
-  [data-panes="3"] .split-handle {
-    display: none;
-  }
-  [data-panes="3"] .split-fold {
-    top: 0;
-    left: auto;
-    right: var(--s3);
-    translate: 0 -50%;
-    rotate: 90deg;
-  }
+/* A narrow stack is a page, even if its wide layout is full-height. */
+.view-split[data-stacked] > .split-row > .split-pane > :is(.fill, .view-scroll) {
+  flex: none;
 }
 
 .view-tabs {

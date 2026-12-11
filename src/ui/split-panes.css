@@ -1,0 +1,131 @@
+/* The primitive owns the tracks and hairline gutters. The caller owns pane content and padding. */
+.split-panes {
+  min-width: 0;
+  min-height: 0;
+}
+.split-panes.fill:not([data-stacked]) {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+.split-panes > .split-row {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  grid-template-columns: var(--split);
+}
+.split-panes[data-direction="vertical"] > .split-row {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--split);
+}
+.split-row > .split-pane {
+  container-type: inline-size;
+  min-width: 0;
+  min-height: 0;
+}
+.split-row > .split-pane[hidden] {
+  display: none;
+}
+.split-panes.fill[data-pane-scroll]:not([data-stacked]) > .split-row > .split-pane {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.split-gutter {
+  position: relative;
+  background: var(--line);
+}
+.split-handle {
+  position: absolute;
+  inset: 0 -5px;
+  z-index: 1;
+  cursor: col-resize;
+  touch-action: none;
+  outline: 0;
+}
+.split-handle::after {
+  content: "";
+  position: absolute;
+  inset: 0 5px;
+}
+.split-handle:hover::after {
+  background: var(--fg-3);
+}
+.split-handle:is(:active, :focus-visible)::after {
+  inset: 0 4px;
+  background: var(--ink);
+}
+.split-fold {
+  position: absolute;
+  top: var(--s3);
+  left: 0;
+  translate: -50% 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  font: 500 var(--mono-l)/1 var(--f-mono);
+  color: var(--fg-2);
+}
+.split-fold:hover {
+  background: var(--bg-3);
+  color: var(--fg);
+}
+.split-fold:active {
+  background: var(--line);
+}
+.split-panes[data-folded] > .split-row > .split-gutter:first-of-type,
+.split-panes[data-folded] > .split-row > .split-gutter:nth-child(2) {
+  background: none;
+  border-right: 1px solid var(--line);
+}
+.split-panes[data-folded] > .split-row > .split-gutter > .split-fold {
+  inset: var(--s3) 0 auto;
+  width: auto;
+  translate: none;
+  border: 0;
+}
+.split-panes[data-direction="vertical"] > .split-row > .split-gutter > .split-handle {
+  inset: -5px 0;
+  cursor: row-resize;
+}
+.split-panes[data-direction="vertical"] > .split-row > .split-gutter > .split-handle::after {
+  inset: 5px 0;
+}
+.split-panes[data-direction="vertical"]
+  > .split-row
+  > .split-gutter
+  > .split-handle:is(:active, :focus-visible)::after {
+  inset: 4px 0;
+}
+.split-panes[data-stacked] > .split-row {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
+  align-content: start;
+}
+.split-panes[data-stacked] > .split-row > .split-gutter {
+  height: 1px;
+}
+.split-panes:is([data-direction="vertical"], [data-stacked]) > .split-row > .split-gutter > .split-fold {
+  top: 0;
+  left: auto;
+  right: var(--s3);
+  translate: 0 -50%;
+}
+.split-panes:is([data-direction="vertical"], [data-stacked]) > .split-row > .split-gutter > .split-fold > span {
+  rotate: 90deg;
+}
+.split-panes[data-stacked][data-folded] > .split-row > .split-gutter:nth-child(2) {
+  height: var(--s5);
+}
+.split-panes:is([data-direction="vertical"], [data-stacked])[data-folded] > .split-row > .split-gutter:nth-child(2) {
+  border-right: 0;
+  border-bottom: 1px solid var(--line);
+}
+.split-panes:is([data-direction="vertical"], [data-stacked])[data-folded] > .split-row > .split-gutter > .split-fold {
+  inset: 0 var(--s3) auto auto;
+  width: 24px;
+  translate: none;
+}

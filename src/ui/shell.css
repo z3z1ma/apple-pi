@@ -49,6 +49,13 @@
   min-width: 0;
 }
 
+.main[data-place="changes"] > .view {
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  overflow: hidden;
+}
+
 /* ---------- host bar: instrument cells of fixed width, so nothing moves as values change ---------- */
 .hostbar {
   display: flex;
@@ -761,6 +768,7 @@
   border-top: 1px solid var(--line);
   scrollbar-width: none;
 }
+.strip-destination[aria-current="true"],
 .strip-marks button[aria-current="true"] {
   border-color: var(--ink);
   background: var(--select);

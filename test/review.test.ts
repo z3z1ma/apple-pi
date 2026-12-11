@@ -93,11 +93,20 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
     await tree.getByRole("option", { name: /^All files/ }).click();
     await scan.waitFor();
 
-    // Lines 41-43 of the new side, by click and shift-click; c opens the editor and Enter saves.
+    // Lines 41-43 of the new side, by click and shift-click; right-click inside the range preserves it.
     await scan.getByRole("button", { name: "new line 41" }).click();
     await scan.getByRole("button", { name: "new line 43" }).click({ modifiers: ["Shift"] });
     await diff.locator(".rv-picked", { hasText: "src/scan.ts:41–43" }).waitFor();
-    await page.keyboard.press("c");
+    const menu = diff.locator(".evidence-menu:popover-open");
+    await scan.getByRole("button", { name: "new line 42" }).click({ button: "right" });
+    await menu.getByRole("menuitem", { name: /^Comment/ }).waitFor();
+    await diff.locator(".rv-picked", { hasText: "src/scan.ts:41–43" }).waitFor();
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+    await diff.locator(".rv-picked", { hasText: "src/scan.ts:41–43" }).waitFor();
+    await scan.getByRole("button", { name: "new line 42" }).focus();
+    await page.keyboard.press("Shift+F10");
+    await menu.getByRole("menuitem", { name: /^Comment/ }).click();
     await page.keyboard.type("Clamp once at the top of the loop instead?");
     await page.keyboard.press("Enter");
     await scan
@@ -127,8 +136,8 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
     );
     await diff.getByRole("radio", { name: "Split" }).click();
 
-    await scan.getByRole("button", { name: "old line 17" }).click();
-    await diff.getByRole("button", { name: /^Comment/ }).click();
+    await scan.getByRole("button", { name: "old line 17" }).click({ button: "right" });
+    await menu.getByRole("menuitem", { name: /^Comment/ }).click();
     await page.keyboard.type("Was end + 1 ever right for an escaped quote?");
     await page.keyboard.press("Meta+Enter");
     const strip = canvas.locator(".rv-strip");
@@ -272,8 +281,19 @@ test("two texts compared, an image region and a filtered log: each comment trave
     const changed = prose.locator(".d-pair", { has: page.getByRole("button", { name: "new line 3" }) });
     assert.ok((await changed.locator('.d-row[data-kind="+"] .chg').allInnerTexts()).includes("examined"));
     assert.ok((await changed.locator('.d-row[data-kind="-"] .chg').allInnerTexts()).includes("seen"));
-    await prose.getByRole("button", { name: "new line 3" }).click();
-    await page.keyboard.press("c");
+    const newCode = changed.locator('.d-row[data-kind="+"] .d-code');
+    await newCode.evaluate((element) => {
+      const chosen = getSelection()!;
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      chosen.removeAllRanges();
+      chosen.addRange(range);
+    });
+    await newCode.click({ button: "right", position: { x: 10, y: 8 } });
+    await prose
+      .locator(".evidence-menu:popover-open")
+      .getByRole("menuitem", { name: /^Comment/ })
+      .click();
     await page.keyboard.type("Ada names the token.");
     await page.keyboard.press("Enter");
     await prose.getByRole("button", { name: "old line 7" }).click();
@@ -322,8 +342,11 @@ test("two texts compared, an image region and a filtered log: each comment trave
     await canvas.getByLabel("Show lines matching").fill("fixture 15\\d");
     await log.getByText("9 of 60 match").waitFor();
     await canvas.getByLabel("Show lines matching").fill("not ok");
-    await log.getByRole("button", { name: "line 37" }).click();
-    await page.keyboard.press("c");
+    await log.getByRole("button", { name: "line 37" }).click({ button: "right" });
+    await log
+      .locator(".evidence-menu:popover-open")
+      .getByRole("menuitem", { name: /^Comment/ })
+      .click();
     await page.keyboard.type("Fixture 137 again.");
     await page.keyboard.press("Enter");
     // follow: the growing file is read again and its new matching line shows.

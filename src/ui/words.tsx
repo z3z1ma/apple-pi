@@ -15,9 +15,9 @@ import "./words.css";
 
 // A reference ends at whitespace, a closing parenthesis or punctuation that ends a sentence.
 export const refPattern =
-  /(\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?:message|observation):\d+(?:[@#][^\s)]*[^\s).,;:!?])?)/g;
+  /(\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?:message|observation|ephemeral):\d+(?:[@#][^\s)]*[^\s).,;:!?])?)/g;
 
-const isRef = (value: string) => /^(entry|file|message|observation):/.test(value);
+const isRef = (value: string) => /^(entry|file|message|observation|ephemeral):/.test(value);
 
 type Parsed =
   | {
@@ -32,7 +32,7 @@ type Parsed =
       fragment: string | null;
     }
   | { kind: "file"; path: string; revision: string | null; lines: [number, number] | null; fragment: string | null }
-  | { kind: "message" | "observation"; id: number; fragment: string | null; revision: string | null }
+  | { kind: "message" | "observation" | "ephemeral"; id: number; fragment: string | null; revision: string | null }
   | { kind: "other" };
 
 function entrySelection(fragment: string | null) {
@@ -72,9 +72,10 @@ function parseFile(value: string): Parsed | null {
 function parse(value: string): Parsed {
   const location = parseEntry(value) ?? parseFile(value);
   if (location) return location;
-  if (/^(message|observation):\d/.test(value)) {
+  if (/^(message|observation|ephemeral):\d/.test(value)) {
     const { kind, key, revision, fragment } = parseReference(value);
-    if (/^\d+$/.test(key)) return { kind: kind as "message" | "observation", id: Number(key), revision, fragment };
+    if (/^\d+$/.test(key))
+      return { kind: kind as "message" | "observation" | "ephemeral", id: Number(key), revision, fragment };
   }
   return { kind: "other" };
 }
@@ -162,8 +163,8 @@ function fileLabel(parsed: Extract<Parsed, { kind: "file" }>) {
   return parsed.fragment ? `${name} · ${parsed.fragment.replace("=", " ")}` : name;
 }
 
-function recordLabel(parsed: Extract<Parsed, { kind: "message" | "observation" }>) {
-  const name = `${parsed.kind} ${parsed.id}${revisionLabel(parsed.revision)}`;
+function recordLabel(parsed: Extract<Parsed, { kind: "message" | "observation" | "ephemeral" }>) {
+  const name = `${parsed.kind === "ephemeral" ? "Ephemeral answer" : parsed.kind} ${parsed.id}${revisionLabel(parsed.revision)}`;
   const attachment = parsed.kind === "message" && /^attachment=([^&]+)(?:&rect=(.*))?$/.exec(parsed.fragment ?? "");
   if (attachment)
     return `${name} · attachment ${compact(attachment[1]!, 15)}${attachment[2] ? ` · rect ${attachment[2]}` : ""}`;
@@ -173,7 +174,8 @@ function recordLabel(parsed: Extract<Parsed, { kind: "message" | "observation" }
 function label(parsed: Parsed, owner: Awaited<ReturnType<typeof ownerOf>> | undefined, value: string) {
   if (parsed.kind === "entry") return entryLabel(parsed, owner);
   if (parsed.kind === "file") return fileLabel(parsed);
-  if (parsed.kind === "message" || parsed.kind === "observation") return recordLabel(parsed);
+  if (parsed.kind === "message" || parsed.kind === "observation" || parsed.kind === "ephemeral")
+    return recordLabel(parsed);
   return /^https?:\/\//i.test(value) ? externalLabel(value) : value;
 }
 
@@ -207,14 +209,9 @@ async function entryPreview(parsed: Extract<Parsed, { kind: "entry" }>): Promise
   return cut(text, parsed.lines);
 }
 
-// The lines a reference points to, or the head of its target.
-async function previewOf(parsed: Parsed): Promise<PreviewResult> {
-  if (parsed.kind === "entry")
-    return parsed.image ? { lines: ["Open this image in the evidence panel."], from: 1 } : entryPreview(parsed);
-  if (parsed.kind === "file") {
-    const file = await once(`file:${parsed.path}`, () => api.taskFile(parsed.path));
-    return file.ok ? cut(file.text, parsed.lines) : { error: file.text };
-  }
+async function recordPreview(
+  parsed: Extract<Parsed, { kind: "message" | "observation" | "ephemeral" }>,
+): Promise<PreviewResult> {
   if (parsed.kind === "observation") {
     const observation = await once(`observation:${parsed.id}`, () => api.observation(parsed.id));
     return observation.error ? { error: observation.error } : cut(observation.body, null);
@@ -223,7 +220,22 @@ async function previewOf(parsed: Parsed): Promise<PreviewResult> {
     const message = await once(`message:${parsed.id}`, () => api.message(parsed.id));
     return message.error ? { error: message.error } : cut(message.body, null);
   }
-  return { error: "No preview." };
+  // A running branch can settle between previews; do not cache it as an immutable record yet.
+  const branch = await api
+    .getEphemeral(parsed.id)
+    .catch((error: Error) => ({ error: error.message, answer: null, status: "failed" }));
+  return branch.answer ? cut(branch.answer, null) : { error: branch.error ?? `Ephemeral answer ${branch.status}.` };
+}
+
+// The lines a reference points to, or the head of its target.
+async function previewOf(parsed: Parsed): Promise<PreviewResult> {
+  if (parsed.kind === "entry")
+    return parsed.image ? { lines: ["Open this image in the evidence panel."], from: 1 } : entryPreview(parsed);
+  if (parsed.kind === "file") {
+    const file = await once(`file:${parsed.path}`, () => api.taskFile(parsed.path));
+    return file.ok ? cut(file.text, parsed.lines) : { error: file.text };
+  }
+  return parsed.kind === "other" ? { error: "No preview." } : recordPreview(parsed);
 }
 
 function Preview({ parsed }: { parsed: Parsed }) {

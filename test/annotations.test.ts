@@ -92,7 +92,12 @@ test("prose, stdout, file lines and an image region accumulate cited comments in
       getSelection()!.addRange(range);
       dispatchEvent(new PointerEvent("pointerup"));
     });
-    await page.locator(".quote-tools").getByRole("button", { name: "Comment" }).click();
+    await page.locator(".quote-tools").getByRole("button", { name: "Comment" }).waitFor();
+    await prose.click({ button: "right", position: { x: 10, y: 8 } });
+    await page
+      .locator(".evidence-menu:popover-open")
+      .getByRole("menuitem", { name: /^Comment/ })
+      .click();
     await comment(page, "Explain the conclusion.");
     const proseRef = `entry:Mira/${entry}`;
     await page.locator(`.composer .ref[data-ref="${proseRef}"]`).waitFor();
@@ -108,7 +113,11 @@ test("prose, stdout, file lines and an image region accumulate cited comments in
     await page.locator(`.composer .ref[data-ref="${outputRef}"]`).waitFor();
     const fileRef = `file:${notes}@${revision(notes)}#L2-L3`;
     await page.goto(`${agent}?panel=${encodeURIComponent(fileRef)}`);
-    await page.locator(".evidence .lines").getByRole("button", { name: "Comment" }).click();
+    await page.locator('.file-view .line[data-line="3"] pre').click({ button: "right" });
+    await page
+      .locator(".evidence-menu:popover-open")
+      .getByRole("menuitem", { name: /^Comment/ })
+      .click();
     await comment(page, "Check these words.");
     await page.locator(`.composer .ref[data-ref="${fileRef}"]`).waitFor();
     const imageRef = `file:${pic}@${revision(pic)}`;

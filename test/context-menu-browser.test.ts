@@ -76,8 +76,8 @@ test("right click opens the same conversation and agent rail menus as their More
   assert.equal(await page.evaluate(() => getSelection()?.toString()), "");
   await quoteMenu.waitFor({ state: "hidden" });
   await closeMenu(page, entryMenu);
-  // A deliberate selection still offers the Side-Thread toolbar. A subsequent
-  // secondary click replaces that toolbar with the entry menu.
+  // A deliberate selection still offers the Side-Thread toolbar. Secondary click
+  // over that highlight opens selection actions, not the entry-wide menu.
   await prose.evaluate((element) => {
     const range = document.createRange();
     range.selectNodeContents(element);
@@ -86,11 +86,24 @@ test("right click opens the same conversation and agent rail menus as their More
     dispatchEvent(new PointerEvent("pointerup", { button: 0 }));
   });
   await quoteMenu.getByRole("button", { name: "Side-Thread" }).waitFor();
+  const selected = page.locator(".evidence-menu:popover-open");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await prose.click({ button: "right", position: { x: 10, y: 8 } });
-  await entryMenu.waitFor();
+  await selected.waitFor();
   await quoteMenu.waitFor({ state: "hidden" });
-  assert.equal(await page.evaluate(() => getSelection()?.toString()), "");
-  await closeMenu(page, entryMenu);
+  assert.equal(await page.evaluate(() => getSelection()?.toString()), "First answer.");
+  assert.equal(await entryMenu.count(), 0);
+  assert.ok((await menuItems(selected)).some((item) => item.includes("Side-Thread")));
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await selected.waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "First answer.");
+  assert.equal(await page.evaluate(() => getSelection()?.toString()), "First answer.");
+  await first.focus();
+  await page.keyboard.press("Shift+F10");
+  await selected.waitFor();
+  await closeMenu(page, selected);
+  await page.evaluate(() => getSelection()?.removeAllRanges());
   await rightClick(page, first.locator(".bd"), entryMenu);
   assert.deepEqual(await menuItems(entryMenu), ordinary);
   assert.equal(await entryMenu.locator(".label").innerText(), label);

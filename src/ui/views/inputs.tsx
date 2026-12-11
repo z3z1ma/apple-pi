@@ -17,6 +17,7 @@ import type { inputs as schemas } from "../../instruments/components/inputs.ts";
 import type { Option } from "../../instruments/validate.ts";
 import { Live } from "../facts.ts";
 import { KEYS } from "../keys.tsx";
+import { TreeList } from "../tree-list.tsx";
 import { When } from "../time.tsx";
 import { keyTitle } from "./common.tsx";
 import { Preview } from "./evidence.tsx";
@@ -760,6 +761,11 @@ export const inputs: Renderers<typeof schemas> = {
         </ul>
       </Field>
     );
+  },
+  TreeList: ({ props, bindings }) => {
+    const [selected, select] = useHeld(props.selected, bindings?.selected);
+    const [expanded, expand] = useHeld(props.expanded, bindings?.expanded);
+    return <TreeList {...props} selected={selected} onSelect={select} expanded={expanded} onExpandedChange={expand} />;
   },
   Segmented: ({ props, bindings }) => {
     const [value, setValue] = useHeld(props.value, bindings?.value);

@@ -25,6 +25,7 @@ import { AgentCard } from "./card.tsx";
 import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live } from "./facts.ts";
 import { Floor } from "./floor.tsx";
+import { GitWorkspace } from "./git-workspace.tsx";
 import { InlineView, AgentPlace, openPlace, Workspace, type Act, type Draft, type Proposal } from "./instruments.tsx";
 import { KeySheet, typing } from "./keys.tsx";
 import { Layout } from "./layout.tsx";
@@ -92,7 +93,7 @@ async function openReference(place: Place, setRefusal: (message: string) => void
 
 async function openNonView(ref: string, setRefusal: (message: string) => void) {
   if (/^observation:\d+$/.test(ref)) return go(paths.observations(Number(ref.slice(12))));
-  if (/^(file|message):/.test(ref) || /^entry:.*#image=/.test(ref)) return setParam("panel", ref);
+  if (/^(file|message|ephemeral):/.test(ref) || /^entry:.*#image=/.test(ref)) return setParam("panel", ref);
   if (ref.startsWith("task:")) return go(paths.task(Number(ref.slice("task:".length))));
   if (ref.startsWith("agent:")) return go(paths.trajectory(ref.slice("agent:".length)));
   const address = ref.slice("entry:".length).replace(/#.*$/, "");
@@ -209,6 +210,7 @@ function renderSharedPlace(
   needs: PlaceViewProps["needs"],
   partials: PlaceViewProps["partials"],
 ) {
+  if (place.view === "changes") return <GitWorkspace />;
   if (place.view === "timeline") return <TimelineView state={state} />;
   if (place.view === "tasks") return <TasksPage state={state} needs={needs} />;
   if (place.view === "place") return <AgentPlace state={state} agent={place.agent} name={place.name} />;
@@ -417,7 +419,7 @@ function renderMain({
   | "setActs"
 >) {
   return (
-    <main className="main" id="main" tabIndex={-1}>
+    <main className="main" id="main" tabIndex={-1} data-place={place.view}>
       {lost && <LostBanner state={state!} lastEvent={lastEvent} />}
       <div className="view">{view}</div>
       {refusal && <Refusal message={refusal} onDismiss={() => setRefusal("")} />}

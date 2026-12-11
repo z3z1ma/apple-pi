@@ -34,7 +34,7 @@ GET $APPLE_PI_URL/api/ops lists built-in operation descriptions and short parame
 | Model only | bash, monitor, terminal, checkpoint, select, yield, exit |
 | Model and HTTP | Other built-in model tools, subject to caller checks; task_join, task_leave and elicit need a trajectory, and a human calling runs must name one |
 | HTTP only | stop, retire (agent only for its descendants), deadline (agent for any task, self or descendants) |
-| HTTP, human only | budget (changing limits after creation), elicitation_answer, consultation_decide |
+| HTTP, human only | budget (changing limits after creation), elicitation_answer, consultation_decide, ephemeral_ask, ephemeral_cancel |
 
 HTTP built-ins use the same parameter validation as model tools; custom operations receive the caller's JSON without host schema validation. Agent script calls are recorded except introspect; human built-in calls are not script_calls, but human custom operation calls are. Held callers are refused before invocation.
 
@@ -43,6 +43,8 @@ HTTP built-ins use the same parameter validation as model tools; custom operatio
 Use elicit for a durable typed question with fields, stable option values, optional defaults and recommendations. Open questions appear in Needs you. Use elicitation_get to read a record and select {elicitation:{id}} to wait for its answer or cancellation. Only the human can submit an answer; defaults are not decisions. Cancel a question only as its requester or the human.
 
 Use consult for bounded independent and peer-review recommendations from task participants. A consultation can create an elicitation after collecting advice, and can optionally review the eventual decision. Preserve dissent, distinguish missing or abstaining participants from agreement, and never treat model recommendations as human authorization.
+
+Use ephemeral_get with an id to read a human-triggered isolated question and its recorded answer (reference ephemeral:<id>). It does not contact the source trajectory. Only the human may ask or cancel these branches, which can explore current files, recorded evidence and shell commands, instructed to make no edits. Exploration is attributed to the branch, not the source.
 
 ## Model choice
 

@@ -3,12 +3,19 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { Page } from "playwright-core";
 import { launchBrowser, say, scriptedProvider, send, serve, settled, startHost, tempDir, until } from "./harness.ts";
 
 const viewSource = JSON.stringify({
   root: "text",
   elements: { text: { type: "Text", props: { text: "Side instrument content" } } },
 });
+
+async function choosePaletteLine(page: Page, query: string, id: string) {
+  await page.keyboard.press("Meta+k");
+  await page.getByRole("combobox", { name: "Go to or do" }).fill(query);
+  await page.locator(`dialog.palette [data-line="${id}"]`).click();
+}
 
 test("a side fork leaves the source open; side tabs keep their addresses through navigation, reload, and reopen", async () => {
   const work = tempDir("side-work-");
@@ -35,22 +42,12 @@ test("a side fork leaves the source open; side tabs keep their addresses through
   await page.locator('nav button.trajectory[data-name="Mira"]').click();
   const main = page.locator(".main");
   const parent = main.locator("article.entry", { hasText: "Source answer." });
-  const prose = parent.locator(".said p", { hasText: "Source answer." });
-  await prose.evaluate((element) => {
-    const range = document.createRange();
-    range.selectNodeContents(element);
-    getSelection()!.removeAllRanges();
-    getSelection()!.addRange(range);
-    dispatchEvent(new PointerEvent("pointerup"));
-  });
-  await page.locator(".quote-tools:popover-open").getByRole("button", { name: "Side-Thread" }).click();
+  await parent.focus();
+  await parent.locator(".fork-here").click();
   const fork = page.locator("#fork-form:popover-open");
   await fork.getByRole("textbox", { name: "Name of the new agent" }).fill("Sol");
-  const message = fork.getByRole("textbox", { name: "First message" });
-  const prompt = await message.inputValue();
-  assert.match(prompt, /Selected passage \(entry:Mira\/.+\):\n> Source answer\./);
-  await message.fill(`${prompt}What alternate approach would you take?`);
-  await fork.getByRole("button", { name: "Start Side-Thread" }).click();
+  await fork.getByRole("textbox", { name: "First message" }).fill("What alternate approach would you take?");
+  await fork.getByRole("button", { name: "Fork beside" }).click();
   const side = page.locator(".panel");
   await side.locator(".side-entry", { hasText: "Fork answer." }).waitFor();
   await side.locator(".side-entry", { hasText: "What alternate approach would you take?" }).waitFor();
@@ -138,7 +135,7 @@ test("a side fork leaves the source open; side tabs keep their addresses through
   await side.getByRole("button", { name: "Close Board tab" }).click();
   await side.getByRole("button", { name: "Close notes.txt tab" }).click();
   await side.waitFor({ state: "detached" });
-  await page.getByRole("button", { name: "Reopen closed side view" }).click();
+  await choosePaletteLine(page, "reopen closed side view", "side-reopen");
   await side.locator(".file-view", { hasText: "Side file content" }).waitFor();
 });
 
@@ -172,12 +169,12 @@ test("a terminal can be opened beside a record and cannot mount two controlling 
   await side.locator(".xterm-screen").waitFor();
   await side.getByRole("button", { name: `Close Terminal ${terminal.slice(0, 8)} tab` }).click();
   await side.waitFor({ state: "detached" });
-  await page.getByRole("button", { name: "Reopen closed side view" }).click();
+  await choosePaletteLine(page, "reopen closed side view", "side-reopen");
   await side.locator(".xterm-screen").waitFor();
   assert.ok(host.state().terminals.some((t) => t.id === terminal));
 });
 
-test("308 agents stay searchable and paged; Git is reachable without opening the launcher", async () => {
+test("308 agents stay searchable and paged through the palette and panel launcher", async () => {
   const host = await startHost(
     tempDir("side-many-state-"),
     tempDir("side-many-work-"),
@@ -195,7 +192,9 @@ test("308 agents stay searchable and paged; Git is reachable without opening the
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.goto(server.launch());
-  await page.getByRole("button", { name: "Side views", exact: true }).click();
+  await page.locator(".hostbar .host-plate").waitFor();
+  assert.equal(await page.locator("nav.rail").getByRole("button", { name: "Side views", exact: true }).count(), 0);
+  await choosePaletteLine(page, "side views", "side-views");
   const side = page.locator(".panel");
   const launcher = side.locator(".side-browser");
   const choices = launcher.locator(".side-browser-results .side-choice");
@@ -219,10 +218,68 @@ test("308 agents stay searchable and paged; Git is reachable without opening the
   await search.fill("Mira");
   await launcher.getByRole("button", { name: "Mira", exact: true }).click();
   await side.locator(".side-entry", { hasText: "Target record." }).waitFor();
-  await page.getByRole("button", { name: "Git changes", exact: true }).click();
-  await side.getByRole("region", { name: "Workspace Git changes" }).waitFor();
-  await page.getByRole("button", { name: "Fold the rail" }).click();
-  await page.locator(".rail-strip").getByRole("button", { name: "Side views", exact: true }).click();
+  await side.getByRole("button", { name: "Add side view" }).click();
   await git.click();
   await side.getByRole("region", { name: "Workspace Git changes" }).waitFor();
+  assert.equal(new URL(page.url()).pathname, "/");
+  assert.deepEqual(await side.getByRole("tab").allTextContents(), ["Mira", "Changes"]);
+});
+
+test("Git changes opens a dedicated main workspace from the rail, palette, or folded strip and preserves evidence tabs", async () => {
+  const work = tempDir("git-navigation-work-");
+  const host = await startHost(tempDir("git-navigation-state-"), work, scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(server.launch());
+  await page.locator(".hostbar .host-plate").waitFor();
+  const rail = page.locator("nav.rail");
+  const git = rail.getByRole("button", { name: "Git changes", exact: true });
+  const main = page.locator('.main[data-place="changes"]').getByRole("region", { name: "Workspace Git changes" });
+  const side = page.locator(".panel");
+  await git.click();
+  await main.waitFor();
+  await page.waitForURL((url) => url.pathname === "/changes" && !url.search);
+  assert.equal(await git.getAttribute("aria-current"), "true");
+  assert.equal(await side.count(), 0);
+  await page.reload();
+  await main.waitFor();
+  await page.goBack();
+  await page.waitForURL((url) => url.pathname === "/");
+
+  const file = join(work, "evidence.txt");
+  writeFileSync(file, "Evidence stays beside the workspace");
+  const otherFile = join(work, "another.txt");
+  writeFileSync(otherFile, "Other retained evidence");
+  await choosePaletteLine(page, "side views", "side-views");
+  await side.getByRole("textbox", { name: "File path or evidence reference" }).fill(otherFile);
+  await side.getByRole("button", { name: "Open reference" }).click();
+  await side.locator(".file-view", { hasText: "Other retained evidence" }).waitFor();
+  await side.getByRole("button", { name: "Add side view" }).click();
+  await side.getByRole("textbox", { name: "File path or evidence reference" }).fill(file);
+  await side.getByRole("button", { name: "Open reference" }).click();
+  await side.locator(".file-view", { hasText: "Evidence stays beside the workspace" }).waitFor();
+  const tabs = side.getByRole("tab");
+  assert.deepEqual(await tabs.allTextContents(), ["another.txt", "evidence.txt"]);
+  const panelAddress = new URL(page.url()).searchParams.get("panel");
+  await choosePaletteLine(page, "git changes", "git-changes");
+  await main.waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("panel"), panelAddress);
+  await side.locator(".file-view", { hasText: "Evidence stays beside the workspace" }).waitFor();
+  await page.reload();
+  await main.waitFor();
+  await side.locator(".file-view", { hasText: "Evidence stays beside the workspace" }).waitFor();
+  assert.deepEqual(await tabs.allTextContents(), ["another.txt", "evidence.txt"]);
+
+  await rail.getByRole("button", { name: "Floor", exact: true }).click();
+  await page.getByRole("button", { name: "Fold the rail" }).click();
+  const strip = page.locator(".rail-strip");
+  assert.equal(await strip.getByRole("button", { name: "Side views", exact: true }).count(), 0);
+  const stripGit = strip.getByRole("button", { name: "Git changes", exact: true });
+  await stripGit.click();
+  await main.waitFor();
+  assert.equal(await stripGit.getAttribute("aria-current"), "true");
+  await side.locator(".file-view", { hasText: "Evidence stays beside the workspace" }).waitFor();
+  await side.getByRole("tab", { name: "another.txt" }).click();
+  await side.locator(".file-view", { hasText: "Other retained evidence" }).waitFor();
 });

@@ -6,10 +6,21 @@ import {
   useState,
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
 import * as api from "../api.ts";
 import type { StoredEntry, TaskFile } from "../api.ts";
 import { decodePreference, stringList } from "../preferences.ts";
+import {
+  isMenuKey,
+  menuPoint,
+  selectionContainsPoint,
+  selectedLines,
+  elementOf,
+  useEvidenceMenu,
+} from "../evidence-menu.tsx";
+import type { MenuPoint } from "../context-menu.ts";
 import { KEYS } from "../keys.tsx";
 import { entryLine } from "../record-facts.ts";
 import { keyTitle } from "./common.tsx";
@@ -18,6 +29,9 @@ import { useLive, useView, useViewFile, within } from "./host.tsx";
 import {
   AgentNote,
   Counts,
+  contextPick,
+  lineMenuActions,
+  lineInPick,
   Hanging,
   isWide,
   keyOf,
@@ -40,6 +54,8 @@ import {
 } from "./review-lines.tsx";
 
 type Side = "old" | "new";
+export type AuthorLineSelection = { side: Side; from: number; to: number; ref: string; quote: string[] };
+type AskAuthor = (selection?: AuthorLineSelection) => void;
 type Row = {
   kind: " " | "+" | "-";
   text: string;
@@ -402,18 +418,26 @@ function patchModel(abs: string, file: TaskFile, captured?: { path: string; sour
         const f = span && files.find((f) => rowsOf(f).some((r) => r.at >= span[0] && r.at <= span[1]));
         if (!span || !f) return [];
         const rows = rowsOf(f).filter((r) => r.at >= span[0] && r.at <= span[1]);
-        const side: Side = rows[0]!.new !== null && rows.at(-1)!.new !== null ? "new" : "old";
-        const lines = rows.flatMap((r) => (r[side] === null ? [] : [r[side]!]));
-        return [
-          {
-            id: s.id,
-            ref: s.ref,
-            file: f.path,
-            side,
-            to: lines.at(-1)!,
-            words: wordsOf(s.body, label(f, side, lines[0]!, lines.at(-1)!)),
-          },
-        ];
+        // Context exists on both sides at the same exact patch line. A review can name either (or both).
+        const on = (side: Side) => {
+          const lines = rows.flatMap((r) => (r[side] === null ? [] : [r[side]!]));
+          if (!lines.length) return [];
+          return [
+            {
+              id: s.id,
+              ref: s.ref,
+              file: f.path,
+              side,
+              to: lines.at(-1)!,
+              words: wordsOf(s.body, label(f, side, lines[0]!, lines.at(-1)!)),
+            },
+          ];
+        };
+        const candidates = [...on("old"), ...on("new")];
+        const labelled = candidates.filter((c) => c.words);
+        if (labelled.length) return labelled;
+        const side = rows[0]!.new !== null && rows.at(-1)!.new !== null ? "new" : "old";
+        return candidates.filter((c) => c.side === side);
       }),
   };
 }
@@ -592,18 +616,67 @@ export function CapturedDiff({
   text,
   revision,
   source,
+  compact = false,
+  evidence,
+  onAskAuthor,
 }: {
   path: string;
   file: string;
   text: string;
   revision: string;
   source: string;
+  compact?: boolean;
+  evidence: ReactNode;
+  onAskAuthor?: AskAuthor | undefined;
 }) {
   const model = useMemo(
     () => patchModel(path, { text, revision, ok: true }, { path: file, source }),
     [path, file, text, revision, source],
   );
-  return <Surface key={revision} model={model} file={null} setFile={() => {}} annotations={[]} layout="unified" />;
+  return (
+    <Surface
+      key={revision}
+      model={model}
+      file={null}
+      setFile={() => {}}
+      annotations={[]}
+      layout="unified"
+      captured={{ compact, evidence, onAskAuthor }}
+    />
+  );
+}
+
+// A selected side in a unified context row is meaningful only if that row actually belongs to the pick.
+function contextSide(r: Row, current: Pick | null, explicit?: Side): Side {
+  if (explicit) return explicit;
+  if (current && r[current.side] !== null && lineInPick(current, r[current.side]!)) return current.side;
+  return sideOf(r);
+}
+
+function lineInFile(node: Node | null, f: FilePatch, side: Side) {
+  const row = elementOf(node)?.closest<HTMLElement>(".d-row");
+  if (row?.closest(".d-file")?.getAttribute("data-file") !== f.path) return;
+  const line = row?.dataset[side];
+  return line ? Number(line) : undefined;
+}
+
+function contextDiffPick(
+  point: MenuPoint,
+  f: FilePatch,
+  r: Row,
+  picked: Pick | null,
+  explicit?: Side,
+  gutter = false,
+): Pick | undefined {
+  const current = picked?.file === f.path ? picked : null;
+  const side = contextSide(r, current, explicit);
+  const line = r[side];
+  if (line === null) return;
+  const range =
+    !gutter && selectionContainsPoint(point)
+      ? selectedLines((node) => lineInFile(node, f, side))
+      : contextPick(current?.side === side ? current : null, line);
+  return range && { file: f.path, side, ...range };
 }
 
 function selection(model: Model, picked: Pick | null) {
@@ -619,18 +692,69 @@ function selection(model: Model, picked: Pick | null) {
   return { pickedFile, from, to, atFrom, atTo, place };
 }
 
+type Captured = { compact: boolean; evidence: ReactNode; onAskAuthor?: AskAuthor | undefined };
+const diffWide = (captured: Captured | undefined, width: number) => (captured ? width >= 560 : isWide(width));
+
+function HunkTools({ total, current, step }: { total: number; current: number; step: (step: number) => void }) {
+  if (!total) return null;
+  return (
+    <span className="d-hunk-tools" role="group" aria-label="Hunk navigation">
+      <span className="rv-fact" aria-live="polite">
+        {current < 0 ? `${total} ${total === 1 ? "hunk" : "hunks"}` : `Hunk ${current + 1}/${total}`}
+      </span>
+      {total > 1 && (
+        <>
+          <button
+            className="rv-toggle"
+            aria-label="Previous hunk"
+            title={keyTitle(KEYS.view.change)}
+            disabled={current === 0}
+            onClick={() => step(-1)}
+          >
+            ↑
+          </button>
+          <button
+            className="rv-toggle"
+            aria-label="Next hunk"
+            title={keyTitle(KEYS.view.change)}
+            disabled={current === total - 1}
+            onClick={() => step(1)}
+          >
+            ↓
+          </button>
+        </>
+      )}
+    </span>
+  );
+}
+
+const surfaceClass = (split: boolean, wrap: boolean, prose: boolean) =>
+  ["rv-diff", split && "d-split", (wrap || split) && "wrap", prose && "prose"].filter(Boolean).join(" ");
+
+function DiffContent({ captured, children }: { captured: boolean; children: ReactNode }) {
+  return captured ? (
+    <div className="d-scroll d-captured-scroll">
+      <div className="d-content">{children}</div>
+    </div>
+  ) : (
+    children
+  );
+}
+
 function Surface({
   model,
   file,
   setFile,
   annotations,
   layout,
+  captured,
 }: {
   model: Model;
   file: string | null;
   setFile: (path: string) => void;
   annotations: Annotation[];
   layout: "unified" | "split";
+  captured?: Captured;
 }) {
   const { dir, attach } = useView();
   const { files, source } = model;
@@ -638,6 +762,7 @@ function Surface({
   const [wrap, setWrap] = useState(model.prose);
   const [picked, setPicked] = useState<Pick | null>(null);
   const [writing, setWriting] = useState<Writing>(null);
+  const menu = useEvidenceMenu();
   const [viewed, toggleViewed] = useViewed(model.viewed);
   const [closed, setClosed] = useState<Set<string>>(() => new Set(viewed));
   const { drafts, sent, save, remove } = useReview(dir);
@@ -648,9 +773,12 @@ function Surface({
   );
   const root = useRef<HTMLElement>(null);
   const bar = useRef<HTMLElement>(null);
-  const wide = isWide(useFrame(root, bar));
+  const width = useFrame(root, bar);
+  const wide = diffWide(captured, width);
+  const single = captured && files.length === 1 ? files[0] : undefined;
   const sideBySide = split && wide;
   useEffect(() => {
+    menu.close();
     setPicked(null);
     setClosed(new Set(viewed));
   }, [model.revision]);
@@ -701,11 +829,11 @@ function Surface({
     if (next !== undefined) go({ ...picked, anchor: extend ? picked.anchor : next, head: next });
   };
   const hunks = shown.flatMap((f) => f.hunks.map((h) => ({ f, h })));
+  const currentHunk = picked
+    ? hunks.findIndex(({ f, h }) => f.path === picked.file && h.rows.some((r) => r[picked.side] === picked.head))
+    : -1;
   const hunkStep = (step: number) => {
-    const at = picked
-      ? hunks.findIndex(({ f, h }) => f.path === picked.file && h.rows.some((r) => r[picked.side] === picked.head))
-      : -1;
-    const next = hunks[at < 0 ? (step > 0 ? 0 : hunks.length - 1) : at + step];
+    const next = hunks[currentHunk < 0 ? (step > 0 ? 0 : hunks.length - 1) : currentHunk + step];
     if (next) pickRow(next.f, firstChange(next.h.rows));
   };
   const fileStep = (step: number) => {
@@ -719,6 +847,58 @@ function Surface({
   };
   const comment = () => place && setWriting({ text: "" });
   const attachPick = () => place && attach(place.ref);
+  const openLineMenu = (next: Pick, source: HTMLElement, point: MenuPoint) => {
+    const selected = selection(model, next);
+    const { pickedFile, from, to, place } = selected;
+    if (!place || !pickedFile) return false;
+    const { side } = next;
+    const askSelection = { side, from, to, ref: place.ref, quote: place.quote };
+    const text = rowsOf(pickedFile)
+      .filter((r) => r[side] !== null && r[side]! >= from && r[side]! <= to)
+      .map((r) => r.text)
+      .join("\n");
+    const actions = lineMenuActions({
+      ref: place.ref,
+      text,
+      comment: () => {
+        setPicked(next);
+        setWriting({ text: "" });
+      },
+      attach: () => attach(place.ref),
+    });
+    if (captured?.onAskAuthor)
+      actions.unshift({
+        label: "Ask",
+        description: "Ask about the selected lines",
+        run: () => captured.onAskAuthor?.(askSelection),
+      });
+    setPicked(next);
+    setWriting(null);
+    menu.open(source, point, place.label, actions);
+    return true;
+  };
+  const contextLine = (event: ReactMouseEvent<HTMLElement>, f: FilePatch, r: Row, explicit?: Side, gutter = false) => {
+    if (event.defaultPrevented) return;
+    const point = { x: event.clientX, y: event.clientY };
+    const next = contextDiffPick(point, f, r, picked, explicit, gutter);
+    if (!next) return;
+    if (openLineMenu(next, event.currentTarget, point)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+  const lineMenuKey = (event: ReactKeyboardEvent<HTMLElement>, f: FilePatch, r: Row, side: Side) => {
+    if (!isMenuKey(event)) return;
+    const next = {
+      file: f.path,
+      side,
+      ...contextPick(picked?.file === f.path && picked.side === side ? picked : null, r[side]!),
+    };
+    if (openLineMenu(next, event.currentTarget, menuPoint(event.currentTarget))) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
   const act = (event: {
     key: string;
     shiftKey: boolean;
@@ -760,7 +940,12 @@ function Surface({
     scope.addEventListener("keydown", listen as EventListener);
     return () => scope.removeEventListener("keydown", listen as EventListener);
   }, []);
-  const onOwnKey = (event: ReactKeyboardEvent) => {
+  const onOwnKey = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (isMenuKey(event) && picked && event.target === event.currentTarget) {
+      const source = root.current?.querySelector<HTMLElement>("[data-head]") ?? event.currentTarget;
+      if (openLineMenu(picked, source, menuPoint(source))) event.preventDefault();
+      return;
+    }
     if (root.current?.closest(".canvas")) return;
     act(event);
   };
@@ -780,7 +965,7 @@ function Surface({
         text,
       });
     setWriting(null);
-    root.current?.focus();
+    root.current?.focus({ preventScroll: true });
   };
   // A patched file's new side, when it is readable at its path and agrees with every line the patch shows of it.
   const fullOf = (f: FilePatch) => {
@@ -812,7 +997,7 @@ function Surface({
         editing={editing ?? false}
         label={place?.label ?? ""}
         onSave={saveAt}
-        onCancel={() => (setWriting(null), root.current?.focus())}
+        onCancel={() => (setWriting(null), root.current?.focus({ preventScroll: true }))}
         onEdit={(c) => (
           setPicked({ file: f.path, side, anchor: c.from, head: c.to }),
           setWriting({ id: c.id, text: c.text })
@@ -833,8 +1018,12 @@ function Surface({
       <button
         className="d-ln"
         aria-label={`${side} line ${r[side]}`}
+        aria-pressed={onSide(f, r, side)}
+        title="Select line · Shift-click to extend"
         data-head={isHead(f, r, side) || undefined}
         onClick={(e) => click(f, side, r[side]!, e.shiftKey)}
+        onContextMenu={(e) => contextLine(e, f, r, side, true)}
+        onKeyDown={(e) => lineMenuKey(e, f, r, side)}
       >
         {r[side]}
       </button>
@@ -894,6 +1083,18 @@ function Surface({
     );
   };
 
+  const rowMenu = (f: FilePatch, r: Row | null, side?: Side) =>
+    r
+      ? {
+          "data-old": !side || side === "old" ? (r.old ?? undefined) : undefined,
+          "data-new": !side || side === "new" ? (r.new ?? undefined) : undefined,
+          onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+            if (event.button === 2) event.preventDefault();
+          },
+          onContextMenu: (event: ReactMouseEvent<HTMLElement>) => contextLine(event, f, r, side),
+        }
+      : {};
+
   const body = (f: FilePatch) => {
     const placed = new Set<Note>();
     const full = fullOf(f);
@@ -911,12 +1112,22 @@ function Surface({
         {sideBySide
           ? pairs(h.rows).map(([a, b], i) => (
               <div key={i} className="d-pair">
-                <div className="d-row" data-kind={a?.kind ?? "none"} aria-selected={onSide(f, a, "old")}>
+                <div
+                  className="d-row"
+                  data-kind={a?.kind ?? "none"}
+                  aria-selected={onSide(f, a, "old")}
+                  {...rowMenu(f, a, "old")}
+                >
                   {ln(f, a, "old")}
                   {sign(a)}
                   {code(f, a)}
                 </div>
-                <div className="d-row" data-kind={b?.kind ?? "none"} aria-selected={onSide(f, b, "new")}>
+                <div
+                  className="d-row"
+                  data-kind={b?.kind ?? "none"}
+                  aria-selected={onSide(f, b, "new")}
+                  {...rowMenu(f, b, "new")}
+                >
                   {ln(f, b, "new")}
                   {sign(b)}
                   {code(f, b)}
@@ -927,13 +1138,13 @@ function Surface({
             ))
           : h.rows.map((r) => (
               <div key={r.at} className="d-line">
-                <div className="d-row" data-kind={r.kind} aria-selected={inPick(f, r)}>
+                <div className="d-row" data-kind={r.kind} aria-selected={inPick(f, r)} {...rowMenu(f, r)}>
                   {ln(f, r, "old")}
                   {ln(f, r, "new")}
                   {sign(r)}
                   {code(f, r)}
                 </div>
-                {hang(f, "old", r.kind === "-" ? r.old : null, placed)}
+                {hang(f, "old", r.old, placed)}
                 {hang(f, "new", r.new, placed)}
               </div>
             ))}
@@ -1014,6 +1225,8 @@ function Surface({
         f.status !== "compared" && (
           <p className="rv-empty">{f.status === "renamed" ? "Contents unchanged." : "No line changes."}</p>
         )
+      ) : captured ? (
+        body(f)
       ) : (
         <div className="d-scroll">{body(f)}</div>
       )}
@@ -1036,25 +1249,69 @@ function Surface({
         role="switch"
         aria-checked={wrap || sideBySide}
         disabled={sideBySide}
-        title={keyTitle(KEYS.view.wrap)}
+        title={sideBySide ? "Lines wrap in split layout" : keyTitle(KEYS.view.wrap)}
         onClick={() => setWrap(!wrap)}
       >
         wrap
       </button>
     </span>
   );
-  const caption = () => (
-    <figcaption ref={bar} className="rv-bar">
+  const captionStats = () => (
+    <span className="rv-fact">
+      {!single && model.viewed ? `${files.length} ${files.length === 1 ? "file" : "files"} ` : ""}
+      <span className="d-add">+{totals[0]}</span> <span className="d-del">−{totals[1]}</span>
+      {!single && model.viewed && viewed.size > 0 && ` · ${files.filter((f) => viewed.has(f.path)).length} viewed`}
+    </span>
+  );
+  const captionIdentity = () =>
+    single ? (
+      <>
+        {model.viewed && (
+          <label className="d-viewed">
+            <input type="checkbox" checked={viewed.has(single.path)} onChange={() => toggleViewed(single.path)} />{" "}
+            viewed
+          </label>
+        )}
+        {single.binary && <span className="d-status">binary</span>}
+        <Counts drafts={mine.length} sent={recorded.length} />
+      </>
+    ) : (
       <span className="rv-src" title={model.hint}>
         {model.title}
       </span>
-      <span className="rv-fact">
-        {model.viewed ? `${files.length} ${files.length === 1 ? "file" : "files"} ` : ""}
-        <span className="d-add">+{totals[0]}</span> <span className="d-del">−{totals[1]}</span>
-        {model.viewed && viewed.size > 0 && ` · ${files.filter((f) => viewed.has(f.path)).length} viewed`}
-      </span>
-      {place && <PickActions label={place.label} onComment={comment} onAttach={attachPick} />}
+    );
+  const pickedActions = () =>
+    place ? (
+      <PickActions
+        label={captured ? `${picked!.side} ${lineLabel(from, to)}` : place.label}
+        onComment={comment}
+        onAttach={attachPick}
+      />
+    ) : (
+      captured &&
+      hunks.length > 0 && <span className="d-pick-hint">Select line numbers to review · Shift-click for a range</span>
+    );
+  const caption = () => (
+    <figcaption ref={bar} className="rv-bar">
+      {captionIdentity()}
+      {captionStats()}
+      {captured && <HunkTools total={hunks.length} current={currentHunk} step={hunkStep} />}
       {layoutTools()}
+      {captured?.evidence}
+      {captured?.onAskAuthor && (
+        <button
+          type="button"
+          className="btn small"
+          onClick={() =>
+            captured.onAskAuthor?.(
+              picked && place ? { side: picked.side, from, to, ref: place.ref, quote: place.quote } : undefined,
+            )
+          }
+        >
+          Ask
+        </button>
+      )}
+      {pickedActions()}
     </figcaption>
   );
   const emptyState = () => (
@@ -1066,24 +1323,16 @@ function Surface({
     </>
   );
 
-  return (
-    <figure
-      ref={root}
-      className={`rv-diff${sideBySide ? " d-split" : ""}${wrap || sideBySide ? " wrap" : ""}${model.prose ? " prose" : ""}`}
-      tabIndex={0}
-      data-keys
-      onKeyDown={onOwnKey}
-      aria-label={`Changes in ${model.title}`}
-    >
-      {caption()}
+  const content = (
+    <>
       {emptyState()}
       {shown.map((f) => {
         const open = !closed.has(f.path);
         const isViewed = viewed.has(f.path);
         return (
           <section key={f.path} className="d-file" data-file={f.path} data-viewed={isViewed || undefined}>
-            {fileHeader(f, open, isViewed)}
-            {open && fileBody(f)}
+            {!single && fileHeader(f, open, isViewed)}
+            {(single || open) && fileBody(f)}
           </section>
         );
       })}
@@ -1092,6 +1341,22 @@ function Surface({
         .map((note, i) => (
           <AgentNote key={i} note={note} where="reply" />
         ))}
+    </>
+  );
+  return (
+    <figure
+      ref={root}
+      className={surfaceClass(sideBySide, wrap, model.prose)}
+      data-captured={captured ? true : undefined}
+      data-fill={captured?.compact || undefined}
+      tabIndex={0}
+      data-keys
+      onKeyDown={onOwnKey}
+      aria-label={`Changes in ${model.title}`}
+    >
+      {caption()}
+      <DiffContent captured={Boolean(captured)}>{content}</DiffContent>
+      {menu.menu}
     </figure>
   );
 }
