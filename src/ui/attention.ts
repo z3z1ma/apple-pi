@@ -260,14 +260,6 @@ export async function archiveAgent(state: HostState, name: string, needs: Need[]
 // An explicit restore overrides automatic aging until the human archives the agent again.
 export const notDone = (id: string) => save(DONE, { ...local(DONE, nullableNumberMap, {}), [id]: null });
 
-// When the human last opened the workspace before this tab; a reload is the same visit.
-const VISIT = "apple-pi-visit";
-if (sessionStorage.getItem(VISIT) === null) {
-  sessionStorage.setItem(VISIT, localStorage.getItem(VISIT) ?? "");
-  localStorage.setItem(VISIT, new Date().toISOString());
-}
-export const lastVisit = sessionStorage.getItem(VISIT) || null;
-
 export const isArchived = (tiers: Tiers, t: TrajectoryInfo) => tiers.done.has(t.name) || tiers.autoArchived.has(t.name);
 
 export type Tiers = {

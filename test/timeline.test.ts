@@ -289,8 +289,9 @@ test("the score draws worked time: an idle stretch is one break with its length,
 
     await score.locator(".t-break").first().waitFor();
     const idle = await score.locator(".t-break text").allTextContents();
-    assert.equal(idle[0], "idle 3h");
-    assert.ok(idle.length <= 2, "beside it only the stretch until now");
+    assert.match(idle[0]!, /^idle 20h$/, "the quiet start of the trailing day is folded");
+    assert.ok(idle.includes("idle 3h"));
+    assert.ok(idle.length <= 3, "beside it only the leading and trailing idle stretches");
 
     const wait = score.locator(".t-mark.t-wait.t-open");
     assert.equal(await wait.count(), 1);
@@ -312,7 +313,7 @@ test("the score draws worked time: an idle stretch is one break with its length,
     const [from, to] = range();
     assert.ok(from !== undefined && to !== undefined);
     assert.ok(from < to);
-    await page.locator(".time-foot button", { hasText: "Fit the session" }).waitFor();
+    assert.equal(await page.getByRole("combobox", { name: "Time window" }).inputValue(), "custom");
     await score.locator(".t-range").waitFor();
     await drag((await page.locator(".time-full .time-svg").boundingBox())!, 0.25, 0.75);
     await page.waitForURL((url) => url.searchParams.get("range") !== `${from}-${to}`);
@@ -406,7 +407,7 @@ test("the score is the full view reduced: each short turn of a settled agent is 
     for (const [a, b] of work)
       for (const [l, r] of breaks)
         assert.ok(b <= l! + 1 || a >= r! - 1, `no break covers work: ${JSON.stringify({ work, breaks })}`);
-    assert.equal(breaks.length, 3);
+    assert.equal(breaks.length, 4, "the leading idle stretch, two between turns, and one until now");
     assert.ok(
       breaks.at(-1)![1]! >= width - 1 && idle.at(-1)! >= 19 * 60000,
       "the stretch from the last work until now is a break at the present edge",
@@ -438,7 +439,7 @@ test("the score of one agent that answered once is one visible stretch of its wo
   }
 });
 
-// Each lane's drawn work and the longest break, as [left, right] on the score or on the Time view's lanes.
+// Each lane's drawn work and the quiet hour's break, as [left, right] on either view.
 const drawn = (svg: import("playwright-core").Locator) =>
   svg.evaluate((svg) => {
     const lanes = [...svg.querySelectorAll<SVGGElement>(".t-lane")].map((g) => ({
@@ -452,18 +453,14 @@ const drawn = (svg: import("playwright-core").Locator) =>
       label: b.textContent,
       at: [...b.querySelectorAll("line")].map((l) => Number(l.getAttribute("x1"))),
     }));
-    return { lanes, quiet: breaks.sort((a, b) => b.idle - a.idle)[0] };
+    return { lanes, quiet: breaks.find((b) => b.idle >= 3600_000 && b.idle < 7200_000) };
   });
 
 test("the score is the Time view smaller: with a page open through a quiet hour and a burst of twenty-one agents, a lane for each agent that worked where it worked, the quiet folded", async () => {
-  const { host, server, run, began } = await burst();
+  const { host, server, run } = await burst();
   const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    await context.addInitScript(
-      (visit) => sessionStorage.getItem("apple-pi-visit") === null && localStorage.setItem("apple-pi-visit", visit),
-      new Date(began - 60_000).toISOString(),
-    );
     const page = await context.newPage();
     await page.goto(server.launch());
     const score = page.locator(".score .time-svg");
@@ -498,6 +495,97 @@ test("the score is the Time view smaller: with a page open through a quiet hour 
           ),
         );
       }
+    }
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+// A workspace with activity on both sides of the trailing-day boundary, and a
+// recent turn. The old visit timestamp must not define either view's window.
+async function windowSession() {
+  const { faux } = scriptedProvider({ Old: [say("Old.")], Yesterday: [say("Yesterday.")], Today: [say("Today.")] });
+  const Real = Date;
+  let ago = 26 * 3600_000;
+  globalThis.Date = class extends Real {
+    constructor(...a: []) {
+      if (a.length) super(...a);
+      else super(Real.now() - ago);
+    }
+    static override now = () => Real.now() - ago;
+  } as DateConstructor;
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  try {
+    for (const [hours, name] of [
+      [26, "Old"],
+      [23, "Yesterday"],
+      [0, "Today"],
+    ] as const) {
+      ago = hours * 3600_000;
+      await host.call(null, "start", { name, message: "Check in." });
+      await settled(host);
+    }
+  } finally {
+    globalThis.Date = Real;
+  }
+  return { host, server: await serve(host, 0, () => {}) };
+}
+
+test("the score stays on the trailing 24 hours while Time can widen or narrow its window, and idle work ages out", async () => {
+  const { host, server } = await windowSession();
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.clock.install();
+    await page.addInitScript(() => localStorage.setItem("apple-pi-visit", new Date().toISOString()));
+    const url = new URL(server.launch());
+    url.pathname = "/timeline";
+    await page.goto(url.toString());
+    const score = page.locator(".score .time-svg");
+    const full = page.locator(".time-full .time-svg");
+    const bounds = (svg: import("playwright-core").Locator) =>
+      svg.evaluate((el) => {
+        return { from: Number(el.getAttribute("data-from")), to: Number(el.getAttribute("data-to")) };
+      });
+    const lanes = (svg: import("playwright-core").Locator) =>
+      svg.locator(".t-lane").evaluateAll((all) => all.map((g) => g.getAttribute("data-lane")));
+    const yesterday = (svg: import("playwright-core").Locator) => svg.locator('.t-lane[data-lane="Yesterday"]');
+    const old = (svg: import("playwright-core").Locator) => svg.locator('.t-lane[data-lane="Old"]');
+    for (const svg of [score, full]) {
+      await yesterday(svg).waitFor({ state: "attached" });
+      assert.deepEqual(await lanes(svg), ["Yesterday", "Today", "human"]);
+      const { from, to } = await bounds(svg);
+      assert.equal(to - from, 24 * 3600_000);
+      assert.ok(Math.abs(to - Date.now()) < 10_000, "the endpoint is now, not the most recent fact or a visit time");
+    }
+    const window = page.getByRole("combobox", { name: "Time window" });
+    assert.equal(await window.inputValue(), "24h");
+    await window.selectOption("7d");
+    await old(full).waitFor({ state: "attached" });
+    assert.deepEqual(await lanes(full), ["Old", "Yesterday", "Today", "human"]);
+    assert.equal(await old(score).count(), 0, "the strip is independent of the wider Time view");
+    await window.selectOption("1h");
+    await yesterday(full).waitFor({ state: "detached" });
+    assert.deepEqual(await lanes(full), ["Today", "human"]);
+    await yesterday(score).waitFor({ state: "attached" });
+    await window.selectOption("24h");
+    await yesterday(full).waitFor({ state: "attached" });
+    const before = (await bounds(full)).to;
+    await page.clock.fastForward(2 * 3600_000);
+    for (const svg of [score, full]) {
+      await yesterday(svg).waitFor({ state: "detached" });
+      assert.deepEqual(await lanes(svg), ["Today", "human"]);
+      const { from, to } = await bounds(svg);
+      assert.equal(to - from, 24 * 3600_000);
+      assert.ok(to >= before + 2 * 3600_000 - 1000, "the trailing window advances even with no host activity");
+    }
+    await page.clock.fastForward(24 * 3600_000);
+    for (const svg of [score, full]) {
+      await svg.locator('.t-lane[data-lane="Today"]').waitFor({ state: "detached" });
+      assert.deepEqual(await lanes(svg), ["human"], "an empty trailing window is still drawn");
+      assert.ok(Number.isFinite(Number(await svg.locator(".t-now").getAttribute("x1"))));
     }
   } finally {
     await browser.close();

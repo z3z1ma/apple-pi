@@ -280,6 +280,7 @@
 }
 .time-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s3);
   padding: 0 var(--s3) var(--s2);

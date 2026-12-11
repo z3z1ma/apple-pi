@@ -59,6 +59,20 @@ type Mark = {
   count: number;
 };
 
+// The idle tails of a trailing window fold on the client. Do not spend the
+// entire resolution budget on time before the first or after the last entry.
+function visibleBuckets(db: DatabaseSync, from: number, to: number, buckets: number) {
+  const [lo, hi] = [new Date(from).toISOString(), new Date(to).toISOString()];
+  const visible = db
+    .prepare(`SELECT
+    (SELECT at FROM entry_times WHERE at BETWEEN ? AND ? ORDER BY at LIMIT 1) AS first,
+    (SELECT at FROM entry_times WHERE at BETWEEN ? AND ? ORDER BY at DESC LIMIT 1) AS last`)
+    .get(lo, hi, lo, hi) as { first: string | null; last: string | null };
+  const bucketFrom = visible.first === null ? from : Date.parse(visible.first);
+  const bucketTo = visible.last === null ? to : Date.parse(visible.last);
+  return { bucketFrom, size: Math.max(1, bucketTo - bucketFrom) / Math.max(1, buckets) };
+}
+
 // The score of [from, to], reduced to what a strip `buckets` wide can draw: each agent's work as runs no finer than
 // one bucket, its first entry in each bucket to point at, and its marks merged when they fall in one bucket of
 // `pitch` buckets. Times are ms; an open span ends at Infinity.
@@ -74,8 +88,8 @@ export function readScore(db: DatabaseSync, span: { from?: number; to?: number }
   const from = span.from ?? first;
   const to = Math.max(span.to ?? Date.now(), from + 1);
   const [lo, hi] = [new Date(from).toISOString(), new Date(to).toISOString()];
-  const size = (to - from) / Math.max(1, buckets);
-  const bucket = (t: number) => Math.floor((Math.max(t, from) - from) / size);
+  const { bucketFrom, size } = visibleBuckets(db, from, to, buckets);
+  const bucket = (t: number) => Math.floor((Math.max(t, from) - bucketFrom) / size);
   const agents = all<Agent>(
     "SELECT id, name, parent_id, started_by, created_at FROM trajectories WHERE id != 'workspace' ORDER BY created_at",
   );
@@ -89,7 +103,7 @@ export function readScore(db: DatabaseSync, span: { from?: number; to?: number }
      GROUP BY trajectory_id, CAST((julianday(at) - julianday(?)) * 86400000 / ? AS INTEGER)) x JOIN entries e ON e.trajectory_id = x.trajectory_id AND e.seq = x.seq ORDER BY x.at`,
     lo,
     hi,
-    lo,
+    new Date(bucketFrom).toISOString(),
     size,
   ).map((row) => ({
     lane: name.get(row.trajectory_id)!,
@@ -126,6 +140,8 @@ export function readScore(db: DatabaseSync, span: { from?: number; to?: number }
   const runs: Run[] = [];
   const lastRun = new Map<string, Run>();
   const run = (r: Omit<Run, "count">) => {
+    if (r.from > to || r.to < from) return;
+    r = { ...r, from: Math.max(from, r.from) };
     lanes.add(r.lane);
     const before = lastRun.get(`${r.lane} ${r.kind}`);
     if (before && bucket(r.from) <= bucket(before.to) + 1) {
@@ -138,6 +154,8 @@ export function readScore(db: DatabaseSync, span: { from?: number; to?: number }
   };
   const marks = new Map<string, Mark>();
   const mark = (m: Omit<Mark, "count">) => {
+    if (m.at > to || (m.at < from && !(m.kind === "wait" && m.until! >= from))) return;
+    m = { ...m, at: Math.max(from, m.at) };
     if (m.lane) lanes.add(m.lane);
     const key = `${m.lane} ${m.kind} ${Boolean(m.open)} ${Math.floor(bucket(m.at) / pitch)}`;
     const same = marks.get(key);

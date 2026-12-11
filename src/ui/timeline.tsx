@@ -17,7 +17,6 @@ import {
 } from "react";
 import * as api from "./api.ts";
 import { clock, type HostState, type Inference, type Score as Read, type StackEdit, type StoredEntry } from "./api.ts";
-import { lastVisit } from "./attention.ts";
 import { age, contextOf, Live, tokens } from "./facts.ts";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
@@ -53,6 +52,16 @@ type Gap = { from: number; to: number };
 const HUMAN = "human";
 const ON_SCORE = new Set<Tick["kind"]>(["wait", "fail", "fork", "checkpoint"]);
 const CHAR = 6.7;
+const HOUR = 3600_000;
+const WINDOWS = [
+  { key: "1h", label: "Last hour", duration: HOUR },
+  { key: "6h", label: "Last 6 hours", duration: 6 * HOUR },
+  { key: "24h", label: "Last 24 hours", duration: 24 * HOUR },
+  { key: "7d", label: "Last 7 days", duration: 7 * 24 * HOUR },
+  { key: "30d", label: "Last 30 days", duration: 30 * 24 * HOUR },
+];
+const DEFAULT_WINDOW = WINDOWS[2]!;
+const timeWindow = (value: string | null) => WINDOWS.find((w) => w.key === value) ?? DEFAULT_WINDOW;
 const iso = (t: number) => new Date(t).toISOString();
 const STEPS = [10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400].map((s) => s * 1000);
 const local = (t: number) => new Date(t).getTimezoneOffset() * 60000;
@@ -128,7 +137,7 @@ function model(read: Read) {
     reach = Math.max(reach, to);
   }
   gaps.push({ from: reach, to: Infinity });
-  return { lanes, spans, ticks, edges, own, start: read.from, last: read.last, working: read.working, gaps };
+  return { lanes, spans, ticks, edges, own, last: read.last, working: read.working, gaps };
 }
 
 // What runs and what waits: the score is read again when any of it starts or ends, or an agent is added.
@@ -170,7 +179,13 @@ function scale(from: number, to: number, gaps: Gap[], width: number, room: (labe
   for (const g of inside) {
     const label = `idle ${age(iso(g.from), g.to)}`;
     const w = room(label);
-    if ((g.to - g.from) * (rest / live) <= w || rest - w <= least * (breaks.length + 2) || label === "idle 0s") break;
+    if (
+      g.to - g.from >= live ||
+      (g.to - g.from) * (rest / live) <= w ||
+      rest - w <= least * (breaks.length + 2) ||
+      label === "idle 0s"
+    )
+      break;
     breaks.push({ ...g, label, w, x: 0 });
     live -= g.to - g.from;
     rest -= w;
@@ -210,7 +225,9 @@ function scale(from: number, to: number, gaps: Gap[], width: number, room: (labe
 
 const parseRange = (value: string | null) => {
   const [a, b] = (value ?? "").split("-").map(Number);
-  return a !== undefined && b !== undefined && a < b ? { from: a, to: b } : null;
+  return a !== undefined && b !== undefined && Number.isFinite(a) && Number.isFinite(b) && a < b
+    ? { from: a, to: b }
+    : null;
 };
 const rangeOf = (a: number, b: number) => `${Math.round(Math.min(a, b))}-${Math.round(Math.max(a, b))}`;
 // A wheel moves the range in place: no history entry per step.
@@ -241,26 +258,42 @@ function scoreGutter(size: Size, full: boolean) {
 function strongLane(full: boolean, focus: Props["focus"], key: string) {
   return full || !focus || key === focus || key === HUMAN;
 }
-function useScoreData(state: HostState, full: boolean, range: Range | null) {
+function useScoreData(state: HostState, full: boolean, range: Range | null, duration: number) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0, s1: 4, s2: 8, s3: 12, s4: 16, s6: 32 });
-  const span = full && range ? range : lastVisit ? { from: Date.parse(lastVisit) } : {};
   const width = Math.max(1, size.w - scoreGutter(size, full));
   const [read, setRead] = useState<Read | null>(null);
   const moved = moves(state);
+  const live = useContext(Live);
+  const [now, setNow] = useState(Date.now());
+  const from = range?.from,
+    to = range?.to;
   useEffect(() => {
     if (!size.w) return;
     let current = true;
-    api.score(span, width, size.s2).then(
-      (next) => current && (setRead(next), setNow(Date.now())),
-      () => {},
-    );
-    return () => void (current = false);
-  }, [span.from, "to" in span ? span.to : undefined, width, size.s2, moved]);
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      const span = from !== undefined && to !== undefined ? { from, to } : { from: Date.now() - duration };
+      try {
+        const next = await api.score(span, width, size.s2);
+        if (current) {
+          setRead(next);
+          setNow(Date.now());
+        }
+      } catch {
+        // Keep the last successfully read score while the host is unavailable.
+      }
+      // A trailing window also ages out old work while the workspace is idle.
+      if (current && live && from === undefined) timer = setTimeout(refresh, 30_000);
+    };
+    void refresh();
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [from, to, duration, width, size.s2, moved, live]);
   const m = useMemo(() => read && model(read), [read]);
-  const live = useContext(Live);
-  // The present edge moves only while something works, and only as often as it moves a pixel.
-  const [now, setNow] = useState(Date.now());
+  // The present edge moves while something works, and only as often as it moves a pixel.
   const every = useRef(1000);
   const working = Boolean(m && m.working);
   useEffect(() => {
@@ -301,18 +334,10 @@ function filterLanes(m: Model, names?: string[]) {
   const keep = names && new Set([...names, HUMAN]);
   const kept = (lane: string | null) => !keep || lane === null || keep.has(lane);
   return {
-    kept,
     lanes: m.lanes.filter((l) => kept(l.key)),
     spans: m.spans.filter((s) => kept(s.lane)),
     ticks: m.ticks.filter((t) => kept(t.lane === HUMAN ? (t.ref?.lane ?? null) : t.lane)),
   };
-}
-function scoreBounds(m: Model, present: number, full: boolean, range: Range | null, wall: boolean) {
-  const worked = present - m.start - m.gaps.reduce((sum, g) => sum + Math.max(0, Math.min(g.to, present) - g.from), 0);
-  const step = STEPS.find((s) => s * 4 >= (wall ? present - m.start : worked)) ?? STEPS.at(-1)!;
-  const from = full && range ? range.from : m.start;
-  const to = full && range ? range.to : full ? round(present + 1, step) : present;
-  return { from, to };
 }
 function scoreGeometry(
   m: Model,
@@ -320,16 +345,23 @@ function scoreGeometry(
   present: number,
   full: boolean,
   range: Range | null,
+  duration: number,
   wall: boolean,
   names?: string[],
 ) {
   const { s1, s3, s6 } = size;
-  const end = (t: number) => Math.min(t, present);
+  const { from, to } = range ?? { from: present - duration, to: present };
+  const start = (t: number) => Math.max(t, from);
+  const end = (t: number) => Math.min(t, present, to);
 
   // A score for a set of agents keeps a lane for each of them and the human's.
-  const { kept, lanes, spans, ticks } = filterLanes(m, names);
-
-  const { from, to } = scoreBounds(m, present, full, range, wall);
+  const { lanes, spans: allSpans, ticks: allTicks } = filterLanes(m, names);
+  const spans = allSpans
+    .filter((s) => s.from <= end(Infinity) && end(s.to) >= from)
+    .map((s) => ({ ...s, from: start(s.from) }));
+  const ticks = allTicks.flatMap((t) =>
+    t.at <= to && (t.at >= from || (t.kind === "wait" && t.until! >= from)) ? [{ ...t, at: start(t.at) }] : [],
+  );
   const gutter = scoreGutter(size, full);
   const plot = Math.max(1, size.w - gutter);
   const axisH = s6 - s1;
@@ -351,7 +383,6 @@ function scoreGeometry(
     else byLane.set(span.lane, [span]);
   }
   return {
-    kept,
     lanes,
     spans,
     ticks,
@@ -403,10 +434,15 @@ function pickAt(m: Model, g: Geometry, px: number, py: number): Hit | null {
     )[0];
   if (tick) return { lane, at: tick.at, ref: tick.ref, tick, fact: tick.fact };
   if (px > x(present) + s2) return null;
-  const near = nearestEntry(m.own.get(lane) ?? [], axis.time(px), x, px);
+  const list = m.own.get(lane) ?? [];
+  const visible = list.slice(firstFrom(list, g.from), firstFrom(list, g.to + 1));
+  const near = nearestEntry(visible, axis.time(px), x, px);
   if (!near) return null;
   const ref = { lane, entry: near };
   return { lane, at: near.at, ref, fact: entryFact(ref) };
+}
+function visibleHit(hit: (Hit & { keys?: boolean }) | null, g: Geometry) {
+  return hit && g.index.has(hit.ref?.lane ?? hit.lane) && hit.at >= g.from && hit.at <= g.to ? hit : null;
 }
 function useScoreControls(m: Model, g: Geometry, box: React.RefObject<HTMLDivElement | null>, onPick: Props["onPick"]) {
   const {
@@ -421,7 +457,8 @@ function useScoreControls(m: Model, g: Geometry, box: React.RefObject<HTMLDivEle
     marks,
     size: { s1 },
   } = g;
-  const [hit, setHit] = useState<(Hit & { keys?: boolean }) | null>(null);
+  const [point, setHit] = useState<(Hit & { keys?: boolean }) | null>(null);
+  const hit = visibleHit(point, g);
   const [cross, setCross] = useState<number | null>(null);
   const [cursor, setCursor] = useState(-1);
   const [brush, setBrush] = useState<[number, number] | null>(null);
@@ -793,7 +830,7 @@ function EdgePaths({
 }) {
   const {
     full,
-    kept,
+    index,
     lanes,
     x,
     end,
@@ -803,7 +840,10 @@ function EdgePaths({
   const touches = (e: Edge, lane: string | undefined) => lane !== undefined && (e.from === lane || e.to === lane);
   const hovered = hit && !hit.keys ? (hit.ref?.lane ?? hit.lane) : undefined;
   const few = m.edges.length <= lanes.length;
-  const edges = m.edges.filter((e) => kept(e.from) && kept(e.to) && ((full && few) || touches(e, hovered)));
+  const edges = m.edges.filter(
+    (e) =>
+      e.at >= g.from && e.at <= g.to && index.has(e.from) && index.has(e.to) && ((full && few) || touches(e, hovered)),
+  );
   return (
     <>
       {edges.map((e, i) => {
@@ -835,7 +875,10 @@ function ScorePlot({ g, m, state, controls, focus, selected, range, here, live }
   } = g;
   const { hit, onKey, onWheel, setHit } = controls;
   const labels = placeLabels(g, selected, hit);
-  const brushRange = !full && here ? range : null;
+  const brushRange =
+    !full && here && range && range.from < g.to && range.to > g.from
+      ? { from: Math.max(g.from, range.from), to: Math.min(g.to, range.to) }
+      : null;
   return (
     <svg
       className="time-svg"
@@ -843,7 +886,9 @@ function ScorePlot({ g, m, state, controls, focus, selected, range, here, live }
       height={height}
       tabIndex={0}
       role="group"
-      aria-label={full ? "Lanes" : "The score"}
+      aria-label={full ? "Lanes" : "The score — last 24 hours"}
+      data-from={g.from}
+      data-to={g.to}
       onKeyDown={onKey}
       onBlur={() => setHit(null)}
       onWheel={onWheel}
@@ -899,13 +944,15 @@ function PlotOverlays({
           height={height - 1}
         />
       )}
-      <line
-        className={`t-now${m.working && live ? " t-moving" : ""}`}
-        x1={x(present) + 0.5}
-        x2={x(present) + 0.5}
-        y1={top}
-        y2={height}
-      />
+      {present >= g.from && present <= g.to && (
+        <line
+          className={`t-now${m.working && live ? " t-moving" : ""}`}
+          x1={x(present) + 0.5}
+          x2={x(present) + 0.5}
+          y1={top}
+          y2={height}
+        />
+      )}
     </>
   );
 }
@@ -1016,28 +1063,42 @@ function ScoreFooter({
   wall,
   live,
   range,
+  windowKey,
 }: {
   g: Geometry;
   m: Model;
   wall: boolean;
   live: boolean;
   range: Range | null;
+  windowKey: string;
 }) {
   const { from, to } = g;
   return (
     <p className="fact-line time-foot">
       <span>
-        {clock(iso(from))} – {clock(iso(to))}
+        <time dateTime={iso(from)}>{new Date(from).toLocaleString()}</time> –{" "}
+        <time dateTime={iso(to)}>{new Date(to).toLocaleString()}</time>
       </span>
+      <select
+        aria-label="Time window"
+        value={range ? "custom" : windowKey}
+        onChange={(e) => setParam("range", e.target.value === DEFAULT_WINDOW.key ? null : e.target.value)}
+      >
+        {WINDOWS.map((w) => (
+          <option key={w.key} value={w.key}>
+            {w.label}
+          </option>
+        ))}
+        {range && (
+          <option value="custom" disabled>
+            Custom range
+          </option>
+        )}
+      </select>
       {!live && <b>last fact {clock(iso(m.last))}</b>}
       <button className="btn small" aria-pressed={wall} onClick={() => setParam("clock", wall ? null : "wall")}>
         Wall clock
       </button>
-      {range && (
-        <button className="btn small" onClick={() => setParam("range", null)}>
-          Fit the session
-        </button>
-      )}
     </p>
   );
 }
@@ -1073,7 +1134,8 @@ function ScoreContents({
   const controls = useScoreControls(m, g, box, onPick);
   const { cross } = controls;
   const { axis, plot, gutter, height } = g;
-  const selected = entry && focus ? m.own.get(focus)?.find((e) => e.id === entry) : undefined;
+  const selected =
+    entry && focus ? m.own.get(focus)?.find((e) => e.id === entry && e.at >= g.from && e.at <= g.to) : undefined;
   const props = { g, m, state, controls, focus, selected, range, here, live };
   return (
     <>
@@ -1091,43 +1153,46 @@ function ScoreContents({
 function useScoreGeometry(
   m: Model | null,
   size: Size,
-  live: boolean,
   now: number,
   full: boolean,
   range: Range | null,
+  duration: number,
   wall: boolean,
   names?: string[],
 ) {
-  const present = m ? (live ? Math.max(now, m.last) : m.last) : 0;
+  const present = m ? Math.max(now, m.last) : 0;
   const from = range?.from,
     to = range?.to;
   const nameKey = names?.join(",");
   const g = useMemo(
-    () => m && scoreGeometry(m, size, present, full, range, wall, names),
-    [m, size, present, full, from, to, wall, nameKey],
+    () => m && scoreGeometry(m, size, present, full, range, duration, wall, names),
+    [m, size, present, full, from, to, duration, wall, nameKey],
   );
   return g;
+}
+function scoreBrush(range: Range | null, window: (typeof WINDOWS)[number], present: number) {
+  return range ?? (window === DEFAULT_WINDOW ? null : { from: present - window.duration, to: present });
 }
 function Time(props: Props) {
   const { state, full = false, names } = props;
   const params = new URLSearchParams(location.search);
   const range = parseRange(params.get("range"));
+  const window = timeWindow(params.get("range"));
+  const duration = full ? window.duration : DEFAULT_WINDOW.duration;
   const wall = full && params.get("clock") === "wall";
-  const { box, size, m, now, live, every } = useScoreData(state, full, range);
-  const g = useScoreGeometry(m, size, live, now, full, range, wall, names);
-  if (!g || !m)
-    return (
-      <>
-        <div className={full ? "time-full" : "time-plot"} ref={box} />
-      </>
-    );
+  const custom = full ? range : null;
+  const { box, size, m, now, live, every } = useScoreData(state, full, custom, duration);
+  const g = useScoreGeometry(m, size, now, full, custom, duration, wall, names);
+  const className = full ? "time-full" : "time-plot";
+  if (!g || !m) return <div className={className} ref={box} />;
+  const brush = scoreBrush(range, window, g.present);
   every.current = Math.max(1000, 1 / g.axis.k);
   return (
     <>
-      <div className={full ? "time-full" : "time-plot"} ref={box}>
-        <ScoreContents {...props} g={g} m={m} box={box} range={range} live={live} />
+      <div className={className} ref={box}>
+        <ScoreContents {...props} g={g} m={m} box={box} range={brush} live={live} />
       </div>
-      {full && <ScoreFooter g={g} m={m} wall={wall} live={live} range={range} />}
+      {full && <ScoreFooter g={g} m={m} wall={wall} live={live} range={range} windowKey={window.key} />}
     </>
   );
 }
