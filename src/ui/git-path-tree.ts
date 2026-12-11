@@ -1,39 +1,47 @@
+import type { ReactNode } from "react";
 import type { WorkspaceChange } from "../core/workspace-changes.ts";
+import type { TreeItem } from "./tree-list.tsx";
 
-type PathFile = { kind: "file"; path: string; name: string; item: WorkspaceChange };
-export type PathFolder = {
-  kind: "folder";
-  path: string;
-  name: string;
-  count: number;
-  children: PathNode[];
+const statusLabels: Record<string, string> = {
+  A: "Added",
+  M: "Modified",
+  D: "Deleted",
+  U: "Unmerged",
+  T: "Type changed",
+  "?": "Untracked",
 };
-export type PathNode = PathFolder | PathFile;
 
-function folder(path: string, name: string): PathFolder {
-  return { kind: "folder", path, name, count: 0, children: [] };
+type Folder = TreeItem & { children: TreeItem[] };
+
+function folder(id: string, label: string): Folder {
+  return { id, label, accessibleLabel: id, toggleOnSelect: true, children: [] };
 }
 
-/** Preserve the order of the input paths, sharing ancestors within each listing. */
-export function buildPathTree(files: readonly WorkspaceChange[]): PathNode[] {
+/** Both historical comparisons and working-tree groups share the same path tree and status markers. */
+export function buildPathTree(files: readonly WorkspaceChange[], action?: (item: WorkspaceChange) => ReactNode) {
   const root = folder("", "");
-  const folders = new Map<string, PathFolder>();
+  const folders = new Map<string, Folder>();
   for (const item of files) {
     const parts = item.path.split("/");
-    const name = parts.pop()!;
+    const label = parts.pop()!;
     let parent = root;
     for (const part of parts) {
-      const path = `${parent.path}${part}/`;
+      const path = `${parent.id}${part}/`;
       let child = folders.get(path);
       if (!child) {
         child = folder(path, part);
         folders.set(path, child);
         parent.children.push(child);
       }
-      child.count++;
       parent = child;
     }
-    parent.children.push({ kind: "file", path: item.path, name, item });
+    parent.children.push({
+      id: item.path,
+      label,
+      marker: item.status,
+      accessibleLabel: `${statusLabels[item.status] ?? item.status}: ${item.path}`,
+      action: action?.(item),
+    });
   }
-  return root.children;
+  return { items: root.children, folders: [...folders.keys()] };
 }

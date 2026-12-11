@@ -38,31 +38,35 @@ test("working tree groups stage exact paths and commit only the reviewed index, 
   await page.getByRole("button", { name: "Git changes", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Workspace Git changes" });
   const tree = workspace.getByRole("region", { name: "Working tree", exact: true });
-  const staged = tree.getByRole("list", { name: "Staged paths", exact: true });
-  const unstaged = tree.getByRole("list", { name: "Unstaged paths", exact: true });
-  const untracked = tree.getByRole("list", { name: "Untracked paths", exact: true });
+  const staged = tree.getByRole("tree", { name: "Staged paths", exact: true });
+  const unstaged = tree.getByRole("tree", { name: "Unstaged paths", exact: true });
+  const untracked = tree.getByRole("tree", { name: "Untracked paths", exact: true });
   const editor = tree.getByRole("region", { name: "Commit staged changes" });
   const subject = editor.getByLabel("Commit subject");
   const body = editor.getByLabel("Description (optional)");
   const commit = (count: number) =>
     editor.getByRole("button", { name: `Commit ${count} staged ${count === 1 ? "path" : "paths"}` });
 
-  await staged.getByRole("button", { name: "Modified: split.txt" }).waitFor();
-  await unstaged.getByRole("button", { name: "Modified: split.txt" }).waitFor();
+  await staged.getByRole("treeitem", { name: "Modified: split.txt" }).waitFor();
+  await unstaged.getByRole("treeitem", { name: "Modified: split.txt" }).waitFor();
   const diff = workspace.getByRole("figure");
-  await staged.getByRole("button", { name: "Modified: split.txt" }).click();
+  await staged.getByRole("treeitem", { name: "Modified: split.txt" }).click();
   await diff.getByText("staged value", { exact: true }).waitFor();
-  await unstaged.getByRole("button", { name: "Modified: split.txt" }).click();
+  await unstaged.getByRole("treeitem", { name: "Modified: split.txt" }).click();
   await diff.getByText("working value", { exact: true }).waitFor();
-  assert.equal(await staged.getByRole("button", { name: "Modified: split.txt" }).getAttribute("aria-pressed"), "false");
   assert.equal(
-    await unstaged.getByRole("button", { name: "Modified: split.txt" }).getAttribute("aria-pressed"),
+    await staged.getByRole("treeitem", { name: "Modified: split.txt" }).getAttribute("aria-selected"),
+    "false",
+  );
+  assert.equal(
+    await unstaged.getByRole("treeitem", { name: "Modified: split.txt" }).getAttribute("aria-selected"),
     "true",
   );
 
-  await untracked.getByRole("button", { name: "Stage new [literal].txt" }).click();
+  await untracked.getByRole("button", { name: "Stage new [literal].txt" }).press("Enter");
   await staged.getByRole("button", { name: "Unstage new [literal].txt" }).waitFor();
   assert.equal(git(cwd, "show", ":new [literal].txt"), "new value");
+  await diff.getByText("working value", { exact: true }).waitFor();
   await staged.getByRole("button", { name: "Unstage new [literal].txt" }).click();
   await untracked.getByRole("button", { name: "Stage new [literal].txt" }).waitFor();
   assert.equal(git(cwd, "diff", "--cached", "--name-only"), "split.txt");
@@ -77,8 +81,8 @@ test("working tree groups stage exact paths and commit only the reviewed index, 
   await untracked.getByRole("button", { name: "Stage batch-first.txt" }).waitFor();
   assert.equal(git(cwd, "diff", "--cached", "--name-only"), "split.txt");
   await filter.fill("SPLIT");
-  assert.equal(await staged.getByRole("button", { name: "Modified: split.txt" }).count(), 1);
-  assert.equal(await unstaged.getByRole("button", { name: "Modified: split.txt" }).count(), 1);
+  assert.equal(await staged.getByRole("treeitem", { name: "Modified: split.txt" }).count(), 1);
+  assert.equal(await unstaged.getByRole("treeitem", { name: "Modified: split.txt" }).count(), 1);
   assert.equal(await unstaged.getByRole("button", { name: "Stage other.txt" }).count(), 0);
   await subject.fill("Keep the staged value");
   assert.equal(await body.count(), 0, "the optional description starts collapsed");
@@ -181,51 +185,37 @@ test("working tree folders group exact paths, reveal filtered and navigated file
   await page.getByRole("button", { name: "Git changes", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Workspace Git changes" });
   const tree = workspace.getByRole("region", { name: "Working tree", exact: true });
-  const staged = tree.getByRole("list", { name: "Staged paths", exact: true });
-  const unstaged = tree.getByRole("list", { name: "Unstaged paths", exact: true });
-  const untracked = tree.getByRole("list", { name: "Untracked paths", exact: true });
-  const alpha = untracked
-    .locator(".git-worktree-directory > details > summary")
-    .filter({ hasText: /^alpha\s*\d+$/ })
-    .locator("..");
-  const amber = untracked
-    .locator(".git-worktree-directory > details > summary")
-    .filter({ hasText: /^amber\s*\d+$/ })
-    .locator("..");
-  const alphaDeep = alpha
-    .locator(".git-worktree-directory > details > summary")
-    .filter({ hasText: /^deep\s*\d+$/ })
-    .locator("..");
-  const amberDeep = amber
-    .locator(".git-worktree-directory > details > summary")
-    .filter({ hasText: /^deep\s*\d+$/ })
-    .locator("..");
-  const alphaFile = alphaDeep.getByRole("button", { name: `Untracked: ${alphaPath}`, exact: true });
-  const amberFile = amberDeep.getByRole("button", { name: `Untracked: ${amberPath}`, exact: true });
-  const sibling = alphaDeep.getByRole("button", { name: `Untracked: ${siblingPath}`, exact: true });
+  const staged = tree.getByRole("tree", { name: "Staged paths", exact: true });
+  const unstaged = tree.getByRole("tree", { name: "Unstaged paths", exact: true });
+  const untracked = tree.getByRole("tree", { name: "Untracked paths", exact: true });
+  const alpha = untracked.getByRole("treeitem", { name: "alpha/", exact: true });
+  const amber = untracked.getByRole("treeitem", { name: "amber/", exact: true });
+  const alphaDeep = untracked.getByRole("treeitem", { name: "alpha/deep/", exact: true });
+  const alphaFile = untracked.getByRole("treeitem", { name: `Untracked: ${alphaPath}`, exact: true });
+  const amberFile = untracked.getByRole("treeitem", { name: `Untracked: ${amberPath}`, exact: true });
+  const sibling = untracked.getByRole("treeitem", { name: `Untracked: ${siblingPath}`, exact: true });
   const filter = tree.getByRole("searchbox", { name: "Filter working tree paths" });
 
   // Directories are nested, not a folder label repeated alongside each file; all start expanded.
   await alphaFile.waitFor();
   await amberFile.waitFor();
   await sibling.waitFor();
-  assert.equal(await alpha.locator(":scope > summary .count").innerText(), "2");
-  assert.equal(await amber.locator(":scope > summary .count").innerText(), "1");
+  assert.equal(await alpha.getAttribute("aria-expanded"), "true");
+  assert.equal(await alphaDeep.getAttribute("aria-level"), "2");
+  assert.equal(await alphaFile.getAttribute("aria-level"), "3");
+  assert.equal(await amber.getAttribute("aria-expanded"), "true");
   for (const [group, status] of [
     [staged, "Added"],
     [unstaged, "Modified"],
   ] as const) {
-    const project = group
-      .locator(".git-worktree-directory .git-worktree-directory > details > summary")
-      .filter({ hasText: /^project\s*\d+$/ })
-      .locator("..");
-    await project.getByRole("button", { name: `${status}: ${splitPath}`, exact: true }).waitFor();
+    await group.getByRole("treeitem", { name: "nested/project/", exact: true }).waitFor();
+    await group.getByRole("treeitem", { name: `${status}: ${splitPath}`, exact: true }).waitFor();
   }
-  await alphaDeep.locator(":scope > summary").click();
+  await alphaDeep.click();
   await alphaFile.waitFor({ state: "hidden" });
   assert.equal(await amberFile.isVisible(), true, "same-named folders collapse independently");
-  await alpha.locator(":scope > summary").click();
-  await alphaDeep.locator(":scope > summary").waitFor({ state: "hidden" });
+  await alpha.locator(".tree-chevron").click();
+  await alphaDeep.locator(".tree-chevron").waitFor({ state: "hidden" });
 
   // A basename filter opens both matching ancestors but neither loses the full path identity.
   await filter.fill("A [LITERAL].TXT");
@@ -235,8 +225,8 @@ test("working tree folders group exact paths, reveal filtered and navigated file
   await untracked.getByRole("button", { name: "Stage batch-first.txt", exact: true }).waitFor({ state: "hidden" });
   await filter.clear();
   await alphaFile.waitFor({ state: "hidden" });
-  await alpha.locator(":scope > summary").click();
-  await alphaDeep.locator(":scope > summary").waitFor();
+  await alpha.locator(".tree-chevron").click();
+  await alphaDeep.locator(".tree-chevron").waitFor();
   await alphaFile.waitFor({ state: "hidden" });
   assert.equal(await amberFile.isVisible(), true, "clearing a filter restores manual folder folds");
 
@@ -247,16 +237,16 @@ test("working tree folders group exact paths, reveal filtered and navigated file
   await diff.getByRole("button", { name: "Previous changed file", exact: true }).click();
   await diff.getByText("sibling contents", { exact: true }).waitFor();
   await sibling.waitFor();
-  assert.equal(await sibling.getAttribute("aria-pressed"), "true");
-  await amber.locator(":scope > summary").click();
+  assert.equal(await sibling.getAttribute("aria-selected"), "true");
+  await amber.locator(".tree-chevron").click();
   await amberFile.waitFor({ state: "hidden" });
   await diff.getByRole("button", { name: "Next changed file", exact: true }).click();
   await diff.getByText("amber contents", { exact: true }).waitFor();
   await amberFile.waitFor();
-  assert.equal(await amberFile.getAttribute("aria-pressed"), "true");
+  assert.equal(await amberFile.getAttribute("aria-selected"), "true");
 
   // Staging a leaf with a literal bracket in its name must not stage same-named or adjacent leaves.
-  await alphaDeep.getByRole("button", { name: `Stage ${alphaPath}`, exact: true }).click();
+  await alphaFile.getByRole("button", { name: `Stage ${alphaPath}`, exact: true }).click();
   await staged.getByRole("button", { name: `Unstage ${alphaPath}`, exact: true }).waitFor();
   assert.equal(git(cwd, "show", `:${alphaPath}`), "alpha contents");
   assert.equal(git(cwd, "diff", "--cached", "--name-only"), `${alphaPath}\n${splitPath}\nsplit.txt`);

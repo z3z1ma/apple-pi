@@ -9,13 +9,13 @@ import {
 } from "../core/workspace-changes.ts";
 import { workspaceHistory } from "./api.ts";
 import { GitHistory, GIT_WORKING_COPY_ID } from "./git-history.tsx";
-import { buildPathTree, type PathNode } from "./git-path-tree.ts";
+import { buildPathTree } from "./git-path-tree.ts";
 import { RefBrowser } from "./git-refs.tsx";
 import { GitWorkingTree } from "./git-working-tree.tsx";
 import { GitGlyph } from "./marks.tsx";
 import { When } from "./shell.tsx";
 import { SplitPanes } from "./split-panes.tsx";
-import { TreeList, type TreeItem } from "./tree-list.tsx";
+import { TreeList } from "./tree-list.tsx";
 import { ViewContext } from "./views/host.tsx";
 import {
   ChangeReview,
@@ -154,14 +154,6 @@ function CommitHeading({
   );
 }
 
-function pathTree(nodes: PathNode[]): TreeItem[] {
-  return nodes.map((node) =>
-    node.kind === "folder"
-      ? { id: node.path, label: node.name, children: pathTree(node.children) }
-      : { id: node.path, label: node.name, marker: node.item.status },
-  );
-}
-
 const listingOf = (changes: Changes) => (changes.listing && "value" in changes.listing ? changes.listing.value : null);
 const matchingFiles = (value: WorkspaceChangesList | null, filter: string) =>
   value?.files.filter((item) => item.path.toLowerCase().includes(filter.trim().toLowerCase())) ?? [];
@@ -182,7 +174,7 @@ function FileListing({
       key={`${value.revisions?.base}:${value.revisions?.target}:${changes.filter}`}
       label="Changed file tree"
       className="git-file-tree"
-      items={pathTree(buildPathTree(matching))}
+      items={buildPathTree(matching).items}
       selected={changes.file}
       onSelect={(id) => {
         if (matching.some((item) => item.path === id)) changes.select(id);

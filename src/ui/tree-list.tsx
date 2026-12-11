@@ -1,9 +1,12 @@
-import { useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import "./tree-list.css";
 
 export type TreeItem = {
   id: string;
   label: string;
+  accessibleLabel?: string | undefined;
+  toggleOnSelect?: boolean | undefined;
+  action?: ReactNode;
   detail?: string | null | undefined;
   marker?: string | undefined;
   children?: readonly TreeItem[] | undefined;
@@ -63,6 +66,7 @@ function moveLeft(row: Row, open: boolean, actions: KeyActions) {
 }
 
 function treeKeys(event: KeyboardEvent, row: Row, rows: Row[], expanded: ReadonlySet<string>, actions: KeyActions) {
+  if (event.target !== event.currentTarget) return;
   const at = rows.indexOf(row);
   const to = {
     ArrowUp: Math.max(at - 1, 0),
@@ -103,6 +107,8 @@ function TreeRow({
     <li
       id={id}
       role="treeitem"
+      aria-label={item.accessibleLabel}
+      title={item.accessibleLabel}
       aria-level={level}
       aria-posinset={position}
       aria-setsize={count}
@@ -136,6 +142,7 @@ function TreeRow({
           {item.detail}
         </span>
       )}
+      {item.action}
     </li>
   );
 }
@@ -168,7 +175,10 @@ export function TreeList({
       setFocus(itemId);
       document.getElementById(rowId(itemId))?.scrollIntoView({ block: "nearest", inline: "nearest" });
     },
-    pick: onSelect ?? setSelected,
+    pick: (itemId) => {
+      if (all.find(({ item }) => item.id === itemId)?.item.toggleOnSelect) actions.toggle(itemId);
+      else (onSelect ?? setSelected)(itemId);
+    },
     toggle: (itemId) => {
       if (open.has(itemId)) open.delete(itemId);
       else open.add(itemId);

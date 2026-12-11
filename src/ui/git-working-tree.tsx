@@ -7,7 +7,8 @@ import {
   type WorkspaceChangesList,
 } from "../core/workspace-changes.ts";
 import { mutateWorkspaceGit, workspaceChanges } from "./api.ts";
-import { buildPathTree, type PathNode, type PathFolder } from "./git-path-tree.ts";
+import { buildPathTree } from "./git-path-tree.ts";
+import { TreeList } from "./tree-list.tsx";
 import "./git-working-tree.css";
 
 type WorkSource = Exclude<ChangeSource, "revisions">;
@@ -67,75 +68,45 @@ function mutationBlock(readings: GroupReading[], reading: boolean, busy: string 
   return undefined;
 }
 
-const statusLabels: Record<string, string> = {
-  A: "Added",
-  M: "Modified",
-  D: "Deleted",
-  U: "Unmerged",
-  T: "Type changed",
-  "?": "Untracked",
-};
-
 type WorktreeSelection = {
   source: ChangeSource;
   file: string | null;
   onSelect: (source: WorkSource, path: string) => void;
 };
 
-function WorktreeRow({
-  item,
-  name,
+function PathAction({
+  path,
   source,
-  selected,
-  onSelect,
-  onAct,
   blocked,
+  act,
 }: {
-  item: WorkspaceChange;
-  name: string;
+  path: string;
   source: WorkSource;
-  selected: boolean;
-  onSelect: () => void;
-  onAct: () => void;
   blocked: boolean;
+  act: (path: string) => void;
 }) {
-  const status = statusLabels[item.status] ?? item.status;
   const action = source === "staged" ? "Unstage" : "Stage";
   return (
-    <li className="git-worktree-row" data-selected={selected || undefined}>
-      <button
-        className="git-worktree-file"
-        type="button"
-        aria-pressed={selected}
-        onClick={onSelect}
-        aria-label={`${status}: ${item.path}`}
-        title={item.path}
-      >
-        <span className="workspace-status" title={status} data-status={item.status}>
-          {item.status}
-        </span>
-        <span className="git-worktree-path">{name}</span>
-      </button>
-      <button
-        className="git-worktree-action btn small"
-        type="button"
-        disabled={blocked}
-        onClick={onAct}
-        aria-label={`${action} ${item.path}`}
-        title={
-          source === "staged"
-            ? `Unstage ${item.path} (keep working tree)`
-            : `Stage current working tree contents of ${item.path}`
-        }
-      >
-        {action}
-      </button>
-    </li>
+    <button
+      className="git-worktree-action link"
+      type="button"
+      disabled={blocked}
+      onClick={(event) => {
+        event.stopPropagation();
+        act(path);
+      }}
+      aria-label={`${action} ${path}`}
+      title={
+        source === "staged" ? `Unstage ${path} (keep working tree)` : `Stage current working tree contents of ${path}`
+      }
+    >
+      {action}
+    </button>
   );
 }
 
 // Folder folds are per status group. Filtering gets its own temporary folding state.
-function useDirectoryFolds(filter: string, selected: string | null) {
+function useDirectoryFolds(filter: string, selected: string | null, folders: string[]) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [filtered, setFiltered] = useState<{ filter: string; closed: ReadonlySet<string> }>({
     filter: "",
@@ -151,65 +122,14 @@ function useDirectoryFolds(filter: string, selected: string | null) {
     setClosed(reveal);
     setFiltered((old) => ({ ...old, closed: reveal(old.closed) }));
   }, [selected]);
-  const toggle = (path: string) => {
-    const next = new Set(visibleClosed);
-    if (next.has(path)) next.delete(path);
-    else next.add(path);
-    if (filter) setFiltered({ filter, closed: next });
-    else setClosed(next);
+  return {
+    expanded: folders.filter((path) => !visibleClosed.has(path)),
+    onExpandedChange: (open: string[]) => {
+      const next = new Set(folders.filter((path) => !open.includes(path)));
+      if (filter) setFiltered({ filter, closed: next });
+      else setClosed(next);
+    },
   };
-  return { closed: visibleClosed, toggle };
-}
-
-type TreeActions = {
-  source: WorkSource;
-  selected: string | null;
-  select: (path: string) => void;
-  act: (path: string) => void;
-  blocked: boolean;
-  folds: ReturnType<typeof useDirectoryFolds>;
-};
-
-function WorktreeDirectory({ folder, actions }: { folder: PathFolder; actions: TreeActions }) {
-  return (
-    <li className="git-worktree-directory">
-      <details open={!actions.folds.closed.has(folder.path)}>
-        <summary
-          title={folder.path}
-          onClick={(event) => {
-            event.preventDefault();
-            actions.folds.toggle(folder.path);
-          }}
-        >
-          <span className="git-worktree-folder-icon" aria-hidden="true" />
-          <span className="git-worktree-path">{folder.name}</span>
-          <span className="count">{folder.count}</span>
-        </summary>
-        <ul role="list" className="git-worktree-list git-worktree-children">
-          <WorktreeNodes nodes={folder.children} actions={actions} />
-        </ul>
-      </details>
-    </li>
-  );
-}
-
-function WorktreeNodes({ nodes, actions }: { nodes: PathNode[]; actions: TreeActions }) {
-  return nodes.map((node) =>
-    node.kind === "folder" ? (
-      <WorktreeDirectory key={node.path} folder={node} actions={actions} />
-    ) : (
-      <WorktreeRow
-        key={node.path}
-        item={node.item}
-        name={node.name}
-        source={actions.source}
-        selected={actions.selected === node.path}
-        onSelect={() => actions.select(node.path)}
-        onAct={() => actions.act(node.path)}
-        blocked={actions.blocked}
-      />
-    ),
-  );
 }
 
 function GroupCount({
@@ -322,7 +242,6 @@ function WorktreeGroup({
   const value = listing(reading);
   const matching = value?.files.filter((item) => item.path.toLowerCase().includes(filter)) ?? [];
   const selected = selectedPath(selection, source);
-  const folds = useDirectoryFolds(filter, selected);
   const act = (path: string) => {
     if (blocked || !value?.mutationState) return;
     const expected = value.mutationState;
@@ -330,6 +249,10 @@ function WorktreeGroup({
       source === "staged" ? { action: "unstage", path, expected } : { action: "stage", source, path, expected };
     run(request, `${source === "staged" ? "Unstaging" : "Staging"} ${path}…`);
   };
+  const tree = buildPathTree(matching, (item) => (
+    <PathAction path={item.path} source={source} blocked={blocked} act={act} />
+  ));
+  const folds = useDirectoryFolds(filter, selected, tree.folders);
   if (value?.files.length === 0 && !value.truncated)
     return (
       <div className="git-worktree-group">
@@ -350,12 +273,15 @@ function WorktreeGroup({
       )}
       <GroupMessages reading={reading} matching={matching.length} />
       {matching.length > 0 && (
-        <ul className="git-worktree-list" role="list" aria-label={`${title} paths`}>
-          <WorktreeNodes
-            nodes={buildPathTree(matching)}
-            actions={{ source, selected, select: (path) => selection.onSelect(source, path), act, blocked, folds }}
-          />
-        </ul>
+        <TreeList
+          label={`${title} paths`}
+          items={tree.items}
+          selected={selected}
+          onSelect={(path) => {
+            if (matching.some((item) => item.path === path)) selection.onSelect(source, path);
+          }}
+          {...folds}
+        />
       )}
       {value?.truncated && <p className="git-worktree-hint">Only the first {value.files.length} paths are listed.</p>}
     </details>

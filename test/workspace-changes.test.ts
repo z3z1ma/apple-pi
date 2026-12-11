@@ -258,7 +258,7 @@ test("the dedicated Git workspace connects refs and commit history to pinned dif
   await workspace.getByRole("button", { name: /History/ }).click();
   assert.equal(await history.isVisible(), true);
   await history.getByRole("option", { name: /second commit/ }).click();
-  const folder = files.getByRole("treeitem", { name: "notes", exact: true });
+  const folder = files.getByRole("treeitem", { name: "notes/", exact: true });
   const note = files.getByRole("treeitem", { name: /committed.txt/ });
   await note.waitFor();
   assert.equal(await folder.getAttribute("aria-expanded"), "true");
@@ -276,15 +276,15 @@ test("the dedicated Git workspace connects refs and commit history to pinned dif
   await note.click();
   await diff.getByText("committed note", { exact: true }).waitFor();
   await workspace.getByRole("button", { name: "Working tree", exact: true }).click();
-  const untracked = workspace.getByRole("list", { name: "Untracked paths" });
-  await untracked.getByRole("button", { name: /Untracked: notes\/third.txt/ }).click();
+  const untracked = workspace.getByRole("tree", { name: "Untracked paths" });
+  await untracked.getByRole("treeitem", { name: /Untracked: notes\/third.txt/ }).click();
   await diff.getByText("third note", { exact: true }).waitFor();
   writeFileSync(join(cwd, "notes/third.txt"), "fresh note\n");
   await workspace.getByRole("button", { name: "Refresh changes" }).click();
   await diff.getByText("fresh note", { exact: true }).waitFor();
   await workspace.getByRole("button", { name: /History/ }).click();
   await page.setViewportSize({ width: 480, height: 900 });
-  await untracked.getByRole("button", { name: /Untracked: new \[file\].txt/ }).click();
+  await untracked.getByRole("treeitem", { name: /Untracked: new \[file\].txt/ }).click();
   await diff.getByText("untracked", { exact: true }).waitFor();
   await workspace.getByRole("button", { name: /History/ }).waitFor();
   assert.equal(await history.isVisible(), false);
@@ -342,7 +342,7 @@ test("narrow Git review devotes the entire workbench body to a long patch, with 
   const workspace = page.getByRole("region", { name: "Workspace Git changes" });
   const filter = workspace.getByRole("searchbox", { name: "Filter working tree paths" });
   await filter.fill("notes/");
-  await workspace.getByRole("button", { name: "Untracked: notes/first.txt", exact: true }).click();
+  await workspace.getByRole("treeitem", { name: "Untracked: notes/first.txt", exact: true }).click();
   const diff = workspace.getByRole("figure", { name: "Changes in notes/first.txt" });
   const scroll = diff.locator(".d-captured-scroll");
   await scroll.waitFor();
@@ -362,5 +362,5 @@ test("narrow Git review devotes the entire workbench body to a long patch, with 
   assert.ok(await workspace.getByRole("button", { name: "Next changed file" }).isDisabled());
   await workspace.getByRole("button", { name: /History/ }).click();
   assert.equal(await filter.inputValue(), "notes/");
-  assert.equal(await workspace.getByRole("button", { name: "Untracked: new [file].txt", exact: true }).count(), 0);
+  assert.equal(await workspace.getByRole("treeitem", { name: "Untracked: new [file].txt", exact: true }).count(), 0);
 });
