@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Page } from "playwright-core";
 import {
   call,
   launchBrowser,
@@ -12,6 +13,22 @@ import {
   tempDir,
   until,
 } from "./harness.ts";
+
+async function expectStrip(page: Page, names: string[]) {
+  await page.waitForFunction(
+    (expected) =>
+      JSON.stringify(
+        [...document.querySelectorAll<HTMLElement>(".strip-marks [data-agent]")].map((el) => el.dataset.agent),
+      ) === JSON.stringify(expected),
+    names,
+  );
+}
+
+async function checkFoldedRoster(page: Page, names: string[]) {
+  await page.getByRole("button", { name: "Fold the rail" }).click();
+  await expectStrip(page, names);
+  await page.getByRole("button", { name: "Open the rail" }).click();
+}
 
 test("large rail branches fold, preserve explicit choices and reveal current ancestry; archive is searchable and restorable", async () => {
   const names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"];
@@ -36,15 +53,19 @@ test("large rail branches fold, preserve explicit choices and reveal current anc
     await fold.and(page.locator('[aria-expanded="false"]')).waitFor();
     assert.match((await fold.getAttribute("aria-label")) ?? "", /5 agents.*[1-9]\d* new/);
     assert.equal(await alpha.count(), 0);
+    await checkFoldedRoster(page, ["Mira"]);
     await fold.click();
     await alpha.waitFor();
+    await checkFoldedRoster(page, ["Mira", ...names]);
     await page.reload();
     await alpha.waitFor();
     await fold.click();
     await page.getByRole("searchbox", { name: "Filter agents" }).fill("Alpha");
+    await checkFoldedRoster(page, ["Alpha"]);
     await alpha.click();
     await page.getByRole("searchbox", { name: "Filter agents" }).fill("");
     await fold.and(page.locator('[aria-expanded="true"]:disabled')).waitFor();
+    await checkFoldedRoster(page, ["Mira", ...names]);
     await page.getByRole("button", { name: "Floor", exact: true }).click();
     await fold.and(page.locator('[aria-expanded="false"]')).waitFor();
 
@@ -55,6 +76,8 @@ test("large rail branches fold, preserve explicit choices and reveal current anc
     await page.getByRole("menuitem", { name: /Archive/ }).click();
     await page.getByRole("searchbox", { name: "Filter agents" }).fill("");
     await page.locator(".roster .sec-h", { hasText: "Agents 5" }).waitFor();
+    await fold.click();
+    await checkFoldedRoster(page, ["Mira", ...names.slice(1)]);
     await page.locator(".archive-open", { hasText: "Archive 1" }).click();
     const search = page.getByRole("searchbox", { name: "Search archive" });
     await search.fill("no-match");
@@ -64,6 +87,16 @@ test("large rail branches fold, preserve explicit choices and reveal current anc
     await page.locator("#archive-list .empty", { hasText: "No archived agents" }).waitFor();
     await page.locator(".roster .sec-h", { hasText: "Agents 6" }).waitFor();
     assert.equal(await search.evaluate((el) => el === document.activeElement), true);
+
+    // Quiet chips follow the active rows rather than the raw creation order in either presentation.
+    const bravo = host.state().trajectories.find((t) => t.name === "Bravo")!;
+    await page.evaluate(({ id, written }) => localStorage.setItem("apple-pi-read", JSON.stringify({ [id]: written })), {
+      id: bravo.id,
+      written: bravo.written,
+    });
+    await page.goto(launch.toString());
+    await page.locator('.quiet-line [data-agent="Bravo"]').waitFor();
+    await checkFoldedRoster(page, ["Mira", "Alpha", "Charlie", "Delta", "Echo", "Bravo"]);
   } finally {
     await browser.close();
     await host.stop();
@@ -91,12 +124,17 @@ test("an open floor archives aged delegated workers without navigation, and new 
     await page.goto(server.launch());
     await page.locator(".roster .sec-h", { hasText: "Agents 2" }).waitFor();
     await page.locator('.desk[data-name="Alpha"]').waitFor();
+    await page.getByRole("button", { name: "Fold the rail" }).click();
+    await expectStrip(page, ["Mira", "Alpha"]);
     await page.clock.fastForward(60 * 60 * 1000 + 60_000);
-    await page.locator(".archive-open", { hasText: "Archive 1" }).waitFor();
-    await page.locator(".roster .sec-h", { hasText: "Agents 1" }).waitFor();
+    await page.locator(".archive-open", { hasText: "Archive 1" }).waitFor({ state: "attached" });
+    await page.locator(".roster .sec-h", { hasText: "Agents 1" }).waitFor({ state: "attached" });
     await page.locator('.desk[data-name="Alpha"]').waitFor({ state: "detached" });
+    await expectStrip(page, ["Mira"]);
     await send(host, "Alpha", "Check again");
     await settled(host);
+    await expectStrip(page, ["Mira", "Alpha"]);
+    await page.getByRole("button", { name: "Open the rail" }).click();
     await page.locator(".archive-open", { hasText: "Archive 0" }).waitFor();
     await page.locator(".roster .sec-h", { hasText: "Agents 2" }).waitFor();
   } finally {

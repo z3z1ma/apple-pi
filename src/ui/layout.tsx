@@ -1,10 +1,10 @@
 // The workspace's proportions, which the human sets and this browser keeps: the rail's and the side panel's widths,
 // the rail folded to a strip of marks, and the panel sharing the page evenly with the record.
 import { useContext, useEffect, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
-import type { HostState } from "./api.ts";
+import type { HostState, TrajectoryInfo } from "./api.ts";
 import { openNeeds, type Need } from "./attention.ts";
 import { agentFileDrop } from "./rail-drop.ts";
-import { activity, indexOf, Live, useNow } from "./facts.ts";
+import { activity, Live, useNow } from "./facts.ts";
 import { KEYS, Kbd } from "./keys.tsx";
 import { GitGlyph, Mark, SideViewsGlyph } from "./marks.tsx";
 import { decodePreference, layoutPreference } from "./preferences.ts";
@@ -47,7 +47,7 @@ function save(change: Layout) {
   listeners.forEach((listener) => listener());
 }
 
-const useLayout = () =>
+export const useLayout = () =>
   useSyncExternalStore(
     (listener) => (listeners.add(listener), () => void listeners.delete(listener)),
     () => layout,
@@ -114,8 +114,18 @@ function Edge({ side }: { side: "rail" | "panel" }) {
   );
 }
 
-// The rail folded: one mark per agent in the rail's order, the count of what waits, and the control that opens it.
-function Strip({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
+// The rail folded: one mark per visible agent, in the full rail's order.
+export function Strip({
+  state,
+  place,
+  needs,
+  agents,
+}: {
+  state?: HostState | undefined;
+  place: Place;
+  needs: Need[];
+  agents: TrajectoryInfo[];
+}) {
   const now = useNow();
   const live = useContext(Live);
   return (
@@ -154,7 +164,7 @@ function Strip({ state, place, needs }: { state?: HostState | undefined; place: 
       )}
       <div className="strip-marks">
         {state &&
-          indexOf(state).roster.map(({ t }) => {
+          agents.map((t) => {
             const doing = activity(state, t, now);
             return (
               <button
@@ -174,17 +184,7 @@ function Strip({ state, place, needs }: { state?: HostState | undefined; place: 
   );
 }
 
-export function Layout({
-  state,
-  place,
-  needs,
-  panel,
-}: {
-  state?: HostState | undefined;
-  place: Place;
-  needs: Need[];
-  panel: boolean;
-}) {
+export function Layout({ panel }: { panel: boolean }) {
   const { folded, even } = useLayout();
   useEffect(fit, [panel, folded]);
   useEffect(() => {
@@ -203,9 +203,7 @@ export function Layout({
   }, []);
   return (
     <>
-      {folded ? (
-        <Strip state={state} place={place} needs={needs} />
-      ) : (
+      {!folded && (
         <>
           <Edge side="rail" />
           <button className="rail-fold" onClick={toggleRail} aria-label="Fold the rail">

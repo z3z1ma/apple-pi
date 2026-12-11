@@ -27,6 +27,7 @@ import { startAgent } from "./composer.tsx";
 import { agentFileDrop } from "./rail-drop.ts";
 import { Path, viewName } from "./instruments.tsx";
 import { Kbd, KEYS, KeyHint, typing } from "./keys.tsx";
+import { Strip, useLayout } from "./layout.tsx";
 import { GitGlyph, HumanMark, Mark, PinGlyph, SideViewsGlyph } from "./marks.tsx";
 import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
@@ -396,17 +397,15 @@ function unreadOf(state: HostState, tiers: Tiers) {
     .sort((a, b) => needOf(state, a) - needOf(state, b) || order.get(a.name)! - order.get(b.name)!);
 }
 
-function agentTree(
-  state: HostState,
-  place: Place,
-  needs: Need[],
-  tiers: Tiers,
-  pins: ReturnType<typeof pinsOf>,
-  folds: Record<string, boolean>,
-  setOpen: (id: string, open: boolean) => void,
-) {
+// The shared roster projection. Rollups represent a folded branch, not another agent mark.
+type RosterItem =
+  | { kind: "row"; t: TrajectoryInfo; depth: number; under?: string | undefined }
+  | { kind: "rollup"; t: TrajectoryInfo; depth: number; sub: TrajectoryInfo[]; open: boolean; forced: boolean }
+  | { kind: "quiet"; t: TrajectoryInfo; depth: number; agents: TrajectoryInfo[] };
+
+function agentTree(state: HostState, place: Place, tiers: Tiers, folds: Record<string, boolean>, filter: string) {
+  const pins = pinsOf(state);
   const { byName, kids: tree } = indexOf(state);
-  const archiveReasons = manualArchiveBlockReasons(state, new Set(), choicesOf(needs));
   const shown = state.trajectories.filter((t) => !tiers.done.has(t.name));
   const current = place.view === "trajectory" ? byName.get(place.name) : undefined;
   const kids = (name: string) => (tree.get(name) ?? []).filter((t) => !tiers.done.has(t.name));
@@ -434,51 +433,35 @@ function agentTree(
     below(t.name).some(active) ||
     folds[t.id] !== undefined ||
     below(t.name).some((x) => folds[x.id] !== undefined);
-  const fresh = (t: TrajectoryInfo) => tiers.unseen.get(t.name) ?? 0;
-
-  function node(t: TrajectoryInfo, depth: number): ReactNode[] {
+  function node(t: TrajectoryInfo, depth: number): RosterItem[] {
     const sub = below(t.name);
-    const out: ReactNode[] = [
-      <AgentRow
-        key={t.name}
-        state={state}
-        t={t}
-        depth={depth}
-        fresh={fresh(t)}
-        current={t === current}
-        pinned={pins.has(t.name)}
-        snoozed={tiers.snoozed.get(t.name)}
-        archived={archived(tiers, t)}
-        needs={needs}
-        archiveReason={archiveReasons.get(t.name)}
-      />,
-    ];
+    const out: RosterItem[] = [{ kind: "row", t, depth }];
     if (!sub.length) return out;
     const open = isOpen(t);
-    out.push(
-      <RollUp
-        key={`${t.name} rollup`}
-        t={t}
-        below={sub}
-        tiers={tiers}
-        needs={needs}
-        open={open}
-        forced={above.has(t.name)}
-        depth={depth}
-        onToggle={() => setOpen(t.id, !open)}
-      />,
-    );
+    out.push({ kind: "rollup", t, depth, sub, open, forced: above.has(t.name) });
     if (!open) return out;
     const direct = kids(t.name);
     out.push(...direct.filter(asRow).flatMap((k) => node(k, depth + 1)));
     const chips = direct.filter((k) => !asRow(k)).flatMap((k) => [k, ...below(k.name)]);
-    if (chips.length) out.push(<QuietLine key={`${t.name} quiet`} state={state} agents={chips} depth={depth + 1} />);
+    if (chips.length) out.push({ kind: "quiet", t, depth: depth + 1, agents: chips });
     return out;
   }
 
-  const treeRows = () =>
-    shown.filter((t) => !byName.has(originOf(t) ?? "") || tiers.done.has(originOf(t)!)).flatMap((t) => node(t, 0));
-  return { current, below, isOpen, fresh, treeRows, archiveReasons };
+  const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const found = words.length ? roster(state).filter(({ t }) => matches(state, tiers, t, words)) : [];
+  const rows: RosterItem[] = words.length
+    ? found.map(({ t }) => ({ kind: "row", t, depth: 0, under: topOf(state, t)?.name }))
+    : shown.filter((t) => !byName.has(originOf(t) ?? "") || tiers.done.has(originOf(t)!)).flatMap((t) => node(t, 0));
+  return { current, below, isOpen, found, rows, filtering: words.length > 0 };
+}
+
+type AgentTree = ReturnType<typeof agentTree>;
+
+function visibleAgents(tree: AgentTree): TrajectoryInfo[] {
+  return tree.rows.flatMap((item) => {
+    if (item.kind === "row") return [item.t];
+    return item.kind === "quiet" ? item.agents : [];
+  });
 }
 
 // The switching keys walk the agents as they are shown; the fold keys fold or open the current agent's subtree.
@@ -576,6 +559,8 @@ function Agents({
   needs,
   filter,
   setFilter,
+  tree,
+  setOpen,
 }: {
   state: HostState;
   place: Place;
@@ -583,43 +568,49 @@ function Agents({
   needs: Need[];
   filter: string;
   setFilter: (filter: string) => void;
+  tree: AgentTree;
+  setOpen: (id: string, open: boolean) => void;
 }) {
-  const [folds, setOpen] = useFolds();
-  const pins = pinsOf(state);
   const field = useRef<HTMLInputElement>(null);
-  const { current, below, isOpen, fresh, treeRows, archiveReasons } = agentTree(
-    state,
-    place,
-    needs,
-    tiers,
-    pins,
-    folds,
-    setOpen,
-  );
-
+  const { current, below, isOpen, found, rows, filtering } = tree;
+  const archiveReasons = manualArchiveBlockReasons(state, new Set(), choicesOf(needs));
   useAgentKeys(state, place, tiers, current, below, isOpen, setOpen, () => field.current?.focus(), needs);
 
-  const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const found = words.length ? roster(state).filter(({ t }) => matches(state, tiers, t, words)) : [];
-  const rows =
-    words.length > 0
-      ? found.map(({ t }) => (
-          <AgentRow
-            key={t.name}
-            state={state}
-            t={t}
-            depth={0}
-            fresh={fresh(t)}
-            current={t === current}
-            pinned={pins.has(t.name)}
-            under={topOf(state, t)?.name}
-            snoozed={tiers.snoozed.get(t.name)}
-            archived={archived(tiers, t)}
-            needs={needs}
-            archiveReason={archiveReasons.get(t.name)}
-          />
-        ))
-      : treeRows();
+  function renderItem(item: RosterItem) {
+    const { t, depth } = item;
+    if (item.kind === "quiet")
+      return <QuietLine key={`${t.name} quiet`} state={state} agents={item.agents} depth={depth} />;
+    if (item.kind === "rollup")
+      return (
+        <RollUp
+          key={`${t.name} rollup`}
+          t={t}
+          below={item.sub}
+          tiers={tiers}
+          needs={needs}
+          open={item.open}
+          forced={item.forced}
+          depth={depth}
+          onToggle={() => setOpen(t.id, !item.open)}
+        />
+      );
+    return (
+      <AgentRow
+        key={t.name}
+        state={state}
+        t={t}
+        depth={depth}
+        fresh={tiers.unseen.get(t.name) ?? 0}
+        current={t === current}
+        pinned={Boolean(t.pinned)}
+        under={item.under}
+        snoozed={tiers.snoozed.get(t.name)}
+        archived={archived(tiers, t)}
+        needs={needs}
+        archiveReason={archiveReasons.get(t.name)}
+      />
+    );
+  }
   const { marker, drawn } = useGrowing<HTMLParagraphElement>(rows.length);
   return (
     <>
@@ -648,9 +639,9 @@ function Agents({
         {!filter && <Kbd of={KEYS.rail.filter} />}
       </label>
       <div className="agents">
-        {rows.slice(0, drawn)}
+        {rows.slice(0, drawn).map(renderItem)}
         {drawn < rows.length && <p ref={marker} />}
-        {words.length > 0 && found.length === 0 && <p className="empty">No match</p>}
+        {filtering && found.length === 0 && <p className="empty">No match</p>}
       </div>
     </>
   );
@@ -910,41 +901,79 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
   );
 }
 
+function RailDrawer({
+  state,
+  place,
+  needs,
+  model,
+  filter,
+  setFilter,
+  setOpen,
+}: {
+  state: HostState | undefined;
+  place: Place;
+  needs: Need[];
+  model: { state: HostState; tiers: Tiers; tree: AgentTree } | null;
+  filter: string;
+  setFilter: (filter: string) => void;
+  setOpen: (id: string, open: boolean) => void;
+}) {
+  return (
+    <div id="drawer" className="drawer" popover="auto">
+      <nav className="rail" aria-label="Places">
+        <div className="rail-scroll">
+          <Navigation state={state} place={place} needs={needs} />
+          {state && <NeedsYou state={state} needs={needs} />}
+
+          <section className="roster">
+            <h2 className="label sec-h">
+              Agents{" "}
+              <span className="count" title="Agents in the roster">
+                {model ? model.state.trajectories.length - model.tiers.done.size : ""}
+              </span>
+              <button className="add" onClick={startAgent} aria-label="Start an agent" title="Start an agent">
+                +
+              </button>
+            </h2>
+            {model && (
+              <Agents {...model} place={place} needs={needs} filter={filter} setFilter={setFilter} setOpen={setOpen} />
+            )}
+          </section>
+
+          {state && <Machine state={state} place={place} />}
+        </div>
+        <div className="keys">
+          {model && <AgentLibrary state={model.state} tiers={model.tiers} />}
+          {state && (
+            <button className="settings-open" onClick={openSettings}>
+              Settings
+            </button>
+          )}
+          <KeyHint of={KEYS.anywhere.help} />
+        </div>
+      </nav>
+    </div>
+  );
+}
+
 export function Rail({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
   const tiers = useTiers(state, needs);
   const [filter, setFilter] = useState("");
+  const [folds, setOpen] = useFolds();
+  const { folded } = useLayout();
+  const model = state && tiers ? { state, tiers, tree: agentTree(state, place, tiers, folds, filter) } : null;
   return (
-    <nav className="rail" aria-label="Places">
-      <div className="rail-scroll">
-        <Navigation state={state} place={place} needs={needs} />
-        {state && <NeedsYou state={state} needs={needs} />}
-
-        <section className="roster">
-          <h2 className="label sec-h">
-            Agents{" "}
-            <span className="count" title="Agents in the roster">
-              {state && tiers ? state.trajectories.length - tiers.done.size : ""}
-            </span>
-            <button className="add" onClick={startAgent} aria-label="Start an agent" title="Start an agent">
-              +
-            </button>
-          </h2>
-          {state && tiers && (
-            <Agents state={state} place={place} tiers={tiers} needs={needs} filter={filter} setFilter={setFilter} />
-          )}
-        </section>
-
-        {state && <Machine state={state} place={place} />}
-      </div>
-      <div className="keys">
-        {state && tiers && <AgentLibrary state={state} tiers={tiers} />}
-        {state && (
-          <button className="settings-open" onClick={openSettings}>
-            Settings
-          </button>
-        )}
-        <KeyHint of={KEYS.anywhere.help} />
-      </div>
-    </nav>
+    <>
+      <RailDrawer
+        state={state}
+        place={place}
+        needs={needs}
+        model={model}
+        filter={filter}
+        setFilter={setFilter}
+        setOpen={setOpen}
+      />
+      {folded && <Strip state={state} place={place} needs={needs} agents={model ? visibleAgents(model.tree) : []} />}
+    </>
   );
 }

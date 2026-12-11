@@ -492,9 +492,7 @@ function renderApp({
                 />
                 {renderStatus(stopped, state, current, entry, place)}
                 <div className={`body${panel ? " with-panel" : ""}`}>
-                  <div id="drawer" className="drawer" popover="auto">
-                    <Rail {...stateProps(state)} place={place} needs={needs} />
-                  </div>
+                  <Rail {...stateProps(state)} place={place} needs={needs} />
                   {renderMain({
                     state,
                     lost,
@@ -534,7 +532,7 @@ function renderApp({
                     waiting={needs.length}
                     needs={needs}
                   />
-                  <Layout {...stateProps(state)} place={place} needs={needs} panel={Boolean(panel)} />
+                  <Layout panel={Boolean(panel)} />
                   <KeySheet />
                   <PresentationUndo />
                   <SnoozeDialog state={state} needs={needs} />
