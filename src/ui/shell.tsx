@@ -267,12 +267,12 @@ function HostPlate({
           <dt>id</dt>
           <dd className="copyable">
             {host.id}
-            <Copy value={host.id} />
+            <Copy value={host.id} label="Copy host ID" />
           </dd>
           <dt>pid</dt>
           <dd className="copyable">
             {host.pid}
-            <Copy value={String(host.pid)} />
+            <Copy value={String(host.pid)} label="Copy process ID" />
           </dd>
           <dt>state</dt>
           <dd>
@@ -295,7 +295,7 @@ function HostPlate({
           <dt>dir</dt>
           <dd className="copyable">
             <Path value={host.state_dir} />
-            <Copy value={host.state_dir} />
+            <Copy value={host.state_dir} label="Copy state directory" />
           </dd>
         </dl>
         <div className="host-tools">

@@ -5,6 +5,7 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  container: codebase-page / inline-size;
 }
 .codebase-bar {
   flex: none;
@@ -13,7 +14,7 @@
   align-items: center;
   padding: var(--s2) var(--s3);
   min-height: 40px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--line-2);
   flex-wrap: wrap;
 }
 .codebase-files-toggle {
@@ -46,9 +47,23 @@
   color: var(--fg);
   font-weight: 600;
 }
-.codebase-toolbar-gap {
-  flex: 1;
+.codebase-toolbar-find,
+.codebase-toolbar-side {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: var(--s2);
+  row-gap: var(--s1);
   min-width: 0;
+}
+.codebase-toolbar-find {
+  flex: 1 1 auto;
+}
+.codebase-toolbar-side {
+  margin-inline-start: auto;
+}
+.codebase-toolbar-side > .link {
+  padding: var(--s1) var(--s2);
 }
 .codebase-split {
   flex: 1;
@@ -178,9 +193,6 @@
 .codebase-updated-dot {
   background: transparent;
   border: 1px solid var(--fg-2);
-}
-.codebase-no-tabs {
-  padding: var(--s2) var(--s3);
 }
 .codebase-buffer {
   flex: 1;
@@ -320,15 +332,29 @@
   display: none;
 }
 
-@container (max-width: 510px) {
+@container codebase-page (max-width: 510px) {
   .codebase-bar {
     gap: var(--s2);
   }
   .codebase-heading {
     display: none;
   }
-  .codebase-buffer-bar {
-    align-content: center;
+}
+
+@container codebase-page (width < 30rem) {
+  .codebase-find .kbd {
+    display: none;
+  }
+}
+
+/* These controls care about the width of the editor, not the workbench. */
+@container (width < 24rem) {
+  .codebase-buffer-path {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .codebase-buffer-actions {
+    margin-inline-start: auto;
   }
 }
 

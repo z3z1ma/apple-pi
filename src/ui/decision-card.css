@@ -7,11 +7,7 @@
   padding: var(--decision-inset);
   overflow-wrap: anywhere;
   border: 1px solid var(--line-2);
-  border-inline-start: 3px solid var(--line-2);
   background: var(--bg);
-}
-.collaborative-decision[data-status="pending"] {
-  border-inline-start-color: var(--attn-mark);
 }
 .collaborative-decision[data-compact] {
   --decision-inset: var(--s3);
@@ -20,18 +16,25 @@
   border: 0;
   padding: 0;
 }
-.collaborative-decision[data-surface="history"] {
+.collaborative-decision:is([data-surface="history"], [data-surface="task"]) {
   border: 0;
   border-bottom: 1px solid var(--line);
+}
+.collaborative-decision[data-surface="task"] {
+  padding-inline: 0;
 }
 .decision-card-heading {
   display: grid;
   gap: var(--s2);
   min-width: 0;
 }
-.decision-card-heading h3,
+.collaborative-decision:is([data-surface="task"], [data-surface="history"]) .decision-card-heading h3 {
+  font: 600 var(--sans-l)/1.4 var(--f-sans);
+}
+.decision-card-heading :is(h2, h3),
 .decision-workspace-header h2 {
   margin: 0;
+  overflow-wrap: anywhere;
   font: 600 var(--display)/1.35 var(--f-sans);
   letter-spacing: -0.015em;
   color: var(--fg);
@@ -49,11 +52,6 @@
 .decision-card-kicker .decision-status {
   margin-inline-start: auto;
 }
-.decision-icon {
-  color: var(--fg-2);
-  font-size: var(--sans-l);
-}
-.decision-type,
 .decision-card-meta,
 .decision-question-count,
 .decision-participants,
@@ -73,13 +71,11 @@
   font: 500 var(--mono-s)/1.4 var(--f-mono);
 }
 .decision-status i {
-  width: 7px;
-  height: 7px;
+  flex: none;
+  width: var(--s2);
+  height: var(--s2);
   border: 1px solid currentColor;
   border-radius: 50%;
-}
-.decision-status[data-needs] {
-  color: var(--attn);
 }
 .decision-status[data-needs] i {
   background: var(--attn-mark);
@@ -90,6 +86,12 @@
   background: currentColor;
 }
 .decision-card-actions .btn {
+  min-height: var(--s6);
+  height: auto;
+  max-width: 100%;
+  padding-block: var(--s1);
+  text-align: start;
+  white-space: normal;
   gap: var(--s2);
 }
 .decision-overview {
@@ -132,13 +134,12 @@
   font-weight: 400;
 }
 .decision-step-mark {
-  width: 16px;
-  height: 16px;
+  width: var(--s4);
+  height: var(--s4);
   display: grid;
   place-items: center;
   color: var(--fg-3);
   border: 1px solid var(--line-2);
-  border-radius: 50%;
   line-height: 1;
   flex: none;
 }
@@ -147,8 +148,8 @@
   color: var(--fg);
 }
 .decision-steps li[data-step="current"] .decision-step-mark {
-  color: var(--attn);
-  border-color: var(--attn-mark);
+  color: var(--fg);
+  border-color: var(--ink);
 }
 .decision-agreement {
   display: flex;
@@ -171,8 +172,7 @@
   display: grid;
   gap: var(--s3);
   padding: var(--s3);
-  background: var(--bg-2);
-  border-inline-start: 2px solid var(--line-2);
+  border-inline-start: 1px solid var(--line-2);
 }
 .decision-receipt .elicit-recorded-fields {
   display: grid;
@@ -181,7 +181,7 @@
   margin: 0;
 }
 .decision-receipt dt {
-  font-size: var(--sans-s);
+  font: 500 var(--mono-s)/1.45 var(--f-mono);
 }
 .decision-receipt dd {
   font-weight: 500;
@@ -292,6 +292,7 @@
 .decision-workspace-content {
   flex: 1;
   overflow: auto;
+  overflow-wrap: anywhere;
   overscroll-behavior: contain;
   padding: var(--s4) var(--s5) var(--s5);
   align-content: start;

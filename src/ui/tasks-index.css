@@ -5,6 +5,7 @@
   overflow: auto;
   container: task-register / inline-size;
   --task-columns: minmax(0, 5fr) minmax(0, 2.4fr) minmax(0, 2.1fr) 11ch var(--s6);
+  scroll-padding-block-start: calc(var(--s6) * 4);
 }
 .tasks-page > .viewhead {
   position: sticky;
@@ -83,6 +84,7 @@
 }
 .tasks-page .task-line {
   position: relative;
+  grid-template-areas: "title views agents updated actions";
   height: auto;
   min-height: calc(var(--s6) + var(--s1));
   border: 0;
@@ -95,12 +97,12 @@
   background: var(--select);
   box-shadow: var(--chosen);
 }
-.tasks-page .task-line:has(> .t:focus-visible) {
+.tasks-page .task-line > .t:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: -2px;
-  box-shadow: var(--chosen);
 }
 .tasks-page .task-line > .t {
+  grid-area: title;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -169,13 +171,31 @@
   color: var(--fg-3);
   font: 400 var(--mono-s)/1.3 var(--f-mono);
 }
-.tasks-page .task-line .fits {
+.tasks-page .task-line :is(.fits, .task-views) {
   display: flex;
   align-items: center;
   justify-content: flex-start;
   gap: var(--s1);
   min-width: 0;
   max-width: none;
+}
+.tasks-page .task-views {
+  grid-area: views;
+}
+.tasks-page .task-views[hidden] {
+  display: none;
+}
+.tasks-page .task-views-more {
+  flex: none;
+  font-family: var(--f-mono);
+}
+.tasks-page .task-views > .tabs-rest .view-link {
+  height: auto;
+  white-space: normal;
+  padding: var(--s1) var(--s2);
+}
+.tasks-page .fits.on {
+  grid-area: agents;
 }
 .tasks-page .fits-line {
   position: relative;
@@ -232,6 +252,7 @@
   white-space: nowrap;
 }
 .tasks-page .task-line > .when {
+  grid-area: updated;
   display: block;
   justify-self: end;
   white-space: nowrap;
@@ -240,6 +261,7 @@
   font-variant-numeric: tabular-nums;
 }
 .task-row-actions {
+  grid-area: actions;
   justify-self: end;
   width: var(--s5);
   height: var(--s5);
@@ -302,7 +324,6 @@
     padding-block: var(--s1);
   }
   .tasks-page .task-line > .t {
-    grid-area: title;
     min-height: var(--s5);
     padding-block: var(--s1);
   }
@@ -313,17 +334,7 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .tasks-page .task-line > .task-views {
-    grid-area: views;
-  }
-  .tasks-page .task-line > .on {
-    grid-area: agents;
-  }
-  .tasks-page .task-line > .when {
-    grid-area: updated;
-  }
   .tasks-page .task-line > .task-row-actions {
-    grid-area: actions;
     width: var(--s6);
     height: var(--s6);
     align-self: start;

@@ -1,13 +1,8 @@
 .consult-evidence,
-.consult-round,
-.task-consultations {
+.consult-round {
   display: grid;
   min-width: 0;
   gap: var(--s3);
-}
-.task-consultations {
-  padding: var(--s4);
-  border: 1px solid var(--line);
 }
 .consult-card {
   padding: var(--s3);
@@ -31,9 +26,8 @@
 .consult-response {
   display: grid;
   gap: var(--s2);
-  padding: var(--s3);
-  border-left: 2px solid var(--line-2);
-  background: var(--bg-2);
+  padding-inline-start: var(--s3);
+  border-left: 1px solid var(--line-2);
 }
 .consult-response p,
 .consult-round pre,
@@ -45,8 +39,9 @@
 .consult-recommendation {
   font-weight: 600;
 }
-.consult-dissent {
-  color: var(--attn);
+.consult-dissent b {
+  color: var(--fg-2);
+  font: 500 var(--mono-s)/1.4 var(--f-mono);
 }
 .consult-actions {
   display: flex;

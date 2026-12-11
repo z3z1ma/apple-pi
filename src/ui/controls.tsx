@@ -5,6 +5,7 @@ export function ask(title: string, body: string | string[], verb: string) {
   return new Promise<boolean>((resolve) => {
     const dialog = document.createElement("dialog");
     dialog.className = "confirm";
+    dialog.setAttribute("aria-label", title);
     const form = document.createElement("form");
     form.method = "dialog";
     form.className = "form";
@@ -40,22 +41,30 @@ export function ask(title: string, body: string | string[], verb: string) {
 }
 
 // Copies a value; the control says "copied" until it returns to rest.
-export function Copy({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
+export function Copy({ value, label }: { value: string; label?: string }) {
+  const [status, setStatus] = useState<"copied" | "failed" | null>(null);
   useEffect(() => {
-    if (!copied) return;
-    const rest = setTimeout(() => setCopied(false), 1600);
+    if (!status) return;
+    const rest = setTimeout(() => setStatus(null), 1600);
     return () => clearTimeout(rest);
-  }, [copied]);
+  }, [status]);
   return (
     <button
       type="button"
       className="copy"
-      data-copied={copied}
-      title={`Copy ${value}`}
-      onClick={() => navigator.clipboard.writeText(value).then(() => setCopied(true))}
+      data-copied={status === "copied"}
+      title={label ?? `Copy ${value}`}
+      aria-label={label}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          setStatus("copied");
+        } catch {
+          setStatus("failed");
+        }
+      }}
     >
-      <span aria-live="polite">{copied ? "copied" : "copy"}</span>
+      <span aria-live="polite">{status === "failed" ? "not copied" : (status ?? "copy")}</span>
     </button>
   );
 }

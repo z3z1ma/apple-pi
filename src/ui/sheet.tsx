@@ -1,6 +1,16 @@
 // The Needs You sheet: one waiting item at a time over the current view, oldest first, with its evidence and the
 // host's own control for its kind. Answering records what the other paths record and moves to the next item.
-import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import * as api from "./api.ts";
 import { type HostState, type HumanRequest, type TaskFile } from "./api.ts";
 import { validateInstrument, viewBlocks } from "../instruments/validate.ts";
@@ -24,21 +34,34 @@ function Words({
   placeholder,
   verb,
   onSend,
+  draft,
+  save,
 }: {
   placeholder: string;
   verb: string;
   onSend: (text: string) => Promise<boolean>;
+  draft: string;
+  save: (text: string) => void;
 }) {
   const live = useContext(Live);
   const input = useRef<HTMLTextAreaElement>(null);
   const [refused, setRefused] = useState("");
+  const locked = useRef(false);
   async function submit(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
+    if (!live || locked.current) return;
     const field = input.current!;
     const text = field.value.trim();
     if (!text) return setRefused("Nothing to send");
     setRefused("");
-    if (await busy(field.form!, onSend(text))) field.value = "";
+    locked.current = true;
+    try {
+      if (await busy(field.form!, onSend(text))) save("");
+    } catch (error) {
+      setRefused(String(error));
+    } finally {
+      locked.current = false;
+    }
   }
   return (
     <form className="words" onSubmit={submit}>
@@ -46,10 +69,14 @@ function Words({
         ref={input}
         name="answer"
         rows={3}
-        autoFocus
+        defaultValue={draft}
+        aria-label={placeholder}
         placeholder={placeholder}
         disabled={!live}
-        onInput={() => setRefused("")}
+        onInput={(event) => {
+          save(event.currentTarget.value);
+          setRefused("");
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
@@ -57,7 +84,11 @@ function Words({
           }
         }}
       />
-      {refused && <p className="refused">{refused}</p>}
+      {refused && (
+        <p className="refused" role="alert">
+          {refused}
+        </p>
+      )}
       <div className="act">
         <button className="btn primary send" disabled={!live}>
           {verb} <Kbd of={KEYS.needs.answer} />
@@ -67,26 +98,37 @@ function Words({
   );
 }
 
+function saveDraft(drafts: Map<string, string>, key: string, text: string) {
+  if (text) drafts.set(key, text);
+  else drafts.delete(key);
+}
+
+function requestEvidence(request: HumanRequest) {
+  return [
+    ...new Set([
+      ...(request.body.match(refPattern) ?? []),
+      ...(request.refs ? (JSON.parse(request.refs) as string[]) : []),
+    ]),
+  ];
+}
+
 function Ask({
   state,
   need,
   request,
   onDone,
   onCompose,
+  drafts,
 }: {
   state: HostState;
   need: Need;
   request: HumanRequest;
+  drafts: Map<string, string>;
   onDone: (receipt: string) => void;
   onCompose: (request: HumanRequest, here?: boolean) => void;
 }) {
   const workspace = useContext(Workspace);
-  const refs = [
-    ...new Set([
-      ...(request.body.match(refPattern) ?? []),
-      ...(request.refs ? (JSON.parse(request.refs) as string[]) : []),
-    ]),
-  ];
+  const refs = requestEvidence(request);
   const question = request.body
     .replace(refPattern, "")
     .replace(/[ \t]+$/gm, "")
@@ -128,6 +170,8 @@ function Ask({
         placeholder={`Answer ${to ?? `task ${request.task_id}`}`}
         verb={`Answer ${to ?? `task ${request.task_id}`}`}
         onSend={send}
+        draft={drafts.get(need.key) ?? ""}
+        save={(text) => saveDraft(drafts, need.key, text)}
       />
       <p className="aside">
         <button className="link" onClick={() => onCompose(request)}>
@@ -209,18 +253,12 @@ function Choose({
   }
   return (
     <>
-      {asked.map((decision, d) => (
+      {asked.map((decision) => (
         <section key={decision.question} className="decide">
           <Question text={decision.question} />
           <div className="options" role="group" aria-label={decision.question}>
             {decision.options.map((o, i) => (
-              <button
-                key={o.id}
-                className="btn option"
-                autoFocus={d === 0 && i === 0}
-                disabled={!live}
-                onClick={(e) => choose(o.id, e.currentTarget)}
-              >
+              <button key={o.id} className="btn option" disabled={!live} onClick={(e) => choose(o.id, e.currentTarget)}>
                 <Kbd of={{ ...KEYS.needs.option, keys: [[String(i + 1)]] }} />
                 {o.label}
               </button>
@@ -255,7 +293,7 @@ function Services({ need, onDone }: { need: Extract<Need, { services: unknown }>
       <Question text={`Start ${need.what}?`} />
       <p className="facts">{need.detail}</p>
       <div className="primary-row">
-        <button className="btn primary send" autoFocus disabled={!live} onClick={(e) => answer(true, e.currentTarget)}>
+        <button className="btn primary send" disabled={!live} onClick={(e) => answer(true, e.currentTarget)}>
           Start
         </button>
         <button className="btn" disabled={!live} onClick={(e) => answer(false, e.currentTarget)}>
@@ -283,10 +321,6 @@ function Evidence({ refs }: { refs: string[] }) {
 
 function plainKey(event: KeyboardEvent) {
   return !event.metaKey && !event.ctrlKey && !event.altKey && !typing(event.target);
-}
-
-function needDetail(need: Need) {
-  return "elicitation" in need || "consultation" in need ? need.detail : need.detail.split(" · ").slice(1).join(" · ");
 }
 
 function StructuredNeed({ state, need, onDone }: { state: HostState; need: Need; onDone: (receipt: string) => void }) {
@@ -317,29 +351,48 @@ function StructuredNeed({ state, need, onDone }: { state: HostState; need: Need;
   return null;
 }
 
+function taskLabel(state: HostState, task: number) {
+  return state.tasks.find((t) => t.id === task)?.title ?? `Task ${task}`;
+}
+
 function NeedAuthor({ state, need }: { state: HostState; need: Need }) {
+  const { open } = useContext(Workspace);
+  const from = "choice" in need && need.choice.text === null ? viewTitle(need.choice.path) : need.who;
+  if ("services" in need) return null;
   return (
     <p className="who">
       {need.who && <Mark state={state} name={need.who} size="sm" />}
-      {"choice" in need ? (
-        <>
-          <b title={need.choice.path}>{need.choice.text === null ? viewTitle(need.choice.path) : need.choice.agent}</b>
-          <When at={need.at} />
-          {need.choice.text === null && (
-            <span>{need.choice.task !== null ? `task ${need.choice.task}` : need.choice.agent}</span>
-          )}
-        </>
-      ) : (
-        <>
-          <b data-agent={need.who ?? undefined} tabIndex={need.who ? 0 : undefined}>
-            {need.who ?? `task ${need.task}`}
-          </b>
-          <When at={need.at} />
-          <span>{needDetail(need)}</span>
-        </>
+      {from && <b data-agent={need.who ?? undefined}>{from}</b>}
+      {"request" in need && <RefChip value={`message:${need.request.id}`} />}
+      {need.task !== null && (
+        <button className="link" onClick={() => open(`task:${need.task}`)}>
+          {taskLabel(state, need.task)}
+        </button>
       )}
+      <When at={need.at} />
     </p>
   );
+}
+
+function sheetEntryFocus(page: HTMLDialogElement) {
+  const answer = page.querySelector<HTMLTextAreaElement>(".item .words textarea:not(:disabled)");
+  // A short request remains ready to type into, but focus must not scroll past its evidence.
+  if (answer && answer.getBoundingClientRect().bottom <= page.getBoundingClientRect().bottom) return answer;
+  return page.querySelector<HTMLElement>(".sheet-start");
+}
+
+// Return to the evidence when the form needs more room than the sheet.
+// Preserve focus on the queue chrome if it is still mounted (e.g. repeated Later presses).
+function useSheetReadingStart(dialog: RefObject<HTMLDialogElement | null>, open: boolean, key: string | undefined) {
+  useLayoutEffect(() => {
+    const page = dialog.current;
+    if (!open || !page) return;
+    const opening = !page.open;
+    const onHeader = page.querySelector(".sheet-h")?.contains(document.activeElement);
+    if (opening) page.showModal();
+    page.scrollTop = 0;
+    if (opening || !onHeader) sheetEntryFocus(page)?.focus({ preventScroll: true });
+  }, [dialog, open, key]);
 }
 
 export function NeedsSheet({
@@ -353,6 +406,7 @@ export function NeedsSheet({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const workspace = useContext(Workspace);
+  const drafts = useRef(new Map<string, string>());
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<string | null>(null);
   const [answered, setAnswered] = useState<string[]>([]);
@@ -366,6 +420,7 @@ export function NeedsSheet({
     list.findIndex((need) => need.key === at),
   );
   const need = list[index];
+  useSheetReadingStart(dialog, open, need?.key);
 
   useEffect(() => {
     const open = (event: Event) => {
@@ -373,27 +428,22 @@ export function NeedsSheet({
       setAnswered([]);
       setReceipt("");
       setOpen(true);
-      if (!dialog.current!.open) dialog.current!.showModal();
-      requestAnimationFrame(() => {
-        const page = dialog.current!;
-        const target =
-          page.querySelector<HTMLElement>(
-            ".item .elicit-field :is(input, textarea, select, button):not(:disabled), .item textarea, .item .send, .item fieldset button",
-          ) ?? page.querySelector<HTMLElement>(".sheet-h .btn:last-child");
-        target?.focus();
-      });
     };
     addEventListener("needs", open);
     return () => removeEventListener("needs", open);
   }, []);
 
   const close = () => dialog.current!.close();
-  const later = () => setAt(list[(index + 1) % list.length]?.key ?? null);
+  const later = () => list.length > 1 && setAt(list[(index + 1) % list.length]?.key ?? null);
   function done(line: string) {
     if (!need) return;
     setReceipt(line);
     setAnswered((keys) => [...keys, need.key]);
-    setAt(list[index + 1]?.key ?? list[0]?.key ?? null);
+    setAt((current) =>
+      current === at || current === need.key
+        ? (list[index + 1]?.key ?? list.find((item) => item.key !== need.key)?.key ?? null)
+        : current,
+    );
   }
   function onKeyDown(event: KeyboardEvent) {
     const plain = plainKey(event);
@@ -419,8 +469,10 @@ export function NeedsSheet({
               <i className="attn-sq" />
               Needs you
             </span>
-            <span className="count">{list.length > 1 && `${index + 1} of ${list.length}`}</span>
-            <button className="btn small later" disabled={list.length < 2} onClick={later}>
+            <span className="count" role="status">
+              {list.length > 0 && `${index + 1} of ${list.length}`}
+            </span>
+            <button className="btn small later" aria-disabled={list.length < 2} onClick={later}>
               Later <Kbd of={KEYS.needs.later} />
             </button>
             <button className="btn small" onClick={close}>
@@ -436,7 +488,9 @@ export function NeedsSheet({
           {need ? (
             <article
               key={need.key}
-              className="item"
+              className="item sheet-start"
+              tabIndex={-1}
+              aria-label={need.kind}
               data-kind={need.kind}
               style={need.who ? agentStyle(state, need.who) : undefined}
             >
@@ -446,6 +500,7 @@ export function NeedsSheet({
                   state={state}
                   need={need}
                   request={need.request}
+                  drafts={drafts.current}
                   onDone={done}
                   onCompose={(request, here) => (close(), onCompose(request, here))}
                 />
@@ -456,7 +511,9 @@ export function NeedsSheet({
               <div className="refusals" />
             </article>
           ) : (
-            <p className="clear">Nothing waits</p>
+            <p className="clear sheet-start" tabIndex={-1}>
+              Nothing waits
+            </p>
           )}
         </Workspace.Provider>
       )}

@@ -146,7 +146,7 @@
   border-top: 1px solid var(--line);
 }
 .sheet:has(.elicit-form) {
-  --elicit-inset: var(--s6);
+  --elicit-inset: var(--sheet-inset, var(--s6));
   scroll-padding: calc(var(--s6) + var(--s5)) 0 calc(var(--s6) * 2 + var(--s2));
 }
 .sheet:has(.elicit-actions .refused) {
@@ -155,21 +155,11 @@
 .elicit-actions .refused {
   overflow-wrap: anywhere;
 }
-@media (max-width: 760px) {
-  .sheet:has(.elicit-form) {
-    --elicit-inset: var(--s4);
-  }
-}
 
-.elicitation-history,
 .elicit-recorded-fields {
   display: grid;
   gap: var(--s3);
   min-width: 0;
-}
-.elicitation-history {
-  border: 1px solid var(--line);
-  padding: var(--s4);
 }
 .elicit-record {
   border: 1px solid var(--line);

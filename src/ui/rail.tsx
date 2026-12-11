@@ -651,6 +651,7 @@ function Agents({
         <button
           ref={filterButton}
           className="compact-filter"
+          data-filtering={filtering || undefined}
           popoverTarget="rail-filter"
           aria-label="Filter agents"
           title="Filter agents · f"
@@ -659,7 +660,7 @@ function Agents({
         </button>
       )}
       <div className="agent-filter" id="rail-filter" ref={search} popover={compact ? "auto" : undefined}>
-        <label className="filter">
+        <div className="filter">
           <SearchGlyph />
           <input
             ref={field}
@@ -682,13 +683,28 @@ function Agents({
             autoComplete="off"
             spellCheck={false}
           />
-          {!filter && <Kbd of={KEYS.rail.filter} />}
-        </label>
+          {filter ? (
+            <button
+              type="button"
+              className="filter-clear"
+              aria-label="Clear agent filter"
+              onClick={() => (setFilter(""), field.current?.focus())}
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          ) : (
+            <Kbd of={KEYS.rail.filter} />
+          )}
+        </div>
       </div>
       <div className="agents">
         {rows.slice(0, drawn).map(renderItem)}
         {drawn < rows.length && <p ref={marker} />}
-        {filtering && found.length === 0 && <p className="empty">No match</p>}
+        {filtering && found.length === 0 && (
+          <p className="empty" role="status">
+            No matching agents
+          </p>
+        )}
       </div>
     </>
   );

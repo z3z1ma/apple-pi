@@ -180,6 +180,18 @@ test("the score is on every view; a failure tick and the full view's lanes open 
     await page.goto(`${origin}/timeline`);
     const lanes = page.locator(".time-full .time-svg");
     await lanes.locator('.t-lane[data-lane="Mira"]').waitFor({ state: "attached" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const time = page.locator(".timeline-view");
+    const window = time.getByRole("combobox", { name: "Time window" });
+    assert.ok(
+      (await window.boundingBox())!.y < (await lanes.boundingBox())!.y,
+      "the range control comes before the lanes",
+    );
+    await time.locator(".time-name").getByText("Mira", { exact: true }).waitFor();
+    assert.ok(await time.evaluate((el) => el.scrollWidth <= el.clientWidth), "the plot fits its pane");
+    assert.equal(await lanes.evaluate((el) => getComputedStyle(el).touchAction), "pan-y pinch-zoom");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await until(async () => (await lanes.boundingBox())!.width > 500, "the plot to fit the wider pane");
     const box = (await lanes.boundingBox())!;
     const mira = (await lanes.locator('.t-lane[data-lane="Mira"] .t-work').boundingBox())!;
     for (const fraction of [0.2, 0.45, 0.7]) {

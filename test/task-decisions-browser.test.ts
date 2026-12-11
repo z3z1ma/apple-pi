@@ -35,6 +35,11 @@ test("task history pages only its own settled rows, reads details on demand, and
   });
   await page.goto(server.launch());
   await openTask(page, "First decision task");
+  await page.getByRole("heading", { name: "Messages", exact: true }).waitFor();
+  assert.equal(requests.length, 0, "the conversation does not fetch settled decisions");
+  await page.getByRole("tab", { name: "Decisions", exact: true }).click();
+  await page.waitForURL(/\?part=decisions$/);
+  await page.reload();
   const region = page.getByRole("region", { name: "Elicitations" });
   await region.getByText("1–20 of 21 settled", { exact: true }).waitFor();
   const cards = region.locator(".collaborative-decision");
@@ -63,10 +68,12 @@ test("task history pages only its own settled rows, reads details on demand, and
   assert.ok(requests.some((url) => url.searchParams.get("offset") === "20" && url.searchParams.get("task") === "1"));
 
   await openTask(page, "Other decision task");
+  await page.getByRole("tab", { name: "Decisions", exact: true }).click();
   await region.getByText("Other task history", { exact: true }).waitFor();
   assert.equal(await region.getByText(historyTitle(1), { exact: true }).count(), 0);
   assert.equal(await region.getByText("Live decision", { exact: true }).count(), 0);
   await openTask(page, "First decision task");
+  await page.getByRole("tab", { name: "Decisions", exact: true }).click();
   await region.getByText("1–20 of 21 settled", { exact: true }).waitFor();
   const live = cards.filter({ hasText: "Live decision" });
   await live.getByRole("button", { name: "Review & decide" }).click();

@@ -6,6 +6,9 @@ dialog.sheet {
   padding: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  container: needs-sheet / inline-size;
+  --sheet-inset: var(--s6);
+  scroll-padding-block-start: calc(var(--s6) + var(--s5));
 }
 .sheet-h {
   position: sticky;
@@ -13,8 +16,8 @@ dialog.sheet {
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: var(--s2);
-  padding: var(--s3) var(--s3) var(--s3) var(--s5);
+  gap: var(--s1) var(--s2);
+  padding: var(--s2) var(--s3) var(--s2) var(--sheet-inset);
   background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
@@ -23,11 +26,13 @@ dialog.sheet {
   align-items: center;
   gap: var(--s2);
   color: var(--fg);
+  margin-inline-end: auto;
 }
 .sheet-h .count {
-  margin-right: auto;
+  white-space: nowrap;
 }
 .attn-sq {
+  flex: none;
   width: 8px;
   height: 8px;
   background: var(--attn-mark);
@@ -37,7 +42,7 @@ dialog.sheet {
   display: flex;
   align-items: center;
   gap: var(--s3);
-  padding: var(--s3) var(--s5);
+  padding: var(--s3) var(--sheet-inset);
   border-bottom: 1px solid var(--line);
   background: var(--bg-2);
   font: 400 var(--mono-s)/1.4 var(--f-mono);
@@ -50,7 +55,7 @@ dialog.sheet {
 .sheet .item {
   display: grid;
   gap: var(--s4);
-  padding: var(--s5) var(--s6) var(--s6);
+  padding: var(--s5) var(--sheet-inset) var(--sheet-inset);
   min-width: 0;
 }
 .sheet .who {
@@ -63,18 +68,24 @@ dialog.sheet {
   font-variant-numeric: tabular-nums;
 }
 .sheet .who b {
-  font: 600 var(--sans)/1 var(--f-sans);
+  font-weight: 500;
   color: var(--fg);
 }
-.sheet .who > span:nth-of-type(2) {
+.sheet .who > :is(.link, .ref) {
+  min-width: 0;
   color: var(--fg-2);
+  white-space: normal;
+  text-align: start;
+}
+.sheet .sheet-start:focus {
+  outline: none;
 }
 .sheet .question {
   font: 400 var(--sans-l)/1.5 var(--f-sans);
   letter-spacing: normal;
   color: var(--fg);
   white-space: pre-wrap;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   text-wrap: pretty;
 }
 .sheet .facts {
@@ -167,8 +178,8 @@ dialog.sheet {
   gap: var(--s3);
 }
 .sheet .options {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: var(--s2);
 }
 .sheet .option {
@@ -176,6 +187,8 @@ dialog.sheet {
   height: auto;
   white-space: normal;
   text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: var(--s2) var(--s4) var(--s2) var(--s2);
   gap: var(--s3);
   font: 500 var(--sans-l)/1.3 var(--f-sans);
@@ -207,12 +220,19 @@ dialog.sheet {
     width: 100vw;
     max-height: calc(var(--app-height, 100dvh) - var(--bar));
     margin-top: var(--bar);
+    --sheet-inset: var(--s4);
   }
-  .sheet .item {
-    padding: var(--s4);
-  }
-  .sheet .act {
+}
+@container needs-sheet (max-width: 22rem) {
+  .sheet-h {
     flex-wrap: wrap;
+  }
+  .sheet-h .btn {
+    min-height: var(--s6);
+  }
+  .sheet .receipt {
+    align-items: flex-start;
+    gap: var(--s2);
   }
 }
 dialog.sheet:focus-visible {

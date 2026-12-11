@@ -12,6 +12,7 @@
   flex: none;
   padding: var(--s4) var(--s5);
   border-bottom: 1px solid var(--line);
+  background: var(--bg-2);
 }
 .usage-heading,
 .usage-controls {
@@ -43,7 +44,28 @@
   min-height: var(--s6);
 }
 .usage-refresh {
-  margin-left: auto;
+  margin-inline-start: auto;
+}
+.usage-refresh[aria-disabled="true"] {
+  color: var(--fg-3);
+  background: var(--bg-2);
+  cursor: wait;
+}
+.usage-readout {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--s3);
+  min-height: var(--s4);
+  margin-top: var(--s2);
+}
+.usage-status {
+  color: var(--fg-2);
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
+  overflow-wrap: anywhere;
+}
+.usage-error {
+  color: var(--fail);
 }
 .usage-body {
   flex: 1;
@@ -87,7 +109,7 @@
 }
 .usage-table-wrap {
   max-height: 45dvh;
-  overscroll-behavior: contain;
+  overscroll-behavior-inline: contain;
   overflow: auto;
   border: 1px solid var(--line);
 }
@@ -113,6 +135,7 @@
   min-width: 12ch;
   max-width: 28ch;
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 .usage-table thead th {
   position: sticky;

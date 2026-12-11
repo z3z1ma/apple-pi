@@ -19,7 +19,7 @@ test("the unpaired Codebase composer distinguishes draft context from delivery a
   await page.goto(server.launch());
   await page.getByRole("region", { name: "Go to" }).getByRole("button", { name: "Codebase", exact: true }).click();
   const composer = page.getByRole("form", { name: "Codebase composer" });
-  const draft = composer.getByRole("combobox", { name: "Codebase draft" });
+  const draft = composer.getByRole("textbox", { name: "Codebase draft" });
   const unaddressed = composer.getByText("No recipient yet", { exact: true });
   const mention = composer.getByRole("button", { name: "Mention an agent, task, or file" });
   const send = composer.locator("button.send");

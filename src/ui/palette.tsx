@@ -187,7 +187,8 @@ function useSearch(text: string, limit: number) {
     );
     return () => abort.abort();
   }, [text, limit]);
-  return { ...found, total: found.hits[0]?.total ?? 0, searching: found.text !== text };
+  if (found.text !== text) return { text, hits: [], total: 0, searching: true };
+  return { ...found, total: found.hits[0]?.total ?? 0, searching: false };
 }
 
 // The lines a query finds for the text, read again as the text changes.
@@ -773,21 +774,29 @@ function PaletteHead({
   setPages,
   setMode,
   run,
+  close,
 }: Navigation & {
   query: string;
   setQuery: (q: string) => void;
   setPages: (n: number) => void;
   setMode: (m: Mode) => void;
+  close: () => void;
 }) {
+  const input = useRef<HTMLInputElement>(null);
+  function navigate(index: number) {
+    setActive(index);
+    requestAnimationFrame(() => document.getElementById(`palette-line-${index}`)?.scrollIntoView({ block: "nearest" }));
+  }
   return (
     <div className="palette-head">
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <circle cx="7" cy="7" r="4.5" />
         <path d="M10.5 10.5 14 14" />
       </svg>
-      {mode === "search" && <span className="scope">Search</span>}
       <input
+        ref={input}
         className="palette-field"
+        placeholder={mode === "search" ? "Search records" : "Go to or do anything"}
         value={query}
         autoFocus
         aria-label={mode === "search" ? "Search every record" : "Go to or do"}
@@ -795,10 +804,29 @@ function PaletteHead({
         aria-expanded="true"
         aria-controls="palette-lines"
         aria-activedescendant={shown.length ? `palette-line-${at}` : undefined}
-        onChange={(e) => (setQuery(e.target.value), setActive(0), setPages(1))}
-        onKeyDown={(e) => keyDown(e, mode, query, shown, at, setActive, setMode, run)}
+        onChange={(e) => (setQuery(e.target.value), navigate(0), setPages(1))}
+        onKeyDown={(e) => {
+          if (!e.nativeEvent.isComposing) keyDown(e, mode, query, shown, at, navigate, setMode, run);
+        }}
       />
-      <Kbd of={KEYS.anywhere.close} />
+      <button
+        type="button"
+        className="btn small palette-scope"
+        aria-pressed={mode === "search"}
+        onClick={() => {
+          setMode(mode === "search" ? "go" : "search");
+          navigate(0);
+          input.current?.focus();
+        }}
+      >
+        Records
+      </button>
+      <button type="button" className="palette-close" aria-label="Close command palette" onClick={close}>
+        <Kbd of={KEYS.anywhere.close} />
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="m4 4 8 8M12 4l-8 8" />
+        </svg>
+      </button>
     </div>
   );
 }
@@ -962,6 +990,7 @@ export function Palette({
         setPages={setPages}
         setMode={setMode}
         run={run}
+        close={onClose}
       />
       {mode === "search" && path && <SearchStatus search={search} groups={groups} older={older} />}
       <PaletteList state={state} mode={mode} shown={shown} at={at} setActive={setActive} run={run} />

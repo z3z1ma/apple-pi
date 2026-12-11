@@ -23,7 +23,15 @@ test("Side-Thread is a normal unnamed fork at the exact historical selection", a
   writeFileSync(join(cwd, "evidence.txt"), "Current workspace evidence\n");
   const script = scriptedProvider({
     Mira: [say("First answer. Explore this precise phrase. Last thought."), say("A newer answer to exclude.")],
-    "Side-*": [call("bash", { command: "cat evidence.txt" }), say("Independent assessment of the selected phrase.")],
+    "Side-*": [
+      call("bash", { command: "cat evidence.txt" }),
+      say(
+        [
+          "Independent assessment of the selected phrase.",
+          ...Array.from({ length: 24 }, (_, i) => `Consideration ${i + 1} from the independent review.`),
+        ].join("\n\n"),
+      ),
+    ],
   });
   const host = await startHost(tempDir("side-thread-state-"), cwd, script.faux);
   const server = await serve(host, 0, () => {});
@@ -62,6 +70,16 @@ test("Side-Thread is a normal unnamed fork at the exact historical selection", a
   await side.getByText("Independent assessment of the selected phrase.", { exact: true }).waitFor();
   assert.equal(new URL(page.url()).pathname, "/agent/Mira");
   await parent.waitFor();
+  const sideRecord = side.getByRole("region", { name: `${fork.name} side record` });
+  const latest = side.getByRole("button", { name: "Latest", exact: true });
+  await page.waitForFunction(() => (document.querySelector(".side-record")?.scrollTop ?? 0) > 48);
+  assert.ok(await latest.isDisabled());
+  await sideRecord.focus();
+  await sideRecord.press("Home");
+  await page.waitForFunction(() => document.querySelector(".side-record")?.scrollTop === 0);
+  await latest.click();
+  await page.waitForFunction(() => (document.querySelector(".side-record")?.scrollTop ?? 0) > 48);
+  assert.ok(await latest.isDisabled(), "Latest returns to the end of the current page, not only from older pages");
   const branch = host.state().trajectories.find((t) => t.id === fork.id)!;
   assert.equal(branch.parent, source.name);
   assert.equal(branch.parent_seq, seq);

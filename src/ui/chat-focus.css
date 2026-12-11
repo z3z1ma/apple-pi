@@ -30,9 +30,9 @@
   flex-wrap: wrap;
   align-items: center;
   align-content: center;
-  gap: var(--s1) var(--s3);
+  gap: var(--s1) var(--s4);
   min-width: 0;
-  min-height: 36px;
+  min-height: calc(var(--s6) + var(--s1));
   width: 100%;
   padding: var(--s2) 0;
   border: 0;
@@ -43,6 +43,18 @@
   font: 400 var(--mono-s)/1.4 var(--f-mono);
   font-variant-numeric: tabular-nums;
   white-space: normal;
+}
+.activity-label,
+.activity-facts {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  min-width: 0;
+}
+.activity-label {
+  align-items: center;
+  flex-wrap: nowrap;
 }
 .activity-fold b {
   color: var(--fg);
@@ -79,6 +91,11 @@
   }
   .activity-fold {
     grid-column: 1 / -1;
+    display: grid;
+    justify-items: start;
+  }
+  .activity-facts {
+    padding-inline-start: calc(var(--s2) + var(--s3));
   }
 }
 
@@ -148,4 +165,12 @@
   justify-self: start;
   color: var(--fg-3);
   font: 400 var(--mono-s)/1.4 var(--f-mono);
+}
+
+@media (pointer: coarse) {
+  .record-toolbar :is(.chat-mode select, button),
+  .activity-fold,
+  .load-earlier-record {
+    min-height: 44px;
+  }
 }

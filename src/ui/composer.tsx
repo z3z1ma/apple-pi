@@ -135,6 +135,38 @@ function caretPoint(area: HTMLTextAreaElement, at: number) {
   return point;
 }
 
+// Use the space beside the visible caret, not the form's top: delivery context can be taller than the editor.
+function placePicker(layer: HTMLDivElement, area: HTMLTextAreaElement, start: number) {
+  if (!layer.matches(":popover-open")) layer.showPopover();
+  const point = caretPoint(area, start);
+  const field = area.getBoundingClientRect();
+  const line = Number.parseFloat(getComputedStyle(area).lineHeight);
+  const {
+    offsetLeft: left,
+    offsetTop: top,
+    width,
+    height,
+  } = visualViewport ?? {
+    offsetLeft: 0,
+    offsetTop: 0,
+    width: innerWidth,
+    height: innerHeight,
+  };
+  const right = left + width;
+  const bottom = top + height;
+  const edge = 8;
+  const caretTop = Math.min(bottom, Math.max(top, field.top, Math.min(point.y, field.bottom)));
+  const caretBottom = Math.max(top, Math.min(bottom, field.bottom, caretTop + line));
+  const above = Math.max(0, caretTop - top - 2 * edge);
+  const below = Math.max(0, bottom - caretBottom - 2 * edge);
+  const fitsAbove = above >= Math.min(160, below);
+  const room = fitsAbove ? above : below;
+  layer.style.setProperty("--picker-width", `${Math.max(0, right - left - 2 * edge)}px`);
+  layer.style.setProperty("--picker-room", `${room}px`);
+  layer.style.left = `${Math.max(left + edge, Math.min(point.x - 12, right - layer.offsetWidth - edge))}px`;
+  layer.style.top = `${fitsAbove ? caretTop - layer.offsetHeight - edge : caretBottom + edge}px`;
+}
+
 // A link to an entry, an output line, a file or a view of this interface, as the exact reference it shows.
 function linkedRef(text: string) {
   if (!URL.canParse(text)) return null;
@@ -494,11 +526,23 @@ export function Composer({
     const layer = list.current;
     if (!layer) return;
     if (!open || !rows.length) return void (layer.matches(":popover-open") && layer.hidePopover());
-    const point = caretPoint(input.current!, token!.start);
-    layer.style.left = `${Math.max(8, Math.min(point.x - 12, innerWidth - layer.offsetWidth - 8))}px`;
-    layer.style.bottom = `${innerHeight - Math.min(point.y, input.current!.form!.getBoundingClientRect().top) + 4}px`;
-    if (!layer.matches(":popover-open")) layer.showPopover();
+    const area = input.current!;
+    const position = () => placePicker(layer, area, token!.start);
+    position();
     layer.querySelector(`[aria-selected="true"]`)?.scrollIntoView({ block: "nearest" });
+    const viewport = visualViewport;
+    addEventListener("resize", position);
+    viewport?.addEventListener("resize", position);
+    viewport?.addEventListener("scroll", position);
+    area.addEventListener("scroll", position);
+    area.form?.addEventListener("scroll", position);
+    return () => {
+      removeEventListener("resize", position);
+      viewport?.removeEventListener("resize", position);
+      viewport?.removeEventListener("scroll", position);
+      area.removeEventListener("scroll", position);
+      area.form?.removeEventListener("scroll", position);
+    };
   });
 
   // The draft keeps the references it brought, so Discard takes away those and no reference the human picked.
@@ -1214,7 +1258,7 @@ export function Composer({
       </>
     );
   }
-  function openCodebaseMentions() {
+  function openMentions() {
     // Append at a word boundary without replacing the draft's selection or words.
     const words = message.text;
     const start = words.length && !/\s$/.test(words) ? `${words} ` : words;
@@ -1390,7 +1434,7 @@ export function Composer({
     return (
       <button
         className={`btn send${reached.length || message.fresh || acts ? " primary" : ""}`}
-        disabled={sendDisabled() || (!acts && (!addressed || (codebase && !saying)))}
+        disabled={sendDisabled() || !canSend(live, acts, addressed, saying)}
         title={why || label}
       >
         <span>{label}</span>
@@ -1401,7 +1445,6 @@ export function Composer({
     return !live || sending || loadingPrompt || attachments.uploading;
   }
   function renderMentionButton() {
-    if (!codebase) return null;
     return (
       <button
         type="button"
@@ -1409,7 +1452,7 @@ export function Composer({
         disabled={!live || loadingPrompt}
         aria-label="Mention an agent, task, or file"
         title="Mention an agent, task, or file (@)"
-        onClick={openCodebaseMentions}
+        onClick={openMentions}
       >
         <span className="composer-mention-glyph" aria-hidden="true">
           @
@@ -1434,20 +1477,18 @@ export function Composer({
         onClick={() => void send(true)}
       >
         <span>{advanceLabel}</span>
-        {codebase && (
-          <svg
-            className="composer-advance-glyph"
-            width="16"
-            height="16"
-            viewBox="0 0 16 16"
-            aria-hidden="true"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-          >
-            <path d="M2 8h8m-3-3 3 3-3 3m6-7v8" />
-          </svg>
-        )}
+        <svg
+          className="composer-advance-glyph"
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+        >
+          <path d="M2 8h8m-3-3 3 3-3 3m6-7v8" />
+        </svg>
       </button>
     );
   }
@@ -1503,12 +1544,10 @@ export function Composer({
             rows={1}
             disabled={!live || sending}
             value={message.text}
-            role="combobox"
-            aria-expanded={open && rows.length > 0}
-            aria-controls="mention-list"
+            aria-controls={open && rows.length ? "mention-list" : undefined}
             aria-activedescendant={open && rows.length ? `mention-${at}` : undefined}
             aria-autocomplete="list"
-            aria-label={codebase ? "Codebase draft" : undefined}
+            aria-label={codebase ? "Codebase draft" : "Message draft"}
             aria-describedby={codebase && !addressed ? "codebase-no-recipient" : undefined}
             placeholder={placeholder()}
             onChange={(e) => edit(e.target.value, e.target.selectionStart)}
@@ -1535,7 +1574,7 @@ export function Composer({
           aria-label={promptOpen ? "Prompts" : "Mention"}
           onPointerDown={(e) => e.preventDefault()}
         >
-          <ul>
+          <ul role="presentation">
             {rows.map((row, i) => (
               <Fragment key={row.key}>
                 {row.group !== rows[i - 1]?.group && (
@@ -1549,7 +1588,7 @@ export function Composer({
                   data-group={row.group}
                   data-agent={row.mark}
                   aria-selected={i === at}
-                  onPointerEnter={() => setActive(i)}
+                  onPointerMove={() => setActive(i)}
                   onClick={row.pick}
                 >
                   <span className="lead">{row.mark ? <Mark state={state} name={row.mark} size="xs" /> : row.lead}</span>

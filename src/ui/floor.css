@@ -59,23 +59,36 @@
   height: var(--s5);
   flex-wrap: nowrap;
   align-items: center;
-  overflow: hidden;
+  overflow: auto hidden;
+  scrollbar-width: none;
   white-space: nowrap;
-  gap: var(--s1) var(--s4);
+  gap: var(--s2);
 }
 .since .label {
-  color: var(--fg);
+  color: var(--fg-2);
 }
 .since .clause {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--s2);
+  padding-inline-start: var(--s2);
+  border-inline-start: 1px solid var(--line-2);
+}
+.since .clause > span,
+.since .label {
+  flex: none;
 }
 .since .link {
   display: inline-flex;
   align-items: center;
   gap: var(--s1);
-  align-self: center;
+  min-width: 0;
+}
+.since .link > span:not(.mark) {
+  min-width: 0;
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .since .failed b {
   color: var(--fail);
@@ -95,20 +108,37 @@
   border-top: 1px solid var(--line);
 }
 .floor {
-  --desk-min: calc(var(--s6) * 7);
+  --desk-min: calc(var(--s6) * 6.5);
+  --desk-height: 100cqh;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-auto-rows: max(var(--desk-min), 100cqh);
+  grid-template-columns: repeat(var(--desk-columns, 1), minmax(0, 1fr));
+  grid-auto-rows: max(var(--desk-min), var(--desk-height));
   gap: 1px;
 }
-.floor[data-cols="2"] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+/* Reflow on resize without waiting for the floor plan's ResizeObserver. */
+@container floor (width < 560px) {
+  .floor:has(> :nth-child(2)) {
+    --desk-height: calc((100cqh - 1px) / 2);
+  }
 }
-.floor[data-cols="3"] {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+@container floor (560px <= width < 900px) {
+  .floor:has(> :nth-child(2)) {
+    --desk-columns: 2;
+  }
+  .floor:has(> :nth-child(3)) {
+    --desk-height: calc((100cqh - 1px) / 2);
+  }
 }
-.floor[data-rows="many"] {
-  grid-auto-rows: max(var(--desk-min), 50cqh);
+@container floor (width >= 900px) {
+  .floor:has(> :nth-child(2)) {
+    --desk-columns: 2;
+  }
+  .floor:has(> :nth-child(3)) {
+    --desk-columns: 3;
+  }
+  .floor:has(> :nth-child(4)) {
+    --desk-height: calc((100cqh - 1px) / 2);
+  }
 }
 .floor-empty {
   padding: var(--s5);
@@ -768,6 +798,9 @@
   .floor-head > .since {
     order: 2;
   }
+  .since .link {
+    display: none;
+  }
   .density .kbd {
     display: none;
   }
@@ -784,7 +817,7 @@
     overflow: visible;
     container-type: inline-size;
   }
-  .floor[data-rows] {
+  .floor {
     grid-auto-rows: calc(var(--s6) * 11);
   }
   .since {

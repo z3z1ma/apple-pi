@@ -526,17 +526,30 @@ test("at narrow widths the page is the current view, the rail is a drawer and st
       `${new URL(server.url).origin}/agent/Mira?panel=${encodeURIComponent(`file:${join(work, "notes.txt")}`)}`,
     );
     await page.locator(".panel").waitFor();
-    for (const width of [1440, 1100]) {
+    for (const [width, minimum] of [
+      [1440, 384],
+      [1100, 384],
+      [820, 287],
+    ] as const) {
       await page.setViewportSize({ width, height: 900 });
-      await page.waitForTimeout(200);
       const main = (await page.locator(".main").boundingBox())!;
-      assert.ok(main.width >= 384, `at ${width} the record keeps its minimum: ${main.width}`);
+      assert.ok(main.width >= minimum, `at ${width} the record keeps its minimum: ${main.width}`);
+      assert.ok((await page.locator(".panel").boundingBox())!.width >= 240, "the side panel remains readable");
     }
     assert.deepEqual(
       await page.evaluate(() => JSON.parse(localStorage.getItem("apple-pi-layout")!)),
       { rail: 900, panel: 900 },
       "the stored widths stay",
     );
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const even = page.getByRole("button", { name: "Even split" });
+    await even.click();
+    const edge = page.getByRole("separator", { name: "Side panel width" });
+    const displayed = Math.round((await page.locator(".panel").boundingBox())!.width);
+    await edge.press("ArrowRight");
+    assert.equal(Math.round((await page.locator(".panel").boundingBox())!.width), displayed - 16);
+    assert.equal(await even.getAttribute("aria-pressed"), "false", "resizing starts from the displayed split");
   } finally {
     await browser.close();
     await host.stop();

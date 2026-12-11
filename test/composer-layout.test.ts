@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Locator, Page } from "playwright-core";
 import { launchBrowser, say, scriptedProvider, serve, settled, startHost, tempDir } from "./harness.ts";
+
+async function checkPicker(page: Page, composer: Locator) {
+  const field = composer.getByRole("textbox", { name: "Message draft" });
+  await page.setViewportSize({ width: 420, height: 440 });
+  await composer.getByRole("button", { name: "Mention an agent, task, or file" }).click();
+  const picker = page.getByRole("listbox", { name: "Mention" });
+  await picker.waitFor();
+  const popup = await picker.boundingBox();
+  assert.ok(popup && popup.x >= 0 && popup.y >= 0 && popup.x + popup.width <= 420 && popup.y + popup.height <= 440);
+  assert.equal(await field.getAttribute("aria-controls"), await picker.getAttribute("id"));
+  const active = await field.getAttribute("aria-activedescendant");
+  assert.ok(active && (await picker.locator(`[id="${active}"]`).getAttribute("aria-selected")) === "true");
+  await field.press("Escape");
+  await picker.waitFor({ state: "hidden" });
+  assert.ok(await field.evaluate((element) => document.activeElement === element));
+  await field.press("Backspace");
+  await page.setViewportSize({ width: 420, height: 900 });
+}
 
 test("the composer keeps the writing surface and the grouped send controls usable at both desktop and narrow widths", async () => {
   const host = await startHost(
@@ -55,6 +74,7 @@ test("the composer keeps the writing surface and the grouped send controls usabl
       "no horizontal overflow",
     );
   }
+  await checkPicker(page, composer);
   await composer
     .locator('input[type="file"]')
     .setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("Reference notes") });

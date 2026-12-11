@@ -82,7 +82,7 @@ function RoundStep({
   note?: string | undefined;
 }) {
   return (
-    <li data-step={state}>
+    <li data-step={state} aria-current={state === "current" ? "step" : undefined}>
       <span className="decision-step-mark" aria-hidden="true">
         {state === "done" ? "✓" : state === "current" ? "•" : ""}
       </span>
@@ -93,7 +93,7 @@ function RoundStep({
 }
 
 function roundState(done: unknown, current: boolean): "done" | "current" | "later" {
-  return done ? "done" : current ? "current" : "later";
+  return current ? "current" : done ? "done" : "later";
 }
 function progressNote(progress: Consultation["progress"]) {
   return progress
@@ -121,9 +121,7 @@ function ConsultationProgress({ consultation }: { consultation: Consultation }) 
       <RoundStep
         label="Independent"
         state={roundState(consultation.judgments.length, phase === "independent")}
-        note={
-          consultation.judgments.length ? `${consultation.judgments.length}/${consultation.participants.length}` : note
-        }
+        note={phase === "independent" ? note : `${consultation.judgments.length}/${consultation.participants.length}`}
       />
       <RoundStep
         label="Peer review"
@@ -239,6 +237,8 @@ function DecisionWorkspace({
   row,
   state,
   onDone,
+  error,
+  retry,
 }: {
   open: boolean;
   close: () => void;
@@ -246,6 +246,8 @@ function DecisionWorkspace({
   row: DecisionHistoryRow | undefined;
   state: HostState | undefined;
   onDone: (receipt: string) => void;
+  error: string;
+  retry: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const workspace = useContext(Workspace);
@@ -285,6 +287,8 @@ function DecisionWorkspace({
                 <DecisionOverview detail={detail} state={state} />
                 <DecisionContent detail={detail} state={state} compact={false} onDone={onDone} />
               </>
+            ) : error ? (
+              <DecisionError error={error} retry={retry} />
             ) : (
               <p role="status">Loading decision…</p>
             )}
@@ -295,25 +299,40 @@ function DecisionWorkspace({
   );
 }
 
-function DecisionCardHeader({ row, state }: { row: DecisionHistoryRow; state: HostState | undefined }) {
+function DecisionCardHeader({
+  row,
+  state,
+  surface,
+}: {
+  row: DecisionHistoryRow;
+  state: HostState | undefined;
+  surface: DecisionCardProps["surface"];
+}) {
+  const Title = surface === "sheet" ? "h2" : "h3";
+  const elsewhere = surface !== "sheet" && surface !== "task";
   const task = state?.tasks.find((t) => t.id === row.task);
   return (
     <header className="decision-card-heading">
       <div className="decision-card-kicker">
-        <span className="decision-icon" aria-hidden="true">
-          ◇
+        <span className="label">
+          {row.type === "consultation" ? "Consultation" : "Elicitation"} #{row.id}
         </span>
-        <span className="label">Decision #{row.id}</span>
-        <span className="decision-type">{row.type === "consultation" ? "Collaborative" : "Elicitation"}</span>
         <DecisionStatus row={row} />
       </div>
-      <h3>{row.title}</h3>
-      <p className="decision-card-meta">
-        {row.task === null ? "No task" : `Task ${row.task}${task ? ` · ${task.title}` : ""}`}{" "}
-        <span aria-hidden="true">·</span> <When at={row.createdAt} />
-      </p>
+      <Title>{row.title}</Title>
+      {surface !== "sheet" && (
+        <p className="decision-card-meta">
+          {elsewhere && row.task !== null && <span>{task?.title ?? `Task ${row.task}`} ·</span>}
+          <When at={row.createdAt} />
+        </p>
+      )}
     </header>
   );
+}
+function decisionAction(row: DecisionHistoryRow, open: boolean) {
+  if (open) return "Hide details";
+  if (requiresDecision(row)) return "Review & decide";
+  return row.type === "consultation" ? "View deliberation" : "Show details";
 }
 function CardActions({
   row,
@@ -330,7 +349,7 @@ function CardActions({
 }) {
   if (!toggle && !enlarge) return null;
   const needs = requiresDecision(row);
-  const action = open ? "Hide details" : needs ? "Review & decide" : "View deliberation";
+  const action = decisionAction(row, open);
   return (
     <div className="decision-card-actions">
       {toggle && (
@@ -443,7 +462,11 @@ function DecisionCardInstance(props: DecisionCardProps) {
       data-surface={surface}
       data-compact={compact || undefined}
     >
-      {row ? <DecisionCardHeader row={row} state={state} /> : <p role="status">Decision #{id} · Loading…</p>}
+      {row ? (
+        <DecisionCardHeader row={row} state={state} surface={surface} />
+      ) : (
+        <p role="status">Decision #{id} · Loading…</p>
+      )}
       <CardPreview detail={detail} open={open} surface={surface} state={state} />
       {row && <CardActions row={row} open={open} bodyId={bodyId} {...actions} />}
       <DecisionError error={error} retry={retry} />
@@ -458,6 +481,8 @@ function DecisionCardInstance(props: DecisionCardProps) {
           row={row}
           state={state}
           onDone={finished}
+          error={error}
+          retry={retry}
         />
       )}
     </article>

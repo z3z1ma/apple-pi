@@ -285,7 +285,7 @@
 }
 .composer textarea:focus-visible {
   outline: 0;
-  box-shadow: inset 2px 0 var(--fg-3);
+  box-shadow: inset 2px 0 var(--ink);
 }
 .composer textarea.folded {
   max-height: calc(3 * 1.5em + var(--s3));
@@ -377,11 +377,15 @@
 
 /* the @ list: a floating layer at the caret that never takes focus from the field */
 .mentions {
+  position: fixed;
   position-area: none;
-  width: min(480px, calc(100vw - var(--s4)));
+  position-try-fallbacks: none;
+  margin: 0;
+  width: min(30rem, var(--picker-width, calc(100vw - var(--s4))));
   padding: 0;
   grid-template-rows: minmax(0, 1fr) auto;
-  max-height: min(calc(var(--app-height, 100dvh) * 0.5), 420px);
+  max-height: min(var(--picker-room, 100dvh), calc(var(--app-height, 100dvh) * 0.5), 420px);
+  overflow: hidden;
 }
 /* only while open, or the closed list would lie invisible over the page and take its clicks */
 .mentions:popover-open {
@@ -392,7 +396,8 @@
   margin: 0;
   padding: var(--s1) var(--s1) var(--s2);
   overflow: auto;
-  scroll-padding: var(--s5) 0 var(--s1);
+  overscroll-behavior: contain;
+  scroll-padding: var(--s1);
 }
 .mentions .group-h {
   display: block;
@@ -402,8 +407,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 32px;
-  padding: 0 var(--s2);
+  min-height: var(--s6);
+  padding: var(--s1) var(--s2);
   border: 1px solid transparent;
   font: 500 var(--sans)/1.2 var(--f-sans);
   color: var(--fg);
@@ -827,7 +832,7 @@
   background: transparent;
   padding: var(--s2) var(--s3) var(--s3);
 }
-.composer[data-codebase] .composer-mention-glyph {
+.composer-mention-glyph {
   display: grid;
   place-items: center;
   width: 20px;
@@ -842,7 +847,7 @@
   border-color: transparent;
   color: var(--fg-3);
 }
-.composer[data-codebase] .composer-advance-glyph {
+.composer-advance-glyph {
   display: none;
 }
 @container composer (max-width: 30rem) {
@@ -851,13 +856,13 @@
   }
 }
 @container composer (max-width: 23rem) {
-  .composer[data-codebase] .send-advance {
+  .composer .send-advance {
     justify-content: center;
   }
-  .composer[data-codebase] .send-advance > span {
+  .composer .send-advance > span {
     display: none;
   }
-  .composer[data-codebase] .composer-advance-glyph {
+  .composer-advance-glyph {
     display: block;
     flex: none;
   }
@@ -879,13 +884,16 @@
   }
 }
 @media (pointer: coarse) {
-  .composer[data-codebase] :is(.composer-attach, .send, .send-advance) {
+  .composer :is(.composer-attach, .send, .send-advance) {
     min-height: 44px;
     min-width: 44px;
   }
-  .composer[data-codebase] .to :is(button.remove, select, button.addr) {
+  .composer .to :is(button.remove, select, button.addr) {
     min-height: 44px;
     min-width: 44px;
+  }
+  .mentions [role="option"] {
+    min-height: 44px;
   }
 }
 
@@ -914,9 +922,19 @@
     --draft-inset: var(--s2);
   }
 }
-@media (pointer: coarse) {
-  .main[data-place="trajectory"] > .composer :is(.composer-attach, .send, .send-advance) {
-    min-width: 44px;
-    height: 44px;
+/* At the smallest dock width, let actions wrap as units rather than squashing their targets. */
+@container composer (max-width: 19rem) {
+  .composer-toolbar {
+    flex-wrap: wrap;
   }
+  .composer-send-actions {
+    margin-inline-start: auto;
+  }
+}
+.composer:not([data-codebase]) .recipient .addr {
+  min-height: var(--s5);
+  height: auto;
+  padding-block: var(--s1);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

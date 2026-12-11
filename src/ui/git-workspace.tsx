@@ -28,6 +28,8 @@ import {
 import "./git-workspace.css";
 
 type Changes = ReturnType<typeof useChangeReadings>;
+const gitPanes = ["References", "History", "Details"] as const;
+type GitPane = (typeof gitPanes)[number];
 const short = (id: string) => id.slice(0, 8);
 
 function useHistory() {
@@ -207,7 +209,7 @@ function ChangedFiles({ changes }: { changes: Changes }) {
           />
         </div>
       )}
-      {changes.waitingForRevisions && <p className="git-empty">Compare two revisions to see their changed files.</p>}
+      {changes.waitingForRevisions && <p className="git-empty">No comparison selected.</p>}
       {changes.listing && "error" in changes.listing && (
         <p className="view-error" role="alert">
           {changes.listing.error}
@@ -221,7 +223,7 @@ function ChangedFiles({ changes }: { changes: Changes }) {
       {value && (
         <>
           <FileListing matching={matching} value={value} changes={changes} />
-          {value.truncated && <p className="fact-line git-empty">Only the first 1,000 paths are shown.</p>}
+          {value.truncated && <p className="fact-line git-empty">First {value.files.length} paths</p>}
           <footer className="git-file-footer fact-line">
             Read <When at={value.readAt} />
           </footer>
@@ -475,7 +477,15 @@ function branchName(data: WorkspaceHistory) {
   return data.currentBranch ?? (data.head ? `Detached · ${short(data.head)}` : "No branch");
 }
 
-function RepoBar({ history, selection }: { history: ReturnType<typeof useHistory>; selection: Selection }) {
+function RepoBar({
+  history,
+  selection,
+  showDetails,
+}: {
+  history: ReturnType<typeof useHistory>;
+  selection: Selection;
+  showDetails: () => void;
+}) {
   const { data } = history;
   const { selected, select, compare, refresh } = selection;
   const root = data?.root ?? "";
@@ -502,11 +512,21 @@ function RepoBar({ history, selection }: { history: ReturnType<typeof useHistory
         <button
           className="btn"
           aria-pressed={selected === GIT_WORKING_COPY_ID}
-          onClick={() => select(GIT_WORKING_COPY_ID)}
+          onClick={() => {
+            showDetails();
+            select(GIT_WORKING_COPY_ID);
+          }}
         >
           Working tree
         </button>
-        <button className="btn" aria-pressed={selected === null} onClick={compare}>
+        <button
+          className="btn"
+          aria-pressed={selected === null}
+          onClick={() => {
+            showDetails();
+            compare();
+          }}
+        >
           Compare…
         </button>
         <button className="btn" onClick={refresh} aria-label="Refresh changes">
@@ -563,7 +583,20 @@ export function GitWorkspace() {
   } = selection;
   const { data } = history;
   const body = useRef<HTMLDivElement>(null);
+  const paneNav = useRef<HTMLDivElement>(null);
+  const [pane, setPane] = useState<GitPane>("Details");
+  const isNarrow = () => !!body.current?.querySelector(":scope > .split-panes[data-stacked]");
+  const showPane = (next: GitPane) => {
+    if (next === "References") setRefsFolded(false);
+    setPane(next);
+  };
+  const selectHistory = (id: string) => {
+    select(id);
+    showPane("Details");
+    if (isNarrow()) paneNav.current?.querySelector<HTMLButtonElement>("button:last-child")?.focus();
+  };
   const close = () => {
+    if (isNarrow()) showPane("Details");
     const details = body.current?.querySelector(".git-detail-content:not([hidden])");
     const row = details?.querySelector('[role="treeitem"][aria-selected="true"]');
     const target = row?.closest<HTMLElement>('[role="tree"]') ?? details?.querySelector("input");
@@ -587,11 +620,19 @@ export function GitWorkspace() {
   return (
     <ViewContext.Provider value={context}>
       <section className="git-workspace" aria-label="Workspace Git changes">
-        <RepoBar history={history} selection={selection} />
+        <RepoBar history={history} selection={selection} showDetails={() => showPane("Details")} />
         <ChangeReview dir={context.dir} task={null} compact currentPatch={currentPatchOf(changes)} />
+        <div className="git-pane-nav" ref={paneNav} role="group" aria-label="Git panes">
+          {gitPanes.map((name) => (
+            <button key={name} type="button" aria-pressed={pane === name} onClick={() => showPane(name)}>
+              {name}
+            </button>
+          ))}
+        </div>
         <div
           className="git-workspace-body"
           ref={body}
+          data-pane={pane}
           data-review={Boolean(diff) || undefined}
           data-expanded={Boolean(expanded && diff) || undefined}
         >
@@ -604,7 +645,7 @@ export function GitWorkspace() {
             folded={diff ? reviewRefsFolded : refsFolded}
             onFoldChange={diff ? setReviewRefsFolded : setRefsFolded}
             paneScroll={false}
-            stackBelow={0}
+            stackBelow={712}
           >
             {data ? (
               <RefBrowser
@@ -622,7 +663,7 @@ export function GitWorkspace() {
             )}
             <div className="git-center-pane">
               <div className="git-center-history" hidden={!!diff}>
-                <HistoryPane history={history} selection={selection} />
+                <HistoryPane history={history} selection={{ ...selection, select: selectHistory }} />
               </div>
               {diff}
             </div>

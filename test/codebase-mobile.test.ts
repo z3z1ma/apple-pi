@@ -181,5 +181,12 @@ test("narrow Codebase finder switches scopes and opens a result without a previe
   assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 280);
   await result.tap();
   await files.waitFor({ state: "hidden" });
-  await code.getByRole("tabpanel", { name: "README.md" }).waitFor();
+  const buffer = code.getByRole("tabpanel", { name: "README.md" });
+  await buffer.waitFor();
+  const explorer = code.getByRole("region", { name: "Project files" });
+  assert.equal(await explorer.isVisible(), false);
+  await code.getByRole("tab", { name: "README.md" }).press("Delete");
+  await buffer.waitFor({ state: "hidden" });
+  await explorer.waitFor();
+  await code.getByRole("button", { name: "File explorer" }).and(code.locator(":focus")).waitFor();
 });

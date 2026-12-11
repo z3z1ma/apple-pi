@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { bareName, isHumanName } from "../core/trajectory-name.ts";
 import { backgroundKind } from "./chat-focus.ts";
 import type { CommandRecord } from "./api.ts";
@@ -140,6 +140,7 @@ function ActivityFold({
   label: string;
   kind: "coordination" | "tool-activity" | "mixed-activity";
 }) {
+  const content = useId();
   if (!items.length) return null;
   const first = items[0]!.entries[0].seq;
   const last = items.reduce((seq, item) => Math.max(seq, item.entries.at(-1)!.seq), first);
@@ -156,20 +157,30 @@ function ActivityFold({
         <div className="mg">
           <b>#{first}</b>
         </div>
-        <button type="button" className={`activity-fold ${kind}-fold`} aria-expanded={open} onClick={onToggle}>
-          <span className="sq" aria-hidden="true" />
-          <b>{label}</b>
-          <ActivityFacts
-            messages={messages}
-            monitorLines={monitorLines}
-            items={items.length}
-            turns={turns}
-            working={working}
-            facts={facts}
-          />
+        <button
+          type="button"
+          className={`activity-fold ${kind}-fold`}
+          aria-expanded={open}
+          aria-controls={open ? content : undefined}
+          onClick={onToggle}
+        >
+          <span className="activity-label">
+            <span className="sq" aria-hidden="true" />
+            <b>{label}</b>
+          </span>
+          <span className="activity-facts">
+            <ActivityFacts
+              messages={messages}
+              monitorLines={monitorLines}
+              items={items.length}
+              turns={turns}
+              working={working}
+              facts={facts}
+            />
+          </span>
         </button>
       </article>
-      {open && children}
+      {open && <div id={content}>{children}</div>}
     </div>
   );
 }

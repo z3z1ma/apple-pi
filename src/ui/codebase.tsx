@@ -121,10 +121,14 @@ function showBeside(tab: string, agent?: string) {
   }
 }
 
-function focusBufferTabs() {
+function focusBufferTabs(active: boolean, filesVisible: boolean) {
   requestAnimationFrame(() => {
-    const active = document.querySelector<HTMLButtonElement>('.codebase-tabs [aria-selected="true"]');
-    (active ?? document.querySelector<HTMLButtonElement>(".codebase-find"))?.focus();
+    const target = active
+      ? '.codebase-tabs [aria-selected="true"]'
+      : filesVisible
+        ? ".codebase-files-toggle"
+        : ".codebase-find";
+    document.querySelector<HTMLButtonElement>(target)?.focus();
   });
 }
 
@@ -245,7 +249,6 @@ function BufferTabs({
             </button>
           </div>
         ))}
-        {!state.tabs.length && <span className="fact-line codebase-no-tabs">Open files</span>}
       </div>
       {menu.menu}
     </>
@@ -413,7 +416,11 @@ function BufferBar({
         >
           Discuss
         </button>
-        <button className="btn small" disabled={!actions.canSave} onClick={actions.save}>
+        <button
+          className={`btn small${actions.canSave ? " primary" : ""}`}
+          disabled={!actions.canSave}
+          onClick={actions.save}
+        >
           {tab.saving ? "Saving…" : "Save"}
         </button>
         <button
@@ -636,6 +643,11 @@ export default function Codebase({ state }: { state: HostState }) {
     setFocusTarget({ path, request: ++focusSequence.current, ...(location ? { location } : {}) });
   };
   const focus = bufferFocus(focusTarget, snapshot.active);
+  const restoreAfterClose = () => {
+    const hasActive = Boolean(store.snapshot().active);
+    if (narrow && !hasActive) setNarrowFolded(false);
+    focusBufferTabs(hasActive, narrow);
+  };
   return (
     <section ref={page} className="codebase-page" aria-label="Codebase">
       <header className="codebase-bar">
@@ -654,21 +666,24 @@ export default function Codebase({ state }: { state: HostState }) {
           </svg>
           Files
         </button>
-        <button className="btn small codebase-find" onClick={() => setFinder("file")}>
-          Find file <Kbd of={KEYS.codebase.quickFile} />
-        </button>
-        <button className="btn small codebase-find" onClick={() => setFinder("grep")}>
-          Search text <Kbd of={KEYS.codebase.grep} />
-        </button>
-        <span className="codebase-toolbar-gap" />
-        <button className="link" onClick={() => showBeside("changes:")}>
-          Changes
-        </button>
-        {panel && codebaseOnly() && (
-          <button className="btn small codebase-return-to-panel" onClick={() => showBeside(panel)}>
-            Return to side panel
+        <div className="codebase-toolbar-find" role="group" aria-label="Search codebase">
+          <button className="btn small codebase-find" onClick={() => setFinder("file")}>
+            Find file <Kbd of={KEYS.codebase.quickFile} />
           </button>
-        )}
+          <button className="btn small codebase-find" onClick={() => setFinder("grep")}>
+            Search text <Kbd of={KEYS.codebase.grep} />
+          </button>
+        </div>
+        <div className="codebase-toolbar-side" role="group" aria-label="Side panel">
+          <button className="link" onClick={() => showBeside("changes:")}>
+            Changes
+          </button>
+          {panel && codebaseOnly() && (
+            <button className="btn small codebase-return-to-panel" onClick={() => showBeside(panel)}>
+              Return to side panel
+            </button>
+          )}
+        </div>
       </header>
       <Team state={state} />
       <SplitPanes
@@ -711,18 +726,20 @@ export default function Codebase({ state }: { state: HostState }) {
           />
         </section>
         <section ref={editor} className="codebase-buffers" aria-label="File buffers" tabIndex={-1}>
-          <BufferTabs
-            state={snapshot}
-            store={store}
-            reveal={reveal}
-            askClose={(path) => {
-              if (store.close(path)) focusBufferTabs();
-              else {
-                const tab = store.get(path);
-                if (tab && dirty(tab)) setClosing(path);
-              }
-            }}
-          />
+          {snapshot.tabs.length > 0 && (
+            <BufferTabs
+              state={snapshot}
+              store={store}
+              reveal={reveal}
+              askClose={(path) => {
+                if (store.close(path)) restoreAfterClose();
+                else {
+                  const tab = store.get(path);
+                  if (tab && dirty(tab)) setClosing(path);
+                }
+              }}
+            />
+          )}
           {closing && (
             <div className="codebase-conflict" role="alert">
               <span>Discard unsaved changes to {filename(closing)}?</span>
@@ -731,7 +748,7 @@ export default function Codebase({ state }: { state: HostState }) {
                 onClick={() => {
                   store.close(closing, true);
                   setClosing(null);
-                  focusBufferTabs();
+                  restoreAfterClose();
                 }}
               >
                 Discard
@@ -740,7 +757,7 @@ export default function Codebase({ state }: { state: HostState }) {
                 className="btn small"
                 onClick={() => {
                   setClosing(null);
-                  focusBufferTabs();
+                  focusBufferTabs(Boolean(snapshot.active), narrow);
                 }}
               >
                 Cancel
@@ -760,11 +777,7 @@ export default function Codebase({ state }: { state: HostState }) {
               }
             />
           ) : (
-            <div className="codebase-empty">
-              <button className="btn small" onClick={() => setFinder("file")}>
-                Find file <Kbd of={KEYS.codebase.quickFile} />
-              </button>
-            </div>
+            <div className="codebase-empty fact-line">No file open.</div>
           )}
         </section>
       </SplitPanes>

@@ -8,7 +8,12 @@ test("record chrome follows the pane width and keeps details, turns and Find rea
   const host = await startHost(
     tempDir("record-layout-state-"),
     tempDir("record-layout-work-"),
-    scriptedProvider({ [name]: [say("First answer."), say("Second answer.")] }).faux,
+    scriptedProvider({
+      [name]: [
+        say("First answer."),
+        say(`Second answer with a [reference](https://example.com/${"a".repeat(100)}).\n\nStill the same answer.`),
+      ],
+    }).faux,
   );
   await host.call(null, "start", { name, message: "First question." });
   await settled(host);
@@ -17,7 +22,9 @@ test("record chrome follows the pane width and keeps details, turns and Find rea
   const id = host.state().trajectories.find((agent) => agent.name === name)!.id;
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await browser.newPage({
+    viewport: { width: 1920, height: 900 },
+  });
   await page.goto(server.launch());
   await page.locator(".hostbar").waitFor();
   await page.goto(new URL(`/agent/${name}`, server.url).href);
@@ -38,6 +45,23 @@ test("record chrome follows the pane width and keeps details, turns and Find rea
   assert.ok(wideFacts && wideStop && wideFacts.y >= wideStop.y + wideStop.height);
   assert.ok(wideFacts.x + wideFacts.width >= wideStop.x + wideStop.width, "facts use space under the actions");
 
+  const answer = record.locator("article.entry").filter({ hasText: "Still the same answer." });
+  const writing = answer.locator(".said");
+  const nextParagraph = writing.getByText("Still the same answer.");
+  await nextParagraph.waitFor();
+  assert.equal(await record.getAttribute("data-detail"), "conversation");
+  const pane = await record.locator(".log").boundingBox();
+  const log = await record.locator(".log-in").boundingBox();
+  const paragraph = await nextParagraph.boundingBox();
+  assert.ok(pane);
+  assert.ok(log);
+  assert.ok(paragraph);
+  assert.ok(Math.abs(log.x - pane.x) <= 1, "the conversation starts at the pane edge without a centering gutter");
+  assert.ok(
+    pane.x + pane.width - (paragraph.x + paragraph.width) <= 40,
+    "prose uses the pane up to its small right inset",
+  );
+
   // Narrow the record on a wide desktop, as when the adjoining panes claim most of its space.
   await record.evaluate((element) => ((element as HTMLElement).style.width = "320px"));
   await details.waitFor();
@@ -45,6 +69,22 @@ test("record chrome follows the pane width and keeps details, turns and Find rea
   const [narrowTitle, narrowStop] = await Promise.all([title.boundingBox(), stop.boundingBox()]);
   assert.ok(narrowTitle && narrowStop && narrowTitle.x + narrowTitle.width <= narrowStop.x);
   assert.equal(await record.evaluate((element) => element.scrollWidth <= element.clientWidth + 1), true);
+  const actions = answer.getByRole("button", { name: "More actions" });
+  const [actionBox, textBox] = await Promise.all([actions.boundingBox(), writing.boundingBox()]);
+  assert.ok(
+    actionBox && textBox && actionBox.y + actionBox.height <= textBox.y,
+    "actions have their own row above prose",
+  );
+  const link = writing.getByRole("link", { name: "reference" });
+  await link.scrollIntoViewIfNeeded();
+  const paragraphBox = await nextParagraph.boundingBox();
+  await link.hover();
+  assert.deepEqual(
+    await nextParagraph.boundingBox(),
+    paragraphBox,
+    "link destinations do not reflow the prose on hover",
+  );
+  assert.match((await link.getAttribute("title")) ?? "", /^https:\/\/example.com\//);
   await details.click();
   await facts.waitFor();
   await page.keyboard.press("Escape");

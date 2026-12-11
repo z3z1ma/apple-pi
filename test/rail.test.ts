@@ -236,6 +236,10 @@ test("the compact sidebar keeps navigation and live machine actions without wide
     const filter = rail.getByRole("searchbox", { name: "Filter agents" });
     await filter.fill("Mira");
     await rail.locator('.agents [data-walk="Mira"]').waitFor();
+    await rail.getByRole("button", { name: "Clear agent filter" }).click();
+    assert.equal(await filter.inputValue(), "");
+    assert.ok(await filter.evaluate((element) => element === document.activeElement));
+    await filter.fill("Mira");
     await filter.press("Escape");
     await filter.waitFor({ state: "hidden" });
 

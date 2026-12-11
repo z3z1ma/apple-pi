@@ -61,8 +61,7 @@
 .git-branch-label {
   font: 500 var(--mono)/1.4 var(--f-mono);
   padding: var(--s1) var(--s2);
-  border: 1px solid var(--line-2);
-  background: var(--bg);
+  color: var(--fg-2);
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: min(26cqw, 32ch);
@@ -88,11 +87,52 @@
 .git-workspace-body .split-pane[hidden] {
   display: none;
 }
-.git-workspace-body:not([data-review]):has(> .split-panes[data-stacked]) {
-  overflow: auto;
+/* Keep each surface mounted; small workbenches switch panes instead of burying actions in a tall stack. */
+.git-pane-nav {
+  display: none;
+  flex: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line-2);
+  background: var(--bg-2);
 }
-.git-workspace-body:not([data-review]) > .split-panes[data-stacked] {
-  height: max-content;
+.git-pane-nav:has(+ .git-workspace-body:not([data-review]) > .split-panes[data-stacked]) {
+  display: grid;
+}
+.git-pane-nav button {
+  min-height: var(--s6);
+  border: 0;
+  padding: var(--s1);
+  background: transparent;
+  color: var(--fg-2);
+}
+.git-pane-nav button + button {
+  border-inline-start: 1px solid var(--line);
+}
+.git-pane-nav button:hover {
+  background: var(--bg-3);
+  color: var(--fg);
+}
+.git-pane-nav button[aria-pressed="true"] {
+  background: var(--select);
+  color: var(--fg);
+  box-shadow: var(--chosen);
+}
+.git-pane-nav button:focus-visible {
+  outline-offset: -2px;
+}
+.git-workspace-body:not([data-review])[data-pane="References"]
+  > .split-panes[data-stacked]
+  > .split-row
+  > :not(:nth-child(1)),
+.git-workspace-body:not([data-review])[data-pane="History"]
+  > .split-panes[data-stacked]
+  > .split-row
+  > :not(:nth-child(3)),
+.git-workspace-body:not([data-review])[data-pane="Details"]
+  > .split-panes[data-stacked]
+  > .split-row
+  > :not(:nth-child(5)) {
+  display: none;
 }
 .git-center-pane,
 .git-center-history,
@@ -254,6 +294,7 @@
 }
 .git-commit-author > span:last-child {
   display: grid;
+  font: var(--mono)/1.4 var(--f-mono);
 }
 .git-commit-body {
   white-space: pre-wrap;
@@ -374,17 +415,6 @@
   max-height: 20%;
   overflow: auto;
 }
-/* When the three-pane history cannot fit, let it stack and scroll; review itself never stacks.
-   In narrow review the file pane is one click back, not a second half-height viewport. */
-.git-workspace-body:not([data-review]) > .split-panes[data-stacked] > .split-row > .split-pane > .git-refs {
-  max-height: 220px;
-}
-.git-workspace-body:not([data-review]) > .split-panes[data-stacked] > .split-row > .split-pane > .git-center-pane {
-  height: 330px;
-}
-.git-workspace-body:not([data-review]) > .split-panes[data-stacked] > .split-row > .split-pane > .git-details {
-  height: 620px;
-}
 @container (width < 720px) {
   .git-repo-bar {
     grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
@@ -420,13 +450,13 @@
 }
 /* Focus mode, or a narrow review: dedicate the body to the diff without unmounting file list/search/drafts. */
 .git-workspace-body[data-expanded] > .split-panes,
-.git-workspace-body[data-review] > .split-panes[data-stacked] {
+.git-workspace-body > .split-panes[data-stacked] {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   height: 100%;
 }
 .git-workspace-body[data-expanded] > .split-panes > .split-row,
-.git-workspace-body[data-review] > .split-panes[data-stacked] > .split-row {
+.git-workspace-body > .split-panes[data-stacked] > .split-row {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
@@ -444,11 +474,11 @@
   display: inline;
 }
 @container git-center (width < 480px) {
-  .git-workspace-body > .split-panes:not([data-stacked]) .git-diff-title {
+  .git-diff-title {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
   }
-  .git-workspace-body > .split-panes:not([data-stacked]) .git-diff-nav {
+  .git-diff-nav {
     grid-column: 2;
     justify-content: end;
   }

@@ -96,17 +96,6 @@ const theme = (box: HTMLElement) => ({
   yellow: token(box, "--attn"),
 });
 
-// What a view that does not control sees while the human holds the terminal; the same words in every such view.
-function PrivateCover({ since }: { since: string | undefined }) {
-  return (
-    <p className="private-cover">
-      <i className="hatched" aria-hidden="true" />
-      <b>Private input in another tab</b>
-      {since && <span>since {clock(since)}</span>}
-    </p>
-  );
-}
-
 // The public screen exactly as any other view receives it, read through this page's second identity, row for row at
 // the PTY's size.
 export function usePublicScreen(id: string) {
@@ -424,6 +413,22 @@ function ControlHistory({ spans }: { spans: Span[] }) {
   );
 }
 
+function TerminalHandoff({ id, status }: { id: string; status: Status }) {
+  if (!status.active) return null;
+  const { controlling, t } = status;
+  const returnsTo = t?.returns_to?.name;
+  const label = controlling ? (returnsTo ? `Give control back to ${returnsTo}` : "Give control back") : "Take control";
+  return (
+    <button
+      className={`btn term-handoff${!controlling || returnsTo ? " primary" : ""}`}
+      title={label}
+      onClick={() => act(id, controlling ? "release" : "take")}
+    >
+      <span>{label}</span>
+    </button>
+  );
+}
+
 function TerminalBar({
   id,
   status,
@@ -435,23 +440,19 @@ function TerminalBar({
   since: string | undefined;
   lastFact: string | undefined;
 }) {
-  const { active, controller, t, controlling } = status;
-  const returnsTo = t?.returns_to?.name;
-  const releaseLabel = returnsTo ? `Give control back to ${returnsTo}` : "Give control back";
+  const { active, controller, t } = status;
   return (
     <div className="term-bar">
-      <ControlStrip status={status} lastFact={lastFact} />
-      {active && since && controller && <span className="since">since {clock(since)}</span>}
-      {controlling && (
-        <button className={`btn small${returnsTo ? " primary" : ""}`} onClick={() => act(id, "release")}>
-          {releaseLabel}
-        </button>
-      )}
+      <div className="term-status" role="status">
+        <ControlStrip status={status} lastFact={lastFact} />
+        {active && since && controller && <span className="since">since {clock(since)}</span>}
+      </div>
       {t && (
         <span className="size">
           {t.cols}×{t.rows}
         </span>
       )}
+      <TerminalHandoff id={id} status={status} />
     </div>
   );
 }
@@ -469,6 +470,7 @@ function TerminalNotices({
   if (mine) return <p className="banner">Not recorded · not sent to agents · not shown in other tabs</p>;
   if (stale && active)
     return <p className="banner">Control moved to another tab{lastTake && ` at ${clock(lastTake)}`}</p>;
+  if (active && t?.private) return <p className="banner">Private input in another tab</p>;
   if (ended && !t) return <p className="banner">No screen kept</p>;
   return null;
 }
@@ -523,18 +525,10 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
       <TerminalHeader id={id} status={status} onClose={onClose} />
       <ControlHistory spans={history.spans} />
       <div className="term-body">
-        <div className={`term-wrap${status.mine ? " hatched" : ""}`}>
+        <div className="term-wrap">
           <TerminalBar id={id} status={status} since={history.since} lastFact={session.lastFact} />
           <div className="screen">
             <div className="xterm-box" ref={session.box} />
-            {status.active && !status.mine && (
-              <div className="control-card">
-                {status.t!.private && <PrivateCover since={history.since} />}
-                <button className="btn primary" onClick={() => act(id, "take")}>
-                  Take control
-                </button>
-              </div>
-            )}
           </div>
           <TerminalNotices status={status} stale={session.stale} lastTake={history.lastTake} />
           <TerminalActions id={id} status={status} selection={session.selection} onQuote={onQuote} />

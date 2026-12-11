@@ -17,14 +17,19 @@
   flex: 1;
 }
 .body {
+  /* Keep the preferred widths without starving the reading surface on a smaller window. */
+  --reading-min: min(384px, 35vw);
+  --rail-track: clamp(224px, var(--rail), calc(100% - var(--reading-min)));
   display: grid;
-  grid-template-columns: var(--rail) minmax(0, 1fr);
+  grid-template-columns: var(--rail-track) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   position: relative;
 }
 .body.with-panel {
-  grid-template-columns: var(--rail) minmax(0, 1fr) var(--panel);
+  --rail-track: clamp(224px, var(--rail), calc(100% - 2 * var(--reading-min)));
+  --panel-track: clamp(240px, var(--panel), calc(100% - var(--rail-track) - var(--reading-min)));
+  grid-template-columns: var(--rail-track) minmax(0, 1fr) var(--panel-track);
 }
 .body > .main {
   grid-area: 1 / 2;
@@ -33,7 +38,7 @@
   grid-area: 1 / 3;
 }
 :root[data-panel-even] .body.with-panel {
-  --panel: calc((100% - var(--rail)) / 2);
+  --panel-track: calc((100% - var(--rail-track)) / 2);
 }
 .main {
   display: flex;
@@ -263,6 +268,7 @@
   text-align: left;
   min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 .do-anything .kbd {
   flex: none;
@@ -639,10 +645,10 @@
   outline: 0;
 }
 .rail-edge {
-  left: var(--rail);
+  left: var(--rail-track);
 }
 .panel-edge {
-  right: var(--panel);
+  right: var(--panel-track);
   margin: 0 -3px 0 0;
 }
 .panel-even {
@@ -674,12 +680,6 @@
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
-}
-
-@media (width > 760px) {
-  :root[data-rail-folded] .body {
-    --rail: var(--bar);
-  }
 }
 
 /* ---------- the rail as a drawer: at wide widths only its place in the grid; at narrow widths a layer the top bar opens ---------- */
@@ -940,7 +940,8 @@ dialog.key-sheet[open] {
   /* A narrow workbench swaps its reading surface, not the whole view. */
   .body.with-panel[data-place="codebase"] {
     --codebase-column: 2;
-    grid-template-columns: var(--rail) minmax(0, 1fr);
+    --rail-track: clamp(224px, var(--rail), calc(100% - var(--reading-min)));
+    grid-template-columns: var(--rail-track) minmax(0, 1fr);
   }
   .body.with-panel[data-place="codebase"] :is(.panel-edge, .panel-even) {
     display: none;
@@ -1143,5 +1144,11 @@ dialog.key-sheet[open] {
   }
   .brand .back {
     display: none;
+  }
+}
+
+@media (width > 760px) {
+  :root[data-rail-folded] .body {
+    --rail-track: var(--bar);
   }
 }

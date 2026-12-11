@@ -13,6 +13,7 @@
 }
 .rail-scroll {
   overflow: auto;
+  overscroll-behavior: contain;
   flex: 1;
   min-height: 0;
   padding: var(--s3) var(--s3) var(--s5);
@@ -515,7 +516,7 @@
   height: var(--s6);
   min-width: 0;
   padding: 0 var(--s6) 0 var(--s2);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-2);
   border-radius: 0;
   background: var(--bg);
   font: 400 var(--mono-s)/1 var(--f-mono);
@@ -523,12 +524,12 @@
 }
 .filter input:hover,
 .archive-filter input:hover {
-  border-color: var(--line-2);
+  border-color: var(--fg-3);
 }
 .filter input {
   padding-left: var(--s6);
 }
-.filter svg {
+.filter > svg {
   position: absolute;
   width: var(--s4);
   height: var(--s4);
@@ -544,6 +545,25 @@
   right: var(--s2);
   top: var(--s2);
   pointer-events: none;
+}
+
+/* Use one predictable clear position rather than a native glyph beside the key hint. */
+.filter input::-webkit-search-cancel-button {
+  appearance: none;
+}
+.filter-clear {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: calc(var(--s6) - 2px);
+  padding: 0;
+  border: 0;
+  background: var(--bg);
+  color: var(--fg-2);
+  font-size: var(--sans-l);
+}
+.filter-clear:hover {
+  background: var(--bg-3);
+  color: var(--fg);
 }
 
 /* the workspace's places: one line each, the current one selected; agents' places follow a hairline */
@@ -814,6 +834,14 @@ button.proc:active {
   stroke-width: 1.5;
 }
 @media (pointer: coarse) {
+  .rail-scroll .row.go,
+  .rail-scroll .filter input {
+    height: 44px;
+  }
+  .rail-scroll .filter > :is(svg, .kbd) {
+    top: 50%;
+    transform: translateY(-50%);
+  }
   .rail-utilities button {
     min-width: 40px;
     height: 40px;

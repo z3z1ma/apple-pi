@@ -6,12 +6,13 @@
   flex-direction: column;
   min-height: 0;
   overflow: auto;
+  scroll-padding-block-start: calc(var(--s5) + var(--s6));
 }
 .viewhead.task-bar {
   display: grid;
   flex: none;
   gap: var(--s3);
-  padding: var(--s4) var(--s5) var(--s5);
+  padding: var(--s4) var(--task-inline) var(--s4);
   border-bottom: 1px solid var(--line);
 }
 .task-header-top,
@@ -55,6 +56,11 @@
 .task-bar .status-fact {
   font: 400 var(--mono-s)/1.5 var(--f-mono);
   color: var(--fg-3);
+  overflow-wrap: anywhere;
+}
+.task-outcome {
+  font: 400 var(--sans)/1.5 var(--f-sans);
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .task-controls,
@@ -133,10 +139,50 @@
   font: 400 var(--mono-s)/1 var(--f-mono);
   color: var(--fg-3);
 }
-.task-record {
+.task-record,
+.task-decisions {
   min-width: 0;
   max-width: var(--measure);
-  padding: var(--s5) var(--s5) var(--s6);
+  padding: var(--s5) var(--task-inline) var(--s6);
+}
+.task-decisions {
+  display: grid;
+  gap: var(--s5);
+}
+.task-decisions > h2 {
+  font: 600 var(--sans-l)/1.4 var(--f-sans);
+}
+.task-decision-status,
+.task-decision-paging {
+  padding-block: var(--s2);
+}
+.task-decision-section {
+  display: grid;
+  gap: var(--s2);
+  min-width: 0;
+}
+.task-decision-section[hidden],
+.task-decisions:has(.task-decision-section:not([hidden])) .task-decisions-empty {
+  display: none;
+}
+.task-decision-section > h3 {
+  padding-block-end: var(--s2);
+  border-bottom: 1px solid var(--line-2);
+}
+.task-decision-status {
+  overflow-wrap: anywhere;
+}
+.task-decision-status .btn {
+  margin-block-start: var(--s2);
+}
+.task-decision-paging {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.task-decision-paging .count {
+  margin-inline-end: auto;
 }
 .task-section-head {
   display: flex;
@@ -253,11 +299,17 @@
   }
 }
 @container (max-width: 32rem) {
-  .viewhead.task-bar,
-  .task-record,
-  .task-view .task-links,
-  .task-view .task-files {
-    padding-inline: var(--s3);
+  .task-view > .task-bar,
+  .task-view > .tabs.instruments,
+  .task-view > .task-body {
+    --task-inline: var(--s3);
+  }
+  .task-view > .tabs.instruments {
+    flex-wrap: wrap;
+  }
+  .task-view .tabs-extra {
+    flex-basis: 100%;
+    border-top: 1px solid var(--line);
   }
   .task-title-row h1 {
     flex-basis: 100%;
@@ -288,7 +340,7 @@
   display: grid;
   gap: var(--s2);
   align-content: start;
-  padding: var(--s5) var(--s5) var(--s6);
+  padding: var(--s5) var(--task-inline) var(--s6);
   min-width: 0;
 }
 .task-files .crumbs {
@@ -345,6 +397,8 @@
 /* the task's messages, and beside them while there is room, its links */
 .task-view {
   container-type: inline-size;
+  --task-inline: var(--s5);
+  --task-tab-row: calc(var(--s6) + var(--s2));
 }
 .task-body {
   display: grid;
@@ -359,7 +413,7 @@
   }
   .task-links {
     position: sticky;
-    top: 0;
+    top: var(--task-tab-row);
     align-self: start;
     max-height: calc(100dvh - var(--bar) * 3);
     overflow: auto;
@@ -370,7 +424,7 @@
   display: grid;
   gap: var(--s4);
   align-content: start;
-  padding: var(--s5) var(--s5) var(--s6);
+  padding: var(--s5) var(--task-inline) var(--s6);
   min-width: 0;
 }
 .link-side,
@@ -417,14 +471,18 @@
   align-items: center;
   font: 400 var(--mono-s)/1 var(--f-mono);
   color: var(--fg-3);
-  white-space: nowrap;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 .link-row > .note {
   grid-column: 1 / -1;
   margin: 0;
-  font: 400 var(--sans-s)/1.45 var(--f-sans);
-  color: var(--fg-2);
+  font: 400 var(--sans)/1.5 var(--f-sans);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 .task-links > .fold {
   justify-self: start;
@@ -435,9 +493,16 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  padding: 0 var(--s5);
+  padding: 0 var(--task-inline, var(--s5));
   border-bottom: 1px solid var(--line);
   min-width: 0;
+}
+.task-view > .tabs.instruments {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  flex: none;
+  background: var(--bg);
 }
 .tabs-builtins,
 .tabs-extra {
@@ -463,7 +528,7 @@
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
-  height: 40px;
+  height: var(--task-tab-row, calc(var(--s6) + var(--s2)));
   overflow: clip;
 }
 .tabs.instruments .tabs-line .btn {
@@ -512,10 +577,10 @@
   background: var(--bg-3);
 }
 .tabs.instruments .btn {
-  height: 40px;
+  height: var(--task-tab-row, calc(var(--s6) + var(--s2)));
   border: 0;
   background: none;
-  padding: 0 var(--s3);
+  padding: 0 var(--s2);
   color: var(--fg-2);
   box-shadow: inset 0 -2px transparent;
   gap: var(--s2);
@@ -583,9 +648,6 @@
   .task-message {
     grid-template-columns: 64px minmax(0, 1fr);
     gap: 0 var(--s3);
-  }
-  .tabs.instruments {
-    padding: 0 var(--s3);
   }
 }
 

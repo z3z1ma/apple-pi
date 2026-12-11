@@ -603,17 +603,6 @@ function Lanes({
 
 // What changed since the human last looked, each clause naming what it counts.
 function Since({ state, needs, changed, now }: { state: HostState; needs: Need[]; changed: Set<string>; now: number }) {
-  const line = useRef<HTMLParagraphElement>(null);
-  // The line is one line: no name is narrower than the widest spacing step, so it never shows more names than its width in those.
-  const [room, setRoom] = useState(0);
-  useLayoutEffect(() => {
-    const element = line.current!;
-    const observer = new ResizeObserver(() =>
-      setRoom(Math.ceil(element.clientWidth / parseFloat(getComputedStyle(element).getPropertyValue("--s6")))),
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
   const agents = primaryAgents(state).filter((t) => changed.has(t.name));
   const finished = agents.filter((t) => activity(state, t, now).word === "settled");
   const interrupted = agents.filter((t) => activity(state, t, now).word === "interrupted");
@@ -621,42 +610,39 @@ function Since({ state, needs, changed, now }: { state: HostState; needs: Need[]
   const asking = needs.filter((need) => need.who && changed.has(need.who));
   const clauses = [
     {
-      verb: "finished",
-      items: finished.map((t) => ({ key: t.name, name: t.name, open: () => go(paths.trajectory(t.name)) })),
-    },
-    {
-      verb: "interrupted",
-      items: interrupted.map((t) => ({ key: t.name, name: t.name, open: () => go(paths.trajectory(t.name)) })),
+      verb: asking.length > 1 ? "ask you" : "asks you",
+      items: asking.map((need) => ({ key: need.key, name: need.who!, open: need.act })),
     },
     {
       verb: "failed",
       items: failed.map((t) => ({ key: t.name, name: t.name, open: () => go(paths.trajectory(t.name)) })),
     },
     {
-      verb: asking.length > 1 ? "ask you" : "asks you",
-      items: asking.map((need) => ({ key: need.key, name: need.who!, open: need.act })),
+      verb: "interrupted",
+      items: interrupted.map((t) => ({ key: t.name, name: t.name, open: () => go(paths.trajectory(t.name)) })),
+    },
+    {
+      verb: "finished",
+      items: finished.map((t) => ({ key: t.name, name: t.name, open: () => go(paths.trajectory(t.name)) })),
     },
   ].filter((clause) => clause.items.length);
-  // The line keeps its place while empty, so a first clause moves nothing below it.
-  let left = room;
+  // Keep one stable strip on the desktop. Counts are never truncated by long agent names.
   return (
-    <p className="since fact-line" ref={line}>
-      {clauses.length > 0 && <span className="label">since you looked</span>}
-      {clauses.map((clause) => {
-        const named = clause.items.slice(0, Math.max(0, left));
-        left -= named.length;
-        return (
-          <span key={clause.verb} className={`clause ${clause.verb.replace(/ /g, "-")}`}>
+    <p className="since fact-line">
+      {clauses.length > 0 && <span className="label">Since you looked</span>}
+      {clauses.map((clause) => (
+        <span key={clause.verb} className={`clause ${clause.verb.replace(/ /g, "-")}`}>
+          <span>
             <b>{clause.items.length}</b> {clause.verb}
-            {named.map((item) => (
-              <button key={item.key} className="link" data-agent={item.name} onClick={item.open}>
-                <Mark state={state} name={item.name} size="xs" />
-                {item.name}
-              </button>
-            ))}
           </span>
-        );
-      })}
+          {clause.items.slice(0, 2).map((item) => (
+            <button key={item.key} className="link" data-agent={item.name} onClick={item.open} title={item.name}>
+              <Mark state={state} name={item.name} size="xs" />
+              <span>{item.name}</span>
+            </button>
+          ))}
+        </span>
+      ))}
     </p>
   );
 }
@@ -981,13 +967,12 @@ export function Floor({
   const floor = useFloorPlan(state, tiers, pins, cols);
   const { density, drawn, bench, lead, fresh, ready } = floor;
   useDensitySwitch(density);
-  const shown = Math.min(cols, drawn.length);
   return (
     <section className="floor-view" data-density={density}>
       <FloorHeader state={state} floor={floor} needs={needs} now={now} />
       <div className="floor-desks" ref={box}>
         {drawn.length > 0 && density === "desks" && (
-          <div className="floor" data-cols={shown} data-rows={drawn.length > shown ? "many" : "one"}>
+          <div className="floor">
             {drawn.map((t) => (
               <Desk
                 key={t.name}

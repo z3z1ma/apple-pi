@@ -2793,7 +2793,7 @@ function TurnName({
   return (
     <>
       <b>{fromHuman(head) ? "you" : ((head.entries[0].entry as any).details?.sender ?? "host")}</b>
-      <span>{entryLine(head.entries[0])}</span>
+      <span className={fromHuman(head) ? "turn-words" : "turn-fact"}>{entryLine(head.entries[0])}</span>
       {splitRefs(headText(head)).refs.map((ref) => (
         <RefName key={ref} value={ref} />
       ))}
@@ -3892,7 +3892,7 @@ export function TrajectoryView({
     );
   }
   return (
-    <section className="record-view" style={agentStyle(state, name, retired?.id)}>
+    <section className="record-view" data-detail={detail} style={agentStyle(state, name, retired?.id)}>
       <RecordHeader state={state} info={info} name={name} retired={retired} entryCount={entries.length} needs={needs} />
       <div className="record-toolbar">
         <ChatMode detail={detail} onChange={changeMode} />
@@ -3915,6 +3915,8 @@ export function TrajectoryView({
         </Glyph>
         <div
           className={logClass(away)}
+          role="region"
+          aria-label={`${name} record`}
           ref={logRef}
           onScroll={onScroll}
           tabIndex={-1}

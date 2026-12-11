@@ -156,8 +156,7 @@ function statusFact(summary: TaskSummary | undefined) {
   const result = summary?.completion?.outcome;
   const classified = result && result !== "unspecified" ? ` (${result})` : "";
   const status = s.status === "closed" ? `closed${classified}` : `set ${s.status}`;
-  const detail = s.outcome ? `: ${s.outcome}` : "";
-  return `${status} by ${s.changed_by ?? "you"} at ${clock(s.created_at)}${detail}`;
+  return `${status} by ${s.changed_by ?? "you"} at ${clock(s.created_at)}`;
 }
 
 const STATUSES = ["draft", "ready", "blocked", "closed"];
@@ -368,6 +367,7 @@ function TaskHeader({
         {status && <p className="status-fact">{status}</p>}
         <AdmissionNotice task={task} summary={summary} />
       </div>
+      {summary?.status?.outcome && <p className="task-outcome">{summary.status.outcome}</p>}
       {task.status === "blocked" && <BlockerDetails task={task} />}
       <dl className="task-facts">
         <Participants task={task} state={state} />
@@ -404,7 +404,7 @@ function AdmissionNotice({ task, summary }: { task: TaskInfo; summary: TaskSumma
 
 function taskPartPath(task: TaskInfo, path: string | null) {
   if (path === "files") return `${paths.task(task.id)}?files=${encodeURIComponent(task.dir)}`;
-  if (path === "coordination") return `${paths.task(task.id)}?part=coordination`;
+  if (path === "coordination" || path === "decisions") return `${paths.task(task.id)}?part=${path}`;
   return paths.task(task.id, path ?? undefined);
 }
 
@@ -437,12 +437,17 @@ export function TaskView({
 
   const params = new URLSearchParams(location.search);
   const folder = params.get("files");
-  const coordinating = params.get("part") === "coordination";
+  const requestedPart = params.get("part");
+  const part = requestedPart === "coordination" || requestedPart === "decisions" ? requestedPart : null;
+  const view = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (view.current) view.current.scrollTop = 0;
+  }, [part, folder]);
   const toPart = (path: string | null) => go(taskPartPath(task, path));
   const tabs = (
     <Tabs
       list={list ?? []}
-      current={open ? open.path : folder !== null ? "files" : coordinating ? "coordination" : null}
+      current={open ? open.path : folder !== null ? "files" : part}
       messages={messages.length}
       onOpen={toPart}
     />
@@ -483,17 +488,10 @@ export function TaskView({
     );
   return (
     <Workspace.Provider value={here}>
-      <section className="task-view">
+      <section className="task-view" ref={view}>
         <TaskHeader task={task} state={state} summary={summary} parentTitle={parentTitle} messages={messages.length} />
         {tabs}
-        <TaskBody
-          task={task}
-          state={state}
-          folder={folder}
-          coordinating={coordinating}
-          messages={messages}
-          summary={summary}
-        />
+        <TaskBody task={task} state={state} folder={folder} part={part} messages={messages} summary={summary} />
       </section>
     </Workspace.Provider>
   );
@@ -503,14 +501,14 @@ function TaskBody({
   task,
   state,
   folder,
-  coordinating,
+  part,
   messages,
   summary,
 }: {
   task: TaskInfo;
   state: HostState | undefined;
   folder: string | null;
-  coordinating: boolean;
+  part: string | null;
   messages: TaskMessage[];
   summary: TaskSummary | undefined;
 }) {
@@ -518,8 +516,10 @@ function TaskBody({
     <div className="task-body">
       {folder !== null ? (
         <Files task={task} at={folder} />
-      ) : coordinating ? (
+      ) : part === "coordination" ? (
         <Coordination summary={summary} />
+      ) : part === "decisions" ? (
+        <TaskDecisions task={task.id} state={state} />
       ) : (
         <TaskRecord task={task} messages={messages} state={state} />
       )}
@@ -552,7 +552,6 @@ function TaskRecord({
     <div className="task-record">
       <Description dir={task.dir} title={task.title} />
       <Subtasks task={task.id} state={state} />
-      <TaskDecisions task={task.id} state={state} />
       <section className="task-conversation" aria-label="Messages">
         <header className="task-section-head">
           <h2>Messages</h2>
@@ -887,6 +886,9 @@ function Tabs({
         <button className="btn" role="tab" aria-current={!current} onClick={() => onOpen(null)}>
           Messages <span className="count">{messages}</span>
         </button>
+        <button className="btn" role="tab" aria-current={current === "decisions"} onClick={() => onOpen("decisions")}>
+          Decisions
+        </button>
         <button className="btn" role="tab" aria-current={current === "files"} onClick={() => onOpen("files")}>
           Files
         </button>
@@ -1093,6 +1095,49 @@ function TaskContextMenu({ task, id, openTask }: { task: TaskInfo; id: string; o
   );
 }
 
+function TaskLineViews({ views, task, onSelect }: { views: Instrument[]; task: number; onSelect: () => void }) {
+  const menu = useFileMenu();
+  const id = useId();
+  const [first, ...remaining] = views;
+  const launch = (path: string) => {
+    document.getElementById(id)?.hidePopover();
+    onSelect();
+    listAt = location.pathname + location.search;
+    openView(task, path);
+  };
+  const view = (instrument: Instrument) => (
+    <button
+      key={instrument.path}
+      className="view-link"
+      title={viewTitle(instrument.path)}
+      onClick={() => launch(instrument.path)}
+      onContextMenu={(event) => menu.view(event, instrument.path, instrument.revision, () => launch(instrument.path))}
+    >
+      {viewTitle(instrument.path)}
+    </button>
+  );
+  return (
+    <div className="task-views" hidden={!first}>
+      {first && view(first)}
+      {remaining.length > 0 && (
+        <>
+          <button
+            className="btn small task-views-more"
+            popoverTarget={id}
+            aria-label={`${remaining.length} more task views`}
+          >
+            +{remaining.length}
+          </button>
+          <div popover="auto" id={id} className="tabs-rest" aria-label="More task views">
+            {remaining.map(view)}
+          </div>
+        </>
+      )}
+      {menu.layer}
+    </div>
+  );
+}
+
 function TaskLine({
   state,
   task,
@@ -1110,7 +1155,6 @@ function TaskLine({
   selected: boolean;
   onSelect: () => void;
 }) {
-  const viewMenu = useFileMenu();
   const menuId = useId();
   const openTask = (files = false) => {
     onSelect();
@@ -1126,7 +1170,7 @@ function TaskLine({
       data-depth={depth}
       style={{ "--task-indent": `calc(var(--s3) + ${depth} * var(--s4))` } as React.CSSProperties}
       onContextMenu={(event) => {
-        if (event.defaultPrevented || (event.target as HTMLElement).closest(".view-link, [popover], dialog")) return;
+        if (event.defaultPrevented || (event.target as HTMLElement).closest(".task-views, [popover], dialog")) return;
         const menu = document.getElementById(menuId);
         const button = event.currentTarget.querySelector<HTMLElement>(".t");
         if (!menu || !button) return;
@@ -1148,22 +1192,7 @@ function TaskLine({
           </span>
         )}
       </button>
-      <Fits className="task-views">
-        {views.map((view) => (
-          <button
-            key={view.path}
-            data-fit
-            className="view-link"
-            onClick={() => (onSelect(), openView(task.id, view.path))}
-            onContextMenu={(event) =>
-              viewMenu.view(event, view.path, view.revision, () => (onSelect(), openView(task.id, view.path)))
-            }
-          >
-            {viewTitle(view.path)}
-          </button>
-        ))}
-      </Fits>
-      {viewMenu.layer}
+      <TaskLineViews views={views} task={task.id} onSelect={onSelect} />
       <Fits className="on">
         {task.participants.map((p) => (
           <span key={p.name} data-fit data-agent={p.name} title={p.name}>
@@ -1192,6 +1221,17 @@ function EmptyTaskList({ total, shown }: { total: number; shown: boolean }) {
   return null;
 }
 
+function isTaskListKey(event: KeyEvent) {
+  return (
+    !event.defaultPrevented &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !typing(event.target) &&
+    !(event.target as HTMLElement).closest("[popover], dialog, select")
+  );
+}
+
 // Every task on one page: in work, ready, blocked and draft, each nested by parent, then the closed ones as one count that opens in
 // place. One field filters them all. The selected task and the filter are in the address, so the list returns as it was.
 export function TasksPage({ state, needs }: { state: HostState; needs: Need[] }) {
@@ -1201,6 +1241,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   const [closedOpen, setClosedOpen] = useState(params.get("closed") === "1");
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const closedToggle = useRef<HTMLButtonElement>(null);
   const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const open = state.tasks.filter((task) => task.status !== "closed");
   const views = useTaskViews(state, closedOpen ? state.tasks : open);
@@ -1241,9 +1282,14 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   }, []);
 
   function onKeyDown(event: KeyEvent) {
-    const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[event.key];
-    if (!step || event.metaKey || event.ctrlKey || event.altKey || (typing(event.target) && event.key.length === 1))
+    if (event.key === "Escape" && at && isTaskListKey(event)) {
+      event.preventDefault();
+      setAt(null);
+      remember({ at: null });
       return;
+    }
+    const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[event.key];
+    if (!step || !isTaskListKey(event)) return;
     event.preventDefault();
     const all = rows();
     const now = all.indexOf(document.activeElement as HTMLButtonElement);
@@ -1293,7 +1339,14 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
                 remember({ q: "" });
                 event.currentTarget.blur();
               }
-              if (event.key === "Enter") rows()[0]?.click();
+              if (event.key === "Enter") {
+                const first = rows()[0];
+                if (first) first.click();
+                else if (closedToggle.current && !closedOpen) {
+                  closedToggle.current.click();
+                  closedToggle.current.focus();
+                }
+              }
             }}
             autoComplete="off"
             spellCheck={false}
@@ -1326,6 +1379,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
           <div className="ended">
             <button
               className="fold"
+              ref={closedToggle}
               aria-expanded={closedOpen}
               onClick={() => (setClosedOpen(!closedOpen), remember({ closed: !closedOpen }))}
             >

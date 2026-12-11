@@ -129,6 +129,15 @@ test("Codebase floats a movable composer without reserving space in its reading 
   await checkFullHeight(page);
   await checkLineHit(editor, lastLine);
 
+  await page.getByRole("button", { name: "Fold the rail" }).click();
+  const rail = page.getByRole("navigation", { name: "Places", exact: true });
+  const float = body.locator(".codebase-composer-float");
+  await until(async () => {
+    const [a, b] = await Promise.all([rail.boundingBox(), float.boundingBox()]);
+    return !!a && !!b && Math.abs(a.x + a.width - b.x) < geometryTolerance;
+  }, "the floating compose area starts at the folded rail's actual edge");
+  await page.getByRole("button", { name: "Open the rail" }).click();
+
   await textbox.focus();
   await launcher.hover();
   await draft.waitFor();

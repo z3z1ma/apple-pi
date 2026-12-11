@@ -187,7 +187,7 @@ test("workspace change browsing filters paths, steps through diffs, and refreshe
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1740, height: 1000 } });
   await page.goto(server.launch());
-  await openTask(page, "Browse changes");
+  await page.getByRole("button", { name: "Git changes", exact: true }).waitFor();
   await page.goto(`${server.url}task/1?panel=changes%3A&tab=changes%3A`);
   const inspector = page.getByRole("region", { name: "Workspace Git changes" });
   await inspector.getByRole("button", { name: "Untracked", exact: true }).click();
@@ -210,6 +210,10 @@ test("workspace change browsing filters paths, steps through diffs, and refreshe
   await inspector.getByRole("button", { name: /Browse changed paths/ }).click();
   assert.equal(await filter.inputValue(), "NOTES/");
   assert.equal(await files.getByRole("button", { name: /notes\/second.txt/ }).getAttribute("aria-pressed"), "true");
+  await inspector.getByRole("button", { name: "Refresh changes" }).click();
+  await filter.waitFor();
+  assert.equal(await filter.inputValue(), "NOTES/", "refresh preserves an open file picker");
+  await diff.getByText("updated note", { exact: true }).waitFor();
   await filter.fill("nothing matches");
   await inspector.getByText("No matching paths.").waitFor();
   assert.equal(
@@ -372,4 +376,23 @@ test("narrow Git review devotes the entire workbench body to a long patch, with 
   await visibleTree.and(workspace.locator(":focus")).waitFor();
   assert.equal(await filter.inputValue(), "notes/");
   assert.equal(await workspace.getByRole("treeitem", { name: "Untracked: new [file].txt", exact: true }).count(), 0);
+
+  const panes = workspace.getByRole("group", { name: "Git panes" });
+  const references = workspace.getByRole("navigation", { name: "Git references" });
+  const history = workspace.getByRole("listbox", { name: "Commit history" });
+  await panes.getByRole("button", { name: "References" }).click();
+  await references.waitFor();
+  assert.equal(await filter.isVisible(), false);
+  assert.equal(await history.isVisible(), false);
+  await panes.getByRole("button", { name: "History" }).click();
+  await history.waitFor();
+  assert.equal(await references.isVisible(), false);
+  await panes.getByRole("button", { name: "Details" }).click();
+  await filter.waitFor();
+  assert.equal(await filter.inputValue(), "notes/", "switching panes retains the working-tree filter");
+  await panes.getByRole("button", { name: "History" }).click();
+  await history.getByRole("option", { name: /base/ }).press("Enter");
+  await workspace.getByRole("tree", { name: "Changed file tree" }).waitFor();
+  assert.equal(await history.isVisible(), false, "choosing a commit opens its details on a narrow workbench");
+  assert.equal(await panes.getByRole("button", { name: "Details" }).getAttribute("aria-pressed"), "true");
 });

@@ -1,7 +1,7 @@
 /* words: Markdown set within the type scale; code hangs on a hairline rail like output, with no fill */
 .md {
   white-space: normal;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   display: grid;
   gap: var(--s3);
   align-content: start;
@@ -40,7 +40,7 @@
   :scope ul,
   :scope ol {
     margin: 0;
-    padding-left: var(--s5);
+    padding-inline-start: var(--s5);
     display: grid;
     gap: var(--s1);
   }
@@ -76,8 +76,8 @@
   }
   :scope blockquote {
     margin: 0;
-    padding-left: var(--s3);
-    border-left: 1px solid var(--fg-3);
+    padding-inline-start: var(--s3);
+    border-inline-start: 1px solid var(--line-2);
     color: var(--fg-2);
     display: grid;
     gap: var(--s2);
@@ -103,7 +103,12 @@
     vertical-align: top;
   }
   :scope th {
+    border-bottom-color: var(--line-2);
     font-weight: 600;
+  }
+  :scope caption {
+    text-align: start;
+    padding-block: var(--s1);
   }
   :scope a {
     color: var(--fg);
@@ -114,12 +119,6 @@
   :scope a:hover,
   :scope a:focus-visible {
     text-decoration-color: currentColor;
-  }
-  :scope a:hover::after,
-  :scope a:focus-visible::after {
-    content: " " attr(href);
-    font: 400 var(--mono-s)/1 var(--f-mono);
-    color: var(--fg-3);
   }
   :scope .md-addr {
     font: 400 var(--mono-s)/1 var(--f-mono);

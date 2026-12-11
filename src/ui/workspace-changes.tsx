@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import {
   changeSources,
   changeSourceLabel,
@@ -334,13 +334,17 @@ function FileRow({
 function ChangeLayout({
   value,
   changes,
+  browse,
+  setBrowse,
 }: {
   value: WorkspaceChangesList;
   changes: ReturnType<typeof useChangeReadings>;
+  browse: boolean;
+  setBrowse: (browse: boolean) => void;
 }) {
   const { file, filter, setFilter, select, patch } = changes;
-  const [browse, setBrowse] = useState(file === null);
   const browseButton = useRef<HTMLButtonElement>(null);
+  const filePicker = useId();
   const choose = (path: string) => {
     select(path);
     setBrowse(false);
@@ -360,16 +364,17 @@ function ChangeLayout({
           <button
             ref={browseButton}
             className="btn workspace-browse"
+            aria-controls={filePicker}
             aria-expanded={browse}
             onClick={() => setBrowse(!browse)}
           >
             <span>{browse ? "Hide changed paths" : "Browse changed paths"}</span>
-            <span className="label">
-              {matching.length} paths {browse ? "▴" : "▾"}
+            <span className="count" aria-hidden="true">
+              {browse ? "▴" : `${matching.length} · ▾`}
             </span>
           </button>
         )}
-        <div className="workspace-file-picker">
+        <div className="workspace-file-picker" id={filePicker}>
           <div className="workspace-filter">
             <input
               type="search"
@@ -424,13 +429,7 @@ function ChangeLayout({
   );
 }
 
-function ChangeList({
-  value,
-  changes,
-}: {
-  value: WorkspaceChangesList;
-  changes: ReturnType<typeof useChangeReadings>;
-}) {
+function ChangeList({ value, changes, browse, setBrowse }: Parameters<typeof ChangeLayout>[0]) {
   return (
     <>
       {value.revisions && <ResolvedRevisions pair={value.revisions} />}
@@ -438,7 +437,7 @@ function ChangeList({
       {!value.files.length ? (
         <p className="workspace-empty">No changes in this comparison.</p>
       ) : (
-        <ChangeLayout value={value} changes={changes} />
+        <ChangeLayout value={value} changes={changes} browse={browse} setBrowse={setBrowse} />
       )}
       <details className="workspace-repository fact-line">
         <summary>Repository</summary>
@@ -520,6 +519,7 @@ export function WorkspaceChanges() {
   const task = place.view === "task" ? place.id : null;
   const context = useChangeContext(task);
   const changes = useChangeReadings();
+  const [browse, setBrowse] = useState(false);
   const { listing } = changes;
   const value = listing && "value" in listing ? listing.value : null;
   return (
@@ -533,7 +533,7 @@ export function WorkspaceChanges() {
           </p>
         )}
         <ChangeReview dir={context.dir} task={task} />
-        {value && <ChangeList value={value} changes={changes} />}
+        {value && <ChangeList value={value} changes={changes} browse={browse} setBrowse={setBrowse} />}
       </section>
     </ViewContext.Provider>
   );

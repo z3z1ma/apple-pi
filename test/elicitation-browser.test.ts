@@ -150,6 +150,36 @@ test("a pending rich elicitation survives reload; native inputs record only expl
   await decisionHistory.waitFor({ state: "hidden" });
 });
 
+test("Needs you advances from the top of each item without dropping an unanswered draft", async () => {
+  const host = await startHost(tempDir("needs-state-"), tempDir("needs-work-"), scriptedProvider({ Mira: [] }).faux);
+  await host.call("Mira", "send", { request: "human", message: `First question\n${"Evidence to read.\n".repeat(55)}` });
+  await host.call("Mira", "send", { request: "human", message: "Second question" });
+  const browser = await launchBrowser();
+  const server = await serve(host, 0, () => {});
+  const page = await browser.newPage({ viewport: { width: 320, height: 640 } });
+  page.setDefaultTimeout(10000);
+  await page.goto(server.launch());
+  await page.locator("nav .need", { hasText: "First question" }).waitFor({ state: "attached" });
+  await page.keyboard.press("n");
+  const sheet = page.getByRole("dialog", { name: "Needs you" });
+  await sheet.getByRole("heading", { name: /First question/ }).waitFor();
+  assert.equal(await sheet.evaluate((element) => element.scrollTop), 0, "show evidence before the response field");
+  const answer = sheet.getByRole("textbox", { name: "Answer Mira" });
+  await answer.fill("Unsent answer");
+  await page.keyboard.press("Alt+n");
+  await sheet.getByRole("heading", { name: "Second question" }).waitFor();
+  assert.equal(await answer.inputValue(), "");
+  assert.equal(await sheet.evaluate((element) => element.scrollTop), 0);
+  await sheet.getByRole("button", { name: /^Later/ }).click();
+  await sheet.getByRole("heading", { name: /First question/ }).waitFor();
+  assert.equal(await answer.inputValue(), "Unsent answer");
+  assert.ok(await sheet.evaluate((element) => element.scrollWidth <= element.clientWidth));
+  await answer.press("Enter");
+  await sheet.getByRole("heading", { name: "Second question" }).waitFor();
+  await sheet.getByRole("status").filter({ hasText: "answers request" }).waitFor();
+  assert.equal(await sheet.evaluate((element) => element.scrollTop), 0);
+});
+
 function consultationProvider() {
   const faux = fauxProvider();
   const respond: FauxResponseFactory = async (context) => {
@@ -191,6 +221,7 @@ test("linked consultation advice and tied votes appear beside the form; task rec
   const page = await browser.newPage();
   await page.goto(server.launch());
   await openTask(page, "Release task");
+  await page.getByRole("tab", { name: "Decisions", exact: true }).click();
   const taskConsultation = page.getByRole("region", { name: "Consultations" }).locator(".collaborative-decision");
   await taskConsultation.waitFor();
   await page.getByRole("region", { name: "Elicitations" }).waitFor({ state: "hidden" });
@@ -218,6 +249,7 @@ test("linked consultation advice and tied votes appear beside the form; task rec
   await until(() => host.store.consultations.get(1).phase === "complete", "post-decision review");
   await sheet.getByRole("button", { name: /Close/ }).click();
   await openTask(page, "Release task");
+  await page.getByRole("tab", { name: "Decisions", exact: true }).click();
   const history = page.getByRole("region", { name: "Consultations" });
   await history
     .locator(".collaborative-decision", { hasText: "Release review" })
@@ -276,6 +308,7 @@ test("standalone review requests a decision through Needs you and retains it aft
   await decisionHistory.getByRole("button", { name: /Close/ }).click();
   await decisionHistory.waitFor({ state: "hidden" });
   await openTask(page, "Plan task");
+  await page.getByRole("tab", { name: "Decisions", exact: true }).click();
   const history = page.getByRole("region", { name: "Consultations" });
   await history
     .locator(".collaborative-decision", { hasText: "Independent review" })

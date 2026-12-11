@@ -363,12 +363,18 @@
   overflow: auto;
   padding: var(--s2) var(--s5) var(--s6) 0;
   container-type: size;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 .log.following {
   overflow-anchor: none;
 }
-.log:focus {
+.log:focus:not(:focus-visible) {
   outline: 0;
+}
+/* Conversation fills the pane; keep the prose measure for other reading surfaces. */
+.record-view[data-detail="conversation"] .log-in .said {
+  --prose: none;
 }
 .log .entry {
   scroll-margin-top: var(--s4);
@@ -429,15 +435,19 @@
   flex-wrap: wrap;
 }
 .author b {
-  font: 600 var(--sans)/1 var(--f-sans);
+  font: 600 var(--mono)/1.4 var(--f-mono);
   color: var(--fg);
-  margin-right: -2px;
 }
 .author.delivery {
   gap: var(--s2) 6px;
 }
 .author.delivery > span:not(.by, .to) {
   margin-left: 6px;
+}
+.author :is(.by, .to) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 .author .by {
   display: inline-flex;
@@ -1109,12 +1119,6 @@
 .entry.turn-head > .mg {
   padding-top: 18px;
 }
-.entry.turn-head .said {
-  font-weight: 500;
-}
-.entry.turn-head .author b {
-  font-size: var(--sans-l);
-}
 .mg .turn-no {
   color: var(--fg-2);
 }
@@ -1298,6 +1302,13 @@
   flex: 0 1 auto;
   max-width: 45%;
   font-weight: 600;
+  color: var(--fg);
+}
+.turn-name b,
+.turn-name .turn-fact {
+  font: 500 var(--mono-s)/1.4 var(--f-mono);
+}
+.turn-name .turn-words {
   color: var(--fg);
 }
 .turn-name :is(b, span) {
@@ -1532,11 +1543,29 @@
   .turn + .turn {
     margin-top: var(--s4);
   }
-  .entry > .mg {
-    padding-right: 76px;
+  .entry[data-entry] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--s2);
   }
-  .entry.group-line > .mg {
-    padding-right: 0;
+  .entry[data-entry] > .mg {
+    grid-column: 1;
+    grid-row: 1;
+    align-content: center;
+    padding-block: var(--s1);
+  }
+  .entry[data-entry] > .bd {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    padding-block-start: var(--s2);
+  }
+  .entry[data-entry] > .entry-actions {
+    grid-column: 2;
+    grid-row: 1;
+    position: static;
+    align-self: start;
+  }
+  .entry[data-entry] > .mg > span {
+    white-space: normal;
   }
   .group-fold {
     grid-column: 1;
@@ -1569,4 +1598,17 @@
 .manage-agent-menu button[aria-disabled="true"] {
   color: var(--fg-2);
   cursor: not-allowed;
+}
+
+@media (pointer: coarse) {
+  .entry-actions .more {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .turn-bar button {
+    min-height: 44px;
+  }
+  .turn-step {
+    min-width: 44px;
+  }
 }

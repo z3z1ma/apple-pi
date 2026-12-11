@@ -253,7 +253,7 @@ type Range = NonNullable<ReturnType<typeof parseRange>>;
 type Model = ReturnType<typeof model>;
 
 function scoreGutter(size: Size, full: boolean) {
-  return full ? (size.w < 560 ? size.s6 : size.s6 * 5) : 0;
+  return full ? (size.w < 560 ? Math.min(size.s6 * 3, Math.floor(size.w * 0.3)) : size.s6 * 5) : 0;
 }
 function strongLane(full: boolean, focus: Props["focus"], key: string) {
   return full || !focus || key === focus || key === HUMAN;
@@ -529,6 +529,13 @@ function useScoreControls(m: Model, g: Geometry, box: React.RefObject<HTMLDivEle
     setTimeout(() => drag.current === d && (drag.current = null));
   }
 
+  function onPointerCancel() {
+    drag.current = null;
+    pressed.current = null;
+    setBrush(null);
+    setCross(null);
+    setHit(null);
+  }
   function onPointerDown(event: PointerEvent) {
     const [px, py] = local(event);
     pressed.current = pick(px, py);
@@ -550,6 +557,7 @@ function useScoreControls(m: Model, g: Geometry, box: React.RefObject<HTMLDivEle
     onWheel,
     onPointerMove,
     onPointerUp,
+    onPointerCancel,
     onPointerDown,
     onPointerLeave,
     onClick: () => !drag.current?.moved && open(pressed.current),
@@ -896,6 +904,7 @@ function ScorePlot({ g, m, state, controls, focus, selected, range, here, live }
       onPointerMove={controls.onPointerMove}
       onPointerLeave={controls.onPointerLeave}
       onPointerUp={controls.onPointerUp}
+      onPointerCancel={controls.onPointerCancel}
       onClick={controls.onClick}
     >
       <AxisLines g={g} />
@@ -1036,7 +1045,7 @@ const LaneNames = memo(function LaneNames({ g, state }: { g: Geometry; state: Ho
     gutter,
     axisH,
     lanes,
-    size: { s2, s6 },
+    size: { s1, s6 },
   } = g;
   return (
     <div className="time-names" style={{ width: gutter, paddingTop: axisH }}>
@@ -1049,15 +1058,13 @@ const LaneNames = memo(function LaneNames({ g, state }: { g: Geometry; state: Ho
           title={t ? key : "you"}
         >
           {t ? <Mark state={state} name={key} size="xs" /> : <span className="t-you" />}
-          {gutter > s6 && (
-            <span style={{ paddingLeft: depth * s2 }}>{t ? (t.parent_id ? `⑂ ${key}` : key) : "you"}</span>
-          )}
+          <span style={{ paddingInlineStart: Math.min(3, depth) * s1 }}>{t ? key : "you"}</span>
         </div>
       ))}
     </div>
   );
 });
-function ScoreFooter({
+function TimeTools({
   g,
   m,
   wall,
@@ -1065,41 +1072,47 @@ function ScoreFooter({
   range,
   windowKey,
 }: {
-  g: Geometry;
-  m: Model;
+  g: Geometry | null;
+  m: Model | null;
   wall: boolean;
   live: boolean;
   range: Range | null;
   windowKey: string;
 }) {
-  const { from, to } = g;
   return (
-    <p className="fact-line time-foot">
-      <span>
-        <time dateTime={iso(from)}>{new Date(from).toLocaleString()}</time> –{" "}
-        <time dateTime={iso(to)}>{new Date(to).toLocaleString()}</time>
-      </span>
-      <select
-        aria-label="Time window"
-        value={range ? "custom" : windowKey}
-        onChange={(e) => setParam("range", e.target.value === DEFAULT_WINDOW.key ? null : e.target.value)}
-      >
-        {WINDOWS.map((w) => (
-          <option key={w.key} value={w.key}>
-            {w.label}
-          </option>
-        ))}
-        {range && (
-          <option value="custom" disabled>
-            Custom range
-          </option>
+    <div className="time-tools">
+      <div className="time-controls" role="group" aria-label="Time controls">
+        <select
+          aria-label="Time window"
+          value={range ? "custom" : windowKey}
+          onChange={(e) => setParam("range", e.target.value === DEFAULT_WINDOW.key ? null : e.target.value)}
+        >
+          {WINDOWS.map((w) => (
+            <option key={w.key} value={w.key}>
+              {w.label}
+            </option>
+          ))}
+          {range && (
+            <option value="custom" disabled>
+              Custom range
+            </option>
+          )}
+        </select>
+        <button className="btn" aria-pressed={wall} onClick={() => setParam("clock", wall ? null : "wall")}>
+          Wall clock
+        </button>
+      </div>
+      <p className="time-extent">
+        {g && (
+          <>
+            <time dateTime={iso(g.from)}>{new Date(g.from).toLocaleString()}</time>
+            {" – "}
+            <time dateTime={iso(g.to)}>{new Date(g.to).toLocaleString()}</time>
+          </>
         )}
-      </select>
-      {!live && <b>last fact {clock(iso(m.last))}</b>}
-      <button className="btn small" aria-pressed={wall} onClick={() => setParam("clock", wall ? null : "wall")}>
-        Wall clock
-      </button>
-    </p>
+        {!live && m && <b>Last fact {clock(iso(m.last))}</b>}
+      </p>
+    </div>
   );
 }
 type PlotProps = {
@@ -1142,7 +1155,7 @@ function ScoreContents({
       {g.full && <LaneNames g={g} state={state} />}
       <ScorePlot {...props} />
       {cross !== null && cross >= 0 && cross <= plot && (
-        <span className="time-cross" style={{ left: gutter + cross!, top: height }}>
+        <span className="time-cross" style={{ left: `clamp(6ch, ${gutter + cross}px, 100% - 6ch)`, top: height }}>
           <When at={iso(axis.time(cross))} />
         </span>
       )}
@@ -1184,15 +1197,15 @@ function Time(props: Props) {
   const { box, size, m, now, live, every } = useScoreData(state, full, custom, duration);
   const g = useScoreGeometry(m, size, now, full, custom, duration, wall, names);
   const className = full ? "time-full" : "time-plot";
-  if (!g || !m) return <div className={className} ref={box} />;
-  const brush = scoreBrush(range, window, g.present);
-  every.current = Math.max(1000, 1 / g.axis.k);
+  if (g) every.current = Math.max(1000, 1 / g.axis.k);
   return (
     <>
+      {full && <TimeTools g={g} m={m} wall={wall} live={live} range={range} windowKey={window.key} />}
       <div className={className} ref={box}>
-        <ScoreContents {...props} g={g} m={m} box={box} range={brush} live={live} />
+        {g && m && (
+          <ScoreContents {...props} g={g} m={m} box={box} range={scoreBrush(range, window, g.present)} live={live} />
+        )}
       </div>
-      {full && <ScoreFooter g={g} m={m} wall={wall} live={live} range={range} windowKey={window.key} />}
     </>
   );
 }
@@ -1361,12 +1374,17 @@ export function TimelineView({ state }: { state: HostState }) {
   const [lane, entry] = at ? [at.slice(0, at.lastIndexOf("/")), at.slice(at.lastIndexOf("/") + 1)] : [null, null];
   const [chosen, setChosen] = useState<StoredEntry | null>(null);
   useEffect(() => {
-    setChosen(null);
-    if (lane && entry)
-      api.entriesWindow(lane, { around: entry }).then(
-        (list) => setChosen(list.find((e) => e.entry.id === entry) ?? null),
-        () => {},
-      );
+    if (!lane || !entry) return;
+    let active = true;
+    api.entriesWindow(lane, { around: entry }).then(
+      (list) => {
+        if (active) setChosen(list.find((e) => e.entry.id === entry) ?? null);
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
   }, [lane, entry]);
   return (
     <section className="timeline-view">
@@ -1384,7 +1402,7 @@ export function TimelineView({ state }: { state: HostState }) {
           entry={entry}
           onPick={(ref) => setParam("at", `${ref.lane}/${ref.entry.id}`)}
         />
-        {chosen && lane ? (
+        {chosen && chosen.entry.id === entry && lane ? (
           <Playhead state={state} lane={lane} entry={chosen} />
         ) : (
           <p className="time-play empty-play fact-line">No playhead</p>

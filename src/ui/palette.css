@@ -18,11 +18,13 @@ dialog.palette:not([open]) {
   display: flex;
   align-items: center;
   gap: var(--s3);
-  height: 52px;
-  padding: 0 var(--s4);
+  height: 56px;
+  padding: 0 var(--s3) 0 var(--s4);
+  background: var(--bg-2);
   border-bottom: 1px solid var(--line);
 }
-.palette-head svg {
+.palette-head > svg,
+.palette-close svg {
   width: 16px;
   height: 16px;
   flex: none;
@@ -41,6 +43,27 @@ dialog.palette:not([open]) {
 }
 .palette-field:focus-visible {
   outline: none;
+}
+.palette-head:has(.palette-field:focus-visible) {
+  border-bottom-color: var(--ink);
+}
+.palette-close {
+  display: grid;
+  place-items: center;
+  min-width: var(--s6);
+  min-height: var(--s6);
+  padding: 0 var(--s1);
+  border: 0;
+  background: transparent;
+}
+.palette-close:hover {
+  background: var(--bg-3);
+}
+.palette-close svg {
+  display: none;
+}
+.palette-head .palette-scope {
+  min-height: var(--s6);
 }
 .palette-lines {
   list-style: none;
@@ -125,19 +148,7 @@ dialog.palette:not([open]) {
   padding: var(--s3) var(--s2);
 }
 
-/* search: the scope is printed before the field; results are grouped by the agent or task they belong to */
-.palette-head .scope {
-  flex: none;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 var(--s2);
-  background: var(--ink);
-  color: var(--on-ink);
-  font: 500 var(--mono-s)/1 var(--f-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
+/* Results are grouped by the agent or task they belong to. */
 .palette-status {
   padding: var(--s2) var(--s4);
   border-bottom: 1px solid var(--line);
@@ -193,6 +204,16 @@ dialog.palette:not([open]) {
     margin-top: var(--s2);
     max-height: calc(var(--app-height, 100dvh) - var(--s4));
   }
+  .palette-head {
+    gap: var(--s2);
+    padding-inline: var(--s2);
+  }
+  .palette-close svg {
+    display: block;
+  }
+  .palette-close .kbd {
+    display: none;
+  }
   .palette-lines .hint {
     display: none;
   }
@@ -215,4 +236,12 @@ dialog.palette:not([open]) {
 }
 .palette-lines .ended .what {
   color: var(--fg-3);
+}
+
+@media (pointer: coarse) {
+  .palette-head .palette-scope,
+  .palette-close,
+  .palette .palette-lines [role="option"] {
+    min-height: 44px;
+  }
 }

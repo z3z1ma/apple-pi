@@ -1,14 +1,13 @@
 // The workspace's proportions, which the human sets and this browser keeps: the rail's and the side panel's widths,
 // the rail folded to a compact strip, and the panel sharing the page evenly with the record.
-import { useEffect, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
 import { KEYS } from "./keys.tsx";
 import { decodePreference, layoutPreference } from "./preferences.ts";
 
 type Layout = ReturnType<typeof layoutPreference.parse>;
 
 const STORE = "apple-pi-layout";
-const S6 = 32;
-const MIN = { rail: 8 * S6, panel: 10 * S6, main: 12 * S6 };
+const MIN = { rail: 224, panel: 240 };
 const STEP = 16;
 
 let layout: Layout = decodePreference(localStorage.getItem(STORE), layoutPreference, {});
@@ -22,17 +21,8 @@ function apply() {
   }
   root.toggleAttribute("data-rail-folded", Boolean(layout.folded));
   root.toggleAttribute("data-panel-even", Boolean(layout.even));
-  fit();
-}
-
-// The stored widths, taken in as far as this window needs so the record keeps its minimum; the stored values stay.
-function fit() {
-  if (!document.querySelector(".body")) return;
-  for (const side of ["panel", "rail"] as const)
-    if (layout[side]) document.documentElement.style.setProperty(`--${side}`, `${clamp(side, layout[side])}px`);
 }
 apply();
-addEventListener("resize", fit);
 
 function save(change: Layout) {
   layout = { ...layout, ...change };
@@ -50,35 +40,37 @@ const useLayout = () =>
 const toggleRail = () => save({ folded: !layout.folded });
 export const toggleEven = () => save({ even: !layout.even });
 
-// The width a side may take: at least its minimum, and never so much that the record falls under its own.
-function clamp(side: "rail" | "panel", width: number) {
-  const body = document.querySelector(".body")!.getBoundingClientRect().width;
-  const other =
-    side === "rail"
-      ? (document.querySelector(".panel")?.getBoundingClientRect().width ?? 0)
-      : (document.querySelector(".rail")?.getBoundingClientRect().width ?? 0);
-  return Math.round(Math.max(MIN[side], Math.min(width, body - other - MIN.main)));
-}
-
-const widthOf = (side: "rail" | "panel") =>
-  parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--${side}`));
-
 function Edge({ side }: { side: "rail" | "panel" }) {
-  const current = useLayout()[side];
+  const ref = useRef<HTMLDivElement>(null);
+  const pane = () => document.querySelector(side === "rail" ? ".rail" : ".body > .panel")!;
+  const width = () => Math.round(pane().getBoundingClientRect().width);
+  // Report the rendered width, not the preference (which may be capped, or overridden by Even split).
+  useEffect(() => {
+    const handle = ref.current!;
+    const update = () => handle.setAttribute("aria-valuenow", String(width()));
+    const observer = new ResizeObserver(update);
+    observer.observe(pane());
+    update();
+    return () => observer.disconnect();
+  }, [side]);
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
-    event.preventDefault();
     const handle = event.currentTarget;
     handle.setPointerCapture(event.pointerId);
-    const body = document.querySelector(".body")!.getBoundingClientRect();
-    const move = (e: globalThis.PointerEvent) =>
-      document.documentElement.style.setProperty(
-        `--${side}`,
-        `${clamp(side, side === "rail" ? e.clientX - body.left : body.right - e.clientX)}px`,
-      );
+    const startX = event.clientX;
+    const startWidth = width();
+    const root = document.documentElement;
+    let moved = false;
+    const move = (e: globalThis.PointerEvent) => {
+      if (e.clientX === startX && !moved) return;
+      moved = true;
+      if (side === "panel") root.removeAttribute("data-panel-even");
+      const delta = (e.clientX - startX) * (side === "rail" ? 1 : -1);
+      root.style.setProperty(`--${side}`, `${startWidth + delta}px`);
+    };
     const end = () => {
       handle.removeEventListener("pointermove", move);
-      save({ [side]: widthOf(side), ...(side === "panel" ? { even: false } : {}) });
+      if (moved) save({ [side]: width(), ...(side === "panel" ? { even: false } : {}) });
     };
     handle.addEventListener("pointermove", move);
     handle.addEventListener("lostpointercapture", end, { once: true });
@@ -87,18 +79,20 @@ function Edge({ side }: { side: "rail" | "panel" }) {
     const step = { ArrowLeft: -STEP, ArrowRight: STEP }[event.key];
     if (!step) return;
     event.preventDefault();
-    save({
-      [side]: clamp(side, widthOf(side) + (side === "rail" ? step : -step)),
-      ...(side === "panel" ? { even: false } : {}),
-    });
+    const next = width() + (side === "rail" ? step : -step);
+    // Apply first so a resize at a constraint doesn't overwrite the preference with an unreachable width.
+    const root = document.documentElement;
+    if (side === "panel") root.removeAttribute("data-panel-even");
+    root.style.setProperty(`--${side}`, `${next}px`);
+    save({ [side]: width(), ...(side === "panel" ? { even: false } : {}) });
   }
   return (
     <div
+      ref={ref}
       className={`edge ${side}-edge`}
       role="separator"
       aria-orientation="vertical"
       aria-label={side === "rail" ? "Rail width" : "Side panel width"}
-      aria-valuenow={current ?? undefined}
       aria-valuemin={MIN[side]}
       tabIndex={0}
       onPointerDown={onPointerDown}
@@ -142,7 +136,6 @@ export function RailToggle({ compact }: { compact: boolean }) {
 
 export function Layout({ panel }: { panel: boolean }) {
   const { folded, even } = useLayout();
-  useEffect(fit, [panel, folded]);
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
       if (

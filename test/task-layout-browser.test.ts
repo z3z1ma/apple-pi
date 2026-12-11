@@ -76,6 +76,11 @@ test("the narrow task register and tab strip keep titles and navigation reachabl
     await name.evaluate((el) => el.clientHeight > parseFloat(getComputedStyle(el).lineHeight)),
     "long titles have space for a second line",
   );
+  const rowMore = row.getByRole("button", { name: "7 more task views" });
+  await rowMore.focus();
+  await page.keyboard.press("Enter");
+  await row.getByRole("button", { name: "Evidence View 8" }).waitFor();
+  await page.keyboard.press("Escape");
   await row.getByRole("button", { name: title, exact: true }).click();
   const tabs = page.getByRole("tablist", { name: "Task views" });
   const more = tabs.getByRole("button", { name: /more views/ });

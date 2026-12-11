@@ -51,7 +51,7 @@ function HistoryPages({
   const newer = offset > 0;
   const older = offset + LIMIT < total;
   return (
-    <div className="consult-actions">
+    <div className="task-decision-paging">
       <span className="count" role="status">
         {page ? `${offset + 1}–${Math.min(offset + LIMIT, page.total)} of ${page.total} settled` : "Settled history"}
       </span>
@@ -74,7 +74,7 @@ function HistoryStatus({ result, retry }: { result: PageResult | undefined; retr
     );
   if ("page" in result) return null;
   return (
-    <div role="alert">
+    <div className="task-decision-status" role="alert">
       <p>{result.error}</p>
       <button className="btn small" onClick={retry}>
         Retry
@@ -132,10 +132,7 @@ function useTaskDecisionPage(task: number, type: DecisionType, revision: number 
   return { visibleActive, result, retry, total, page, offset, setOffset };
 }
 
-const sectionMeta = {
-  consultation: { title: "Consultations", className: "task-consultations" },
-  elicitation: { title: "Elicitations", className: "elicitation-history" },
-};
+const sectionTitles = { consultation: "Consultations", elicitation: "Elicitations" };
 
 function TaskDecisionSection({
   task,
@@ -154,17 +151,18 @@ function TaskDecisionSection({
     state?.decisionRevision,
     activeIds,
   );
-  const { title, className } = sectionMeta[type];
-  if (!visibleActive.length && page?.total === 0) return null;
+  const title = sectionTitles[type];
+  // Report whether both sections are empty without a separate history request.
+  const empty = !visibleActive.length && page?.total === 0;
   const rows = page?.rows ?? [];
   return (
-    <section className={className} aria-label={title}>
-      <h2 className="label">
+    <section className="task-decision-section" aria-label={title} hidden={empty}>
+      <h3 className="label">
         {title}{" "}
         <span className="count">
           {visibleActive.length + total - rows.filter((row) => visibleActive.includes(row.id)).length}
         </span>
-      </h2>
+      </h3>
       <TaskDecisionCards rows={rows} type={type} state={state} active={visibleActive} />
       <HistoryStatus result={result} retry={retry} />
       <HistoryPages page={page} total={total} offset={offset} move={setOffset} />
@@ -179,7 +177,8 @@ export function TaskDecisions({ task, state }: { task: number; state: HostState 
   const elicitations =
     state?.elicitations?.filter((e) => e.task === task && !e.consultationId && !linked.has(e.id)) ?? [];
   return (
-    <>
+    <div className="task-decisions">
+      <h2>Decisions</h2>
       <TaskDecisionSection
         key={`consultation:${task}`}
         task={task}
@@ -194,6 +193,7 @@ export function TaskDecisions({ task, state }: { task: number; state: HostState 
         state={state}
         activeIds={elicitations.map((e) => e.id)}
       />
-    </>
+      <p className="empty task-decisions-empty">No decisions yet</p>
+    </div>
   );
 }

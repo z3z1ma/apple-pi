@@ -41,6 +41,7 @@
   border: 0;
 }
 .compact-filter:hover,
+.compact-filter[data-filtering],
 .compact-filter:has(+ :popover-open) {
   background: var(--bg-3);
   color: var(--fg);

@@ -1,4 +1,5 @@
 .workspace-changes {
+  container: change-inspector / inline-size;
   min-width: 0;
 }
 .workspace-source {
@@ -86,10 +87,10 @@
 }
 .workspace-source input {
   min-width: 0;
-  font: inherit;
+  font: var(--mono)/1.4 var(--f-mono);
   color: var(--fg);
   background: var(--bg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-2);
   padding: var(--s2);
 }
 .workspace-change-layout,
@@ -131,6 +132,9 @@
   font-weight: 500;
 }
 .workspace-file-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--fg-3);
 }
 .workspace-status {
@@ -149,7 +153,7 @@
 }
 .workspace-empty {
   padding: var(--s4);
-  border: 1px dashed var(--line-2);
+  border-block-start: 1px solid var(--line);
   color: var(--fg-2);
 }
 .workspace-patch-heading {
@@ -159,7 +163,7 @@
 .workspace-repository summary {
   cursor: pointer;
 }
-@container (min-width: 680px) {
+@container change-inspector (min-width: 680px) {
   .workspace-change-layout {
     grid-template-columns: minmax(180px, 28%) minmax(0, 1fr);
   }
@@ -169,6 +173,10 @@
   }
   .workspace-file-list {
     max-height: min(36rem, 65vh);
+  }
+  .workspace-revisions {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    align-items: end;
   }
 }
 .workspace-file-picker {
@@ -181,12 +189,12 @@
   justify-content: space-between;
   gap: var(--s2);
 }
-@container (width < 680px) {
+@container change-inspector (width < 680px) {
   .workspace-file-pane[data-browsing="false"] .workspace-file-picker {
     display: none;
   }
 }
-@container (min-width: 680px) {
+@container change-inspector (min-width: 680px) {
   .workspace-browse {
     display: none;
   }

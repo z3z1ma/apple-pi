@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { type UsageGroup, type UsageHistory, type UsageMeasure, type UsagePeriod } from "../core/usage-history.ts";
 import { type HostState, usageHistory } from "./api.ts";
 import { dollars } from "./facts.ts";
+import { Kbd, KEYS } from "./keys.tsx";
 import { UsageVisuals, type UsageMetric } from "./usage-visuals.tsx";
 import "./usage-inspector.css";
 
@@ -104,10 +105,10 @@ function Breakdown({ data }: { data: UsageHistory }) {
       <div className="usage-section-heading">
         <h3 id="usage-breakdown-title">Detailed breakdown</h3>
         <span className="usage-muted">
-          {show(data.rows.length)} {data.rows.length === 1 ? "group" : "groups"} · scroll for all measures
+          {show(data.rows.length)} {data.rows.length === 1 ? "group" : "groups"}
         </span>
       </div>
-      <div className="usage-table-wrap" tabIndex={0} aria-label="Scrollable usage history">
+      <div className="usage-table-wrap" tabIndex={0} role="region" aria-labelledby="usage-breakdown-title">
         <table className="usage-table">
           <thead>
             <tr>
@@ -161,10 +162,6 @@ function History({
 }) {
   return (
     <>
-      <p className="usage-as-of">
-        {data.since ? `${data.since.slice(0, 19).replace("T", " ")} – ` : "Through "}
-        {data.asOf.slice(0, 19).replace("T", " ")} UTC
-      </p>
       {(data.responseLimited || data.dispatchLimited) && (
         <p role="status" className="usage-limit">
           Partial history: showing up to {show(data.sampleLimit)} most recent {data.responseLimited ? "responses" : ""}
@@ -201,32 +198,84 @@ function History({
   );
 }
 
-export function UsageInspector({ spend, lost, state }: { spend: number; lost: boolean; state: HostState }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [open, setOpen] = useState(false);
-  const [period, setPeriod] = useState<UsagePeriod>("7d");
-  const [group, setGroup] = useState<UsageGroup>("agent");
-  const [metric, setMetric] = useState<UsageMetric>("cost");
+function useUsageSnapshot(open: boolean, lost: boolean, period: UsagePeriod, group: UsageGroup) {
   const [revision, setRevision] = useState(0);
-  const [data, setData] = useState<UsageHistory | null>(null);
+  const [snapshot, setSnapshot] = useState<{ period: UsagePeriod; group: UsageGroup; data: UsageHistory }>();
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const data = snapshot?.period === period && snapshot.group === group ? snapshot.data : null;
   useEffect(() => {
     if (!open || lost) return;
     let active = true;
-    setData(null);
+    setLoading(true);
     setError("");
     usageHistory(period, group).then(
       (history) => {
-        if (active) setData(history);
+        if (active) {
+          setSnapshot({ period, group, data: history });
+          setLoading(false);
+        }
       },
       (err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : String(err));
+        if (active) {
+          setError(err instanceof Error ? err.message : String(err));
+          setLoading(false);
+        }
       },
     );
     return () => {
       active = false;
     };
   }, [open, lost, period, group, revision]);
+  return { data, loading, error, refresh: () => !loading && setRevision((n) => n + 1) };
+}
+
+function UsageReadout({
+  data,
+  lost,
+  loading,
+  error,
+}: {
+  data: UsageHistory | null;
+  lost: boolean;
+  loading: boolean;
+  error: string;
+}) {
+  return (
+    <>
+      <div className="usage-readout">
+        {data && (
+          <p className="usage-as-of">
+            {data.since ? `${data.since.slice(0, 19).replace("T", " ")} – ` : "Through "}
+            {data.asOf.slice(0, 19).replace("T", " ")} UTC
+          </p>
+        )}
+        <p className="usage-status" role="status">
+          {lost
+            ? "Host disconnected · last known usage"
+            : loading
+              ? data
+                ? "Refreshing usage…"
+                : "Loading usage…"
+              : ""}
+        </p>
+      </div>
+      {error && !lost && (
+        <p className="usage-status usage-error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+export function UsageInspector({ spend, lost, state }: { spend: number; lost: boolean; state: HostState }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  const [period, setPeriod] = useState<UsagePeriod>("7d");
+  const [group, setGroup] = useState<UsageGroup>("agent");
+  const [metric, setMetric] = useState<UsageMetric>("cost");
+  const { data, loading, error, refresh } = useUsageSnapshot(open, lost, period, group);
   return (
     <>
       <button
@@ -245,15 +294,9 @@ export function UsageInspector({ spend, lost, state }: { spend: number; lost: bo
       <dialog ref={dialog} className="usage-inspector" aria-labelledby="usage-title" onClose={() => setOpen(false)}>
         <header className="usage-header">
           <div className="usage-heading">
-            <div>
-              <span className="label">Workspace analytics</span>
-              <h2 id="usage-title">Usage history</h2>
-            </div>
+            <h2 id="usage-title">Usage history</h2>
             <button className="btn" onClick={() => dialog.current?.close()}>
-              Close{" "}
-              <span aria-hidden="true" className="kbd">
-                Esc
-              </span>
+              Close <Kbd of={KEYS.anywhere.close} />
             </button>
           </div>
           <div className="usage-controls">
@@ -277,31 +320,23 @@ export function UsageInspector({ spend, lost, state }: { spend: number; lost: bo
                 ))}
               </select>
             </label>
-            <button className="btn usage-refresh" disabled={lost} onClick={() => setRevision((n) => n + 1)}>
+            <button
+              className="btn usage-refresh"
+              disabled={lost}
+              aria-disabled={loading || undefined}
+              onClick={refresh}
+            >
               <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" aria-hidden="true">
                 <path d="M13.5 7a5.5 5.5 0 1 0-.9 4.3M13.5 2.5V7H9" strokeLinejoin="round" />
               </svg>
               Refresh
             </button>
           </div>
+          <UsageReadout {...{ data, lost, loading, error }} />
         </header>
-        <div className="usage-body">
-          {lost && (
-            <p role="status" className="usage-limit">
-              Host disconnected. Last loaded history may be stale.
-            </p>
-          )}
-          {data ? (
-            <History data={data} state={state} metric={metric} setMetric={setMetric} />
-          ) : error ? (
-            <p className="usage-state" role="alert">
-              {error}
-            </p>
-          ) : (
-            <p className="usage-state" role="status">
-              {lost ? "No history loaded." : "Loading usage…"}
-            </p>
-          )}
+        <div className="usage-body" aria-busy={!lost && loading}>
+          {data && <History data={data} state={state} metric={metric} setMetric={setMetric} />}
+          {lost && !data && <p className="usage-state">No history loaded.</p>}
         </div>
       </dialog>
     </>

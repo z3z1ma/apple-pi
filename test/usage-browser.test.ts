@@ -48,14 +48,38 @@ test("the spend meter opens recorded usage, changes grouping and period, and ref
   await row.waitFor();
   await send(host, "Mira", "second");
   await settled(host);
-  await dialog.getByRole("button", { name: "Refresh" }).click();
+  let completeRefresh!: () => void;
+  const refreshGate = new Promise<void>((resolve) => (completeRefresh = resolve));
+  await page.route("**/api/usage?**", async (route) => {
+    await refreshGate;
+    await route.continue();
+  });
+  const refresh = dialog.getByRole("button", { name: "Refresh" });
+  const body = dialog.locator(".usage-body");
+  const scroll = await body.evaluate((el) => {
+    el.scrollTop = 120;
+    return el.scrollTop;
+  });
+  assert.ok(scroll > 0, "the snapshot is scrolled before refreshing");
+  try {
+    await refresh.click();
+    await dialog.getByRole("status").getByText("Refreshing usage…", { exact: true }).waitFor();
+    assert.equal(await refresh.evaluate((el) => document.activeElement === el), true, "refresh keeps keyboard focus");
+    assert.equal(
+      await row.getByRole("cell").nth(1).innerText(),
+      "1",
+      "the last snapshot stays visible while refreshing",
+    );
+    assert.equal(await body.evaluate((el) => el.scrollTop), scroll, "refresh preserves the reading position");
+  } finally {
+    completeRefresh();
+  }
   await until(
     async () => (await row.count()) > 0 && (await row.getByRole("cell").nth(1).innerText()) === "2",
     "refreshed response count",
   );
   // The dashboard stacks on narrow screens; only the detailed table scrolls horizontally.
   await page.setViewportSize({ width: 390, height: 844 });
-  const body = dialog.locator(".usage-body");
   assert.ok(await body.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
   await dialog.getByText("How usage is counted", { exact: true }).click();
   await dialog.getByText(/Recorded entries only/).waitFor();

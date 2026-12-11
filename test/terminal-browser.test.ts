@@ -26,7 +26,7 @@ const canary = (tag: string) => `${tag}-${randomBytes(12).toString("hex")}`;
 
 const screen = (page: Page) => page.locator(".xterm-rows").innerText();
 const control = (page: Page) => page.locator(".terminal-view .term-bar .control");
-const takeControl = (page: Page) => page.locator(".control-card").getByRole("button", { name: "Take control" }).click();
+const takeControl = (page: Page) => page.locator(".term-bar").getByRole("button", { name: "Take control" }).click();
 const textOf = (page: Page, selector: string) =>
   page
     .locator(selector)
@@ -159,7 +159,12 @@ test("a human shares a host PTY in the browser; what they do while they hold it 
     // A reload is a new view: it sees the human in control, not itself, until it takes control again.
     await page.reload();
     await control(page).getByText("You control it in another tab").waitFor();
-    await page.locator(".control-card", { hasText: "Private input in another tab" }).waitFor();
+    await page.locator(".banner", { hasText: "Private input in another tab" }).waitFor();
+    await page.setViewportSize({ width: 320, height: 560 });
+    const take = (await page.getByRole("button", { name: "Take control" }).boundingBox())!;
+    const grid = (await page.locator(".xterm-box").boundingBox())!;
+    assert.ok(take.y + take.height <= grid.y, "the hand-off control never covers the terminal grid");
+    await page.setViewportSize({ width: 1300, height: 800 });
     await takeControl(page);
     await control(page).getByText("You control this terminal").waitFor();
     await screenShows(page, "after-42", "the view that takes control to show the screen");
@@ -182,7 +187,7 @@ test("a human shares a host PTY in the browser; what they do while they hold it 
     assert.deepEqual(
       [host.state().terminals[0]!.controller, host.state().terminals[0]!.private],
       ["human", true],
-      "the card's Take control gave the human a private hold on the host",
+      "Take control gave the human a private hold on the host",
     );
     await type(page, `${privateCanary}\n`);
     await screenShows(page, `you typed: ${privateCanary}`, "the program to echo the private input to the holding view");
@@ -200,7 +205,7 @@ test("a human shares a host PTY in the browser; what they do while they hold it 
       page.waitForEvent("popup"),
       page.evaluate(() => void window.open(location.href)),
     ]);
-    await duplicate.locator(".control-card", { hasText: "Private input in another tab" }).waitFor();
+    await duplicate.locator(".banner", { hasText: "Private input in another tab" }).waitFor();
     await type(page, `echo ${privateCanary}-again\n`);
     await screenShows(page, `${privateCanary}-again`, "the holding view to show its own output");
     assert.ok(!(await screen(duplicate)).includes(privateCanary), "the duplicated tab received no private bytes");

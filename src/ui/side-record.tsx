@@ -1,5 +1,5 @@
 // The normal committed record, reused by the side panel and inline Ask answers.
-import { useContext, useEffect, useRef, useState, type MouseEvent } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import * as api from "./api.ts";
 import { splitRefs } from "../references.ts";
 import { copyEvidence, elementOf, isMenuKey, menuPoint, useEvidenceMenu } from "./evidence-menu.tsx";
@@ -64,7 +64,12 @@ function SideEntry({ row, name }: { row: StoredEntry; name: string }) {
 }
 
 function SideRecordRows({ error, entries, name }: { error: string; entries: StoredEntry[] | null; name: string }) {
-  if (error) return <p className="fact-line">{error}</p>;
+  if (error)
+    return (
+      <p className="fact-line fail-fact" role="alert">
+        {error}
+      </p>
+    );
   if (!entries) return <p className="fact-line">Reading…</p>;
   if (!entries.length) return <p className="fact-line">No entries yet.</p>;
   return entries.map((row) => <SideEntry key={row.entry.id} row={row} name={name} />);
@@ -289,11 +294,22 @@ function AnswerActions({ agent, entries, refs }: { agent: TrajectoryInfo; entrie
   );
 }
 
+function SideRecordRange({ entries }: { entries: StoredEntry[] | null }) {
+  if (!entries?.length) return null;
+  return (
+    <p className="side-record-range">
+      <span className="side-record-range-label">Entries </span>#{entries[0]!.seq}
+      {entries.length > 1 && `–${entries.at(-1)!.seq}`}
+    </p>
+  );
+}
+
 function SideRecordToolbar({
   address,
   agent,
   entries,
   before,
+  atEnd,
   refs,
   earlier,
   latest,
@@ -302,6 +318,7 @@ function SideRecordToolbar({
   agent: TrajectoryInfo | undefined;
   entries: StoredEntry[] | null;
   before: number | undefined;
+  atEnd: boolean;
   refs: string[];
   earlier: () => void;
   latest: () => void;
@@ -313,11 +330,12 @@ function SideRecordToolbar({
         <button className="side-record-open" onClick={() => go(paths.trajectory(address))}>
           Open full record <span aria-hidden="true">↗</span>
         </button>
+        <SideRecordRange entries={entries} />
         <nav className="side-record-page" aria-label="Side record history">
           <button disabled={!entries?.length || entries[0]!.seq <= 1} onClick={earlier}>
             Earlier
           </button>
-          <button disabled={before === undefined} onClick={latest}>
+          <button disabled={before === undefined && atEnd} onClick={latest}>
             Latest
           </button>
         </nav>
@@ -332,26 +350,22 @@ function SideRecordToolbar({
 }
 
 function useSideEntries(name: string, before: number | undefined, latest: HostState | number | null | undefined) {
-  const [entries, setEntries] = useState<StoredEntry[] | null>(null);
-  const [error, setError] = useState("");
+  const [result, setResult] = useState<{ before?: number; entries: StoredEntry[] | null; error: string }>();
   useEffect(() => {
     let current = true;
     api.entriesWindow(name, before === undefined ? {} : { before }).then(
-      (rows) => {
-        if (current) {
-          setEntries(rows);
-          setError("");
-        }
+      (entries) => {
+        if (current) setResult({ ...(before !== undefined && { before }), entries, error: "" });
       },
       (e: Error) => {
-        if (current) setError(e.message);
+        if (current) setResult({ ...(before !== undefined && { before }), entries: null, error: e.message });
       },
     );
     return () => {
       current = false;
     };
   }, [name, latest, before]);
-  return { entries, error };
+  return result?.before === before ? result : undefined;
 }
 
 function sideRevision(
@@ -360,8 +374,8 @@ function sideRevision(
   agent: TrajectoryInfo | undefined,
   state: HostState | undefined,
 ) {
-  if (!conversation) return state;
-  return before === undefined ? agent?.last_seq : undefined;
+  if (before !== undefined) return undefined;
+  return conversation ? agent?.last_seq : state;
 }
 
 function sideAddresses(agent: TrajectoryInfo | undefined, name: string) {
@@ -369,6 +383,14 @@ function sideAddresses(agent: TrajectoryInfo | undefined, name: string) {
     address: agent?.sideThread ? agent.id : (agent?.name ?? name),
     owner: agent?.id ?? name,
   };
+}
+
+function atRecordEnd(body: HTMLElement) {
+  return body.scrollHeight - body.scrollTop - body.clientHeight < 48;
+}
+
+function scrollToRecordEnd(body: HTMLElement | null) {
+  if (body) body.scrollTop = body.scrollHeight;
 }
 
 // A side record follows committed entries without taking over the main record's keyboard navigation or composer.
@@ -384,14 +406,18 @@ export function SideRecord({
   conversation?: boolean;
 }) {
   const [before, setBefore] = useState<number>();
+  const [atEnd, setAtEnd] = useState(true);
   const scroll = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const agent = state?.trajectories.find((t) => t.name === name || t.id === name);
   const latest = sideRevision(conversation, before, agent, state);
-  const { entries, error } = useSideEntries(name, before, latest);
-  useEffect(() => {
+  const result = useSideEntries(name, before, latest);
+  const { entries, error } = result ?? { entries: null, error: "" };
+  useLayoutEffect(() => {
     const body = scroll.current;
-    if (body && following.current) body.scrollTop = body.scrollHeight;
+    if (!body || !entries) return;
+    if (following.current) scrollToRecordEnd(body);
+    setAtEnd(atRecordEnd(body));
   }, [entries]);
   const { address, owner } = sideAddresses(agent, name);
   return (
@@ -401,6 +427,7 @@ export function SideRecord({
         agent={agent}
         entries={entries}
         before={before}
+        atEnd={atEnd}
         refs={refs}
         earlier={() => {
           following.current = false;
@@ -409,15 +436,25 @@ export function SideRecord({
         }}
         latest={() => {
           following.current = true;
-          setBefore(undefined);
+          if (before !== undefined) setBefore(undefined);
+          else {
+            scrollToRecordEnd(scroll.current);
+            setAtEnd(true);
+          }
         }}
       />
       <div
         className={conversation ? "panel-b side-record side-conversation" : "panel-b side-record"}
         ref={scroll}
-        onScroll={() => {
-          const body = scroll.current;
-          if (body) following.current = body.scrollHeight - body.scrollTop - body.clientHeight < 48;
+        role="region"
+        aria-label={`${agent ? agent.name : name} side record`}
+        aria-busy={!result}
+        tabIndex={0}
+        onScroll={(event) => {
+          if (!entries) return;
+          const end = atRecordEnd(event.currentTarget);
+          if (before === undefined) following.current = end;
+          setAtEnd(end);
         }}
       >
         {conversation ? (

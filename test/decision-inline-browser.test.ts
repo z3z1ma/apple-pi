@@ -81,7 +81,7 @@ test("a decision stays at its original conversation item, is answerable inline, 
   await page.goto(`${server.url}agent/Mira?entry=${entry.entry.id}`);
   await card.getByRole("heading", { name: title }).waitFor();
   assert.equal(await card.count(), 1);
-  await card.getByRole("button", { name: "View deliberation" }).click();
+  await card.getByRole("button", { name: "Show details" }).click();
   await card.getByText("Ship after a canary", { exact: true }).waitFor();
   assert.equal(await card.getByRole("button", { name: "Submit answer" }).count(), 0);
   const id = host.store.requireTrajectory("Mira").id;
@@ -89,7 +89,7 @@ test("a decision stays at its original conversation item, is answerable inline, 
   await page.goto(`${server.url}agent/${id}?entry=${entry.entry.id}`);
   await card.getByRole("heading", { name: title }).waitFor();
   assert.equal(await card.count(), 1);
-  await card.getByRole("button", { name: "View deliberation" }).click();
+  await card.getByRole("button", { name: "Show details" }).click();
   await card.getByText("Ship after a canary", { exact: true }).waitFor();
 });
 
