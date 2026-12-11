@@ -2153,17 +2153,15 @@ function sentExchange(item: Item, owner: string) {
 
 // The items drawn in the log, top to bottom.
 const drawn = (log: HTMLElement) => [...log.querySelectorAll<HTMLElement>("article.entry[data-seq]")];
-// The first drawn item whose bottom is below the log's top edge.
 function movedToOldEnd(top: number, previous: number, oldEnd: number) {
   return oldEnd > 0 && top > previous + 1 && top >= oldEnd - 8;
 }
-function nearEnd(top: number, end: number, previous: number, oldEnd: number) {
-  return end - top < 8 || (oldEnd > 0 && top > previous + 1 && oldEnd - top < 8);
-}
+const scrollEnd = (log: HTMLElement) => Math.max(0, log.scrollHeight - log.clientHeight);
 function readAtEdges(log: HTMLElement, older: (() => void) | null, newer: (() => void) | null) {
   if (log.scrollTop < log.clientHeight) older?.();
   if (log.scrollHeight - log.scrollTop - log.clientHeight < log.clientHeight) newer?.();
 }
+// The first drawn item whose bottom is below the log's top edge.
 function firstVisible(log: HTMLElement) {
   const top = log.getBoundingClientRect().top;
   const all = drawn(log);
@@ -2287,20 +2285,35 @@ function EndState({
   return <p className="end-state">Waiting for a message</p>;
 }
 
-const Streaming = ({ state, name, text }: { state?: HostState | undefined; name: string; text: string }) => (
-  <article className="entry self streaming">
-    <div className="mg">
-      <b>now</b>
-      <span>writing</span>
-    </div>
-    <div className="bd">
-      <Author state={state} who={name} />
-      <Words className="said" text={text}>
-        <span className="caret" />
-      </Words>
-    </div>
-  </article>
-);
+function Streaming({
+  state,
+  name,
+  text,
+  info,
+  partial,
+}: {
+  state?: HostState | undefined;
+  name: string;
+  text: string;
+  info: TrajectoryInfo | undefined;
+  partial: AgentSessionEvent | null;
+}) {
+  const event = partial?.type === "message_update" && partial.assistantMessageEvent.type;
+  const writing = info?.state === "running" && (event === "text_start" || event === "text_delta");
+  if (!text && !writing) return null;
+  return (
+    <article className="entry self streaming">
+      <div className="mg">
+        <b>now</b>
+        <span>writing</span>
+      </div>
+      <div className="bd">
+        <Author state={state} who={name} />
+        <Words className="said" text={text} typing={writing} />
+      </div>
+    </article>
+  );
+}
 
 export type ChosenEntry = { trajectory: string; id: string; seq: number };
 
@@ -2951,19 +2964,35 @@ export function TrajectoryView({
   const frame = useRef(0);
   const lastTop = useRef(0);
   const lastEnd = useRef(0);
+  const scrollInputUntil = useRef(0);
+  const noteScrollInput = () => {
+    scrollInputUntil.current = performance.now() + 200;
+  };
+  const rememberScroll = (log: HTMLElement) => {
+    lastTop.current = log.scrollTop;
+    lastEnd.current = scrollEnd(log);
+  };
   // Remember our own scrolls immediately, rather than waiting for a queued scroll event.
   const followEnd = (log: HTMLDivElement) => {
     log.scrollTop = log.scrollHeight;
-    lastTop.current = log.scrollTop;
-    lastEnd.current = Math.max(0, log.scrollHeight - log.clientHeight);
+    rememberScroll(log);
   };
-  // A reader's scroll event can be queued behind a streaming render. Do not
-  // erase an upward scroll before that event has a chance to stop following.
-  const pinIfFollowing = (log: HTMLDivElement) => {
-    if (!follow.current) return;
-    const end = Math.max(0, log.scrollHeight - log.clientHeight);
-    if (log.scrollTop < Math.min(lastTop.current, end) - 1) return;
+  const resumeFollowing = (log: HTMLDivElement) => {
+    follow.current = true;
+    setAway(null);
     followEnd(log);
+    saveReading(log);
+  };
+  // Replacing a streaming preview can temporarily clamp scrollTop before the final layout is measured.
+  // Trust upward motion during reflow only with recent input. With stable geometry also respect navigation
+  // and scrollbar jumps, which don't necessarily deliver a wheel or key event to the log.
+  const readingUp = (log: HTMLDivElement, end: number) => {
+    const up = Math.min(lastTop.current, end) - log.scrollTop;
+    if (performance.now() < scrollInputUntil.current) return up > 1;
+    return end === lastEnd.current && up >= 8;
+  };
+  const pinIfFollowing = (log: HTMLDivElement) => {
+    if (follow.current && !readingUp(log, scrollEnd(log))) followEnd(log);
   };
   const toHighlight = useRef<string | null>(highlight);
   const lastSeq = useRef(-1);
@@ -3027,8 +3056,7 @@ export function TrajectoryView({
     if (!log || !projectionPlace.current) return;
     placeAt(log, projectionPlace.current);
     projectionPlace.current = null;
-    lastTop.current = log.scrollTop;
-    lastEnd.current = Math.max(0, log.scrollHeight - log.clientHeight);
+    rememberScroll(log);
     saveReading(log);
   }, [detail, folds]);
   function choose(item: Item | null) {
@@ -3165,8 +3193,7 @@ export function TrajectoryView({
       return;
     }
     follow.current = false;
-    lastTop.current = log.scrollTop;
-    lastEnd.current = Math.max(0, log.scrollHeight - log.clientHeight);
+    rememberScroll(log);
     setAway(lastSeq.current);
     saveReading(log);
   }, [items.length, since]);
@@ -3197,8 +3224,7 @@ export function TrajectoryView({
     follow.current = false;
     setAway(lastSeq.current);
     element.scrollIntoView({ block: "start" });
-    lastTop.current = log.scrollTop;
-    lastEnd.current = Math.max(0, log.scrollHeight - log.clientHeight);
+    rememberScroll(log);
   });
   useEffect(() => {
     pickedLines.clear = selection ? () => select(null) : null;
@@ -3237,9 +3263,7 @@ export function TrajectoryView({
     const fresh = entries.filter((e) => e.seq > lastSeq.current);
     lastSeq.current = last.seq;
     if (!fresh.some((e) => e.source === "human")) return;
-    follow.current = true;
-    setAway(null);
-    followEnd(logRef.current!);
+    resumeFollowing(logRef.current!);
   }, [entries]);
   // Pin after every React commit while following, including streaming text updates.
   // ResizeObserver also handles delayed layout (fonts, rendered Markdown, images).
@@ -3247,12 +3271,9 @@ export function TrajectoryView({
     const log = logRef.current;
     if (!log || !placed.current) return;
     // A scroll to the old bottom may still be queued when the next chunk arrives.
-    if (!follow.current && movedToOldEnd(log.scrollTop, lastTop.current, lastEnd.current)) {
-      follow.current = true;
-      setAway(null);
-    }
     if (follow.current) pinIfFollowing(log);
-    else lastEnd.current = Math.max(0, log.scrollHeight - log.clientHeight);
+    else if (movedToOldEnd(log.scrollTop, lastTop.current, lastEnd.current)) resumeFollowing(log);
+    else lastEnd.current = scrollEnd(log);
   });
   // At the end the record follows what is written; above it nothing moves. When the log's width changes (the side
   // panel, the window), the item at the top stays where it was.
@@ -3312,17 +3333,20 @@ export function TrajectoryView({
   function onScroll() {
     const log = logRef.current!;
     if (!placed.current) return;
-    readAtEdges(log, older, newer);
-    const end = Math.max(0, log.scrollHeight - log.clientHeight);
-    const atEnd = nearEnd(log.scrollTop, end, lastTop.current, lastEnd.current);
-    // A shrinking/folding turn can clamp scrollTop without the human scrolling up.
-    const up = log.scrollTop < Math.min(lastTop.current, Math.max(0, log.scrollHeight - log.clientHeight)) - 1;
-    lastTop.current = log.scrollTop;
-    lastEnd.current = end;
-    if (atEnd ? !follow.current : follow.current && up) {
-      follow.current = atEnd;
-      setAway(atEnd ? null : lastSeq.current);
+    const end = scrollEnd(log);
+    if (follow.current && readingUp(log, end)) {
+      follow.current = false;
+      setAway(lastSeq.current);
+    } else if (
+      !follow.current &&
+      (end - log.scrollTop < 8 || movedToOldEnd(log.scrollTop, lastTop.current, lastEnd.current))
+    ) {
+      follow.current = true;
+      setAway(null);
     }
+    if (follow.current && end - log.scrollTop > 1) followEnd(log);
+    else rememberScroll(log);
+    readAtEdges(log, older, newer);
     saveReading(log);
   }
 
@@ -3353,7 +3377,7 @@ export function TrajectoryView({
     const log = logRef.current!;
     const turn = navigation[index];
     if (index < 0) return;
-    if (!turn) return void (log.scrollTop = log.scrollHeight);
+    if (!turn) return resumeFollowing(log);
     drawnAt(log, turn.key)?.scrollIntoView({ block: "start" });
   }
   function previousTurn() {
@@ -3548,6 +3572,7 @@ export function TrajectoryView({
       </CoordinationFold>
     );
   }
+  const streamRow = <Streaming state={state} name={name} text={streaming} info={info} partial={partial} />;
   function drawConversationActivity(
     part: Extract<ConversationGapPart, { kind: "activity" }>,
     turn: Turn,
@@ -3566,7 +3591,7 @@ export function TrajectoryView({
       children: open && (
         <>
           {items.map((item) => draw(item, item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null))}
-          {background && active && streaming && <Streaming state={state} name={name} text={streaming} />}
+          {background && active && streamRow}
         </>
       ),
     };
@@ -3608,7 +3633,7 @@ export function TrajectoryView({
             () => (
               <>
                 {part.items.map((item) => draw(item, item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null))}
-                {streamingHere && streaming && <Streaming state={state} name={name} text={streaming} />}
+                {streamingHere && streamRow}
               </>
             ),
             streamingHere,
@@ -3683,7 +3708,7 @@ export function TrajectoryView({
         {answers.length > 0 && <TurnReadings answered={answers} openStack={openStack} />}
         {focused ? drawFocusedWork(turn, work, open, false, inProgress) : drawWork(open, work, facts, groupOpen)}
         {final && draw(final, null, concise)}
-        {inProgress && streaming && <Streaming state={state} name={name} text={streaming} />}
+        {inProgress && streamRow}
       </section>
     );
   }
@@ -3744,7 +3769,7 @@ export function TrajectoryView({
           </button>
         )}
         {full ? turns.map((turn, index) => drawTurn(turn, index)) : drawConversation()}
-        {!turns.length && streaming && <Streaming state={state} name={name} text={streaming} />}
+        {!turns.length && streamRow}
         {!retired && (
           <EndState
             name={name}
@@ -3919,6 +3944,21 @@ export function TrajectoryView({
           aria-label={`${name} record`}
           ref={logRef}
           onScroll={onScroll}
+          onWheel={(event) => {
+            const log = event.currentTarget;
+            if (event.deltaY < 0) noteScrollInput();
+            else if (event.deltaY > 0 && !follow.current && scrollEnd(log) - log.scrollTop < 8) resumeFollowing(log);
+          }}
+          onTouchMove={noteScrollInput}
+          onPointerMove={(event) => {
+            if (event.buttons) noteScrollInput();
+          }}
+          onKeyDown={(event) => {
+            if (event.defaultPrevented || typing(event.target)) return;
+            if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.shiftKey && event.key === " "))
+              noteScrollInput();
+            else if (event.key === "End" && event.target === event.currentTarget) resumeFollowing(event.currentTarget);
+          }}
           tabIndex={-1}
           onClick={(event) =>
             !(event.target as HTMLElement).closest("article.entry, button, a, input, textarea, summary") &&

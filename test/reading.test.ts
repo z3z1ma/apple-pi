@@ -352,3 +352,49 @@ test("the record follows growing streamed text until the reader moves up, then r
     await server.close();
   }
 });
+
+test("a temporary layout clamp does not detach the chat from its tail", async () => {
+  const answer = "A paragraph of the answer.\n\n".repeat(60);
+  const { faux } = scriptedProvider({ Mira: [say(answer)] });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  await send(host, "Mira", "Write an answer.");
+  await settled(host);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage({ viewport: { width: 1000, height: 600 } });
+  await page.goto(server.launch());
+  await page.locator(".hostbar").waitFor();
+  await page.goto(new URL("/agent/Mira", server.url).href);
+  const log = page.locator(".log");
+  await page.waitForFunction(() => (document.querySelector(".log")?.scrollTop ?? 0) > 500);
+  // Like replacing a streaming preview with measured content, the intermediate layout clamps
+  // scrollTop before the browser delivers a single resize/scroll notification for the result.
+  await log.evaluate((el) => {
+    const body = el.querySelector<HTMLElement>(".log-in")!;
+    body.style.display = "none";
+    if (el.scrollTop !== 0) throw new Error("expected an intermediate clamp");
+    body.style.display = "";
+    body.style.paddingBottom = "100px";
+  });
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector(".log.following");
+      return el && el.scrollHeight - el.scrollTop - el.clientHeight < 2;
+    },
+    undefined,
+    { timeout: 3000 },
+  );
+  await log.hover();
+  await page.mouse.wheel(0, -250);
+  await page.locator(".log:not(.following)").waitFor();
+  const reading = await log.evaluate((el) => el.scrollTop);
+  await log.locator(".log-in").evaluate(async (el) => {
+    (el as HTMLElement).style.paddingBottom = "250px";
+    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  });
+  assert.equal(await log.evaluate((el) => el.scrollTop), reading);
+  await log.focus();
+  await page.keyboard.press("End");
+  await page.locator(".log.following").waitFor();
+  assert.ok((await gapToEnd(page)) < 2);
+});

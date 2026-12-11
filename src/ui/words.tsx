@@ -329,6 +329,40 @@ function remarkBreaks() {
   return walk;
 }
 
+// Put the caret inside the final text block, without changing how the Markdown parses.
+type WordNode = {
+  type: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  children?: WordNode[];
+};
+
+const caretClass = "typing-caret";
+const TypingCaret = () => <span className={caretClass} aria-hidden="true" />;
+
+function caretBlock(node: WordNode): WordNode | undefined {
+  const last = node.children?.findLast((child) => child.type === "element");
+  if (last && /^(blockquote|ul|ol|li|table|thead|tbody|tr|p|h[1-6]|td|th|pre)$/.test(last.tagName ?? ""))
+    return caretBlock(last);
+  return /^(li|p|h[1-6]|td|th|pre)$/.test(node.tagName ?? "") ? node : undefined;
+}
+
+function rehypeTypingCaret() {
+  return (root: WordNode) => {
+    const block = caretBlock(root);
+    if (block?.tagName === "pre") {
+      (block.properties ??= {}).dataTypingCaret = true;
+      return;
+    }
+    (block ?? root).children?.push({
+      type: "element",
+      tagName: "span",
+      properties: { className: [caretClass], ariaHidden: "true" },
+      children: [],
+    });
+  };
+}
+
 const components: Components = {
   a: ({ href = "", children }) => {
     if (isRef(href)) return <RefChip value={href} />;
@@ -381,7 +415,8 @@ function Code({ node, children }: { node?: any; children: ReactNode }) {
   const { value, language } = codeContent(children);
   const fence = node?.position?.start.line;
   const closed = fenceClosed(slice(useContext(Raw), node));
-  const output = <CodeOutput {...{ value, language, source, fence }} />;
+  const typing = node?.properties?.dataTypingCaret === true;
+  const output = <CodeOutput {...{ value, language, source, fence, typing }} />;
   return renderFence(language, value, closed, output, fence);
 }
 
@@ -410,18 +445,21 @@ function CodeOutput({
   language,
   source,
   fence,
+  typing,
 }: {
   value: string;
   language: string | undefined;
   source: Source | null;
   fence: number | undefined;
+  typing: boolean;
 }) {
   const picked = source && fence ? source : null;
   return (
     <Output
       value={value}
       label={language}
-      head
+      head={!typing}
+      tail={typing ? <TypingCaret /> : undefined}
       entry={picked?.entry}
       selecting={picked?.selecting}
       start={picked && fence ? picked.line + fence : 1}
@@ -489,12 +527,14 @@ export function Words({
   className = "",
   source = null,
   said = null,
+  typing = false,
   children,
 }: {
   text: string;
   className?: string;
   source?: Source | null;
   said?: Said | null;
+  typing?: boolean;
   children?: ReactNode;
 }) {
   const { words, refs } = splitRefs(text);
@@ -505,6 +545,7 @@ export function Words({
           <Raw.Provider value={words}>
             <Markdown
               remarkPlugins={[remarkGfm, remarkMath, remarkBreaks, remarkRefs]}
+              rehypePlugins={typing && refs.length === 0 ? [rehypeTypingCaret] : []}
               components={components}
               urlTransform={(url) => url}
             >
@@ -518,6 +559,7 @@ export function Words({
           {refs.map((ref) => (
             <RefChip key={ref} value={ref} />
           ))}
+          {typing && <TypingCaret />}
         </p>
       )}
       {children}

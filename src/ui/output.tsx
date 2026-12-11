@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { bytes } from "./api.ts";
 import { Copy } from "./controls.tsx";
 import "./record.css";
@@ -20,6 +20,7 @@ type OutputProps = {
   selecting?: Selecting | undefined;
   end?: End | undefined;
   head?: boolean;
+  tail?: ReactNode;
   start?: number;
   label?: string | undefined;
 };
@@ -162,6 +163,7 @@ function OutputLines({
   shown,
   start,
   first,
+  tail,
   picked,
 }: {
   frame: React.RefObject<HTMLPreElement | null>;
@@ -174,6 +176,7 @@ function OutputLines({
   shown: string[];
   start: number;
   first: number;
+  tail: ReactNode;
 } & ReturnType<typeof useLinePicking>) {
   return (
     <pre
@@ -191,6 +194,7 @@ function OutputLines({
         return (
           <span key={n} className={`ln${picked && n >= picked.from && n <= picked.to ? " picked" : ""}`} data-n={n}>
             {line}
+            {i === shown.length - 1 && tail}
             {"\n"}
           </span>
         );
@@ -233,6 +237,7 @@ export function Output(props: OutputProps) {
           shown,
           start,
           first,
+          tail: props.tail,
           picked,
         }}
       />

@@ -223,3 +223,24 @@
 .ref.external-ref:focus-visible {
   text-decoration-color: currentColor;
 }
+
+/* In chat the typing caret occupies no text width, so blinking cannot move the reply. */
+.typing-caret {
+  display: inline-block;
+  inline-size: 2px;
+  block-size: 1em;
+  margin-inline: 2px -4px;
+  align-self: center;
+  vertical-align: -0.12em;
+  background: var(--a, var(--fg));
+  user-select: none;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .typing-caret {
+    animation: blink 1s step-end 5;
+  }
+}
+.lost .typing-caret {
+  visibility: hidden;
+}
