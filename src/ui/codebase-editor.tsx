@@ -58,15 +58,20 @@ const baseOptions = {
   disableFileHeader: true,
   overflow: "scroll",
   preferredHighlighter: "shiki-js",
+  theme: { light: "github-light-default", dark: "github-dark-default" },
   // Selection actions are created inside a shadow root, so light-DOM selectors cannot reach them.
   unsafeCSS: `
+    [data-file] [data-code] { min-height: var(--codebase-viewport, auto); align-content: start; }
+    [data-diff-span], [data-separator-content] { border-radius: 0; }
+    [data-gutter] [data-editor-active-line] { color: var(--fg); font-weight: 600; }
+    /* Pierre's unlayered widget CSS outranks this injected layer. */
     [data-selection-action-popover] {
       display: var(--codebase-selection-action-display, flex) !important;
-      padding: 0;
-      --diffs-widget-shadow: var(--shadow);
-      --diffs-widget-border: var(--line);
-      --diffs-widget-bg: var(--bg-float);
-      border-radius: 0;
+      padding: 0 !important;
+      --diffs-widget-shadow: var(--shadow) !important;
+      --diffs-widget-border: var(--line) !important;
+      --diffs-widget-bg: var(--bg-float) !important;
+      border-radius: 0 !important;
     }
     .codebase-selection-action {
       display: inline-flex;
@@ -557,10 +562,11 @@ function DiffPane({
       }}
     >
       <div className="codebase-editor-tools">
-        <span>Diff</span>
+        <span className="label">Diff</span>
         {chosen && (
           <button
             type="button"
+            className="btn small"
             aria-haspopup="menu"
             onClick={(event) =>
               lineMenu.open(

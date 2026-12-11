@@ -4,7 +4,7 @@
   position: relative;
   margin: 0;
   border: 0;
-  border-top: 1px solid var(--ink);
+  border-top: 1px solid var(--line-2);
   grid-template-columns: minmax(0, 1fr);
   overscroll-behavior: contain;
   background: var(--bg);
@@ -15,6 +15,9 @@
   max-height: 55%;
   overflow-y: auto;
   overflow-x: hidden;
+}
+.composer:focus-within {
+  border-top-color: var(--ink);
 }
 .composer[aria-disabled="true"] {
   opacity: 0.6;

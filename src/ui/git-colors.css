@@ -1,0 +1,8 @@
+/* Git syntax, status and ref accents, tuned for the two page grounds. */
+.git-workspace,
+.workspace-changes,
+.git-graph-scroll {
+  --git-blue: light-dark(#175cbb, #80b9ff);
+  --git-teal: light-dark(#006b69, #62d5c5);
+  --git-purple: light-dark(#7837ab, #c8a0ff);
+}

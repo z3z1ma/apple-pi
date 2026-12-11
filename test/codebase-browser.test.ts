@@ -27,6 +27,26 @@ async function editorLine(page: Page, line: number, text: string) {
   return row;
 }
 
+async function checkShortFileSurface(page: Page) {
+  await until(
+    () =>
+      page.locator(".codebase-editor diffs-container").evaluate((host) => {
+        const root = host.shadowRoot!;
+        const editor = host.closest(".codebase-editor")!;
+        const canvas = getComputedStyle(document.body).backgroundColor;
+        const surfaces = [
+          editor,
+          host,
+          root.querySelector("pre"),
+          root.querySelector("code"),
+          root.querySelector("[data-gutter]"),
+        ];
+        return surfaces.every((surface) => surface && getComputedStyle(surface).backgroundColor === canvas);
+      }),
+    "the short file, gutter and unused editor space share the page ground",
+  );
+}
+
 async function replaceText(page: Page, editor: Locator, text: string) {
   await editor.click();
   await page.keyboard.press("ControlOrMeta+a");
@@ -100,6 +120,11 @@ test("Codebase is a separate place with lazy tree navigation, preview and pinned
     await item(path).click();
     assert.ok(directoryReads.includes("src/deep"));
     await editorLine(page, 2, "second line");
+    await checkShortFileSurface(page);
+    await theme.click();
+    await checkTreeTheme("dark", "rgb(20, 20, 20)");
+    await checkShortFileSurface(page);
+    await theme.click();
     const toggle = codebase.getByRole("button", { name: "File explorer" });
     assert.equal(await codebase.locator(".split-fold").count(), 0, "no floating pane-fold button");
     assert.equal(await toggle.getAttribute("aria-expanded"), "true");
@@ -322,4 +347,37 @@ test("Codebase follows agent changes for clean buffers and preserves conflicting
   } finally {
     await browser.close();
   }
+});
+
+test("Codebase opens, pins and reopens a file from the empty editor", async () => {
+  const cwd = tempDir("codebase-reopen-work-");
+  writeFileSync(join(cwd, "notes.txt"), "one\r\ntwo\rthree\n");
+  const host = await startHost(tempDir("codebase-reopen-state-"), cwd, scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+  page.setDefaultTimeout(8000);
+  await page.goto(server.launch());
+  await page.getByRole("button", { name: "Codebase", exact: true }).click();
+  const empty = page.getByRole("region", { name: "Open a file", exact: true });
+  await empty.getByRole("button", { name: /Open file/ }).click();
+  const finder = page.getByRole("dialog", { name: "Find file" });
+  const query = finder.getByRole("combobox");
+  await query.fill("none");
+  await finder.getByText("No matching files").waitFor();
+  await finder.getByRole("button", { name: "Clear" }).click();
+  assert.equal(await query.inputValue(), "");
+  assert.equal(await query.evaluate((field) => field === document.activeElement), true);
+  await finder.getByRole("option", { name: "notes.txt" }).waitFor();
+  await finder.getByRole("complementary", { name: "File preview" }).getByText("three", { exact: true }).waitFor();
+  await query.press("Escape");
+  await page.locator('[data-item-path="notes.txt"]').click();
+  const pane = page.getByRole("tabpanel", { name: "notes.txt" });
+  await pane.getByText("3 lines", { exact: true }).waitFor();
+  await pane.getByRole("button", { name: "Keep preview" }).click();
+  assert.equal(await page.locator(".codebase-tab[data-preview]").count(), 0);
+  await page.getByRole("button", { name: "Close notes.txt" }).click();
+  await empty.getByRole("button", { name: "Reopen notes.txt" }).click();
+  await pane.getByRole("textbox", { name: "notes.txt" }).waitFor();
+  assert.equal(await page.locator(".codebase-tab[data-preview]").count(), 0);
 });

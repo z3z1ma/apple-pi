@@ -33,7 +33,17 @@ function FilePreview({ path }: { path: string }) {
       <div className="codebase-finder-preview-head" title={path}>
         {path}
       </div>
-      {text ? <pre>{text}</pre> : <p>{text === null ? "No text preview" : text === "" ? "Empty file" : "Reading…"}</p>}
+      {text ? (
+        <pre>
+          {text.split("\n").map((line, index) => (
+            <span className="codebase-quick-line" key={index} data-number={index + 1}>
+              {line}
+            </span>
+          ))}
+        </pre>
+      ) : (
+        <p>{text === null ? "No text preview" : text === "" ? "Empty file" : "Reading…"}</p>
+      )}
     </aside>
   );
 }

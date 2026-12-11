@@ -43,7 +43,8 @@ import {
 import type { Need } from "./attention.ts";
 import { InstrumentView, Linked, openView, Path, taskHome, Workspace } from "./instruments.tsx";
 import { indexOf, Live } from "./facts.ts";
-import { Kbd, KEYS, typing } from "./keys.tsx";
+import { typing } from "./keys.tsx";
+import { RegisterFilter } from "./register-filter.tsx";
 import { agentStyle, HumanMark, Mark, viewTitle } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
 import { Copy, When } from "./shell.tsx";
@@ -266,7 +267,7 @@ function TaskDetail({ task, state, messages }: { task: TaskInfo; state: HostStat
   const id = `task-${useId()}`;
   return (
     <>
-      <button className="btn" popoverTarget={id} aria-label={`About task ${task.id}`}>
+      <button className="btn small" popoverTarget={id} aria-label={`About task ${task.id}`}>
         Details
       </button>
       <div popover="auto" id={id} className="view-info-layer task-detail">
@@ -345,29 +346,25 @@ function TaskHeader({
   const status = statusFact(summary);
   return (
     <header className="viewhead task-bar">
-      <div className="task-header-top">
-        <nav className="task-crumbs" aria-label="Task hierarchy">
-          <button className="link" onClick={() => backToTasks(task)}>
-            Tasks
-          </button>
-          {task.parent_id !== null && (
-            <>
-              <span aria-hidden="true">/</span>
-              <button className="link" onClick={() => go(paths.task(task.parent_id!))}>
-                {parentTitle ?? `Task ${task.parent_id}`}
-              </button>
-            </>
-          )}
-        </nav>
+      <nav className="task-crumbs" aria-label="Task hierarchy">
+        <button className="link" onClick={() => backToTasks(task)}>
+          Tasks
+        </button>
+        {task.parent_id !== null && (
+          <>
+            <span aria-hidden="true">/</span>
+            <button className="link" onClick={() => go(paths.task(task.parent_id!))}>
+              {parentTitle ?? `Task ${task.parent_id}`}
+            </button>
+          </>
+        )}
+      </nav>
+      <div className="task-controls">
+        <StatusControl key={`${task.id}:${task.status}`} task={task} />
+        <DeadlineForm target={{ task: task.id }} deadline={task.deadline} closed={task.status === "closed"} />
         <TaskDetail task={task} state={state} messages={messages} />
       </div>
-      <div className="task-title-row">
-        <h1>{task.title}</h1>
-        <div className="task-controls">
-          <StatusControl key={`${task.id}:${task.status}`} task={task} />
-          <DeadlineForm target={{ task: task.id }} deadline={task.deadline} closed={task.status === "closed"} />
-        </div>
-      </div>
+      <h1>{task.title}</h1>
       <div className="task-status-line">
         {status && (
           <p className="status-fact">
@@ -529,7 +526,7 @@ function TaskBody({
   return (
     <div className="task-body">
       {folder !== null ? (
-        <Files task={task} at={folder} />
+        <Files key={folder} task={task} at={folder} />
       ) : part === "coordination" ? (
         <Coordination summary={summary} />
       ) : part === "decisions" ? (
@@ -568,7 +565,7 @@ function TaskRecord({
       <Subtasks task={task.id} state={state} />
       <section className="task-conversation" aria-label="Messages">
         <header className="task-section-head">
-          <h2>Messages</h2>
+          <h2 className="label">Messages</h2>
           <span className="count">{messages.length}</span>
         </header>
         {older > 0 && (
@@ -589,7 +586,7 @@ function Subtasks({ task, state }: { task: number; state: HostState | undefined 
   return (
     <section className="task-children" aria-label="Subtasks">
       <header className="task-section-head">
-        <h2>Subtasks</h2>
+        <h2 className="label">Subtasks</h2>
         <span className="count">{children.length}</span>
       </header>
       <ul>
@@ -654,7 +651,7 @@ function Description({ dir, title }: { dir: string; title: string }) {
   return (
     <article className="task-description">
       <header className="task-section-head">
-        <h2>Brief</h2>
+        <h2 className="label">Brief</h2>
         <RefChip value={`file:${path}@${file.revision}`} />
       </header>
       <div className="task-brief">
@@ -671,6 +668,40 @@ function Description({ dir, title }: { dir: string; title: string }) {
 
 const loose = (text: string) => text.replace(/\s+/g, "").toLowerCase();
 
+function FileCrumbs({
+  root,
+  at,
+  folder,
+  into,
+}: {
+  root: string;
+  at: string;
+  folder: TaskFiles | null;
+  into: (path: string) => void;
+}) {
+  const steps = at.slice(root.length).split("/").filter(Boolean);
+  return (
+    <nav className="fact-line crumbs" aria-label="Task directory">
+      {["Task files", ...steps].map((step, i) =>
+        i === steps.length ? (
+          <span key={i} aria-current="page">
+            {step}
+          </span>
+        ) : (
+          <button key={i} className="link" onClick={() => into([root, ...steps.slice(0, i)].join("/"))}>
+            {step}
+          </button>
+        ),
+      )}
+      {folder && (
+        <span className="count">
+          {folder.total} {folder.total === 1 ? "item" : "items"}
+        </span>
+      )}
+    </nav>
+  );
+}
+
 // One level of the task's directory at a time, folders first, read when opened and again when it changes.
 function Files({ task, at }: { task: TaskInfo; at: string }) {
   const menu = useFileMenu();
@@ -678,29 +709,25 @@ function Files({ task, at }: { task: TaskInfo; at: string }) {
   const [pages, setPages] = useState(1);
   const [level, setLevel] = useState<TaskFiles | { error: string }>();
   const [changes, setChanges] = useState(0);
-  useEffect(() => (setPages(1), watchPath(at, false, () => setChanges((n) => n + 1))), [at]);
+  useEffect(() => watchPath(at, false, () => setChanges((n) => n + 1)), [at]);
   useEffect(() => {
     taskFiles(task.id, at, PAGE * pages).then(setLevel, (error: Error) => setLevel({ error: error.message }));
   }, [task.id, at, pages, changes]);
   const into = (path: string) => go(`${paths.task(task.id)}?files=${encodeURIComponent(path)}`);
-  const steps = at.slice(task.dir.length).split("/").filter(Boolean);
+  const folder = level && "entries" in level ? level : null;
   return (
     <div className="task-files">
-      <p className="fact-line crumbs">
-        <button className="link" onClick={() => into(task.dir)}>
-          {task.dir.split("/").pop()}
-        </button>
-        {steps.map((step, i) => (
-          <button key={i} className="link" onClick={() => into(`${task.dir}/${steps.slice(0, i + 1).join("/")}`)}>
-            {step}
-          </button>
-        ))}
-      </p>
+      <FileCrumbs root={task.dir} at={at} folder={folder} into={into} />
+      {!level && (
+        <p role="status" className="empty">
+          Reading files…
+        </p>
+      )}
       {level && "error" in level && <p className="fail-fact fact-line">{level.error}</p>}
-      {level && "entries" in level && level.total === 0 && <p className="empty">Empty</p>}
-      {level && "entries" in level && (
+      {folder && folder.total === 0 && <p className="empty">Empty folder</p>}
+      {folder && (
         <div className="file-rows">
-          {level.entries.map((entry) => {
+          {folder.entries.map((entry) => {
             const path = `${at}/${entry.name}`;
             return (
               <div
@@ -711,7 +738,11 @@ function Files({ task, at }: { task: TaskInfo; at: string }) {
                   menu.file(event, path, () => (entry.dir ? into(path) : open(`file:${path}`)), entry.dir)
                 }
               >
-                <button className="name" onClick={() => (entry.dir ? into(path) : open(`file:${path}`))}>
+                <button
+                  className="name"
+                  title={entry.name}
+                  onClick={() => (entry.dir ? into(path) : open(`file:${path}`))}
+                >
                   {entry.name}
                   {entry.dir && "/"}
                 </button>
@@ -721,9 +752,9 @@ function Files({ task, at }: { task: TaskInfo; at: string }) {
               </div>
             );
           })}
-          {level.total > level.entries.length && (
+          {folder.total > folder.entries.length && (
             <button className="fold more" onClick={() => setPages(pages + 1)}>
-              {level.total - level.entries.length} more · show more
+              {folder.total - folder.entries.length} more · show more
             </button>
           )}
         </div>
@@ -783,7 +814,7 @@ function Links({ task, state }: { task: number; state?: HostState | undefined })
   return (
     <section className="task-links" aria-label="Links">
       <header className="task-section-head">
-        <h2>Links</h2>
+        <h2 className="label">Links</h2>
         <span className="count">{read.total}</span>
       </header>
       {[1, 0].map((outbound) => {
@@ -1242,34 +1273,23 @@ function TaskLine({
         title="Task actions"
         popoverTarget={menuId}
       >
-        <span aria-hidden="true">···</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="3" cy="8" r="1.25" />
+          <circle cx="8" cy="8" r="1.25" />
+          <circle cx="13" cy="8" r="1.25" />
+        </svg>
       </button>
       <TaskContextMenu task={task} id={menuId} openTask={openTask} />
     </div>
   );
 }
 
-function TaskListHead({
-  total,
-  open,
-  closed,
-  expanded,
-}: {
-  total: number;
-  open: number;
-  closed: number;
-  expanded: boolean;
-}) {
-  if (!total) return <p className="empty">No tasks yet</p>;
-  if (!open && !closed) return <p className="empty">No match</p>;
-  if (!open && !expanded) return null;
+function TaskListEmpty({ visible, total }: { visible: number; total: number }) {
+  if (visible) return null;
   return (
-    <div className="task-column-head label" aria-hidden="true">
-      <span>Task</span>
-      <span>Views</span>
-      <span>Agents</span>
-      <span>Updated</span>
-    </div>
+    <p className="empty" role="status">
+      {total ? "No matching tasks" : "No tasks yet"}
+    </p>
   );
 }
 
@@ -1291,7 +1311,6 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   const [filter, setFilter] = useState(params.get("q") ?? "");
   const [at, setAt] = useState(Number(params.get("at")) || null);
   const [closedOpen, setClosedOpen] = useState(params.get("closed") === "1");
-  const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const closedToggle = useRef<HTMLButtonElement>(null);
   const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -1313,24 +1332,6 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   useEffect(() => {
     if (at) list.current?.querySelector<HTMLElement>(`.task-line[data-id="${at}"] > .t`)?.focus();
     list.current?.querySelector(`.task-line[data-id="${at}"]`)?.scrollIntoView({ block: "center" });
-  }, []);
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (
-        event.key !== "f" ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        typing(event.target) ||
-        event.defaultPrevented
-      )
-        return;
-      event.preventDefault();
-      field.current?.focus();
-    }
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
   }, []);
 
   function onKeyDown(event: KeyEvent) {
@@ -1403,55 +1404,28 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
             </span>
           </h1>
         </div>
-        <div className="filter">
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <circle cx="6.5" cy="6.5" r="4" />
-            <path d="m9.5 9.5 4 4" />
-          </svg>
-          <input
-            ref={field}
-            type="search"
-            placeholder="Filter tasks"
-            aria-label="Filter tasks"
-            value={filter}
-            onChange={(event) => updateFilter(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                updateFilter("");
-                event.currentTarget.blur();
-              }
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                (rows().at(event.key === "ArrowDown" ? 0 : -1) ?? closedToggle.current)?.focus();
-              }
-              if (event.key === "Enter") openFirstMatch();
-            }}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          {filter ? (
-            <button
-              type="button"
-              className="filter-clear"
-              aria-label="Clear task filter"
-              onClick={() => (updateFilter(""), field.current?.focus())}
-            >
-              <span aria-hidden="true">×</span>
-            </button>
-          ) : (
-            <Kbd of={KEYS.tasks.filter} />
-          )}
-        </div>
+        <RegisterFilter
+          place="tasks"
+          value={filter}
+          update={updateFilter}
+          openFirst={openFirstMatch}
+          focusResult={(index) => (rows().at(index) ?? closedToggle.current)?.focus()}
+        />
       </header>
       <div className="task-list" ref={list}>
-        <TaskListHead total={state.tasks.length} open={visibleOpen} closed={closed.length} expanded={closedOpen} />
+        <TaskListEmpty visible={visibleOpen + closed.length} total={state.tasks.length} />
         {groups.map(
           ([name, group]) =>
             group.length > 0 && (
               <div key={name} className="task-group" data-group={name}>
-                <h2 className="group-h">
+                <h2 className="group-h label">
                   {name} <span className="count">{group.length}</span>
                 </h2>
+                <div className="task-column-head label" aria-hidden="true">
+                  <span>Views</span>
+                  <span>Agents</span>
+                  <span>Updated</span>
+                </div>
                 {lines(group)}
               </div>
             ),

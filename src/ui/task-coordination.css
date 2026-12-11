@@ -17,13 +17,16 @@
 .coord-section > header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--s2);
   flex-wrap: wrap;
 }
-.coord-section h2 {
-  font: 600 var(--sans-l)/1.4 var(--f-sans);
+.coord-section > header h2 {
+  font-weight: 650;
+  line-height: 1.4;
   color: var(--fg);
+}
+.coord-section > header > .btn {
+  margin-inline-start: auto;
 }
 .coord-metrics {
   margin: 0;
@@ -52,8 +55,19 @@
 .coord-budget {
   display: grid;
   gap: var(--s2);
-  padding-block: var(--s3);
+  padding-block-start: var(--s3);
   border-top: 1px solid var(--line);
+}
+.coord-meter {
+  display: block;
+  height: var(--s1);
+  margin-block: var(--s1);
+  background: var(--bg-3);
+}
+.coord-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--meter);
 }
 .coord-budget h3 {
   font: 500 var(--mono)/1.4 var(--f-mono);
@@ -72,6 +86,10 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--s2);
   align-items: baseline;
+}
+.coord-budget dd {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .coord-budget dt,
 .coord-state dt {
@@ -119,6 +137,21 @@
 @container (max-width: 32rem) {
   .task-coordination {
     padding: var(--s3);
+  }
+  .coord-metrics {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s2);
+  }
+  .coord-metrics > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .coord-metrics .label {
+    line-height: 1.4;
+  }
+  .coord-metrics dd {
+    text-align: right;
   }
   .coord-state > div {
     grid-template-columns: minmax(0, 1fr);

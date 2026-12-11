@@ -92,6 +92,9 @@
   color: var(--fg-2);
   font: 500 var(--mono)/1.4 var(--f-mono);
 }
+.record-head .head-state[data-needs="true"] {
+  color: var(--attn);
+}
 .record-head .head-state[data-failed="true"] {
   color: var(--fail);
 }

@@ -264,3 +264,76 @@ test("working tree folders group exact paths, reveal filtered and navigated file
   await staged.getByRole("button", { name: `Unstage ${amberPath}`, exact: true }).waitFor();
   assert.equal(git(cwd, "diff", "--cached", "--name-only"), `${alphaPath}\n${amberPath}\n${splitPath}\nsplit.txt`);
 });
+
+test("Git uses distinct ancestry, edit and syntax colors in both light and dark themes", async () => {
+  const cwd = workingTreeRepo();
+  const file = join(cwd, "reader.ts");
+  writeFileSync(
+    file,
+    'export function label(count: number) {\n  // Title for the file list\n  const title = "Review";\n  const limit = 10;\n  return title + count;\n}\n',
+  );
+  git(cwd, "add", "reader.ts");
+  git(cwd, "commit", "-qm", "Label the working tree");
+  git(cwd, "tag", "v1.0");
+  git(cwd, "branch", "release", "HEAD~1");
+  git(cwd, "update-ref", "refs/remotes/origin/main", "HEAD~1");
+  writeFileSync(
+    file,
+    'export function label(count: number) {\n  // Title for the file list\n  const title = "Changes";\n  const limit = 20;\n  return title + Math.min(count, limit);\n}\n',
+  );
+  git(cwd, "add", "batch-first.txt");
+  const host = await startHost(tempDir("apple-pi-colors-state-"), cwd, scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage({ viewport: { width: 1450, height: 820 } });
+  await page.goto(server.launch());
+  await page.getByRole("button", { name: "Git changes", exact: true }).click();
+  const workspace = page.locator(".git-workspace");
+  const theme = async (mode: string) =>
+    page.evaluate((mode) => {
+      document.documentElement.dataset.theme = mode;
+    }, mode);
+  await workspace.locator(".git-ref[data-current]").waitFor();
+  await workspace.locator('[data-marker="A"]').waitFor();
+  for (const mode of ["light", "dark"]) {
+    await theme(mode);
+    const colors = await workspace.evaluate((el) => {
+      const style = (selector: string) => getComputedStyle(el.querySelector(selector)!);
+      return {
+        lane: style(".git-graph-dot").stroke,
+        ink: style(".git-subject").color,
+        branch: style(".git-ref[data-current]").color,
+        tag: style('.git-ref[data-kind="tag"]').color,
+        remote: style('.git-ref[data-kind="remote"]').color,
+        modified: style('[data-marker="M"]').color,
+        added: style('[data-marker="A"]').color,
+      };
+    });
+    assert.notEqual(colors.lane, colors.ink);
+    assert.equal(new Set([colors.branch, colors.tag, colors.remote]).size, 3);
+    assert.notEqual(colors.added, colors.modified);
+  }
+  await workspace.getByRole("treeitem", { name: "Modified: reader.ts" }).click();
+  const diff = workspace.getByRole("figure");
+  await diff.locator(".tk-k").first().waitFor();
+  for (const mode of ["light", "dark"]) {
+    await theme(mode);
+
+    const colors = await diff.evaluate((el) => {
+      const style = (selector: string) => getComputedStyle(el.querySelector(selector)!);
+      return {
+        added: style('.d-row[data-kind="+"]').backgroundColor,
+        removed: style('.d-row[data-kind="-"]').backgroundColor,
+        context: style('.d-row[data-kind=" "]').backgroundColor,
+        keyword: style(".tk-k").color,
+        number: style(".tk-n").color,
+        string: style(".tk-s").color,
+        plus: style(".d-add").color,
+        minus: style(".d-del").color,
+      };
+    });
+    assert.equal(new Set([colors.added, colors.removed, colors.context]).size, 3);
+    assert.notEqual(colors.plus, colors.minus);
+    assert.equal(new Set([colors.keyword, colors.number, colors.string]).size, 3);
+  }
+});

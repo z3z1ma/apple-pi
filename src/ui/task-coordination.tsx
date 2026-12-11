@@ -20,7 +20,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   return (
     <section className="coord-section">
       <header>
-        <h2>{title}</h2>
+        <h2 className="label">{title}</h2>
         {action}
       </header>
       {children}
@@ -86,23 +86,23 @@ function TaskExecution({ summary }: { summary: TaskSummary }) {
         <Metric label="Active runs">{execution.runs.length}</Metric>
         <Metric label="Active commands">{execution.commands.length}</Metric>
       </dl>
-      <div className="coord-actions">
+      <div className="coord-actions" aria-busy={busy}>
         <button
-          className="btn"
+          className="btn small"
           disabled={!live || busy || execution.mode !== "enabled"}
           onClick={() => void control("pause")}
         >
           Pause admission
         </button>
         <button
-          className="btn"
+          className="btn small"
           disabled={!live || busy || execution.mode === "enabled"}
           onClick={() => void control("resume")}
         >
           Resume
         </button>
         <button
-          className="btn"
+          className="btn small"
           disabled={!live || busy || execution.mode === "cancelled"}
           onClick={() => void control("cancel")}
         >
@@ -135,7 +135,7 @@ function TaskResources({ summary }: { summary: TaskSummary }) {
 
 function BudgetReading({ budget: b, own }: { budget: TaskSummary["budgets"][number]; own: boolean }) {
   const rows = [
-    { label: "USD", value: b.spent.toFixed(4), limit: b.usd?.toFixed(4), unit: "$" },
+    { label: "USD", value: b.spent, limit: b.usd, unit: "$" },
     { label: "Responses", value: b.completed, limit: b.responses, suffix: " responses" },
     { label: "Concurrent runs", value: b.active_runs, limit: b.max_concurrent_runs, suffix: " runs" },
     { label: "Outstanding commands", value: b.active_commands, limit: b.max_active_commands, suffix: " commands" },
@@ -154,9 +154,14 @@ function BudgetReading({ budget: b, own }: { budget: TaskSummary["budgets"][numb
             <dt>{label}</dt>
             <dd>
               {unit}
-              {value}/{unit}
-              {limit}
+              {unit ? value.toFixed(4) : value}/{unit}
+              {unit ? limit!.toFixed(4) : limit}
               {suffix}
+              {limit != null && limit > 0 && (
+                <span className="coord-meter" aria-hidden="true">
+                  <span style={{ width: `${Math.min(100, (100 * value) / limit)}%` }} />
+                </span>
+              )}
             </dd>
           </div>
         ))}

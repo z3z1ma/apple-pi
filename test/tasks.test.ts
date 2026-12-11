@@ -598,8 +598,8 @@ test("set_task_title is a model tool; the task page shows the title, task.md as 
     await side("to", "reviews").filter({ hasText: "Sol" }).filter({ hasText: "you" }).waitFor();
     await host.call("Sol", "link", { from: "task:1", relation: "touches", to: "https://example.com/marker" });
     await side("from", "touches")
-      .filter({ hasText: "https://example.com/marker" })
       .filter({ hasText: "Sol" })
+      .locator('a[href="https://example.com/marker"]', { hasText: /^example\.com\/marker$/ })
       .waitFor();
 
     await send(host, "Mira", "Retitle it.");

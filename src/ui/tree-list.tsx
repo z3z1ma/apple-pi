@@ -133,7 +133,11 @@ function TreeRow({
           toggle();
         }}
       />
-      {item.marker && <span className="tree-marker">{item.marker}</span>}
+      {item.marker && (
+        <span className="tree-marker" data-marker={item.marker}>
+          {item.marker}
+        </span>
+      )}
       <span className="tree-label" title={item.label}>
         {item.label}
       </span>

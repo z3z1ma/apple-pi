@@ -42,6 +42,7 @@ This is a daily tool. Its record only grows: agents, tasks, terminals, commands,
 ## Look
 
 - Grounds are neutral: white and near-black, with pure greys between. No tan, beige, cream or any warm tint on any surface, in the interface or in the demo's fixtures.
+- Preserve code syntax and Git’s visual vocabulary in both themes. Use color for branch paths, file status and change counts, and restrained diff highlights behind changed lines and words. Unchanged code and space outside the file stay on the neutral page ground.
 - Dark is designed, not inverted: three grounds (page, raised, edge) give depth, agent hues are lighter, and an agent-made view follows the theme.
 - Ink is the accent. Edges are 1px hairlines. Corners are square. The only shadow is on layers that float above the page, and every floating layer has it.
 - No dashed borders anywhere.

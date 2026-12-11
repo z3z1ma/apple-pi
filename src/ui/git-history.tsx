@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { buildGitGraph, type GitGraphEdge, type GitGraphNode, type GitGraphRowLayout } from "./git-graph.ts";
 import { GitGlyph, tint } from "./marks.tsx";
+import "./git-colors.css";
 import "./git-history.css";
 
 export type { GitGraphNode } from "./git-graph.ts";
@@ -8,7 +9,9 @@ export type { GitGraphNode } from "./git-graph.ts";
 const rowHeight = 30;
 const laneWidth = 13;
 const half = rowHeight / 2;
-const x = (lane: number) => lane * laneWidth + 12;
+const x = (lane: number) => lane * laneWidth + 16;
+// Keep the first parent legible on both grounds and give each fork its own chart hue.
+const laneColor = (index: number) => (index === 0 ? "var(--git-blue)" : tint(index));
 const graphWidth = (lanes: number) => x(lanes - 1) + 12;
 
 function edgePath({ from, to, kind }: GitGraphEdge) {
@@ -38,8 +41,8 @@ function GitGraphRow({
           key={index}
           d={edgePath(edge)}
           fill="none"
-          stroke={tint(edge.color)}
-          strokeWidth="1.65"
+          stroke={laneColor(edge.color)}
+          strokeWidth="1.5"
           strokeDasharray={edge.outside ? "3 2" : undefined}
         />
       ))}
@@ -48,11 +51,11 @@ function GitGraphRow({
         cy={half}
         r={head || row.merge || workingCopy ? 4.3 : 3.2}
         className="git-graph-dot"
-        fill={workingCopy || row.merge ? "var(--git-row-bg)" : tint(row.color)}
-        stroke={tint(row.color)}
-        strokeWidth="1.8"
+        fill={workingCopy || row.merge ? "var(--git-row-bg)" : laneColor(row.color)}
+        stroke={laneColor(row.color)}
+        strokeWidth="1.5"
       />
-      {head && <circle cx={x(row.lane)} cy={half} r="7" fill="none" stroke={tint(row.color)} strokeWidth="1.1" />}
+      {head && <circle cx={x(row.lane)} cy={half} r="7" fill="none" stroke={laneColor(row.color)} strokeWidth="1.1" />}
     </svg>
   );
 }
@@ -138,7 +141,7 @@ export function CommitGraph<T extends GitGraphNode>({
   return (
     <div className="git-graph-scroll" style={style}>
       {header && (
-        <div className="git-graph-header">
+        <div className="git-graph-header label">
           <span className="git-graph-column" title="Commit graph">
             <GitGlyph />
             <span className="git-sr-only">Graph</span>
@@ -251,10 +254,10 @@ function CommitContent({
             className="git-ref"
             data-kind={ref.kind}
             data-current={(ref.kind === "local" && ref.shortName === currentBranch && head === commit.id) || undefined}
-            style={{ "--git-ref-color": tint(color) } as CSSProperties}
+            style={{ "--git-ref-color": laneColor(color) } as CSSProperties}
           >
             <span className="git-ref-glyph" aria-hidden="true">
-              {ref.kind === "tag" ? "◇" : ref.kind === "remote" ? "↗" : "⑂"}
+              {ref.kind === "tag" ? "◇" : ref.kind === "remote" ? "↗" : <GitGlyph />}
             </span>
             {ref.shortName}
           </span>
@@ -453,6 +456,7 @@ export function GitHistory({
           />
         )}
       />
+      {workingCopy && commits.length === 0 && <p className="git-history-empty">No commits.</p>}
     </div>
   );
 }

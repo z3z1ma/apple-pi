@@ -2,6 +2,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -416,6 +417,7 @@ function BufferBar({
         </button>
         <button
           className={`btn small${actions.canSave ? " primary" : ""}`}
+          title={KEYS.codebase.save.keys[0]?.[0]}
           disabled={!actions.canSave}
           onClick={actions.save}
         >
@@ -449,7 +451,14 @@ function BufferBar({
   );
 }
 
-function BufferStatus({ tab }: { tab: Buffer }) {
+function BufferStatus({ tab, store }: { tab: Buffer; store: BufferStore }) {
+  const lines = useMemo(() => {
+    // Count physical lines without allocating an array of every terminator on each edit.
+    const breaks = /\r\n?|\n/g;
+    let count = 0;
+    while (breaks.test(tab.text)) count++;
+    return count + (tab.text && !/[\r\n]$/.test(tab.text) ? 1 : 0);
+  }, [tab.text]);
   if (!tab.file) return null;
   const status = tab.saving
     ? "Saving"
@@ -462,9 +471,17 @@ function BufferStatus({ tab }: { tab: Buffer }) {
           : "Saved";
   return (
     <footer className="codebase-buffer-foot fact-line">
-      <span role="status" title={tab.file.revision}>
+      <span role="status" title={tab.file.revision} data-state={status}>
         {status}
       </span>
+      <span>
+        {lines.toLocaleString()} {lines === 1 ? "line" : "lines"}
+      </span>
+      {!tab.pinned && (
+        <button type="button" className="link" onClick={() => store.pin(tab.path)}>
+          Keep preview
+        </button>
+      )}
     </footer>
   );
 }
@@ -567,7 +584,7 @@ function BufferPane(props: BufferPaneProps) {
         </div>
       )}
       <BufferContent {...props} comparison={comparison} actions={actions} />
-      <BufferStatus tab={tab} />
+      <BufferStatus tab={tab} store={store} />
       <div className="codebase-attach-receipt" role="status">
         {actions.receipt ? `${actions.receipt} added to this draft` : ""}
       </div>
@@ -606,6 +623,42 @@ function bufferFocus(
   active: string | null,
 ) {
   return target?.path === active ? { focusRequest: target.request, focusLocation: target.location } : {};
+}
+
+function EmptyBuffer({
+  root,
+  recent,
+  find,
+  open,
+}: {
+  root: string;
+  recent: readonly string[];
+  find: (mode: Finder) => void;
+  open: (path: string) => void;
+}) {
+  return (
+    <div className="codebase-empty">
+      <section aria-label="Open a file">
+        <span className="label">No file open</span>
+        <h2 title={root}>{filename(root) || root}</h2>
+        <button type="button" onClick={() => find("file")}>
+          Open file
+          <Kbd of={KEYS.codebase.quickFile} />
+        </button>
+        <button type="button" onClick={() => find("grep")}>
+          Search in files
+          <Kbd of={KEYS.codebase.grep} />
+        </button>
+        {recent.length > 0 && <h3 className="label">Recent files</h3>}
+        {recent.slice(0, 4).map((path) => (
+          <button type="button" key={path} title={path} aria-label={`Reopen ${path}`} onClick={() => open(path)}>
+            <b>{filename(path)}</b>
+            <span>{parent(path)}</span>
+          </button>
+        ))}
+      </section>
+    </div>
+  );
 }
 
 export default function Codebase({ state }: { state: HostState }) {
@@ -674,7 +727,7 @@ export default function Codebase({ state }: { state: HostState }) {
           </button>
         </div>
         <div className="codebase-toolbar-side" role="group" aria-label="Side panel">
-          <button className="link" onClick={() => showBeside("changes:")}>
+          <button className="btn small" onClick={() => showBeside("changes:")}>
             Changes
           </button>
           {panel && codebaseOnly() && (
@@ -776,7 +829,7 @@ export default function Codebase({ state }: { state: HostState }) {
               }
             />
           ) : (
-            <div className="codebase-empty fact-line">No file open.</div>
+            <EmptyBuffer root={state.cwd} recent={store.recent()} find={setFinder} open={openMatch} />
           )}
         </section>
       </SplitPanes>

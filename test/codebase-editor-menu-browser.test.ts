@@ -79,6 +79,8 @@ for (const engine of engines)
       await page.keyboard.press("Shift+ArrowDown");
       const trigger = pane.getByRole("button", { name: "Selected line actions" });
       await trigger.waitFor();
+      const [action, selected] = await Promise.all([trigger.boundingBox(), line(2).boundingBox()]);
+      assert.ok(action && selected && action.y >= selected.y + selected.height, "line actions clear the selected text");
       await rightClick(1);
       const selectionMenu = pane.getByRole("menu", { name: "Lines 1–2", exact: true });
       await selectionMenu.waitFor();

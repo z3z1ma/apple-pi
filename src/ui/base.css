@@ -18,6 +18,7 @@ body {
 }
 #root {
   height: 100%;
+  scrollbar-color: color-mix(in srgb, var(--fg) 30%, transparent) transparent;
 }
 button {
   font: inherit;
@@ -48,7 +49,7 @@ p {
   font-weight: inherit;
 }
 ::selection {
-  background: color-mix(in srgb, var(--ink) 18%, transparent);
+  background: color-mix(in srgb, var(--ink) 24%, transparent);
 }
 
 /* Keep keyboard focus on the control edge rather than drawing a second box around it. */
@@ -109,7 +110,7 @@ button.proc[aria-current="true"]:focus-visible {
 }
 :disabled,
 [aria-disabled="true"] {
-  opacity: 0.4;
+  opacity: 0.54;
   pointer-events: none;
 }
 [aria-busy="true"] {
@@ -138,7 +139,7 @@ button.proc[aria-current="true"]:focus-visible {
   height: 28px;
   padding: 0 var(--s3);
   border: 1px solid var(--line-2);
-  background: var(--bg);
+  background: transparent;
   color: var(--fg);
   font: 500 var(--sans)/1 var(--f-sans);
   display: inline-flex;
@@ -146,7 +147,7 @@ button.proc[aria-current="true"]:focus-visible {
   gap: 6px;
 }
 .btn:hover {
-  background: var(--bg-3);
+  background: var(--select);
   border-color: var(--fg-3);
 }
 .btn:active {
@@ -192,7 +193,7 @@ button.proc[aria-current="true"]:focus-visible {
   vertical-align: 1px;
   font: 500 var(--mono-s)/1 var(--f-mono);
   color: var(--fg-2);
-  background: var(--bg);
+  background: transparent;
   border: 1px solid var(--line-2);
   border-bottom-width: 2px;
 }

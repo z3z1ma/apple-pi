@@ -13,20 +13,13 @@ import { When } from "./shell.tsx";
 import { useRoute } from "./route.ts";
 import { ViewContext, Workspace, useTheme, reads, type ViewHost } from "./views/host.tsx";
 import { CapturedDiff, type AuthorLineSelection } from "./views/review-diff.tsx";
+import { statusLabels } from "./git-path-tree.ts";
 import { GitAuthorPanel } from "./git-author.tsx";
 import { draftOf, useReview } from "./views/review-lines.tsx";
+import "./git-colors.css";
 import "./workspace-changes.css";
 
 export type Reading<T> = { value: T } | { error: string } | null;
-const statusLabel: Record<string, string> = {
-  A: "Added",
-  M: "Modified",
-  D: "Deleted",
-  U: "Unmerged",
-  T: "Type changed",
-  "?": "Untracked",
-};
-
 export function ChangeReview({
   dir,
   task,
@@ -103,7 +96,12 @@ export function ChangeReview({
 }
 
 export function PatchReading({ reading, compact = false }: { reading: Reading<WorkspacePatch>; compact?: boolean }) {
-  if (!reading) return <p role="status">Capturing patch…</p>;
+  if (!reading)
+    return (
+      <p className="fact-line" role="status">
+        Capturing patch…
+      </p>
+    );
   if ("error" in reading)
     return (
       <p role="alert" className="view-error">
@@ -277,7 +275,7 @@ export function RevisionControls({ compare }: { compare: (pair: RevisionPair) =>
         To revision
         <input value={target} onChange={(event) => setTarget(event.target.value)} maxLength={256} required />
       </label>
-      <button className="btn" type="submit">
+      <button className="btn primary" type="submit">
         Compare revisions
       </button>
     </form>
@@ -297,6 +295,14 @@ export function ResolvedRevisions({ pair }: { pair: RevisionPair }) {
   );
 }
 
+export function ChangeStatus({ status }: { status: string | undefined }) {
+  return status ? (
+    <span className="workspace-status" data-status={status}>
+      {statusLabels[status] ?? status}
+    </span>
+  ) : null;
+}
+
 function FileRow({
   item,
   selected,
@@ -309,7 +315,7 @@ function FileRow({
   const slash = item.path.lastIndexOf("/");
   const folder = item.path.slice(0, slash + 1);
   const name = item.path.slice(slash + 1);
-  const status = statusLabel[item.status] ?? item.status;
+  const status = statusLabels[item.status] ?? item.status;
   return (
     <li>
       <button
@@ -383,7 +389,7 @@ function ChangeLayout({
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
             />
-            <span className="label" aria-live="polite">
+            <span className="count" aria-live="polite">
               {matching.length} of {value.files.length}
             </span>
           </div>
@@ -401,7 +407,7 @@ function ChangeLayout({
             <div className="workspace-diff-nav">
               <span className="label">
                 {index < 0 ? "Outside filter" : `${index + 1} of ${matching.length}`} ·{" "}
-                {statusLabel[selected.status] ?? selected.status}
+                <ChangeStatus status={selected.status} />
               </span>
               <button
                 className="btn small"
@@ -483,7 +489,7 @@ function ComparisonControls({
           {changeSources.map((item) => (
             <button
               key={item}
-              className="btn"
+              className="btn small"
               aria-pressed={source === item}
               title={changeSourceLabel[item]}
               onClick={() => {
@@ -499,7 +505,7 @@ function ComparisonControls({
       {source === "revisions" && <RevisionControls compare={changes.compare} />}
       <div className="workspace-change-actions">
         {!changes.waitingForRevisions && (
-          <button className="btn" onClick={changes.refresh}>
+          <button className="btn small" onClick={changes.refresh}>
             Refresh changes
           </button>
         )}

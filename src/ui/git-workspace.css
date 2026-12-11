@@ -10,11 +10,11 @@
 .git-repo-bar {
   display: grid;
   flex: none;
-  grid-template-columns: minmax(0, 1fr) minmax(0, max-content) max-content;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--s3);
   padding: var(--s2) var(--s4);
-  min-height: 56px;
+  min-height: var(--bar);
   border-bottom: 1px solid var(--line-2);
   background: var(--bg-2);
 }
@@ -28,7 +28,7 @@
   width: 24px;
   height: 24px;
   flex: none;
-  color: var(--fg-2);
+  color: var(--git-blue);
   fill: var(--bg-2);
   stroke: currentColor;
 }
@@ -41,15 +41,13 @@
 }
 .git-repo-name h1 {
   font-size: var(--sans-l);
+  letter-spacing: -0.015em;
   font-weight: 650;
-}
-.git-repo-name .git-ellipsis {
-  display: block;
 }
 .git-repo-actions {
   display: flex;
   flex-wrap: wrap;
-  grid-column: 3;
+  align-items: center;
   gap: var(--s1);
 }
 .git-repo-actions .btn {
@@ -62,13 +60,19 @@
   min-width: 0;
 }
 .git-branch-label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
   font: 500 var(--mono)/1.4 var(--f-mono);
-  padding: var(--s1) var(--s2);
-  color: var(--fg-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: min(26cqw, 32ch);
-  white-space: nowrap;
+  color: var(--git-blue);
+}
+.git-branch-label .count {
+  flex: none;
+  border-inline-start: 1px solid var(--line-2);
+  padding-inline-start: var(--s2);
+}
+.git-repo-actions .btn:last-child {
+  margin-inline-start: var(--s1);
 }
 .git-workspace-body {
   display: flex;
@@ -186,13 +190,21 @@
   justify-content: space-between;
   gap: var(--s2);
   padding: var(--s2) var(--s3);
-  min-height: 36px;
+  min-height: var(--s6);
   color: var(--fg-2);
-  font: 600 var(--sans-s)/1.3 var(--f-sans);
+  background: var(--bg-2);
   border-bottom: 1px solid var(--line);
   flex: none;
 }
+.git-refs > .git-pane-title {
+  padding-inline-end: var(--s5);
+}
+.git-workspace-body .split-fold {
+  top: var(--s1);
+}
 .git-search {
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--line);
   padding: var(--s2) var(--s3);
   flex: none;
 }
@@ -202,7 +214,7 @@
   min-width: 0;
   height: 28px;
   padding: 0 var(--s2);
-  font: inherit;
+  font: var(--sans-s)/1.4 var(--f-sans);
   background: var(--bg);
   color: var(--fg);
   border: 1px solid var(--line-2);
@@ -244,7 +256,8 @@
   font-size: var(--mono);
 }
 .git-refs .tree-list-row[aria-level="1"] {
-  font-weight: 600;
+  font: 600 var(--sans-s)/1.3 var(--f-sans);
+  min-height: var(--s6);
   border-top: 1px solid var(--line);
 }
 .git-refs .tree-list-row[aria-level="2"] {
@@ -254,9 +267,9 @@
   flex-basis: 8px;
 }
 .git-no-refs {
-  padding: var(--s1) var(--s5);
+  padding: var(--s3);
   color: var(--fg-3);
-  font-size: var(--sans-s);
+  font: var(--mono-s)/1.4 var(--f-mono);
 }
 .git-history-boundary {
   display: flex;
@@ -279,6 +292,7 @@
   max-height: 55%;
   overflow: auto;
   border-bottom: 1px solid var(--line-2);
+  background: var(--bg);
 }
 .git-commit-heading {
   display: grid;
@@ -288,6 +302,7 @@
 }
 .git-commit-heading h2 {
   font-size: var(--sans-l);
+  letter-spacing: -0.015em;
   font-weight: 650;
   line-height: 1.35;
 }
@@ -300,8 +315,8 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: var(--s6);
+  height: var(--s6);
   border: 1px solid var(--line-2);
   color: var(--fg-2);
   background: var(--bg-3);
@@ -323,6 +338,10 @@
   margin: 0;
   font: var(--mono-s)/1.6 var(--f-mono);
 }
+.git-commit-facts .btn {
+  font-family: var(--f-mono);
+  font-size: var(--mono-s);
+}
 .git-commit-facts dt {
   color: var(--fg-3);
 }
@@ -342,13 +361,17 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  background: var(--bg);
 }
 .git-file-footer {
   flex: none;
   padding: var(--s2) var(--s3);
   border-top: 1px solid var(--line);
 }
+.git-files > .view-error,
 .git-empty {
+  overflow-wrap: anywhere;
+  overflow: auto;
   padding: var(--s4) var(--s3);
   font: var(--mono)/1.45 var(--f-mono);
   color: var(--fg-3);
@@ -389,6 +412,12 @@
 .git-diff-context > span + span::before {
   content: "· ";
 }
+.git-diff-context > .workspace-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .git-diff-context > span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -406,7 +435,7 @@
 }
 .git-diff-title h3 {
   min-width: 0;
-  font: 550 var(--mono)/1.3 var(--f-mono);
+  font: 650 var(--mono-l)/1.3 var(--f-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -436,38 +465,35 @@
   max-height: 20%;
   overflow: auto;
 }
-@container (width < 720px) {
+.git-repo-footer.fact-line {
+  flex-wrap: nowrap;
+  font-size: var(--mono-s);
+  color: var(--fg-3);
+}
+.git-repo-footer > span:last-child {
+  flex: none;
+}
+@container (width < 580px) {
   .git-repo-bar {
-    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--s2);
     padding: var(--s2) var(--s3);
   }
-  .git-repo-actions {
-    grid-column: 1 / -1;
+  .git-repo-actions .btn {
+    flex: 1;
+    justify-content: center;
   }
-  .git-branch-label {
-    max-width: 40cqw;
+  .git-repo-actions .btn:last-child {
+    margin-inline-start: 0;
   }
-  .git-repo-footer {
-    flex-wrap: wrap;
-    gap: var(--s1) var(--s3);
-  }
-}
-@container (width < 340px) {
-  .git-repo-bar {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .git-branch-label {
-    justify-self: start;
-    margin-inline-start: calc(24px + var(--s2));
-    max-width: calc(100% - 24px - var(--s2));
+  .git-repo-footer > span:first-child {
+    display: none;
   }
 }
 .git-file-tree {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  border-top: 1px solid var(--line);
 }
 /* Focus mode, or a narrow review: dedicate the body to the diff without unmounting file list/search/drafts. */
 .git-workspace-body[data-expanded] > .split-panes,
@@ -495,6 +521,17 @@
   display: inline;
 }
 @container git-center (width < 480px) {
+  .split-panes:not([data-stacked]) .git-diff-title {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .split-panes:not([data-stacked]) .git-diff-nav {
+    grid-column: 1 / -1;
+    justify-content: end;
+    flex-wrap: wrap;
+  }
+}
+@container git-center (width < 340px) {
   .git-diff-title {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
@@ -509,6 +546,15 @@
 .git-worktree-groups .tree-list-row {
   /* Deep directory chains must leave room for the filename and its action. */
   padding-inline-start: calc(var(--s1) + min(var(--depth) * var(--s4), 25%));
+}
+:is(.git-file-tree, .git-worktree-groups) .tree-marker {
+  width: var(--s4);
+  text-align: center;
+  font-weight: 600;
+}
+:is(.git-file-tree, .git-worktree-groups) .tree-list-row[aria-expanded] {
+  color: var(--fg-2);
+  font-weight: 550;
 }
 .git-workspace > .rv-strip[data-review-compact] {
   padding: var(--s1) var(--s3);

@@ -266,7 +266,7 @@ function renderPlace({
   }
 
   if (place.view === "observations")
-    return <Observations state={state} key={place.id ?? "all"} {...(place.id === undefined ? {} : { id: place.id })} />;
+    return <Observations state={state} {...(place.id === undefined ? {} : { id: place.id })} />;
   if (place.view === "terminal")
     return <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} onQuote={quoteTerminal} />;
   if (place.view === "task") return renderTask(state, task, place.id, instrument);

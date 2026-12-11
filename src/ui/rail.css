@@ -118,7 +118,8 @@
   stroke-width: 2;
 }
 .roster .sec-h .add:hover {
-  background: var(--fg-2);
+  background: color-mix(in srgb, var(--ink) 86%, var(--bg));
+  color: var(--on-ink);
 }
 .roster .add:focus-visible {
   outline-color: var(--on-ink);
@@ -651,6 +652,12 @@
 .filter input {
   padding-left: var(--s6);
 }
+.filter:focus-within > svg {
+  stroke: var(--fg);
+}
+.filter:focus-within .kbd {
+  visibility: hidden;
+}
 .filter > svg {
   position: absolute;
   width: var(--s4);
@@ -665,7 +672,8 @@
 .filter .kbd {
   position: absolute;
   right: var(--s2);
-  top: var(--s2);
+  top: 50%;
+  transform: translateY(-50%);
   pointer-events: none;
 }
 
@@ -994,7 +1002,7 @@ button.proc:active {
   .rail:not(.rail-strip) .agent-row {
     grid-template-columns: minmax(0, 1fr) calc(var(--s6) + var(--s2));
   }
-  .rail:not(.rail-strip) .row-more {
+  .rail .row-more {
     opacity: 1;
   }
   .rail-utilities button {

@@ -31,6 +31,22 @@ type FinderPanelProps<T> = {
   hint?: ReactNode;
 };
 
+function ClearQuery({ query, change }: { query: string; change: (query: string) => void }) {
+  if (!query) return null;
+  return (
+    <button
+      type="button"
+      className="palette-clear"
+      onClick={(event) => {
+        change("");
+        event.currentTarget.parentElement?.querySelector("input")?.focus();
+      }}
+    >
+      Clear
+    </button>
+  );
+}
+
 export function FinderPanel<T>({
   label,
   placeholder,
@@ -87,11 +103,19 @@ export function FinderPanel<T>({
           autoComplete="off"
           spellCheck={false}
         />
+        <ClearQuery query={query} change={change} />
         {actions}
       </div>
-      <div className="codebase-finder-body" data-preview={wide || undefined}>
+      <div className="codebase-finder-body" data-preview={(wide && selected !== undefined) || undefined}>
         <div className="codebase-finder-results">
-          {results.length > 0 && <div className="codebase-finder-list-label label">{listLabel}</div>}
+          {results.length > 0 && (
+            <div className="codebase-finder-list-label label">
+              {listLabel}
+              <span className="count" aria-hidden="true">
+                {active + 1} / {results.length}
+              </span>
+            </div>
+          )}
           <ul className="palette-lines" id={listId} role="listbox" aria-label={listLabel} hidden={!results.length}>
             {results.map((result, index) => {
               const item = row(result);
@@ -119,15 +143,7 @@ export function FinderPanel<T>({
             </div>
           )}
         </div>
-        {wide &&
-          (selected !== undefined ? (
-            preview(selected)
-          ) : (
-            <div className="codebase-finder-preview codebase-finder-preview-empty" aria-hidden="true">
-              <span className="codebase-finder-preview-head label">Preview</span>
-              <p>No result selected</p>
-            </div>
-          ))}
+        {wide && selected !== undefined && preview(selected)}
       </div>
       <footer className="codebase-finder-help">
         <span role="status">{results.length > 0 ? status : ""}</span>

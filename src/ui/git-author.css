@@ -1,7 +1,8 @@
 .git-author-panel {
   flex: none;
   min-width: 0;
-  max-height: 48%;
+  max-height: 60%;
+  scroll-padding-block: calc(var(--s6) + var(--s3));
   overflow: auto;
   overscroll-behavior: contain;
   background: var(--bg-2);
@@ -12,7 +13,7 @@
   align-items: center;
   gap: var(--s2);
   padding: var(--s2) var(--s3);
-  background: var(--bg-3);
+  background: var(--bg-2);
   position: sticky;
   top: 0;
   z-index: 2;
@@ -28,9 +29,18 @@
   display: grid;
   gap: var(--s2);
 }
+.git-author-form {
+  padding-bottom: 0;
+}
 .git-author-target {
   overflow-wrap: anywhere;
-  font-size: var(--sans-s);
+  color: var(--fg-2);
+  font: var(--mono)/1.4 var(--f-mono);
+}
+.git-author-target strong,
+.git-author-route strong {
+  color: var(--fg);
+  font-weight: 600;
 }
 .git-author-choice {
   display: grid;
@@ -43,6 +53,24 @@
   min-width: 0;
   width: 100%;
   height: var(--s6);
+}
+.git-author-choice textarea {
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: 0;
+  min-width: 0;
+  width: 100%;
+  padding: var(--s2);
+  resize: vertical;
+  line-height: 1.45;
+}
+.git-author-choice textarea:hover {
+  border-color: var(--fg-3);
+}
+.git-author-evidence small,
+.git-author-actions .fact-line,
+.git-author-evidence .fact-line {
+  font-size: var(--mono-s);
 }
 .git-author-evidence {
   min-width: 0;
@@ -57,7 +85,8 @@
   color: var(--fg);
 }
 .git-author-evidence pre {
-  padding: var(--s2);
+  padding-inline-start: var(--s3);
+  border-inline-start: 1px solid var(--line-2);
   max-height: 8rem;
   overflow: auto;
   white-space: pre-wrap;
@@ -88,6 +117,10 @@
   border-top: 1px solid var(--line);
 }
 .git-author-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg-2);
+  padding-block: var(--s2);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -96,4 +129,15 @@
 /* Authored side inspectors don't have the workbench's constrained height. */
 .workspace-patch:not([data-fill]) > .git-author-panel {
   max-height: 28rem;
+}
+
+.git-author-actions .fact-line {
+  flex: 1 1 12rem;
+}
+.git-author-header .fact-line {
+  font-size: var(--mono-s);
+  color: var(--fg-3);
+}
+.git-author-header .label {
+  color: var(--ink);
 }

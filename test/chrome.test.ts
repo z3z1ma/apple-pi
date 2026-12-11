@@ -163,6 +163,26 @@ test("the chrome: agents by name, a bar that fits, the keys, search, the folded 
       "the rail stays folded after a reload",
     );
 
+    const strip = page.locator(".rail-strip");
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      const create = strip.getByRole("button", { name: "Start an agent" });
+      const filter = strip.getByRole("button", { name: "Filter agents" });
+      const background = (button: typeof create) => button.evaluate((el) => getComputedStyle(el).backgroundColor);
+      assert.equal(await background(create), "rgba(0, 0, 0, 0)", "the compact action shares its rail ground");
+      assert.equal(await background(filter), await background(create));
+      const center = async (selector: string) => {
+        const box = (await strip.locator(selector).boundingBox())!;
+        return box.x + box.width / 2;
+      };
+      const axis = await center(".compact-filter svg");
+      for (const icon of [".roster .add svg", "[data-agent=Mira] .mark", ".archive-open svg", ".rail-toggle svg"]) {
+        assert.ok(Math.abs((await center(icon)) - axis) <= 1, `${icon} centered on the strip in ${colorScheme}`);
+      }
+      await create.hover();
+      assert.notEqual(await background(create), await background(filter));
+      await page.mouse.move(0, 0);
+    }
     await page.locator(".rail-strip [data-agent=Mira]").hover();
     await page.locator(".agent-card:popover-open", { hasText: "settled" }).waitFor();
   } finally {

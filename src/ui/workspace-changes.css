@@ -34,6 +34,9 @@
 .workspace-path {
   overflow-wrap: anywhere;
 }
+.workspace-file-list:empty {
+  display: none;
+}
 .workspace-file-list {
   list-style: none;
   padding: 0;
@@ -114,7 +117,9 @@
 .workspace-filter input {
   flex: 1;
   min-width: 0;
-  font: inherit;
+  font: var(--sans-s)/1.4 var(--f-sans);
+  border-radius: 0;
+  height: 28px;
   color: var(--fg);
   background: var(--bg);
   border: 1px solid var(--line-2);
@@ -130,6 +135,8 @@
 }
 .workspace-file-name strong {
   font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .workspace-file-name > span {
   overflow: hidden;
@@ -137,22 +144,34 @@
   white-space: nowrap;
   color: var(--fg-3);
 }
+/* Use the same status key on path trees, compact file lists and the open patch. */
+.git-workspace [data-marker="M"],
+.workspace-status[data-status="M"] {
+  color: var(--git-blue);
+}
+.git-workspace :is([data-marker="A"], [data-marker="?"]),
+.workspace-status:is([data-status="A"], [data-status="?"]) {
+  color: var(--ok);
+}
+.git-workspace [data-marker="D"],
+.workspace-status[data-status="D"] {
+  color: var(--fail);
+}
+.git-workspace [data-marker="U"],
+.workspace-status[data-status="U"] {
+  color: var(--attn);
+}
+.git-workspace [data-marker="T"],
+.workspace-status[data-status="T"] {
+  color: var(--git-purple);
+}
 .workspace-status {
   text-align: center;
   font-weight: 600;
 }
-.workspace-status[data-status="A"],
-.workspace-status[data-status="?"] {
-  color: var(--ok);
-}
-.workspace-status[data-status="D"] {
-  color: var(--fail);
-}
-.workspace-status[data-status="U"] {
-  color: var(--attn);
-}
 .workspace-empty {
-  padding: var(--s4);
+  font: var(--mono)/1.45 var(--f-mono);
+  padding: var(--s3) 0;
   border-block-start: 1px solid var(--line);
   color: var(--fg-2);
 }
@@ -197,5 +216,34 @@
 @container change-inspector (min-width: 680px) {
   .workspace-browse {
     display: none;
+  }
+}
+
+.workspace-resolved.fact-line {
+  display: grid;
+  font-size: var(--mono-s);
+}
+.workspace-revisions .btn {
+  justify-content: center;
+}
+.workspace-comparison > .fact-line,
+.workspace-change-actions .fact-line,
+.workspace-repository.fact-line {
+  font-size: var(--mono-s);
+}
+.workspace-repository {
+  border-top: 1px solid var(--line);
+  padding-block-start: var(--s2);
+}
+.workspace-change-actions {
+  justify-content: space-between;
+}
+@container change-inspector (width < 360px) {
+  .workspace-sources {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .workspace-sources .btn {
+    justify-content: center;
   }
 }

@@ -1,32 +1,65 @@
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api.ts";
+import { Copy } from "./controls.tsx";
 import { HumanMark, Mark } from "./marks.tsx";
+import { RegisterFilter } from "./register-filter.tsx";
 import { go, paths } from "./route.ts";
 import { Words, RefChip } from "./words.tsx";
 import "./observations.css";
 
-const day = (at: string) => new Date(at).toLocaleDateString([], { dateStyle: "full" });
-const clock = (at: string) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const dateFormat = new Intl.DateTimeFormat([], { dateStyle: "full" });
+const clockFormat = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit" });
+const day = (at: string) => dateFormat.format(new Date(at));
+const clock = (at: string) => clockFormat.format(new Date(at));
 
 function countLabel(count: number, more: boolean) {
   return `${count} ${more ? "loaded" : count === 1 ? "observation" : "observations"}`;
 }
 
-function startsDay(row: api.Observation, previous?: api.Observation) {
-  return !previous || day(row.created_at) !== day(previous.created_at);
+function matching(rows: api.Observation[], filter: string) {
+  const terms = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return rows;
+  return rows.filter((row) => {
+    const text = [
+      row.author ?? "human",
+      row.body,
+      row.subject,
+      ...row.refs,
+      `#${row.id}`,
+      `observation:${row.id}`,
+      row.focused_task_id && `task:${row.focused_task_id}`,
+      row.model,
+    ]
+      .join(" ")
+      .toLowerCase();
+    return terms.every((term) => text.includes(term));
+  });
 }
 
-export function Observations({ id, state }: { id?: number; state?: api.HostState | undefined }) {
+type State = { state?: api.HostState | undefined };
+
+// Keep the loaded pages and reading position while following observation links, without
+// mounting the feed (or fetching its first page) on direct links to individual records.
+export function Observations({ id, state }: State & { id?: number }) {
   const [rows, setRows] = useState<api.Observation[] | null>(null);
   const [error, setError] = useState("");
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [filter, setFilter] = useState("");
+  const scroll = useRef<HTMLDivElement>(null);
+  const top = useRef(0);
+  const visible = useMemo(() => matching(rows ?? [], filter), [rows, filter]);
+  function rewind() {
+    top.current = 0;
+    scroll.current?.scrollTo(0, 0);
+  }
   async function read(before?: number) {
     setLoading(true);
     try {
-      const page = id === undefined ? await api.observations(before) : [await api.observation(id)];
+      const page = await api.observations(before);
+      if (!before) rewind();
       setRows((old) => (before ? [...(old ?? []), ...page] : page));
-      setMore(id === undefined && page.length === 50);
+      setMore(page.length === 50);
       setError("");
     } catch (error) {
       setError(String(error));
@@ -35,33 +68,54 @@ export function Observations({ id, state }: { id?: number; state?: api.HostState
     }
   }
   useEffect(() => {
-    void read();
+    if (id === undefined && !rows && !loading && !error) void read();
+  }, [id, rows, loading, error]);
+  useLayoutEffect(() => {
+    scroll.current?.scrollTo(0, top.current);
   }, [id]);
-  const detail = id !== undefined;
+  if (id !== undefined) return <ObservationDetail key={id} id={id} state={state} rows={visible} />;
   return (
     <section className="observations-page">
-      <ObservationsHead
-        id={id}
-        count={rows?.length ?? null}
-        more={more}
-        loading={loading}
-        refresh={() => void read()}
-      />
-      <div className="observations-list" aria-busy={loading}>
-        <div className="observations-reading">
-          {error && (
-            <p className="fail-fact" role="alert">
-              {error}
+      <header className="viewhead observations-head">
+        <div className="titles">
+          <h1>Observations</h1>
+          {rows && (
+            <p className="observation-count" role="status">
+              {filter.trim()
+                ? `${visible.length} of ${rows.length} loaded`
+                : `${countLabel(rows.length, more)} · newest first`}
             </p>
           )}
-          {!rows && !error && <p className="empty">Reading observations…</p>}
-          {rows?.length === 0 && <p className="empty">No observations yet.</p>}
-          {rows?.map((row, i) => (
-            <Fragment key={row.id}>
-              {startsDay(row, rows[i - 1]) && <h2 className="observation-day">{day(row.created_at)}</h2>}
-              <ObservationRow row={row} detail={detail} state={state} />
-            </Fragment>
-          ))}
+        </div>
+        <RegisterFilter
+          place="observations"
+          value={filter}
+          openFirst={() => {
+            if (visible[0]) go(paths.observations(visible[0].id));
+          }}
+          focusResult={(index) =>
+            Array.from(scroll.current!.querySelectorAll<HTMLButtonElement>(".observation-number")).at(index)?.focus()
+          }
+          update={(value) => {
+            rewind();
+            setFilter(value);
+          }}
+        />
+        <button className="btn" disabled={loading} onClick={() => void read()}>
+          Refresh
+        </button>
+      </header>
+      <div
+        className="observations-list"
+        ref={scroll}
+        onScroll={(event) => {
+          top.current = event.currentTarget.scrollTop;
+        }}
+        aria-busy={loading}
+      >
+        <div className="observations-reading">
+          <ReadingStatus error={error} loading={loading} empty={!visible.length} filtered={!!filter.trim()} />
+          <ObservationDays rows={visible} state={state} />
           {more && (
             <div className="observations-more">
               <button className="btn" disabled={loading} onClick={() => void read(rows?.at(-1)?.id)}>
@@ -75,37 +129,109 @@ export function Observations({ id, state }: { id?: number; state?: api.HostState
   );
 }
 
-function ObservationsHead({
-  id,
-  count,
-  more,
+function ReadingStatus({
+  error,
   loading,
-  refresh,
+  empty,
+  filtered,
 }: {
-  id: number | undefined;
-  count: number | null;
-  more: boolean;
+  error: string;
   loading: boolean;
-  refresh: () => void;
+  empty: boolean;
+  filtered: boolean;
 }) {
+  if (error)
+    return (
+      <p className="fail-fact" role="alert">
+        {error}
+      </p>
+    );
+  if (!empty) return null;
   return (
-    <header className="viewhead observations-head">
-      <div className="titles">
-        <h1>{id !== undefined ? `Observation #${id}` : "Observations"}</h1>
-        {id === undefined && count !== null && (
-          <p className="observation-count">{countLabel(count, more)} · newest first</p>
-        )}
-      </div>
-      {id !== undefined ? (
-        <button className="btn" onClick={() => go(paths.observations())}>
+    <p className="empty">
+      {loading ? "Reading observations…" : filtered ? "No matches in loaded observations." : "No observations yet."}
+    </p>
+  );
+}
+
+function ObservationDays({ rows, state }: State & { rows: api.Observation[] }) {
+  const days = useMemo(() => Map.groupBy(rows, (row) => day(row.created_at)), [rows]);
+  return Array.from(days, ([date, entries]) => (
+    <section key={date} className="observation-group">
+      <h2 className="observation-day">
+        {date}
+        <span className="count">{countLabel(entries.length, false)}</span>
+      </h2>
+      {entries.map((row) => (
+        <ObservationRow key={row.id} row={row} detail={false} state={state} />
+      ))}
+    </section>
+  ));
+}
+
+function AdjacentObservations({ id, rows }: { id: number; rows: api.Observation[] }) {
+  const index = rows.findIndex((row) => row.id === id);
+  if (index < 0 || rows.length < 2) return null;
+  const newer = rows[index - 1];
+  const older = rows[index + 1];
+  return (
+    <nav className="observation-browse" aria-label="Browse loaded observations">
+      <button className="btn small" disabled={!newer} onClick={() => newer && go(paths.observations(newer.id))}>
+        ↑ Newer
+      </button>
+      <span className="count">
+        {index + 1} / {rows.length}
+      </span>
+      <button className="btn small" disabled={!older} onClick={() => older && go(paths.observations(older.id))}>
+        Older ↓
+      </button>
+    </nav>
+  );
+}
+
+function ObservationDetail({ id, state, rows }: State & { id: number; rows: api.Observation[] }) {
+  const [row, setRow] = useState<api.Observation>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    void api
+      .observation(id)
+      .then(setRow)
+      .catch((error) => setError(String(error)));
+  }, [id]);
+  return (
+    <section className="observations-page observation-detail">
+      <header className="viewhead observations-head">
+        <button className="link" onClick={() => go(paths.observations())}>
           ← All observations
         </button>
-      ) : (
-        <button className="btn" disabled={loading} onClick={refresh}>
-          Refresh
-        </button>
-      )}
-    </header>
+        <div className="titles">
+          <h1>Observation #{id}</h1>
+        </div>
+        <AdjacentObservations id={id} rows={rows} />
+        {row && (
+          <div className="observation-copy">
+            <span>observation:{id}</span>
+            <Copy value={`observation:${id}`} label="Copy observation reference" />
+          </div>
+        )}
+      </header>
+      <div className="observations-list">
+        <div className="observations-reading">
+          {error && (
+            <p className="fail-fact" role="alert">
+              {error}
+            </p>
+          )}
+          {!row && !error && <p className="empty">Reading observation…</p>}
+          {row && (
+            <>
+              <h2 className="observation-day">{day(row.created_at)}</h2>
+              <ObservationRow row={row} detail state={state} />
+            </>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -132,12 +258,16 @@ function ObservationRow({
         <time dateTime={row.created_at} title={new Date(row.created_at).toLocaleString()}>
           {clock(row.created_at)}
         </time>
-        {!detail && (
-          <button className="link" aria-label={`Observation #${row.id}`} onClick={() => go(paths.observations(row.id))}>
-            #{row.id}
-          </button>
-        )}
       </header>
+      {!detail && (
+        <button
+          className="observation-number"
+          aria-label={`Observation #${row.id}`}
+          onClick={() => go(paths.observations(row.id))}
+        >
+          #{row.id} <span aria-hidden="true">↗</span>
+        </button>
+      )}
       <div className="observation-content">
         {row.subject && (
           <div className="observation-about">

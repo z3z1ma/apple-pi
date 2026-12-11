@@ -115,7 +115,7 @@
   border-top: 1px solid var(--line);
 }
 .floor {
-  --desk-min: calc(var(--s6) * 6.5);
+  --desk-min: calc(var(--s6) * 6);
   --desk-height: 100cqh;
   display: grid;
   grid-template-columns: repeat(var(--desk-columns, 1), minmax(0, 1fr));
@@ -801,12 +801,12 @@
 /* rows: one line per agent, in two columns where the floor is wide */
 .lanes {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--s6) * 15)), 1fr));
-  gap: 0 1px;
-  background: var(--line);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--s6) * 15)), 1fr));
 }
 .lane {
   container: lane / inline-size;
+  /* Leave unused grid cells on the page ground, not a solid block of divider color. */
+  border-inline-end: 1px solid var(--line);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -904,7 +904,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 400 var(--sans)/1 var(--f-sans);
+  font: 400 var(--sans)/1.2 var(--f-sans);
   color: var(--fg-2);
 }
 .lane .last.fact {

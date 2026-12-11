@@ -10,9 +10,10 @@ dialog.palette.codebase-finder {
   align-items: center;
   justify-content: space-between;
   gap: var(--s2);
-  padding: var(--s2) var(--s3);
+  padding: var(--s2) var(--s4);
 }
 .codebase-finder-head {
+  padding-block: 0;
   border-bottom: 1px solid var(--line);
   background: var(--bg-2);
 }
@@ -26,9 +27,10 @@ dialog.palette.codebase-finder {
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
-  min-height: 32px;
+  min-height: 40px;
   padding: 0 var(--s2);
-  border: 1px solid transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--fg-2);
   font-weight: 500;
@@ -38,8 +40,8 @@ dialog.palette.codebase-finder {
   color: var(--fg);
 }
 .codebase-finder-modes button[aria-pressed="true"] {
-  background: var(--bg-float);
-  border-color: var(--line-2);
+  font-weight: 600;
+  border-color: var(--ink);
   color: var(--fg);
 }
 .codebase-finder-head .codebase-file-more,
@@ -51,8 +53,17 @@ dialog.palette.codebase-finder {
   stroke: currentColor;
   stroke-width: 1.5;
 }
-.codebase-finder-query:focus-within {
-  border-bottom-color: var(--line-2);
+.codebase-finder-modes button:active {
+  background: var(--select);
+}
+.codebase-finder .codebase-finder-query {
+  background: var(--bg-float);
+}
+.codebase-finder .palette-head .palette-field {
+  font: 500 var(--mono-l)/1.4 var(--f-mono);
+}
+.codebase-finder-query:focus-within > svg {
+  stroke: var(--ink);
 }
 .codebase-finder-body {
   display: grid;
@@ -70,6 +81,7 @@ dialog.palette.codebase-finder {
 }
 .codebase-finder-results .palette-lines {
   max-height: none;
+  padding: 0;
   overflow: visible;
 }
 .codebase-finder-results .palette-lines [role="option"] {
@@ -79,12 +91,13 @@ dialog.palette.codebase-finder {
   gap: var(--s1);
   height: auto;
   min-height: 44px;
-  padding: var(--s2);
+  padding: var(--s2) var(--s4);
+  border: 0;
   cursor: pointer;
 }
 .codebase-finder-results .palette-lines .what {
   max-width: none;
-  font: 500 var(--mono)/1.4 var(--f-mono);
+  font: 600 var(--mono)/1.4 var(--f-mono);
 }
 .codebase-finder-list-label,
 .codebase-finder-preview-head {
@@ -92,6 +105,7 @@ dialog.palette.codebase-finder {
   padding: var(--s2) var(--s4);
 }
 .codebase-finder-list-label {
+  justify-content: space-between;
   position: sticky;
   top: 0;
   display: flex;
@@ -108,14 +122,17 @@ dialog.palette.codebase-finder {
   font: var(--mono-s)/1.2 var(--f-mono);
 }
 .codebase-finder mark {
-  background: var(--select);
+  background: none;
   color: var(--fg);
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 .codebase-finder-empty {
-  padding: var(--s5) var(--s4);
+  display: grid;
+  min-height: 100%;
+  place-content: center;
+  padding: var(--s4);
   color: var(--fg-2);
   font: var(--mono)/1.5 var(--f-mono);
   overflow-wrap: anywhere;
@@ -145,15 +162,37 @@ dialog.palette.codebase-finder {
 .codebase-finder-preview pre {
   min-height: 0;
   margin: 0;
-  padding: var(--s3) var(--s4);
+  padding: var(--s3) 0;
   overflow: auto;
   overscroll-behavior: contain;
   tab-size: 4;
   font: var(--mono)/1.55 var(--f-mono);
   color: var(--fg);
 }
+.codebase-quick-line {
+  display: block;
+  min-width: max-content;
+  padding-inline-end: var(--s3);
+}
+.codebase-quick-line::before {
+  content: attr(data-number);
+  display: inline-block;
+  width: 4ch;
+  margin-inline-end: var(--s3);
+  padding-inline-end: var(--s2);
+  border-inline-end: 1px solid var(--line-2);
+  color: var(--fg-3);
+  text-align: end;
+  user-select: none;
+}
+.codebase-finder-help > [role="status"]:not(:empty) + .codebase-finder-hint {
+  border-inline-start: 1px solid var(--line-2);
+  padding-inline-start: var(--s3);
+  margin-inline-start: var(--s1);
+}
 .codebase-finder-help {
   min-height: 34px;
+  background: var(--bg-2);
   border-top: 1px solid var(--line);
   color: var(--fg-2);
   font: var(--mono-s)/1.4 var(--f-mono);
@@ -166,6 +205,9 @@ dialog.palette.codebase-finder {
   margin-inline-start: var(--s2);
 }
 @media (max-width: 680px) {
+  .codebase-finder-head {
+    padding-inline: var(--s2);
+  }
   .codebase-finder-hint {
     display: none;
   }

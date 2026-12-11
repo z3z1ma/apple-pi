@@ -15,7 +15,13 @@
   padding: var(--s2);
   font: 500 var(--sans-s)/1 var(--f-sans);
   color: var(--fg-2);
+  border: 0;
   border-bottom: 2px solid transparent;
+  background: transparent;
+}
+.library-tabs button:hover {
+  background: var(--bg-3);
+  color: var(--fg);
 }
 .library-tabs button[aria-pressed="true"] {
   border-color: currentColor;

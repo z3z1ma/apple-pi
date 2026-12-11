@@ -111,6 +111,15 @@ test("Git Ask automatically selects context, forks a normal agent with exact pat
   assert.equal(await panel.locator("pre").textContent(), quote);
   const submit = panel.getByRole("button", { name: "Ask", exact: true });
   assert.ok(await submit.isDisabled(), "no question submitted implicitly");
+  await page.setViewportSize({ width: 390, height: 760 });
+  await workspace.locator(".split-panes[data-stacked]").waitFor();
+  const frame = await panel.boundingBox();
+  const action = await submit.boundingBox();
+  assert.ok(
+    frame && action && action.y >= frame.y && action.y + action.height <= frame.y + frame.height,
+    "Ask stays visible above the diff with evidence expanded on a phone",
+  );
+  await page.setViewportSize({ width: 1800, height: 1000 });
   await panel
     .getByRole("textbox", { name: "Question", exact: true })
     .fill("Why were these two lines revised together?");

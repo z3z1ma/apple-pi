@@ -99,7 +99,7 @@ dialog.palette:not([open]) {
   color: var(--fg);
 }
 .palette-lines [role="option"]:not([aria-selected="true"]):hover {
-  background: var(--bg-2);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 .palette-lines [role="option"]:active {
   background: var(--bg-3);
@@ -149,6 +149,9 @@ dialog.palette:not([open]) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.palette-lines [role="option"]:not(:has(.hint, .kbd)) .what {
+  max-width: calc(100% - var(--s6));
 }
 .palette-lines .what + .kbd {
   margin-left: auto;

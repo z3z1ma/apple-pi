@@ -347,7 +347,7 @@ function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
     initialExpansion: "closed",
     flattenEmptyDirectories: false,
     stickyFolders: false,
-    itemHeight: 24,
+    itemHeight: matchMedia("(pointer: coarse)").matches ? 44 : 24,
     icons: { set: "minimal" },
     labels: { folderLoadError: "Could not read folder; reopen or refresh to retry." },
     // Pierre sets `color-scheme: light dark` on the shadow host. The app's
@@ -355,7 +355,10 @@ function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
     unsafeCSS: `
       :host { color-scheme: inherit; }
       [data-item-section="icon"] > svg { width: var(--trees-icon-width); height: var(--trees-icon-width); }
-      button[data-type="item"][data-item-selected] { box-shadow: var(--chosen); }
+      [data-item-type="file"] [data-item-section="icon"] { visibility: hidden; }
+      [data-item-type="folder"] [data-item-section="content"] { font-weight: 550; }
+      button[data-type="item"][data-item-selected] { box-shadow: var(--chosen); font-weight: 600; }
+      button[data-type="item"]:not(:focus-visible)::before { outline: none; }
     `,
   });
   const session = useRef<TreeSession | null>(null);
@@ -405,7 +408,11 @@ function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
       <FileTree model={model} aria-label="Project files" onClick={preview} onDoubleClick={pin} {...menu.events} />
       {menu.layer}
       {notice && (
-        <div className="codebase-tree-notice" role={notice.kind === "error" ? "alert" : "status"}>
+        <div
+          className="codebase-tree-notice"
+          data-kind={notice.kind}
+          role={notice.kind === "error" ? "alert" : "status"}
+        >
           <span>{notice.message}</span>
           {notice.kind === "error" && (
             <button type="button" className="btn small" onClick={() => session.current?.refresh()}>

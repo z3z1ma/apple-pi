@@ -5,7 +5,7 @@ import { type HostState, type Inference, type Message, type MessageRecord, type 
 import { contextOf, primaryAgents, tokens } from "./facts.ts";
 import { Evidence, PanelHead } from "./evidence.tsx";
 import { AgentPlace, ViewBeside } from "./instruments.tsx";
-import { GitGlyph, Mark, viewTitle } from "./marks.tsx";
+import { GitGlyph, Mark, ReopenGlyph, viewTitle } from "./marks.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { WorkspaceChanges } from "./workspace-changes.tsx";
 import {
@@ -739,9 +739,7 @@ function SideTabBar({
         title="Reopen closed side view"
         onClick={reopenSide}
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M3 3v4h4M3 7l2-2a5 5 0 1 1 3.5 8.5" />
-        </svg>
+        <ReopenGlyph />
       </button>
     </div>
   );

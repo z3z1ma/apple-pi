@@ -9,12 +9,13 @@
 }
 .codebase-grep-location,
 .codebase-grep-snippet {
-  font: var(--mono-s)/1.4 var(--f-mono);
+  font: var(--mono)/1.4 var(--f-mono);
 }
 .codebase-grep-location {
   display: flex;
   color: var(--fg-2);
   font-variant-numeric: tabular-nums;
+  align-items: baseline;
 }
 .codebase-grep-filename,
 .codebase-grep-directory,
@@ -26,6 +27,7 @@
 }
 .codebase-grep-coordinate {
   flex: none;
+  font-size: var(--mono-s);
   color: var(--fg-3);
 }
 .codebase-grep-filename {
@@ -34,9 +36,11 @@
 }
 .codebase-grep-directory {
   margin-inline-start: var(--s2);
+  font-size: var(--mono-s);
 }
 .codebase-grep-snippet {
   white-space: pre;
+  color: var(--fg-2);
 }
 .codebase-finder mark:empty {
   border-inline-start: 1px solid currentColor;
@@ -45,6 +49,7 @@
   display: grid;
   grid-template-columns: 8ch minmax(0, 1fr);
   min-width: max-content;
+  padding-inline-end: var(--s3);
 }
 .codebase-grep-preview-line > code {
   font: inherit;

@@ -1375,6 +1375,10 @@ button.d-ln:focus-visible {
   flex: none;
   gap: var(--s1) var(--s2);
 }
+.rv-diff[data-captured] .rv-bar > .d-viewed:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
 .rv-diff[data-captured] .rv-tools {
   margin-left: 0;
 }
@@ -1433,36 +1437,59 @@ button.d-ln:focus-visible {
   color: var(--fg-2);
   font-weight: 500;
 }
+/* Captured Git patches: hue identifies the edit, while the sign and stronger word mark
+   carry the same information without color. Keep syntax readable on both sides. */
 .rv-diff[data-captured] .d-add,
-.rv-diff[data-captured] .d-row[data-kind="+"] :is(.d-sign, .chg) {
-  color: var(--ok);
+.rv-diff[data-captured] .d-row[data-kind="+"] {
+  --edit: var(--ok);
 }
 .rv-diff[data-captured] .d-del,
-.rv-diff[data-captured] .d-row[data-kind="-"] :is(.d-sign, .chg) {
-  color: var(--fail);
+.rv-diff[data-captured] .d-row[data-kind="-"] {
+  --edit: var(--fail);
 }
-.rv-diff[data-captured] .d-row[data-kind="+"] .d-sign {
-  box-shadow: inset 2px 0 var(--ok);
+.rv-diff[data-captured] :is(.d-add, .d-del) {
+  color: var(--edit);
+  font-weight: 600;
 }
-.rv-diff[data-captured] .d-row[data-kind="-"] .d-sign {
-  box-shadow: inset 2px 0 var(--fail);
+.rv-diff[data-captured] .d-row:is([data-kind="+"], [data-kind="-"]) {
+  --edit-ground: light-dark(
+    color-mix(in srgb, var(--edit) 8%, var(--bg)),
+    color-mix(in srgb, var(--edit) 13%, var(--bg))
+  );
+  background: var(--edit-ground);
 }
-.rv-diff[data-captured] .d-row[data-kind="-"] .d-code {
+.rv-diff[data-captured] .d-row[aria-selected="true"] {
+  background: var(--select);
+  box-shadow: var(--chosen);
+}
+.rv-diff[data-captured] .d-row:is([data-kind="+"], [data-kind="-"]) .d-sign {
+  color: var(--edit);
+  font-weight: 700;
+  box-shadow: inset 2px 0 currentColor;
+}
+.rv-diff[data-captured] .d-row .d-code {
   color: var(--fg);
 }
 .rv-diff[data-captured] .d-row .chg {
   font-weight: 650;
+  background: color-mix(in srgb, var(--edit) 17%, transparent);
+  text-decoration: none;
 }
-.rv-diff[data-captured] .d-row[data-kind="-"] .chg {
-  text-decoration: line-through;
-  text-decoration-color: var(--fail);
+.rv-diff[data-captured] .d-code .tk-k {
+  color: var(--git-purple);
+}
+.rv-diff[data-captured] .d-code .tk-s {
+  color: var(--git-teal);
+}
+.rv-diff[data-captured] .d-code .tk-n {
+  color: var(--git-blue);
 }
 /* Keep the unified line numbers and sign reachable when a reader pans across long code. */
 .d-captured-scroll .d-line .d-ln,
 .d-captured-scroll .d-line .d-sign {
   position: sticky;
   z-index: 1;
-  background: var(--bg);
+  background: var(--edit-ground, var(--bg));
 }
 .d-captured-scroll .d-line .d-ln:first-child {
   left: 0;

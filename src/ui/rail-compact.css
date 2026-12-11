@@ -10,6 +10,7 @@
   scrollbar-width: none;
 }
 .rail-strip .rail-label:not(.rail [popover] *),
+.rail-strip .roster .sec-h > .count,
 .rail-strip .need > :not(.mark, .need-dot),
 .rail-strip .row.trajectory > :is(.who, .side),
 .rail-strip .owner-h :is(.nm, .n) {
@@ -37,7 +38,7 @@
   min-height: var(--s6);
   padding: 0;
   color: var(--fg-2);
-  background: var(--bg-2);
+  background: transparent;
   border: 0;
 }
 .compact-filter:hover,
@@ -64,6 +65,9 @@
 .rail-strip .row.go svg {
   margin: 0;
 }
+.rail-strip .tasks-access:not(:has(.count)) {
+  display: none;
+}
 .rail-strip .row.go:has(.count) {
   flex-direction: column;
   gap: var(--s1);
@@ -89,12 +93,13 @@
 .rail-strip .places-more svg {
   margin: 0;
 }
-.rail-strip .place-row:not(.rail [popover] *) {
-  grid-template-columns: minmax(0, 1fr) 16px;
-}
 .rail-strip .place-row:not(.rail [popover] *) > .pin {
-  position: static;
+  right: -2px;
+  width: 14px;
   padding: 0;
+}
+.rail-strip .place-row:not(.rail [popover] *) > .pin svg {
+  width: 12px;
 }
 .rail-strip .place-row:not(.rail [popover] *) .when {
   display: none;
@@ -106,9 +111,37 @@
   gap: 1px;
   flex-wrap: wrap;
 }
+/* On the strip, creation is a centered icon, not a shrunken primary button next to a bare number. */
 .rail-strip .sec-h .add {
-  width: 24px;
+  width: 100%;
+  height: var(--s6);
   margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--fg-2);
+}
+.rail-strip .roster .add svg {
+  width: var(--s4);
+  height: var(--s4);
+  stroke-width: 1.5;
+}
+.rail-strip .sec-h .add:is(:hover, :focus-visible) {
+  border-color: transparent;
+  background: var(--bg-3);
+  color: var(--fg);
+  outline-color: var(--ink);
+}
+.rail-strip .needs .count {
+  color: var(--attn);
+}
+.rail-strip .needs .count::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: var(--s1);
+  background: var(--attn-mark);
+  vertical-align: 1px;
 }
 .rail-strip .sec-h .cwd {
   display: none;
@@ -123,7 +156,7 @@
   margin-left: 0;
 }
 .rail-strip .agent-row {
-  grid-template-columns: minmax(0, 1fr) 16px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .rail-strip .agent-row .row.trajectory[data-depth] {
   display: grid;
@@ -145,8 +178,14 @@
   width: 20px;
   height: 20px;
 }
+.rail-strip .row-more {
+  position: absolute;
+  inset: 0 -2px 0 auto;
+  width: 13px;
+}
 .rail-strip .row-more svg {
   width: 12px;
+  transform: rotate(90deg);
 }
 .rail-strip .quiet-line {
   display: grid;
@@ -233,8 +272,22 @@
   justify-items: center;
   margin: 0;
 }
-.rail-strip .library-open > button {
-  padding: 0 var(--s1);
+.rail-strip .library-open {
+  display: grid;
+  gap: var(--s1);
+}
+.rail-strip .library-open > button,
+.rail-strip .rail-utilities button {
+  justify-content: center;
+  min-width: calc(var(--s6) + var(--s2));
+  min-height: 28px;
+  padding: 0;
+}
+.rail-strip .rail-utilities .kbd {
+  border: none;
+  color: inherit;
+  background: none;
+  font-size: var(--mono-l);
 }
 .rail-strip .tasks-access {
   margin: 0;
@@ -242,14 +295,8 @@
 .rail-strip .tasks-access [aria-hidden] {
   display: none;
 }
-.rail-strip .roster .sec-h .count {
-  margin: 0;
-}
 .rail-strip .row.go {
   min-height: var(--s6);
-}
-.rail-strip .row-more {
-  opacity: 0.55;
 }
 
 .rail-strip .roster-tools {

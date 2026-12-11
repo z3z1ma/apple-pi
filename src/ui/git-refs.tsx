@@ -295,6 +295,19 @@ function BranchOperations(props: BranchOperationsProps) {
   );
 }
 
+function RefHeading({ history, matching, query }: { history: WorkspaceHistory; matching: number; query: string }) {
+  return (
+    <header className="git-pane-title label">
+      <span>References</span>
+      <span className="count">
+        {query && `${matching} / `}
+        {history.refs.length}
+        {history.refsTruncated ? "+" : ""}
+      </span>
+    </header>
+  );
+}
+
 export function RefBrowser({ history, selection, select, all, refresh, busy = false }: RefBrowserProps) {
   const [filter, setFilter] = useState("");
   const [expanded, setExpanded] = useState(["local", "remote"]);
@@ -312,21 +325,7 @@ export function RefBrowser({ history, selection, select, all, refresh, busy = fa
   };
   return (
     <nav className="git-refs" aria-label="Git references">
-      <header className="git-pane-title">
-        <span>References</span>
-        <span className="count">
-          {history.refs.length}
-          {history.refsTruncated ? "+" : ""}
-        </span>
-      </header>
-      <BranchOperations
-        history={history}
-        selection={selection}
-        picked={picked?.kind === "local" ? picked : undefined}
-        busy={busy}
-        refresh={refresh}
-        renamePick={setPickedRef}
-      />
+      <RefHeading history={history} matching={matching.length} query={query} />
       <div className="git-search">
         <input
           type="search"
@@ -339,6 +338,14 @@ export function RefBrowser({ history, selection, select, all, refresh, busy = fa
           }}
         />
       </div>
+      <BranchOperations
+        history={history}
+        selection={selection}
+        picked={picked?.kind === "local" ? picked : undefined}
+        busy={busy}
+        refresh={refresh}
+        renamePick={setPickedRef}
+      />
       <button className="git-ref-all" onClick={all} aria-current={!history.scope ? "true" : undefined}>
         <GitGlyph /> All branches
       </button>
@@ -350,6 +357,11 @@ export function RefBrowser({ history, selection, select, all, refresh, busy = fa
         expanded={expanded}
         onExpandedChange={setExpanded}
       />
+      {query && !matching.length && (
+        <p className="git-no-refs" role="status">
+          No matching refs.
+        </p>
+      )}
       {history.refsTruncated && <p className="fact-line git-no-refs">Reference list limited.</p>}
     </nav>
   );

@@ -201,9 +201,9 @@ export function AgentLibrary({ state, tiers }: { state: api.HostState; tiers: Ti
           <span className="rail-label">
             Archive <span className="count">{count}</span>
           </span>
-          <span className="rail-symbol" aria-hidden="true">
-            ▤
-          </span>
+          <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2 2.5h12v3H2zM3 6v7.5h10V6M6 8.5h4" />
+          </svg>
         </button>
         <button
           className="retired-open"
@@ -212,9 +212,10 @@ export function AgentLibrary({ state, tiers }: { state: api.HostState; tiers: Ti
           onClick={() => setTab("retired")}
         >
           <span className="rail-label">Retired</span>
-          <span className="rail-symbol" aria-hidden="true">
-            ◷
-          </span>
+          <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="8" cy="8" r="5.75" />
+            <path d="M8 4.5v4l2.5 1.5" />
+          </svg>
         </button>
       </span>
       <div

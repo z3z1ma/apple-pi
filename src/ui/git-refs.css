@@ -57,3 +57,21 @@
   color: var(--fg);
   font: var(--mono-s)/1.3 var(--f-mono);
 }
+
+.git-refs .tree-marker {
+  font-size: var(--mono-l);
+  width: var(--s4);
+  text-align: center;
+  color: var(--git-blue);
+}
+.git-refs [data-marker="◇"] {
+  color: var(--git-purple);
+}
+.git-refs [data-marker="↗"] {
+  color: var(--git-teal);
+}
+.git-refs .tree-list-row[aria-level="2"] .tree-detail,
+.git-branch-actions-target .count {
+  color: var(--git-blue);
+  font-weight: 600;
+}

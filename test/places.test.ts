@@ -139,6 +139,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
 
     // A view's to list sets the recipients; the human can change them before Send.
     await page.goto(`${server.url}view/Mira/notes`);
+    await page.locator(".composer textarea").focus();
     await page.locator(".composer .send", { hasText: "Send to Mira" }).waitFor();
     const both = page.locator(".authored button", { hasText: "Ask both" });
     await both.click();
@@ -161,6 +162,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
 
     // An HTML page names its recipients in the to of applePi.draft.
     await page.goto(`${server.url}view/Mira/ask`);
+    await page.locator(".composer textarea").focus();
     await page.locator(".composer .send", { hasText: "Send to Mira" }).waitFor();
     const ask = page.frameLocator(".authored iframe").locator("#b");
     await ask.click();

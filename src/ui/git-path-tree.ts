@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { WorkspaceChange } from "../core/workspace-changes.ts";
 import type { TreeItem } from "./tree-list.tsx";
 
-const statusLabels: Record<string, string> = {
+export const statusLabels: Record<string, string> = {
   A: "Added",
   M: "Modified",
   D: "Deleted",

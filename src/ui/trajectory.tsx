@@ -2756,7 +2756,7 @@ function RecordHeader({
       <div className="titles">
         <h1 title={name}>{name}</h1>
         {hasFacts && (
-          <span className="head-state" data-failed={status.failed}>
+          <span className="head-state" data-failed={status.failed} data-needs={status.needs}>
             {status.word}
           </span>
         )}

@@ -178,7 +178,7 @@ export function TaskDecisions({ task, state }: { task: number; state: HostState 
     state?.elicitations?.filter((e) => e.task === task && !e.consultationId && !linked.has(e.id)) ?? [];
   return (
     <div className="task-decisions">
-      <h2>Decisions</h2>
+      <h2 className="label">Decisions</h2>
       <TaskDecisionSection
         key={`consultation:${task}`}
         task={task}

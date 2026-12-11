@@ -189,22 +189,21 @@ function GroupActions({
   run: (request: GitMutationRequest, label: string) => void;
 }) {
   const { source } = group;
+  if (matching.length < 2) return null;
   const request = bulkRequest(source, matching, value);
   const action = source === "staged" ? "Unstage" : "Stage";
   return (
-    <div className="git-worktree-group-actions">
-      <button
-        type="button"
-        className="btn small"
-        disabled={blocked || !request}
-        title={!request ? "Bulk action unavailable for an incomplete or oversized list" : undefined}
-        onClick={() =>
-          request && run(request, `${action === "Stage" ? "Staging" : "Unstaging"} ${matching.length} paths…`)
-        }
-      >
-        {action} {filter ? `${matching.length} matching` : `all ${matching.length}`}
-      </button>
-    </div>
+    <button
+      type="button"
+      className="btn small git-worktree-bulk"
+      disabled={blocked || !request}
+      title={!request ? "Bulk action unavailable for an incomplete or oversized list" : undefined}
+      onClick={() =>
+        request && run(request, `${action === "Stage" ? "Staging" : "Unstaging"} ${matching.length} paths…`)
+      }
+    >
+      {action} {filter ? `${matching.length} matching` : `all ${matching.length}`}
+    </button>
   );
 }
 
@@ -227,6 +226,7 @@ function WorktreeGroup({
   blocked: boolean;
   run: (request: GitMutationRequest, label: string) => void;
 }) {
+  const [open, setOpen] = useState(true);
   const { title, source } = group;
   const value = listing(reading);
   const matching = value?.files.filter((item) => item.path.toLowerCase().includes(filter)) ?? [];
@@ -252,28 +252,32 @@ function WorktreeGroup({
       </div>
     );
   return (
-    <details className="git-worktree-group" open>
-      <summary>
-        <span>{title}</span>
-        <GroupCount value={value} matching={matching.length} filter={filter} />
-      </summary>
-      {matching.length > 1 && (
-        <GroupActions group={group} value={value} matching={matching} filter={filter} blocked={blocked} run={run} />
-      )}
-      <GroupMessages reading={reading} matching={matching.length} />
-      {matching.length > 0 && (
-        <TreeList
-          label={`${title} paths`}
-          items={tree.items}
-          selected={selected}
-          onSelect={(path) => {
-            if (matching.some((item) => item.path === path)) selection.onSelect(source, path);
-          }}
-          {...folds}
-        />
-      )}
-      {value?.truncated && <p className="git-worktree-hint">Only the first {value.files.length} paths are listed.</p>}
-    </details>
+    <section className="git-worktree-group">
+      <header className="git-worktree-group-head">
+        <button className="git-worktree-toggle" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span>{title}</span>
+          <GroupCount value={value} matching={matching.length} filter={filter} />
+        </button>
+        {open && (
+          <GroupActions group={group} value={value} matching={matching} filter={filter} blocked={blocked} run={run} />
+        )}
+      </header>
+      <div hidden={!open}>
+        <GroupMessages reading={reading} matching={matching.length} />
+        {matching.length > 0 && (
+          <TreeList
+            label={`${title} paths`}
+            items={tree.items}
+            selected={selected}
+            onSelect={(path) => {
+              if (matching.some((item) => item.path === path)) selection.onSelect(source, path);
+            }}
+            {...folds}
+          />
+        )}
+        {value?.truncated && <p className="git-worktree-hint">Only the first {value.files.length} paths are listed.</p>}
+      </div>
+    </section>
   );
 }
 
@@ -340,14 +344,15 @@ function CommitEditor({
   };
   return (
     <section className="git-worktree-commit" aria-label="Commit staged changes">
-      <header className="git-pane-title">
-        <span>Commit staged changes</span>
+      <header className="git-pane-title label">
+        <span>Commit</span>
         <span className="count">{summary.count}</span>
       </header>
       <div className="git-worktree-editor">
         <label>
-          Commit subject
           <input
+            aria-label="Commit subject"
+            placeholder="Commit subject"
             type="text"
             value={subject}
             maxLength={1024}
@@ -383,6 +388,15 @@ type WorkingTreeProps = WorktreeSelection & {
   onFilter: (text: string) => void;
 };
 
+function workingSummary(readings: GroupReading[]) {
+  // A path can have both staged and unstaged edits; don't count it twice in the pane total.
+  const count = new Set(readings.flatMap((group) => listing(group)?.files.map(({ path }) => path) ?? [])).size;
+  const complete =
+    readings.length === groups.length && readings.every((group) => "value" in group && !group.value.truncated);
+  const clean = complete && count === 0;
+  return { clean, total: complete ? count : count ? `${count}+` : "—" };
+}
+
 export function GitWorkingTree({
   refreshKey,
   onChanged,
@@ -396,7 +410,7 @@ export function GitWorkingTree({
   const [result, setResult] = useState<{ error: boolean; text: string }>();
   const inFlight = useRef(false);
   const block = mutationBlock(readings, reading, busy);
-  const clean = groups.every((_, i) => listing(readings[i])?.files.length === 0);
+  const { clean, total } = workingSummary(readings);
   const run = async (request: GitMutationRequest, label: string, success?: () => void) => {
     if (block || inFlight.current || !active) return;
     inFlight.current = true;
@@ -417,8 +431,9 @@ export function GitWorkingTree({
   };
   return (
     <section className="git-worktree" aria-label="Working tree">
-      <header className="git-pane-title">
+      <header className="git-pane-title label">
         <span>Working tree</span>
+        <span className="count">{total}</span>
       </header>
       <div className="git-search git-worktree-search">
         <input
@@ -430,8 +445,9 @@ export function GitWorkingTree({
         />
       </div>
       <div className="git-worktree-groups">
-        {clean && <p className="git-worktree-clean">Working tree is clean.</p>}
-        {readings.length ? (
+        {clean ? (
+          <p className="git-worktree-clean">Working tree is clean.</p>
+        ) : readings.length ? (
           groups.map((group, i) => (
             <WorktreeGroup
               key={group.source}

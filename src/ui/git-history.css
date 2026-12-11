@@ -24,9 +24,9 @@
   height: 28px;
   padding: 0 var(--s2);
   border-radius: 0;
-  font: var(--sans)/1.4 var(--f-sans);
+  font: var(--sans-s)/1.4 var(--f-sans);
 }
-.git-history-search .btn {
+.git-history-search .btn.small {
   width: 28px;
   height: 28px;
   padding: 0;
@@ -69,13 +69,12 @@
   padding-block: var(--s1);
   background: var(--bg-2);
   color: var(--fg-3);
-  font: var(--mono-s)/1.4 var(--f-mono);
   border-bottom: 1px solid var(--line-2);
 }
 .git-graph-column {
   display: flex;
   align-items: center;
-  padding-left: var(--s1);
+  padding-left: var(--s2);
 }
 .git-graph-column svg {
   width: 16px;
@@ -95,6 +94,9 @@
 .git-graph-row[aria-selected="true"] {
   --git-row-bg: var(--select);
   box-shadow: var(--chosen);
+}
+.git-graph-row[aria-selected="true"] .git-subject {
+  font-weight: 600;
 }
 .git-graph-row[data-match="true"] {
   box-shadow: inset -2px 0 var(--fg-2);
@@ -168,19 +170,31 @@
   color: var(--fg-3);
 }
 .git-ref[data-kind="local"] {
-  color: var(--git-ref-color);
+  color: color-mix(in srgb, var(--git-ref-color) 72%, var(--fg));
+}
+.git-ref[data-kind="remote"] {
+  color: var(--git-teal);
+}
+.git-ref[data-kind="tag"] {
+  color: var(--git-purple);
 }
 .git-ref[data-current="true"] {
-  border: 1px solid var(--line-2);
-  color: var(--git-ref-color, var(--fg));
+  color: var(--git-blue);
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  background: color-mix(in srgb, currentColor 8%, transparent);
   font-weight: 600;
 }
 .git-ref-glyph {
   margin-right: var(--s1);
 }
-.git-history-author,
-.git-history-date,
-.git-history-id {
+.git-ref-glyph svg {
+  width: var(--s3);
+  height: var(--s3);
+  vertical-align: -2px;
+  fill: var(--bg);
+  stroke: currentColor;
+}
+.git-graph-row :is(.git-history-author, .git-history-date, .git-history-id) {
   font: var(--mono-s)/1.4 var(--f-mono);
   color: var(--fg-3);
 }
@@ -198,7 +212,7 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-@container git-history (max-width: 720px) {
+@container git-history (max-width: 630px) {
   .git-history .git-graph-header,
   .git-history .git-graph-row {
     grid-template-columns: var(--git-lanes) minmax(0, 1fr) minmax(65px, 16%) 64px;

@@ -258,7 +258,7 @@ function AuthorForm({
         <button className="btn small primary" disabled={!question.trim() || !from || busy}>
           {busy ? "Starting…" : "Ask"}
         </button>
-        <span className="fact-line">A normal agent fork from this context, asked not to edit.</span>
+        <span className="fact-line">Forked from this context and asked not to edit.</span>
       </div>
       {error && (
         <p className="view-error" role="alert">
@@ -320,7 +320,7 @@ export function GitAuthorPanel({
   return (
     <section className="git-author-panel" aria-label="Ask">
       <header className="git-author-header">
-        <strong>Ask</strong>
+        <strong className="label">Ask</strong>
         <span className="fact-line">Side-Thread fork</span>
         <button type="button" className="btn small" onClick={onClose} aria-label="Close Ask panel">
           ×

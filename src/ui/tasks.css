@@ -16,23 +16,18 @@
   padding: var(--s4) var(--task-inline);
   border-bottom: 1px solid var(--line);
 }
-.task-header-top,
-.task-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s3);
-  min-width: 0;
+.task-bar > :not(.task-crumbs, .task-controls) {
+  grid-column: 1 / -1;
 }
-.task-title-row {
-  flex-wrap: wrap;
-  align-items: flex-start;
-}
-.task-title-row h1 {
-  flex: 1 1 16rem;
+.task-bar h1 {
   overflow-wrap: anywhere;
   line-height: 1.2;
   text-wrap: pretty;
+}
+@container (min-width: 36rem) {
+  .viewhead.task-bar {
+    grid-template-columns: minmax(0, 1fr) fit-content(65%);
+  }
 }
 .task-crumbs {
   display: flex;
@@ -78,18 +73,41 @@
   min-width: 0;
 }
 .task-controls {
-  flex: 0 1 auto;
   justify-content: flex-end;
+}
+.task-controls select {
+  height: var(--s5);
+  font: 500 var(--mono)/1 var(--f-mono);
+}
+@container (width < 36rem) {
+  .task-bar h1 {
+    grid-row: 2;
+  }
+  .task-controls,
+  .task-controls .status-form {
+    justify-content: flex-start;
+  }
 }
 .status-form input {
   flex: 0 1 240px;
   min-width: 0;
 }
 .task-controls > .link {
-  margin-inline: var(--s1);
-  font: 500 var(--mono-s)/1.4 var(--f-mono);
+  min-height: var(--s5);
+  padding-inline: var(--s2);
+  border: 1px solid var(--line-2);
+  font: 500 var(--sans-s)/1.4 var(--f-sans);
+  text-decoration: none;
+  overflow-wrap: anywhere;
   color: var(--fg-2);
   white-space: normal;
+}
+.task-controls > .link:hover {
+  border-color: var(--fg-3);
+  background: var(--bg-3);
+}
+.task-controls > .link:active {
+  background: var(--line);
 }
 .task-facts {
   display: flex;
@@ -159,8 +177,14 @@
   display: grid;
   gap: var(--s5);
 }
-.task-decisions > h2 {
-  font: 600 var(--sans-l)/1.4 var(--f-sans);
+.task-decisions > h2,
+.task-section-head h2 {
+  color: var(--fg);
+  font-weight: 650;
+  line-height: 1.4;
+}
+.task-view .empty {
+  padding: 0;
 }
 .task-decision-status,
 .task-decision-paging {
@@ -200,13 +224,21 @@
   gap: var(--s2);
   min-width: 0;
 }
-.task-section-head h2 {
-  font: 600 var(--sans-l)/1.4 var(--f-sans);
-  color: var(--fg);
-}
 .task-section-head > .ref {
   margin-inline-start: auto;
   min-width: 0;
+  display: block;
+  border-color: transparent;
+  background: none;
+  padding: 0;
+  color: var(--fg-3);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+.task-section-head > .ref:hover {
+  text-decoration-color: currentColor;
+  color: var(--fg);
 }
 .task-description,
 .task-children {
@@ -218,6 +250,7 @@
   min-width: 0;
 }
 .task-brief {
+  max-width: var(--prose);
   min-width: 0;
   overflow-wrap: anywhere;
   font: 400 var(--sans-l)/1.65 var(--f-sans);
@@ -240,9 +273,16 @@
   min-width: 0;
   padding-block: var(--s1);
   font: 500 var(--sans)/1.5 var(--f-sans);
+  text-decoration: none;
   white-space: normal;
   text-align: left;
   overflow-wrap: anywhere;
+}
+.task-children li > button:hover {
+  text-decoration: underline;
+}
+.task-children li + li {
+  border-top: 1px solid var(--line);
 }
 .task-children > .link,
 .task-older {
@@ -269,7 +309,7 @@
   margin-top: var(--s4);
 }
 .task-view .task-message {
-  grid-template-columns: minmax(0, 9ch) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 8ch) minmax(0, 1fr);
   gap: var(--s3);
   border-bottom: 1px solid var(--line);
   padding-block: var(--s4);
@@ -322,19 +362,21 @@
   .task-view > .task-body {
     --task-inline: var(--s3);
   }
-  .task-view > .tabs.instruments {
-    flex-wrap: wrap;
+  .task-view .tabs-builtins {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .task-view > .tabs.instruments .tabs-builtins .btn {
+    padding-inline: var(--s1);
+    font-size: var(--sans-s);
+    gap: var(--s1);
+  }
+  .tabs-extra::before {
+    display: none;
   }
   .task-view .tabs-extra {
     flex-basis: 100%;
     border-top: 1px solid var(--line);
-  }
-  .task-title-row h1 {
-    flex-basis: 100%;
-  }
-  .task-controls,
-  .task-controls .status-form {
-    justify-content: flex-start;
   }
   .task-view .task-message {
     grid-template-columns: minmax(0, 1fr);
@@ -362,9 +404,25 @@
   min-width: 0;
 }
 .task-files .crumbs {
-  gap: var(--s1);
+  gap: var(--s2);
+  padding-bottom: var(--s3);
+  border-bottom: 1px solid var(--line-2);
 }
-.task-files .crumbs .link + .link::before {
+.task-files .crumbs .count {
+  margin-inline-start: auto;
+}
+.task-files .crumbs .link {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.task-files .crumbs [aria-current] {
+  overflow-wrap: anywhere;
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+.task-files .crumbs .link + :is(.link, [aria-current])::before {
   content: "/ ";
   color: var(--fg-3);
 }
@@ -400,8 +458,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.file-row > .name:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .file-row[data-dir] > .name {
-  font-weight: 500;
+  font-weight: 650;
 }
 .file-row > .size,
 .file-row > .when {
@@ -427,7 +489,7 @@
 }
 @container (min-width: 54rem) {
   .task-body:has(> .task-links) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, min(36%, 420px));
+    grid-template-columns: minmax(0, 1fr) minmax(0, min(32%, 420px));
   }
   .task-links {
     position: sticky;
@@ -456,6 +518,8 @@
 }
 .link-side > .group-h {
   margin: 0;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: var(--s2);
 }
 .link-group > .relation {
   font: 500 var(--mono)/1.4 var(--f-mono);
@@ -543,6 +607,12 @@
   flex: 1 1 10rem;
   gap: var(--s1);
 }
+.tabs-extra::before {
+  content: "";
+  height: var(--s4);
+  border-left: 1px solid var(--line-2);
+  margin-inline: var(--s1);
+}
 .tabs-extra[hidden] {
   display: none;
 }
@@ -619,6 +689,7 @@
 .tabs.instruments .btn[aria-current="true"] {
   color: var(--fg);
   background: none;
+  font-weight: 650;
   box-shadow: inset 0 -2px var(--ink);
   border: 0;
 }
@@ -728,8 +799,12 @@
 }
 .task-close-dialog > h2 {
   margin-bottom: var(--s4);
+}
+.task-block-dialog h2,
+.task-close-dialog > h2 {
   font: 600 var(--sans-l)/1.4 var(--f-sans);
 }
+.task-block-dialog .form,
 .task-close-dialog .task-close-form {
   display: grid;
   align-items: stretch;

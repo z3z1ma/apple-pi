@@ -11,13 +11,27 @@
   --diffs-header-font-family: var(--f-sans);
   --diffs-bg-context-override: var(--bg);
   --diffs-fg-number-override: var(--fg-3);
-  --diffs-bg-context-gutter-override: var(--bg);
+  --diffs-bg-context-gutter-override: var(--bg-2);
+  --diffs-gap-style: 1px solid var(--line);
+  --diffs-modified-color-override: var(--ink);
+  --diffs-bg-separator-override: var(--bg-3);
   --diffs-addition-color-override: var(--ok);
   --diffs-deletion-color-override: var(--fail);
 }
 .codebase-editor diffs-container {
   display: block;
-  min-height: 100%;
+  /* Set the theme ground on the shadow host, not just the code rows: short files
+     otherwise expose the syntax theme's canvas below the last line. */
+  --diffs-bg: var(--bg);
+  --diffs-editor-selection-bg: color-mix(in srgb, var(--ink) 18%, transparent);
+  --diffs-editor-line-highlight-border: var(--line);
+  --diffs-bg-caret-override: var(--ink);
+}
+/* A short document still needs a full viewport for Pierre's selection widget.
+   Let the virtualizer own its own heights on large files. */
+.codebase-editor:not([data-virtualized], .codebase-editor-diff) {
+  container-type: size;
+  --codebase-viewport: 100cqh;
 }
 .codebase-editor-tools {
   display: flex;
@@ -30,18 +44,10 @@
   font-size: var(--sans-s);
   color: var(--fg-3);
 }
-.codebase-editor-tools button {
-  color: var(--fg);
-  border: 1px solid var(--line-2);
-  background: var(--bg);
-  padding: var(--s1) var(--s2);
-}
-.codebase-editor-tools button:hover {
-  background: var(--bg-3);
-}
 .codebase-editor-empty {
   color: var(--fg-3);
-  margin: var(--s3);
+  margin: var(--s5) var(--s3);
+  font: var(--mono)/1.5 var(--f-mono);
 }
 
 .codebase-editor[data-can-attach="false"] {

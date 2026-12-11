@@ -562,10 +562,11 @@ function useAgentKeys(
         foldAgent(event, current, below(current.name).length > 0, isOpen, setOpen);
       }
     }
+    const registerFilter = place.view === "tasks" || (place.view === "observations" && place.id === undefined);
     function plainKey(event: KeyboardEvent) {
       switch (event.key) {
         case "f":
-          if (place.view !== "tasks") {
+          if (!registerFilter) {
             event.preventDefault();
             askFilter();
           }

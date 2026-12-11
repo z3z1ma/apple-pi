@@ -19,6 +19,7 @@ import { TreeList } from "./tree-list.tsx";
 import { ViewContext } from "./views/host.tsx";
 import {
   ChangeReview,
+  ChangeStatus,
   PatchReading,
   ResolvedRevisions,
   RevisionControls,
@@ -194,7 +195,7 @@ function ChangedFiles({ changes }: { changes: Changes }) {
   const matching = matchingFiles(value, changes.filter);
   return (
     <section className="git-files" aria-label="Files in comparison">
-      <header className="git-pane-title">
+      <header className="git-pane-title label">
         <span>Changed files</span>
         <span className="count">{changeCount(value, matching.length, changes.filter)}</span>
       </header>
@@ -250,6 +251,7 @@ function DiffPane({
   const matching = matchingFiles(value, filter);
   const index = matching.findIndex((item) => item.path === changes.file);
   const path = changes.file ?? "";
+  const status = value?.files.find((item) => item.path === path)?.status;
   const slash = path.lastIndexOf("/");
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -279,6 +281,7 @@ function DiffPane({
                 {path.slice(0, slash + 1)}
               </span>
             )}
+            <ChangeStatus status={status} />
             <span title={changeSourceLabel[changes.source]}>{changeSourceLabel[changes.source].split(" · ")[0]}</span>
           </div>
         </div>
@@ -336,7 +339,7 @@ function GitDetails({ selection, changes }: { selection: Selection; changes: Cha
         <div className="git-detail-summary">
           {selected === null ? (
             <>
-              <header className="git-pane-title">Compare revisions</header>
+              <header className="git-pane-title label">Compare revisions</header>
               <RevisionControls compare={changes.compare} />
               {value?.revisions && <ResolvedRevisions pair={value.revisions} />}
             </>
@@ -448,6 +451,15 @@ function HistoryPane({ history, selection }: { history: ReturnType<typeof useHis
   const { selected, select, all, scope } = selection;
   return (
     <div className="git-history-pane">
+      <header className="git-pane-title label">
+        <span>History</span>
+        {data && (
+          <span className="count">
+            {data.commits.length}
+            {data.truncated && "+"}
+          </span>
+        )}
+      </header>
       {data && (
         <GitHistory
           commits={data.commits}
@@ -497,20 +509,17 @@ function RepoBar({
           <h1 className="git-ellipsis" title={root}>
             {root.split("/").at(-1) || "Git changes"}
           </h1>
-          <span className="fact-line git-ellipsis" title={root}>
-            {root || "Workspace repository"}
-          </span>
+          {data && (
+            <span className="git-branch-label" title={[branchName(data), data.head].filter(Boolean).join(" · ")}>
+              <span className="git-ellipsis">{branchName(data)}</span>
+              {data.currentBranch && data.head && <span className="count">{short(data.head)}</span>}
+            </span>
+          )}
         </div>
       </div>
-      {data && (
-        <span className="git-branch-label" title={[branchName(data), data.head].filter(Boolean).join(" · ")}>
-          <span aria-hidden="true">⑂ </span>
-          {branchName(data)}
-        </span>
-      )}
       <div className="git-repo-actions" role="group" aria-label="Repository actions">
         <button
-          className="btn"
+          className="btn small"
           aria-pressed={selected === GIT_WORKING_COPY_ID}
           onClick={() => {
             showDetails();
@@ -520,7 +529,7 @@ function RepoBar({
           Working tree
         </button>
         <button
-          className="btn"
+          className="btn small"
           aria-pressed={selected === null}
           onClick={() => {
             showDetails();
@@ -529,8 +538,11 @@ function RepoBar({
         >
           Compare…
         </button>
-        <button className="btn" onClick={refresh} aria-label="Refresh changes">
-          ↻ Refresh
+        <button className="btn small" onClick={refresh} aria-label="Refresh changes" disabled={history.busy}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="M14 2v5h-5M14 7a6 6 0 1 0-.5 3" />
+          </svg>
+          Refresh
         </button>
       </div>
     </header>
@@ -541,10 +553,8 @@ function RepoFooter({ history }: { history: ReturnType<typeof useHistory> }) {
   const { data, busy } = history;
   return (
     <footer className="git-repo-footer fact-line">
-      <span>
-        {data
-          ? `${data.commits.length}${data.truncated ? "+" : ""} ${data.commits.length === 1 ? "commit" : "commits"} · ${data.refs.length}${data.refsTruncated ? "+" : ""} ${data.refs.length === 1 ? "ref" : "refs"}`
-          : "Workspace Git"}
+      <span className="git-ellipsis" title={data?.root}>
+        {data?.root ?? "Workspace Git"}
       </span>
       <span>
         {busy && data ? (
@@ -659,7 +669,7 @@ export function GitWorkspace() {
                 }
               />
             ) : (
-              <div className="git-empty">References</div>
+              <header className="git-pane-title label">References</header>
             )}
             <div className="git-center-pane">
               <div className="git-center-history" hidden={!!diff}>

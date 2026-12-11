@@ -34,6 +34,11 @@ export const KEYS = {
     filter: { keys: [["f"]], does: "filter agents" },
     pin: { keys: [["p"]], does: "pin or unpin the view in focus" },
   },
+  observations: {
+    title: "Observations",
+    filter: { keys: [["f"]], does: "filter loaded observations" },
+    open: { keys: [["Enter"]], does: "open the first filter result" },
+  },
   tasks: {
     title: "Tasks",
     move: {

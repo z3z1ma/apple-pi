@@ -14,6 +14,8 @@ import {
   ObservationsGlyph,
   CodebaseGlyph,
   GitGlyph,
+  SideGlyph,
+  ReopenGlyph,
   Mark,
   viewTitle,
 } from "./marks.tsx";
@@ -679,6 +681,8 @@ const placeGlyphs = new Map([
   ["observations", ObservationsGlyph],
   ["codebase", CodebaseGlyph],
   ["git-changes", GitGlyph],
+  ["side-views", SideGlyph],
+  ["side-reopen", ReopenGlyph],
 ]);
 function LineContent({ line, state, mode }: { line: Line; state: HostState | undefined; mode: Mode }) {
   const Icon = placeGlyphs.get(line.id);

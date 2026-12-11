@@ -346,6 +346,8 @@ test("a long history of tasks: the rail keeps its height, the Tasks page lists w
     await tasks.locator(".need-dot").waitFor();
     await page.locator("nav .need", { hasText: "Bea" }).waitFor();
     const railHeight = () => page.locator(".rail-scroll").evaluate((e) => e.scrollHeight);
+    // The roster grows in batches as its marker enters the viewport. Measure the same agents both times.
+    await row(page, "Fay").waitFor();
     const small = await railHeight();
 
     await m.grow();
@@ -379,7 +381,11 @@ test("a long history of tasks: the rail keeps its height, the Tasks page lists w
       /2 \* var\(--s4\)/,
       "task 3 is two levels under task 1",
     );
-    await page.locator('.task-line[data-id="1"] .view-link', { hasText: "Design Review" }).waitFor();
+    const views = page.locator('.task-line[data-id="1"] .task-views');
+    await views.getByRole("button", { name: "Bundle Sizes" }).waitFor();
+    await views.getByRole("button", { name: "3 more task views" }).click();
+    await views.getByRole("button", { name: "Design Review" }).waitFor();
+    await page.keyboard.press("Escape");
     await page.locator('.task-line[data-id="2"] .need-dot').waitFor();
     assert.ok(
       !/\.(json|html)\b/.test(await page.locator(".tasks-page").innerText()),
