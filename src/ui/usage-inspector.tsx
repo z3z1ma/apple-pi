@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { type UsageGroup, type UsageHistory, type UsageMeasure, type UsagePeriod } from "../core/usage-history.ts";
-import { usageHistory } from "./api.ts";
+import { type HostState, usageHistory } from "./api.ts";
 import { dollars } from "./facts.ts";
+import { UsageVisuals, type UsageMetric } from "./usage-visuals.tsx";
 import "./usage-inspector.css";
 
 const integer = new Intl.NumberFormat();
@@ -40,43 +41,49 @@ function Measures({ row }: { row: UsageMeasure }) {
   );
 }
 
-function Coordination({ data }: { data: UsageHistory["coordination"] }) {
+function RunMetric({ label, count, total }: { label: string; count: number; total: number }) {
   return (
-    <section className="usage-coordination" aria-label="Coordination counts">
-      <h3>Coordination counts</h3>
-      <dl>
-        <div>
+    <div className="usage-run-metric">
+      <dt>{label}</dt>
+      <dd>
+        {show(count)}
+        <span className="usage-run-track" aria-hidden="true">
+          <span style={{ width: `${total ? (count / total) * 100 : 0}%` }} />
+        </span>
+      </dd>
+    </div>
+  );
+}
+
+function Coordination({ data }: { data: UsageHistory["coordination"] }) {
+  const metrics = [
+    ["Open", data.open],
+    ["Aborted", data.aborted],
+    ["Peer wakes", data.peer],
+    ["Watcher wakes", data.watcher],
+    ["No-tool runs", data.noTool],
+    ["Peer or watcher no-tool", data.peerOrWatcherNoTool],
+  ] as const;
+  return (
+    <section className="usage-coordination" aria-labelledby="usage-coordination-title">
+      <div className="usage-section-heading">
+        <h3 id="usage-coordination-title">Coordination counts</h3>
+        <span className="usage-muted">Workspace-wide · by run start</span>
+      </div>
+      <div className="usage-coordination-grid">
+        <dl className="usage-run-total">
           <dt>Recorded runs</dt>
           <dd>{show(data.runs)}</dd>
-        </div>
-        <div>
-          <dt>Open</dt>
-          <dd>{show(data.open)}</dd>
-        </div>
-        <div>
-          <dt>Aborted</dt>
-          <dd>{show(data.aborted)}</dd>
-        </div>
-        <div>
-          <dt>Peer wakes</dt>
-          <dd>{show(data.peer)}</dd>
-        </div>
-        <div>
-          <dt>Watcher wakes</dt>
-          <dd>{show(data.watcher)}</dd>
-        </div>
-        <div>
-          <dt>No-tool runs</dt>
-          <dd>{show(data.noTool)}</dd>
-        </div>
-        <div>
-          <dt>Peer or watcher no-tool</dt>
-          <dd>{show(data.peerOrWatcherNoTool)}</dd>
-        </div>
-      </dl>
+        </dl>
+        <dl className="usage-run-metrics">
+          {metrics.map(([label, count]) => (
+            <RunMetric key={label} label={label} count={count} total={data.runs} />
+          ))}
+        </dl>
+      </div>
       <p>
-        Workspace-wide, by recorded run start time in this period; wake causes can overlap. No-tool runs are non-aborted
-        finished runs with no recorded assistant tool call, not a measure of usefulness.
+        Each bar is a share of recorded runs; wake causes can overlap. No-tool runs are non-aborted finished runs with
+        no recorded assistant tool call, not a measure of usefulness.
       </p>
       {data.limited && (
         <p>Partial run history: only the {show(data.limit)} most recent recorded runs in this period are included.</p>
@@ -91,21 +98,15 @@ function Coordination({ data }: { data: UsageHistory["coordination"] }) {
   );
 }
 
-function History({ data }: { data: UsageHistory }) {
+function Breakdown({ data }: { data: UsageHistory }) {
   return (
-    <>
-      <p className="usage-as-of">
-        {data.since ? `${data.since.slice(0, 19).replace("T", " ")} – ` : "Through "}
-        {data.asOf.slice(0, 19).replace("T", " ")} UTC
-      </p>
-      {(data.responseLimited || data.dispatchLimited) && (
-        <p role="status" className="usage-limit">
-          Partial history: showing up to {show(data.sampleLimit)} most recent {data.responseLimited ? "responses" : ""}
-          {data.responseLimited && data.dispatchLimited ? " and " : ""}
-          {data.dispatchLimited ? "dispatches" : ""}. Older records are excluded. Choose a shorter period to narrow the
-          sample.
-        </p>
-      )}
+    <section className="usage-breakdown" aria-labelledby="usage-breakdown-title">
+      <div className="usage-section-heading">
+        <h3 id="usage-breakdown-title">Detailed breakdown</h3>
+        <span className="usage-muted">
+          {show(data.rows.length)} {data.rows.length === 1 ? "group" : "groups"} · scroll for all measures
+        </span>
+      </div>
       <div className="usage-table-wrap" tabIndex={0} aria-label="Scrollable usage history">
         <table className="usage-table">
           <thead>
@@ -143,8 +144,40 @@ function History({ data }: { data: UsageHistory }) {
       {data.omittedGroups > 0 && (
         <p>{show(data.omittedGroups)} more groups are omitted from the table but included in the sample total.</p>
       )}
+    </section>
+  );
+}
+
+function History({
+  data,
+  state,
+  metric,
+  setMetric,
+}: {
+  data: UsageHistory;
+  state: HostState;
+  metric: UsageMetric;
+  setMetric: (metric: UsageMetric) => void;
+}) {
+  return (
+    <>
+      <p className="usage-as-of">
+        {data.since ? `${data.since.slice(0, 19).replace("T", " ")} – ` : "Through "}
+        {data.asOf.slice(0, 19).replace("T", " ")} UTC
+      </p>
+      {(data.responseLimited || data.dispatchLimited) && (
+        <p role="status" className="usage-limit">
+          Partial history: showing up to {show(data.sampleLimit)} most recent {data.responseLimited ? "responses" : ""}
+          {data.responseLimited && data.dispatchLimited ? " and " : ""}
+          {data.dispatchLimited ? "dispatches" : ""}. Older records are excluded. Choose a shorter period to narrow the
+          sample.
+        </p>
+      )}
+      <UsageVisuals data={data} state={state} metric={metric} setMetric={setMetric} />
+      <Breakdown data={data} />
       <Coordination data={data.coordination} />
-      <div className="usage-notes">
+      <details className="usage-notes">
+        <summary>How usage is counted</summary>
         <p>
           Recorded entries only, including retired agents; inherited transcript entries are not counted again. The
           header spend meter is a live reading for non-retired agents and need not match this historical sample.
@@ -164,16 +197,17 @@ function History({ data }: { data: UsageHistory }) {
           means no ownership record; “No task” means a recorded run not owned by a task. Labels are current names and
           titles.
         </p>
-      </div>
+      </details>
     </>
   );
 }
 
-export function UsageInspector({ spend, lost }: { spend: number; lost: boolean }) {
+export function UsageInspector({ spend, lost, state }: { spend: number; lost: boolean; state: HostState }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [period, setPeriod] = useState<UsagePeriod>("7d");
   const [group, setGroup] = useState<UsageGroup>("agent");
+  const [metric, setMetric] = useState<UsageMetric>("cost");
   const [revision, setRevision] = useState(0);
   const [data, setData] = useState<UsageHistory | null>(null);
   const [error, setError] = useState("");
@@ -210,45 +244,66 @@ export function UsageInspector({ spend, lost }: { spend: number; lost: boolean }
         <span className="v">{dollars(spend)}</span>
       </button>
       <dialog ref={dialog} className="usage-inspector" aria-labelledby="usage-title" onClose={() => setOpen(false)}>
-        <div className="usage-heading">
-          <h2 id="usage-title">Usage history</h2>
-          <button className="btn" onClick={() => dialog.current?.close()}>
-            Close
-          </button>
+        <header className="usage-header">
+          <div className="usage-heading">
+            <div>
+              <span className="label">Workspace analytics</span>
+              <h2 id="usage-title">Usage history</h2>
+            </div>
+            <button className="btn" onClick={() => dialog.current?.close()}>
+              Close{" "}
+              <span aria-hidden="true" className="kbd">
+                Esc
+              </span>
+            </button>
+          </div>
+          <div className="usage-controls">
+            <label>
+              Period
+              <select disabled={lost} value={period} onChange={(e) => setPeriod(e.target.value as UsagePeriod)}>
+                {Object.entries(periods).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Group by
+              <select disabled={lost} value={group} onChange={(e) => setGroup(e.target.value as UsageGroup)}>
+                {Object.entries(groupNames).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="btn usage-refresh" disabled={lost} onClick={() => setRevision((n) => n + 1)}>
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" aria-hidden="true">
+                <path d="M13.5 7a5.5 5.5 0 1 0-.9 4.3M13.5 2.5V7H9" strokeLinejoin="round" />
+              </svg>
+              Refresh
+            </button>
+          </div>
+        </header>
+        <div className="usage-body">
+          {lost && (
+            <p role="status" className="usage-limit">
+              Host disconnected. Last loaded history may be stale.
+            </p>
+          )}
+          {data ? (
+            <History data={data} state={state} metric={metric} setMetric={setMetric} />
+          ) : error ? (
+            <p className="usage-state" role="alert">
+              {error}
+            </p>
+          ) : (
+            <p className="usage-state" role="status">
+              {lost ? "No history loaded." : "Loading usage…"}
+            </p>
+          )}
         </div>
-        <div className="usage-controls">
-          <label>
-            Period
-            <select disabled={lost} value={period} onChange={(e) => setPeriod(e.target.value as UsagePeriod)}>
-              {Object.entries(periods).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Group by
-            <select disabled={lost} value={group} onChange={(e) => setGroup(e.target.value as UsageGroup)}>
-              {Object.entries(groupNames).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button className="btn" disabled={lost} onClick={() => setRevision((n) => n + 1)}>
-            Refresh
-          </button>
-        </div>
-        {lost && <p role="status">Host disconnected. Last loaded history may be stale.</p>}
-        {data ? (
-          <History data={data} />
-        ) : error ? (
-          <p role="alert">{error}</p>
-        ) : (
-          <p role="status">{lost ? "No history loaded." : "Loading usage…"}</p>
-        )}
       </dialog>
     </>
   );

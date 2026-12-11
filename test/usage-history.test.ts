@@ -9,6 +9,22 @@ import { humanToken, say, scriptedProvider, send, serve, settled, startHost, tem
 
 const stack = { base_seq: -1, messages: [], origin: "start" as const, note: null };
 
+function response(cost: number | null, tool = false) {
+  const message = fauxAssistantMessage(tool ? [fauxToolCall("yield", {})] : "ok");
+  if (cost === null) delete (message as Partial<typeof message>).usage;
+  else {
+    message.usage = {
+      input: 10,
+      output: 20,
+      cacheRead: 30,
+      cacheWrite: 40,
+      totalTokens: 100,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: cost },
+    };
+  }
+  return message;
+}
+
 test("historical usage counts original responses and dispatches, separately from current model and task focus", () => {
   const root = tempDir("usage-history-");
   const store = openStore(join(root, "workspace.db"));
@@ -18,18 +34,7 @@ test("historical usage counts original responses and dispatches, separately from
     const other = store.addTask({ title: "new focus", dir: null, parent_id: task, created_by: null }, root).id;
     store.addTrajectory({ id: "one", name: "One", started_by: null, cwd: root }, stack, undefined, task);
     const append = (id: string, seq: number, cost: number | null, at = new Date().toISOString(), tool = false) => {
-      const message = fauxAssistantMessage(tool ? [fauxToolCall("yield", {})] : "ok");
-      if (cost === null) delete (message as Partial<typeof message>).usage;
-      else {
-        message.usage = {
-          input: 10,
-          output: 20,
-          cacheRead: 30,
-          cacheWrite: 40,
-          totalTokens: 100,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: cost },
-        };
-      }
+      const message = response(cost, tool);
       store.addEntry(id, seq, { type: "message", id: `${id}-${seq}`, parentId: null, timestamp: at, message });
     };
     // A response prior to run ownership remains unknown rather than being charged to a later task.
@@ -124,11 +129,112 @@ test("historical usage counts original responses and dispatches, separately from
   }
 });
 
+// Tests seed historical dispatch timestamps without changing the production clock.
+function inferenceInsert(db: DatabaseSync) {
+  return db.prepare(`INSERT INTO inferences (
+    trajectory_id, host_id, model, effort, stack_version_id, through_seq, readings,
+    request_sha256, context_tokens, error, created_at
+  ) VALUES ('one', 'host', 'faux/faux-1', 'none', ?, -1, '', 'test', ?, ?, ?)`);
+}
+
+test("daily usage is sparse, chronological UTC accounting independent of group and period cutoffs", () => {
+  const root = tempDir("usage-daily-");
+  const path = join(root, "workspace.db");
+  const store = openStore(path);
+  try {
+    store.claimHost({ id: "host", hostname: "local", pid: 1, state_dir: root }, () => false);
+    store.addTrajectory({ id: "one", name: "One", started_by: null, cwd: root }, stack);
+    const events = [
+      ["2019-12-30T23:59:00.000Z", 3],
+      ["2020-01-02T23:59:59.999Z", 20],
+      ["2020-01-03T00:00:00.000Z", 2],
+      ["2020-01-04T00:00:00.000Z", null],
+      ["2020-01-04T00:00:00.001Z", 999],
+    ] as const;
+    for (const [seq, [timestamp, cost]] of events.entries()) {
+      const message = response(cost);
+      store.addEntry("one", seq, { type: "message", id: `entry-${seq}`, parentId: null, timestamp, message });
+    }
+    const db = new DatabaseSync(path);
+    try {
+      const insert = inferenceInsert(db);
+      const stackId = store.latestStackVersion("one").id;
+      insert.run(stackId, 20, null, "2020-01-01T12:00:00.000Z");
+      insert.run(stackId, 100, null, "2020-01-03T10:00:00.000Z");
+      insert.run(stackId, 500, "provider refused", "2020-01-03T23:59:59.999Z");
+      insert.run(stackId, 10000, null, "2020-01-04T00:00:00.001Z");
+    } finally {
+      db.close();
+    }
+    const asOf = new Date("2020-01-04T00:00:00.000Z");
+    const all = store.usageHistory("all", "agent", asOf);
+    assert.deepEqual(
+      all.daily.map((row) => row.key),
+      ["2019-12-30", "2020-01-01", "2020-01-02", "2020-01-03", "2020-01-04"],
+    );
+    assert.ok(all.daily.every((row) => row.key === row.label));
+    assert.deepEqual(
+      all.daily.map((row) => [row.responses, row.dispatches, row.cost]),
+      [
+        [1, 0, 3],
+        [0, 1, 0],
+        [1, 0, 20],
+        [1, 2, 2],
+        [1, 0, 0],
+      ],
+    );
+    for (const group of ["task", "model", "day"] as const) {
+      const history = store.usageHistory("all", group, asOf);
+      assert.deepEqual(history.daily, all.daily);
+      if (group === "day") assert.deepEqual(history.rows, [...all.daily].reverse());
+    }
+    const recent = store.usageHistory("24h", "model", asOf);
+    assert.deepEqual(recent.daily, [
+      {
+        key: "2020-01-03",
+        label: "2020-01-03",
+        responses: 1,
+        cost: 2,
+        unknownCost: 0,
+        input: 10,
+        output: 20,
+        cacheRead: 30,
+        cacheWrite: 40,
+        unknownTokens: 0,
+        dispatches: 2,
+        errors: 1,
+        contextSum: 600,
+        contextMax: 500,
+      },
+      {
+        key: "2020-01-04",
+        label: "2020-01-04",
+        responses: 1,
+        cost: 0,
+        unknownCost: 1,
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        unknownTokens: 1,
+        dispatches: 0,
+        errors: 0,
+        contextSum: 0,
+        contextMax: null,
+      },
+    ]);
+    assert.deepEqual(store.usageHistory("24h", "day", new Date("1999-01-01")).daily, []);
+  } finally {
+    store.close();
+  }
+});
+
 test("usage history slices the latest events and identifies truncated samples", () => {
   const root = tempDir("usage-bounds-");
   const path = join(root, "workspace.db");
   const store = openStore(path);
   try {
+    store.claimHost({ id: "host", hostname: "local", pid: 1, state_dir: root }, () => false);
     store.addTrajectory({ id: "one", name: "One", started_by: null, cwd: root }, stack);
     const stackId = store.latestStackVersion("one").id;
     // Seed a large history directly, without measuring the time to write its unrelated search index.
@@ -140,12 +246,16 @@ test("usage history slices the latest events and identifies truncated samples", 
       );
       const addTime = db.prepare(`INSERT INTO entry_times VALUES ('one', ?, ?, 'assistant')`);
       const addUsage = db.prepare(`INSERT INTO entry_usage VALUES ('one', ?, 1, 2, 3, 4, ?)`);
+      const addInference = inferenceInsert(db);
       const count = 10002;
       for (let i = 0; i < count; i++) {
         const at = new Date(Date.UTC(2020, 0, 1, 0, 0, i * 900)).toISOString();
         addEntry.run(i, `entry-${i}`, JSON.stringify({ message: { provider: "faux", model: "faux-1" } }), stackId);
         addTime.run(i, at);
         addUsage.run(i, i < 2 ? 100 : 1);
+        // Independently sampled dispatch history, on different days.
+        const dispatchedAt = new Date(Date.UTC(2019, 0, 1, 0, 0, i * 900)).toISOString();
+        addInference.run(stackId, i < 2 ? 9999 : 10, i < 2 ? "excluded error" : null, dispatchedAt);
       }
       db.exec("COMMIT");
     } finally {
@@ -153,12 +263,39 @@ test("usage history slices the latest events and identifies truncated samples", 
     }
     const history = store.usageHistory("all", "agent");
     assert.equal(history.responseLimited, true);
-    assert.equal(history.dispatchLimited, false);
+    assert.equal(history.dispatchLimited, true);
     assert.equal(history.total.responses, history.sampleLimit);
-    assert.equal(history.total.cost, 10000, "two oldest events excluded");
+    assert.equal(history.total.cost, 10000, "two oldest responses excluded");
+    assert.equal(history.total.dispatches, history.sampleLimit);
+    assert.equal(history.total.contextMax, 10, "two oldest dispatches excluded");
+    assert.equal(history.total.errors, 0);
+    assert.equal(
+      history.daily.reduce((n, row) => n + row.responses, 0),
+      history.total.responses,
+    );
+    assert.equal(
+      history.daily.reduce((n, row) => n + row.cost, 0),
+      history.total.cost,
+    );
+    assert.equal(
+      history.daily.reduce((n, row) => n + row.dispatches, 0),
+      history.total.dispatches,
+    );
+    assert.equal(
+      history.daily.reduce((n, row) => n + row.contextSum, 0),
+      history.total.contextSum,
+    );
+    assert.equal(Math.max(...history.daily.map((row) => row.contextMax ?? 0)), history.total.contextMax);
+    assert.equal(
+      history.daily.reduce((n, row) => n + row.errors, 0),
+      0,
+    );
     const days = store.usageHistory("all", "day");
     assert.equal(days.rows.length, 100);
     assert.ok(days.omittedGroups > 0);
+    assert.equal(days.daily.length, days.omittedGroups + days.rows.length);
+    assert.deepEqual(days.daily, history.daily);
+    assert.deepEqual(days.rows, history.daily.slice(-100).reverse());
     assert.equal(days.total.responses, history.total.responses, "omitted groups remain in totals");
   } finally {
     store.close();
@@ -185,4 +322,12 @@ test("usage history endpoint is authenticated, fixed and read-only", async () =>
   const history = (await response.json()) as UsageHistory;
   assert.ok(history.rows.some((row) => row.label === "Mira" && row.responses === 1 && row.dispatches === 1));
   assert.equal(history.total.unknownCost, 0, "recorded zero cost is known");
+  assert.equal(
+    history.daily.reduce((n, row) => n + row.responses, 0),
+    1,
+  );
+  assert.equal(
+    history.daily.reduce((n, row) => n + row.dispatches, 0),
+    1,
+  );
 });

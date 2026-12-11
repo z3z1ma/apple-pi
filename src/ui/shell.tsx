@@ -447,7 +447,7 @@ export function HostBar({
           </button>
           <span className="group meters">
             <BashMeter bash={state.bash} lost={lost} />
-            <UsageInspector spend={spend} lost={lost} />
+            <UsageInspector spend={spend} lost={lost} state={state} />
           </span>
           <span className="group acts">
             <CheckpointDialog lost={lost} stateDir={state.host.state_dir} />

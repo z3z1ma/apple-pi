@@ -61,6 +61,18 @@ function identity(group: UsageGroup, event: EventIdentity) {
   }
 }
 
+type UsageBucket = UsageHistory["rows"][number];
+
+function bucket(buckets: Map<string, UsageBucket>, group: UsageGroup, row: EventIdentity) {
+  const id = identity(group, row);
+  let found = buckets.get(id.key);
+  if (!found) {
+    found = { ...id, ...empty() };
+    buckets.set(id.key, found);
+  }
+  return found;
+}
+
 function addResponse(measure: UsageMeasure, row: ResponseRow) {
   measure.responses++;
   measure.cost += row.cost ?? 0;
@@ -145,23 +157,18 @@ export function usageHistory(db: DatabaseSync, period: UsagePeriod, group: Usage
     ORDER BY p.created_at DESC, p.id DESC`)
     .all(since ?? "", asOf, sampleLimit + 1) as unknown as DispatchRow[];
   const total = empty();
-  const buckets = new Map<string, UsageHistory["rows"][number]>();
-  function bucket(row: EventIdentity) {
-    const id = identity(group, row);
-    let found = buckets.get(id.key);
-    if (!found) {
-      found = { ...id, ...empty() };
-      buckets.set(id.key, found);
-    }
-    return found;
-  }
+  const buckets = new Map<string, UsageBucket>();
+  // No extra time query or day-group cap: the trend accounts for exactly the same samples as total.
+  const daily = new Map<string, UsageBucket>();
   for (const row of responses.slice(0, sampleLimit)) {
     addResponse(total, row);
-    addResponse(bucket(row), row);
+    addResponse(bucket(buckets, group, row), row);
+    addResponse(bucket(daily, "day", row), row);
   }
   for (const row of dispatches.slice(0, sampleLimit)) {
     addDispatch(total, row);
-    addDispatch(bucket(row), row);
+    addDispatch(bucket(buckets, group, row), row);
+    addDispatch(bucket(daily, "day", row), row);
   }
   const rows = [...buckets.values()].sort((a, b) =>
     group === "day"
@@ -176,6 +183,7 @@ export function usageHistory(db: DatabaseSync, period: UsagePeriod, group: Usage
     responseLimited: responses.length > sampleLimit,
     dispatchLimited: dispatches.length > sampleLimit,
     total,
+    daily: [...daily.values()].sort((a, b) => a.key.localeCompare(b.key)),
     coordination: coordinationHistory(db, since, asOf),
     omittedGroups: Math.max(0, rows.length - groupLimit),
     rows: rows.slice(0, groupLimit),

@@ -40,6 +40,9 @@ export type UsageHistory = {
   responseLimited: boolean;
   dispatchLimited: boolean;
   total: UsageMeasure;
+  // Sparse UTC days (YYYY-MM-DD), oldest first; every day with a sampled response or dispatch in total.
+  // At most two times sampleLimit entries, independent of omittedGroups.
+  daily: Array<UsageMeasure & { key: string; label: string }>;
   coordination: CoordinationHistory;
   omittedGroups: number;
   rows: Array<UsageMeasure & { key: string; label: string }>;
