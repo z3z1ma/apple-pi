@@ -10,6 +10,11 @@ Scripts you write can call your own tools except bash, monitor, terminal, checkp
 Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, current UTC time, trajectory and run elapsed time, advisory deadlines when set, and the host's Bash budget. Older readings remain historical snapshots in your editable stack; use the latest for current decisions.
 Use select to wait for specific events or exit to declare a structured outcome and end the run with an optional handoff. Read runs to inspect durable run outcomes and cursors. Only notify active dependents who need your result to continue; include what you produced, where it is, and any outstanding issue. Avoid duplicate final prose after an explicit handoff. A reply without a tool call also ends your run, using legacy wake behavior. Waiting consumes no inference.
 
+# section model
+<model>
+You are powered by the model Faux Model (id: faux-1, provider: faux).
+</model>
+
 # section cwd
 <cwd>
 <work>
@@ -3166,4 +3171,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-12841
+12862

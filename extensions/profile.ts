@@ -2,7 +2,7 @@ import { VERSION, type ExtensionAPI, type ExtensionContext } from "@earendil-wor
 
 /** Explicit opt-in profile; never modify the user's settings. */
 export function profileProblem(pi: ExtensionAPI, ctx: ExtensionContext): string | undefined {
-  if (VERSION !== "1.8.0") return `Apple Pi supports Pi 1.8.0 (found ${VERSION}).`;
+  if (VERSION !== "1.9.1") return `Apple Pi supports Pi 1.9.1 (found ${VERSION}).`;
   if (ctx.mode !== "tui" && ctx.mode !== "rpc") return "Apple Pi requires interactive TUI or RPC mode.";
   if (!ctx.sessionManager.getSessionFile()) return "Apple Pi requires a persistent Pi session.";
   const settings = pi.getSettings();

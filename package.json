@@ -55,8 +55,8 @@
     "test:docs": "npm run build && node --test --test-timeout=90000 test/docs-examples.test.ts"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "^1.8.0",
-    "@earendil-works/pi-coding-agent": "^1.8.0",
+    "@earendil-works/pi-ai": "1.9.1",
+    "@earendil-works/pi-coding-agent": "1.9.1",
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@json-render/core": "^0.23.2",

@@ -50,6 +50,35 @@
   position-area: bottom span-left;
   margin: 0 var(--s5) 0 0;
 }
+/* Secondary record controls sit alongside text rather than reading as fields. */
+.record-toolbar .chat-mode select,
+.record-toolbar .record-find-toggle,
+.record-head .idle-wake-control {
+  border: 0;
+  background-color: transparent;
+}
+.record-toolbar .chat-mode select,
+.record-head .idle-wake-control {
+  padding-right: 24px;
+  background-position:
+    right 11px center,
+    right 6px center;
+}
+.record-toolbar .chat-mode select:hover,
+.record-toolbar .record-find-toggle:hover,
+.record-head .idle-wake-control:hover {
+  background-color: var(--bg-3);
+}
+.record-toolbar .chat-mode select:active,
+.record-toolbar .record-find-toggle:active,
+.record-head .idle-wake-control:active {
+  background-color: var(--line);
+}
+.record-toolbar .chat-mode select:focus-visible,
+.record-toolbar .record-find-toggle:focus-visible,
+.record-head .idle-wake-control:focus-visible {
+  outline-offset: -2px;
+}
 .record-head .model-fact {
   font: inherit;
   color: var(--fg);

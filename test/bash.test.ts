@@ -300,8 +300,17 @@ test("start and fork name a model and effort; the human changes them for the nex
   await host.setModel("Mira", { model: "faux/thinker" });
   await send(host, "Mira", "Default.");
   await settled(host);
+  // Pi 1.9.1 inserts a system patch naming the new model before the triggering prompt.
+  const modelPatch = requests.Mira![2]!.at(-2);
+  assert.ok(modelPatch?.role === "system");
+  assert.match(modelPatch.sections?.model ?? "", /model thinker \(provider: faux\)/);
   assert.deepEqual(
-    requests.Mira!.slice(2).map((request) => request.map(textOf).slice(-2)),
+    requests.Mira!.slice(2).map((request) =>
+      request
+        .filter((message) => message.role !== "system")
+        .map(textOf)
+        .slice(-2),
+    ),
     [
       ["Host: The human set model faux/thinker, effort low from the next inference.", "Again."],
       ["Host: The human set model faux/thinker, effort medium from the next inference.", "Default."],

@@ -55,6 +55,7 @@ export function AttentivenessControl({ info }: { info: TrajectoryInfo }) {
       <label>
         Idle wake{" "}
         <select
+          className="idle-wake-control"
           aria-label="Idle wake interval"
           value={value}
           disabled={!live || saving}

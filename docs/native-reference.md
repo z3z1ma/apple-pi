@@ -4,7 +4,7 @@ The native extension runs **inside ordinary Pi**, without the Apple Pi browser h
 
 ## Install and activate
 
-Use Node 26 and **Pi 1.8.0** (`@earendil-works/pi-coding-agent`, exact version). From a local checkout with the normal dependencies installed, the bundled CLI is `node_modules/.bin/pi`; below, `pi` means that version of the executable on PATH (or use its absolute path). Check `pi --version` first. This is a private local package, not a published npm extension or a promise of Git install compatibility.
+Use Node 26 and **Pi 1.9.1** (`@earendil-works/pi-coding-agent`, exact version). From a local checkout with the normal dependencies installed, the bundled CLI is `node_modules/.bin/pi`; below, `pi` means that version of the executable on PATH (or use its absolute path). Check `pi --version` first. This is a private local package, not a published npm extension or a promise of Git install compatibility.
 
 Choose a Pi profile. The usual settings file is `~/.pi/agent/settings.json`, or `settings.json` under the directory selected by `--agent-dir` or `PI_CODING_AGENT_DIR`. Merge these fields into that profile's existing JSON; do not replace unrelated settings:
 
