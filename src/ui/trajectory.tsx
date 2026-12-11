@@ -37,7 +37,8 @@ import {
   type ChatDetail,
 } from "./chat-focus-controls.tsx";
 import { canonicalOperationName } from "../core/operation-names.ts";
-import { splitRefs, withReferences } from "../references.ts";
+import { splitRefs } from "../references.ts";
+import { SendForm } from "./send-form.tsx";
 import { BudgetForm } from "./budget.tsx";
 // An agent's record, read as a conversation and as a document. A turn opens with a message to the agent and runs
 // until it settles; earlier turns fold to their head, their facts and the agent's last words. Each item has a margin
@@ -1627,56 +1628,6 @@ function RecordForkForms({
       <ForkForm from={from} at={passage ? null : at} info={info} fallback={fallback} />
       <SideThreadForm from={from} at={passage} sourceId={info?.id} />
     </>
-  );
-}
-
-function SendForm({
-  from,
-  reference,
-  state,
-}: {
-  from: string;
-  reference: string | null;
-  state?: HostState | undefined;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const others = state?.trajectories.filter((t) => t.name !== from) ?? [];
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!reference) return;
-    const form = event.currentTarget;
-    const field = (key: string) => (form.elements.namedItem(key) as HTMLInputElement).value;
-    const words = field("message").trim();
-    const message = withReferences(words, [reference], true);
-    if (!(await busy(form, api.operation("send", { to: [field("to")], message })))) return;
-    form.reset();
-    ref.current?.hidePopover();
-  }
-  return (
-    <div
-      popover="auto"
-      id="send-form"
-      className="entry-form"
-      ref={ref}
-      onToggle={(e) => e.newState === "open" && ref.current?.querySelector<HTMLSelectElement>("select")?.focus()}
-    >
-      <form className="form send-ref" onSubmit={submit}>
-        <span className="label">Send to an agent</span>
-        {reference && <RefChip value={reference} />}
-        <select name="to" aria-label="Send to" required defaultValue="">
-          <option value="" disabled>
-            Agent
-          </option>
-          {others.map((t) => (
-            <option key={t.name}>{t.name}</option>
-          ))}
-        </select>
-        <input name="message" className="words" placeholder="Message" aria-label="Message" />
-        <div className="row">
-          <button className="btn primary">Send</button>
-        </div>
-      </form>
-    </div>
   );
 }
 
