@@ -298,7 +298,7 @@ export function ResolvedRevisions({ pair }: { pair: RevisionPair }) {
   );
 }
 
-export function FileRow({
+function FileRow({
   item,
   selected,
   select,

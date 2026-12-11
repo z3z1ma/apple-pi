@@ -224,8 +224,10 @@ test("the dedicated Git workspace connects refs and commit history to pinned dif
   const base = git(cwd, "rev-parse", "HEAD").trim();
   git(cwd, "branch", "base-branch");
   git(cwd, "tag", "v1");
-  git(cwd, "commit", "--quiet", "-m", "second commit");
   mkdirSync(join(cwd, "notes"));
+  writeFileSync(join(cwd, "notes/committed.txt"), "committed note\n");
+  git(cwd, "add", "notes/committed.txt");
+  git(cwd, "commit", "--quiet", "-m", "second commit");
   writeFileSync(join(cwd, "notes/third.txt"), "third note\n");
   const before = git(cwd, "status", "--porcelain");
   const host = await startHost(tempDir("apple-pi-state-"), cwd, scriptedProvider({}).faux);
@@ -241,8 +243,8 @@ test("the dedicated Git workspace connects refs and commit history to pinned dif
   await refs.getByRole("treeitem", { name: /base-branch/ }).click();
   assert.equal(await history.locator(`[data-commit="${base}"]`).getAttribute("aria-selected"), "true");
   await workspace.getByText("Initial commit", { exact: true }).waitFor();
-  const files = workspace.getByRole("list", { name: "Changed paths" });
-  await files.getByRole("button", { name: /two sides.txt/ }).click();
+  const files = workspace.getByRole("tree", { name: "Changed file tree" });
+  await files.getByRole("treeitem", { name: /two sides.txt/ }).click();
   const diff = workspace.getByRole("figure");
   await diff.getByText("committed", { exact: true }).waitFor();
   assert.equal(await diff.getByText("staged", { exact: true }).count(), 0);
@@ -256,8 +258,23 @@ test("the dedicated Git workspace connects refs and commit history to pinned dif
   await workspace.getByRole("button", { name: /History/ }).click();
   assert.equal(await history.isVisible(), true);
   await history.getByRole("option", { name: /second commit/ }).click();
-  await files.getByRole("button", { name: /two sides.txt/ }).click();
+  const folder = files.getByRole("treeitem", { name: "notes", exact: true });
+  const note = files.getByRole("treeitem", { name: /committed.txt/ });
+  await note.waitFor();
+  assert.equal(await folder.getAttribute("aria-expanded"), "true");
+  assert.equal(await note.getAttribute("aria-level"), "2");
+  await folder.locator(".tree-chevron").click();
+  assert.equal(await note.count(), 0);
+  const filter = workspace.getByRole("searchbox", { name: "Filter changed paths" });
+  await filter.fill("committed.txt");
+  await note.waitFor();
+  await filter.fill("");
+  await files.getByRole("treeitem", { name: /two sides.txt/ }).click();
   await diff.getByText("staged", { exact: true }).waitFor();
+  await workspace.getByRole("button", { name: "Compare…", exact: true }).click();
+  await workspace.getByRole("button", { name: "Compare revisions", exact: true }).click();
+  await note.click();
+  await diff.getByText("committed note", { exact: true }).waitFor();
   await workspace.getByRole("button", { name: "Working tree", exact: true }).click();
   const untracked = workspace.getByRole("list", { name: "Untracked paths" });
   await untracked.getByRole("button", { name: /Untracked: notes\/third.txt/ }).click();
@@ -295,15 +312,15 @@ test("a merge in the Git workspace can be compared against either parent", async
   await page.getByRole("button", { name: "Git changes", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Workspace Git changes" });
   await workspace.getByRole("option", { name: /merge feature/ }).click();
-  const files = workspace.getByRole("list", { name: "Changed paths" });
-  await files.getByRole("button", { name: /feature.txt/ }).click();
+  const files = workspace.getByRole("tree", { name: "Changed file tree" });
+  await files.getByRole("treeitem", { name: /feature.txt/ }).click();
   const diff = workspace.getByRole("figure");
   await diff.getByText("feature", { exact: true }).waitFor();
   await workspace.getByRole("button", { name: feature.slice(0, 8), exact: true }).click();
-  await files.getByRole("button", { name: /two sides.txt/ }).click();
+  await files.getByRole("treeitem", { name: /two sides.txt/ }).click();
   await diff.getByText("staged", { exact: true }).waitFor();
   await diff.getByText("committed", { exact: true }).waitFor();
-  assert.equal(await files.getByRole("button", { name: /feature.txt/ }).count(), 0);
+  assert.equal(await files.getByRole("treeitem", { name: /feature.txt/ }).count(), 0);
   assert.equal(
     await workspace.getByRole("button", { name: feature.slice(0, 8), exact: true }).getAttribute("aria-pressed"),
     "true",

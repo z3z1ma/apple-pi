@@ -52,8 +52,8 @@ test("a captured patch scrolls independently, keeps its toolbar and exact old-co
   const workspace = page.getByRole("region", { name: "Workspace Git changes" });
   await workspace.getByRole("listbox", { name: "Commit history" }).getByRole("option", { name: /After/ }).click();
   await workspace
-    .getByRole("list", { name: "Changed paths" })
-    .getByRole("button", { name: /reader.ts/ })
+    .getByRole("tree", { name: "Changed file tree" })
+    .getByRole("treeitem", { name: /reader.ts/ })
     .click();
   const diff = workspace.getByRole("figure", { name: "Changes in reader.ts" });
   const scroll = diff.locator(".d-captured-scroll");

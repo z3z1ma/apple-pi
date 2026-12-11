@@ -66,9 +66,9 @@ test("Git Ask automatically selects context, forks a normal agent with exact pat
   await page.getByRole("button", { name: "Git changes", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Workspace Git changes" });
   await workspace.getByRole("listbox", { name: "Commit history" }).getByRole("option", { name: /After/ }).click();
-  const paths = workspace.getByRole("list", { name: "Changed paths" });
-  const openReader = () => paths.getByRole("button", { name: /reader.txt/ }).click();
-  const openOther = () => paths.getByRole("button", { name: /other.txt/ }).click();
+  const paths = workspace.getByRole("tree", { name: "Changed file tree" });
+  const openReader = () => paths.getByRole("treeitem", { name: /reader.txt/ }).click();
+  const openOther = () => paths.getByRole("treeitem", { name: /other.txt/ }).click();
   await openReader();
   const diff = workspace.getByRole("figure", { name: "Changes in reader.txt" });
   await diff.getByRole("button", { name: "new line 1", exact: true }).click();

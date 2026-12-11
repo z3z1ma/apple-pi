@@ -19,7 +19,6 @@ import { TreeList, type TreeItem } from "./tree-list.tsx";
 import { ViewContext } from "./views/host.tsx";
 import {
   ChangeReview,
-  FileRow,
   PatchReading,
   ResolvedRevisions,
   RevisionControls,
@@ -168,41 +167,31 @@ const matchingFiles = (value: WorkspaceChangesList | null, filter: string) =>
   value?.files.filter((item) => item.path.toLowerCase().includes(filter.trim().toLowerCase())) ?? [];
 
 function FileListing({
-  tree,
   matching,
   value,
   changes,
 }: {
-  tree: boolean;
   matching: WorkspaceChange[];
   value: WorkspaceChangesList;
   changes: Changes;
 }) {
   if (!matching.length)
     return <p className="git-empty">{value.files.length ? "No matching paths." : "No changes in this comparison."}</p>;
-  if (tree)
-    return (
-      <TreeList
-        label="Changed file tree"
-        className="git-file-tree"
-        items={pathTree(buildPathTree(matching))}
-        selected={changes.file}
-        onSelect={(id) => {
-          if (matching.some((item) => item.path === id)) changes.select(id);
-        }}
-      />
-    );
   return (
-    <ul className="workspace-file-list git-file-list" aria-label="Changed paths" role="list">
-      {matching.map((item) => (
-        <FileRow key={item.path} item={item} selected={changes.file === item.path} select={changes.select} />
-      ))}
-    </ul>
+    <TreeList
+      key={`${value.revisions?.base}:${value.revisions?.target}:${changes.filter}`}
+      label="Changed file tree"
+      className="git-file-tree"
+      items={pathTree(buildPathTree(matching))}
+      selected={changes.file}
+      onSelect={(id) => {
+        if (matching.some((item) => item.path === id)) changes.select(id);
+      }}
+    />
   );
 }
 
 function ChangedFiles({ changes }: { changes: Changes }) {
-  const [tree, setTree] = useState(false);
   const value = listingOf(changes);
   const matching = matchingFiles(value, changes.filter);
   return (
@@ -212,14 +201,6 @@ function ChangedFiles({ changes }: { changes: Changes }) {
         <span className="count">
           {value ? `${matching.length} / ${value.files.length}${value.truncated ? "+" : ""}` : "—"}
         </span>
-        <button
-          className="btn small"
-          aria-pressed={tree}
-          onClick={() => setTree((old) => !old)}
-          title="Toggle directory tree"
-        >
-          Tree
-        </button>
       </header>
       <div className="git-search">
         <input
@@ -242,7 +223,7 @@ function ChangedFiles({ changes }: { changes: Changes }) {
       )}
       {value && (
         <>
-          <FileListing tree={tree} matching={matching} value={value} changes={changes} />
+          <FileListing matching={matching} value={value} changes={changes} />
           {value.truncated && <p className="fact-line git-empty">Only the first 1,000 paths are shown.</p>}
           <footer className="git-file-footer fact-line">
             Read <When at={value.readAt} />
