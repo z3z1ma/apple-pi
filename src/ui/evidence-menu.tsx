@@ -1,7 +1,7 @@
 // Context menus belong to the evidence surface, with a snapshot of the exact place at the time of opening.
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { clearMenuPoint, showMenu, type MenuPoint } from "./context-menu.ts";
+import { clearMenuPoint, onMenuKeys, showMenu, type MenuPoint } from "./context-menu.ts";
 import { showRefusal } from "./api.ts";
 import "./evidence-menu.css";
 
@@ -44,21 +44,6 @@ export function copyEvidence(value: string) {
   void navigator.clipboard.writeText(value).catch(() => showRefusal("Could not copy to the clipboard."));
 }
 
-function menuKeys(event: KeyboardEvent<HTMLDivElement>) {
-  const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
-  const at = items.indexOf(document.activeElement as HTMLButtonElement);
-  const next = {
-    ArrowDown: (at + 1) % items.length,
-    ArrowUp: (at + items.length - 1) % items.length,
-    Home: 0,
-    End: items.length - 1,
-  }[event.key];
-  if (next === undefined) return;
-  event.preventDefault();
-  event.stopPropagation();
-  items[next]?.focus();
-}
-
 export function useEvidenceMenu() {
   const ref = useRef<HTMLDivElement>(null);
   const [target, setTarget] = useState<EvidenceMenu | null>(null);
@@ -88,7 +73,7 @@ export function useEvidenceMenu() {
       ref={ref}
       onKeyDown={(event) => {
         if (event.key === "Tab") close();
-        else menuKeys(event);
+        else onMenuKeys(event);
       }}
       onToggle={(event) => {
         if (event.newState === "closed" && !isOpen()) {

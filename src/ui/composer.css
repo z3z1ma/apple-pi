@@ -11,9 +11,6 @@
   overflow-y: auto;
   overflow-x: hidden;
 }
-.composer:focus-within {
-  border-color: var(--fg-3);
-}
 .composer[aria-disabled="true"] {
   opacity: 0.6;
 }
@@ -288,6 +285,7 @@
 }
 .composer textarea:focus-visible {
   outline: 0;
+  box-shadow: inset 2px 0 var(--fg-3);
 }
 .composer textarea.folded {
   max-height: calc(3 * 1.5em + var(--s3));
@@ -771,4 +769,122 @@
   min-height: 36px;
   padding: var(--s2) var(--s3);
   font-size: var(--sans);
+}
+
+/* In Codebase the draft is a small editor: delivery above the buffer, context and send below it.
+   The dock owns the footprint; these rules only style its writing surface. */
+.composer[data-codebase] {
+  --draft-inset: var(--s4);
+  grid-template-columns: minmax(0, 1fr);
+}
+.composer[data-codebase] > :is(.to, .refs-row, .composer-attachments) {
+  padding-inline: var(--draft-inset);
+}
+.composer[data-codebase] .to {
+  min-height: 46px;
+  padding-inline-end: 52px;
+  border-bottom: 0;
+  background: transparent;
+}
+.composer[data-codebase] .to > .label {
+  margin-inline-end: 0;
+}
+.composer-no-recipient {
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.35 var(--f-sans);
+}
+.composer[data-codebase] .to .picked {
+  border-color: transparent;
+  border-radius: var(--s2);
+  background: var(--bg-2);
+}
+.composer[data-codebase] :is(.composer-attach, .send, .send-advance) {
+  border-radius: var(--s2);
+}
+.composer[data-codebase] .recipient > .addr {
+  height: auto;
+  min-height: var(--s5);
+  padding-block: var(--s1);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.composer[data-codebase] textarea {
+  min-height: calc(2 * var(--s6));
+  padding: var(--s3) var(--draft-inset) var(--s2);
+  font: 400 var(--sans-l)/1.55 var(--f-sans);
+}
+.composer[data-codebase] textarea:placeholder-shown:not(:focus) {
+  min-height: 44px;
+}
+.composer[data-codebase] textarea::placeholder {
+  color: var(--fg-2);
+  opacity: 1;
+}
+.composer[data-codebase] textarea.folded {
+  max-height: calc(3 * 1.55em + var(--s3));
+}
+.composer[data-codebase] .composer-toolbar {
+  background: transparent;
+  padding: var(--s2) var(--s3) var(--s3);
+}
+.composer[data-codebase] .composer-mention-glyph {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  font: 500 var(--sans-l)/1 var(--f-mono);
+}
+.composer[data-codebase] .send {
+  justify-content: center;
+}
+.composer[data-codebase] .send:disabled {
+  opacity: 1;
+  background: var(--bg-2);
+  border-color: transparent;
+  color: var(--fg-3);
+}
+.composer[data-codebase] .composer-advance-glyph {
+  display: none;
+}
+@container composer (max-width: 30rem) {
+  .composer[data-codebase] .composer-toolbar {
+    column-gap: var(--s1);
+  }
+}
+@container composer (max-width: 23rem) {
+  .composer[data-codebase] .send-advance {
+    justify-content: center;
+  }
+  .composer[data-codebase] .send-advance > span {
+    display: none;
+  }
+  .composer[data-codebase] .composer-advance-glyph {
+    display: block;
+    flex: none;
+  }
+}
+@media (max-width: 760px) {
+  .composer[data-codebase] {
+    --draft-inset: var(--s3);
+  }
+  .composer[data-codebase] .to {
+    padding-block: var(--s1);
+  }
+  .composer[data-codebase] textarea {
+    min-height: 44px;
+    padding-block: var(--s2) var(--s1);
+    font-size: 16px;
+  }
+  .composer[data-codebase] .composer-toolbar {
+    padding: 0 var(--s1) var(--s1);
+  }
+}
+@media (pointer: coarse) {
+  .composer[data-codebase] :is(.composer-attach, .send, .send-advance) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .composer[data-codebase] .to :is(button.remove, select, button.addr) {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }

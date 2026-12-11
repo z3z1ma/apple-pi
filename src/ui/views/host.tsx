@@ -50,7 +50,8 @@ export type Partials = Record<string, AgentSessionEvent | null>;
 // propose answers the act's id, or nothing when the act cannot wait on this page; withdraw takes a pending act back.
 export const Workspace = createContext<{
   open: (ref: string, from?: string) => void;
-  pick: (ref: string) => void;
+  pick: (ref: string) => boolean | void;
+  focusComposer?: () => void;
   draft: (draft: Draft) => void;
   propose: (act: Proposal) => string | undefined;
   withdraw: (id: string) => void;

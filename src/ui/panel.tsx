@@ -8,7 +8,17 @@ import { AgentPlace, ViewBeside } from "./instruments.tsx";
 import { GitGlyph, Mark, viewTitle } from "./marks.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { WorkspaceChanges } from "./workspace-changes.tsx";
-import { closeSide, go, openSide, paths, recentlyClosedTabs, reopenSide, sideTabs, type Place } from "./route.ts";
+import {
+  closeSide,
+  go,
+  openSide,
+  paths,
+  recentlyClosedTabs,
+  reopenSide,
+  setParam,
+  sideTabs,
+  type Place,
+} from "./route.ts";
 import { When } from "./shell.tsx";
 import { SideRecord, whoOf } from "./side-record.tsx";
 import { blocksText, MessageView, Output, text } from "./trajectory.tsx";
@@ -433,7 +443,17 @@ function tabLabel(address: string, state?: HostState): string {
   return `${SPECIAL_TAB_LABELS[kind] ?? kind} ${value}`.trim();
 }
 
-function AgentBeside({ name, state, close }: { name: string; state: HostState | undefined; close: () => void }) {
+function AgentBeside({
+  name,
+  state,
+  close,
+  conversation,
+}: {
+  name: string;
+  state: HostState | undefined;
+  close: () => void;
+  conversation: boolean;
+}) {
   const agent = sideAgent(state, name);
   return (
     <>
@@ -442,7 +462,7 @@ function AgentBeside({ name, state, close }: { name: string; state: HostState | 
         whose={agent?.sideThread ? (agent.parent ?? undefined) : (agent?.name ?? name)}
         onClose={close}
       />
-      <SideRecord key={name} name={name} state={state} />
+      <SideRecord key={name} name={name} state={state} conversation={conversation && !agent?.sideThread} />
     </>
   );
 }
@@ -759,7 +779,10 @@ export function Panel({
     if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("[popover]:popover-open")) close();
   };
   let content;
-  if (panel.startsWith("agent:")) content = <AgentBeside name={panel.slice(6)} state={state} close={close} />;
+  if (panel.startsWith("agent:"))
+    content = (
+      <AgentBeside name={panel.slice(6)} state={state} close={close} conversation={place.view === "codebase"} />
+    );
   else if (panel.startsWith("terminal:")) {
     const id = panel.slice(9);
     content =
@@ -784,6 +807,20 @@ export function Panel({
   else content = renderPanelContent(panel, state, name, inferences, close);
   return (
     <aside ref={aside} className="panel" aria-label="Side panel" tabIndex={-1} onKeyDown={onKeyDown}>
+      {place.view === "codebase" && (
+        <button
+          type="button"
+          className="codebase-return-to-code"
+          onClick={() => {
+            setParam("code", "1");
+            requestAnimationFrame(() =>
+              document.querySelector<HTMLButtonElement>(".codebase-return-to-panel")?.focus(),
+            );
+          }}
+        >
+          Return to code
+        </button>
+      )}
       <SideTabBar panel={panel} state={state} closeTab={closeTab} />
       <div
         role="tabpanel"

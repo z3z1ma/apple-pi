@@ -1,6 +1,7 @@
 // Every key the interface answers, by place. The help sheet lists them all; each place prints its own hints from
 // the same entries, so a hint and the sheet cannot disagree.
 import { Fragment, useEffect, useRef } from "react";
+import { dismissCodebaseComposer } from "./codebase-compose-events.ts";
 import { installAreaFocus } from "./area-focus.ts";
 import { setParam } from "./route.ts";
 
@@ -51,6 +52,17 @@ export const KEYS = {
     pin: { keys: [["p"]], does: "pin the agent in focus to a desk" },
     done: { keys: [["d"]], does: "archive the agent in focus and eligible descendants, or restore it" },
     density: { keys: [["v"]], does: "desks or rows" },
+  },
+  codebase: {
+    title: "Codebase",
+    quickFile: { keys: [[`${mod}P`]], does: "fuzzy find a file or reopen a recent one" },
+    grep: { keys: [[`${mod}⇧F`]], does: "search text in workspace files" },
+    findMove: { keys: [["↑", "↓"]], does: "move through file matches" },
+    findOpen: { keys: [["Enter"]], does: "open the selected file match" },
+    fileMenu: { keys: [["⇧F10"]], does: "actions for the focused tab, tree row or editor selection" },
+    closeTab: { keys: [["Delete"]], does: "close the focused file tab" },
+    save: { keys: [[`${mod}S`]], does: "save the current file, in the editor" },
+    attach: { keys: [[`${mod}⇧Enter`]], does: "attach selected saved lines" },
   },
   record: {
     title: "A record",
@@ -159,7 +171,7 @@ export function KeyHint({ of }: { of: Binding }) {
 
 export const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
-  (target.closest("input, textarea, select, .xterm") !== null || target.isContentEditable);
+  (target.closest("input, textarea, select, .xterm, .codebase-editor") !== null || target.isContentEditable);
 
 export function KeySheet() {
   useEffect(installAreaFocus, []);
@@ -252,6 +264,7 @@ addEventListener(
     const stop = () => (event.preventDefault(), event.stopPropagation());
     const layer = open.findLast((l) => shown(l.layer))?.layer;
     if (layer) return closeLayer(event, layer, target);
+    if (dismissCodebaseComposer()) return stop();
     if (typing(target)) return;
     closeSelectionOrPanel(target, stop);
   },

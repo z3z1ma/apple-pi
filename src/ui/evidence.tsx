@@ -5,7 +5,7 @@ import { parseReference } from "../references.ts";
 import * as api from "./api.ts";
 import { type HostState, type MessageRecord, type StoredEntry, type TaskFile } from "./api.ts";
 import { isImage, Linked, RefChip, Path, Workspace } from "./instruments.tsx";
-import { go, paths } from "./route.ts";
+import { go, openCodebaseFile, paths } from "./route.ts";
 import { When } from "./shell.tsx";
 import { blocksText, Output } from "./trajectory.tsx";
 import type { DeliveryDetails } from "./api.ts";
@@ -60,11 +60,13 @@ function FileHeading({
   pinned,
   file,
   marked,
+  livePath,
 }: {
   path: string;
   pinned: string | undefined;
   file: TaskFile | undefined;
   marked: RegExpExecArray | null;
+  livePath?: string | undefined;
 }) {
   const changed = changedRevision(file, pinned);
   return (
@@ -81,6 +83,18 @@ function FileHeading({
       </p>
       {changed !== undefined && <p className="fact-line">changed since revision {changed}</p>}
       {file && !file.ok && <p className="fail-fact fact-line">{file.text}</p>}
+      {livePath && (
+        <p className="evidence-actions">
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => openCodebaseFile(livePath)}
+            title="Open the current workspace file for editing; keep this cited reference beside it"
+          >
+            Open live in Codebase
+          </button>
+        </p>
+      )}
     </div>
   );
 }
@@ -298,20 +312,64 @@ function FileImage({ path, pinned, selection }: { path: string; pinned?: string;
   );
 }
 
+const excludedCodebaseParts = new Set([".apple-pi", ".git", "node_modules"]);
+
+function candidateCodebasePath(root: string | undefined, path: string) {
+  if (!root?.startsWith("/")) return undefined;
+  const prefix = `${root.replace(/\/+$/, "")}/`;
+  if (!path.startsWith(prefix)) return undefined;
+  const relative = path.slice(prefix.length);
+  const safe = relative.split("/").every((part) => {
+    const lower = part.toLowerCase();
+    return (
+      part && part !== "." && part !== ".." && !excludedCodebaseParts.has(lower) && !lower.startsWith(".apple-pi-save-")
+    );
+  });
+  return safe &&
+    relative.length <= 4096 &&
+    relative.isWellFormed() &&
+    !relative.includes("\\") &&
+    !relative.includes("\0")
+    ? relative
+    : undefined;
+}
+
+async function readFileEvidence(path: string, candidate: string | undefined, signal: AbortSignal) {
+  // On success this one read also establishes that Codebase serves the live workspace path as text.
+  if (candidate) {
+    try {
+      const { text, revision } = await api.codebaseFile(candidate, signal);
+      return { file: { text, revision, ok: true }, livePath: candidate };
+    } catch {
+      if (signal.aborted) return;
+    }
+  }
+  const file = await api.taskFile(path).catch(() => ({ revision: "", text: `cannot load ${path}`, ok: false }));
+  return { file };
+}
+
+function useFileEvidence(path: string) {
+  const { state } = useContext(Workspace);
+  const candidate = candidateCodebasePath(state?.cwd, path);
+  const [loaded, setLoaded] = useState<Awaited<ReturnType<typeof readFileEvidence>>>();
+  useEffect(() => {
+    if (isImage(path)) return;
+    const controller = new AbortController();
+    void readFileEvidence(path, candidate, controller.signal).then((result) => {
+      if (!controller.signal.aborted) setLoaded(result);
+    });
+    return () => controller.abort();
+  }, [path, candidate]);
+  const { file, livePath } = loaded ?? {};
+  return { file, livePath: livePath === candidate ? livePath : undefined };
+}
+
 function FileEvidence({ value, onClose }: { value: string; onClose: () => void }) {
   const { key: path, revision, fragment } = parseReference(value === "file:" ? "file:/" : value);
   const pinned = revision ?? undefined;
   const selection = fragment ?? undefined;
-  const [file, setFile] = useState<TaskFile>();
+  const { file, livePath } = useFileEvidence(path);
   const { marked, range, shown, setRange, choose } = useFileSelection(selection);
-  useEffect(() => {
-    if (isImage(path)) return;
-    let active = true;
-    api.taskFile(path).then((result) => active && setFile(result));
-    return () => {
-      active = false;
-    };
-  }, [path]);
   return (
     <section className="evidence file-place">
       <PanelHead what="File" onClose={onClose} />
@@ -324,7 +382,7 @@ function FileEvidence({ value, onClose }: { value: string; onClose: () => void }
         />
       ) : (
         <>
-          <FileHeading path={path} pinned={pinned} file={file} marked={marked} />
+          <FileHeading path={path} pinned={pinned} file={file} marked={marked} livePath={livePath} />
           <FileContents path={path} file={file} range={range} choose={choose} setRange={setRange} />
           {file?.ok && (
             <FileAttachment path={path} revision={file.revision} text={file.text} shown={shown} setRange={setRange} />

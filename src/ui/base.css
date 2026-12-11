@@ -46,10 +46,10 @@ p {
   background: color-mix(in srgb, var(--ink) 18%, transparent);
 }
 
-/* focus is a solid halo */
+/* Keep keyboard focus on the control edge rather than drawing a second box around it. */
 :focus-visible {
   outline: 2px solid var(--ink);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 .skip {
   position: fixed;
@@ -221,10 +221,6 @@ select {
 input:hover,
 select:hover {
   border-color: var(--fg-3);
-}
-input:focus-visible,
-select:focus-visible {
-  outline-offset: 1px;
 }
 /* the platform select, finished as a field: a hairline chevron in the one line weight */
 select {

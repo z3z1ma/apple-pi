@@ -1,0 +1,99 @@
+dialog.palette.codebase-grep {
+  width: min(980px, calc(100vw - var(--s5)));
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.codebase-grep .palette-head {
+  gap: var(--s2);
+  padding-inline-end: var(--s2);
+}
+.codebase-grep .codebase-file-more {
+  flex: none;
+}
+.codebase-grep .codebase-grep-regex {
+  border: 1px solid var(--line);
+  font: 500 var(--mono-s)/1 var(--f-mono);
+}
+.codebase-grep .codebase-grep-regex[aria-pressed="true"] {
+  background: var(--select);
+  border-color: currentColor;
+  color: var(--fg);
+}
+.codebase-grep .palette-lines {
+  scroll-padding: var(--s2) 0;
+}
+.codebase-grep .palette-lines:empty {
+  padding: 0;
+}
+.codebase-grep .palette-lines [role="option"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s1);
+  align-content: center;
+  height: auto;
+  min-height: 46px;
+  padding-block: var(--s2);
+}
+.codebase-grep-location,
+.codebase-grep-snippet {
+  font: var(--mono-s)/1.25 var(--f-mono);
+}
+.codebase-grep-location {
+  display: flex;
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+}
+.codebase-grep-location > :first-child,
+.codebase-grep-snippet {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.codebase-grep-location > :last-child {
+  flex: none;
+  color: var(--fg-3);
+}
+.codebase-grep-snippet {
+  white-space: pre;
+}
+.codebase-grep mark {
+  background: transparent;
+  color: var(--fg);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.codebase-grep mark:empty {
+  border-inline-start: 1px solid currentColor;
+}
+.codebase-grep .codebase-finder-preview > .fact-line {
+  display: block;
+}
+.codebase-grep-preview-line {
+  display: grid;
+  grid-template-columns: 7ch minmax(0, 1fr);
+  min-width: max-content;
+}
+.codebase-grep-preview-line > code {
+  font: inherit;
+}
+.codebase-grep-line-number {
+  color: var(--fg-3);
+  text-align: right;
+  padding-inline-end: var(--s3);
+}
+.codebase-grep-preview-line[data-match] {
+  background: var(--select);
+}
+.codebase-grep-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.codebase-grep-keys {
+  margin-inline-start: auto;
+}
+@media (pointer: coarse) {
+  .codebase-grep-keys {
+    display: none;
+  }
+}

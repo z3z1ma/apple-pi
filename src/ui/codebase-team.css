@@ -1,0 +1,181 @@
+/* The team's agents share editor chrome; the folded roster is a separate floating layer. */
+.codebase-team {
+  flex: none;
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-2);
+}
+.codebase-team-line,
+.codebase-team-roster {
+  display: flex;
+  align-items: stretch;
+  gap: var(--s1);
+  min-width: 0;
+}
+.codebase-team-line {
+  padding: var(--s1) var(--s3);
+  gap: var(--s2);
+  min-height: 44px;
+}
+.codebase-team-heading {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-width: calc(12ch + var(--s2));
+  padding-right: var(--s2);
+  border-right: 1px solid var(--line);
+  color: var(--fg-2);
+  font: 400 var(--mono-s)/1 var(--f-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.codebase-team-needs {
+  color: var(--attn);
+}
+.codebase-team-roster {
+  flex: 1;
+  align-items: stretch;
+}
+.codebase-team-roster > p {
+  align-self: center;
+  padding-inline: var(--s1);
+}
+.codebase-team-slot {
+  display: flex;
+  flex: 0 1 148px;
+  min-width: 0;
+}
+.codebase-team-slot[data-current] {
+  flex-basis: 174px;
+  background: var(--select);
+  box-shadow: var(--chosen);
+}
+.codebase-team-member,
+.codebase-team-more,
+.codebase-team-clear {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-2);
+}
+.codebase-team-member {
+  flex: 1;
+  min-width: 0;
+  gap: var(--s2);
+  padding: var(--s1) var(--s2);
+  text-align: left;
+}
+.codebase-team-member:hover,
+.codebase-team-more:hover,
+.codebase-team-more:has(+ :popover-open),
+.codebase-team-clear:hover {
+  background: var(--bg-3);
+  color: var(--fg);
+}
+.codebase-team-member:focus-visible,
+.codebase-team-more:focus-visible,
+.codebase-team-clear:focus-visible {
+  outline-offset: -2px;
+}
+.codebase-team-member-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.codebase-team-name,
+.codebase-team-word,
+.codebase-team-excerpt > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.codebase-team-name {
+  color: var(--fg);
+  font: 500 var(--sans-s)/1.2 var(--f-sans);
+}
+.codebase-team-word {
+  color: var(--fg-2);
+  font: 400 var(--mono-s)/1.2 var(--f-mono);
+}
+.codebase-team-member .mark {
+  --ring: var(--bg-2);
+}
+.codebase-team-more,
+.codebase-team-clear {
+  flex: none;
+  justify-content: center;
+  padding: 0 var(--s2);
+  font: 400 var(--mono-s)/1 var(--f-mono);
+}
+.codebase-team-more {
+  min-width: 34px;
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+.codebase-team-clear {
+  min-width: 26px;
+  font-size: var(--mono-l);
+}
+.codebase-team-excerpt {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  min-width: 0;
+  padding: var(--s1) var(--s3);
+  border-top: 1px solid var(--line);
+  font: 400 var(--sans)/1.4 var(--f-sans);
+  color: var(--fg-2);
+}
+.codebase-team-excerpt > .label {
+  flex: none;
+}
+.codebase-team-overflow {
+  width: min(340px, calc(100vw - var(--s5)));
+  max-height: min(370px, 55dvh);
+  overflow: hidden;
+  padding: var(--s2);
+}
+.codebase-team-overflow:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.codebase-team-search {
+  width: 100%;
+  flex: none;
+}
+.codebase-team-results {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.codebase-team-results > button {
+  width: 100%;
+}
+.codebase-team-results > button[aria-current="true"] {
+  background: var(--select);
+  box-shadow: var(--chosen);
+}
+.codebase-team-empty {
+  padding: var(--s2);
+}
+.codebase-team-pages {
+  align-items: center;
+  justify-content: flex-end;
+  flex: none;
+  border-top: 1px solid var(--line);
+  padding: var(--s1) var(--s2) 0;
+}
+.codebase-team-pages > span {
+  margin-inline-end: auto;
+}
+.codebase-team .mark.inferring::after {
+  animation: none;
+}
+.codebase-team-group {
+  padding: var(--s2) var(--s2) var(--s1);
+}

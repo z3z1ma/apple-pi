@@ -51,6 +51,7 @@ import type {
   WorkspaceHistory,
   WorkspacePatch,
 } from "../core/workspace-changes.ts";
+import type { CodebaseEntries, CodebaseFile, CodebaseGrep, CodebaseSave, CodebaseSearch } from "../core/codebase.ts";
 import type { Store } from "../store.ts";
 import type { DeliveryDetails } from "../tasks.ts";
 
@@ -232,7 +233,8 @@ export const watchTerminal = (id: string, view: string, onEvent: (event: ViewerE
 
 // The directories the page's views read, watched over one stream for the whole page, opened again when the set changes;
 // a change calls the listeners of its directory. Returns the unsubscribe.
-const watched = new Map<string, { path: string; listeners: Set<() => void> }>();
+type WatchListener = (reason: "connected" | "changed") => void;
+const watched = new Map<string, { path: string; listeners: Set<WatchListener> }>();
 let watching: AbortController | undefined;
 let rewatch = false;
 function watchAgain() {
@@ -246,12 +248,12 @@ function watchAgain() {
     const signal = watching.signal;
     const paths = [...watched.keys()];
     const notify = (path?: string) => {
-      const listeners = new Set<() => void>();
+      const listeners = new Set<WatchListener>();
       for (const key of paths) {
         const w = watched.get(key);
         if (w && (path === undefined || path === w.path)) w.listeners.forEach((listener) => listeners.add(listener));
       }
-      listeners.forEach((listener) => listener());
+      listeners.forEach((listener) => listener(path === undefined ? "connected" : "changed"));
     };
     void subscribe(signal, async () => {
       const response = await request(`/api/watch?${paths.join("&")}`, { signal });
@@ -262,7 +264,7 @@ function watchAgain() {
     });
   });
 }
-export function watchPath(path: string, deep: boolean, listener: () => void) {
+export function watchPath(path: string, deep: boolean, listener: WatchListener) {
   const key = `${deep ? "deep" : "flat"}=${enc(path)}`;
   if (!watched.has(key)) {
     watched.set(key, { path, listeners: new Set() });
@@ -462,6 +464,30 @@ export async function captureWorkspaceChange(source: ChangeSource, file: string,
   const result = await response.json();
   if (!response.ok) throw new Error(result.error ?? `The host answered ${response.status}.`);
   return result as WorkspacePatch;
+}
+
+export const codebaseEntries = (path: string, count = 500, offset = 0) =>
+  get<CodebaseEntries>(
+    `/api/codebase/entries?${new URLSearchParams({ path, count: String(count), offset: String(offset) })}`,
+  );
+export const codebaseSearch = (query: string, signal?: AbortSignal) =>
+  get<CodebaseSearch>(`/api/codebase/search?q=${enc(query)}`, signal ? { signal } : undefined);
+export const codebaseGrep = (query: string, regex: boolean, signal?: AbortSignal) =>
+  get<CodebaseGrep>(
+    `/api/codebase/grep?${new URLSearchParams({ q: query, ...(regex ? { regex: "1" } : {}) })}`,
+    signal ? { signal } : undefined,
+  );
+export const codebaseFile = (path: string, signal?: AbortSignal) =>
+  get<CodebaseFile>(`/api/codebase/file?path=${enc(path)}`, signal ? { signal } : undefined);
+export async function saveCodebaseFile(path: string, text: string, revision: string): Promise<CodebaseSave> {
+  const response = await request("/api/codebase/file", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ path, text, revision }),
+  });
+  const result = await response.json();
+  if (response.ok || (response.status === 409 && result.conflict === true)) return result;
+  throw new Error(result.error ?? `The host answered ${response.status}.`);
 }
 
 export const pathAt = (path: string) =>

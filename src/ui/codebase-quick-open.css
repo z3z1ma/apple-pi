@@ -1,0 +1,61 @@
+dialog.palette.codebase-quick-open {
+  width: min(860px, calc(100vw - var(--s5)));
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.codebase-finder-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+}
+.codebase-finder-body[data-preview]:has(.codebase-finder-preview) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.95fr);
+  min-height: min(230px, 34dvh);
+}
+.codebase-finder-results {
+  min-width: 0;
+  overflow: auto;
+}
+.codebase-finder-results mark {
+  background: transparent;
+  color: var(--fg);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.codebase-finder-preview {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-inline-start: 1px solid var(--line);
+  background: var(--bg-2);
+}
+.codebase-finder-preview > .fact-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: none;
+  padding: var(--s2) var(--s3);
+}
+.codebase-finder-preview pre {
+  min-height: 0;
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  border-top: 1px solid var(--line);
+  overflow: auto;
+  font: var(--mono-s)/1.55 var(--f-mono);
+  color: var(--fg);
+}
+.codebase-finder-help {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 480px) {
+  .codebase-finder-syntax {
+    display: none;
+  }
+}

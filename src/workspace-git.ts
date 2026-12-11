@@ -14,15 +14,23 @@ export function gitEnv() {
 
 // Do not inherit a command's alternate index, Git directory, pathspec or config override. No shell, external diff,
 // textconv, fsmonitor, or optional index writes. Output and duration are limited independently of repo size.
-export function git(cwd: string, args: string[], maxBuffer: number, allowExitOne = false): Promise<string> {
+type GitReadOptions = { input?: string; magicPathspec?: boolean };
+
+export function git(
+  cwd: string,
+  args: string[],
+  maxBuffer: number,
+  allowExitOne = false,
+  options: GitReadOptions = {},
+): Promise<string> {
   const env = gitEnv();
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       "git",
       [
         "--no-optional-locks",
         "--no-replace-objects",
-        "--literal-pathspecs",
+        ...(options.magicPathspec ? [] : ["--literal-pathspecs"]),
         "-c",
         "core.fsmonitor=false",
         "-c",
@@ -55,6 +63,11 @@ export function git(cwd: string, args: string[], maxBuffer: number, allowExitOne
         }
       },
     );
+    if (options.input !== undefined) {
+      // Git may have already exited (e.g. the workspace is not a repository). Its callback reports the failure.
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(options.input);
+    }
   });
 }
 

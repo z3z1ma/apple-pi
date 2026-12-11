@@ -11,7 +11,7 @@ import "./sheet.css";
 import { AnnotationProvider } from "./annotations.tsx";
 import { InlineRenderer, ViewRegistry } from "./render-context.ts";
 import { registry } from "./views/registry.tsx";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { isSideThreadName } from "../core/trajectory-name.ts";
@@ -23,6 +23,8 @@ import { SnoozeDialog } from "./snooze-dialog.tsx";
 import { trackAttention } from "./notification-events.ts";
 import { installSoundUnlock, playNotificationSound } from "./notification-sounds.ts";
 import { AgentCard } from "./card.tsx";
+import { CodebaseComposerFloat } from "./codebase-composer-float.tsx";
+import { revealCodebaseComposer } from "./codebase-compose-events.ts";
 import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live, primaryAgents } from "./facts.ts";
 import { Floor } from "./floor.tsx";
@@ -34,7 +36,7 @@ import { Palette } from "./palette.tsx";
 import { Panel } from "./panel.tsx";
 import { Rail } from "./rail.tsx";
 import { NeedsSheet } from "./sheet.tsx";
-import { go, paths, setParam, useRoute, type Place } from "./route.ts";
+import { codebaseAgent, codebaseOnly, go, openSide, paths, setParam, useRoute, type Place } from "./route.ts";
 import { applyTheme, HostBar, LostBanner, Refusal, SignedOut, StopReceipt, type Stopped } from "./shell.tsx";
 import { TasksPage, TaskView } from "./tasks.tsx";
 import { TerminalView } from "./terminal.tsx";
@@ -42,9 +44,11 @@ import { Observations } from "./observations.tsx";
 import { Score, TimelineView } from "./timeline.tsx";
 import { TrajectoryView, type ChosenEntry } from "./trajectory.tsx";
 import { provideLibraries } from "./views/drawing.tsx";
+import { Contained } from "./views/host.tsx";
 
 // Mobile browsers may resize only the visual viewport when their keyboard opens.
 // Keep the application shell inside that visible rectangle, not under browser chrome.
+const Codebase = lazy(() => import("./codebase.tsx"));
 const visual = window.visualViewport;
 function fitViewport() {
   const root = document.documentElement;
@@ -118,6 +122,10 @@ function paletteKey(event: KeyboardEvent) {
 function needsKey(event: KeyboardEvent, waiting: number) {
   return event.key === "n" && !event.metaKey && !event.ctrlKey && !event.altKey && waiting;
 }
+function focusWriting(input: RefObject<HTMLTextAreaElement | null>) {
+  if (!revealCodebaseComposer(true)) input.current?.focus({ preventScroll: true });
+}
+
 function useShortcuts(
   current: string,
   connected: boolean,
@@ -139,7 +147,7 @@ function useShortcuts(
         if (current && connected) api.stopTrajectory(current);
       } else if (event.key === "/") {
         event.preventDefault();
-        composer.current?.focus();
+        focusWriting(composer);
       } else if (needsKey(event, waiting)) {
         event.preventDefault();
         openNeeds();
@@ -217,6 +225,20 @@ function renderSharedPlace(
   partials: PlaceViewProps["partials"],
 ) {
   if (place.view === "changes") return <GitWorkspace />;
+  if (place.view === "codebase")
+    return (
+      <Contained
+        fallback={(error) => (
+          <p className="view-error" role="alert">
+            Codebase: {error.message}
+          </p>
+        )}
+      >
+        <Suspense fallback={<p className="empty">Opening codebase…</p>}>
+          <Codebase state={state} />
+        </Suspense>
+      </Contained>
+    );
   if (place.view === "timeline") return <TimelineView state={state} />;
   if (place.view === "tasks") return <TasksPage state={state} needs={needs} />;
   if (place.view === "place") return <AgentPlace state={state} agent={place.agent} name={place.name} />;
@@ -253,6 +275,14 @@ function renderPlace({
   return state ? renderSharedPlace(place, state, needs, partials) : null;
 }
 
+function placeOwner(place: Place, state: HostState | undefined, current: string) {
+  if (place.view === "place") return state?.trajectories.some((t) => t.name === place.agent) ? place.agent : null;
+  if (place.view === "codebase") {
+    return primaryAgents(state).find((t) => t.id === codebaseAgent())?.name ?? null;
+  }
+  return current;
+}
+
 function addressee(
   place: Place,
   state: HostState | undefined,
@@ -260,9 +290,8 @@ function addressee(
   task: PlaceViewProps["task"],
   retired: PlaceViewProps["retired"],
 ) {
-  // An agent's own view is its owner's place: the composer there writes to the owner; the shared home has none.
-  const owner =
-    place.view === "place" ? (state?.trajectories.some((t) => t.name === place.agent) ? place.agent : null) : current;
+  // An agent's own view writes to the owner; Codebase can select a collaborating agent.
+  const owner = placeOwner(place, state, current);
   const agents = primaryAgents(state);
   const to: Addressee | null = task
     ? { kind: "task", id: task.id, title: task.title }
@@ -270,7 +299,7 @@ function addressee(
       ? null
       : owner
         ? { kind: "trajectory", name: owner }
-        : place.view !== "place" && agents.length === 1
+        : place.view !== "place" && place.view !== "codebase" && agents.length === 1
           ? { kind: "trajectory", name: agents[0]!.name }
           : null;
 
@@ -389,6 +418,19 @@ function renderStatus(
     </>
   );
 }
+function draftContext(place: Place, task: AppRenderProps["task"], owner: string | null) {
+  if (task) return `task:${task.id}`;
+  if (place.view === "codebase") return owner ? `codebase:${codebaseAgent()}` : "codebase";
+  return owner ? `agent:${owner}` : "floor";
+}
+
+function advanceInCodebase(state: HostState, name: string, input: RefObject<HTMLTextAreaElement | null>) {
+  const agent = primaryAgents(state).find((item) => item.name === name);
+  if (!agent) return;
+  openSide(`agent:${agent.name}`, agent.id);
+  requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+}
+
 function renderMain({
   state,
   lost,
@@ -425,24 +467,43 @@ function renderMain({
   | "connected"
   | "setActs"
 >) {
-  return (
-    <main className="main" id="main" tabIndex={-1} data-place={place.view}>
-      {lost && <LostBanner state={state!} lastEvent={lastEvent} />}
-      <div className="view">{view}</div>
-      {refusal && <Refusal message={refusal} onDismiss={() => setRefusal("")} />}
+  const composeDock = (
+    <>
       {place.view !== "terminal" && state && (
         <Composer
           state={state}
           to={to}
-          context={task ? `task:${task.id}` : owner ? `agent:${owner}` : "floor"}
+          context={draftContext(place, task, owner)}
           answering={open}
           onAnswered={() => setAnswering(null)}
           input={composer}
           handle={handle}
           live={connected}
           onActs={setActs}
+          codebase={place.view === "codebase"}
+          {...(place.view === "codebase"
+            ? { onAdvance: (name: string) => advanceInCodebase(state, name, composer) }
+            : {})}
         />
       )}
+    </>
+  );
+  const refusalBanner = refusal && <Refusal message={refusal} onDismiss={() => setRefusal("")} />;
+  const lostBanner = lost && <LostBanner state={state!} lastEvent={lastEvent} />;
+  const codebase = place.view === "codebase";
+  return (
+    <main className="main" id="main" tabIndex={-1} data-place={place.view}>
+      {codebase ? (
+        <div className="codebase-notices">
+          {lostBanner}
+          {refusalBanner}
+        </div>
+      ) : (
+        lostBanner
+      )}
+      <div className="view">{view}</div>
+      {!codebase && refusalBanner}
+      {codebase ? <CodebaseComposerFloat>{composeDock}</CodebaseComposerFloat> : composeDock}
     </main>
   );
 }
@@ -480,9 +541,13 @@ function renderApp({
         <ViewRegistry.Provider value={registry}>
           <Workspace.Provider value={workspace}>
             <AnnotationProvider
-              context={task ? `task:${task.id}` : owner ? `agent:${owner}` : "floor"}
+              context={draftContext(place, task, owner)}
               live={connected && Boolean(state) && place.view !== "terminal"}
-              onSave={(text, ref) => handle.current?.annotate(text, ref)}
+              onSave={(text, ref) => {
+                const accepted = handle.current?.annotate(text, ref);
+                if (accepted) revealCodebaseComposer(true);
+                return accepted;
+              }}
             >
               <div className={`app${lost ? " lost" : ""}`}>
                 <a
@@ -500,7 +565,11 @@ function renderApp({
                   onPalette={() => setPalette(true)}
                 />
                 {renderStatus(stopped, state, current, entry, place)}
-                <div className={`body${panel ? " with-panel" : ""}`}>
+                <div
+                  className={`body${panel ? " with-panel" : ""}`}
+                  data-place={place.view}
+                  data-code-only={(place.view === "codebase" && codebaseOnly()) || undefined}
+                >
                   <Rail {...stateProps(state)} place={place} needs={needs} />
                   {renderMain({
                     state,
@@ -612,7 +681,7 @@ function App() {
     setAnswering(request);
     if (!here && request.sender) go(paths.trajectory(request.sender));
     else if (!here && request.task_id !== null) go(paths.task(request.task_id));
-    requestAnimationFrame(() => composer.current?.focus());
+    requestAnimationFrame(() => focusWriting(composer));
   }
 
   const openRef = (ref: string, from?: string) => openReference(place, setRefusal, ref, from);
@@ -622,9 +691,21 @@ function App() {
   }
   const workspace = {
     open: openRef,
-    pick: (ref: string) => handle.current?.pick(ref),
-    draft: (draft: Draft) => handle.current?.draft(draft),
-    propose: (act: Proposal) => handle.current?.propose(act),
+    pick: (ref: string) => {
+      if (!handle.current?.pick(ref)) return false;
+      revealCodebaseComposer();
+      return true;
+    },
+    focusComposer: () => focusWriting(composer),
+    draft: (draft: Draft) => {
+      handle.current?.draft(draft);
+      revealCodebaseComposer();
+    },
+    propose: (act: Proposal) => {
+      const id = handle.current?.propose(act);
+      if (id) revealCodebaseComposer();
+      return id;
+    },
     withdraw: (id: string) => handle.current?.withdraw(id),
     acts,
     writeTo,

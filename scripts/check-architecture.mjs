@@ -28,6 +28,8 @@ const browserPackages = new Set([
   "remark-math",
   "@json-render/react",
   "@xterm/xterm",
+  "@pierre/trees",
+  "@pierre/diffs",
   "@xterm/addon-fit",
   "@fontsource-variable/geist",
   "@fontsource-variable/geist-mono",
@@ -87,7 +89,15 @@ const packagePolicy = {
   "sdk-contract": new Set([...sdkPackages, ...purePackages]),
   native: new Set([...sdkPackages, ...purePackages]),
   example: new Set(["playwright-core"]),
-  host: new Set([...sdkPackages, ...purePackages, "node-pty", "jiti", "@xterm/headless", "@xterm/addon-serialize"]),
+  host: new Set([
+    ...sdkPackages,
+    ...purePackages,
+    "node-pty",
+    "jiti",
+    "@xterm/headless",
+    "@xterm/addon-serialize",
+    "fzf",
+  ]),
 };
 const nodeLayers = new Set(["engine", "native", "example", "host"]);
 const sdkTypeLayers = new Set(["browser", "pure"]);

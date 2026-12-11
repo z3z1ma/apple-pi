@@ -28,7 +28,7 @@ import { agentFileDrop } from "./rail-drop.ts";
 import { Path, viewName } from "./instruments.tsx";
 import { Kbd, KEYS, KeyHint, typing } from "./keys.tsx";
 import { OpenRail, useCompactRail } from "./layout.tsx";
-import { GitGlyph, HumanMark, Mark, PinGlyph } from "./marks.tsx";
+import { CodebaseGlyph, GitGlyph, HumanMark, Mark, PinGlyph } from "./marks.tsx";
 import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
@@ -948,6 +948,15 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
           <path d="M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
         </svg>
         <span className="rail-label">Observations</span>
+      </button>
+      <button
+        className="row go"
+        title="Codebase"
+        aria-current={place.view === "codebase"}
+        onClick={() => go(paths.codebase)}
+      >
+        <CodebaseGlyph />
+        <span className="rail-label">Codebase</span>
       </button>
       <button
         className="row go"

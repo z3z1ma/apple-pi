@@ -1,3 +1,5 @@
+import type { KeyboardEvent } from "react";
+
 // Reuse each existing auto popover for both its ordinary trigger and the pointer context menu.
 export type MenuPoint = { x: number; y: number };
 
@@ -28,4 +30,22 @@ export function showMenu(menu: HTMLElement, source: HTMLElement, point?: MenuPoi
   } else clearMenuPoint(menu);
   if (!menu.matches(":popover-open")) (menu.showPopover as (options: { source: HTMLElement }) => void)({ source });
   if (point) placeMenu(menu, point);
+}
+
+// Shared popovers use arrow navigation without changing the opener's own tab order.
+export function onMenuKeys(event: KeyboardEvent<HTMLElement>) {
+  const menu = event.currentTarget;
+  const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled):not([aria-disabled="true"])')];
+  if (!items.length) return;
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  const next = {
+    ArrowDown: (at + 1) % items.length,
+    ArrowUp: (Math.max(at, 0) + items.length - 1) % items.length,
+    Home: 0,
+    End: items.length - 1,
+  }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  event.stopPropagation();
+  items[next]?.focus({ preventScroll: true });
 }

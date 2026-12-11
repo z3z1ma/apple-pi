@@ -1,0 +1,36 @@
+import { useLayoutEffect, useRef, useState } from "react";
+
+export const STACK_CODEBASE_BELOW = 496;
+
+// Shares the Codebase-only workbench breakpoint in shell.css (not the shell-wide mobile breakpoint).
+export const swapsCodebaseReading = () => matchMedia("(max-width: 1100px)").matches;
+export const isReadingBeside = () =>
+  swapsCodebaseReading() && !!document.querySelector('.body[data-place="codebase"].with-panel:not([data-code-only])');
+
+export function useCodebaseLayout() {
+  const page = useRef<HTMLElement>(null);
+  const editor = useRef<HTMLElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const root = page.current!;
+    const measure = () => setNarrow(root.clientWidth < STACK_CODEBASE_BELOW);
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  return { page, editor, narrow };
+}
+
+export function useExplorerPresentation(narrow: boolean, hasFile: boolean) {
+  const [wideFolded, setWideFolded] = useState(false);
+  const [narrowFolded, setNarrowFolded] = useState<boolean>();
+  const [revealRequest, setRevealRequest] = useState<{ path: string; request: number }>();
+  const filesFolded = narrow ? (narrowFolded ?? hasFile) : wideFolded;
+  const setFilesFolded = narrow ? setNarrowFolded : setWideFolded;
+  const reveal = (path: string) => {
+    setFilesFolded(false);
+    setRevealRequest((last) => ({ path, request: (last?.request ?? 0) + 1 }));
+  };
+  return { filesFolded, setFilesFolded, setNarrowFolded, reveal, revealRequest };
+}

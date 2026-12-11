@@ -20,7 +20,8 @@ export type SplitPanesProps = {
   /** Minimum pane lengths along the split axis, in pixels (default 160). */
   minSizes?: readonly number[] | undefined;
   labels?: readonly string[] | undefined;
-  collapsible?: boolean | undefined;
+  /** Use "external" for a caller-owned toggle with no collapsed gutter. */
+  collapsible?: boolean | "external" | undefined;
   /** Controlled first-pane fold state when onFoldChange is supplied. */
   folded?: boolean | undefined;
   onFoldChange?: ((folded: boolean) => void) | undefined;
@@ -34,7 +35,7 @@ export type SplitPanesProps = {
 
 const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
 const defaultMinimum = 160;
-const foldedGutter = 24;
+const internalFoldedGutter = 24;
 const percent = (part: number, total: number) => (total > 0 ? Math.round((100 * part) / total) : 0);
 
 function useExtent() {
@@ -63,13 +64,14 @@ function resized(weights: number[], pixels: number[], minima: number[], first: n
   return next.map((px, i) => (i < start ? weights[i]! : Math.max(px * scale, Number.EPSILON)));
 }
 
-function trackTemplate(weights: number[], minima: number[], folded: boolean) {
+function trackTemplate(weights: number[], minima: number[], folded: boolean, foldedGutter: number) {
   const scale = Math.min(1, ...weights.slice(folded ? 1 : 0));
   const tracks = weights.map((w, i) => `minmax(${minima[i]}px, ${w / scale}fr)`);
   return tracks
     .map((track, i) => {
       if (i === 0) return folded ? "" : track;
-      return `${i === 1 && folded ? `${foldedGutter}px` : "1px"} ${track}`;
+      if (i === 1 && folded) return foldedGutter ? `${foldedGutter}px ${track}` : track;
+      return `1px ${track}`;
     })
     .join(" ");
 }
@@ -237,17 +239,18 @@ function useSplitGeometry(props: SplitPanesProps, count: number, folded: boolean
   const minima = Array.from({ length: count }, (_, i) => props.minSizes?.[i] ?? defaultMinimum);
   const weights = minima.map((_, i) => (props.onSizesChange ? props.sizes : local)[i] ?? 1);
   const below = props.stackBelow ?? (count === 3 ? 896 : 480);
-  const gutters = Math.max(0, count - 1);
-  const needed = sum(minima.slice(folded ? 1 : 0)) + gutters + (folded ? foldedGutter - 1 : 0);
+  const foldedGutter = props.collapsible === "external" ? 0 : internalFoldedGutter;
+  const gutters = Math.max(0, count - 1) + (folded ? foldedGutter - 1 : 0);
+  const needed = sum(minima.slice(folded ? 1 : 0)) + gutters;
   const stacked = vertical ? !props.fill || extent.height < needed : extent.width < Math.max(below, needed);
   const axis = vertical ? "height" : "width";
-  const available = extent[axis] - gutters - (folded ? foldedGutter - 1 : 0);
+  const available = extent[axis] - gutters;
   const pixels = paneLengths(weights, minima, available, folded);
   const measure = () =>
     Array.from(root.current!.firstElementChild!.children)
       .filter((el) => el.classList.contains("split-pane"))
       .map((el) => el.getBoundingClientRect()[axis]);
-  return { root, stacked, vertical, minima, weights, pixels, measure };
+  return { root, stacked, vertical, minima, weights, pixels, measure, foldedGutter };
 }
 
 function firstFolded(props: SplitPanesProps, local: boolean) {
@@ -271,7 +274,7 @@ export function SplitPanes(props: SplitPanesProps) {
   const id = useId();
   const panes = Children.toArray(children);
   const folded = firstFolded(props, fold);
-  const { root, stacked, vertical, minima, weights, pixels, measure } = useSplitGeometry(
+  const { root, stacked, vertical, minima, weights, pixels, measure, foldedGutter } = useSplitGeometry(
     props,
     panes.length,
     folded,
@@ -288,9 +291,12 @@ export function SplitPanes(props: SplitPanesProps) {
       data-pane-scroll={paneScroll || undefined}
       data-panes={panes.length}
     >
-      <div className="split-row" style={{ "--split": trackTemplate(weights, minima, folded) } as CSSProperties}>
+      <div
+        className="split-row"
+        style={{ "--split": trackTemplate(weights, minima, folded, foldedGutter) } as CSSProperties}
+      >
         {panes.flatMap((pane, i) => [
-          ...(i
+          ...(i && !(i === 1 && folded && !foldedGutter)
             ? [
                 <SplitGutter
                   key={`h${i}`}
@@ -300,7 +306,7 @@ export function SplitPanes(props: SplitPanesProps) {
                   vertical={vertical}
                   folded={folded}
                   stacked={stacked}
-                  collapsible={collapsible}
+                  collapsible={collapsible === true}
                   geometry={pairGeometry(i - 1, pixels, minima)}
                   snapshot={() => ({ weights, pixels: measure(), minima, first: i - 1, folded })}
                   resize={resize}

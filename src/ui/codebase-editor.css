@@ -1,0 +1,67 @@
+.codebase-editor {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--fg);
+  --diffs-font-family: var(--f-mono);
+  --diffs-font-size: var(--mono);
+  --diffs-line-height: 20px;
+  --diffs-header-font-family: var(--f-sans);
+  --diffs-bg-context-override: var(--bg);
+  --diffs-fg-number-override: var(--fg-3);
+  --diffs-bg-context-gutter-override: var(--bg);
+  --diffs-addition-color-override: var(--ok);
+  --diffs-deletion-color-override: var(--fail);
+}
+.codebase-editor diffs-container {
+  display: block;
+  min-height: 100%;
+}
+.codebase-editor-tools {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s1) var(--s3);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--sans-s);
+  color: var(--fg-3);
+}
+.codebase-editor-tools button {
+  color: var(--fg);
+  border: 1px solid var(--line-2);
+  border-radius: var(--s1);
+  padding: var(--s1) var(--s2);
+}
+.codebase-editor-empty {
+  color: var(--fg-3);
+  margin: var(--s3);
+}
+
+.codebase-editor[data-can-attach="false"] {
+  --codebase-selection-action-display: none;
+}
+
+.codebase-editor[data-virtualized] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.codebase-editor-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.codebase-line-menu [role="group"] {
+  display: grid;
+}
+
+.codebase-line-menu [role="group"] + [role="group"] {
+  border-top: 1px solid var(--line);
+  margin-top: var(--s1);
+  padding-top: var(--s1);
+}

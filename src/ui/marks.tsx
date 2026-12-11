@@ -132,6 +132,14 @@ export function PinGlyph({ on = false }: { on?: boolean }) {
   );
 }
 
+export function CodebaseGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2.5 4h4l1.5 2h5.5v7h-11zM5.5 8l-1.5 1.5 1.5 1.5m5-3 1.5 1.5-1.5 1.5" />
+    </svg>
+  );
+}
+
 export function GitGlyph() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">

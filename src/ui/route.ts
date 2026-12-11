@@ -1,5 +1,5 @@
 // The view is the URL: / is the floor, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
-// terminal, /changes the Git workspace, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
+// terminal, /changes the Git workspace, /files the codebase, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
 // (panel=stack:<inference> or panel=file:<reference>, repeated tab= for side tabs) and the entry or instrument to show; line=[stdout:|stderr:]<n>
 // names an output line in that entry.
 import { useEffect, useState } from "react";
@@ -12,6 +12,7 @@ export type Place =
   | { view: "timeline" }
   | { view: "tasks" }
   | { view: "changes" }
+  | { view: "codebase" }
   | { view: "observations"; id?: number }
   | { view: "place"; agent: string; name: string };
 
@@ -22,6 +23,7 @@ export const paths = {
   timeline: () => "/timeline",
   tasks: "/tasks",
   changes: "/changes",
+  codebase: "/files",
   observations: (id?: number) => `/observations${id === undefined ? "" : `/${id}`}`,
   trajectory: (name: string, entry?: string, line?: string) =>
     `/agent/${enc(name)}${entry ? `?entry=${enc(entry)}${line ? `&line=${enc(line)}` : ""}` : ""}`,
@@ -52,6 +54,7 @@ function sharedPlace(path: string): Place {
   if (observation)
     return observation[1] ? { view: "observations", id: Number(observation[1]) } : { view: "observations" };
   if (path === "/tasks") return { view: "tasks" };
+  if (path === paths.codebase) return { view: "codebase" };
   if (path === paths.changes) return { view: "changes" };
   return { view: "floor" };
 }
@@ -71,10 +74,23 @@ function detailPlace(kind: string | undefined, value: string): Place {
 }
 
 const changed = () => dispatchEvent(new Event("route"));
+let lastCodebaseAgent = "";
+
+function restoreCodebaseAgent(url: URL) {
+  if (location.pathname === paths.codebase) {
+    lastCodebaseAgent = codebaseAgent();
+    return;
+  }
+  if (url.pathname === paths.codebase && !url.search && lastCodebaseAgent) {
+    url.searchParams.set("agent", lastCodebaseAgent);
+  }
+}
 
 // Opens another view; the side panel stays open across views.
 export function go(path: string) {
   const url = new URL(path, location.origin);
+  if (url.pathname === paths.codebase && location.pathname === url.pathname && !url.search) return;
+  restoreCodebaseAgent(url);
   const previous = new URLSearchParams(location.search);
   const panel = previous.get("panel");
   if (panel && !url.searchParams.has("panel")) {
@@ -128,8 +144,13 @@ function rememberClosed(address: string, index: number) {
     // A browser refusing session storage does not prevent navigation.
   }
 }
-function setSideTabs(tabs: string[], active: string | null) {
+function setSideTabs(tabs: string[], active: string | null, pairing?: string, reveal = false) {
   const url = new URL(location.href);
+  if (pairing !== undefined) {
+    if (pairing) url.searchParams.set("agent", pairing);
+    else url.searchParams.delete("agent");
+  }
+  if (reveal && url.pathname === paths.codebase) url.searchParams.delete("code");
   url.searchParams.delete("tab");
   if (active) {
     url.searchParams.set("panel", active);
@@ -140,13 +161,13 @@ function setSideTabs(tabs: string[], active: string | null) {
   changed();
 }
 
-export function openSide(tab: string) {
+export function openSide(tab: string, codebaseAgent?: string) {
   const tabs = sideTabs().filter((v) => v !== "browse:" || tab === "browse:");
   if (!tabs.includes(tab)) {
     const at = closedHistory().find((v) => v.address === tab)?.index ?? tabs.length;
     tabs.splice(Math.min(at, tabs.length), 0, tab);
   }
-  setSideTabs(tabs, tab);
+  setSideTabs(tabs, tab, codebaseAgent, true);
 }
 
 export function closeSide(tab = new URLSearchParams(location.search).get("panel")) {
@@ -177,6 +198,35 @@ export function setParam(name: string, value: string | null) {
   else url.searchParams.set(name, value);
   history.pushState(null, "", url.pathname + url.search);
   changed();
+}
+
+export const codebaseAgent = () => new URLSearchParams(location.search).get("agent") ?? "";
+export const codebaseOnly = () => new URLSearchParams(location.search).get("code") === "1";
+
+export function clearCodebaseAgent(activeAgentName: string | undefined) {
+  const old = new URLSearchParams(location.search).get("panel");
+  if (!activeAgentName || old !== `agent:${activeAgentName}`) return setParam("agent", null);
+  const tabs = sideTabs().filter((tab) => tab !== old);
+  setSideTabs(tabs, tabs.at(-1) ?? null, "");
+}
+
+export const codebaseFilePath = () => new URLSearchParams(location.search).get("file");
+
+// Jump from retained evidence to a live working file, leaving the original evidence beside it.
+export function openCodebaseFile(path: string) {
+  const params = new URLSearchParams({ file: path });
+  if (location.pathname === paths.codebase && codebaseAgent()) params.set("agent", codebaseAgent());
+  params.set("code", "1");
+  go(`${paths.codebase}?${params}`);
+}
+
+// Browsing files keeps the address shareable without adding a browser Back stop for every preview.
+export function showCodebaseFile(path: string | null) {
+  if (location.pathname !== paths.codebase || codebaseFilePath() === path) return;
+  const url = new URL(location.href);
+  if (path) url.searchParams.set("file", path);
+  else url.searchParams.delete("file");
+  history.replaceState(null, "", url.pathname + url.search);
 }
 
 export function useRoute() {

@@ -38,6 +38,7 @@ import {
   useComposerAttachments,
 } from "./composer-attachments.tsx";
 import { RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./instruments.tsx";
+import { revealCodebaseComposer } from "./codebase-compose-events.ts";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
 import { matchingPrompts, slashAt, usePrompts } from "./prompts.ts";
@@ -54,7 +55,7 @@ export type ComposerHandle = {
   draft: (draft: Placed) => void;
   propose: (act: Proposal) => string | undefined;
   withdraw: (id: string) => void;
-  pick: (ref: string) => void;
+  pick: (ref: string) => boolean;
   insert: (text: string) => void;
   quote: (words: string, ref: string) => void;
   annotate: (text: string, ref: string) => boolean;
@@ -294,9 +295,23 @@ type ComposerProps = {
   handle: RefObject<ComposerHandle | null>;
   live: boolean;
   onActs: (acts: ViewAct[]) => void;
+  onAdvance?: (name: string) => void;
+  codebase?: boolean;
 };
 
-export function Composer({ state, to, context, answering, onAnswered, input, handle, live, onActs }: ComposerProps) {
+export function Composer({
+  state,
+  to,
+  context,
+  answering,
+  onAnswered,
+  input,
+  handle,
+  live,
+  onActs,
+  onAdvance,
+  codebase,
+}: ComposerProps) {
   const [message, setMessage] = useState<Message>(() => readDraft(context));
   const [shownFor, setShownFor] = useState(context);
   const [placed, setPlaced] = useState<Placed | null>(null);
@@ -555,7 +570,9 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
         setMessage((m) => ({ ...m, acts: m.acts.filter((a) => a.id !== id) }))
       ),
       pick: (ref) => {
-        if (!sending) addRefs([ref]);
+        if (sending) return false;
+        addRefs([ref]);
+        return true;
       },
       insert: (text) => {
         if (sending) return;
@@ -590,7 +607,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     newAgent = () => {
       if (sending) return;
       setMessage((m) => ({ ...m, fresh: m.fresh ?? { name: "", model: "", effort: "" } }));
-      input.current?.focus();
+      if (!codebase || !revealCodebaseComposer(true)) input.current?.focus();
     };
     if (newAgentPending) {
       newAgentPending = false;
@@ -696,7 +713,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     setSending(true);
     try {
       const succeeded = await busy(form, performSend(words, saying, advance));
-      if (succeeded && target && location.href === origin) writeTo(target);
+      if (succeeded && target && location.href === origin) (onAdvance ?? writeTo)(target);
     } finally {
       setSending(false);
     }
@@ -1197,11 +1214,26 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
       </>
     );
   }
+  function openCodebaseMentions() {
+    // Append at a word boundary without replacing the draft's selection or words.
+    const words = message.text;
+    const start = words.length && !/\s$/.test(words) ? `${words} ` : words;
+    const text = `${start}@`;
+    input.current?.focus();
+    caretNext.current = text.length;
+    setClosedAt(-1);
+    edit(text, text.length);
+  }
   function renderRecipients() {
     return (
       <>
-        <div className="to" hidden={!addressing}>
+        <div className="to" hidden={!codebase && !addressing}>
           <span className="label">To</span>
+          {codebase && !addressed && (
+            <span className="composer-no-recipient" id="codebase-no-recipient">
+              No recipient yet
+            </span>
+          )}
           {reached.map((name) => (
             <span key={name} className="picked recipient" data-name={name}>
               <span className="addr" tabIndex={0} data-agent={name}>
@@ -1350,13 +1382,15 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
             ? `Write on task ${base.id}`
             : addressed
               ? "Write"
-              : "Write to @…";
+              : codebase
+                ? "Write a draft…"
+                : "Write to @…";
   }
   function renderSendButton() {
     return (
       <button
         className={`btn send${reached.length || message.fresh || acts ? " primary" : ""}`}
-        disabled={sendDisabled() || (!addressed && !acts)}
+        disabled={sendDisabled() || (!acts && (!addressed || (codebase && !saying)))}
         title={why || label}
       >
         <span>{label}</span>
@@ -1366,10 +1400,62 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
   function sendDisabled() {
     return !live || sending || loadingPrompt || attachments.uploading;
   }
+  function renderMentionButton() {
+    if (!codebase) return null;
+    return (
+      <button
+        type="button"
+        className="composer-attach composer-mention"
+        disabled={!live || loadingPrompt}
+        aria-label="Mention an agent, task, or file"
+        title="Mention an agent, task, or file (@)"
+        onClick={openCodebaseMentions}
+      >
+        <span className="composer-mention-glyph" aria-hidden="true">
+          @
+        </span>
+        <span className="composer-tool-label">Mention</span>
+      </button>
+    );
+  }
+  function shouldOfferAdvance() {
+    return (!codebase || saying) && Boolean(message.fresh || nextName());
+  }
+  function renderAdvanceButton() {
+    if (!shouldOfferAdvance()) return null;
+    const advanceLabel = message.fresh ? "Start and continue" : "Send and next";
+    return (
+      <button
+        type="button"
+        className="btn send-advance"
+        disabled={sendDisabled() || !saying}
+        aria-label={advanceLabel}
+        title={codebase ? `${advanceLabel} (Ctrl/⌘+Enter)` : "Ctrl/⌘+Enter"}
+        onClick={() => void send(true)}
+      >
+        <span>{advanceLabel}</span>
+        {codebase && (
+          <svg
+            className="composer-advance-glyph"
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+          >
+            <path d="M2 8h8m-3-3 3 3-3 3m6-7v8" />
+          </svg>
+        )}
+      </button>
+    );
+  }
   function renderWritingControls() {
     return (
       <div className="composer-toolbar">
         <div className="composer-tools" aria-label="Draft tools">
+          {renderMentionButton()}
           <AttachmentButton
             disabled={!live || attachments.uploading}
             add={(files) => void attachments.add(files)}
@@ -1400,17 +1486,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
           </button>
         </div>
         <div className="composer-send-actions">
-          {(message.fresh || nextName()) && (
-            <button
-              type="button"
-              className="btn send-advance"
-              disabled={sendDisabled() || !saying}
-              title="Ctrl/⌘+Enter"
-              onClick={() => void send(true)}
-            >
-              {message.fresh ? "Start and continue" : "Send and next"}
-            </button>
-          )}
+          {renderAdvanceButton()}
           {renderSendButton()}
         </div>
       </div>
@@ -1432,6 +1508,8 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
             aria-controls="mention-list"
             aria-activedescendant={open && rows.length ? `mention-${at}` : undefined}
             aria-autocomplete="list"
+            aria-label={codebase ? "Codebase draft" : undefined}
+            aria-describedby={codebase && !addressed ? "codebase-no-recipient" : undefined}
             placeholder={placeholder()}
             onChange={(e) => edit(e.target.value, e.target.selectionStart)}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
@@ -1587,6 +1665,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
       )}
       <form
         className="composer"
+        {...composerSurface(codebase)}
         data-empty={emptyDraft(message, answering, offered) || undefined}
         onSubmit={(event) => (event.preventDefault(), void send())}
         onDragOver={(event) => {
@@ -1624,6 +1703,10 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
       {renderMentions()}
     </>
   );
+}
+
+function composerSurface(codebase: boolean | undefined) {
+  return codebase ? { "data-codebase": true, "aria-label": "Codebase composer" } : {};
 }
 
 function awaitingEntries(open: boolean, name: string | null, entries: ReturnType<typeof useMentionEntries>) {

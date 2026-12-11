@@ -37,10 +37,30 @@ import { getPrompt, listPrompts } from "./prompt-library.ts";
 import { captureWorkspacePatch, changeSource, listWorkspaceChanges, workspaceHistory } from "./workspace-changes.ts";
 import { mutateWorkspaceGit } from "./workspace-git-mutations.ts";
 import { workspaceAttribution } from "./workspace-attribution.ts";
+import {
+  codebaseEntries,
+  codebaseSearch,
+  codebaseFile,
+  saveCodebaseFile,
+  MAX_CODEBASE_SAVE_BODY,
+} from "./codebase-files.ts";
+import { codebaseGrep } from "./codebase-grep.ts";
+
 const requestAcceptsJson = (request: IncomingMessage) => request.headers.accept?.includes("application/json") ?? false;
 
 const sendJson = (response: ServerResponse, status: number, value: unknown) =>
   send(response, status, "application/json", JSON.stringify(value));
+
+function sendError(response: ServerResponse, error: unknown, plain: boolean): void {
+  if (response.destroyed) return;
+  const { message, status = 400 } = error as Error & { status?: number };
+  if (response.headersSent) {
+    response.end();
+    return;
+  }
+  if (plain) send(response, status, "text/plain; charset=utf-8", `${message}\n`);
+  else sendJson(response, status, { error: message });
+}
 
 // An event stream is one JSON event per line, for as long as the request stays open.
 const openEvents = (response: ServerResponse) =>
@@ -363,6 +383,60 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       /^\/api\/entries\/([^/]+)$/,
       ({ params: [id] }) => host.store.entryOwner(id!) ?? refuse(404, `No entry ${id}.`),
     ],
+    [
+      "GET",
+      /^\/api\/codebase\/entries$/,
+      ({ url }) => {
+        const params = url.searchParams;
+        return codebaseEntries(
+          host.cwd,
+          host.stateDir,
+          params.get("path") ?? "",
+          decisionInteger("count", params.get("count") ?? "500", 1),
+          decisionInteger("offset", params.get("offset") ?? "0", 0),
+        );
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/codebase\/search$/,
+      ({ url, response }) =>
+        codebaseSearch(host.cwd, host.stateDir, url.searchParams.get("q") ?? "", () => response.destroyed),
+    ],
+    [
+      "GET",
+      /^\/api\/codebase\/grep$/,
+      async ({ url, response }) => {
+        const disconnected = new AbortController();
+        const abort = () => disconnected.abort();
+        if (response.destroyed) abort();
+        response.once("close", abort);
+        try {
+          return await codebaseGrep(
+            host.cwd,
+            host.stateDir,
+            url.searchParams.get("q") ?? "",
+            url.searchParams.get("regex") === "1",
+            disconnected.signal,
+          );
+        } finally {
+          response.off("close", abort);
+        }
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/codebase\/file$/,
+      ({ url }) => codebaseFile(host.cwd, host.stateDir, url.searchParams.get("path") ?? ""),
+    ],
+    [
+      "POST",
+      /^\/api\/codebase\/file$/,
+      ({ body, response }) => {
+        const result = saveCodebaseFile(host.cwd, host.stateDir, body);
+        sendJson(response, result.ok ? 200 : 409, result);
+      },
+    ],
     ["GET", /^\/api\/path$/, ({ url }) => pathFacts(host, url.searchParams.get("path") ?? "")],
     ["GET", /^\/api\/mentions$/, ({ url }) => host.store.mentions(url.searchParams.get("text") ?? "")],
     ["GET", /^\/api\/tasks\/(\d+)$/, ({ params: [id] }) => taskSummary(host, Number(id))],
@@ -608,6 +682,14 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   function checkRouteAccess(caller: string | null, method: string, path: string) {
     if (caller !== null && method !== "GET" && !path.startsWith("/api/ops/"))
       refuse(403, "Only the human can do this.");
+    if (caller !== null && path.startsWith("/api/codebase/")) refuse(403, "Only the human can use Codebase.");
+  }
+
+  function bodyLimit(path: string) {
+    if (path === "/api/attachments") return Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4096;
+    if (path === "/api/workspace/git/mutate") return 128 * 1024;
+    if (path === "/api/codebase/file") return MAX_CODEBASE_SAVE_BODY;
+    return undefined;
   }
 
   async function dispatchRoute(request: IncomingMessage, response: ServerResponse, url: URL, plain: boolean) {
@@ -619,17 +701,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       const match = request.method === method && pattern.exec(path);
       if (!match) continue;
       checkRouteAccess(caller, method, path);
-      const body =
-        method === "POST"
-          ? await readJson(
-              request,
-              path === "/api/attachments"
-                ? Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4096
-                : path === "/api/workspace/git/mutate"
-                  ? 128 * 1024
-                  : undefined,
-            )
-          : undefined;
+      const body = method === "POST" ? await readJson(request, bodyLimit(path)) : undefined;
       const value = await handle({
         request,
         response,
@@ -638,7 +710,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         body,
         caller,
       });
-      if (response.headersSent) return;
+      if (response.destroyed || response.headersSent) return;
       return plain
         ? send(response, 200, "text/plain; charset=utf-8", `${(value as { text: string }).text}\n`)
         : sendJson(response, 200, value);
@@ -657,10 +729,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       if (request.method === "POST" && path === "/api/session") return await exchangeLaunchCode(request, response);
       await dispatchRoute(request, response, url, plain);
     } catch (error) {
-      const { message, status = 400 } = error as Error & { status?: number };
-      if (response.headersSent) return response.end();
-      if (plain) send(response, status, "text/plain; charset=utf-8", `${message}\n`);
-      else sendJson(response, status, { error: message });
+      sendError(response, error, plain);
     }
   });
 

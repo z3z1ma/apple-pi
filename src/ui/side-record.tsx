@@ -1,14 +1,17 @@
 // The normal committed record, reused by the side panel and inline Ask answers.
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState, type MouseEvent } from "react";
 import * as api from "./api.ts";
 import { splitRefs } from "../references.ts";
-import type { HostState, Message, StoredEntry, TrajectoryInfo } from "./api.ts";
+import { copyEvidence, elementOf, isMenuKey, menuPoint, useEvidenceMenu } from "./evidence-menu.tsx";
+import type { DeliveryDetails, HostState, Message, StoredEntry, TrajectoryInfo } from "./api.ts";
 import { Workspace } from "./views/host.tsx";
-import { callsOf, headText, wordsOf } from "./record-facts.ts";
+import { callsOf, deliveredWords, headText, wordsOf } from "./record-facts.ts";
 import { go, paths } from "./route.ts";
 import { When } from "./shell.tsx";
 import { MessageView, Output } from "./trajectory.tsx";
 import { Words } from "./words.tsx";
+import { HumanMark, Mark } from "./marks.tsx";
+import { SentAttachments } from "./record-attachments.tsx";
 
 export const whoOf = (message: any, name?: string) =>
   message.role === "system"
@@ -64,6 +67,187 @@ function SideRecordRows({ error, entries, name }: { error: string; entries: Stor
   if (!entries) return <p className="fact-line">Reading…</p>;
   if (!entries.length) return <p className="fact-line">No entries yet.</p>;
   return entries.map((row) => <SideEntry key={row.entry.id} row={row} name={name} />);
+}
+
+function isConversationEntry({ entry, source }: StoredEntry) {
+  if (entry.type === "custom_message") return source === "human" || source === "peer";
+  if (entry.type !== "message") return false;
+  return entry.message.role === "user" || (entry.message.role === "assistant" && Boolean(wordsOf(entry.message)));
+}
+
+function conversationGroups(entries: StoredEntry[]) {
+  const groups: { conversation: boolean; rows: StoredEntry[] }[] = [];
+  for (const row of entries) {
+    const conversation = isConversationEntry(row);
+    const tail = groups.at(-1);
+    if (!conversation && tail && !tail.conversation) tail.rows.push(row);
+    else groups.push({ conversation, rows: [row] });
+  }
+  return groups;
+}
+
+function DeliveredSideWords({ row }: { row: StoredEntry }) {
+  const { entry } = row;
+  if (entry.type !== "custom_message") return null;
+  const details = entry.details as DeliveryDetails | undefined;
+  const words = deliveredWords(entry.content, details);
+  const text = details?.sender || details?.task != null ? words.replace(/^From: [^\n]*\n\n/, "") : words;
+  return (
+    <>
+      <Words className="said" text={text} />
+      <SentAttachments ids={details?.attachments} previews={false} />
+    </>
+  );
+}
+
+function SideConversationWords({ row }: { row: StoredEntry }) {
+  const { entry } = row;
+  if (entry.type === "message" && (entry.message.role === "user" || entry.message.role === "assistant")) {
+    return <SideWords message={entry.message} />;
+  }
+  return <DeliveredSideWords row={row} />;
+}
+
+function messageRange(selection: Selection | null, owner: HTMLElement): Range | undefined {
+  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return;
+  const range = selection.getRangeAt(0);
+  return owner.contains(range.startContainer) && owner.contains(range.endContainer) ? range : undefined;
+}
+
+function rangeHit(rect: DOMRect, x: number, y: number) {
+  return rect.width > 0 && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
+
+// A range spanning Markdown blocks also includes full-width element rectangles.
+// Test the selected text runs, so clicking adjacent whitespace stays native.
+function selectedRunAt(range: Range, x: number, y: number) {
+  const root = range.commonAncestorContainer;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const part = document.createRange();
+  for (let node = root instanceof Text ? root : walker.nextNode(); node; node = walker.nextNode()) {
+    if (!range.intersectsNode(node)) continue;
+    part.setStart(node, node === range.startContainer ? range.startOffset : 0);
+    part.setEnd(node, node === range.endContainer ? range.endOffset : (node.textContent?.length ?? 0));
+    if ([...part.getClientRects()].some((rect) => rangeHit(rect, x, y))) return true;
+  }
+  return false;
+}
+
+function selectedMessageText(event: MouseEvent<HTMLDivElement>): string | undefined {
+  if (
+    event.defaultPrevented ||
+    (event.nativeEvent instanceof PointerEvent && event.nativeEvent.pointerType === "touch")
+  )
+    return;
+  const target = elementOf(event.target as Node);
+  if (target?.closest('a, button, [role="link"], input, textarea, [contenteditable]')) return;
+  const selection = getSelection();
+  const range = messageRange(selection, event.currentTarget);
+  if (!range || !selectedRunAt(range, event.clientX, event.clientY)) return;
+  const text = selection!.toString();
+  return text.trim() ? text : undefined;
+}
+
+function SideConversationEntry({
+  row,
+  name,
+  owner,
+  state,
+}: {
+  row: StoredEntry;
+  name: string;
+  owner: string;
+  state: HostState | undefined;
+}) {
+  const { pick } = useContext(Workspace);
+  const menu = useEvidenceMenu();
+  const opener = useRef<HTMLButtonElement>(null);
+  const { entry, source } = row;
+  const delivery = entry.type === "custom_message" ? (entry.details as DeliveryDetails | undefined) : undefined;
+  const human = source === "human" || (entry.type === "message" && entry.message.role === "user");
+  const speaker = human ? "You" : (delivery?.sender ?? name);
+  const label = `Message #${row.seq}`;
+  const attach = { label: "Attach message to draft", run: () => pick(`entry:${owner}/${entry.id}`) };
+  const openActions = (source: HTMLButtonElement) => menu.open(source, menuPoint(source), label, [attach], true);
+  return (
+    <article className="side-conversation-turn">
+      <p className="side-speaker">
+        {human ? <HumanMark size="xs" /> : <Mark state={state} name={speaker} size="xs" />}
+        <b>{speaker}</b>
+        <When at={entry.timestamp} />
+        <button
+          className="link"
+          aria-label={`Open record at entry ${row.seq}`}
+          onClick={() => go(paths.trajectory(name, entry.id))}
+        >
+          #{row.seq}
+        </button>
+        <button
+          className="link"
+          type="button"
+          aria-label={`Message actions for entry ${row.seq}`}
+          aria-haspopup="menu"
+          ref={opener}
+          onClick={(event) => openActions(event.currentTarget)}
+          onKeyDown={(event) => {
+            if (!isMenuKey(event)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            openActions(event.currentTarget);
+          }}
+        >
+          ···
+        </button>
+      </p>
+      <div
+        className="side-message-body"
+        onContextMenu={(event) => {
+          const text = selectedMessageText(event);
+          if (text === undefined || !opener.current) return;
+          event.preventDefault();
+          event.stopPropagation();
+          menu.open(
+            opener.current,
+            { x: event.clientX, y: event.clientY },
+            label,
+            [{ label: "Copy selected text", run: () => copyEvidence(text) }, attach],
+            true,
+          );
+        }}
+      >
+        <SideConversationWords row={row} />
+      </div>
+      {menu.menu}
+    </article>
+  );
+}
+
+function SideConversationRows({
+  entries,
+  error,
+  name,
+  owner,
+  state,
+}: {
+  entries: StoredEntry[] | null;
+  error: string;
+  name: string;
+  owner: string;
+  state: HostState | undefined;
+}) {
+  if (!entries?.length || error) return <SideRecordRows entries={entries} error={error} name={name} />;
+  return conversationGroups(entries).map(({ conversation, rows }) =>
+    conversation ? (
+      <SideConversationEntry key={rows[0]!.entry.id} row={rows[0]!} name={name} owner={owner} state={state} />
+    ) : (
+      <details className="side-conversation-activity" key={rows[0]!.seq}>
+        <summary>
+          {rows.length} {rows.length === 1 ? "activity entry" : "activity entries"}
+        </summary>
+        <SideRecordRows entries={rows} name={name} error="" />
+      </details>
+    ),
+  );
 }
 
 function AnswerActions({ agent, entries, refs }: { agent: TrajectoryInfo; entries: StoredEntry[]; refs: string[] }) {
@@ -138,22 +322,9 @@ function SideRecordToolbar({
   );
 }
 
-// A side record follows committed entries without taking over the main record's keyboard navigation or composer.
-export function SideRecord({
-  name,
-  state,
-  refs = [],
-}: {
-  name: string;
-  state: HostState | undefined;
-  refs?: string[];
-}) {
+function useSideEntries(name: string, before: number | undefined, latest: HostState | number | null | undefined) {
   const [entries, setEntries] = useState<StoredEntry[] | null>(null);
   const [error, setError] = useState("");
-  const [before, setBefore] = useState<number>();
-  const scroll = useRef<HTMLDivElement>(null);
-  const following = useRef(true);
-  const agent = state?.trajectories.find((t) => t.name === name || t.id === name);
   useEffect(() => {
     let current = true;
     api.entriesWindow(name, before === undefined ? {} : { before }).then(
@@ -170,12 +341,50 @@ export function SideRecord({
     return () => {
       current = false;
     };
-  }, [name, state, before]);
+  }, [name, latest, before]);
+  return { entries, error };
+}
+
+function sideRevision(
+  conversation: boolean,
+  before: number | undefined,
+  agent: TrajectoryInfo | undefined,
+  state: HostState | undefined,
+) {
+  if (!conversation) return state;
+  return before === undefined ? agent?.last_seq : undefined;
+}
+
+function sideAddresses(agent: TrajectoryInfo | undefined, name: string) {
+  return {
+    address: agent?.sideThread ? agent.id : (agent?.name ?? name),
+    owner: agent?.id ?? name,
+  };
+}
+
+// A side record follows committed entries without taking over the main record's keyboard navigation or composer.
+export function SideRecord({
+  name,
+  state,
+  refs = [],
+  conversation = false,
+}: {
+  name: string;
+  state: HostState | undefined;
+  refs?: string[];
+  conversation?: boolean;
+}) {
+  const [before, setBefore] = useState<number>();
+  const scroll = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const agent = state?.trajectories.find((t) => t.name === name || t.id === name);
+  const latest = sideRevision(conversation, before, agent, state);
+  const { entries, error } = useSideEntries(name, before, latest);
   useEffect(() => {
     const body = scroll.current;
     if (body && following.current) body.scrollTop = body.scrollHeight;
   }, [entries]);
-  const address = agent?.sideThread ? agent.id : (agent?.name ?? name);
+  const { address, owner } = sideAddresses(agent, name);
   return (
     <>
       <SideRecordToolbar
@@ -202,7 +411,11 @@ export function SideRecord({
           if (body) following.current = body.scrollHeight - body.scrollTop - body.clientHeight < 48;
         }}
       >
-        <SideRecordRows entries={entries} error={error} name={address} />
+        {conversation ? (
+          <SideConversationRows entries={entries} error={error} name={address} owner={owner} state={state} />
+        ) : (
+          <SideRecordRows entries={entries} error={error} name={address} />
+        )}
       </div>
     </>
   );
