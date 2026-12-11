@@ -206,7 +206,17 @@ test("the compact sidebar keeps navigation and live machine actions without wide
       .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("title")!));
     assert.ok(baseDestinations.every((name) => destinations.includes(name)));
     const expanded = (await rail.boundingBox())!.width;
-    await page.getByRole("button", { name: "Fold the rail" }).click();
+    const fold = page.getByRole("button", { name: "Fold the rail" });
+    await fold.press("Enter");
+    const open = page.getByRole("button", { name: "Open the rail" });
+    assert.equal(await open.getAttribute("aria-expanded"), "false");
+    assert.ok(await open.evaluate((element) => element === document.activeElement), "folding keeps keyboard focus");
+    const shortcuts = rail.getByRole("button", { name: "Keyboard shortcuts" });
+    await shortcuts.click();
+    const sheet = page.getByRole("dialog", { name: "Keys" });
+    await sheet.getByRole("button", { name: /Close/ }).click();
+    await sheet.waitFor({ state: "hidden" });
+    assert.ok(await shortcuts.evaluate((element) => element === document.activeElement), "the sheet restores focus");
     for (const name of destinations) await nav.getByRole("button", { name, exact: name !== "Tasks" }).waitFor();
     assert.ok((await rail.boundingBox())!.width < expanded / 3, "the sidebar stays compact");
 

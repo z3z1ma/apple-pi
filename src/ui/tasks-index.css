@@ -289,11 +289,14 @@
   .tasks-page .task-column-head {
     display: none;
   }
-  .tasks-page .viewhead .filter {
-    flex-basis: 50%;
+  .tasks-page > .viewhead {
+    flex-wrap: wrap;
+  }
+  .tasks-page .viewhead :is(.titles, .filter) {
+    flex-basis: 100%;
   }
   .tasks-page .task-line {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) auto var(--s5);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) auto var(--s6);
     grid-template-areas: "title title title actions" "views agents updated updated";
     gap: 0 var(--s2);
     padding-block: var(--s1);
@@ -302,6 +305,13 @@
     grid-area: title;
     min-height: var(--s5);
     padding-block: var(--s1);
+  }
+  .tasks-page .task-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .tasks-page .task-line > .task-views {
     grid-area: views;
@@ -314,5 +324,8 @@
   }
   .tasks-page .task-line > .task-row-actions {
     grid-area: actions;
+    width: var(--s6);
+    height: var(--s6);
+    align-self: start;
   }
 }

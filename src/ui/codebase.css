@@ -306,20 +306,6 @@
   padding: var(--s4);
   text-align: center;
 }
-.codebase-quick-path {
-  color: var(--fg-3);
-  font: var(--mono-s)/1.2 var(--f-mono);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.codebase-quick-group {
-  padding: var(--s2) var(--s4);
-}
-.codebase-quick-status {
-  padding: var(--s3) var(--s4);
-}
 /* A narrow editor gets a real file screen, not a tree stacked in front of the buffer. */
 .codebase-split[data-stacked] {
   display: grid;

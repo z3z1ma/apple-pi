@@ -12,6 +12,7 @@ import { MessageView, Output } from "./trajectory.tsx";
 import { Words } from "./words.tsx";
 import { HumanMark, Mark } from "./marks.tsx";
 import { SentAttachments } from "./record-attachments.tsx";
+import "./side-record.css";
 
 export const whoOf = (message: any, name?: string) =>
   message.role === "system"
@@ -171,20 +172,22 @@ function SideConversationEntry({
   const openActions = (source: HTMLButtonElement) => menu.open(source, menuPoint(source), label, [attach], true);
   return (
     <article className="side-conversation-turn">
-      <p className="side-speaker">
+      <header className="side-speaker">
         {human ? <HumanMark size="xs" /> : <Mark state={state} name={speaker} size="xs" />}
-        <b>{speaker}</b>
+        <b title={speaker}>{speaker}</b>
         <When at={entry.timestamp} />
         <button
-          className="link"
+          className="side-entry-address"
+          title={`Open full record at #${row.seq}`}
           aria-label={`Open record at entry ${row.seq}`}
           onClick={() => go(paths.trajectory(name, entry.id))}
         >
           #{row.seq}
         </button>
         <button
-          className="link"
+          className="side-message-actions"
           type="button"
+          title="Message actions"
           aria-label={`Message actions for entry ${row.seq}`}
           aria-haspopup="menu"
           ref={opener}
@@ -196,9 +199,9 @@ function SideConversationEntry({
             openActions(event.currentTarget);
           }}
         >
-          ···
+          ⋯
         </button>
-      </p>
+      </header>
       <div
         className="side-message-body"
         onContextMenu={(event) => {
@@ -305,19 +308,25 @@ function SideRecordToolbar({
 }) {
   return (
     <div className="side-record-actions">
-      {agent && <span className="label">{agent.state}</span>}
-      <button className="link" onClick={() => go(paths.trajectory(address))}>
-        Open full record
-      </button>
+      <div className="side-record-links">
+        {agent && <span className="label">{agent.state}</span>}
+        <button className="side-record-open" onClick={() => go(paths.trajectory(address))}>
+          Open full record <span aria-hidden="true">↗</span>
+        </button>
+        <nav className="side-record-page" aria-label="Side record history">
+          <button disabled={!entries?.length || entries[0]!.seq <= 1} onClick={earlier}>
+            Earlier
+          </button>
+          <button disabled={before === undefined} onClick={latest}>
+            Latest
+          </button>
+        </nav>
+      </div>
       {agent?.sideThread && entries && before === undefined && (
-        <AnswerActions agent={agent} entries={entries} refs={refs} />
+        <div className="side-answer-actions">
+          <AnswerActions agent={agent} entries={entries} refs={refs} />
+        </div>
       )}
-      <button className="link" disabled={!entries?.length || entries[0]!.seq <= 1} onClick={earlier}>
-        Earlier
-      </button>
-      <button className="link" disabled={before === undefined} onClick={latest}>
-        Latest
-      </button>
     </div>
   );
 }
@@ -404,7 +413,7 @@ export function SideRecord({
         }}
       />
       <div
-        className="panel-b side-record"
+        className={conversation ? "panel-b side-record side-conversation" : "panel-b side-record"}
         ref={scroll}
         onScroll={() => {
           const body = scroll.current;

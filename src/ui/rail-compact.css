@@ -31,7 +31,6 @@
   stroke: currentColor;
   stroke-width: 1.5;
 }
-.strip-open,
 .compact-filter {
   display: grid;
   place-items: center;
@@ -41,11 +40,6 @@
   background: var(--bg-2);
   border: 0;
 }
-.strip-open {
-  flex: none;
-  border-bottom: 1px solid var(--line);
-}
-.strip-open:hover,
 .compact-filter:hover,
 .compact-filter:has(+ :popover-open) {
   background: var(--bg-3);
@@ -221,11 +215,10 @@
   justify-items: center;
   padding: var(--s1) 0;
 }
-.rail-strip > .keys .key-hint {
+.rail-strip .rail-utilities {
+  display: grid;
+  justify-items: center;
   margin: 0;
-}
-.rail-strip > .keys .key-hint .does {
-  display: none;
 }
 .rail-strip .library-open > button {
   padding: 0 var(--s1);

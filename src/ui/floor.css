@@ -1,4 +1,5 @@
 .floor-view {
+  container: floor-view / inline-size;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -11,16 +12,19 @@
   gap: var(--s2) var(--s4);
   padding: var(--s3) var(--s5);
 }
-.team-title {
+.floor-title {
   display: flex;
   align-items: center;
   gap: var(--s2);
-  font: 600 var(--sans-l)/1 var(--f-sans);
-  letter-spacing: -0.01em;
+  min-width: 0;
+  font: 600 var(--display)/1.1 var(--f-sans);
+  letter-spacing: -0.025em;
   color: var(--fg);
 }
-.team-title .label {
-  margin-right: var(--s1);
+.floor-title .team-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .floor-head .all {
   font: 400 var(--mono)/1 var(--f-mono);
@@ -36,13 +40,14 @@
   gap: 0;
 }
 .density .btn {
-  font: 400 var(--mono-s)/1 var(--f-mono);
+  min-height: var(--s5);
+  font: 500 var(--sans-s)/1 var(--f-sans);
   color: var(--fg-2);
 }
 .density .btn + .btn {
   margin-left: -1px;
 }
-.density .btn[aria-pressed="true"] {
+.density .btn:is([aria-pressed="true"], :focus-visible) {
   position: relative;
   color: var(--fg);
 }
@@ -243,8 +248,13 @@
   height: calc(var(--s5) + var(--s4));
   margin: var(--s1) var(--s1) 0 0;
 }
-.desk-top:hover .pin {
+.desk-top:is(:hover, :focus-within) .pin {
   opacity: 1;
+}
+@media (hover: none) {
+  .desk-top .pin {
+    opacity: 1;
+  }
 }
 .desk-h {
   display: grid;
@@ -271,6 +281,7 @@
   min-width: 0;
 }
 .desk-h .nm {
+  white-space: nowrap;
   font: 600 var(--sans-l)/1.2 var(--f-sans);
   letter-spacing: -0.01em;
   min-width: 0;
@@ -328,6 +339,11 @@
   min-height: 0;
   overflow: hidden;
   padding: 0 var(--s4) var(--s4) calc(var(--s4) + 44px + var(--s3));
+}
+@container desk (width < 380px) {
+  .desk-b {
+    padding-inline-start: var(--s4);
+  }
 }
 .talk {
   flex: 1;
@@ -592,7 +608,6 @@
   align-items: center;
   gap: var(--s2);
   height: calc(var(--s5) + var(--s1));
-  padding-right: var(--s2);
   background: var(--bg);
   box-shadow:
     inset 0 -1px var(--line),
@@ -601,14 +616,18 @@
 .lane[data-quiet="true"] {
   box-shadow: inset 0 -1px var(--line);
 }
+.lane > .btn {
+  margin-inline-end: var(--s2);
+}
 .lane-open {
   display: grid;
-  grid-template-columns: 20px auto auto minmax(0, 1fr) auto auto auto;
+  grid-template-columns: 20px minmax(0, max-content) auto minmax(0, 1fr) auto auto auto;
+  grid-template-areas: "mark name state line unread cost age";
   gap: var(--s2);
   align-items: center;
   height: 100%;
   min-width: 0;
-  padding: 0 0 0 var(--s3);
+  padding: 0 var(--s2) 0 var(--s3);
   border: 0;
   background: none;
   text-align: left;
@@ -620,16 +639,30 @@
 .lane-open:active {
   background: var(--line);
 }
+.lane-open > .mark {
+  grid-area: mark;
+}
 .lane .nm {
+  grid-area: name;
   display: inline-flex;
+  min-width: 0;
   align-items: center;
   gap: var(--s1);
   font: 500 var(--sans)/1 var(--f-sans);
 }
+.lane .nm .name {
+  max-width: min(20cqw, 24ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .lane .nm .pin-glyph {
+  flex: none;
   color: var(--fg-2);
 }
 .lane .word {
+  grid-area: state;
+  white-space: nowrap;
   font: 500 var(--mono-s)/1 var(--f-mono);
   color: var(--fg-2);
 }
@@ -641,6 +674,7 @@
   color: var(--fail);
 }
 .lane .line {
+  grid-area: line;
   display: flex;
   align-items: baseline;
   gap: var(--s2);
@@ -677,12 +711,17 @@
   white-space: nowrap;
   text-align: right;
 }
-.lane .cost,
-.lane .unread {
+.lane .cost {
+  grid-area: cost;
   min-width: calc(var(--s6) + var(--s4));
+}
+.lane .unread {
+  grid-area: unread;
+  white-space: nowrap;
   text-align: right;
 }
 .lane .age {
+  grid-area: age;
   min-width: var(--s6);
 }
 .lane[data-quiet="true"] .nm {
@@ -692,13 +731,44 @@
 .lane[data-quiet="true"] .mark svg {
   opacity: 0.78;
 }
-@container lane (width < 400px) {
-  .lane .age {
+/* Keep the state and latest work readable when columns run out of room. */
+@container floor (width < 450px) {
+  .lane {
+    height: calc(var(--s6) + var(--s5));
+  }
+  .lane-open {
+    grid-template-columns: 20px minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "mark name state unread"
+      "mark line line line";
+    grid-template-rows: minmax(var(--s3), auto) var(--s4);
+    align-content: center;
+    gap: var(--s1) var(--s2);
+  }
+  .lane .nm .name {
+    max-width: none;
+  }
+  .lane :is(.cost, .age, .unread:empty),
+  .lane .line:has(.last:not(:empty)) .purpose {
     display: none;
   }
+  .lane .purpose {
+    max-width: 100%;
+  }
 }
-@container lane (width < 320px) {
-  .lane .word {
+
+@container floor-view (width < 30rem) {
+  .floor-head {
+    padding-inline: var(--s3);
+  }
+  .floor-head > .fact-line:not(.since) {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .floor-head > .since {
+    order: 2;
+  }
+  .density .kbd {
     display: none;
   }
 }
@@ -716,12 +786,6 @@
   }
   .floor[data-rows] {
     grid-auto-rows: calc(var(--s6) * 11);
-  }
-  .desk-b {
-    padding-left: var(--s4);
-  }
-  .density .kbd {
-    display: none;
   }
   .since {
     height: auto;

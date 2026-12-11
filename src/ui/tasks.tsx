@@ -831,7 +831,7 @@ function useFit(count: number, dep: unknown = null) {
     observer.observe(element);
     measure();
     return () => observer.disconnect();
-  }, [count, dep]);
+  }, [count, dep, over]);
   return [line, over] as const;
 }
 
@@ -848,7 +848,7 @@ function Fits({ className, children }: { className: string; children: ReactNode[
 }
 
 // The task's places on one line: its messages, then each view by name. What does not fit is behind one control, and the
-// open view is always on the line, in the last place that fits.
+// open view goes first when space is tight, so it cannot be clipped while the new order is measured.
 function Tabs({
   list,
   current,
@@ -863,20 +863,18 @@ function Tabs({
   const menu = useFileMenu();
   const [line, over] = useFit(list.length, current);
   const id = `tabs-${useId()}`;
-  const at = list.findIndex((view) => view.path === current);
   const fit = Math.max(1, list.length - over);
-  const active = list[at];
-  const order =
-    active && at >= fit
-      ? [...list.slice(0, fit - 1), active, ...list.slice(fit - 1).filter((view) => view !== active)]
-      : list;
-  const tab = (view: Instrument) => (
+  const active = list.find((view) => view.path === current);
+  const order = active && over > 0 ? [active, ...list.filter((view) => view !== active)] : list;
+  const tab = (view: Instrument, index: number) => (
     <button
       key={view.path}
       data-fit
+      data-overflow={index >= fit || undefined}
       className="btn"
       role="tab"
       aria-current={view.path === current}
+      title={viewTitle(view.path)}
       onClick={() => onOpen(view.path)}
       onContextMenu={(event) => menu.view(event, view.path, view.revision, () => onOpen(view.path))}
     >
@@ -884,8 +882,8 @@ function Tabs({
     </button>
   );
   return (
-    <div className="tabs instruments">
-      <div className="tabs-line" role="tablist" ref={line}>
+    <div className="tabs instruments" role="tablist" aria-label="Task views">
+      <div className="tabs-builtins">
         <button className="btn" role="tab" aria-current={!current} onClick={() => onOpen(null)}>
           Messages <span className="count">{messages}</span>
         </button>
@@ -900,34 +898,38 @@ function Tabs({
         >
           Coordination
         </button>
-        {order.map(tab)}
       </div>
-      {over > 0 && (
-        <>
-          <button className="btn tabs-more" popoverTarget={id} aria-label={`${over} more views`}>
-            +{over}
-          </button>
-          <div popover="auto" id={id} className="tabs-rest" role="menu">
-            {order.slice(list.length - over).map((view) => (
-              <button
-                key={view.path}
-                role="menuitem"
-                onClick={() => (document.getElementById(id)?.hidePopover(), onOpen(view.path))}
-                onContextMenu={(event) =>
-                  menu.view(
-                    event,
-                    view.path,
-                    view.revision,
-                    () => (document.getElementById(id)?.hidePopover(), onOpen(view.path)),
-                  )
-                }
-              >
-                {viewTitle(view.path)}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+      <div className="tabs-extra" hidden={!list.length}>
+        <div className="tabs-line" ref={line}>
+          {order.map(tab)}
+        </div>
+        {over > 0 && (
+          <>
+            <button className="btn tabs-more" popoverTarget={id} aria-label={`${over} more views`}>
+              +{over}
+            </button>
+            <div popover="auto" id={id} className="tabs-rest" role="menu">
+              {order.slice(fit).map((view) => (
+                <button
+                  key={view.path}
+                  role="menuitem"
+                  onClick={() => (document.getElementById(id)?.hidePopover(), onOpen(view.path))}
+                  onContextMenu={(event) =>
+                    menu.view(
+                      event,
+                      view.path,
+                      view.revision,
+                      () => (document.getElementById(id)?.hidePopover(), onOpen(view.path)),
+                    )
+                  }
+                >
+                  {viewTitle(view.path)}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
       {menu.layer}
     </div>
   );

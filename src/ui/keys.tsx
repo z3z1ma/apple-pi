@@ -173,6 +173,10 @@ export const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.closest("input, textarea, select, .xterm, .codebase-editor") !== null || target.isContentEditable);
 
+export function openKeySheet() {
+  document.querySelector<HTMLDialogElement>(".key-sheet")?.showModal();
+}
+
 export function KeySheet() {
   useEffect(installAreaFocus, []);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -188,7 +192,7 @@ export function KeySheet() {
       )
         return;
       event.preventDefault();
-      dialog.current!.showModal();
+      openKeySheet();
     }
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
@@ -202,24 +206,28 @@ export function KeySheet() {
     >
       <header className="key-sheet-h">
         <h2>Keys</h2>
-        <Kbd of={KEYS.anywhere.close} />
+        <button type="button" className="btn small" onClick={() => dialog.current?.close()}>
+          Close <Kbd of={KEYS.anywhere.close} />
+        </button>
       </header>
-      <div className="key-groups">
-        {Object.entries(KEYS).map(([place, { title, ...bindings }]) => (
-          <section key={place} className="key-group" data-place={place}>
-            <h3 className="label">{title}</h3>
-            <dl>
-              {Object.entries(bindings as Record<string, Binding>).map(([id, binding]) => (
-                <Fragment key={id}>
-                  <dt>
-                    <Kbd of={binding} />
-                  </dt>
-                  <dd>{binding.does}</dd>
-                </Fragment>
-              ))}
-            </dl>
-          </section>
-        ))}
+      <div className="key-scroll" role="region" aria-label="Shortcuts" tabIndex={0}>
+        <div className="key-groups">
+          {Object.entries(KEYS).map(([place, { title, ...bindings }]) => (
+            <section key={place} className="key-group" data-place={place}>
+              <h3 className="label">{title}</h3>
+              <dl>
+                {Object.entries(bindings as Record<string, Binding>).map(([id, binding]) => (
+                  <Fragment key={id}>
+                    <dt>
+                      <Kbd of={binding} />
+                    </dt>
+                    <dd>{binding.does}</dd>
+                  </Fragment>
+                ))}
+              </dl>
+            </section>
+          ))}
+        </div>
       </div>
     </dialog>
   );

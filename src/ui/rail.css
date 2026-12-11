@@ -719,7 +719,7 @@ button.proc:active {
   flex: none;
   margin: 0;
   min-height: calc(var(--s6) + var(--s2));
-  padding: var(--s2) calc(var(--s6) + var(--s4)) var(--s2) var(--s3);
+  padding: var(--s2) var(--s3);
   border-top: 1px solid var(--line);
   background: var(--bg-2);
   font: 400 var(--mono-s)/1 var(--f-mono);
@@ -730,9 +730,11 @@ button.proc:active {
   align-items: center;
   overflow: hidden;
 }
-.rail > .keys .key-hint {
-  margin-left: auto;
-  white-space: nowrap;
+.rail-utilities {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  margin-inline-start: auto;
 }
 .archive-open,
 .retired-open {
@@ -785,17 +787,37 @@ button.proc:active {
 .archive-item .link {
   min-height: 28px;
 }
-.settings-open {
+.rail-utilities button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
   height: 24px;
   padding: 0 var(--s2);
-  border: 1px solid var(--line-2);
-  background: var(--bg);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--fg-2);
-  font: 400 var(--mono-s)/1 var(--f-mono);
+  font: 500 var(--mono-s)/1 var(--f-mono);
 }
-.settings-open:hover {
+.rail-utilities button:hover {
+  border-color: var(--line-2);
   background: var(--bg-3);
   color: var(--fg);
+}
+.rail-utilities .rail-toggle {
+  padding: 0;
+}
+.rail-toggle svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+@media (pointer: coarse) {
+  .rail-utilities button {
+    min-width: 40px;
+    height: 40px;
+  }
 }
 @keyframes tick {
   50% {
@@ -818,6 +840,9 @@ button.proc:active {
 
 /* at narrow widths the rail is hidden but its forms stay reachable from the palette and the floor */
 @media (max-width: 760px) {
+  .rail-utilities .rail-toggle {
+    display: none;
+  }
   .rail {
     position: absolute;
     width: 0;

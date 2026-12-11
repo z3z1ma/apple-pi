@@ -25,16 +25,30 @@
   z-index: 1;
   padding: var(--s2) var(--s3);
   background: var(--bg-3);
-  border-bottom: 1px solid var(--line);
   font-weight: 600;
 }
 .git-worktree-group > summary {
   cursor: pointer;
 }
+.git-worktree-group > summary:hover {
+  background: var(--select);
+}
+.git-worktree-group[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+.git-worktree-empty-group {
+  background: var(--bg-2);
+  color: var(--fg-2);
+}
 .git-worktree-group > summary .count,
 .git-worktree-empty-group .count {
   float: inline-end;
   margin-top: 3px;
+}
+.git-worktree-clean {
+  padding: var(--s4) var(--s3);
+  color: var(--fg-2);
+  border-bottom: 1px solid var(--line);
 }
 .git-worktree-hint,
 .git-worktree-empty {
@@ -108,6 +122,12 @@
 .git-worktree-commit-note {
   color: var(--fg-3);
   font-size: var(--sans-s);
+}
+.git-worktree-editor > .btn:disabled {
+  opacity: 1;
+  background: var(--bg-3);
+  color: var(--fg-3);
+  border-color: var(--line);
 }
 .git-worktree-editor > .btn {
   justify-content: center;

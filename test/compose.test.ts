@@ -69,7 +69,7 @@ test("a fresh trajectory's first request declares the tool surface and concise c
     sections: Record<string, string>;
     toolsAdded: { name: string; description: string; parameters: unknown }[];
   };
-  assert.deepEqual(Object.keys(system.sections), ["preamble", "cwd"]);
+  assert.deepEqual(Object.keys(system.sections), ["preamble", "model", "cwd"]);
   assert.deepEqual(system.toolsAdded.map((tool) => tool.name).sort(), TOOLS);
   const texts = [
     ...Object.values(system.sections).map((text) =>

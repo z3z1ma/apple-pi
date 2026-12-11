@@ -1,10 +1,13 @@
 /* A dated reading record: attributed facts in the margin, the observation itself on the page. */
 .observations-page {
   height: 100%;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   container-type: inline-size;
 }
 .observations-head {
+  flex: none;
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
 }
@@ -13,9 +16,15 @@
   color: var(--fg-3);
 }
 .observations-list {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+}
+.observations-reading {
   max-width: var(--measure);
   margin-inline: auto;
-  padding: var(--s5) var(--s5) var(--s6);
+  padding: var(--s4) var(--s5) var(--s6);
 }
 .observation-day {
   font: 500 var(--mono-s)/1.4 var(--f-mono);
@@ -62,6 +71,7 @@
 }
 .observation-words {
   min-width: 0;
+  max-inline-size: var(--prose);
   font: 400 var(--sans-l)/1.6 var(--f-sans);
 }
 .observation-about,
@@ -126,7 +136,19 @@
   padding: var(--s5) 0;
 }
 @container (max-width: 560px) {
-  .observations-list {
+  .observations-head {
+    gap: var(--s2) var(--s3);
+  }
+  .observations-head .titles {
+    flex-basis: auto;
+  }
+  .observations-head h1 {
+    font-size: var(--sans-l);
+  }
+  .observations-head .btn {
+    min-height: var(--s6);
+  }
+  .observations-reading {
     padding-inline: var(--s3);
   }
   .observation {

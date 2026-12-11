@@ -148,7 +148,7 @@ function GroupCount({
 }
 
 function GroupMessages({ reading, matching }: { reading: GroupReading | undefined; matching: number }) {
-  if (!reading) return <p className="git-worktree-hint">Reading paths…</p>;
+  if (!reading) return null;
   if ("error" in reading)
     return (
       <p className="view-error git-worktree-hint" role="alert">
@@ -396,6 +396,7 @@ export function GitWorkingTree({
   const [result, setResult] = useState<{ error: boolean; text: string }>();
   const inFlight = useRef(false);
   const block = mutationBlock(readings, reading, busy);
+  const clean = groups.every((_, i) => listing(readings[i])?.files.length === 0);
   const run = async (request: GitMutationRequest, label: string, success?: () => void) => {
     if (block || inFlight.current || !active) return;
     inFlight.current = true;
@@ -429,20 +430,27 @@ export function GitWorkingTree({
         />
       </div>
       <div className="git-worktree-groups">
-        {groups.map((group, i) => (
-          <WorktreeGroup
-            key={group.source}
-            group={group}
-            reading={readings[i]}
-            selection={selection}
-            filter={filter.trim().toLowerCase()}
-            blocked={!!block}
-            run={run}
-          />
-        ))}
+        {clean && <p className="git-worktree-clean">Working tree is clean.</p>}
+        {readings.length ? (
+          groups.map((group, i) => (
+            <WorktreeGroup
+              key={group.source}
+              group={group}
+              reading={readings[i]}
+              selection={selection}
+              filter={filter.trim().toLowerCase()}
+              blocked={!!block}
+              run={run}
+            />
+          ))
+        ) : (
+          <p className="git-worktree-clean" role="status">
+            Reading working tree…
+          </p>
+        )}
       </div>
       <div className="git-worktree-feedback">
-        {block && (
+        {readings.length > 0 && block && (
           <p className="git-worktree-hint" role="status">
             {block}
           </p>

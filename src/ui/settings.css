@@ -1,15 +1,67 @@
 #settings {
-  width: min(440px, calc(100vw - var(--s5)));
+  width: min(480px, calc(100vw - var(--s4)));
+  padding: 0;
+}
+#settings[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.settings-head,
+.settings-foot {
+  padding: var(--s3) var(--s5);
+  background: var(--bg-2);
+}
+.settings-head {
+  border-bottom: 1px solid var(--line);
+}
+.settings-head h2 {
+  font: 600 var(--sans-l)/1.4 var(--f-sans);
+}
+.settings-foot {
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: flex-end;
+}
+.settings-foot .btn {
+  min-height: var(--s6);
+}
+#settings .settings-body {
+  gap: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--s5);
 }
 #settings section {
   display: grid;
-  gap: var(--s3);
-  padding-block: var(--s3) 0;
+  min-width: 0;
+  gap: var(--s2);
+  padding-block: var(--s4);
+}
+#settings section + section {
   border-top: 1px solid var(--line);
 }
-#settings section .btn {
-  justify-self: start;
+.settings-sound-controls,
+.settings-notifications {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s3);
+  align-items: flex-end;
+}
+.settings-sound-controls label {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+.settings-sound-controls .btn,
+.settings-notifications .btn {
   min-height: var(--s6);
+}
+.settings-notifications {
+  align-items: center;
+  justify-content: space-between;
+}
+.settings-notifications p {
+  color: var(--fg-2);
+  font: var(--mono-s)/1.4 var(--f-mono);
 }
 #settings .sound-toggle {
   grid-template-columns: auto minmax(0, 1fr);
@@ -20,4 +72,11 @@
   width: auto;
   accent-color: var(--ink);
   margin: 0;
+}
+@media (max-width: 480px) {
+  .settings-head,
+  .settings-foot,
+  #settings .settings-body {
+    padding-inline: var(--s3);
+  }
 }

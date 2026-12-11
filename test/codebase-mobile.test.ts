@@ -154,3 +154,32 @@ test("narrow Codebase floats one touch composer across files and retained side t
   assert.equal(await message.getAttribute("data-test-same-draft"), "yes");
   assert.equal(await message.inputValue(), text);
 });
+
+test("narrow Codebase finder switches scopes and opens a result without a preview pane", async () => {
+  const cwd = tempDir("codebase-mobile-finder-work-");
+  writeFileSync(join(cwd, "README.md"), "Some text\n");
+  const host = await startHost(tempDir("codebase-mobile-finder-state-"), cwd, scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage({ viewport: { width: 320, height: 560 }, hasTouch: true });
+  page.setDefaultTimeout(8000);
+  await page.goto(server.launch());
+  await page.getByRole("button", { name: "Agents and tasks" }).tap();
+  await page.getByRole("button", { name: "Codebase", exact: true }).tap();
+  const code = page.getByRole("region", { name: "Codebase", exact: true });
+  await code.getByRole("button", { name: /Search text/ }).tap();
+  const content = page.getByRole("dialog", { name: "Search in Files" });
+  await content.getByRole("button", { name: "File names" }).tap();
+  const files = page.getByRole("dialog", { name: "Find file" });
+  await page.evaluate(() => document.documentElement.style.setProperty("--app-height", "280px"));
+  await files.getByRole("combobox").fill("readme");
+  const result = files.getByRole("option", { name: "README.md" });
+  await result.waitFor();
+  assert.equal(await files.getByRole("complementary").count(), 0);
+  const bounds = (await files.boundingBox())!;
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 320);
+  assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 280);
+  await result.tap();
+  await files.waitFor({ state: "hidden" });
+  await code.getByRole("tabpanel", { name: "README.md" }).waitFor();
+});

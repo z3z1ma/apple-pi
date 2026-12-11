@@ -183,6 +183,10 @@ function FileListing({
   );
 }
 
+function changeCount(value: WorkspaceChangesList | null, matching: number, filter: string) {
+  return value ? `${filter.trim() ? `${matching} / ` : ""}${value.files.length}${value.truncated ? "+" : ""}` : "—";
+}
+
 function ChangedFiles({ changes }: { changes: Changes }) {
   const value = listingOf(changes);
   const matching = matchingFiles(value, changes.filter);
@@ -190,19 +194,20 @@ function ChangedFiles({ changes }: { changes: Changes }) {
     <section className="git-files" aria-label="Files in comparison">
       <header className="git-pane-title">
         <span>Changed files</span>
-        <span className="count">
-          {value ? `${matching.length} / ${value.files.length}${value.truncated ? "+" : ""}` : "—"}
-        </span>
+        <span className="count">{changeCount(value, matching.length, changes.filter)}</span>
       </header>
-      <div className="git-search">
-        <input
-          type="search"
-          aria-label="Filter changed paths"
-          placeholder="Filter files…"
-          value={changes.filter}
-          onChange={(e) => changes.setFilter(e.target.value)}
-        />
-      </div>
+      {!changes.waitingForRevisions && (
+        <div className="git-search">
+          <input
+            type="search"
+            aria-label="Filter changed paths"
+            placeholder="Filter files…"
+            value={changes.filter}
+            onChange={(e) => changes.setFilter(e.target.value)}
+          />
+        </div>
+      )}
+      {changes.waitingForRevisions && <p className="git-empty">Compare two revisions to see their changed files.</p>}
       {changes.listing && "error" in changes.listing && (
         <p className="view-error" role="alert">
           {changes.listing.error}
@@ -242,40 +247,63 @@ function DiffPane({
   const value = listingOf(changes);
   const matching = matchingFiles(value, filter);
   const index = matching.findIndex((item) => item.path === changes.file);
+  const path = changes.file ?? "";
+  const slash = path.lastIndexOf("/");
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const button = back.current;
+    if (button?.closest(".split-panes[data-stacked]")) button.focus({ preventScroll: true });
+  }, []);
   return (
     <section className="git-diff-pane" aria-label="Selected file diff">
       <header className="git-diff-title">
         <button
           className="btn small git-back-history"
-          title="Close diff and return to history and files"
+          ref={back}
+          aria-label="Back to History and files"
           onClick={close}
         >
-          ← History
+          <span aria-hidden="true">←</span>
+          <span className="git-diff-back-wide">History</span>
+          <span className="git-diff-back-narrow">Files</span>
         </button>
         <div className="git-diff-file">
-          <h3 title={changes.file ?? ""}>{changes.file}</h3>
-          <span className="fact-line">{changeSourceLabel[changes.source]}</span>
+          <h3 title={path} aria-label={path}>
+            {path.slice(slash + 1)}
+          </h3>
+          <div className="git-diff-context fact-line">
+            {slash >= 0 && (
+              <span className="git-ellipsis" title={path.slice(0, slash + 1)}>
+                {path.slice(0, slash + 1)}
+              </span>
+            )}
+            <span title={changeSourceLabel[changes.source]}>{changeSourceLabel[changes.source].split(" · ")[0]}</span>
+          </div>
         </div>
-        <span className="count">{index < 0 ? "—" : `${index + 1}/${matching.length}`}</span>
-        <button
-          className="btn small"
-          aria-label="Previous changed file"
-          disabled={index <= 0}
-          onClick={() => changes.select(matching[index - 1]!.path)}
-        >
-          ↑
-        </button>
-        <button
-          className="btn small"
-          aria-label="Next changed file"
-          disabled={index < 0 || index >= matching.length - 1}
-          onClick={() => changes.select(matching[index + 1]!.path)}
-        >
-          ↓
-        </button>
-        <button className="btn small git-expand-diff" aria-pressed={expanded} onClick={toggle}>
-          {expanded ? "Show files" : "Expand diff"}
-        </button>
+        <div className="git-diff-nav" role="group" aria-label="Changed file navigation">
+          <span className="count" aria-live="polite" title={index < 0 ? "File outside the current list" : undefined}>
+            {index < 0 ? "—" : `${index + 1}/${matching.length}`}
+          </span>
+          <button
+            className="btn small"
+            aria-label="Previous changed file"
+            disabled={index <= 0}
+            onClick={() => changes.select(matching[index - 1]!.path)}
+          >
+            ↑
+          </button>
+          <button
+            className="btn small"
+            aria-label="Next changed file"
+            disabled={index < 0 || index >= matching.length - 1}
+            onClick={() => changes.select(matching[index + 1]!.path)}
+          >
+            ↓
+          </button>
+          <button className="btn small git-expand-diff" aria-pressed={expanded} onClick={toggle}>
+            {expanded ? "Show files" : "Expand diff"}
+          </button>
+        </div>
       </header>
       <div className="git-diff-scroll">
         <PatchReading reading={changes.patch} compact />
@@ -426,7 +454,6 @@ function HistoryPane({ history, selection }: { history: ReturnType<typeof useHis
           currentBranch={data.currentBranch}
           selected={selected}
           onSelect={select}
-          truncated={data.truncated}
         />
       )}
       {data && <HistoryScope history={data} all={all} older={scope} />}
@@ -454,55 +481,62 @@ function RepoBar({ history, selection }: { history: ReturnType<typeof useHistory
   const root = data?.root ?? "";
   return (
     <header className="git-repo-bar">
-      <GitGlyph />
-      <div className="git-repo-name">
-        <h1 title={root}>{root.split("/").at(-1) || "Git changes"}</h1>
-        <span className="fact-line git-ellipsis" title={root}>
-          {root || "Workspace repository"}
-        </span>
+      <div className="git-repo-identity">
+        <GitGlyph />
+        <div className="git-repo-name">
+          <h1 className="git-ellipsis" title={root}>
+            {root.split("/").at(-1) || "Git changes"}
+          </h1>
+          <span className="fact-line git-ellipsis" title={root}>
+            {root || "Workspace repository"}
+          </span>
+        </div>
       </div>
       {data && (
-        <span className="git-branch-label" title={data.head || "No commits"}>
-          ⑂ {branchName(data)}
+        <span className="git-branch-label" title={[branchName(data), data.head].filter(Boolean).join(" · ")}>
+          <span aria-hidden="true">⑂ </span>
+          {branchName(data)}
         </span>
       )}
-      <button
-        className="btn"
-        aria-pressed={selected === GIT_WORKING_COPY_ID}
-        onClick={() => {
-          select(GIT_WORKING_COPY_ID);
-        }}
-      >
-        Working tree
-      </button>
-      <button className="btn" aria-pressed={selected === null} onClick={compare}>
-        Compare…
-      </button>
-      <button className="btn" onClick={refresh} aria-label="Refresh changes">
-        ↻ Refresh
-      </button>
-      {history.busy && (
-        <span className="fact-line" role="status">
-          Reading…
-        </span>
-      )}
+      <div className="git-repo-actions" role="group" aria-label="Repository actions">
+        <button
+          className="btn"
+          aria-pressed={selected === GIT_WORKING_COPY_ID}
+          onClick={() => select(GIT_WORKING_COPY_ID)}
+        >
+          Working tree
+        </button>
+        <button className="btn" aria-pressed={selected === null} onClick={compare}>
+          Compare…
+        </button>
+        <button className="btn" onClick={refresh} aria-label="Refresh changes">
+          ↻ Refresh
+        </button>
+      </div>
     </header>
   );
 }
 
-function RepoFooter({ data }: { data: WorkspaceHistory | undefined }) {
+function RepoFooter({ history }: { history: ReturnType<typeof useHistory> }) {
+  const { data, busy } = history;
   return (
     <footer className="git-repo-footer fact-line">
       <span>
         {data
-          ? `${data.commits.length}${data.truncated ? "+" : ""} commits · ${data.refs.length}${data.refsTruncated ? "+" : ""} refs`
+          ? `${data.commits.length}${data.truncated ? "+" : ""} ${data.commits.length === 1 ? "commit" : "commits"} · ${data.refs.length}${data.refsTruncated ? "+" : ""} ${data.refs.length === 1 ? "ref" : "refs"}`
           : "Workspace Git"}
       </span>
-      {data && (
-        <span>
-          {data.shallow && "Shallow clone · "}History read <When at={data.readAt} />
-        </span>
-      )}
+      <span>
+        {busy && data ? (
+          <span role="status">Reading history…</span>
+        ) : (
+          data && (
+            <>
+              {data.shallow && "Shallow clone · "}History read <When at={data.readAt} />
+            </>
+          )
+        )}
+      </span>
     </footer>
   );
 }
@@ -530,10 +564,14 @@ export function GitWorkspace() {
   const { data } = history;
   const body = useRef<HTMLDivElement>(null);
   const close = () => {
+    const details = body.current?.querySelector(".git-detail-content:not([hidden])");
+    const row = details?.querySelector('[role="treeitem"][aria-selected="true"]');
+    const target = row?.closest<HTMLElement>('[role="tree"]') ?? details?.querySelector("input");
     changes.clearFile();
     requestAnimationFrame(() => {
-      if (body.current?.querySelector(".split-panes")?.hasAttribute("data-stacked"))
-        body.current.querySelector(".git-details")?.scrollIntoView({ block: "nearest" });
+      target?.focus({ preventScroll: true });
+      if (body.current?.querySelector(".split-panes[data-stacked]"))
+        (row ?? target)?.scrollIntoView({ block: "nearest" });
     });
   };
   const diff =
@@ -591,7 +629,7 @@ export function GitWorkspace() {
             <GitDetails selection={selection} changes={changes} />
           </SplitPanes>
         </div>
-        <RepoFooter data={data} />
+        <RepoFooter history={history} />
       </section>
     </ViewContext.Provider>
   );

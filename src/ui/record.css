@@ -6,26 +6,44 @@
   min-height: 0;
   box-shadow: inset 0 2px var(--a);
 }
-.record-head {
+.viewhead.record-head {
+  --record-head-inset: var(--s5);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: var(--s3);
+  row-gap: var(--s1);
+  padding: var(--s4) var(--record-head-inset) var(--s3);
   border-bottom: 1px solid var(--line);
-  padding-top: 18px;
   anchor-name: --record-head;
 }
-/* the head keeps each fact a whole phrase */
 .record-view {
-  container-type: inline-size;
+  container: record / inline-size;
 }
-.record-head {
-  align-items: flex-start;
+.record-head .titles {
+  grid-column: 2;
+  min-width: 0;
 }
-.record-head .actions {
-  flex: none;
-}
-.record-head .fact-line > span {
-  white-space: nowrap;
-  max-width: 100%;
+.record-head h1 {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.record-head .actions {
+  grid-column: 3;
+  flex-wrap: nowrap;
+}
+.record-head .manage-agent {
+  gap: 0;
+  white-space: nowrap;
+  border-color: transparent;
+}
+.record-head .manage-agent span {
+  white-space: pre;
+}
+.record-head:has(.manage-agent-menu:popover-open) .manage-agent,
+.record-head:has(.head-facts:popover-open) .head-more {
+  background: var(--bg-3);
+  border-color: var(--line-2);
 }
 .model-form {
   position-anchor: --record-head;
@@ -39,13 +57,21 @@
 .record-head .state-fact {
   font-weight: 500;
 }
-.head-state,
-.head-more,
-.record-head .stop .who:empty {
+.record-head .head-state,
+.record-head .head-more {
   display: none;
 }
-/* wide, the facts are a line under the name; narrow, the head is one line and the facts open from ⋯ */
-@container (min-width: 30rem) {
+/* Facts use the full reading width, not the space left over by header actions. */
+.head-facts {
+  grid-column: 2 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.head-facts > * {
+  min-width: 0;
+  max-width: 100%;
+}
+@container record (width > 30rem) {
   .head-facts:not(:popover-open) {
     display: flex;
     position: static;
@@ -59,49 +85,53 @@
     overflow: visible;
   }
 }
-@container (max-width: 30rem) {
-  .record-view .record-head {
-    flex-wrap: nowrap;
+@container record (max-width: 30rem) {
+  .viewhead.record-head {
+    --record-head-inset: var(--s3);
     gap: var(--s2);
-    padding: var(--s3) var(--s3) var(--s2);
+    padding-block: var(--s2);
   }
-  .record-view .record-head .titles {
-    flex: 1;
-    flex-basis: auto;
+  .record-head .mark.lg {
+    width: var(--s6);
+    height: var(--s6);
+  }
+  .record-head .titles {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--s2);
-    min-width: 0;
+    gap: 2px var(--s2);
   }
-  .record-view .record-head h1 {
+  .record-head h1 {
+    max-width: 100%;
     font-size: var(--sans-l);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
-  .record-view .record-head .actions {
-    flex-basis: auto;
-    flex-wrap: nowrap;
+  .record-head .actions {
+    gap: var(--s1);
   }
-  .head-state {
+  .record-head .head-state {
     display: inline;
-    font: 400 var(--mono-s)/1 var(--f-mono);
+    font: 400 var(--mono-s)/1.25 var(--f-mono);
     color: var(--fg-2);
-    white-space: nowrap;
   }
-  .head-more {
+  .record-head .head-more {
     display: inline-flex;
+    justify-content: center;
+    width: 28px;
+    padding: 0;
+    font-size: var(--sans-l);
   }
-  .record-head .stop .who,
-  .record-head .stop .kbd {
+  .record-head .stop .kbd,
+  .record-head .manage-agent span {
     display: none;
   }
-  /* The shared .fact-line display overrides the browser's hidden popover style. */
+  /* Shared fact-line layout would otherwise override the browser’s hidden popover style. */
   .head-facts:not(:popover-open) {
     display: none;
   }
   .head-facts:popover-open {
     width: min(360px, calc(100vw - var(--s5)));
+    max-height: calc(var(--app-height, 100dvh) - var(--s5));
+    overflow: auto;
     flex-direction: column;
     align-items: flex-start;
     gap: var(--s2);
@@ -1210,63 +1240,85 @@
 .turn-bar {
   display: flex;
   align-items: center;
-  gap: var(--s3);
-  height: 28px;
-  padding: 0 var(--s5) 0 calc(var(--margin) + var(--s5) - 1px);
-  border-bottom: 1px solid var(--line);
-  flex: none;
+  gap: var(--s1);
+  min-width: 0;
   font: 400 var(--mono-s)/1 var(--f-mono);
   color: var(--fg-3);
   font-variant-numeric: tabular-nums;
 }
 .turn-at {
   flex: none;
+  padding-inline: var(--s2);
+  white-space: nowrap;
 }
 .turn-name {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
   gap: var(--s2);
-  align-items: baseline;
+  align-items: center;
+  min-height: 28px;
   border: 0;
   background: none;
-  padding: 0;
+  padding: 0 var(--s2);
   text-align: left;
   color: var(--fg-2);
   font: 400 var(--sans-s)/1.3 var(--f-sans);
 }
 .turn-name b {
-  flex: none;
-  font: 600 var(--sans-s)/1.3 var(--f-sans);
+  flex: 0 1 auto;
+  max-width: 45%;
+  font-weight: 600;
   color: var(--fg);
 }
-.turn-name span {
+.turn-name :is(b, span) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.turn-name:hover span {
-  color: var(--fg);
+  min-width: 0;
 }
 .turn-step {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 22px;
-  padding: 0 6px;
+  justify-content: center;
+  gap: var(--s1);
+  height: 28px;
+  min-width: 28px;
+  padding: 0 var(--s2);
   border: 0;
   background: none;
   color: var(--fg-2);
   font: 500 var(--sans-s)/1 var(--f-sans);
 }
-.turn-step:hover {
+.turn-bar button:hover {
   background: var(--bg-3);
   color: var(--fg);
+}
+.turn-bar button:active {
+  background: var(--line);
+}
+.turn-bar button:focus-visible {
+  outline-offset: -2px;
 }
 .turn-step .kbd {
   height: 16px;
   min-width: 16px;
+}
+.turn-step-icon {
+  display: none;
+}
+@container record (max-width: 30rem) {
+  .turn-at {
+    padding-inline-start: 0;
+  }
+  .turn-step :is(.kbd, .turn-step-label) {
+    display: none;
+  }
+  .turn-step-icon {
+    display: inline;
+    font-size: var(--sans-l);
+  }
 }
 
 /* the entry's other actions, and the tools for selected text */
@@ -1443,14 +1495,6 @@
   }
 }
 @container (max-width: 40rem) {
-  .turn-bar {
-    padding: 0 var(--s3);
-    gap: var(--s2);
-  }
-  .turn-at,
-  .turn-step .kbd {
-    display: none;
-  }
   .turn-line,
   .end-state {
     margin-left: 0;

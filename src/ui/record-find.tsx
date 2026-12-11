@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { introspect, type TrajectoryInfo } from "./api.ts";
 import { Kbd, KEYS } from "./keys.tsx";
 import { RECORD_FIND_SQL, recordFindParams, recordHit, type RecordHit } from "./record-find-model.ts";
@@ -164,66 +164,79 @@ export function RecordFind({
     clearMatch();
     requestAnimationFrame(() => button.current?.focus());
   }
-  if (!open)
-    return (
-      <button ref={button} className="btn record-find-toggle" disabled={!trajectory} onClick={() => setOpen(true)}>
+  const panel = useId();
+  return (
+    <>
+      <button
+        ref={button}
+        className="btn record-find-toggle"
+        disabled={!trajectory}
+        aria-expanded={open}
+        aria-controls={panel}
+        onClick={() => (open ? close() : setOpen(true))}
+      >
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.25" />
+          <path d="m10 10 4 4" />
+        </svg>
         Find <Kbd of={KEYS.record.find} />
       </button>
-    );
-  return (
-    <div
-      className="record-find"
-      role="search"
-      aria-label="Find in this record"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          close();
-        }
-      }}
-    >
-      <div className="record-find-controls">
-        <input
-          ref={field}
-          type="search"
-          aria-label="Find in this record"
-          placeholder="Find in this record…"
-          value={text}
-          onChange={(event) => search.change(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter") return;
+      <div
+        id={panel}
+        hidden={!open}
+        className="record-find"
+        role="search"
+        aria-label="Find in this record"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
             event.preventDefault();
-            step(event.shiftKey ? -1 : 1);
-          }}
-        />
-        <span className="record-find-count" role="status">
-          {findStatus(search)}
-        </span>
-        <button
-          className="btn"
-          disabled={!hit}
-          aria-label="Previous match"
-          title="Previous match (Shift+Enter)"
-          onClick={() => step(-1)}
-        >
-          ↑
-        </button>
-        <button
-          className="btn"
-          disabled={!hit}
-          aria-label="Next match"
-          title="Next match (Enter)"
-          onClick={() => step(1)}
-        >
-          ↓
-        </button>
-        <button className="btn" aria-label="Close find" onClick={close}>
-          ×
-        </button>
+            event.stopPropagation();
+            close();
+          }
+        }}
+      >
+        <div className="record-find-controls">
+          <input
+            ref={field}
+            type="search"
+            aria-label="Find in this record"
+            placeholder="Find in this record…"
+            value={text}
+            onChange={(event) => search.change(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              step(event.shiftKey ? -1 : 1);
+            }}
+          />
+          <span className="record-find-count" role="status">
+            {findStatus(search)}
+          </span>
+          <button
+            className="btn"
+            disabled={!hit}
+            aria-label="Previous match"
+            title="Previous match (Shift+Enter)"
+            onClick={() => step(-1)}
+          >
+            ↑
+          </button>
+          <button
+            className="btn"
+            disabled={!hit}
+            aria-label="Next match"
+            title="Next match (Enter)"
+            onClick={() => step(1)}
+          >
+            ↓
+          </button>
+          <button className="btn" aria-label="Close find" onClick={close}>
+            ×
+          </button>
+        </div>
+        <SearchError search={search} />
+        {hit && <MatchSnippet hit={hit} onJump={(hit) => jump.current(hit)} />}
       </div>
-      <SearchError search={search} />
-      {hit && <MatchSnippet hit={hit} onJump={(hit) => jump.current(hit)} />}
-    </div>
+    </>
   );
 }

@@ -888,3 +888,35 @@
     min-width: 44px;
   }
 }
+
+/* The conversation draft shares an inset across its delivery line, prose and controls. */
+.main[data-place="trajectory"] > .composer {
+  --draft-inset: var(--s3);
+  grid-template-columns: minmax(0, 1fr);
+}
+.main[data-place="trajectory"] > .composer :is(.to, textarea, .composer-toolbar) {
+  padding-inline: var(--draft-inset);
+}
+.main[data-place="trajectory"] > .composer textarea::placeholder {
+  color: var(--fg-3);
+  opacity: 1;
+}
+.main[data-place="trajectory"] > .composer .composer-toolbar {
+  border-top: 1px solid var(--line);
+  padding-block: var(--s1);
+  background: var(--bg-2);
+}
+.main[data-place="trajectory"] > .composer .send {
+  justify-content: center;
+}
+@media (max-width: 760px) {
+  .main[data-place="trajectory"] > .composer {
+    --draft-inset: var(--s2);
+  }
+}
+@media (pointer: coarse) {
+  .main[data-place="trajectory"] > .composer :is(.composer-attach, .send, .send-advance) {
+    min-width: 44px;
+    height: 44px;
+  }
+}

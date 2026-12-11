@@ -518,26 +518,6 @@ p.cmp-preview {
   color: var(--fg-3);
   flex: none;
 }
-.side-record-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s2);
-  padding: var(--s2) var(--s4);
-  border-bottom: 1px solid var(--line);
-  flex: none;
-}
-.side-record {
-  flex: 1;
-}
-.side-entry {
-  border-top: 1px solid var(--line);
-  padding-top: var(--s2);
-  min-width: 0;
-  display: grid;
-  gap: var(--s2);
-}
-
 @media (max-width: 760px) {
   .side-tabbar {
     padding-right: var(--s1);
@@ -575,53 +555,4 @@ p.cmp-preview {
   stroke: currentColor;
   stroke-width: 1.2;
   flex: none;
-}
-.side-entry[data-authored="true"] {
-  padding: var(--s3) 0;
-  gap: var(--s2);
-}
-.side-entry[data-authored="true"] .fact-line {
-  align-items: center;
-}
-.side-entry .said {
-  padding-left: var(--s5);
-  min-width: 0;
-}
-.side-entry details > summary {
-  color: var(--fg-2);
-  font: 400 var(--mono-s)/1.5 var(--f-mono);
-}
-
-/* Codebase reads like a conversation; tools and system rows remain in their record order. */
-.side-conversation-turn {
-  min-width: 0;
-  padding: var(--s3) 0;
-  border-bottom: 1px solid var(--line);
-}
-.side-conversation-turn .said {
-  margin: var(--s2) 0 0;
-  overflow-wrap: anywhere;
-}
-.side-speaker {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  margin: 0;
-  font: var(--mono-s)/1.4 var(--f-mono);
-  color: var(--fg-2);
-}
-.side-speaker b {
-  color: var(--fg);
-  font: 500 var(--sans-s)/1.3 var(--f-sans);
-}
-.side-speaker button:first-of-type {
-  margin-left: auto;
-}
-.side-conversation-activity {
-  padding: var(--s2) 0;
-  color: var(--fg-2);
-  font: var(--mono-s)/1.4 var(--f-mono);
-}
-.side-conversation-activity summary {
-  cursor: pointer;
 }

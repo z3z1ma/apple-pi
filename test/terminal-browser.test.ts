@@ -141,6 +141,16 @@ test("a human shares a host PTY in the browser; what they do while they hold it 
     await page.setViewportSize({ width: 1300, height: 800 });
     await until(() => host.state().terminals[0]!.cols > cols, "the resize to reach the PTY");
 
+    await page.setViewportSize({ width: 320, height: 560 });
+    const release = page.getByRole("button", { name: "Give control back", exact: true });
+    const releaseBounds = (await release.boundingBox())!;
+    assert.ok(releaseBounds.x >= 0 && releaseBounds.x + releaseBounds.width <= 320, "control stays in the pane");
+    assert.ok(
+      await page.locator(".terminal-view").evaluate((element) => element.scrollWidth <= element.clientWidth),
+      "the terminal fits without a horizontal page scroll",
+    );
+    await page.setViewportSize({ width: 1300, height: 800 });
+
     await type(page, "sleep 100\n");
     await page.click("text=Send Ctrl-C");
     await type(page, "echo after-$((40 + 2))\n");

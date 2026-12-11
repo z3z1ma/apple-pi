@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { viewFile } from "./backlog.ts";
 import { launchBrowser, openTask, scriptedProvider, serve, startHost, tempDir } from "./harness.ts";
 
 test("the task brief, linked evidence, subtasks and paged conversation remain usable at desktop and narrow widths", async () => {
@@ -55,4 +56,41 @@ test("the task brief, linked evidence, subtasks and paged conversation remain us
     .getByRole("button", { name: "A research task" })
     .click();
   await page.waitForURL(/\/task\/1$/);
+});
+
+test("the narrow task register and tab strip keep titles and navigation reachable", async () => {
+  const host = await startHost(tempDir("task-tabs-state-"), tempDir("task-tabs-work-"), scriptedProvider({}).faux);
+  const title = "Find regressions in the detailed performance report for narrow panes";
+  await host.call(null, "task_create", { title });
+  for (let i = 1; i <= 8; i++) viewFile(host.store.task(1).dir, `evidence-view-${i}`);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage({ viewport: { width: 320, height: 820 } });
+  await page.goto(server.launch());
+  await page.getByRole("heading", { name: "Floor" }).waitFor();
+  await page.evaluate(() => (history.pushState(null, "", "/tasks"), dispatchEvent(new Event("route"))));
+  const row = page.locator(".task-line", { hasText: title });
+  const name = row.locator(".task-name");
+  await name.waitFor();
+  assert.ok(
+    await name.evaluate((el) => el.clientHeight > parseFloat(getComputedStyle(el).lineHeight)),
+    "long titles have space for a second line",
+  );
+  await row.getByRole("button", { name: title, exact: true }).click();
+  const tabs = page.getByRole("tablist", { name: "Task views" });
+  const more = tabs.getByRole("button", { name: /more views/ });
+  await more.waitFor();
+  assert.equal(await tabs.getByRole("tab", { name: "Evidence View 8" }).count(), 0, "clipped tabs are not focus stops");
+  await more.click();
+  await page.getByRole("menuitem", { name: "Evidence View 8" }).click();
+  const current = tabs.getByRole("tab", { name: "Evidence View 8" });
+  await current.waitFor();
+  assert.equal(await current.getAttribute("aria-current"), "true");
+  // A wrapped tab may still have a layout box, but it must receive pointer events without scrolling the strip.
+  await current.click({ trial: true });
+  await tabs.getByRole("tab", { name: "Files", exact: true }).click();
+  await page.waitForURL(/files=/);
+  await tabs.getByRole("tab", { name: "Coordination", exact: true }).click();
+  await page.getByRole("heading", { name: "Execution", exact: true }).waitFor();
+  assert.ok(await page.locator(".task-view").evaluate((el) => el.scrollWidth <= el.clientWidth));
 });

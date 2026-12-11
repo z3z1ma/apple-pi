@@ -513,7 +513,7 @@ function Lane({
       <button className="lane-open" data-agent={t.name} onClick={() => go(paths.trajectory(t.name))}>
         <Mark state={state} name={t.name} size="sm" ring={quiet ? null : doing.ring} needs={doing.needs} />
         <span className="nm">
-          {t.name}
+          <span className="name">{t.name}</span>
           {pinned && <PinGlyph on />}
         </span>
         <span className={`word ${activityClass(t, doing)}`}>{doing.word}</span>
@@ -803,7 +803,9 @@ function initialPlan({
     .filter((t) => !sat.has(t))
     .sort((a, b) => (b.last_entry_at ?? "").localeCompare(a.last_entry_at ?? ""));
   // Desks while every desk is in view; rows once they would not be.
-  const density = (params.get("density") as Density | null) ?? (seated.length <= cols * 2 ? "desks" : "rows");
+  const requested = params.get("density");
+  const density =
+    requested === "desks" || requested === "rows" ? requested : seated.length <= cols * 2 ? "desks" : "rows";
   const drawn = [...first, ...(density === "rows" ? rest : rest.slice(0, Math.max(0, cols - first.length)))].map(
     (t) => t.name,
   );
@@ -914,15 +916,17 @@ function FloorHeader({
   const failed = activities.filter((doing) => doing.failed).length;
   return (
     <header className="floor-head">
-      {lead ? (
-        <h1 className="team-title">
-          <span className="label">Team</span>
-          <Mark state={state} name={lead.name} size="sm" />
-          {lead.name}
-        </h1>
-      ) : (
-        <h1 className="label">Floor</h1>
-      )}
+      <h1 className={lead ? "floor-title team-title" : "floor-title"}>
+        {lead ? (
+          <>
+            <span className="label">Team</span>
+            <Mark state={state} name={lead.name} size="sm" />
+            <span className="team-name">{lead.name}</span>
+          </>
+        ) : (
+          "Floor"
+        )}
+      </h1>
       <p className="fact-line">
         {lead && <span>{order.length} agents</span>}
         <span>
@@ -948,11 +952,12 @@ function FloorHeader({
         </button>
       )}
       <span className="density" role="group" aria-label="Density">
-        {(["desks", "rows"] as const).map((d) => (
-          <button key={d} className="btn small" aria-pressed={d === density} onClick={() => switchDensity(d)}>
-            {d}
-          </button>
-        ))}
+        <button className="btn small" aria-pressed={density === "desks"} onClick={() => switchDensity("desks")}>
+          Desks
+        </button>
+        <button className="btn small" aria-pressed={density === "rows"} onClick={() => switchDensity("rows")}>
+          Rows
+        </button>
         <Kbd of={KEYS.floor.density} />
       </span>
       {changed && <Since state={state} needs={needs} changed={changed} now={now} />}
@@ -1002,7 +1007,7 @@ export function Floor({
         {drawn.length > 0 && density === "rows" && (
           <Lanes state={state} drawn={drawn} now={now} fresh={fresh} needs={needs} quiet={tiers!.quiet} pins={pins} />
         )}
-        {ready && !drawn.length && <p className="floor-empty">No agents in the working set</p>}
+        {ready && !drawn.length && <p className="floor-empty">No agents on the floor</p>}
       </div>
       {density === "desks" && bench.length > 0 && (
         <Bench state={state} agents={bench} grouped={!lead} away={new Set(drawn.map((t) => t.name))} />

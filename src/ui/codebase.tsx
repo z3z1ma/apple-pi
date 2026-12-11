@@ -19,8 +19,7 @@ import {
   useExplorerPresentation,
 } from "./codebase-layout.ts";
 import { CodebaseEditor, type EditorLocation } from "./codebase-editor.tsx";
-import { CodebaseGrep } from "./codebase-grep.tsx";
-import { QuickOpen } from "./codebase-quick-open.tsx";
+import { CodebaseFinder } from "./codebase-finder.tsx";
 import { CodebaseTeam } from "./codebase-team.tsx";
 import { CodebaseTree } from "./codebase-tree.tsx";
 import { copyEvidence, isMenuKey, menuPoint, useEvidenceMenu } from "./evidence-menu.tsx";
@@ -584,7 +583,7 @@ function useFinder() {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       const next = finderForKey(event);
-      if (!next || document.querySelector("dialog[open]:not(.codebase-quick-open, .codebase-grep)")) return;
+      if (!next || document.querySelector("dialog[open]:not(.codebase-finder)")) return;
       event.preventDefault();
       event.stopPropagation();
       if (isReadingBeside()) setParam("code", "1");
@@ -593,8 +592,7 @@ function useFinder() {
     addEventListener("keydown", key, true);
     return () => removeEventListener("keydown", key, true);
   }, []);
-  const hide = (which: Finder) => setFinder((current) => (current === which ? null : current));
-  return { finder, setFinder, hide };
+  return { finder, setFinder };
 }
 
 function bufferFocus(
@@ -614,7 +612,7 @@ export default function Codebase({ state }: { state: HostState }) {
     Boolean(snapshot.active),
   );
   const explorer = useId();
-  const { finder, setFinder, hide } = useFinder();
+  const { finder, setFinder } = useFinder();
   const [focusTarget, setFocusTarget] = useState<{ path: string; request: number; location?: EditorLocation }>();
   const focusSequence = useRef(0);
   const [closing, setClosing] = useState<string | null>(null);
@@ -770,11 +768,12 @@ export default function Codebase({ state }: { state: HostState }) {
           )}
         </section>
       </SplitPanes>
-      <QuickOpen open={finder === "file"} close={() => hide("file")} recent={store.recent()} pick={openMatch} />
-      <CodebaseGrep
-        open={finder === "grep"}
-        close={() => hide("grep")}
-        pick={(match) => openMatch(match.path, match)}
+      <CodebaseFinder
+        mode={finder}
+        select={setFinder}
+        recent={store.recent()}
+        openFile={openMatch}
+        openMatch={(match) => openMatch(match.path, match)}
       />
     </section>
   );

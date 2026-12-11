@@ -28,6 +28,8 @@ test(
     await page.keyboard.press("ControlOrMeta+Shift+f");
     const finder = page.getByRole("dialog", { name: "Search in Files" });
     const query = finder.getByRole("combobox");
+    await finder.getByText("Type to search file contents", { exact: true }).waitFor();
+    const emptySize = await finder.boundingBox();
     await query.fill("RareT.ken");
     await finder.getByText("No matches", { exact: true }).waitFor();
     await finder.getByRole("button", { name: "Use regular expression" }).click();
@@ -36,6 +38,32 @@ test(
     assert.match((await hit.textContent()) ?? "", /catalog\.txt/);
     assert.match((await hit.textContent()) ?? "", /2237/);
     assert.match((await hit.locator("mark").first().textContent()) ?? "", /RareToken/);
+    assert.deepEqual(await finder.boundingBox(), emptySize, "results do not move or resize the finder");
+    await finder
+      .getByRole("complementary", { name: "Match preview" })
+      .locator("mark", { hasText: "RareToken" })
+      .waitFor();
+
+    await finder.getByRole("button", { name: /File names/ }).click();
+    const files = page.getByRole("dialog", { name: "Find file" });
+    const fileQuery = files.getByRole("combobox");
+    await until(
+      () => fileQuery.evaluate((element) => element === document.activeElement),
+      "scope change focuses the field",
+    );
+    await fileQuery.fill("classic");
+    await files.getByRole("option", { name: "classic.txt" }).waitFor();
+    await page.keyboard.press("ControlOrMeta+Shift+f");
+    await hit.waitFor();
+    assert.equal(await query.inputValue(), "RareT.ken", "the content query survives a scope switch");
+    assert.equal(
+      await finder.getByRole("button", { name: "Use regular expression" }).getAttribute("aria-pressed"),
+      "true",
+    );
+    await query.fill("[");
+    await finder.getByRole("status").filter({ hasText: "Invalid regular expression" }).waitFor();
+    await query.fill("RareT.ken");
+    await hit.waitFor();
     await query.press("Enter");
     await finder.waitFor({ state: "hidden" });
     const pane = page.getByRole("tabpanel", { name: target });

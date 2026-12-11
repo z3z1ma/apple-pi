@@ -26,8 +26,8 @@ import { activity, dollars, elapsed, indexOf, Live, needOf, originOf, primaryAge
 import { startAgent } from "./composer.tsx";
 import { agentFileDrop } from "./rail-drop.ts";
 import { Path, viewName } from "./instruments.tsx";
-import { Kbd, KEYS, KeyHint, typing } from "./keys.tsx";
-import { OpenRail, useCompactRail } from "./layout.tsx";
+import { Kbd, KEYS, openKeySheet, typing } from "./keys.tsx";
+import { RailToggle, useCompactRail } from "./layout.tsx";
 import { CodebaseGlyph, GitGlyph, HumanMark, Mark, PinGlyph } from "./marks.tsx";
 import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
@@ -996,7 +996,6 @@ function RailDrawer({
   return (
     <div id="drawer" className="drawer" popover="auto">
       <nav className={compact ? "rail rail-strip" : "rail"} aria-label="Places">
-        {compact && <OpenRail />}
         <div className="rail-scroll">
           <Navigation state={state} place={place} needs={needs} />
           {state && <NeedsYou state={state} needs={needs} />}
@@ -1028,15 +1027,26 @@ function RailDrawer({
         </div>
         <div className="keys">
           {model && <AgentLibrary state={model.state} tiers={model.tiers} />}
-          {state && (
-            <button className="settings-open" onClick={openSettings} title="Settings">
-              <span className="rail-label">Settings</span>
-              <span className="rail-symbol" aria-hidden="true">
-                ⚙
-              </span>
+          <div className="rail-utilities">
+            {state && (
+              <button className="settings-open" onClick={openSettings} title="Settings">
+                <span className="rail-label">Settings</span>
+                <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M2.5 4h11m-11 4h11m-11 4h11M6 2.5v3m4.5 1v3m-5 1v3" />
+                </svg>
+              </button>
+            )}
+            <button
+              type="button"
+              className="key-sheet-open"
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts"
+              onClick={openKeySheet}
+            >
+              ?
             </button>
-          )}
-          <KeyHint of={KEYS.anywhere.help} />
+            <RailToggle compact={compact} />
+          </div>
         </div>
       </nav>
     </div>

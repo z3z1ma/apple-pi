@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { launchBrowser, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
+
+const name = "Very-long-agent-name-for-testing";
+
+test("record chrome follows the pane width and keeps details, turns and Find reachable", async () => {
+  const host = await startHost(
+    tempDir("record-layout-state-"),
+    tempDir("record-layout-work-"),
+    scriptedProvider({ [name]: [say("First answer."), say("Second answer.")] }).faux,
+  );
+  await host.call(null, "start", { name, message: "First question." });
+  await settled(host);
+  await send(host, name, "Second question.");
+  await settled(host);
+  const id = host.state().trajectories.find((agent) => agent.name === name)!.id;
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(server.launch());
+  await page.locator(".hostbar").waitFor();
+  await page.goto(new URL(`/agent/${name}`, server.url).href);
+  await page.getByRole("heading", { name, exact: true }).waitFor();
+  const record = page.locator(".record-view");
+  const heading = record.locator(".record-head");
+  const title = heading.getByRole("heading", { name, exact: true });
+  const facts = heading.locator(".head-facts");
+  const stop = heading.getByRole("button", { name: `Stop ${name}` });
+  const details = heading.getByRole("button", { name: "Record details" });
+  const turns = record.getByRole("navigation", { name: "Turns" });
+  const find = record.getByRole("button", { name: /^Find/ });
+  const search = record.getByRole("searchbox", { name: "Find in this record" });
+  await facts.waitFor();
+  await turns.waitFor();
+  assert.equal(await heading.evaluate((element) => getComputedStyle(element).display), "grid");
+  const [wideFacts, wideStop] = await Promise.all([facts.boundingBox(), stop.boundingBox()]);
+  assert.ok(wideFacts && wideStop && wideFacts.y >= wideStop.y + wideStop.height);
+  assert.ok(wideFacts.x + wideFacts.width >= wideStop.x + wideStop.width, "facts use space under the actions");
+
+  // Narrow the record on a wide desktop, as when the adjoining panes claim most of its space.
+  await record.evaluate((element) => ((element as HTMLElement).style.width = "320px"));
+  await details.waitFor();
+  await facts.waitFor({ state: "hidden" });
+  const [narrowTitle, narrowStop] = await Promise.all([title.boundingBox(), stop.boundingBox()]);
+  assert.ok(narrowTitle && narrowStop && narrowTitle.x + narrowTitle.width <= narrowStop.x);
+  assert.equal(await record.evaluate((element) => element.scrollWidth <= element.clientWidth + 1), true);
+  await details.click();
+  await facts.waitFor();
+  await page.keyboard.press("Escape");
+  await facts.waitFor({ state: "hidden" });
+
+  const closed = await find.boundingBox();
+  await find.click();
+  assert.deepEqual(await find.boundingBox(), closed, "opening Find does not move its trigger");
+  assert.equal(await find.getAttribute("aria-expanded"), "true");
+  assert.ok(await search.evaluate((element) => document.activeElement === element));
+  await turns.getByRole("button", { name: "Previous turn" }).waitFor();
+  await search.press("Escape");
+  await search.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => document.activeElement?.matches(".record-find-toggle"));
+
+  await host.call(null, "retire", { names: [name] });
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.goto(new URL(`/agent/${id}`, server.url).href);
+  await details.click();
+  assert.match((await facts.textContent()) ?? "", /retired/);
+  assert.equal(await stop.count(), 0);
+});

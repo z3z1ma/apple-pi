@@ -5,8 +5,6 @@
   flex: none;
   gap: var(--s2);
   color: var(--fg-2);
-  padding: var(--s2) var(--s5) var(--s2) calc(var(--margin) + var(--s5));
-  border-bottom: 1px solid var(--line);
 }
 .load-earlier-record {
   display: block;
@@ -73,9 +71,6 @@
   color: var(--fail);
 }
 @container (max-width: 40rem) {
-  .chat-mode {
-    padding-inline: var(--s3);
-  }
   .load-earlier-record {
     margin-left: 0;
   }
@@ -87,31 +82,65 @@
   }
 }
 
-/* One compact toolbar at normal widths; keep the modes reachable on narrow records. */
+/* Reading modes and utilities stay put when the turn strip or search opens beneath them. */
 .record-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s2);
+  gap: 0 var(--s2);
   flex: none;
   border-bottom: 1px solid var(--line);
-  padding: 2px var(--s3);
+  padding: var(--s1) var(--s5);
+  background: var(--bg-2);
 }
 .record-toolbar .chat-mode {
-  padding: 0;
+  font: 500 var(--mono-s)/1 var(--f-mono);
+}
+.record-toolbar .chat-mode select {
+  font-weight: 500;
+}
+.record-toolbar .decision-history-toggle {
   border: 0;
+  background: transparent;
+}
+.record-toolbar .decision-history-toggle:hover {
+  background: var(--bg-3);
+}
+.record-toolbar .decision-history-toggle:active {
+  background: var(--line);
 }
 .record-toolbar .turn-bar {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  padding: 0;
+  flex: 1 1 0;
+  border-inline-start: 1px solid var(--line-2);
 }
-@container (max-width: 40rem) {
-  .record-toolbar {
-    flex-wrap: wrap;
-  }
+@container record (max-width: 46rem) {
   .record-toolbar .turn-bar {
     flex-basis: 100%;
+    margin-top: var(--s1);
+    padding-top: var(--s1);
+    border-inline-start: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+@container record (max-width: 30rem) {
+  .record-toolbar {
+    gap: var(--s1);
+    padding-inline: var(--s3);
+  }
+  .record-toolbar .turn-bar {
+    margin-top: 0;
+  }
+  .record-toolbar .record-find-toggle .kbd {
+    display: none;
+  }
+}
+@container record (max-width: 22rem) {
+  .chat-mode > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 

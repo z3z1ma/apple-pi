@@ -26,7 +26,12 @@ test("the observation rail page reads older pages and opens exact record referen
     assert.ok((await page.locator(".observation-day").count()) >= 1);
     assert.equal(await page.locator(".observation-count").textContent(), "50 loaded · newest first");
     await list.last().getByText("Finding 3", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Older observations" }).click();
+    const head = page.getByRole("heading", { name: "Observations", exact: true });
+    const headBeforeScroll = await head.boundingBox();
+    const older = page.getByRole("button", { name: "Older observations" });
+    await older.scrollIntoViewIfNeeded();
+    assert.deepEqual(await head.boundingBox(), headBeforeScroll, "pagination scrolls entries, not the place header");
+    await older.click();
     await list.last().getByText("First observation", { exact: true }).waitFor();
     assert.equal(await list.count(), 52);
     assert.ok((await page.locator(".observation-day").count()) >= 1);

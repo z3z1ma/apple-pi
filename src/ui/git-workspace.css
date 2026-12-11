@@ -8,17 +8,23 @@
   container-type: inline-size;
 }
 .git-repo-bar {
+  display: grid;
   flex: none;
-  display: flex;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content) max-content;
   align-items: center;
-  flex-wrap: wrap;
   gap: var(--s3);
   padding: var(--s2) var(--s4);
   min-height: 56px;
   border-bottom: 1px solid var(--line-2);
   background: var(--bg-2);
 }
-.git-repo-bar > svg {
+.git-repo-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.git-repo-identity > svg {
   width: 24px;
   height: 24px;
   flex: none;
@@ -30,14 +36,20 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  min-width: 100px;
+  min-width: 0;
   line-height: 1.3;
 }
 .git-repo-name h1 {
   font-size: var(--sans-l);
   font-weight: 650;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+.git-repo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 3;
+  gap: var(--s1);
+}
+.git-repo-actions .btn {
   white-space: nowrap;
 }
 .git-ellipsis {
@@ -53,7 +65,7 @@
   background: var(--bg);
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 26%;
+  max-width: min(26cqw, 32ch);
   white-space: nowrap;
 }
 .git-workspace-body {
@@ -91,6 +103,9 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+.git-center-pane {
+  container: git-center / inline-size;
 }
 .git-center-history[hidden],
 .git-detail-content[hidden] {
@@ -290,17 +305,42 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--s1);
+  gap: var(--s2);
   padding: var(--s2) var(--s3);
   border-bottom: 1px solid var(--line-2);
   background: var(--bg-2);
+}
+.git-diff-back-narrow {
+  display: none;
 }
 .git-diff-file {
   display: grid;
   flex: 1;
   min-width: 0;
   gap: 2px;
-  margin-inline: var(--s2);
+}
+.git-diff-context,
+.git-diff-nav {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--s1);
+}
+.git-diff-context.fact-line {
+  flex-wrap: nowrap;
+  font-size: var(--mono-s);
+}
+.git-diff-context > span + span::before {
+  content: "· ";
+}
+.git-diff-context > span:last-child,
+.git-diff-nav,
+.git-back-history {
+  flex: none;
+  white-space: nowrap;
+}
+.git-diff-nav .count {
+  margin-inline-end: var(--s1);
 }
 .git-diff-title h3 {
   min-width: 0;
@@ -347,18 +387,29 @@
 }
 @container (width < 720px) {
   .git-repo-bar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
     gap: var(--s2);
-    padding: var(--s2);
+    padding: var(--s2) var(--s3);
   }
-  .git-repo-name {
-    flex-basis: 42%;
+  .git-repo-actions {
+    grid-column: 1 / -1;
   }
   .git-branch-label {
-    max-width: 46%;
+    max-width: 40cqw;
   }
   .git-repo-footer {
     flex-wrap: wrap;
-    gap: var(--s1);
+    gap: var(--s1) var(--s3);
+  }
+}
+@container (width < 340px) {
+  .git-repo-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .git-branch-label {
+    justify-self: start;
+    margin-inline-start: calc(24px + var(--s2));
+    max-width: calc(100% - 24px - var(--s2));
   }
 }
 .git-file-tree {
@@ -386,13 +437,26 @@
 .git-workspace-body[data-review] > .split-panes[data-stacked] .git-expand-diff {
   display: none;
 }
-@container (width < 440px) {
-  .git-diff-title {
-    flex-wrap: wrap;
+.git-workspace-body[data-review] > .split-panes[data-stacked] .git-diff-back-wide {
+  display: none;
+}
+.git-workspace-body[data-review] > .split-panes[data-stacked] .git-diff-back-narrow {
+  display: inline;
+}
+@container git-center (width < 480px) {
+  .git-workspace-body > .split-panes:not([data-stacked]) .git-diff-title {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
   }
-  .git-diff-file {
-    flex-basis: 70%;
+  .git-workspace-body > .split-panes:not([data-stacked]) .git-diff-nav {
+    grid-column: 2;
+    justify-content: end;
   }
+}
+.git-file-tree .tree-list-row,
+.git-worktree-groups .tree-list-row {
+  /* Deep directory chains must leave room for the filename and its action. */
+  padding-inline-start: calc(var(--s1) + min(var(--depth) * var(--s4), 25%));
 }
 .git-workspace > .rv-strip[data-review-compact] {
   padding: var(--s1) var(--s3);

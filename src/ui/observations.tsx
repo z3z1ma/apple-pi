@@ -48,26 +48,28 @@ export function Observations({ id, state }: { id?: number; state?: api.HostState
         refresh={() => void read()}
       />
       <div className="observations-list" aria-busy={loading}>
-        {error && (
-          <p className="fail-fact" role="alert">
-            {error}
-          </p>
-        )}
-        {!rows && !error && <p className="empty">Reading observations…</p>}
-        {rows?.length === 0 && <p className="empty">No observations yet.</p>}
-        {rows?.map((row, i) => (
-          <Fragment key={row.id}>
-            {startsDay(row, rows[i - 1]) && <h2 className="observation-day">{day(row.created_at)}</h2>}
-            <ObservationRow row={row} detail={detail} state={state} />
-          </Fragment>
-        ))}
-        {more && (
-          <div className="observations-more">
-            <button className="btn" disabled={loading} onClick={() => void read(rows?.at(-1)?.id)}>
-              Older observations ↓
-            </button>
-          </div>
-        )}
+        <div className="observations-reading">
+          {error && (
+            <p className="fail-fact" role="alert">
+              {error}
+            </p>
+          )}
+          {!rows && !error && <p className="empty">Reading observations…</p>}
+          {rows?.length === 0 && <p className="empty">No observations yet.</p>}
+          {rows?.map((row, i) => (
+            <Fragment key={row.id}>
+              {startsDay(row, rows[i - 1]) && <h2 className="observation-day">{day(row.created_at)}</h2>}
+              <ObservationRow row={row} detail={detail} state={state} />
+            </Fragment>
+          ))}
+          {more && (
+            <div className="observations-more">
+              <button className="btn" disabled={loading} onClick={() => void read(rows?.at(-1)?.id)}>
+                Older observations ↓
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );

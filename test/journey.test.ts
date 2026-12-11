@@ -76,7 +76,7 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
 
   const miraFirst = requests.Mira![0]!;
   const system = miraFirst[0] as { sections: Record<string, string> };
-  assert.deepEqual(Object.keys(system.sections), ["preamble", "cwd"]);
+  assert.deepEqual(Object.keys(system.sections), ["preamble", "model", "cwd"]);
 
   const solSecond = requests.Sol![1]!;
   assert.match(textOf(solSecond[1]), /^From: Mira · message \d+\n\nRun the long job\./);

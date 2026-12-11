@@ -56,57 +56,10 @@ export function Settings() {
       }}
       onClick={(event) => event.target === dialog.current && dialog.current.close()}
     >
-      <div className="form">
+      <header className="settings-head">
         <h2 id="settings-title">Settings</h2>
-        <section>
-          <h3 className="label">Notification sounds</h3>
-          <label className="sound-toggle">
-            <input
-              type="checkbox"
-              checked={!sounds.muted}
-              onChange={(event) => setSoundPreferences({ muted: !event.target.checked })}
-            />
-            Play sounds for agent replies and messages to you
-          </label>
-          <label>
-            <span id="settings-sound-label">Sound</span>
-            <select
-              aria-labelledby="settings-sound-label"
-              value={sounds.sound}
-              onChange={(event) => {
-                setSoundPreferences({ sound: event.target.value as SoundId });
-                setPreviewFailed(false);
-              }}
-            >
-              {SOUND_OPTIONS.map(({ id, label }) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button className="btn" type="button" onClick={preview}>
-            Preview sound
-          </button>
-          {previewFailed && <p role="status">Sound playback is unavailable in this browser.</p>}
-        </section>
-        <section>
-          <h3 className="label">Desktop notifications</h3>
-          <p>
-            {!supported
-              ? "Unavailable"
-              : permission === "granted"
-                ? "Allowed"
-                : permission === "denied"
-                  ? "Blocked in browser settings"
-                  : "Not enabled"}
-          </p>
-          {supported && permission === "default" && (
-            <button className="btn" type="button" onClick={ask}>
-              Enable notifications
-            </button>
-          )}
-        </section>
+      </header>
+      <div className="form settings-body">
         <section>
           <h3 className="label">Appearance</h3>
           <label>
@@ -126,12 +79,65 @@ export function Settings() {
             </select>
           </label>
         </section>
-        <div className="row">
-          <button type="button" className="btn primary" onClick={() => dialog.current?.close()}>
-            Done
-          </button>
-        </div>
+        <section>
+          <h3 className="label">Notification sounds</h3>
+          <label className="sound-toggle">
+            <input
+              type="checkbox"
+              checked={!sounds.muted}
+              onChange={(event) => setSoundPreferences({ muted: !event.target.checked })}
+            />
+            Play sounds for agent replies and messages to you
+          </label>
+          <div className="settings-sound-controls">
+            <label>
+              <span id="settings-sound-label">Sound</span>
+              <select
+                aria-labelledby="settings-sound-label"
+                value={sounds.sound}
+                onChange={(event) => {
+                  setSoundPreferences({ sound: event.target.value as SoundId });
+                  setPreviewFailed(false);
+                }}
+              >
+                {SOUND_OPTIONS.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="btn" type="button" onClick={preview}>
+              Preview sound
+            </button>
+          </div>
+          {previewFailed && <p role="status">Sound playback is unavailable in this browser.</p>}
+        </section>
+        <section>
+          <h3 className="label">Desktop notifications</h3>
+          <div className="settings-notifications">
+            <p>
+              {!supported
+                ? "Unavailable"
+                : permission === "granted"
+                  ? "Allowed"
+                  : permission === "denied"
+                    ? "Blocked in browser settings"
+                    : "Not enabled"}
+            </p>
+            {supported && permission === "default" && (
+              <button className="btn" type="button" onClick={ask}>
+                Enable notifications
+              </button>
+            )}
+          </div>
+        </section>
       </div>
+      <footer className="settings-foot">
+        <button type="button" className="btn primary" onClick={() => dialog.current?.close()}>
+          Done
+        </button>
+      </footer>
     </dialog>
   );
 }

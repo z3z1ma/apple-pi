@@ -1,7 +1,7 @@
 // The workspace's proportions, which the human sets and this browser keeps: the rail's and the side panel's widths,
 // the rail folded to a compact strip, and the panel sharing the page evenly with the record.
 import { useEffect, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
-import { KEYS, Kbd } from "./keys.tsx";
+import { KEYS } from "./keys.tsx";
 import { decodePreference, layoutPreference } from "./preferences.ts";
 
 type Layout = ReturnType<typeof layoutPreference.parse>;
@@ -121,16 +121,20 @@ export function useCompactRail() {
   return Boolean(folded && desktop);
 }
 
-export function OpenRail() {
+export function RailToggle({ compact }: { compact: boolean }) {
+  const label = compact ? "Open the rail" : "Fold the rail";
   return (
     <button
-      className="strip-open"
+      type="button"
+      className="rail-toggle"
       onClick={toggleRail}
-      title={`Open the rail · ${KEYS.anywhere.rail.keys[0]?.[0]}`}
-      aria-label="Open the rail"
+      title={`${label} · ${KEYS.anywhere.rail.keys[0]?.[0]}`}
+      aria-label={label}
+      aria-expanded={!compact}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M2.5 2.5h11v11h-11zM6 2.5v11M8.5 6l2 2-2 2" />
+        <path d="M2.5 2.5h11v11h-11zM6 2.5v11" />
+        <path d={compact ? "m8.5 6 2 2-2 2" : "m10.5 6-2 2 2 2"} />
       </svg>
     </button>
   );
@@ -155,14 +159,7 @@ export function Layout({ panel }: { panel: boolean }) {
   }, []);
   return (
     <>
-      {!folded && (
-        <>
-          <Edge side="rail" />
-          <button className="rail-fold" onClick={toggleRail} aria-label="Fold the rail">
-            <Kbd of={KEYS.anywhere.rail} />
-          </button>
-        </>
-      )}
+      {!folded && <Edge side="rail" />}
       {panel && (
         <>
           <Edge side="panel" />

@@ -1,13 +1,10 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useEffect, useState } from "react";
 import type { CodebaseGrepMatch } from "../core/codebase.ts";
 import { codebaseFile, codebaseGrep } from "./api.ts";
-import { Kbd, KEYS } from "./keys.tsx";
-import "./codebase-quick-open.css";
+import { FinderPanel } from "./codebase-finder-panel.tsx";
 import "./codebase-grep.css";
 
-const PREVIEW_MEDIA = "(min-width: 900px)";
-const EMPTY_QUERY = { text: "", regex: false };
-type Query = typeof EMPTY_QUERY;
+type Query = { text: string; regex: boolean };
 type Reading = {
   query: Query;
   result: Awaited<ReturnType<typeof codebaseGrep>> | null;
@@ -23,10 +20,10 @@ function searchError(error: unknown) {
   return message.length > 300 ? `${message.slice(0, 299).toWellFormed()}…` : message;
 }
 
-function useGrep(open: boolean, query: Query) {
+function useGrep(query: Query) {
   const [reading, setReading] = useState<Reading>();
   useEffect(() => {
-    if (!open || !query.text) return;
+    if (!query.text) return;
     const abort = new AbortController();
     const timer = setTimeout(() => {
       void codebaseGrep(query.text, query.regex, abort.signal).then(
@@ -50,20 +47,10 @@ function useGrep(open: boolean, query: Query) {
       clearTimeout(timer);
       abort.abort();
     };
-  }, [open, query]);
+  }, [query]);
   if (!query.text) return { results: [], status: "Type to search file contents" };
   if (reading?.query !== query) return { results: [], status: "Searching…" };
   return { results: reading.result?.matches ?? [], status: reading.status };
-}
-
-function listenForPreviewWidth(listener: () => void) {
-  const media = matchMedia(PREVIEW_MEDIA);
-  media.addEventListener("change", listener);
-  return () => media.removeEventListener("change", listener);
-}
-
-function hasPreviewWidth() {
-  return matchMedia(PREVIEW_MEDIA).matches;
 }
 
 function clipBoundary(text: string, at: number) {
@@ -99,16 +86,18 @@ function MatchText({ match, start, limit }: { match: CodebaseGrepMatch; start: n
 }
 
 function MatchRow({ match }: { match: CodebaseGrepMatch }) {
-  // A hit late on a long line should still be visible in the one-line result.
-  const start = Math.max(0, (match.ranges[0]?.[0] ?? 0) - 14);
+  // Preserve complete short lines; on longer lines keep a late hit in view.
+  const start = match.text.length <= 40 ? 0 : Math.max(0, (match.ranges[0]?.[0] ?? 0) - 14);
   const location = `${match.path}:${match.line}:${match.column}`;
+  const split = match.path.lastIndexOf("/") + 1;
   return (
     <>
       <span className="codebase-grep-location" title={location}>
-        <span>{match.path}</span>
-        <span>
+        <span className="codebase-grep-filename">{match.path.slice(split)}</span>
+        <span className="codebase-grep-coordinate">
           :{match.line}:{match.column}
         </span>
+        {split > 0 && <span className="codebase-grep-directory">{match.path.slice(0, split)}</span>}
       </span>
       <span className="codebase-grep-snippet">
         <MatchText match={match} start={start} limit={240} />
@@ -154,11 +143,11 @@ function Preview({ match }: { match: CodebaseGrepMatch }) {
   const location = `${match.path}:${match.line}:${match.column}`;
   return (
     <aside className="codebase-finder-preview" aria-label="Match preview">
-      <div className="fact-line" title={location}>
+      <div className="codebase-finder-preview-head" title={location}>
         {location}
       </div>
       {target === undefined ? (
-        <p className="fact-line">{lines === undefined ? "Reading…" : "No text preview"}</p>
+        <p>{lines === undefined ? "Reading…" : "No text preview"}</p>
       ) : (
         <pre key={match.line}>
           {context.map((text, index) => {
@@ -184,136 +173,49 @@ function Preview({ match }: { match: CodebaseGrepMatch }) {
 }
 
 export function CodebaseGrep({
-  open,
-  close,
+  query,
+  change,
   pick,
 }: {
-  open: boolean;
-  close: () => void;
+  query: Query;
+  change: (query: Query) => void;
   pick: (match: CodebaseGrepMatch) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const option = useRef<HTMLLIElement>(null);
-  const resultsId = useId();
-  const [query, setQuery] = useState(EMPTY_QUERY);
   const [active, setActive] = useState(0);
-  const { results, status } = useGrep(open, query);
-  const wide = useSyncExternalStore(listenForPreviewWidth, hasPreviewWidth);
-  const match = results[active];
-  useEffect(() => {
-    if (open) {
-      if (!dialog.current?.open) dialog.current?.showModal();
-      input.current?.focus();
-    } else {
-      dialog.current?.close();
-      setQuery(EMPTY_QUERY);
-      setActive(0);
-    }
-  }, [open]);
-  useEffect(() => {
-    option.current?.scrollIntoView({ block: "nearest" });
-  }, [match]);
-  function choose(selected: CodebaseGrepMatch) {
-    dialog.current?.close();
-    close();
-    pick(selected);
-  }
+  const { results, status } = useGrep(query);
   function update(next: Query) {
     setActive(0);
-    setQuery(next);
-  }
-  function keys(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing) return;
-    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && results.length) {
-      event.preventDefault();
-      setActive((n) => (results.length + n + (event.key === "ArrowDown" ? 1 : -1)) % results.length);
-    } else if (event.key === "Enter" && match) {
-      event.preventDefault();
-      choose(match);
-    } else return;
-    event.stopPropagation();
+    change(next);
   }
   return (
-    <dialog
-      ref={dialog}
-      className="palette codebase-grep"
-      aria-label="Search in Files"
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
-    >
-      <div className="palette-head">
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2 3h11M2 7h5m-5 4h3m7 1 2 2" />
-          <circle cx="10" cy="10" r="2.5" />
-        </svg>
-        <input
-          ref={input}
-          className="palette-field"
-          placeholder="Search in files…"
-          aria-label="Search file contents"
-          value={query.text}
-          onChange={(event) => update({ ...query, text: event.target.value })}
-          onKeyDown={keys}
-          role="combobox"
-          aria-expanded={true}
-          aria-controls={resultsId}
-          aria-activedescendant={match ? `${resultsId}-${active}` : undefined}
-          autoComplete="off"
-          spellCheck={false}
-        />
+    <FinderPanel
+      label="Search file contents"
+      placeholder={query.regex ? "Type a regular expression…" : "Type text to find in files…"}
+      query={query.text}
+      change={(text) => update({ ...query, text })}
+      results={results}
+      listLabel="Matching lines"
+      status={status}
+      active={active}
+      move={setActive}
+      pick={pick}
+      row={(match) => ({ key: `${match.path}:${match.line}`, content: <MatchRow match={match} /> })}
+      preview={(match) => <Preview key={match.path} match={match} />}
+      actions={
         <button
           type="button"
           className="codebase-file-more codebase-grep-regex"
           aria-label="Use regular expression"
           aria-pressed={query.regex}
           title="Use regular expression"
-          onClick={() => {
+          onClick={(event) => {
             update({ ...query, regex: !query.regex });
-            input.current?.focus();
+            event.currentTarget.parentElement?.querySelector("input")?.focus();
           }}
         >
           .*
         </button>
-        <button type="button" className="codebase-file-more" aria-label="Close Search in Files" onClick={close}>
-          ×
-        </button>
-      </div>
-      <div className="codebase-finder-body" data-preview={wide || undefined}>
-        <div className="codebase-finder-results">
-          <ul className="palette-lines" id={resultsId} role="listbox" aria-label="Matching lines">
-            {results.map((result, index) => (
-              <li
-                ref={index === active ? option : undefined}
-                key={`${result.path}:${result.line}`}
-                role="option"
-                aria-selected={index === active}
-                id={`${resultsId}-${index}`}
-                onPointerMove={(event) => {
-                  if (event.pointerType === "mouse") setActive(index);
-                }}
-                onClick={() => choose(result)}
-              >
-                <MatchRow match={result} />
-              </li>
-            ))}
-          </ul>
-        </div>
-        {open && wide && match && <Preview key={match.path} match={match} />}
-      </div>
-      <footer className="codebase-finder-help fact-line">
-        <span className="codebase-grep-status" role="status">
-          {status}
-        </span>
-        <span className="codebase-finder-syntax codebase-grep-keys">
-          <Kbd of={KEYS.codebase.findMove} /> move · <Kbd of={KEYS.codebase.findOpen} /> open
-        </span>
-      </footer>
-    </dialog>
+      }
+    />
   );
 }

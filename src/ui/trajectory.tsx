@@ -2649,8 +2649,8 @@ function ManageAgent({ state, info, needs }: { state: HostState; info: Trajector
   const close = () => document.getElementById(id)?.hidePopover();
   return (
     <>
-      <button className="btn manage-agent" popoverTarget={id}>
-        Manage agent
+      <button className="btn manage-agent" popoverTarget={id} aria-label="Manage agent">
+        Manage<span> agent</span>
       </button>
       <div popover="auto" className="manage-agent-menu" id={id}>
         {archived ? (
@@ -2677,6 +2677,40 @@ function ManageAgent({ state, info, needs }: { state: HostState; info: Trajector
     </>
   );
 }
+function RecordHeaderActions({
+  state,
+  info,
+  name,
+  needs,
+  facts,
+}: {
+  state: HostState | undefined;
+  info: TrajectoryInfo | undefined;
+  name: string;
+  needs: Need[];
+  facts: string;
+}) {
+  const live = useContext(Live);
+  return (
+    <div className="actions">
+      {info && (
+        <button
+          className="btn stop"
+          aria-label={`Stop ${name}`}
+          disabled={!live}
+          data-tip={state ? stops(state, name) : undefined}
+          onClick={() => api.stopTrajectory(name)}
+        >
+          Stop <Kbd of={KEYS.anywhere.stop} />
+        </button>
+      )}
+      {state && info && <ManageAgent state={state} info={info} needs={needs} />}
+      <button className="btn head-more" popoverTarget={facts} aria-label="Record details" title="Record details">
+        ⋯
+      </button>
+    </div>
+  );
+}
 function RecordHeader({
   state,
   info,
@@ -2693,37 +2727,45 @@ function RecordHeader({
   needs: Need[];
 }) {
   const active = state && info;
-  const live = useContext(Live);
+  const hasFacts = info ?? retired;
+  const facts = useId();
   return (
     <header className="viewhead record-head">
       {state && <Mark state={state} name={name} id={retired?.id} size="lg" />}
       <div className="titles">
-        <h1>{name}</h1>
-        {active && <span className="head-state">{activity(state, info, Date.now()).word}</span>}
-        <div popover="auto" id="record-facts" className="fact-line head-facts">
-          <RecordOrigin state={state} info={info} retired={retired} />
-          {active && <ActiveFacts state={state} info={info} name={name} entryCount={entryCount} />}
-          <RecordFocus state={state} info={info} name={name} />
-          {active && <FocusViews state={state} name={name} />}
-        </div>
+        <h1 title={name}>{name}</h1>
+        {hasFacts && <span className="head-state">{active ? activity(state, info, Date.now()).word : "retired"}</span>}
       </div>
-      {info && (
-        <div className="actions">
-          <button
-            className="btn stop"
-            disabled={!live}
-            data-tip={state ? stops(state, name) : undefined}
-            onClick={() => api.stopTrajectory(name)}
-          >
-            Stop<span className="who"> {name}</span> <Kbd of={KEYS.anywhere.stop} />
-          </button>
-          {active && <ManageAgent state={state} info={info} needs={needs} />}
-          <button className="btn head-more" popoverTarget="record-facts" aria-label="Details">
-            ⋯
-          </button>
-        </div>
+      {hasFacts && <RecordHeaderActions state={state} info={info} name={name} needs={needs} facts={facts} />}
+      {hasFacts && (
+        <RecordHeaderFacts state={state} info={info} name={name} entryCount={entryCount} retired={retired} id={facts} />
       )}
     </header>
+  );
+}
+function RecordHeaderFacts({
+  state,
+  info,
+  name,
+  retired,
+  entryCount,
+  id,
+}: {
+  state: HostState | undefined;
+  info: TrajectoryInfo | undefined;
+  name: string;
+  retired: Retired | undefined;
+  entryCount: number;
+  id: string;
+}) {
+  const active = state && info;
+  return (
+    <div popover="auto" id={id} className="fact-line head-facts">
+      {active && <ActiveFacts state={state} info={info} name={name} entryCount={entryCount} />}
+      <RecordOrigin state={state} info={info} retired={retired} />
+      <RecordFocus state={state} info={info} name={name} />
+      {active && <FocusViews state={state} name={name} />}
+    </div>
   );
 }
 function conversationHead(turn: Turn, focused: boolean) {
@@ -2775,6 +2817,7 @@ function TurnBar({
 }) {
   const current = turns[reading];
   if (turns.length <= 1 || !current) return null;
+  const next = reading + 1 < turns.length;
   return (
     <nav className="turn-bar" aria-label="Turns">
       <span className="turn-at">
@@ -2783,11 +2826,21 @@ function TurnBar({
       <button className="turn-name" onClick={() => toTurn(reading)}>
         <TurnName turn={current} grouped={coordination.get(current.key)} focused={focused} />
       </button>
-      <button className="turn-step" onClick={previousTurn}>
-        Previous <Kbd of={KEYS.record.previous} />
+      <button className="turn-step" aria-label="Previous turn" onClick={previousTurn}>
+        <span className="turn-step-icon" aria-hidden="true">
+          ←
+        </span>
+        <span className="turn-step-label">Previous</span> <Kbd of={KEYS.record.previous} />
       </button>
-      <button className="turn-step" onClick={() => toTurn(reading + 1)}>
-        {reading + 1 < turns.length ? "Next" : "End"} <Kbd of={KEYS.record.next} />
+      <button
+        className="turn-step"
+        aria-label={next ? "Next turn" : "End of record"}
+        onClick={() => toTurn(reading + 1)}
+      >
+        <span className="turn-step-icon" aria-hidden="true">
+          {next ? "→" : "↓"}
+        </span>
+        <span className="turn-step-label">{next ? "Next" : "End"}</span> <Kbd of={KEYS.record.next} />
       </button>
     </nav>
   );

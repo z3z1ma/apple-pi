@@ -344,6 +344,13 @@ test("narrow Git review devotes the entire workbench body to a long patch, with 
   await filter.fill("notes/");
   await workspace.getByRole("treeitem", { name: "Untracked: notes/first.txt", exact: true }).click();
   const diff = workspace.getByRole("figure", { name: "Changes in notes/first.txt" });
+  const header = workspace.locator(".git-diff-title");
+  const heading = header.getByRole("heading", { name: "notes/first.txt", exact: true });
+  const back = header.getByRole("button", { name: "Back to History and files" });
+  assert.equal(await heading.textContent(), "first.txt", "lead with the filename while retaining the full path");
+  assert.equal(await heading.getAttribute("title"), "notes/first.txt");
+  await back.getByText("Files", { exact: true }).waitFor();
+  await workspace.locator(".git-back-history:focus").waitFor();
   const scroll = diff.locator(".d-captured-scroll");
   await scroll.waitFor();
   const pane = await workspace.locator(".git-diff-pane").boundingBox();
@@ -360,7 +367,9 @@ test("narrow Git review devotes the entire workbench body to a long patch, with 
   await workspace.getByRole("button", { name: "Next changed file" }).click();
   await workspace.getByRole("figure", { name: "Changes in notes/second.txt" }).waitFor();
   assert.ok(await workspace.getByRole("button", { name: "Next changed file" }).isDisabled());
-  await workspace.getByRole("button", { name: /History/ }).click();
+  await back.press("Enter");
+  const visibleTree = workspace.getByRole("tree", { name: "Untracked paths" });
+  await visibleTree.and(workspace.locator(":focus")).waitFor();
   assert.equal(await filter.inputValue(), "notes/");
   assert.equal(await workspace.getByRole("treeitem", { name: "Untracked: new [file].txt", exact: true }).count(), 0);
 });

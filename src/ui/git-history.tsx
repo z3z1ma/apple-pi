@@ -196,7 +196,6 @@ type HistoryProps = {
   workingCopy?: boolean | { subject?: string; parents: readonly string[] };
   selected?: string | null | undefined;
   onSelect?: ((id: string) => void) | undefined;
-  truncated?: boolean | undefined;
 };
 
 function refsByCommit(refs: readonly GitHistoryRef[]) {
@@ -260,7 +259,7 @@ function CommitContent({
             {ref.shortName}
           </span>
         ))}
-        {ordered.length > 3 && <span className="git-ref">+{ordered.length - 3}</span>}
+        {ordered.length > 3 && <span className="git-ref git-ref-overflow">+{ordered.length - 3}</span>}
         <span className="git-subject" data-wip={wip || undefined}>
           {commit.subject || "(no subject)"}
         </span>
@@ -385,7 +384,6 @@ export function GitHistory({
   workingCopy = true,
   selected,
   onSelect,
-  truncated,
 }: HistoryProps) {
   const nodes = useMemo(() => withWorkingCopy(commits, workingCopy, head), [commits, workingCopy, head]);
   const byCommit = useMemo(() => refsByCommit(refs), [refs]);
@@ -443,10 +441,6 @@ export function GitHistory({
           />
         )}
       />
-      <p className="git-history-summary">
-        {commits.length} {commits.length === 1 ? "commit" : "commits"}
-        {truncated ? " · history limited" : ""}
-      </p>
     </div>
   );
 }

@@ -259,7 +259,11 @@
   .task-view .task-files {
     padding-inline: var(--s3);
   }
-  .task-controls {
+  .task-title-row h1 {
+    flex-basis: 100%;
+  }
+  .task-controls,
+  .task-controls .status-form {
     justify-content: flex-start;
   }
   .task-view .task-message {
@@ -429,11 +433,27 @@
 /* the task's places: its messages and each view by name */
 .tabs.instruments {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s1);
   padding: 0 var(--s5);
   border-bottom: 1px solid var(--line);
   min-width: 0;
+}
+.tabs-builtins,
+.tabs-extra {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.tabs-builtins {
+  flex-wrap: wrap;
+}
+.tabs-extra {
+  flex: 1 1 10rem;
+  gap: var(--s1);
+}
+.tabs-extra[hidden] {
+  display: none;
 }
 .tabs-line {
   position: relative;
@@ -444,7 +464,17 @@
   flex-wrap: wrap;
   align-content: flex-start;
   height: 40px;
+  overflow: clip;
+}
+.tabs.instruments .tabs-line .btn {
+  display: block;
+  max-width: 100%;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tabs-line [data-overflow] {
+  visibility: hidden;
 }
 .tabs .tabs-more {
   flex: none;
@@ -458,6 +488,7 @@
   margin: var(--s1) 0 0;
   padding: var(--s1);
   min-width: calc(var(--s6) * 5);
+  max-width: calc(100vw - var(--s5));
   max-height: 60vh;
   overflow: auto;
   border: 1px solid var(--line-2);
@@ -468,13 +499,14 @@
   display: grid;
 }
 .tabs-rest button {
-  height: 28px;
-  padding: 0 var(--s2);
+  min-height: var(--s6);
+  padding: var(--s1) var(--s2);
   border: 0;
   background: none;
-  font: 400 var(--sans)/1 var(--f-sans);
+  font: 400 var(--sans)/1.35 var(--f-sans);
   color: var(--fg);
   text-align: left;
+  overflow-wrap: anywhere;
 }
 .tabs-rest button:hover {
   background: var(--bg-3);

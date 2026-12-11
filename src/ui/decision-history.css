@@ -1,14 +1,6 @@
 .decision-history-toggle {
   flex: none;
 }
-@container (max-width: 48rem) {
-  .record-toolbar:has(.decision-history-toggle) {
-    flex-wrap: wrap;
-  }
-  .record-toolbar:has(.decision-history-toggle) .turn-bar {
-    flex-basis: 100%;
-  }
-}
 .decision-history-dialog {
   width: min(900px, calc(100vw - var(--s5)));
   height: min(1000px, calc(var(--app-height, 100dvh) - var(--s6)));
