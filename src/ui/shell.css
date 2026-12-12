@@ -823,7 +823,12 @@ dialog.key-sheet[open] {
   color: var(--fg-3);
 }
 .card-doing {
-  padding: 0 var(--s4) var(--s3);
+  margin: 0 var(--s4) var(--s3);
+  height: 2lh;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   font: 400 var(--mono)/1.45 var(--f-mono);
   color: var(--fg-2);
   overflow-wrap: anywhere;
