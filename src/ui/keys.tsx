@@ -26,7 +26,7 @@ export const KEYS = {
     zoom: { keys: [[`${mod}+`, `${mod}-`]], does: "zoom the workspace in or out" },
     actualSize: { keys: [[`${mod}0`]], does: "reset workspace zoom" },
     help: { keys: [["?"]], does: "all keys" },
-    close: { keys: [["Esc"]], does: "close the topmost layer, then picked lines, then the side panel" },
+    close: { keys: [["Esc"]], does: "close the topmost layer, then picked lines, full screen chat or the side panel" },
   },
   rail: {
     title: "The rail",
@@ -239,7 +239,7 @@ export function KeySheet() {
 }
 
 // Escape closes the topmost transient layer and nothing else: of the @ list, popovers, menus, the agent card, sheets,
-// dialogs and the drawer, the one opened last; with none open, picked lines, then the side panel. It never navigates
+// dialogs and the drawer, the one opened last; with none open, picked lines, full screen chat, then the side panel. It never navigates
 // and never touches a draft. Dialogs and auto popovers close themselves; this only keeps the key from everything
 // beneath them, closes manual popovers, and gives focus back to the element that opened a layer.
 // The record that shows picked lines puts here how to clear them.
@@ -299,6 +299,7 @@ function closeSelectionOrPanel(target: HTMLElement, stop: () => void) {
     stop();
     return pickedLines.clear();
   }
+  if (document.querySelector('.chat-fullscreen[aria-expanded="true"]')) return;
   if (new URLSearchParams(location.search).has("panel") && !target.closest(".panel")) {
     stop();
     setParam("panel", null);

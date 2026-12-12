@@ -15,6 +15,11 @@
 }
 /* a view an agent wrote in its words keeps its own look */
 @scope (.md) to (.inline-view, .output) {
+  /* A viewBox alone would otherwise stretch a sketch across the entire conversation. */
+  :scope .drawing[data-kind="svg"] .drawing-box > img {
+    max-width: min(100%, 48em);
+    max-height: min(55vh, 40em);
+  }
   :scope p {
     white-space: pre-line;
   }

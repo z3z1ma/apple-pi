@@ -107,3 +107,60 @@ test("record chrome follows the pane width and keeps details, turns and Find rea
   assert.match((await facts.textContent()) ?? "", /retired/);
   assert.equal(await stop.count(), 0);
 });
+
+test("full screen chat keeps the draft, restores the split and exits before closing the panel", async () => {
+  const host = await startHost(
+    tempDir("chat-state-"),
+    tempDir("chat-work-"),
+    scriptedProvider({ Mira: [say("A chart.")] }).faux,
+  );
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await send(host, "Mira", "Draw it.");
+    await settled(host);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    await page.goto(new URL("/agent/Mira?panel=route:/", server.url).href);
+    const log = page.locator(".log");
+    const draft = page.locator(".composer textarea");
+    const expand = page.getByRole("button", { name: "Full screen chat", exact: true });
+    const exit = page.getByRole("button", { name: "Exit full screen chat" });
+    await log.getByText("A chart.").waitFor();
+    await page.locator(".panel").waitFor();
+    await draft.fill("Keep this draft");
+    const before = await log.boundingBox();
+    await expand.click();
+    await exit.waitFor();
+    const expanded = await log.boundingBox();
+    assert.ok(expanded && expanded.y === 0 && expanded.width === 1440);
+    assert.equal(
+      await page
+        .locator(
+          ".hostbar:visible, .rail:visible, .score:visible, .panel:visible, .record-head:visible, .turn-bar:visible",
+        )
+        .count(),
+      0,
+    );
+    assert.equal(await draft.inputValue(), "Keep this draft");
+    await page.keyboard.press("Control+f");
+    const search = page.getByRole("searchbox", { name: "Find in this record" });
+    await search.press("Escape");
+    await search.waitFor({ state: "hidden" });
+    assert.ok(await exit.isVisible());
+    await draft.press("Escape");
+    await expand.waitFor();
+    assert.ok(await page.locator(".panel").isVisible());
+    assert.deepEqual(await log.boundingBox(), before);
+    assert.equal(await draft.inputValue(), "Keep this draft");
+    await expand.click();
+    await page.setViewportSize({ width: 390, height: 800 });
+    await exit.click();
+    await expand.waitFor();
+    assert.ok(await page.locator(".hostbar").isVisible());
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});

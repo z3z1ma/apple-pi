@@ -30,6 +30,7 @@ import {
   backgroundKind,
 } from "./chat-focus.ts";
 import {
+  ChatFullscreen,
   ChatMode,
   CoordinationFold,
   ToolActivityFold,
@@ -3966,6 +3967,7 @@ export function TrajectoryView({
           coordination={coordination}
           focused={!full}
         />
+        <ChatFullscreen key={panel} />
       </div>
       {!retired && <RecordForkForms from={name} at={forkAt} info={info} fallback={state?.model} />}
       <SendForm from={name} reference={sendRef} state={state} />

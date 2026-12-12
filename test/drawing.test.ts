@@ -162,6 +162,44 @@ test("an agent's message draws Mermaid, Vega-Lite, math and SVG in the interface
   }
 });
 
+test("inline SVGs fit the conversation without filling a wide screen or stretching small drawings", async () => {
+  const text = [
+    '<svg viewBox="0 0 800 300"/>',
+    '<svg width="1200" height="2400" viewBox="0 0 1200 2400"/>',
+    '<svg width="160" height="60"/>',
+  ]
+    .map((svg) => fence("svg", svg))
+    .join("\n\n");
+  const { faux } = scriptedProvider({ Mira: [say(text)] });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await send(host, "Mira", "Draw it.");
+    await settled(host);
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1000 } });
+    await page.goto(server.launch());
+    await page.goto(`${new URL(server.url).origin}/t/Mira`);
+    const images = page.locator('.log .drawing[data-kind="svg"] img');
+    const size = (index: number) =>
+      images.nth(index).evaluate(async (img: HTMLImageElement) => {
+        await img.decode();
+        return [img.width, img.height] as const;
+      });
+    const [width, height] = await size(0);
+    assert.ok(width >= 600 && width <= 800 && Math.abs(height - (width * 3) / 8) <= 1);
+    const [w, h] = await size(1);
+    assert.ok(h > 0 && h <= 550 && Math.abs(h - w * 2) <= 1);
+    assert.deepEqual(await size(2), [160, 60]);
+    await page.setViewportSize({ width: 420, height: 900 });
+    assert.ok((await size(0))[0] <= 420);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
 const view = {
   root: "page",
   data: { tasks: { sql: "SELECT title, id * 10 AS weight FROM tasks ORDER BY id" } },

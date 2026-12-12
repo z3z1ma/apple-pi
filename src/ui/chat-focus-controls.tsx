@@ -1,11 +1,58 @@
-import { useId, type ReactNode } from "react";
+import { useId, useState, useEffect, type ReactNode } from "react";
 import { bareName, isHumanName } from "../core/trajectory-name.ts";
+import { pane } from "./pane.ts";
 import { backgroundKind } from "./chat-focus.ts";
 import type { CommandRecord } from "./api.ts";
 import { assistantOf, callsOf, factsOf, type Item } from "./record-facts.ts";
 import "./chat-focus.css";
 
 export type ChatDetail = "conversation" | "tools" | "full";
+
+export function ChatFullscreen() {
+  const [expanded, setExpanded] = useState(false);
+  const label = expanded ? "Exit full screen chat" : "Full screen chat";
+  useEffect(() => {
+    if (!expanded) return;
+    // Let the composer, Find and transient layers consume Escape first.
+    function close(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat) return;
+      if (document.querySelector("dialog[open], :popover-open")) return;
+      event.preventDefault();
+      setExpanded(false);
+    }
+    addEventListener("keydown", close);
+    return () => removeEventListener("keydown", close);
+  }, [expanded]);
+  if (pane) return null;
+  return (
+    <button
+      className="chat-fullscreen"
+      type="button"
+      aria-label={label}
+      aria-expanded={expanded}
+      title={expanded ? `${label} · Esc` : label}
+      onClick={() => setExpanded(!expanded)}
+    >
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        aria-hidden="true"
+      >
+        <path
+          d={
+            expanded
+              ? "M2 5.5h3.5V2M10.5 2v3.5H14M14 10.5h-3.5V14M5.5 14v-3.5H2"
+              : "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"
+          }
+        />
+      </svg>
+    </button>
+  );
+}
 
 export function ChatMode({ detail, onChange }: { detail: ChatDetail; onChange: (detail: ChatDetail) => void }) {
   return (

@@ -182,3 +182,72 @@
     min-height: 44px;
   }
 }
+
+.chat-fullscreen {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-inline-start: auto;
+  padding: 0;
+  color: var(--fg-2);
+  background: transparent;
+  border: 1px solid transparent;
+}
+.chat-fullscreen:hover,
+.chat-fullscreen:focus-visible {
+  color: var(--fg);
+  background: var(--bg-3);
+  border-color: var(--line-2);
+}
+@container record (max-width: 46rem) {
+  .record-toolbar:has(.chat-fullscreen) .turn-bar {
+    order: 1;
+  }
+}
+
+/* Keep the live record, draft and split mounted. Only the reading surface changes. */
+.app:has(.chat-fullscreen[aria-expanded="true"]) {
+  & > :is(.hostbar, .score, .stop-receipt),
+  & .drawer > .rail,
+  & > .body > :is(.edge, .panel-even, .panel),
+  & .record-view > .record-head,
+  & .record-toolbar > :not(.chat-fullscreen, .record-find),
+  & .chat-watermark {
+    display: none;
+  }
+  & > .body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  & > .body > .main {
+    grid-area: 1 / 1;
+  }
+  & .record-view {
+    position: relative;
+    --exit-gutter: 52px;
+  }
+  & .record-toolbar {
+    padding: 0;
+    border: 0;
+  }
+  & .record-find,
+  & .log-frame > .log {
+    padding-inline-end: var(--exit-gutter);
+  }
+  & .chat-fullscreen {
+    position: absolute;
+    top: var(--s2);
+    right: var(--s4);
+    width: 36px;
+    height: 36px;
+    z-index: 1;
+  }
+}
+@media (pointer: coarse) {
+  .record-toolbar .chat-fullscreen {
+    min-width: 44px;
+  }
+  .chat-fullscreen[aria-expanded="true"] {
+    inset-inline-end: var(--s2);
+  }
+}
