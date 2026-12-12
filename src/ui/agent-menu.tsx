@@ -95,7 +95,7 @@ export function AgentMenuItems({
           aria-disabled={Boolean(archiveReason)}
           onClick={() => (close(), archiveAgent(state, t.name, needs))}
         >
-          <span>Archive {archiveReason && <small>{archiveReason}</small>}</span> <Kbd of={KEYS.floor.done} />
+          <span>Leave {archiveReason && <small>{archiveReason}</small>}</span> <Kbd of={KEYS.floor.done} />
         </button>
       )}
       <button

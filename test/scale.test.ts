@@ -251,15 +251,15 @@ test("forty agents: archive, next unread, the filter by prefix, and delegated ag
     await page.locator("body").press("u");
     await page.waitForURL(/\/agent\/Cal$/);
 
-    // Archive takes Ada and her subtree off the rail and the floor; Bea still asks, so she stays.
+    // Leave takes Ada and her subtree off the rail and the floor; Bea still asks, so she stays.
     await page.goto(server.url);
     await row(page, "Ada").hover();
     await page.locator('nav .agent-row:has(.row[data-name="Ada"]) .row-more').click();
-    await page.getByRole("menuitem", { name: /Archive/ }).click();
+    await page.getByRole("menuitem", { name: /Leave/ }).click();
     await row(page, "Ada").waitFor({ state: "detached" });
     await row(page, "Bea").waitFor();
     assert.equal(await row(page, "Cal").count(), 0);
-    await page.locator(".archive-open", { hasText: "Archive 8" }).waitFor();
+    await page.locator(".archive-open", { hasText: "Leave 8" }).waitFor();
     assert.equal(
       await page.locator('.lane[data-name="Ada"], .lane[data-name="Dov"]').count(),
       0,
@@ -276,7 +276,7 @@ test("forty agents: archive, next unread, the filter by prefix, and delegated ag
     await page.goto(`${server.url}agent/Rho`);
     await page.locator(".hostbar").waitFor();
     await page.locator("body").press("d");
-    await page.locator(".archive-open", { hasText: "Archive 8" }).waitFor();
+    await page.locator(".archive-open", { hasText: "Leave 8" }).waitFor();
 
     // After two hours, settled delegated agents age out without a click, even if unread.
     // A fork the human made has a longer lifetime.

@@ -116,7 +116,7 @@ test("rail drop attaches to an unsent addressed draft, F6 remembers controls, an
     assert.equal(await page.locator(".rail").evaluate((el) => el.contains(document.activeElement)), true);
     await page.getByRole("button", { name: "Close Mira tab" }).click();
     await page.getByRole("button", { name: "More for Mira" }).click();
-    await page.getByRole("menuitem", { name: /Archive/ }).click();
+    await page.getByRole("menuitem", { name: /Leave/ }).click();
     await mira.waitFor({ state: "detached" });
     await page.locator(".presentation-undo").getByRole("button", { name: "Undo", exact: true }).click();
     await mira.waitFor();

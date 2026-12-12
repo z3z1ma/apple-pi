@@ -470,7 +470,7 @@ function goLines(
         group: "Go" as const,
         label: t.name,
         sub: purpose,
-        hint: tiers && isArchived(tiers, t) ? `archived · ${words}` : words,
+        hint: tiers && isArchived(tiers, t) ? `on leave · ${words}` : words,
         mark: t.name,
         ring,
         needs,

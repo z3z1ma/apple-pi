@@ -18,10 +18,13 @@ test("agent history distinguishes archive from retirement, and retired records o
     await page.goto(launch.toString());
     const kit = page.locator('.agents [data-agent="Kit"]');
     await kit.hover();
-    await page.getByRole("button", { name: "More for Kit" }).click();
-    await page.getByRole("menuitem", { name: /Archive/ }).click();
-    await page.locator(".archive-open", { hasText: "Archive 1" }).click();
-    const archive = page.getByRole("region", { name: "Archived agents" });
+    const card = page.locator(".agent-card:popover-open");
+    await card.getByRole("button", { name: "Write to Kit" }).waitFor();
+    assert.equal(await card.getByRole("button", { name: "Record" }).count(), 0);
+    await card.getByRole("button", { name: "Leave", exact: true }).click();
+    await card.waitFor({ state: "hidden" });
+    await page.locator(".archive-open", { hasText: "Leave 1" }).click();
+    const archive = page.getByRole("region", { name: "Agents on leave" });
     const archiveRow = archive.locator(".archive-item", { hasText: "Kit" });
     await archiveRow.getByRole("button", { name: "Restore Kit" }).waitFor();
     await archiveRow.getByRole("button", { name: "Retire" }).click();
@@ -47,8 +50,8 @@ test("agent history distinguishes archive from retirement, and retired records o
     const retired = page.getByRole("region", { name: "Retired agents" });
     const row = retired.locator(".retired-item", { hasText: "Kit" });
     await row.getByText("Preview inspection").waitFor();
-    await retired.getByRole("button", { name: /Archive/ }).click();
-    await archive.getByText("No archived agents").waitFor();
+    await retired.getByRole("button", { name: /Leave/ }).click();
+    await archive.getByText("No agents on leave").waitFor();
     await archive.getByRole("button", { name: "Retired", exact: true }).click();
     await row.getByText("Preview inspection").waitFor();
     assert.equal(await retired.getByRole("button", { name: /Restore/ }).count(), 0);

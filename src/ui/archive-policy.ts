@@ -53,7 +53,7 @@ function archiveProtections(
   mode: ArchiveMode,
 ) {
   const reasons = new Map<string, string>();
-  for (const name of pins) reasons.set(name, "Unpin this agent before archiving.");
+  for (const name of pins) reasons.set(name, "Unpin this agent before putting it on leave.");
   for (const t of state.trajectories) {
     const reason = activityBlockReason(t, mode);
     if (reason) reasons.set(t.name, reason);

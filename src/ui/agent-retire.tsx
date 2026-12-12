@@ -77,7 +77,7 @@ export async function retireAgent(state: HostState, info: TrajectoryInfo): Promi
         count === 1
           ? `Its name becomes available for reuse and its private agent directory (including agent-owned views and files) is deleted.`
           : "Their names become available for reuse and their private agent directories (including agent-owned views and files) are deleted.",
-        `${count === 1 ? "Its transcript remains" : "Their transcripts remain"} searchable and readable. This cannot be undone; unlike Archive, retirement is permanent.`,
+        `${count === 1 ? "Its transcript remains" : "Their transcripts remain"} searchable and readable. This cannot be undone; unlike Leave, retirement is permanent.`,
       ],
       "Retire",
     ))

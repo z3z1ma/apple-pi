@@ -8,9 +8,18 @@ import type { HostState } from "./api.ts";
 import { activity, contextOf, dollars, focusOf, Live, origin, stops, tokens, useNow } from "./facts.ts";
 import { writeTo } from "./composer.tsx";
 import { Mark } from "./marks.tsx";
-import { go, paths } from "./route.ts";
 import { AgentMenuItems, retryAgent } from "./agent-menu.tsx";
-import { choicesOf, isArchived, openNeeds, pinsOf, useTiers, type Need } from "./attention.ts";
+import {
+  archiveAgent,
+  choicesOf,
+  isArchived,
+  notDone,
+  openNeeds,
+  pinsOf,
+  useTiers,
+  type Need,
+  type Tiers,
+} from "./attention.ts";
 import { manualArchiveBlockReason } from "./archive-policy.ts";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 
@@ -31,16 +40,17 @@ function agentContextTarget(event: MouseEvent, card: HTMLElement | null) {
 function AgentContextMenu({
   state,
   needs,
+  tiers,
   card,
 }: {
   state?: HostState | undefined;
   needs: Need[];
+  tiers: Tiers | null;
   card: React.RefObject<HTMLDivElement | null>;
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const [target, setTarget] = useState<{ name: string; parent: HTMLElement } | null>(null);
   const pins = pinsOf(state);
-  const tiers = useTiers(state, needs);
   const live = useContext(Live);
   useEffect(() => {
     function onContextMenu(event: MouseEvent) {
@@ -74,9 +84,6 @@ function AgentContextMenu({
         if (event.newState === "closed") clearMenuPoint(event.currentTarget);
       }}
     >
-      <button role="menuitem" onClick={() => (close(), go(paths.trajectory(t.name)))}>
-        <span>Record</span>
-      </button>
       <button role="menuitem" onClick={() => (close(), writeTo(t.name))}>
         <span>Write to {t.name}</span>
       </button>
@@ -121,7 +128,56 @@ function doingTone(doing: ReturnType<typeof activity>, state: string) {
   return doing.failed ? " fail-fact" : "";
 }
 
-function Body({ state, name, onDone }: { state: HostState; name: string; onDone: () => void }) {
+function CardActions({
+  state,
+  t,
+  needs,
+  tiers,
+  onDone,
+}: {
+  state: HostState;
+  t: api.TrajectoryInfo;
+  needs: Need[];
+  tiers: Tiers;
+  onDone: () => void;
+}) {
+  const { name } = t;
+  const onLeave = isArchived(tiers, t);
+  const reason = onLeave ? undefined : manualArchiveBlockReason(state, t, new Set(), choicesOf(needs));
+  return (
+    <div className="row">
+      <button
+        className="btn small"
+        disabled={Boolean(reason)}
+        title={reason ?? (onLeave ? `Restore ${name}` : `Put ${name} and eligible descendants on leave`)}
+        onClick={() => {
+          onDone();
+          if (onLeave) notDone(t.id);
+          else void archiveAgent(state, name, needs);
+        }}
+      >
+        {onLeave ? "Restore" : "Leave"}
+      </button>
+      <button className="btn small primary" onClick={() => (onDone(), writeTo(name))}>
+        Write to {name}
+      </button>
+    </div>
+  );
+}
+
+function Body({
+  state,
+  name,
+  needs,
+  tiers,
+  onDone,
+}: {
+  state: HostState;
+  name: string;
+  needs: Need[];
+  tiers: Tiers;
+  onDone: () => void;
+}) {
   const now = useNow();
   const t = state.trajectories.find((x) => x.name === name);
   if (!t) return <p className="empty">No agent named {name}.</p>;
@@ -168,14 +224,7 @@ function Body({ state, name, onDone }: { state: HostState; name: string; onDone:
         <dt>focus</dt>
         <dd>{focus ? `task ${focus.id} · ${focus.title}` : "—"}</dd>
       </dl>
-      <div className="row">
-        <button className="btn small" onClick={() => (onDone(), go(paths.trajectory(name)))}>
-          Record
-        </button>
-        <button className="btn small primary" onClick={() => (onDone(), writeTo(name))}>
-          Write to {name}
-        </button>
-      </div>
+      <CardActions state={state} t={t} needs={needs} tiers={tiers} onDone={onDone} />
     </>
   );
 }
@@ -184,6 +233,7 @@ export function AgentCard({ state, needs }: { state?: HostState | undefined; nee
   const card = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<{ name: string; anchor: HTMLElement } | null>(null);
   const name = shown?.name;
+  const tiers = useTiers(state, needs);
   useEffect(() => {
     let timer = 0;
     let anchor: HTMLElement | null = null;
@@ -245,11 +295,13 @@ export function AgentCard({ state, needs }: { state?: HostState | undefined; nee
           role="dialog"
           aria-label={name ? `${name}, agent` : "Agent"}
         >
-          {state && name && <Body state={state} name={name} onDone={() => card.current!.hidePopover()} />}
+          {state && tiers && name && (
+            <Body state={state} needs={needs} tiers={tiers} name={name} onDone={() => card.current!.hidePopover()} />
+          )}
         </div>,
         shown?.anchor.closest("dialog") ?? document.body,
       )}
-      <AgentContextMenu state={state} needs={needs} card={card} />
+      <AgentContextMenu state={state} tiers={tiers} needs={needs} card={card} />
     </>
   );
 }

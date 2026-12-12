@@ -20,7 +20,7 @@ import {
 } from "./attention.ts";
 import { manualArchiveBlockReasons } from "./archive-policy.ts";
 import { AgentMenuItems } from "./agent-menu.tsx";
-import { AgentLibrary } from "./agent-library.tsx";
+import { AgentLibrary, agentFilterWords } from "./agent-library.tsx";
 import { booleanMap, decodePreference } from "./preferences.ts";
 import { activity, dollars, elapsed, indexOf, Live, needOf, originOf, primaryAgents, topOf, useNow } from "./facts.ts";
 import { startAgent } from "./composer.tsx";
@@ -221,7 +221,7 @@ function AgentRow({
             </span>
           )}
           <span className={`doing${rowStatus(doing, t)}`}>
-            {archived ? "archived · " : ""}
+            {archived ? "on leave · " : ""}
             {snoozed && "snoozed · "}
             {doing.words}
             {t.pending > 0 && ` · ${t.pending} queued`}
@@ -415,6 +415,7 @@ const STATES: Record<string, (state: HostState, tiers: Tiers, t: TrajectoryInfo)
   snoozed: (_, tiers, t) => tiers.snoozed.has(t.name),
   quiet: (_, tiers, t) => tiers.quiet.has(t.name),
   done: (_, tiers, t) => archived(tiers, t),
+  leave: (_, tiers, t) => archived(tiers, t),
   archived: (_, tiers, t) => archived(tiers, t),
 };
 
@@ -500,7 +501,7 @@ function agentTree(
     return out;
   }
 
-  const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = agentFilterWords(filter);
   const found = words.length ? roster(state).filter(({ t }) => matches(state, tiers, t, words)) : [];
   const children = new Set(shown.flatMap((t) => kids(t.name).map((child) => child.name)));
   const rows: RosterItem[] = words.length

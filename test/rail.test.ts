@@ -73,18 +73,18 @@ test("large rail branches fold, preserve explicit choices and reveal current anc
     await page.getByRole("searchbox", { name: "Filter agents" }).fill("Alpha");
     await alpha.hover();
     await page.getByRole("button", { name: "More for Alpha" }).click();
-    await page.getByRole("menuitem", { name: /Archive/ }).click();
+    await page.getByRole("menuitem", { name: /Leave/ }).click();
     await page.getByRole("searchbox", { name: "Filter agents" }).fill("");
     await page.locator(".roster .sec-h", { hasText: "Agents 5" }).waitFor();
     await fold.click();
     await checkFoldedRoster(page, ["Mira", ...names.slice(1)]);
-    await page.locator(".archive-open", { hasText: "Archive 1" }).click();
-    const search = page.getByRole("searchbox", { name: "Search archive" });
+    await page.locator(".archive-open", { hasText: "Leave 1" }).click();
+    const search = page.getByRole("searchbox", { name: "Search agents on leave" });
     await search.fill("no-match");
     await page.locator("#archive-list .empty", { hasText: "No match" }).waitFor();
-    await search.fill("alp");
+    await search.fill("alp on leave");
     await page.getByRole("button", { name: "Restore Alpha" }).click();
-    await page.locator("#archive-list .empty", { hasText: "No archived agents" }).waitFor();
+    await page.locator("#archive-list .empty", { hasText: "No agents on leave" }).waitFor();
     await page.locator(".roster .sec-h", { hasText: "Agents 6" }).waitFor();
     assert.equal(await search.evaluate((el) => el === document.activeElement), true);
 
@@ -129,7 +129,7 @@ test("an open floor archives aged delegated workers without navigation, and new 
     await page.getByRole("button", { name: "Fold the rail" }).click();
     await expectStrip(page, ["Mira", "Alpha"]);
     await page.clock.fastForward(60 * 60 * 1000 + 60_000);
-    await page.locator(".archive-open", { hasText: "Archive 1" }).waitFor({ state: "attached" });
+    await page.locator(".archive-open", { hasText: "Leave 1" }).waitFor({ state: "attached" });
     await page.locator(".roster .sec-h", { hasText: "Agents 1" }).waitFor({ state: "attached" });
     await page.locator('.desk[data-name="Alpha"]').waitFor({ state: "detached" });
     await expectStrip(page, ["Mira"]);
@@ -137,7 +137,7 @@ test("an open floor archives aged delegated workers without navigation, and new 
     await settled(host);
     await expectStrip(page, ["Mira", "Alpha"]);
     await page.getByRole("button", { name: "Open the rail" }).click();
-    await page.locator(".archive-open", { hasText: "Archive 0" }).waitFor();
+    await page.locator(".archive-open", { hasText: "Leave 0" }).waitFor();
     await page.locator(".roster .sec-h", { hasText: "Agents 2" }).waitFor();
   } finally {
     await browser.close();
@@ -167,11 +167,11 @@ test("manual archive hides a stopped agent with queued messages without retiring
     const kit = page.locator('.agents [data-agent="Kit"]');
     await kit.hover();
     await page.getByRole("button", { name: "More for Kit" }).click();
-    const archive = page.getByRole("menuitem", { name: /Archive/ });
+    const archive = page.getByRole("menuitem", { name: /Leave/ });
     assert.equal(await archive.getAttribute("aria-disabled"), "false");
     await archive.click();
     await kit.waitFor({ state: "detached" });
-    await page.locator(".archive-open", { hasText: "Archive 1" }).click();
+    await page.locator(".archive-open", { hasText: "Leave 1" }).click();
     await page.getByRole("button", { name: "Restore Kit" }).click();
     await kit.waitFor();
     const restored = host.state().trajectories.find((t) => t.name === "Kit")!;
@@ -263,8 +263,8 @@ test("the compact sidebar keeps navigation and live machine actions without wide
 
     await rail.getByRole("button", { name: "Start an agent", exact: true }).waitFor();
     await rail.getByRole("button", { name: "Settings", exact: true }).waitFor();
-    await rail.getByRole("button", { name: /^Archive/ }).click();
-    await rail.getByRole("searchbox", { name: "Search archive" }).waitFor();
+    await rail.getByRole("button", { name: /^Leave/ }).click();
+    await rail.getByRole("searchbox", { name: "Search agents on leave" }).waitFor();
     await page.keyboard.press("Escape");
     await page.keyboard.press("f");
     const filter = rail.getByRole("searchbox", { name: "Filter agents" });

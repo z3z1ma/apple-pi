@@ -2674,7 +2674,7 @@ function ManageAgent({ state, info, needs }: { state: HostState; info: Trajector
             aria-disabled={Boolean(archiveReason)}
             onClick={() => (close(), archiveAgent(state, info.name, needs))}
           >
-            Archive {archiveReason && <small>{archiveReason}</small>}
+            Leave {archiveReason && <small>{archiveReason}</small>}
           </button>
         )}
         <button

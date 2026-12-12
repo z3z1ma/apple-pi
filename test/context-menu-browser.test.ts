@@ -118,7 +118,7 @@ test("right click opens the same conversation and agent rail menus as their More
   await row.hover();
   await page.getByRole("button", { name: "More for Mira" }).click();
   const agentOptions = await menuItems(railMenu);
-  assert.ok(agentOptions.some((item) => item.includes("Archive")));
+  assert.ok(agentOptions.some((item) => item.includes("Leave")));
   await closeMenu(page, railMenu);
   await rightClick(page, row, railMenu);
   assert.deepEqual(await menuItems(railMenu), agentOptions);

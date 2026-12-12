@@ -228,7 +228,7 @@ async function markDone(state: HostState, name: string, choices: readonly OpenCh
   const done = local(DONE, nullableNumberMap, {});
   save(DONE, { ...done, ...Object.fromEntries(archived.map((t) => [t.id, t.last_seq ?? -1])) });
   if (archived.length)
-    offerUndo(`Archived ${name}`, () => {
+    offerUndo(`Put ${name} on leave`, () => {
       const current = local(DONE, nullableNumberMap, {});
       for (const t of archived) {
         if (current[t.id] !== (t.last_seq ?? -1)) continue;
@@ -251,10 +251,10 @@ export async function archiveAgent(state: HostState, name: string, needs: Need[]
   if (!t) return;
   const choices = choicesOf(needs);
   const reason = manualArchiveBlockReason(state, t, new Set(), choices);
-  if (reason) return showRefusal(`Cannot archive ${name}: ${reason}`);
+  if (reason) return showRefusal(`Cannot put ${name} on leave: ${reason}`);
   const blocked = await markDone(state, name, choices);
   if (blocked.length)
-    showRefusal(`Archived ${name}; kept visible: ${blocked.map((b) => `${b.name} (${b.reason})`).join(", ")}`);
+    showRefusal(`Put ${name} on leave; kept visible: ${blocked.map((b) => `${b.name} (${b.reason})`).join(", ")}`);
 }
 
 // An explicit restore overrides automatic aging until the human archives the agent again.

@@ -55,7 +55,7 @@ export const KEYS = {
   floor: {
     title: "The floor",
     pin: { keys: [["p"]], does: "pin the agent in focus to a desk" },
-    done: { keys: [["d"]], does: "archive the agent in focus and eligible descendants, or restore it" },
+    done: { keys: [["d"]], does: "put the focused agent and eligible descendants on leave, or restore the agent" },
     density: { keys: [["v"]], does: "desks or rows" },
   },
   codebase: {

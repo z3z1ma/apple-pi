@@ -36,15 +36,24 @@ function RecordLink({
   );
 }
 
+export function agentFilterWords(filter: string) {
+  return filter
+    .trim()
+    .toLowerCase()
+    .replace(/\bon\s+leave\b/g, "leave")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
 function Archive({ state, tiers, open }: { state: api.HostState; tiers: Tiers; open: boolean }) {
   const [filter, setFilter] = useState("");
   const field = useRef<HTMLInputElement>(null);
   const archive = state.trajectories.filter((t) => isArchived(tiers, t));
-  const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = agentFilterWords(filter);
   const found = archive
     .filter((t) =>
       words.every((word) =>
-        [t.name, ...(t.purpose ?? "").split(/\W+/), "archived", "done"].some((part) =>
+        [t.name, ...(t.purpose ?? "").split(/\W+/), "leave", "archived", "done"].some((part) =>
           part.toLowerCase().startsWith(word),
         ),
       ),
@@ -60,14 +69,14 @@ function Archive({ state, tiers, open }: { state: api.HostState; tiers: Tiers; o
         <input
           ref={field}
           type="search"
-          aria-label="Search archive"
-          placeholder="Search archive"
+          aria-label="Search agents on leave"
+          placeholder="Search agents on leave"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
       </label>
       <p className="archive-count" role="status">
-        {found.length} of {archive.length} archived
+        {found.length} of {archive.length} on leave
       </p>
       {open &&
         found.slice(0, drawn).map((t) => (
@@ -86,7 +95,7 @@ function Archive({ state, tiers, open }: { state: api.HostState; tiers: Tiers; o
           </div>
         ))}
       {open && drawn < found.length && <p ref={marker} />}
-      {found.length === 0 && <p className="empty">{archive.length ? "No match" : "No archived agents"}</p>}
+      {found.length === 0 && <p className="empty">{archive.length ? "No match" : "No agents on leave"}</p>}
     </>
   );
 }
@@ -195,14 +204,15 @@ export function AgentLibrary({ state, tiers }: { state: api.HostState; tiers: Ti
         <button
           className="archive-open"
           popoverTarget="archive-list"
-          title={`Archive · ${count}`}
+          title={`Leave · ${count}`}
           onClick={() => setTab("archive")}
         >
           <span className="rail-label">
-            Archive <span className="count">{count}</span>
+            Leave <span className="count">{count}</span>
           </span>
           <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M2 2.5h12v3H2zM3 6v7.5h10V6M6 8.5h4" />
+            <rect x="1.5" y="4.5" width="13" height="9" rx="1.5" />
+            <path d="M6 4.5V2.25h4V4.5M5 5v8M11 5v8" />
           </svg>
         </button>
         <button
@@ -223,12 +233,12 @@ export function AgentLibrary({ state, tiers }: { state: api.HostState; tiers: Ti
         id="archive-list"
         className="archive-list agent-library"
         role="region"
-        aria-label={tab === "archive" ? "Archived agents" : "Retired agents"}
+        aria-label={tab === "archive" ? "Agents on leave" : "Retired agents"}
         onToggle={(event) => setOpen(event.newState === "open")}
       >
         <div className="library-tabs" role="group" aria-label="Agent history">
           <button aria-pressed={tab === "archive"} onClick={() => setTab("archive")}>
-            Archive <span className="count">{count}</span>
+            Leave <span className="count">{count}</span>
           </button>
           <button aria-pressed={tab === "retired"} onClick={() => setTab("retired")}>
             Retired

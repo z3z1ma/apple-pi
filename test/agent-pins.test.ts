@@ -47,7 +47,7 @@ test("agent pins, unpins, archive undo and legacy pins survive host restarts and
   await row("Mira").waitFor();
   await row("Kit").waitFor();
   await next.getByRole("button", { name: "More for Kit" }).click();
-  await next.getByRole("menuitem", { name: /^Archive/ }).click();
+  await next.getByRole("menuitem", { name: /^Leave/ }).click();
   await row("Kit").waitFor({ state: "detached" });
   await next.locator(".presentation-undo").getByRole("button", { name: "Undo", exact: true }).click();
   await row("Kit").waitFor();
