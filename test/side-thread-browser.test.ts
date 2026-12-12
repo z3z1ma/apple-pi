@@ -3,7 +3,18 @@ import { test } from "node:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator } from "playwright-core";
-import { call, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
+import {
+  call,
+  launchBrowser,
+  until,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  tempDir,
+} from "./harness.ts";
 
 async function selectPassage(prose: Locator, words: string) {
   await prose.evaluate((element, quote) => {
@@ -67,19 +78,18 @@ test("Side-Thread is a normal unnamed fork at the exact historical selection", a
   await page.waitForURL((url) => url.searchParams.get("panel") === `agent:${fork.id}`);
   const panelAddress = new URL(page.url()).searchParams.get("panel")!;
   const side = page.locator(".panel");
-  await side.getByText("Independent assessment of the selected phrase.", { exact: true }).waitFor();
+  const chat = side.frameLocator("iframe.workspace-pane");
+  await chat.getByText("Independent assessment of the selected phrase.", { exact: true }).waitFor();
   assert.equal(new URL(page.url()).pathname, "/agent/Mira");
   await parent.waitFor();
-  const sideRecord = side.getByRole("region", { name: `${fork.name} side record` });
-  const latest = side.getByRole("button", { name: "Latest", exact: true });
-  await page.waitForFunction(() => (document.querySelector(".side-record")?.scrollTop ?? 0) > 48);
-  assert.ok(await latest.isDisabled());
-  await sideRecord.focus();
-  await sideRecord.press("Home");
-  await page.waitForFunction(() => document.querySelector(".side-record")?.scrollTop === 0);
-  await latest.click();
-  await page.waitForFunction(() => (document.querySelector(".side-record")?.scrollTop ?? 0) > 48);
-  assert.ok(await latest.isDisabled(), "Latest returns to the end of the current page, not only from older pages");
+  const log = chat.locator(".log");
+  await chat.locator("form.composer textarea").waitFor();
+  const atEnd = () => log.evaluate((el) => el.scrollTop > 48 && el.scrollHeight - el.clientHeight - el.scrollTop < 8);
+  await until(atEnd, "the fork opens at the latest entry");
+  await log.press("Home");
+  await until(() => log.evaluate((el) => el.scrollTop === 0), "Home reaches the first entry");
+  await log.press("End");
+  await until(atEnd, "End returns to the latest entry");
   const branch = host.state().trajectories.find((t) => t.id === fork.id)!;
   assert.equal(branch.parent, source.name);
   assert.equal(branch.parent_seq, seq);
@@ -92,7 +102,7 @@ test("Side-Thread is a normal unnamed fork at the exact historical selection", a
   assert.equal(host.state().trajectories.find((t) => t.id === source.id)!.last_seq, source.last_seq);
 
   await page.reload();
-  await side.getByText("Independent assessment of the selected phrase.", { exact: true }).waitFor();
+  await chat.getByText("Independent assessment of the selected phrase.", { exact: true }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("panel"), panelAddress);
   const answer = host.store
     .entries(fork.id)
@@ -111,7 +121,7 @@ test("Side-Thread is a normal unnamed fork at the exact historical selection", a
   // Retired records remain readable, but the active source Side-Thread action is not offered.
   await host.call(null, "retire", { names: ["Mira"] });
   await page.goto(`${server.url}agent/${source.id}?panel=${encodeURIComponent(panelAddress)}`);
-  await side.getByText("Independent assessment of the selected phrase.", { exact: true }).waitFor();
+  await chat.getByText("Independent assessment of the selected phrase.", { exact: true }).waitFor();
   await prose.scrollIntoViewIfNeeded();
   await selectPassage(prose, chosen);
   const quoteTools = page.locator(".quote-tools:popover-open");

@@ -126,12 +126,14 @@ test("narrow side review bounds long patches and wraps without losing line selec
   await page.goto(server.launch());
   await openTask(page, "Side capture");
   await page.goto(`${server.url}task/1?panel=changes%3A&tab=changes%3A`);
-  const workspace = page.getByRole("region", { name: "Workspace Git changes" });
-  await workspace.getByRole("button", { name: "Revisions", exact: true }).click();
+  // Switch from the default equal split to the compact width before exercising narrow layout.
+  await page.getByRole("button", { name: "Even split" }).click();
+  const workspace = page.frameLocator("iframe.workspace-pane").getByRole("region", { name: "Workspace Git changes" });
+  await workspace.getByRole("button", { name: "Compare…", exact: true }).click();
   await workspace.getByRole("button", { name: "Compare revisions" }).click();
   await workspace
-    .getByRole("list", { name: "Changed paths" })
-    .getByRole("button", { name: /reader.ts/ })
+    .getByRole("tree", { name: "Changed file tree" })
+    .getByRole("treeitem", { name: /reader.ts/ })
     .click();
   const diff = workspace.getByRole("figure");
   const scroll = diff.locator(".d-captured-scroll");

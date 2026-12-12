@@ -197,6 +197,10 @@ const enc = encodeURIComponent;
 
 const hostListeners = new Set<(event: HostEvent) => void>();
 
+export function publishHostEvent(event: HostEvent) {
+  hostListeners.forEach((listener) => listener(event));
+}
+
 // Every host event that watchHost receives also reaches these listeners; returns the unsubscribe.
 export function onHostEvent(listener: (event: HostEvent) => void) {
   hostListeners.add(listener);
@@ -218,7 +222,7 @@ export async function watchHost(
       if (event.type === "state") state = event.state;
       onLive(true);
       onEvent(event);
-      hostListeners.forEach((listener) => listener(event));
+      publishHostEvent(event);
     };
     try {
       await stream("/api/events", receive, signal);

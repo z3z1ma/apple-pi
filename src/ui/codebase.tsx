@@ -11,7 +11,7 @@ import {
 } from "react";
 import * as api from "./api.ts";
 import type { HostState } from "./api.ts";
-import { BufferStore, dirty, type Buffer, type Buffers } from "./codebase-buffers.ts";
+import { type BufferStore, dirty, type Buffer, type Buffers } from "./codebase-buffers.ts";
 import {
   STACK_CODEBASE_BELOW,
   isReadingBeside,
@@ -40,15 +40,8 @@ import {
 import { SplitPanes } from "./split-panes.tsx";
 import "./codebase.css";
 
-const workspaces = new Map<string, BufferStore>();
-function buffers(root: string) {
-  let store = workspaces.get(root);
-  if (!store) {
-    store = new BufferStore({ read: api.codebaseFile, save: api.saveCodebaseFile });
-    workspaces.set(root, store);
-  }
-  return store;
-}
+import { pane } from "./pane.ts";
+import { buffers } from "./workspace-buffers.ts";
 const absolute = (root: string, path: string) => (path ? `${root.replace(/\/$/, "")}/${path}` : root);
 const filename = (path: string) => path.split("/").at(-1) ?? path;
 const parent = (path: string) => path.split("/").slice(0, -1).join("/");
@@ -79,11 +72,6 @@ function useBufferWatches(root: string, store: BufferStore, tabs: readonly Buffe
     };
   }, [paths, root, store]);
 }
-
-// Keep drafts when switching to any other top-level view; warn on a browser reload/close.
-addEventListener("beforeunload", (event) => {
-  if ([...workspaces.values()].some((store) => store.snapshot().tabs.some(dirty))) event.preventDefault();
-});
 
 // Only explicit links/back-forward select a file from the URL. Tree/tab previews
 // update the address by replacement, without pinning or growing browser history.
@@ -661,8 +649,10 @@ function EmptyBuffer({
   );
 }
 
+const workspaceBuffers = pane?.buffers ?? buffers;
+
 export default function Codebase({ state }: { state: HostState }) {
-  const store = buffers(state.cwd);
+  const store = workspaceBuffers(state.cwd);
   const snapshot = useSyncExternalStore(store.subscribe, store.snapshot);
   const [refresh, setRefresh] = useState(0);
   const { page, editor, narrow } = useCodebaseLayout();

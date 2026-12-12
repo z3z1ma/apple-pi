@@ -2,25 +2,26 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
 import { type HostState, type Inference, type Message, type MessageRecord, type Timeline } from "./api.ts";
-import { contextOf, primaryAgents, tokens } from "./facts.ts";
+import { contextOf, tokens } from "./facts.ts";
 import { Evidence, PanelHead } from "./evidence.tsx";
 import { AgentPlace, ViewBeside } from "./instruments.tsx";
-import { GitGlyph, Mark, ReopenGlyph, viewTitle } from "./marks.tsx";
+import { Mark, ReopenGlyph, viewTitle } from "./marks.tsx";
 import { TerminalView } from "./terminal.tsx";
-import { WorkspaceChanges } from "./workspace-changes.tsx";
+import { WorkspacePane } from "./workspace-pane.tsx";
 import {
+  chooseSplit,
   closeSide,
   go,
   openSide,
   paths,
-  recentlyClosedTabs,
+  place as readPlace,
   reopenSide,
   setParam,
   sideTabs,
   type Place,
 } from "./route.ts";
 import { When } from "./shell.tsx";
-import { SideRecord, whoOf } from "./side-record.tsx";
+import { ThreadActions, whoOf } from "./side-record.tsx";
 import { blocksText, MessageView, Output, text } from "./trajectory.tsx";
 import { Words } from "./words.tsx";
 import { SentAttachments } from "./record-attachments.tsx";
@@ -418,8 +419,8 @@ function renderPanelContent(
   return renderStack(panel, name, inferences, close);
 }
 const SPECIAL_TAB_LABELS: Record<string, string> = {
-  browse: "Add view",
-  changes: "Changes",
+  browse: "Floor",
+  changes: "Git changes",
   stack: "Stack",
   compare: "Stack edit",
 };
@@ -436,6 +437,7 @@ function tabLabel(address: string, state?: HostState): string {
   const colon = address.indexOf(":");
   const kind = address.slice(0, colon);
   const value = address.slice(colon + 1);
+  if (kind === "route") return routeTab(value, state);
   if (kind === "agent") return agentTabLabel(state, value);
   if (kind === "terminal") return `Terminal ${value.slice(0, 8)}`;
   if (kind === "file") return value.split("/").at(-1) || value;
@@ -443,221 +445,48 @@ function tabLabel(address: string, state?: HostState): string {
   return `${SPECIAL_TAB_LABELS[kind] ?? kind} ${value}`.trim();
 }
 
-function AgentBeside({
-  name,
-  state,
-  close,
-  conversation,
-}: {
-  name: string;
-  state: HostState | undefined;
-  close: () => void;
-  conversation: boolean;
-}) {
-  const agent = sideAgent(state, name);
+function routeTab(path: string, state?: HostState) {
+  const target = readPlace(path.split("?")[0]);
+  switch (target.view) {
+    case "task":
+      return state?.tasks.find((t) => t.id === target.id)?.title ?? `Task ${target.id}`;
+    case "place":
+      return viewTitle(target.name);
+    case "trajectory":
+      return agentTabLabel(state, target.name);
+    case "terminal":
+      return `Terminal ${target.id.slice(0, 8)}`;
+    default:
+      return {
+        floor: "Floor",
+        timeline: "Time",
+        tasks: "Tasks",
+        observations: "Observations",
+        changes: "Git changes",
+        codebase: "Codebase",
+      }[target.view];
+  }
+}
+
+function workspacePath(panel: string) {
+  if (panel.startsWith("agent:")) return paths.trajectory(panel.slice(6));
+  if (panel === "changes:") return paths.changes;
+  if (panel === "browse:") return paths.floor;
+  if (!panel.startsWith("route:/")) return null;
+  const url = new URL(panel.slice(6), location.origin);
+  if (url.origin !== location.origin) return null;
+  url.searchParams.delete("panel");
+  url.searchParams.delete("tab");
+  return url.pathname + url.search;
+}
+
+function renderWorkspace(panel: string, path: string, state?: HostState) {
+  if (!state) return null;
+  const agent = panel.startsWith("agent:") ? sideAgent(state, panel.slice(6)) : undefined;
   return (
     <>
-      <PanelHead
-        what={agent?.sideThread ? "Side-Thread" : "Agent record"}
-        whose={agent?.sideThread ? (agent.parent ?? undefined) : (agent?.name ?? name)}
-        onClose={close}
-      />
-      <SideRecord key={name} name={name} state={state} conversation={conversation && !agent?.sideThread} />
-    </>
-  );
-}
-
-type SideChoiceItem = { address: string; title: string; detail?: string };
-type SideGroup = { label: string; items: SideChoiceItem[] };
-const SIDE_PAGE_SIZE = 8;
-const SIDE_PREVIEW_SIZE = 2;
-
-function sideGroups(state: HostState | undefined): SideGroup[] {
-  const closed = recentlyClosedTabs().filter((tab) => !sideTabs().includes(tab));
-  return [
-    { label: "Recently closed", items: closed.map((address) => ({ address, title: tabLabel(address, state) })) },
-    {
-      label: "Agents",
-      items: primaryAgents(state)
-        .sort(
-          (a, b) =>
-            Number(b.state === "running") - Number(a.state === "running") ||
-            (b.last_entry_at ?? b.created_at).localeCompare(a.last_entry_at ?? a.created_at),
-        )
-        .map((agent) => ({ address: `agent:${agent.name}`, title: agent.name, detail: agent.purpose ?? agent.state })),
-    },
-    {
-      label: "Terminals",
-      items:
-        state?.terminals.map((term) => ({
-          address: `terminal:${term.id}`,
-          title: `${term.foreground} · ${term.id.slice(0, 8)}`,
-        })) ?? [],
-    },
-    {
-      label: "Instruments",
-      items:
-        state?.views.map((view) => ({
-          address: `view:${view.path}`,
-          title: `${viewTitle(view.path)} · ${view.agent}`,
-        })) ?? [],
-    },
-  ];
-}
-
-function SideChoice({ item }: { item: SideChoiceItem }) {
-  return (
-    <button className="side-choice" onClick={() => openSide(item.address)} title={item.title}>
-      <span className="side-choice-title">{item.title}</span>
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M5 4l4 4-4 4" />
-      </svg>
-    </button>
-  );
-}
-
-function SidePreview({ group, show }: { group: SideGroup; show: () => void }) {
-  if (!group.items.length) return null;
-  return (
-    <section className="side-group" aria-label={group.label}>
-      <h3 className="label">
-        {group.label} <span className="count">{group.items.length}</span>
-        {group.items.length > SIDE_PREVIEW_SIZE && (
-          <button className="link" onClick={show} aria-label={`Show all ${group.label.toLowerCase()}`}>
-            Show all →
-          </button>
-        )}
-      </h3>
-      {group.items.slice(0, SIDE_PREVIEW_SIZE).map((item) => (
-        <SideChoice key={item.address} item={item} />
-      ))}
-    </section>
-  );
-}
-
-function SideResults({
-  groups,
-  category,
-  query,
-  page,
-  setPage,
-}: {
-  groups: SideGroup[];
-  category: string;
-  query: string;
-  page: number;
-  setPage: (page: number) => void;
-}) {
-  const matches = groups
-    .filter((group) => !category || group.label === category)
-    .flatMap((group) =>
-      group.items.filter((item) => `${item.title} ${item.detail ?? ""} ${item.address}`.toLowerCase().includes(query)),
-    )
-    .sort((a, b) => a.title.localeCompare(b.title) || a.address.localeCompare(b.address));
-  const pages = Math.max(1, Math.ceil(matches.length / SIDE_PAGE_SIZE));
-  const current = Math.min(page, pages - 1);
-  const start = current * SIDE_PAGE_SIZE;
-  return (
-    <section className="side-group" aria-label="Matching side views">
-      <div className="side-pagination">
-        <span role="status">
-          {matches.length
-            ? `${start + 1}–${Math.min(start + SIDE_PAGE_SIZE, matches.length)} of ${matches.length}`
-            : "No matching views"}
-        </span>
-        <button className="btn" disabled={current === 0} onClick={() => setPage(current - 1)}>
-          Previous
-        </button>
-        <button className="btn" disabled={current === pages - 1} onClick={() => setPage(current + 1)}>
-          Next
-        </button>
-      </div>
-      {matches.slice(start, start + SIDE_PAGE_SIZE).map((item) => (
-        <SideChoice key={item.address} item={item} />
-      ))}
-    </section>
-  );
-}
-
-function SideBrowser({ state, close }: { state: HostState | undefined; close: () => void }) {
-  const [reference, setReference] = useState("");
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("");
-  const [page, setPage] = useState(0);
-  const groups = sideGroups(state);
-  const query = search.trim().toLowerCase();
-  const choose = (label: string) => {
-    setCategory(label);
-    setPage(0);
-  };
-  return (
-    <>
-      <PanelHead what="Open beside" onClose={close} />
-      <div className="side-browser">
-        <div className="side-browser-controls">
-          <button className="side-choice side-workspace" onClick={() => openSide("changes:")}>
-            <GitGlyph />
-            <span>Workspace changes</span>
-            <span className="label">Git →</span>
-          </button>
-          <div className="form side-search">
-            <label htmlFor="side-search">Find a side view</label>
-            <input
-              id="side-search"
-              placeholder="Search agents, terminals, instruments…"
-              value={search}
-              onChange={(event) => {
-                setSearch(event.currentTarget.value);
-                setPage(0);
-              }}
-            />
-            <div className="side-categories" aria-label="View category">
-              <button className="btn" aria-pressed={!category} onClick={() => choose("")}>
-                All
-              </button>
-              {groups
-                .filter((group) => group.items.length > 0 || group.label === category)
-                .map((group) => (
-                  <button
-                    key={group.label}
-                    className="btn"
-                    aria-pressed={category === group.label}
-                    onClick={() => choose(group.label)}
-                  >
-                    {group.label} <span className="count">{group.items.length}</span>
-                  </button>
-                ))}
-            </div>
-          </div>
-          <form
-            className="form side-reference"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const value = reference.trim();
-              if (value)
-                openSide(/^(file|entry|message|view|stack|compare|exchange):/.test(value) ? value : `file:${value}`);
-            }}
-          >
-            <label htmlFor="side-reference">File path or evidence reference</label>
-            <div className="side-reference-row">
-              <input
-                id="side-reference"
-                value={reference}
-                onChange={(event) => setReference(event.currentTarget.value)}
-                required
-              />
-              <button className="btn primary">Open reference</button>
-            </div>
-          </form>
-        </div>
-        <div className="side-browser-results" key={`${category}:${query}`}>
-          {category || query ? (
-            <SideResults groups={groups} category={category} query={query} page={page} setPage={setPage} />
-          ) : (
-            groups.map((group) => <SidePreview key={group.label} group={group} show={() => choose(group.label)} />)
-          )}
-        </div>
-      </div>
+      {agent?.sideThread && <ThreadActions key={agent.id} agent={agent} state={state} />}
+      <WorkspacePane path={path} title={tabLabel(panel, state)} />
     </>
   );
 }
@@ -728,17 +557,12 @@ function SideTabBar({
           </div>
         ))}
       </div>
-      <button className="side-add" aria-label="Add side view" title="Add side view" onClick={() => openSide("browse:")}>
+      <button className="side-add" aria-label="Open in split" title="Open in split" onClick={chooseSplit}>
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M8 3v10M3 8h10" />
         </svg>
       </button>
-      <button
-        className="side-add"
-        aria-label="Reopen closed side view"
-        title="Reopen closed side view"
-        onClick={reopenSide}
-      >
+      <button className="side-add" aria-label="Reopen closed tab" title="Reopen closed tab" onClick={reopenSide}>
         <ReopenGlyph />
       </button>
     </div>
@@ -777,10 +601,8 @@ export function Panel({
     if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("[popover]:popover-open")) close();
   };
   let content;
-  if (panel.startsWith("agent:"))
-    content = (
-      <AgentBeside name={panel.slice(6)} state={state} close={close} conversation={place.view === "codebase"} />
-    );
+  const path = workspacePath(panel);
+  if (path) content = renderWorkspace(panel, path, state);
   else if (panel.startsWith("terminal:")) {
     const id = panel.slice(9);
     content =
@@ -790,19 +612,9 @@ export function Panel({
           <p className="panel-b">This terminal is already open in the main view.</p>
         </>
       ) : (
-        <TerminalView id={id} onClose={close} onQuote={onQuoteTerminal} />
+        <TerminalView key={id} id={id} onClose={close} onQuote={onQuoteTerminal} />
       );
-  } else if (panel === "browse:") content = <SideBrowser state={state} close={close} />;
-  else if (panel === "changes:")
-    content = (
-      <>
-        <PanelHead what="Workspace changes" onClose={close} />
-        <div className="side-page">
-          <WorkspaceChanges />
-        </div>
-      </>
-    );
-  else content = renderPanelContent(panel, state, name, inferences, close);
+  } else content = renderPanelContent(panel, state, name, inferences, close);
   return (
     <aside ref={aside} className="panel" aria-label="Side panel" tabIndex={-1} onKeyDown={onKeyDown}>
       {place.view === "codebase" && (
@@ -820,13 +632,7 @@ export function Panel({
         </button>
       )}
       <SideTabBar panel={panel} state={state} closeTab={closeTab} />
-      <div
-        role="tabpanel"
-        aria-label={tabLabel(panel, state)}
-        id="active-side-view"
-        className="side-content"
-        key={panel}
-      >
+      <div role="tabpanel" aria-label={tabLabel(panel, state)} id="active-side-view" className="side-content">
         {content}
       </div>
     </aside>

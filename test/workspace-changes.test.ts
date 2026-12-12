@@ -133,30 +133,32 @@ test("the workspace inspector reviews a captured patch and attaches its exact li
   await page.goto(server.launch());
   await openTask(page, "Review the changes");
   await page.goto(`${server.url}task/1?panel=changes%3A&tab=changes%3A`);
-  const inspector = page.getByRole("region", { name: "Workspace Git changes" });
+  const pane = page.frameLocator("iframe.workspace-pane");
+  const inspector = pane.getByRole("region", { name: "Workspace Git changes" });
   await inspector
-    .locator(".workspace-file-list")
-    .getByRole("button", { name: /two sides.txt/ })
+    .getByRole("tree", { name: "Unstaged paths" })
+    .getByRole("treeitem", { name: /two sides.txt/ })
     .click();
   const diff = inspector.getByRole("figure");
   await diff.getByText("working", { exact: true }).waitFor();
   await diff.getByRole("button", { name: "new line 1" }).click();
   await diff.getByRole("button", { name: /^Comment/ }).click();
-  await page.keyboard.type("Consider keeping the old value.");
-  await page.keyboard.press("Enter");
+  await diff.getByRole("textbox", { name: /Your comment on/ }).fill("Consider keeping the old value.");
+  await diff.getByRole("button", { name: /^Save/ }).click();
   await inspector.getByRole("button", { name: "Draft change review" }).click();
-  const ref = await page.locator(".composer .refs-row .ref").first().getAttribute("data-ref");
+  const ref = await pane.locator(".composer .refs-row .ref").first().getAttribute("data-ref");
   const place = /^file:(.*\/workspace-diffs\/[a-f0-9]{64}\.patch)@(sha256:[a-f0-9]{64})#L(\d+)-L(\d+)$/.exec(ref ?? "");
   assert.ok(place);
   const captured = readFileSync(place[1]!, "utf8");
   assert.equal(`sha256:${createHash("sha256").update(captured).digest("hex")}`, place[2]);
   assert.deepEqual(captured.split("\n").slice(Number(place[3]) - 1, Number(place[4])), ["+working"]);
   assert.equal(host.store.taskMessages(1).length, 0, "a review draft has not sent anything");
-  assert.ok((await page.locator(".composer textarea").inputValue()).includes("Consider keeping the old value."));
-  await inspector.getByRole("button", { name: "Staged", exact: true }).click();
+  assert.ok((await pane.locator(".composer textarea").inputValue()).includes("Consider keeping the old value."));
+  assert.equal(await page.locator(".composer textarea").inputValue(), "", "the task draft remains separate");
+  await inspector.getByRole("button", { name: "Back to History and files" }).click();
   await inspector
-    .locator(".workspace-file-list")
-    .getByRole("button", { name: /two sides.txt/ })
+    .getByRole("tree", { name: "Staged paths", exact: true })
+    .getByRole("treeitem", { name: /two sides.txt/ })
     .click();
   await diff.getByText("staged", { exact: true }).waitFor();
   assert.equal(await diff.getByText("working", { exact: true }).count(), 0);
@@ -164,13 +166,13 @@ test("the workspace inspector reviews a captured patch and attaches its exact li
   git(cwd, "commit", "--quiet", "-m", "second");
   const base = git(cwd, "rev-parse", "HEAD~1").trim();
   const target = git(cwd, "rev-parse", "HEAD").trim();
-  await inspector.getByRole("button", { name: "Revisions", exact: true }).click();
+  await inspector.getByRole("button", { name: "Compare…", exact: true }).click();
   await inspector.getByRole("button", { name: "Compare revisions" }).click();
   await inspector.getByText(base, { exact: true }).waitFor();
   await inspector.getByText(target, { exact: true }).waitFor();
   await inspector
-    .locator(".workspace-file-list")
-    .getByRole("button", { name: /two sides.txt/ })
+    .getByRole("tree", { name: "Changed file tree" })
+    .getByRole("treeitem", { name: /two sides.txt/ })
     .click();
   await diff.getByText("committed", { exact: true }).waitFor();
   await diff.getByText("staged", { exact: true }).waitFor();
@@ -185,17 +187,20 @@ test("workspace change browsing filters paths, steps through diffs, and refreshe
   await host.call(null, "create_task", { title: "Browse changes" });
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
-  const page = await browser.newPage({ viewport: { width: 1740, height: 1000 } });
+  const page = await browser.newPage({ viewport: { width: 2000, height: 1000 } });
   await page.goto(server.launch());
   await page.getByRole("button", { name: "Git changes", exact: true }).waitFor();
   await page.goto(`${server.url}task/1?panel=changes%3A&tab=changes%3A`);
-  const inspector = page.getByRole("region", { name: "Workspace Git changes" });
-  await inspector.getByRole("button", { name: "Untracked", exact: true }).click();
-  const filter = inspector.getByRole("searchbox", { name: "Filter changed paths" });
+  // Switch from the default equal split to the compact width before exercising narrow layout.
+  await page.getByRole("button", { name: "Even split" }).click();
+  const inspector = page.frameLocator("iframe.workspace-pane").getByRole("region", { name: "Workspace Git changes" });
+  const filter = inspector.getByRole("searchbox", { name: "Filter working tree paths" });
   await filter.fill("NOTES/");
-  const files = inspector.getByRole("list", { name: "Changed paths" });
-  assert.equal(await files.getByRole("button").count(), 2);
-  await files.getByRole("button", { name: /notes\/first.txt/ }).click();
+  const files = inspector.getByRole("tree", { name: "Untracked paths" });
+  const first = files.getByRole("treeitem", { name: /notes\/first.txt/ });
+  await first.waitFor();
+  assert.equal(await files.getByRole("treeitem", { name: /^Untracked:/ }).count(), 2);
+  await first.click();
   const diff = inspector.getByRole("figure");
   await diff.getByText("first note", { exact: true }).waitFor();
   assert.equal(await files.isVisible(), false, "narrow panes collapse the picker to reveal the diff");
@@ -207,15 +212,16 @@ test("workspace change browsing filters paths, steps through diffs, and refreshe
   await inspector.getByRole("button", { name: "Refresh changes" }).click();
   await diff.getByText("updated note", { exact: true }).waitFor();
   await inspector.getByRole("heading", { name: "notes/second.txt", exact: true }).waitFor();
-  await inspector.getByRole("button", { name: /Browse changed paths/ }).click();
+  await page.getByRole("button", { name: "Even split" }).click();
+  await filter.waitFor();
   assert.equal(await filter.inputValue(), "NOTES/");
-  assert.equal(await files.getByRole("button", { name: /notes\/second.txt/ }).getAttribute("aria-pressed"), "true");
+  assert.equal(await files.getByRole("treeitem", { name: /notes\/second.txt/ }).getAttribute("aria-selected"), "true");
   await inspector.getByRole("button", { name: "Refresh changes" }).click();
   await filter.waitFor();
   assert.equal(await filter.inputValue(), "NOTES/", "refresh preserves an open file picker");
   await diff.getByText("updated note", { exact: true }).waitFor();
   await filter.fill("nothing matches");
-  await inspector.getByText("No matching paths.").waitFor();
+  await inspector.getByText("No matching paths.").first().waitFor();
   assert.equal(
     await diff.getByText("updated note", { exact: true }).count(),
     1,

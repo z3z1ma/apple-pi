@@ -311,7 +311,7 @@ function DiffPane({
         </div>
       </header>
       <div className="git-diff-scroll">
-        <PatchReading reading={changes.patch} compact />
+        <PatchReading reading={changes.patch} />
       </div>
     </section>
   );
@@ -631,7 +631,7 @@ export function GitWorkspace() {
     <ViewContext.Provider value={context}>
       <section className="git-workspace" aria-label="Workspace Git changes">
         <RepoBar history={history} selection={selection} showDetails={() => showPane("Details")} />
-        <ChangeReview dir={context.dir} task={null} compact currentPatch={currentPatchOf(changes)} />
+        <ChangeReview dir={context.dir} task={null} currentPatch={currentPatchOf(changes)} />
         <div className="git-pane-nav" ref={paneNav} role="group" aria-label="Git panes">
           {gitPanes.map((name) => (
             <button key={name} type="button" aria-pressed={pane === name} onClick={() => showPane(name)}>

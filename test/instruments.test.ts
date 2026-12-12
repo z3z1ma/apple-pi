@@ -1310,6 +1310,11 @@ test("a view is a page under the top bar and the score: the task's tabs by name 
     await page.keyboard.press("Escape");
     await page.waitForURL((url) => !url.search.includes("instrument"));
     await page.locator(".instruments button[aria-current=true]", { hasText: "Messages" }).waitFor();
+
+    await page.locator(".instruments button", { hasText: "tool" }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Open in split" }).click();
+    await page.frameLocator(".panel iframe.workspace-pane").getByText("The bar at the bottom.").waitFor();
+    await page.locator(".instruments button[aria-current=true]", { hasText: "Messages" }).waitFor();
   } finally {
     await browser.close();
     await host.stop();

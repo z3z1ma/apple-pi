@@ -697,6 +697,33 @@
 }
 
 /* the workspace's places: one line each, the current one selected; agents' places follow a hairline */
+.destination {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--s6);
+}
+.destination-split {
+  display: grid;
+  place-items: center;
+  color: var(--fg-2);
+  background: none;
+  border: none;
+  padding: 0;
+  opacity: 0;
+}
+.destination-split svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.destination:is(:hover, :focus-within) .destination-split {
+  opacity: 1;
+}
+.destination-split:hover {
+  background: var(--bg-3);
+  color: var(--fg);
+}
 .row.go {
   display: flex;
   align-items: center;
@@ -738,7 +765,7 @@
 .row.go[aria-current="true"] {
   font-weight: 650;
 }
-.row.go[data-place="codebase"] {
+.destination:has([data-place="codebase"]) {
   margin-top: var(--s2);
 }
 .tasks-access {
@@ -1002,6 +1029,10 @@ button.proc:active {
   .rail:not(.rail-strip) .agent-row {
     grid-template-columns: minmax(0, 1fr) calc(var(--s6) + var(--s2));
   }
+  .rail .destination {
+    grid-template-columns: minmax(0, 1fr) 44px;
+  }
+  .rail .destination-split,
   .rail .row-more {
     opacity: 1;
   }

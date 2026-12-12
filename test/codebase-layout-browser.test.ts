@@ -192,7 +192,10 @@ test("Codebase floats a movable composer without reserving space in its reading 
 
   await code.getByRole("button", { name: "Open Mira beside editor" }).click();
   const side = page.getByRole("complementary", { name: "Side panel" });
-  const reading = side.getByText("Ready to review.", { exact: true });
+  const reading = side
+    .frameLocator("iframe.workspace-pane")
+    .locator(".log")
+    .getByText("Ready to review.", { exact: true });
   await reading.waitFor();
   await page.setViewportSize({ width: 1440, height: 900 });
   await checkFullHeight(page);
@@ -202,13 +205,15 @@ test("Codebase floats a movable composer without reserving space in its reading 
   await page.setViewportSize({ width: 800, height: 900 });
   await code.waitFor({ state: "hidden" });
   await checkReadingColumn(page);
+  // Restore the launcher to its corner so the moved popup does not cover the reply.
+  await launcher.press("Alt+Home");
   await launcher.click();
   await draft.waitFor();
   assert.equal(await draft.inputValue(), "", "Mira has a separate draft from unpaired Codebase");
   const pairedMessage = "Mira, what do you think of the catalog?";
   await draft.fill(pairedMessage);
   await checkReadingColumn(page);
-  await checkHit(reading, "the conversation remains readable and reachable beside the open composer");
+  await reading.click({ trial: true }); // Hit-test through the iframe and the outer composer overlay.
   await checkHit(draft, "the composer is reachable over the reading surface");
   await side.getByRole("button", { name: "Return to code" }).click();
   await side.waitFor({ state: "hidden" });

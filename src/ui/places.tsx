@@ -7,7 +7,7 @@ import type { HostState } from "./api.ts";
 import { openPlace, Workspace } from "./instruments.tsx";
 import { PinGlyph, viewTitle } from "./marks.tsx";
 import { fullTime, When } from "./shell.tsx";
-import { paths, useRoute } from "./route.ts";
+import { openSplit, paths, useRoute } from "./route.ts";
 import { useFileMenu } from "./file-menu.tsx";
 import "./places.css";
 
@@ -76,7 +76,7 @@ export function PlacesNav() {
         onClick={(e) => (
           e.preventDefault(),
           document.getElementById("places-more")?.hidePopover(),
-          openPlace(v.agent, v.path)
+          e.shiftKey ? openSplit(paths.place(v.agent, v.path)) : openPlace(v.agent, v.path)
         )}
       >
         <span className="place-name rail-label">{viewTitle(v.path)}</span>

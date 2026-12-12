@@ -22,7 +22,7 @@ import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { When } from "./shell.tsx";
 import { ModelFields, useModels } from "./trajectory.tsx";
-import { go, paths, setParam } from "./route.ts";
+import { writeRoute, go, paths, setParam } from "./route.ts";
 import "./timeline.css";
 
 type Entry = Read["entries"][number];
@@ -234,7 +234,7 @@ const rangeOf = (a: number, b: number) => `${Math.round(Math.min(a, b))}-${Math.
 function replaceRange(value: string) {
   const url = new URL(location.href);
   url.searchParams.set("range", value);
-  history.replaceState(null, "", url.pathname + url.search);
+  writeRoute(url, true);
   dispatchEvent(new Event("route"));
 }
 

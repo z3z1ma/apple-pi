@@ -556,7 +556,7 @@
   color: var(--fg-2);
   font-weight: 550;
 }
-.git-workspace > .rv-strip[data-review-compact] {
+.git-workspace > .rv-strip {
   padding: var(--s1) var(--s3);
   border: 0;
   border-bottom: 1px solid var(--line-2);

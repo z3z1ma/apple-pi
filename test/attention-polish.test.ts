@@ -106,7 +106,7 @@ test("rail drop attaches to an unsent addressed draft, F6 remembers controls, an
     assert.equal(await page.locator("form.composer textarea").inputValue(), "Keep my draft");
 
     await page.getByRole("button", { name: "More for Mira" }).click();
-    await page.getByRole("menuitem", { name: "Open beside" }).click();
+    await page.getByRole("menuitem", { name: "Open in split" }).click();
     const panel = page.locator("aside.panel");
     await panel.waitFor();
     await page.locator("form.composer textarea").focus();

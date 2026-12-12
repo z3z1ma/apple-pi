@@ -1,4 +1,5 @@
 // F6 walks visible workspace areas rather than all of their individual controls.
+import { pane } from "./pane.ts";
 const areas = ["rail", "record", "composer", "panel"] as const;
 type Area = (typeof areas)[number];
 const remembered = new Map<Area, HTMLElement>();
@@ -66,6 +67,8 @@ export function installAreaFocus() {
     const next = nextArea(available, event.shiftKey);
     event.preventDefault();
     event.stopPropagation();
+    // Leave the inner document at either end rather than trapping F6 in the split.
+    if (pane && next === available[event.shiftKey ? available.length - 1 : 0]) return pane.focusTabs();
     moveFocus(next);
   };
   document.addEventListener("focusin", remember);

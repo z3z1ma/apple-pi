@@ -183,6 +183,38 @@ test("manual archive hides a stopped agent with queued messages without retiring
   }
 });
 
+test("rail destinations split without navigating the current page, including on the folded rail", async () => {
+  const host = await startHost(tempDir("rail-split-state-"), tempDir("rail-split-work-"), scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    const nav = page.getByRole("region", { name: "Go to" });
+    const assertSplit = async (selector: string) => {
+      await page.frameLocator(".panel iframe.workspace-pane:visible").locator(selector).waitFor();
+      assert.equal(new URL(page.url()).pathname, "/");
+    };
+    await nav.getByRole("button", { name: "Open Tasks in split" }).click();
+    await assertSplit(".tasks-page");
+    await page.getByRole("button", { name: "Fold the rail" }).click();
+    await nav.getByRole("button", { name: "Split right" }).click();
+    const palette = page.getByRole("dialog", { name: "Split right" });
+    await palette.waitFor();
+    await page.keyboard.press("Escape");
+    await palette.waitFor({ state: "hidden" });
+    await nav.getByRole("button", { name: "Time", exact: true }).click({ modifiers: ["Shift"] });
+    await assertSplit(".timeline-view");
+    await nav.getByRole("button", { name: "Observations", exact: true }).click({ button: "right" });
+    await nav.getByRole("menuitem", { name: "Open in split" }).click();
+    await assertSplit(".observations-page");
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
 test("the compact sidebar keeps navigation and live machine actions without widening the rail", async () => {
   const host = await startHost(
     tempDir("compact-rail-state-"),
@@ -254,7 +286,7 @@ test("the compact sidebar keeps navigation and live machine actions without wide
     await page.waitForURL((url) => url.pathname === terminalPath);
     assert.equal(await terminal.getAttribute("aria-current"), "true");
     await terminal.click({ button: "right" });
-    await rail.getByRole("menuitem", { name: /Open beside/ }).waitFor();
+    await rail.getByRole("menuitem", { name: /Open in split/ }).waitFor();
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Open the rail" }).waitFor();
 

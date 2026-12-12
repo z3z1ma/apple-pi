@@ -2,14 +2,14 @@ import { useContext, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import { Workspace } from "./views/host.tsx";
-import { openSide } from "./route.ts";
+import { openSide, openSplit, paths } from "./route.ts";
 
 type Action = { label: string; detail: string; run: () => void };
 
 // One menu per list, outside its measured rows. Each invocation captures the exact
 // row and its revision, rather than looking up the selected row when clicked.
 export function useFileMenu() {
-  const { pick } = useContext(Workspace);
+  const { pick, state } = useContext(Workspace);
   const menu = useRef<HTMLDivElement>(null);
   const [items, setItems] = useState<Action[]>([]);
   const show = (event: MouseEvent<HTMLElement>, actions: Action[]) => {
@@ -45,9 +45,16 @@ export function useFileMenu() {
     extra: Action[] = [],
   ) => {
     const ref = `file:${path}@${revision}`;
+    const split = () => {
+      const place = state?.views.find((v) => v.path === path);
+      if (place) return openSplit(paths.place(place.agent, path));
+      const task = state?.tasks.find((t) => path.startsWith(`${t.dir}/instruments/`));
+      if (task) return openSplit(paths.task(task.id, path));
+      openSide(`view:${path}`);
+    };
     show(event, [
       { label: "Open view", detail: "Inspect this instrument", run: open },
-      { label: "Open beside", detail: "Keep the current page visible", run: () => openSide(`view:${path}`) },
+      { label: "Open in split", detail: "Keep the current page visible", run: split },
       { label: "Attach this revision", detail: "Add the exact revision to the composer", run: () => pick(ref) },
       {
         label: "Copy reference",

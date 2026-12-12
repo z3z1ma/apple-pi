@@ -33,6 +33,8 @@ import { InlineView, AgentPlace, openPlace, Workspace, type Act, type Draft, typ
 import { KeySheet, typing } from "./keys.tsx";
 import { Layout } from "./layout.tsx";
 import { Palette } from "./palette.tsx";
+import { pane, type HostSnapshot } from "./pane.ts";
+import { SharedHost } from "./workspace-pane.tsx";
 import { Panel } from "./panel.tsx";
 import { Rail } from "./rail.tsx";
 import { NeedsSheet } from "./sheet.tsx";
@@ -66,6 +68,7 @@ window.addEventListener("resize", fitViewport);
 fitViewport();
 
 applyTheme();
+addEventListener("storage", applyTheme);
 provideLibraries({
   mermaid: () => import("./drawing/mermaid.ts"),
   plot: () => import("./drawing/plot.ts"),
@@ -131,13 +134,13 @@ function useShortcuts(
   connected: boolean,
   waiting: number,
   composer: RefObject<HTMLTextAreaElement | null>,
-  setPalette: React.Dispatch<React.SetStateAction<boolean>>,
+  togglePalette: () => void,
 ) {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (paletteKey(event)) {
         event.preventDefault();
-        setPalette((open) => !open);
+        togglePalette();
         return;
       }
       // Text fields and the terminal receive every key, so no shortcut can take one from typing.
@@ -402,6 +405,7 @@ type AppRenderProps = {
   answer: (request: HumanRequest, here?: boolean) => void;
   chosen: ChosenEntry | null;
   palette: boolean;
+  split: boolean;
 };
 function renderStatus(
   stopped: Stopped | null,
@@ -507,11 +511,9 @@ function renderMain({
     </main>
   );
 }
-function renderApp({
-  connected,
-  workspace,
-  lost,
+function renderHeader({
   state,
+  connected,
   lastEvent,
   needs,
   setPalette,
@@ -519,22 +521,50 @@ function renderApp({
   current,
   entry,
   place,
-  panel,
-  view,
-  refusal,
-  setRefusal,
-  to,
-  task,
-  owner,
-  open,
-  setAnswering,
-  composer,
-  handle,
-  setActs,
-  answer,
-  chosen,
-  palette,
 }: AppRenderProps) {
+  if (pane) return null;
+  return (
+    <>
+      <HostBar
+        {...stateProps(state)}
+        connected={connected}
+        lastEvent={lastEvent}
+        waiting={needs.length}
+        onPalette={() => setPalette(true)}
+      />
+      {renderStatus(stopped, state, current, entry, place)}
+    </>
+  );
+}
+const bodyClass = (panel: string | null) => (pane ? "body embedded" : panel ? "body with-panel" : "body");
+const codeOnly = (place: Place) => (place.view === "codebase" && codebaseOnly()) || undefined;
+function renderApp(props: AppRenderProps) {
+  const {
+    connected,
+    workspace,
+    lost,
+    state,
+    lastEvent,
+    needs,
+    setPalette,
+    place,
+    panel,
+    view,
+    refusal,
+    setRefusal,
+    to,
+    task,
+    owner,
+    open,
+    setAnswering,
+    composer,
+    handle,
+    setActs,
+    answer,
+    chosen,
+    palette,
+    split,
+  } = props;
   return (
     <Live.Provider value={connected}>
       <InlineRenderer.Provider value={InlineView}>
@@ -557,20 +587,9 @@ function renderApp({
                 >
                   Skip to the main view
                 </a>
-                <HostBar
-                  {...stateProps(state)}
-                  connected={connected}
-                  lastEvent={lastEvent}
-                  waiting={needs.length}
-                  onPalette={() => setPalette(true)}
-                />
-                {renderStatus(stopped, state, current, entry, place)}
-                <div
-                  className={`body${panel ? " with-panel" : ""}`}
-                  data-place={place.view}
-                  data-code-only={(place.view === "codebase" && codebaseOnly()) || undefined}
-                >
-                  <Rail {...stateProps(state)} place={place} needs={needs} />
+                {renderHeader(props)}
+                <div className={bodyClass(panel)} data-place={place.view} data-code-only={codeOnly(place)}>
+                  {!pane && <Rail {...stateProps(state)} place={place} needs={needs} />}
                   {renderMain({
                     state,
                     lost,
@@ -606,11 +625,12 @@ function renderApp({
                     place={place}
                     chosen={chosen}
                     open={palette}
+                    split={split}
                     onClose={() => setPalette(false)}
                     waiting={needs.length}
                     needs={needs}
                   />
-                  <Layout panel={Boolean(panel)} />
+                  {!pane && <Layout panel={Boolean(panel)} />}
                   <KeySheet />
                   <PresentationUndo />
                   <SnoozeDialog state={state} needs={needs} />
@@ -630,12 +650,22 @@ function placeContext(place: Place, state: HostState | undefined, answering: Hum
   const open = answering && state?.requests.some((r) => r.id === answering.id) ? answering : null;
   return { task, open };
 }
-function App() {
-  const { signedIn, state, connected, lastEvent, partials, choices, setSignedIn } = useHost();
+function resolvePlace(address: Place, state: HostState | undefined): Place {
+  const byId =
+    address.view === "trajectory" ? state?.trajectories.find((t) => t.sideThread && t.id === address.name) : undefined;
+  return byId ? { view: "trajectory", name: byId.name } : address;
+}
+function App({ host }: { host: HostSnapshot }) {
+  const { signedIn, state, connected, lastEvent, partials, choices, setSignedIn } = host;
   const [answering, setAnswering] = useState<HumanRequest | null>(null);
   const [refusal, setRefusal] = useState("");
   const [chosen, setChosen] = useState<ChosenEntry | null>(null);
-  const [palette, setPalette] = useState(false);
+  const [palette, setPalette] = useState<"main" | "split" | null>(null);
+  useEffect(() => {
+    const choose = () => setPalette("split");
+    addEventListener("split-palette", choose);
+    return () => removeEventListener("split-palette", choose);
+  }, []);
   const [stopped, setStopped] = useState<Stopped | null>(null);
   const [acts, setActs] = useState<Act[]>([]);
   const stateRef = useRef(state);
@@ -644,9 +674,7 @@ function App() {
   const handle = useRef<ComposerHandle>(null);
   const { place: address, panel, entry, instrument } = useRoute();
   // A side-thread address stays immutable, while the existing live record uses its current name.
-  const byId =
-    address.view === "trajectory" ? state?.trajectories.find((t) => t.sideThread && t.id === address.name) : undefined;
-  const place: Place = byId ? { view: "trajectory", name: byId.name } : address;
+  const place = resolvePlace(address, state);
   const current = place.view === "trajectory" ? place.name : "";
   const { record, retired } = useRetired(current, state);
   api.onRefusal(setRefusal);
@@ -715,9 +743,9 @@ function App() {
 
   const needs = state ? needsOf(state, choices) : [];
   useTabSignals(needs.length);
-  useNotifications(needs, Boolean(state));
+  useNotifications(needs, !pane && Boolean(state));
 
-  useShortcuts(current, connected, needs.length, composer, setPalette);
+  useShortcuts(current, connected, needs.length, composer, () => setPalette((open) => (open ? null : "main")));
 
   if (signedIn === false) return <SignedOut />;
 
@@ -745,7 +773,8 @@ function App() {
     state,
     lastEvent,
     needs,
-    setPalette,
+    setPalette: (open) => setPalette(open ? "main" : null),
+    split: palette === "split",
     stopped,
     current,
     entry,
@@ -764,8 +793,32 @@ function App() {
     setActs,
     answer,
     chosen,
-    palette,
+    palette: palette !== null,
   });
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+function Shell() {
+  const host = useHost();
+  return (
+    <SharedHost.Provider value={host}>
+      <App host={host} />
+    </SharedHost.Provider>
+  );
+}
+
+const root = createRoot(document.getElementById("root")!);
+const embedded = pane;
+if (embedded) {
+  embedded.receive = api.publishHostEvent;
+  embedded.update = () => {
+    if (location.pathname + location.search !== embedded.path) {
+      history.replaceState(null, "", embedded.path);
+      dispatchEvent(new Event("route"));
+    }
+    root.render(<App host={embedded.host} />);
+  };
+  embedded.update();
+  addEventListener("pagehide", (event) => {
+    if (!event.persisted) root.unmount();
+  });
+} else root.render(<Shell />);

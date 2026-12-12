@@ -58,6 +58,7 @@ import {
 } from "react";
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
+import { pane } from "./pane.ts";
 import { startSideThread } from "./side-thread.ts";
 import {
   clock,
@@ -3104,6 +3105,22 @@ export function TrajectoryView({
       }
     });
   }
+  function codebaseActions(item: Item | undefined, clear: () => void) {
+    if (!item || !pane?.paired) return [];
+    const first = item.entries[0];
+    const owner = ownerAt(first.seq);
+    const id = retired?.id ?? state?.trajectories.find((t) => t.name === owner)?.id ?? owner;
+    return [
+      {
+        label: "Attach message to Codebase",
+        run: () => {
+          clear();
+          if (!pane?.paired || !pane.attachToCodebase(`entry:${id}/${first.entry.id}`))
+            api.showRefusal("Could not attach this message to the Codebase draft.");
+        },
+      },
+    ];
+  }
   function openSelectionMenu(source: HTMLElement, point?: MenuPoint) {
     const quote = quoteSelection(source);
     if (!quote || (point && !selectionContainsPoint(point))) return false;
@@ -3129,6 +3146,7 @@ export function TrajectoryView({
       },
     ];
     const item = itemOf.get(quote.entry);
+    actions.push(...codebaseActions(item, clear));
     const forkPoint = selectionForkPoint(quote, item, selectionLive, Boolean(retired));
     if (item && forkPoint)
       actions.push({
@@ -3890,6 +3908,11 @@ export function TrajectoryView({
             <button role="menuitem" className="narrow" onClick={() => (pick(menuReference), closeMenu())}>
               <span>Attach</span>
             </button>
+            {codebaseActions(menu.item, closeMenu).map(({ label, run }) => (
+              <button key={label} role="menuitem" onClick={run}>
+                <span>{label}</span>
+              </button>
+            ))}
             <button role="menuitem" disabled={!live} onClick={() => act.send(menu.item, menuReference)}>
               <span>Send to an agent</span>
             </button>

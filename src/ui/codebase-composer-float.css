@@ -107,3 +107,13 @@
     height: 44px;
   }
 }
+
+/* A floating draft belongs to the editor's pane, not the neighboring workspace. */
+@media (width > 1100px) {
+  .body.with-panel .codebase-composer-float {
+    inset-inline-end: var(--panel-track);
+  }
+}
+.body.embedded .codebase-composer-float {
+  inset-inline-start: 0;
+}

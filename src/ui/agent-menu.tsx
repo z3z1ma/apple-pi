@@ -5,7 +5,7 @@ import { archiveAgent, notDone, snoozeAgent, snoozeBlocked, togglePin, type Need
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { Live } from "./facts.ts";
 import { Kbd, KEYS } from "./keys.tsx";
-import { openSide } from "./route.ts";
+import { openSplit, paths } from "./route.ts";
 import { openSnoozeAt } from "./snooze-dialog.tsx";
 
 export function AgentMenuItems({
@@ -33,8 +33,8 @@ export function AgentMenuItems({
   const retirementReason = !live ? "The host is disconnected." : retireBlockReason(state, t);
   return (
     <>
-      <button role="menuitem" onClick={() => (close(), openSide(`agent:${t.name}`))}>
-        <span>Open beside</span>
+      <button role="menuitem" onClick={() => (close(), openSplit(paths.trajectory(t.name)))}>
+        <span>Open in split</span>
       </button>
       <button role="menuitem" onClick={() => (void togglePin(t), close())}>
         <span>{pinned ? "Unpin" : "Pin"}</span> <Kbd of={KEYS.floor.pin} />

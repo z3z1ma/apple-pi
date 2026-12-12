@@ -25,9 +25,11 @@ import { Kbd, KEYS } from "./keys.tsx";
 import { toggleEven } from "./layout.tsx";
 import { decodePreference, numberMap } from "./preferences.ts";
 import { usePrompts } from "./prompts.ts";
-import { go, openSide, paths, reopenSide, setParam, type Place } from "./route.ts";
+import { writeRoute, go, chooseSplit, openSplit, paths, reopenSide, setParam, type Place } from "./route.ts";
 import { isDark, openCheckpoint, toggleTheme, When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
+import { pane } from "./pane.ts";
+import { openTerminal } from "./terminal.tsx";
 import type { ChosenEntry } from "./trajectory.tsx";
 import { useGrowing } from "./windowing.ts";
 import { searchableFields, searchLike, searchPhrase } from "./record-find-model.ts";
@@ -39,6 +41,7 @@ type Line = {
   group: string;
   label: string;
   sub?: string | undefined;
+  alias?: string;
   hint?: string | undefined;
   key?: Binding | undefined;
   ended?: boolean;
@@ -114,7 +117,7 @@ function useOpenParam(where: string) {
       if (!openForm(id)) return false;
       const url = new URL(location.href);
       url.searchParams.delete("open");
-      history.replaceState(null, "", url.pathname + url.search);
+      writeRoute(url, true);
       return true;
     };
     if (consume()) return;
@@ -148,7 +151,7 @@ SELECT agent, task, entry, at, field, role,
 FROM placed ORDER BY at DESC LIMIT ${limit}`;
 }
 const GROUPS = ["Go", "Drafts", "Prompts", "Do"];
-const words = (line: Line) => (line.sub ? `${line.label} ${line.sub}` : line.label);
+const words = ({ label, sub, alias }: Line) => (sub || alias ? `${label} ${sub ?? alias}` : label);
 
 // The matched line out of the text around a hit, cut so the match is in view, and where the match sits in it.
 function lineOf(hit: Hit, length: number): { text: string; found: [number, number] } {
@@ -219,7 +222,7 @@ function useQueried(text: string, query: string, params: unknown[], line: (row: 
 }
 
 // Retired agents whose name or purpose holds the text, latest retired first.
-const useRetired = (text: string) =>
+const useRetired = (text: string, navigate: typeof go) =>
   useQueried(
     text,
     "SELECT id, name, purpose, retired_at FROM trajectories WHERE retired_at IS NOT NULL AND (name LIKE ?1 OR purpose LIKE ?1) ORDER BY retired_at DESC LIMIT ?2",
@@ -231,12 +234,12 @@ const useRetired = (text: string) =>
       sub: purpose ?? undefined,
       hint: `retired ${at.slice(0, 10)}`,
       ended: true,
-      run: () => go(paths.trajectory(id)),
+      run: () => navigate(paths.trajectory(id)),
     }),
   );
 
 // Ended terminals whose line holds the text's characters in order, as matches reads it, latest ended first.
-const useEndedTerminals = (text: string) =>
+const useEndedTerminals = (text: string, navigate: typeof go) =>
   useQueried(
     text,
     `SELECT x.id, 'Terminal ' || coalesce(t.name, 'human') || ' · ' || x.cwd AS label, x.ended_at FROM terminals x LEFT JOIN trajectories t ON t.id = x.opened_by
@@ -248,7 +251,7 @@ const useEndedTerminals = (text: string) =>
       label,
       hint: `ended ${at.slice(0, 10)}`,
       ended: true,
-      run: () => go(paths.terminal(id)),
+      run: () => navigate(paths.terminal(id)),
     }),
   );
 
@@ -331,7 +334,26 @@ function compareLines(picked: ChosenEntry | null, stack: Stack): Line[] {
       ]
     : [];
 }
-function placeLines(state: HostState | undefined, views: TaskView[]): Line[] {
+function splitLines(split: boolean): Line[] {
+  if (split)
+    return [
+      {
+        id: "new-terminal",
+        group: "Go",
+        label: "New terminal",
+        run: async () => {
+          const id = await openTerminal();
+          if (id) openSplit(paths.terminal(id));
+        },
+      },
+    ];
+  return [
+    { id: "side-views", group: "Go", label: "Split right", alias: "Side views", run: chooseSplit },
+    { id: "side-reopen", group: "Go", label: "Reopen closed tab", alias: "Reopen closed side view", run: reopenSide },
+  ];
+}
+function placeLines(state: HostState | undefined, views: TaskView[], split: boolean): Line[] {
+  const navigate = split ? openSplit : go;
   return [
     ...(state?.tasks.map((task) => ({
       id: `task:${task.id}`,
@@ -339,7 +361,7 @@ function placeLines(state: HostState | undefined, views: TaskView[]): Line[] {
       label: `Task ${task.id}: ${task.title}`,
       hint: task.status,
       ended: task.status === "closed",
-      run: () => go(paths.task(task.id)),
+      run: () => navigate(paths.task(task.id)),
     })) ?? []),
     ...views.map((v) => {
       const task = state?.tasks.find((t) => t.id === v.task);
@@ -349,7 +371,7 @@ function placeLines(state: HostState | undefined, views: TaskView[]): Line[] {
         label: viewTitle(v.path),
         hint: `task ${v.task}`,
         ended: task?.status === "closed",
-        run: () => openView(v.task, v.path),
+        run: () => (split ? openSplit(paths.task(v.task, v.path)) : openView(v.task, v.path)),
       };
     }),
     ...(state?.views.map((v) => ({
@@ -357,7 +379,7 @@ function placeLines(state: HostState | undefined, views: TaskView[]): Line[] {
       group: "Go" as const,
       label: viewTitle(v.path),
       hint: v.agent,
-      run: () => openPlace(v.agent, v.path),
+      run: () => (split ? openSplit(paths.place(v.agent, v.path)) : openPlace(v.agent, v.path)),
     })) ?? []),
     ...(state?.terminals.map((term) => ({
       id: `term:${term.id}`,
@@ -365,7 +387,7 @@ function placeLines(state: HostState | undefined, views: TaskView[]): Line[] {
       label: `Terminal ${term.opened_by} · ${term.foreground}`,
       hint: term.id.slice(0, 8),
       mark: state.trajectories.some((t) => t.name === term.opened_by) ? term.opened_by : undefined,
-      run: () => go(paths.terminal(term.id)),
+      run: () => navigate(paths.terminal(term.id)),
     })) ?? []),
     ...(state?.commands.map((c) => ({
       id: `cmd:${c.id}`,
@@ -373,7 +395,7 @@ function placeLines(state: HostState | undefined, views: TaskView[]): Line[] {
       label: `${c.trajectory} $ ${c.command.split("\n")[0]}`,
       hint: c.state,
       mark: c.trajectory,
-      run: () => go(paths.trajectory(c.trajectory)),
+      run: () => navigate(paths.trajectory(c.trajectory)),
     })) ?? []),
   ];
 }
@@ -386,22 +408,48 @@ function goLines(
   stack: Stack,
   views: TaskView[],
   tiers: Tiers | null,
+  split: boolean,
 ): Line[] {
+  const navigate = split ? openSplit : go;
   const now = Date.now();
   const doing = (name: string) => activity(state!, indexOf(state!).byName.get(name)!, now);
   return [
-    ...(/^[~/.]/.test(path)
-      ? [{ id: "file", group: "Go" as const, label: `Open file ${path}`, run: () => setParam("panel", `file:${path}`) }]
+    ...(!split && /^[~/.]/.test(path)
+      ? [
+          {
+            id: "file",
+            group: "Go" as const,
+            label: `Open file ${path}`,
+            run: () => setParam("panel", `file:${path}`),
+          },
+        ]
       : []),
-    { id: "floor", group: "Go", label: "Floor", run: () => go(paths.floor) },
-    { id: "codebase", group: "Go", label: "Codebase", sub: "Explore and edit files", run: () => go(paths.codebase) },
-    { id: "git-changes", group: "Go", label: "Git changes", sub: "Workspace changes", run: () => go(paths.changes) },
-    { id: "side-views", group: "Go", label: "Side views", run: () => openSide("browse:") },
-    { id: "side-reopen", group: "Go", label: "Reopen closed side view", run: reopenSide },
-    { id: "time", group: "Go", label: "Time", run: () => go(paths.timeline()) },
-    { id: "tasks", group: "Go", label: "Tasks", key: KEYS.anywhere.tasks, run: () => go(paths.tasks) },
-    { id: "observations", group: "Go", label: "Observations", run: () => go(paths.observations()) },
-    ...(waiting
+    { id: "floor", group: "Go", label: "Floor", run: () => navigate(paths.floor) },
+    {
+      id: "codebase",
+      group: "Go",
+      label: "Codebase",
+      sub: "Explore and edit files",
+      run: () => navigate(paths.codebase),
+    },
+    {
+      id: "git-changes",
+      group: "Go",
+      label: "Git changes",
+      sub: "Workspace changes",
+      run: () => navigate(paths.changes),
+    },
+    ...splitLines(split),
+    { id: "time", group: "Go", label: "Time", run: () => navigate(paths.timeline()) },
+    {
+      id: "tasks",
+      group: "Go",
+      label: "Tasks",
+      key: split ? undefined : KEYS.anywhere.tasks,
+      run: () => navigate(paths.tasks),
+    },
+    { id: "observations", group: "Go", label: "Observations", run: () => navigate(paths.observations()) },
+    ...(!split && waiting
       ? [
           {
             id: "needs",
@@ -426,11 +474,11 @@ function goLines(
         mark: t.name,
         ring,
         needs,
-        run: () => go(paths.trajectory(t.name)),
+        run: () => navigate(paths.trajectory(t.name)),
       };
     }),
-    ...contextLines(picked, stack),
-    ...placeLines(state, views),
+    ...(split ? [] : contextLines(picked, stack)),
+    ...placeLines(state, views, split),
   ];
 }
 function agentControlLines(state: HostState | undefined, order: Order, current: string | null): Line[] {
@@ -541,8 +589,8 @@ function doLines(
     ...compareLines(picked, stack),
     ...agentControlLines(state, order, current),
     ...extensionLines(state, path, workspace),
-    { id: "checkpoint", group: "Do", label: "Write a checkpoint", run: openCheckpoint },
-    { id: "settings", group: "Do", label: "Settings", run: openSettings },
+    { id: "checkpoint", group: "Do", label: "Write a checkpoint", run: pane?.checkpoint ?? openCheckpoint },
+    { id: "settings", group: "Do", label: "Settings", run: pane?.settings ?? openSettings },
     { id: "theme", group: "Do", label: open && isDark() ? "Light theme" : "Dark theme", run: toggleTheme },
     ...(new URLSearchParams(location.search).has("panel")
       ? [{ id: "even", group: "Do" as const, label: "Split the page evenly with the panel", run: toggleEven }]
@@ -612,7 +660,7 @@ function rankedLines(lines: Line[], query: string, path: string, used: Record<st
     )
     .map(({ line }) => line);
 }
-type Mode = "go" | "search";
+type Mode = "go" | "search" | "split";
 function exitsSearch(key: string, query: string) {
   return key === "Escape" || (key === "Backspace" && !query);
 }
@@ -688,7 +736,7 @@ function LineContent({ line, state, mode }: { line: Line; state: HostState | und
   const Icon = placeGlyphs.get(line.id);
   return (
     <>
-      {mode === "go" &&
+      {mode !== "search" &&
         (line.mark ? (
           <Mark
             {...(state ? { state } : {})}
@@ -739,7 +787,7 @@ function LineHeading({
           data-agent={mode === "search" ? line.mark : undefined}
         >
           {mode === "search" && line.mark && <Mark {...(state ? { state } : {})} name={line.mark} size="xs" />}
-          {line.group === "Go" ? "Go to" : line.group}
+          {line.group === "Go" ? (mode === "split" ? "Split right" : "Go to") : line.group}
         </li>
       )}
     </>
@@ -788,6 +836,11 @@ type Navigation = {
   setActive: (i: number) => void;
   run: (line: Line | undefined) => void;
 };
+const fields = {
+  go: { placeholder: "Go to or do anything", label: "Go to or do" },
+  search: { placeholder: "Search records", label: "Search every record" },
+  split: { placeholder: "Find a destination", label: "Split right" },
+};
 function PaletteHead({
   mode,
   query,
@@ -813,19 +866,23 @@ function PaletteHead({
   }
   return (
     <div className="palette-head">
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <circle cx="7" cy="7" r="4.5" />
-        <path d="M10.5 10.5 14 14" />
-      </svg>
+      {mode === "split" ? (
+        <SideGlyph />
+      ) : (
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.5" />
+          <path d="M10.5 10.5 14 14" />
+        </svg>
+      )}
       <input
         ref={input}
         className="palette-field"
         autoComplete="off"
         spellCheck={false}
-        placeholder={mode === "search" ? "Search records" : "Go to or do anything"}
+        placeholder={fields[mode].placeholder}
         value={query}
         autoFocus
-        aria-label={mode === "search" ? "Search every record" : "Go to or do"}
+        aria-label={fields[mode].label}
         role="combobox"
         aria-expanded="true"
         aria-controls="palette-lines"
@@ -850,23 +907,25 @@ function PaletteHead({
           Clear
         </button>
       )}
-      <button
-        type="button"
-        className="btn small palette-scope"
-        aria-pressed={mode === "search"}
-        onClick={() => {
-          setMode(mode === "search" ? "go" : "search");
-          navigate(0);
-          input.current?.focus();
-        }}
-      >
-        Records
-        {mode === "go" && (
-          <span aria-hidden="true">
-            <Kbd of={KEYS.palette.search} />
-          </span>
-        )}
-      </button>
+      {mode !== "split" && (
+        <button
+          type="button"
+          className="btn small palette-scope"
+          aria-pressed={mode === "search"}
+          onClick={() => {
+            setMode(mode === "search" ? "go" : "search");
+            navigate(0);
+            input.current?.focus();
+          }}
+        >
+          Records
+          {mode === "go" && (
+            <span aria-hidden="true">
+              <Kbd of={KEYS.palette.search} />
+            </span>
+          )}
+        </button>
+      )}
       <button type="button" className="palette-close" aria-label="Close command palette" onClick={close}>
         <Kbd of={KEYS.anywhere.close} />
         <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -881,7 +940,7 @@ function PaletteList({ state, mode, shown, at, setActive, run }: Navigation & { 
   const listed = shown.slice(0, Math.max(drawn, at + 1));
   return (
     <ul id="palette-lines" role="listbox" className="palette-lines">
-      {mode === "go" && shown.length === 0 && <li className="empty">Nothing matches</li>}
+      {mode !== "search" && shown.length === 0 && <li className="empty">Nothing matches</li>}
       {listed.map((line, i) => (
         <Fragment key={line.id}>
           <LineHeading line={line} state={state} mode={mode} priorGroup={shown[i - 1]?.group} />
@@ -941,12 +1000,45 @@ function usePromptLines(open: boolean, mode: Mode, place: Place): Line[] {
   }));
 }
 
-const palettePlaceQuery = (open: boolean, mode: "go" | "search", path: string) => (open && mode === "go" ? path : "");
+const palettePlaceQuery = (open: boolean, mode: Mode, path: string) => (open && mode !== "search" ? path : "");
+
+function usePaletteLines(
+  state: HostState | undefined,
+  place: Place,
+  chosen: ChosenEntry | null,
+  waiting: number,
+  tiers: Tiers | null,
+  open: boolean,
+  mode: Mode,
+  path: string,
+  search: () => void,
+) {
+  const split = mode === "split";
+  const current = place.view === "trajectory" ? place.name : null;
+  const picked = chosen && chosen.trajectory === current ? chosen : null;
+  const stack = usePickedStack(open && !split, picked);
+  const views = useTaskViews(open, state);
+  const prompts = usePromptLines(open, mode, place);
+  const workspace = useContext(Workspace);
+  const order = state ? roster(state).map(({ t }) => t) : [];
+  const lines = goLines(state, order, path, waiting, picked, stack, views, tiers, split);
+  if (!split)
+    lines.push(
+      ...draftLines(open),
+      ...prompts,
+      ...doLines(state, order, current, picked, stack, path, open, workspace, search),
+    );
+  const placeQuery = palettePlaceQuery(open, mode, path);
+  const navigate = split ? openSplit : go;
+  lines.push(...useRetired(placeQuery, navigate), ...useEndedTerminals(placeQuery, navigate));
+  return lines;
+}
 
 export function Palette({
   state,
   place,
   chosen,
+  split = false,
   open,
   onClose,
   waiting,
@@ -955,6 +1047,7 @@ export function Palette({
   state?: HostState;
   place: Place;
   chosen: ChosenEntry | null;
+  split?: boolean;
   open: boolean;
   onClose: () => void;
   waiting: number;
@@ -963,15 +1056,10 @@ export function Palette({
   const tiers = useTiers(state, needs);
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<"go" | "search">("go");
+  const [scope, setMode] = useState<Mode>("go");
+  const mode = split ? "split" : scope;
   const [active, setActive] = useState(0);
   const [pages, setPages] = useState(1);
-  const current = place.view === "trajectory" ? place.name : null;
-  const picked = chosen && chosen.trajectory === current ? chosen : null;
-  const stack = usePickedStack(open, picked);
-  const views = useTaskViews(open, state);
-  const prompts = usePromptLines(open, mode, place);
-  const workspace = useContext(Workspace);
   useOpenParam(location.pathname + location.search);
 
   useEffect(() => {
@@ -987,16 +1075,8 @@ export function Palette({
   }, [open]);
 
   const path = query.trim();
-  const order = state ? roster(state).map(({ t }) => t) : [];
-  const lines = [
-    ...goLines(state, order, path, waiting, picked, stack, views, tiers),
-    ...draftLines(open),
-    ...prompts,
-    ...doLines(state, order, current, picked, stack, path, open, workspace, () => setMode("search")),
-  ];
+  const lines = usePaletteLines(state, place, chosen, waiting, tiers, open, mode, path, () => setMode("search"));
   const search = useSearch(mode === "search" ? path : "", api.PAGE * pages);
-  const placeQuery = palettePlaceQuery(open, mode, path);
-  lines.push(...useRetired(placeQuery), ...useEndedTerminals(placeQuery));
   const used = recent();
   const groups = [...new Set(search.hits.map((hit) => hit.agent ?? `Task ${hit.task}`))];
   const older = search.total - search.hits.length;
@@ -1022,8 +1102,8 @@ export function Palette({
       ref={dialog}
       className="palette"
       data-mode={mode}
-      aria-label="Go to or do anything"
-      onClose={onClose}
+      aria-label={split ? "Split right" : "Go to or do anything"}
+      onCancel={onClose}
       onClick={(e) => e.target === dialog.current && onClose()}
     >
       <PaletteHead

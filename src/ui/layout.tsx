@@ -1,6 +1,6 @@
 // The workspace's proportions, which the human sets and this browser keeps: the rail's and the side panel's widths,
 // the rail folded to a compact strip, and the panel sharing the page evenly with the record.
-import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
+import { useLayoutEffect, useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
 import { KEYS } from "./keys.tsx";
 import { decodePreference, layoutPreference } from "./preferences.ts";
 
@@ -13,6 +13,11 @@ const STEP = 16;
 let layout: Layout = decodePreference(localStorage.getItem(STORE), layoutPreference, {});
 const listeners = new Set<() => void>();
 
+// Start full views at equal widths; contextual previews keep their compact default.
+function evenSplit() {
+  const address = new URLSearchParams(location.search).get("panel") ?? "";
+  return layout.even ?? (!layout.panel && /^(route|changes|agent|terminal):/.test(address));
+}
 function apply() {
   const root = document.documentElement;
   for (const side of ["rail", "panel"] as const) {
@@ -20,7 +25,7 @@ function apply() {
     else root.style.removeProperty(`--${side}`);
   }
   root.toggleAttribute("data-rail-folded", Boolean(layout.folded));
-  root.toggleAttribute("data-panel-even", Boolean(layout.even));
+  root.toggleAttribute("data-panel-even", evenSplit());
 }
 apply();
 
@@ -38,7 +43,7 @@ const useLayout = () =>
   );
 
 const toggleRail = () => save({ folded: !layout.folded });
-export const toggleEven = () => save({ even: !layout.even });
+export const toggleEven = () => save({ even: !evenSplit() });
 
 function Edge({ side }: { side: "rail" | "panel" }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -135,7 +140,11 @@ export function RailToggle({ compact }: { compact: boolean }) {
 }
 
 export function Layout({ panel }: { panel: boolean }) {
-  const { folded, even } = useLayout();
+  const { folded } = useLayout();
+  const even = evenSplit();
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute("data-panel-even", even);
+  }, [even]);
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
       if (

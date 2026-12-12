@@ -206,7 +206,7 @@ test("Codebase is a separate place with lazy tree navigation, preview and pinned
     );
     await tab("notes.txt").click();
 
-    // Selecting an agent opens their existing side record while leaving the file editor and composer in place.
+    // Selecting an agent opens their normal chat while leaving the file editor and composer in place.
     const chooseMira = codebase.getByRole("button", { name: "Open Mira beside editor", exact: true });
     const localDraft = page.locator(".composer textarea");
     await page.getByRole("button", { name: "Open composer", exact: true }).click();
@@ -214,7 +214,9 @@ test("Codebase is a separate place with lazy tree navigation, preview and pinned
     const beforePair = page.url();
     await chooseMira.click();
     await page.waitForURL((url) => url.pathname === "/files" && url.searchParams.get("panel") === "agent:Mira");
-    await page.locator(".side-record", { hasText: "Ready to review." }).waitFor();
+    const side = page.frameLocator(".panel iframe.workspace-pane");
+    const ready = side.locator(".log .said", { hasText: "Ready to review." });
+    await ready.waitFor();
     assert.equal(await localDraft.inputValue(), "", "the paired draft is independent of the unaddressed draft");
     await page.goBack();
     assert.equal(page.url(), beforePair, "Back reverses pairing and side selection in one step");
@@ -223,7 +225,7 @@ test("Codebase is a separate place with lazy tree navigation, preview and pinned
       "unaddressed draft restored",
     );
     await chooseMira.click();
-    await page.locator(".side-record", { hasText: "Ready to review." }).waitFor();
+    await ready.waitFor();
     await editorLine(page, 1, "human edited line");
     const ref = `file:${join(host.cwd, path)}@sha256:${createHash("sha256").update(draft).digest("hex")}`;
     const chip = (value: string) => page.locator(`.composer .refs-row button.ref[data-ref="${value}"]`);
@@ -253,11 +255,14 @@ test("Codebase is a separate place with lazy tree navigation, preview and pinned
     await localDraft.fill("Kit's unsent draft");
     await chooseMira.click();
     assert.equal(await localDraft.inputValue(), "", "a teammate's draft is not carried to another recipient");
-    const side = page.locator(".side-record");
-    await side.getByText("I reviewed the handoff.", { exact: true }).waitFor();
-    await side.getByText("Could you review this handoff?", { exact: true }).waitFor();
-    await side.locator(`[data-ref="${ref}#L2-L2"]`).first().waitFor();
-    const activity = side.locator(".side-conversation-activity").first();
+    const log = side.getByRole("region", { name: "Mira record" });
+    await log.getByText("I reviewed the handoff.", { exact: true }).waitFor();
+    await log.getByText("Could you review this handoff?", { exact: true }).waitFor();
+    await log.locator(`[data-ref="${ref}#L2-L2"]`).first().waitFor();
+    const detail = side.getByRole("combobox", { name: "Record detail" });
+    assert.equal(await detail.inputValue(), "conversation");
+    await detail.selectOption("full");
+    const activity = log.locator(".entry.setup details").first();
     await activity.waitFor();
     assert.equal(await activity.getAttribute("open"), null, "routine setup is folded, not removed");
     assert.deepEqual(

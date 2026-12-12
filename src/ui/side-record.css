@@ -18,8 +18,7 @@
   display: none;
 }
 .side-record-open,
-.side-record-page button,
-.side-speaker button {
+.side-record-page button {
   min-height: 28px;
   padding: 0 var(--s2);
   border: 0;
@@ -29,14 +28,12 @@
   font: 500 var(--sans-s)/1 var(--f-sans);
 }
 .side-record-open:hover,
-.side-record-page button:enabled:hover,
-.side-speaker button:hover {
+.side-record-page button:enabled:hover {
   color: var(--fg);
   background: var(--bg-3);
 }
 .side-record-open:active,
-.side-record-page button:enabled:active,
-.side-speaker button:active {
+.side-record-page button:enabled:active {
   background: var(--line);
 }
 .side-record-page {
@@ -88,87 +85,10 @@
   font: 400 var(--mono-s)/1.5 var(--f-mono);
 }
 
-/* Authored words remain on the page; a hairline and small host type separate the gaps. */
-.side-conversation {
-  gap: 0;
-  padding-block: var(--s3) var(--s5);
-}
-.side-conversation-turn {
-  min-width: 0;
-  padding-block: var(--s3) var(--s5);
-}
-.side-conversation-turn + .side-conversation-turn,
-.side-conversation-turn + .side-conversation-activity,
-.side-conversation-activity + .side-conversation-turn {
-  border-top: 1px solid var(--line);
-}
-.side-message-body {
-  min-width: 0;
-  display: grid;
-  gap: var(--s2);
-  overflow-wrap: anywhere;
-}
-.side-conversation-turn .said {
-  margin: 0;
-}
-.side-speaker {
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
-  margin-bottom: var(--s1);
-  min-width: 0;
-  font: 400 var(--mono-s)/1.4 var(--f-mono);
-  color: var(--fg-2);
-}
-.side-speaker b {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fg);
-  font-weight: 600;
-}
-.side-speaker time {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.side-speaker .side-entry-address {
-  margin-inline-start: auto;
-  padding-inline: var(--s1);
-  font: 400 var(--mono-s)/1 var(--f-mono);
-  color: var(--fg-3);
-  font-variant-numeric: tabular-nums;
-}
-.side-speaker .side-message-actions {
-  min-width: 28px;
-  padding: 0;
-  font-size: var(--sans-l);
-}
-.side-conversation-activity {
-  min-width: 0;
-  color: var(--fg-2);
-  font: 400 var(--mono-s)/1.4 var(--f-mono);
-}
-.side-conversation-activity > summary {
-  content-visibility: visible;
-  padding: var(--s2);
-  cursor: pointer;
-}
-.side-conversation-activity > summary:hover {
-  background: var(--bg-2);
-  color: var(--fg);
-}
 @media (pointer: coarse) {
   .side-record-open,
-  .side-record-page button,
-  .side-speaker button {
+  .side-record-page button {
     min-height: 44px;
-  }
-  .side-speaker .side-message-actions {
-    min-width: 44px;
   }
   .side-answer-actions .btn {
     min-height: 44px;

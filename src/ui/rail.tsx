@@ -42,7 +42,7 @@ import {
 import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
-import { go, openSide, paths, type Place } from "./route.ts";
+import { go, chooseSplit, openSplit, paths, type Place } from "./route.ts";
 import { hangUpTerminal, openTerminal, terminalFacts } from "./terminal.tsx";
 import { useGrowing } from "./windowing.ts";
 import "./rail.css";
@@ -51,6 +51,7 @@ import "./rail-compact.css";
 // Each agent followed by the agents it forked or started, in creation order.
 export const roster = (state: HostState) => indexOf(state).roster;
 
+const visit = (path: string) => (event: { shiftKey: boolean }) => (event.shiftKey ? openSplit : go)(path);
 const teamPath = (name: string) => `/?team=${encodeURIComponent(name)}`;
 const indent = (depth: number) => ({ "--agent-indent": `${Math.min(depth, 3) * 12}px` }) as CSSProperties;
 
@@ -205,7 +206,7 @@ function AgentRow({
         data-pending={t.pending}
         data-fork={Boolean(t.parent)}
         aria-current={current}
-        onClick={() => go(paths.trajectory(t.name))}
+        onClick={visit(paths.trajectory(t.name))}
       >
         <Mark state={state} name={t.name} size={depth ? "sm" : "md"} ring={doing.ring} needs={doing.needs} />
         <span className="who">
@@ -359,7 +360,7 @@ function RollUp({
           className="link team"
           aria-label={`Team under ${t.name}`}
           title={`Team under ${t.name}`}
-          onClick={() => go(teamPath(t.name))}
+          onClick={visit(teamPath(t.name))}
         >
           <span className="rail-label">team</span>
           <span className="rail-symbol" aria-hidden="true">
@@ -385,7 +386,7 @@ function QuietLine({ state, agents, depth }: { state: HostState; agents: Traject
           data-name={t.name}
           data-agent={t.name}
           {...agentFileDrop(t.name, live)}
-          onClick={() => go(paths.trajectory(t.name))}
+          onClick={visit(paths.trajectory(t.name))}
         >
           <Mark state={state} name={t.name} size="xs" />
           <span className="rail-label">
@@ -746,7 +747,7 @@ function Agents({
                 }
                 if (event.key === "Enter" && found[0]) {
                   if (compact) search.current?.hidePopover();
-                  go(paths.trajectory(found[0].t.name));
+                  visit(paths.trajectory(found[0].t.name))(event);
                 }
               }}
               autoComplete="off"
@@ -780,7 +781,7 @@ function Agents({
   );
 }
 
-function ProcessMenu({
+function RailMenu({
   menu,
   label,
   children,
@@ -846,18 +847,18 @@ function CommandRow({ c, now, lost }: { c: HostState["commands"][number]; now: n
           </span>
         </button>
       </div>
-      <ProcessMenu menu={menu} label={`Actions for command ${c.id}`}>
+      <RailMenu menu={menu} label={`Actions for command ${c.id}`}>
         <button role="menuitem" disabled={lost} onClick={() => (menu.current!.hidePopover(), cancel())}>
           <span>Cancel command</span>
         </button>
-      </ProcessMenu>
+      </RailMenu>
     </>
   );
 }
 
 function TerminalRow({ t, place, lost }: { t: HostState["terminals"][number]; place: Place; lost: boolean }) {
   const menu = useRef<HTMLDivElement>(null);
-  const open = () => go(paths.terminal(t.id));
+  const path = paths.terminal(t.id);
   return (
     <>
       <button
@@ -865,7 +866,7 @@ function TerminalRow({ t, place, lost }: { t: HostState["terminals"][number]; pl
         aria-label={`Terminal: ${t.foreground}`}
         title={`${t.foreground} · ${terminalFacts(t)}`}
         aria-current={place.view === "terminal" && place.id === t.id}
-        onClick={open}
+        onClick={visit(path)}
         onContextMenu={(event) => {
           event.preventDefault();
           showMenu(menu.current!, event.currentTarget, { x: event.clientX, y: event.clientY });
@@ -881,17 +882,17 @@ function TerminalRow({ t, place, lost }: { t: HostState["terminals"][number]; pl
         </span>
         <span className="m">{terminalFacts(t)}</span>
       </button>
-      <ProcessMenu menu={menu} label={`Actions for terminal ${t.id.slice(0, 8)}`}>
-        <button role="menuitem" onClick={() => (menu.current!.hidePopover(), open())}>
+      <RailMenu menu={menu} label={`Actions for terminal ${t.id.slice(0, 8)}`}>
+        <button role="menuitem" onClick={() => (menu.current!.hidePopover(), go(path))}>
           <span>Open terminal</span>
         </button>
-        <button role="menuitem" onClick={() => (menu.current!.hidePopover(), openSide(`terminal:${t.id}`))}>
-          <span>Open beside</span>
+        <button role="menuitem" onClick={() => (menu.current!.hidePopover(), openSplit(path))}>
+          <span>Open in split</span>
         </button>
         <button role="menuitem" disabled={lost} onClick={() => (menu.current!.hidePopover(), hangUpTerminal(t.id))}>
           <span>Hang up</span>
         </button>
-      </ProcessMenu>
+      </RailMenu>
     </>
   );
 }
@@ -969,6 +970,61 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
   );
 }
 
+function SplitGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M1.5 2.5h13v11h-13zM7 2.5v11M9 8h3.5m-2-2 2 2-2 2" />
+    </svg>
+  );
+}
+
+function Destination({
+  title,
+  path,
+  current,
+  id,
+  children,
+}: {
+  title: string;
+  path: string;
+  current: boolean;
+  id?: string;
+  children: ReactNode;
+}) {
+  const menu = useRef<HTMLDivElement>(null);
+  const split = () => openSplit(path);
+  return (
+    <div className="destination">
+      <button
+        className="row go"
+        data-place={id}
+        title={title}
+        aria-current={current}
+        onClick={visit(path)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          showMenu(menu.current!, event.currentTarget, { x: event.clientX, y: event.clientY });
+        }}
+      >
+        {children}
+      </button>
+      <button
+        className="destination-split"
+        aria-label={`Open ${title} in split`}
+        title={`Open ${title} in split · Shift-click`}
+        onClick={split}
+      >
+        <SplitGlyph />
+      </button>
+      <RailMenu menu={menu} label={`Actions for ${title}`}>
+        <button role="menuitem" onClick={() => (menu.current!.hidePopover(), split())}>
+          <span>Open in split</span> <small aria-hidden="true">Shift-click</small>
+        </button>
+      </RailMenu>
+    </div>
+  );
+}
+
 // The workspace's places: the floor, time and the tasks, then the views agents made for the whole workspace.
 function Navigation({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
   const open = state?.tasks.filter((task) => task.status !== "closed") ?? [];
@@ -992,25 +1048,19 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
   }, []);
   return (
     <section className="go-to" aria-label="Go to">
-      <button className="row go" title="Floor" aria-current={place.view === "floor"} onClick={() => go(paths.floor)}>
+      <Destination title="Floor" path={paths.floor} current={place.view === "floor"}>
         <FloorGlyph />
         <span className="rail-label">Floor</span>
-      </button>
-      <button
-        className="row go"
-        title="Time"
-        aria-current={place.view === "timeline"}
-        onClick={() => go(paths.timeline())}
-      >
+      </Destination>
+      <Destination title="Time" path={paths.timeline()} current={place.view === "timeline"}>
         <TimeGlyph />
         <span className="rail-label">Time</span>
-      </button>
-      <button
-        className="row go"
-        data-place="tasks"
+      </Destination>
+      <Destination
         title="Tasks"
-        aria-current={place.view === "tasks" || place.view === "task"}
-        onClick={() => go(paths.tasks)}
+        path={paths.tasks}
+        current={place.view === "tasks" || place.view === "task"}
+        id="tasks"
       >
         <TasksGlyph />
         <span className="rail-label">Tasks</span>
@@ -1021,34 +1071,22 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
             <Kbd of={KEYS.anywhere.tasks} />
           </span>
         </span>
-      </button>
-      <button
-        className="row go"
-        title="Observations"
-        aria-current={place.view === "observations"}
-        onClick={() => go(paths.observations())}
-      >
+      </Destination>
+      <Destination title="Observations" path={paths.observations()} current={place.view === "observations"}>
         <ObservationsGlyph />
         <span className="rail-label">Observations</span>
-      </button>
-      <button
-        className="row go"
-        data-place="codebase"
-        title="Codebase"
-        aria-current={place.view === "codebase"}
-        onClick={() => go(paths.codebase)}
-      >
+      </Destination>
+      <Destination title="Codebase" path={paths.codebase} current={place.view === "codebase"} id="codebase">
         <CodebaseGlyph />
         <span className="rail-label">Codebase</span>
-      </button>
-      <button
-        className="row go"
-        title="Git changes"
-        aria-current={place.view === "changes"}
-        onClick={() => go(paths.changes)}
-      >
+      </Destination>
+      <Destination title="Git changes" path={paths.changes} current={place.view === "changes"}>
         <GitGlyph />
         <span className="rail-label">Git changes</span>
+      </Destination>
+      <button className="row go" title="Split right" onClick={chooseSplit}>
+        <SplitGlyph />
+        <span className="rail-label">Split right</span>
       </button>
       <div className="agent-places">
         <PlacesNav />

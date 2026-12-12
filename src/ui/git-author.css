@@ -126,10 +126,6 @@
   align-items: center;
   gap: var(--s2);
 }
-/* Authored side inspectors don't have the workbench's constrained height. */
-.workspace-patch:not([data-fill]) > .git-author-panel {
-  max-height: 28rem;
-}
 
 .git-author-actions .fact-line {
   flex: 1 1 12rem;

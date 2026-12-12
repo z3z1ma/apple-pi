@@ -57,6 +57,12 @@
 .rail-strip .agent-filter .filter {
   margin: 0;
 }
+.rail-strip .destination {
+  display: block;
+}
+.rail-strip .destination-split {
+  display: none;
+}
 .rail-strip .row.go {
   position: relative;
   justify-content: center;

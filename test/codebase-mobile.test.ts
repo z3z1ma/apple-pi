@@ -72,7 +72,10 @@ test("narrow Codebase floats one touch composer across files and retained side t
   const side = page.getByRole("complementary", { name: "Side panel" });
   const tabs = side.getByRole("tablist", { name: "Side views" });
   const mira = tabs.getByRole("tab", { name: "Mira" });
-  const reading = side.getByText("I can review this.", { exact: true });
+  const reading = side
+    .frameLocator("iframe.workspace-pane")
+    .locator(".log")
+    .getByText("I can review this.", { exact: true });
   const launcher = page.getByRole("button", { name: "Open composer", exact: true });
   const hide = page.getByRole("button", { name: "Hide composer", exact: true });
   const popup = page.getByRole("region", { name: "Writing panel" });
@@ -97,14 +100,7 @@ test("narrow Codebase floats one touch composer across files and retained side t
   await message.evaluate((element) => element.setAttribute("data-test-same-draft", "yes"));
   await checkPanelFrame(page);
   await checkPopup(popup, 844);
-  await until(
-    () =>
-      reading.evaluate((element) => {
-        const { x, y, width, height } = element.getBoundingClientRect();
-        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-      }),
-    "the conversation can still be read above the open composer",
-  );
+  await reading.tap({ trial: true }); // Reachable through the iframe above the open composer.
 
   // Switch to the editor without closing any tab, then open a second side view.
   const back = side.getByRole("button", { name: "Return to code" });

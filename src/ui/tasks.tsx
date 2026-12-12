@@ -46,7 +46,7 @@ import { indexOf, Live } from "./facts.ts";
 import { typing } from "./keys.tsx";
 import { RegisterFilter } from "./register-filter.tsx";
 import { agentStyle, HumanMark, Mark, viewTitle } from "./marks.tsx";
-import { go, paths, setParam } from "./route.ts";
+import { writeRoute, go, paths, setParam } from "./route.ts";
 import { Copy, When } from "./shell.tsx";
 import { RefChip, Words } from "./words.tsx";
 import { SentAttachments } from "./record-attachments.tsx";
@@ -1318,7 +1318,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
     const url = new URL(location.href);
     for (const [key, value] of Object.entries(next))
       value ? url.searchParams.set(key, value === true ? "1" : String(value)) : url.searchParams.delete(key);
-    history.replaceState(null, "", url.pathname + url.search);
+    writeRoute(url, true);
   }
   const select = (id: number | null) => (setAt(id), remember({ at: id }));
   const rows = () => [...list.current!.querySelectorAll<HTMLButtonElement>(".task-line > .t")];

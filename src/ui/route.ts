@@ -2,6 +2,7 @@
 // terminal, /changes the Git workspace, /files the codebase, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
 // (panel=stack:<inference> or panel=file:<reference>, repeated tab= for side tabs) and the entry or instrument to show; line=[stdout:|stderr:]<n>
 // names an output line in that entry.
+import { pane } from "./pane.ts";
 import { useEffect, useState } from "react";
 
 export type Place =
@@ -39,8 +40,7 @@ export const paths = {
     )}`,
 };
 
-function place(): Place {
-  const path = location.pathname;
+export function place(path = location.pathname): Place {
   const [, agent, name] = /^\/view\/([^/]+)\/([^/]+)$/.exec(path) ?? [];
   if (agent && name) return { view: "place", agent: decodeURIComponent(agent), name: decodeURIComponent(name) };
   const [, kind, value] = /^\/(agent|t|task|terminal)\/([^/]+)$/.exec(path) ?? [];
@@ -98,7 +98,7 @@ export function go(path: string) {
     for (const tab of previous.getAll("tab")) url.searchParams.append("tab", tab);
   }
   if (url.pathname + url.search === location.pathname + location.search) return;
-  history.pushState(null, "", url.pathname + url.search);
+  writeRoute(url);
   changed();
 }
 
@@ -130,7 +130,7 @@ function closedHistory(): ClosedTab[] {
     return [];
   }
 }
-export function recentlyClosedTabs(): string[] {
+function recentlyClosedTabs(): string[] {
   return closedHistory().map((tab) => tab.address);
 }
 function rememberClosed(address: string, index: number) {
@@ -144,25 +144,72 @@ function rememberClosed(address: string, index: number) {
     // A browser refusing session storage does not prevent navigation.
   }
 }
-function setSideTabs(tabs: string[], active: string | null, pairing?: string, reveal = false) {
-  const url = new URL(location.href);
+function updatePairing(url: URL, pairing: string | undefined, reveal: boolean) {
   if (pairing !== undefined) {
     if (pairing) url.searchParams.set("agent", pairing);
     else url.searchParams.delete("agent");
   }
   if (reveal && url.pathname === paths.codebase) url.searchParams.delete("code");
+}
+function setSideTabs(tabs: string[], active: string | null, pairing?: string, reveal = false, replace = false) {
+  const url = new URL(location.href);
+  updatePairing(url, pairing, reveal);
   url.searchParams.delete("tab");
   if (active) {
     url.searchParams.set("panel", active);
     if (tabs.length > 1) for (const tab of tabs) url.searchParams.append("tab", tab);
   } else url.searchParams.delete("panel");
   if (url.search === location.search) return;
-  history.pushState(null, "", url.pathname + url.search);
+  writeRoute(url, replace);
   changed();
 }
 
+// Local changes are mirrored in the outer URL. Never add a second Back stop
+// in the embedded document's joint session history.
+export function writeRoute(url: URL, replace = false) {
+  const path = url.pathname + url.search;
+  if (pane || replace) history.replaceState(null, "", path);
+  else history.pushState(null, "", path);
+  pane?.navigate(path, replace);
+}
+
+function splitAddress(path: string) {
+  const url = new URL(path, location.origin);
+  url.searchParams.delete("panel");
+  url.searchParams.delete("tab");
+  if (!url.search) {
+    const target = place(url.pathname);
+    if (target.view === "trajectory") return `agent:${target.name}`;
+    if (target.view === "terminal") return `terminal:${target.id}`;
+    if (target.view === "changes") return "changes:";
+  }
+  return `route:${url.pathname}${url.search}`;
+}
+
+export function chooseSplit() {
+  if (pane) return pane.open("browse:");
+  dispatchEvent(new Event("split-palette"));
+}
+
+export function openSplit(path: string) {
+  openSide(splitAddress(path));
+}
+
+export function navigateSplit(path: string, replace: boolean) {
+  const active = new URLSearchParams(location.search).get("panel");
+  if (!active) return;
+  const next = splitAddress(path);
+  const tabs = sideTabs().map((tab) => (tab === active ? next : tab));
+  setSideTabs([...new Set(tabs)], next, undefined, false, replace);
+}
+
 export function openSide(tab: string, codebaseAgent?: string) {
-  const tabs = sideTabs().filter((v) => v !== "browse:" || tab === "browse:");
+  if (pane) {
+    if (codebaseAgent !== undefined) setParam("agent", codebaseAgent || null);
+    return pane.open(tab);
+  }
+  if (tab === "browse:") return chooseSplit();
+  const tabs = sideTabs().filter((v) => v !== "browse:");
   if (!tabs.includes(tab)) {
     const at = closedHistory().find((v) => v.address === tab)?.index ?? tabs.length;
     tabs.splice(Math.min(at, tabs.length), 0, tab);
@@ -184,7 +231,9 @@ export function closeSide(tab = new URLSearchParams(location.search).get("panel"
 }
 
 export function reopenSide() {
-  openSide(recentlyClosedTabs().find((tab) => !sideTabs().includes(tab)) ?? "browse:");
+  const last = recentlyClosedTabs().find((tab) => !sideTabs().includes(tab));
+  if (last) openSide(last);
+  else chooseSplit();
 }
 
 export function setParam(name: string, value: string | null) {
@@ -196,7 +245,7 @@ export function setParam(name: string, value: string | null) {
   const url = new URL(location.href);
   if (value === null) url.searchParams.delete(name);
   else url.searchParams.set(name, value);
-  history.pushState(null, "", url.pathname + url.search);
+  writeRoute(url);
   changed();
 }
 
@@ -226,7 +275,7 @@ export function showCodebaseFile(path: string | null) {
   const url = new URL(location.href);
   if (path) url.searchParams.set("file", path);
   else url.searchParams.delete("file");
-  history.replaceState(null, "", url.pathname + url.search);
+  writeRoute(url, true);
 }
 
 export function useRoute() {
@@ -243,7 +292,7 @@ export function useRoute() {
   const params = new URLSearchParams(location.search);
   return {
     place: place(),
-    panel: params.get("panel"),
+    panel: pane ? null : params.get("panel"),
     entry: params.get("entry"),
     line: params.get("line"),
     instrument: params.get("instrument"),
