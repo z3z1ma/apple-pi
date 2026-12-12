@@ -3,10 +3,26 @@ import * as api from "./api.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
 import { archiveAgent, notDone, snoozeAgent, snoozeBlocked, togglePin, type Need } from "./attention.ts";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
+import { setLifted } from "./rail-drag.ts";
 import { Live } from "./facts.ts";
 import { Kbd, KEYS } from "./keys.tsx";
 import { openSplit, paths } from "./route.ts";
 import { openSnoozeAt } from "./snooze-dialog.tsx";
+
+function LiftAction({ t, close }: { t: TrajectoryInfo; close: () => void }) {
+  const live = useContext(Live);
+  if (!t.parent && !t.started_by) return null;
+  return (
+    <button role="menuitem" disabled={!live} onClick={() => (close(), void setLifted(t, !t.lifted))}>
+      <span>
+        {t.lifted ? `Nest under ${t.parent ?? t.started_by}` : "Lift to top level"}
+        {t.started_by && (
+          <small>{t.lifted ? `Include in ${t.started_by}’s retirement` : `Keep when retiring ${t.started_by}`}</small>
+        )}
+      </span>
+    </button>
+  );
+}
 
 export function AgentMenuItems({
   state,
@@ -39,6 +55,7 @@ export function AgentMenuItems({
       <button role="menuitem" onClick={() => (void togglePin(t), close())}>
         <span>{pinned ? "Unpin" : "Pin"}</span> <Kbd of={KEYS.floor.pin} />
       </button>
+      <LiftAction t={t} close={close} />
       {!archived &&
         (snoozed !== undefined ? (
           <button role="menuitem" onClick={() => snooze(null)}>

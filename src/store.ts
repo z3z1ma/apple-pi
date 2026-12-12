@@ -1040,6 +1040,18 @@ export function openStore(path: string) {
     }
   }
 
+  // Last human decision per immutable trajectory id, including explicit removals.
+  function agentMarks(ids: string[], on: string, off: string) {
+    const links = db
+      .prepare(
+        `SELECT to_agent AS id, relation FROM links WHERE to_kind = 'trajectory'
+         AND to_agent IN (SELECT value FROM json_each(?)) AND relation IN (?, ?)
+         AND from_kind = 'human' AND author_id IS NULL AND to_revision IS NULL AND to_fragment IS NULL ORDER BY links.id`,
+      )
+      .all(JSON.stringify(ids), on, off) as { id: string; relation: string }[];
+    return new Map(links.map(({ id, relation }) => [id, relation === on]));
+  }
+
   // The agents that are not retired.
   const trajectories = () =>
     db
@@ -2119,17 +2131,8 @@ export function openStore(path: string) {
       return pins;
     },
 
-    // Keep the last human pin decision per immutable trajectory id, including explicit unpins.
-    agentPins(ids: string[]) {
-      const links = db
-        .prepare(
-          `SELECT to_agent AS id, relation FROM links WHERE to_kind = 'trajectory'
-           AND to_agent IN (SELECT value FROM json_each(?)) AND relation IN ('pinned', 'unpinned')
-           AND from_kind = 'human' AND author_id IS NULL AND to_revision IS NULL AND to_fragment IS NULL ORDER BY links.id`,
-        )
-        .all(JSON.stringify(ids)) as { id: string; relation: string }[];
-      return new Map(links.map(({ id, relation }) => [id, relation === "pinned"]));
-    },
+    agentPins: (ids: string[]) => agentMarks(ids, "pinned", "unpinned"),
+    agentLifts: (ids: string[]) => agentMarks(ids, "lifted", "nested"),
 
     // The human's choices on any revision of a view, by the kind and key of its reference, oldest first.
     choices: (kind: string, key: string) =>
@@ -2379,7 +2382,9 @@ export function openStore(path: string) {
                SELECT t.*, (SELECT max(i.id) FROM inferences i WHERE i.trajectory_id = t.id) AS inference_id,
                  (SELECT max(e.seq) FROM entries e WHERE e.trajectory_id = t.id) AS last_seq
                FROM trajectories t WHERE t.retired_at IS NULL AND t.id != 'workspace')
-             SELECT l.id, l.name, l.parent_seq, l.created_at, l.state, l.idle_wake_ms, l.idle_since, l.idle_last_wake_at, l.model, l.effort, l.cwd, l.held, l.purpose, s.name AS started_by, IIF(p.retired_at IS NULL, p.name, NULL) AS parent, l.last_seq,
+             SELECT l.id, l.name, l.parent_seq, l.created_at, l.state, l.idle_wake_ms, l.idle_since, l.idle_last_wake_at, l.model, l.effort, l.cwd, l.held, l.purpose,
+               IIF(s.retired_at IS NULL, s.name, NULL) AS started_by, s.retired_at IS NOT NULL AS starter_retired,
+               IIF(p.retired_at IS NULL, p.name, NULL) AS parent, l.last_seq,
                json_extract(e.entry, '$.timestamp') AS last_entry_at,
                IIF(i.id IS NULL, NULL, json_object('id', i.id, 'leaf_entry_id', i.leaf_entry_id, 'model', i.model, 'effort', i.effort, 'readings', i.readings,
                  'stop_reason', i.stop_reason, 'error', i.error, 'created_at', i.created_at)) AS inference,
@@ -2427,6 +2432,7 @@ export function openStore(path: string) {
         | "idle_last_wake_at"
       > & {
         started_by: string | null;
+        starter_retired: 0 | 1;
         parent: string | null;
         last_seq: number | null;
         last_entry_at: string | null;

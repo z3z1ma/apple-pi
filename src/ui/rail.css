@@ -74,6 +74,7 @@
 
 /* Keep creation and search within reach while walking the tree. Both release before Machine. */
 .roster-tools {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   margin-top: var(--s3);
@@ -1108,4 +1109,50 @@ button.proc:active {
 .rail [data-file-drop="true"] {
   outline: 2px solid var(--fg);
   outline-offset: -2px;
+}
+
+/* Cover embedded views during a rail drag so the browser delivers the drop to this workspace. */
+:root[data-agent-drag] .body > .panel {
+  position: relative;
+}
+:root[data-agent-drag] .body > :is(.main, .panel)::after,
+:root[data-agent-drag="nested"] .roster-tools::after {
+  content: "Open in split";
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-content: center;
+  font-weight: 600;
+  color: var(--fg);
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  outline: 1px dashed var(--fg-2);
+  outline-offset: -4px;
+}
+:root[data-agent-drag="nested"] .roster-tools::after {
+  content: "Lift to top level";
+  background: var(--bg-2);
+}
+:root[data-agent-drag="nested"] .rail-strip .roster-tools::after {
+  content: "↑";
+}
+:root[data-agent-drag] .body > [data-agent-drop]::after,
+:root[data-agent-drag="nested"] .roster-tools[data-agent-drop]::after {
+  outline: 2px solid var(--fg);
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+}
+.rail [data-dragging] {
+  opacity: 0.5;
+}
+.rail [data-agent-drop="before"] {
+  box-shadow: inset 0 2px var(--fg);
+}
+.rail [data-agent-drop="after"] {
+  box-shadow: inset 0 -2px var(--fg);
+}
+.rail .chip[data-agent-drop="before"] {
+  box-shadow: inset 2px 0 var(--fg);
+}
+.rail .chip[data-agent-drop="after"] {
+  box-shadow: inset -2px 0 var(--fg);
 }

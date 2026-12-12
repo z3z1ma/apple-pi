@@ -39,6 +39,78 @@ function seed(host: Host, tree: [name: string, startedBy: string | null][]) {
     );
 }
 
+test("a human lift survives restart, cuts guarded retirement but not Stop, and never follows a reused name", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const start = () => startHost(stateDir, work, scriptedProvider({}).faux);
+  let host = await start();
+  try {
+    seed(host, [
+      ["Kit", "Mira"],
+      ["Rex", "Kit"],
+      ["Ada", "Rex"],
+    ]);
+    const info = (name: string) => host.state().trajectories.find((t) => t.name === name)!;
+    const [kit, rex, ada] = [info("Kit"), info("Rex"), info("Ada")];
+    const mark = (actor: string | null, relation: string) =>
+      host.call(actor, "link", { from: "human", relation, to: `trajectory:${rex.id}` });
+    const guarded = (expected_ids: string[]) => host.call(null, "retire", { names: ["Kit"], expected_ids });
+    await mark("Rex", "lifted");
+    assert.equal(info("Rex").lifted, false);
+    await mark(null, "lifted");
+    await mark("Rex", "nested");
+    assert.match(await refusal(guarded([kit.id, rex.id, ada.id])), /agents to retire changed/);
+    await mark(null, "nested");
+    assert.match(await refusal(guarded([kit.id])), /agents to retire changed/);
+    await mark(null, "lifted");
+    await host.stop();
+    host = await start();
+    assert.equal(info("Rex").lifted, true);
+    assert.equal(info("Rex").started_by, "Kit");
+    await host.call("Kit", "stop", { names: ["Rex"] });
+    assert.ok(info("Ada").held);
+    assert.equal((await guarded([kit.id])).text, "Retired Kit.");
+    seed(host, [["Kit", null]]);
+    assert.equal(info("Rex").started_by, null);
+    assert.equal(info("Rex").starterRetired, true);
+    assert.equal(host.store.trajectory("Rex")!.started_by, kit.id);
+    assert.equal(info("Ada").started_by, "Rex");
+    assert.match(await refusal(host.call("Rex", "send", { to: ["Kit"], message: "Hi" })), /until the human writes/);
+    assert.match(await refusal(host.call("Kit", "retire", { names: ["Rex"] })), /you did not start Rex/);
+    const notes = noteBodies(stateDir);
+    await retire(host, "Rex");
+    assert.deepEqual(noteBodies(stateDir), notes, "no notice to the retired starter or its replacement");
+    assert.equal(host.store.trajectory("Ada"), undefined);
+    seed(host, [["Rex", "Kit"]]);
+    assert.equal(info("Rex").lifted, false);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("explicit retirement roots inside lifted branches remain in reach even alongside an ancestor", async () => {
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  try {
+    seed(host, [
+      ["Kit", "Mira"],
+      ["Rex", "Kit"],
+      ["Ada", "Rex"],
+      ["Sol", "Kit"],
+    ]);
+    for (const name of ["Rex", "Sol"])
+      await host.call(null, "link", { from: "human", relation: "lifted", to: `trajectory:${name}` });
+    await host.call("Mira", "stop", { names: ["Kit"] });
+    assert.ok(host.store.trajectory("Ada")!.held);
+    await host.call("Mira", "retire", { names: ["Kit", "Ada", "Sol"] });
+    assert.deepEqual(
+      host.state().trajectories.map((t) => t.name),
+      ["Mira", "Rex"],
+    );
+  } finally {
+    await host.stop();
+  }
+});
+
 test("retiring an agent reaches three levels below it, and is refused as a whole while one of them runs a command", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const { faux, requests } = scriptedProvider({ Ada: [call("monitor", { command: "sleep 30" }), say("Running.")] });

@@ -74,6 +74,8 @@ export interface TrajectoryInfo {
   sideThread?: true;
   // null means no durable pin decision yet (for importing legacy browser pins).
   pinned?: boolean | null;
+  lifted?: boolean;
+  starterRetired?: true;
   name: string;
   purpose: string | null;
   started_by: string | null;

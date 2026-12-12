@@ -5,8 +5,14 @@ function hasAncestor(
   trajectory: Trajectory,
   matches: (id: string) => boolean,
   lookup: (id: string) => Trajectory | undefined | null,
+  parent: (t: Trajectory) => string | null = (t) => t.started_by,
 ) {
-  for (let up = trajectory.started_by; up; up = lookup(up)?.started_by ?? null) if (matches(up)) return true;
+  for (let current: Trajectory | null | undefined = trajectory; current;) {
+    const up = parent(current);
+    if (!up) return false;
+    if (matches(up)) return true;
+    current = lookup(up);
+  }
   return false;
 }
 
@@ -42,7 +48,11 @@ export function lineageOf(
     );
   const roots = [...new Map(names.map((name) => store.requireTrajectory(name)).map((t) => [t.id, t])).values()];
   if (actor) checkLineage(actor, roots, act, startedBy);
-  const children = Map.groupBy(all, (t) => t.started_by);
+  // A lift cuts only implicit retirement reach, in both directions: a separately named root
+  // below the cut must not be discarded as redundant. Authority and Stop still use provenance.
+  const lifts = act.verb === "retire" ? store.agentLifts([...byId.keys()]) : null;
+  const parent = (t: Trajectory) => (lifts?.get(t.id) ? null : t.started_by);
+  const children = Map.groupBy(all, parent);
   const rootIds = new Set(roots.map((root) => root.id));
   const lineage = roots.filter(
     (root) =>
@@ -50,6 +60,7 @@ export function lineageOf(
         root,
         (id) => rootIds.has(id),
         (id) => byId.get(id),
+        parent,
       ),
   );
   const topRoots = new Set(roots);
@@ -95,7 +106,7 @@ export function notifyRetired(
   const told = retirementRecipients(lineage, ids, orphaned);
   const done = `${actor?.name ?? "The human"} retired ${what}.`;
   for (const [id, requests] of told)
-    if (id !== actor?.id)
+    if (id !== actor?.id && store.trajectoryById(id)!.retired_at === null)
       store.addFact(
         id,
         requests.length

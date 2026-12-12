@@ -11,6 +11,7 @@ function startedBy(state: HostState) {
   if (cached) return cached;
   const index = new Map<string | null, TrajectoryInfo[]>();
   for (const t of state.trajectories) {
+    if (t.lifted) continue;
     const children = index.get(t.started_by);
     if (children) children.push(t);
     else index.set(t.started_by, [t]);
@@ -48,6 +49,12 @@ export function retireBlockReason(state: HostState, info: TrajectoryInfo): strin
   return busy.length ? `Cannot retire until every agent is at rest: ${busy.join(", ")}.` : null;
 }
 
+function liftedBranches(state: HostState, reach: TrajectoryInfo[]) {
+  const retiring = new Set(reach.map((t) => t.name));
+  const kept = state.trajectories.filter((t) => t.lifted && t.started_by && retiring.has(t.started_by));
+  return kept.length ? [`Lifted branches will stay: ${kept.map((t) => t.name).join(", ")}.`] : [];
+}
+
 export async function retireAgent(state: HostState, info: TrajectoryInfo): Promise<boolean> {
   const reason = retireBlockReason(state, info);
   if (reason) {
@@ -66,6 +73,7 @@ export async function retireAgent(state: HostState, info: TrajectoryInfo): Promi
               .slice(1)
               .map((t) => t.name)
               .join(", ")}).`,
+        ...liftedBranches(state, reach),
         count === 1
           ? `Its name becomes available for reuse and its private agent directory (including agent-owned views and files) is deleted.`
           : "Their names become available for reuse and their private agent directories (including agent-owned views and files) are deleted.",

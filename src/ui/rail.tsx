@@ -1,5 +1,5 @@
 // The left rail: the workspace's places, what waits for the human, the agents as a tree by origin, and the machine's
-// live commands and terminals. Order is creation order, each agent under the one that forked or started it; nothing
+// live commands and terminals. Default order is creation order, each agent under the one that forked or started it; nothing
 // re-sorts on activity. Large and quiet subtrees fold to one line that counts their descendants; archived agents leave
 // the tree for the searchable archive at the foot.
 import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
@@ -24,6 +24,7 @@ import { AgentLibrary } from "./agent-library.tsx";
 import { booleanMap, decodePreference } from "./preferences.ts";
 import { activity, dollars, elapsed, indexOf, Live, needOf, originOf, primaryAgents, topOf, useNow } from "./facts.ts";
 import { startAgent } from "./composer.tsx";
+import { useRailDrag, useRailOrder } from "./rail-drag.ts";
 import { agentFileDrop } from "./rail-drop.ts";
 import { Path, viewName } from "./instruments.tsx";
 import { Kbd, KEYS, openKeySheet, typing } from "./keys.tsx";
@@ -134,11 +135,12 @@ function AgentIdentity({ t, pinned, under }: { t: TrajectoryInfo; pinned: boolea
     <span className="nm">
       <span className="who-name">{t.name}</span>
       {pinned && <PinGlyph on />}
-      {t.parent && (
+      {t.parent_seq !== null && (
         <span className="from">
-          ⑂ {under ? `${t.parent} ` : ""}#{t.parent_seq}
+          ⑂ {under || t.lifted ? `${t.parent ?? "retired"} ` : ""}#{t.parent_seq}
         </span>
       )}
+      {t.lifted && t.parent_seq === null && <span className="from">lifted</span>}
       {under && !t.parent && <span className="from">under {under}</span>}
     </span>
   );
@@ -193,6 +195,8 @@ function AgentRow({
     >
       <button
         className="row trajectory"
+        draggable
+        data-id={t.id}
         data-walk={t.name}
         data-name={t.name}
         data-agent={t.name}
@@ -204,7 +208,7 @@ function AgentRow({
         data-waiting={doing.ring === "waiting" && t.state === "running"}
         data-interrupted={t.interrupted}
         data-pending={t.pending}
-        data-fork={Boolean(t.parent)}
+        data-fork={t.parent_seq !== null}
         aria-current={current}
         onClick={visit(paths.trajectory(t.name))}
       >
@@ -382,6 +386,8 @@ function QuietLine({ state, agents, depth }: { state: HostState; agents: Traject
           key={t.name}
           className="chip"
           title={t.name}
+          draggable
+          data-id={t.id}
           data-walk={t.name}
           data-name={t.name}
           data-agent={t.name}
@@ -441,12 +447,21 @@ type RosterItem =
   | { kind: "rollup"; t: TrajectoryInfo; depth: number; sub: TrajectoryInfo[]; open: boolean; forced: boolean }
   | { kind: "quiet"; t: TrajectoryInfo; depth: number; agents: TrajectoryInfo[] };
 
-function agentTree(state: HostState, place: Place, tiers: Tiers, folds: Record<string, boolean>, filter: string) {
+function agentTree(
+  state: HostState,
+  place: Place,
+  tiers: Tiers,
+  folds: Record<string, boolean>,
+  filter: string,
+  order: ReturnType<typeof useRailOrder>,
+) {
   const pins = pinsOf(state);
   const { byName, primaryKids: tree } = indexOf(state);
-  const shown = primaryAgents(state).filter((t) => !tiers.done.has(t.name));
+  const shown = primaryAgents(state)
+    .filter((t) => !tiers.done.has(t.name))
+    .sort(order.compare);
   const current = place.view === "trajectory" ? byName.get(place.name) : undefined;
-  const kids = (name: string) => (tree.get(name) ?? []).filter((t) => !tiers.done.has(t.name));
+  const kids = (name: string) => (tree.get(name) ?? []).filter((t) => !tiers.done.has(t.name)).sort(order.compare);
   const subtrees = new Map<string, TrajectoryInfo[]>();
   const below = (name: string): TrajectoryInfo[] =>
     subtrees.get(name) ??
@@ -492,6 +507,7 @@ function agentTree(state: HostState, place: Place, tiers: Tiers, folds: Record<s
     ? found.map(({ t }) => ({ kind: "row", t, depth: 0, under: topOf(state, t)?.name }))
     : shown.filter((t) => !children.has(t.name)).flatMap((t) => node(t, 0));
   return {
+    order,
     current,
     below,
     isOpen,
@@ -664,6 +680,7 @@ function Agents({
   const search = useRef<HTMLDivElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
   const { current, below, isOpen, found, rows, filtering } = tree;
+  const drag = useRailDrag(state, filtering, tree.order);
   const archiveReasons = manualArchiveBlockReasons(state, new Set(), choicesOf(needs));
   function askFilter() {
     if (compact && !search.current?.matches(":popover-open")) filterButton.current?.click();
@@ -768,7 +785,7 @@ function Agents({
           </div>
         </div>
       </div>
-      <div className="agents">
+      <div className="agents" onDragStart={drag}>
         {rows.slice(0, drawn).map(renderItem)}
         {drawn < rows.length && <p ref={marker} />}
         {filtering && found.length === 0 && (
@@ -1171,7 +1188,8 @@ export function Rail({ state, place, needs }: { state?: HostState | undefined; p
   const [filter, setFilter] = useState("");
   const [folds, setOpen] = useFolds();
   const compact = useCompactRail();
-  const model = state && tiers ? { state, tiers, tree: agentTree(state, place, tiers, folds, filter) } : null;
+  const order = useRailOrder();
+  const model = state && tiers ? { state, tiers, tree: agentTree(state, place, tiers, folds, filter, order) } : null;
   return (
     <RailDrawer
       compact={compact}

@@ -363,7 +363,9 @@ export async function createHost({
   function state(): HostState {
     const summaries = store.trajectorySummaries();
     const names = new Map(summaries.map((t) => [t.id, t.name]));
-    const pins = store.agentPins([...names.keys()]);
+    const ids = [...names.keys()];
+    const pins = store.agentPins(ids);
+    const lifts = store.agentLifts(ids);
     const waits = new Map(
       store
         .selectWaits()
@@ -381,8 +383,10 @@ export async function createHost({
         name: trajectory.name,
         ...(isSideThreadName(trajectory.name) ? { sideThread: true as const } : {}),
         pinned: pins.get(trajectory.id) ?? null,
+        lifted: lifts.get(trajectory.id) ?? false,
         purpose: trajectory.purpose,
         started_by: trajectory.started_by,
+        ...(trajectory.starter_retired ? { starterRetired: true as const } : {}),
         parent: trajectory.parent,
         parent_seq: trajectory.parent_seq,
         inference: trajectory.inference,
@@ -1039,10 +1043,11 @@ export async function createHost({
 
   function acting(by: string) {
     const trajectory = by === WORKSPACE ? store.trajectoryById(WORKSPACE)! : store.requireTrajectory(by);
-    const stopper = trajectory.held_by && store.trajectoryById(trajectory.held_by)!.name;
+    const holder = trajectory.held_by ? store.trajectoryById(trajectory.held_by) : null;
+    const stopper = holder?.retired_at ? "A retired agent" : holder?.name;
     if (trajectory.held)
       throw new Error(
-        `${stopper ?? "The human"} stopped ${trajectory.name}, and ${trajectory.name} stays stopped until ${stopper ? `${stopper} or the human` : "the human"} writes to it; nothing was done.`,
+        `${stopper ?? "The human"} stopped ${trajectory.name}, and ${trajectory.name} stays stopped until ${holder && !holder.retired_at ? `${holder.name} or the human` : "the human"} writes to it; nothing was done.`,
       );
     return trajectory;
   }
@@ -1805,7 +1810,7 @@ export async function createHost({
     return null;
   }
 
-  // Retires the named agents with every agent they started, as a whole or not at all: each must be at rest. Each other
+  // Retires the named agents with their non-lifted branches, as a whole or not at all: each must be at rest. Each other
   // agent that started one of them, or waits on one for a response, gets one fact without being woken.
   async function retire(actor: Trajectory | null, names: string[], expectedIds?: string[]) {
     const { lineage, what } = lineageOf(store, actor, names, { verb: "retire", done: "retired" });
@@ -1904,7 +1909,7 @@ export async function createHost({
     defineOperation({
       name: "retire",
       description:
-        "Retire the named agents and every agent they started directly or indirectly, if all of them are at rest: none runs again, their names are free, their directories are removed and their records stay. An agent retires only agents it started directly or indirectly. If expected_ids is provided, retire only if it equals the set of immutable ids in reach.",
+        "Retire the named agents and their descendants, skipping lifted branches unless explicitly named, if all of them are at rest: none runs again, their names are free, their directories are removed and their records stay. An agent retires only agents it started directly or indirectly. If expected_ids is provided, retire only if it equals the set of immutable ids in reach.",
       parameters: Type.Object({
         names: Type.Array(Type.String()),
         expected_ids: Type.Optional(Type.Array(Type.String())),

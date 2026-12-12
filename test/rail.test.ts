@@ -97,6 +97,8 @@ test("large rail branches fold, preserve explicit choices and reveal current anc
     await page.goto(launch.toString());
     await page.locator('.quiet-line [data-agent="Bravo"]').waitFor();
     await checkFoldedRoster(page, ["Mira", "Alpha", "Charlie", "Delta", "Echo", "Bravo"]);
+    await page.locator('.quiet-line [data-agent="Bravo"]').dragTo(page.locator(".roster-tools"));
+    await page.locator('.agents [data-walk="Bravo"][data-depth="0"]').waitFor();
   } finally {
     await browser.close();
     await host.stop();
@@ -297,6 +299,65 @@ test("the compact sidebar keeps navigation and live machine actions without wide
     await terminal.waitFor();
     await filter.waitFor();
     assert.ok((await rail.boundingBox())!.width > 200);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("rail drags open a split, persist sibling order, and spare a lifted fork from retirement", async () => {
+  const provider = scriptedProvider({
+    Mira: [
+      call("fork", () => ({ name: "Kid", from: "Mira", entry: host.entries("Mira").at(-1)!.entry.id, message: "go" })),
+      call("start", { name: "Pal", message: "go" }),
+      say("done"),
+    ],
+    Kid: [say("fork report")],
+    Pal: [say("pal report")],
+  });
+  const host = await startHost(tempDir("rail-drag-state-"), tempDir("rail-drag-work-"), provider.faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await send(host, "Mira", "Begin");
+    await settled(host);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    page.setDefaultTimeout(5000);
+    const launch = new URL(server.launch());
+    launch.pathname = "/timeline";
+    await page.goto(launch.toString());
+    const row = (name: string) => page.locator(`.agents [data-walk="${name}"]`);
+    const kid = row("Kid");
+    const pal = row("Pal");
+    const mira = row("Mira");
+    const names = () =>
+      page.locator(".agents [data-walk]").evaluateAll((els) => els.map((el) => el.getAttribute("data-walk")));
+    await pal.dragTo(kid, { targetPosition: { x: 30, y: 5 } });
+    await page.reload();
+    await kid.waitFor();
+    assert.deepEqual(await names(), ["Mira", "Pal", "Kid"]);
+    await kid.dragTo(page.locator("main.main"));
+    assert.equal(new URL(page.url()).searchParams.get("panel"), "agent:Kid");
+    await page.frameLocator("iframe.workspace-pane").locator(".log").waitFor();
+    assert.equal(new URL(page.url()).pathname, "/timeline");
+    await kid.dragTo(page.locator(".roster-tools"));
+    await page.locator('.agents [data-walk="Kid"][data-depth="0"]').waitFor();
+    await kid.click({ button: "right" });
+    await page.getByRole("menuitem", { name: /Nest under Mira/ }).click();
+    await page.locator('.agents [data-walk="Kid"][data-depth="1"]').waitFor();
+    await kid.dragTo(mira, { targetPosition: { x: 30, y: 5 } });
+    await page.waitForSelector('.agents > :first-child [data-walk="Kid"][data-depth="0"]');
+    assert.equal(host.state().trajectories.find((t) => t.name === "Kid")?.parent, "Mira");
+    await mira.click({ button: "right" });
+    await page.getByRole("menuitem", { name: /Retire/ }).click();
+    await page
+      .locator("dialog.confirm", { hasText: "Lifted branches will stay: Kid" })
+      .getByRole("button", { name: "Retire", exact: true })
+      .click();
+    await until(() => host.state().trajectories.length === 1, "only lifted agent left");
+    assert.equal(host.state().trajectories[0]?.name, "Kid");
+    await kid.locator(".from", { hasText: "⑂ retired #" }).waitFor();
   } finally {
     await browser.close();
     await host.stop();

@@ -48,7 +48,11 @@ The composer uploads attachments to the workspace record. `send` and `spawn` acc
 
 ## Controls and task errors
 
-`stop({names: string[]})` holds the named agents and their descendants until the stopper or human writes to them, ending ordinary runs and commands. The human's Stop all also pauses shared services; live terminals remain live. `retire({names: string[], expected_ids?: string[]})` retires the whole selected lineage only if all are at rest and any supplied identity set exactly matches. Retirement removes agent directories and frees names while retaining records.
+`stop({names: string[]})` holds the named agents and their descendants until the stopper or human writes to them, ending ordinary runs and commands. The human's Stop all also pauses shared services; live terminals remain live.
+
+`retire({names: string[], expected_ids?: string[]})` follows who started whom, but skips lifted branches. A named agent is always a root of the operation, even within a lifted branch. All agents in reach must be at rest and any supplied identity set must exactly match their immutable IDs. Retirement removes agent directories and frees names while retaining records.
+
+To lift a branch, the human records a `link` from `human` to `trajectory:<id>` with relation `lifted`; `nested` reverses it. Only the latest human-authored decision for that ID counts. Lifting does not change who started or forked the agent, Stop, budgets or permissions. A surviving agent keeps its historical starter ID even if the starter retires; the live state no longer lists that starter by name.
 
 `budget({name|task, budget})` requires exactly one of a trajectory name or integer task ID. `budget` is an object: `usd` and `responses` are advisory subtree targets; `max_concurrent_runs` and `max_active_commands` are task-only hard admission caps. Empty `{}` removes constraints without resetting measured usage. Only humans can change budgets after creation; creation-time budgets are separate from task membership. See [task accounting](task-accounting.md).
 
