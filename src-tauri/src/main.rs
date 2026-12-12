@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "macos")]
 mod login_path;
+#[cfg(target_os = "macos")]
+mod notifications;
 
 mod zoom;
 
@@ -14,7 +16,10 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, webview::NewWindowResponse};
+use tauri::{
+    Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder,
+    webview::{DownloadEvent, NewWindowResponse},
+};
 
 const READY: &str = "APPLE_PI_DESKTOP_URL=";
 
@@ -135,6 +140,20 @@ fn may_navigate(url: &Url, ready: Option<&Url>) -> bool {
     }
 }
 
+// Wry suggests a collision-free name in Downloads. Only the workspace creates
+// attachment blobs; opaque HTML views and arbitrary URLs are not download sources.
+fn may_download(
+    url: &Url,
+    ready: Option<&Url>,
+    path: &std::path::Path,
+    downloads: &std::path::Path,
+) -> bool {
+    url.scheme() == "blob"
+        && ready.is_some_and(|host| url.origin() == host.origin())
+        && path.parent() == Some(downloads)
+        && path.file_name().is_some()
+}
+
 // Only hand web links from the running workspace to the external browser. Never
 // hand off the private workspace origin or let a popup create another webview.
 fn may_open_external(url: &Url, ready: Option<&Url>) -> bool {
@@ -180,11 +199,25 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let destination = Arc::new(OnceLock::new());
     let allowed = Arc::clone(&destination);
     let external = Arc::clone(&destination);
+    let download_origin = Arc::clone(&destination);
     let window = WebviewWindowBuilder::new(app, "workspace", WebviewUrl::App("index.html".into()))
         .title("Apple Pi")
         .inner_size(1280.0, 840.0)
         .incognito(true)
-        .initialization_script(include_str!("web-links.js"))
+        // Let WebKit deliver rail drags and file drops to the page instead of consuming them as native events.
+        .disable_drag_drop_handler()
+        .initialization_script_for_all_frames(include_str!("web-links.js"))
+        .on_download(move |view, event| match event {
+            DownloadEvent::Requested { url, destination } => view
+                .path()
+                .download_dir()
+                .is_ok_and(|dir| may_download(&url, download_origin.get(), destination, &dir)),
+            DownloadEvent::Finished { success: false, .. } => {
+                eprintln!("Apple Pi desktop: attachment download failed");
+                false
+            }
+            _ => true,
+        })
         .on_navigation(move |url| may_navigate(url, allowed.get()))
         .on_new_window(move |url, _| {
             if may_open_external(&url, external.get()) {
@@ -216,6 +249,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             destination
                 .set(Url::parse(&url.origin().ascii_serialization())?)
                 .expect("first handshake");
+            #[cfg(target_os = "macos")]
+            notifications::install(&window, &url)?;
             window.navigate(url)?;
             Ok(())
         };
@@ -297,6 +332,31 @@ mod tests {
         assert!(may_navigate(&host.join("tasks").unwrap(), Some(&host)));
         for other in ["http://127.0.0.1:4243/", "https://example.invalid/"] {
             assert!(!may_navigate(&Url::parse(other).unwrap(), Some(&host)));
+        }
+    }
+
+    #[test]
+    fn only_workspace_blobs_can_download_into_downloads() {
+        let host = Url::parse("http://127.0.0.1:4242/").unwrap();
+        let blob = Url::parse("blob:http://127.0.0.1:4242/id").unwrap();
+        let dir = PathBuf::from("/Downloads");
+        let file = dir.join("report (1).txt");
+        assert!(may_download(&blob, Some(&host), &file, &dir));
+        assert!(!may_download(&blob, None, &file, &dir));
+        for url in [
+            "blob:null/id",
+            "blob:http://127.0.0.1:4243/id",
+            host.as_str(),
+        ] {
+            assert!(!may_download(
+                &Url::parse(url).unwrap(),
+                Some(&host),
+                &file,
+                &dir
+            ));
+        }
+        for name in ["../elsewhere", "/tmp/other", ".."] {
+            assert!(!may_download(&blob, Some(&host), &dir.join(name), &dir));
         }
     }
 

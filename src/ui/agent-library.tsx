@@ -205,7 +205,10 @@ export function AgentLibrary({ state, tiers }: { state: api.HostState; tiers: Ti
           className="archive-open"
           popoverTarget="archive-list"
           title={`Leave · ${count}`}
-          onClick={() => setTab("archive")}
+          onClick={(event) => {
+            event.currentTarget.focus();
+            setTab("archive");
+          }}
         >
           <span className="rail-label">
             Leave <span className="count">{count}</span>
@@ -219,7 +222,10 @@ export function AgentLibrary({ state, tiers }: { state: api.HostState; tiers: Ti
           className="retired-open"
           popoverTarget="archive-list"
           title="Retired agents"
-          onClick={() => setTab("retired")}
+          onClick={(event) => {
+            event.currentTarget.focus();
+            setTab("retired");
+          }}
         >
           <span className="rail-label">Retired</span>
           <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">

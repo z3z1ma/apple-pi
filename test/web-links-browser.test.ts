@@ -40,13 +40,16 @@ test("chat web links open outside the record and retain the native copy-link men
   }
   // WebKit routes window.open directly to the desktop new-window handler.
   // Stand in for that handoff and verify it happens once, on activation only.
-  await page.evaluate(readFileSync(new URL("../src-tauri/src/web-links.js", import.meta.url), "utf8"));
-  await page.evaluate(() => {
+  await page.addInitScript({
+    content: readFileSync(new URL("../src-tauri/src/web-links.js", import.meta.url), "utf8"),
+  });
+  await page.addInitScript(() => {
     window.open = (href) => {
       document.body.dataset.opened = (document.body.dataset.opened ?? "") + href;
       return null;
     };
   });
+  await page.reload();
   for (const activate of [() => message.locator("a strong").click(), () => attached.press("Enter")]) {
     await attached.hover();
     assert.equal(await page.locator("body").getAttribute("data-opened"), null);
@@ -55,4 +58,8 @@ test("chat web links open outside the record and retain the native copy-link men
     await page.evaluate(() => delete document.body.dataset.opened);
   }
   assert.equal(page.url(), original);
+  await page.goto(new URL("/?panel=route:/agent/Mira", original).href);
+  const split = page.frameLocator("iframe.workspace-pane");
+  await split.locator("article.entry .said a strong").click();
+  assert.equal(await split.locator("body").getAttribute("data-opened"), url);
 });

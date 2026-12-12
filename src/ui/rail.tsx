@@ -21,7 +21,7 @@ import {
 import { manualArchiveBlockReasons } from "./archive-policy.ts";
 import { AgentMenuItems } from "./agent-menu.tsx";
 import { AgentLibrary, agentFilterWords } from "./agent-library.tsx";
-import { booleanMap, decodePreference } from "./preferences.ts";
+import { booleanMap, decodePreference, savePreference } from "./preferences.ts";
 import { activity, dollars, elapsed, indexOf, Live, needOf, originOf, primaryAgents, topOf, useNow } from "./facts.ts";
 import { startAgent } from "./composer.tsx";
 import { useRailDrag, useRailOrder } from "./rail-drag.ts";
@@ -124,7 +124,7 @@ function useFolds() {
   );
   function setOpen(id: string, open: boolean) {
     const next = { ...decodePreference(localStorage.getItem(FOLDS), booleanMap, {}), [id]: open };
-    localStorage.setItem(FOLDS, JSON.stringify(next));
+    savePreference(FOLDS, next);
     setFolds(next);
   }
   return [folds, setOpen] as const;
@@ -1172,7 +1172,11 @@ function RailDrawer({
               className="key-sheet-open key-hint"
               aria-label="Keyboard shortcuts"
               title="Keyboard shortcuts"
-              onClick={openKeySheet}
+              onClick={(event) => {
+                // WebKit doesn't focus a clicked button before the dialog records its opener.
+                event.currentTarget.focus({ preventScroll: true });
+                openKeySheet();
+              }}
             >
               <Kbd of={KEYS.anywhere.help} />
             </button>

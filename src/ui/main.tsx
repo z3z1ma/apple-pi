@@ -17,7 +17,7 @@ import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { isSideThreadName } from "../core/trajectory-name.ts";
 import * as api from "./api.ts";
 import type { HostState, HumanRequest, OpenChoice } from "./api.ts";
-import { importLegacyPins, needsOf, openNeeds, useNotifications, useTabSignals } from "./attention.ts";
+import { importLegacyPins, loadSeen, needsOf, openNeeds, useNotifications, useTabSignals } from "./attention.ts";
 import { PresentationUndo } from "./presentation-undo.tsx";
 import { SnoozeDialog } from "./snooze-dialog.tsx";
 import { trackAttention } from "./notification-events.ts";
@@ -31,7 +31,7 @@ import { Floor } from "./floor.tsx";
 import { GitWorkspace } from "./git-workspace.tsx";
 import { InlineView, AgentPlace, openPlace, Workspace, type Act, type Draft, type Proposal } from "./instruments.tsx";
 import { KeySheet, typing } from "./keys.tsx";
-import { Layout } from "./layout.tsx";
+import { Layout, loadLayout } from "./layout.tsx";
 import { Palette } from "./palette.tsx";
 import { pane, type HostSnapshot } from "./pane.ts";
 import { SharedHost } from "./workspace-pane.tsx";
@@ -318,7 +318,14 @@ function useHost() {
   const [choices, setChoices] = useState<OpenChoice[]>([]);
   useEffect(installSoundUnlock, []);
   useEffect(() => {
-    const signIn = () => void api.signIn().then(setSignedIn);
+    const signIn = () =>
+      void api
+        .signIn(() => {
+          applyTheme();
+          loadLayout();
+          loadSeen();
+        })
+        .then(setSignedIn, () => setSignedIn(false));
     signIn();
     addEventListener("hashchange", signIn);
     return () => removeEventListener("hashchange", signIn);
@@ -799,6 +806,8 @@ function App({ host }: { host: HostSnapshot }) {
 
 function Shell() {
   const host = useHost();
+  // Mount preference consumers only after a desktop launch has restored storage.
+  if (host.signedIn === undefined) return null;
   return (
     <SharedHost.Provider value={host}>
       <App host={host} />

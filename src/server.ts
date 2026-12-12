@@ -44,6 +44,7 @@ import {
   saveCodebaseFile,
   MAX_CODEBASE_SAVE_BODY,
 } from "./codebase-files.ts";
+import { maxPreferenceBytes, readDesktopPreferences, saveDesktopPreferences } from "./desktop-preferences.ts";
 import { codebaseGrep } from "./codebase-grep.ts";
 
 const requestAcceptsJson = (request: IncomingMessage) => request.headers.accept?.includes("application/json") ?? false;
@@ -124,6 +125,7 @@ function decisionHistoryFilter(params: URLSearchParams): DecisionHistoryFilter {
 // bearer tokens. Both live only in this process's memory. A trajectory may read and call operations; every
 // other write is the human's.
 export function serve(host: Host, port: number, onStopRequested: () => void) {
+  const desktop = process.env.APPLE_PI_DESKTOP === "1";
   const codes = new Set<string>();
   const humans = new Set<string>();
   let origin = "";
@@ -132,6 +134,11 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
 
   const routes: [string, RegExp, (call: Call) => unknown][] = [
     ["GET", /^\/api\/state$/, () => host.state()],
+    [
+      "POST",
+      /^\/api\/desktop-preferences$/,
+      ({ body }) => (desktop ? saveDesktopPreferences(host.stateDir, body) : refuse(404, "Not found.")),
+    ],
     ["GET", /^\/api\/decisions$/, ({ url }) => host.store.decisions.page(decisionHistoryFilter(url.searchParams))],
     [
       "GET",
@@ -676,7 +683,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       refuse(401, "This launch code is used or unknown; press Enter in the host's terminal to open a new view.");
     const token = secret();
     humans.add(token);
-    sendJson(response, 200, { token });
+    sendJson(response, 200, desktop ? { token, preferences: readDesktopPreferences(host.stateDir) } : { token });
   }
 
   function checkRouteAccess(caller: string | null, method: string, path: string) {
@@ -686,6 +693,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   }
 
   function bodyLimit(path: string) {
+    if (path === "/api/desktop-preferences") return maxPreferenceBytes;
     if (path === "/api/attachments") return Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4096;
     if (path === "/api/workspace/git/mutate") return 128 * 1024;
     if (path === "/api/codebase/file") return MAX_CODEBASE_SAVE_BODY;

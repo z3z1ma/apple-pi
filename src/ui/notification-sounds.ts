@@ -1,10 +1,10 @@
-// Browser-only notification preferences and short synthesized chimes. Audio is
+// Presentation notification preferences and short synthesized chimes. Audio is
 // unlocked on a user gesture; an event arriving before unlock is never queued.
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { decodePreference } from "./preferences.ts";
+import { soundId } from "../core/desktop-preferences.ts";
+import { decodePreference, savePreference } from "./preferences.ts";
 
-const soundId = z.enum(["chime", "bubble", "arcade", "sparkle"]);
 export type SoundId = z.infer<typeof soundId>;
 export const SOUND_OPTIONS: readonly { id: SoundId; label: string }[] = [
   { id: "chime", label: "Gentle chime" },
@@ -30,7 +30,7 @@ export function getSoundPreferences(): NotificationSoundPreferences {
 export function setSoundPreferences(partial: Partial<NotificationSoundPreferences>) {
   const value = schema.parse({ ...getSoundPreferences(), ...partial });
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(value));
+    savePreference(KEY, value);
     fallback = undefined;
   } catch {
     // Preferences still work in memory when browser storage is unavailable.

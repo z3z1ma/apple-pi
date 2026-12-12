@@ -137,3 +137,41 @@ test("the live browser plays new reply sounds, but not history or muted messages
   await page.locator('nav button.trajectory[data-name="Mira"][data-state="idle"]').waitFor();
   assert.equal(await page.locator("html").getAttribute("data-notes"), notes);
 });
+
+test("macOS notifications opt in, send only opaque tokens and open the matching fresh need", async () => {
+  const host = await startHost(tempDir("notice-state-"), tempDir("notice-work-"), scriptedProvider({ Mira: [] }).faux);
+  const ask = (message: string) => host.call("Mira", "send", { request: "human", message });
+  await ask("Old question");
+  const server = await serve(host, 0, () => {});
+  const page = await (await launchBrowser()).newPage();
+  page.setDefaultTimeout(10000);
+  await page.addInitScript(() => {
+    let permission = "default";
+    Object.defineProperty(document, "hasFocus", { value: () => false });
+    const bridge = {
+      postMessage(command: string) {
+        if (command === "request") permission = "granted";
+        else if (command !== "status")
+          document.documentElement.dataset.notices = (document.documentElement.dataset.notices ?? "") + command;
+        return Promise.resolve(permission);
+      },
+    };
+    Object.defineProperty(window, "webkit", { value: { messageHandlers: { applePiNotifications: bridge } } });
+  });
+  await page.goto(server.launch());
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Enable notifications" }).click();
+  await settings.getByText("Allowed").waitFor();
+  await settings.getByRole("button", { name: "Done" }).click();
+  await ask("Private new question");
+  const token = await page.locator("html[data-notices]").getAttribute("data-notices");
+  assert.match(token ?? "", /^[a-f0-9-]{36}$/);
+  const click = (detail: string | null) =>
+    page.evaluate((detail) => dispatchEvent(new CustomEvent("apple-pi-notification", { detail })), detail);
+  await click("stale");
+  const sheet = page.getByRole("dialog", { name: "Needs you" });
+  assert.equal(await sheet.isVisible(), false);
+  await click(token);
+  await sheet.getByRole("heading", { name: "Private new question" }).waitFor();
+});

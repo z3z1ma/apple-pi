@@ -2,6 +2,8 @@
 // repairing storage on read; a later explicit preference write may replace it.
 // Never use this decoder for credentials, unsent drafts or host records.
 import { z } from "zod";
+import { desktopPreferences, type DesktopPreferences } from "../core/desktop-preferences.ts";
+export { layoutPreference } from "../core/desktop-preferences.ts";
 
 export function decodePreference<T>(raw: string | null, schema: z.ZodType<T>, fallback: T): T {
   if (raw === null) return fallback;
@@ -17,10 +19,46 @@ export const numberMap = z.record(z.string(), z.number());
 export const booleanMap = z.record(z.string(), z.boolean());
 export const stringList = z.array(z.string());
 export const nullableNumberMap = z.record(z.string(), z.number().nullable());
-export const layoutPreference = z.object({
-  rail: z.number().optional(),
-  panel: z.number().optional(),
-  folded: z.boolean().optional(),
-  even: z.boolean().optional(),
-});
 export const readingPlace = z.object({ seq: z.number(), offset: z.number(), follow: z.boolean() });
+
+const DESKTOP = "apple-pi-desktop";
+let mirror: ((patch: DesktopPreferences) => Promise<void>) | undefined;
+let pending: DesktopPreferences | undefined;
+let writing = Promise.resolve();
+
+function store(key: string, value: unknown) {
+  if (key !== "apple-pi-theme") window.localStorage.setItem(key, JSON.stringify(value));
+  else if (value === "system") window.localStorage.removeItem(key);
+  else window.localStorage.setItem(key, String(value));
+}
+
+// The desktop webview's origin and private storage last only for this launch.
+// Reloads keep the hydrated storage and resume mirroring explicit control changes.
+export function connectPreferences(initial: DesktopPreferences | undefined, send: typeof mirror) {
+  if (initial) {
+    sessionStorage.setItem(DESKTOP, "1");
+    for (const [key, value] of Object.entries(desktopPreferences.parse(initial))) store(key, value);
+  }
+  if (sessionStorage.getItem(DESKTOP)) mirror = send;
+}
+
+export function savePreference<K extends keyof DesktopPreferences>(key: K, value: DesktopPreferences[K]) {
+  store(key, value);
+  const send = mirror;
+  if (!send) return;
+  if (!pending) {
+    pending = {};
+    // One ordered request for changes made together (e.g. read and seen),
+    // coalescing further updates while an earlier write is in flight.
+    writing = writing
+      .then(() => {
+        const patch = pending!;
+        pending = undefined;
+        return send(patch);
+      })
+      .catch((error: unknown) => {
+        console.warn("Failed to save desktop preferences", error);
+      });
+  }
+  pending[key] = value;
+}

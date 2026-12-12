@@ -1,5 +1,7 @@
 // The page's one connection to its host: the human's token, every request, the event streams, and the shapes
 // of what the host sends.
+import { connectPreferences } from "./preferences.ts";
+import type { DesktopPreferences } from "../core/desktop-preferences.ts";
 import type { UsageGroup, UsageHistory, UsagePeriod } from "../core/usage-history.ts";
 import type { Message } from "@earendil-works/pi-ai";
 import type { Attachment } from "../core/attachments.ts";
@@ -96,8 +98,22 @@ export function onSignedOut(handler: () => void) {
   signedOut = handler;
 }
 
+async function sendPreferences(patch: DesktopPreferences) {
+  const body = JSON.stringify(patch);
+  const response = await request("/api/desktop-preferences", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body,
+    keepalive: body.length < 65536,
+  });
+  if (!response.ok) throw new Error(`The host answered ${response.status}.`);
+}
+// A reload or a same-origin workspace pane already has the session.
+if (token) connectPreferences(undefined, sendPreferences);
+
 // Reads a launch code from the fragment, on load and whenever a fresh sign-in link is pasted into the tab.
-export async function signIn() {
+export async function signIn(restored: () => void) {
+  let preferences: DesktopPreferences | undefined;
   const code = new URLSearchParams(location.hash.slice(1)).get("code");
   if (code !== null) {
     history.replaceState(null, "", location.pathname + location.search);
@@ -107,10 +123,14 @@ export async function signIn() {
       body: JSON.stringify({ code }),
     });
     if (response.ok) {
-      token = (await response.json()).token as string;
+      const session = await response.json();
+      token = session.token as string;
+      preferences = session.preferences;
       sessionStorage.setItem(TOKEN, token);
     }
   }
+  if (preferences) connectPreferences(preferences, sendPreferences);
+  if (preferences) restored();
   return token !== null;
 }
 

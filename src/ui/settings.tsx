@@ -1,4 +1,4 @@
-// Presentation settings belong to this browser, not to an agent or the host record.
+import { savePreference } from "./preferences.ts";
 import { useRef, useState } from "react";
 import { useNotifyPermission } from "./attention.ts";
 import {
@@ -26,8 +26,7 @@ export const isDark = () =>
     ? document.documentElement.dataset.theme === "dark"
     : matchMedia("(prefers-color-scheme: dark)").matches;
 function setTheme(chosen: Theme) {
-  if (chosen === "system") localStorage.removeItem(THEME);
-  else localStorage.setItem(THEME, chosen);
+  savePreference(THEME, chosen);
   applyTheme();
 }
 export const toggleTheme = () => setTheme(isDark() ? "light" : "dark");
@@ -38,7 +37,7 @@ export function Settings() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [appearance, setAppearance] = useState(theme);
   const sounds = useSoundPreferences();
-  const { supported, permission, ask } = useNotifyPermission();
+  const { native, permission, ask } = useNotifyPermission();
   const [previewFailed, setPreviewFailed] = useState(false);
   async function preview() {
     setPreviewFailed(!(await previewNotificationSound(sounds.sound)));
@@ -117,15 +116,17 @@ export function Settings() {
           <h3 className="label">Desktop notifications</h3>
           <div className="settings-notifications">
             <p>
-              {!supported
+              {!permission
                 ? "Unavailable"
                 : permission === "granted"
                   ? "Allowed"
                   : permission === "denied"
-                    ? "Blocked in browser settings"
+                    ? native
+                      ? "Blocked in System Settings → Notifications → Apple Pi"
+                      : "Blocked in browser settings"
                     : "Not enabled"}
             </p>
-            {supported && permission === "default" && (
+            {permission === "default" && (
               <button className="btn" type="button" onClick={ask}>
                 Enable notifications
               </button>

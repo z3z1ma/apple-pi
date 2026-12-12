@@ -141,14 +141,14 @@ ${Object.entries(families as Record<string, Record<string, ComponentDef>>)
 
 ## HTML page
 
-An .html file is a live page in a frame with no network or storage; applePi in it reads the workspace, offers drafts, proposes acts and mounts the components above: ${join(stateDir, "reference", "views", "html.md")}.
+An .html file is a live page in a sandboxed frame; applePi in it reads the workspace, offers drafts, proposes acts and mounts the components above: ${join(stateDir, "reference", "views", "html.md")}.
 `;
 
 const html = (stateDir: string) => `# Views: HTML pages
 
 How views work: ${join(stateDir, "reference", "views.md")}.
 
-An .html file in instruments/ is a live page in a frame with no network or storage. The frame is sandboxed, but applePi.run launches ordinary OS commands with owner authority, just like JSON run sources. Calls can execute without human approval and have side effects; review author and commands before showing the page. Plain elements (headings, tables, buttons, inputs, code, links) look like the interface in light and dark; its tokens are CSS variables: --bg --bg-2 --bg-3 --fg --fg-2 --fg-3 --line --line-2 --ink --ok --fail --f-sans --f-mono --sans-s --sans --sans-l --mono-s --mono --mono-l --display --s1..--s6, and they follow the theme. The page has applePi:
+An .html file in instruments/ is a live page in a frame without persistent storage or direct network fetches. Embed images, fonts, audio and video as data: or blob: URLs. Network isolation beyond content security policy varies by web engine. The frame is sandboxed, but applePi.run launches ordinary OS commands with owner authority, just like JSON run sources. Calls can execute without human approval and have side effects; review author and commands before showing the page. Plain elements (headings, tables, buttons, inputs, code, links) look like the interface in light and dark; its tokens are CSS variables: --bg --bg-2 --bg-3 --fg --fg-2 --fg-3 --line --line-2 --ink --ok --fail --f-sans --f-mono --sans-s --sans --sans-l --mono-s --mono --mono-l --display --s1..--s6, and they follow the theme. The page has applePi:
 - applePi.view: {path, revision, owner, task, dir} of this page; a path it names is relative to dir.
 - applePi.theme: "light" or "dark".
 - applePi.sql(query, params?): a promise of rows [{column: value}] from introspect, params bound to its ? placeholders; it rejects with the host's error.

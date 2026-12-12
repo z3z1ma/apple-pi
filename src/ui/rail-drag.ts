@@ -1,7 +1,7 @@
 import { useEffect, useState, type DragEvent as ReactDragEvent } from "react";
 import { operation, showRefusal, type HostState, type TrajectoryInfo } from "./api.ts";
 import { indexOf, originOf, primaryAgents } from "./facts.ts";
-import { decodePreference, stringList } from "./preferences.ts";
+import { decodePreference, savePreference, stringList } from "./preferences.ts";
 import { openSplit, paths } from "./route.ts";
 
 const ORDER = "apple-pi-rail-order";
@@ -30,7 +30,7 @@ export function useRailOrder() {
       .sort(compare)
       .map((t) => t.id);
     next.splice(next.indexOf(target.id) + Number(after), 0, source.id);
-    localStorage.setItem(ORDER, JSON.stringify(next));
+    savePreference(ORDER, next);
     setIds(next);
   }
   return { compare, move };

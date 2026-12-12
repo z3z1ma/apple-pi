@@ -2,7 +2,7 @@
 // the rail folded to a compact strip, and the panel sharing the page evenly with the record.
 import { useLayoutEffect, useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
 import { KEYS } from "./keys.tsx";
-import { decodePreference, layoutPreference } from "./preferences.ts";
+import { decodePreference, layoutPreference, savePreference } from "./preferences.ts";
 
 type Layout = ReturnType<typeof layoutPreference.parse>;
 
@@ -10,7 +10,7 @@ const STORE = "apple-pi-layout";
 const MIN = { rail: 224, panel: 240 };
 const STEP = 16;
 
-let layout: Layout = decodePreference(localStorage.getItem(STORE), layoutPreference, {});
+let layout: Layout = {};
 const listeners = new Set<() => void>();
 
 // Start full views at equal widths; contextual previews keep their compact default.
@@ -27,11 +27,15 @@ function apply() {
   root.toggleAttribute("data-rail-folded", Boolean(layout.folded));
   root.toggleAttribute("data-panel-even", evenSplit());
 }
-apply();
+export function loadLayout() {
+  layout = decodePreference(localStorage.getItem(STORE), layoutPreference, {});
+  apply();
+}
+loadLayout();
 
 function save(change: Layout) {
   layout = { ...layout, ...change };
-  localStorage.setItem(STORE, JSON.stringify(layout));
+  savePreference(STORE, layout);
   apply();
   listeners.forEach((listener) => listener());
 }

@@ -1063,7 +1063,7 @@ button.proc:active {
 
 /* at narrow widths the rail is hidden but its forms stay reachable from the palette and the floor */
 @media (max-width: 760px) {
-  .rail-utilities :is(.rail-toggle, .settings-open, .key-sheet-open) {
+  .rail-utilities :is(.rail-toggle, .key-sheet-open) {
     display: none;
   }
   .rail {

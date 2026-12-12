@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename } from "node:path";
 import { resourceFile } from "./layout.ts";
-import { readBody, send, refuse } from "./server-http.ts";
+import { readBody, send } from "./server-http.ts";
 
 // The page and its bundle hold no workspace data, so any request on the server's own host gets them.
 const page: [string, string] = [resourceFile("ui/index.html"), "text/html"];
@@ -39,18 +39,18 @@ export async function serveStatic(request: IncomingMessage, response: ServerResp
       "content-security-policy",
       "frame-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self'; connect-src 'self'; object-src 'none'",
     );
-  // An agent-made HTML page, as the page posts it into its frame: an opaque origin with no storage and no network,
-  // not even this server, in force before its first byte. The connection allowlist closes what no content security
-  // policy governs in Chrome: <link rel=prerender>, WebRTC, the frame navigating itself.
+  // Apply the same opaque sandbox and default-deny resource policy before the first byte on both hosts.
+  // Chromium additionally enforces Connection-Allowlist for e.g. WebRTC and speculative connections.
+  // Don't assume that extra protection on WebKit; desktop also restricts navigation in the native shell.
   if (request.method === "POST" && path === "/frame") {
-    // Desktop system webviews do not yet have verified Connection-Allowlist isolation.
-    if (process.env.APPLE_PI_DESKTOP === "1")
-      refuse(403, "Custom HTML frames are disabled in the desktop webview; use the browser host.");
     response.writeHead(200, {
       "content-type": "text/html; charset=utf-8",
       "content-security-policy":
-        "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'",
+        "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:; form-action 'none'; base-uri 'none'",
       "connection-allowlist": "()",
+      "referrer-policy": "no-referrer",
+      "cache-control": "no-store",
+      "x-dns-prefetch-control": "off",
     });
     response.end(new URLSearchParams(await readBody(request)).get("doc"));
     return true;

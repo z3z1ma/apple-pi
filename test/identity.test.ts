@@ -129,6 +129,7 @@ test("only the human's token does human actions; a trajectory token reads and ca
     ];
     const humanOnly: [string, unknown][] = [
       ["api/stop", {}],
+      ["api/desktop-preferences", { "apple-pi-theme": "dark" }],
       ["api/trajectories/Mira/model", { model: "", effort: "" }],
       ["api/bash/budget", { total: 500 }],
       ["api/commands/999/cancel", {}],

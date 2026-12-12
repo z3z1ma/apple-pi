@@ -26,19 +26,36 @@ Only `PATH` crosses back from that shell, not aliases, functions or credentials.
 
 Use Command+Plus (or Command+Equals) and Command+Minus to zoom the entire workspace, including text and controls. Command+0 restores actual size. The same actions appear in the native View menu and use the webview’s page zoom, not a change to record content. In the browser-host version, use the browser’s normal zoom shortcuts.
 
+## Desktop behavior
+
+- Drag agents in the rail to reorder them or open a split, and drop files into the composer. Click a file attachment in a record to save it in Downloads. An existing name gets a numbered suffix. Web links in either pane open in the default browser.
+- Appearance, sound, layout, rail order and folds, floating composer position, read marks, archive and snooze choices survive a relaunch. The desktop host saves these in `desktop-preferences.json` in the workspace state directory. This is not a copy of browser storage: it excludes tokens, drafts and navigation history.
+- Enable notifications in Settings to request macOS permission in the bundled app. When the app is in the background, new items needing attention can trigger a generic banner without workspace text. Clicking it brings the app forward and opens the item if it is still pending in that session. Manage permission in macOS System Settings → Notifications.
+
 ## App icon
 
 The desktop icon uses the circled Pi glyph from the browser host bar (`src/ui/shell.tsx`) on a rounded tile in the UI’s dark palette. To regenerate the checked-in Tauri PNG and macOS ICNS after editing `src-tauri/icons/icon.svg`, run `sh src-tauri/icons/generate.sh` on macOS. This uses the system `sips` and `iconutil` tools.
 
 ## Host ownership and security
 
-The bundled sidecar is resolved relative to the shell executable, not looked up on PATH. The child binds only to numeric loopback on an OS-selected ephemeral port. It publishes the single-use launch code over private stdout, not command-line arguments or logs. While starting, the window displays a bundled, script-free status page. The shell validates the launch URL, then navigates that same window to the React application and allows only that exact host origin. The host's normal bearer identity and origin checks remain in force. The webview uses an incognito session, grants no IPC capabilities, and blocks navigation to other origins and all new windows. HTTP and HTTPS links that request a new window (such as links in messages and task references) open in the system default browser instead, provided they point outside the running workspace origin. Other URL schemes are not handed off to the operating system, and no new webview is created.
+The bundled sidecar is resolved relative to the shell executable, not looked up on PATH. The child binds only to numeric loopback on an OS-selected ephemeral port. It publishes the single-use launch code over private stdout, not command-line arguments or logs. While starting, the window displays a bundled, script-free status page. The shell validates the launch URL, then navigates that same window to the React application and allows only that exact host origin. The host's normal bearer identity and origin checks remain in force. The webview uses an incognito session, grants no Tauri IPC capabilities, and blocks navigation to other origins and all new windows. HTTP and HTTPS links that request a new window (such as links in messages and task references) open in the system default browser instead, provided they point outside the running workspace origin. Other URL schemes are not handed off to the operating system, and no new webview is created.
 
 Closing the app closes the child's stdin pipe. Desktop mode interprets EOF as a request for the same graceful host shutdown used by the CLI. If shutdown does not complete within 15 seconds the shell kills and reaps the child; this is a last resort, not a guarantee of clean workspace shutdown. A shell crash also closes its pipe and requests shutdown. The desktop shell is not a process sandbox for the host or its tools.
 
-Custom HTML frames are deliberately disabled in desktop mode: the system webview's support for the browser host's required `Connection-Allowlist` isolation has not been verified. Use the ordinary browser UI for this functionality. This limitation does not change the browser-host security checks.
+Custom HTML views run in both clients. They can use inline scripts, embedded images, fonts, audio and video, and the `applePi` view kit. These frames have an opaque origin, not the workspace page’s DOM, token or persistent storage. Content Security Policy blocks direct fetches and remote resources. Treat network isolation as best effort: WebKit may not enforce `Connection-Allowlist` for WebRTC or speculative requests. Open views from trusted authors; owner-authorized view commands run on the host, outside the frame sandbox.
+
+The bundled app also provides a narrow WebKit notification handler on macOS 11 and later. It accepts permission checks, permission requests and notification IDs only from the verified main workspace page, not from frames.
 
 ## Verification status
+
+For browser-level regression checks with Playwright WebKit installed, build the UI and run:
+
+```sh runnable
+npm run build
+APPLE_PI_TEST_WEBKIT=1 node --test test/side-views.test.ts test/web-links-browser.test.ts test/rail.test.ts test/attachment-browser.test.ts
+```
+
+These exercise the web engine, not native drag interception, system permissions, downloads to disk through Wry or the macOS opener.
 
 On arm64 macOS, `cargo check`, the loopback launch URL parser unit test, and Tauri's debug `.app` bundling passed. The final debug bundle was approximately 171 MiB. A GUI smoke test used a fresh temporary HOME/workspace and a stub model key: WKWebView loaded the authenticated React Floor, displayed the live host and correct workspace path, and closing the native window caused the host to log its graceful stop. Both processes exited, with the shell returning status 0. No provider inference was performed.
 
@@ -48,4 +65,4 @@ These checks do not establish production SQLite/PTY compatibility, full feature 
 
 The initial status page is only a waiting indication, not a working session. Startup errors or failure to receive the sidecar's readiness within 60 seconds cause the shell to report failure and exit. If it cannot start, launch from the terminal using the command above: the child inherits stderr, so model/auth or workspace errors can be seen there. Check the [shared CLI configuration](cli-reference.md) and confirm your selected workspace is writable and not already owned by another host. Finder/Dock launch imports only PATH, not credentials; terminal launch preserves your shell environment.
 
-If Bun/runtime behavior is suspect or custom HTML views are needed, stop the desktop app and run the normal Node browser-host CLI from the same workspace with [CLI reference](cli-reference.md) settings (use a separate test workspace if investigating runtime compatibility). Do not open the same workspace simultaneously. Prefer Node for important data; the desktop packaging smoke does not validate provider inference or all SQLite behavior.
+If Bun/runtime behavior is suspect, stop the desktop app and run the normal Node browser-host CLI from the same workspace with [CLI reference](cli-reference.md) settings (use a separate test workspace if investigating runtime compatibility). Do not open the same workspace simultaneously. Prefer Node for important data; the desktop packaging smoke does not validate provider inference or all SQLite behavior.

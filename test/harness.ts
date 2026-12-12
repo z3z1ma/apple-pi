@@ -14,7 +14,7 @@ import {
   type RegisterFauxProviderOptions,
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { chromium, type Browser, type Page } from "playwright-core";
+import { chromium, webkit, type Browser, type Page } from "playwright-core";
 import { isSideThreadName } from "../src/core/trajectory-name.ts";
 import { createHost, findModel, type Host } from "../src/host.ts";
 import { serve as serveHost } from "../src/server.ts";
@@ -144,8 +144,10 @@ export async function serve(...args: Parameters<typeof serveHost>) {
   return server;
 }
 
-export async function launchBrowser() {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+export async function launchBrowser(engine = process.env.APPLE_PI_TEST_WEBKIT ? "webkit" : "chromium") {
+  const browser = await (engine === "webkit"
+    ? webkit.launch()
+    : chromium.launch({ channel: "chrome", headless: true }));
   browsers.add(browser);
   return browser;
 }

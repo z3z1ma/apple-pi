@@ -269,7 +269,8 @@ function useScoreData(state: HostState, full: boolean, range: Range | null, dura
   const from = range?.from,
     to = range?.to;
   useEffect(() => {
-    if (!size.w) return;
+    // Losing the host stream (including on reload) should stop reads, not start another one.
+    if (!live || !size.w) return;
     let current = true;
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
@@ -284,7 +285,7 @@ function useScoreData(state: HostState, full: boolean, range: Range | null, dura
         // Keep the last successfully read score while the host is unavailable.
       }
       // A trailing window also ages out old work while the workspace is idle.
-      if (current && live && from === undefined) timer = setTimeout(refresh, 30_000);
+      if (current && from === undefined) timer = setTimeout(refresh, 30_000);
     };
     void refresh();
     return () => {

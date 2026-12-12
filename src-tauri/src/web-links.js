@@ -2,7 +2,9 @@
 // navigation policy first. A user-initiated window.open goes directly to the
 // shell's new-window handler, which validates the URL and denies the popup.
 (() => {
-  if (window !== window.top || location.protocol !== "http:") return;
+  if (location.protocol !== "http:") return;
+  // frameElement is null across origins, including sandboxed HTML views.
+  if (window !== window.top && !window.frameElement?.matches("iframe.workspace-pane")) return;
   function follow(event) {
     if (!event.isTrusted || event.defaultPrevented || event.button !== (event.type === "click" ? 0 : 1)) return;
     const link = event.target.closest?.('a[target="_blank"][href]');

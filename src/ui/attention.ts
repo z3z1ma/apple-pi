@@ -1,5 +1,5 @@
 // How the page reaches the human: what waits for them, what each agent added since they last looked (kept in this
-// browser only, never sent to the host), which agents are quiet, the tab title and icon, and a notification when the
+// browser, or in workspace preferences on desktop), which agents are quiet, the tab title and icon, and a notification when the
 // page is not visible.
 import type { Elicitation } from "../core/elicitation.ts";
 import type { Consultation } from "../core/consultation.ts";
@@ -8,7 +8,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { operation, showRefusal } from "./api.ts";
 import type { HostState, HumanRequest, OpenChoice, StoredEntry, TrajectoryInfo } from "./api.ts";
 import { below, indexOf, Live, needOf, primaryAgents, quiet, topOf } from "./facts.ts";
-import { decodePreference, nullableNumberMap, numberMap, stringList } from "./preferences.ts";
+import { decodePreference, nullableNumberMap, numberMap, savePreference, stringList } from "./preferences.ts";
 import {
   archiveCandidates,
   heldCandidates,
@@ -117,6 +117,10 @@ const READ = "apple-pi-read";
 const stored = (key: string): Record<string, number> => decodePreference(localStorage.getItem(key), numberMap, {});
 let seen = stored(SEEN);
 let read = stored(READ);
+export function loadSeen() {
+  seen = stored(SEEN);
+  read = stored(READ);
+}
 
 // What the human has seen of an agent, by trajectory id: the last entry they saw in its record, and how many of the
 // entries it wrote they had seen then.
@@ -124,8 +128,8 @@ export function markSeen(t: TrajectoryInfo, seq: number, written: number) {
   if ((seen[t.id] ?? -1) >= seq && (read[t.id] ?? 0) >= written) return;
   seen = { ...stored(SEEN), [t.id]: Math.max(seq, seen[t.id] ?? -1) };
   read = { ...stored(READ), [t.id]: written };
-  localStorage.setItem(SEEN, JSON.stringify(seen));
-  localStorage.setItem(READ, JSON.stringify(read));
+  savePreference(SEEN, seen);
+  savePreference(READ, read);
   dispatchEvent(new Event("seen"));
 }
 
@@ -166,8 +170,8 @@ const LEGACY_PINS = "apple-pi-pins";
 const DONE = "apple-pi-done";
 const local = <T>(key: string, schema: ZodType<T>, fallback: T): T =>
   decodePreference(localStorage.getItem(key), schema, fallback);
-const save = (key: string, value: unknown) => (
-  localStorage.setItem(key, JSON.stringify(value)),
+const save = (key: typeof DONE | typeof SNOOZE, value: Record<string, number | null>) => (
+  savePreference(key, value),
   dispatchEvent(new Event(key))
 );
 
@@ -446,36 +450,83 @@ export function useTabSignals(count: number) {
   }, [count]);
 }
 
-// A new item reaches the human as a notification only while the page is not visible; choosing it opens the item.
+// WKWebView does not implement the browser Notifications API. The packaged app
+// provides a narrow, origin-checked bridge on the main frame only.
+type NativeNotifications = { postMessage: (message: string) => Promise<unknown> };
+const native =
+  window === window.top
+    ? (window as Window & { webkit?: { messageHandlers?: { applePiNotifications?: NativeNotifications } } }).webkit
+        ?.messageHandlers?.applePiNotifications
+    : undefined;
+
+async function permissionFor(command: "status" | "request"): Promise<NotificationPermission | null> {
+  try {
+    if (native) {
+      const result = await native.postMessage(command);
+      return result === "default" || result === "granted" || result === "denied" ? result : null;
+    }
+    if (typeof Notification === "undefined") return null;
+    return command === "status" ? Notification.permission : await Notification.requestPermission();
+  } catch {
+    return null;
+  }
+}
+
+function browserNotice(need: Need) {
+  const notice = new Notification(`${need.kind}${need.who ? ` · ${need.who}` : ""}`, {
+    body: need.what,
+    tag: need.key,
+  });
+  notice.onclick = () => {
+    focus();
+    need.act();
+    notice.close();
+  };
+}
+
+// Only fresh needs while away. Keep opaque click tokens in this page, so an
+// old notification cannot accidentally open an item in another workspace.
 export function useNotifications(needs: Need[], ready: boolean) {
   const known = useRef<Set<string> | null>(null);
+  const tokens = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (!native || !ready) return;
+    const clicked = (event: Event) => {
+      const key = tokens.current.get((event as CustomEvent<string>).detail);
+      if (key) openNeeds(key);
+    };
+    addEventListener("apple-pi-notification", clicked);
+    return () => removeEventListener("apple-pi-notification", clicked);
+  }, [ready]);
   useEffect(() => {
     if (!ready) return;
     const fresh = known.current ? needs.filter((need) => !known.current!.has(need.key)) : [];
     known.current = new Set(needs.map((need) => need.key));
-    if (
-      document.visibilityState === "visible" ||
-      typeof Notification === "undefined" ||
-      Notification.permission !== "granted"
-    )
-      return;
-    for (const need of fresh) {
-      const notice = new Notification(`${need.kind}${need.who ? ` · ${need.who}` : ""}`, {
-        body: need.what,
-        tag: need.key,
-      });
-      notice.onclick = () => {
-        focus();
-        need.act();
-        notice.close();
-      };
-    }
+    for (const [token, key] of tokens.current) if (!known.current.has(key)) tokens.current.delete(token);
+    const away = () => document.visibilityState !== "visible" || (native && !document.hasFocus());
+    if (!fresh.length || !away()) return;
+    void permissionFor("status").then((permission) => {
+      if (permission !== "granted" || !away()) return;
+      for (const need of fresh) {
+        if (!known.current?.has(need.key)) continue;
+        if (native) {
+          const token = crypto.randomUUID();
+          tokens.current.set(token, need.key);
+          void native.postMessage(token).catch(() => tokens.current.delete(token));
+        } else browserNotice(need);
+      }
+    });
   }, [needs, ready]);
 }
 
 export function useNotifyPermission() {
-  const supported = typeof Notification !== "undefined";
-  const [permission, setPermission] = useState(supported ? Notification.permission : "denied");
-  const ask = () => Notification.requestPermission().then(setPermission);
-  return { supported, permission, ask };
+  const [permission, setPermission] = useState<NotificationPermission | null>(null);
+  useEffect(() => {
+    const refresh = () => void permissionFor("status").then(setPermission);
+    refresh();
+    addEventListener("focus", refresh);
+    return () => removeEventListener("focus", refresh);
+  }, []);
+  const ask = () => permissionFor("request").then(setPermission);
+  return { native: Boolean(native), permission, ask };
 }

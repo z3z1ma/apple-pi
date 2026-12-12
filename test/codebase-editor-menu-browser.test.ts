@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { webkit, type Locator, type Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import { launchBrowser, say, scriptedProvider, serve, settled, startHost, tempDir, until } from "./harness.ts";
 
 const path = "sample.txt";
@@ -40,7 +40,7 @@ const engines = process.env.APPLE_PI_TEST_WEBKIT ? (["chromium", "webkit"] as co
 for (const engine of engines)
   test(`Codebase line actions target the selection or clicked line (${engine})`, async () => {
     const { cwd, url } = await setup();
-    const browser = await (engine === "chromium" ? launchBrowser() : webkit.launch());
+    const browser = await launchBrowser(engine);
     try {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       page.setDefaultTimeout(6000);

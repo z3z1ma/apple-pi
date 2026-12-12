@@ -37,8 +37,8 @@ export function TaskImage({
   ) : null;
 }
 
-// Agent-made HTML runs in an opaque origin with no network: the frame cannot reach the page, its token or storage,
-// the host, or any URL. The page's one channel to and from the host: the host tells it the theme and when the workspace
+// Agent-made HTML runs in an opaque origin without access to the page, its token or storage. For the network
+// policy see server-assets.ts. The host tells it the theme and when the workspace
 // or its acts changed; it may read the workspace with introspect, one query at a time, and the host state, and report
 // its uncaught errors. On a view's own page it may also read files and run commands as the view's sources do, and, while
 // the human uses it, offer a draft, propose an act, open or attach a reference. The host's components it mounts read

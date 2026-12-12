@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { type Page } from "playwright-core";
@@ -91,6 +91,8 @@ async function workspace(
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());
+    // Wait for sign-in before openTask replaces the launch fragment, particularly on WebKit.
+    await page.locator('nav [data-place="tasks"]').first().waitFor();
     await openTask(page, "Review the parser");
     await run(page, dir, (query) => rows(stateDir, query), await humanToken(server));
   } finally {
@@ -111,10 +113,51 @@ const said = async (page: Page) =>
     ]),
   );
 
+test("sandboxed HTML can load self-contained audio and fonts without granting same-origin access", () =>
+  workspace(async (page) => {
+    const response = page.waitForResponse((r) => new URL(r.url()).pathname === "/frame");
+    await open(page, "plain");
+    const headers = (await response).headers();
+    assert.equal(headers["connection-allowlist"], "()");
+    assert.match(headers["content-security-policy"]!, /media-src data: blob:; font-src data: blob:;/);
+    const font = readFileSync(
+      new URL("../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2", import.meta.url),
+      "base64",
+    );
+    const result = await frame(page)
+      .locator("#out")
+      .evaluate(async (_, font) => {
+        const face = new FontFace("embedded", `url(data:font/woff2;base64,${font})`);
+        await face.load();
+        // 10 ms of silence, mono 8 kHz WAV.
+        const bytes = Uint8Array.from(
+          atob(
+            "UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==",
+          ),
+          (c) => c.charCodeAt(0),
+        );
+        const audio = new Audio();
+        const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+        try {
+          await new Promise<void>((resolve, reject) => {
+            audio.onloadedmetadata = () => resolve();
+            audio.onerror = () => reject(new Error("embedded audio did not load"));
+            audio.src = url;
+          });
+          return [window.origin, face.status, audio.duration > 0];
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }, font);
+    assert.deepEqual(result, ["null", "loaded", true]);
+  }));
+
 test("an HTML page reads with sql, file, files, run, state and acts, knows its view and theme, hears changes, and drafts, opens and attaches while the human uses it", () =>
   workspace(async (page, dir) => {
     await open(page, "hooks");
-    await until(async () => "acts" in (await said(page)), "every read");
+    await frame(page)
+      .locator("#out li", { hasText: /^acts / })
+      .waitFor();
     const facts = await said(page);
     assert.deepEqual(JSON.parse(facts.view), { name: "hooks.html", task: 1, owner: null, revision: "sha256:" });
     assert.equal(facts.theme, '"light"');

@@ -1,3 +1,4 @@
+import { savePreference } from "./preferences.ts";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { COMPOSER_DISMISS, COMPOSER_REVEAL } from "./codebase-compose-events.ts";
 import { Glyph } from "./shell.tsx";
@@ -24,7 +25,7 @@ function readPosition(): Point {
 
 function savePosition(point: Point) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(point));
+    savePreference(KEY, point);
   } catch {
     // Dragging still works if this browser disallows local storage.
   }

@@ -63,8 +63,19 @@ try {
       assert.equal(response.status, 200, path);
       assert.ok((await response.arrayBuffer()).byteLength > 100, path);
     }
+    const doc = "<p>hello</p><script>document.title = 'frame'</script>";
+    const frame = await request("/frame", {
+      method: "POST",
+      headers: { origin: url.origin },
+      body: new URLSearchParams({ doc }),
+    });
+    assert.equal(frame.status, 200);
+    assert.equal(await frame.text(), doc);
+    assert.match(frame.headers.get("content-security-policy"), /^sandbox allow-scripts; default-src 'none';/);
+    assert.equal(frame.headers.get("connection-allowlist"), "()");
     assert.equal(
-      (await request("/frame", { method: "POST", body: new URLSearchParams({ doc: "<p>hello</p>" }) })).status,
+      (await request("/frame", { method: "POST", headers: { origin: "null" }, body: new URLSearchParams({ doc }) }))
+        .status,
       403,
     );
     const session = await request("/api/session", {

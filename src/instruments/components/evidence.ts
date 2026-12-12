@@ -11,7 +11,7 @@ export const evidence = {
   Preview: {
     props: z.strictObject({ path: z.string().min(1) }),
     description:
-      "A file in the task directory (path relative to it): an image as an image, an HTML file as a live page in an isolated frame that runs its scripts and cannot load other files or reach the network, any other file as text.",
+      "A file in the task directory (path relative to it): an image as an image, an HTML file as a live page in an isolated frame that runs its scripts and blocks external resource loads and direct fetches, any other file as text.",
     example: { type: "Preview", props: { path: "a.html" } },
   },
   Ref: {
