@@ -1896,28 +1896,14 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                         "type": "integer"
                       },
                       "state": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "const": "exited"
-                          },
-                          {
-                            "type": "string",
-                            "const": "cancelled"
-                          },
-                          {
-                            "type": "string",
-                            "const": "timed_out"
-                          },
-                          {
-                            "type": "string",
-                            "const": "failed"
-                          },
-                          {
-                            "type": "string",
-                            "const": "interrupted"
-                          }
-                        ]
+                        "enum": [
+                          "exited",
+                          "cancelled",
+                          "timed_out",
+                          "failed",
+                          "interrupted"
+                        ],
+                        "type": "string"
                       },
                       "success": {
                         "type": "boolean"
@@ -2157,24 +2143,13 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                     "type": "integer"
                   },
                   "status": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "const": "draft"
-                      },
-                      {
-                        "type": "string",
-                        "const": "ready"
-                      },
-                      {
-                        "type": "string",
-                        "const": "blocked"
-                      },
-                      {
-                        "type": "string",
-                        "const": "closed"
-                      }
-                    ]
+                    "enum": [
+                      "draft",
+                      "ready",
+                      "blocked",
+                      "closed"
+                    ],
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false
@@ -2198,19 +2173,13 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                     "type": "integer"
                   },
                   "outcome": {
-                    "anyOf": [
-                      {
-                        "enum": [
-                          "success",
-                          "failure",
-                          "cancelled"
-                        ]
-                      },
-                      {
-                        "type": "string",
-                        "const": "unspecified"
-                      }
-                    ]
+                    "enum": [
+                      "success",
+                      "failure",
+                      "cancelled",
+                      "unspecified"
+                    ],
+                    "type": "string"
                   },
                   "after": {
                     "type": "string",
@@ -2243,16 +2212,11 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                     "type": "integer"
                   },
                   "dimension": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "const": "usd"
-                      },
-                      {
-                        "type": "string",
-                        "const": "responses"
-                      }
-                    ]
+                    "enum": [
+                      "usd",
+                      "responses"
+                    ],
+                    "type": "string"
                   },
                   "threshold": {
                     "type": "number",
@@ -2281,24 +2245,13 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                     "type": "integer"
                   },
                   "state": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "const": "idle"
-                      },
-                      {
-                        "type": "string",
-                        "const": "running"
-                      },
-                      {
-                        "type": "string",
-                        "const": "paused"
-                      },
-                      {
-                        "type": "string",
-                        "const": "cancelled"
-                      }
-                    ]
+                    "enum": [
+                      "idle",
+                      "running",
+                      "paused",
+                      "cancelled"
+                    ],
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false
@@ -2387,32 +2340,14 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                     "type": "string"
                   },
                   "outcome": {
-                    "anyOf": [
-                      {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "const": "success"
-                          },
-                          {
-                            "type": "string",
-                            "const": "failure"
-                          },
-                          {
-                            "type": "string",
-                            "const": "cancelled"
-                          }
-                        ]
-                      },
-                      {
-                        "type": "string",
-                        "const": "suspended"
-                      },
-                      {
-                        "type": "string",
-                        "const": "interrupted"
-                      }
-                    ]
+                    "enum": [
+                      "success",
+                      "failure",
+                      "cancelled",
+                      "suspended",
+                      "interrupted"
+                    ],
+                    "type": "string"
                   },
                   "runId": {
                     "type": "string",
@@ -2528,28 +2463,14 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                         "type": "integer"
                       },
                       "state": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "const": "exited"
-                          },
-                          {
-                            "type": "string",
-                            "const": "cancelled"
-                          },
-                          {
-                            "type": "string",
-                            "const": "timed_out"
-                          },
-                          {
-                            "type": "string",
-                            "const": "failed"
-                          },
-                          {
-                            "type": "string",
-                            "const": "interrupted"
-                          }
-                        ]
+                        "enum": [
+                          "exited",
+                          "cancelled",
+                          "timed_out",
+                          "failed",
+                          "interrupted"
+                        ],
+                        "type": "string"
                       },
                       "success": {
                         "type": "boolean"
@@ -2789,24 +2710,13 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                     "type": "integer"
                   },
                   "status": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "const": "draft"
-                      },
-                      {
-                        "type": "string",
-                        "const": "ready"
-                      },
-                      {
-                        "type": "string",
-                        "const": "blocked"
-                      },
-                      {
-                        "type": "string",
-                        "const": "closed"
-                      }
-                    ]
+                    "enum": [
+                      "draft",
+                      "ready",
+                      "blocked",
+                      "closed"
+                    ],
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false
@@ -2830,19 +2740,13 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                     "type": "integer"
                   },
                   "outcome": {
-                    "anyOf": [
-                      {
-                        "enum": [
-                          "success",
-                          "failure",
-                          "cancelled"
-                        ]
-                      },
-                      {
-                        "type": "string",
-                        "const": "unspecified"
-                      }
-                    ]
+                    "enum": [
+                      "success",
+                      "failure",
+                      "cancelled",
+                      "unspecified"
+                    ],
+                    "type": "string"
                   },
                   "after": {
                     "type": "string",
@@ -2875,16 +2779,11 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                     "type": "integer"
                   },
                   "dimension": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "const": "usd"
-                      },
-                      {
-                        "type": "string",
-                        "const": "responses"
-                      }
-                    ]
+                    "enum": [
+                      "usd",
+                      "responses"
+                    ],
+                    "type": "string"
                   },
                   "threshold": {
                     "type": "number",
@@ -2913,24 +2812,13 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                     "type": "integer"
                   },
                   "state": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "const": "idle"
-                      },
-                      {
-                        "type": "string",
-                        "const": "running"
-                      },
-                      {
-                        "type": "string",
-                        "const": "paused"
-                      },
-                      {
-                        "type": "string",
-                        "const": "cancelled"
-                      }
-                    ]
+                    "enum": [
+                      "idle",
+                      "running",
+                      "paused",
+                      "cancelled"
+                    ],
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false
@@ -3019,32 +2907,14 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                     "type": "string"
                   },
                   "outcome": {
-                    "anyOf": [
-                      {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "const": "success"
-                          },
-                          {
-                            "type": "string",
-                            "const": "failure"
-                          },
-                          {
-                            "type": "string",
-                            "const": "cancelled"
-                          }
-                        ]
-                      },
-                      {
-                        "type": "string",
-                        "const": "suspended"
-                      },
-                      {
-                        "type": "string",
-                        "const": "interrupted"
-                      }
-                    ]
+                    "enum": [
+                      "success",
+                      "failure",
+                      "cancelled",
+                      "suspended",
+                      "interrupted"
+                    ],
+                    "type": "string"
                   },
                   "runId": {
                     "type": "string",
@@ -3892,24 +3762,13 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                         "minimum": 1
                       },
                       "status": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "const": "draft"
-                          },
-                          {
-                            "type": "string",
-                            "const": "ready"
-                          },
-                          {
-                            "type": "string",
-                            "const": "blocked"
-                          },
-                          {
-                            "type": "string",
-                            "const": "closed"
-                          }
-                        ]
+                        "enum": [
+                          "draft",
+                          "ready",
+                          "blocked",
+                          "closed"
+                        ],
+                        "type": "string"
                       }
                     },
                     "additionalProperties": false
@@ -3933,19 +3792,13 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                         "type": "integer"
                       },
                       "outcome": {
-                        "anyOf": [
-                          {
-                            "enum": [
-                              "success",
-                              "failure",
-                              "cancelled"
-                            ]
-                          },
-                          {
-                            "type": "string",
-                            "const": "unspecified"
-                          }
-                        ]
+                        "enum": [
+                          "success",
+                          "failure",
+                          "cancelled",
+                          "unspecified"
+                        ],
+                        "type": "string"
                       },
                       "after": {
                         "type": "string",
@@ -3979,16 +3832,11 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                         "minimum": 1
                       },
                       "dimension": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "const": "usd"
-                          },
-                          {
-                            "type": "string",
-                            "const": "responses"
-                          }
-                        ]
+                        "enum": [
+                          "usd",
+                          "responses"
+                        ],
+                        "type": "string"
                       },
                       "threshold": {
                         "type": "number",
@@ -4018,24 +3866,13 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                         "minimum": 1
                       },
                       "state": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "const": "idle"
-                          },
-                          {
-                            "type": "string",
-                            "const": "running"
-                          },
-                          {
-                            "type": "string",
-                            "const": "paused"
-                          },
-                          {
-                            "type": "string",
-                            "const": "cancelled"
-                          }
-                        ]
+                        "enum": [
+                          "idle",
+                          "running",
+                          "paused",
+                          "cancelled"
+                        ],
+                        "type": "string"
                       }
                     },
                     "additionalProperties": false
@@ -4127,32 +3964,14 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                         "type": "string"
                       },
                       "outcome": {
-                        "anyOf": [
-                          {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "const": "success"
-                              },
-                              {
-                                "type": "string",
-                                "const": "failure"
-                              },
-                              {
-                                "type": "string",
-                                "const": "cancelled"
-                              }
-                            ]
-                          },
-                          {
-                            "type": "string",
-                            "const": "suspended"
-                          },
-                          {
-                            "type": "string",
-                            "const": "interrupted"
-                          }
-                        ]
+                        "enum": [
+                          "success",
+                          "failure",
+                          "cancelled",
+                          "suspended",
+                          "interrupted"
+                        ],
+                        "type": "string"
                       },
                       "runId": {
                         "type": "string",
@@ -4295,24 +4114,13 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                         "minimum": 1
                       },
                       "status": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "const": "draft"
-                          },
-                          {
-                            "type": "string",
-                            "const": "ready"
-                          },
-                          {
-                            "type": "string",
-                            "const": "blocked"
-                          },
-                          {
-                            "type": "string",
-                            "const": "closed"
-                          }
-                        ]
+                        "enum": [
+                          "draft",
+                          "ready",
+                          "blocked",
+                          "closed"
+                        ],
+                        "type": "string"
                       }
                     },
                     "additionalProperties": false
@@ -4336,19 +4144,13 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                         "type": "integer"
                       },
                       "outcome": {
-                        "anyOf": [
-                          {
-                            "enum": [
-                              "success",
-                              "failure",
-                              "cancelled"
-                            ]
-                          },
-                          {
-                            "type": "string",
-                            "const": "unspecified"
-                          }
-                        ]
+                        "enum": [
+                          "success",
+                          "failure",
+                          "cancelled",
+                          "unspecified"
+                        ],
+                        "type": "string"
                       },
                       "after": {
                         "type": "string",
@@ -4382,16 +4184,11 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                         "minimum": 1
                       },
                       "dimension": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "const": "usd"
-                          },
-                          {
-                            "type": "string",
-                            "const": "responses"
-                          }
-                        ]
+                        "enum": [
+                          "usd",
+                          "responses"
+                        ],
+                        "type": "string"
                       },
                       "threshold": {
                         "type": "number",
@@ -4421,24 +4218,13 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                         "minimum": 1
                       },
                       "state": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "const": "idle"
-                          },
-                          {
-                            "type": "string",
-                            "const": "running"
-                          },
-                          {
-                            "type": "string",
-                            "const": "paused"
-                          },
-                          {
-                            "type": "string",
-                            "const": "cancelled"
-                          }
-                        ]
+                        "enum": [
+                          "idle",
+                          "running",
+                          "paused",
+                          "cancelled"
+                        ],
+                        "type": "string"
                       }
                     },
                     "additionalProperties": false
@@ -4530,32 +4316,14 @@ Current browser record schema ID: `833866407`. Supported legacy IDs: `-784036270
                         "type": "string"
                       },
                       "outcome": {
-                        "anyOf": [
-                          {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "const": "success"
-                              },
-                              {
-                                "type": "string",
-                                "const": "failure"
-                              },
-                              {
-                                "type": "string",
-                                "const": "cancelled"
-                              }
-                            ]
-                          },
-                          {
-                            "type": "string",
-                            "const": "suspended"
-                          },
-                          {
-                            "type": "string",
-                            "const": "interrupted"
-                          }
-                        ]
+                        "enum": [
+                          "success",
+                          "failure",
+                          "cancelled",
+                          "suspended",
+                          "interrupted"
+                        ],
+                        "type": "string"
                       },
                       "runId": {
                         "type": "string",

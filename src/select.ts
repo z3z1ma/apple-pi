@@ -16,15 +16,11 @@ import {
 import { matchesTaskExecution } from "./task-execution.ts";
 
 const strict = { additionalProperties: false };
-const terminalState = Type.Union([
-  Type.Literal("exited"),
-  Type.Literal("cancelled"),
-  Type.Literal("timed_out"),
-  Type.Literal("failed"),
-  Type.Literal("interrupted"),
-]);
+const terminalState = Type.Enum(["exited", "cancelled", "timed_out", "failed", "interrupted"], { type: "string" });
 const finishOutcome = Type.Union([Type.Literal("success"), Type.Literal("failure"), Type.Literal("cancelled")]);
-const completionOutcome = Type.Union([finishOutcome, Type.Literal("suspended"), Type.Literal("interrupted")]);
+const completionOutcome = Type.Enum([...finishOutcome.anyOf.map((item) => item.const), "suspended", "interrupted"], {
+  type: "string",
+});
 const timeoutMs = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const leaves = [
   Type.Object(
@@ -64,12 +60,7 @@ const leaves = [
       task_status: Type.Object(
         {
           task: Type.Integer(),
-          status: Type.Union([
-            Type.Literal("draft"),
-            Type.Literal("ready"),
-            Type.Literal("blocked"),
-            Type.Literal("closed"),
-          ]),
+          status: Type.Enum(["draft", "ready", "blocked", "closed"], { type: "string" }),
         },
         strict,
       ),
@@ -82,7 +73,7 @@ const leaves = [
       task_budget: Type.Object(
         {
           task: Type.Integer(),
-          dimension: Type.Union([Type.Literal("usd"), Type.Literal("responses")]),
+          dimension: Type.Enum(["usd", "responses"], { type: "string" }),
           threshold: Type.Optional(Type.Number({ minimum: 0 })),
         },
         strict,
@@ -95,12 +86,7 @@ const leaves = [
       task_control: Type.Object(
         {
           task: Type.Integer(),
-          state: Type.Union([
-            Type.Literal("idle"),
-            Type.Literal("running"),
-            Type.Literal("paused"),
-            Type.Literal("cancelled"),
-          ]),
+          state: Type.Enum(["idle", "running", "paused", "cancelled"], { type: "string" }),
         },
         strict,
       ),

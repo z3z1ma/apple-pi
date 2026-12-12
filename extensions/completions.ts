@@ -4,7 +4,9 @@ import { Type, type Static } from "typebox";
 import type { Group } from "./peers.ts";
 
 export const FINISH_OUTCOME = Type.Union([Type.Literal("success"), Type.Literal("failure"), Type.Literal("cancelled")]);
-export const RUN_OUTCOME = Type.Union([FINISH_OUTCOME, Type.Literal("suspended"), Type.Literal("interrupted")]);
+export const RUN_OUTCOME = Type.Enum([...FINISH_OUTCOME.anyOf.map((item) => item.const), "suspended", "interrupted"], {
+  type: "string",
+});
 type Outcome = Static<typeof RUN_OUTCOME>;
 export interface CompletionDetails {
   outcome: Outcome;

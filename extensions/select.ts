@@ -43,12 +43,7 @@ const LEAF = Type.Union([
       task_status: Type.Object(
         {
           task: Type.Integer({ minimum: 1 }),
-          status: Type.Union([
-            Type.Literal("draft"),
-            Type.Literal("ready"),
-            Type.Literal("blocked"),
-            Type.Literal("closed"),
-          ]),
+          status: Type.Enum(["draft", "ready", "blocked", "closed"], { type: "string" }),
         },
         OBJECT,
       ),
@@ -66,7 +61,7 @@ const LEAF = Type.Union([
       task_budget: Type.Object(
         {
           task: Type.Integer({ minimum: 1 }),
-          dimension: Type.Union([Type.Literal("usd"), Type.Literal("responses")]),
+          dimension: Type.Enum(["usd", "responses"], { type: "string" }),
           threshold: Type.Optional(Type.Number({ minimum: 0 })),
         },
         OBJECT,
@@ -79,12 +74,7 @@ const LEAF = Type.Union([
       task_control: Type.Object(
         {
           task: Type.Integer({ minimum: 1 }),
-          state: Type.Union([
-            Type.Literal("idle"),
-            Type.Literal("running"),
-            Type.Literal("paused"),
-            Type.Literal("cancelled"),
-          ]),
+          state: Type.Enum(["idle", "running", "paused", "cancelled"], { type: "string" }),
         },
         OBJECT,
       ),

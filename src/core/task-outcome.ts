@@ -1,7 +1,7 @@
 import { Type, type Static } from "typebox";
 
 export const explicitTaskOutcome = Type.Enum(["success", "failure", "cancelled"]);
-const taskOutcome = Type.Union([explicitTaskOutcome, Type.Literal("unspecified")]);
+const taskOutcome = Type.Enum([...explicitTaskOutcome.enum, "unspecified"], { type: "string" });
 export type ExplicitTaskOutcome = Static<typeof explicitTaskOutcome>;
 export type TaskOutcome = Static<typeof taskOutcome>;
 export const taskCompletionFilter = Type.Object(

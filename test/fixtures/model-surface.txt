@@ -1730,28 +1730,14 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                         "type": "integer"
                       },
                       "state": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "const": "exited"
-                          },
-                          {
-                            "type": "string",
-                            "const": "cancelled"
-                          },
-                          {
-                            "type": "string",
-                            "const": "timed_out"
-                          },
-                          {
-                            "type": "string",
-                            "const": "failed"
-                          },
-                          {
-                            "type": "string",
-                            "const": "interrupted"
-                          }
-                        ]
+                        "enum": [
+                          "exited",
+                          "cancelled",
+                          "timed_out",
+                          "failed",
+                          "interrupted"
+                        ],
+                        "type": "string"
                       },
                       "success": {
                         "type": "boolean"
@@ -1991,24 +1977,13 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                     "type": "integer"
                   },
                   "status": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "const": "draft"
-                      },
-                      {
-                        "type": "string",
-                        "const": "ready"
-                      },
-                      {
-                        "type": "string",
-                        "const": "blocked"
-                      },
-                      {
-                        "type": "string",
-                        "const": "closed"
-                      }
-                    ]
+                    "enum": [
+                      "draft",
+                      "ready",
+                      "blocked",
+                      "closed"
+                    ],
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false
@@ -2032,19 +2007,13 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                     "type": "integer"
                   },
                   "outcome": {
-                    "anyOf": [
-                      {
-                        "enum": [
-                          "success",
-                          "failure",
-                          "cancelled"
-                        ]
-                      },
-                      {
-                        "type": "string",
-                        "const": "unspecified"
-                      }
-                    ]
+                    "enum": [
+                      "success",
+                      "failure",
+                      "cancelled",
+                      "unspecified"
+                    ],
+                    "type": "string"
                   },
                   "after": {
                     "type": "string",
@@ -2077,16 +2046,11 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                     "type": "integer"
                   },
                   "dimension": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "const": "usd"
-                      },
-                      {
-                        "type": "string",
-                        "const": "responses"
-                      }
-                    ]
+                    "enum": [
+                      "usd",
+                      "responses"
+                    ],
+                    "type": "string"
                   },
                   "threshold": {
                     "type": "number",
@@ -2115,24 +2079,13 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                     "type": "integer"
                   },
                   "state": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "const": "idle"
-                      },
-                      {
-                        "type": "string",
-                        "const": "running"
-                      },
-                      {
-                        "type": "string",
-                        "const": "paused"
-                      },
-                      {
-                        "type": "string",
-                        "const": "cancelled"
-                      }
-                    ]
+                    "enum": [
+                      "idle",
+                      "running",
+                      "paused",
+                      "cancelled"
+                    ],
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false
@@ -2221,32 +2174,14 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                     "type": "string"
                   },
                   "outcome": {
-                    "anyOf": [
-                      {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "const": "success"
-                          },
-                          {
-                            "type": "string",
-                            "const": "failure"
-                          },
-                          {
-                            "type": "string",
-                            "const": "cancelled"
-                          }
-                        ]
-                      },
-                      {
-                        "type": "string",
-                        "const": "suspended"
-                      },
-                      {
-                        "type": "string",
-                        "const": "interrupted"
-                      }
-                    ]
+                    "enum": [
+                      "success",
+                      "failure",
+                      "cancelled",
+                      "suspended",
+                      "interrupted"
+                    ],
+                    "type": "string"
                   },
                   "runId": {
                     "type": "string",
@@ -2362,28 +2297,14 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                         "type": "integer"
                       },
                       "state": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "const": "exited"
-                          },
-                          {
-                            "type": "string",
-                            "const": "cancelled"
-                          },
-                          {
-                            "type": "string",
-                            "const": "timed_out"
-                          },
-                          {
-                            "type": "string",
-                            "const": "failed"
-                          },
-                          {
-                            "type": "string",
-                            "const": "interrupted"
-                          }
-                        ]
+                        "enum": [
+                          "exited",
+                          "cancelled",
+                          "timed_out",
+                          "failed",
+                          "interrupted"
+                        ],
+                        "type": "string"
                       },
                       "success": {
                         "type": "boolean"
@@ -2623,24 +2544,13 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                     "type": "integer"
                   },
                   "status": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "const": "draft"
-                      },
-                      {
-                        "type": "string",
-                        "const": "ready"
-                      },
-                      {
-                        "type": "string",
-                        "const": "blocked"
-                      },
-                      {
-                        "type": "string",
-                        "const": "closed"
-                      }
-                    ]
+                    "enum": [
+                      "draft",
+                      "ready",
+                      "blocked",
+                      "closed"
+                    ],
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false
@@ -2664,19 +2574,13 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                     "type": "integer"
                   },
                   "outcome": {
-                    "anyOf": [
-                      {
-                        "enum": [
-                          "success",
-                          "failure",
-                          "cancelled"
-                        ]
-                      },
-                      {
-                        "type": "string",
-                        "const": "unspecified"
-                      }
-                    ]
+                    "enum": [
+                      "success",
+                      "failure",
+                      "cancelled",
+                      "unspecified"
+                    ],
+                    "type": "string"
                   },
                   "after": {
                     "type": "string",
@@ -2709,16 +2613,11 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                     "type": "integer"
                   },
                   "dimension": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "const": "usd"
-                      },
-                      {
-                        "type": "string",
-                        "const": "responses"
-                      }
-                    ]
+                    "enum": [
+                      "usd",
+                      "responses"
+                    ],
+                    "type": "string"
                   },
                   "threshold": {
                     "type": "number",
@@ -2747,24 +2646,13 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                     "type": "integer"
                   },
                   "state": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "const": "idle"
-                      },
-                      {
-                        "type": "string",
-                        "const": "running"
-                      },
-                      {
-                        "type": "string",
-                        "const": "paused"
-                      },
-                      {
-                        "type": "string",
-                        "const": "cancelled"
-                      }
-                    ]
+                    "enum": [
+                      "idle",
+                      "running",
+                      "paused",
+                      "cancelled"
+                    ],
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false
@@ -2853,32 +2741,14 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                     "type": "string"
                   },
                   "outcome": {
-                    "anyOf": [
-                      {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "const": "success"
-                          },
-                          {
-                            "type": "string",
-                            "const": "failure"
-                          },
-                          {
-                            "type": "string",
-                            "const": "cancelled"
-                          }
-                        ]
-                      },
-                      {
-                        "type": "string",
-                        "const": "suspended"
-                      },
-                      {
-                        "type": "string",
-                        "const": "interrupted"
-                      }
-                    ]
+                    "enum": [
+                      "success",
+                      "failure",
+                      "cancelled",
+                      "suspended",
+                      "interrupted"
+                    ],
+                    "type": "string"
                   },
                   "runId": {
                     "type": "string",
@@ -3172,4 +3042,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-12954
+12714
