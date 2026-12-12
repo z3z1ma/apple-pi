@@ -93,6 +93,8 @@ interface Live {
   session: AgentSession;
   manager: SessionManager;
   synced: number;
+  // SDK entries are a dense array. Durable sequence numbers may have gaps after an older host's failed commit.
+  nextSeq: number;
   inference?: undefined | { id: number; stackVersionId: number; tokens: number; contextWindow: number };
   // The run's latest response, when it was a provider error.
   failure?: undefined | { inference: number; error: string; tokens: number; contextWindow: number; overflow: boolean };
@@ -446,9 +448,12 @@ export async function createHost({
     if (live.synced === entries.length) return;
     const added: StoredEntry[] = [];
     store.transaction(() => {
-      for (; live.synced < entries.length; live.synced++)
-        added.push(store.addEntry(live.trajectory.id, live.synced, entries[live.synced]!));
+      for (let i = live.synced; i < entries.length; i++)
+        added.push(store.addEntry(live.trajectory.id, live.nextSeq + added.length, entries[i]!));
     });
+    // A failed commit must not advance the cursor: retry the entire batch without leaving a sequence gap.
+    live.nextSeq += added.length;
+    live.synced = entries.length;
     contexts.appendTranscript(live.trajectory, added);
     for (const entry of added) {
       partials.delete(live.trajectory.name);
@@ -705,7 +710,7 @@ export async function createHost({
       position: () => {
         sync(live);
         const entries = live.manager.getEntries();
-        return { seq: entries.length - 1, entryId: entries.at(-1)?.id ?? null, callId: null };
+        return { seq: live.nextSeq - 1, entryId: entries.at(-1)?.id ?? null, callId: null };
       },
     };
     const own = commands.tools(live.trajectory).map((tool) => {
@@ -1078,16 +1083,19 @@ export async function createHost({
       timestamp: trajectory.created_at,
       cwd: trajectory.cwd,
     };
-    const stored = store.entries(trajectory.id).map((row) => row.entry);
+    const history = store.entries(trajectory.id);
+    const stored = history.map((row) => row.entry);
+    const cutIndex = history.findLastIndex((row) => row.seq <= (trajectory.parent_seq ?? -1));
     const live = {
       trajectory,
       manager: SessionManager.inMemory(trajectory.cwd, { id: trajectory.id }, [header, ...stored]),
       synced: stored.length,
+      nextSeq: (history.at(-1)?.seq ?? -1) + 1,
       stops: 0,
     } as Live;
     // Every call without a result belongs to an earlier host or, at a fork cut, to the parent; none is rerun.
     const parent = trajectory.parent_id ? store.trajectoryById(trajectory.parent_id) : undefined;
-    if (parent && stored.length === trajectory.parent_seq! + 1)
+    if (parent && stored.length === cutIndex + 1)
       answerCalls(
         live.manager,
         unansweredCalls(stored, -1),
@@ -1096,7 +1104,7 @@ export async function createHost({
     else
       answerCalls(
         live.manager,
-        unansweredCalls(stored, trajectory.parent_seq ?? -1),
+        unansweredCalls(stored, cutIndex),
         "Interrupted: this call did not finish on the host that ran it. Its outcome is unknown; it was not run again.",
       );
     const settingsManager = SettingsManager.inMemory({
@@ -1145,14 +1153,48 @@ export async function createHost({
     return live;
   }
 
+  // Watchers have no sender to receive a delivery error. Report once per failure until activation succeeds.
+  const activationErrors = new Map<string, string>();
+  function reportActivationError(trajectory: Trajectory, reason: string) {
+    const { id, name } = trajectory;
+    const message = `Could not activate ${name}: ${reason}`;
+    if (activationErrors.get(id) === message) return;
+    activationErrors.set(id, message);
+    try {
+      const last = store.transcriptWindow(id, {}, 1).at(-1);
+      // A fork with no local entries must still answer its parent's outstanding calls on retry.
+      if (trajectory.parent_seq !== null && last?.seq === trajectory.parent_seq) return console.error(message);
+      const entry = store.addEntry(id, (last?.seq ?? -1) + 1, {
+        type: "custom",
+        customType: "host_error",
+        id: randomUUID(),
+        parentId: last?.entry.id ?? null,
+        timestamp: new Date().toISOString(),
+        data: { message },
+      });
+      contexts.appendTranscript(trajectory, [entry]);
+      emit({ type: "entry", trajectory: name, entry });
+    } catch (reportError) {
+      // Activation itself may have failed because the store or transcript is unwritable.
+      console.error(message, reportError);
+    }
+  }
+
   // A failed activation is not kept, so a later delivery tries again.
   function activate(trajectory: Trajectory) {
-    let live = lives.get(trajectory.id);
-    if (!live) {
-      live = createLive(trajectory);
-      lives.set(trajectory.id, live);
-      live.catch(() => lives.delete(trajectory.id));
-    }
+    const { id } = trajectory;
+    const existing = lives.get(id);
+    if (existing) return existing;
+    const live = createLive(trajectory);
+    lives.set(id, live);
+    live.then(
+      () => activationErrors.delete(id),
+      (error: unknown) => {
+        if (lives.get(id) !== live) return;
+        lives.delete(id);
+        if (!closed) reportActivationError(trajectory, error instanceof Error ? error.message : String(error));
+      },
+    );
     return live;
   }
 

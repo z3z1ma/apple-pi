@@ -291,3 +291,33 @@ test("model and API validation normalize a legacy leaf before singleton-array co
   };
   assert.deepEqual(validate(operation, { any: { claim_release: "gate" } }), { any: [{ lock_release: "gate" }] });
 });
+
+test("a watcher reports failed activation once and the pending resume survives retry", async () => {
+  const state = tempDir("select-state-");
+  const { faux, requests } = scriptedProvider({
+    Mira: [call("select", { any: [{ task_status: { task: 1, status: "ready" } }] }), say("Resumed")],
+  });
+  const host = await startHost(state, tempDir("select-work-"), faux);
+  const { id } = host.store.requireTrajectory("Mira");
+  await host.call(null, "create_task", { title: "Test" });
+  await send(host, "Mira", "Wait");
+  await until(() => waitCount(state) === 1 && !host.sessions().includes(id), "wait released session");
+  host.store.setTrajectoryModel(id, "gone/model", null);
+  const tail = host.entries("Mira").at(-1)!;
+  await host.call(null, "set_task_status", { task: 1, status: "ready" });
+  await until(() => host.entries("Mira").length > tail.seq + 1, "activation error");
+  await assert.rejects(host.deliver(host.store.requireTrajectory("Mira")), /Unknown model gone\/model/);
+  assert.ok(!host.sessions().includes(id));
+  const errors = host.entries("Mira").slice(tail.seq + 1);
+  assert.equal(errors.length, 1);
+  const { entry } = errors[0]!;
+  assert.ok(entry.type === "custom" && entry.customType === "host_error");
+  assert.equal(entry.parentId, tail.entry.id);
+  assert.match(JSON.stringify(entry.data), /Unknown model gone\/model/);
+  host.store.setTrajectoryModel(id, null, null);
+  await host.deliver(host.store.requireTrajectory("Mira"));
+  await until(() => requests.Mira?.length === 2 && idle(host, "Mira"), "retry resumed");
+  assert.equal(resumes(state).length, 1);
+  assert.match(JSON.stringify(requests.Mira![1]), /Select resumed:/);
+  assert.doesNotMatch(JSON.stringify(requests.Mira![1]), /Unknown model/);
+});
