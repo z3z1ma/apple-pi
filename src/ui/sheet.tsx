@@ -395,6 +395,33 @@ function useSheetReadingStart(dialog: RefObject<HTMLDialogElement | null>, open:
   }, [dialog, open, key]);
 }
 
+function Dismiss({ need, done }: { need: Need | undefined; done: (receipt: string) => void }) {
+  const live = useContext(Live);
+  const [pending, setPending] = useState(false);
+  if (!need || "services" in need) return null; // Leave is already the explicit no-start action.
+  const dismiss = async () => {
+    setPending(true);
+    try {
+      const result = await api.dismissNeed(need);
+      if (result) done(result.text);
+    } catch (error) {
+      api.showRefusal(String(error));
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <button
+      className="btn small"
+      title="Close permanently without answering or waking an agent"
+      disabled={!live || pending}
+      onClick={dismiss}
+    >
+      Dismiss
+    </button>
+  );
+}
+
 export function NeedsSheet({
   state,
   needs,
@@ -420,7 +447,8 @@ export function NeedsSheet({
     list.findIndex((need) => need.key === at),
   );
   const need = list[index];
-  useSheetReadingStart(dialog, open, need?.key);
+  const key = need?.key;
+  useSheetReadingStart(dialog, open, key);
 
   useEffect(() => {
     const open = (event: Event) => {
@@ -437,6 +465,7 @@ export function NeedsSheet({
   const later = () => list.length > 1 && setAt(list[(index + 1) % list.length]?.key ?? null);
   function done(line: string) {
     if (!need) return;
+    drafts.current.delete(need.key);
     setReceipt(line);
     setAnswered((keys) => [...keys, need.key]);
     setAt((current) =>
@@ -472,6 +501,7 @@ export function NeedsSheet({
             <span className="count" role="status">
               {list.length > 0 && `${index + 1} of ${list.length}`}
             </span>
+            <Dismiss key={key} need={need} done={done} />
             <button className="btn small later" aria-disabled={list.length < 2} onClick={later}>
               Later <Kbd of={KEYS.needs.later} />
             </button>

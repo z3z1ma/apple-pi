@@ -416,6 +416,11 @@ export const score = (span: { from?: number; to?: number }, buckets: number, pit
   );
 export const inferences = (name: string) => get<Inference[]>(`/api/trajectories/${enc(name)}/inferences`);
 export const commands = (name: string) => get<CommandRecord[]>(`/api/trajectories/${enc(name)}/commands`);
+export const dismissNeed = (need: { key: string } | { choice: OpenChoice }) =>
+  post<{ text: string }>(
+    "/api/needs/dismiss",
+    "choice" in need ? { kind: "choice", path: need.choice.path, revision: need.choice.revision } : { key: need.key },
+  );
 export const openChoices = () => get<OpenChoice[]>("/api/choices/open");
 export const viewChoices = (view: string) =>
   get<{ option: string | null; item?: string; id: number; created_at: string }[]>(

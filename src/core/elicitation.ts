@@ -88,6 +88,8 @@ export interface Elicitation {
   answer: ElicitationAnswer | null;
   feedback?: DecisionFeedback;
   consultationId?: number;
+  /** A silent human dismissal, not a cancellation event for select. */
+  dismissed?: true;
 }
 
 const nonblank = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= 12000;

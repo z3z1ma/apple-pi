@@ -15,12 +15,12 @@ export function installDecisionHistory(db: DatabaseSync) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN source_seq INTEGER`);
     db.exec(`CREATE INDEX IF NOT EXISTS decision_${table}_source ON ${table}(requester_id,source_seq)`);
   }
-  if (
-    !db
-      .prepare("PRAGMA table_info(elicitations)")
-      .all()
-      .some((r) => r.name === "feedback")
-  )
+  const columns = db.prepare("PRAGMA table_info(elicitations)").all();
+  if (!columns.some((r) => r.name === "dismissed"))
+    db.exec(
+      "ALTER TABLE elicitations ADD COLUMN dismissed INTEGER CHECK(dismissed IS NULL OR (dismissed=1 AND status='cancelled'))",
+    );
+  if (!columns.some((r) => r.name === "feedback"))
     db.exec("ALTER TABLE elicitations ADD COLUMN feedback TEXT CHECK(feedback IS NULL OR json_valid(feedback))");
   if (
     !db

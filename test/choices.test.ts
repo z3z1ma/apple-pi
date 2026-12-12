@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { choose, openChoices, readTaskFile } from "../src/instruments/files.ts";
-import { scriptedProvider, startHost, tempDir } from "./harness.ts";
+import { choose, dismissChoice, openChoices, readTaskFile, viewChoices } from "../src/instruments/files.ts";
+import { rows, say, scriptedProvider, send, settled, startHost, tempDir } from "./harness.ts";
 
 const example = JSON.parse(readFileSync(join(import.meta.dirname, "..", "src", "instruments", "example.json"), "utf8"));
 const withOptions = (text: string, options: { id: string; label: string }[]) => ({
@@ -192,4 +192,50 @@ test("a queue records one attributed choice per item, Needs you lists it once wi
   } finally {
     await host.stop();
   }
+});
+
+test("passing hides only that revision across restarts, without answering or notifying anyone", async () => {
+  const state = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const start = () => startHost(state, work, scriptedProvider({}).faux);
+  const host = await start();
+  await host.call(null, "create_task", { title: "Review", path: work });
+  const view = join(work, "instruments", "queue.json");
+  mkdirSync(join(work, "instruments"));
+  writeFileSync(view, JSON.stringify(queue));
+  const { revision } = (await openChoices(host))[0]!;
+  const activity = () => rows(state, "SELECT (SELECT count(*) FROM links), (SELECT count(*) FROM messages)");
+  const before = activity();
+  await assert.rejects(dismissChoice(host, view, ""), /no longer open/);
+  await dismissChoice(host, view, revision);
+  await dismissChoice(host, view, revision);
+  assert.deepEqual(await openChoices(host), []);
+  assert.deepEqual(activity(), before);
+  await host.stop();
+
+  const restarted = await start();
+  assert.deepEqual(await openChoices(restarted), []);
+  writeFileSync(view, JSON.stringify(queue, null, 2));
+  const current = (await openChoices(restarted))[0]!;
+  assert.notEqual(current.revision, revision);
+  assert.deepEqual(current.questions, ["Merge each change? (3 of 3 open)"]);
+  writeFileSync(view, JSON.stringify(queue));
+  await assert.rejects(dismissChoice(restarted, view, current.revision), /no longer open/);
+  assert.deepEqual(await openChoices(restarted), []);
+});
+
+test("passing one inline block leaves the other block in the same entry open", async () => {
+  const { items: _items, ...props } = queue.elements.q.props;
+  const block = "```view\n" + JSON.stringify({ root: "q", elements: { q: { ...queue.elements.q, props } } }) + "\n```";
+  const { faux } = scriptedProvider({ Mira: [say(`${block}\n\n${block}`)] });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  await send(host, "Mira", "Ask twice");
+  await settled(host);
+  const choices = await openChoices(host);
+  assert.equal(choices.length, 2);
+  const first = choices[0]!;
+  assert.equal(first.revision, "");
+  await dismissChoice(host, first.path, first.revision);
+  assert.deepEqual(await openChoices(host), choices.slice(1));
+  assert.deepEqual(viewChoices(host, first.path), []);
 });

@@ -106,6 +106,7 @@ type Asked = {
   asker: string | null;
   request: number;
   answeredBy: number | null;
+  dismissed: boolean;
   at: string;
 };
 
@@ -160,6 +161,7 @@ function recordsOf(path: string, mentions: Mentions) {
         asker: m.author,
         request: m.id,
         answeredBy: m.answered_by,
+        dismissed: !!m.dismissed_at,
         at: m.created_at,
       });
       return;
@@ -256,7 +258,9 @@ function AskedRow({ a, state }: { a: Asked; state?: HostState | undefined }) {
         >
           {a.responder !== "human" && <Mark state={state} name={a.responder} size="xs" />}
           <b>{a.responder === "human" ? "you" : a.responder}</b>
-          <span>{a.answeredBy === null ? "no response" : `answered in m${a.answeredBy}`}</span>
+          <span>
+            {a.dismissed ? "dismissed" : a.answeredBy === null ? "no response" : `answered in m${a.answeredBy}`}
+          </span>
         </span>
       </div>
       <div className="what">

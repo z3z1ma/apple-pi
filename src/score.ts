@@ -32,6 +32,7 @@ type MessageRow = {
   created_at: string;
   line: string;
   answered_at: string | null;
+  dismissed_at: string | null;
   entry_id: string | null;
   to_id: string | null;
 };
@@ -268,13 +269,14 @@ export function readScore(db: DatabaseSync, span: { from?: number; to?: number }
   }
   function collectMessages() {
     const messages = all<MessageRow>(
-      `SELECT m.id, m.sender_id, m.task_id, m.is_request, m.responder_id, m.created_at, substr(m.body, 1, instr(m.body || char(10), char(10)) - 1) AS line,
+      `SELECT m.id, m.sender_id, m.task_id, m.is_request, m.responder_id, m.created_at, x.dismissed_at, substr(m.body, 1, instr(m.body || char(10), char(10)) - 1) AS line,
      (SELECT min(a.created_at) FROM messages a WHERE a.answers = m.id) AS answered_at,
      (SELECT d.entry_id FROM deliveries d WHERE d.message_id = m.id AND d.entry_id IS NOT NULL LIMIT 1) AS entry_id,
      (SELECT d.trajectory_id FROM deliveries d WHERE d.message_id = m.id AND d.entry_id IS NOT NULL LIMIT 1) AS to_id
-   FROM messages m WHERE m.kind = 'message' AND (m.sender_id IS NULL OR (m.is_request AND m.responder_id IS NULL)) AND m.created_at <= ?
-     AND (m.created_at >= ? OR (m.is_request AND m.responder_id IS NULL AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id AND a.created_at < ?)))`,
+   FROM messages m LEFT JOIN request_dismissals x ON x.message_id = m.id WHERE m.kind = 'message' AND (m.sender_id IS NULL OR (m.is_request AND m.responder_id IS NULL)) AND m.created_at <= ?
+     AND (m.created_at >= ? OR (m.is_request AND m.responder_id IS NULL AND (x.dismissed_at IS NULL OR x.dismissed_at >= ?) AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id AND a.created_at < ?)))`,
       hi,
+      lo,
       lo,
       lo,
     );
@@ -286,15 +288,16 @@ export function readScore(db: DatabaseSync, span: { from?: number; to?: number }
         mark({ lane: "human", kind: "said", at: t, entry, label: "you wrote", fact });
       } else {
         const lane = name.get(m.sender_id)!;
+        const ended = m.dismissed_at ?? m.answered_at;
         mark({
           lane,
           kind: "wait",
           at: t,
-          open: !m.answered_at,
-          until: m.answered_at ? ms(m.answered_at) : Infinity,
+          open: !ended,
+          until: ended ? ms(ended) : Infinity,
           entry: nearest(lane, t),
-          label: m.answered_at ? `${lane} asked you` : `${lane} asks you`,
-          fact: `${fact} · ${m.answered_at ? `answered ${clock(m.answered_at)}` : "open"}`,
+          label: ended ? `${lane} asked you` : `${lane} asks you`,
+          fact: `${fact} · ${ended ? `${m.dismissed_at ? "dismissed" : "answered"} ${clock(ended)}` : "open"}`,
         });
       }
     }

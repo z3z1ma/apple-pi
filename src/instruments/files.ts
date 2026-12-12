@@ -273,12 +273,15 @@ export async function pathFacts(host: Host, path: string) {
   };
 }
 
-export async function listInstruments(host: Host, taskId: number) {
-  const dir = join(host.store.task(taskId).dir, "instruments");
+async function instrumentPaths(task: Task) {
+  const dir = join(task.dir, "instruments");
   const names = (await readdir(dir).catch(() => [])).filter((name) => /\.(json|html)$/.test(name)).sort();
-  return Promise.all(
-    names.map(async (name) => ({ name, path: join(dir, name), revision: revisionOf(await readFile(join(dir, name))) })),
-  );
+  return names.map((name) => ({ name, path: join(dir, name) }));
+}
+
+export async function listInstruments(host: Host, taskId: number) {
+  const paths = await instrumentPaths(host.store.task(taskId));
+  return Promise.all(paths.map(async ({ name, path }) => ({ name, path, revision: revisionOf(await readFile(path)) })));
 }
 
 const viewName = /\.(json|html)$/i;
@@ -721,33 +724,44 @@ export async function reportViewError(
   };
 }
 
+// Passing hides this listing only. It is not an answer, even for a queue, and tells the author nothing.
+export async function dismissChoice(host: Host, path: string, revision: string) {
+  const open = (await openChoices(host)).some((view) => view.path === path && view.revision === revision);
+  if (host.store.choiceDismissed(path, revision)) return { text: "Already dismissed." };
+  if (!open) throw new Error("The choice changed or is no longer open; nothing was dismissed.");
+  host.store.dismissChoice(path, revision);
+  return { text: "Dismissed." };
+}
+
 // Each view file with a choice control the human has not answered, once: an agent's own view under that agent (the
 // shared home's under the workspace), a task's under the task a choice on it records on without a named task, while
 // that task is open. A control, or an item of a queue, is answered by the human's choice, on any revision of the file,
 // of an option id it still offers, so a rewrite asks again only when it changes the options; a queue is listed with how
 // many of its items are still open.
 export async function openChoices(host: Host) {
-  const listed = host
-    .views()
-    .map(({ trajectory, path, revision }) => ({ trajectory, path, revision, name: basename(path) }));
-  for (const listing of host.store.tasks())
-    listed.push(...(await listInstruments(host, listing.id)).map((view) => ({ ...view, trajectory: "" })));
+  const listed = host.views().map(({ path }) => ({ path, name: basename(path) }));
+  for (const task of host.store.tasks()) listed.push(...(await instrumentPaths(task)));
   const seen = new Set<string>();
   const found = [];
-  for (const { name, path, revision } of listed) {
+  for (const { name, path } of listed) {
     if (!name.endsWith(".json") || seen.has(path)) continue;
     seen.add(path);
-    const view = await openFileChoice(host, name, path, revision);
+    const view = await openFileChoice(host, name, path);
     if (view) found.push(view);
   }
-  return [...found, ...(await openRecordChoices(host))];
+  return [...found, ...(await openRecordChoices(host))].filter(
+    ({ path, revision }) => !host.store.choiceDismissed(path, revision),
+  );
 }
 
-async function openFileChoice(host: Host, name: string, path: string, revision: string) {
+async function openFileChoice(host: Host, name: string, path: string) {
   const home = await viewHome(host, path).catch(() => null);
   if (!home) return null;
   const { task, agent, dir } = home;
-  const result = validateInstrument(await readFile(path, "utf8"));
+  // Use the same bytes for the questions and their dismissal key, even if a watcher has not caught up.
+  const bytes = await readFile(path);
+  const revision = revisionOf(bytes);
+  const result = validateInstrument(bytes.toString("utf8"));
   if (!result.ok) return null;
   const questions = await openQuestions(host, result.spec, path, dir);
   return questions.length

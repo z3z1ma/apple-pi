@@ -92,6 +92,8 @@ export interface Consultation {
   createdAt: string;
   resolvedAt: string | null;
   cancellationReason?: string;
+  /** A silent human dismissal, not a cancellation event for select. */
+  dismissed?: true;
 }
 
 export const consultationTerminal = (phase: ConsultationPhase) => phase === "complete" || phase === "cancelled";

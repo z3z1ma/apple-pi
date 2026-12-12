@@ -114,6 +114,7 @@ interface TaskMessage {
   sender: string | null;
   responder: string | null;
   answered_by: number | null;
+  dismissed_at: string | null;
   audience: { name: string; reason: Audience["reason"]; delivered: 0 | 1 }[];
 }
 
@@ -407,6 +408,20 @@ CREATE TABLE IF NOT EXISTS messages (
   refs TEXT,
   -- Ordered JSON array of attachment IDs, if any.
   attachments TEXT
+);
+-- A human pass closes a request without sending a message or making an answer.
+CREATE TABLE IF NOT EXISTS request_dismissals (
+  message_id INTEGER PRIMARY KEY REFERENCES messages(id),
+  dismissed_at TEXT NOT NULL
+);
+CREATE VIEW IF NOT EXISTS open_requests AS
+  SELECT m.* FROM messages m WHERE m.is_request
+    AND NOT EXISTS (SELECT 1 FROM request_dismissals d WHERE d.message_id = m.id)
+    AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id);
+CREATE TABLE IF NOT EXISTS choice_dismissals (
+  path TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  PRIMARY KEY (path, revision)
 );
 CREATE TABLE IF NOT EXISTS attachments (
   id TEXT PRIMARY KEY,
@@ -779,6 +794,7 @@ const beforeBlockedStatus = -282950918;
 const beforeClosureRelease = 364188529;
 const beforeElicitations = 1862499682;
 const beforeSideThreads = -1728100590;
+const beforeDismissals = 833866407;
 // Used by startup migration and the generated operator reference.
 export const recordSchemaVersions = {
   current: schemaId,
@@ -797,6 +813,7 @@ export const recordSchemaVersions = {
     beforeClosureRelease,
     beforeElicitations,
     beforeSideThreads,
+    beforeDismissals,
   ],
 };
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
@@ -928,7 +945,7 @@ function openDatabase(path: string) {
   try {
     const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
     const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
-    if ([beforeElicitations, beforeSideThreads].includes(version)) migrateElicitations(db);
+    if ([beforeElicitations, beforeSideThreads, beforeDismissals].includes(version)) migrateElicitations(db);
     else if (!empty) migrateDatabase(db, version);
     if (!empty && db.prepare("PRAGMA user_version").get()!.user_version !== schemaId) {
       throw new Refusal(
@@ -1254,6 +1271,16 @@ export function openStore(path: string) {
     return row && { ...row };
   }
 
+  function requestDismissed(id: number) {
+    return !!db.prepare("SELECT 1 FROM request_dismissals WHERE message_id = ?").get(id);
+  }
+
+  function validateMessage(message: Pick<MessageRow, "answers" | "attachments">) {
+    if (message.answers !== null && requestDismissed(message.answers))
+      throw new Error(`Request ${message.answers} was dismissed.`);
+    if (message.attachments != null) validateAttachmentSelection(JSON.parse(message.attachments), attachmentMetadata);
+  }
+
   // Accepts one message with its audience and a link from it, by its sender, to each reference it cites. A send ID
   // that was already accepted returns the original message and records nothing.
   function acceptMessage(
@@ -1266,7 +1293,7 @@ export function openStore(path: string) {
         ? (db.prepare("SELECT id FROM messages WHERE send_id = ?").get(message.send_id) as { id: number } | undefined)
         : undefined;
       if (existing) return { id: existing.id, accepted: false };
-      if (message.attachments != null) validateAttachmentSelection(JSON.parse(message.attachments), attachmentMetadata);
+      validateMessage(message);
       const id = Number(
         db
           .prepare(
@@ -1806,6 +1833,7 @@ export function openStore(path: string) {
       db
         .prepare(
           `SELECT m.id, m.kind, m.body, m.refs, m.attachments, m.answers, m.created_at, s.name AS sender, IIF(m.is_request, coalesce(r.name, 'human'), NULL) AS responder,
+             (SELECT d.dismissed_at FROM request_dismissals d WHERE d.message_id = m.id) AS dismissed_at,
              (SELECT min(a.id) FROM messages a WHERE a.answers = m.id) AS answered_by,
              (SELECT json_group_array(json_object('name', t.name, 'reason', d.reason, 'delivered', d.entry_id IS NOT NULL))
               FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE d.message_id = m.id) AS audience
@@ -1960,8 +1988,8 @@ export function openStore(path: string) {
     openRequests: (taskId: number) =>
       db
         .prepare(
-          `SELECT m.id, coalesce(r.name, 'human') AS responder FROM messages m LEFT JOIN trajectories r ON r.id = m.responder_id
-           WHERE m.task_id = ? AND m.is_request AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY m.id`,
+          `SELECT m.id, coalesce(r.name, 'human') AS responder FROM open_requests m LEFT JOIN trajectories r ON r.id = m.responder_id
+           WHERE m.task_id = ? ORDER BY m.id`,
         )
         .all(taskId) as { id: number; responder: string }[],
 
@@ -2133,6 +2161,13 @@ export function openStore(path: string) {
 
     agentPins: (ids: string[]) => agentMarks(ids, "pinned", "unpinned"),
     agentLifts: (ids: string[]) => agentMarks(ids, "lifted", "nested"),
+
+    choiceDismissed: (path: string, revision: string) =>
+      !!db.prepare("SELECT 1 FROM choice_dismissals WHERE path = ? AND revision = ?").get(path, revision),
+
+    dismissChoice: (path: string, revision: string) =>
+      db.prepare("INSERT OR IGNORE INTO choice_dismissals (path, revision) VALUES (?, ?)").run(path, revision)
+        .changes === 1,
 
     // The human's choices on any revision of a view, by the kind and key of its reference, oldest first.
     choices: (kind: string, key: string) =>
@@ -2315,6 +2350,7 @@ export function openStore(path: string) {
       messages: db
         .prepare(
           `SELECT m.id, m.task_id, m.kind, m.body, m.refs, m.created_at, s.name AS author, IIF(m.is_request, coalesce(r.name, 'human'), NULL) AS responder,
+             (SELECT d.dismissed_at FROM request_dismissals d WHERE d.message_id = m.id) AS dismissed_at,
              (SELECT min(a.id) FROM messages a WHERE a.answers = m.id) AS answered_by
            FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
            WHERE instr(m.body, ?1) > 0 OR EXISTS (SELECT 1 FROM json_each(m.refs) WHERE instr(value, ?1) > 0) ORDER BY m.id`,
@@ -2329,6 +2365,7 @@ export function openStore(path: string) {
         author: string | null;
         responder: string | null;
         answered_by: number | null;
+        dismissed_at: string | null;
       }[],
       links: db
         .prepare(
@@ -2462,12 +2499,19 @@ export function openStore(path: string) {
           participants: JSON.parse(row.participants as string),
         })) as unknown as TaskSummaryRow[],
 
+    requestDismissed,
+    dismissRequest: (id: number) =>
+      db
+        .prepare(`INSERT INTO request_dismissals (message_id, dismissed_at)
+        SELECT id, ? FROM open_requests WHERE id = ? AND responder_id IS NULL`)
+        .run(now(), id).changes === 1,
+
     // Requests whose responder is the human, that have no disposition, and whose sender is not retired.
     humanRequests: () =>
       db
         .prepare(
-          `SELECT m.id, s.name AS sender, m.task_id, m.body, m.refs, m.created_at FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id
-           WHERE m.is_request AND m.responder_id IS NULL AND s.retired_at IS NULL AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY m.id`,
+          `SELECT m.id, s.name AS sender, m.task_id, m.body, m.refs, m.created_at FROM open_requests m LEFT JOIN trajectories s ON s.id = m.sender_id
+           WHERE m.responder_id IS NULL AND s.retired_at IS NULL ORDER BY m.id`,
         )
         .all() as unknown as HumanRequest[],
 
@@ -2726,8 +2770,7 @@ export function openStore(path: string) {
         ).run(retired);
         const requests = db
           .prepare(
-            `SELECT m.id, m.sender_id FROM messages m WHERE m.is_request AND m.responder_id IN (SELECT value FROM json_each(?))
-             AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY m.id`,
+            `SELECT m.id, m.sender_id FROM open_requests m WHERE m.responder_id IN (SELECT value FROM json_each(?)) ORDER BY m.id`,
           )
           .all(retired) as { id: number; sender_id: string | null }[];
         return { left, requests };
@@ -2751,7 +2794,7 @@ export function openStore(path: string) {
              AND NOT EXISTS (SELECT 1 FROM deliveries p JOIN messages m ON m.id = p.message_id WHERE p.trajectory_id = b.id AND p.entry_id IS NULL AND (p.wake OR m.kind = 'interruption'))
              AND b.id NOT IN (SELECT trajectory_id FROM commands WHERE state IN ('queued', 'running') AND background)
              AND NOT EXISTS (SELECT 1 FROM extension_files f WHERE f.owner_id = b.id AND f.kind = 'service' AND f.state = 'running')
-             AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.sender_id = b.id AND r.is_request AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = r.id))
+             AND NOT EXISTS (SELECT 1 FROM open_requests r WHERE r.sender_id = b.id)
              AND NOT EXISTS (SELECT 1 FROM debts o WHERE o.creditor_id = b.id)
              AND NOT EXISTS (SELECT 1 FROM elicitations e WHERE e.requester_id=b.id AND e.status='pending')`,
         )
@@ -2909,6 +2952,7 @@ export function openStore(path: string) {
         // Messages sent with send, each with where it arrived and, for a request, when it was answered.
         messages: all(
           `SELECT m.id, m.sender_id, m.task_id, substr(m.body, 1, instr(m.body || char(10), char(10)) - 1) AS line, m.is_request, m.responder_id, m.answers, m.created_at,
+             (SELECT d.dismissed_at FROM request_dismissals d WHERE d.message_id = m.id) AS dismissed_at,
              (SELECT min(a.created_at) FROM messages a WHERE a.answers = m.id) AS answered_at,
              (SELECT json_group_array(json_object('trajectory_id', d.trajectory_id, 'seq', e.seq)) FROM deliveries d
               LEFT JOIN entries e ON e.trajectory_id = d.trajectory_id AND e.id = d.entry_id WHERE d.message_id = m.id) AS deliveries
@@ -2923,6 +2967,7 @@ export function openStore(path: string) {
           answers: number | null;
           created_at: string;
           answered_at: string | null;
+          dismissed_at: string | null;
           deliveries: { trajectory_id: string; seq: number | null }[];
         }[],
         script_calls: all(

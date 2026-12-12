@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-ai";
 import type { Consultation } from "../src/core/consultation.ts";
 import type { ElicitationSpec } from "../src/core/elicitation.ts";
+import { matchRecordLeaf } from "../src/select-records.ts";
 import { rows, send, startHost, tempDir, until } from "./harness.ts";
 
 const spec: ElicitationSpec = {
@@ -496,29 +497,77 @@ test("field advice, targeted clarification and reconsideration retain sealed his
   assert.deepEqual(complete.followups, sealed.followups);
 });
 
-test("cancelling a linked human question while follow-up runs preserves prior advice and seals cancellation", async () => {
-  const state = tempDir("consultation-followup-cancel-");
-  const gate = deferred();
-  const { faux } = provider(async (wire) => {
-    if (wire.includes("Answer the human's focused follow-up")) await gate.promise;
-    return judgment("Advice", "a");
+for (const silently of [false, true])
+  test(`${silently ? "dismissing" : "cancelling"} a linked human question during follow-up preserves prior advice and seals cancellation`, async () => {
+    const state = tempDir("consultation-followup-cancel-");
+    const gate = deferred();
+    const { faux, requests } = provider(async (wire) => {
+      if (wire.includes("Answer the human's focused follow-up")) await gate.promise;
+      return judgment("Advice", "a");
+    });
+    const host = await startHost(state, tempDir("consultation-work-"), faux);
+    await setup(host);
+    await host.call("Mira", "consult", { task: 1, title: "Plan", elicitation: spec });
+    const before = await phase(host, "awaiting_decision");
+    await host.call(null, "consultation_followup", {
+      id: 1,
+      fieldId: "plan",
+      question: "Clarify",
+      kind: "clarification",
+    });
+    await until(() => get(host).progress?.running === 2, "follow-up running");
+    const prior = rows(state, "SELECT count(*) FROM messages");
+    const calls = requests.length;
+    if (silently) host.dismissNeed("elicitation", before.elicitationId!);
+    else await host.call(null, "elicitation_cancel", { id: before.elicitationId });
+    const cancelled = await phase(host, "cancelled");
+    assert.deepEqual(cancelled.judgments, before.judgments);
+    assert.equal(cancelled.followups?.[0]?.status, "cancelled");
+    assert.deepEqual(cancelled.followups?.[0]?.responses, []);
+    gate.resolve();
+    assert.deepEqual(get(host), cancelled);
+    const form = host.store.elicitations.get(before.elicitationId!);
+    assert.equal(form.status, "cancelled");
+    assert.equal(form.answer, null);
+    assert.equal(cancelled.decision, null);
+    assert.equal(Boolean(matchRecordLeaf(host.store, { consultation: { id: 1 } })), !silently);
+    assert.equal(Boolean(matchRecordLeaf(host.store, { elicitation: { id: form.id } })), !silently);
+    if (silently) {
+      assert.equal(cancelled.dismissed, true);
+      assert.equal(form.dismissed, true);
+      assert.deepEqual(rows(state, "SELECT count(*) FROM messages"), prior);
+      assert.equal(requests.length, calls);
+    }
   });
-  const host = await startHost(state, tempDir("consultation-work-"), faux);
+
+test("silent dismissal retains forms and standalone advice across restart without notifying or reviewing", async () => {
+  const state = tempDir("decision-dismiss-");
+  const work = tempDir("consultation-work-");
+  const { faux, requests } = provider(() => judgment("Advice", "a"));
+  const host = await startHost(state, work, faux);
   await setup(host);
-  await host.call(null, "consult", { task: 1, title: "Plan", elicitation: spec });
+  await host.call("Mira", "elicit", { ...spec, task: 1 });
+  await host.call("Mira", "consult", { task: 1, title: "Which option?", reviewDecision: true });
   const before = await phase(host, "awaiting_decision");
-  await host.call(null, "consultation_followup", {
-    id: 1,
-    fieldId: "plan",
-    question: "Clarify",
-    kind: "clarification",
-  });
-  await until(() => get(host).progress?.running === 2, "follow-up running");
-  await host.call(null, "elicitation_cancel", { id: before.elicitationId });
-  const cancelled = await phase(host, "cancelled");
-  assert.deepEqual(cancelled.judgments, before.judgments);
-  assert.equal(cancelled.followups?.[0]?.status, "cancelled");
-  assert.deepEqual(cancelled.followups?.[0]?.responses, []);
-  gate.resolve();
-  assert.deepEqual(get(host), cancelled);
+  const prior = rows(state, "SELECT count(*) FROM messages");
+  host.dismissNeed("elicitation", 1);
+  host.dismissNeed("consultation", 1);
+  assert.throws(() => host.dismissNeed("consultation", 1));
+  assert.throws(() => host.dismissNeed("elicitation", 1));
+  assert.deepEqual(host.state().elicitations, []);
+  assert.deepEqual(host.state().consultations, []);
+  await host.stop();
+  const restarted = await startHost(state, work, faux);
+  const c = get(restarted);
+  assert.equal(c.dismissed, true);
+  assert.equal(c.decision, null);
+  assert.deepEqual(c.reviews, before.reviews);
+  const form = restarted.store.elicitations.get(1);
+  assert.equal(form.dismissed, true);
+  assert.equal(form.answer, null);
+  assert.equal(restarted.store.decisions.page({ task: 1, status: "cancelled" }).total, 2);
+  assert.equal(matchRecordLeaf(restarted.store, { elicitation: { id: 1 } }), undefined);
+  assert.equal(matchRecordLeaf(restarted.store, { consultation: { id: 1 } }), undefined);
+  assert.deepEqual(rows(state, "SELECT count(*) FROM messages"), prior);
+  assert.equal(requests.length, 4);
 });

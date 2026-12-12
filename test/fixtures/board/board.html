@@ -13,9 +13,9 @@
       (SELECT count(*) FROM links l WHERE l.author_id = t.id) AS links,
       (SELECT group_concat(substr(c.command, 1, 40), ' | ') FROM commands c WHERE c.trajectory_id = t.id AND c.state = 'running') AS running
     FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE p.task_id = 1 AND p.left_at IS NULL ORDER BY p.id`;
-  const open = `SELECT m.id, coalesce(s.name, 'human') AS sender, coalesce(r.name, 'human') AS responder, substr(m.body, 1, 90) AS body FROM messages m
+  const open = `SELECT m.id, coalesce(s.name, 'human') AS sender, coalesce(r.name, 'human') AS responder, substr(m.body, 1, 90) AS body FROM open_requests m
     LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
-    WHERE m.task_id = 1 AND m.is_request AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id)`;
+    WHERE m.task_id = 1`;
   const links = `SELECT l.id, a.name AS author, l.relation, substr(coalesce(l.note, ''), 1, 90) AS note FROM links l LEFT JOIN trajectories a ON a.id = l.author_id
     WHERE l.from_ref LIKE '%/tasks/1/%' OR l.to_ref LIKE '%/tasks/1/%' ORDER BY l.id`;
   const el = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });

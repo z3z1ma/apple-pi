@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import { openStore } from "../src/store.ts";
 import { taskStateOperation } from "../src/task-state-operations.ts";
 import { validate, type Caller } from "../src/operations.ts";
-import { armSelect, resolveSelect } from "../src/select.ts";
+import { armSelect, clearDismissedWaits, resolveSelect } from "../src/select.ts";
 import { call, scriptedProvider, send, startHost, tempDir, until } from "./harness.ts";
 
 function fixture(t: TestContext) {
@@ -183,4 +183,24 @@ test("human answer predicates match durable responses without recipient mail", (
   assert.equal(store.selectHumanAnswer({ request: 1 })?.id, 2);
   assert.equal(store.selectHumanAnswer({ request: 1, after: 2 }), undefined);
   assert.throws(() => armSelect(store, "b", { any: [{ human_answer: { request: 2 } }] }), /No such request/);
+});
+
+test("a pass silently retires impossible waits, not unrelated alternatives", (t) => {
+  const { store, path } = fixture(t);
+  const db = new DatabaseSync(path);
+  db.exec(
+    `INSERT INTO messages(id,sender_id,kind,body,is_request,responder_id,created_at) VALUES (1,'a','message','Approve?',1,NULL,'2026-01-01');`,
+  );
+  db.close();
+  const question = { any: [{ human_answer: { request: 1 } }, { message: { answers: 1 } }] };
+  const other = { message: { from: "Kit" } };
+  armSelect(store, "a", { all: [question, other], timeout_ms: 1000 });
+  armSelect(store, "b", { any: [question, other] });
+  assert.ok(store.dismissRequest(1));
+  clearDismissedWaits(store);
+  assert.equal(store.selectWait("a"), undefined);
+  assert.equal(armSelect(store, "a", question), false, "a late wait yields rather than hanging");
+  assert.ok(store.selectWait("b"));
+  assert.equal(resolveSelect(store, "b"), false);
+  assert.deepEqual(store.pendingSelectResumes(), []);
 });

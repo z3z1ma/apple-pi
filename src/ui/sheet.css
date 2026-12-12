@@ -223,7 +223,7 @@ dialog.sheet {
     --sheet-inset: var(--s4);
   }
 }
-@container needs-sheet (max-width: 22rem) {
+@container needs-sheet (max-width: 28rem) {
   .sheet-h {
     flex-wrap: wrap;
   }

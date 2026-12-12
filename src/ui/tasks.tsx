@@ -62,6 +62,19 @@ function audience(message: TaskMessage) {
     .join(" · ");
 }
 
+function RequestStatus({ message }: { message: TaskMessage }) {
+  const status = message.dismissed_at
+    ? "dismissed"
+    : message.answered_by === null
+      ? "open"
+      : `answered by m${message.answered_by}`;
+  return (
+    <span className={status === "open" ? "request open" : "request"}>
+      request to {message.responder} · {status}
+    </span>
+  );
+}
+
 function MessageAuthor({ message, state }: { message: TaskMessage; state?: HostState | undefined }) {
   return (
     <p className="author">
@@ -72,12 +85,7 @@ function MessageAuthor({ message, state }: { message: TaskMessage; state?: HostS
       )}
       <b>{message.sender ?? (message.kind === "message" ? "you" : "host")}</b>
       <span>→ {audience(message)}</span>
-      {message.responder && (
-        <span className={message.answered_by === null ? "request open" : "request"}>
-          request to {message.responder} ·{" "}
-          {message.answered_by === null ? "open" : `answered by m${message.answered_by}`}
-        </span>
-      )}
+      {message.responder && <RequestStatus message={message} />}
       {message.answers !== null && <span>answers request m{message.answers}</span>}
     </p>
   );

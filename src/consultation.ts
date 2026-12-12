@@ -129,27 +129,40 @@ export function createConsultations({
     }
   }
 
-  function cancel(c: Consultation, reason: string) {
-    if (consultationTerminal(c.phase)) return;
-    abortRound(c.id, "cancelled");
+  function cancelled(c: Consultation, reason: string): Consultation {
     const followups = c.followups?.map((f) =>
       f.status === "pending" ? { ...f, status: "cancelled" as const, resolvedAt: new Date().toISOString() } : f,
     );
+    return {
+      ...c,
+      ...(followups ? { followups } : {}),
+      progress: undefined,
+      phase: "cancelled",
+      cancellationReason: reason,
+      resolvedAt: new Date().toISOString(),
+    };
+  }
+
+  // A dismissal closes both sides of a pending decision without notifying anyone or starting decision review.
+  function dismiss(kind: "elicitation" | "consultation", id: number) {
     store.transaction(() => {
-      if (
-        !records.replace(
-          {
-            ...c,
-            ...(followups ? { followups } : {}),
-            progress: undefined,
-            phase: "cancelled",
-            cancellationReason: reason,
-            resolvedAt: new Date().toISOString(),
-          },
-          c.phase,
-        )
-      )
-        return;
+      const consultationId = kind === "consultation" ? id : store.elicitations.get(id).consultationId;
+      if (consultationId === undefined) return store.elicitations.dismiss(id);
+      const c = records.get(consultationId);
+      if (c.phase !== "awaiting_decision" && c.phase !== "followup")
+        throw new Error(`Consultation ${c.id} is not awaiting a decision.`);
+      if (c.elicitationId !== null) store.elicitations.dismiss(c.elicitationId);
+      if (!records.replace({ ...cancelled(c, "Dismissed by human."), dismissed: true }, c.phase))
+        throw new Error(`Consultation ${c.id} changed during dismissal.`);
+      abortRound(c.id, "cancelled");
+    });
+  }
+
+  function cancel(c: Consultation, reason: string) {
+    if (consultationTerminal(c.phase)) return;
+    abortRound(c.id, "cancelled");
+    store.transaction(() => {
+      if (!records.replace(cancelled(c, reason), c.phase)) return;
       notifyRequester(c, "cancelled");
       if (c.phase === "awaiting_decision" && c.decision !== null) notifyParticipants(c);
       if (c.elicitationId !== null && store.elicitations.get(c.elicitationId).status === "pending")
@@ -513,6 +526,7 @@ export function createConsultations({
   return {
     operations: [consult, get, cancelOperation],
     controls: [decide, followup],
+    dismiss,
     check,
     suspendAll() {
       suspended = true;

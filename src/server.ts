@@ -11,6 +11,7 @@ import { canonicalOperationName } from "./core/operation-names.ts";
 import { describe } from "./operations.ts";
 import {
   choose,
+  dismissChoice,
   listInstruments,
   openChoices,
   pathFacts,
@@ -569,6 +570,24 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
           refuse(400, "Rewind requires a trajectory ID and an entry ID.");
         await host.rewindTrajectory(body.trajectory, body.entry);
         return {};
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/needs\/dismiss$/,
+      async ({ body }) => {
+        if (body.kind === "choice") {
+          if (typeof body.path !== "string" || typeof body.revision !== "string")
+            refuse(400, "Expected a choice path and revision.");
+          await dismissChoice(host, body.path, body.revision);
+          host.choicesChanged();
+          return { text: "Dismissed choice." };
+        }
+        const match = typeof body.key === "string" && /^(request|elicitation|consultation):([1-9]\d*)$/.exec(body.key);
+        if (!match || !Number.isSafeInteger(Number(match[2]))) return refuse(400, "Expected a pending question.");
+        const kind = match[1] as "request" | "elicitation" | "consultation";
+        host.dismissNeed(kind, Number(match[2]));
+        return { text: `Dismissed ${kind} ${match[2]}.` };
       },
     ],
     ["POST", /^\/api\/services$/, ({ body }) => host.answerServices(body.start === true)],

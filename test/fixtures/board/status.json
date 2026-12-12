@@ -1,6 +1,6 @@
 {
   "data": {
-    "counts": { "sql": "SELECT 'on the task' AS label, count(*) AS value FROM participation WHERE task_id = 1 AND left_at IS NULL UNION ALL SELECT 'running', count(*) FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE p.task_id = 1 AND p.left_at IS NULL AND t.state = 'running' UNION ALL SELECT 'task messages', count(*) FROM messages WHERE task_id = 1 UNION ALL SELECT 'open requests', count(*) FROM messages m WHERE m.task_id = 1 AND m.is_request AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id)" },
+    "counts": { "sql": "SELECT 'on the task' AS label, count(*) AS value FROM participation WHERE task_id = 1 AND left_at IS NULL UNION ALL SELECT 'running', count(*) FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE p.task_id = 1 AND p.left_at IS NULL AND t.state = 'running' UNION ALL SELECT 'task messages', count(*) FROM messages WHERE task_id = 1 UNION ALL SELECT 'open requests', count(*) FROM open_requests m WHERE m.task_id = 1" },
     "people": { "sql": "SELECT t.name, t.state, (SELECT count(*) FROM commands c WHERE c.trajectory_id = t.id) AS commands FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE p.task_id = 1 AND p.left_at IS NULL ORDER BY p.id" },
     "notes": { "file": "instruments/data/notes.md" }
   },

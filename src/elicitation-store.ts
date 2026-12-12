@@ -29,12 +29,13 @@ export function elicitationStore(
   transaction: <T>(work: () => T) => T,
   deliver: (id: string, text: string) => void,
 ) {
-  const projection = `SELECT e.id,e.requester_id,t.name AS requester,e.task_id AS task,e.spec,e.status,e.answer,e.created_at AS createdAt,e.resolved_at AS resolvedAt,e.feedback,(SELECT c.id FROM consultations c WHERE json_extract(c.record,'$.elicitationId')=e.id LIMIT 1) AS consultationId FROM elicitations e LEFT JOIN trajectories t ON t.id=e.requester_id`;
+  const projection = `SELECT e.id,e.requester_id,t.name AS requester,e.task_id AS task,e.spec,e.status,e.answer,e.created_at AS createdAt,e.resolved_at AS resolvedAt,e.feedback,e.dismissed,(SELECT c.id FROM consultations c WHERE json_extract(c.record,'$.elicitationId')=e.id LIMIT 1) AS consultationId FROM elicitations e LEFT JOIN trajectories t ON t.id=e.requester_id`;
   const decode = (r: Record<string, unknown>): Elicitation => {
-    const { requester_id, feedback, consultationId, ...row } = r;
+    const { requester_id, feedback, dismissed, consultationId, ...row } = r;
     return {
       ...row,
       requesterId: requester_id,
+      ...(dismissed ? { dismissed: true } : {}),
       ...(feedback === null ? {} : { feedback: JSON.parse(String(feedback)) }),
       ...(consultationId === null ? {} : { consultationId: Number(consultationId) }),
       spec: JSON.parse(String(row.spec)),
@@ -120,6 +121,12 @@ export function elicitationStore(
     pending: () => db.prepare(`${projection} WHERE e.status='pending' ORDER BY e.id`).all().map(decode),
     answer: (id: number, answer: unknown, feedback?: DecisionFeedback) => settle(id, "answered", answer, feedback),
     cancel: (id: number) => settle(id, "cancelled"),
+    dismiss(id: number) {
+      const result = db
+        .prepare("UPDATE elicitations SET status='cancelled',dismissed=1,resolved_at=? WHERE id=? AND status='pending'")
+        .run(new Date().toISOString(), id);
+      if (!result.changes) throw new Error(`Elicitation ${id} is not pending.`);
+    },
     cancelTask: (task: number) =>
       db
         .prepare("SELECT id FROM elicitations WHERE task_id=? AND status='pending'")

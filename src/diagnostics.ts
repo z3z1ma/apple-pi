@@ -194,8 +194,7 @@ export function createCoordinationDiagnostics(db: DatabaseSync) {
         (SELECT max(e.created_at) FROM task_state_events e WHERE e.task_id = t.id) AS last_state_revision,
         (SELECT count(*) FROM tasks c WHERE c.parent_id = t.id) AS children,
         (SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.status = 'closed') AS children_closed,
-        (SELECT count(*) FROM messages m WHERE m.task_id = t.id AND m.is_request AND NOT EXISTS
-          (SELECT 1 FROM messages a WHERE a.answers = m.id)) AS unanswered_requests
+        (SELECT count(*) FROM open_requests m WHERE m.task_id = t.id) AS unanswered_requests
         FROM tasks t ORDER BY t.id`)
         .all();
       return { trajectories, tasks };

@@ -64,6 +64,7 @@ import { initializeStore, initializeModels, writeReferences } from "./host-initi
 import { verify } from "./verify.ts";
 import {
   armSelect,
+  clearDismissedWaits,
   resolveSelect,
   selectParameters,
   prepareSelectArguments,
@@ -886,7 +887,12 @@ export async function createHost({
       prepareArguments: prepareSelectArguments,
       run: async (caller, input) => {
         const live = await terminalCaller(caller);
-        armSelect(store, live.trajectory.id, input);
+        if (!armSelect(store, live.trajectory.id, input)) {
+          live.handoff = "yield";
+          const text = "The human dismissed the question. Yielded without arming a wait.";
+          live.completion = { outcome: "suspended", detail: text };
+          return { text };
+        }
         live.handoff = "select";
         live.completion = { outcome: "suspended", detail: "Select armed." };
         return {
@@ -2084,6 +2090,16 @@ export async function createHost({
       const result = made!.serve();
       checkSelects();
       return result;
+    },
+    choicesChanged: emitState,
+    dismissNeed(kind: "request" | "elicitation" | "consultation", id: number) {
+      store.transaction(() => {
+        if (kind === "request") {
+          if (!store.dismissRequest(id)) throw new Error(`Request ${id} is no longer pending.`);
+        } else consultations.dismiss(kind, id);
+        clearDismissedWaits(store);
+      });
+      emitState();
     },
     // The human starts or leaves the services that wait after a crash or a restore.
     answerServices: (start: boolean) => made!.answer(start),

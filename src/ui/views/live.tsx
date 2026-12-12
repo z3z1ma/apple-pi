@@ -67,8 +67,7 @@ function standing(state: HostState, t: TrajectoryInfo, now: number): Standing {
   return doing.word === "interrupted" ? "interrupted" : "settled";
 }
 
-// A message is sent, answered or delivered only with an entry, so a new entry anywhere is the only time open
-// requests can change; spend changes only with an entry too.
+// Spend changes only with an entry. A human pass can also close a request without an entry or delivery.
 const written = (state: HostState) => state.trajectories.map((t) => t.last_seq).join();
 const messaged = (state: HostState) =>
   `${written(state)} ${state.trajectories.map((t) => t.pending).join()} ${state.requests.map((r) => r.id).join()}`;
@@ -452,9 +451,9 @@ function Screen({ id }: { id: string }) {
   );
 }
 
-const OPEN_REQUESTS = `SELECT m.id, s.name, r.name, m.body, m.created_at FROM messages m
+const OPEN_REQUESTS = `SELECT m.id, s.name, r.name, m.body, m.created_at FROM open_requests m
   LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
-  WHERE m.kind = 'message' AND m.is_request AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id) ORDER BY m.id`;
+  ORDER BY m.id`;
 
 const USAGE = `SELECT t.name, json_extract(e.entry, '$.timestamp') AS at, json_extract(e.entry, '$.message.model') AS model,
   coalesce(json_extract(e.entry, '$.message.usage.input'), 0) AS input,

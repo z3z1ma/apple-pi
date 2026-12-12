@@ -145,10 +145,10 @@ function matchTaskState(store: Store, filter: Static<typeof taskState>) {
 function matchDecision(store: Store, event: Extract<RecordLeaf, { elicitation: unknown } | { consultation: unknown }>) {
   if ("elicitation" in event) {
     const record = store.elicitations.get(event.elicitation.id);
-    return record.status === "pending" ? undefined : { elicitation: record };
+    return record.status === "pending" || record.dismissed ? undefined : { elicitation: record };
   }
   const record = store.consultations.get(event.consultation.id);
-  return consultationTerminal(record.phase) ? { consultation: record } : undefined;
+  return consultationTerminal(record.phase) && !record.dismissed ? { consultation: record } : undefined;
 }
 export function matchRecordLeaf(store: Store, event: RecordLeaf) {
   if ("state" in event) return matchTaskState(store, event.state);

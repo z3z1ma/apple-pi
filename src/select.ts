@@ -316,12 +316,38 @@ function selectDeadline(timeout: number | undefined, now: number) {
   return deadline;
 }
 
+// A pass is not a matching event. Retire waits that can no longer succeed, including their
+// fallback deadline, but never weaken an all-group or drop an independent alternative.
+function impossibleAfterDismissal(store: Store, mode: Wait["mode"], events: Event[]): boolean {
+  function impossible(event: Event): boolean {
+    if ("any" in event) return impossibleAfterDismissal(store, "any", event.any);
+    if ("all" in event) return impossibleAfterDismissal(store, "all", event.all);
+    if ("human_answer" in event) return store.requestDismissed(event.human_answer.request);
+    if ("message" in event && event.message.answers !== undefined) return store.requestDismissed(event.message.answers);
+    if ("elicitation" in event) return !!store.elicitations.get(event.elicitation.id).dismissed;
+    if ("consultation" in event) return !!store.consultations.get(event.consultation.id).dismissed;
+    return false;
+  }
+  return events.length > 0 && (mode === "all" ? events.some(impossible) : events.every(impossible));
+}
+
+export function clearDismissedWaits(store: Store) {
+  for (const wait of store.selectWaits()) {
+    if (impossibleAfterDismissal(store, wait.mode, JSON.parse(wait.events))) store.cancelSelect(wait.trajectory_id);
+  }
+}
+
 export function armSelect(store: Store, id: string, input: SelectInput, now = Date.now()) {
-  if ((input.any && input.all) || (!input.any && !input.all && input.timeout_ms === undefined))
-    throw new Error("Use exactly one of any/all, or timeout_ms alone.");
   const group = input.any ?? input.all;
+  if ((input.any && input.all) || (!group && input.timeout_ms === undefined))
+    throw new Error("Use exactly one of any/all, or timeout_ms alone.");
   const events = group ? normalizeGroup({ store, now, count: 0 }, group, 1) : [];
-  store.armSelect(id, input.all ? "all" : "any", events, selectDeadline(input.timeout_ms, now), now);
+  const mode = input.all ? "all" : "any";
+  const deadline = selectDeadline(input.timeout_ms, now);
+  // The human can dismiss while the agent is still writing its select call.
+  if (impossibleAfterDismissal(store, mode, events)) return false;
+  store.armSelect(id, mode, events, deadline, now);
+  return true;
 }
 
 function matchMessage(store: Store, event: Extract<Event, { message: unknown }>, messages: Delivery[]) {

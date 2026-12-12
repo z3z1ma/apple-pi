@@ -180,6 +180,48 @@ test("Needs you advances from the top of each item without dropping an unanswere
   assert.equal(await sheet.evaluate((element) => element.scrollTop), 0);
 });
 
+test("Needs you permanently dismisses individual items without answering or waking the agent", async () => {
+  const host = await startHost(
+    tempDir("dismiss-state-"),
+    tempDir("dismiss-work-"),
+    scriptedProvider({ Mira: [] }).faux,
+  );
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await host.call("Mira", "send", { request: "human", message: "Old question" });
+    await host.call("Mira", "elicit", spec);
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    await page.goto(server.launch());
+    await page.locator("nav .need", { hasText: "Old question" }).click();
+    const sheet = page.getByRole("dialog", { name: "Needs you" });
+    const dismiss = sheet.getByRole("button", { name: "Dismiss", exact: true });
+    await sheet.getByRole("textbox", { name: "Answer Mira" }).fill("Not sent");
+    await dismiss.click();
+    await sheet.getByRole("heading", { name: spec.title }).waitFor();
+    await dismiss.click();
+    await sheet.getByText("Nothing waits").waitFor();
+    assert.equal(await dismiss.count(), 0);
+    assert.equal(await page.locator("nav .need").count(), 0);
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await page.locator(".needs-tile[data-waiting=false]").waitFor();
+    assert.equal(host.state().requests.length, 0);
+    assert.equal(host.state().elicitations?.length, 0);
+    assert.equal(host.store.elicitations.get(1).dismissed, true);
+    await host.call("Mira", "send", { request: "human", message: "New question" });
+    await page.locator('nav .need[title*="New question"]').waitFor();
+    assert.equal(await page.locator("nav .need").count(), 1);
+    assert.equal(host.state().requests.length, 1);
+    assert.equal(host.store.inferences("Mira").length, 0);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
 function consultationProvider() {
   const faux = fauxProvider();
   const respond: FauxResponseFactory = async (context) => {
