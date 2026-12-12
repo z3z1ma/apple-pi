@@ -1,3 +1,4 @@
+import { personalKey } from "./identity.ts";
 // The view is the URL: / is the floor, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
 // terminal, /changes the Git workspace, /files the codebase, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
 // (panel=stack:<inference> or panel=file:<reference>, repeated tab= for side tabs) and the entry or instrument to show; line=[stdout:|stderr:]<n>
@@ -12,6 +13,7 @@ export type Place =
   | { view: "terminal"; id: string }
   | { view: "timeline" }
   | { view: "tasks" }
+  | { view: "team"; id?: string }
   | { view: "changes" }
   | { view: "codebase" }
   | { view: "observations"; id?: number }
@@ -23,6 +25,7 @@ export const paths = {
   floor: "/",
   timeline: () => "/timeline",
   tasks: "/tasks",
+  team: (id?: string) => (id ? `/team/${enc(id)}` : "/team"),
   changes: "/changes",
   codebase: "/files",
   observations: (id?: number) => `/observations${id === undefined ? "" : `/${id}`}`,
@@ -53,6 +56,9 @@ function sharedPlace(path: string): Place {
   const observation = /^\/observations(?:\/(\d+))?$/.exec(path);
   if (observation)
     return observation[1] ? { view: "observations", id: Number(observation[1]) } : { view: "observations" };
+  if (path === "/team") return { view: "team" };
+  const sharedTask = /^\/team\/([^/]+)$/.exec(path)?.[1];
+  if (sharedTask) return { view: "team", id: decodeURIComponent(sharedTask) };
   if (path === "/tasks") return { view: "tasks" };
   if (path === paths.codebase) return { view: "codebase" };
   if (path === paths.changes) return { view: "changes" };
@@ -74,22 +80,38 @@ function detailPlace(kind: string | undefined, value: string): Place {
 }
 
 const changed = () => dispatchEvent(new Event("route"));
-let lastCodebaseAgent = "";
+const lastCodebaseAgents = new Map<string | null, string>();
 
 function restoreCodebaseAgent(url: URL) {
   if (location.pathname === paths.codebase) {
-    lastCodebaseAgent = codebaseAgent();
-    return;
+    lastCodebaseAgents.set(new URLSearchParams(location.search).get("root"), codebaseAgent());
   }
-  if (url.pathname === paths.codebase && !url.search && lastCodebaseAgent) {
+  const lastCodebaseAgent = lastCodebaseAgents.get(url.searchParams.get("root"));
+  if (
+    url.pathname === paths.codebase &&
+    !url.searchParams.has("agent") &&
+    !url.searchParams.has("file") &&
+    lastCodebaseAgent
+  ) {
     url.searchParams.set("agent", lastCodebaseAgent);
   }
+}
+
+function alreadyInProject(url: URL) {
+  return (
+    url.pathname === paths.codebase &&
+    location.pathname === url.pathname &&
+    (!url.search ||
+      (url.searchParams.size === 1 &&
+        url.searchParams.has("root") &&
+        url.searchParams.get("root") === new URLSearchParams(location.search).get("root")))
+  );
 }
 
 // Opens another view; the side panel stays open across views.
 export function go(path: string) {
   const url = new URL(path, location.origin);
-  if (url.pathname === paths.codebase && location.pathname === url.pathname && !url.search) return;
+  if (alreadyInProject(url)) return;
   restoreCodebaseAgent(url);
   const previous = new URLSearchParams(location.search);
   const panel = previous.get("panel");
@@ -124,7 +146,7 @@ function isClosedTab(value: unknown): value is ClosedTab {
 }
 function closedHistory(): ClosedTab[] {
   try {
-    const values: unknown = JSON.parse(sessionStorage.getItem(RECENT) ?? "[]");
+    const values: unknown = JSON.parse(sessionStorage.getItem(personalKey(RECENT)) ?? "[]");
     return Array.isArray(values) ? values.filter(isClosedTab) : [];
   } catch {
     return [];
@@ -137,7 +159,7 @@ function rememberClosed(address: string, index: number) {
   if (address === "browse:") return;
   try {
     sessionStorage.setItem(
-      RECENT,
+      personalKey(RECENT),
       JSON.stringify([{ address, index }, ...closedHistory().filter((v) => v.address !== address)].slice(0, 20)),
     );
   } catch {
@@ -262,8 +284,8 @@ export function clearCodebaseAgent(activeAgentName: string | undefined) {
 export const codebaseFilePath = () => new URLSearchParams(location.search).get("file");
 
 // Jump from retained evidence to a live working file, leaving the original evidence beside it.
-export function openCodebaseFile(path: string) {
-  const params = new URLSearchParams({ file: path });
+export function openCodebaseFile(root: string, path: string) {
+  const params = new URLSearchParams({ root, file: path });
   if (location.pathname === paths.codebase && codebaseAgent()) params.set("agent", codebaseAgent());
   params.set("code", "1");
   go(`${paths.codebase}?${params}`);

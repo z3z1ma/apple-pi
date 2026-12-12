@@ -79,9 +79,15 @@ function followupEvidence(c: Consultation) {
   // Keep a bounded amount of prior field-focused history, newest entries first. Never give a branch a pending response.
   const prior = c
     .followups!.filter((entry) => entry.status === "complete" && entry.fieldId === fieldId)
-    .map((entry) => ({ id: entry.id, question: entry.question, kind: entry.kind, responses: focus(entry.responses) }));
+    .map((entry) => ({
+      id: entry.id,
+      question: entry.question,
+      askedBy: entry.askedBy,
+      kind: entry.kind,
+      responses: focus(entry.responses),
+    }));
   return {
-    followup: { fieldId, question, kind },
+    followup: { fieldId, question, kind, askedBy: followup.askedBy },
     independentJudgments: focus(c.judgments),
     peerReviews: focus(c.reviews),
     priorFollowups: boundedFollowups(prior),
@@ -110,6 +116,7 @@ function branchPrompt(c: Consultation, snapshot: ConsultationSnapshot) {
               ? {
                   peerReviews: c.reviews,
                   humanDecision: c.decision,
+                  decidedBy: c.resolvedBy,
                   humanFeedback: c.feedback,
                   followups: boundedFollowups(c.followups ?? []),
                 }
@@ -122,6 +129,7 @@ function branchPrompt(c: Consultation, snapshot: ConsultationSnapshot) {
         role: "user" as const,
         content: JSON.stringify({
           question: question(c),
+          requestedBy: c.requestedBy,
           ...evidence,
           taskContext: snapshot.taskContext,
           historicalContext: snapshot.context,

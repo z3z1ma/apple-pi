@@ -1,29 +1,35 @@
 import { Type } from "typebox";
 import { decisionFeedbackSchema, elicitationSpecSchema, type Elicitation } from "./core/elicitation.ts";
 import { defineOperation } from "./operations.ts";
+import { decisionActor, decisionTarget } from "./decision-people.ts";
 import type { Store } from "./store.ts";
 
-export function elicitationOperations(store: Store, changed: () => void, humanNeed: (requester: string) => void) {
+export function elicitationOperations(
+  store: Store,
+  changed: () => void,
+  humanNeed: (requester: string, personId?: string) => void,
+) {
   const idParameters = Type.Object({ id: Type.Integer() }, { additionalProperties: false });
   const result = (record: Elicitation) => ({ text: JSON.stringify(record), elicitation: record });
   return [
     defineOperation({
       name: "elicit",
       description:
-        "Ask the human to answer a durable typed form. Fields are required unless required:false; defaults and recommendations are suggestions, not answers. Use select {elicitation:{id}} to wait for answer or cancellation, or elicitation_get to inspect the record.",
+        "Ask the human to answer a durable typed form. Use `to`: person:<id> for one recipient (default shared). Fields are required unless required:false; defaults and recommendations are suggestions, not answers. Use select {elicitation:{id}} to wait for answer or cancellation, or elicitation_get to inspect the record.",
       parameters: Type.Object(
-        { ...elicitationSpecSchema.properties, task: Type.Optional(Type.Integer()) },
+        { ...elicitationSpecSchema.properties, to: Type.Optional(Type.String()), task: Type.Optional(Type.Integer()) },
         { additionalProperties: false },
       ),
-      run(caller, { task, ...spec }) {
+      run(caller, { task, to, ...spec }) {
         if (!caller.trajectory) throw new Error("Only a trajectory can request a human elicitation.");
         const record = store.elicitations.create(
           caller.trajectory.id,
           task ?? store.focusedTask(caller.trajectory.id)?.id ?? null,
           spec,
-          caller.trajectory ? caller.position() : undefined,
+          caller.position(),
+          decisionTarget(store.people, to),
         );
-        humanNeed(caller.trajectory.name);
+        humanNeed(caller.trajectory.name, record.targetPerson?.id);
         changed();
         return result(record);
       },
@@ -43,7 +49,10 @@ export function elicitationOperations(store: Store, changed: () => void, humanNe
       run(caller, { id }) {
         if (caller.trajectory && store.elicitations.owner(id) !== caller.trajectory.id)
           throw new Error("Only the requester or human may cancel an elicitation.");
-        const record = store.elicitations.cancel(id);
+        const record = store.elicitations.cancel(
+          id,
+          caller.trajectory ? undefined : decisionActor(store.elicitations.get(id)),
+        );
         changed();
         return result(record);
       },
@@ -62,7 +71,7 @@ export function elicitationAnswerOperation(store: Store, changed: () => void) {
     ),
     run(caller, { id, answer, feedback }) {
       if (caller.trajectory) throw new Error("Only the human may answer an elicitation.");
-      const record = store.elicitations.answer(id, answer, feedback);
+      const record = store.elicitations.answer(id, answer, feedback, decisionActor(store.elicitations.get(id)));
       changed();
       return result(record);
     },

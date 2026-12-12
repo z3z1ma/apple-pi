@@ -1,0 +1,33 @@
+#live-people {
+  margin: var(--bar) auto auto;
+  width: min(350px, 95vw);
+  max-height: 75dvh;
+  padding: var(--s4);
+  color: var(--fg);
+  background: var(--bg-float);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font: var(--sans-s)/1.5 var(--f-sans);
+}
+#live-people p {
+  color: var(--fg-2);
+  margin: var(--s2) 0;
+}
+#live-people h2 {
+  margin-bottom: var(--s3);
+}
+.live-person {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s2) 0;
+  border-top: 1px solid var(--line);
+}
+.leave-follow {
+  max-width: 15ch;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}

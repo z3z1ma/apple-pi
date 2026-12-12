@@ -25,6 +25,8 @@ function detailRow(detail: DecisionDetail): DecisionHistoryRow {
     return {
       type: detail.type,
       id: e.id,
+      targetPerson: e.targetPerson,
+      resolvedBy: e.resolvedBy,
       title: e.spec.title,
       status: e.status,
       task: e.task,
@@ -36,6 +38,8 @@ function detailRow(detail: DecisionDetail): DecisionHistoryRow {
   return {
     type: detail.type,
     id: c.id,
+    targetPerson: c.targetPerson,
+    resolvedBy: c.resolvedBy,
     title: c.title,
     status: consultationTerminal(c.phase) ? (c.phase as "complete" | "cancelled") : "pending",
     phase: c.phase,

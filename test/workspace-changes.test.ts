@@ -110,11 +110,14 @@ test("workspace changes HTTP routes restrict reads to the human and serve retain
   const headers = { authorization: `Bearer ${await humanToken(server)}` };
   const url = `${server.url}api/workspace/changes`;
   assert.equal((await fetch(`${url}?source=unstaged`)).status, 401);
-  assert.equal((await fetch(`${url}?source=other`, { headers })).status, 400);
-  const response = await fetch(`${url}/patch?${new URLSearchParams({ source: "unstaged", file: "two sides.txt" })}`, {
-    method: "POST",
-    headers,
-  });
+  assert.equal((await fetch(`${url}?root=${encodeURIComponent(cwd)}&source=other`, { headers })).status, 400);
+  const response = await fetch(
+    `${url}/patch?${new URLSearchParams({ root: cwd, source: "unstaged", file: "two sides.txt" })}`,
+    {
+      method: "POST",
+      headers,
+    },
+  );
   assert.equal(response.status, 200);
   const patch: WorkspacePatch = await response.json();
   const file = await fetch(`${server.url}api/file?${new URLSearchParams({ path: patch.path })}`, { headers });

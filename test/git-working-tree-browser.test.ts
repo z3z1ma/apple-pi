@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { launchBrowser, scriptedProvider, serve, startHost, tempDir, until } from "./harness.ts";
@@ -336,4 +336,61 @@ test("Git uses distinct ancestry, edit and syntax colors in both light and dark 
     assert.notEqual(colors.plus, colors.minus);
     assert.equal(new Set([colors.keyword, colors.number, colors.string]).size, 3);
   }
+});
+
+test("a pending Git action keeps its worktree when the same view switches to another checkout", async () => {
+  const b = realpathSync(workingTreeRepo());
+  const a = realpathSync(tempDir("apple-pi-linked-"));
+  git(b, "worktree", "add", "--quiet", "-b", "linked", a);
+  git(a, "commit", "--quiet", "--allow-empty", "-m", "Linked tip");
+  const nested = join(a, "nested & folder");
+  mkdirSync(nested);
+  writeFileSync(join(a, "only-a.txt"), "only in A\n");
+  const before = git(b, "ls-files", "--stage");
+  const host = await startHost(tempDir("apple-pi-git-state-"), b, scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage({ viewport: { width: 1740, height: 1000 } });
+  await page.goto(server.launch());
+  await page.getByRole("button", { name: "Git changes", exact: true }).waitFor();
+  const workspace = page.getByRole("region", { name: "Workspace Git changes" });
+  const open = async (root: string, repo: string) => {
+    await page.evaluate(
+      (path) => {
+        history.pushState(null, "", path);
+        dispatchEvent(new PopStateEvent("popstate"));
+      },
+      `/changes?${new URLSearchParams({ root })}`,
+    );
+    await workspace.getByText(repo, { exact: true }).waitFor();
+  };
+  await open(nested, a);
+  await workspace.getByRole("option", { name: /Linked tip/ }).waitFor();
+  const release = Promise.withResolvers<void>();
+  const mutation = /\/api\/workspace\/git\/mutate\?/;
+  await page.route(
+    mutation,
+    async (route) => {
+      await release.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const pending = page.waitForRequest(mutation);
+  const response = page.waitForResponse(mutation);
+  await workspace.getByRole("button", { name: "Stage only-a.txt", exact: true }).click();
+  assert.equal(new URL((await pending).url()).searchParams.get("root"), nested);
+  await open(b, b);
+  await workspace.getByRole("button", { name: "Unstage split.txt", exact: true }).waitFor();
+  assert.equal(await workspace.getByText("only-a.txt", { exact: true }).count(), 0);
+  release.resolve();
+  assert.equal((await response).status(), 200);
+  assert.equal(git(a, "diff", "--cached", "--name-only"), "only-a.txt");
+  assert.equal(git(b, "ls-files", "--stage"), before);
+  await open(nested, a);
+  await workspace.getByRole("button", { name: "Unstage only-a.txt", exact: true }).click();
+  await workspace.getByRole("button", { name: "Stage only-a.txt", exact: true }).waitFor();
+  assert.equal(git(a, "diff", "--cached", "--name-only"), "");
+  assert.equal(git(b, "ls-files", "--stage"), before);
+  assert.equal(readFileSync(join(b, "split.txt"), "utf8"), "working value\n");
 });

@@ -4,10 +4,13 @@ import {
   cpSync,
   existsSync,
   lstatSync,
+  linkSync,
   mkdirSync,
   openSync,
   readdirSync,
   readlinkSync,
+  realpathSync,
+  unlinkSync,
   readSync,
   statSync,
 } from "node:fs";
@@ -15,7 +18,7 @@ import { hostname } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { endMarked, HOST_MARKER } from "./shell.ts";
-import { openStore, restoreDatabase, type Store, type Trajectory } from "./store.ts";
+import { openStore, Refusal, restoreDatabase, type Store, type Trajectory } from "./store.ts";
 
 // A symlink in a task directory whose target was not captured: outside every task directory, or missing.
 export interface Dependency {
@@ -68,7 +71,16 @@ function isSqlite(path: string) {
 // Copies each task directory to dir/tasks/<id>: ordinary files byte for byte, SQLite databases as a
 // consistent snapshot (without their -wal, -shm or -journal files), symlinks as links. Link targets
 // are never read. Returns the links whose target was not captured.
-export function captureTasks(tasks: { id: number; dir: string }[], dir: string) {
+export function captureTasks(tasks: { id: number; dir: string }[], dir: string, stateDir: string) {
+  // An explicit task directory could even be the user's home. Never sweep installation
+  // identity, hub state or other profile-only data into a portable backup that way.
+  const profile = realpathSync(stateDir);
+  for (const task of tasks) {
+    if (!existsSync(task.dir)) continue;
+    const root = realpathSync(task.dir);
+    if (profile === root || profile.startsWith(join(root, sep)))
+      throw new Refusal(`Cannot checkpoint: task ${task.id} includes the host state directory ${stateDir}.`);
+  }
   const roots = tasks.map((task) => resolve(task.dir));
   const captured = (path: string) => roots.some((root) => path === root || path.startsWith(root + sep));
   const dependencies: Dependency[] = [];
@@ -152,44 +164,56 @@ export async function recoverCrashedHosts(store: Store, crashed: string[]) {
 
 // Installs a checkpoint into an empty state directory; a host started on that directory continues from it.
 // Each task directory is recreated at stateDir/tasks/<id>, and every trajectory gets the host change as a fact.
-export function restoreCheckpoint(checkpointDir: string, stateDir: string, cwd: string) {
+export function restoreCheckpoint(
+  checkpointDir: string,
+  stateDir: string,
+  cwd: string,
+  options?: { underProfileLock: true },
+) {
   mkdirSync(stateDir, { recursive: true });
-  if (readdirSync(stateDir).length > 0)
-    throw new Error(`Restore needs an empty state directory; ${stateDir} is not empty.`);
-  if (!statSync(cwd).isDirectory()) throw new Error(`${cwd} is not a directory.`);
-  const { checkpoint, dependencies, tasks } = restoreDatabase(
-    checkpointDir,
-    join(stateDir, "workspace.db"),
-    cwd,
-    join(stateDir, "tasks"),
-  );
+  const reserved = /^(installation\.json|profile-owner\.db(?:-journal|-shm|-wal)?)$/;
+  if (readdirSync(stateDir).some((entry) => !options?.underProfileLock || !reserved.test(entry)))
+    throw new Refusal(`Restore needs an empty state directory; ${stateDir} is not empty.`);
+  if (!statSync(cwd).isDirectory()) throw new Refusal(`${cwd} is not a directory.`);
+  // Never expose a partially restored copy to crash recovery (including the source host's PID).
+  const path = join(stateDir, ".restore.db");
+  const { checkpoint, dependencies, tasks, bases } = restoreDatabase(checkpointDir, path, cwd, join(stateDir, "tasks"));
   for (const task of tasks)
     cpSync(join(checkpointDir, "tasks", String(task.id)), task.dir, { recursive: true, verbatimSymlinks: true });
   const resolved = resolvedHere(dependencies, tasks);
-  const store = openStore(join(stateDir, "workspace.db"));
+  const store = openStore(path);
+  let outcomes;
   try {
     const source = store.checkpointSource(checkpoint);
     const unresolved = resolved.map(
       (d) =>
         `task ${d.task} ${d.path} -> ${d.target} (${d.reason} at the checkpoint; ${d.resolves_here ? "resolves" : "does not resolve"} here)`,
     );
-    const facts = [
-      `Host change: restored from checkpoint ${source.id}, taken ${source.created_at} on host ${source.hostname} (host id ${source.host_id}, state directory ${source.state_dir}).`,
-      `Now on host ${hostname()}, state directory ${stateDir}.`,
-      `Working directory: ${cwd} (verified to exist); at the checkpoint it was ${source.cwd}.`,
-      repositoryFact(source, cwd),
-      `Task directories: ${tasks.map((task) => `task ${task.id} at ${task.dir} (${readdirSync(task.dir).length} entries), was ${task.source}`).join("; ") || "none"}.`,
-      `Unresolved dependencies: ${unresolved.join("; ") || "none"}.`,
-    ];
-    for (const trajectory of store.trajectories()) {
+    const summary = `Task directories: ${tasks.map((task) => `task ${task.id} at ${task.dir} (${readdirSync(task.dir).length} entries), was ${task.source}`).join("; ") || "none"}.`;
+    const repository = bases.some((base) => base.mode === "destination") ? repositoryFact(source, cwd) : undefined;
+    outcomes = bases.map((base) => {
+      const trajectory = store.trajectoryById(base.id)!;
+      const error = store.bases.error(trajectory);
       const work = priorWork(store, trajectory, source.host_id);
-      const prior = work.length ? [`Interrupted or unknown prior work: ${work.join("; ")}.`] : [];
-      store.addFact(trajectory.id, [...facts, ...prior].join("\n"), { kind: "interruption" });
-    }
+      const facts = [
+        `Host change: restored from checkpoint ${source.id}, taken ${source.created_at} on host ${source.hostname} (host id ${source.host_id}, state directory ${source.state_dir}).`,
+        `Now on host ${hostname()}, state directory ${stateDir}.`,
+        `Working directory: ${base.target} (${error ?? "verified to exist"}); at the checkpoint it was ${base.source}.`,
+        `Restore directory policy: ${base.mode}.`,
+        ...(repository ? [repository] : []),
+        summary,
+        `Unresolved dependencies: ${unresolved.join("; ") || "none"}.`,
+        ...(work.length ? [`Interrupted or unknown prior work: ${work.join("; ")}.`] : []),
+      ];
+      store.addFact(trajectory.id, facts.join("\n"), { kind: "interruption" });
+      return { ...base, error: error ?? null };
+    });
   } finally {
     store.close();
   }
-  return { checkpoint, tasks, dependencies: resolved };
+  linkSync(path, join(stateDir, "workspace.db"));
+  unlinkSync(path);
+  return { checkpoint, tasks, dependencies: resolved, bases: outcomes };
 }
 
 function repositoryFact(source: { revision: string | null; dirty: number | null }, cwd: string) {

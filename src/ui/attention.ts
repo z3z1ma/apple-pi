@@ -1,3 +1,4 @@
+import { personalKey, forMe, humanAuthor, namedViewer, session } from "./identity.ts";
 // How the page reaches the human: what waits for them, what each agent added since they last looked (kept in this
 // browser, or in workspace preferences on desktop), which agents are quiet, the tab title and icon, and a notification when the
 // page is not visible.
@@ -48,18 +49,20 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
     return top ? ` · under ${top.name}` : "";
   };
   const needs = [
-    ...state.requests.map((r) => ({
-      key: `request:${r.id}`,
-      kind: "Answer" as const,
-      at: r.created_at,
-      who: r.sender,
-      task: r.task_id,
-      what: r.body,
-      detail: `${r.sender ?? "you"}${under(r.sender)} · request ${r.id}${r.task_id !== null ? ` · task ${r.task_id}` : ""}`,
-      request: r,
-    })),
+    ...state.requests
+      .filter((r) => forMe(r.responder_person_id))
+      .map((r) => ({
+        key: `request:${r.id}`,
+        kind: "Answer" as const,
+        at: r.created_at,
+        who: r.sender,
+        task: r.task_id,
+        what: r.body,
+        detail: `${r.sender ?? humanAuthor(r)}${under(r.sender)} · request ${r.id}${r.task_id !== null ? ` · task ${r.task_id}` : ""}`,
+        request: r,
+      })),
     ...(state.elicitations ?? [])
-      .filter((e) => e.status === "pending")
+      .filter((e) => forMe(e.targetPerson?.id) && e.status === "pending")
       .map((e) => ({
         key: `elicitation:${e.id}`,
         kind: "Answer" as const,
@@ -71,7 +74,7 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
         elicitation: e,
       })),
     ...(state.consultations ?? [])
-      .filter((c) => c.phase === "awaiting_decision" && c.elicitationId === null)
+      .filter((c) => forMe(c.targetPerson?.id) && c.phase === "awaiting_decision" && c.elicitationId === null)
       .map((c) => ({
         key: `consultation:${c.id}`,
         kind: "Decide" as const,
@@ -96,7 +99,7 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
   ];
   // Services that did not start after a crash or a restore wait for the human as one item.
   const waiting = state.extensions.filter((e) => e.kind === "service" && e.state === "waiting");
-  if (waiting.length)
+  if (waiting.length && session()?.person.role !== "member")
     needs.push({
       key: "services",
       kind: "Start" as const,
@@ -114,7 +117,8 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
 
 const SEEN = "apple-pi-seen";
 const READ = "apple-pi-read";
-const stored = (key: string): Record<string, number> => decodePreference(localStorage.getItem(key), numberMap, {});
+const stored = (key: string): Record<string, number> =>
+  decodePreference(localStorage.getItem(personalKey(key)), numberMap, {});
 let seen = stored(SEEN);
 let read = stored(READ);
 export function loadSeen() {
@@ -169,7 +173,7 @@ export function useSeen() {
 const LEGACY_PINS = "apple-pi-pins";
 const DONE = "apple-pi-done";
 const local = <T>(key: string, schema: ZodType<T>, fallback: T): T =>
-  decodePreference(localStorage.getItem(key), schema, fallback);
+  decodePreference(localStorage.getItem(personalKey(key)), schema, fallback);
 const save = (key: typeof DONE | typeof SNOOZE, value: Record<string, number | null>) => (
   savePreference(key, value),
   dispatchEvent(new Event(key))
@@ -212,14 +216,14 @@ export async function importLegacyPins(state: HostState) {
   if (!legacy.length) return;
   const pending = state.trajectories.filter((t) => legacy.includes(t.name) && t.pinned == null);
   const results = await Promise.all(pending.map((t) => setPin(t.id, true)));
-  if (results.every(Boolean)) localStorage.removeItem(LEGACY_PINS);
+  if (results.every(Boolean)) localStorage.removeItem(personalKey(LEGACY_PINS));
 }
 
 // Explicit archive takes the eligible part of a subtree off the floor and rail without acknowledging unread entries.
 // A protected descendant stays visible; the caller reports why. Pins are removed only for agents actually archived.
 async function markDone(state: HostState, name: string, choices: readonly OpenChoice[]) {
   const all = state.trajectories.filter((t) => t.name === name).flatMap((t) => [t, ...below(state, t.name)]);
-  const reasons = manualArchiveBlockReasons(state, new Set(), choices);
+  const reasons = manualArchiveBlockReasons(state, namedViewer() ? pinsOf(state) : new Set(), choices);
   const blocked = all.flatMap((t) => {
     const reason = reasons.get(t.name);
     return reason ? [{ name: t.name, reason }] : [];
@@ -254,7 +258,7 @@ export async function archiveAgent(state: HostState, name: string, needs: Need[]
   const t = state.trajectories.find((t) => t.name === name);
   if (!t) return;
   const choices = choicesOf(needs);
-  const reason = manualArchiveBlockReason(state, t, new Set(), choices);
+  const reason = manualArchiveBlockReason(state, t, namedViewer() ? pinsOf(state) : new Set(), choices);
   if (reason) return showRefusal(`Cannot put ${name} on leave: ${reason}`);
   const blocked = await markDone(state, name, choices);
   if (blocked.length)
@@ -475,7 +479,7 @@ async function permissionFor(command: "status" | "request"): Promise<Notificatio
 function browserNotice(need: Need) {
   const notice = new Notification(`${need.kind}${need.who ? ` · ${need.who}` : ""}`, {
     body: need.what,
-    tag: need.key,
+    tag: personalKey(need.key),
   });
   notice.onclick = () => {
     focus();

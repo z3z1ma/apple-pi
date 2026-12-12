@@ -43,11 +43,211 @@ HTTP discovery lists built-in operations regardless of whether the caller can ex
 | `verify` | Yes | Yes | Model or HTTP |
 | `consultation_decide` | No | Yes | Human HTTP only |
 | `consultation_followup` | No | Yes | Human HTTP only |
+| `retry_directory` | No | Yes | Human HTTP only |
 | `elicitation_answer` | No | Yes | Human HTTP only |
 | `deadline` | No | Yes | HTTP (human or scoped trajectory) |
 | `budget` | No | Yes | Human HTTP only |
 | `stop` | No | Yes | HTTP (human or scoped trajectory) |
 | `retire` | No | Yes | HTTP (human or scoped trajectory) |
+
+## Paired peer tools
+
+Only installed on a [paired peer](team.md), for shared agents and their script calls. Not installed on the hub or a standalone host.
+
+### Peer team_directory
+
+```json schema
+{
+  "type": "object",
+  "properties": {
+    "task": {
+      "type": "string",
+      "minLength": 1
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1
+    },
+    "delivery": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### Peer team_send
+
+```json schema
+{
+  "type": "object",
+  "required": [
+    "id",
+    "message"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^\\S+$",
+      "description": "Unique retry key. Reuse only for the same action after an uncertain result."
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16384
+    },
+    "to": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "maxItems": 500
+    },
+    "request": {
+      "type": "string",
+      "minLength": 1
+    },
+    "answers": {
+      "type": "string",
+      "minLength": 1
+    },
+    "task": {
+      "type": "string",
+      "minLength": 1
+    },
+    "broadcast": {
+      "type": "boolean"
+    },
+    "wake": {
+      "type": "boolean"
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2048
+      },
+      "maxItems": 12
+    },
+    "artifact": {
+      "type": "object",
+      "required": [
+        "name",
+        "text"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### Peer team_task
+
+```json schema
+{
+  "type": "object",
+  "required": [
+    "id",
+    "action"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^\\S+$",
+      "description": "Unique retry key. Reuse only for the same action after an uncertain result."
+    },
+    "action": {
+      "enum": [
+        "create",
+        "join",
+        "leave",
+        "close",
+        "reopen"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "body": {
+      "type": "string",
+      "maxLength": 16384
+    },
+    "task": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### Peer team_spawn
+
+```json schema
+{
+  "type": "object",
+  "required": [
+    "id",
+    "host",
+    "cwd",
+    "message"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^\\S+$",
+      "description": "Unique retry key. Reuse only for the same action after an uncertain result."
+    },
+    "host": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+    },
+    "cwd": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16384
+    }
+  },
+  "additionalProperties": false
+}
+```
 
 ## Native inventory
 
@@ -126,7 +326,7 @@ Aliases are not independently advertised. The browser HTTP column denotes dispat
 
 ## Record schema compatibility
 
-Current browser record schema ID: `1863730039`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`, `694417728`, `-590142963`, `-282950918`, `364188529`, `1862499682`, `-1728100590`, `833866407`. Unknown IDs are refused; native Pi sessions use a different record format.
+Current browser record schema ID: `1871948986`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`, `694417728`, `-590142963`, `-282950918`, `364188529`, `1862499682`, `-1728100590`, `833866407`, `1863730039`. Unknown IDs are refused; native Pi sessions use a different record format.
 
 ## Browser parameter declarations
 
@@ -1202,6 +1402,9 @@ Current browser record schema ID: `1863730039`. Supported legacy IDs: `-78403627
       "minItems": 1,
       "maxItems": 32
     },
+    "to": {
+      "type": "string"
+    },
     "task": {
       "type": "integer"
     }
@@ -1261,6 +1464,9 @@ Current browser record schema ID: `1863730039`. Supported legacy IDs: `-78403627
       "type": "string",
       "minLength": 1,
       "maxLength": 500
+    },
+    "to": {
+      "type": "string"
     },
     "description": {
       "type": "string",
@@ -3303,6 +3509,25 @@ Current browser record schema ID: `1863730039`. Supported legacy IDs: `-78403627
     }
   },
   "additionalProperties": false
+}
+```
+
+### Browser retry_directory
+
+```json schema
+{
+  "type": "object",
+  "required": [
+    "agent"
+  ],
+  "properties": {
+    "agent": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    }
+  }
 }
 ```
 

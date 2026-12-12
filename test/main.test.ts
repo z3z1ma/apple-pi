@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { realpathSync, existsSync, chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { request } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
-import { readPort, readPublicOrigin } from "../src/startup-config.ts";
+import { readPort, readPublicOrigin, readStateDir } from "../src/startup-config.ts";
 import { rows, scriptedProvider, serve, startHost, tempDir, until } from "./harness.ts";
 
 const MAIN = join(import.meta.dirname, "..", "src", "main.ts");
@@ -17,19 +17,32 @@ function environment(stateDir: string) {
   const bin = tempDir("apple-pi-bin-");
   writeFileSync(join(bin, "open"), `#!/bin/sh\necho "$@" >> ${join(bin, "opened")}\n`);
   chmodSync(join(bin, "open"), 0o755);
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/_API_KEY$|^APPLE_PI_/.test(name)));
+  writeFileSync(join(bin, "xdg-open"), readFileSync(join(bin, "open")), { mode: 0o755 });
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !/_API_KEY$|^APPLE_PI_|^PI_CODING_AGENT_DIR$/.test(name)),
+  );
   return {
     env: { ...env, PATH: `${bin}:${process.env.PATH}`, HOME: stateDir, APPLE_PI_STATE_DIR: stateDir, PORT: "0" },
     opened: join(bin, "opened"),
   };
 }
 
-test("src/main.ts without a key names the variable and exits; with one it serves the page and the state, opens sign-in links, refuses a second host and stops cleanly on SIGINT", async () => {
+async function exchange(link: string) {
+  const { origin, hash } = new URL(link);
+  const response = await fetch(`${origin}/api/session`, {
+    method: "POST",
+    body: JSON.stringify({ code: hash.slice(6) }),
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()) as { token: string; cwd: string; person: { id: string } };
+}
+
+test("src/main.ts without a key names the variable and exits; with one it serves the page and the state, opens sign-in links, attaches a second view and stops cleanly on SIGINT", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const cwd = tempDir("apple-pi-work-");
   const { env, opened } = environment(stateDir);
 
-  const keyless = spawnSync(process.execPath, [MAIN], { cwd, env, encoding: "utf8", timeout: 30000 });
+  const keyless = spawnSync(process.execPath, [MAIN], { cwd, env, encoding: "utf8", timeout: 60000 });
   assert.equal(keyless.status, 1);
   assert.match(
     keyless.stderr,
@@ -63,9 +76,18 @@ test("src/main.ts without a key names the variable and exits; with one it serves
       "both links opened",
     );
 
-    const second = spawnSync(process.execPath, [MAIN], { cwd, env: keyed, encoding: "utf8", timeout: 30000 });
-    assert.equal(second.status, 1);
-    assert.match(second.stderr, new RegExp(`State directory ${stateDir} is owned by running host pid ${child.pid}\\.`));
+    const other = tempDir("apple-pi-work-");
+    const second = spawnSync(process.execPath, [MAIN], { cwd: other, env, encoding: "utf8", timeout: 60000 });
+    assert.equal(second.status, 0, second.stderr);
+    assert.match(second.stdout, new RegExp(`Attached to Apple Pi host pid ${child.pid}`));
+    const link = /Sign in: (\S+)/.exec(second.stdout)![1]!;
+    assert.equal(new URL(link).origin, new URL(first).origin);
+    const attached = await exchange(link);
+    assert.equal(realpathSync(attached.cwd), realpathSync(other));
+    assert.notEqual(attached.token, token);
+    assert.equal(existsSync(join(other, ".apple-pi")), false);
+    const stillFirst = await fetch(`${url}api/session`, { headers: { authorization: `Bearer ${token}` } });
+    assert.equal(((await stillFirst.json()) as { cwd: string }).cwd, realpathSync(cwd));
 
     child.kill("SIGINT");
     assert.equal(await exited, 0);
@@ -90,7 +112,7 @@ test("an explicitly configured HTTPS proxy origin preserves local origin checks 
   child.stdout.on("data", (chunk) => (out += chunk));
   child.stderr.on("data", (chunk) => (out += chunk));
   try {
-    const url = (await until(() => /UI: (\S+)/.exec(out)?.[1], "host URL"))!;
+    const url = (await until(() => /UI: (\S+)/.exec(out)?.[1], "host URL", 60000))!;
     const link = (await until(() => /Remote sign in: (\S+)/.exec(out)?.[1], "remote launch link"))!;
     assert.equal(new URL(link).origin, remote);
     const headers = { host: new URL(remote).host, origin: remote };
@@ -127,6 +149,8 @@ test("an explicitly configured HTTPS proxy origin preserves local origin checks 
 });
 
 test("startup configuration validates port and canonical HTTPS origin", () => {
+  assert.throws(() => readStateDir(""), /APPLE_PI_STATE_DIR must be a nonempty path/);
+  assert.throws(() => readStateDir(undefined, "relative"), /absolute home directory/);
   for (const port of ["", "-1", "65536", "1.5", "abc", " 80", "0x50", "1e3"])
     assert.throws(() => readPort(port), /PORT must be an integer/);
   assert.equal(readPort("0"), 0);
@@ -155,7 +179,7 @@ test("invalid startup configuration is refused before attempting a restore or in
       cwd,
       env: { ...env, ...override },
       encoding: "utf8",
-      timeout: 30000,
+      timeout: 60000,
     });
     assert.equal(child.status, 1);
     assert.match(child.stderr, message);
@@ -189,7 +213,7 @@ test("an occupied loopback port refuses startup, cleans up and preserves the cra
       cwd,
       env: { ...env, PORT: String((blocker.address() as AddressInfo).port), FIREWORKS_API_KEY: "not-a-real-key" },
       encoding: "utf8",
-      timeout: 30000,
+      timeout: 60000,
     });
     assert.equal(child.status, 1, child.stderr);
     assert.match(child.stderr, /EADDRINUSE/);
@@ -209,5 +233,131 @@ test("an occupied loopback port refuses startup, cleans up and preserves the cra
     }
   } finally {
     await new Promise<void>((resolve) => blocker.close(() => resolve()));
+  }
+});
+
+function launch(cwd: string, env: NodeJS.ProcessEnv) {
+  const child = spawn(process.execPath, [MAIN], { cwd, env });
+  let out = "";
+  child.stdout.on("data", (chunk) => (out += chunk));
+  child.stderr.on("data", (chunk) => (out += chunk));
+  const exited = new Promise<number | null>((resolve) => child.on("exit", resolve));
+  return {
+    child,
+    exited,
+    output: () => out,
+    ready: () =>
+      until(
+        () => {
+          const link = /(?:Sign in: |APPLE_PI_DESKTOP_URL=)(\S+)/.exec(out)?.[1];
+          if (!link && child.exitCode !== null) throw new Error(`CLI exited ${child.exitCode}: ${out}`);
+          return link;
+        },
+        "CLI launch",
+        60000,
+      ),
+  };
+}
+
+test("simultaneous launches share one default home, not the project; desktop companions never own shutdown", async () => {
+  const home = tempDir("apple-pi-home-");
+  const a = tempDir("apple-pi-a-"),
+    b = tempDir("apple-pi-b-");
+  const env: NodeJS.ProcessEnv = { ...environment(home).env, FIREWORKS_API_KEY: "fake-key", APPLE_PI_DESKTOP: "1" };
+  delete env.APPLE_PI_STATE_DIR;
+  const first = launch(a, env),
+    second = launch(b, env);
+  const clients = [first, second];
+  try {
+    const [one, two] = await Promise.all([first.ready(), second.ready()]);
+    assert.equal(new URL(one).origin, new URL(two).origin);
+    assert.equal(realpathSync((await exchange(one)).cwd), realpathSync(a));
+    assert.equal(realpathSync((await exchange(two)).cwd), realpathSync(b));
+    for (const dir of [a, b]) assert.equal(existsSync(join(dir, ".apple-pi")), false);
+    const state = join(home, ".apple-pi");
+    assert.ok(existsSync(join(state, "workspace.db")));
+    const owner = clients.find(
+      (client) => client.output().includes("Apple Pi host ") && !client.output().includes("Attached"),
+    )!;
+    const companion = clients.find((client) => client !== owner)!;
+    assert.match(companion.output(), new RegExp(`Attached to Apple Pi host pid ${owner.child.pid}`));
+    companion.child.stdin.end();
+    assert.equal(await companion.exited, 0);
+    assert.equal((await fetch(new URL(one).origin)).status, 200);
+    const third = launch(b, env);
+    clients.push(third);
+    await third.ready();
+    owner.child.stdin.end();
+    assert.equal(await owner.exited, 0);
+    assert.equal(await third.exited, 0, "an attached shell exits when its owner does");
+    assert.match(owner.output(), /Host stopped\./);
+  } finally {
+    for (const { child } of clients) if (child.exitCode === null) child.kill("SIGKILL");
+  }
+});
+
+test("an unreachable owner is not replaced; a crash releases the profile but not its installation identity", async () => {
+  const cwd = tempDir("apple-pi-work-"),
+    state = tempDir("apple-pi-state-");
+  const env = { ...environment(state).env, APPLE_PI_DESKTOP: "1", FIREWORKS_API_KEY: "fake-key" };
+  const first = launch(cwd, env);
+  const clients = [first];
+  try {
+    const url = await first.ready();
+    const identity = () => readFileSync(join(state, "installation.json"), "utf8");
+    const initial = identity();
+    first.child.kill("SIGSTOP");
+    const refused = spawnSync(process.execPath, [MAIN], { env, cwd, encoding: "utf8", timeout: 60000 });
+    assert.equal(refused.status, 1, refused.stderr);
+    assert.match(refused.stderr, /unavailable.*No takeover/);
+    assert.doesNotMatch(refused.stdout, /DESKTOP_URL=/);
+    first.child.kill("SIGCONT");
+    await exchange(url);
+    first.child.kill("SIGKILL");
+    await first.exited;
+    const next = launch(cwd, env);
+    clients.push(next);
+    await exchange(await next.ready());
+    assert.equal(identity(), initial);
+    next.child.stdin.end();
+    assert.equal(await next.exited, 0);
+    const record = JSON.parse(initial);
+    writeFileSync(join(state, "installation.json"), JSON.stringify({ ...record, machine: "another" }));
+    const foreign = spawnSync(process.execPath, [MAIN], { env, cwd, encoding: "utf8", timeout: 60000 });
+    assert.equal(foreign.status, 1);
+    assert.match(foreign.stderr, /different machine/);
+  } finally {
+    for (const { child } of clients) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  }
+});
+
+test("a named CLI launch prints distinct links without opening a browser, including on re-entry", async () => {
+  const home = tempDir("apple-pi-home-");
+  const state = join(home, "profile");
+  const users = join(home, "users.json");
+  const { env, opened } = environment(home);
+  const cwd = tempDir("apple-pi-work-");
+  writeFileSync(
+    users,
+    JSON.stringify({
+      users: [
+        { id: "alex", name: "Alex", role: "owner" },
+        { id: "sam", name: "Sam" },
+      ],
+    }),
+  );
+  const config = { ...env, APPLE_PI_STATE_DIR: state, APPLE_PI_USERS_FILE: users };
+  const owner = launch(cwd, { ...config, FIREWORKS_API_KEY: "fake-key" });
+  try {
+    const link = await until(() => /Sign in \(alex\): (\S+)/.exec(owner.output())?.[1], "named CLI link", 60000);
+    assert.equal((await exchange(link!)).person.id, "alex");
+    const second = spawnSync(process.execPath, [MAIN], { env: config, cwd, encoding: "utf8", timeout: 60000 });
+    assert.equal(second.status, 0, second.stderr);
+    assert.equal((await exchange(/Sign in \(sam\): (\S+)/.exec(second.stdout)![1]!)).person.id, "sam");
+    assert.equal(existsSync(opened), false);
+    owner.child.kill("SIGINT");
+    assert.equal(await owner.exited, 0);
+  } finally {
+    if (owner.child.exitCode === null) owner.child.kill("SIGKILL");
   }
 });

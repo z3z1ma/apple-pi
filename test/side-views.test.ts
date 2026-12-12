@@ -233,7 +233,7 @@ test("Git changes opens a dedicated main workspace from the rail, palette, or fo
   const side = page.locator(".panel");
   await git.click();
   await main.waitFor();
-  await page.waitForURL((url) => url.pathname === "/changes" && !url.search);
+  await page.waitForURL((url) => url.pathname === "/changes" && url.searchParams.get("root") === work);
   assert.equal(await git.getAttribute("aria-current"), "true");
   assert.equal(await side.count(), 0);
   await page.reload();
@@ -308,7 +308,9 @@ test("navigation inside the split updates only its tab, including Back and reloa
   await rail.getByRole("button", { name: "Open Codebase in split" }).click();
   await right.locator('[data-item-path="notes.txt"]').click();
   await right.getByRole("textbox", { name: "notes.txt" }).waitFor();
-  await page.waitForURL((u) => u.searchParams.get("panel") === "route:/files?file=notes.txt");
+  await page.waitForURL(
+    (u) => u.searchParams.get("panel") === `route:/files?${new URLSearchParams({ root: work, file: "notes.txt" })}`,
+  );
   assert.equal(streams, 1, "the two panes share the host stream");
   await page.reload();
   await right.getByRole("textbox", { name: "notes.txt" }).waitFor();

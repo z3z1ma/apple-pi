@@ -44,19 +44,21 @@ interface ConsultationRow {
   record: string;
   linked_answer: string | null;
   linked_feedback: string | null;
+  linked_actor: string | null;
 }
 
 function record(row: ConsultationRow): Consultation {
   const c = { ...JSON.parse(row.record), id: row.id } as Consultation;
   // Linked answers remain authoritative, including legacy records and the short interval before the watcher runs.
   if (row.linked_answer != null) c.decision = JSON.parse(row.linked_answer);
+  if (row.linked_actor != null) c.resolvedBy = JSON.parse(row.linked_actor);
   if (row.linked_feedback != null) c.feedback = JSON.parse(row.linked_feedback);
   return c;
 }
 
 export function consultationStore(db: DatabaseSync) {
   const linked = ` FROM consultations c LEFT JOIN elicitations e ON e.id=json_extract(c.record,'$.elicitationId')`;
-  const projection = `SELECT c.id,c.record,e.answer AS linked_answer,e.feedback AS linked_feedback${linked}`;
+  const projection = `SELECT c.id,c.record,e.answer AS linked_answer,e.resolved_by AS linked_actor,e.feedback AS linked_feedback${linked}`;
   const get = (id: number) => {
     const row = db.prepare(`${projection} WHERE c.id=?`).get(id) as unknown as ConsultationRow | undefined;
     if (!row) throw new Error(`No consultation ${id}.`);

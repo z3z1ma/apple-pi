@@ -1,3 +1,4 @@
+import { requirePerson } from "./person-mail.ts";
 import type { Audience, Store, Trajectory } from "./store.ts";
 import { bareName, isHumanName } from "./core/trajectory-name.ts";
 
@@ -77,35 +78,45 @@ function resolveAddress(store: Store, actor: Trajectory | null, address: Address
   return { reply, record };
 }
 
-function resolveResponder(store: Store, request: string | undefined) {
-  if (request === undefined) return { responderId: null, asksHuman: false };
-  if (isHumanName(bareName(request))) return { responderId: null, asksHuman: true };
-  return { responderId: store.requireTrajectory(request).id, asksHuman: false };
+function humanAddress(store: Store, name: string) {
+  const address = bareName(name);
+  if (isHumanName(address)) return "human";
+  if (!address.startsWith("person:")) return undefined;
+  requirePerson(store.people, address);
+  return address;
+}
+
+function responderAddress(store: Store, request?: string) {
+  const responder = request === undefined ? undefined : humanAddress(store, request);
+  const responderId = request === undefined || responder ? null : store.requireTrajectory(request).id;
+  const responderPersonId = responder?.startsWith("person:") ? responder.slice(7) : null;
+  return { responder, responderId, responderPersonId };
 }
 
 function directWake(actor: Trajectory | null, address: Address) {
   return explicitWake(address) ?? (!actor || address.request !== undefined || address.answers !== undefined);
 }
 
-function addressesHuman(to: string[], asksHuman: boolean, reply: ReturnType<typeof replyTo>) {
-  return asksHuman || to.some((name) => isHumanName(bareName(name))) || (reply !== undefined && !reply.sender_id);
-}
-
 function directAudience(store: Store, actor: Trajectory | null, address: Address, reply: ReturnType<typeof replyTo>) {
   const { request, to } = address;
   const wake = directWake(actor, address);
-  const { responderId, asksHuman } = resolveResponder(store, request);
+  const humans = new Set<string>();
   const audience: Audience[] = [];
+  const { responder, responderId, responderPersonId } = responderAddress(store, request);
+  if (responder) humans.add(responder);
   if (responderId) audience.push({ trajectory_id: responderId, reason: "responder", wake });
   if (reply?.sender_id) audience.push({ trajectory_id: reply.sender_id, reason: "to", wake });
+  else if (reply) humans.add(reply.person_id ? `person:${reply.person_id}` : "human");
   for (const name of to) {
-    if (!isHumanName(bareName(name)))
-      audience.push({ trajectory_id: store.requireTrajectory(name).id, reason: "to", wake });
+    const human = humanAddress(store, name);
+    if (human) humans.add(human);
+    else audience.push({ trajectory_id: store.requireTrajectory(name).id, reason: "to", wake });
   }
   return {
     audience,
     responderId,
-    human: addressesHuman(to, asksHuman, reply),
+    responderPersonId,
+    humanRecipients: [...humans],
   };
 }
 
@@ -114,7 +125,7 @@ function directAudience(store: Store, actor: Trajectory | null, address: Address
 export function routeMessage(store: Store, actor: Trajectory | null, address: Address) {
   explicitWake(address);
   const { reply, record } = resolveAddress(store, actor, address);
-  const { audience, responderId, human } = directAudience(store, actor, address, reply);
+  const { audience, responderId, ...humans } = directAudience(store, actor, address, reply);
   const all = audience.concat(
     broadcastAudience(store, record?.id, actor, address),
     closerAudience(store, actor, record, address.request),
@@ -127,7 +138,7 @@ export function routeMessage(store: Store, actor: Trajectory | null, address: Ad
     recipients: [...recipients.values()],
     taskId: record?.id ?? null,
     responderId,
-    human,
-    notifyHuman: human && (explicitWake(address) ?? true),
+    ...humans,
+    notifyHuman: humans.humanRecipients.length > 0 && (explicitWake(address) ?? true),
   };
 }

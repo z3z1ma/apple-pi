@@ -4,9 +4,11 @@ import {
   validateDecisionFeedback,
   validateElicitationSpec,
   type Elicitation,
+  type DecisionPerson,
   type DecisionFeedback,
   type ElicitationSpec,
 } from "./core/elicitation.ts";
+import { attribution } from "./decision-people.ts";
 
 export const elicitationSchema = `
 CREATE TABLE IF NOT EXISTS elicitations (
@@ -24,17 +26,21 @@ CREATE TABLE IF NOT EXISTS elicitations (
 CREATE INDEX IF NOT EXISTS pending_elicitations ON elicitations(status,id);
 `;
 
+const personJson = (person?: DecisionPerson) => (person ? JSON.stringify(person) : null);
+
 export function elicitationStore(
   db: DatabaseSync,
   transaction: <T>(work: () => T) => T,
   deliver: (id: string, text: string) => void,
 ) {
-  const projection = `SELECT e.id,e.requester_id,t.name AS requester,e.task_id AS task,e.spec,e.status,e.answer,e.created_at AS createdAt,e.resolved_at AS resolvedAt,e.feedback,e.dismissed,(SELECT c.id FROM consultations c WHERE json_extract(c.record,'$.elicitationId')=e.id LIMIT 1) AS consultationId FROM elicitations e LEFT JOIN trajectories t ON t.id=e.requester_id`;
+  const projection = `SELECT e.id,e.target_person,e.resolved_by,e.requester_id,t.name AS requester,e.task_id AS task,e.spec,e.status,e.answer,e.created_at AS createdAt,e.resolved_at AS resolvedAt,e.feedback,e.dismissed,(SELECT c.id FROM consultations c WHERE json_extract(c.record,'$.elicitationId')=e.id LIMIT 1) AS consultationId FROM elicitations e LEFT JOIN trajectories t ON t.id=e.requester_id`;
   const decode = (r: Record<string, unknown>): Elicitation => {
-    const { requester_id, feedback, dismissed, consultationId, ...row } = r;
+    const { requester_id, target_person, resolved_by, feedback, dismissed, consultationId, ...row } = r;
     return {
       ...row,
       requesterId: requester_id,
+      ...(target_person ? { targetPerson: JSON.parse(String(target_person)) } : {}),
+      ...(resolved_by ? { resolvedBy: JSON.parse(String(resolved_by)) } : {}),
       ...(dismissed ? { dismissed: true } : {}),
       ...(feedback === null ? {} : { feedback: JSON.parse(String(feedback)) }),
       ...(consultationId === null ? {} : { consultationId: Number(consultationId) }),
@@ -50,7 +56,13 @@ export function elicitationStore(
   function get(id: number) {
     return decode(row(id));
   }
-  function settle(id: number, status: "answered" | "cancelled", answer?: unknown, feedback?: DecisionFeedback) {
+  function settle(
+    id: number,
+    status: "answered" | "cancelled",
+    answer?: unknown,
+    feedback?: DecisionFeedback,
+    actor?: DecisionPerson,
+  ) {
     return transaction(() => {
       const previous = row(id);
       if (previous.status !== "pending") throw new Error(`Elicitation ${id} is already ${previous.status}.`);
@@ -67,18 +79,19 @@ export function elicitationStore(
         validateElicitationAnswer(spec, answer);
         if (feedback !== undefined) validateDecisionFeedback(spec, feedback);
       }
-      db.prepare("UPDATE elicitations SET status=?,answer=?,resolved_at=?,feedback=? WHERE id=?").run(
+      db.prepare("UPDATE elicitations SET status=?,answer=?,resolved_at=?,feedback=?,resolved_by=? WHERE id=?").run(
         status,
         status === "answered" ? JSON.stringify(answer) : null,
         new Date().toISOString(),
         feedback === undefined ? null : JSON.stringify(feedback),
+        personJson(actor),
         id,
       );
       const result = get(id);
       if (previous.requester_id !== null)
         deliver(
           String(previous.requester_id),
-          `Elicitation ${id} ${status}${status === "answered" ? `: ${JSON.stringify(result.answer)}${feedback ? `; feedback: ${JSON.stringify(feedback)}` : ""}` : "."}`,
+          `Elicitation ${id} ${status}${attribution(actor)}${status === "answered" ? `: ${JSON.stringify(result.answer)}${feedback ? `; feedback: ${JSON.stringify(feedback)}` : ""}` : "."}`,
         );
       return result;
     });
@@ -89,6 +102,7 @@ export function elicitationStore(
       task: number | null,
       spec: ElicitationSpec,
       position?: { seq: number; callId: number | null },
+      target?: DecisionPerson,
     ) {
       validateElicitationSpec(spec);
       return transaction(() => {
@@ -103,13 +117,16 @@ export function elicitationStore(
           throw new Error("Elicitation task is missing or closed.");
         const id = Number(
           db
-            .prepare("INSERT INTO elicitations(requester_id,task_id,spec,created_at,source_seq) VALUES(?,?,?,?,?)")
+            .prepare(
+              "INSERT INTO elicitations(requester_id,task_id,spec,created_at,source_seq,target_person) VALUES(?,?,?,?,?,?)",
+            )
             .run(
               requesterId,
               task,
               JSON.stringify(spec),
               new Date().toISOString(),
               position && (position.seq >= 0 || position.callId !== null) ? position.seq : null,
+              personJson(target),
             ).lastInsertRowid,
         );
         return get(id);
@@ -119,12 +136,15 @@ export function elicitationStore(
     owner: (id: number) => row(id).requester_id as string | null,
     list: () => db.prepare(`${projection} ORDER BY e.id`).all().map(decode),
     pending: () => db.prepare(`${projection} WHERE e.status='pending' ORDER BY e.id`).all().map(decode),
-    answer: (id: number, answer: unknown, feedback?: DecisionFeedback) => settle(id, "answered", answer, feedback),
-    cancel: (id: number) => settle(id, "cancelled"),
-    dismiss(id: number) {
+    answer: (id: number, answer: unknown, feedback?: DecisionFeedback, actor?: DecisionPerson) =>
+      settle(id, "answered", answer, feedback, actor),
+    cancel: (id: number, actor?: DecisionPerson) => settle(id, "cancelled", undefined, undefined, actor),
+    dismiss(id: number, actor?: DecisionPerson) {
       const result = db
-        .prepare("UPDATE elicitations SET status='cancelled',dismissed=1,resolved_at=? WHERE id=? AND status='pending'")
-        .run(new Date().toISOString(), id);
+        .prepare(
+          "UPDATE elicitations SET status='cancelled',dismissed=1,resolved_at=?,resolved_by=? WHERE id=? AND status='pending'",
+        )
+        .run(new Date().toISOString(), personJson(actor), id);
       if (!result.changes) throw new Error(`Elicitation ${id} is not pending.`);
     },
     cancelTask: (task: number) =>

@@ -1,3 +1,4 @@
+import { personalKey } from "./identity.ts";
 import { useEffect, useState, type DragEvent as ReactDragEvent } from "react";
 import { operation, showRefusal, type HostState, type TrajectoryInfo } from "./api.ts";
 import { indexOf, originOf, primaryAgents } from "./facts.ts";
@@ -20,7 +21,7 @@ export async function setLifted(t: TrajectoryInfo, lifted: boolean) {
 
 // One stable ordering of ids, projected onto each sibling group. New agents follow the ordered ones.
 export function useRailOrder() {
-  const [ids, setIds] = useState(() => decodePreference(localStorage.getItem(ORDER), stringList, []));
+  const [ids, setIds] = useState(() => decodePreference(localStorage.getItem(personalKey(ORDER)), stringList, []));
   const rank = new Map(ids.map((id, i) => [id, i]));
   const position = (t: TrajectoryInfo) => rank.get(t.id) ?? ids.length;
   const compare = (a: TrajectoryInfo, b: TrajectoryInfo) => position(a) - position(b);
@@ -60,7 +61,7 @@ function railTarget(
   const row = (event.target as HTMLElement).closest<HTMLElement>(".agents [data-walk]");
   if (!row || row === drag) return;
   const target = indexOf(state).byId.get(row.dataset.id!);
-  if (!target) return;
+  if (!target || target.cwd !== source.cwd) return;
   const lift = originOf(source) !== null && originOf(target) === null;
   if (!lift && !sameGroup(source, target, drag, row)) return;
   const after = insertion(event, row);

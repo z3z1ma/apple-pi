@@ -78,6 +78,10 @@ Agents can also construct higher-level mechanisms with ordinary programs that in
 
 This is also an important property for the human: work can be understood through what happened rather than through an assumption about how it was supposed to happen. See [process substrate](docs/process-substrate.md) for concrete compositions and the [operation schemas](docs/reference-schemas.md) for the vocabulary itself.
 
+## Working together
+
+Run `apple-pi` in another folder to open a second view of the same host. Choose a base directory when you start an agent. You can also [sign in as named people and follow a teammate](docs/team-access.md), or [connect your own machines](docs/team.md) to exchange work, share task results and start a fresh agent on a dev box. Agents stay on the machine where they started. No account service or hub is required for solo use.
+
 ## A workspace that the work can shape
 
 A fixed dashboard makes a similar assumption to a fixed orchestration graph: that we know in advance what form useful work will take. A question about a parser might benefit from a visual comparison of two byte streams; a question about a design could be better answered with renderings at several viewport sizes. Neither is necessarily best served by more prose in a chat window.
@@ -120,7 +124,7 @@ bun install -g --trust github:z3z1ma/apple-pi
 npm install -g --allow-scripts=apple-pi,esbuild,node-pty,protobufjs https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
 ```
 
-Launch in a fresh workspace:
+Launch in a fresh working directory. This uses your existing host if one is running; choose a separate `APPLE_PI_STATE_DIR` and `PORT=0` for an isolated profile:
 
 ```sh runnable
 work=$(mktemp -d)
@@ -151,7 +155,7 @@ Open the printed sign-in link. The demo uses scripted model responses and tempor
 
 Apple Pi is built for trusted local work, not isolation from potentially hostile agents. Stop interrupts model work and reaches supervised and host-marked processes, but cannot undo effects or guarantee termination of work delegated to external services or processes outside its control. Displaying an agent-made file view can run owner-authorized host commands; open only views from trusted authors.
 
-The browser host keeps its durable record in SQLite (`.apple-pi/workspace.db` by default), with workspace files for context, transcripts and artifacts. Its observations and measurements are separate from the words of agents and humans. The record survives a restart, but live commands are not resurrected. A portable checkpoint captures the database and task directories, not your entire machine or credentials.
+The browser host keeps its durable record in SQLite (`~/.apple-pi/workspace.db` by default, independent of launch directory), with workspace files for context, transcripts and artifacts. Its observations and measurements are separate from the words of agents and humans. The record survives a restart, but live commands are not resurrected. A portable checkpoint captures the database and task directories, not your entire machine or credentials.
 
 See the [complete trust and limits](docs/workspace-guide.md#trust-and-limits) and [CLI reference](docs/cli-reference.md) for the details of local operation, state, authentication, restoration and process supervision.
 

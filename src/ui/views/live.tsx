@@ -1,3 +1,4 @@
+import { forMe, namedViewer, humanAuthor, personAddress, recipientLabel } from "../identity.ts";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useBoundProp } from "@json-render/react";
 import type { live as schemas } from "../../instruments/components/live.ts";
@@ -451,7 +452,8 @@ function Screen({ id }: { id: string }) {
   );
 }
 
-const OPEN_REQUESTS = `SELECT m.id, s.name, r.name, m.body, m.created_at FROM open_requests m
+const OPEN_REQUESTS = `SELECT m.id, s.name, r.name, m.body, m.created_at, p.person_id, p.person_name, p.responder_person_id FROM open_requests m
+  LEFT JOIN message_people p ON p.message_id=m.id
   LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
   ORDER BY m.id`;
 
@@ -661,7 +663,7 @@ function TaskCard({ state, task }: { state: HostState; task: TaskInfo }) {
   const now = useNow();
   const views = useLive(() => live.read.instruments(task.id).catch(() => []), `views ${task.id}`);
   const choices = useLive(() => live.read.openChoices().catch(() => []), "choices");
-  const asks = state.requests.filter((r) => r.task_id === task.id);
+  const asks = state.requests.filter((r) => forMe(r.responder_person_id) && r.task_id === task.id);
   const choose = choices?.filter((c) => c.task === task.id) ?? [];
   return (
     <article className="live-task" data-status={task.status}>
@@ -997,7 +999,12 @@ export const live: Renderers<typeof schemas> = {
     if ("error" in found) return <p className="view-error">Requests: {found.error}</p>;
     const named = among(state, dir, props.names);
     const asked = found.rows
-      .map(([id, from, to, body, at]) => ({
+      .map(([id, from, to, body, at, author, name, responder]) => ({
+        asker: namedViewer()
+          ? humanAuthor({ person_id: author as string | null, person_name: name as string | null })
+          : "you",
+        recipient: responder ? recipientLabel(personAddress(String(responder))) : namedViewer() ? "Anyone" : "you",
+        mine: to === null && forMe(responder as string | null),
         id: Number(id),
         from: from as string | null,
         to: to as string | null,
@@ -1023,19 +1030,19 @@ export const live: Renderers<typeof schemas> = {
         {decisions.map((need) => (
           <StructuredRequestRow key={need.key} state={state} need={need} />
         ))}
-        {asked.map(({ id, from, to, body, at }) => (
+        {asked.map(({ id, from, to, body, at, asker, recipient, mine }) => (
           <li key={id}>
             <button
               className="live-request"
               data-to={to ?? "human"}
               title={body}
-              onClick={() => (to === null ? openNeeds(`request:${id}`) : sent(id, from, to))}
+              onClick={() => (mine ? openNeeds(`request:${id}`) : sent(id, from, to ?? from!))}
             >
               <span className="who">
                 {from ? <Mark state={state} name={from} size="xs" /> : <HumanMark size="xs" />}
-                <b>{from ?? "you"}</b>
+                <b>{from ?? asker}</b>
                 <span>asks</span>
-                <b className={to === null ? "attn-fact" : ""}>{to ?? "you"}</b>
+                <b className={mine ? "attn-fact" : ""}>{to ?? recipient}</b>
                 <span className="when">
                   <When at={at} /> · request {id}
                 </span>

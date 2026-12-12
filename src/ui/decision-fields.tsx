@@ -485,6 +485,11 @@ function FollowupHistory({
               {turn.kind === "clarification" ? "Clarification" : "Reconsideration"} #{turn.id} · {turn.status}
             </span>
           </header>
+          {turn.askedBy && (
+            <p className="count">
+              Asked by {turn.askedBy.name} (person:{turn.askedBy.id})
+            </p>
+          )}
           <p className="df-words">{turn.question}</p>
           <div className="df-chips">
             <span className="df-muted">To</span>

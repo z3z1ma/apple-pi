@@ -1,3 +1,4 @@
+import { personalKey } from "./identity.ts";
 import { savePreference } from "./preferences.ts";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { COMPOSER_DISMISS, COMPOSER_REVEAL } from "./codebase-compose-events.ts";
@@ -14,7 +15,7 @@ const clamp = (value: number, max = 1) => Math.min(Math.max(0, value), Math.max(
 
 function readPosition(): Point {
   try {
-    const value = JSON.parse(localStorage.getItem(KEY) ?? "null") as Point | null;
+    const value = JSON.parse(localStorage.getItem(personalKey(KEY)) ?? "null") as Point | null;
     return value && Number.isFinite(value.x) && Number.isFinite(value.y)
       ? { x: clamp(value.x), y: clamp(value.y) }
       : DEFAULT;

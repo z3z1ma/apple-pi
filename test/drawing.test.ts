@@ -178,8 +178,9 @@ test("inline SVGs fit the conversation without filling a wide screen or stretchi
     await send(host, "Mira", "Draw it.");
     await settled(host);
     const page = await browser.newPage({ viewport: { width: 1920, height: 1000 } });
-    await page.goto(server.launch());
-    await page.goto(`${new URL(server.url).origin}/t/Mira`);
+    const link = new URL(server.launch());
+    link.pathname = "/t/Mira";
+    await page.goto(link.href);
     const images = page.locator('.log .drawing[data-kind="svg"] img');
     const size = (index: number) =>
       images.nth(index).evaluate(async (img: HTMLImageElement) => {

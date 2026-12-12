@@ -149,14 +149,14 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     assert.equal(out("invalid-exit"), "22\n");
     assert.equal(
       out("bad-column").trim(),
-      "no such column: outcome. Columns: tasks(id, title, dir, parent_id, status, created_by, created_at, source_entry_id, source_task_id, description_revision, description_changed_at, description_lines, meta).",
+      "no such column: outcome. Columns: tasks(id, title, dir, parent_id, status, created_by, created_at, source_entry_id, source_task_id, description_revision, description_changed_at, description_lines, meta, quiescent_since, quiescence_last_wake_at, quiescence_last_recipient, blocked_reason, blocked_refs).",
       "an unknown name gets the columns of the tables the query names",
     );
 
     // The list has every operation with its meaning and parameters.
     assert.match(
       out("help"),
-      /^send \{message: string, refs\?: string\[\], to\?: string\[\], .*\}\n {2}Record a message in recipients/m,
+      /^send \{message: string, attachments\?: string\[\], refs\?: string\[\], to\?: string\[\], .*\}\n {2}Record a message in recipients/m,
     );
     assert.match(
       out("help"),

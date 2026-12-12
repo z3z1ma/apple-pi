@@ -54,7 +54,8 @@ test("working-tree attribution reports recorded context separately from possible
   await host.call(null, "start", { name: "Robin", message: "Inspect backup" });
   await settled(host);
   const patch = await captureWorkspacePatch(cwd, host.sharedRoot, "unstaged", "src.txt");
-  const inspect = () => workspaceAttribution(host, params(patch.revision, { side: "new", from: "1", to: "1" }));
+  const inspect = () =>
+    workspaceAttribution(host, host.cwd, params(patch.revision, { side: "new", from: "1", to: "1" }));
   let result = await inspect();
   assert.equal(result.scope, "file");
   assert.deepEqual(result.gitAuthors, []);
@@ -117,7 +118,7 @@ test("working-tree attribution reports recorded context separately from possible
   assertRecommended(tied, "Kit", "evidence", true);
   assert.match(tied.recommended!.reason, /Several agents share/);
   assert.deepEqual((await inspect()).recommended, tied.recommended);
-  await assert.rejects(workspaceAttribution(host, params("sha256:abc")), /exact retained patch/);
+  await assert.rejects(workspaceAttribution(host, host.cwd, params("sha256:abc")), /exact retained patch/);
   writeFileSync(patch.path, patch.text + "tamper");
   await assert.rejects(inspect(), /does not match its bytes/);
 });
@@ -132,7 +133,11 @@ test("pinned Git blame matches retained line contents and separates Git authors 
   const target = git(cwd, "rev-parse", "HEAD");
   const patch = await captureWorkspacePatch(cwd, host.sharedRoot, "revisions", "src.txt", { base, target });
   writeFileSync(join(cwd, "src.txt"), "different\n");
-  const result = await workspaceAttribution(host, params(patch.revision, { side: "new", from: "1", to: "2" }));
+  const result = await workspaceAttribution(
+    host,
+    host.cwd,
+    params(patch.revision, { side: "new", from: "1", to: "2" }),
+  );
   assert.equal(result.scope, "lines", JSON.stringify(result));
   assert.deepEqual(
     result.gitAuthors.map(({ commit, name, lines }) => ({ commit, name, lines })),
@@ -144,7 +149,11 @@ test("pinned Git blame matches retained line contents and separates Git authors 
   assert.equal(result.status, "no-match");
   assert.deepEqual(result.candidates, []);
   assert.equal(result.recommended, null);
-  const fallback = await workspaceAttribution(host, params(patch.revision, { side: "new", from: "3", to: "3" }));
+  const fallback = await workspaceAttribution(
+    host,
+    host.cwd,
+    params(patch.revision, { side: "new", from: "3", to: "3" }),
+  );
   assert.equal(fallback.scope, "file");
   assert.deepEqual(
     fallback.gitAuthors.map((a) => a.commit),
@@ -162,7 +171,7 @@ test("attribution HTTP route is human-only and returns explicit no-match", async
   const server = await serve(host, 0, () => {});
   writeFileSync(join(cwd, "src.txt"), "different\n");
   const patch = await captureWorkspacePatch(cwd, host.sharedRoot, "unstaged", "src.txt");
-  const url = `${server.url}api/workspace/changes/attribution?${params(patch.revision)}`;
+  const url = `${server.url}api/workspace/changes/attribution?root=${encodeURIComponent(cwd)}&${params(patch.revision)}`;
   assert.equal((await fetch(url)).status, 401);
   await send(host, "Mira", "Start");
   await settled(host);
@@ -196,7 +205,7 @@ test("no-match recommendation favors related directory context over newer unrela
   await host.call(null, "start", { name: "Robin", cwd: tempDir("other-workspace-"), message: "Inspect elsewhere" });
   await settled(host);
   const patch = await captureWorkspacePatch(cwd, host.sharedRoot, "untracked", "feature/main.txt");
-  const result = await workspaceAttribution(host, params(patch.revision));
+  const result = await workspaceAttribution(host, host.cwd, params(patch.revision));
   assert.equal(result.status, "no-match");
   assert.deepEqual(result.candidates, []);
   assertRecommended(result, "Mira", "fallback");
@@ -231,7 +240,7 @@ test("generated side-thread names cannot become authorship candidates or context
   });
   writeFileSync(join(cwd, "src.txt"), "changed\n");
   const patch = await captureWorkspacePatch(cwd, host.sharedRoot, "unstaged", "src.txt");
-  const inspect = () => workspaceAttribution(host, params(patch.revision));
+  const inspect = () => workspaceAttribution(host, host.cwd, params(patch.revision));
   assertRecommended(await inspect(), "Mira", "fallback");
   await host.call(null, "link", {
     from: `trajectory:${id}`,

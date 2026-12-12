@@ -1,3 +1,4 @@
+import { personalKey } from "./identity.ts";
 // Browser presentation preferences only. Bad or stale JSON falls back without
 // repairing storage on read; a later explicit preference write may replace it.
 // Never use this decoder for credentials, unsent drafts or host records.
@@ -27,19 +28,19 @@ let pending: DesktopPreferences | undefined;
 let writing = Promise.resolve();
 
 function store(key: string, value: unknown) {
-  if (key !== "apple-pi-theme") window.localStorage.setItem(key, JSON.stringify(value));
-  else if (value === "system") window.localStorage.removeItem(key);
-  else window.localStorage.setItem(key, String(value));
+  if (key !== "apple-pi-theme") window.localStorage.setItem(personalKey(key), JSON.stringify(value));
+  else if (value === "system") window.localStorage.removeItem(personalKey(key));
+  else window.localStorage.setItem(personalKey(key), String(value));
 }
 
 // The desktop webview's origin and private storage last only for this launch.
 // Reloads keep the hydrated storage and resume mirroring explicit control changes.
 export function connectPreferences(initial: DesktopPreferences | undefined, send: typeof mirror) {
   if (initial) {
-    sessionStorage.setItem(DESKTOP, "1");
+    sessionStorage.setItem(personalKey(DESKTOP), "1");
     for (const [key, value] of Object.entries(desktopPreferences.parse(initial))) store(key, value);
   }
-  if (sessionStorage.getItem(DESKTOP)) mirror = send;
+  if (sessionStorage.getItem(personalKey(DESKTOP))) mirror = send;
 }
 
 export function savePreference<K extends keyof DesktopPreferences>(key: K, value: DesktopPreferences[K]) {

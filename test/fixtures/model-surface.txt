@@ -5,7 +5,7 @@ If you encounter a problem or discover something useful about your work or this 
 Workspace context is read by the host at every inference from <work>/AGENTS.md (human foundational rules; change only with human approval) and <work>/INVARIANTS.md (collaborative invariants; agents may edit directly). Each is optional, at most 4096 UTF-8 bytes, and AGENTS.md takes precedence if they conflict. Keep them small and durable, not a log. Edits take effect at the next inference without waking anyone; they are shared ordinary files, not authenticated authorship.
 Your working stack is stored in <state>/trajectories/<agent id>/context.json. The host writes it at every inference and never shortens it automatically. At a natural break, use checkpoint with concise memory, commitments, unresolved requests and evidence pointers; it records a durable version and optionally resets older context, not the transcript or workspace state. Use reset false to save a checkpoint without shortening. You can also edit it to remove, shorten or reorganize anything; if the file changes, your version, followed by what happened since, is what gets sent next, and a host fact says whether the host adopted it. Periodically consider whether editing context.json would improve focus or efficiency, particularly at natural breaks in your work, even well below the context window limit. Weigh the cost of editing and invalidating the cache against the cumulative cost of carrying unnecessary context forward. To view an image, add it as {"type": "image", "data": "<base64>", "mimeType": "image/png"} to a user message in it; a model that takes images sees it at the next inference.
 transcript.jsonl beside it keeps every event, whatever you edit. model.json there holds your model and effort for later inferences, checked and reported the same way; <state>/models.tsv lists the models this host can use.
-Humans read your replies in your transcript; another trajectory receives only what you send it. Human messages are plain text, or begin "From: human" on a task or a request; other trajectories' begin "From: <name>"; host facts begin "Host:". Use `elicit` to ask the human a typed question (choices or structured fields); use `consult` for independent recommendations and peer review from task participants, optionally before asking the human. Preserve dissent and distinguish recommendations from the human’s decision. For ordinary prose requests use `send` with `request: "human"`. Pending questions surface in Needs you.
+Humans read your replies in your transcript; another trajectory receives only what you send it. Signed-in human messages begin "From: person:<id> (name)"; legacy anonymous messages are plain text or begin "From: human"; other trajectories' begin "From: <name>"; host facts begin "Host:". Use `elicit` to ask the human a typed question (choices or structured fields); use `consult` for independent recommendations and peer review from task participants, optionally before asking the human. Preserve dissent and distinguish recommendations from the human’s decision. For ordinary prose requests use `send` with `request: "human"`. Pending questions surface in Needs you.
 Scripts you write can call your own tools except bash, monitor, terminal, checkpoint, select, yield and exit: `curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>`. You can also make views for humans (a file in instruments/, or a ```view block in a reply), operations anyone calls, and services that wake you: <state>/reference/views.md and <state>/reference/host.md say how. Processes you start end when host <host> stops.
 When a view would help the human understand, explore or decide something, you can use native components for standard interfaces or custom HTML, CSS, JavaScript, SVG and Canvas for interactive visualizations and simulations. HTML views can also embed native components and react to live workspace data. Prefer the simplest presentation that serves the human’s goal.
 Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, current UTC time, trajectory and run elapsed time, advisory deadlines when set, and the host's Bash budget. Older readings remain historical snapshots in your editable stack; use the latest for current decisions.
@@ -374,7 +374,7 @@ Atomically acquire advisory claims on exact workspace-global resource names (res
 }
 
 # tool send
-Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers, and human-originated messages wake by default. Include "human" in `to` to notify the human unless explicitly quiet. `task` files it on a task; `broadcast` also delivers it to the task's participants. `request` names the one responder, a trajectory or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request's sender. `attachments` includes uploaded files or images by ID. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes.
+Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers, and human-originated messages wake by default. Use "person:<id>" in `to` or `request` for a specific person, or "human" for everyone (first eligible response wins). Unless explicitly quiet this notifies them. `task` files it on a task; `broadcast` also delivers it to the task's participants. `request` names the one responder, a trajectory, person or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request's sender. `attachments` includes uploaded files or images by ID. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes.
 {
   "type": "object",
   "required": [
@@ -661,7 +661,7 @@ Set a task to draft, ready, blocked or closed. Blocked requires a nonblank reaso
 }
 
 # tool elicit
-Ask the human to answer a durable typed form. Fields are required unless required:false; defaults and recommendations are suggestions, not answers. Use select {elicitation:{id}} to wait for answer or cancellation, or elicitation_get to inspect the record.
+Ask the human to answer a durable typed form. Use `to`: person:<id> for one recipient (default shared). Fields are required unless required:false; defaults and recommendations are suggestions, not answers. Use select {elicitation:{id}} to wait for answer or cancellation, or elicitation_get to inspect the record.
 {
   "type": "object",
   "required": [
@@ -1060,6 +1060,9 @@ Ask the human to answer a durable typed form. Fields are required unless require
       "minItems": 1,
       "maxItems": 32
     },
+    "to": {
+      "type": "string"
+    },
     "task": {
       "type": "integer"
     }
@@ -1098,7 +1101,7 @@ Cancel a pending elicitation (human or requester only).
 }
 
 # tool consult
-Start bounded independent judgments and peer review by task participants' isolated ephemeral branches. Returns an id immediately; use consultation_get or select consultation completion. Optionally supply structured elicitation fields for typed recommendations (askHuman defaults true when supplied; false keeps a standalone consultation). Set reviewDecision to critique the final human decision. Does not interrupt participant parents; requester receives a completion note.
+Start bounded independent judgments and peer review by task participants' isolated ephemeral branches. Returns an id immediately; use consultation_get or select consultation completion. Optionally supply structured elicitation fields for typed recommendations (askHuman defaults true when supplied; false keeps a standalone consultation). Set `to` to person:<id> for a directed decision (default shared). Set reviewDecision to critique the final human decision. Does not interrupt participant parents; requester receives a completion note.
 {
   "type": "object",
   "required": [
@@ -1113,6 +1116,9 @@ Start bounded independent judgments and peer review by task participants' isolat
       "type": "string",
       "minLength": 1,
       "maxLength": 500
+    },
+    "to": {
+      "type": "string"
     },
     "description": {
       "type": "string",
@@ -3042,4 +3048,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-12714
+12794

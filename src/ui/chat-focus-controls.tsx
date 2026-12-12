@@ -70,7 +70,11 @@ export function ChatMode({ detail, onChange }: { detail: ChatDetail; onChange: (
   );
 }
 
-const peerName = (name: unknown) => typeof name === "string" && Boolean(bareName(name)) && !isHumanName(bareName(name));
+const peerName = (name: unknown) =>
+  typeof name === "string" &&
+  Boolean(bareName(name)) &&
+  !isHumanName(bareName(name)) &&
+  !bareName(name).startsWith("person:");
 
 function sendsToPeer(item: Item, call: ReturnType<typeof callsOf>[number]) {
   if (call.name !== "send") return false;

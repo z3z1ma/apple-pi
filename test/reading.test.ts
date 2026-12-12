@@ -327,10 +327,11 @@ test("the record follows growing streamed text until the reader moves up, then r
       await page.waitForTimeout(200);
       assert.ok((await gapToEnd(page)) < 8, "stream follows the bottom as it grows");
     }
-    await log.evaluate((el) => {
-      el.scrollTop = 100;
-    });
-    await page.waitForTimeout(200);
+    // A script-only scroll during a reflow is indistinguishable from a layout clamp.
+    // Exercise actual reader input and require the record to acknowledge detachment.
+    await log.hover();
+    await page.mouse.wheel(0, -500);
+    await page.locator(".log:not(.following)").waitFor();
     const top = await log.evaluate((el) => el.scrollTop);
     await page.waitForTimeout(500);
     assert.equal(await log.evaluate((el) => el.scrollTop), top, "reading above the stream does not jump down");

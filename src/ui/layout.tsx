@@ -1,3 +1,4 @@
+import { personalKey } from "./identity.ts";
 // The workspace's proportions, which the human sets and this browser keeps: the rail's and the side panel's widths,
 // the rail folded to a compact strip, and the panel sharing the page evenly with the record.
 import { useLayoutEffect, useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
@@ -28,7 +29,7 @@ function apply() {
   root.toggleAttribute("data-panel-even", evenSplit());
 }
 export function loadLayout() {
-  layout = decodePreference(localStorage.getItem(STORE), layoutPreference, {});
+  layout = decodePreference(localStorage.getItem(personalKey(STORE)), layoutPreference, {});
   apply();
 }
 loadLayout();

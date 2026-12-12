@@ -21,8 +21,8 @@ type StateEvent = Extract<ViewerEvent, { type: "state" }>;
 type TerminalEvent = TerminalRecord["events"][number];
 type Span = { who: string | null; from: string; to: string | null };
 
-export async function openTerminal() {
-  return (await api.openTerminal(view))?.id;
+export async function openTerminal(root: string) {
+  return (await api.openTerminal(view, root))?.id;
 }
 
 // What the floor and the rail print about a terminal: host facts only, never its screen.

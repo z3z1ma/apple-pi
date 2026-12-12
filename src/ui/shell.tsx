@@ -1,7 +1,10 @@
+import { session } from "./identity.ts";
+import { Presence } from "./presence.tsx";
 // Host chrome: the top bar, confirmations, the lost-connection banner and the signed-out screen. Nothing an agent
 // wrote is drawn here, so these stay usable whatever a view shows.
 import { useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Inbox } from "./inbox.tsx";
 import * as api from "./api.ts";
 import { openNeeds } from "./attention.ts";
 import type { Checkpoint, HostState } from "./api.ts";
@@ -62,7 +65,7 @@ function BashMeter({ bash, lost }: { bash: HostState["bash"]; lost: boolean }) {
       <button
         className="cell bash-meter"
         popoverTarget="bash-budget"
-        disabled={lost}
+        disabled={hostControlDisabled(!lost)}
         aria-label={`Bash ${bash.reserved} of ${bash.total} reserved, ${bash.queued} queued`}
       >
         <span className="k">Bash</span>
@@ -234,6 +237,8 @@ function CheckpointDialog({ lost, stateDir }: { lost: boolean; stateDir: string 
   );
 }
 
+const hostControlDisabled = (live: boolean) => !live || session()?.person.role === "member";
+
 function HostPlate({
   state,
   live,
@@ -299,7 +304,7 @@ function HostPlate({
           </dd>
         </dl>
         <div className="host-tools">
-          <button className="btn mobile-meter" disabled={!live} popoverTarget="bash-budget">
+          <button className="btn mobile-meter" disabled={hostControlDisabled(live)} popoverTarget="bash-budget">
             <span>Bash</span>
             <span>
               {compact.format(state.bash.reserved)}/{compact.format(state.bash.total)} · {state.bash.queued} queued
@@ -318,7 +323,7 @@ function HostPlate({
           </button>
           <button
             className="btn"
-            disabled={!live}
+            disabled={hostControlDisabled(live)}
             onClick={(event) => {
               event.currentTarget.closest<HTMLElement>("#host-facts")?.hidePopover();
               openCheckpoint();
@@ -331,7 +336,11 @@ function HostPlate({
           </button>
         </div>
         <div className="row">
-          <button className="btn stop open-stop-host" disabled={!live} onClick={() => stopHost(state)}>
+          <button
+            className="btn stop open-stop-host"
+            disabled={hostControlDisabled(live)}
+            onClick={() => stopHost(state)}
+          >
             Stop host…
           </button>
         </div>
@@ -343,7 +352,12 @@ function HostPlate({
 function StopAll({ state, lost }: { state: HostState; lost: boolean }) {
   return (
     <span className="stop-all">
-      <button className="btn stop" disabled={lost} data-tip={stopsAll(state)} onClick={() => api.stopAll()}>
+      <button
+        className="btn stop"
+        disabled={lost}
+        data-tip={`All directories on this host · ${stopsAll(state)}`}
+        onClick={() => api.stopAll()}
+      >
         Stop all
       </button>
     </span>
@@ -380,6 +394,28 @@ export function StopReceipt({ stopped: { agents, commands, at } }: { stopped: St
   );
 }
 
+function HostActions({ state, lost }: { state: HostState; lost: boolean }) {
+  const owner = session()?.person.role !== "member";
+  return (
+    <span className="group acts">
+      {owner && <CheckpointDialog lost={lost} stateDir={state.host.state_dir} />}
+      <button className="btn theme" title="Switch theme" aria-label="Light or dark" onClick={toggleTheme}>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="5.5" />
+          <path d="M8 2.5v11a5.5 5.5 0 0 0 0-11z" fill="currentColor" />
+        </svg>
+      </button>
+      {owner && <StopAll state={state} lost={lost} />}
+      <Settings />
+    </span>
+  );
+}
+function activeHost(state: HostState | undefined) {
+  return Boolean(
+    state &&
+    (state.trajectories.some((t) => t.state === "running") || state.commands.some((c) => c.state === "running")),
+  );
+}
 export function HostBar({
   state,
   connected,
@@ -396,10 +432,7 @@ export function HostBar({
   const { place } = useRoute();
   const lost = Boolean(state) && !connected;
   const spend = state?.trajectories.reduce((sum, t) => sum + t.cost, 0) ?? 0;
-  const working = Boolean(
-    state &&
-    (state.trajectories.some((t) => t.state === "running") || state.commands.some((c) => c.state === "running")),
-  );
+  const working = activeHost(state);
   return (
     <header className="hostbar">
       <button className="cell drawer-open" popoverTarget="drawer" aria-label="Agents and tasks">
@@ -425,6 +458,7 @@ export function HostBar({
       )}
       {state && (
         <>
+          <Presence state={state} connected={connected} />
           <button
             className="cell do-anything"
             aria-haspopup="dialog"
@@ -440,6 +474,7 @@ export function HostBar({
             </span>
             <Kbd of={KEYS.anywhere.palette} />
           </button>
+          <Inbox state={state} />
           <button
             className="cell needs-tile"
             data-waiting={waiting > 0}
@@ -456,17 +491,7 @@ export function HostBar({
             <BashMeter bash={state.bash} lost={lost} />
             <UsageInspector spend={spend} lost={lost} state={state} />
           </span>
-          <span className="group acts">
-            <CheckpointDialog lost={lost} stateDir={state.host.state_dir} />
-            <button className="btn theme" title="Switch theme" aria-label="Light or dark" onClick={toggleTheme}>
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <circle cx="8" cy="8" r="5.5" />
-                <path d="M8 2.5v11a5.5 5.5 0 0 0 0-11z" fill="currentColor" />
-              </svg>
-            </button>
-            <StopAll state={state} lost={lost} />
-            <Settings />
-          </span>
+          <HostActions state={state} lost={lost} />
         </>
       )}
     </header>

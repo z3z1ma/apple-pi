@@ -8,6 +8,7 @@ import {
   type WorkspaceChangesList,
 } from "../core/workspace-changes.ts";
 import { workspaceHistory } from "./api.ts";
+import { useViewRoot } from "./view-root.ts";
 import { GitHistory, GIT_WORKING_COPY_ID } from "./git-history.tsx";
 import { buildPathTree } from "./git-path-tree.ts";
 import { RefBrowser } from "./git-refs.tsx";
@@ -34,6 +35,7 @@ type GitPane = (typeof gitPanes)[number];
 const short = (id: string) => id.slice(0, 8);
 
 function useHistory() {
+  const root = useViewRoot();
   const [scope, setScope] = useState<string>();
   const [refresh, setRefresh] = useState(0);
   const [data, setData] = useState<WorkspaceHistory>();
@@ -43,7 +45,7 @@ function useHistory() {
     let current = true;
     setBusy(true);
     setError(undefined);
-    workspaceHistory(scope).then(
+    workspaceHistory(root, scope).then(
       (value) => {
         if (current) {
           setData(value);
@@ -60,7 +62,7 @@ function useHistory() {
     return () => {
       current = false;
     };
-  }, [scope, refresh]);
+  }, [root, scope, refresh]);
   return { data, error, busy, scope, setScope, refresh: () => setRefresh((n) => n + 1) };
 }
 
@@ -551,10 +553,12 @@ function RepoBar({
 
 function RepoFooter({ history }: { history: ReturnType<typeof useHistory> }) {
   const { data, busy } = history;
+  const base = useViewRoot();
+  const root = data?.root ?? base;
   return (
     <footer className="git-repo-footer fact-line">
-      <span className="git-ellipsis" title={data?.root}>
-        {data?.root ?? "Workspace Git"}
+      <span className="git-ellipsis" title={root}>
+        {root}
       </span>
       <span>
         {busy && data ? (

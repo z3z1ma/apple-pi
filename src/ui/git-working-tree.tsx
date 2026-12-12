@@ -7,6 +7,7 @@ import {
   type WorkspaceChangesList,
 } from "../core/workspace-changes.ts";
 import { mutateWorkspaceGit, workspaceChanges } from "./api.ts";
+import { useViewRoot } from "./view-root.ts";
 import { buildPathTree } from "./git-path-tree.ts";
 import { TreeList } from "./tree-list.tsx";
 import "./git-working-tree.css";
@@ -24,7 +25,7 @@ const listing = (reading?: GroupReading) => (reading && "value" in reading ? rea
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 // Retain the old rows during a refresh to preserve scroll, but never use their stale guard for a mutation.
-function useWorkingTree(refreshKey: number, active: boolean) {
+function useWorkingTree(root: string, refreshKey: number, active: boolean) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [pending, setPending] = useState(true);
   useEffect(() => {
@@ -33,7 +34,7 @@ function useWorkingTree(refreshKey: number, active: boolean) {
     setPending(true);
     Promise.all(
       groups.map(({ source }) =>
-        workspaceChanges(source).then<GroupReading, GroupReading>(
+        workspaceChanges(root, source).then<GroupReading, GroupReading>(
           (value) => ({ value }),
           (error: unknown) => ({ error: errorMessage(error) }),
         ),
@@ -47,7 +48,7 @@ function useWorkingTree(refreshKey: number, active: boolean) {
     return () => {
       current = false;
     };
-  }, [refreshKey, active]);
+  }, [root, refreshKey, active]);
   return { readings: snapshot?.readings ?? [], reading: pending || snapshot?.key !== refreshKey };
 }
 
@@ -405,7 +406,8 @@ export function GitWorkingTree({
   onFilter,
   ...selection
 }: WorkingTreeProps) {
-  const { readings, reading } = useWorkingTree(refreshKey, active);
+  const root = useViewRoot();
+  const { readings, reading } = useWorkingTree(root, refreshKey, active);
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<{ error: boolean; text: string }>();
   const inFlight = useRef(false);
@@ -417,7 +419,7 @@ export function GitWorkingTree({
     setBusy(label);
     setResult(undefined);
     try {
-      await mutateWorkspaceGit(request);
+      await mutateWorkspaceGit(root, request);
       success?.();
       setResult({ error: false, text: request.action === "commit" ? "Commit created." : "Index updated." });
     } catch (error) {

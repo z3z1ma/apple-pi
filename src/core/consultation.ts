@@ -1,4 +1,11 @@
-import type { ElicitationSpec, ElicitationAnswer, DecisionFeedback, ElicitationField } from "./elicitation.ts";
+import type {
+  DecisionPeople,
+  DecisionPerson,
+  ElicitationSpec,
+  ElicitationAnswer,
+  DecisionFeedback,
+  ElicitationField,
+} from "./elicitation.ts";
 
 export type ConsultationPhase =
   | "independent"
@@ -56,6 +63,7 @@ interface ConsultationProgress {
 }
 
 export interface ConsultationFollowup {
+  askedBy?: DecisionPerson | undefined;
   id: number;
   fieldId: string;
   question: string;
@@ -68,7 +76,8 @@ export interface ConsultationFollowup {
 }
 
 /** A round is published atomically, never while an independent branch is still reasoning. */
-export interface Consultation {
+export interface Consultation extends DecisionPeople {
+  requestedBy?: DecisionPerson | undefined;
   id: number;
   requester: string | null;
   requesterId: string | null;
@@ -95,6 +104,9 @@ export interface Consultation {
   /** A silent human dismissal, not a cancellation event for select. */
   dismissed?: true;
 }
+
+export const consultationAwaitingHuman = (phase: ConsultationPhase) =>
+  phase === "awaiting_decision" || phase === "followup";
 
 export const consultationTerminal = (phase: ConsultationPhase) => phase === "complete" || phase === "cancelled";
 

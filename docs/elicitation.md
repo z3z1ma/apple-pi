@@ -10,6 +10,10 @@ A question is a living **Decision** card in the requesting trajectory's conversa
 
 **Dismiss** in **Needs you** permanently closes the question without sending an answer or waking an agent. A linked consultation closes with it, preserving completed advice and stopping any pending follow-up. The records remain available as `cancelled` with `dismissed: true`. Unlike ordinary cancellation, dismissal does not trigger `select`.
 
+Both `elicit` and `consult` accept a top-level `to: "person:alex"` to direct a human decision to one configured person. Omit `to` or use `"human"` for a shared decision: the first eligible disposition wins, and stale submissions cannot overwrite it. A directed `consult` must request a linked form or a standalone decision. Its target applies to the entire deliberation and any linked form, including follow-ups. Members may cancel only an open human decision, not an independent or peer-review round. Other people can inspect the card and history but cannot answer, ask follow-ups, cancel, or dismiss it. The requesting trajectory can still withdraw its question, and task and retirement controls still apply. An already answered consultation cannot be cancelled by a competing human during decision review.
+
+`targetPerson` records the intended person and `resolvedBy` the human who answered, cancelled or dismissed. Consultations can also have a human `requestedBy`, and follow-ups an `askedBy`. These are `{id, name}` snapshots, not live roster lookups. They come from the host directory and authenticated session, not a submitted author name. Older anonymous records do not acquire an author. Removing a person does not turn their question into a shared question.
+
 Use an ordinary `send` request for unstructured conversation or an open-ended discussion; use an elicitation where the answer should conform to a specific choice or form.
 
 ### Ask a question

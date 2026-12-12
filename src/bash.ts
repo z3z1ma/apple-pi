@@ -305,6 +305,12 @@ export function createCommands({
     async function execute() {
       store.startCommand(id);
       changed();
+      // A queued Bash command can outlive the directory checked at admission.
+      const error = params.cwd === undefined && store.bases.error(trajectory);
+      if (error) {
+        end = { state: "failed", exitCode: null, error: `could not start: ${error}` };
+        return;
+      }
       end = await runCommand(params.command, {
         cwd: params.cwd ?? trajectory.cwd,
         ...(params.args === undefined ? {} : { args: params.args }),
@@ -464,10 +470,13 @@ export function createCommands({
         "A bash terminal (PTY) the host owns, for a program that needs a terminal or a human at the keys. Without `id` it opens one; `input` is typed into it. Returns at once with the screen, its process ID and the file its output is appended to. A human can take it over; what happens while they hold it never reaches you. `kill <pid>` ends it.",
       parameters: terminalParameters,
       prepareArguments: (args) => coerce(terminalParameters, args),
-      execute: async (_callId, params, signal) => ({
-        content: [{ type: "text", text: await terminalCall(trajectory.name, params, trajectory.cwd, signal) }],
-        details: {},
-      }),
+      execute: async (_callId, params, signal) => {
+        if (!params.id) store.bases.checkedPath(trajectory);
+        return {
+          content: [{ type: "text", text: await terminalCall(trajectory.name, params, trajectory.cwd, signal) }],
+          details: {},
+        };
+      },
     });
 
     return [bash, monitor, terminal] as ToolDefinition[];

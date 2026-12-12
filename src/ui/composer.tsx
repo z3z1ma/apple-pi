@@ -1,3 +1,4 @@
+import { personalKey, namedViewer, personAddress, recipientLabel, session } from "./identity.ts";
 // The one place a human writes: to agents, on a task, or to a new agent, with the exact references picked anywhere.
 // It always shows whom it addresses and when the message will arrive.
 import {
@@ -16,6 +17,8 @@ import { isNameWord, isHumanName } from "../core/trajectory-name.ts";
 import { withReferences } from "../references.ts";
 import * as api from "./api.ts";
 import { operation, type HostState, type HumanRequest, type TrajectoryInfo } from "./api.ts";
+import { DirectoryPicker } from "./directory-picker.tsx";
+import { useViewRoot } from "./view-root.ts";
 import { useTiers } from "./attention.ts";
 import {
   EMPTY,
@@ -42,7 +45,7 @@ import { revealCodebaseComposer } from "./codebase-compose-events.ts";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
 import { Path } from "./path.tsx";
-import { matchingPrompts, slashAt, usePrompts } from "./prompts.ts";
+import { matchingPrompts, slashAt, usePrompts, usePublishPromptRoot } from "./prompts.ts";
 import { offerUndo } from "./presentation-undo.tsx";
 import { go, paths } from "./route.ts";
 import { EFFORTS, FEW } from "./trajectory.tsx";
@@ -82,10 +85,11 @@ type Row = {
 const SENT = "apple-pi-sent:";
 const WRITTEN = "apple-pi-written";
 
-const read = <T,>(key: string, fallback: T): T => JSON.parse(sessionStorage.getItem(key) ?? "null") ?? fallback;
+const read = <T,>(key: string, fallback: T): T =>
+  JSON.parse(sessionStorage.getItem(personalKey(key)) ?? "null") ?? fallback;
 function write(key: string, value: unknown) {
   try {
-    sessionStorage.setItem(key, JSON.stringify(value));
+    sessionStorage.setItem(personalKey(key), JSON.stringify(value));
   } catch {
     // Optional recall history must not turn an accepted host write into a retryable draft.
   }
@@ -282,7 +286,9 @@ function Recorded({ text, state }: { text: string; state?: HostState | undefined
   const audience = [...text.matchAll(/(\S+) \((wakes|at next turn)\)/g)].map(([, name, when]) =>
     when === "wakes" ? `wakes ${name} now` : gets(name!),
   );
-  if (/the human/.test(text)) audience.push("reaches you");
+  if (/the human/.test(text)) audience.push(namedViewer() ? "reaches everyone" : "reaches you");
+  for (const address of text.match(/person:[\w.-]+/g) ?? [])
+    audience.push(`reaches ${recipientLabel(address.replace(/\.$/, ""))}`);
   return (
     <p className="recorded" role="status">
       <span className="label">recorded</span>
@@ -292,15 +298,16 @@ function Recorded({ text, state }: { text: string; state?: HostState | undefined
   );
 }
 
-let newAgent: (() => void) | null = null;
-let newAgentPending = false;
+type AgentLocation = { cwd?: string; suggested?: string };
+let newAgent: ((location: AgentLocation) => void) | null = null;
+let newAgentPending: AgentLocation | null = null;
 let focusFor: string | null = null;
 let focusNow: (() => void) | null = null;
-let insertPrompt: ((id: string) => void) | null = null;
+let insertPrompt: ((id: string, root: string) => void) | null = null;
 
 // The palette and slash picker both put literal text into the current draft.
-export function choosePrompt(id: string) {
-  insertPrompt?.(id);
+export function choosePrompt(id: string, root: string) {
+  insertPrompt?.(id, root);
 }
 
 // Opens an agent's record with the composer focused and addressed to that agent; a draft already there stays.
@@ -313,16 +320,20 @@ export function writeTo(name: string) {
 
 // Opens the composer addressed to a new agent; from a view without a composer it goes to the floor first.
 export function startAgent() {
-  if (newAgent) return newAgent();
-  newAgentPending = true;
+  startAgentIn({});
+}
+
+export function startAgentIn(location: AgentLocation) {
+  if (newAgent) return newAgent(location);
+  newAgentPending = location;
   go(paths.floor);
 }
 
 // Browsing the library is not typing a slash: leave both the words and the selection alone until a choice.
-function PromptLibrary({ disabled, insert }: { disabled: boolean; insert: (id: string) => void }) {
+function PromptLibrary({ disabled, root }: { disabled: boolean; root: string }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
-  const catalog = usePrompts(open);
+  const catalog = usePrompts(open, root);
   const templates = catalog && matchingPrompts(catalog, filter.toLowerCase().trim());
   const layer = useRef<HTMLDivElement>(null);
   return (
@@ -382,7 +393,7 @@ function PromptLibrary({ disabled, insert }: { disabled: boolean; insert: (id: s
             type="button"
             onClick={() => {
               layer.current?.hidePopover();
-              insert(template.id);
+              choosePrompt(template.id, root);
             }}
           >
             <strong>/{template.name}</strong>
@@ -453,6 +464,7 @@ export function Composer({
   onAdvance,
   codebase,
 }: ComposerProps) {
+  const viewRoot = useViewRoot();
   const [message, setMessage] = useState<Message>(() => readDraft(context));
   const [shownFor, setShownFor] = useState(context);
   const [placed, setPlaced] = useState<Placed | null>(null);
@@ -466,7 +478,6 @@ export function Composer({
   const [caret, setCaret] = useState(0);
   const [closedAt, setClosedAt] = useState(-1);
   const [active, setActive] = useState(0);
-  const [listed, setListed] = useState<Record<string, { name: string; dir: boolean }[]>>({});
   const [models, setModels] = useState<Awaited<ReturnType<typeof api.models>>>([]);
   const list = useRef<HTMLDivElement>(null);
   const caretNext = useRef<number | null>(null);
@@ -516,19 +527,21 @@ export function Composer({
   const attachments = useComposerAttachments(shownFor, message, setMessage);
   const update = (change: Partial<Message>) => setMessage((m) => ({ ...m, ...change }));
   const { base, task, taskInfo, broadcast, agents, reached, addressed } = addressingOf(message, to, state, placed);
+  const project = composerProject(message.fresh, viewRoot);
+  usePublishPromptRoot(project);
   const token = tokenAt(message.text, caret);
   const { open, query, roots, folder, leaf, entriesOf } = mentionContext(
     live,
     token,
     closedAt,
     taskInfo,
-    state,
+    project,
     agents,
   );
 
   const promptOpen = pickerOpen(open, token, "prompt");
   const mentionOpen = pickerOpen(open, token, "mention");
-  const prompts = usePrompts(promptOpen);
+  const prompts = usePrompts(promptOpen, project);
   const entries = useMentionEntries(mentionOpen ? entriesOf : null, query);
   const searchingEntries = awaitingEntries(mentionOpen, entriesOf, entries);
 
@@ -537,23 +550,9 @@ export function Composer({
     setLoadingPrompt(false);
     setPromptError("");
     return () => void ++promptRequest.current;
-  }, [context, message.text, live]);
+  }, [context, message.text, live, project]);
 
-  useEffect(() => {
-    if (!mentionOpen) return;
-    for (const root of roots) {
-      const dir = `${root}${folder}`;
-      if (!(dir in listed))
-        api.pathAt(dir).then(
-          (at) => setListed((l) => ({ ...l, [dir]: at.entries ?? [] })),
-          () => setListed((l) => ({ ...l, [dir]: [] })),
-        );
-    }
-  }, [mentionOpen, folder, roots.join("\n")]);
-
-  useEffect(() => {
-    if (!mentionOpen) setListed({});
-  }, [mentionOpen]);
+  const listed = useMentionDirectories(mentionOpen, project, roots, folder);
 
   function replaceToken(insert: string) {
     const text = message.text.slice(0, token!.start) + insert + message.text.slice(caret);
@@ -567,12 +566,14 @@ export function Composer({
   }
 
   function pickFresh(name: string) {
-    setMessage((m) => ({ ...m, text: replaceToken(""), fresh: { name, model: "", effort: "" } }));
+    setMessage((m) => ({ ...m, text: replaceToken(""), fresh: { cwd: viewRoot, name, model: "", effort: "" } }));
   }
 
   async function pickFile(path: string) {
+    const request = promptRequest.current;
+    const at = await api.pathAt(path, project).catch(() => ({ revision: undefined }));
+    if (request !== promptRequest.current) return;
     const text = replaceToken("");
-    const at = await api.pathAt(path).catch(() => ({ revision: undefined }));
     addRefs([`file:${path}${at.revision ? `@${at.revision}` : ""}`], { text });
   }
 
@@ -590,7 +591,7 @@ export function Composer({
     const request = ++promptRequest.current;
     setLoadingPrompt(true);
     setPromptError("");
-    api.prompt(id).then(
+    api.prompt(id, project).then(
       ({ text }) => {
         if (request !== promptRequest.current) return;
         setLoadingPrompt(false);
@@ -621,6 +622,7 @@ export function Composer({
       message,
       base,
       roots,
+      project,
       listed,
       token,
       leaf,
@@ -764,14 +766,20 @@ export function Composer({
         input.current?.focus();
       },
     };
-    newAgent = () => {
+    newAgent = ({ cwd, suggested }) => {
       if (sending) return;
-      setMessage((m) => ({ ...m, fresh: m.fresh ?? { name: "", model: "", effort: "" } }));
+      setMessage((m) => ({
+        ...m,
+        fresh: {
+          ...(m.fresh ?? { name: "", model: "", effort: "" }),
+          cwd: cwd ?? m.fresh?.cwd ?? suggested ?? viewRoot,
+        },
+      }));
       if (!codebase || !revealCodebaseComposer(true)) input.current?.focus();
     };
     if (newAgentPending) {
-      newAgentPending = false;
-      newAgent();
+      newAgent(newAgentPending);
+      newAgentPending = null;
     }
     focusNow = () => {
       if (focusFor !== shownFor || sending) return;
@@ -779,7 +787,8 @@ export function Composer({
       input.current?.focus();
     };
     focusNow();
-    insertPrompt = (id) => {
+    insertPrompt = (id, root) => {
+      if (root !== project) return;
       const area = input.current;
       if (!area || !live || sending) return;
       area.focus();
@@ -891,7 +900,7 @@ export function Composer({
   }
 
   async function sendFresh(fresh: Fresh, body: string, sent: Message, advance: boolean) {
-    const { model, effort } = fresh;
+    const { model, effort, cwd } = fresh;
     const choices = [model, ...(fresh.additionalModels ?? [])];
     const started: string[] = [];
     for (const [i, selected] of choices.entries()) {
@@ -909,6 +918,7 @@ export function Composer({
             : {
                 name: "",
                 effort,
+                cwd,
                 model: choices[i + 1]!,
                 additionalModels: choices.slice(i + 2),
               },
@@ -916,7 +926,7 @@ export function Composer({
       reportLaunches(started);
     }
     if (!(await alsoSend(body, sent))) return false;
-    finishSend(advance ? { name: "", model, effort } : null);
+    finishSend(advance ? { name: "", model, effort, cwd } : null);
     return true;
   }
 
@@ -1395,6 +1405,19 @@ export function Composer({
     setExpanded(!expanded);
     input.current?.focus({ preventScroll: true });
   }
+  function renderDirectory() {
+    const fresh = message.fresh;
+    if (!fresh || !state) return null;
+    return (
+      <DirectoryPicker
+        state={state}
+        cwd={fresh.cwd ?? ""}
+        root={viewRoot}
+        disabled={!live || sending}
+        choose={(cwd) => update({ fresh: { ...fresh, cwd } })}
+      />
+    );
+  }
   function renderRecipients() {
     return (
       <>
@@ -1407,9 +1430,9 @@ export function Composer({
           )}
           {reached.map((name) => (
             <span key={name} className="picked recipient" data-name={name}>
-              <span className="addr" tabIndex={0} data-agent={name}>
-                <Mark state={state} name={name} size="sm" />
-                {name}
+              <span className="addr" tabIndex={0} data-agent={name.startsWith("person:") ? undefined : name}>
+                {!name.startsWith("person:") && <Mark state={state} name={name} size="sm" />}
+                {recipientLabel(name)}
               </span>
               {(message.to.includes(name) || message.fixedTo?.includes(name) || placed?.to?.includes(name)) && (
                 <button
@@ -1432,6 +1455,7 @@ export function Composer({
           ))}
           {renderTaskChip()}
           {renderFreshChip()}
+          {renderDirectory()}
           {renderMentionButton()}
           {!addressed && !codebase && (
             <button
@@ -1663,7 +1687,7 @@ export function Composer({
             add={(files) => void attachments.add(files)}
             input={input}
           />
-          <PromptLibrary key={context} disabled={!live || loadingPrompt} insert={choosePrompt} />
+          <PromptLibrary key={context} disabled={!live || loadingPrompt} root={project} />
           <button
             type="button"
             className="composer-attach stash-button"
@@ -1979,7 +2003,7 @@ function appendFileRows({
   listed,
   token,
   leaf,
-  state,
+  project,
   taskInfo,
   update,
   replaceToken,
@@ -1994,7 +2018,7 @@ function appendFileRows({
     for (const item of listed[`${root}${folder}`] ?? [])
       if (matchesFile(item.name, leaf)) {
         const relative = `${folder}${item.name}`;
-        const where = fileRootHint(root, state.cwd, taskInfo?.id);
+        const where = fileRootHint(root, project, taskInfo?.id);
         rows.push({
           key: `file:${root}${relative}`,
           group: "Files",
@@ -2019,6 +2043,7 @@ type RowInputs = {
   message: Message;
   base: Addressee | null;
   roots: string[];
+  project: string;
   listed: Record<string, { name: string; dir: boolean }[]>;
   token: ReturnType<typeof tokenAt>;
   leaf: string;
@@ -2031,6 +2056,22 @@ type RowInputs = {
   pickAgent: (name: string) => void;
   pickFresh: (name: string) => void;
 };
+function appendPeople(rows: Row[], has: (value: string) => boolean, pickAgent: (name: string) => void) {
+  if (namedViewer()) {
+    for (const person of session()!.people) {
+      const address = personAddress(person.id);
+      if (has(person.name) || has(address))
+        rows.push({
+          key: address,
+          group: "People",
+          label: person.name,
+          hint: address,
+          lead: "@",
+          pick: () => pickAgent(address),
+        });
+    }
+  }
+}
 function mentionRows(options: RowInputs) {
   const {
     query,
@@ -2073,6 +2114,7 @@ function mentionRows(options: RowInputs) {
           pick: () => pickAgent(t.name),
         })),
     );
+    appendPeople(rows, has, pickAgent);
     const fresh = (name: string) => ({
       key: "new",
       group: "A new agent",
@@ -2124,7 +2166,9 @@ function sendKey(event: KeyboardEvent) {
   return event.key === "Enter" && (!event.shiftKey || event.metaKey || event.ctrlKey);
 }
 function launchFresh(name: string, model: string, effort: string, body: string, sent: Message) {
+  if (!sent.fresh?.cwd) return api.showRefusal("Choose a working directory for the new agent.");
   return operation("spawn", {
+    cwd: sent.fresh.cwd,
     message: body,
     ...attachmentParams(sent),
     ...(name && { name }),
@@ -2168,7 +2212,7 @@ function mentionContext(
   token: ReturnType<typeof tokenAt>,
   closedAt: number,
   taskInfo: ReturnType<typeof addressingOf>["taskInfo"],
-  state: HostState | undefined,
+  project: string,
   agents: string[],
 ) {
   const open = Boolean(live && token && token.start !== closedAt);
@@ -2176,7 +2220,7 @@ function mentionContext(
   const query = path.toLowerCase();
   const roots = path.startsWith("/")
     ? [""]
-    : [...new Set([taskInfo?.dir, state?.cwd].filter((dir): dir is string => Boolean(dir)).map((dir) => `${dir}/`))];
+    : [...new Set([taskInfo?.dir, project].filter((dir): dir is string => Boolean(dir)).map((dir) => `${dir}/`))];
   const folder = path.slice(0, path.lastIndexOf("/") + 1);
   const leaf = query.slice(folder.length);
   const entriesOf = agents[0] ?? null;
@@ -2241,6 +2285,33 @@ function appendEntryRows({ entries, addRefs, replaceToken, rows }: RowInputs & {
         lead: `#${e.seq}`,
         pick: () => addRefs([`entry:${entries.name}/${e.id}`], { text: replaceToken("") }),
       });
+}
+
+// A new agent can target a different directory without navigating the pane.
+function composerProject(fresh: Fresh | null, viewRoot: string) {
+  return fresh?.cwd ?? viewRoot;
+}
+
+function useMentionDirectories(open: boolean, project: string, roots: string[], folder: string) {
+  const [listing, setListing] = useState<{ key: string; dirs: RowInputs["listed"] }>();
+  const key = JSON.stringify([project, roots, folder]);
+  useEffect(() => {
+    setListing(undefined);
+    if (!open) return;
+    let current = true;
+    for (const root of roots) {
+      const dir = `${root}${folder}`;
+      api.pathAt(dir, project).then(
+        ({ entries }) => {
+          if (!current || !entries) return;
+          setListing((prior) => ({ key, dirs: { ...prior?.dirs, [dir]: entries } }));
+        },
+        () => {}, // An inaccessible directory does not prevent other suggestions.
+      );
+    }
+    return () => void (current = false);
+  }, [open, key]);
+  return listing?.key === key ? listing.dirs : {};
 }
 
 // Fetch only matching entry labels, rather than downloading and filtering the whole record on every key.

@@ -1,8 +1,8 @@
-// The workspace file browser's paths are slash-separated, relative to the host's cwd;
+// The workspace file browser's paths are slash-separated, relative to the selected project directory;
 // the empty path denotes its root directory.
 export type CodebaseEntry = { path: string; name: string; dir: boolean };
 export type CodebaseEntries = { entries: CodebaseEntry[]; total: number };
-export type CodebaseFile = { path: string; text: string; revision: string };
+export type CodebaseFile = { identity?: string; path: string; text: string; revision: string };
 // Match offsets are zero-based Unicode code point positions in the original path.
 export type CodebaseSearch = { paths: string[]; matches: Record<string, number[]> };
 export type CodebaseSave =

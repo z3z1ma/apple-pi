@@ -486,7 +486,7 @@
   .git-repo-actions .btn:last-child {
     margin-inline-start: 0;
   }
-  .git-repo-footer > span:first-child {
+  .git-repo-footer > span:last-child {
     display: none;
   }
 }

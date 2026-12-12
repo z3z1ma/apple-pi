@@ -111,7 +111,10 @@
   padding: 0 var(--s3);
   border-bottom: 1px solid var(--line);
 }
-.codebase-explorer-head b {
+.codebase-directory {
+  direction: rtl;
+  background: var(--bg-2);
+  border: 0;
   flex: 1;
   min-width: 0;
   overflow: hidden;

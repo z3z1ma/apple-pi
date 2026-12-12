@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { Message } from "@earendil-works/pi-ai";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
+import { installationId } from "../src/installation.ts";
 import {
   alive,
   call,
@@ -526,4 +536,67 @@ test("a human Stop's hold survives a host restart and a checkpoint restore; the 
   } finally {
     await host.stop();
   }
+});
+
+test("multi-base restore preserves absolute directories, reports missing locations and does not copy ownership", async () => {
+  const state = tempDir("apple-pi-source-");
+  const a = tempDir("apple-pi-base-a-");
+  const b = tempDir("apple-pi-base-b-");
+  const external = tempDir("apple-pi-external-");
+  const launch = tempDir("apple-pi-unrelated-");
+  const { faux, requests } = scriptedProvider({ Mira: [call("bash", { command: "touch here" }), say("Done")] });
+  const original = await startHost(state, a, faux);
+  const sourceId = installationId(state);
+  await original.call(null, "spawn", { name: "Other", cwd: b, message: "" });
+  await original.call(null, "create_task", { title: "External", workspace: external });
+  await original.call(null, "spawn", { name: "External", task: 1, namespace: true, message: "" });
+  const cut = tempDir("apple-pi-cut-");
+  await original.checkpoint(cut);
+  assert.equal(existsSync(join(cut, "installation.json")), false);
+  const snapshot = readFileSync(join(cut, "workspace.db"));
+  rmSync(b, { recursive: true });
+  renameSync(external, join(launch, "prior"));
+  mkdirSync(external);
+  const dest = tempDir("apple-pi-dest-");
+  const restoredId = installationId(dest);
+  assert.notEqual(restoredId, sourceId);
+  assert.throws(() => restoreCheckpoint(cut, dest, launch), /empty state directory/);
+  const result = restoreCheckpoint(cut, dest, launch, { underProfileLock: true });
+  assert.deepEqual(
+    result.bases.map(({ name, source, target, mode, error }) => [name, source, target, mode, Boolean(error)]),
+    [
+      ["Mira", a, a, "preserved", false],
+      ["Other", b, b, "preserved", true],
+      ["External", external, external, "preserved", true],
+    ],
+  );
+  assert.deepEqual(readFileSync(join(cut, "workspace.db")), snapshot);
+  const restored = await startHost(dest, launch, faux);
+  assert.equal(installationId(state), sourceId);
+  assert.equal(installationId(dest), restoredId);
+  assert.equal(requests.Mira, undefined);
+  assert.match(restored.state().trajectories.find((t) => t.name === "Other")!.directoryError!, /unavailable/);
+  assert.match(restored.state().trajectories.find((t) => t.name === "External")!.directoryError!, /replaced/);
+  assert.equal(existsSync(b), false);
+  await send(restored, "Mira", "Go");
+  await settled(restored);
+  assert.ok(existsSync(join(a, "here")));
+  assert.equal(existsSync(join(launch, "here")), false);
+  const fact = requests.Mira![0]!.map(textOf).find((text) => text.startsWith("Host: Host change"))!;
+  assert.ok(fact.includes(`Working directory: ${a} (verified to exist); at the checkpoint it was ${a}.`), fact);
+  assert.equal(fact.includes("Repository revision:"), false);
+  assert.equal(original.entries("Mira").length, 0);
+  await restored.stop();
+  await original.stop();
+});
+
+test("a task cannot pull the profile into a portable checkpoint", async () => {
+  const parent = tempDir("apple-pi-task-");
+  const state = join(parent, "profile");
+  const host = await startHost(state, parent, scriptedProvider({}).faux);
+  await host.call(null, "create_task", { title: "Parent", path: parent });
+  const cut = tempDir("apple-pi-cut-");
+  await assert.rejects(host.checkpoint(cut), /includes the host state directory/);
+  assert.equal(existsSync(join(cut, "tasks")), false);
+  await host.stop();
 });

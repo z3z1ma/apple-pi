@@ -1,3 +1,4 @@
+import { personalKey } from "./identity.ts";
 import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { withReferences } from "../references.ts";
 import { operation, type HostState, type TrajectoryInfo } from "./api.ts";
@@ -8,7 +9,7 @@ import { RefChip } from "./words.tsx";
 import "./send-form.css";
 
 const RECENT = "apple-pi-recent-reference-recipients";
-const recent = () => decodePreference(localStorage.getItem(RECENT), numberMap, {});
+const recent = () => decodePreference(localStorage.getItem(personalKey(RECENT)), numberMap, {});
 
 // Exact names first, then prefix, substring and finally ordered characters (as in the command palette).
 function fit(name: string, query: string) {
@@ -107,7 +108,7 @@ export function SendForm({
     const message = withReferences(words, [reference], true);
     if (!(await busy(form, operation("send", { to: [recipient.name], message })))) return;
     const next = { ...recent(), [recipient.id]: Date.now() };
-    localStorage.setItem(RECENT, JSON.stringify(next));
+    localStorage.setItem(personalKey(RECENT), JSON.stringify(next));
     setUsed(next);
     setQuery("");
     setActive(null);

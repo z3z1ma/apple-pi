@@ -1,3 +1,4 @@
+import { humanAuthor, recipientLabel } from "./identity.ts";
 import { TaskDecisions } from "./task-decisions.tsx";
 import { quiescenceWakeEstimate } from "./attentiveness.tsx";
 import { Coordination } from "./task-coordination.tsx";
@@ -58,19 +59,24 @@ function audience(message: TaskMessage) {
   if (!message.audience.length) return "no one (task record)";
   const groups = Object.groupBy(message.audience, (a) => a.reason);
   return Object.entries(groups)
-    .map(([reason, list]) => `${reason} ${list!.map((a) => `${a.name}${a.delivered ? "" : " (pending)"}`).join(", ")}`)
+    .map(
+      ([reason, list]) =>
+        `${reason} ${list!.map((a) => `${recipientLabel(a.name)}${a.delivered ? "" : " (pending)"}`).join(", ")}`,
+    )
     .join(" · ");
 }
 
 function RequestStatus({ message }: { message: TaskMessage }) {
   const status = message.dismissed_at
-    ? "dismissed"
+    ? message.dismissed_by_person_id
+      ? `dismissed by ${humanAuthor({ person_id: message.dismissed_by_person_id, person_name: message.dismissed_by_person_name ?? null })}`
+      : "dismissed"
     : message.answered_by === null
       ? "open"
       : `answered by m${message.answered_by}`;
   return (
     <span className={status === "open" ? "request open" : "request"}>
-      request to {message.responder} · {status}
+      request to {recipientLabel(message.responder ?? "human")} · {status}
     </span>
   );
 }
@@ -83,7 +89,7 @@ function MessageAuthor({ message, state }: { message: TaskMessage; state?: HostS
       ) : (
         message.kind === "message" && <span className="you-mark" aria-hidden="true" />
       )}
-      <b>{message.sender ?? (message.kind === "message" ? "you" : "host")}</b>
+      <b>{message.sender ?? (message.kind === "message" ? humanAuthor(message) : "host")}</b>
       <span>→ {audience(message)}</span>
       {message.responder && <RequestStatus message={message} />}
       {message.answers !== null && <span>answers request m{message.answers}</span>}

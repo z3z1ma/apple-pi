@@ -110,6 +110,22 @@ test("prompt API is an explicit authenticated human read, with no ambient or aut
     assert.equal(entry.status, 200);
     assert.equal(((await entry.json()) as { text: string }).text, "A unique reusable prompt body.");
     assert.equal((await get(`/${encodeURIComponent("workspace:../secret.md")}`)).status, 404);
+    const other = tempDir("apple-pi-other-");
+    const alternate = join(other, ".pi", "prompts");
+    mkdirSync(alternate, { recursive: true });
+    writeFileSync(join(alternate, "review #1.md"), "Second project marker");
+    const scope = `?root=${encodeURIComponent(other)}`;
+    const otherList = (await (await get(scope)).json()) as ReturnType<typeof listPrompts>;
+    assert.deepEqual(
+      otherList.filter((item) => item.source === "workspace").map((item) => item.description),
+      ["Second project marker"],
+    );
+    assert.ok(otherList.some((item) => item.source === "state" && item.name === "review #1"));
+    const path = `/${encodeURIComponent("workspace:review #1.md")}`;
+    assert.equal(((await (await get(path + scope)).json()) as { text: string }).text, "Second project marker");
+    rmSync(other, { recursive: true });
+    assert.equal((await get(path + scope)).status, 400, "missing project does not read the default project");
+    assert.equal((await get("?root=relative")).status, 400);
     assert.equal(requests.Mira?.length ?? 0, 0);
     await send(host, "Mira", "/review #1");
     await settled(host);

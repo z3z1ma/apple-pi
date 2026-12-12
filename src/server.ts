@@ -1,4 +1,10 @@
-import { randomBytes } from "node:crypto";
+import { teamLookup, teamRequest } from "./team-wire.ts";
+import { presenceRoom } from "./presence.ts";
+import { viewRoot } from "./view-root.ts";
+import { browserAccess, checkMemberAccess } from "./browser-access.ts";
+import { currentPerson, currentSession, withSession } from "./people.ts";
+import type { BrowserSession, Person } from "./browser-contract.ts";
+import { browseDirectories, directoryIdentity } from "./base-directory.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -69,8 +75,6 @@ const openEvents = (response: ServerResponse) =>
   response.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-cache" });
 const writeEvent = (response: ServerResponse) => (event: unknown) => response.write(`${JSON.stringify(event)}\n`);
 
-const secret = () => randomBytes(32).toString("base64url");
-
 interface Call {
   request: IncomingMessage;
   response: ServerResponse;
@@ -122,23 +126,34 @@ function decisionHistoryFilter(params: URLSearchParams): DecisionHistoryFilter {
   return filter;
 }
 
-// The human holds a bearer token that the page got for a single-use launch code; trajectories hold their own
-// bearer tokens. Both live only in this process's memory. A trajectory may read and call operations; every
-// other write is the human's.
+// The page exchanges a person-bound launch code once; trajectories hold independent bearer tokens.
 export function serve(host: Host, port: number, onStopRequested: () => void) {
   const desktop = process.env.APPLE_PI_DESKTOP === "1";
-  const codes = new Set<string>();
-  const humans = new Set<string>();
+  const people = host.store.people;
+  const access = browserAccess(people);
+  const sessionDetails = (session: BrowserSession) =>
+    access.desktop(session) ? { ...session, preferences: readDesktopPreferences(host.stateDir) } : session;
   let origin = "";
   // Explicit HTTPS reverse-proxy origin, e.g. Tailscale Serve. Never trust forwarded headers.
   const publicOrigin = readPublicOrigin();
 
+  const presence = presenceRoom();
+  const teamClient = () => host.team?.client ?? refuse(404, "Team not configured.");
   const routes: [string, RegExp, (call: Call) => unknown][] = [
+    [
+      "GET",
+      /^\/api\/team$/,
+      ({ url }) => teamClient().snapshot(undefined, teamLookup(Object.fromEntries(url.searchParams))),
+    ],
+    ["POST", /^\/api\/team$/, ({ body }) => teamClient().act(teamRequest(body))],
+    ["POST", /^\/api\/presence$/, ({ body }) => presence(currentSession(), body)],
+    ["GET", /^\/api\/session$/, () => sessionDetails(currentSession()!)],
     ["GET", /^\/api\/state$/, () => host.state()],
     [
       "POST",
       /^\/api\/desktop-preferences$/,
-      ({ body }) => (desktop ? saveDesktopPreferences(host.stateDir, body) : refuse(404, "Not found.")),
+      ({ body }) =>
+        access.desktop(currentSession()!) ? saveDesktopPreferences(host.stateDir, body) : refuse(404, "Not found."),
     ],
     ["GET", /^\/api\/decisions$/, ({ url }) => host.store.decisions.page(decisionHistoryFilter(url.searchParams))],
     [
@@ -156,13 +171,21 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         }
       },
     ],
+    [
+      "GET",
+      /^\/api\/directories$/,
+      ({ caller, url }) => {
+        if (caller !== null) refuse(403, "Only the human can browse directories.");
+        return browseDirectories(url.searchParams.get("path") ?? "~");
+      },
+    ],
     ["GET", /^\/api\/models$/, () => host.models],
     [
       "GET",
       /^\/api\/workspace\/history$/,
       ({ caller, url }) => {
         if (caller !== null) refuse(403, "Only the human can inspect workspace Git history.");
-        return workspaceHistory(host.cwd, url.searchParams.get("ref") ?? undefined);
+        return workspaceHistory(viewRoot(host, url, true), url.searchParams.get("ref") ?? undefined);
       },
     ],
     [
@@ -170,7 +193,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       /^\/api\/workspace\/changes$/,
       ({ caller, url }) => {
         if (caller !== null) refuse(403, "Only the human can inspect workspace Git changes.");
-        return listWorkspaceChanges(host.cwd, changeSource(url.searchParams.get("source")), {
+        return listWorkspaceChanges(viewRoot(host, url, true), changeSource(url.searchParams.get("source")), {
           base: url.searchParams.get("base") ?? "",
           target: url.searchParams.get("target") ?? "",
         });
@@ -179,9 +202,9 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "POST",
       /^\/api\/workspace\/git\/mutate$/,
-      ({ caller, body }) => {
+      ({ caller, body, url }) => {
         if (caller !== null) refuse(403, "Only the human can mutate workspace Git.");
-        return mutateWorkspaceGit(host.cwd, body);
+        return mutateWorkspaceGit(viewRoot(host, url, true), body);
       },
     ],
     [
@@ -189,20 +212,22 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       /^\/api\/workspace\/changes\/attribution$/,
       ({ caller, url }) => {
         if (caller !== null) refuse(403, "Only the human can inspect workspace Git attribution.");
-        return workspaceAttribution(host, url.searchParams);
+        return workspaceAttribution(host, viewRoot(host, url, true), url.searchParams);
       },
     ],
     [
       "POST",
       /^\/api\/workspace\/changes\/patch$/,
-      ({ url }) =>
-        captureWorkspacePatch(
-          host.cwd,
+      ({ caller, url }) => {
+        if (caller !== null) refuse(403, "Only the human can capture workspace Git patches.");
+        return captureWorkspacePatch(
+          viewRoot(host, url, true),
           host.sharedRoot,
           changeSource(url.searchParams.get("source")),
           url.searchParams.get("file") ?? "",
           { base: url.searchParams.get("base") ?? "", target: url.searchParams.get("target") ?? "" },
-        ),
+        );
+      },
     ],
     [
       "GET",
@@ -241,17 +266,17 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "GET",
       /^\/api\/prompts$/,
-      ({ caller }) => {
+      ({ caller, url }) => {
         if (caller !== null) refuse(403, "Only the human can read the prompt library.");
-        return listPrompts(host.cwd, host.stateDir);
+        return listPrompts(viewRoot(host, url), host.stateDir);
       },
     ],
     [
       "GET",
       /^\/api\/prompts\/([^/]+)$/,
-      ({ caller, params: [id] }) => {
+      ({ caller, url, params: [id] }) => {
         if (caller !== null) refuse(403, "Only the human can read the prompt library.");
-        return getPrompt(host.cwd, id!, host.stateDir) ?? refuse(404, "Prompt not found.");
+        return getPrompt(viewRoot(host, url), id!, host.stateDir) ?? refuse(404, "Prompt not found.");
       },
     ],
     [
@@ -397,7 +422,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       ({ url }) => {
         const params = url.searchParams;
         return codebaseEntries(
-          host.cwd,
+          viewRoot(host, url),
           host.stateDir,
           params.get("path") ?? "",
           decisionInteger("count", params.get("count") ?? "500", 1),
@@ -409,7 +434,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       "GET",
       /^\/api\/codebase\/search$/,
       ({ url, response }) =>
-        codebaseSearch(host.cwd, host.stateDir, url.searchParams.get("q") ?? "", () => response.destroyed),
+        codebaseSearch(viewRoot(host, url), host.stateDir, url.searchParams.get("q") ?? "", () => response.destroyed),
     ],
     [
       "GET",
@@ -421,7 +446,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         response.once("close", abort);
         try {
           return await codebaseGrep(
-            host.cwd,
+            viewRoot(host, url),
             host.stateDir,
             url.searchParams.get("q") ?? "",
             url.searchParams.get("regex") === "1",
@@ -435,17 +460,33 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "GET",
       /^\/api\/codebase\/file$/,
-      ({ url }) => codebaseFile(host.cwd, host.stateDir, url.searchParams.get("path") ?? ""),
+      ({ url }) => {
+        const root = viewRoot(host, url);
+        const identity = directoryIdentity(root);
+        return { ...codebaseFile(root, host.stateDir, url.searchParams.get("path") ?? ""), identity };
+      },
     ],
     [
       "POST",
       /^\/api\/codebase\/file$/,
-      ({ body, response }) => {
-        const result = saveCodebaseFile(host.cwd, host.stateDir, body);
+      ({ body, response, url }) => {
+        const root = viewRoot(host, url, true);
+        if (body?.identity !== directoryIdentity(root))
+          refuse(409, "Project directory changed. Your draft was not saved.");
+        const result = saveCodebaseFile(root, host.stateDir, body);
         sendJson(response, result.ok ? 200 : 409, result);
       },
     ],
-    ["GET", /^\/api\/path$/, ({ url }) => pathFacts(host, url.searchParams.get("path") ?? "")],
+    [
+      "GET",
+      /^\/api\/path$/,
+      ({ url, caller }) =>
+        pathFacts(
+          host,
+          url.searchParams.get("path") ?? "",
+          caller === null && url.searchParams.has("root") ? viewRoot(host, url) : undefined,
+        ),
+    ],
     ["GET", /^\/api\/mentions$/, ({ url }) => host.store.mentions(url.searchParams.get("text") ?? "")],
     ["GET", /^\/api\/tasks\/(\d+)$/, ({ params: [id] }) => taskSummary(host, Number(id))],
     [
@@ -577,6 +618,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       /^\/api\/needs\/dismiss$/,
       async ({ body }) => {
         if (body.kind === "choice") {
+          if (currentPerson()?.role !== "owner") refuse(403, "Only a host owner can dismiss a view choice.");
           if (typeof body.path !== "string" || typeof body.revision !== "string")
             refuse(400, "Expected a choice path and revision.");
           await dismissChoice(host, body.path, body.revision);
@@ -639,15 +681,21 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "GET",
       /^\/api\/watch$/,
-      async ({ response, url }) => {
+      async ({ response, url, caller }) => {
+        const project = caller === null && url.searchParams.has("root") ? viewRoot(host, url) : undefined;
         // One event, naming the path as asked, per change in a directory a page's view reads, for as long as the page asks.
         const paths = [
           ...url.searchParams.getAll("flat").map((path) => ({ path, deep: false })),
           ...url.searchParams.getAll("deep").map((path) => ({ path, deep: true })),
         ];
-        const close = await watchPaths(host, paths, (path) => {
-          if (response.headersSent && !response.destroyed) writeEvent(response)({ path });
-        });
+        const close = await watchPaths(
+          host,
+          paths,
+          (path) => {
+            if (response.headersSent && !response.destroyed) writeEvent(response)({ path });
+          },
+          project,
+        );
         if (response.destroyed) return close();
         response.on("close", close);
         openEvents(response);
@@ -666,7 +714,11 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       },
     ],
     ["GET", /^\/api\/terminals\/([^/]+)$/, ({ params: [id] }) => host.terminals.record(id!)],
-    ["POST", /^\/api\/terminals$/, async ({ body }) => ({ id: await host.terminals.openForHuman(body.view) })],
+    [
+      "POST",
+      /^\/api\/terminals$/,
+      async ({ body, url }) => ({ id: await host.terminals.openForHuman(body.view, viewRoot(host, url, true)) }),
+    ],
     [
       "POST",
       /^\/api\/terminals\/([^/]+)\/([a-z]+)$/,
@@ -680,8 +732,13 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
 
   function identify(request: IncomingMessage) {
     const token = /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
-    if (!token) return undefined;
-    return humans.has(token) ? null : host.trajectoryOf(token);
+    if (token) {
+      const session = access.lookup(token);
+      if (session) return { caller: null, session };
+      const caller = host.trajectoryOf(token);
+      if (caller !== undefined) return { caller, session };
+    }
+    return refuse(401, "No valid identity: open a view from the host's terminal, or present a trajectory token.");
   }
 
   function checkOrigin(request: IncomingMessage) {
@@ -698,20 +755,25 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   }
 
   async function exchangeLaunchCode(request: IncomingMessage, response: ServerResponse) {
-    if (!codes.delete((await readJson(request)).code))
-      refuse(401, "This launch code is used or unknown; press Enter in the host's terminal to open a new view.");
-    const token = secret();
-    humans.add(token);
-    sendJson(response, 200, desktop ? { token, preferences: readDesktopPreferences(host.stateDir) } : { token });
+    const { token, session } = access.exchange((await readJson(request, 4096))?.code);
+    response.setHeader("cache-control", "no-store");
+    sendJson(response, 200, { token, ...sessionDetails(session) });
   }
 
-  function checkRouteAccess(caller: string | null, method: string, path: string) {
-    if (caller !== null && method !== "GET" && !path.startsWith("/api/ops/"))
-      refuse(403, "Only the human can do this.");
-    if (caller !== null && path.startsWith("/api/codebase/")) refuse(403, "Only the human can use Codebase.");
+  function checkRouteAccess(session: BrowserSession | undefined, method: string, url: URL) {
+    if (session) {
+      if (session.person.role !== "owner") checkMemberAccess(method, url);
+      return;
+    }
+    const path = url.pathname;
+    if (["/api/session", "/api/team", "/api/presence"].includes(path)) refuse(403, "A browser session is required.");
+    if (method !== "GET" && !path.startsWith("/api/ops/")) refuse(403, "Only the human can do this.");
+    if (path.startsWith("/api/codebase/")) refuse(403, "Only the human can use Codebase.");
   }
 
   function bodyLimit(path: string) {
+    if (path === "/api/team") return 1024 * 1024;
+    if (path === "/api/presence") return 2048;
     if (path === "/api/desktop-preferences") return maxPreferenceBytes;
     if (path === "/api/attachments") return Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4096;
     if (path === "/api/workspace/git/mutate") return 128 * 1024;
@@ -721,22 +783,23 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
 
   async function dispatchRoute(request: IncomingMessage, response: ServerResponse, url: URL, plain: boolean) {
     const path = url.pathname;
-    const caller = identify(request);
-    if (caller === undefined)
-      return refuse(401, "No valid identity: open a view from the host's terminal, or present a trajectory token.");
+    const { caller, session } = identify(request);
+    response.setHeader("cache-control", "private, no-store");
     for (const [method, pattern, handle] of routes) {
       const match = request.method === method && pattern.exec(path);
       if (!match) continue;
-      checkRouteAccess(caller, method, path);
+      checkRouteAccess(session, method, url);
       const body = method === "POST" ? await readJson(request, bodyLimit(path)) : undefined;
-      const value = await handle({
-        request,
-        response,
-        url,
-        params: match.slice(1).map(decodeURIComponent),
-        body,
-        caller,
-      });
+      const value = await withSession(session, () =>
+        handle({
+          request,
+          response,
+          url,
+          params: match.slice(1).map(decodeURIComponent),
+          body,
+          caller,
+        }),
+      );
       if (response.destroyed || response.headersSent) return;
       return plain
         ? send(response, 200, "text/plain; charset=utf-8", `${(value as { text: string }).text}\n`)
@@ -745,13 +808,22 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     refuse(404, "Not found.");
   }
 
+  // Paired machines use a separate protocol and never receive a browser session.
+  async function teamCall(request: IncomingMessage, response: ServerResponse) {
+    const dispatch = host.team?.authenticate?.(request.headers.authorization);
+    if (!dispatch) return refuse(401, "Invalid team credentials.");
+    return sendJson(response, 200, dispatch(await readJson(request, 2 * 1024 * 1024)));
+  }
+
   const server = createServer(async (request, response) => {
-    const url = new URL(request.url ?? "/", origin);
+    const url = URL.parse(request.url ?? "/", origin);
+    if (!url) return sendJson(response, 400, { error: "Invalid request URL." });
     const path = url.pathname;
     // Programs read operation results as plain text; the page asks for JSON.
     const plain = /^\/api\/ops(\/|$)/.test(path) && !requestAcceptsJson(request);
     try {
       checkOrigin(request);
+      if (request.method === "POST" && path === "/api/team/v1") return await teamCall(request, response);
       if (await serveStatic(request, response, path)) return;
       if (request.method === "POST" && path === "/api/session") return await exchangeLaunchCode(request, response);
       await dispatchRoute(request, response, url, plain);
@@ -760,7 +832,12 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     }
   });
 
-  return new Promise<{ url: string; launch: () => string; close: () => Promise<void> }>((resolve, reject) => {
+  return new Promise<{
+    url: string;
+    people: Person[];
+    launch: (cwd?: string, personId?: string, desktopView?: boolean) => string;
+    close: () => Promise<void>;
+  }>((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => {
       origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -774,12 +851,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       }
       resolve({
         url: `${origin}/`,
+        people,
         // The code is in the fragment, which browsers never send to a server; the page exchanges it once for a token.
-        launch: () => {
-          const code = secret();
-          codes.add(code);
-          return `${origin}/#code=${code}`;
-        },
+        launch: (cwd = host.cwd, personId = "solo", desktopView = desktop) =>
+          `${origin}/#code=${access.issue(cwd, personId, desktopView)}`,
         close: () => {
           server.closeAllConnections();
           return new Promise((done) => server.close(() => done()));

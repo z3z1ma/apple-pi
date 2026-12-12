@@ -13,7 +13,7 @@ test("composer and palette share existing per-place draft keys and records", () 
       task: 3,
       broadcast: false,
       refs: ["task:3"],
-      fresh: { name: "Ada", model: "", effort: "" },
+      fresh: { cwd: "/work", name: "Ada", model: "", effort: "" },
     };
     saveDraft("agent:Mira", saved);
     assert.equal(sessionStorage.getItem("apple-pi-draft:agent:Mira"), JSON.stringify(saved));

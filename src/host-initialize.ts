@@ -11,8 +11,9 @@ function processAlive(pid: number) {
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    // EPERM and unknown failures are not evidence of a dead host.
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
   }
 }
 
@@ -34,9 +35,11 @@ GET $APPLE_PI_URL/api/ops lists built-in operation descriptions and short parame
 | Model only | bash, monitor, terminal, checkpoint, select, yield, exit |
 | Model and HTTP | Other built-in model tools, subject to caller checks; task_join, task_leave and elicit need a trajectory, and a human calling runs must name one |
 | HTTP only | stop, retire (agent only for its descendants), deadline (agent for any task, self or descendants) |
-| HTTP, human only | budget (changing limits after creation), elicitation_answer, consultation_decide, consultation_followup |
+| HTTP, human only | budget (changing limits after creation), retry_directory (accept the folder at the recorded path and retry pending mail), elicitation_answer, consultation_decide, consultation_followup |
 
 HTTP built-ins use the same parameter validation as model tools; custom operations receive the caller's JSON without host schema validation. Agent script calls are recorded except introspect; human built-in calls are not script_calls, but human custom operation calls are. Held callers are refused before invocation.
+
+Local send addresses a specific person as person:<id> or shared attention as human. A request to a person can be answered only by that person. On paired peers, published agents can use team_directory, team_task, team_send and team_spawn. Use host-id/trajectory-uuid for a team agent, and retry uncertain writes with the identical parameters and ID. Team records are visible to the whole team. Local mail and task numbers are not team records.
 
 ## Structured human decisions
 

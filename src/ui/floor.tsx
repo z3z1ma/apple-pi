@@ -1,3 +1,4 @@
+import { humanAuthor } from "./identity.ts";
 // The floor: the agents in the order of their need when the human arrives (what asks them, what failed, what was cut
 // off, what works, then pinned and recently active quiet agents), as desks or as rows. While the human looks nothing
 // drawn moves; a new agent takes the next free place. A desk is a fixed frame that reads like a short conversation:
@@ -117,7 +118,7 @@ function useTranscript(name: string, last: number | null) {
 
 type Call = { id: string; name: string; command?: string | undefined; result?: ToolResultMessage };
 type Part = { key: string; seq: number } & (
-  | { kind: "said"; who: string | null; text: string }
+  | { kind: "said"; who: string | null; human?: string; text: string }
   | { kind: "words"; text: string }
   | { kind: "work"; calls: Call[] }
 );
@@ -151,6 +152,7 @@ function spokenPart({ entry, source, seq }: StoredEntry): Part | undefined {
       key: entry.id,
       seq,
       who: details?.sender ?? null,
+      human: humanAuthor(details),
       text: text.trim() || attachmentSummary(details),
     };
   }
@@ -220,7 +222,7 @@ function WorkLine({ calls }: { calls: Call[] }) {
   );
 }
 
-function Author({ state, who }: { state: HostState; who: string | null }) {
+function Author({ state, who, human }: { state: HostState; who: string | null; human?: string | undefined }) {
   return who ? (
     <p className="by" data-agent={who}>
       <Mark state={state} name={who} size="xs" />
@@ -229,7 +231,7 @@ function Author({ state, who }: { state: HostState; who: string | null }) {
   ) : (
     <p className="by">
       <HumanMark size="xs" />
-      you
+      {human ?? "human"}
     </p>
   );
 }
@@ -291,7 +293,7 @@ function Conversation({
   const drawn: ReactNode[] = shown.map((part) =>
     part.kind === "said" ? (
       <div key={part.key} className="said">
-        <Author state={state} who={part.who} />
+        <Author state={state} who={part.who} human={part.human} />
         <Words text={part.text.trim()} />
       </div>
     ) : part.kind === "words" ? (

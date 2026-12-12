@@ -5,7 +5,7 @@ import "./consultation.css";
 const phases: Record<Consultation["phase"], string> = {
   independent: "Independent judgments in progress",
   peer_review: "Peer review in progress",
-  awaiting_decision: "Awaiting your decision",
+  awaiting_decision: "Awaiting decision",
   followup: "Focused follow-up in progress",
   decision_review: "Post-decision review in progress",
   complete: "Complete",
@@ -186,6 +186,11 @@ export function ConsultationEvidence({
       <p className="consult-phase">
         <b>{phases[consultation.phase]}</b> · {consultation.participants.map((p) => p.name).join(", ")}
       </p>
+      {consultation.requestedBy && (
+        <p className="count">
+          Requested by {consultation.requestedBy.name} (person:{consultation.requestedBy.id})
+        </p>
+      )}
       {consultation.cancellationReason && <p className="fail-fact">{consultation.cancellationReason}</p>}
       <Round title="Independent judgments" consultation={consultation} round="judgments" compact={compact} />
       <Round title="Peer review" consultation={consultation} round="reviews" compact={compact} />
@@ -201,7 +206,7 @@ export function ConsultationEvidence({
           )}
           {consultation.feedback?.rationale && (
             <div className="decision-recorded-rationale">
-              <b>Your rationale</b>
+              <b>Rationale</b>
               <p>{consultation.feedback.rationale}</p>
             </div>
           )}

@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { decisionHeader } from "./decision-history.ts";
 import type { DecisionAnchor } from "./browser-contract.ts";
 
 // A decision belongs where it was created, not where its eventual answer arrived. Model operations and
@@ -42,17 +43,18 @@ export function decisionAnchors(db: DatabaseSync, requester: string, from: numbe
         WHERE r.name='consult' AND c.requester_id=?1 AND c.source_seq IS NULL GROUP BY c.id
     )
     SELECT p.type AS type, p.id AS id, p.seq AS seq, json_extract(e.spec,'$.title') AS title,
-      e.status, NULL AS phase, e.task_id AS task, e.created_at AS createdAt, e.resolved_at AS resolvedAt
+      e.status, NULL AS phase, e.task_id AS task, e.created_at AS createdAt, e.resolved_at AS resolvedAt,e.target_person AS target,e.resolved_by AS actor
     FROM positions p JOIN elicitations e ON p.type='elicitation' AND e.id=p.id
     WHERE NOT EXISTS (SELECT 1 FROM consultations c WHERE json_extract(c.record,'$.elicitationId')=e.id)
     UNION ALL
     SELECT p.type,p.id,p.seq,json_extract(c.record,'$.title'),
       CASE WHEN json_extract(c.record,'$.phase') IN ('complete','cancelled') THEN json_extract(c.record,'$.phase') ELSE 'pending' END,
       json_extract(c.record,'$.phase'),json_extract(c.record,'$.task'),
-      json_extract(c.record,'$.createdAt'),json_extract(c.record,'$.resolvedAt')
+      json_extract(c.record,'$.createdAt'),json_extract(c.record,'$.resolvedAt'),json_extract(c.record,'$.targetPerson'),
+      coalesce((SELECT resolved_by FROM elicitations WHERE id=json_extract(c.record,'$.elicitationId')),json_extract(c.record,'$.resolvedBy'))
     FROM positions p JOIN consultations c ON p.type='consultation' AND c.id=p.id
     ORDER BY 3,8,1,2
   `)
     .all(requester, from, through);
-  return rows.map(({ phase, ...row }) => (phase === null ? row : { ...row, phase }) as unknown as DecisionAnchor);
+  return rows.map((row) => decisionHeader(row) as DecisionAnchor);
 }

@@ -1,0 +1,35 @@
+// One authenticated viewer per document. A split pane inherits the shell's
+// viewer; a new launch link always starts a fresh document, including its drafts.
+import type { BrowserSession } from "../browser-contract.ts";
+import { pane } from "./pane.ts";
+
+let viewer = pane?.viewer;
+export const session = () => viewer;
+export function bindViewer({ person, people, sessionId, cwd }: BrowserSession) {
+  viewer = { person, people, sessionId, cwd };
+}
+export const forMe = (id: string | null | undefined) => !id || id === viewer?.person.id;
+export const personAddress = (id: string) => `person:${id}`;
+export const namedViewer = () => Boolean(viewer && viewer.person.id !== "solo");
+// Keep existing solo preference/draft keys. The solo id is reserved.
+export const personalKey = (key: string) =>
+  namedViewer() ? `apple-pi-person:${encodeURIComponent(viewer!.person.id)}:${key}` : key;
+export function recipientLabel(address: string) {
+  if (address === "human") return "Anyone";
+  if (!address.startsWith("person:")) return address;
+  const person = viewer?.people.find((p) => personAddress(p.id) === address);
+  return person ? `${person.name} (${address})` : address;
+}
+export function humanAuthor(record?: { person_id?: string | null; person_name?: string | null } | null) {
+  if (!record?.person_id) return "human";
+  const name = record.person_name ?? personAddress(record.person_id);
+  return record.person_id === "solo" || !record.person_name ? name : `${name} (${personAddress(record.person_id)})`;
+}
+
+// Another person's message must not take over a reader's scroll position.
+export function myMessage({ source, entry }: import("../browser-contract.ts").StoredEntry) {
+  if (source !== "human") return false;
+  const id =
+    entry.type === "custom_message" ? (entry.details as { person_id?: string } | undefined)?.person_id : undefined;
+  return id ? forMe(id) : !namedViewer();
+}

@@ -1,3 +1,4 @@
+import { forMe } from "./identity.ts";
 // Automatic archiving is a presentation choice, not a read receipt or a host operation.
 import type { HostState, OpenChoice, TrajectoryInfo } from "./api.ts";
 
@@ -66,16 +67,17 @@ function archiveProtections(
 }
 
 function addDecisionProtections(state: HostState, reasons: Map<string, string>) {
-  for (const e of state.elicitations ?? [])
+  for (const e of (state.elicitations ?? []).filter((e) => forMe(e.targetPerson?.id)))
     if (e.status === "pending" && e.requester !== null)
       reasons.set(e.requester, "Agent has an unanswered elicitation.");
-  for (const c of state.consultations ?? [])
+  for (const c of (state.consultations ?? []).filter((c) => forMe(c.targetPerson?.id)))
     if (c.phase === "awaiting_decision" && c.requester !== null)
       reasons.set(c.requester, "Agent has an undecided consultation.");
 }
 
 function addResourceProtections(state: HostState, reasons: Map<string, string>) {
-  for (const r of state.requests) if (r.sender !== null) reasons.set(r.sender, "Agent has an unanswered request.");
+  for (const r of state.requests)
+    if (forMe(r.responder_person_id) && r.sender !== null) reasons.set(r.sender, "Agent has an unanswered request.");
   addDecisionProtections(state, reasons);
   for (const c of state.commands) reasons.set(c.trajectory, "Agent has a live or queued command.");
   for (const t of state.terminals) {

@@ -1,3 +1,6 @@
+import { teamReceiptSchema, teamReceipts } from "./team-receipts.ts";
+import { currentPerson, readPeople } from "./people.ts";
+import { personMail, personMailSchema, type MailPeople } from "./person-mail.ts";
 import { decisionAnchors } from "./decision-anchors.ts";
 import { decisionHistoryStore, installDecisionHistory } from "./decision-history.ts";
 import { consultationSchema, consultationStore } from "./consultation-store.ts";
@@ -8,6 +11,7 @@ import { decodeAttachment, type AttachmentInput } from "./attachments.ts";
 import { validateAttachmentSelection, type Attachment } from "./core/attachments.ts";
 import { migrateClaims } from "./claims.ts";
 import { coordinationProjectionsSchema } from "./coordination-projections.ts";
+import { baseDirectories, baseDirectorySchema } from "./base-directory.ts";
 import { taskWorkspaceSchema } from "./task-namespace.ts";
 import { createTaskAccounting, taskAccountingSchema } from "./task-accounting.ts";
 import { taskExecutionSchema, taskExecutionStore } from "./task-execution.ts";
@@ -81,7 +85,8 @@ export type Description = Pick<Task, "description_revision" | "description_chang
 
 type MessageKind = "message" | "notice" | "watcher" | "note" | "interruption";
 
-interface MessageRow {
+interface MessageRow extends MailPeople {
+  humanRecipients?: string[];
   id: number;
   send_id: string | null;
   sender_id: string | null;
@@ -103,7 +108,9 @@ export interface Audience {
   wake: boolean;
 }
 
-interface TaskMessage {
+interface TaskMessage extends MailPeople {
+  dismissed_by_person_id?: string | null;
+  dismissed_by_person_name?: string | null;
   id: number;
   kind: MessageRow["kind"];
   body: string;
@@ -144,7 +151,7 @@ export interface ExtensionFile {
   found_at: string;
 }
 
-export interface Delivery {
+export interface Delivery extends MailPeople {
   id: number;
   kind: MessageKind;
   body: string;
@@ -158,6 +165,7 @@ export interface Delivery {
   sender: string | null;
   is_request: number;
   responder: string | null;
+  team_sender?: string | null;
   wake: number;
 }
 
@@ -613,7 +621,7 @@ CREATE TABLE IF NOT EXISTS terminal_events (
   note TEXT,
   created_at TEXT NOT NULL
 );
-${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}
+${personMailSchema}${baseDirectorySchema}${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${teamReceiptSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}
 -- Clear quiescence synchronously with activity, including ancestors, even if a scheduler
 -- check sees only the state before and after a short run or membership change.
 ${quiescenceResetTrigger("quiescence_member_join", "AFTER INSERT ON participation WHEN NEW.left_at IS NULL", "SELECT NEW.task_id")}
@@ -795,6 +803,7 @@ const beforeClosureRelease = 364188529;
 const beforeElicitations = 1862499682;
 const beforeSideThreads = -1728100590;
 const beforeDismissals = 833866407;
+const beforePeople = 1863730039;
 // Used by startup migration and the generated operator reference.
 export const recordSchemaVersions = {
   current: schemaId,
@@ -814,6 +823,7 @@ export const recordSchemaVersions = {
     beforeElicitations,
     beforeSideThreads,
     beforeDismissals,
+    beforePeople,
   ],
 };
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
@@ -945,7 +955,8 @@ function openDatabase(path: string) {
   try {
     const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
     const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
-    if ([beforeElicitations, beforeSideThreads, beforeDismissals].includes(version)) migrateElicitations(db);
+    if ([beforeElicitations, beforeSideThreads, beforeDismissals, beforePeople].includes(version))
+      migrateElicitations(db);
     else if (!empty) migrateDatabase(db, version);
     if (!empty && db.prepare("PRAGMA user_version").get()!.user_version !== schemaId) {
       throw new Refusal(
@@ -965,6 +976,10 @@ function openDatabase(path: string) {
     // Not 0x10002: that also counts tables with no index, and the search index's table, counted while small, is then
     // scanned on every merge as it grows.
     installDecisionHistory(db);
+    // Preserve the link's endpoints and legacy null trajectory author. Anonymous links stay anonymous.
+    db.exec(`CREATE TABLE IF NOT EXISTS link_people (
+      link_id INTEGER PRIMARY KEY REFERENCES links(id), person_id TEXT NOT NULL, person_name TEXT NOT NULL
+    )`);
     db.exec("PRAGMA optimize=0x02");
     return db;
   } catch (error) {
@@ -979,7 +994,9 @@ const outputPaths = (dir: string, id: number) => ({
 });
 
 export function openStore(path: string) {
+  const people = readPeople();
   const db = openDatabase(path);
+  const mail = personMail(db, people);
 
   // Work inside an open transaction joins it.
   function transaction<T>(work: () => T): T {
@@ -1255,8 +1272,8 @@ export function openStore(path: string) {
   }
 
   function endMessageHolds(message: NewMessage, audience: Audience[]) {
-    // The human, or the agent whose Stop holds it, writing to a trajectory or answering its request ends its hold.
-    if (message.kind !== "message") return;
+    // An owner, or the agent whose Stop holds it, writing to a trajectory or answering its request ends its hold.
+    if (message.kind !== "message" || (!message.sender_id && currentPerson()?.role === "member")) return;
     const release = db.prepare(
       "UPDATE trajectories SET held = 0, held_by = NULL WHERE id = ?1 AND (?2 IS NULL OR held_by = ?2)",
     );
@@ -1275,10 +1292,20 @@ export function openStore(path: string) {
     return !!db.prepare("SELECT 1 FROM request_dismissals WHERE message_id = ?").get(id);
   }
 
-  function validateMessage(message: Pick<MessageRow, "answers" | "attachments">) {
+  function validateMessage(message: NewMessage) {
     if (message.answers !== null && requestDismissed(message.answers))
       throw new Error(`Request ${message.answers} was dismissed.`);
+    if (message.answers !== null) mail.validateAnswer(message.answers, message.sender_id);
     if (message.attachments != null) validateAttachmentSelection(JSON.parse(message.attachments), attachmentMetadata);
+  }
+
+  function recordPeople(id: number, message: NewMessage) {
+    mail.record(
+      id,
+      message.sender_id === null && (message.kind === "message" || message.kind === "notice"),
+      message.responder_person_id ?? null,
+      message.humanRecipients ?? [],
+    );
   }
 
   // Accepts one message with its audience and a link from it, by its sender, to each reference it cites. A send ID
@@ -1314,6 +1341,7 @@ export function openStore(path: string) {
             message.attachments ?? null,
           ).lastInsertRowid,
       );
+      recordPeople(id, message);
       deliverMessage(id, message, audience);
       settleMessageDebts(message, audience);
       const from = {
@@ -1415,8 +1443,12 @@ export function openStore(path: string) {
   }
 
   const taskCompletion = taskCompletionStore(db);
+  const bases = baseDirectories(db);
   return {
     path,
+    people,
+    humanMail: mail.inbox,
+    bases,
     ...taskCompletion,
     ...coordination,
     coordination: diagnostics,
@@ -1424,6 +1456,7 @@ export function openStore(path: string) {
     usageHistory: (period: UsagePeriod, group: UsageGroup, now?: Date) => usageHistory(db, period, group, now),
     runCompletions: diagnostics.runCompletions,
     ...selectStore(db),
+    ...teamReceipts(db),
     taskExecution: taskExecutionStore(db),
     elicitations,
     consultations: consultationStore(db),
@@ -1523,6 +1556,7 @@ export function openStore(path: string) {
     ) {
       transaction(() => {
         insertTrajectory(trajectory);
+        bases.accept(trajectory);
         accounting.captureSpawn(trajectory.id, trajectory.started_by ?? null, task);
         addStackVersion({ trajectory_id: trajectory.id, ...stack });
         db.prepare(
@@ -1817,13 +1851,19 @@ export function openStore(path: string) {
       ),
 
     message: (id: number) =>
-      db.prepare("SELECT * FROM messages WHERE id = ?").get(id) as unknown as MessageRow | undefined,
+      db
+        .prepare(`SELECT m.*,p.person_id,p.person_name,p.responder_person_id,
+        (SELECT json_group_array(address) FROM human_mail_addresses WHERE message_id=m.id AND direction='to') AS recipients,
+        d.person_id AS dismissed_by_person_id,d.person_name AS dismissed_by_person_name
+        FROM messages m LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN request_passes d ON d.message_id=m.id WHERE m.id=?`)
+        .get(id) as unknown as MessageRow | undefined,
 
     pendingDeliveries: (trajectoryId: string) =>
       db
         .prepare(
-          `SELECT m.id, m.kind, m.body, m.refs, m.attachments, m.command_id, c.pgid AS pid, m.task_id, m.answers, s.name AS sender, m.is_request, r.name AS responder, d.wake
-           FROM deliveries d JOIN messages m ON m.id = d.message_id LEFT JOIN commands c ON c.id = m.command_id
+          `SELECT m.id, m.kind, m.body, m.refs, m.attachments, m.command_id, c.pgid AS pid, m.task_id, m.answers, i.sender AS team_sender, s.name AS sender, m.is_request, coalesce(r.name, 'person:' || p.responder_person_id) AS responder, d.wake, p.person_id, p.person_name, p.responder_person_id
+           FROM deliveries d JOIN messages m ON m.id = d.message_id LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN commands c ON c.id = m.command_id
+           LEFT JOIN team_receipts i ON i.message_id=m.id
            LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
            WHERE d.trajectory_id = ? AND d.entry_id IS NULL ORDER BY m.id`,
         )
@@ -1832,12 +1872,18 @@ export function openStore(path: string) {
     taskMessages: (taskId: number) =>
       db
         .prepare(
-          `SELECT m.id, m.kind, m.body, m.refs, m.attachments, m.answers, m.created_at, s.name AS sender, IIF(m.is_request, coalesce(r.name, 'human'), NULL) AS responder,
+          `SELECT m.id, m.kind, m.body, m.refs, m.attachments, m.answers, m.created_at, s.name AS sender, IIF(m.is_request, coalesce(r.name, 'person:' || p.responder_person_id, 'human'), NULL) AS responder,
+             p.person_id,p.person_name,p.responder_person_id,pass.person_id AS dismissed_by_person_id,pass.person_name AS dismissed_by_person_name,
              (SELECT d.dismissed_at FROM request_dismissals d WHERE d.message_id = m.id) AS dismissed_at,
              (SELECT min(a.id) FROM messages a WHERE a.answers = m.id) AS answered_by,
-             (SELECT json_group_array(json_object('name', t.name, 'reason', d.reason, 'delivered', d.entry_id IS NOT NULL))
-              FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE d.message_id = m.id) AS audience
+             (SELECT json_group_array(json_object('name', name, 'reason', reason, 'delivered', delivered)) FROM (
+               SELECT t.name AS name, d.reason AS reason, d.entry_id IS NOT NULL AS delivered
+               FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE d.message_id = m.id
+               UNION ALL
+               SELECT address, IIF(m.is_request AND m.responder_id IS NULL AND address=coalesce('person:' || p.responder_person_id,'human'), 'responder', 'to'), 1
+               FROM human_mail_addresses WHERE message_id=m.id AND direction='to')) AS audience
            FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
+           LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN request_passes pass ON pass.message_id=m.id
            WHERE m.task_id = ? ORDER BY m.id`,
         )
         .all(taskId)
@@ -1988,7 +2034,7 @@ export function openStore(path: string) {
     openRequests: (taskId: number) =>
       db
         .prepare(
-          `SELECT m.id, coalesce(r.name, 'human') AS responder FROM open_requests m LEFT JOIN trajectories r ON r.id = m.responder_id
+          `SELECT m.id, coalesce(r.name, 'person:' || p.responder_person_id, 'human') AS responder FROM open_requests m LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN trajectories r ON r.id = m.responder_id
            WHERE m.task_id = ? ORDER BY m.id`,
         )
         .all(taskId) as { id: number; responder: string }[],
@@ -2079,7 +2125,19 @@ export function openStore(path: string) {
           .get(taskId) as { changed_by: string | null } | undefined
       )?.changed_by ?? null,
 
-    addLink,
+    addLink(link: Parameters<typeof addLink>[0]) {
+      const person = link.author_id === null ? currentPerson() : undefined;
+      if (!person) return addLink(link);
+      return transaction(() => {
+        const id = addLink(link);
+        db.prepare("INSERT INTO link_people(link_id,person_id,person_name) VALUES(?,?,?)").run(
+          id,
+          person.id,
+          person.name,
+        );
+        return id;
+      });
+    },
     addObservation(
       observation: {
         body: string;
@@ -2173,13 +2231,16 @@ export function openStore(path: string) {
     choices: (kind: string, key: string) =>
       db
         .prepare(
-          `SELECT id, to_revision AS revision, to_fragment AS fragment, note, created_at FROM links
+          `SELECT id, to_revision AS revision, to_fragment AS fragment, note, created_at, person_id, person_name
+           FROM links LEFT JOIN link_people ON link_id=links.id
            WHERE to_kind = ? AND to_key = ? AND relation = 'chose' AND from_kind = 'human' AND author_id IS NULL ORDER BY id`,
         )
         .all(kind, key) as {
         id: number;
         revision: string | null;
         fragment: string | null;
+        person_id: string | null;
+        person_name: string | null;
         note: string | null;
         created_at: string;
       }[],
@@ -2349,10 +2410,12 @@ export function openStore(path: string) {
     mentions: (text: string) => ({
       messages: db
         .prepare(
-          `SELECT m.id, m.task_id, m.kind, m.body, m.refs, m.created_at, s.name AS author, IIF(m.is_request, coalesce(r.name, 'human'), NULL) AS responder,
+          `SELECT m.id, m.task_id, m.kind, m.body, m.refs, m.created_at, s.name AS author, IIF(m.is_request, coalesce(r.name, 'person:' || p.responder_person_id, 'human'), NULL) AS responder,
+             p.person_id,p.person_name,p.responder_person_id,pass.person_id AS dismissed_by_person_id,pass.person_name AS dismissed_by_person_name,
              (SELECT d.dismissed_at FROM request_dismissals d WHERE d.message_id = m.id) AS dismissed_at,
              (SELECT min(a.id) FROM messages a WHERE a.answers = m.id) AS answered_by
            FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
+           LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN request_passes pass ON pass.message_id=m.id
            WHERE instr(m.body, ?1) > 0 OR EXISTS (SELECT 1 FROM json_each(m.refs) WHERE instr(value, ?1) > 0) ORDER BY m.id`,
         )
         .all(text) as {
@@ -2363,19 +2426,25 @@ export function openStore(path: string) {
         refs: string | null;
         created_at: string;
         author: string | null;
+        person_id: string | null;
+        person_name: string | null;
+        responder_person_id: string | null;
         responder: string | null;
         answered_by: number | null;
         dismissed_at: string | null;
       }[],
       links: db
         .prepare(
-          `SELECT l.id, l.from_ref, l.from_kind, l.relation, l.to_ref, l.note, l.source_entry_id, l.created_at, a.name AS author FROM links l
+          `SELECT l.id, l.from_ref, l.from_kind, l.relation, l.to_ref, l.note, l.source_entry_id, l.created_at, a.name AS author,p.person_id,p.person_name FROM links l
+           LEFT JOIN link_people p ON p.link_id=l.id
            LEFT JOIN trajectories a ON a.id = l.author_id
            WHERE instr(l.from_ref, ?1) > 0 OR instr(l.to_ref, ?1) > 0 OR instr(coalesce(l.note, ''), ?1) > 0 ORDER BY l.id`,
         )
         .all(text) as {
         id: number;
         from_ref: string;
+        person_id: string | null;
+        person_name: string | null;
         from_kind: string;
         relation: string;
         to_ref: string;
@@ -2500,17 +2569,13 @@ export function openStore(path: string) {
         })) as unknown as TaskSummaryRow[],
 
     requestDismissed,
-    dismissRequest: (id: number) =>
-      db
-        .prepare(`INSERT INTO request_dismissals (message_id, dismissed_at)
-        SELECT id, ? FROM open_requests WHERE id = ? AND responder_id IS NULL`)
-        .run(now(), id).changes === 1,
+    dismissRequest: (id: number) => transaction(() => mail.dismiss(id, now())),
 
     // Requests whose responder is the human, that have no disposition, and whose sender is not retired.
     humanRequests: () =>
       db
         .prepare(
-          `SELECT m.id, s.name AS sender, m.task_id, m.body, m.refs, m.created_at FROM open_requests m LEFT JOIN trajectories s ON s.id = m.sender_id
+          `SELECT m.id, s.name AS sender, m.task_id, m.body, m.refs, m.created_at, p.person_id,p.person_name,p.responder_person_id FROM open_requests m LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN message_people p ON p.message_id=m.id
            WHERE m.responder_id IS NULL AND s.retired_at IS NULL ORDER BY m.id`,
         )
         .all() as unknown as HumanRequest[],
@@ -3005,28 +3070,66 @@ export function openStore(path: string) {
 
 export type Store = ReturnType<typeof openStore>;
 
-// Installs a checkpoint's database as a new state directory's database. Hosts recorded in it are not running
-// here, every trajectory continues in the destination working directory and reports the host change, and
-// each task's directory becomes tasksRoot/<id>.
+// Keep the historical restore-to-cwd behavior only for a single launch-directory workspace.
+// An installation may have started in an unrelated directory. Its other bases are not implicit
+// relocation requests. Only default task workspaces travel with their captured task directories.
+function restoreBases(db: DatabaseSync, launch: string, cwd: string, tasksRoot: string) {
+  const agents = db
+    .prepare("SELECT id, name, cwd AS source FROM trajectories WHERE retired_at IS NULL AND id != ? ORDER BY rowid")
+    .all(WORKSPACE) as {
+    id: string;
+    name: string;
+    source: string;
+  }[];
+  const single = agents.every((agent) => agent.source === launch);
+  const workspaces = new Map<string, string>();
+  for (const task of db
+    .prepare("SELECT id, dir FROM tasks WHERE id NOT IN (SELECT task_id FROM task_workspaces)")
+    .all())
+    workspaces.set(join(String(task.dir), "workspace"), join(tasksRoot, String(task.id), "workspace"));
+  const move = db.prepare("UPDATE trajectories SET cwd = ? WHERE id = ?");
+  const forget = db.prepare("DELETE FROM trajectory_bases WHERE trajectory_id = ?");
+  move.run(cwd, WORKSPACE);
+  return agents.map(({ id, name, source }) => {
+    const workspace = workspaces.get(source);
+    const target = workspace ?? (single ? cwd : source);
+    const mode = workspace ? "task workspace" : single ? "destination" : "preserved";
+    if (mode !== "preserved") {
+      move.run(target, id);
+      forget.run(id);
+    }
+    return { id, name, source, target, mode };
+  });
+}
+
+// Only the copy goes through the schema gate. The checkpoint's hosts are not running here.
 export function restoreDatabase(checkpointDir: string, path: string, cwd: string, tasksRoot: string) {
   copyFileSync(join(checkpointDir, "workspace.db"), path, constants.COPYFILE_EXCL);
   const db = openDatabase(path);
   try {
-    const { id, dependencies } = db
-      .prepare("SELECT id, dependencies FROM checkpoints ORDER BY created_at DESC, rowid DESC LIMIT 1")
+    const {
+      id,
+      dependencies,
+      cwd: launch,
+    } = db
+      .prepare("SELECT id, dependencies, cwd FROM checkpoints ORDER BY created_at DESC, rowid DESC LIMIT 1")
       .get() as {
       id: string;
       dependencies: string;
+      cwd: string;
     };
+    db.exec("BEGIN IMMEDIATE");
     db.prepare("UPDATE hosts SET stopped_at = ?, stop = 'checkpoint' WHERE stopped_at IS NULL").run(now());
-    db.prepare("UPDATE trajectories SET restored_from = ?, cwd = ?").run(id, cwd);
+    db.prepare("UPDATE trajectories SET restored_from = ?").run(id);
+    const bases = restoreBases(db, launch, cwd, tasksRoot);
     const tasks = db.prepare("SELECT id, dir AS source FROM tasks ORDER BY id").all() as {
       id: number;
       source: string;
     }[];
     const moved = tasks.map((task) => ({ ...task, dir: join(tasksRoot, String(task.id)) }));
     for (const task of moved) db.prepare("UPDATE tasks SET dir = ? WHERE id = ?").run(task.dir, task.id);
-    return { checkpoint: id, dependencies: JSON.parse(dependencies) as Dependency[], tasks: moved };
+    db.exec("COMMIT");
+    return { checkpoint: id, dependencies: JSON.parse(dependencies) as Dependency[], tasks: moved, bases };
   } finally {
     db.close();
   }

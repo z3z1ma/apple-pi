@@ -1,3 +1,4 @@
+import { forMe } from "./identity.ts";
 import type { AttentionEvent, HostState } from "../browser-contract.ts";
 
 // Each host has its own monotonic sequence. The first state (or a restarted host) establishes a baseline;
@@ -15,7 +16,7 @@ export function trackAttention(deliver: (event: AttentionEvent) => void) {
     for (const event of state.attention) {
       if (event.id <= through) continue;
       through = event.id;
-      deliver(event);
+      if (forMe(event.personId)) deliver(event);
     }
   };
 }

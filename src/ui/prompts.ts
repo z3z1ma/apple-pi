@@ -1,21 +1,43 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { PromptTemplate } from "../browser-contract.ts";
 import * as api from "./api.ts";
 
-// A fresh catalog each time the picker opens. Failure never prevents normal writing.
-export function usePrompts(open: boolean) {
-  const [list, setList] = useState<PromptTemplate[] | null>(null);
+// The palette is a sibling of the composer. Each pane has its own document and composer;
+// a New draft may select a directory different from the one shown behind it.
+let currentRoot = "";
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+function publish(root: string) {
+  currentRoot = root;
+  for (const listener of listeners) listener();
+}
+export function usePublishPromptRoot(root: string) {
+  useLayoutEffect(() => {
+    publish(root);
+    return () => publish("");
+  }, [root]);
+}
+export function usePromptRoot() {
+  return useSyncExternalStore(subscribe, () => currentRoot);
+}
+
+// Hide a previous directory's list during render, even before the old effect is cleaned up.
+export function usePrompts(open: boolean, root: string) {
+  const [catalog, setCatalog] = useState<{ root: string; list: PromptTemplate[] } | null>(null);
   useEffect(() => {
-    setList(null);
-    if (!open) return;
+    setCatalog(null);
+    if (!open || !root) return;
     let current = true;
-    api.prompts().then(
-      (list) => current && setList(list),
-      () => current && setList([]),
+    api.prompts(root).then(
+      (list) => current && setCatalog({ root, list }),
+      () => current && setCatalog({ root, list: [] }),
     );
     return () => void (current = false);
-  }, [open]);
-  return list;
+  }, [open, root]);
+  return catalog?.root === root ? catalog.list : null;
 }
 
 export function slashAt(text: string, caret: number) {

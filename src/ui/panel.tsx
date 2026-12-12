@@ -461,6 +461,7 @@ function routeTab(path: string, state?: HostState) {
         floor: "Floor",
         timeline: "Time",
         tasks: "Tasks",
+        team: "Team",
         observations: "Observations",
         changes: "Git changes",
         codebase: "Codebase",

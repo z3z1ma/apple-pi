@@ -18,7 +18,8 @@ type Records = ReadonlyMap<string, CommandRecord>;
 export type ConversationTurnPart = { kind: "turn"; turn: Turn } | { kind: "coordination"; key: number; turns: Turn[] };
 export type ConversationItemPart = { kind: "item"; item: Item } | { kind: "coordination"; key: number; items: Item[] };
 
-const humanName = (name: unknown) => typeof name === "string" && isHumanName(bareName(name));
+const humanName = (name: unknown) =>
+  typeof name === "string" && (isHumanName(bareName(name)) || bareName(name).startsWith("person:"));
 
 // The host routes an unaddressed answer to the request's sender. The tool receipt always lists
 // the human first when that is the audience; a duplicate, missing or unrecognised receipt is ambiguous.

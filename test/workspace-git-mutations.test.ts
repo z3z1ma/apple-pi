@@ -213,7 +213,7 @@ test("Git mutation route requires human identity and checks arguments before cha
   const host = await startHost(tempDir("apple-pi-git-mutate-host-"), cwd, faux);
   const server = await serve(host, 0, () => {});
   try {
-    const url = `${server.url}api/workspace/git/mutate`;
+    const url = `${server.url}api/workspace/git/mutate?root=${encodeURIComponent(cwd)}`;
     const expected = await snapshot(cwd);
     const body = JSON.stringify({ action: "stage", source: "unstaged", path: "file.txt", expected });
     const post = (token?: string, payload = body) =>
@@ -236,4 +236,70 @@ test("Git mutation route requires human identity and checks arguments before cha
     await server.close();
     await host.stop();
   }
+});
+
+test("Git routes reject stale or absent targets even for worktrees with identical HEAD, branch and index", async () => {
+  const a = repo();
+  const b = tempDir("apple-pi-linked-");
+  git(a, "switch", "--detach", "--quiet");
+  git(a, "worktree", "add", "--quiet", "--detach", b);
+  const nested = join(a, "nested #1");
+  mkdirSync(nested);
+  writeFileSync(join(a, "file.txt"), "in A\n");
+  writeFileSync(join(b, "file.txt"), "in B\n");
+  const host = await startHost(tempDir("apple-pi-git-state-"), b, scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const headers = { authorization: `Bearer ${await humanToken(server)}`, "content-type": "application/json" };
+  const api = `${server.url}api/workspace/`;
+  const root = encodeURIComponent(nested);
+  const other = encodeURIComponent(b);
+  const changes = await fetch(`${api}changes?root=${root}&source=unstaged`, { headers });
+  assert.equal(changes.status, 200);
+  const { mutationState: expected } = await changes.json();
+  const otherState = await snapshot(b);
+  assert.notEqual(expected.root, otherState.root);
+  assert.equal(expected.head, otherState.head);
+  assert.equal(expected.currentBranch, otherState.currentBranch);
+  assert.equal(git(a, "ls-files", "--stage"), git(b, "ls-files", "--stage"));
+  const patch = await fetch(`${api}changes/patch?root=${root}&source=unstaged&file=file.txt`, {
+    method: "POST",
+    headers,
+  });
+  assert.equal(patch.status, 200);
+  const capture = await patch.json();
+  assert.match(capture.text, /\+in A/);
+  const attribution = (target: string) =>
+    fetch(`${api}changes/attribution?root=${target}&revision=${capture.revision}`, { headers });
+  assert.equal((await attribution(root)).status, 200);
+  assert.equal((await attribution(other)).status, 400);
+  const body = JSON.stringify({ action: "stage", source: "unstaged", path: "file.txt", expected });
+  const stage = (query: string) => fetch(`${api}git/mutate${query}`, { method: "POST", headers, body });
+  const nonRepo = encodeURIComponent(tempDir("apple-pi-non-repo-"));
+  assert.equal((await fetch(`${api}history?root=${nonRepo}`, { headers })).status, 400);
+  for (const query of ["", "?root=", "?root=.", `?root=${other}`, `?root=${nonRepo}`]) {
+    assert.equal((await stage(query)).status, 400, query);
+  }
+  renameSync(nested, join(a, "moved"));
+  assert.equal((await stage(`?root=${root}`)).status, 400);
+  assert.equal(git(a, "diff", "--cached", "--name-only"), "");
+  assert.equal(git(b, "diff", "--cached", "--name-only"), "");
+});
+
+test("a replacement checkout with matching branch, HEAD and index contents cannot receive a pending action", async () => {
+  const original = repo();
+  const parent = tempDir("apple-pi-replacement-");
+  const checkout = join(parent, "checkout");
+  const clone = () => {
+    git(parent, "clone", "--quiet", original, checkout);
+    writeFileSync(join(checkout, "file.txt"), "edited\n");
+  };
+  clone();
+  const expected = await snapshot(checkout);
+  renameSync(checkout, join(parent, "old"));
+  clone();
+  await assert.rejects(
+    act(checkout, { action: "stage", path: "file.txt", source: "unstaged" }, expected),
+    /changed since/,
+  );
+  assert.equal(git(checkout, "diff", "--cached", "--name-only"), "");
 });

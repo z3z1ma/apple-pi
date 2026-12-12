@@ -281,11 +281,13 @@ test("Codebase HTTP route is human-only and concurrent browser saves share one r
   });
   assert.equal((await request("entries?count=oops", human)).status, 400);
   const opened = await (await request("file?path=readme.md", human)).json();
-  const body = { path: "readme.md", revision: opened.revision, text: "browser one" };
+  const body = { path: "readme.md", revision: opened.revision, identity: opened.identity, text: "browser one" };
   assert.equal((await request("file", agent, body)).status, 403);
+  assert.equal((await request("file", human, body)).status, 400, "untargeted saves fail closed");
+  const target = `file?root=${encodeURIComponent(cwd)}`;
   const changes = await Promise.all([
-    request("file", human, body),
-    request("file", human, { ...body, text: "browser two" }),
+    request(target, human, body),
+    request(target, human, { ...body, text: "browser two" }),
   ]);
   assert.deepEqual(
     changes.map((response) => response.status).sort((a, b) => a - b),

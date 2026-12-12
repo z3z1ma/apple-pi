@@ -1,0 +1,60 @@
+.agent-directory.addr {
+  min-width: 0;
+  max-width: min(100%, 42ch);
+  padding: 0 var(--s1);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-size: var(--mono-s);
+}
+.agent-directory > span:first-child {
+  max-width: 35%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-2);
+}
+#agent-directories {
+  width: min(500px, calc(100vw - var(--s4)));
+}
+#agent-directories .form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.directory-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: 22dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.directory-options button {
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: var(--s1);
+  min-width: 0;
+  min-height: var(--s6);
+  text-align: left;
+}
+.directory-options [role="alert"] {
+  color: var(--fail);
+  overflow-wrap: anywhere;
+}
+.agent-directory.addr:hover,
+.directory-options button:hover {
+  background: var(--bg-3);
+}
+.agent-directory .path .tail,
+#agent-directories .path .tail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#agent-directories .row {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  min-width: 0;
+}
+#agent-directories .btn {
+  flex: none;
+}

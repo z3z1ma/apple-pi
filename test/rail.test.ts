@@ -94,7 +94,8 @@ test("large rail branches fold, preserve explicit choices and reveal current anc
       id: bravo.id,
       written: bravo.written,
     });
-    await page.goto(launch.toString());
+    // Reuse the tab session, not the one-time launch code.
+    await page.goto(new URL("/timeline", launch).toString());
     await page.locator('.quiet-line [data-agent="Bravo"]').waitFor();
     await checkFoldedRoster(page, ["Mira", "Alpha", "Charlie", "Delta", "Echo", "Bravo"]);
     await page.locator('.quiet-line [data-agent="Bravo"]').dragTo(page.locator(".roster-tools"));

@@ -15,7 +15,7 @@ export type Buffer = {
 export type Buffers = { active: string | null; tabs: readonly Buffer[] };
 export type BufferIO = {
   read: (path: string) => Promise<CodebaseFile>;
-  save: (path: string, text: string, revision: string) => Promise<CodebaseSave>;
+  save: (path: string, text: string, revision: string, identity?: string) => Promise<CodebaseSave>;
 };
 // A conflicting draft may equal the old base if the user reverted while a save was in flight.
 export const dirty = (buffer: Buffer) => !!buffer.file && (buffer.text !== buffer.file.text || !!buffer.disk);
@@ -54,9 +54,15 @@ function updateConflict(buffer: Buffer, disk: CodebaseFile | null): Buffer {
   return { ...buffer, disk, error: null };
 }
 
+function sameRevision(base: CodebaseFile | null, file: CodebaseFile) {
+  return base?.revision === file.revision && base.identity === file.identity;
+}
+
 /** Apply an observed disk revision without ever overwriting an unsaved draft. */
 function observeDisk(buffer: Buffer, file: CodebaseFile, preserveDraft = false): Buffer {
-  if (buffer.file?.revision === file.revision) return updateConflict(buffer, null);
+  if (buffer.file && buffer.file.identity !== file.identity && dirty(buffer))
+    return { ...buffer, error: "Project directory changed. Your draft is still in the original directory's buffer." };
+  if (sameRevision(buffer.file, file)) return updateConflict(buffer, null);
   if ((preserveDraft || dirty(buffer)) && buffer.text !== file.text) return updateConflict(buffer, file);
   return rebase({ ...buffer, text: file.text }, file, "disk", buffer.file ? Date.now() : null);
 }
@@ -170,11 +176,15 @@ export class BufferStore {
     const { text } = tab;
     this.amend(path, (item) => ({ ...item, saving: true, error: null }));
     try {
-      const result = await this.io.save(path, text, tab.file.revision);
+      const result = await this.io.save(path, text, tab.file.revision, tab.file.identity);
       this.amend(path, (item) => {
         const settled = { ...item, saving: false };
-        if (result.ok) return rebase(settled, { path, text, revision: result.revision }, "save");
-        return observeDisk(settled, { path, text: result.text, revision: result.revision }, item.text !== text);
+        if (result.ok) return rebase(settled, { ...tab.file, path, text, revision: result.revision }, "save");
+        return observeDisk(
+          settled,
+          { ...tab.file, path, text: result.text, revision: result.revision },
+          item.text !== text,
+        );
       });
       void this.refresh(path);
     } catch (error) {

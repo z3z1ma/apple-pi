@@ -1,3 +1,4 @@
+import { personalKey } from "../identity.ts";
 // Two versions compared as a review surface: a patch file, or two files or entries; and the patch's file tree.
 import {
   useEffect,
@@ -562,13 +563,13 @@ addEventListener("storage", () => viewedListeners.forEach((listener) => listener
 function useViewed(key: string | null) {
   const raw = useSyncExternalStore(
     (listener) => (viewedListeners.add(listener), () => void viewedListeners.delete(listener)),
-    () => (key && localStorage.getItem(key)) || "[]",
+    () => (key && localStorage.getItem(personalKey(key))) || "[]",
   );
   const viewed = useMemo(() => new Set(decodePreference(raw, stringList, [])), [raw]);
   const toggle = (path: string) => {
     if (!key) return;
     localStorage.setItem(
-      key,
+      personalKey(key),
       JSON.stringify(viewed.has(path) ? [...viewed].filter((p) => p !== path) : [...viewed, path]),
     );
     viewedListeners.forEach((listener) => listener());

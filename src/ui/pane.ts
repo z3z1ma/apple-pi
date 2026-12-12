@@ -15,6 +15,7 @@ export type HostSnapshot = {
   setSignedIn: (value: boolean) => void;
 };
 type Pane = {
+  viewer: import("../browser-contract.ts").BrowserSession | undefined;
   path: string;
   host: HostSnapshot;
   navigate: (path: string, replace: boolean) => void;

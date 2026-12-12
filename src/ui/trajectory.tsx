@@ -1,3 +1,4 @@
+import { humanAuthor, myMessage } from "./identity.ts";
 import { DecisionCard } from "./decision-card.tsx";
 import { DecisionHistory } from "./decision-history.tsx";
 import { RecordFind, findScope, revealHit } from "./record-find.tsx";
@@ -726,11 +727,13 @@ type Context = {
 function Author({
   state,
   who,
+  human,
   to,
   children,
 }: {
   state?: HostState | undefined;
   who: string | null;
+  human?: string;
   to?: string | undefined;
   children?: ReactNode;
 }) {
@@ -744,7 +747,7 @@ function Author({
       ) : (
         <span className="by">
           <span className="you-mark" aria-hidden="true" />
-          <b>you</b>
+          <b>{human ?? "human"}</b>
         </span>
       )}
       {to && (
@@ -1037,7 +1040,7 @@ function Delivery({
   const { head, rest, more } = deliveryHeading(value, details);
   return (
     <>
-      <Author state={state} who={details?.sender ?? null} to={name}>
+      <Author state={state} who={details?.sender ?? null} human={humanAuthor(details)} to={name}>
         <DeliveryFacts details={details} more={more} />
       </Author>
       {head && !details && <p className="delivered-head">{head}</p>}
@@ -2121,12 +2124,12 @@ function markdownOf(item: Item, owner: string) {
   if (entry.type === "custom_message") {
     const details = entry.details as DeliveryDetails | undefined;
     parts.push(
-      `**${details?.sender ?? (source === "human" ? "you" : "host")}** → ${owner} · #${seq} · ${clock(entry.timestamp)}`,
+      `**${details?.sender ?? (source === "human" ? humanAuthor(details) : "host")}** → ${owner} · #${seq} · ${clock(entry.timestamp)}`,
       headText(item),
     );
   } else if (entry.type === "message") {
     const message = entry.message as any;
-    parts.push(`**${message.role === "user" ? "you" : owner}** · #${seq} · ${clock(entry.timestamp)}`);
+    parts.push(`**${message.role === "user" ? "human" : owner}** · #${seq} · ${clock(entry.timestamp)}`);
     parts.push(...markdownMessage(item, message));
   }
   parts.push(`entry:${owner}/${entry.id}`);
@@ -2244,6 +2247,27 @@ function AskedEndState({
   );
 }
 
+function DirectoryError({ info }: { info: TrajectoryInfo }) {
+  const live = useContext(Live);
+  return (
+    <div className="end-state" role="alert">
+      <p className="fail-fact">{info.directoryError}</p>
+      <p>Retry accepts the current folder at this path, even if it was replaced. Check the mount and contents first.</p>
+      <button
+        className="btn"
+        disabled={!live}
+        onClick={() =>
+          void api
+            .operation("retry_directory", { agent: info.name, id: info.id })
+            .catch((error: unknown) => api.showRefusal(String(error)))
+        }
+      >
+        Retry directory
+      </button>
+    </div>
+  );
+}
+
 function EndState({
   name,
   state,
@@ -2262,6 +2286,7 @@ function EndState({
   const now = useNow();
   if (!state) return null;
   if (!info) return <p className="end-state">No agent named {name}.</p>;
+  if (info.directoryError) return <DirectoryError info={info} />;
   if (info.state === "running") return null;
   const doing = activity(state, info, now);
   if (doing.ask) return <AskedEndState name={name} ask={doing.ask} state={state} anchors={anchors} />;
@@ -2277,7 +2302,19 @@ function EndState({
       </div>
     );
   if (doing.failed) return <FailedEndState info={info} onWrite={onWrite} />;
-  if (info.select_wait)
+  return <WaitingEndState selecting={Boolean(info.select_wait)} doing={doing} empty={empty} />;
+}
+
+function WaitingEndState({
+  selecting,
+  doing,
+  empty,
+}: {
+  selecting: boolean;
+  doing: ReturnType<typeof activity>;
+  empty: boolean;
+}) {
+  if (selecting)
     return (
       <p className="end-state" role="status">
         Waiting for selected events · {doing.detail}
@@ -2569,7 +2606,7 @@ function ActiveFacts({
           · effort {info.effort ?? "default"}
         </ModelForm>
       </span>
-      {info.cwd !== state.cwd && <Path value={info.cwd} />}
+      <Path value={info.cwd} />
       <span>{dollars(info.cost ?? 0)}</span>
       <BudgetForm info={info} />
       <DeadlineForm target={{ name }} deadline={info.deadline} />
@@ -2819,7 +2856,11 @@ function TurnName({
     return <span>{turn.head ? backgroundLabel(backgroundKind([turn.head])) : "before the first message"}</span>;
   return (
     <>
-      <b>{fromHuman(head) ? "you" : ((head.entries[0].entry as any).details?.sender ?? "host")}</b>
+      <b>
+        {fromHuman(head)
+          ? humanAuthor((head.entries[0].entry as any).details)
+          : ((head.entries[0].entry as any).details?.sender ?? "host")}
+      </b>
       <span className={fromHuman(head) ? "turn-words" : "turn-fact"}>{entryLine(head.entries[0])}</span>
       {splitRefs(headText(head)).refs.map((ref) => (
         <RefName key={ref} value={ref} />
@@ -3293,7 +3334,7 @@ export function TrajectoryView({
     if (!placed.current || !last || last.seq <= lastSeq.current) return;
     const fresh = entries.filter((e) => e.seq > lastSeq.current);
     lastSeq.current = last.seq;
-    if (!fresh.some((e) => e.source === "human")) return;
+    if (!fresh.some(myMessage)) return;
     resumeFollowing(logRef.current!);
   }, [entries]);
   // Pin after every React commit while following, including streaming text updates.

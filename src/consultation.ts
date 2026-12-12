@@ -5,6 +5,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import {
   consultationTerminal,
+  consultationAwaitingHuman,
   summarizeVotes,
   type Consultation,
   type ConsultationResponse,
@@ -18,6 +19,8 @@ import {
   type ElicitationSpec,
   type DecisionFeedback,
 } from "./core/elicitation.ts";
+import { currentPerson } from "./people.ts";
+import { attribution, decisionActor, decisionTarget } from "./decision-people.ts";
 import { defineOperation, type Caller } from "./operations.ts";
 import type { Store, Trajectory, Task } from "./store.ts";
 import type { ConsultationSnapshot } from "./consultation-store.ts";
@@ -73,7 +76,7 @@ export function createConsultations({
   snapshot: (t: Trajectory) => ConsultationSnapshot;
   modelFor: (id: string) => Model<Api>;
   changed: () => void;
-  humanNeed: (requester: string) => void;
+  humanNeed: (requester: string, personId?: string) => void;
 }) {
   const records = store.consultations;
   const rounds = new Map<number, Round>();
@@ -84,7 +87,11 @@ export function createConsultations({
   function notifyRequester(c: Consultation, status: "complete" | "cancelled") {
     const requester = records.requesterId(c.id);
     if (!requester || store.trajectoryById(requester)?.retired_at) return;
-    store.addFact(requester, `Consultation ${c.id} ${status}. Read it with consultation_get.`, { wake: true });
+    store.addFact(
+      requester,
+      `Consultation ${c.id} ${status}${attribution(c.resolvedBy)}. Read it with consultation_get.`,
+      { wake: true },
+    );
     store.taskExecution.defer(requester);
   }
 
@@ -96,7 +103,7 @@ export function createConsultations({
       // The requester has its own terminal notification (and the linked form answer, if any).
       store.addFact(
         participant.id,
-        `The human recorded a decision${hasFeedback ? " and feedback" : ""} in consultation ${c.id}. Read it with consultation_get. This is feedback, not a work assignment.`,
+        `The human recorded a decision${hasFeedback ? " and feedback" : ""} in consultation ${c.id}.${c.resolvedBy ? ` Author:${attribution(c.resolvedBy)}.` : ""} Read it with consultation_get. This is feedback, not a work assignment.`,
         { wake: hasFeedback },
       );
       if (hasFeedback) store.taskExecution.defer(participant.id);
@@ -147,12 +154,13 @@ export function createConsultations({
   function dismiss(kind: "elicitation" | "consultation", id: number) {
     store.transaction(() => {
       const consultationId = kind === "consultation" ? id : store.elicitations.get(id).consultationId;
-      if (consultationId === undefined) return store.elicitations.dismiss(id);
+      if (consultationId === undefined)
+        return store.elicitations.dismiss(id, decisionActor(store.elicitations.get(id)));
       const c = records.get(consultationId);
-      if (c.phase !== "awaiting_decision" && c.phase !== "followup")
-        throw new Error(`Consultation ${c.id} is not awaiting a decision.`);
-      if (c.elicitationId !== null) store.elicitations.dismiss(c.elicitationId);
-      if (!records.replace({ ...cancelled(c, "Dismissed by human."), dismissed: true }, c.phase))
+      const resolvedBy = decisionActor(c);
+      if (!consultationAwaitingHuman(c.phase)) throw new Error(`Consultation ${c.id} is not awaiting a decision.`);
+      if (c.elicitationId !== null) store.elicitations.dismiss(c.elicitationId, resolvedBy);
+      if (!records.replace({ ...cancelled(c, "Dismissed by human."), resolvedBy, dismissed: true }, c.phase))
         throw new Error(`Consultation ${c.id} changed during dismissal.`);
       abortRound(c.id, "cancelled");
     });
@@ -166,7 +174,7 @@ export function createConsultations({
       notifyRequester(c, "cancelled");
       if (c.phase === "awaiting_decision" && c.decision !== null) notifyParticipants(c);
       if (c.elicitationId !== null && store.elicitations.get(c.elicitationId).status === "pending")
-        store.elicitations.cancel(c.elicitationId);
+        store.elicitations.cancel(c.elicitationId, c.resolvedBy);
     });
     changed();
   }
@@ -208,16 +216,22 @@ export function createConsultations({
     if (c.elicitation && c.askHuman) {
       store.transaction(() => {
         // Linked decision is created exactly once, atomically with the round barrier.
-        const elicitation = store.elicitations.create(records.requesterId(c.id), c.task, c.elicitation!);
+        const elicitation = store.elicitations.create(
+          records.requesterId(c.id),
+          c.task,
+          c.elicitation!,
+          undefined,
+          c.targetPerson,
+        );
         records.replace(
           { ...c, reviews, elicitationId: elicitation.id, phase: "awaiting_decision", progress: undefined },
           c.phase,
         );
       });
-      humanNeed(c.requester ?? "human");
+      humanNeed(c.requester ?? "human", c.targetPerson?.id);
     } else if (c.reviewDecision) {
       if (records.replace({ ...c, reviews, phase: "awaiting_decision", progress: undefined }, c.phase))
-        humanNeed(c.requester ?? "human");
+        humanNeed(c.requester ?? "human", c.targetPerson?.id);
     } else complete(c, { reviews });
   }
 
@@ -237,7 +251,7 @@ export function createConsultations({
           : f,
       );
       if (records.replace({ ...c, followups, phase: "awaiting_decision", progress: undefined }, c.phase))
-        humanNeed(c.requester ?? "human");
+        humanNeed(c.requester ?? "human", c.targetPerson?.id);
     } else {
       const key = c.phase === "independent" ? "judgments" : c.phase === "peer_review" ? "reviews" : "decisionReviews";
       c.votes = { ...c.votes, [key]: summarizeVotes(c, responses) };
@@ -358,17 +372,24 @@ export function createConsultations({
   const consult = defineOperation({
     name: "consult",
     description:
-      "Start bounded independent judgments and peer review by task participants' isolated ephemeral branches. Returns an id immediately; use consultation_get or select consultation completion. Optionally supply structured elicitation fields for typed recommendations (askHuman defaults true when supplied; false keeps a standalone consultation). Set reviewDecision to critique the final human decision. Does not interrupt participant parents; requester receives a completion note.",
+      "Start bounded independent judgments and peer review by task participants' isolated ephemeral branches. Returns an id immediately; use consultation_get or select consultation completion. Optionally supply structured elicitation fields for typed recommendations (askHuman defaults true when supplied; false keeps a standalone consultation). Set `to` to person:<id> for a directed decision (default shared). Set reviewDecision to critique the final human decision. Does not interrupt participant parents; requester receives a completion note.",
     parameters: Type.Object({
       task: Type.Integer(),
       title: Type.String({ minLength: 1, maxLength: 500 }),
+      to: Type.Optional(Type.String()),
       description: Type.Optional(Type.String({ maxLength: 12000 })),
       elicitation: Type.Optional(elicitationSpecSchema),
       reviewDecision: Type.Optional(Type.Boolean()),
       askHuman: Type.Optional(Type.Boolean()),
     }),
-    run(caller, { task, title, description, elicitation, reviewDecision = false, askHuman = Boolean(elicitation) }) {
+    run(
+      caller,
+      { task, title, to, description, elicitation, reviewDecision = false, askHuman = Boolean(elicitation) },
+    ) {
       checkQuestion(title, elicitation, askHuman);
+      const targetPerson = decisionTarget(store.people, to);
+      if (targetPerson && !askHuman && !reviewDecision)
+        throw new Error("A directed consultation must ask for a decision.");
       const participants = eligibleParticipants(caller, task);
       const taskContext = snapshotTask(store.task(task));
       const frozen = participants.map(({ id }) => ({ ...snapshot(store.trajectoryById(id)!), taskContext }));
@@ -376,6 +397,8 @@ export function createConsultations({
       const c = records.create(
         {
           ...owner,
+          requestedBy: caller.trajectory ? undefined : decisionActor({}),
+          targetPerson,
           task,
           title,
           description,
@@ -417,6 +440,17 @@ export function createConsultations({
     run(caller, { id }) {
       const c = authorize(caller, id);
       if (consultationTerminal(c.phase)) throw new Error(`Consultation ${id} is already ${c.phase}.`);
+      if (!caller.trajectory) {
+        const actor = decisionActor(c);
+        if (currentPerson()?.role === "member" && !consultationAwaitingHuman(c.phase))
+          throw new Error("Members may cancel only an open human decision.");
+        if (
+          c.decision !== null ||
+          (c.elicitationId !== null && store.elicitations.get(c.elicitationId).status !== "pending")
+        )
+          throw new Error("The decision is already settled.");
+        c.resolvedBy = actor;
+      }
       cancel(c, "Cancelled by requester or human.");
       return { text: `Consultation ${id} cancelled.`, consultation: records.get(id) };
     },
@@ -433,6 +467,7 @@ export function createConsultations({
     run(caller, { id, decision, feedback }) {
       if (caller.trajectory) throw new Error("Only the human can decide.");
       const c = records.get(id);
+      c.resolvedBy = decisionActor(c);
       if (c.phase !== "awaiting_decision" || c.elicitationId !== null)
         throw new Error("Consultation is not awaiting a standalone decision.");
       const reason = cancellationReason(c);
@@ -483,6 +518,7 @@ export function createConsultations({
     run(caller, { id, fieldId, question, kind, participantIds }) {
       if (caller.trajectory) throw new Error("Only the human can request a consultation follow-up.");
       const c = records.get(id);
+      const askedBy = decisionActor(c);
       assertFollowupQuestion(c, fieldId, question);
       const history = c.followups ?? [];
       if (history.length >= MAX_FOLLOWUPS)
@@ -490,6 +526,7 @@ export function createConsultations({
       const targets = followupTargets(c, participantIds);
       const entry: ConsultationFollowup = {
         id: history.length + 1,
+        askedBy,
         fieldId,
         question: question.trim(),
         kind,

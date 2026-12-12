@@ -1,3 +1,4 @@
+import { personalKey } from "./identity.ts";
 // Presentation notification preferences and short synthesized chimes. Audio is
 // unlocked on a user gesture; an event arriving before unlock is never queued.
 import { useEffect, useState } from "react";
@@ -21,7 +22,7 @@ let fallback: NotificationSoundPreferences | undefined;
 export function getSoundPreferences(): NotificationSoundPreferences {
   if (fallback) return fallback;
   try {
-    return decodePreference(window.localStorage.getItem(KEY), schema, defaults);
+    return decodePreference(window.localStorage.getItem(personalKey(KEY)), schema, defaults);
   } catch {
     return defaults;
   }

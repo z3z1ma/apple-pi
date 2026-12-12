@@ -76,7 +76,17 @@ export const decisionFeedbackSchema = Type.Object(
 );
 export type DecisionFeedback = Static<typeof decisionFeedbackSchema>;
 
-export interface Elicitation {
+export interface DecisionPerson {
+  id: string;
+  name: string;
+}
+
+export interface DecisionPeople {
+  targetPerson?: DecisionPerson | undefined;
+  resolvedBy?: DecisionPerson | undefined;
+}
+
+export interface Elicitation extends DecisionPeople {
   id: number;
   requester: string | null;
   requesterId: string | null;

@@ -1,6 +1,8 @@
+import { readTeamConfig } from "./team-wire.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { spawn } from "node:child_process";
+import { issueLinks, openProfile, showLinks } from "./profile.ts";
+import { readPeople } from "./people.ts";
 import { join, resolve } from "node:path";
 import { findEnvKeys } from "@earendil-works/pi-ai/compat";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
@@ -10,12 +12,12 @@ import { EFFORTS } from "./parameters.ts";
 import { createHost, findModel } from "./host.ts";
 import { serve } from "./server.ts";
 import { Refusal } from "./store.ts";
-import { readPort, readPublicOrigin } from "./startup-config.ts";
+import { readPort, readPublicOrigin, readStateDir } from "./startup-config.ts";
 import { useInstalledEngines } from "./verify.ts";
 
 const desktop = process.env.APPLE_PI_DESKTOP === "1";
 const cwd = process.cwd();
-const stateDir = process.env.APPLE_PI_STATE_DIR ?? join(cwd, ".apple-pi");
+const stateDir = readStateDir();
 const piAgentDir = join(homedir(), ".pi", "agent");
 const piSettings = existsSync(join(piAgentDir, "settings.json"))
   ? JSON.parse(readFileSync(join(piAgentDir, "settings.json"), "utf8"))
@@ -25,8 +27,13 @@ const piDefaultModel =
     ? `${piSettings.defaultProvider}/${piSettings.defaultModel}`
     : undefined;
 const modelName = process.env.APPLE_PI_MODEL ?? piDefaultModel ?? "fireworks/accounts/fireworks/models/kimi-k3p1-pro";
+const team = readTeamConfig();
 const port = readPort();
 const publicOrigin = readPublicOrigin();
+const people = readPeople();
+if (team?.kind === "peer" && people[0]?.id !== "solo")
+  throw new Error("Use a solo installation for a team peer. Named sessions belong on the hub.");
+if (desktop && people[0]?.id !== "solo") throw new Error("Named sign-in requires the browser CLI, not desktop mode.");
 const [command, dir] = process.argv.slice(2);
 const refuse = (error: unknown): never => {
   if (!(error instanceof Refusal)) throw error;
@@ -37,6 +44,12 @@ const refuse = (error: unknown): never => {
 if (command === "restore" && !dir) throw new Error("Usage: restore <checkpoint directory>");
 if (command && command !== "restore") throw new Error(`Unknown command ${command}. Commands: restore <dir>.`);
 
+// A second shell needs no provider secrets. Check an already configured profile after startup-option
+// validation, but never initialize a new profile until the owner has a usable model.
+const existing =
+  !command && existsSync(join(stateDir, "profile-owner.db")) && existsSync(join(stateDir, "installation.json"))
+    ? await openProfile(stateDir, false, { cwd, desktop }).catch(refuse)
+    : undefined;
 const modelRuntime = await ModelRuntime.create({
   authPath: join(piAgentDir, "auth.json"),
   modelsPath: join(piAgentDir, "models.json"),
@@ -66,10 +79,11 @@ const keyNames = () =>
   findEnvKeys(provider, new Proxy({}, { get: () => "set" }))?.join(" or ") ?? `an API key for ${provider}`;
 if (!(await modelRuntime.checkAuth(provider))) unusable(`${keyNames()} is not set`);
 
+const listen = existing ?? (await openProfile(stateDir, command === "restore", { cwd, desktop }).catch(refuse));
 if (command === "restore") {
   let restored;
   try {
-    restored = restoreCheckpoint(resolve(dir!), stateDir, cwd);
+    restored = restoreCheckpoint(resolve(dir!), stateDir, cwd, { underProfileLock: true });
   } catch (error) {
     refuse(error);
   }
@@ -79,6 +93,7 @@ if (command === "restore") {
 useInstalledEngines();
 const effort = EFFORTS.find((effort) => effort === piSettings.defaultThinkingLevel);
 const host = await createHost({
+  ...(team && { team }),
   stateDir,
   cwd,
   model,
@@ -95,10 +110,16 @@ const server = await (async () => {
   }
 })();
 
+const stopAccepting = await listen((view) => issueLinks(server, publicOrigin, view)).catch(async (error: unknown) => {
+  await server.close();
+  await host.stop({ startupFailed: true });
+  throw error;
+});
 let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  stopAccepting();
   console.log("Stopping host...");
   try {
     await host.stop();
@@ -117,17 +138,13 @@ console.log(
 );
 // Each view opens with a fresh single-use launch code, so a code seen later in ps or browser history is spent.
 function openView() {
-  const url = server.launch();
-  console.log(`Sign in: ${url}`);
-  if (publicOrigin) console.log(`Remote sign in: ${publicOrigin}/#code=${new URL(server.launch()).hash.slice(6)}`);
-  spawn(process.platform === "darwin" ? "open" : "xdg-open", [url], { stdio: "ignore", detached: true }).unref();
+  if (!shuttingDown) showLinks(issueLinks(server, publicOrigin, { cwd, desktop }), desktop);
 }
+openView();
 if (desktop) {
-  console.log(`APPLE_PI_DESKTOP_URL=${server.launch()}`);
-  // The desktop shell owns the stdin pipe. Closing it (or exiting abruptly) stops the host.
+  // Only the original desktop shell owns this host. Attached sidecars never reach this path.
   process.stdin.once("end", shutdown);
   process.stdin.resume();
 } else {
-  openView();
   process.stdin.on("data", openView);
 }

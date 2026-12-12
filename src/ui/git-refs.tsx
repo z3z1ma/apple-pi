@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { GitRef, WorkspaceHistory } from "../core/workspace-changes.ts";
 import { mutateWorkspaceGit } from "./api.ts";
+import { useViewRoot } from "./view-root.ts";
 import { GIT_WORKING_COPY_ID } from "./git-history.tsx";
 import { GitGlyph } from "./marks.tsx";
 import { TreeList, type TreeItem } from "./tree-list.tsx";
@@ -187,20 +188,20 @@ function BranchForm({
   );
 }
 
-async function runBranchIntent(editor: Editor, name: string): Promise<Feedback> {
+async function runBranchIntent(root: string, editor: Editor, name: string): Promise<Feedback> {
   const { intent } = editor;
   const expected = editor.history.mutationState;
   if (!expected) throw new Error("No current Git mutation snapshot. Refresh first.");
   if (intent.action === "create-branch") {
-    await mutateWorkspaceGit({ expected, action: intent.action, name, startCommit: intent.commit });
+    await mutateWorkspaceGit(root, { expected, action: intent.action, name, startCommit: intent.commit });
     return { message: `Created ${name}.` };
   }
   const local = { expected, name: intent.ref.shortName, commit: intent.ref.commit };
   if (intent.action === "rename-branch") {
-    await mutateWorkspaceGit({ ...local, action: intent.action, newName: name });
+    await mutateWorkspaceGit(root, { ...local, action: intent.action, newName: name });
     return { message: `Renamed ${local.name} to ${name}.` };
   }
-  await mutateWorkspaceGit({ ...local, action: intent.action });
+  await mutateWorkspaceGit(root, { ...local, action: intent.action });
   return { message: intent.action === "switch-branch" ? `Checked out ${local.name}.` : `Deleted ${local.name}.` };
 }
 
@@ -219,6 +220,7 @@ function intentMatches(intent: BranchIntent, base: string | null, picked: GitRef
 }
 
 function useBranchOperations({ history, selection, picked, busy, refresh, renamePick }: BranchOperationsProps) {
+  const root = useViewRoot();
   const [editor, setEditor] = useState<Editor>();
   const [submitting, setSubmitting] = useState(false);
   const [usedSnapshot, setUsedSnapshot] = useState<WorkspaceHistory>();
@@ -235,7 +237,7 @@ function useBranchOperations({ history, selection, picked, busy, refresh, rename
     setSubmitting(true);
     setFeedback(undefined);
     try {
-      setFeedback(await runBranchIntent(editor, name));
+      setFeedback(await runBranchIntent(root, editor, name));
       if (editor.intent.action === "rename-branch") renamePick(`refs/heads/${name}`);
     } catch (error) {
       setFeedback({ message: error instanceof Error ? error.message : String(error), error: true });

@@ -1,3 +1,4 @@
+import { teamOperations } from "../src/team-operations.ts";
 import { readFileSync } from "node:fs";
 import { createApplePi } from "../extensions/apple-pi.ts";
 import { operationAliases } from "../src/core/operation-names.ts";
@@ -49,7 +50,9 @@ const names = (items) => new Set(items.map((item) => item.name));
 function callerScope(name) {
   if (modelOnly.has(name)) return "Model only";
   if (trajectoryOnly.has(name)) return "Model or trajectory script";
-  if (["budget", "elicitation_answer", "consultation_decide", "consultation_followup"].includes(name))
+  if (
+    ["budget", "retry_directory", "elicitation_answer", "consultation_decide", "consultation_followup"].includes(name)
+  )
     return "Human HTTP only";
   if (["deadline", "stop", "retire"].includes(name)) return "HTTP (human or scoped trajectory)";
   return "Model or HTTP";
@@ -80,6 +83,11 @@ export function renderReference({ browser, model, discovered, native, commands }
         `| \`${name}\` | ${browserNames.has(name) ? "Yes" : "No"} | ${httpNames.has(name) ? "Yes" : "No"} | ${callerScope(name)} |`,
     ),
     "",
+    "## Paired peer tools",
+    "",
+    "Only installed on a [paired peer](team.md), for shared agents and their script calls. Not installed on the hub or a standalone host.",
+    "",
+    ...teamOperations({}).map((tool) => schemaSection(tool, "Peer")),
     "## Native inventory",
     "",
     "Apple Pi extension tools only (not Pi's built-in tools); live profile and peer-group checks still apply.",

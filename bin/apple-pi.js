@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 const args = process.argv.slice(2);
 if (args[0] === "--help" || args[0] === "-h") {
   console.log(
-    "Usage: apple-pi [--help | --version | restore <checkpoint-directory> | check-view [--inline] <file>]\nStarts the Apple Pi web host in the current working directory.\nEnvironment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, PORT, APPLE_PI_PUBLIC_ORIGIN, APPLE_PI_RUNTIME=node|bun.",
+    "Usage: apple-pi [--help | --version | restore <checkpoint-directory> | check-view [--inline] <file>]\nStarts or attaches to your Apple Pi host (~/.apple-pi), opening a view for this directory.\nEnvironment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, APPLE_PI_USERS_FILE, APPLE_PI_TEAM_FILE, PORT, APPLE_PI_PUBLIC_ORIGIN, APPLE_PI_RUNTIME=node|bun.",
   );
 } else if (args[0] === "--version") {
   console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);

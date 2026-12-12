@@ -1,10 +1,12 @@
+import { projectPath, useViewRoot } from "./view-root.ts";
+import { personalKey } from "./identity.ts";
 // One field that reaches every place and every operation the human has. It only calls existing operations and
 // routes; a control that lives elsewhere is opened in its place through the URL (?open=<popover id>).
 import { Fragment, type KeyboardEvent as ReactKeyboardEvent, useContext, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { HostState, Instrument } from "./api.ts";
 import { isArchived, openNeeds, useTiers, type Need, type Tiers } from "./attention.ts";
-import { choosePrompt, startAgent, writeTo } from "./composer.tsx";
+import { choosePrompt, startAgentIn, writeTo } from "./composer.tsx";
 import { listDrafts } from "./drafts.ts";
 import { activity, indexOf, stops, stopsAll, type Ring } from "./facts.ts";
 import {
@@ -24,7 +26,7 @@ import { roster } from "./rail.tsx";
 import { Kbd, KEYS } from "./keys.tsx";
 import { toggleEven } from "./layout.tsx";
 import { decodePreference, numberMap } from "./preferences.ts";
-import { usePrompts } from "./prompts.ts";
+import { usePromptRoot, usePrompts } from "./prompts.ts";
 import { writeRoute, go, chooseSplit, openSplit, paths, reopenSide, setParam, type Place } from "./route.ts";
 import { isDark, openCheckpoint, toggleTheme, When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
@@ -88,7 +90,7 @@ function focusComposer() {
 }
 
 const RECENT = "apple-pi-recent";
-const recent = (): Record<string, number> => decodePreference(localStorage.getItem(RECENT), numberMap, {});
+const recent = (): Record<string, number> => decodePreference(localStorage.getItem(personalKey(RECENT)), numberMap, {});
 
 // Opens a popover form of the page, anchored to the control that normally opens it.
 function openForm(id: string) {
@@ -277,6 +279,13 @@ type Stack = Awaited<ReturnType<typeof stackAt>>;
 type Order = ReturnType<typeof roster>[number]["t"][];
 type TaskView = Instrument & { task: number };
 
+function reopenDraft(kind: string, value: string) {
+  if (kind === "agent") return writeTo(value);
+  if (kind === "codebase" || kind === "changes") go(`${paths[kind]}?${value}`);
+  else go(kind === "task" ? paths.task(Number(value)) : paths.floor);
+  focusComposer();
+}
+
 function draftLines(open: boolean): Line[] {
   return open
     ? listDrafts().map(({ context, draft }): Line => {
@@ -291,10 +300,7 @@ function draftLines(open: boolean): Line[] {
               : draft.fresh
                 ? "a new agent"
                 : draft.to.join(" + ") || "the floor";
-        const run =
-          kind === "agent"
-            ? () => writeTo(value)
-            : () => (go(kind === "task" ? paths.task(Number(value)) : paths.floor), focusComposer());
+        const run = () => reopenDraft(kind, value);
         return {
           id: `draft:${context}`,
           group: "Drafts",
@@ -334,7 +340,7 @@ function compareLines(picked: ChosenEntry | null, stack: Stack): Line[] {
       ]
     : [];
 }
-function splitLines(split: boolean): Line[] {
+function splitLines(split: boolean, root: string): Line[] {
   if (split)
     return [
       {
@@ -342,7 +348,7 @@ function splitLines(split: boolean): Line[] {
         group: "Go",
         label: "New terminal",
         run: async () => {
-          const id = await openTerminal();
+          const id = await openTerminal(root);
           if (id) openSplit(paths.terminal(id));
         },
       },
@@ -409,6 +415,7 @@ function goLines(
   views: TaskView[],
   tiers: Tiers | null,
   split: boolean,
+  root: string,
 ): Line[] {
   const navigate = split ? openSplit : go;
   const now = Date.now();
@@ -420,7 +427,7 @@ function goLines(
             id: "file",
             group: "Go" as const,
             label: `Open file ${path}`,
-            run: () => setParam("panel", `file:${path}`),
+            run: () => setParam("panel", `file:${path.startsWith(".") ? `${root}/${path}` : path}`),
           },
         ]
       : []),
@@ -430,16 +437,16 @@ function goLines(
       group: "Go",
       label: "Codebase",
       sub: "Explore and edit files",
-      run: () => navigate(paths.codebase),
+      run: () => navigate(projectPath(paths.codebase, root)),
     },
     {
       id: "git-changes",
       group: "Go",
       label: "Git changes",
       sub: "Workspace changes",
-      run: () => navigate(paths.changes),
+      run: () => navigate(projectPath(paths.changes, root)),
     },
-    ...splitLines(split),
+    ...splitLines(split, root),
     { id: "time", group: "Go", label: "Time", run: () => navigate(paths.timeline()) },
     {
       id: "tasks",
@@ -548,6 +555,7 @@ function extensionLines(
     });
 }
 function doLines(
+  suggested: string,
   state: HostState | undefined,
   order: Order,
   current: string | null,
@@ -559,7 +567,7 @@ function doLines(
   search: () => void,
 ): Line[] {
   return [
-    { id: "start", group: "Do", label: "Start an agent", run: startAgent },
+    { id: "start", group: "Do", label: "Start an agent", run: () => startAgentIn({ suggested }) },
     ...order.map((t) => ({
       id: `write:${t.name}`,
       group: "Do" as const,
@@ -989,14 +997,15 @@ function chooseLines(open: boolean, mode: Mode, search: () => Line[], go: () => 
 }
 
 function usePromptLines(open: boolean, mode: Mode, place: Place): Line[] {
-  const prompts = usePrompts(open && mode === "go" && place.view !== "terminal");
+  const root = usePromptRoot();
+  const prompts = usePrompts(open && mode === "go" && place.view !== "terminal", root);
   return (prompts ?? []).map((prompt) => ({
     id: `prompt:${prompt.id}`,
     group: "Prompts",
     label: `/${prompt.name}`,
     sub: prompt.description,
     hint: `${prompt.source} · insert in draft`,
-    run: () => choosePrompt(prompt.id),
+    run: () => choosePrompt(prompt.id, root),
   }));
 }
 
@@ -1021,12 +1030,13 @@ function usePaletteLines(
   const prompts = usePromptLines(open, mode, place);
   const workspace = useContext(Workspace);
   const order = state ? roster(state).map(({ t }) => t) : [];
-  const lines = goLines(state, order, path, waiting, picked, stack, views, tiers, split);
+  const root = useViewRoot();
+  const lines = goLines(state, order, path, waiting, picked, stack, views, tiers, split, root);
   if (!split)
     lines.push(
       ...draftLines(open),
       ...prompts,
-      ...doLines(state, order, current, picked, stack, path, open, workspace, search),
+      ...doLines(root, state, order, current, picked, stack, path, open, workspace, search),
     );
   const placeQuery = palettePlaceQuery(open, mode, path);
   const navigate = split ? openSplit : go;
@@ -1092,7 +1102,8 @@ export function Palette({
     if (!line) return;
     if (line.id === "search") return (setMode("search"), setActive(0));
     if (line.id === "more") return line.run();
-    if (mode === "go") localStorage.setItem(RECENT, JSON.stringify({ ...recent(), [line.id]: Date.now() }));
+    if (mode === "go")
+      localStorage.setItem(personalKey(RECENT), JSON.stringify({ ...recent(), [line.id]: Date.now() }));
     onClose();
     requestAnimationFrame(line.run);
   }

@@ -7,6 +7,7 @@ import {
   type WorkspacePatch,
 } from "../core/workspace-changes.ts";
 import { workspaceChanges, captureWorkspaceChange } from "./api.ts";
+import { useViewRoot } from "./view-root.ts";
 import { AnnotationButton } from "./annotations.tsx";
 import { When } from "./shell.tsx";
 import { Workspace, useTheme, reads, type ViewHost } from "./views/host.tsx";
@@ -147,6 +148,7 @@ function PatchView({ patch }: { patch: WorkspacePatch }) {
 // The snapshot and the path list are independent reads. Selecting a file captures a fresh, exact patch, not an assumed
 // revision of the earlier list. Refresh is explicit, and superseded async results cannot replace a newer selection.
 export function useChangeReadings() {
+  const root = useViewRoot();
   const [{ source, requested }, setComparison] = useState<{ source: ChangeSource; requested?: RevisionPair }>({
     source: "unstaged",
   });
@@ -164,7 +166,7 @@ export function useChangeReadings() {
   useEffect(() => {
     if (source === "revisions" && !requested) return;
     let current = true;
-    workspaceChanges(source, requested).then(
+    workspaceChanges(root, source, requested).then(
       (value) => {
         if (current) {
           setListing({ value });
@@ -178,12 +180,12 @@ export function useChangeReadings() {
     return () => {
       current = false;
     };
-  }, [source, refresh, requested]);
+  }, [root, source, refresh, requested]);
   useEffect(() => {
     if (file === null || !listing || !("value" in listing)) return;
     const pinned = listing.value.revisions;
     let current = true;
-    captureWorkspaceChange(source, file, pinned).then(
+    captureWorkspaceChange(root, source, file, pinned).then(
       (value) => {
         if (current) setPatch({ value });
       },
@@ -194,7 +196,7 @@ export function useChangeReadings() {
     return () => {
       current = false;
     };
-  }, [file, source, listing]);
+  }, [root, file, source, listing]);
   return {
     source,
     requested,
@@ -292,7 +294,8 @@ export function ChangeStatus({ status }: { status: string | undefined }) {
 export function useChangeContext(task: number | null): ViewHost {
   const workspace = useContext(Workspace);
   const theme = useTheme();
-  const dir = workspace.state?.tasks.find((t) => t.id === task)?.dir ?? workspace.state?.cwd ?? "workspace-changes";
+  const root = useViewRoot();
+  const dir = workspace.state?.tasks.find((t) => t.id === task)?.dir ?? root;
   return {
     dir,
     reviewScope: `workspace-changes:${task ?? "current"}:${dir}`,

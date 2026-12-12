@@ -1,8 +1,9 @@
 import { useContext, useId, useRef, useState } from "react";
 import type { Consultation } from "../core/consultation.ts";
 import type { Elicitation, ElicitationAnswer, ElicitationSpec, DecisionFeedback } from "../core/elicitation.ts";
-import { consultationTerminal } from "../core/consultation.ts";
+import { consultationTerminal, consultationAwaitingHuman } from "../core/consultation.ts";
 import { operation, showRefusal, type DecisionDetail, type HostState } from "./api.ts";
+import { forMe, session } from "./identity.ts";
 import { Live } from "./facts.ts";
 import { ElicitationForm, type FieldFollowup } from "./elicitation.tsx";
 import { DecisionField } from "./decision-fields.tsx";
@@ -52,7 +53,7 @@ export function DecisionReceipt({
   const fields = compact ? spec.fields.slice(0, 3) : spec.fields;
   return (
     <div className="decision-receipt">
-      <span className="label">Your recorded decision</span>
+      <span className="label">Recorded decision</span>
       <dl className="elicit-recorded-fields">
         {fields.map((field) => (
           <ReceiptField key={field.id} field={field} answer={answer} feedback={feedback} compact={compact} />
@@ -65,7 +66,7 @@ export function DecisionReceipt({
       )}
       {feedback?.rationale && (
         <div className="decision-recorded-rationale">
-          <b>Your rationale</b>
+          <b>Rationale</b>
           <p>{receiptPreview(feedback.rationale, compact)}</p>
         </div>
       )}
@@ -90,6 +91,15 @@ function SpecEvidence({ spec }: { spec: ElicitationSpec }) {
 }
 
 function PlainDecision({ record, state, compact, onDone }: ContentProps & { record: Elicitation }) {
+  if (record.status === "pending" && !forMe(record.targetPerson?.id))
+    return (
+      <>
+        <SpecEvidence spec={record.spec} />
+        {record.spec.fields.map((field) => (
+          <DecisionField key={field.id} field={field} state={state} compact={compact} />
+        ))}
+      </>
+    );
   if (record.status === "pending")
     return <ElicitationForm elicitation={record} state={state} compact={compact} heading={false} onDone={onDone} />;
   return (
@@ -124,7 +134,9 @@ function useFollowup(consultation: Consultation) {
       lock.current = false;
     }
   };
-  return live && consultation.phase === "awaiting_decision" ? callback : undefined;
+  return forMe(consultation.targetPerson?.id) && live && consultation.phase === "awaiting_decision"
+    ? callback
+    : undefined;
 }
 
 function StructuredDeliberation({ consultation, state, compact }: ContentProps & { consultation: Consultation }) {
@@ -279,6 +291,8 @@ function CancelConsultation({ consultation }: { consultation: Consultation }) {
   const live = useContext(Live);
   const [sending, setSending] = useState(false);
   if (
+    (session()?.person.role === "member" && !consultationAwaitingHuman(consultation.phase)) ||
+    consultation.decision !== null ||
     consultationTerminal(consultation.phase) ||
     (consultation.elicitationId !== null && consultation.phase === "awaiting_decision")
   )
@@ -302,9 +316,9 @@ function CancelConsultation({ consultation }: { consultation: Consultation }) {
 }
 
 function ConsultationDeliberation({ consultation, ...props }: ContentProps & { consultation: Consultation }) {
-  const awaiting = consultation.phase === "awaiting_decision" || consultation.phase === "followup";
+  const awaiting = consultationAwaitingHuman(consultation.phase);
   if (consultation.elicitation) {
-    if (awaiting && consultation.elicitationId !== null)
+    if (forMe(consultation.targetPerson?.id) && awaiting && consultation.elicitationId !== null)
       return <LinkedDecision consultation={consultation} {...props} />;
     return <StructuredDeliberation consultation={consultation} {...props} />;
   }
@@ -316,11 +330,12 @@ function ConsultationDeliberation({ consultation, ...props }: ContentProps & { c
   );
 }
 function ConsultationContent({ consultation, ...props }: ContentProps & { consultation: Consultation }) {
-  const awaiting = consultation.phase === "awaiting_decision" || consultation.phase === "followup";
+  const eligible = forMe(consultation.targetPerson?.id);
+  const awaiting = consultationAwaitingHuman(consultation.phase);
   return (
     <>
       <ConsultationDeliberation consultation={consultation} {...props} />
-      {consultation.elicitationId === null && awaiting && (
+      {eligible && consultation.elicitationId === null && awaiting && (
         <StandaloneDecision consultation={consultation} onDone={props.onDone} />
       )}
       {consultation.elicitation && !!consultation.judgments.length && (
@@ -329,7 +344,7 @@ function ConsultationContent({ consultation, ...props }: ContentProps & { consul
           <ConsultationEvidence consultation={consultation} compact />
         </details>
       )}
-      <CancelConsultation consultation={consultation} />
+      {eligible && <CancelConsultation consultation={consultation} />}
     </>
   );
 }

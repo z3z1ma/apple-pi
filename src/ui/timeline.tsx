@@ -15,6 +15,7 @@ import {
   type PointerEvent,
   type WheelEvent,
 } from "react";
+import { namedViewer } from "./identity.ts";
 import * as api from "./api.ts";
 import { clock, type HostState, type Inference, type Score as Read, type StackEdit, type StoredEntry } from "./api.ts";
 import { age, contextOf, Live, tokens } from "./facts.ts";
@@ -50,6 +51,7 @@ type Hit = { lane: string; at: number; ref?: Ref | undefined; tick?: Tick; fact:
 type Gap = { from: number; to: number };
 
 const HUMAN = "human";
+const humanLane = () => (namedViewer() ? "people" : "you");
 const ON_SCORE = new Set<Tick["kind"]>(["wait", "fail", "fork", "checkpoint"]);
 const CHAR = 6.7;
 const HOUR = 3600_000;
@@ -990,7 +992,7 @@ function ActivityRows({ doing, state }: { doing: ReturnType<typeof activityAt>; 
         {doing.map(([who, words]) => (
           <span key={who + words} className="t-doing-row">
             {who === HUMAN ? <span className="t-you" /> : <Mark state={state} name={who} size="xs" />}
-            <span>{who === HUMAN ? "you" : who}</span>
+            <span>{who === HUMAN ? humanLane() : who}</span>
             <span className="t-doing-words">{words}</span>
           </span>
         ))}
@@ -1056,10 +1058,10 @@ const LaneNames = memo(function LaneNames({ g, state }: { g: Geometry; state: Ho
           className="time-name"
           data-top={depth === 0 || undefined}
           style={{ height: s6 }}
-          title={t ? key : "you"}
+          title={t ? key : humanLane()}
         >
           {t ? <Mark state={state} name={key} size="xs" /> : <span className="t-you" />}
-          <span style={{ paddingInlineStart: Math.min(3, depth) * s1 }}>{t ? key : "you"}</span>
+          <span style={{ paddingInlineStart: Math.min(3, depth) * s1 }}>{t ? key : humanLane()}</span>
         </div>
       ))}
     </div>

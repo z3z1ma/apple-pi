@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
+import { join } from "node:path";
 import type { GitMutationState } from "./core/workspace-changes.ts";
 
 export const LIST_BYTES = 1024 * 1024;
@@ -89,7 +90,11 @@ export async function readHead(root: string) {
 }
 
 export async function mutationState(root: string): Promise<GitMutationState> {
-  const [head, entries, flags, staged] = await Promise.all([
+  // Scope the semantic index guard to the checkout that supplied it. A replacement
+  // clone at the same path can have identical HEAD, branch and index entries.
+  const [tree, metadata, head, entries, flags, staged] = await Promise.all([
+    stat(root, { bigint: true }),
+    stat(join(root, ".git"), { bigint: true }),
     readHead(root),
     git(root, ["ls-files", "--stage", "-z"], LIST_BYTES),
     git(root, ["ls-files", "-v", "-z"], LIST_BYTES),
@@ -104,6 +109,7 @@ export async function mutationState(root: string): Promise<GitMutationState> {
     root,
     ...head,
     index: createHash("sha256")
+      .update(`${tree.dev}:${tree.ino}:${tree.birthtimeNs}:${metadata.dev}:${metadata.ino}:${metadata.birthtimeNs}:`)
       .update(JSON.stringify([entries, flags, staged]))
       .digest("hex"),
   };

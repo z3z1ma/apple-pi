@@ -1,4 +1,5 @@
 // One durable decision, presented as a live conversation card, task card, history row, or focused workspace.
+import { forMe } from "./identity.ts";
 import { Kbd, KEYS } from "./keys.tsx";
 import { useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Consultation } from "../core/consultation.ts";
@@ -25,14 +26,15 @@ interface DecisionCardProps {
 const phaseLabels = {
   independent: "Independent judgments",
   peer_review: "Peer deliberation",
-  awaiting_decision: "Awaiting your decision",
+  awaiting_decision: "Awaiting decision",
   followup: "Focused follow-up",
-  decision_review: "Reviewing your decision",
+  decision_review: "Reviewing decision",
   complete: "Complete",
   cancelled: "Cancelled",
 } as const;
 
 function requiresDecision(row: DecisionHistoryRow) {
+  if (!forMe(row.targetPerson?.id)) return false;
   return row.phase === "awaiting_decision" || (row.type === "elicitation" && row.status === "pending");
 }
 
@@ -41,7 +43,7 @@ function DecisionStatus({ row }: { row: DecisionHistoryRow }) {
   const label = phase
     ? phaseLabels[phase]
     : row.status === "pending"
-      ? "Awaiting your decision"
+      ? "Awaiting decision"
       : row.status === "answered"
         ? "Recorded"
         : "Cancelled";
@@ -51,6 +53,25 @@ function DecisionStatus({ row }: { row: DecisionHistoryRow }) {
       <i aria-hidden="true" />
       {label}
     </span>
+  );
+}
+
+function DecisionPeople({ row }: { row: DecisionHistoryRow }) {
+  const { targetPerson, resolvedBy } = row;
+  if (!targetPerson && !resolvedBy) return null;
+  return (
+    <p className="decision-card-meta">
+      {targetPerson && (
+        <span>
+          For {targetPerson.name} (person:{targetPerson.id})
+        </span>
+      )}
+      {resolvedBy && (
+        <span>
+          Recorded by {resolvedBy.name} (person:{resolvedBy.id})
+        </span>
+      )}
+    </p>
   );
 }
 
@@ -105,7 +126,7 @@ function HumanStep({ consultation, note }: { consultation: Consultation; note: s
   const awaiting = consultation.phase === "awaiting_decision" || consultation.phase === "followup";
   return (
     <RoundStep
-      label="Your decision"
+      label="Decision"
       state={roundState(consultation.decision !== null, awaiting)}
       note={consultation.phase === "followup" ? `Follow-up · ${note}` : undefined}
     />
@@ -158,7 +179,7 @@ function DeliberationSummary({ consultation }: { consultation: Consultation }) {
   const { divergent, aligned } = recommendationAlignment(consultation);
   if (!divergent && !aligned) return null;
   return (
-    <div className="decision-agreement" aria-label="Recorded positions, not a vote on your decision">
+    <div className="decision-agreement" aria-label="Recorded positions, not a vote on the decision">
       {aligned > 0 && (
         <span>
           ✓ {aligned} {aligned === 1 ? "question" : "questions"} with aligned recommendations
@@ -221,7 +242,7 @@ function CollapsedReceipt({ detail }: { detail: DecisionDetail }) {
   if (detail.type === "consultation" && typeof detail.record.decision === "string")
     return (
       <div className="decision-receipt">
-        <span className="label">Your recorded decision</span>
+        <span className="label">Recorded decision</span>
         <p>
           {detail.record.decision.length > 240 ? `${detail.record.decision.slice(0, 240)}…` : detail.record.decision}
         </p>
@@ -282,6 +303,7 @@ function DecisionWorkspace({
           </header>
           <div className="decision-workspace-content">
             {row && <DecisionStatus row={row} />}
+            {row && <DecisionPeople row={row} />}
             {detail ? (
               <>
                 <DecisionOverview detail={detail} state={state} />
@@ -320,6 +342,7 @@ function DecisionCardHeader({
         <DecisionStatus row={row} />
       </div>
       <Title>{row.title}</Title>
+      <DecisionPeople row={row} />
       {surface !== "sheet" && (
         <p className="decision-card-meta">
           {elsewhere && row.task !== null && <span>{task?.title ?? `Task ${row.task}`} ·</span>}

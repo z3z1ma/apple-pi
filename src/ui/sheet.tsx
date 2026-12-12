@@ -1,3 +1,4 @@
+import { personAddress, recipientLabel } from "./identity.ts";
 // The Needs You sheet: one waiting item at a time over the current view, oldest first, with its evidence and the
 // host's own control for its kind. Answering records what the other paths record and moves to the next item.
 import {
@@ -112,6 +113,14 @@ function requestEvidence(request: HumanRequest) {
   ];
 }
 
+function answerDestination(request: HumanRequest) {
+  const to = request.sender ?? (request.person_id ? personAddress(request.person_id) : null);
+  return {
+    to,
+    label: `Answer ${to ? recipientLabel(to) : `task ${request.task_id}`}`,
+    compose: Boolean(request.sender || !request.person_id),
+  };
+}
 function Ask({
   state,
   need,
@@ -133,7 +142,7 @@ function Ask({
     .replace(refPattern, "")
     .replace(/[ \t]+$/gm, "")
     .trim();
-  const to = request.sender;
+  const { to, label, compose } = answerDestination(request);
   async function send(text: string) {
     const body = to
       ? { message: text, to: [to], answers: request.id }
@@ -145,7 +154,11 @@ function Ask({
       [
         id ? `message ${id}` : result.text,
         `answers request ${request.id}`,
-        to ? arrival(state, to) : `kept on task ${request.task_id}`,
+        request.sender
+          ? arrival(state, request.sender)
+          : to
+            ? `sent to ${recipientLabel(to)}`
+            : `kept on task ${request.task_id}`,
       ].join(" · "),
     );
     return true;
@@ -167,17 +180,19 @@ function Ask({
         </>
       )}
       <Words
-        placeholder={`Answer ${to ?? `task ${request.task_id}`}`}
-        verb={`Answer ${to ?? `task ${request.task_id}`}`}
+        placeholder={label}
+        verb={label}
         onSend={send}
         draft={drafts.get(need.key) ?? ""}
         save={(text) => saveDraft(drafts, need.key, text)}
       />
-      <p className="aside">
-        <button className="link" onClick={() => onCompose(request)}>
-          Answer in the composer
-        </button>
-      </p>
+      {compose && (
+        <p className="aside">
+          <button className="link" onClick={() => onCompose(request)}>
+            Answer in the composer
+          </button>
+        </p>
+      )}
     </>
   );
 }

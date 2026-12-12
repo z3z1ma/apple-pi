@@ -1,11 +1,15 @@
+import { connectTeam } from "./team.ts";
+import type { TeamConfig } from "./team-wire.ts";
+import { teamOperations } from "./team-operations.ts";
+import { createTeamIngress } from "./team-ingress.ts";
 import { createConsultations } from "./consultation.ts";
 import { snapshotContext } from "./consultation-branch.ts";
 import { elicitationAnswerOperation, elicitationOperations } from "./elicitation-operations.ts";
 import { taskBudgetText } from "./task-accounting.ts";
 import { taskWorkspace } from "./task-namespace.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { existsSync, mkdirSync, readdirSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { join, sep } from "node:path";
 import { Type, type Static } from "typebox";
 import {
   isContextOverflow,
@@ -28,6 +32,8 @@ import {
   type ExtensionFactory,
   type ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
+import { workingDirectory } from "./base-directory.ts";
+import { currentSession } from "./people.ts";
 import { readAmbient, withAmbient } from "./ambient.ts";
 import { createAdmission } from "./admission.ts";
 import { createCommands, DEFAULT_LOAD } from "./bash.ts";
@@ -78,6 +84,7 @@ import { attentivenessOperation, createIdleAttention } from "./idle-attention.ts
 import type { AttentionEvent, HostEvent, HostState } from "./browser-contract.ts";
 
 interface HostOptions {
+  team?: TeamConfig;
   effort?: Effort;
   stateDir: string;
   cwd: string;
@@ -173,6 +180,7 @@ export function findModel(models: readonly Model<Api>[], name: string) {
 }
 
 export async function createHost({
+  team: teamConfig,
   stateDir,
   cwd,
   model,
@@ -211,11 +219,12 @@ export async function createHost({
   // A short host-local event history survives state coalescing and brief reconnects; it is not a replay inbox.
   let attentionId = 0;
   let attention: AttentionEvent[] = [];
-  const notify = (kind: AttentionEvent["kind"], agent: string) => {
-    attention = [...attention.slice(-127), { id: ++attentionId, kind, agent }];
+  const notify = (kind: AttentionEvent["kind"], agent: string, personId?: string) => {
+    attention = [...attention.slice(-127), { id: ++attentionId, kind, agent, ...(personId ? { personId } : {}) }];
     emitState();
   };
 
+  const directoryErrors = new Map<string, string>();
   const lives = new Map<string, Promise<Live>>();
   const rewinds = new Map<string, Promise<number>>();
   const inFlight = new Set<string>();
@@ -240,7 +249,7 @@ export async function createHost({
     store,
     runtime: modelRuntime,
     changed: emitState,
-    humanNeed: (requester) => notify("need", requester),
+    humanNeed: (requester, personId) => notify("need", requester, personId),
     modelFor: (id) => (id === `${model.provider}/${model.id}` ? model : resolveModel(id)),
     snapshot: (t) => {
       const chosen = t.model ? (findModel(usable, t.model) ?? model) : model;
@@ -278,7 +287,7 @@ export async function createHost({
     store,
     tasksRoot: join(stateDir, "tasks"),
     deliver,
-    attention: (agent) => notify("send", agent),
+    attention: (agent, personId) => notify("send", agent, personId),
     changed: () => (watchInstruments(), made?.tasksChanged(), emitState()),
     read: reader.query,
   });
@@ -379,6 +388,8 @@ export async function createHost({
     );
     return {
       host: identity,
+      ...(teamConfig && { team: true }),
+      ...(teamConfig?.kind === "peer" && { teamHost: teamConfig.id }),
       cwd,
       model: `${model.provider}/${model.id}`,
       trajectories: summaries.map((trajectory) => ({
@@ -404,6 +415,7 @@ export async function createHost({
         model: trajectory.model,
         effort: trajectory.effort,
         cwd: trajectory.cwd,
+        ...(directoryErrors.has(trajectory.id) ? { directoryError: directoryErrors.get(trajectory.id)! } : {}),
         cost: trajectory.cost,
         budgets: store.budgetReadings(trajectory.id, inFlight),
         deadline: store.trajectoryDeadline(trajectory.id),
@@ -416,6 +428,7 @@ export async function createHost({
         last_completion: trajectory.last_completion,
       })),
       requests: store.humanRequests(),
+      humanMail: store.humanMail(),
       elicitations: store.elicitations.pending(),
       consultations: store.consultations.active(),
       ...store.decisions.summary(),
@@ -614,7 +627,7 @@ export async function createHost({
         reconcile(live.trajectory, "found before an inference");
         append(live, store.pendingDeliveries(live.trajectory.id));
         const { version, stack, through } = contexts.current(live.trajectory);
-        const ambient = readAmbient(cwd);
+        const ambient = readAmbient(live.trajectory.cwd);
         const dispatched = withCanonicalDeclarations(withAmbient(stack, ambient));
         const tokens = estimateStackTokens(dispatched);
         const reading = readings(live, tokens, ctx.model!);
@@ -745,6 +758,7 @@ export async function createHost({
     parameters: parameters.spawn,
     run: async (caller, { name, message, attachments, model, effort, budget, deadline, task, namespace, cwd: dir }) => {
       store.accounting.assignment(task, caller.trajectory?.id ?? null);
+      if (caller.trajectory) store.bases.checkedPath(caller.trajectory);
       dir = taskWorkspace(store, task, dir, namespace);
       name = await startTrajectory(
         name,
@@ -768,7 +782,26 @@ export async function createHost({
       };
     },
   });
+  const deliverTeam = createTeamIngress({
+    store,
+    insert: (name, dir) => insertFresh(name, workingDirectory(cwd, dir)),
+    added,
+    changed: emitState,
+    deliver,
+  });
+  let team: ReturnType<typeof connectTeam> | undefined;
+  function peerTools() {
+    if (teamConfig?.kind !== "peer") return [];
+    return teamOperations({
+      snapshot: (...args) => team!.client.snapshot(...args),
+      act: (...args) => team!.client.act(...args),
+    });
+  }
+  function connect() {
+    if (teamConfig) team = connectTeam(teamConfig, stateDir, store, deliverTeam);
+  }
   const operations = [
+    ...peerTools(),
     spawn,
     defineOperation({
       name: "fork",
@@ -815,7 +848,7 @@ export async function createHost({
       },
     }),
     ...tasks.operations,
-    ...elicitationOperations(store, emitState, (requester) => notify("need", requester)),
+    ...elicitationOperations(store, emitState, (requester, personId) => notify("need", requester, personId)),
     ...consultations.operations,
     attentivenessOperation(store, emitState),
     taskExecutionOperation(store, { cancel: cancelTaskWork, resume: resumeTaskWork, changed: emitState }),
@@ -996,6 +1029,7 @@ export async function createHost({
     return live;
   }
 
+  const humanCwd = () => currentSession()?.cwd ?? cwd;
   const human: Caller = { trajectory: null, cwd, position: () => ({ seq: -1, entryId: null, callId: null }) };
 
   // Runs an operation for the human (null) or for a script of the named trajectory. A script's calls are recorded
@@ -1011,7 +1045,7 @@ export async function createHost({
         `No operation ${name}; ${nearestOf(name, [...operations, ...controls].map((o) => o.name).concat(made!.names()))}.`,
       );
     const checked = () => (own ? validate(operation, params) : params);
-    if (by === null && own) return operation.run({ ...human, fullResult }, checked(), signal);
+    if (by === null && own) return operation.run({ ...human, cwd: humanCwd(), fullResult }, checked(), signal);
     const trajectory = by === null ? null : acting(by);
     if (trajectory && canonical === "introspect")
       return operation.run(
@@ -1034,7 +1068,11 @@ export async function createHost({
     const callId = store.addScriptCall(trajectory?.id ?? null, name, params, seq);
     try {
       const result = await operation.run(
-        { trajectory, cwd: trajectory?.cwd ?? cwd, position: () => ({ seq, entryId: null, callId }) },
+        {
+          trajectory,
+          cwd: trajectory?.cwd ?? humanCwd(),
+          position: () => ({ seq, entryId: null, callId }),
+        },
         checked(),
         signal,
       );
@@ -1069,10 +1107,10 @@ export async function createHost({
       `You are ${trajectory.name}, a trajectory in an Apple Pi workspace on host ${identity.hostname}, shared with other trajectories and a human.`,
       `You run inside a minimal host: one loop that sends your working stack to your model, runs the tools you call, and appends their results and the messages and host facts that reach you. Nothing else is decided for you. How you approach the work, how you use your context, whether you work alone or with other trajectories, and so on are all yours to manage. Your goal is to do what is asked efficiently and accurately. One trajectory does one thing at a time; you are not limited to one. Work directly unless another trajectory has an independent useful outcome to produce. Spawn or fork when concurrency or another perspective would improve the result. Coordinate using send. Protect one another’s attention: use wake:true only for actionable messages, make FYIs and progress quiet, use task state for milestones, and select relevant events rather than polling. Do not wake a peer simply to acknowledge a message. Tasks give substantial, persistent, or collaborative work a durable home. Join an existing task when working on it, or create one when the work would benefit from a shared place for its goals, artifacts, and evidence.`,
       `If you encounter a problem or discover something useful about your work or this environment, you may record it with observe. Observations are durable and attributed but wake no one.`,
-      `Workspace context is read by the host at every inference from ${join(cwd, "AGENTS.md")} (human foundational rules; change only with human approval) and ${join(cwd, "INVARIANTS.md")} (collaborative invariants; agents may edit directly). Each is optional, at most 4096 UTF-8 bytes, and AGENTS.md takes precedence if they conflict. Keep them small and durable, not a log. Edits take effect at the next inference without waking anyone; they are shared ordinary files, not authenticated authorship.`,
+      `Workspace context is read by the host at every inference from ${join(trajectory.cwd, "AGENTS.md")} (human foundational rules; change only with human approval) and ${join(trajectory.cwd, "INVARIANTS.md")} (collaborative invariants; agents may edit directly). Each is optional, at most 4096 UTF-8 bytes, and AGENTS.md takes precedence if they conflict. Keep them small and durable, not a log. Edits take effect at the next inference without waking anyone; they are shared ordinary files, not authenticated authorship.`,
       `Your working stack is stored in ${context}. The host writes it at every inference and never shortens it automatically. At a natural break, use checkpoint with concise memory, commitments, unresolved requests and evidence pointers; it records a durable version and optionally resets older context, not the transcript or workspace state. Use reset false to save a checkpoint without shortening. You can also edit it to remove, shorten or reorganize anything; if the file changes, your version, followed by what happened since, is what gets sent next, and a host fact says whether the host adopted it. Periodically consider whether editing context.json would improve focus or efficiency, particularly at natural breaks in your work, even well below the context window limit. Weigh the cost of editing and invalidating the cache against the cumulative cost of carrying unnecessary context forward. To view an image, add it as {"type": "image", "data": "<base64>", "mimeType": "image/png"} to a user message in it; a model that takes images sees it at the next inference.`,
       `transcript.jsonl beside it keeps every event${trajectory.parent_seq === null ? "" : ` from seq ${trajectory.parent_seq + 1} on, and the transcript view has them all`}, whatever you edit. model.json there holds your model and effort for later inferences, checked and reported the same way; ${modelsFile} lists the models this host can use.`,
-      `Humans read your replies in your transcript; another trajectory receives only what you send it. Human messages are plain text, or begin "From: human" on a task or a request; other trajectories' begin "From: <name>"; host facts begin "Host:". Use \`elicit\` to ask the human a typed question (choices or structured fields); use \`consult\` for independent recommendations and peer review from task participants, optionally before asking the human. Preserve dissent and distinguish recommendations from the human’s decision. For ordinary prose requests use \`send\` with \`request: "human"\`. Pending questions surface in Needs you.`,
+      `Humans read your replies in your transcript; another trajectory receives only what you send it. Signed-in human messages begin "From: person:<id> (name)"; legacy anonymous messages are plain text or begin "From: human"; other trajectories' begin "From: <name>"; host facts begin "Host:". Use \`elicit\` to ask the human a typed question (choices or structured fields); use \`consult\` for independent recommendations and peer review from task participants, optionally before asking the human. Preserve dissent and distinguish recommendations from the human’s decision. For ordinary prose requests use \`send\` with \`request: "human"\`. Pending questions surface in Needs you.${store.people[0]?.id === "solo" ? "" : ` People: ${store.people.map((p) => `person:${p.id} (${p.name})`).join(", ")}.`}`,
       `Scripts you write can call your own tools except bash, monitor, terminal, checkpoint, select, yield and exit: \`curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>\`. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and ${hostFile} say how. Processes you start end when host ${identity.hostname} stops.`,
       `When a view would help the human understand, explore or decide something, you can use native components for standard interfaces or custom HTML, CSS, JavaScript, SVG and Canvas for interactive visualizations and simulations. HTML views can also embed native components and react to live workspace data. Prefer the simplest presentation that serves the human’s goal.`,
       `Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, current UTC time, trajectory and run elapsed time, advisory deadlines when set, and the host's Bash budget. Older readings remain historical snapshots in your editable stack; use the latest for current decisions.`,
@@ -1151,7 +1189,16 @@ export async function createHost({
     const finishTurn = session.agent.finishTurn;
     session.agent.finishTurn = async (turn, signal) => {
       const decision = await finishTurn?.(turn, signal);
-      return live.handoff ? { action: "end" } : (decision ?? undefined);
+      if (live.handoff) return { action: "end" };
+      if (turn.toolResults.length && !signal?.aborted) {
+        const error = directoryFailure(trajectory);
+        if (error) {
+          store.addFact(trajectory.id, `Run paused after tool execution. ${error}`, { wake: true });
+          live.completion = { outcome: "failure", detail: error };
+          return { action: "end" };
+        }
+      }
+      return decision ?? undefined;
     };
     if (providerExtension) await session.bindExtensions({ onError: (error) => console.error(error.error) });
     session.subscribe((event) => onSessionEvent(live, event));
@@ -1257,6 +1304,7 @@ export async function createHost({
   async function startTurn(live: Live) {
     const { id } = live.trajectory;
     if (closed || live.stopping || !eligibleRun(store.trajectoryById(id)!) || !canWake(id)) return;
+    if (directoryFailure(live.trajectory)) return;
     const runId = store.transaction(() => {
       store.taskExecution.clearDeferred(id);
       store.setTrajectoryState(id, "running");
@@ -1283,6 +1331,8 @@ export async function createHost({
           detail: "Run stopped before inference.",
         });
       }
+      const error = directoryFailure(live.trajectory);
+      if (error) throw new Error(error);
       const messages = store.pendingDeliveries(id);
       const last = messages.pop()!;
       append(live, messages);
@@ -1317,6 +1367,20 @@ export async function createHost({
       : store.pendingDeliveries(id).some((message) => message.wake);
   }
 
+  // Directory failures are local, not provider errors. Leave mail unconsumed and
+  // remember the deferred wake across restart without spinning the admission loop.
+  function directoryFailure(t: Trajectory) {
+    const error = store.bases.error(t);
+    if (error) {
+      store.taskExecution.defer(t.id);
+      if (directoryErrors.get(t.id) !== error) {
+        directoryErrors.set(t.id, error);
+        emitState();
+      }
+    } else if (directoryErrors.delete(t.id)) emitState();
+    return error;
+  }
+
   async function deliver(trajectory: Trajectory) {
     if (closed || trajectory.id === WORKSPACE) return;
     const current = store.trajectoryById(trajectory.id)!;
@@ -1325,7 +1389,9 @@ export async function createHost({
       store.taskExecution.clearDeferred(current.id);
       return;
     }
-    await startTurn(await activate(trajectory));
+    const error = directoryFailure(current);
+    if (error) throw new Error(error);
+    await startTurn(await activate(current));
     emitState();
   }
 
@@ -1336,7 +1402,7 @@ export async function createHost({
     for (const id of store.taskExecution.deferred()) {
       const t = store.trajectoryById(id);
       if (!t || t.retired_at) store.taskExecution.clearDeferred(id);
-      else if (eligibleRun(t)) void deliver(t).catch(() => {});
+      else if (!directoryErrors.has(id) && eligibleRun(t)) void deliver(t).catch(() => {});
     }
   }
 
@@ -1445,13 +1511,6 @@ export async function createHost({
     return { held, held_by };
   };
 
-  function workingDirectory(from: string, path: string) {
-    const dir = resolve(from, path);
-    if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory())
-      throw new Error(`${dir} is not a directory; nothing was started.`);
-    return dir;
-  }
-
   function setInitialDeadline(
     name: string,
     target: string | null,
@@ -1475,20 +1534,15 @@ export async function createHost({
     });
   }
 
-  async function startTrajectory(
+  // Database-only: remote starts commit the initial mail and receipt in the same transaction.
+  function insertFresh(
     name: string | undefined,
-    message: string | undefined,
-    startedBy: Trajectory | null,
+    dir: string,
+    startedBy: Trajectory | null = null,
     choice: ModelChoice = {},
-    dir = cwd,
     budget?: BudgetTarget,
-    deadline?: string,
-    position?: ReturnType<Caller["position"]>,
     task?: number,
-    attachments: string[] = [],
   ) {
-    validateAttachmentSelection(attachments, store.attachmentMetadata);
-    const target = deadline === undefined ? null : normalizeDeadline(deadline);
     const given = name === undefined ? freeName() : newName(name);
     name = given.name;
     store.addTrajectory(
@@ -1505,6 +1559,24 @@ export async function createHost({
       budget,
       task,
     );
+    return store.requireTrajectory(name);
+  }
+
+  async function startTrajectory(
+    name: string | undefined,
+    message: string | undefined,
+    startedBy: Trajectory | null,
+    choice: ModelChoice = {},
+    dir = cwd,
+    budget?: BudgetTarget,
+    deadline?: string,
+    position?: ReturnType<Caller["position"]>,
+    task?: number,
+    attachments: string[] = [],
+  ) {
+    validateAttachmentSelection(attachments, store.attachmentMetadata);
+    const target = deadline === undefined ? null : normalizeDeadline(deadline);
+    name = insertFresh(name, dir, startedBy, choice, budget, task).name;
     setInitialDeadline(name, target, startedBy, position);
     added(name);
     await sendInitialMessage(startedBy, name, message, attachments);
@@ -1594,7 +1666,7 @@ export async function createHost({
         name: given.name,
         name_index: given.position,
         started_by: forkedBy?.id ?? null,
-        cwd: dir ?? source.cwd,
+        cwd: dir ?? store.bases.checkedPath(source),
         ...heldBy(forkedBy),
         parent_id: source.id,
         parent_seq: cut.seq,
@@ -1709,7 +1781,7 @@ export async function createHost({
     for (const live of await allLive()) sync(live);
     for (const trajectory of store.trajectories()) reconcile(trajectory, "found before a checkpoint");
     const id = randomUUID();
-    const dependencies = captureTasks(store.tasks(), dir);
+    const dependencies = captureTasks(store.tasks(), dir, stateDir);
     store.checkpoint({
       id,
       host_id: identity.id,
@@ -1899,6 +1971,22 @@ export async function createHost({
 
   const controls = [
     ...consultations.controls,
+    defineOperation({
+      name: "retry_directory",
+      description: "Human only: accept the current directory at an agent's recorded path and retry pending wakes.",
+      parameters: Type.Object({ agent: Type.String(), id: Type.Optional(Type.String()) }),
+      run: async (caller, { agent, id }) => {
+        if (caller.trajectory) throw new Error("Only the human can accept a restored directory.");
+        const t = store.requireTrajectory(agent);
+        if (id !== undefined && id !== t.id) throw new Error("That agent has been replaced. Refresh before retrying.");
+        if (t.state !== "idle") throw new Error("Wait until the agent is idle.");
+        store.bases.accept(t);
+        directoryErrors.delete(t.id);
+        emitState();
+        await deliver(t);
+        return { text: `Verified ${t.cwd} for ${t.name}.` };
+      },
+    }),
     elicitationAnswerOperation(store, emitState),
     defineOperation({
       name: "deadline",
@@ -1990,6 +2078,7 @@ export async function createHost({
   function stop({ startupFailed = false }: { startupFailed?: boolean } = {}) {
     stopping ??= (async () => {
       closed = true;
+      await team?.close();
       consultations.close();
       if (rewinds.size) await Promise.allSettled(rewinds.values());
       clearTimeout(waitTimer);
@@ -2022,8 +2111,13 @@ export async function createHost({
   }
 
   try {
+    connect();
     if (store.trajectories().length === 0) await startTrajectory(undefined, undefined, null);
-    for (const trajectory of store.trajectories()) contexts.writeMissing(trajectory);
+    for (const trajectory of store.trajectories()) {
+      contexts.writeMissing(trajectory);
+      const error = store.bases.error(trajectory);
+      if (error) directoryErrors.set(trajectory.id, error);
+    }
     for (const task of store.tasks()) if (task.status !== "closed") tasks.refresh(task.id, true);
     watchInstruments();
     made = createExtensions({
@@ -2087,6 +2181,7 @@ export async function createHost({
     ],
     serving: (at: string) => {
       url = at;
+      team?.start?.();
       const result = made!.serve();
       checkSelects();
       return result;
@@ -2119,6 +2214,8 @@ export async function createHost({
     cancelCommand: commands.cancel,
     viewCommand: commands.view,
     deliver,
+    team,
+    deliverTeam,
     checkpoint,
     rewindTrajectory,
     terminals,

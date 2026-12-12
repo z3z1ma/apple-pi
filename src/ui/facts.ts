@@ -1,3 +1,4 @@
+import { forMe } from "./identity.ts";
 // Plain words built from host facts, shared by every area that prints them.
 import type { HostState, TrajectoryInfo } from "./api.ts";
 import { when } from "./time.tsx";
@@ -201,7 +202,8 @@ function buildIndex(state: HostState) {
     primaryKids.get(parent)?.forEach((t) => (roster.push({ t, depth }), walk(t.name, depth + 1)));
   walk(null, 0);
   const requests = new Map<string | null, HostState["requests"][number]>();
-  for (const r of state.requests) if (!requests.has(r.sender)) requests.set(r.sender, r);
+  for (const r of state.requests)
+    if (forMe(r.responder_person_id) && !requests.has(r.sender)) requests.set(r.sender, r);
   const commandsOf = new Map<string, HostState["commands"]>();
   for (const c of state.commands) appendTo(commandsOf, c.trajectory, c);
   return {
@@ -214,8 +216,10 @@ function buildIndex(state: HostState) {
     roster,
     order: new Map(roster.map(({ t }, i) => [t.name, i])),
     requests,
-    elicitations: (state.elicitations ?? []).filter((e) => e.status === "pending"),
-    decisions: (state.consultations ?? []).filter((c) => c.phase === "awaiting_decision" && c.elicitationId === null),
+    elicitations: (state.elicitations ?? []).filter((e) => forMe(e.targetPerson?.id) && e.status === "pending"),
+    decisions: (state.consultations ?? []).filter(
+      (c) => forMe(c.targetPerson?.id) && c.phase === "awaiting_decision" && c.elicitationId === null,
+    ),
     commandsOf,
   };
 }

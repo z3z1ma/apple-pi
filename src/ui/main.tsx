@@ -1,3 +1,5 @@
+import { session } from "./identity.ts";
+import { ViewRoot, rootFor } from "./view-root.ts";
 import { namesView } from "../instruments/validate.ts";
 import "@fontsource-variable/geist/wght.css";
 import "@fontsource-variable/geist-mono/wght.css";
@@ -41,6 +43,7 @@ import { NeedsSheet } from "./sheet.tsx";
 import { codebaseAgent, codebaseOnly, go, openSide, paths, setParam, useRoute, type Place } from "./route.ts";
 import { applyTheme, HostBar, LostBanner, Refusal, SignedOut, StopReceipt, type Stopped } from "./shell.tsx";
 import { TasksPage, TaskView } from "./tasks.tsx";
+import { Team } from "./team.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { Observations } from "./observations.tsx";
 import { Score, TimelineView } from "./timeline.tsx";
@@ -227,7 +230,7 @@ function renderSharedPlace(
   needs: PlaceViewProps["needs"],
   partials: PlaceViewProps["partials"],
 ) {
-  if (place.view === "changes") return <GitWorkspace />;
+  if (place.view === "changes") return <GitWorkspace key={rootFor(place, state)} />;
   if (place.view === "codebase")
     return (
       <Contained
@@ -238,10 +241,11 @@ function renderSharedPlace(
         )}
       >
         <Suspense fallback={<p className="empty">Opening codebase…</p>}>
-          <Codebase state={state} />
+          <Codebase key={rootFor(place, state)} state={state} />
         </Suspense>
       </Contained>
     );
+  if (place.view === "team") return <Team key={place.id} taskId={place.id} state={state} />;
   if (place.view === "timeline") return <TimelineView state={state} />;
   if (place.view === "tasks") return <TasksPage state={state} needs={needs} />;
   if (place.view === "place") return <AgentPlace state={state} agent={place.agent} name={place.name} />;
@@ -327,8 +331,12 @@ function useHost() {
         })
         .then(setSignedIn, () => setSignedIn(false));
     signIn();
-    addEventListener("hashchange", signIn);
-    return () => removeEventListener("hashchange", signIn);
+    // Never reuse the previous viewer’s component state or pending operations.
+    const relaunch = () => {
+      if (new URLSearchParams(location.hash.slice(1)).has("code")) location.reload();
+    };
+    addEventListener("hashchange", relaunch);
+    return () => removeEventListener("hashchange", relaunch);
   }, []);
 
   useEffect(() => {
@@ -358,7 +366,7 @@ function useHost() {
   }, [signedIn]);
 
   useEffect(() => {
-    if (state && connected) api.openChoices().then(setChoices, () => {});
+    if (state && connected && session()?.person.role !== "member") api.openChoices().then(setChoices, () => {});
   }, [state, connected]);
 
   return { signedIn, state, connected, lastEvent, partials, choices, setSignedIn };
@@ -429,9 +437,13 @@ function renderStatus(
     </>
   );
 }
-function draftContext(place: Place, task: AppRenderProps["task"], owner: string | null) {
+function draftContext(place: Place, task: AppRenderProps["task"], owner: string | null, state: HostState | undefined) {
   if (task) return `task:${task.id}`;
-  if (place.view === "codebase") return owner ? `codebase:${codebaseAgent()}` : "codebase";
+  if (place.view === "codebase" || place.view === "changes") {
+    const query = new URLSearchParams({ root: rootFor(place, state) });
+    if (place.view === "codebase") query.set("agent", owner ? codebaseAgent() : "");
+    return `${place.view}:${query}`;
+  }
   return owner ? `agent:${owner}` : "floor";
 }
 
@@ -480,11 +492,11 @@ function renderMain({
 >) {
   const composeDock = (
     <>
-      {place.view !== "terminal" && state && (
+      {place.view !== "terminal" && place.view !== "team" && state && (
         <Composer
           state={state}
           to={to}
-          context={draftContext(place, task, owner)}
+          context={draftContext(place, task, owner, state)}
           answering={open}
           onAnswered={() => setAnswering(null)}
           input={composer}
@@ -578,8 +590,8 @@ function renderApp(props: AppRenderProps) {
         <ViewRegistry.Provider value={registry}>
           <Workspace.Provider value={workspace}>
             <AnnotationProvider
-              context={draftContext(place, task, owner)}
-              live={connected && Boolean(state) && place.view !== "terminal"}
+              context={draftContext(place, task, owner, state)}
+              live={connected && Boolean(state) && place.view !== "terminal" && place.view !== "team"}
               onSave={(text, ref) => {
                 const accepted = handle.current?.annotate(text, ref);
                 if (accepted) revealCodebaseComposer(true);
@@ -773,35 +785,39 @@ function App({ host }: { host: HostSnapshot }) {
     handle,
   });
 
-  return renderApp({
-    connected,
-    workspace,
-    lost,
-    state,
-    lastEvent,
-    needs,
-    setPalette: (open) => setPalette(open ? "main" : null),
-    split: palette === "split",
-    stopped,
-    current,
-    entry,
-    place,
-    panel,
-    view,
-    refusal,
-    setRefusal,
-    to,
-    task,
-    owner,
-    open,
-    setAnswering,
-    composer,
-    handle,
-    setActs,
-    answer,
-    chosen,
-    palette: palette !== null,
-  });
+  return (
+    <ViewRoot.Provider value={rootFor(place, state)}>
+      {renderApp({
+        connected,
+        workspace,
+        lost,
+        state,
+        lastEvent,
+        needs,
+        setPalette: (open) => setPalette(open ? "main" : null),
+        split: palette === "split",
+        stopped,
+        current,
+        entry,
+        place,
+        panel,
+        view,
+        refusal,
+        setRefusal,
+        to,
+        task,
+        owner,
+        open,
+        setAnswering,
+        composer,
+        handle,
+        setActs,
+        answer,
+        chosen,
+        palette: palette !== null,
+      })}
+    </ViewRoot.Provider>
+  );
 }
 
 function Shell() {

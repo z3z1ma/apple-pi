@@ -1,3 +1,4 @@
+import { requirePerson } from "./person-mail.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
@@ -233,7 +234,12 @@ export function selectStore(db: DatabaseSync) {
       claimBlockers(db, request, actor, new Date(now).toISOString()),
     selectClaimHeld: (resource: string) =>
       Boolean(db.prepare("SELECT 1 FROM active_claims WHERE resource=?").get(resource)),
-    selectMessageSource: (id: number) => db.prepare("SELECT sender_id FROM messages WHERE id=?").get(id)?.sender_id,
+    selectMessageSource: (id: number) =>
+      db
+        .prepare(
+          "SELECT coalesce(sender_id,'person:' || person_id) AS source FROM messages LEFT JOIN message_people ON message_id=id WHERE id=?",
+        )
+        .get(id)?.source,
   };
 }
 
@@ -276,12 +282,21 @@ function normalizeCompletion(store: Store, event: Extract<Leaf, { run_completion
   return { run_completion: { ...event.run_completion, agent: store.requireTrajectory(agent).id } };
 }
 
+function normalizeMessage(store: Store, event: Extract<Leaf, { message: unknown }>): Leaf {
+  const { from } = event.message;
+  if (!from || from === "human" || /^[\w-]+\/[\w-]+$/.test(from)) return event;
+  if (from.startsWith("person:")) {
+    requirePerson(store.people, from);
+    return event;
+  }
+  return { message: { ...event.message, from: store.requireTrajectory(from).id } };
+}
+
 // Resolve names to immutable IDs before persisting the predicate, so a retired name cannot be captured by a new agent.
 function normalizeLeaf(store: Store, event: Leaf, now: number): Leaf {
   if ("timeout_ms" in event) selectDeadline(event.timeout_ms, now);
   if ("run_completion" in event) return normalizeCompletion(store, event);
-  if ("message" in event && event.message.from && event.message.from !== "human")
-    return { message: { ...event.message, from: store.requireTrajectory(event.message.from).id } };
+  if ("message" in event) return normalizeMessage(store, event);
   if ("agent_idle" in event) return { agent_idle: store.requireTrajectory(event.agent_idle).id };
   validateSelectReferences(store, event);
   return event;
@@ -350,12 +365,19 @@ export function armSelect(store: Store, id: string, input: SelectInput, now = Da
   return true;
 }
 
+function matchesSender(store: Store, m: Delivery, from: string | undefined) {
+  if (m.team_sender) return from === undefined || from === m.team_sender;
+  return (
+    m.kind === "message" &&
+    (from === undefined || (from === "human" ? m.sender === null : store.selectMessageSource(m.id) === from))
+  );
+}
+
 function matchMessage(store: Store, event: Extract<Event, { message: unknown }>, messages: Delivery[]) {
   const { from, task, answers } = event.message;
   const m = messages.find(
     (m) =>
-      m.kind === "message" &&
-      (from === undefined || (from === "human" ? m.sender === null : store.selectMessageSource(m.id) === from)) &&
+      matchesSender(store, m, from) &&
       (task === undefined || m.task_id === task) &&
       (answers === undefined || m.answers === answers),
   );
@@ -478,7 +500,9 @@ function matchGroup(context: MatchContext, mode: Wait["mode"], events: Event[]):
 // ones. The owner consumes all pending messages at the first inference after the wait resolves, as in legacy turns.
 function selectReason(store: Store, wait: Wait, now = Date.now()) {
   const messages = store.pendingDeliveries(wait.trajectory_id);
-  const human = messages.find((m) => m.kind === "message" && m.sender === null);
+  const human = messages.find(
+    (m) => (m.kind === "message" && m.sender === null) || m.team_sender?.startsWith("person:"),
+  );
   if (human) return { human_interrupt: human.id };
   const context = { store, messages, elapsed: now - Date.parse(wait.armed_at), actor: wait.trajectory_id, now };
   const match = matchGroup(context, wait.mode, JSON.parse(wait.events) as Event[]);

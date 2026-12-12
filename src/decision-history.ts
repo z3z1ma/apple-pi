@@ -1,6 +1,20 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { DecisionHistoryFilter, DecisionHistoryPage, DecisionHistoryRow } from "./browser-contract.ts";
 
+function installElicitationMetadata(db: DatabaseSync) {
+  const columns = db.prepare("PRAGMA table_info(elicitations)").all();
+  for (const column of ["target_person", "resolved_by"]) {
+    if (!columns.some((r) => r.name === column))
+      db.exec(`ALTER TABLE elicitations ADD COLUMN ${column} TEXT CHECK(${column} IS NULL OR json_valid(${column}))`);
+  }
+  if (!columns.some((r) => r.name === "dismissed"))
+    db.exec(
+      "ALTER TABLE elicitations ADD COLUMN dismissed INTEGER CHECK(dismissed IS NULL OR (dismissed=1 AND status='cancelled'))",
+    );
+  if (!columns.some((r) => r.name === "feedback"))
+    db.exec("ALTER TABLE elicitations ADD COLUMN feedback TEXT CHECK(feedback IS NULL OR json_valid(feedback))");
+}
+
 // Rebuildable read projection, additive without changing the durable record schema. The epochs are incremented
 // transactionally even when a task closes or a requester retires, or an older build writes to this workspace.
 export function installDecisionHistory(db: DatabaseSync) {
@@ -15,13 +29,7 @@ export function installDecisionHistory(db: DatabaseSync) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN source_seq INTEGER`);
     db.exec(`CREATE INDEX IF NOT EXISTS decision_${table}_source ON ${table}(requester_id,source_seq)`);
   }
-  const columns = db.prepare("PRAGMA table_info(elicitations)").all();
-  if (!columns.some((r) => r.name === "dismissed"))
-    db.exec(
-      "ALTER TABLE elicitations ADD COLUMN dismissed INTEGER CHECK(dismissed IS NULL OR (dismissed=1 AND status='cancelled'))",
-    );
-  if (!columns.some((r) => r.name === "feedback"))
-    db.exec("ALTER TABLE elicitations ADD COLUMN feedback TEXT CHECK(feedback IS NULL OR json_valid(feedback))");
+  installElicitationMetadata(db);
   if (
     !db
       .prepare("PRAGMA table_info(consultation_attempts)")
@@ -65,6 +73,8 @@ const phase = "json_extract(record,'$.phase')";
 const sources = {
   elicitation: {
     table: "elicitations",
+    target: "target_person",
+    actor: "resolved_by",
     task: "task_id",
     title: "json_extract(spec,'$.title')",
     status: "status",
@@ -75,6 +85,8 @@ const sources = {
   },
   consultation: {
     table: "consultations",
+    target: "json_extract(record,'$.targetPerson')",
+    actor: `coalesce(${linked("resolved_by")}, json_extract(record,'$.resolvedBy'))`,
     task: "json_extract(record,'$.task')",
     title: "json_extract(record,'$.title')",
     status: `CASE WHEN ${phase} IN ('complete','cancelled') THEN ${phase} ELSE 'pending' END`,
@@ -130,6 +142,15 @@ function union(filter: DecisionHistoryFilter, columns: Columns) {
   return { sql, args };
 }
 
+export function decisionHeader({ phase, target, actor, ...row }: Record<string, unknown>) {
+  return {
+    ...row,
+    ...(phase === null ? {} : { phase }),
+    ...(target ? { targetPerson: JSON.parse(String(target)) } : {}),
+    ...(actor ? { resolvedBy: JSON.parse(String(actor)) } : {}),
+  } as DecisionHistoryRow;
+}
+
 export function decisionHistoryStore(db: DatabaseSync) {
   // SQLite's built-in lower() is ASCII-only. Search decoded JSON leaves (including escaped quotes and labels),
   // case-insensitively in the same Unicode lowercase sense as the browser; never inspect private snapshots.
@@ -163,16 +184,14 @@ export function decisionHistoryStore(db: DatabaseSync) {
       const listing = union(
         filter,
         (s, type) =>
-          `'${type}' AS type,id,${s.title} AS title,${s.status} AS status,${s.phase} AS phase,${s.task} AS task,${s.created} AS createdAt,${s.resolved} AS resolvedAt`,
+          `'${type}' AS type,id,${s.title} AS title,${s.status} AS status,${s.phase} AS phase,${s.task} AS task,${s.created} AS createdAt,${s.resolved} AS resolvedAt,${s.target} AS target,${s.actor} AS actor`,
       );
       const page = db
         .prepare(
           `SELECT * FROM (${listing.sql}) ORDER BY (status='pending') DESC,createdAt DESC,id DESC,type LIMIT ? OFFSET ?`,
         )
         .all(...listing.args, limit, offset);
-      const rows = page.map(
-        ({ phase: p, ...row }) => (p === null ? row : { ...row, phase: p }) as unknown as DecisionHistoryRow,
-      );
+      const rows = page.map(decisionHeader);
       const counted = union(filter, () => "count(*) AS n");
       const total = Number(db.prepare(`SELECT sum(n) AS total FROM (${counted.sql})`).get(...counted.args)!.total);
       // Facets belong to the scope, not the current filters, so zero-result searches don't lose their options.

@@ -115,12 +115,14 @@ export async function listWorkspaceChanges(
   source: ChangeSource,
   requested?: RevisionPair,
 ): Promise<WorkspaceChangesList> {
-  const root = await repoRoot(cwd);
+  const project = await realpath(cwd);
+  const root = await repoRoot(project);
   const revisions = await resolvePair(root, source, requested);
   const before = revisions ? null : await tryMutationState(root);
   const files = await filesAt(root, source, revisions);
   const after = before ? await tryMutationState(root) : null;
   return {
+    project,
     root,
     source,
     ...(revisions ? { revisions } : {}),

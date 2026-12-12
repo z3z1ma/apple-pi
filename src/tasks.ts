@@ -1,3 +1,4 @@
+import { currentPerson } from "./people.ts";
 import { validateTaskBudget } from "./task-accounting.ts";
 import { configuredWorkspace } from "./task-namespace.ts";
 import type { ExplicitTaskOutcome } from "./core/task-outcome.ts";
@@ -35,17 +36,21 @@ function deliveryFacts(message: Delivery) {
   ].filter(Boolean);
 }
 
+function deliverySender(message: Delivery) {
+  return message.sender ?? (message.person_id ? `person:${message.person_id} (${message.person_name})` : "human");
+}
+
 // The text a delivery becomes for the model: host facts begin with "Host:", messages from trajectories and the
-// human's task messages and requests with "From:", and the human's other messages are their own text.
+// authenticated people with "From:". Historical anonymous plain messages retain their original format.
 export function deliveryContent(message: Delivery) {
   if (message.kind === "note" || message.kind === "interruption") return `Host: ${message.body}`;
   if (message.kind === "watcher") return `Host: Process ${message.pid} stdout: ${message.body}`;
-  const sender = message.sender ?? "human";
+  const sender = deliverySender(message);
   const facts = deliveryFacts(message);
   const refs = message.refs ? (JSON.parse(message.refs) as string[]) : [];
   const body = withReferences(message.body, refs);
   if (message.kind === "notice") return `Host: Notice from ${sender} · ${facts.join(" · ")}: ${body}`;
-  if (!message.sender && facts.length === 1) return body;
+  if (!message.sender && !message.person_id && facts.length === 1) return body;
   return `From: ${[sender, ...facts].join(" · ")}\n\n${body}`;
 }
 
@@ -53,6 +58,8 @@ export function deliveryContent(message: Delivery) {
 export const deliveryDetails = (message: Delivery) => ({
   messageId: message.id,
   sender: message.sender,
+  ...(message.person_id ? { person_id: message.person_id, person_name: message.person_name } : {}),
+  ...(message.responder_person_id ? { responder_person_id: message.responder_person_id } : {}),
   kind: message.kind,
   task: message.task_id,
   ...(message.attachments ? { attachments: JSON.parse(message.attachments) as string[] } : {}),
@@ -95,10 +102,25 @@ export function createTasks({
   tasksRoot: string;
   deliver: (trajectory: Trajectory) => Promise<void>;
   changed: () => void;
-  attention: (agent: string) => void;
+  attention: (agent: string, personId?: string) => void;
   // A read-only query in a reader process, ended when signal aborts.
   read: (sql: string, params: SQLInputValue[], signal?: AbortSignal) => Promise<{ rows: unknown[] }>;
 }) {
+  function notifyPeople(sender: string | null, recipients: string[]) {
+    if (sender) {
+      const name = store.trajectoryById(sender)!.name;
+      if (recipients.includes("human")) attention(name);
+      else for (const address of recipients) attention(name, address.slice(7));
+      return;
+    }
+    const author = currentPerson();
+    if (!author) return;
+    for (const { id } of store.people) {
+      if (author.id !== id && (recipients.includes("human") || recipients.includes(`person:${id}`)))
+        attention(`person:${author.id}`, id);
+    }
+  }
+
   async function accept(
     message: Parameters<Store["acceptMessage"]>[0],
     audience: Audience[],
@@ -106,7 +128,7 @@ export function createTasks({
     notifyHuman = false,
   ) {
     const result = store.acceptMessage(message, audience, cites);
-    if (result.accepted && message.sender_id && notifyHuman) attention(store.trajectoryById(message.sender_id)!.name);
+    if (result.accepted && notifyHuman) notifyPeople(message.sender_id, message.humanRecipients ?? []);
     // A recipient that cannot be activated keeps the message pending; the others still get it.
     const unreached: string[] = [];
     for (const { trajectory_id } of audience) {
@@ -365,7 +387,7 @@ export function createTasks({
     return attachments.length ? JSON.stringify(attachments) : null;
   }
 
-  // Returns the accepted message with its audience; human is true when the human is asked or answered.
+  // Returns the accepted message with its agent and human audiences.
   async function send(
     actor: Actor,
     {
@@ -384,7 +406,7 @@ export function createTasks({
   ) {
     const attachmentIds = selectedAttachmentIds(attachments);
     const address = routeMessage(store, actor, { to, task, broadcast, quiet, wake, request, answers });
-    const { recipients, taskId, responderId, human, notifyHuman } = address;
+    const { recipients, taskId, responderId, humanRecipients, responderPersonId, notifyHuman } = address;
     // Explicit references are validated as written, never guessed or silently discarded. Automatic citations are
     // still best-effort and deduplicated against the explicit ones by their parsed identity.
     const citations = [...refs.map(parse), ...referencesIn(message).flatMap((ref) => known(ref) ?? [])];
@@ -400,13 +422,15 @@ export function createTasks({
         body: message,
         is_request: request !== undefined,
         responder_id: responderId,
+        responder_person_id: responderPersonId,
+        humanRecipients,
         answers: answers ?? null,
       },
       recipients,
       unique,
       notifyHuman,
     );
-    return { ...result, recipients, human };
+    return { ...result, recipients, humanRecipients };
   }
 
   const parse = (ref: string) =>
@@ -433,19 +457,19 @@ export function createTasks({
     defineOperation({
       name: "send",
       description:
-        'Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers, and human-originated messages wake by default. Include "human" in `to` to notify the human unless explicitly quiet. `task` files it on a task; `broadcast` also delivers it to the task\'s participants. ' +
-        '`request` names the one responder, a trajectory or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request\'s sender. ' +
+        'Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers, and human-originated messages wake by default. Use "person:<id>" in `to` or `request` for a specific person, or "human" for everyone (first eligible response wins). Unless explicitly quiet this notifies them. `task` files it on a task; `broadcast` also delivers it to the task\'s participants. ' +
+        '`request` names the one responder, a trajectory, person or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request\'s sender. ' +
         "`attachments` includes uploaded files or images by ID. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes.",
       parameters: parameters.send,
       run: async (caller, options) => {
-        const { id, accepted, recipients, human, unreached } = await send(caller.trajectory, options);
+        const { id, accepted, recipients, humanRecipients, unreached } = await send(caller.trajectory, options);
         if (!accepted)
           return {
             text: `Message ${id} was already accepted with this send ID; nothing new was recorded.`,
             ref: `message:${id}`,
           };
         const audience = [
-          ...(human ? ["the human"] : []),
+          ...humanRecipients.map((address) => (address === "human" ? "the human" : address)),
           ...recipients.map(
             (r) => `${store.trajectoryById(r.trajectory_id)!.name} (${r.wake ? "wakes" : "at next turn"})`,
           ),

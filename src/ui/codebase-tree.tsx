@@ -28,13 +28,13 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 
 // Pierre expects explicit directories to have trailing slashes, and the API uses
 // slashless relative paths. Fetch direct children only, including every page.
-async function readDirectory(path: string, current: () => boolean): Promise<FileTreeChildPage | null> {
+async function readDirectory(root: string, path: string, current: () => boolean): Promise<FileTreeChildPage | null> {
   const paths = new Set<string>();
   const unloadedDirectories = new Set<string>();
   let offset = 0;
   let totalEntries = 1;
   while (offset < totalEntries) {
-    const { entries, total } = await codebaseEntries(stripSlash(path), pageSize, offset);
+    const { entries, total } = await codebaseEntries(root, stripSlash(path), pageSize, offset);
     if (!current()) return null;
     for (const entry of entries) {
       const child = entry.dir ? `${entry.path}/` : entry.path;
@@ -121,14 +121,19 @@ class TreeSession {
     if (present) return present;
     const dir: Directory = { path, stop: () => {}, read: null, load: null, dirty: false, timer: null, error: null };
     this.directories.set(path, dir);
-    dir.stop = watchPath(path ? `${this.root}/${stripSlash(path)}` : this.root || "/", false, (reason) => {
-      if (reason === "changed") this.git.queue();
-      if (dir.timer) clearTimeout(dir.timer);
-      dir.timer = setTimeout(() => {
-        dir.timer = null;
-        this.read(dir, true);
-      }, 180);
-    });
+    dir.stop = watchPath(
+      path ? `${this.root}/${stripSlash(path)}` : this.root || "/",
+      false,
+      (reason) => {
+        if (reason === "changed") this.git.queue();
+        if (dir.timer) clearTimeout(dir.timer);
+        dir.timer = setTimeout(() => {
+          dir.timer = null;
+          this.read(dir, true);
+        }, 180);
+      },
+      this.root || "/",
+    );
     this.read(dir);
     return dir;
   }
@@ -162,7 +167,7 @@ class TreeSession {
 
   private async fetchListing(dir: Directory): Promise<boolean> {
     try {
-      const listing = await readDirectory(dir.path, () => this.current(dir));
+      const listing = await readDirectory(this.root || "/", dir.path, () => this.current(dir));
       if (!listing || !this.current(dir)) return false;
       this.model.replaceChildren(dir.path || null, listing);
       if (!dir.path) this.rootLoaded = true;
@@ -274,13 +279,14 @@ const gitStatus: Record<string, GitStatus> = {
 
 async function readGitStatuses(root: string): Promise<GitStatusEntry[]> {
   const groups = await Promise.all(
-    (["staged", "unstaged", "untracked"] as const).map((source) => workspaceChanges(source)),
+    (["staged", "unstaged", "untracked"] as const).map((source) => workspaceChanges(root || "/", source)),
   );
   const entries = new Map<string, GitStatusEntry>();
   for (const group of groups) {
     const base = stripSlash(group.root);
-    if (root !== base && !root.startsWith(`${base}/`)) continue;
-    const prefix = root === base ? "" : `${root.slice(base.length + 1)}/`;
+    const project = stripSlash(group.project);
+    if (project !== base && !project.startsWith(`${base}/`)) continue;
+    const prefix = project === base ? "" : `${project.slice(base.length + 1)}/`;
     for (const file of group.files) {
       const status = gitStatus[file.status];
       if (!status || !file.path.startsWith(prefix)) continue;

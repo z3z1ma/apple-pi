@@ -1,9 +1,10 @@
+import { personalKey } from "./identity.ts";
 import { pane } from "./pane.ts";
 import type { Attachment } from "../core/attachments.ts";
 import type { Proposal } from "./views/host.tsx";
 
 // The composer writes these tab-local drafts; the palette reads the same records by place.
-export type Fresh = { name: string; model: string; effort: string; additionalModels?: string[] };
+export type Fresh = { cwd: string; name: string; model: string; effort: string; additionalModels?: string[] };
 export type Act = Proposal & { id: string; refused?: string };
 export type Message = {
   text: string;
@@ -35,15 +36,15 @@ const volatile = new Map<string, Message>();
 export function readDraft(context: string): Message {
   const saved =
     volatile.get(context) ??
-    (JSON.parse(sessionStorage.getItem(PREFIX + context) ?? "null") as Partial<Message> | null);
+    (JSON.parse(sessionStorage.getItem(personalKey(PREFIX + context)) ?? "null") as Partial<Message> | null);
   return { ...EMPTY, ...saved };
 }
 
 export function saveDraft(context: string, message: Message): boolean {
   const json = JSON.stringify(message);
   try {
-    if (json === JSON.stringify(EMPTY)) sessionStorage.removeItem(PREFIX + context);
-    else sessionStorage.setItem(PREFIX + context, json);
+    if (json === JSON.stringify(EMPTY)) sessionStorage.removeItem(personalKey(PREFIX + context));
+    else sessionStorage.setItem(personalKey(PREFIX + context), json);
     volatile.delete(context);
     return true;
   } catch {
@@ -54,8 +55,8 @@ export function saveDraft(context: string, message: Message): boolean {
 
 export function listDrafts() {
   const saved = Object.keys(sessionStorage)
-    .filter((key) => key.startsWith(PREFIX))
-    .map((key) => key.slice(PREFIX.length));
+    .filter((key) => key.startsWith(personalKey(PREFIX)))
+    .map((key) => key.slice(personalKey(PREFIX).length));
   return [...new Set([...saved, ...volatile.keys()])].map((context) => ({ context, draft: readDraft(context) }));
 }
 
@@ -69,17 +70,17 @@ export type Parked = {
 };
 const STASH = "apple-pi-prompt-stash";
 export function listStash(): Parked[] {
-  return JSON.parse(sessionStorage.getItem(STASH) ?? "[]");
+  return JSON.parse(sessionStorage.getItem(personalKey(STASH)) ?? "[]");
 }
 export function parkDraft(draft: Omit<Parked, "id">) {
   const record = { ...draft, id: crypto.randomUUID() };
-  sessionStorage.setItem(STASH, JSON.stringify([record, ...listStash()]));
+  sessionStorage.setItem(personalKey(STASH), JSON.stringify([record, ...listStash()]));
   return record;
 }
 export function removeParked(id: string) {
   const rest = listStash().filter((draft) => draft.id !== id);
-  if (rest.length) sessionStorage.setItem(STASH, JSON.stringify(rest));
-  else sessionStorage.removeItem(STASH);
+  if (rest.length) sessionStorage.setItem(personalKey(STASH), JSON.stringify(rest));
+  else sessionStorage.removeItem(personalKey(STASH));
 }
 export function portableDraft(parked: Parked): Message {
   return {

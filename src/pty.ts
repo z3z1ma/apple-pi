@@ -1,3 +1,4 @@
+import { directoryIdentity } from "./base-directory.ts";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
@@ -137,7 +138,16 @@ export function createTerminals({
 
   // A live terminal holds one unit of the Bash budget until it exits; typing and extra views reserve nothing more.
   async function open(by: NonNullable<Controller>, cwd: string, signal?: AbortSignal) {
+    const identity = directoryIdentity(cwd);
     const release = await reserve(DEFAULT_LOAD, signal);
+    // Admission may have waited behind another command. A moved folder or
+    // retargeted symlink must not send an already requested PTY elsewhere.
+    try {
+      if (directoryIdentity(cwd) !== identity) throw new Error(`Directory changed: ${cwd}. No terminal was opened.`);
+    } catch (error) {
+      release();
+      throw error;
+    }
     if (stopping()) {
       release();
       throw new Error("The host is stopping; no terminal was opened.");
@@ -357,7 +367,7 @@ export function createTerminals({
   return {
     list: () => [...live.values()].map(info),
     record,
-    openForHuman: async (view: string) => (await open({ human: view }, hostCwd)).id,
+    openForHuman: async (view: string, cwd = hostCwd) => (await open({ human: view }, cwd)).id,
     attach,
     humanAction,
     agentCall,

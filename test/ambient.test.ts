@@ -50,7 +50,7 @@ test("bounded UTF-8 observations are exact, reject invalid revisions and strip s
   assert.equal(readAmbient(root)[1]!.status, "rejected");
 });
 
-test("ambient context reloads every inference, never enters editable stack, is recorded and shared across cwd and restart", async () => {
+test("ambient context reloads every inference, never enters editable stack, is recorded per base and survives restart", async () => {
   const state = tempDir("apple-pi-state-"),
     root = tempDir("apple-pi-root-"),
     elsewhere = tempDir("apple-pi-other-");
@@ -58,7 +58,7 @@ test("ambient context reloads every inference, never enters editable stack, is r
     shared = join(root, "INVARIANTS.md");
   writeFileSync(human, "human revision one\n");
   writeFileSync(shared, "first invariant\n");
-  writeFileSync(join(elsewhere, "AGENTS.md"), "wrong root");
+  writeFileSync(join(elsewhere, "AGENTS.md"), "other marker");
   const { faux, requests } = scriptedProvider({
     Mira: [
       call("bash", (messages) => ({
@@ -84,8 +84,8 @@ test("ambient context reloads every inference, never enters editable stack, is r
   assert.equal(requests.Mira!.length, 2, "edits do not wake idle agents");
   await host.call(null, "start", { name: "Other", cwd: elsewhere, message: "check" });
   await settled(host);
-  assert.match(JSON.stringify(requests.Other![0]![0]), /4097 bytes exceeds/);
-  assert.match(JSON.stringify(requests.Other![0]![0]), /second invariant/);
+  assert.match(JSON.stringify(requests.Other![0]![0]), /other marker/);
+  assert.doesNotMatch(JSON.stringify(requests.Other![0]![0]), /4097 bytes exceeds|second invariant/);
   const cut = host.entries("Mira").find(({ entry }) => entry.type === "message" && entry.message.role === "assistant")!;
   await host.call(null, "fork", {
     name: "Forked",
@@ -97,7 +97,7 @@ test("ambient context reloads every inference, never enters editable stack, is r
   assert.match(JSON.stringify(requests.Forked![0]![0]), /4097 bytes exceeds/);
   assert.match(JSON.stringify(requests.Forked![0]![0]), /second invariant/);
   assert.doesNotMatch(JSON.stringify(requests.Forked![0]![0]), /first invariant/);
-  assert.doesNotMatch(JSON.stringify(requests.Other![0]![0]), /wrong root|ZZZZZZ/);
+  assert.doesNotMatch(JSON.stringify(requests.Other![0]![0]), /first invariant|ZZZZZZ/);
   await send(host, "Mira", "check rejection");
   await settled(host);
   assert.match(JSON.stringify(requests.Mira![2]![0]), /rejected/);
@@ -109,7 +109,8 @@ test("ambient context reloads every inference, never enters editable stack, is r
   );
   assert.equal(observations[0][0].text, "human revision one\n");
   assert.equal(observations[1][1].text, "second invariant");
-  assert.equal(observations[2][0].status, "rejected");
+  assert.equal(observations[2][0].text, "other marker");
+  assert.equal(observations[3][0].status, "rejected");
   await host.stop();
   rmSync(human);
   rmSync(shared);

@@ -195,19 +195,19 @@ test("history endpoint is an explicit authenticated human read", async () => {
   const host = await startHost(tempDir("apple-pi-history-host-"), cwd, faux);
   const server = await serve(host, 0, () => {});
   try {
-    const url = `${server.url}api/workspace/history`;
+    const url = `${server.url}api/workspace/history?root=${encodeURIComponent(cwd)}`;
     const headers = { authorization: `Bearer ${await humanToken(server)}` };
     assert.equal((await fetch(url)).status, 401);
     await send(host, "Mira", "start");
     await settled(host);
     const agentAuth = { authorization: `Bearer ${readFileSync(join(cwd, "token"), "utf8")}` };
     assert.equal((await fetch(url, { headers: agentAuth })).status, 403);
-    const response = await fetch(`${url}?ref=HEAD`, { headers });
+    const response = await fetch(`${url}&ref=HEAD`, { headers });
     assert.equal(response.status, 200);
     const history: WorkspaceHistory = await response.json();
     assert.equal(history.head, tip);
     assert.equal(history.scope, tip);
-    assert.equal((await fetch(`${url}?ref=--all`, { headers })).status, 400);
+    assert.equal((await fetch(`${url}&ref=--all`, { headers })).status, 400);
   } finally {
     await server.close();
     await host.stop();

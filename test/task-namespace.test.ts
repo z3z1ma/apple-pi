@@ -67,7 +67,7 @@ test("opt-in task namespaces select spawn and fork working directories without c
   }
 });
 
-test("checkpoint relocates default execution workspaces for new launches, not explicit configured references", async () => {
+test("checkpoint relocates default execution workspaces for existing agents and new launches, not explicit configured references", async () => {
   const state = tempDir("apple-pi-state-");
   const repo = tempDir("apple-pi-work-");
   const custom = join(repo, "custom");
@@ -90,8 +90,8 @@ test("checkpoint relocates default execution workspaces for new launches, not ex
   const restored = await startHost(dest, destRepo, scriptedProvider({}).faux);
   const cwd = (name: string) => rows(dest, `SELECT cwd FROM trajectories WHERE name='${name}'`)[0]?.[0];
   try {
-    assert.equal(cwd("Before"), destRepo);
     const workspace = join(dest, "tasks", "1", "workspace");
+    assert.equal(cwd("Before"), workspace);
     assert.equal(readFileSync(join(workspace, "note.txt"), "utf8"), "copied");
     await restored.call(null, "spawn", { task: 1, namespace: true, name: "After", message: "" });
     assert.equal(cwd("After"), workspace);

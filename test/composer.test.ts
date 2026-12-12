@@ -21,11 +21,11 @@ import {
 const revision = (path: string) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
 
 // The parent accepts drafts only while the human uses the frame. Wait for its bridge and focus before asking.
-async function clickDraft(page: Page, frame: string) {
+async function activateDraft(page: Page, frame: string) {
   const button = page.frameLocator(frame).locator("#ask:enabled");
   await button.focus();
   await page.waitForFunction((selector) => document.activeElement?.matches(selector), frame);
-  await button.click();
+  await button.press("Enter");
 }
 
 async function mention(page: Page, typed: string, option: string) {
@@ -217,7 +217,10 @@ test("a draft from a view opened beside an agent's record lands in that record's
     await page.goto(server.launch());
     await page.locator(".hostbar").waitFor();
     await page.goto(`${new URL(server.url).origin}/agent/Mira?panel=view:${view}`);
-    await clickDraft(page, ".panel iframe");
+    // The panel loads independently of the record and its task-aware composer.
+    await page.locator(".record-view", { hasText: "Joined." }).waitFor();
+    await page.locator("form.composer textarea").waitFor();
+    await activateDraft(page, ".panel iframe");
     await page.locator(".composer .drafting", { hasText: "draft from board" }).waitFor();
     assert.equal(await page.locator("form.composer textarea").inputValue(), words);
     await page.locator(`.composer .refs-row button.ref[data-ref="file:${view}@${revision(view)}"]`).waitFor();
@@ -316,7 +319,7 @@ test("a long draft from a view rests folded with its references as chips, Send k
     assert.equal(await send.innerText(), "Record");
     assert.doesNotMatch((await send.getAttribute("class"))!, /primary/, "a record that reaches no one is quiet");
 
-    await clickDraft(page, ".instrument iframe");
+    await activateDraft(page, ".instrument iframe");
     await page.locator(".composer .drafting", { hasText: "draft from board" }).waitFor();
     assert.equal(await field.inputValue(), words, "the draft's text is what is sent");
     const viewChip = page.locator(`.composer .refs-row button.ref[data-ref="file:${view}@${revision(view)}"]`);
@@ -362,7 +365,7 @@ test("a long draft from a view rests folded with its references as chips, Send k
     await page.locator(`.composer .refs-row button.ref[data-ref="file:${view}"]`).waitFor();
     assert.equal(await field.inputValue(), "", "a pasted link to a view becomes a chip");
 
-    await clickDraft(page, ".instrument iframe");
+    await activateDraft(page, ".instrument iframe");
     await page.locator(".composer .drafting").getByRole("button", { name: "Edit" }).click();
     assert.equal(
       await field.evaluate((el) => el.matches(":focus:not(.folded)")),
@@ -371,7 +374,7 @@ test("a long draft from a view rests folded with its references as chips, Send k
     );
     assert.ok((await page.locator("form.composer").boundingBox())!.height > composer.height);
     await field.fill("My note.");
-    await clickDraft(page, ".instrument iframe");
+    await activateDraft(page, ".instrument iframe");
     await page.locator(".composer .drafting").getByRole("button", { name: "Append" }).click();
     assert.equal(await field.inputValue(), `My note.\n\n${words}`);
     await viewChip.waitFor();
@@ -599,5 +602,87 @@ test("send and next opens an unread agent and keeps the destination's existing d
     await browser.close();
     await host.stop();
     await server.close();
+  }
+});
+
+test("two tabs and a switched agent use the originating project for prompts and file mentions", async () => {
+  const roots = { Mira: tempDir("prompt-alpha-"), Sol: tempDir("prompt-beta-") };
+  for (const [name, root] of Object.entries(roots)) {
+    mkdirSync(join(root, ".pi", "prompts"), { recursive: true });
+    writeFileSync(join(root, ".pi", "prompts", "shared-marker.md"), `marker-${name}`);
+    writeFileSync(join(root, "shared-evidence.txt"), `evidence-${name}`);
+  }
+  const { faux, requests } = scriptedProvider({ Mira: [say("ok")], Sol: [say("ok")] });
+  const host = await startHost(tempDir("prompt-state-"), roots.Mira, faux);
+  await host.call(null, "start", { name: "Sol", message: "", cwd: roots.Sol });
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  async function compose(name: keyof typeof roots) {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const link = new URL(server.launch());
+    link.pathname = `/agent/${name}`;
+    await page.goto(link.href);
+    const field = page.locator("form.composer textarea");
+    await mention(page, "/shared-mark", `marker-${name}`);
+    await until(async () => (await field.inputValue()) === `marker-${name}`, "project prompt expanded");
+    await mention(page, " @shared-evidence", "shared-evidence.txt");
+    const path = join(roots[name], "shared-evidence.txt");
+    const ref = `file:${path}@${revision(path)}`;
+    await page.locator(".composer .refs-row [data-ref]").waitFor();
+    assert.equal(await page.locator(".composer .refs-row [data-ref]").getAttribute("data-ref"), ref);
+    return { page, ref };
+  }
+  try {
+    const [a, b] = await Promise.all([compose("Mira"), compose("Sol")]);
+    await Promise.all([a, b].map(({ page }) => page.locator("form.composer button.send").click()));
+    await until(() => Boolean(requests.Mira?.length && requests.Sol?.length), "both provider requests");
+    for (const [name, ref, other] of [
+      ["Mira", a.ref, "Sol"],
+      ["Sol", b.ref, "Mira"],
+    ] as const) {
+      const input = JSON.stringify(requests[name]);
+      assert.ok(input.includes(`marker-${name}`));
+      assert.ok(input.includes(ref));
+      assert.ok(!input.includes(`marker-${other}`));
+    }
+    const pending = Promise.withResolvers<void>();
+    const requested = Promise.withResolvers<void>();
+    await a.page.route(
+      "**/api/prompts/*",
+      async (route) => {
+        const response = await route.fetch();
+        requested.resolve();
+        await pending.promise;
+        await route.fulfill({ response });
+      },
+      { times: 1 },
+    );
+    await mention(a.page, "/shared-mark", "marker-Mira");
+    await requested.promise;
+    await a.page.locator('button.trajectory[data-agent="Sol"]').first().click();
+    await a.page.waitForURL("**/agent/Sol*");
+    pending.resolve();
+    await a.page.click(".hostbar .do-anything");
+    await a.page.fill("dialog.palette input", "shared-marker");
+    const line = a.page.locator('dialog.palette [data-line="prompt:workspace:shared-marker.md"]');
+    assert.match(await line.innerText(), /marker-Sol/);
+    await line.click();
+    await until(
+      async () => (await a.page.locator("form.composer textarea").inputValue()) === "marker-Sol",
+      "switched palette",
+    );
+    const field = a.page.locator("form.composer textarea");
+    await field.fill("");
+    await mention(a.page, "@new", "A new agent");
+    await a.page.locator("button.agent-directory").click();
+    await a.page.getByLabel("Directory on this host").fill(roots.Mira);
+    await a.page.getByRole("button", { name: "Use directory" }).click();
+    await a.page.getByRole("button", { name: "Insert saved prompt" }).click();
+    await a.page.locator(".prompt-library button", { hasText: "marker-Mira" }).click();
+    await until(async () => (await field.inputValue()) === "marker-Mira", "new agent directory overrides view");
+  } finally {
+    await browser.close();
+    await server.close();
+    await host.stop();
   }
 });

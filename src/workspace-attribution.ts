@@ -323,11 +323,12 @@ async function recommendedAgent(
   return typeof entry === "string" ? { ...recommendation, entry } : recommendation;
 }
 export async function workspaceAttribution(
-  host: Pick<Host, "cwd" | "sharedRoot" | "call">,
+  host: Pick<Host, "sharedRoot" | "call">,
+  cwd: string,
   params: URLSearchParams,
 ): Promise<WorkspaceAttribution> {
   const revision = params.get("revision") ?? "";
-  const capture = await retainedPatch(host, revision),
+  const capture = await retainedPatch({ cwd, sharedRoot: host.sharedRoot }, revision),
     pick = selection(params),
     filePath = join(capture.root, capture.file);
   const limitations = [

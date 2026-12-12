@@ -1,3 +1,4 @@
+import { useViewRoot } from "./view-root.ts";
 import { useEffect, useState } from "react";
 import type { CodebaseGrepMatch } from "../core/codebase.ts";
 import { codebaseFile, codebaseGrep } from "./api.ts";
@@ -21,12 +22,13 @@ function searchError(error: unknown) {
 }
 
 function useGrep(query: Query) {
+  const root = useViewRoot();
   const [reading, setReading] = useState<Reading>();
   useEffect(() => {
     if (!query.text) return;
     const abort = new AbortController();
     const timer = setTimeout(() => {
-      void codebaseGrep(query.text, query.regex, abort.signal).then(
+      void codebaseGrep(root, query.text, query.regex, abort.signal).then(
         (result) => {
           if (abort.signal.aborted) return;
           const count = result.matches.length;
@@ -47,7 +49,7 @@ function useGrep(query: Query) {
       clearTimeout(timer);
       abort.abort();
     };
-  }, [query]);
+  }, [root, query]);
   if (!query.text) return { results: [], status: "Type to search file contents" };
   if (reading?.query !== query) return { results: [], status: "Searching…" };
   return { results: reading.result?.matches ?? [], status: reading.status };
@@ -107,11 +109,12 @@ function MatchRow({ match }: { match: CodebaseGrepMatch }) {
 }
 
 function usePreviewFile(path: string) {
+  const root = useViewRoot();
   const [lines, setLines] = useState<string[] | null>();
   useEffect(() => {
     const abort = new AbortController();
     const timer = setTimeout(() => {
-      void codebaseFile(path, abort.signal).then(
+      void codebaseFile(root, path, abort.signal).then(
         (file) => {
           if (!abort.signal.aborted) setLines(file.text.split(/\r?\n/));
         },
@@ -124,7 +127,7 @@ function usePreviewFile(path: string) {
       clearTimeout(timer);
       abort.abort();
     };
-  }, [path]);
+  }, [root, path]);
   return lines;
 }
 

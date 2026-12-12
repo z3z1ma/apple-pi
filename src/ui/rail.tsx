@@ -1,3 +1,4 @@
+import { projectPath, useViewRoot } from "./view-root.ts";
 // The left rail: the workspace's places, what waits for the human, the agents as a tree by origin, and the machine's
 // live commands and terminals. Default order is creation order, each agent under the one that forked or started it; nothing
 // re-sorts on activity. Large and quiet subtrees fold to one line that counts their descendants; archived agents leave
@@ -23,7 +24,8 @@ import { AgentMenuItems } from "./agent-menu.tsx";
 import { AgentLibrary, agentFilterWords } from "./agent-library.tsx";
 import { booleanMap, decodePreference, savePreference } from "./preferences.ts";
 import { activity, dollars, elapsed, indexOf, Live, needOf, originOf, primaryAgents, topOf, useNow } from "./facts.ts";
-import { startAgent } from "./composer.tsx";
+import { personalKey } from "./identity.ts";
+import { startAgentIn } from "./composer.tsx";
 import { useRailDrag, useRailOrder } from "./rail-drag.ts";
 import { agentFileDrop } from "./rail-drop.ts";
 import { Path, viewName } from "./instruments.tsx";
@@ -120,10 +122,10 @@ const FOLDS = "apple-pi-folds";
 // The subtrees the human opened or closed, by agent id; the rest follow their default.
 function useFolds() {
   const [folds, setFolds] = useState<Record<string, boolean>>(() =>
-    decodePreference(localStorage.getItem(FOLDS), booleanMap, {}),
+    decodePreference(localStorage.getItem(personalKey(FOLDS)), booleanMap, {}),
   );
   function setOpen(id: string, open: boolean) {
-    const next = { ...decodePreference(localStorage.getItem(FOLDS), booleanMap, {}), [id]: open };
+    const next = { ...decodePreference(localStorage.getItem(personalKey(FOLDS)), booleanMap, {}), [id]: open };
     savePreference(FOLDS, next);
     setFolds(next);
   }
@@ -194,6 +196,7 @@ function AgentRow({
       }}
     >
       <button
+        title={`${t.name} · ${t.cwd}`}
         className="row trajectory"
         draggable
         data-id={t.id}
@@ -223,7 +226,7 @@ function AgentRow({
           <span className={`doing${rowStatus(doing, t)}`}>
             {archived ? "on leave · " : ""}
             {snoozed && "snoozed · "}
-            {doing.words}
+            {t.directoryError ? "Directory unavailable" : doing.words}
             {t.pending > 0 && ` · ${t.pending} queued`}
           </span>
         </span>
@@ -241,7 +244,27 @@ function AgentRow({
         needs={needs}
         archiveReason={archiveReason}
       />
+      <OtherBase state={state} t={t} />
     </div>
+  );
+}
+
+// A different base is not a lift. Keep the actual origin navigable without
+// putting a second copy of either trajectory in the roster.
+function OtherBase({ state, t }: { state: HostState; t: TrajectoryInfo }) {
+  const parent = indexOf(state).byName.get(t.parent ?? t.started_by ?? "");
+  if (!parent || parent.sideThread || parent.cwd === t.cwd) return null;
+  return (
+    <button
+      className="link other-base"
+      title={`${parent.name} · ${parent.cwd}`}
+      onClick={visit(paths.trajectory(parent.name))}
+    >
+      ↖{" "}
+      <span className="rail-label">
+        {t.parent ? "Forked from" : "Started by"} {parent.name}
+      </span>
+    </button>
   );
 }
 
@@ -385,7 +408,7 @@ function QuietLine({ state, agents, depth }: { state: HostState; agents: Traject
         <button
           key={t.name}
           className="chip"
-          title={t.name}
+          title={`${t.name} · ${t.cwd}`}
           draggable
           data-id={t.id}
           data-walk={t.name}
@@ -422,6 +445,7 @@ const STATES: Record<string, (state: HostState, tiers: Tiers, t: TrajectoryInfo)
 // Each word matches the start of a name or of a word of the purpose, or a state once only one state word starts with it.
 function matches(state: HostState, tiers: Tiers, t: TrajectoryInfo, words: string[]) {
   return words.every((word) => {
+    if (word.includes("/")) return t.cwd.toLowerCase().includes(word);
     const states = Object.entries(STATES).filter(([name]) => name.startsWith(word));
     const named = [t.name, ...(t.purpose ?? "").split(/\W+/)].some((part) => part.toLowerCase().startsWith(word));
     const [match] = states;
@@ -448,6 +472,18 @@ type RosterItem =
   | { kind: "rollup"; t: TrajectoryInfo; depth: number; sub: TrajectoryInfo[]; open: boolean; forced: boolean }
   | { kind: "quiet"; t: TrajectoryInfo; depth: number; agents: TrajectoryInfo[] };
 
+function visibleAncestors(current: TrajectoryInfo | undefined, byName: Map<string, TrajectoryInfo>) {
+  const above = new Set<string>();
+  if (current)
+    for (
+      let up = byName.get(originOf(current) ?? "");
+      up && up.cwd === current.cwd;
+      up = byName.get(originOf(up) ?? "")
+    )
+      above.add(up.name);
+  return above;
+}
+
 function agentTree(
   state: HostState,
   place: Place,
@@ -462,7 +498,10 @@ function agentTree(
     .filter((t) => !tiers.done.has(t.name))
     .sort(order.compare);
   const current = place.view === "trajectory" ? byName.get(place.name) : undefined;
-  const kids = (name: string) => (tree.get(name) ?? []).filter((t) => !tiers.done.has(t.name)).sort(order.compare);
+  const kids = (name: string) =>
+    (tree.get(name) ?? [])
+      .filter((t) => !tiers.done.has(t.name) && t.cwd === byName.get(name)?.cwd)
+      .sort(order.compare);
   const subtrees = new Map<string, TrajectoryInfo[]>();
   const below = (name: string): TrajectoryInfo[] =>
     subtrees.get(name) ??
@@ -472,9 +511,7 @@ function agentTree(
     ),
     subtrees.get(name)!);
   const active = (t: TrajectoryInfo) => !tiers.quiet.has(t.name) || pins.has(t.name);
-  const above = new Set<string>();
-  for (let up = current && byName.get(originOf(current) ?? ""); up; up = byName.get(originOf(up) ?? ""))
-    above.add(up.name);
+  const above = visibleAncestors(current, byName);
   const isOpen = (t: TrajectoryInfo) =>
     above.has(t.name) ||
     (folds[t.id] ??
@@ -509,6 +546,7 @@ function agentTree(
     : shown.filter((t) => !children.has(t.name)).flatMap((t) => node(t, 0));
   return {
     order,
+    shown,
     current,
     below,
     isOpen,
@@ -627,6 +665,7 @@ function SearchGlyph() {
 type RailModel = { state: HostState; tiers: Tiers; tree: AgentTree };
 
 function RosterHeading({ model, compact }: { model: RailModel | null; compact: boolean }) {
+  const suggested = useViewRoot();
   return (
     <h2 className="label sec-h">
       <span className="rail-label">Agents</span>{" "}
@@ -646,13 +685,91 @@ function RosterHeading({ model, compact }: { model: RailModel | null; compact: b
             Next unread <Kbd of={KEYS.anywhere.unread} />
           </button>
         )}
-      <button className="add" onClick={startAgent} aria-label="Start an agent" title="Start an agent">
+      <button
+        className="add"
+        onClick={() => startAgentIn({ suggested })}
+        aria-label="Start an agent"
+        title="Start an agent"
+      >
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M8 2v12M2 8h12" />
         </svg>
         <span className="rail-label">New</span>
       </button>
     </h2>
+  );
+}
+
+type DirectoryRow = {
+  kind: "directory";
+  cwd: string;
+  label: string;
+  agents: TrajectoryInfo[];
+  open: boolean;
+  forced: boolean;
+};
+
+// Keep the roster flat for progressive rendering and keyboard navigation. Only
+// cut edges here, in the rail projection; the underlying team tree is intact.
+function groupRows(tree: AgentTree, folds: Record<string, boolean>): (RosterItem | DirectoryRow)[] {
+  const shown = tree.filtering ? tree.found.map(({ t }) => t) : tree.shown;
+  const groups = Map.groupBy(shown, (t) => t.cwd);
+  const bases = new Set([...tree.shown.map((t) => t.cwd), ...groups.keys()]);
+  if (bases.size < 2) return tree.rows;
+  const rows = Map.groupBy(tree.rows, ({ t }) => t.cwd);
+  const basename = (cwd: string) => cwd.split("/").at(-1) || "/";
+  const names = Map.groupBy(bases, basename);
+  const out: (RosterItem | DirectoryRow)[] = [];
+  const forceOpen = (cwd: string) => tree.filtering || tree.current?.cwd === cwd;
+  for (const [cwd, agents] of groups) {
+    const forced = forceOpen(cwd);
+    const open = forced || (folds[cwd] ?? true);
+    const name = basename(cwd);
+    const label = names.get(name)!.length === 1 ? name : cwd;
+    out.push({ kind: "directory", cwd, label, agents, open, forced });
+    if (open) out.push(...(rows.get(cwd) ?? []));
+  }
+  return out;
+}
+
+function DirectoryHeading({
+  item,
+  tiers,
+  needs,
+  toggle,
+}: {
+  item: DirectoryRow;
+  tiers: Tiers;
+  needs: Need[];
+  toggle: () => void;
+}) {
+  const { cwd, label, agents, open, forced } = item;
+  const { working, asks, unread, summary } = rollupCounts(agents, tiers, needs);
+  const blocked = agents.filter((t) => t.directoryError).length;
+  return (
+    <div className="directory-heading">
+      <button
+        aria-label={`${open ? "Fold" : "Open"} directory ${cwd}: ${summary}`}
+        aria-expanded={open}
+        disabled={forced}
+        title={`${cwd} · ${summary}`}
+        onClick={toggle}
+      >
+        {open ? "▾" : "▸"}
+        <span className="rail-label">{label}</span>
+        {!open && (
+          <>
+            {asks > 0 && <span className="attn-fact">{asks} asks</span>}
+            {blocked > 0 && <span className="fail-fact">{blocked} blocked</span>}
+            <Unread count={unread} />
+            {working > 0 && <span>{working} working</span>}
+          </>
+        )}
+      </button>
+      <button title={`New agent in ${cwd}`} aria-label={`New agent in ${cwd}`} onClick={() => startAgentIn({ cwd })}>
+        +
+      </button>
+    </div>
   );
 }
 
@@ -680,7 +797,16 @@ function Agents({
   const field = useRef<HTMLInputElement>(null);
   const search = useRef<HTMLDivElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
-  const { current, below, isOpen, found, rows, filtering } = tree;
+  const { current, below, isOpen, found, filtering } = tree;
+  const directoryKey = personalKey("apple-pi-directory-folds");
+  const readFolds = () => decodePreference(localStorage.getItem(directoryKey), booleanMap, {});
+  const [directories, setDirectories] = useState(readFolds);
+  const rows = groupRows(tree, directories);
+  function toggleDirectory(item: DirectoryRow) {
+    const next = { ...readFolds(), [item.cwd]: !item.open };
+    localStorage.setItem(directoryKey, JSON.stringify(next));
+    setDirectories(next);
+  }
   const drag = useRailDrag(state, filtering, tree.order);
   const archiveReasons = manualArchiveBlockReasons(state, new Set(), choicesOf(needs));
   function askFilter() {
@@ -689,7 +815,17 @@ function Agents({
   }
   useAgentKeys(state, place, tiers, current, below, isOpen, setOpen, askFilter, needs);
 
-  function renderItem(item: RosterItem) {
+  function renderItem(item: RosterItem | DirectoryRow) {
+    if (item.kind === "directory")
+      return (
+        <DirectoryHeading
+          key={`directory:${item.cwd}`}
+          item={item}
+          needs={needs}
+          tiers={tiers}
+          toggle={() => toggleDirectory(item)}
+        />
+      );
     const { t, depth } = item;
     if (item.kind === "quiet")
       return <QuietLine key={`${t.name} quiet`} state={state} agents={item.agents} depth={depth} />;
@@ -747,7 +883,7 @@ function Agents({
             <input
               ref={field}
               type="search"
-              placeholder="Filter agents"
+              placeholder="Filter agents or /path"
               aria-label="Filter agents"
               value={filter}
               onChange={(event) => {
@@ -938,8 +1074,9 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
   // A command that ends within two seconds never shows: it would only flash and move the rows below it.
   const lasting = state.commands.filter((c) => now - Date.parse(c.queued_at) >= 2000);
   const owners = [...new Set([...lasting.map((c) => c.trajectory), ...state.terminals.map((t) => t.opened_by)])];
+  const root = useViewRoot();
   async function newTerminal() {
-    const id = await openTerminal();
+    const id = await openTerminal(root);
     if (id) go(paths.terminal(id));
   }
   return (
@@ -947,9 +1084,9 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
       <h2 className="label sec-h">
         <span className="rail-label">Machine</span>
         <span className="count cwd">
-          <Path value={state.cwd} />
+          <Path value={root} />
         </span>
-        <button className="add" aria-label="Open terminal" title="Open terminal" onClick={newTerminal}>
+        <button className="add" aria-label="Open terminal" title={`Open terminal in ${root}`} onClick={newTerminal}>
           <span className="rail-label">+</span>
           <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
             <path d="M2 3h12v10H2zM8 5v6M5 8h6" />
@@ -1045,6 +1182,7 @@ function Destination({
 
 // The workspace's places: the floor, time and the tasks, then the views agents made for the whole workspace.
 function Navigation({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
+  const root = useViewRoot();
   const open = state?.tasks.filter((task) => task.status !== "closed") ?? [];
   const asks = needs.some((need) => need.task !== null && open.some((task) => task.id === need.task));
   useEffect(() => {
@@ -1090,15 +1228,29 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
           </span>
         </span>
       </Destination>
+      {state?.team && (
+        <Destination title="Team" path={paths.team()} current={place.view === "team"} id="team">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="6" cy="5" r="2.5" />
+            <path d="M1.5 14v-1a4.5 4.5 0 0 1 9 0v1M10 3a2.5 2.5 0 1 1 0 5m1 1q3.5 0 3.5 5" />
+          </svg>
+          <span className="rail-label">Team</span>
+        </Destination>
+      )}
       <Destination title="Observations" path={paths.observations()} current={place.view === "observations"}>
         <ObservationsGlyph />
         <span className="rail-label">Observations</span>
       </Destination>
-      <Destination title="Codebase" path={paths.codebase} current={place.view === "codebase"} id="codebase">
+      <Destination
+        title="Codebase"
+        path={projectPath(paths.codebase, root)}
+        current={place.view === "codebase"}
+        id="codebase"
+      >
         <CodebaseGlyph />
         <span className="rail-label">Codebase</span>
       </Destination>
-      <Destination title="Git changes" path={paths.changes} current={place.view === "changes"}>
+      <Destination title="Git changes" path={projectPath(paths.changes, root)} current={place.view === "changes"}>
         <GitGlyph />
         <span className="rail-label">Git changes</span>
       </Destination>

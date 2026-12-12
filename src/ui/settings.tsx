@@ -1,3 +1,4 @@
+import { personalKey } from "./identity.ts";
 import { savePreference } from "./preferences.ts";
 import { useRef, useState } from "react";
 import { useNotifyPermission } from "./attention.ts";
@@ -13,7 +14,7 @@ import "./settings.css";
 const THEME = "apple-pi-theme";
 type Theme = "system" | "light" | "dark";
 const theme = (): Theme => {
-  const chosen = localStorage.getItem(THEME);
+  const chosen = localStorage.getItem(personalKey(THEME));
   return chosen === "light" || chosen === "dark" ? chosen : "system";
 };
 export const applyTheme = () => {

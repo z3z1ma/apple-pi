@@ -126,7 +126,7 @@ wait_targets AS (
   SELECT trajectory_id,path,kind,'task',json_extract(predicate,'$.task'),predicate FROM waits
     WHERE kind IN ('task_status','task_state','state','task_completion','task_result','task_execution','task_control','task_budget','message','observation')
   UNION ALL
-  SELECT trajectory_id,path,kind,CASE WHEN json_extract(predicate,'$.from')='human' THEN 'human' ELSE 'trajectory' END,
+  SELECT trajectory_id,path,kind,CASE WHEN json_extract(predicate,'$.from')='human' OR json_extract(predicate,'$.from') GLOB 'person:*' THEN 'human' ELSE 'trajectory' END,
     json_extract(predicate,'$.from'),predicate FROM waits WHERE kind='message'
   UNION ALL
   SELECT trajectory_id,path,kind,'message',json_extract(predicate,CASE kind WHEN 'human_answer' THEN '$.request' ELSE '$.answers' END),predicate
@@ -145,7 +145,9 @@ wait_targets AS (
   SELECT trajectory_id,path,kind,kind,json_extract(predicate,'$.id'),predicate FROM waits
     WHERE kind IN ('elicitation','consultation')
   UNION ALL
-  SELECT trajectory_id,path,kind,'human','human',predicate FROM waits WHERE kind IN ('human_answer','elicitation')
+  SELECT trajectory_id,path,kind,'human',coalesce('person:' || p.responder_person_id,'human'),predicate
+    FROM waits LEFT JOIN message_people p ON kind='human_answer' AND p.message_id=json_extract(predicate,'$.request')
+    WHERE kind IN ('human_answer','elicitation')
 )
 SELECT 'trajectory' AS source_kind, trajectory_id AS source_key, target_kind, cast(target_key AS TEXT) AS target_key,
   kind AS relation, 'select' AS origin, path AS record_key

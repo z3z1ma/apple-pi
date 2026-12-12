@@ -120,8 +120,10 @@ test("full screen chat keeps the draft, restores the split and exits before clos
     await send(host, "Mira", "Draw it.");
     await settled(host);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await page.goto(server.launch());
-    await page.goto(new URL("/agent/Mira?panel=route:/", server.url).href);
+    const link = new URL(server.launch());
+    link.pathname = "/agent/Mira";
+    link.search = "?panel=route:/";
+    await page.goto(link.href);
     const log = page.locator(".log");
     const draft = page.locator(".composer textarea");
     const expand = page.getByRole("button", { name: "Full screen chat", exact: true });

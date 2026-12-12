@@ -1,0 +1,59 @@
+.hostbar .inbox-button {
+  max-width: 14ch;
+  min-width: 3ch;
+  flex: 0 1 auto;
+  & span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & b {
+    color: var(--attn-mark);
+  }
+}
+#inbox {
+  inset: var(--bar) var(--s2) auto auto;
+  margin: 0;
+  width: min(430px, 96vw);
+  max-height: 80dvh;
+  padding: var(--s4);
+  border: 1px solid var(--line-2);
+  color: var(--fg);
+  background: var(--bg);
+  font: 400 var(--sans)/1.5 var(--f-sans);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  & article {
+    border-top: 1px solid var(--line);
+    padding: var(--s3) 0;
+  }
+  & small {
+    display: block;
+    color: var(--fg-2);
+  }
+  & p {
+    white-space: pre-wrap;
+    margin-block: var(--s2);
+  }
+  & h3 {
+    margin-block: var(--s3);
+  }
+  & fieldset {
+    border: none;
+    padding: 0;
+    min-width: 0;
+  }
+  & button.primary {
+    float: right;
+  }
+  & select,
+  & textarea {
+    width: 100%;
+  }
+}
+@media (max-width: 700px) {
+  .hostbar .inbox-button {
+    padding: 0;
+    max-width: 5ch;
+  }
+}

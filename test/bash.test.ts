@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { DEFAULT_MAX_BYTES } from "@earendil-works/pi-coding-agent";
@@ -414,8 +414,11 @@ test("a long command's whole output is in its file while its result shows the en
         command: `(until [ -f ${work}/go ]; do sleep 0.05; done; echo late; echo survived > ${work}/after) & echo early`,
       }),
       say("left"),
-      call("bash", { command: `rm -rf ${work}` }),
-      call("monitor", { command: "echo never" }),
+      call("monitor", () => {
+        // Lose the base after inference admission, before the command can start.
+        rmSync(work, { recursive: true });
+        return { command: "echo never" };
+      }),
       say("removed"),
     ],
   });
@@ -441,12 +444,18 @@ test("a long command's whole output is in its file while its result shows the en
   const [jobStdout] = db("SELECT stdout_path FROM commands WHERE id = 2")[0]!;
   await until(() => read(jobStdout) === "early\nlate\n", "the job's late line in its command's stdout file");
 
-  await send(host, "Mira", "Remove your working directory.");
+  await send(host, "Mira", "Monitor a command.");
+  await until(
+    () => host.state().trajectories.some((t) => t.state === "idle" && t.directoryError && t.pending),
+    "the run to pause after losing its base",
+  );
+  mkdirSync(work);
+  await host.call(null, "retry_directory", { agent: "Mira" });
   await settled(host);
-  assert.equal(result(), "Command 4 could not start: spawn bash ENOENT.");
-  assert.deepEqual(db("SELECT state, pgid, exit_code FROM commands WHERE id = 4"), [["failed", null, null]]);
+  assert.match(result(), /Command 3 could not start: Base directory unavailable/);
+  assert.deepEqual(db("SELECT state, pgid, exit_code FROM commands WHERE id = 3"), [["failed", null, null]]);
   assert.deepEqual(
-    db("SELECT count(*) FROM messages WHERE command_id = 4"),
+    db("SELECT count(*) FROM messages WHERE command_id = 3"),
     [[0]],
     "a monitor that never ran has no end fact",
   );

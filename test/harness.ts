@@ -124,7 +124,12 @@ export function tempDir(prefix: string) {
 }
 
 // A host whose model is the faux provider's, or a real model from Pi's catalog named provider/id.
-export async function startHost(stateDir: string, cwd: string, from: ReturnType<typeof fauxProvider> | string) {
+export async function startHost(
+  stateDir: string,
+  cwd: string,
+  from: ReturnType<typeof fauxProvider> | string,
+  team?: Parameters<typeof createHost>[0]["team"],
+) {
   const modelRuntime = await ModelRuntime.create({
     authPath: join(stateDir, "auth.json"),
     modelsPath: null,
@@ -133,7 +138,7 @@ export async function startHost(stateDir: string, cwd: string, from: ReturnType<
   if (typeof from !== "string") modelRuntime.registerNativeProvider(from.provider);
   const model = typeof from === "string" ? findModel(modelRuntime.getModels(), from) : from.getModel();
   if (!model) throw new Error(`${from} is not in Pi's model catalog`);
-  const host = await createHost({ stateDir, cwd, model, modelRuntime });
+  const host = await createHost({ stateDir, cwd, model, modelRuntime, ...(team && { team }) });
   hosts.add(host);
   return host;
 }

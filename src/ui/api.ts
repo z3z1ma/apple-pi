@@ -1,3 +1,4 @@
+import { bindViewer, session } from "./identity.ts";
 // The page's one connection to its host: the human's token, every request, the event streams, and the shapes
 // of what the host sends.
 import { connectPreferences } from "./preferences.ts";
@@ -84,6 +85,12 @@ export type Checkpoint = {
 // token, which only this tab keeps (sessionStorage is per origin, port included).
 const TOKEN = "apple-pi-token";
 let token = sessionStorage.getItem(TOKEN);
+// Back/Forward may restore a document from before a new launch in this tab.
+// Do not operate the old UI with a different tab credential.
+if (typeof window !== "undefined")
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && token !== sessionStorage.getItem(TOKEN)) location.reload();
+  });
 
 let refuse = (message: string) => alert(message);
 let signedOut = () => {};
@@ -108,30 +115,35 @@ async function sendPreferences(patch: DesktopPreferences) {
   });
   if (!response.ok) throw new Error(`The host answered ${response.status}.`);
 }
-// A reload or a same-origin workspace pane already has the session.
-if (token) connectPreferences(undefined, sendPreferences);
+// A split pane already has the shell's viewer.
+if (session()) connectPreferences(undefined, sendPreferences);
 
-// Reads a launch code from the fragment, on load and whenever a fresh sign-in link is pasted into the tab.
 export async function signIn(restored: () => void) {
-  let preferences: DesktopPreferences | undefined;
   const code = new URLSearchParams(location.hash.slice(1)).get("code");
   if (code !== null) {
     history.replaceState(null, "", location.pathname + location.search);
-    const response = await fetch("/api/session", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code }),
-    });
-    if (response.ok) {
-      const session = await response.json();
-      token = session.token as string;
-      preferences = session.preferences;
-      sessionStorage.setItem(TOKEN, token);
-    }
+    // An expired or mistyped link must not silently use the previous identity.
+    token = null;
+    sessionStorage.removeItem(TOKEN);
+  } else if (!token) return false;
+  const response =
+    code === null
+      ? await request("/api/session")
+      : await fetch("/api/session", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ code }),
+        });
+  if (!response.ok) return false;
+  const result = await response.json();
+  bindViewer(result);
+  if (code !== null) {
+    token = result.token as string;
+    sessionStorage.setItem(TOKEN, token);
   }
-  if (preferences) connectPreferences(preferences, sendPreferences);
-  if (preferences) restored();
-  return token !== null;
+  connectPreferences(result.preferences, sendPreferences);
+  restored();
+  return true;
 }
 
 export async function request(path: string, init: RequestInit = {}) {
@@ -258,7 +270,7 @@ export const watchTerminal = (id: string, view: string, onEvent: (event: ViewerE
 // The directories the page's views read, watched over one stream for the whole page, opened again when the set changes;
 // a change calls the listeners of its directory. Returns the unsubscribe.
 type WatchListener = (reason: "connected" | "changed") => void;
-const watched = new Map<string, { path: string; listeners: Set<WatchListener> }>();
+const watched = new Map<string, { path: string; root?: string; listeners: Set<WatchListener> }>();
 let watching: AbortController | undefined;
 let rewatch = false;
 function watchAgain() {
@@ -271,6 +283,8 @@ function watchAgain() {
     if (!watching) return;
     const signal = watching.signal;
     const paths = [...watched.keys()];
+    const root = [...watched.values()].find((item) => item.root)?.root;
+    const scope = root ? `&root=${enc(root)}` : "";
     const notify = (path?: string) => {
       const listeners = new Set<WatchListener>();
       for (const key of paths) {
@@ -280,7 +294,7 @@ function watchAgain() {
       listeners.forEach((listener) => listener(path === undefined ? "connected" : "changed"));
     };
     void subscribe(signal, async () => {
-      const response = await request(`/api/watch?${paths.join("&")}`, { signal });
+      const response = await request(`/api/watch?${paths.join("&")}${scope}`, { signal });
       // No change events are retained during a disconnect (or while the set is replaced). Read again once
       // the server has installed the watches so the next notification cannot leave an unseen gap.
       if (response.ok && !signal.aborted) notify();
@@ -288,10 +302,10 @@ function watchAgain() {
     });
   });
 }
-export function watchPath(path: string, deep: boolean, listener: WatchListener) {
+export function watchPath(path: string, deep: boolean, listener: WatchListener, root?: string) {
   const key = `${deep ? "deep" : "flat"}=${enc(path)}`;
   if (!watched.has(key)) {
-    watched.set(key, { path, listeners: new Set() });
+    watched.set(key, { path, ...(root ? { root } : {}), listeners: new Set() });
     watchAgain();
   }
   const w = watched.get(key)!;
@@ -423,7 +437,7 @@ export const dismissNeed = (need: { key: string } | { choice: OpenChoice }) =>
   );
 export const openChoices = () => get<OpenChoice[]>("/api/choices/open");
 export const viewChoices = (view: string) =>
-  get<{ option: string | null; item?: string; id: number; created_at: string }[]>(
+  get<ReturnType<typeof import("../instruments/files.ts").viewChoices>>(
     `/api/choices?${new URLSearchParams({ view })}`,
   );
 export const scriptCalls = (name: string) => get<ScriptCall[]>(`/api/trajectories/${enc(name)}/script-calls`);
@@ -459,33 +473,43 @@ export const observations = (before?: number) =>
   get<Observation[]>(`/api/observations${before === undefined ? "" : `?before=${before}`}`);
 export const observation = (id: number) => get<Observation>(`/api/observations/${id}`);
 export const message = (id: number) => get<MessageRecord>(`/api/messages/${id}`);
-export const prompts = () => get<PromptTemplate[]>("/api/prompts");
-export const prompt = (id: string) => get<PromptContent>(`/api/prompts/${enc(id)}`);
+export const prompts = (root: string) => get<PromptTemplate[]>(`/api/prompts?root=${enc(root)}`);
+export const prompt = (id: string, root: string) => get<PromptContent>(`/api/prompts/${enc(id)}?root=${enc(root)}`);
+export const directories = (path: string, signal: AbortSignal) =>
+  get<{ path: string; parent: string | null; directories: string[] }>(`/api/directories?path=${enc(path)}`, { signal });
 export const models = () => get<Host["models"]>("/api/models");
 export const usageHistory = (period: UsagePeriod, group: UsageGroup) =>
   get<UsageHistory>(`/api/usage?period=${period}&group=${group}`);
 export const workspaceAttribution = (
+  root: string,
   revision: string,
   lines?: { side: "old" | "new"; from: number; to: number },
   signal?: AbortSignal,
 ) =>
   get<WorkspaceAttribution>(
-    `/api/workspace/changes/attribution?${new URLSearchParams({ revision, ...(lines ? { side: lines.side, from: String(lines.from), to: String(lines.to) } : {}) })}`,
+    `/api/workspace/changes/attribution?${new URLSearchParams({ root, revision, ...(lines ? { side: lines.side, from: String(lines.from), to: String(lines.to) } : {}) })}`,
     signal ? { signal } : undefined,
   );
-export const workspaceHistory = (ref?: string) =>
-  get<WorkspaceHistory>(`/api/workspace/history${ref === undefined ? "" : `?${new URLSearchParams({ ref })}`}`);
-export const workspaceChanges = (source: ChangeSource, revisions?: RevisionPair) =>
-  get<WorkspaceChangesList>(`/api/workspace/changes?${new URLSearchParams({ source, ...revisions })}`);
-export const mutateWorkspaceGit = (action: GitMutationRequest): Promise<GitMutationResult> =>
-  get<GitMutationResult>("/api/workspace/git/mutate", {
+export const workspaceHistory = (root: string, ref?: string) =>
+  get<WorkspaceHistory>(
+    `/api/workspace/history?${new URLSearchParams({ root, ...(ref === undefined ? {} : { ref }) })}`,
+  );
+export const workspaceChanges = (root: string, source: ChangeSource, revisions?: RevisionPair) =>
+  get<WorkspaceChangesList>(`/api/workspace/changes?${new URLSearchParams({ root, source, ...revisions })}`);
+export const mutateWorkspaceGit = (root: string, action: GitMutationRequest): Promise<GitMutationResult> =>
+  get<GitMutationResult>(`/api/workspace/git/mutate?root=${enc(root)}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(action),
   });
-export async function captureWorkspaceChange(source: ChangeSource, file: string, revisions?: RevisionPair) {
+export async function captureWorkspaceChange(
+  root: string,
+  source: ChangeSource,
+  file: string,
+  revisions?: RevisionPair,
+) {
   const response = await request(
-    `/api/workspace/changes/patch?${new URLSearchParams({ source, file, ...revisions })}`,
+    `/api/workspace/changes/patch?${new URLSearchParams({ root, source, file, ...revisions })}`,
     {
       method: "POST",
     },
@@ -495,32 +519,40 @@ export async function captureWorkspaceChange(source: ChangeSource, file: string,
   return result as WorkspacePatch;
 }
 
-export const codebaseEntries = (path: string, count = 500, offset = 0) =>
+export const codebaseEntries = (root: string, path: string, count = 500, offset = 0) =>
   get<CodebaseEntries>(
-    `/api/codebase/entries?${new URLSearchParams({ path, count: String(count), offset: String(offset) })}`,
+    `/api/codebase/entries?${new URLSearchParams({ root, path, count: String(count), offset: String(offset) })}`,
   );
-export const codebaseSearch = (query: string, signal?: AbortSignal) =>
-  get<CodebaseSearch>(`/api/codebase/search?q=${enc(query)}`, signal ? { signal } : undefined);
-export const codebaseGrep = (query: string, regex: boolean, signal?: AbortSignal) =>
+export const codebaseSearch = (root: string, query: string, signal?: AbortSignal) =>
+  get<CodebaseSearch>(`/api/codebase/search?root=${enc(root)}&q=${enc(query)}`, signal ? { signal } : undefined);
+export const codebaseGrep = (root: string, query: string, regex: boolean, signal?: AbortSignal) =>
   get<CodebaseGrep>(
-    `/api/codebase/grep?${new URLSearchParams({ q: query, ...(regex ? { regex: "1" } : {}) })}`,
+    `/api/codebase/grep?${new URLSearchParams({ root, q: query, ...(regex ? { regex: "1" } : {}) })}`,
     signal ? { signal } : undefined,
   );
-export const codebaseFile = (path: string, signal?: AbortSignal) =>
-  get<CodebaseFile>(`/api/codebase/file?path=${enc(path)}`, signal ? { signal } : undefined);
-export async function saveCodebaseFile(path: string, text: string, revision: string): Promise<CodebaseSave> {
-  const response = await request("/api/codebase/file", {
+export const codebaseFile = (root: string, path: string, signal?: AbortSignal) =>
+  get<CodebaseFile>(`/api/codebase/file?root=${enc(root)}&path=${enc(path)}`, signal ? { signal } : undefined);
+export async function saveCodebaseFile(
+  root: string,
+  path: string,
+  text: string,
+  revision: string,
+  identity: string | undefined,
+): Promise<CodebaseSave> {
+  const response = await request(`/api/codebase/file?root=${enc(root)}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ path, text, revision }),
+    body: JSON.stringify({ path, text, revision, identity }),
   });
   const result = await response.json();
   if (response.ok || (response.status === 409 && result.conflict === true)) return result;
   throw new Error(result.error ?? `The host answered ${response.status}.`);
 }
 
-export const pathAt = (path: string) =>
-  get<{ entries?: { name: string; dir: boolean }[]; revision?: string }>(`/api/path?path=${enc(path)}`);
+export const pathAt = (path: string, root: string) =>
+  get<{ entries?: { name: string; dir: boolean }[]; revision?: string }>(
+    `/api/path?path=${enc(path)}&root=${enc(root)}`,
+  );
 
 const fileUrl = (path: string) => `/api/file?path=${enc(path)}`;
 
@@ -664,7 +696,8 @@ export function reportViewError(failure: { task?: number; path: string; revision
     body: JSON.stringify(failure),
   }).catch(() => {});
 }
-export const openTerminal = (view: string) => post<{ id: string }>("/api/terminals", { view });
+export const openTerminal = (view: string, root: string) =>
+  post<{ id: string }>(`/api/terminals?root=${enc(root)}`, { view });
 export const terminalAction = (id: string, view: string, action: string, body: Record<string, unknown> = {}) =>
   post(`/api/terminals/${enc(id)}/${action}`, { view, ...body });
 

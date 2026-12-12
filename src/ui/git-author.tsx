@@ -1,3 +1,4 @@
+import { personalKey } from "./identity.ts";
 import { useContext, useEffect, useState } from "react";
 import type {
   WorkspaceAttribution as Attribution,
@@ -5,6 +6,7 @@ import type {
 } from "../core/workspace-attribution.ts";
 import { changeSourceLabel, type WorkspacePatch } from "../core/workspace-changes.ts";
 import { workspaceAttribution, type HostState } from "./api.ts";
+import { useViewRoot } from "./view-root.ts";
 import { startSideThread } from "./side-thread.ts";
 import { SideRecord } from "./side-record.tsx";
 import { openSide } from "./route.ts";
@@ -22,10 +24,11 @@ const targetLabel = (selection?: AuthorLineSelection) =>
     : "file patch";
 
 function useAttribution(patch: WorkspacePatch, selection?: AuthorLineSelection) {
+  const root = useViewRoot();
   const [reading, setReading] = useState<{ value: Attribution } | { error: string }>();
   useEffect(() => {
     const abort = new AbortController();
-    void workspaceAttribution(patch.revision, selection, abort.signal)
+    void workspaceAttribution(root, patch.revision, selection, abort.signal)
       .then((attribution) => {
         if (abort.signal.aborted) return;
         setReading({ value: attribution });
@@ -34,7 +37,7 @@ function useAttribution(patch: WorkspacePatch, selection?: AuthorLineSelection) 
         if (!abort.signal.aborted) setReading({ error: errorText(error) });
       });
     return () => abort.abort();
-  }, [patch.revision, selection]);
+  }, [root, patch.revision, selection]);
   return reading;
 }
 
@@ -273,7 +276,7 @@ function usePatchQuestions(ref: string) {
   const key = `git-ask:${ref}`;
   const [branches, setBranches] = useState<SideThread[]>(() => {
     try {
-      const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+      const saved: unknown = JSON.parse(localStorage.getItem(personalKey(key)) ?? "[]");
       if (!Array.isArray(saved)) return [];
       return saved.filter(
         (item): item is SideThread => item && typeof item.id === "string" && typeof item.name === "string",
@@ -288,7 +291,7 @@ function usePatchQuestions(ref: string) {
       const next = [branch, ...branches.filter((item) => item.id !== branch.id)];
       setBranches(next);
       try {
-        localStorage.setItem(key, JSON.stringify(next));
+        localStorage.setItem(personalKey(key), JSON.stringify(next));
       } catch {
         // Keep the active question visible even if browser storage is unavailable.
       }

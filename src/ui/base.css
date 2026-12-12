@@ -330,7 +330,8 @@ dialog {
   --dialog-pad: var(--s5);
   width: min(560px, calc(100vw - var(--s5)));
   max-width: none;
-  max-height: calc(var(--app-height, 100dvh) - var(--s6));
+  /* A viewport resize can precede the visualViewport listener that updates --app-height. */
+  max-height: calc(min(100dvh, var(--app-height, 100dvh)) - var(--s6));
   overflow-x: hidden;
   overscroll-behavior: contain;
   padding: var(--dialog-pad);

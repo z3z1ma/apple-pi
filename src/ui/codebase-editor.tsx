@@ -1,3 +1,5 @@
+import { useSharedPointer } from "./presence-cursor.ts";
+import { useViewRoot } from "./view-root.ts";
 import { parseDiffFromFile, type FileContents, type SelectedLineRange, type ThemeTypes } from "@pierre/diffs";
 import {
   Editor,
@@ -42,6 +44,7 @@ import "./codebase-editor.css";
 export type EditorLocation = { line: number; column: number };
 
 export interface CodebaseEditorProps extends LineEvidence {
+  identity?: string | undefined;
   path: string;
   text: string;
   baseText: string;
@@ -62,6 +65,19 @@ const baseOptions = {
   // Selection actions are created inside a shadow root, so light-DOM selectors cannot reach them.
   unsafeCSS: `
     [data-file] [data-code] { min-height: var(--codebase-viewport, auto); align-content: start; }
+    [data-peer-cursor] { box-shadow: inset 3px 0 var(--ink); }
+    [data-peer-cursor]::after {
+      content: " ◀ " attr(data-peer-cursor);
+      position: absolute;
+      pointer-events: none;
+      background: var(--ink);
+      color: var(--bg);
+      margin-left: 1ch;
+      padding: 0 4px;
+      max-width: 24ch;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     [data-diff-span], [data-separator-content] { border-radius: 0; }
     [data-gutter] [data-editor-active-line] { color: var(--fg); font-weight: 600; }
     /* Pierre's unlayered widget CSS outranks this injected layer. */
@@ -382,6 +398,7 @@ function editHotkeys(
 }
 
 function FilePane({
+  identity,
   path,
   text,
   onChange,
@@ -408,7 +425,9 @@ function FilePane({
   }
   const editor = useRef<Editor<"file"> | null>(null);
   const root = useRef<HTMLDivElement | null>(null);
+  useSharedPointer(root, canAttach ? identity : undefined, path, revision);
   const focus = useRef<EditorFocusBoundary | null>(null);
+  const project = useViewRoot();
   const file = useMemo(() => ({ name: path, contents: source.input }), [path, source.input]);
   const virtualized = useMemo(() => lineEndings(source.input).length > VIRTUALIZE_AT, [source.input]);
   const actions = { onAttach, onDiscuss, lineReference, canAttach };
@@ -470,7 +489,7 @@ function FilePane({
               key={source.generation}
               file={file}
               edit
-              editStateKey={`codebase:${path}`}
+              editStateKey={JSON.stringify([project, path])}
               options={{ ...baseOptions, themeType: theme }}
               editorOptions={{
                 ownsVerticalViewport: virtualized,

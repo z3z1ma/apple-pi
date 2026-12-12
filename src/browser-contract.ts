@@ -2,7 +2,7 @@
 // it describes the existing JSON shape, not persistence queries or live host objects. SDK entries and partial
 // events retain their SDK types because they cross this boundary unchanged.
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
-import type { Elicitation } from "./core/elicitation.ts";
+import type { Elicitation, DecisionPeople } from "./core/elicitation.ts";
 import type { Consultation, ConsultationPhase } from "./core/consultation.ts";
 import type { BudgetReading } from "./budgets.ts";
 
@@ -96,6 +96,7 @@ export interface TrajectoryInfo {
   model: string | null;
   effort: string | null;
   cwd: string;
+  directoryError?: string;
   cost: number;
   budgets: BudgetReading[];
   deadline: string | null;
@@ -111,7 +112,16 @@ export type TaskSummaryRow = Task & {
 };
 export type TaskInfo = TaskSummaryRow & { deadline: string | null };
 
+export interface HumanMail extends HumanRequest {
+  recipients: string[];
+  answers: number | null;
+  is_request: 0 | 1;
+}
+
 export interface HumanRequest {
+  person_id?: string | null;
+  person_name?: string | null;
+  responder_person_id?: string | null;
   id: number;
   sender: string | null;
   task_id: number | null;
@@ -178,6 +188,7 @@ export type ViewerEvent =
   | { type: "gone"; reason: string };
 
 export interface AttentionEvent {
+  personId?: string;
   id: number;
   kind: "reply" | "send" | "need";
   agent: string;
@@ -194,7 +205,7 @@ export interface DecisionHistoryFilter {
   offset?: number;
   limit?: number;
 }
-export interface DecisionHistoryRow {
+export interface DecisionHistoryRow extends DecisionPeople {
   type: DecisionType;
   id: number;
   title: string;
@@ -216,11 +227,14 @@ export type DecisionDetail =
   | { type: "consultation"; record: Consultation };
 
 export interface HostState {
+  team?: boolean;
+  teamHost?: string;
   host: HostIdentity;
   cwd: string;
   model: string;
   trajectories: TrajectoryInfo[];
   requests: HumanRequest[];
+  humanMail?: HumanMail[];
   /** Open forms and live consultations; settled records are retrieved from decision history. */
   elicitations?: Elicitation[];
   consultations?: Consultation[];
@@ -259,4 +273,18 @@ export interface PromptTemplate {
 
 export interface PromptContent extends PromptTemplate {
   text: string;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  role: "owner" | "member";
+}
+
+// sessionId is a connection correlation ID, not a credential.
+export interface BrowserSession {
+  person: Person;
+  people: Person[];
+  sessionId: string;
+  cwd: string;
 }

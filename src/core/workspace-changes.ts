@@ -10,6 +10,7 @@ export const changeSourceLabel: Record<ChangeSource, string> = {
 export type RevisionPair = { base: string; target: string };
 export type WorkspaceChange = { path: string; status: string };
 export type WorkspaceChangesList = {
+  project: string; // canonical directory compared with the Git root for a nested or aliased explorer
   root: string;
   source: ChangeSource;
   revisions?: RevisionPair;

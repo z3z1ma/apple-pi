@@ -192,6 +192,7 @@ for (const version of versions) {
     const path = join(destination, "workspace.db");
     assert.deepEqual(restoreDatabase(dir, path, "/new/work", join(destination, "tasks")), {
       checkpoint: "cut",
+      bases: [{ id: "a", name: "Mira", source: "/old/work", target: "/new/work", mode: "destination" }],
       dependencies: [],
       tasks: [{ id: 1, source: "/old/task", dir: join(destination, "tasks", "1") }],
     });

@@ -6,7 +6,10 @@ export function buffers(root: string, split = false) {
   const key = `${split ? "right" : "left"}:${root}`;
   let store = workspaces.get(key);
   if (!store) {
-    store = new BufferStore({ read: api.codebaseFile, save: api.saveCodebaseFile });
+    store = new BufferStore({
+      read: (path) => api.codebaseFile(root, path),
+      save: (path, text, revision, identity) => api.saveCodebaseFile(root, path, text, revision, identity),
+    });
     workspaces.set(key, store);
   }
   return store;

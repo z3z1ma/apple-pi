@@ -1,3 +1,4 @@
+import { currentSession } from "../people.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import { glob, readdir, readFile, realpath, stat } from "node:fs/promises";
@@ -118,7 +119,13 @@ function chosenOn(host: Host, path: string) {
 
 // The human's choices on a view, oldest first, as a page reads them back.
 export const viewChoices = (host: Host, path: string) =>
-  chosenOn(host, path).map((c) => ({ ...picked(c.fragment), id: c.id, created_at: c.created_at }));
+  chosenOn(host, path).map((c) => ({
+    ...picked(c.fragment),
+    id: c.id,
+    created_at: c.created_at,
+    person_id: c.person_id,
+    person_name: c.person_name,
+  }));
 
 // The files a directory extends the host with: views, JSON or HTML, in instruments/, and executables in operations/ and
 // services/.
@@ -223,7 +230,8 @@ function removedWith(host: Host, path: string) {
 // The real path of a file or directory in the working directory, a task directory, an agent's own directory or the
 // shared home; anything else is refused.
 const configuredRoots = (host: Host) => [
-  host.cwd,
+  currentSession()?.cwd ?? host.cwd,
+  ...new Set(host.store.trajectories().map((t) => t.cwd)),
   host.agentsRoot,
   host.sharedRoot,
   ...host.store.tasks().map((task) => task.dir),
@@ -252,11 +260,13 @@ export async function readTaskFile(host: Host, path: string) {
 }
 
 // What is at a path in a task directory or the working directory: a directory's entries, or a file's revision.
-export async function pathFacts(host: Host, path: string) {
+export async function pathFacts(host: Host, path: string, project?: string) {
+  const roots = await rootsOf(host);
+  if (project) roots.push(await realpath(project));
   // Absolute-path completion can navigate toward an allowed root without listing unrelated directories.
-  const real = await served(host, path).catch((error: Error) => {
+  const real = await served(host, path, roots).catch((error: Error) => {
     if (!isAbsolute(path)) throw error;
-    const names = configuredRoots(host).flatMap((root) => {
+    const names = (project ? [...configuredRoots(host), project] : configuredRoots(host)).flatMap((root) => {
       const tail = relative(resolve(path), root);
       return tail && !isAbsolute(tail) && tail !== ".." && !tail.startsWith(`..${sep}`) ? [tail.split(sep)[0]!] : [];
     });
@@ -494,8 +504,10 @@ export async function watchPaths(
   host: Host,
   paths: { path: string; deep: boolean }[],
   changed: (path: string) => void,
+  project?: string,
 ) {
   const roots = await rootsOf(host);
+  if (project) roots.push(await realpath(project));
   const watchers: FSWatcher[] = [];
   const close = () => watchers.forEach((watcher) => watcher.close());
   try {

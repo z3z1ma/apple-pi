@@ -1,3 +1,4 @@
+import { personalKey, myMessage } from "./identity.ts";
 // Record data and its indexed reading model, independent of presentation and scrolling.
 import { z } from "zod";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -24,9 +25,9 @@ export type Place = { seq: number; offset: number; follow: boolean };
 const places = z.record(z.string(), readingPlace);
 const folded = z.record(z.string(), booleanMap);
 const stored = <T>(key: string, schema: z.ZodType<Record<string, T>>): Record<string, T> =>
-  decodePreference(sessionStorage.getItem(key), schema, {});
+  decodePreference(sessionStorage.getItem(personalKey(key)), schema, {});
 const store = <T>(key: string, schema: z.ZodType<Record<string, T>>, name: string, value: T) =>
-  sessionStorage.setItem(key, JSON.stringify({ ...stored(key, schema), [name]: value }));
+  sessionStorage.setItem(personalKey(key), JSON.stringify({ ...stored(key, schema), [name]: value }));
 
 export const savedPlace = (name: string) => stored(PLACES, places)[name];
 export const savePlace = (name: string, value: Place) => store(PLACES, places, name, value);
@@ -84,7 +85,7 @@ function useRecordWindow(
     () =>
       api.onHostEvent((event) => {
         if (!liveRecord || event.type !== "entry" || event.trajectory !== name) return;
-        if (event.entry.source === "human" && event.entry.seq > (ends.current ?? -1) + 1)
+        if (myMessage(event.entry) && event.entry.seq > (ends.current ?? -1) + 1)
           return void api.entriesWindow(key, {}).then(
             (list) => ((whole.current = false), setEntries(list)),
             () => {},
@@ -96,10 +97,15 @@ function useRecordWindow(
   // An entry whose event was missed is read once the state's last seq passes the window's end, if the end was in it.
   const known = useRef(last);
   useEffect(() => {
-    if (end !== undefined && last !== null && known.current !== null && end >= known.current && end < last)
+    if (
+      end !== undefined &&
+      last !== null &&
+      end < last &&
+      (!whole.current || (known.current !== null && end >= known.current))
+    )
       read({ after: end });
     known.current = last;
-  }, [last]);
+  }, [last, end]);
   return {
     entries,
     older: older ? () => read({ before: entries[0]!.seq }) : null,
@@ -125,7 +131,7 @@ function recordOpening(
 function firstUnread(items: Item[], since: number | null | undefined) {
   return since == null
     ? null
-    : (items.find((item) => item.entries[0].source !== "human" && item.entries.at(-1)!.seq > since) ?? null);
+    : (items.find((item) => !myMessage(item.entries[0]) && item.entries.at(-1)!.seq > since) ?? null);
 }
 function isTurnOpen(
   turn: Turn,
@@ -213,7 +219,7 @@ export function useRecordFolds(
 
   if (openedAt.current === null && turns.length) openedAt.current = turns.at(-1)!.key;
   const newFrom = firstUnread(items, since);
-  const newCount = newFrom ? entries.filter((e) => e.seq > since! && e.source !== "human").length : 0;
+  const newCount = newFrom ? entries.filter((e) => e.seq > since! && !myMessage(e)).length : 0;
   const highlightItem = highlight ? itemOf.get(highlight) : undefined;
   const turnOf = (item: Item | null | undefined) =>
     item ? turns.findLast((turn) => turn.key <= item.entries[0].seq) : undefined;

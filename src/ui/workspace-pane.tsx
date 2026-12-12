@@ -1,3 +1,4 @@
+import { session } from "./identity.ts";
 import { createContext, useContext, useLayoutEffect, useRef } from "react";
 import { openCheckpoint } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
@@ -20,6 +21,7 @@ export function WorkspacePane({ path, title }: { path: string; title: string }) 
     const paired =
       location.pathname === paths.codebase && !!agent && path.split("?")[0] === paths.trajectory(agent.name);
     const data = {
+      viewer: session(),
       path,
       host,
       paired,

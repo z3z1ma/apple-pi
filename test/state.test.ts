@@ -20,7 +20,12 @@ test("the launcher refuses a state directory written by another build and leaves
   const launch = (stateDir: string) =>
     spawnSync(process.execPath, [join(import.meta.dirname, "..", "src", "main.ts")], {
       cwd: tempDir("apple-pi-work-"),
-      env: { PATH: dirname(process.execPath), APPLE_PI_STATE_DIR: stateDir, FIREWORKS_API_KEY: "unused" },
+      env: {
+        PATH: dirname(process.execPath),
+        HOME: tempDir("apple-pi-home-"),
+        APPLE_PI_STATE_DIR: stateDir,
+        FIREWORKS_API_KEY: "unused",
+      },
       encoding: "utf8",
       timeout: 30000,
     });

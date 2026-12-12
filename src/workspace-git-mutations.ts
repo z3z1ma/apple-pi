@@ -144,7 +144,7 @@ async function ordinaryRepository(root: string) {
 
 async function assertExpected(root: string, expectedState: GitMutationState) {
   if (!sameMutationState(await mutationState(root), expectedState))
-    throw new Error("Git HEAD, branch, or index changed since the displayed state. Refresh before acting.");
+    throw new Error("Git worktree, HEAD, branch, or index changed since the displayed state. Refresh before acting.");
 }
 
 // A literal Git pathspec can still match a directory. Detect indexed ancestor/descendant

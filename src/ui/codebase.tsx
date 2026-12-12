@@ -1,3 +1,4 @@
+import { launchRoot, projectRoot, projectPath, useViewRoot } from "./view-root.ts";
 import {
   useContext,
   useEffect,
@@ -28,6 +29,7 @@ import { Live, primaryAgents } from "./facts.ts";
 import { Workspace } from "./views/host.tsx";
 import { Kbd, KEYS } from "./keys.tsx";
 import {
+  go,
   clearCodebaseAgent,
   codebaseAgent,
   codebaseFilePath,
@@ -57,13 +59,18 @@ function useBufferWatches(root: string, store: BufferStore, tabs: readonly Buffe
       for (const path of files) if (parent(path) === dir) void store.refresh(path);
     };
     const stops = directories.map((dir) =>
-      api.watchPath(absolute(root, dir), false, () => {
-        clearTimeout(timers.get(dir));
-        timers.set(
-          dir,
-          setTimeout(() => read(dir), 100),
-        );
-      }),
+      api.watchPath(
+        absolute(root, dir),
+        false,
+        () => {
+          clearTimeout(timers.get(dir));
+          timers.set(
+            dir,
+            setTimeout(() => read(dir), 100),
+          );
+        },
+        root,
+      ),
     );
     files.forEach((path) => void store.refresh(path));
     return () => {
@@ -77,8 +84,9 @@ function useBufferWatches(root: string, store: BufferStore, tabs: readonly Buffe
 // update the address by replacement, without pinning or growing browser history.
 function useCodebaseAddress(store: BufferStore, onFileRequest: (ready: boolean) => void) {
   useEffect(() => {
+    const initialRoot = projectRoot();
     const navigate = () => {
-      if (location.pathname !== paths.codebase) return;
+      if (location.pathname !== paths.codebase || initialRoot !== projectRoot()) return;
       const requested = codebaseFilePath();
       if (requested && requested !== store.snapshot().active) {
         store.open(requested, true);
@@ -512,6 +520,7 @@ function BufferContent({
     <>
       {comparison && <div className="codebase-review-caption fact-line">{comparison.label}</div>}
       <CodebaseEditor
+        identity={tab.file.identity}
         path={tab.path}
         text={comparison?.after ?? tab.text}
         baseText={comparison?.before ?? tab.text}
@@ -652,7 +661,9 @@ function EmptyBuffer({
 const workspaceBuffers = pane?.buffers ?? buffers;
 
 export default function Codebase({ state }: { state: HostState }) {
-  const store = workspaceBuffers(state.cwd);
+  const root = useViewRoot();
+  const locations = [...new Set([root, launchRoot(state), ...state.trajectories.map((agent) => agent.cwd)])];
+  const store = workspaceBuffers(root);
   const snapshot = useSyncExternalStore(store.subscribe, store.snapshot);
   const [refresh, setRefresh] = useState(0);
   const { page, editor, narrow } = useCodebaseLayout();
@@ -670,7 +681,7 @@ export default function Codebase({ state }: { state: HostState }) {
     if (focusTarget && active?.path !== focusTarget.path) setFocusTarget(undefined);
   }, [focusTarget, active?.path]);
   useCodebaseAddress(store, setNarrowFolded);
-  useBufferWatches(state.cwd, store, snapshot.tabs);
+  useBufferWatches(root, store, snapshot.tabs);
   const refreshFiles = () => {
     setRefresh((n) => n + 1);
     snapshot.tabs.forEach((tab) => void store.refresh(tab.path));
@@ -717,7 +728,7 @@ export default function Codebase({ state }: { state: HostState }) {
           </button>
         </div>
         <div className="codebase-toolbar-side" role="group" aria-label="Side panel">
-          <button className="btn small" onClick={() => showBeside("changes:")}>
+          <button className="btn small" onClick={() => showBeside(`route:${projectPath(paths.changes, root)}`)}>
             Changes
           </button>
           {panel && codebaseOnly() && (
@@ -743,7 +754,19 @@ export default function Codebase({ state }: { state: HostState }) {
         <section id={explorer} className="codebase-explorer" aria-label="Project files">
           <header className="codebase-explorer-head">
             <span className="label">Files</span>
-            <b title={state.cwd}>{filename(state.cwd)}</b>
+            <select
+              className="codebase-directory"
+              aria-label="Codebase directory"
+              title={root}
+              value={root}
+              onChange={(event) => go(projectPath(paths.codebase, event.target.value))}
+            >
+              {locations.map((path) => (
+                <option key={path} value={path}>
+                  {path}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
               className="codebase-tree-refresh"
@@ -757,7 +780,7 @@ export default function Codebase({ state }: { state: HostState }) {
             </button>
           </header>
           <CodebaseTree
-            root={state.cwd}
+            root={root}
             active={snapshot.active}
             onOpen={(path, pin) => {
               openBuffer(path, pin);
@@ -809,7 +832,7 @@ export default function Codebase({ state }: { state: HostState }) {
           {active ? (
             <BufferPane
               key={active.path}
-              root={state.cwd}
+              root={root}
               tab={active}
               store={store}
               reveal={reveal}
@@ -819,7 +842,7 @@ export default function Codebase({ state }: { state: HostState }) {
               }
             />
           ) : (
-            <EmptyBuffer root={state.cwd} recent={store.recent()} find={setFinder} open={openMatch} />
+            <EmptyBuffer root={root} recent={store.recent()} find={setFinder} open={openMatch} />
           )}
         </section>
       </SplitPanes>

@@ -1,14 +1,16 @@
+import { useViewRoot } from "./view-root.ts";
 import { useEffect, useState } from "react";
 import type { CodebaseSearch } from "../core/codebase.ts";
 import { codebaseFile, codebaseSearch } from "./api.ts";
 import { FinderPanel } from "./codebase-finder-panel.tsx";
 
 function FilePreview({ path }: { path: string }) {
+  const root = useViewRoot();
   const [text, setText] = useState<string | null>();
   useEffect(() => {
     const abort = new AbortController();
     const timer = setTimeout(() => {
-      void codebaseFile(path, abort.signal).then(
+      void codebaseFile(root, path, abort.signal).then(
         (file) => {
           if (!abort.signal.aborted)
             setText(
@@ -27,7 +29,7 @@ function FilePreview({ path }: { path: string }) {
       clearTimeout(timer);
       abort.abort();
     };
-  }, [path]);
+  }, [root, path]);
   return (
     <aside className="codebase-finder-preview" aria-label="File preview">
       <div className="codebase-finder-preview-head" title={path}>
@@ -86,13 +88,14 @@ function readingFor(reading: SearchReading | undefined, query: string) {
 }
 
 function useFindFiles(query: string, recent: readonly string[]) {
+  const root = useViewRoot();
   const [reading, setReading] = useState<SearchReading>();
   const showRecent = !query.trim() && recent.length > 0;
   useEffect(() => {
     if (showRecent) return;
     const abort = new AbortController();
     const timer = setTimeout(() => {
-      void codebaseSearch(query, abort.signal).then(
+      void codebaseSearch(root, query, abort.signal).then(
         (value) => {
           if (!abort.signal.aborted) setReading({ query, value });
         },
@@ -105,7 +108,7 @@ function useFindFiles(query: string, recent: readonly string[]) {
       clearTimeout(timer);
       abort.abort();
     };
-  }, [query, showRecent]);
+  }, [root, query, showRecent]);
   const { data, status } = readingFor(reading, query);
   return { results: showRecent ? recent : (data?.paths ?? []), matches: data?.matches, showRecent, status };
 }

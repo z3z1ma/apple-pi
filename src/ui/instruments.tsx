@@ -1,3 +1,4 @@
+import { namedViewer, humanAuthor, recipientLabel } from "./identity.ts";
 import { useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { JSONUIProvider, Renderer, useStateStore } from "@json-render/react";
 import { resolvePropValue, type Spec, type UIElement } from "@json-render/core";
@@ -92,6 +93,7 @@ type Position = {
   item: string | null;
   // null: the human; "host" for a host fact.
   author: string | null;
+  person?: string;
   what: string;
   relation: string | null;
   at: string;
@@ -113,6 +115,10 @@ type Asked = {
 // Every message and link citing a revision of the file, sorted into attributed positions and the requests that asked someone.
 const isChoice = (l: Mentions["links"][number]) =>
   l.relation === "chose" && l.author === null && l.from_ref === "human";
+
+function choiceActor(link: { person_id: string | null; person_name: string | null }) {
+  return link.person_id === "solo" && !namedViewer() ? "You" : humanAuthor(link);
+}
 
 function messageRefs(m: Mentions["messages"][number]): string[] {
   return m.refs ? JSON.parse(m.refs) : [];
@@ -158,7 +164,7 @@ function recordsOf(path: string, mentions: Mentions) {
         key: `r${m.id}`,
         revision: c.revision,
         responder: m.responder,
-        asker: m.author,
+        asker: m.author ?? humanAuthor(m),
         request: m.id,
         answeredBy: m.answered_by,
         dismissed: !!m.dismissed_at,
@@ -173,6 +179,7 @@ function recordsOf(path: string, mentions: Mentions) {
       option: c.option,
       item: c.item,
       author: human ? null : (m.author ?? "host"),
+      person: humanAuthor(m),
       what: `${m.kind === "message" ? "message" : m.kind} m${m.id}`,
       relation: null,
       at: m.created_at,
@@ -195,6 +202,7 @@ function recordsOf(path: string, mentions: Mentions) {
       option: c.option,
       item: c.item,
       author: l.author,
+      person: choice ? choiceActor(l) : humanAuthor(l),
       what: `link ${l.id}`,
       relation: l.relation,
       at: l.created_at,
@@ -210,15 +218,17 @@ function recordsOf(path: string, mentions: Mentions) {
 
 function PositionWho({ p, state }: { p: Position; state?: HostState | undefined }) {
   const attributed = p.author && p.author !== "host";
-  return p.choice ? (
-    <span className="seal">
-      ✓ You chose {p.option}
-      {p.item !== null && ` for ${p.item}`}
-    </span>
-  ) : (
+  if (p.choice)
+    return (
+      <span className="seal">
+        ✓ {p.person} chose {p.option}
+        {p.item !== null && ` for ${p.item}`}
+      </span>
+    );
+  return (
     <span className="attribution" style={attributed ? agentStyle(state, p.author!) : undefined}>
       {attributed && <Mark state={state} name={p.author!} size="xs" />}
-      <b>{p.author ?? "you"}</b>
+      <b>{p.author ?? p.person}</b>
       {(p.relation || p.option) && <span>{[p.relation, p.option && `on ${p.option}`].filter(Boolean).join(" ")}</span>}
     </span>
   );
@@ -249,15 +259,16 @@ function PositionRow({ p, state }: { p: Position; state?: HostState | undefined 
 }
 
 function AskedRow({ a, state }: { a: Asked; state?: HostState | undefined }) {
+  const agent = a.responder !== "human" && !a.responder.startsWith("person:");
   return (
     <div className="position was-asked" data-author={a.responder} data-answered={a.answeredBy !== null || undefined}>
       <div className="who">
         <span
           className={a.answeredBy === null ? "attribution silent" : "attribution"}
-          style={a.responder !== "human" ? agentStyle(state, a.responder) : undefined}
+          style={agent ? agentStyle(state, a.responder) : undefined}
         >
-          {a.responder !== "human" && <Mark state={state} name={a.responder} size="xs" />}
-          <b>{a.responder === "human" ? "you" : a.responder}</b>
+          {agent && <Mark state={state} name={a.responder} size="xs" />}
+          <b>{recipientLabel(a.responder)}</b>
           <span>
             {a.dismissed ? "dismissed" : a.answeredBy === null ? "no response" : `answered in m${a.answeredBy}`}
           </span>
@@ -735,7 +746,7 @@ function useRecord({ spec, path, revision, home, onRefused }: Choosing, id: stri
 }
 
 const itemList = z.array(z.object({ id: z.string().min(1), label: z.string(), detail: z.string().nullish() }));
-type Answer = { option: string; link: number; at: string; revision: string };
+type Answer = { person: string; option: string; link: number; at: string; revision: string };
 
 // A queue's items as the view holds them, and the latest choice the host recorded for each item in its home.
 function queueAnswers(path: string, links: Mentions["links"]) {
@@ -746,7 +757,14 @@ function queueAnswers(path: string, links: Mentions["links"]) {
     const [revision = "", selection = ""] = l.to_ref.slice(prefix.length).split("#");
     const chosen = new URLSearchParams(selection);
     const item = chosen.get("item");
-    if (item !== null) answers.set(item, { option: chosen.get("option")!, link: l.id, at: l.created_at, revision });
+    if (item !== null)
+      answers.set(item, {
+        person: choiceActor(l),
+        option: chosen.get("option")!,
+        link: l.id,
+        at: l.created_at,
+        revision,
+      });
   }
   return answers;
 }
@@ -819,7 +837,7 @@ function Queue(props: Choosing & { id: string }) {
               </span>
               <span className="queue-fact">
                 {answer &&
-                  `l${answer.link} · ${clock(answer.at)}${answer.revision === revision ? "" : ` · revision ${short(answer.revision)}`}`}
+                  `${answer.person} · l${answer.link} · ${clock(answer.at)}${answer.revision === revision ? "" : ` · revision ${short(answer.revision)}`}`}
               </span>
             </li>
           );
@@ -994,7 +1012,7 @@ function inlineRecord(chosen: Awaited<ReturnType<typeof api.viewChoices>> | unde
   const last = chosen?.filter((c) => c.item === undefined).at(-1);
   const recorded = last && {
     option: last.option!,
-    seal: `✓ You chose ${last.option} · ${clock(last.created_at)} · l${last.id}`,
+    seal: `✓ ${choiceActor(last)} chose ${last.option} · ${clock(last.created_at)} · l${last.id}`,
     title: `Host record: link ${last.id}`,
   };
   return recorded;
@@ -1065,10 +1083,10 @@ export function InstrumentView({
   // The host line ends with the mark of the agent that owns the view, or that created its task.
   const { maker, owner } = viewOwner(home, state);
   useEffect(() => {
-    api.taskFile(path).then(setFile);
+    api.taskFile(path).then(setFile, (error: Error) => setRefused(error.message));
   }, [path, revision]);
   useEffect(() => {
-    api.mentions(`file:${path}@`).then(setMentions);
+    api.mentions(`file:${path}@`).then(setMentions, (error: Error) => setRefused(error.message));
   }, [path, state]);
   useEffect(() => {
     if (!paged) return;
@@ -1089,7 +1107,12 @@ export function InstrumentView({
     };
   }, [paged, home.task?.id, home.agent]);
   if (!file)
-    return <div className="view-page instrument empty">{tabs && <header className="view-line">{tabs}</header>}</div>;
+    return (
+      <div className="view-page instrument empty">
+        {tabs && <header className="view-line">{tabs}</header>}
+        {refused}
+      </div>
+    );
 
   const { positions, asked } = recordsOf(path, mentions);
   const direct = allowed(mentions, `file:${path}@${file.revision}`);
@@ -1169,7 +1192,7 @@ function viewRecords(positions: Position[], file: TaskFile) {
   const options = validated?.ok ? choiceOptions(validated.spec) : [];
   const seal = recorded && {
     option: recorded.option!,
-    seal: `✓ You chose ${recorded.option} · revision ${short(recorded.revision)} · ${clock(recorded.at)} · ${recorded.key}`,
+    seal: `✓ ${recorded.person} chose ${recorded.option} · revision ${short(recorded.revision)} · ${clock(recorded.at)} · ${recorded.key}`,
     title: `Host record: ${recorded.what}`,
   };
   return { sent, earlier, options, seal };
@@ -1259,7 +1282,7 @@ function jsonInstrument({
       {(refused || earlier) && (
         <p className="fact-line page-refused">
           {refused ||
-            `Your choice of ${earlier!.option} (${earlier!.key}) was on revision ${short(earlier!.revision)}.`}
+            `${earlier!.person === "You" ? "Your" : `${earlier!.person}’s`} choice of ${earlier!.option} (${earlier!.key}) was on revision ${short(earlier!.revision)}.`}
         </p>
       )}
     </div>

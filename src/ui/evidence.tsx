@@ -1,3 +1,6 @@
+import { useViewRoot } from "./view-root.ts";
+import { session } from "./identity.ts";
+import { humanAuthor, recipientLabel, personAddress } from "./identity.ts";
 // A cited reference opened beside the work: a file with its cited lines marked, an image in a fixed frame, or an
 // entry or message drawn as the record draws it. Each can be attached to the human's next message.
 import { useContext, useEffect, useRef, useState, type MouseEvent } from "react";
@@ -66,7 +69,7 @@ function FileHeading({
   pinned: string | undefined;
   file: TaskFile | undefined;
   marked: RegExpExecArray | null;
-  livePath?: string | undefined;
+  livePath?: { root: string; path: string } | undefined;
 }) {
   const changed = changedRevision(file, pinned);
   return (
@@ -88,7 +91,7 @@ function FileHeading({
           <button
             type="button"
             className="btn small"
-            onClick={() => openCodebaseFile(livePath)}
+            onClick={() => openCodebaseFile(livePath.root, livePath.path)}
             title="Open the current workspace file for editing; keep this cited reference beside it"
           >
             Open live in Codebase
@@ -334,12 +337,12 @@ function candidateCodebasePath(root: string | undefined, path: string) {
     : undefined;
 }
 
-async function readFileEvidence(path: string, candidate: string | undefined, signal: AbortSignal) {
+async function readFileEvidence(root: string, path: string, candidate: string | undefined, signal: AbortSignal) {
   // On success this one read also establishes that Codebase serves the live workspace path as text.
   if (candidate) {
     try {
-      const { text, revision } = await api.codebaseFile(candidate, signal);
-      return { file: { text, revision, ok: true }, livePath: candidate };
+      const { text, revision } = await api.codebaseFile(root, candidate, signal);
+      return { file: { text, revision, ok: true }, livePath: { root, path: candidate } };
     } catch {
       if (signal.aborted) return;
     }
@@ -350,18 +353,23 @@ async function readFileEvidence(path: string, candidate: string | undefined, sig
 
 function useFileEvidence(path: string) {
   const { state } = useContext(Workspace);
-  const candidate = candidateCodebasePath(state?.cwd, path);
+  const view = useViewRoot();
+  const root =
+    [view, session()?.cwd, ...(state?.trajectories.map((agent) => agent.cwd) ?? [])].find((base) =>
+      candidateCodebasePath(base, path),
+    ) ?? view;
+  const candidate = candidateCodebasePath(root, path);
   const [loaded, setLoaded] = useState<Awaited<ReturnType<typeof readFileEvidence>>>();
   useEffect(() => {
     if (isImage(path)) return;
     const controller = new AbortController();
-    void readFileEvidence(path, candidate, controller.signal).then((result) => {
+    void readFileEvidence(root, path, candidate, controller.signal).then((result) => {
       if (!controller.signal.aborted) setLoaded(result);
     });
     return () => controller.abort();
-  }, [path, candidate]);
+  }, [root, path, candidate]);
   const { file, livePath } = loaded ?? {};
-  return { file, livePath: livePath === candidate ? livePath : undefined };
+  return { file, livePath: livePath?.root === root && livePath.path === candidate ? livePath : undefined };
 }
 
 function FileEvidence({ value, onClose }: { value: string; onClose: () => void }) {
@@ -539,10 +547,12 @@ function MessageFacts({ found, state }: { found: MessageRecord; state?: HostStat
   return (
     <p className="tool-line">
       <span className="dot hollow" />
-      <b>m{found.id}</b> · {found.sender_id ? name(found.sender_id) : found.kind === "message" ? "you" : "host"} ·{" "}
-      {found.kind}
+      <b>m{found.id}</b> ·{" "}
+      {found.sender_id ? name(found.sender_id) : found.kind === "message" ? humanAuthor(found) : "host"} · {found.kind}
       {found.task_id !== null && ` · task ${found.task_id}`} · <When at={found.created_at} />
-      {found.is_request ? ` · request to ${name(found.responder_id) ?? "you"}` : ""}
+      {found.is_request
+        ? ` · request to ${name(found.responder_id) ?? recipientLabel(found.responder_person_id ? personAddress(found.responder_person_id) : "human")}`
+        : ""}
       {found.answers !== null && ` · answers m${found.answers}`}
     </p>
   );
