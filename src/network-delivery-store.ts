@@ -16,13 +16,13 @@ CREATE INDEX IF NOT EXISTS network_due ON network_delivery(retry) WHERE status='
 `;
 
 type Status = "queued" | "accepted" | "refused" | "expired" | "cancelled";
-export interface Route {
+interface Route {
   peer: string;
   target: string;
   id: string;
   actor: string;
 }
-interface Receipt extends Route {
+export interface Receipt extends Route {
   status: Status;
   expires: number;
 }
@@ -74,10 +74,19 @@ export function deliveryStore(db: DatabaseSync) {
       db.prepare(`UPDATE network_delivery SET attempts=attempts+1,retry=?+min(60000,1000 << min(attempts,6))
         WHERE id=? AND status='queued'`).run(Date.now(), id);
     },
+    pending(scope: string) {
+      return !!db
+        .prepare(`SELECT 1 FROM network_delivery JOIN network_outbox USING(id)
+        WHERE scope=? AND status='queued' LIMIT 1`)
+        .get(scope);
+    },
     sweep(scope: string) {
       db.prepare(`UPDATE network_delivery SET body=NULL,status=CASE WHEN expires<=?1 THEN 'expired' ELSE 'cancelled' END
-        WHERE status='queued' AND id IN (SELECT id FROM network_outbox WHERE scope=?2 AND (expires<=?1 OR
-        actor IN (SELECT id FROM trajectories WHERE retired_at IS NOT NULL)))`).run(Date.now(), scope);
+        WHERE status='queued' AND EXISTS (SELECT 1 FROM network_outbox o LEFT JOIN trajectories t ON t.id=o.actor
+        WHERE o.id=network_delivery.id AND o.scope=?2 AND (expires<=?1 OR t.retired_at IS NOT NULL))`).run(
+        Date.now(),
+        scope,
+      );
     },
     due(scope: string, online: string[], skip: string[], now: number, count: number) {
       return db

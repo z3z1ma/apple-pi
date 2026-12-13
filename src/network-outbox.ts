@@ -2,6 +2,7 @@ import { Type } from "typebox";
 import { z } from "zod";
 import type { Peer } from "./core/network.ts";
 import type { Network } from "./network-transport.ts";
+import type { Receipt } from "./network-delivery-store.ts";
 import { RemoteRefusal } from "./network-rpc.ts";
 import { defineOperation } from "./operations.ts";
 import type { Store } from "./store.ts";
@@ -17,7 +18,7 @@ function peerId(peer: string): string {
   return JSON.parse(peer).id;
 }
 
-function receipt(row: NonNullable<ReturnType<Store["network"]["delivery"]["receipt"]>>) {
+function receipt(row: Receipt) {
   const { id, target, peer, status, expires } = row;
   const to = `${peerId(peer)}/${target}`;
   const title = status[0]!.toUpperCase() + status.slice(1);
@@ -42,7 +43,8 @@ function refused(error: unknown) {
 export function outbox({ store, network, binding, rpc }: Hooks, scope: string) {
   const db = store.network.delivery;
   const active = new Map<string, { controller: AbortController; result: Promise<ReturnType<typeof receipt>> }>();
-  let interval: NodeJS.Timeout | undefined;
+  let timer: NodeJS.Timeout | undefined;
+  let started = false;
   let stopping = false;
 
   function get(id: string) {
@@ -98,11 +100,21 @@ export function outbox({ store, network, binding, rpc }: Hooks, scope: string) {
     const result = attempt(id, controller.signal).finally(() => {
       signal?.removeEventListener("abort", abort);
       active.delete(id);
+      schedule();
     });
     active.set(id, { controller, result });
     return result;
   }
 
+  // No periodic database writes or scans when there is no work. Roster
+  // changes drain immediately; otherwise only outstanding mail needs a timer.
+  function schedule() {
+    if (!started || stopping || timer || !db.pending(scope)) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      drain();
+    }, 1000).unref();
+  }
   function drain(reconnect = false) {
     if (stopping) return;
     const live = network().peers();
@@ -111,6 +123,7 @@ export function outbox({ store, network, binding, rpc }: Hooks, scope: string) {
         for (const p of live) db.remember(scope, p.id, binding(p));
       });
     db.sweep(scope);
+    schedule();
     const slots = 4 - active.size;
     if (slots < 1 || !live.length) return;
     const now = reconnect ? Number.MAX_SAFE_INTEGER : Date.now();
@@ -125,12 +138,12 @@ export function outbox({ store, network, binding, rpc }: Hooks, scope: string) {
   }
   function startOutbox() {
     if (stopping) return;
-    interval ??= setInterval(drain, 1000).unref();
+    started = true;
     drain(true);
   }
   async function stopOutbox() {
     stopping = true;
-    clearInterval(interval);
+    clearTimeout(timer);
     const pending = [...active.values()];
     for (const item of pending) item.controller.abort();
     await Promise.allSettled(pending.map((item) => item.result));
