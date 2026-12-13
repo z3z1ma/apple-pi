@@ -19,9 +19,9 @@ For the full gate, including native tooling, dependency advisories and tests, ru
 | `npm run check:complexity` | Oxlint + Oxc parser | Cyclomatic complexity and control-flow nesting, with a per-function debt baseline. |
 | `npm run check:duplicates` | jscpd | Token-based production TypeScript and TSX duplication (at least 80 tokens and 6 lines; no clones allowed). |
 | `npm run check:shell` | ShellCheck | Shell correctness and portability. |
-| `npm run check:rust` | rustfmt + Clippy | Native formatting and lint diagnostics; warnings fail the check. |
+| `npm run check:rust` | rustfmt + Clippy | Hub and desktop formatting and lint diagnostics; warnings fail the check. |
 | `npm run check:audit` | npm audit | Dependency advisories, with moderate or higher severity failing the gate. |
-| `npm run check:audit:rust` | cargo-audit | RustSec advisories for the desktop lockfile. |
+| `npm run check:audit:rust` | cargo-audit | RustSec advisories for the hub and desktop lockfiles. |
 | `npm run test:coverage` | Node test runner + V8 coverage | Test coverage of the TypeScript source loaded by Node; not a measurement of browser execution. |
 
 Oxlint and Oxfmt use native implementations and work with TypeScript 7, making full-project checks inexpensive. Knip complements the compiler with whole-project reachability and dependency-graph analysis, using the same entry-point configuration for unused code and static import cycles. Cycles are configured as errors. These tools serve different purposes; adding multiple overlapping generic lint engines is less useful than enforcing a well-understood set of checks. The lockfile fixes tool versions for reproducibility.
