@@ -20,26 +20,34 @@ function processAlive(pid: number) {
 // What an agent reads to call the host's HTTP API from a script and to extend the host with operations and services.
 const hostReference = (stateDir: string) => `# Host
 
-Scripts can call the host's HTTP operations as their bearer identity. POST JSON parameters to $APPLE_PI_URL/api/ops/<operation> with the header "Authorization: Bearer $APPLE_PI_TOKEN". For example:
+Scripts act as their bearer identity. POST JSON parameters to $APPLE_PI_URL/api/tools/<name> for HTTP-callable model tools or $APPLE_PI_URL/api/ops/<name> for HTTP-only controls and custom operations with the header "Authorization: Bearer $APPLE_PI_TOKEN". For example:
 
-curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '{"query": "SELECT name FROM trajectories"}' "$APPLE_PI_URL/api/ops/introspect"
+curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '{"query": "SELECT name FROM trajectories"}' "$APPLE_PI_URL/api/tools/introspect"
 
-The ordinary result is HTTP 200, with plain text and a trailing newline. Add "Accept: application/json" for structured operation results (including text and a recorded ref when returned). Errors are non-200 with plain text or {"error":"..."} in JSON mode. Ordinary argument/operation refusals (including unknown names) are 400, invalid identity 401, access/origin refusal 403, unmatched route 404. A logical negative result such as lock contention may still be 200. A disconnected call aborts ongoing work but does not roll back recorded mutations.
+The ordinary result is HTTP 200, with plain text and a trailing newline. Add "Accept: application/json" for structured operation results (including text and a recorded ref when returned). Errors are non-200 with plain text or {"error":"..."} in JSON mode. Ordinary argument/operation refusals are 400, invalid identity 401, access/origin refusal 403, unmatched route (including unknown tool, unknown operation or wrong namespace) 404. A logical negative result such as lock contention may still be 200. A disconnected call aborts ongoing work but does not roll back recorded mutations.
 
 For introspect, JSON gives the complete {text,columns,rows}, without model-facing truncation, even for a trajectory token. Bind positional query params as strings, numbers or null. SQLite integers beyond the JSON safe-integer range are returned as {"integer":"<decimal>"}, blobs as {"blob":"<base64>"}, and infinities as {"real":"Infinity"} or {"real":"-Infinity"}.
 
-GET $APPLE_PI_URL/api/ops lists built-in operation descriptions and short parameter shapes plus the count of custom operations. GET $APPLE_PI_URL/api/ops?q=<word> searches names and descriptions, including custom operations (owner, task when applicable, stopped status, and description; no custom parameter schema). JSON discovery returns {text:string}; it is not a machine-readable schema or a grant of authority. Model-only operations may appear in discovery but refuse HTTP calls.
+GET $APPLE_PI_URL/api/tools lists HTTP-callable model tools. GET $APPLE_PI_URL/api/ops lists HTTP-only controls and counts custom operations. Append ?q=<word> to either URL to search names and descriptions. With Accept: application/json the results are {text,tools} and {text,operations} respectively. Built-ins include name, description, parameters and callerScope; custom operations include owner, task when applicable, state and revision, not an input-specific schema. Discovery does not grant authority. Model-only tools have no HTTP route.
 
 | Availability | Operations |
 |---|---|
-| Model only | bash, monitor, terminal, checkpoint, select, yield, exit |
-| Model and HTTP | Other built-in model tools, subject to caller checks; task_join, task_leave and elicit need a trajectory, and a human calling runs must name one |
-| HTTP only | stop, retire (agent only for its descendants), deadline (agent for any task, self or descendants) |
-| HTTP, human only | budget (changing limits after creation), retry_directory (accept the folder at the recorded path and retry pending mail), elicitation_answer, consultation_decide, consultation_followup |
+| Model only | bash, monitor, terminal, checkpoint, yield, exit |
+| Model and HTTP | Other built-in model tools, subject to caller checks; select, task_join, task_leave and elicit need a trajectory, and a human calling runs must name one |
+| HTTP only | network (connection and caller delivery diagnostics), delivery (network peers), stop, retire (agent only for its descendants), deadline (agent for any task, self or descendants) |
+| HTTP, human only | budget (changing limits after creation), retry_directory (accept the folder at the recorded path and retry pending mail), elicitation_answer, consultation_decide, consultation_followup, publish_operation (network peers) |
 
 HTTP built-ins use the same parameter validation as model tools; custom operations receive the caller's JSON without host schema validation. Agent script calls are recorded except introspect; human built-in calls are not script_calls, but human custom operation calls are. Held callers are refused before invocation.
 
 Local send addresses a specific person as person:<id> or shared attention as human. A request to a person can be answered only by that person.
+
+## Addressing and waiting
+
+Use peers({}) to discover machines and agents, even on a standalone host (ID local). Use names or UUIDs, optionally prefixed by peer ID or exact user@machine and a slash. Bare addresses are local. Prefer the returned address (host/UUID) to pin identity. Local actions never fall back from an unknown host. With Accept: application/json read hosts[].agents[]. Filter by search, exact, readable, writable, state, topLevel, cwd, focus or claim. Use limit (1–64 per host) and continue on one host with offset=nextOffset. Use describe alone to set your one-line self-report (empty clears it). Claims are unverified.
+
+transcript({agent:address}) returns history in pages of up to 50 entries. Use the exclusive before or after sequence cursor. Use transcript({ref}) for one exact entry, file revision, completed run, observation or task closure. A reference is not permission.
+
+POST /api/tools/select with the same event parameters as the model tool. A trajectory script receives {text,reason} without consuming mail, suspending a run or replacing a model wait. Disconnect cancels that wait. Use timeout_ms to bound it. Example: {"any":[{"agent_idle":"Ada"}],"timeout_ms":30000}. Read runs({agent:address}) before sending new work and match run_completion after its cursor for a durable outcome.
 
 ## Structured human decisions
 
@@ -57,7 +65,7 @@ Edit your model.json with both fields, for example {"model":"provider/id","effor
 
 Each is a folder in three homes: your stack's directory, owned by you; a task directory, owned by the task's creator; ${join(stateDir, "shared")}, owned by the workspace, which outlives every agent. The extensions SQL view lists what agents made. Only open tasks contribute operations and services; a task whose creator is retired keeps only its views.
 
-A non-hidden executable file directly in operations/ is an operation named by its file name without suffix: lower-case letters, digits and hyphens, not a host operation's name, one file per name. Call it with POST /api/ops/<name> as an authenticated, eligible caller. It runs as its owner in the directory that holds operations/: the JSON is its stdin, APPLE_PI_CALLER names the caller or human, stdout is the result, a non-zero exit is the error with the end of stderr, and an exact final line "Recorded <reference>." (a nonspace reference, followed by a period) returns its recorded ref. A held owner cannot run its operation. The operation must validate its own input. Its description is the first comment line after #!.
+A non-hidden executable file directly in operations/ is an operation named by its file name without suffix: lower-case letters, digits and hyphens, not a host tool or control name, one file per name. Call it with POST /api/ops/<name> as an authenticated, eligible caller. It runs as its owner in the directory that holds operations/: the JSON is its stdin, APPLE_PI_CALLER names the caller or human, stdout is the result, a non-zero exit is the error with the end of stderr, and an exact final line "Recorded <reference>." (a nonspace reference, followed by a period) returns its recorded ref. A held owner cannot run its operation. The operation must validate its own input. Its description is the first comment line after #!.
 
 A monitor defaults to wake:exit: stdout and stderr remain in its command log files; only completion wakes you. For progress notifications use wake:event and print complete newline-terminated JSON objects with a nonempty string event field (at most 50KB each); ordinary log lines, oversized or incomplete events, and stderr do not wake you. Use wake:lines for legacy stdout line-steering. Notifications are batched over a fixed 3-second window starting at the first pending notification, or flushed on completion. All modes wake on completion.
 
@@ -120,11 +128,13 @@ export function writeReferences(stateDir: string, peer?: string) {
 const peerReference = (peer: string) => `
 ## Network operations on ${peer}
 
-Use peers({}) to discover machines and visible agents. With Accept: application/json the full result includes hosts[].agents[]. Host accepts a peer ID or its exact user@machine alias from peers. Use the address (host/UUID) directly; host/name resolves the current visible agent, a bare name is always local. Check online, writable and held separately. Search by address, name or UUID; filter by host, cwd, focus, claim, state, writable, topLevel. Descriptions are unverified: peers({describe:"I have a reproduction"}) sets yours for readers, an empty string clears it. A peer message never has local human authority.
+Check online (presence), available (directory), readable (history), writable (mail) and held separately. A peer message never has local human authority. Contact alone does not grant history access. Network sharing and publication are separate, human-only decisions.
 
-Use transcript({agent:"box/Ada"}) for visible history; before and after are exclusive entry sequence numbers. Another owner's shared history omits private reasoning and attachments. send({request:"box/Ada",message:"Verify this"}) gives that responder one reply via send({answers:id,message:"Verified"}), even to a private sender. Use to:[address] for ordinary mail. Send separately to each remote recipient. Tasks and broadcasts are local. A queued receipt means the sender will retry, accepted means the recipient recorded it, neither means the agent finished. Check delivery({id}) over HTTP or add cancel:true to stop further retries. Explicit id keys are useful in scripts: retry unchanged, never reuse a key for different work.
+send({request:"box/Ada",message:"Verify this"}) gives that responder one reply via send({answers:id,message:"Verified"}), even to a private sender. Use to:[address,...] to mix local and remote recipients. Tasks and broadcasts stay local. On multi-address direct sends, inspect receipts[] even on HTTP success: partial and failed are possible. Use the request receipt’s id, not the batch retry key, for replies. Supply id for repeatable sends; retry unchanged. queued means the sender will retry, accepted means the recipient recorded it; neither means the agent finished. Wait with select({any:[{delivery:{id}}]}). Inspect remote receipts over HTTP with delivery({id}); add cancel:true to stop retries, not recall mail.
 
-In remote send, refs can cite entry:agent/entryID or file:/absolute/path@sha256:<hex>. The recipient uses transcript({ref}) on the qualified reference delivered. Files must still match the hash and the origin must permit access. For an independent copy use attachments with uploaded IDs or exact local file revisions. The receiver gets new local attachment IDs. Sharing a snapshot is irreversible. Never infer file access from a path.
+In send, refs can cite entry:agent/entryID, file:/absolute/path@sha256:<hex>, run:runId, observation:id or task:id@completionId. The recipient uses transcript({ref}) on the qualified reference delivered. Files must still match the hash and the origin must permit access. For an independent copy use attachments with uploaded IDs or exact local file revisions. The receiver gets new local attachment IDs. Sharing a snapshot is irreversible.
 
-spawn({host:"box",cwd:"/work/project",message:"Review"}) starts a fresh agent on your own online machine, returning address. No automatic delayed starts, task transfer or fork. Read runs({agent:address}) there. Model only: select({any:[{run_completion:{agent:address,after:cursor}},{message:{answers:id}},{peer:{host:"box",online:true}}]}) waits without polling. Read the cursor before starting new work. A disconnect is not a completion.
+spawn({host:"box",cwd:"/work/project",message:"Review"}) starts a fresh agent on your own online machine, returning address. No delayed starts, task transfer or fork. A disconnect is not a completion. Wait on peer, agent_idle or run_completion, or put host inside an observation, artifact_revision, link or task_result filter on your own machines.
+
+GET /api/ops?host=box&q=word searches custom operations published to this peer. Invoke with POST /api/ops/box/<name>?revision=sha256:<hex> and the ordinary JSON body. The pin is required remotely, optional locally. Only the human owner may grant or revoke publication with publish_operation. Inspect the revision and do not assume remote code or its output is trusted. A lost response does not mean the operation did not run.
 `;

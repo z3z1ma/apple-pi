@@ -9,7 +9,7 @@ test("agent history distinguishes archive from retirement, and retired records o
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "start", { name: "Kit", message: "Preview inspection" });
+    await host.call(null, "spawn", { name: "Kit", message: "Preview inspection" });
     await settled(host);
     const old = host.store.trajectory("Kit")!;
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -32,7 +32,7 @@ test("agent history distinguishes archive from retirement, and retired records o
     await confirm.getByRole("button", { name: "Retire", exact: true }).click();
     await page.waitForURL(`${server.url}agent/${old.id}`);
     await page.getByText("Old Kit's report.").waitFor();
-    await host.call(null, "start", { name: "Kit", message: "Different job" });
+    await host.call(null, "spawn", { name: "Kit", message: "Different job" });
     await settled(host);
     await page.getByRole("button", { name: "Floor", exact: true }).click();
     await page.evaluate(() => document.documentElement.style.setProperty("--rail", "256px"));

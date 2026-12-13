@@ -1,3 +1,4 @@
+import { serveEvents } from "./select-stream.ts";
 import { z } from "zod";
 import type { Peer } from "./core/network.ts";
 import type { RunCompletion } from "./diagnostics.ts";
@@ -54,7 +55,7 @@ function firstMatches(store: Store, filters: z.infer<typeof watch>[]) {
   return matches;
 }
 
-export function runServer(store: Store, self: Peer) {
+export function runServer(store: Store, self: Peer, scope: string) {
   const listeners = new Set<() => void>();
   async function poll(filters: z.infer<typeof watch>[], signal: AbortSignal) {
     for (;;) {
@@ -70,7 +71,12 @@ export function runServer(store: Store, self: Peer) {
       signal.removeEventListener("abort", notify);
     }
   }
-  async function* receive(from: Peer, body: unknown, signal: AbortSignal) {
+  function receive(from: Peer, body: unknown, signal: AbortSignal) {
+    return body && typeof body === "object" && "events" in body
+      ? serveEvents(store, self, scope, from, body, signal, listeners)
+      : historyResponse(from, body, signal);
+  }
+  async function* historyResponse(from: Peer, body: unknown, signal: AbortSignal) {
     if (self.owner !== from.owner) throw new Error("Only your own machines can read runs.");
     const query = request.safeParse(body).data;
     if (!query) throw new Error("Invalid run query.");

@@ -412,6 +412,7 @@ export function createTasks({
     const { recipients, taskId, responderId, humanRecipients, responderPersonId, notifyHuman } = address;
     // Explicit references are validated as written, never guessed or silently discarded. Automatic citations are
     // still best-effort and deduplicated against the explicit ones by their parsed identity.
+    refs = refs.map(store.canonicalReference);
     const citations = [...refs.map(parse), ...referencesIn(message).flatMap((ref) => known(ref) ?? [])];
     const unique = [...new Map(citations.map((ref) => [ref.ref, ref])).values()];
     const result = await accept(
@@ -437,7 +438,7 @@ export function createTasks({
   }
 
   const parse = (ref: string) =>
-    reference(ref, (name, entry) => {
+    reference(store.canonicalReference(ref), (name, entry) => {
       const owner = entry && store.entryOwner(`${name}/${entry}`);
       return (owner ? store.trajectoryById(owner.id) : store.record(name)) ?? store.requireTrajectory(name);
     });
@@ -495,6 +496,8 @@ export function createTasks({
       run: (caller, { body, subject, refs = [] }) => {
         if (!body.trim()) throw new Error("An observation needs a nonempty body.");
         const { entryId, callId } = caller.position();
+        refs = refs.map(store.canonicalReference);
+        if (subject !== undefined) subject = store.canonicalReference(subject);
         const id = store.addObservation(
           {
             body,
@@ -508,7 +511,7 @@ export function createTasks({
           refs.map(parse),
         );
         changed();
-        return { text: `Recorded observation:${id}.`, ref: `observation:${id}` };
+        return { text: `Recorded observation:${id}.`, id, ref: `observation:${id}` };
       },
     }),
     defineOperation({
@@ -529,7 +532,7 @@ export function createTasks({
           script_call_id: callId,
         });
         changed();
-        return { text: `Recorded link:${id}.`, ref: `link:${id}` };
+        return { text: `Recorded link:${id}.`, id, ref: `link:${id}` };
       },
     }),
     defineOperation({
@@ -560,6 +563,7 @@ export function createTasks({
           text: `Created task ${id}. Its directory is ${dir}; its description is ${file} (${text ? plural(lineCount(text), "line") : "empty"}).`,
           id,
           dir,
+          file,
           workspace: store.configuredTaskWorkspace(id) ?? join(dir, "workspace"),
           ref: `task:${id}`,
         };
@@ -572,7 +576,7 @@ export function createTasks({
       parameters: parameters.task_rename,
       run: (caller, { task, title }) => {
         const notice = setTaskTitle(caller.trajectory, task, title);
-        return { text: `Task ${task} is titled ${title.trim()}.`, ref: `message:${notice}` };
+        return { text: `Task ${task} is titled ${title.trim()}.`, task, title: title.trim(), ref: `message:${notice}` };
       },
     }),
     defineOperation({
@@ -598,6 +602,8 @@ export function createTasks({
         );
         const head = joined ? `Joined task ${task}; it is your focus.` : `Task ${task} is your focus.`;
         return {
+          task,
+          joined,
           text: [head, ...brief(task, actor), seconds && `The condition took ${seconds} s.`].filter(Boolean).join("\n"),
         };
       },
@@ -609,7 +615,7 @@ export function createTasks({
       parameters: Type.Object({ task: Type.Integer() }),
       run: (caller, { task }) => {
         leaveTask(participant(caller), task, caller.position().seq);
-        return { text: `Left task ${task}.` };
+        return { text: `Left task ${task}.`, task };
       },
     }),
     defineOperation({
@@ -639,20 +645,23 @@ export function createTasks({
           result,
           blocker,
         );
-        const ref = `message:${notice}`;
-        if (blocker) return { text: withReferences(`Task ${task} is blocked: ${blocker.reason}`, blocker.refs), ref };
-        if (status !== "closed") return { text: `Task ${task} is ${status}.`, ref };
-        const open = store
-          .openRequests(task)
-          .map((r) => `message:${r.id} (response needed from ${r.responder})`)
-          .join(", ");
-        const children = store
-          .children(task)
-          .filter((c) => c.status !== "closed")
-          .map((c) => `${c.id} (${c.status})`);
+        const change = { task, status, ref: `message:${notice}` };
+        if (blocker)
+          return {
+            text: withReferences(`Task ${task} is blocked: ${blocker.reason}`, blocker.refs),
+            ...change,
+            ...blocker,
+          };
+        if (status !== "closed") return { text: `Task ${task} is ${status}.`, ...change };
+        const openRequests = store.openRequests(task);
+        const open = openRequests.map((r) => `message:${r.id} (response needed from ${r.responder})`).join(", ");
+        const openChildren = store.children(task).filter((c) => c.status !== "closed");
+        const children = openChildren.map((c) => `${c.id} (${c.status})`);
         return {
           text: `Task ${task} is closed. All participants and task assignments released. Requests without disposition: ${open || "none"}.${children.length ? ` Tasks in it not closed: ${children.join(", ")}.` : ""}`,
-          ref,
+          ...change,
+          openRequests,
+          openChildren,
           completion: store.taskCompletions(task)[0],
         };
       },

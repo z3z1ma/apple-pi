@@ -3,6 +3,11 @@ import type { DatabaseSync } from "node:sqlite";
 // Keep only undelivered payloads. The immutable route and receipt survive
 // cancellation, expiry and acceptance, so an old key can never retarget mail.
 export const deliverySchema = `
+-- Slot -1 binds a retry to the same input. Other slots pin names to identities
+-- even if a partial send is retried after a rename, disconnect or restart.
+CREATE TABLE IF NOT EXISTS network_fanout (
+  batch TEXT NOT NULL, slot INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY(batch,slot)
+);
 CREATE TABLE IF NOT EXISTS network_known_peer (
   scope TEXT NOT NULL, host TEXT NOT NULL, peer TEXT NOT NULL, PRIMARY KEY(scope,host)
 );
@@ -30,6 +35,17 @@ const week = 7 * 24 * 60 * 60 * 1000;
 
 export function deliveryStore(db: DatabaseSync) {
   return {
+    pin(batch: string, slot: number, value?: string) {
+      if (value !== undefined) db.prepare("INSERT OR IGNORE INTO network_fanout VALUES(?,?,?)").run(batch, slot, value);
+      return db.prepare("SELECT value FROM network_fanout WHERE batch=? AND slot=?").get(batch, slot)?.value as
+        | string
+        | undefined;
+    },
+    localReceipt(key: string, actor: string) {
+      return db.prepare("SELECT id FROM messages WHERE send_id=? AND sender_id=?").get(key, actor)?.id as
+        | number
+        | undefined;
+    },
     remember(scope: string, host: string, peer: string) {
       db.prepare(`INSERT INTO network_known_peer VALUES (?,?,?) ON CONFLICT(scope,host)
         DO UPDATE SET peer=excluded.peer WHERE peer!=excluded.peer`).run(scope, host, peer);
@@ -41,6 +57,12 @@ export function deliveryStore(db: DatabaseSync) {
         )
         .all(scope, user, machine)
         .map((row) => String(row.host));
+    },
+    remembered(scope: string, host?: string) {
+      return db
+        .prepare("SELECT peer FROM network_known_peer WHERE scope=? AND (? IS NULL OR host=?) ORDER BY host")
+        .all(scope, host ?? null, host ?? null)
+        .map((row) => String(row.peer));
     },
     known(scope: string, host: string) {
       return db.prepare("SELECT peer FROM network_known_peer WHERE scope=? AND host=?").get(scope, host)?.peer as
@@ -82,6 +104,19 @@ export function deliveryStore(db: DatabaseSync) {
       db.prepare(`UPDATE network_delivery SET attempts=attempts+1,retry=?+min(60000,1000 << min(attempts,6))
         WHERE id=? AND status='queued'`).run(Date.now(), id);
     },
+    summary(scope: string, actor: string) {
+      return db
+        .prepare(`SELECT count(*) FILTER (WHERE status='queued') AS queued,
+        count(*) FILTER (WHERE status='expired') AS expired,
+        count(*) FILTER (WHERE status='accepted') AS accepted,
+        count(*) FILTER (WHERE status='cancelled') AS cancelled,
+        count(*) FILTER (WHERE status='refused') AS refused,
+        count(*) FILTER (WHERE status='accepted' AND request=1 AND answered_by IS NULL) AS awaitingReplies,
+        min(retry) FILTER (WHERE status='queued') AS earliestRetryMs,
+        min(expires) FILTER (WHERE status='queued') AS earliestExpiryMs
+        FROM network_delivery JOIN network_outbox USING(id) WHERE scope=? AND actor=?`)
+        .get(scope, actor);
+    },
     pending(scope: string) {
       return !!db
         .prepare(`SELECT 1 FROM network_delivery JOIN network_outbox USING(id)
@@ -89,12 +124,11 @@ export function deliveryStore(db: DatabaseSync) {
         .get(scope);
     },
     sweep(scope: string) {
-      db.prepare(`UPDATE network_delivery SET body=NULL,status=CASE WHEN expires<=?1 THEN 'expired' ELSE 'cancelled' END
+      return db
+        .prepare(`UPDATE network_delivery SET body=NULL,status=CASE WHEN expires<=?1 THEN 'expired' ELSE 'cancelled' END
         WHERE status='queued' AND EXISTS (SELECT 1 FROM network_outbox o LEFT JOIN trajectories t ON t.id=o.actor
-        WHERE o.id=network_delivery.id AND o.scope=?2 AND (expires<=?1 OR t.retired_at IS NOT NULL))`).run(
-        Date.now(),
-        scope,
-      );
+        WHERE o.id=network_delivery.id AND o.scope=?2 AND (expires<=?1 OR t.retired_at IS NOT NULL))`)
+        .run(Date.now(), scope).changes;
     },
     due(scope: string, online: string[], skip: string[], now: number, count: number) {
       return db

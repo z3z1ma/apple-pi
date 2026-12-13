@@ -1,6 +1,8 @@
 import { Type } from "typebox";
 import { z } from "zod";
-import type { NetworkDirectory } from "./core/network.ts";
+import { resolve } from "./network-mail.ts";
+import { eventStreams } from "./select-stream.ts";
+import { originFilter } from "./select-records.ts";
 import { bareName } from "./core/trajectory-name.ts";
 import type { RunCompletion } from "./diagnostics.ts";
 import { networkScope } from "./network-mail-store.ts";
@@ -8,21 +10,19 @@ import { remoteRuns, runServer, watchRuns } from "./network-runs.ts";
 import type { Network, PeerConfig } from "./network-transport.ts";
 import { defineOperation } from "./operations.ts";
 import { splitAddress, peerAlias, type PeerRoutes } from "./peer-address.ts";
-import { activeRunFilters, visitSelect, type RunFilter } from "./select.ts";
+import { activeRemoteFilters, visitSelect, type RunFilter } from "./select.ts";
 import type { Store } from "./store.ts";
-
-type Directory = (localOnly?: boolean, hostId?: string) => Promise<NetworkDirectory>;
 
 function prepareAddresses(
   store: Store,
   config: PeerConfig,
   network: () => Network,
-  directory: Directory,
   routes: PeerRoutes,
   input: Parameters<typeof visitSelect>[1],
+  signal?: AbortSignal,
 ) {
   const pending: (() => Promise<void>)[] = [];
-  const lookups = new Map<string, Promise<NetworkDirectory>>();
+  const lookups = new Map<string, Promise<string>>();
   async function address(value: string, own: boolean) {
     value = routes.agent(value);
     const { host, agent } = splitAddress(value);
@@ -31,20 +31,22 @@ function prepareAddresses(
     const peer = net.peers().find((p) => p.id === host);
     if (own && peer && peer.owner !== net.self.owner) throw new Error("Only your own machines can read runs.");
     const name = bareName(agent);
-    if (z.uuid().safeParse(name).success) return `${host}/${name}`;
+    if (z.uuid().safeParse(name).success) return `${host}/${name.toLowerCase()}`;
     if (!peer) throw new Error(`Peer ${host} offline; use host/UUID or wait for the peer.`);
-    return resolveName(host, name);
+    if (!lookups.has(value)) lookups.set(value, resolve(net, host, name, signal));
+    return `${host}/${await lookups.get(value)!}`;
   }
-  async function resolveName(host: string, name: string) {
-    if (!lookups.has(host)) lookups.set(host, directory(false, host));
-    const rows = (await lookups.get(host)!).peers.find((p) => p.id === host)?.agents ?? [];
-    const matches = rows.filter((a) => a.name.toLowerCase() === name.toLowerCase());
-    if (matches.length !== 1)
-      throw new Error(`Expected one visible agent named ${name} on ${host}. Use peers and its exact UUID.`);
-    return `${host}/${matches[0]!.id}`;
-  }
-  function checkIdle(host: string | undefined) {
-    if (host && host !== config.id) throw new Error("Use run_completion with a runs cursor for remote agents.");
+  function prepareOrigin(filter: { host?: string }) {
+    const host = routes.host(filter.host!);
+    if (host === config.id) {
+      delete filter.host;
+      return;
+    }
+    const peer = network()
+      .peers()
+      .find((p) => p.id === host);
+    if (peer && peer.owner !== config.owner) throw new Error("Only your own machines can read records.");
+    filter.host = host;
   }
   const prepared = visitSelect(store, input, (event) => {
     if ("message" in event && event.message.from?.includes("/")) {
@@ -53,20 +55,27 @@ function prepareAddresses(
         event.message.from = await address(from, false);
       });
     }
-    if ("run_completion" in event && event.run_completion.agent.includes("/")) {
+    if ("run_completion" in event) {
       const filter = event.run_completion;
       pending.push(async () => {
         filter.agent = await address(filter.agent, true);
       });
     }
     if ("peer" in event) event.peer.host = routes.lookup(event.peer.host) ?? event.peer.host;
-    if ("agent_idle" in event) {
-      event.agent_idle = routes.agent(event.agent_idle);
-      const { host } = splitAddress(event.agent_idle);
-      checkIdle(host);
-    }
+    if ("agent_idle" in event)
+      pending.push(async () => {
+        event.agent_idle = await address(event.agent_idle, false);
+      });
+    const filter = originFilter(event);
+    if (filter?.host) prepareOrigin(filter);
   });
-  return Promise.all(pending.map((run) => run())).then(() => prepared);
+  async function worker() {
+    for (let job; (job = pending.shift());) {
+      signal?.throwIfAborted();
+      await job();
+    }
+  }
+  return Promise.all(Array.from({ length: Math.min(8, pending.length) }, worker)).then(() => prepared);
 }
 
 // One outstanding query per peer/batch, shared among waiters. Only immutable
@@ -141,11 +150,11 @@ export function networkSelect(
   installation: string,
   network: () => Network,
   changed: () => void,
-  directory: Directory,
   routes: PeerRoutes,
 ) {
   const scope = networkScope(config, installation);
-  const server = runServer(store, config);
+  const server = runServer(store, config, scope);
+  const streams = eventStreams(network, changed);
   const client = subscriptions(network, changed);
   let started = false;
   store.selectNetwork.current = {
@@ -159,12 +168,13 @@ export function networkSelect(
       // No roster yet (including during reconnect) is not evidence a remote peer is offline.
       return net.online() ? net.peers().some((p) => p.id === host || peerAlias(p) === host) : undefined;
     },
+    event: streams.event,
     completion: (filter) => client.matches.get(JSON.stringify(filter)),
   };
   return {
     receive: server.receive,
-    prepare: (input: Parameters<typeof visitSelect>[1]) =>
-      prepareAddresses(store, config, network, directory, routes, input),
+    prepare: (input: Parameters<typeof visitSelect>[1], signal?: AbortSignal) =>
+      prepareAddresses(store, config, network, routes, input, signal),
     runs: (host: string, agent: string, signal?: AbortSignal) => remoteRuns(network(), host, agent, signal),
     routes,
     self: config.id,
@@ -174,17 +184,21 @@ export function networkSelect(
     changed() {
       if (!started) return;
       server.changed();
-      client.reconcile(activeRunFilters(store, scope));
+      const { filters, events } = activeRemoteFilters(store, scope);
+      client.reconcile(filters);
+      streams.reconcile(events);
     },
     close() {
       started = false;
       client.close();
+      streams.close();
       delete store.selectNetwork.current;
     },
   };
 }
 
 export function runsOperation(store: Store, watches?: ReturnType<typeof networkSelect>) {
+  const self = watches?.self ?? "local";
   const canonical = (value: string | undefined) =>
     value === undefined || !watches ? value : watches.routes.agent(value);
   return defineOperation({
@@ -195,17 +209,17 @@ export function runsOperation(store: Store, watches?: ReturnType<typeof networkS
     parameters: Type.Object({ agent: Type.Optional(Type.String()) }),
     async run(caller, { agent }, signal) {
       agent = canonical(agent);
-      const target = agent === undefined ? undefined : splitAddress(agent);
-      if (target?.host && target.host !== watches?.self) {
-        if (!watches) throw new Error("Remote runs require a network peer.");
+      const target = agent === undefined || !watches ? undefined : splitAddress(agent);
+      if (target?.host && watches && target.host !== watches.self) {
         const result = await watches.runs(target.host, target.agent, signal);
         return { text: JSON.stringify(result), ...result };
       }
-      const t = agent === undefined ? caller.trajectory : store.requireTrajectory(agent);
+      const t = agent === undefined ? caller.trajectory : store.requireTrajectory(agent, "history");
       if (!t) throw new Error("Name an agent.");
       const completions = store.runCompletions(t.id);
       const cursor = store.coordination.runCursor(t.id);
-      return { text: JSON.stringify({ cursor, completions }), cursor, completions };
+      const address = `${self}/${t.id}`;
+      return { text: JSON.stringify({ cursor, completions }), address, cursor, completions };
     },
   });
 }

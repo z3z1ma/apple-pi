@@ -178,7 +178,7 @@ If A disappears, pending mail and history remain. Restore A at the recorded path
 
 **Reference handoffs.** `send` can include an optional `refs` array of exact references, such as `file:/work/report.md@sha256:<hex>#L2-L9`, `entry:Kit/<id>`, or `jira:PROJ-1`. The message body and exact array are stored separately (`messages.body` and `messages.refs`), and the host records parsed `cites` links from the message. Recipients see the references alongside the body. A reference is a citation, not an automatic read or grant of access.
 
-**The host's HTTP API for scripts.** The host supplies `APPLE_PI_URL` and an attributed bearer token (`APPLE_PI_TOKEN`) to local agent scripts. `POST /api/ops/<operation>` calls an eligible operation, subject to caller-specific permission and lifecycle checks. Shell/terminal tools and `checkpoint`, `select`, `yield`, `exit` are model-only; some operations, such as `stop`, `retire`, `budget` and `deadline`, are HTTP-only, with `budget` human-only. Discovery at `GET /api/ops` is a text index, not a parameter schema or grant of permission. See [host reference](host-reference.md) and the generated `<state>/reference/host.md` for exact envelopes, supported callers, discovery, errors and custom operations/services. Script operations and documented projections are integration interfaces; browser UI transport and internal SQLite tables are implementation details.
+**The host's HTTP API for scripts.** The host supplies `APPLE_PI_URL` and an attributed bearer token (`APPLE_PI_TOKEN`) to local agent scripts. Use `POST /api/tools/<name>` for HTTP-callable model tools and `POST /api/ops/<name>` for HTTP-only controls and custom operations. Shell/terminal tools and `checkpoint`, `yield`, `exit` are model-only; `select` supports non-consuming waits from trajectory scripts; some operations, such as `stop`, `retire`, `budget` and `deadline`, are HTTP-only, with `budget` human-only. Discover each group at `GET /api/tools` or `GET /api/ops` respectively; `Accept: application/json` includes built-in parameter schemas, not permission to call them. See [host reference](host-reference.md) and the generated `<state>/reference/host.md` for exact envelopes, supported callers, discovery, errors and custom operations/services. Script operations and documented projections are integration interfaces; browser UI transport and internal SQLite tables are implementation details.
 
 **Stop.** Stop on an agent aborts its inference, cancels its commands and kills every process that carries its marker, for that agent and every agent it started or forked, in turn. Stop all does this for every agent; its fact names the terminals that are still live. An agent can stop agents it started, directly or indirectly, with the `stop` operation through the HTTP API; the human's Stop is the same operation. A stopped agent stays stopped (`held` in the host state, `held_by` its stopper) until its stopper or the human writes to it or answers its request: messages, facts and command ends wait for its next run, and calls made with its token are refused. The hold survives a restart and a restore. Stopping the host also ends terminals and every process it started.
 
@@ -195,7 +195,7 @@ The system prompt follows the preamble of the Freehand harness ([docs/research/f
 | `bash` | Run a command and wait for its end: `timeout`, `load`, `expect`. |
 | `monitor` | Start asynchronous shell work, default wake on exit; opt into structured events or lines. |
 | `terminal` | Open, type into or read a host-owned PTY. |
-| `spawn` | Start a fresh agent with a first message from the caller (`start` is a compatibility alias). |
+| `spawn` | Start a fresh agent with a first message from the caller. |
 | `fork` | Start an agent that shares another agent's history through one entry. |
 | `send` | Queue peer mail; request, answer or explicitly wake for actionable handoffs. Include `"human"` in `to` to draw the human’s attention unless quiet. |
 | `select` | Suspend until recursively composed any/all conditions, filtered outcomes or a timeout; human messages interrupt. |
@@ -218,7 +218,7 @@ The system prompt follows the preamble of the Freehand harness ([docs/research/f
 | `introspect` | One read-only SQLite query over the workspace's records; `params` bind its `?` placeholders. |
 | `verify` | Check a file with TLC, Apalache, Alloy or Lean. |
 
-Former tool names are compatibility aliases, not additional model tools. Historical records and existing SQL names are unchanged. See [tool vocabulary](tool-vocabulary.md) for the complete mapping.
+Use the [current tool vocabulary](tool-vocabulary.md) in scripts and views. Historical records and existing SQL names are unchanged.
 
 The host-supplied model declarations are authoritative for parameters and defaults; consult the [operation schemas](reference-schemas.md) for the current browser and native schema inventories. See [host reference](host-reference.md) for operation availability and script integration. See [the process substrate](process-substrate.md) for event waiting and coordination examples, [coordination projections](coordination-projections.md) for stable SQL views, and [task workspaces](task-workspaces.md) for optional cwd selection.
 
@@ -380,7 +380,7 @@ Use the current implementation and runtime-generated schemas to settle exact beh
 | Measure spend or select a task working directory | [Task accounting](task-accounting.md), [task workspaces](task-workspaces.md) |
 | Edit, checkpoint and inspect context | [Context lifecycle](context-lifecycle.md) |
 | Read evidence and structured SQL | [Coordination projections](coordination-projections.md) (browser); native structured queries in the [native reference](native-reference.md) |
-| Write local scripts, discover operation names and aliases | [Host reference](host-reference.md), [operation schemas](reference-schemas.md), [tool vocabulary](tool-vocabulary.md); generated `<state>/reference/host.md` |
+| Write local scripts, discover tools and operations | [Host reference](host-reference.md), [operation schemas](reference-schemas.md), [tool vocabulary](tool-vocabulary.md); generated `<state>/reference/host.md` |
 | Create a view or automate a service | [View workflows](view-workflows.md), generated `<state>/reference/views.md`, [Activity Factory](activity-factory/install-in-workspace.md) |
 | Develop or review Apple Pi | [Code quality](code-quality.md), [architecture map](architecture-governance/map.md), [architecture decisions](architecture-governance/decisions.md), [design rules](design.md) |
 
@@ -405,7 +405,7 @@ Native peers are independent Pi sessions in the same process. Native Pi history 
 
 ### Shared workspace tools
 
-The extension advertises 26 additional tools alongside Pi’s own built-ins (former names remain hidden compatibility aliases):
+The extension advertises 26 additional tools alongside Pi’s own built-ins:
 
 | Tool | Purpose |
 |---|---|

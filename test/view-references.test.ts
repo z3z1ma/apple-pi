@@ -46,8 +46,8 @@ async function workspace(scripts: Record<string, Step[]>) {
   );
   const own = (agent: string) => join(stateDir, "trajectories", host.store.trajectory(agent)!.id);
   await send(host, "Mira", "Go.");
-  for (const name of ["Kai", "Sol"]) await host.call(null, "start", { name, message: "" });
-  await host.call(null, "create_task", { title: "Plan" });
+  for (const name of ["Kai", "Sol"]) await host.call(null, "spawn", { name, message: "" });
+  await host.call(null, "task_create", { title: "Plan" });
   const task = host.store.tasks()[0]!;
   await settled(host);
   const views = {

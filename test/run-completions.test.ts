@@ -8,7 +8,7 @@ import type { RunCompletion } from "../src/diagnostics.ts";
 import { call, rows, say, scriptedProvider, send, startHost, tempDir, until } from "./harness.ts";
 
 async function history(host: Host, agent = "Mira") {
-  return JSON.parse((await host.call(null, "completions", { agent })).text) as {
+  return JSON.parse((await host.call(null, "runs", { agent })).text) as {
     cursor: string;
     completions: RunCompletion[];
   };
@@ -26,16 +26,16 @@ async function count(host: Host, n: number, agent = "Mira") {
   );
 }
 
-test("structured finish, legacy prose, yield, explicit failure and provider failure are distinguished durably", async () => {
+test("structured exit, legacy prose, yield, explicit failure and provider failure are distinguished durably", async () => {
   const state = tempDir("completion-state-");
   const work = tempDir("completion-work-");
   const result = { answer: [1, null, false], nested: { ok: true } };
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("finish", { outcome: "success", message: "Done", status: "reviewed", result, refs: ["task:1"] }),
+      call("exit", { outcome: "success", message: "Done", status: "reviewed", result, refs: ["task:1"] }),
       say("I will wait here."),
       call("yield", { message: "Waiting" }),
-      call("finish", { status: "failure", result: false }),
+      call("exit", { status: "failure", result: false }),
       () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_request_error: unsupported" }),
     ],
   });
@@ -45,7 +45,7 @@ test("structured finish, legacy prose, yield, explicit failure and provider fail
     await send(host, "Mira", `Run ${i}`);
     await count(host, i);
   }
-  assert.equal(requests.Mira!.length, 5, "finish and yield do not infer again");
+  assert.equal(requests.Mira!.length, 5, "exit and yield do not infer again");
   const recorded = await history(host);
   assert.deepEqual(
     recorded.completions.map((r) => r.outcome),

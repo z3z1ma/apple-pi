@@ -15,11 +15,11 @@ import {
 } from "./harness.ts";
 
 test("task and agent deadline pickers stage, set, reopen and clear UTC targets without waking agents", async () => {
-  const { faux, readings } = scriptedProvider({ Mira: [call("work_on", { task: 1 }), say("waiting")] });
+  const { faux, readings } = scriptedProvider({ Mira: [call("task_join", { task: 1 }), say("waiting")] });
   const host = await startHost(tempDir("deadline-state-"), tempDir("deadline-work-"), faux);
   const original = "2000-02-29T09:07:42.123Z";
-  await host.call(null, "create_task", { title: "Deadline work" });
-  await host.call(null, "set_deadline", { name: "Mira", deadline: original });
+  await host.call(null, "task_create", { title: "Deadline work" });
+  await host.call(null, "deadline", { name: "Mira", deadline: original });
   await send(host, "Mira", "go");
   await settled(host);
   const count = readings.Mira!.length;

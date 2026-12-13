@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { validateInstrument } from "../src/instruments/validate.ts";
 import {
   call,
-  opCall,
+  toolCall,
   rows,
   say,
   scriptedProvider,
@@ -25,7 +25,7 @@ test("a link from an agent, the human and a script is found by an equality join 
     Mira: [
       call("link", { from: "trajectory:kit", relation: "reviews", to: "task:1" }),
       call("bash", {
-        command: `${opCall("link")} '${JSON.stringify({ from: file, relation: "cites", to: "task:1" })}'`,
+        command: `${toolCall("link")} '${JSON.stringify({ from: file, relation: "cites", to: "task:1" })}'`,
       }),
       say("Linked."),
     ],
@@ -33,8 +33,8 @@ test("a link from an agent, the human and a script is found by an equality join 
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
   try {
-    await host.call(null, "create_task", { title: "Parse markers" });
-    await host.call(null, "start", { name: "Kit", message: "" });
+    await host.call(null, "task_create", { title: "Parse markers" });
+    await host.call(null, "spawn", { name: "Kit", message: "" });
     await send(host, "Mira", "Link the parser work.");
     await settled(host);
     await host.call(null, "link", { from: "HUMAN", relation: "approves", to: "task:1", note: "ship it" });
@@ -91,8 +91,8 @@ test("a message records one cites link, by its sender, per reference it carries;
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
-    await host.call(null, "create_task", { title: "Parse markers" });
-    await host.call(null, "start", { name: "Kit", message: "" });
+    await host.call(null, "task_create", { title: "Parse markers" });
+    await host.call(null, "spawn", { name: "Kit", message: "" });
     await send(host, "Mira", "Tell Kit.");
     await settled(host);
     await send(host, "Kit", "Why these?\n\nReferences:\n- message:1\n- file:/w/b.ts@sha256:cd#L1-L1");
@@ -138,7 +138,7 @@ test("a monitored loop that reads introspect through the HTTP API wakes its idle
     params: ["approves", "human", "task", "1"],
   };
   // The first count is the rows as they are; only a change is a reason to wake.
-  const command = `while :; do n=$(${opCall("introspect")} '${JSON.stringify(sql)}' | grep '^\\['); if [ -z "$last" ]; then touch ${ready}; elif [ "$n" != "$last" ]; then echo "$n"; fi; last=$n; sleep 0.05; done`;
+  const command = `while :; do n=$(${toolCall("introspect")} '${JSON.stringify(sql)}' | grep '^\\['); if [ -z "$last" ]; then touch ${ready}; elif [ "$n" != "$last" ]; then echo "$n"; fi; last=$n; sleep 0.05; done`;
   const { faux, requests } = scriptedProvider({
     Mira: [
       call("monitor", { command, wake: "lines" }),
@@ -149,7 +149,7 @@ test("a monitored loop that reads introspect through the HTTP API wakes its idle
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
   try {
-    await host.call(null, "create_task", { title: "Release" });
+    await host.call(null, "task_create", { title: "Release" });
     await send(host, "Mira", "Wait for the human's approval of task 1.");
     await settled(host);
     await until(() => existsSync(ready), "the loop's first count");
@@ -188,7 +188,7 @@ test("the review queue an agent writes now is requests without a verdict from th
         ([, title, status, facts, ref]: unknown[]) => [title, status, facts, ref],
       );
 
-    await host.call(null, "start", { name: "Kit", message: "" });
+    await host.call(null, "spawn", { name: "Kit", message: "" });
     await host.call("Mira", "link", {
       from: parser,
       relation: "review-requested",
@@ -235,8 +235,8 @@ test("explicit send refs preserve exact attachment text, atomically cite parsed 
   const { faux, requests } = scriptedProvider({ Kit: [say("Read.")] });
   const host = await startHost(state, tempDir("apple-pi-work-"), faux);
   try {
-    await host.call(null, "create_task", { title: "Handoff" });
-    await host.call(null, "start", { name: "Kit", message: "" });
+    await host.call(null, "task_create", { title: "Handoff" });
+    await host.call(null, "spawn", { name: "Kit", message: "" });
     const result = await host.call("Mira", "send", { to: ["Kit"], wake: true, message: body, refs, id: "handoff" });
     await settled(host);
     const id = Number(result.ref?.split(":")[1]);

@@ -97,7 +97,8 @@ try {
     const prompt = await request(`/api/prompts/${encodeURIComponent(grill.id)}`, { headers });
     assert.equal(prompt.status, 200);
     assert.match((await prompt.json()).text, /Grill me on the plan/);
-    const sql = (query) => request("/api/ops/introspect", { method: "POST", headers, body: JSON.stringify({ query }) });
+    const sql = (query) =>
+      request("/api/tools/introspect", { method: "POST", headers, body: JSON.stringify({ query }) });
     const result = await sql("SELECT 42 AS answer");
     assert.equal(result.status, 200);
     assert.deepEqual(await result.json(), { columns: ["answer"], rows: [[42]] });

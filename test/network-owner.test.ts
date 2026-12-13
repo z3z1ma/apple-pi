@@ -246,3 +246,26 @@ test("owner stream preserves split UTF-8, strips other events and waits for brow
   await done;
   assert.equal(response.listenerCount("drain"), 0);
 });
+
+test("loopback network is HTTP-only and scopes delivery diagnostics to the caller", async (t) => {
+  const { mac, box } = await network(t);
+  assert.ok(!mac.host.operations.some((o) => o.name === "network"));
+  const url = mac.server.url + "api/ops/network";
+  const options = { method: "POST", body: "{}" };
+  assert.equal((await fetch(url, options)).status, 401);
+  await mac.host.call("Mira", "peers", { host: "box" });
+  const agent = box.host.store.requireTrajectory("Mira");
+  await mac.host.call("Mira", "send", { to: [`box/${agent.id}`], message: "private note" });
+  const agentHealth = await mac.host.call("Mira", "network", {}, undefined, true);
+  assert.equal((agentHealth.deliveries as { accepted: number }).accepted, 1);
+  const response = await fetch(url, {
+    ...options,
+    headers: { authorization: `Bearer ${mac.token}`, accept: "application/json" },
+  });
+  assert.equal(response.status, 200);
+  const health = await response.json();
+  assert.equal(health.deliveries.accepted, 0);
+  assert.equal(health.peers.find((peer: { id: string }) => peer.id === "box").directory.available, true);
+  assert.equal(health.relay.state, "online");
+  assert.doesNotMatch(JSON.stringify([agentHealth, health]), /private note|token|Bearer/);
+});

@@ -10,7 +10,7 @@ test("the observation rail page reads older pages and opens exact record referen
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "create_task", { title: "Findings" });
+    await host.call(null, "task_create", { title: "Findings" });
     await send(host, "Mira", "Observe.");
     await settled(host);
     const row = host.store.observations(undefined, 1)[0];

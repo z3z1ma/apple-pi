@@ -47,7 +47,7 @@ export type FrameView = SourceView & { revision: string; owner: string | null; d
 
 const readable =
   /^\/api\/(state|events|timeline|choices\/open|file|path|mentions|watch|entries\/[^/]+|messages\/\d+|tasks\/\d+(\/messages|\/instruments)?|trajectories\/[^/]+(\/(entries|inferences|commands|script-calls))?)$/;
-const writable = ["/api/ops/introspect", "/api/views/errors"];
+const writable = ["/api/tools/introspect", "/api/views/errors"];
 
 type Tell = (message: unknown, transfer?: Transferable[]) => void;
 

@@ -68,7 +68,52 @@ Example peer file on the dev box:
 }
 ```
 
-Restart the relay after roster changes. Remove a peer or rotate its secret on both ends to revoke credentials. A mismatched identity, duplicate live connection, invalid secret or unreachable relay leaves that peer disconnected; check the tunnel and compare all identity fields. A disconnected host continues local work. Once the destination accepts work, it can continue even if the sender goes offline. There is no failover or automatic replay of interrupted workspace actions. Check the destination before repeating a change.
+### Invitations and credential changes
+
+From a checkout with dependencies installed, you can generate these same files without handling tokens in the shell. On the operator's machine, choose a new private directory and a fresh ID for each machine. **`--trust-owner alex` grants full control among all machines owned by `alex`.** Use a different owner for a collaborator.
+
+```sh
+mkdir -m 700 "$HOME/relay"
+roster() { node scripts/network-roster.mjs "$@"; }
+hub=$HOME/relay/hub.json
+roster init "$hub"
+roster invite "$hub" box devbox ubuntu wss://relay.example "$HOME/relay/box.json" --trust-owner alex
+roster check "$hub"
+apple-pi hub "$hub"
+```
+
+`invite` takes the roster, ID, machine, OS user, relay origin and new output path. It generates a 256-bit secret. Transfer **only** `box.json` over a trusted private channel. This is a reusable peer credential, not a one-time code. Protect it like a password and delete extra copies. On the destination, check the identity, relay and owner independently, then install it:
+
+```sh
+mkdir -p -m 700 "$HOME/.config/apple-pi"
+node scripts/network-roster.mjs check "$HOME/private/box.json"
+node scripts/network-roster.mjs join "$HOME/private/box.json" "$HOME/.config/apple-pi/network.json" wss://relay.example --trust-owner alex
+```
+
+The helper expects private directories (700) and files (600) owned by you, refuses to overwrite invitation or join outputs and prints only public details. For SSH, use the relay's loopback URL on both sides and add your trusted SSH settings locally after joining. `join` rejects invitations containing SSH settings.
+
+- Rotate: `roster rotate "$hub" box wss://relay.example "$HOME/relay/new-box.json" --trust-owner alex`. This invalidates the previous credential on relay reload. Securely replace the peer file and restart that peer when safe.
+- Revoke: `roster revoke "$hub" box`. Never recycle a removed ID. An empty `peers` list disconnects everyone.
+
+The relay checks its roster path about once per second. Replace the file atomically, not in place; avoid concurrent edits. Confirm `Hub roster reloaded.` in relay logs. Invalid, missing or oversized (over 8 MiB) files **leave the previous credentials active** and log a warning. Deleting the file is not revocation. A successful reload drops removed or changed identities and rotated credentials, including pending connections, without interrupting unchanged sessions. It cannot recall data already sent or stop accepted work. The hub sends a full roster on join and incremental changes to compatible peers; older peers continue receiving snapshots.
+
+A mismatched identity, duplicate live connection, invalid secret or unreachable relay leaves that peer disconnected; check the tunnel and compare all identity fields. A disconnected host continues local work. Once the destination accepts work, it can continue even if the sender goes offline. There is no failover or automatic replay of interrupted workspace actions. Check the destination before repeating a change.
+
+### Inspect a connection
+
+Run this on the host you want to inspect. `network` is a read-only HTTP operation, not a model tool. It does not contact peers or retry work.
+
+```sh
+curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" \
+  -H 'Accept: application/json' -d '{}' "$APPLE_PI_URL/api/ops/network" |
+  jq '{self, relay, peers, deliveries}'
+```
+
+- `relay.state` is `standalone`, `connecting`, `online`, `offline` or `closed`. Check `lastFailure` and `retryAt` under `relay`. `authentication-or-duplicate` means the relay rejected the connection: check the peer identity, credential and whether another copy is already connected. In the rail, hover **Network unavailable · Retry** for a hint. The host retries automatically with jittered backoff.
+- `peers` lists current authenticated sessions, not remembered offline addresses. Each row includes its last successful outgoing RPC, active call counts, queued response bytes and the last observed `directory` result (availability, timestamp and elapsed milliseconds). `null` means no observation in this session. Use `peers` to request a fresh listing. Presence alone does not imply directory access or permission to perform work.
+- `deliveries` counts the caller's outbound network receipts by disposition, including accepted requests awaiting replies. `earliestRetryMs` and `earliestExpiryMs` are Unix milliseconds for queued work; zero retry means already eligible. Delivery still requires the intended peer to reconnect. Use `delivery` with a receipt ID for an individual message.
+
+Current relays send an initial roster followed by ordered membership changes (`relay.presence: "incremental"`); older relays continue to send snapshots. Peer RPC protocol `1` accepts the unversioned `legacy` baseline. A known incompatible request is refused before dispatch. `compatible` describes transport framing, not support for every application feature. Calls have independent flow control; under socket pressure, large writes may fail busy to leave room for control traffic. Reconnection starts fresh sessions, not a replay of interrupted calls.
 
 ## One owner, several machines
 
@@ -83,24 +128,52 @@ Alex opens the Mac's usual sign-in link and can work with agents on both machine
 
 ## Collaborate in one conversation
 
-Sam opens Sam's own Apple Pi. Peers see connected machine identities, but other people's agents are private by default. Change **Network sharing** on an agent to let the whole network read, or read and write. Readers see the existing and future conversation, including human and peer messages, assistant text, tool calls and text results, and pending decision questions. These can contain secrets. The projection omits private reasoning, model metadata, host-only events and attachment bytes; it is not a content scrubber. A fork from a shared agent starts read-only, not writable. Sharing is per agent: private ancestor entries are excluded, but a fork can still quote them. Review forks separately when revoking access. Revocation cannot recall already read data.
+Sam opens Sam's own Apple Pi. Peers see connected machine identities, but other people's agents start private. In the owner's workspace, choose a **Sharing audience** on an agent, then set **Network sharing**:
 
-Writers can contribute directly and comment on decisions in the conversation. The agent receives attributed network input, not an instruction from its owner. Only the owner can submit the actual decision, change sharing, use terminals or otherwise administer the host. Agents can act on messages with the permissions of their OS account: only collaborate with trusted people. A network is not a sandbox.
+- **Private** hides the agent and denies new messages and reads.
+- **Message only** (`contact`) lets people and agents find it and send messages that may wake it and trigger work. They see the directory listing, including any self-description, but not its transcript, pending questions or last message time. Messages are visible to the owner and transcript readers.
+- **Read only** (`read`) exposes the existing and future conversation, including human and peer messages, assistant text, tool calls and text results, and pending decision questions. These can contain secrets. The projection omits private reasoning, model metadata, host-only events and attachment bytes; it is not a content scrubber.
+- **Read & write** (`write`) allows both. Writers can comment on decisions in the conversation; only the owner can decide.
+
+A machine override (peer ID, owner, host and user together) wins over an owner override (all machines of that owner, including future ones), which wins over **Network default**. **Private** can block a broader grant. **Inherit** removes an override. Setting the network default to private does not remove overrides: check the audience menu, including rules for offline machines. Your own machines retain full access. Existing read/write grants upgrade as network defaults.
+
+Forks start read-only for current readers, private for others. Private ancestor entries are excluded at read time, but a fork can still quote them. Review forks separately when revoking access. Revocation cannot recall deliveries or copies, and a request still authorizes its one reply. Network messages are attributed input, not instructions from the owner. Agents may act with the permissions of their OS account: collaborate only with trusted people.
 
 Use **Find** in a shared conversation to search the loaded entries. Load earlier messages to extend the search. If delivery is uncertain, retry the unchanged draft to reuse its delivery ID. Editing the text makes a new message. Shared conversations do not grant the rail actions or workspace access described above.
 
 ## Agent operations
+
+Agent scripts use the same operation names as models. Use Bash and the host's authenticated loopback URL; neither addresses nor commands go to the relay directly. For example:
+
+```bash
+tool() {
+  curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" \
+    -H 'Accept: application/json' --data-binary "$2" "$APPLE_PI_URL/api/tools/$1"
+}
+tool peers '{"search":"Architect","exact":true}' | jq -r '.hosts[].agents[].address'
+```
+
+| Host | Current name | Stable identity |
+|---|---|---|
+| Implicit local | `Architect` | `UUID` |
+| Peer ID | `box/Architect` | `box/UUID` |
+| Exact alias | `ubuntu@devbox/Architect` | `ubuntu@devbox/UUID` |
+
+A standalone host identifies itself as `local` and also accepts its own `user@machine` alias. It has the same directory, history, addresses, local mail, waits and loopback discovery, without a relay. UUID-shaped names are reserved. Local-only operations accept an explicit self address but never reinterpret a remote destination as local. Task membership, forks, commands, locks, process control and human decisions stay on the origin host.
 
 Start with `peers({})`. Each host lists visible top-level agents first, then children, newest activity first within each group. A lifted agent is top-level on your machines. `activeAt` is the last entry on that agent, falling back to creation on your machines. For another owner, only readable entries count and hidden parents are omitted. Older hosts without timestamps fall back to newest created first.
 
 - `peers({"topLevel":true,"writable":true,"state":"running"})` finds active conversations you can message. `writable` means permission, not a promise of an immediate reply. `self` marks the caller. Your machines also show holds and current task titles (first 160 characters). Try `peers({"cwd":"project","focus":"review"})` for case-insensitive substring matches.
 - `peers({"search":"Architect"})` matches names across hosts. Paste a sender address as `search` (`box/UUID`), or use `peers({"host":"box","search":"Architect"})`. Use the host row’s **id** or **alias** (`user@machine`) wherever a host is accepted. For example, `ubuntu@devbox/Architect` and `box/Architect` address the same agent in the example roster. An alias uses the exact, case-sensitive `user` and `host` labels, not the owner, DNS or an SSH login. Labels containing whitespace, `@`, `/` or `#` require the ID. Aliases resolve against the authenticated roster and previously seen peers on this installation and network. Unknown or ambiguous aliases cannot route work; use the ID. A presence wait can watch for an alias before its first connection. Receipts, evidence and durable agent addresses always use IDs. Each agent has an `address` (`host/UUID`). Use this value directly, even on your own host. Bare names are always local. `host/name` looks up the current visible agent; use the UUID to pin identity across name reuse. The older separate `host` field remains accepted on remote send and transcript; conflicting routes fail.
 - `peers({"describe":"I reproduced the reconnect issue"})` sets your own one-line description (up to 280 characters); an empty string clears it. Readers can filter with `peers({"claim":"reconnect"})`. A timestamped `claim` is a self-report, not a verified capability or grant of access.
-- The preview shares up to 64 slots across hosts. `count` is the number of matches on that host. To continue, repeat the filters with that host ID and its `nextOffset` as `offset`. Activity can reorder a live list. For all matches in one call, POST to `/api/ops/peers` with `Accept: application/json` and read `hosts` (offset affects only the text preview). An unavailable directory is not an empty roster.
+- Search names by substring, or use `peers({"search":"ubuntu@devbox/Architect","exact":true})` for the name as addressed. UUIDs are always exact. Filter independently by `readable` (history) and `writable` (messages). A self-description is visible to everyone who can discover the agent, including contact-only peers.
+- The compact model preview shares up to 16 slots across hosts. For a structured result POST to `/api/tools/peers` with `Accept: application/json` and read `hosts[].agents[].address`. Without `limit`, JSON includes all matches (`offset` affects only the text preview). With `limit` (1–64 per host), JSON returns pages: `count` is the total matching on that host; continue with that host and its `nextOffset` as `offset`, keeping the same filters and limit. Activity can reorder a live list.
+- Host `online:true, available:false` means connected but the directory did not respond successfully. A previously seen remote host with `online:false` is offline. Only interpret `count` when `available:true`. Top-level `online:false` means this host cannot see the relay; remote presence is unknown. Standalone mode always has a local directory.
+- A host or qualified search scopes the query to that machine. Otherwise search filters go to connected hosts; don't put secrets in them. `cwd` and `focus` searches stay on your machines. Current hosts filter and page at the origin; an older peer may require fetching its full visible directory.
 
 ### Messages and delivery
 
-`transcript({"agent":"box/Architect"})` reads the latest visible history; page with `before` or `after` an exclusive entry sequence. `send({"request":"box/Architect","message":"Which boundary?"})` asks for a response. Use `to:[address]` instead for ordinary mail. Send separately to each remote recipient. Tasks and broadcasts stay local. A remote address in `exit.to` uses the same delivery path.
+`transcript({"agent":"box/Architect"})` reads the latest visible history; page with `before` or `after` an exclusive entry sequence. JSON pages include `address`, `entries` and, on nonempty pages, `before` and `after` for continuing in either direction. `send({"request":"box/Architect","message":"Which boundary?"})` asks for a response. Use `to:[address]` instead for ordinary mail. Check each receipt when sending to multiple addresses. Tasks and broadcasts stay local. A remote address in `exit.to` uses the same delivery path.
 
 `send({answers:id,message:"Use the parser boundary"})` gives the named responder one reply, even if the requester is private. The request UUID supplies the route. This does not expose the requester's history or grant ongoing write access. Ordinary mail is passive; requests and answers wake by default. The requester can wait on `select({any:[{message:{answers:id}}]})` or match `message.from` by address.
 
@@ -109,19 +182,36 @@ Start with `peers({})`. Each host lists visible top-level agents first, then chi
 - Use `POST /api/ops/delivery` with `{"id":"<receipt UUID>"}` as the sender to check status; add `"cancel":true` to stop retries. Cancellation cannot recall a message in flight. Queued mail expires after seven days; retiring the sender cancels pending retries. A refusal stops automatic retry. Receipt states also include `refused`, `cancelled` and `expired`.
 - Model calls get automatic retry keys. Scripts that may repeat a call should supply a unique `id` for each logical send or spawn and retry unchanged. A new call without the same key is a new effect. Keys and receipts belong to the installation, not a portable backup restored elsewhere.
 
+### Sending to several agents
+
+`send` accepts a mix of names, UUIDs, `peer/name`, `peer/UUID`, `user@machine/name`, `user@machine/UUID` and local people (`human` or `person:<id>`). A peer ID or alias for this host also works. A separate `host` qualifies all addresses and must not conflict with any of them. Tasks and broadcasts stay local; they never expand across peers.
+
+```bash
+curl -sS --fail-with-body \
+  -H "Authorization: Bearer $APPLE_PI_TOKEN" -H 'Accept: application/json' \
+  -d '{"request":"linux/Ada","to":["Mira","alex@devbox/Finch"],"message":"Review revision 42","id":"review-42"}' \
+  "$APPLE_PI_URL/api/tools/send" |
+  jq '{status,receipts:[.receipts[] | {to,request,status,id,text}]}'
+```
+
+An agent's multi-address direct send returns `{id,status,receipts,text}`. The top-level `id` is the batch retry key, **not** a message ID. Each distinct destination gets a receipt with `to`, `request`, `status`, `text` and, once recorded, a message `id` (local integer or network UUID). A responder also listed in `to` gets only the request. Only that responder can answer; use the request receipt's `id` in `select` or `answers`. Single sends retain their usual message ID and receipt. Task mail and local answers retain their shared local record.
+
+Check `status` even on HTTP success: `accepted` means all destinations recorded the message, `queued` means at least one awaits confirmation and none failed, `partial` means some succeeded or queued and some failed, and `failed` means none succeeded or queued. A routing failure can have no message ID. Invalid or conflicting routes can reject the call before dispatch. This is not atomic. Retry the unchanged batch with the same `id`; pinned destinations and prior successes survive restart. A queued receipt is not evidence of work completed. Use `delivery` with a network receipt UUID for inspection or cancellation. `exit` accepts the same mix in `to`; a partial failure leaves the run open and reports dispositions. Retry only the failed notifications before finishing.
+
 ### Evidence
 
 In remote `send`, use `refs` for a citation, `attachments` for a copy. Both are explicit. Nothing mounts or synchronizes a directory.
 
-- Cite `entry:agent/entryID` or `file:/absolute/path@sha256:<64 lowercase hex digits>`. The receiver gets the origin-qualified reference, such as `entry:mac/UUID/entryID` or `file:mac/work/parser.ts@sha256:…`. A file citation discloses the path. HTTP(S) URLs can also be cited; the host does not fetch those URLs.
-- Use `transcript({ref})` with a delivered reference alone. The origin checks current sharing, including the public projection for other owners. A file must have been cited to this peer by a still-readable agent and must still match the hash. The reader verifies the bytes and saves a local attachment. A forwarded reference grants no new access. The origin must be online; revocation stops future reads, not copies already taken.
+- `transcript({ref})` reads one record. Omit the host for local reads or use a peer ID or `user@machine` before the first slash. `send.refs` qualifies local evidence on the wire. Links, observations and subsequent messages can carry these references unchanged. Forwarding grants no access. A remote origin must be online; revoking access stops future reads, not copies already taken.
+- Cite `entry:agent/entryID` or `file:/absolute/path@sha256:<64 lowercase hex digits>`. The receiver gets `entry:mac/UUID/entryID` or `file:mac/work/parser.ts@sha256:…`. An entry follows current transcript sharing and projection. A file citation discloses the path. Remote file reads require an exact citation to this peer from a still-readable sender; the origin and reader both verify the bytes, and the reader saves a local attachment. HTTP(S) citations are inert.
+- `run:mac/42` identifies one completed run (`runId`), `observation:mac/7` one observation and `task:mac/3@19` task 3’s immutable closure with completion ID 19. Reading `task:3` or sending it from the origin pins the most recent closure, not live task files or state. Forward the pinned reference. Record reads return `ref` and `record` alongside `text`. Task closures are owner-only. Other owners can read a specific run result or observation only when explicitly cited to their peer and both the sender and record author remain readable. Citations can reveal the record’s contents, including results and nested reference strings; nested references do not grant access.
 - For an independent snapshot, put uploaded attachment IDs or complete local file revisions in `attachments`. The recipient gets fresh local IDs. At most eight attachments, 10 MiB each and 20 MiB total. Only send material you intend the recipient to keep. Use a snapshot instead of a live reference when the sending agent must stay private to another owner.
 
 ### Starting and waiting
 
 `spawn({"host":"box","cwd":"/home/ubuntu/project","name":"Reviewer","message":"Review the change"})` starts a fresh agent on an online machine you own, not a fork, task membership or delayed start. Use an absolute directory on the destination. Both local and remote `spawn` return an `address`. If a start is uncertain, use the retry key in the error rather than starting a second worker.
 
-Read `runs({agent:address})` on your machines for the current cursor **before** asking for new work. In a model turn, wait without polling:
+Read `runs({agent:address})` on your machines for the current cursor **before** asking for new work. Wait without polling, either as a model or in a script:
 
 ```js
 select({
@@ -135,7 +225,61 @@ select({
 
 The originating hosts retain completion records. A watch reconciles them after reconnect; a disconnect is not a completion. To wait for connectivity alone use `select({any:[{peer:{host:"box",online:true}}]})`. Presence is a current condition, not a promise that an agent can act. Use `run_completion`, not remote `agent_idle`, for a durable outcome.
 
-For a working script and disposable live comparison view, see [Roundtable](../examples/roundtable/README.md). Scripts use the same addresses and authority as their caller. Read `<state>/reference/host.md` for the installed operations. `select` is model-only; `delivery` is HTTP-only.
+### Waiting from programs and across machines
+
+`POST /api/tools/select` with a trajectory bearer token waits on the same predicates as the `select` tool. The tool suspends a model run durably. An HTTP call waits only for its own response: it neither suspends nor wakes the agent, consumes no mail, and never replaces a model wait. Concurrent calls are independent. Disconnect to cancel. Only model waits persist across restart; retry program waits with durable cursors.
+
+```sh
+curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" \
+  -H 'Accept: application/json' -d '{"any":[{"agent_idle":"Mira"}],"timeout_ms":5000}' \
+  "$APPLE_PI_URL/api/tools/select"
+```
+
+JSON includes `reason`, e.g. `{"any":[{"index":0,"event":{"agent_idle":"Mira"}}]}` (zero-based indices). Root `timeout_ms` returns `{"timeout":true}`; a nested timer is an ordinary event. Pending human mail interrupts with `{"human_interrupt":id}`. A dismissed question that makes the predicate impossible returns `{"dismissed":true}`. Message matches identify pending mail, including quiet mail, not a replay log.
+
+- `{"delivery":{"id":123}}` or `{"delivery":{"id":"<network receipt UUID>"}}` matches your own send receipt once it leaves the queue. Specify `status` to wait for exactly `queued`, `accepted`, `refused`, `expired`, or `cancelled`. Local IDs are already accepted. For mixed sends use each individual receipt ID, not the batch key. Acceptance records a message, not an answer or completed run.
+- `agent_idle`, `message.from`, and `run_completion.agent` accept qualified addresses. An idle match uses current directory visibility, including shared agents. Disconnect is not idle. Use `run_completion` with `after` from `runs` on machines you own for durable completion instead.
+- On your own machines, `observation`, `link`, `artifact_revision`, and `task_result` accept `host` inside the filter, e.g. `{"task_result":{"host":"dev@server","task":7,"after":"0"}}`. IDs, paths and cursors are local to the named origin. A file revision is a recorded link, not a filesystem watcher. Reconnection rechecks origin records. No shared workspace database is needed.
+
+## Publish an operation
+
+Publication is private by default, separate from conversation sharing. **Only the human owner** can publish. Review the executable, its dependencies, input handling and stdout first. Every user and program on an authorized peer can supply JSON input. The executable runs with its local author's permissions, including its host token, not in a sandbox. Pinning covers the executable's bytes, not imports, environment or data. Never publish a general shell or an operation that returns secrets.
+
+From a **private owner terminal**, use the local loopback origin (`URL`, without a trailing slash) and an unused launch code from the URL fragment (`#code=…`). Treat both the code and the resulting owner session as credentials. Do not give either to a trajectory. The following Bash example uses `jq` and reads the code without echoing it:
+
+```bash
+read -rs -p 'Launch code: ' CODE; echo
+OWNER_TOKEN=$(printf %s "$CODE" | jq -Rs '{code:.}' |
+  curl -sS --fail-with-body --data-binary @- "$URL/api/session" | jq -er .token)
+unset CODE
+owner() {
+  printf 'Authorization: Bearer %s\n' "$OWNER_TOKEN" |
+    curl -sS --fail-with-body -H @- -H 'Accept: application/json' "$@"
+}
+owner "$URL/api/ops?q=clock-probe" | jq '.operations[] | {name,revision,owner}'
+# Set REV to the reviewed sha256:… and desk to the intended online peer ID.
+grant=$(jq -nc --arg revision "$REV" '{name:"clock-probe",revision:$revision,peer:"desk"}')
+owner -d "$grant" "$URL/api/ops/publish_operation"
+```
+
+Use `owner` instead of `peer` to grant all machines of a particular network owner. Peer grants bind the full online identity, not just a reusable ID. Grants persist on this installation and network. To revoke a grant, repeat the same request with `"revoke":true` (use a peer ID even if offline). Remove all matching grants to block future calls; revocation does not undo work already admitted. A change of revision, removal or loss of the operation name invalidates the grant when observed. To finish, `unset OWNER_TOKEN`.
+
+From a trajectory on the authorized peer, discover and invoke on `lab` (a peer ID or `user@machine` alias):
+
+```bash
+REV=$(curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" \
+  -H 'Accept: application/json' "$APPLE_PI_URL/api/ops?host=lab&q=clock-probe" |
+  jq -er '.operations[] | select(.name=="clock-probe") | .revision')
+curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" \
+  -H 'Accept: application/json' -d '{"zone":"America/Asuncion","utc":"2025-07-01T12:00:00Z"}' \
+  "$APPLE_PI_URL/api/ops/lab/clock-probe?revision=$REV"
+```
+
+The query pin is required remotely and optional locally. JSON on stdin and stdout work as for local operations. A pinned invocation runs a temporary sibling copy, so do not depend on the script's exact filename. `APPLE_PI_CALLER` is `peer/UUID`, `peer/workspace` or `peer/human`; only the peer is authenticated, not its account of who initiated the call. Both hosts record calls. The remote result contains `host`, `name`, `revision` and stdout as `text`, never local stderr or local record privileges. The serving peer accepts four simultaneous invocations per caller peer under its normal Bash budget, with a 60-second timeout and a 1 MiB stdout return limit. Disconnect cancels outstanding work; a lost reply does not prove nothing ran. No automatic retries.
+
+## Composition examples
+
+Try the [field lab](../examples/field-lab/README.md) to publish a time-zone probe, compare runtimes across machines in a live notebook, or hand work to an always-on agent with a confirmed delivery. The [roundtable](../examples/roundtable/README.md) compares answers and evidence from selected peers. Both use ordinary loopback calls and disposable task instruments.
 
 ## Upgrading
 

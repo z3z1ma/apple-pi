@@ -26,7 +26,7 @@ async function scene(scripts: (work: string) => Parameters<typeof scriptedProvid
 
 test("an agent that ends its run without a word to the agent that started it is reported to that agent once, with its final reply", async () => {
   const { stateDir, requests, host, idle, go } = await scene((work) => ({
-    Mira: [call("start", { name: "Kit", message: "Find X." }), say("Started."), say("Read Kit's reply.")],
+    Mira: [call("spawn", { name: "Kit", message: "Find X." }), say("Started."), say("Read Kit's reply.")],
     Kit: [waitFor(work), say("X is 42.")],
   }));
   await send(host, "Mira", "Get X.");
@@ -42,7 +42,7 @@ test("an agent that ends its run without a word to the agent that started it is 
 
 test("an agent that sends to the agent that woke it is not reported, and the reply opens no debt back", async () => {
   const { stateDir, requests, host, idle, go } = await scene((work) => ({
-    Mira: [call("start", { name: "Kit", message: "Find X." }), say("Started."), say("Got it.")],
+    Mira: [call("spawn", { name: "Kit", message: "Find X." }), say("Started."), say("Got it.")],
     Kit: [waitFor(work), call("send", { to: ["Mira"], wake: true, message: "X is 42." }), say("Sent.")],
   }));
   await send(host, "Mira", "Get X.");
@@ -58,9 +58,9 @@ test("an agent that sends to the agent that woke it is not reported, and the rep
 
 test("an agent that waits on an agent it started is reported only once that agent and then it end silent", async () => {
   const { stateDir, requests, host, idle, go } = await scene((work) => ({
-    Mira: [call("start", { name: "Kit", message: "Find X." }), say("Started."), say("Read Kit's reply.")],
+    Mira: [call("spawn", { name: "Kit", message: "Find X." }), say("Started."), say("Read Kit's reply.")],
     Kit: [
-      call("start", { name: "Sol", message: "Compute X." }),
+      call("spawn", { name: "Sol", message: "Compute X." }),
       say("Waiting for Sol."),
       say("Sol finished; X is 42."),
     ],
@@ -86,9 +86,9 @@ test("an agent that waits on an agent it started is reported only once that agen
 
 test("an agent woken by the fact about the agent it waited on that then sends to its starter is not reported", async () => {
   const { stateDir, requests, host, idle, go } = await scene((work) => ({
-    Mira: [call("start", { name: "Kit", message: "Find X." }), say("Started."), say("Got it.")],
+    Mira: [call("spawn", { name: "Kit", message: "Find X." }), say("Started."), say("Got it.")],
     Kit: [
-      call("start", { name: "Sol", message: "Compute X." }),
+      call("spawn", { name: "Sol", message: "Compute X." }),
       say("Waiting for Sol."),
       call("send", { to: ["Mira"], wake: true, message: "X is 42." }),
       say("Sent."),
@@ -110,7 +110,7 @@ test("an agent woken by the fact about the agent it waited on that then sends to
 
 test("an agent with a running monitor is reported only after the monitor ends and its run after that ends", async () => {
   const { stateDir, requests, host, idle, go } = await scene((work) => ({
-    Mira: [call("start", { name: "Kit", message: "Watch for go." }), say("Started."), say("Read Kit's reply.")],
+    Mira: [call("spawn", { name: "Kit", message: "Watch for go." }), say("Started."), say("Read Kit's reply.")],
     Kit: [
       call("monitor", { command: `until [ -f ${work}/go ]; do sleep 0.05; done` }),
       say("Watching."),
@@ -141,7 +141,7 @@ test("a run the human woke, a quiet message and an answer to the agent's own req
     ],
     Kit: [say("Hello."), call("send", { request: "Mira", message: "What is X?" }), say("Asked."), say("Thanks.")],
   }));
-  await host.call(null, "start", { name: "Kit", message: "" });
+  await host.call(null, "spawn", { name: "Kit", message: "" });
   await send(host, "Kit", "Say hello.");
   await settled(host);
   await send(host, "Mira", "Leave Kit a note.");
@@ -163,7 +163,7 @@ test("a run the human woke, a quiet message and an answer to the agent's own req
 test("two waking messages before the agent ends its run give one fact", async () => {
   const { stateDir, requests, host, idle, go } = await scene((work) => ({
     Mira: [
-      call("start", { name: "Kit", message: "Find X." }),
+      call("spawn", { name: "Kit", message: "Find X." }),
       call("send", { to: ["Kit"], wake: true, message: "Find Y too." }),
       say("Started."),
       say("Read Kit's reply."),
@@ -185,7 +185,7 @@ test("an agent the human stopped gets the fact only when the human writes to it 
     Mira: [call("send", { to: ["Kit"], wake: true, message: "Find X." }), say("Asked Kit."), say("Resumed.")],
     Kit: [waitFor(work), say("X is 42.")],
   }));
-  await host.call(null, "start", { name: "Kit", message: "" });
+  await host.call(null, "spawn", { name: "Kit", message: "" });
   await send(host, "Mira", "Ask Kit for X.");
   await until(() => idle("Mira") && requests.Kit?.length === 1, "Mira to end its run while Kit works");
   await host.stopTrajectory("Mira");
@@ -202,7 +202,7 @@ test("an agent the human stopped gets the fact only when the human writes to it 
     Mira: [call("send", { to: ["Kit"], wake: true, message: "Find X." }), say("Asked Kit.")],
     Kit: [waitFor(work), say("X is 42.")],
   }));
-  await retired.host.call(null, "start", { name: "Kit", message: "" });
+  await retired.host.call(null, "spawn", { name: "Kit", message: "" });
   await send(retired.host, "Mira", "Ask Kit for X.");
   await until(() => retired.idle("Mira") && retired.requests.Kit?.length === 1, "Mira to end its run while Kit works");
   await retired.host.call(null, "retire", { names: ["Mira"] });
@@ -217,7 +217,7 @@ test("a debt survives a host restart; an agent whose run the restart cut is not 
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const first = scriptedProvider({
-    Mira: [call("start", { name: "Kit", message: "Find X." }), say("Started.")],
+    Mira: [call("spawn", { name: "Kit", message: "Find X." }), say("Started.")],
     Kit: [waitFor(work)],
   });
   let host = await startHost(stateDir, work, first.faux);

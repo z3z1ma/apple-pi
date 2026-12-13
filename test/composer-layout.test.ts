@@ -37,7 +37,7 @@ test("the composer keeps the writing surface and the grouped send controls usabl
   const field = composer.locator("textarea");
   const toolbar = composer.locator(".composer-toolbar");
   await field.fill("Review the evidence and note any uncertainty.\n\nKeep the existing draft intact.");
-  await host.call(null, "start", { name: "Sol", message: "Review the brief." });
+  await host.call(null, "spawn", { name: "Sol", message: "Review the brief." });
   await settled(host);
   const send = composer.locator("button.send");
   const next = composer.getByRole("button", { name: "Send and next" });

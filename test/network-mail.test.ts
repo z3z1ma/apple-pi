@@ -12,7 +12,7 @@ import { validate, type Operation } from "../src/operations.ts";
 import { parameters } from "../src/parameters.ts";
 import { armSelect, resolveSelect } from "../src/select.ts";
 import { openStore, restoreDatabase, recordSchemaVersions, type Store } from "../src/store.ts";
-import { deliveryContent, deliveryDetails, deliverySource } from "../src/tasks.ts";
+import { createTasks, deliveryContent, deliveryDetails, deliverySource } from "../src/tasks.ts";
 
 const alex: Peer = { id: "laptop", owner: "Alex", host: "Mac", user: "ab" };
 const server: Peer = { id: "server", owner: "Alex", host: "EC2", user: "ubuntu" };
@@ -31,7 +31,7 @@ function folder(t: TestContext) {
   t.after(() => rmSync(path, { force: true, recursive: true }));
   return path;
 }
-function fixture(t: TestContext) {
+function fixture(t: TestContext, realMail = false) {
   const dir = folder(t);
   const boxes = new Map<string, ReturnType<typeof createNetworkMail>>();
   const localSend: Operation = {
@@ -64,7 +64,16 @@ function fixture(t: TestContext) {
       config,
       installation,
       network: () => network,
-      localSend,
+      localSend: realMail
+        ? createTasks({
+            store,
+            tasksRoot: dir,
+            deliver,
+            changed() {},
+            attention() {},
+            read: async () => ({ rows: [] }),
+          }).operations.find((op) => op.name === "send")!
+        : localSend,
     });
     boxes.set(self.id, mail);
     let closed = false;
@@ -234,7 +243,7 @@ test("send preserves local schema; remote routing rejects conflicting or implici
     { host: false },
     { host: "" },
     { answers: 1 },
-    { request: "also" },
+    { request: "server/also" },
     { quiet: true, wake: true },
     { broadcast: true },
     { task: 3 },
@@ -242,7 +251,7 @@ test("send preserves local schema; remote routing rejects conflicting or implici
     { attachments: ["file"] },
     { team: true },
     { to: [] },
-    { to: ["a", "b"] },
+    { to: ["a", "b/"] },
   ]) {
     await assert.rejects(a.run("Zeno", "send", { ...addr, ...fields }));
   }
@@ -436,6 +445,8 @@ test("network entry references are exact, follow the public projection and revok
   await a.run("Zeno", "send", request);
   const item = b.store.pendingDeliveries(architect)[0]!;
   const ref = `entry:laptop/${privateId}/one`;
+  assert.equal((await a.run("Zeno", "transcript", { ref: "entry:Zeno/one" })).ref, ref);
+  assert.equal((await b.run("Architect", "transcript", { ref: "entry:ab@Mac/Zeno/one" })).ref, ref);
   assert.deepEqual(JSON.parse(item.refs!), [ref]);
   assert.ok(deliveryContent(item).endsWith(`References:\n- ${ref}`));
   const result = await b.run("Architect", "transcript", { ref });
@@ -595,7 +606,7 @@ test("upgrading pre-outbox reservations neither invents a queued payload nor dup
 });
 
 test("a tool call replays once but a reused provider call ID in a later turn sends again", async (t) => {
-  const { a, c } = fixture(t);
+  const { a, c } = fixture(t, true);
   let turn = "one";
   const caller = {
     trajectory: a.store.requireTrajectory("Zeno"),
@@ -605,11 +616,16 @@ test("a tool call replays once but a reused provider call ID in a later turn sen
     position: () => ({ seq: 0, callId: null, entryId: null }),
   };
   const send = () => a.mail.send.run(caller, { to: ["server/Dev"], message: "Check again" });
+  const observer = insert(a.store, "Observer");
+  const local = () => a.mail.send.run(caller, { to: [observer], message: "Check again" });
   const first = await send();
   assert.equal((await send()).id, first.id);
   turn = "two";
   assert.notEqual((await send()).id, first.id);
   assert.equal(c.store.pendingDeliveries(c.store.requireTrajectory("Dev").id).length, 2);
+  turn = "local";
+  assert.equal((await local()).id, (await local()).id);
+  assert.equal(a.store.pendingDeliveries(observer).length, 1);
 });
 
 test("an ambiguous user@machine never silently selects one of two peer IDs", async (t) => {
@@ -617,4 +633,305 @@ test("an ambiguous user@machine never silently selects one of two peer IDs", asy
   a.network.peers = () => [server, { ...server, id: "other" }];
   await assert.rejects(a.run("Zeno", "send", { request: "ubuntu@EC2/Dev", message: "Which?" }), /Ambiguous peer/);
   assert.equal((await a.run("Zeno", "send", { request: "server/Dev", message: "Explicit" })).status, "accepted");
+});
+
+test("exact run and observation citations pin the host and require a live grant for other owners", async (t) => {
+  const { a, b, c, privateId, architect } = fixture(t);
+  a.store.claimHost({ id: "test", hostname: "test", pid: process.pid, state_dir: "." }, () => false);
+  const run = a.store.coordination.start("test", privateId, []);
+  const obs = a.store.addObservation(
+    { body: "found evidence", refs: [], author_id: privateId, source_entry_id: null, script_call_id: null },
+    undefined,
+    [],
+  );
+  const refs = [`run:${run}`, `observation:${obs}#mark`];
+  const pinned = [`run:laptop/${run}`, `observation:laptop/${obs}#mark`];
+  const read = (ref: string) => b.run("Architect", "transcript", { ref });
+  a.mail.share(privateId, "read");
+  b.mail.share(architect, "write");
+  await assert.rejects(a.run("Zeno", "transcript", { ref: refs[0] }), /unavailable/);
+  a.store.coordination.end(run, { outcome: "success", result: { test: true } });
+  assert.equal((await a.run("Zeno", "transcript", { ref: refs[0] })).ref, pinned[0]);
+  for (const ref of pinned) await assert.rejects(read(ref), /unavailable/);
+  await a.run("Zeno", "send", { to: ["desktop/Architect"], message: "Read these", refs });
+  assert.deepEqual(JSON.parse(b.store.pendingDeliveries(architect)[0]!.refs!), pinned);
+  assert.match((await read(`run:ab@Mac/${run}`)).text, /"test":true/);
+  const observation = await read(pinned[1]!);
+  assert.match(observation.text, /found evidence/);
+  assert.doesNotMatch(observation.text, /script_call_id|model|focused_task_id/);
+  await assert.rejects(read(`observation:laptop/${obs}`), /unavailable/);
+  a.mail.share(privateId, "private");
+  for (const ref of pinned) {
+    await assert.rejects(read(ref), /unavailable/);
+    assert.equal((await c.run("Dev", "transcript", { ref })).ref, ref);
+  }
+});
+
+test("task references pin one immutable closure even after reopening, with owner authority", async (t) => {
+  const { a, b, c, privateId, architect } = fixture(t);
+  const { id } = a.store.addTask({ title: "Done", dir: null, parent_id: null, created_by: privateId }, "/tmp");
+  a.store.setTaskStatus(id, "closed", null, privateId, "success", { version: 1 });
+  const pinned = `task:laptop/${id}@${a.store.taskCursor(id)}`;
+  await a.run("Zeno", "send", { to: ["server/Dev"], message: "Result", refs: [`task:${id}`] });
+  assert.deepEqual(JSON.parse(c.store.pendingDeliveries(c.store.requireTrajectory("Dev").id)[0]!.refs!), [pinned]);
+  a.store.setTaskStatus(id, "ready", null, privateId);
+  a.store.setTaskStatus(id, "closed", null, privateId, "failure", { version: 2 });
+  assert.match((await c.run("Dev", "transcript", { ref: pinned })).text, /"version":1/);
+  assert.match((await c.run("Dev", "transcript", { ref: `task:ab@Mac/${id}` })).text, /"version":2/);
+  a.mail.share(privateId, "read");
+  b.mail.share(architect, "write");
+  await assert.rejects(
+    a.run("Zeno", "send", { to: ["desktop/Architect"], message: "Result", refs: [pinned] }),
+    /unavailable/,
+  );
+  await assert.rejects(b.run("Architect", "transcript", { ref: pinned }), /unavailable/);
+});
+
+test("mixed fanout deduplicates canonical recipients, pins retries across restart, and grants only one response", async (t) => {
+  const { a, b, c, architect, privateId, start } = fixture(t, true);
+  const local = insert(a.store, "Reviewer");
+  const dev = c.store.requireTrajectory("Dev").id;
+  b.mail.share(architect, "read");
+  const args = {
+    request: "ubuntu@EC2/Dev",
+    to: ["Reviewer", `ab@Mac/${local}`, `server/${dev}`, `rb@Linux/${architect}`, "NotYet"],
+    id: "review",
+    message: "Please review.",
+  };
+  const send = () => a.run("Zeno", "send", args);
+  const [result, replay] = await Promise.all([send(), send()]);
+  type Receipt = { status: string; id?: number | string; to: string; request: boolean };
+  const receipts = result.receipts as Receipt[];
+  assert.equal(result.status, "partial");
+  assert.deepEqual(
+    receipts.map((r) => [r.to, r.request, r.status]),
+    [
+      [`server/${dev}`, true, "accepted"],
+      [`laptop/${local}`, false, "accepted"],
+      [`desktop/${architect}`, false, "refused"],
+      ["laptop/NotYet", false, "failed"],
+    ],
+  );
+  assert.deepEqual(
+    (replay.receipts as Receipt[]).map((r) => r.id),
+    receipts.map((r) => r.id),
+  );
+  assert.equal(typeof receipts[1]!.id, "number");
+  assert.equal(typeof receipts[2]!.id, "string");
+  assert.equal(a.store.pendingDeliveries(local).length, 1);
+  assert.equal(a.store.pendingDeliveries(local)[0]!.is_request, 0);
+  assert.equal(c.store.pendingDeliveries(dev).length, 1);
+  await c.run("Dev", "send", { answers: receipts[0]!.id, message: "Approved" });
+  assert.equal(a.store.pendingDeliveries(privateId)[0]!.network_answers, receipts[0]!.id);
+  await assert.rejects(a.run("Zeno", "send", { ...args, message: "changed" }), /Retry key/);
+  a.store.retire([local]);
+  const replacement = insert(a.store, "Reviewer");
+  const added = insert(a.store, "NotYet");
+  a.close();
+  b.mail.share(architect, "write");
+  const resumed = start(alex);
+  resumed.network.peers = () => [ria];
+  const retried = await resumed.run("Zeno", "send", { ...args, request: "server/Dev" });
+  assert.equal(retried.status, "accepted", retried.text);
+  assert.deepEqual(
+    (retried.receipts as Receipt[]).slice(0, 3).map((r) => r.id),
+    receipts.slice(0, 3).map((r) => r.id),
+  );
+  assert.equal(resumed.store.pendingDeliveries(replacement).length, 0);
+  assert.equal(resumed.store.pendingDeliveries(added).length, 1);
+  assert.equal(b.store.pendingDeliveries(architect).length, 1);
+  assert.equal(c.store.pendingDeliveries(dev).length, 1);
+});
+
+test("mail preflights route conflicts, reports queued recipients and handles self-host aliases", async (t) => {
+  const { a, b, architect } = fixture(t, true);
+  const local = insert(a.store, "Reviewer");
+  const run = (input: object) => a.run("Zeno", "send", { message: "Note", ...input });
+  await assert.rejects(run({ to: ["Reviewer", "desktop/Architect"], task: 1 }), /local/);
+  await assert.rejects(run({ to: ["Reviewer", "desktop/Architect"], host: "laptop" }), /conflicting/);
+  assert.equal(a.store.pendingDeliveries(local).length, 0);
+  const direct = await run({ host: "ab@Mac", to: [local] });
+  assert.equal(direct.status, "accepted");
+  b.mail.share(architect, "write");
+  a.mail.startOutbox();
+  a.network.peers = () => [];
+  const args = { to: [`desktop/${architect}`, "laptop/Reviewer"], id: "queued" };
+  const result = await run(args);
+  assert.equal(result.status, "queued", result.text);
+  const [remote, here] = result.receipts as { id: string | number; status: string }[];
+  assert.equal(remote?.status, "queued");
+  assert.equal(here?.status, "accepted");
+  assert.equal(a.store.pendingDeliveries(local).length, 2);
+  a.network.peers = () => [ria];
+  assert.equal((await run(args)).status, "accepted");
+  await a.mail.stopOutbox();
+  assert.equal(b.store.pendingDeliveries(architect).length, 1);
+  assert.equal(a.store.pendingDeliveries(local).length, 2);
+});
+
+test("peer > owner > network controls listing, delivery, lineage and revocation without granting history for contact", async (t) => {
+  const { a, b, c, architect, start } = fixture(t);
+  const owner = { owner: alex.owner };
+  const peer = { peer: alex };
+  activity(b.store, architect, "2025-01-01T00:00:00.000Z");
+  b.mail.share(architect, "contact", peer);
+  const list = async (source: Peer) => b.mail.receive(source, { kind: "directory" });
+  assert.deepEqual(await list(alex), [{ id: architect, name: "Architect", visibility: "contact", state: "idle" }]);
+  for (const replacement of [
+    server,
+    { ...alex, host: "Other" },
+    { ...alex, user: "Other" },
+    { ...alex, owner: "Other" },
+  ]) {
+    assert.deepEqual(await list(replacement), []);
+    assert.equal(b.mail.canWrite(replacement, architect), false);
+  }
+  await a.run("Zeno", "send", { to: ["desktop/Architect"], message: "Hello" });
+  assert.equal(b.store.pendingDeliveries(architect).length, 1);
+  await assert.rejects(a.mail.transcript(ria.id, architect), /unavailable/);
+  b.mail.share(architect, "write", owner);
+  assert.equal((await c.mail.transcript(ria.id, architect)).length, 1);
+  const fork = insert(b.store, "Reader", architect);
+  assert.equal(b.mail.canRead(alex, fork), false);
+  assert.equal(b.mail.canWrite(alex, fork), false);
+  assert.equal(b.mail.canWrite(server, fork), false);
+  assert.equal((await c.mail.transcript(ria.id, fork)).length, 1);
+  b.mail.share(fork, "read", peer);
+  assert.deepEqual(await a.mail.transcript(ria.id, fork), []);
+  b.mail.share(architect, "default", peer);
+  assert.equal((await a.mail.transcript(ria.id, fork)).length, 1);
+  b.mail.share(architect, "read");
+  b.mail.share(architect, "private", owner);
+  assert.equal(b.mail.canRead(server, architect), false);
+  b.mail.share(architect, "write", peer);
+  assert.equal(b.mail.canWrite(alex, architect), true);
+  b.mail.share(architect, "default", peer);
+  assert.deepEqual(await a.mail.transcript(ria.id, fork), []);
+  assert.equal(b.mail.canWrite(alex, architect), false);
+  b.close();
+  const reopened = start(ria);
+  assert.equal(reopened.mail.canRead(alex, architect), false);
+  assert.equal(reopened.mail.canRead({ ...alex, owner: "Third" }, architect), true);
+  assert.deepEqual(
+    reopened.mail.sharing().rules.filter((r) => r.agent === architect),
+    [{ agent: architect, audience: owner, visibility: "private" }],
+  );
+  reopened.mail.share(architect, "default", owner);
+  assert.equal(reopened.mail.canRead(alex, architect), true);
+  assert.equal(reopened.mail.canWrite(alex, architect), false);
+});
+
+test("legacy read and write grants migrate to network defaults in the original scope", (t) => {
+  const { b, architect, start } = fixture(t);
+  const second = insert(b.store, "Architect2");
+  b.mail.share(architect, "read");
+  b.mail.share(second, "write");
+  b.close();
+  const db = new DatabaseSync(b.file);
+  db.exec(`ALTER TABLE network_access RENAME TO current_access;
+    CREATE TABLE network_access(scope TEXT,agent TEXT,visibility TEXT CHECK (visibility IN ('read','write')),PRIMARY KEY(scope,agent));
+    INSERT INTO network_access SELECT scope,agent,visibility FROM current_access;
+    DROP TABLE current_access; PRAGMA user_version=489828055;`);
+  db.close();
+  const migrated = start(ria);
+  assert.equal(migrated.mail.canRead(alex, architect), true);
+  assert.equal(migrated.mail.canWrite(alex, architect), false);
+  assert.equal(migrated.mail.canWrite(alex, second), true);
+  migrated.mail.share(second, "contact", { peer: alex });
+  assert.equal(migrated.mail.canRead(alex, second), false);
+  migrated.close();
+  assert.equal(start(ria, "another").mail.canRead(alex, architect), false);
+});
+
+test("peers pushes ranked pages to a single origin, keeps origins visible and resolves names without a directory", async (t) => {
+  const { a, c, privateId } = fixture(t);
+  const child = insert(a.store, "ZenoChild", privateId);
+  for (let i = 0; i < 20; i++) insert(a.store, `Zeno${i}`);
+  const fetch = c.network.request.bind(c.network);
+  const kinds: string[] = [];
+  let bytes = 0;
+  c.network.request = async function* (to, payload, signal) {
+    assert.equal(to, alex.id);
+    kinds.push((payload as { body: { kind: string } }).body.kind);
+    for await (const chunk of fetch(to, payload, signal)) {
+      bytes += chunk.length;
+      yield chunk;
+    }
+  };
+  const first = await c.run("Dev", "peers", { search: "ab@Mac/zeno", limit: 2, offset: 1 });
+  const [page] = JSON.parse(JSON.stringify(first.hosts));
+  assert.equal(page.count, 22);
+  assert.equal(page.nextOffset, 3);
+  assert.equal(page.agents.length, 2);
+  assert.ok(bytes < 1500);
+  const [exact] = JSON.parse(
+    (await c.run("Dev", "peers", { search: "ab@Mac/zenoCHILD", exact: true, topLevel: false })).text,
+  );
+  assert.equal(exact.agents[0].parent, privateId);
+  assert.equal(exact.agents[0].address, `laptop/${child}`);
+  assert.equal(exact.count, 1);
+  assert.match((await c.run("Dev", "peers", { search: "laptop/Zen", exact: true })).text, /No visible/);
+  await c.run("Dev", "transcript", { agent: "laptop/zeno" });
+  assert.deepEqual(kinds, ["directory", "directory", "directory", "resolve", "transcript"]);
+  await assert.rejects(c.run("Dev", "peers", { exact: true }), /search/);
+  await assert.rejects(c.run("Dev", "peers", { limit: 65 }));
+});
+
+test("peers separates unavailable, empty and previously seen offline hosts without fabricating presence on reconnect", async (t) => {
+  const { a } = fixture(t);
+  a.mail.startOutbox();
+  t.after(() => a.mail.stopOutbox());
+  const fetch = a.network.request.bind(a.network);
+  a.network.request = async function* (to, ...args) {
+    if (to === server.id) throw new Error("private remote details");
+    yield* fetch(to, ...args);
+  };
+  const result = await a.run("Zeno", "peers", {});
+  assert.doesNotMatch(result.text, /private remote details/);
+  const rows = JSON.parse(result.text.split("\n")[0]!);
+  assert.equal(rows.find((h: Peer) => h.id === server.id).available, false);
+  assert.equal(rows.find((h: Peer) => h.id === server.id).online, true);
+  const empty = rows.find((h: Peer) => h.id === ria.id);
+  assert.equal(empty.available, true);
+  assert.equal(empty.count, 0);
+  a.network.peers = () => [];
+  const gone = await a.run("Zeno", "peers", { host: "ubuntu@EC2" });
+  assert.match(gone.text, /offline/);
+  assert.equal(JSON.parse(gone.text.split("\n")[0]!)[0].online, false);
+  assert.deepEqual((await a.mail.directory()).peers, []);
+  a.network.online = () => false;
+  const unknown = await a.run("Zeno", "peers", { host: server.id });
+  assert.equal(unknown.online, false);
+  assert.deepEqual(unknown.hosts, []);
+});
+
+test("peers bounds discovery fanout, cancellation and compact preview size", async (t) => {
+  const { a } = fixture(t);
+  const peers = Array.from({ length: 25 }, (_, i) => ({ ...server, id: `host${i}` }));
+  a.network.peers = () => peers;
+  let peak = 0,
+    running = 0,
+    opened = 0;
+  a.network.request = async function* (to, payload) {
+    peak = Math.max(++running, peak);
+    opened++;
+    await new Promise<void>((done) => setImmediate(done));
+    running--;
+    const { filters } = (payload as { body: { filters: { limit: number; compact: boolean } } }).body;
+    assert.equal(filters.limit, 16);
+    assert.equal(filters.compact, true);
+    yield JSON.stringify({ count: 1, agents: [{ id: randomUUID(), name: to, state: "idle", visibility: "private" }] });
+  };
+  const op = a.mail.extra.find((op) => op.name === "peers")!;
+  const caller = { trajectory: null, cwd: process.cwd(), position: () => ({ seq: 0, callId: null, entryId: null }) };
+  const result = await op.run(caller, {});
+  const rows = JSON.parse(result.text.split("\n")[0]!);
+  assert.equal(rows.flatMap((h: { agents: unknown[] }) => h.agents).length, 16);
+  assert.equal(opened, 25);
+  assert.equal(peak, 8);
+  const abort = new AbortController();
+  const pending = op.run(caller, {}, abort.signal);
+  abort.abort();
+  await assert.rejects(Promise.resolve(pending), { name: "AbortError" });
+  assert.equal(opened, 33);
 });

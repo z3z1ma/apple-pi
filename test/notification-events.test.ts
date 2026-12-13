@@ -35,7 +35,7 @@ test("sound event cursor ignores initial history, duplicates and restarted host 
 
 test("message sound events come only from final replies of addressed agents and nonquiet explicit human sends", async () => {
   const scripts: Record<string, Step[]> = {
-    Mira: [call("start", { name: "Sol", message: "Work." }), say("Done."), say("Another reply.")],
+    Mira: [call("spawn", { name: "Sol", message: "Work." }), say("Done."), say("Another reply.")],
     Sol: [
       call("send", { to: ["human"], message: "Attention.", id: "once" }),
       call("send", { to: ["human"], message: "Attention.", id: "once" }),

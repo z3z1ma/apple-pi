@@ -24,8 +24,8 @@ test("agent conversation stays human-first amid peer traffic; the full record an
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "start", { name: "Sol", message: "" });
-    await host.call(null, "start", { name: "Ada", message: "" });
+    await host.call(null, "spawn", { name: "Sol", message: "" });
+    await host.call(null, "spawn", { name: "Ada", message: "" });
     await send(host, "Mira", "Please review the report.");
     await settled(host);
     const peerTraffic = async (n: number, ...steps: Step[]) => {
@@ -115,7 +115,7 @@ test("human steering and the relevant final reply stay visible in a peer-started
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "start", { name: "Sol", message: "" });
+    await host.call(null, "spawn", { name: "Sol", message: "" });
     await host.call("Sol", "send", { to: ["Mira"], wake: true, message: "Peer-only preparation for publishing." });
     await until(
       () => host.state().commands.some((command) => command.trajectory === "Mira" && command.state === "running"),
@@ -147,7 +147,7 @@ test("human steering and the relevant final reply stay visible in a peer-started
 
 test("a delegated worker without a human exchange still previews its latest settled reply", async () => {
   const scripts: Record<string, Step[]> = {
-    Mira: [call("start", { name: "Sol", message: "Peer request to review the draft." }), say("Delegated the review.")],
+    Mira: [call("spawn", { name: "Sol", message: "Peer request to review the draft." }), say("Delegated the review.")],
     Sol: [say("Internal draft review."), say("The final review found no missing references.")],
   };
   const { faux } = scriptedProvider(scripts);
@@ -214,7 +214,7 @@ exit 7`,
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "start", { name: "Sol", message: "" });
+    await host.call(null, "spawn", { name: "Sol", message: "" });
     await send(host, "Mira", "Keep watching the sensor.");
     await until(
       () =>
@@ -360,7 +360,7 @@ test("conversation folds routine tools locally; Tools shows the calls and Full r
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "start", { name: "Sol", message: "" });
+    await host.call(null, "spawn", { name: "Sol", message: "" });
     await host.call("Sol", "send", { to: ["Mira"], wake: true, message: "Internal-only handoff." });
     await settled(host);
     await send(host, "Mira", "Check the report.");
@@ -500,9 +500,9 @@ test("a mixed assistant item keeps human words and messages in Conversation, wit
   }
 });
 
-test("terminal finish is shown as an agent response without opening tool details", async () => {
+test("terminal exit is shown as an agent response without opening tool details", async () => {
   const { faux, requests } = scriptedProvider({
-    Mira: [call("finish", { message: "Verified artifact ready.", outcome: "success", result: { files: 2 } })],
+    Mira: [call("exit", { message: "Verified artifact ready.", outcome: "success", result: { files: 2 } })],
   });
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
@@ -510,7 +510,7 @@ test("terminal finish is shown as an agent response without opening tool details
   try {
     await send(host, "Mira", "Please verify the artifact.");
     await settled(host);
-    assert.equal(requests.Mira!.length, 1, "finish requires no following inference");
+    assert.equal(requests.Mira!.length, 1, "exit requires no following inference");
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await page.goto(server.launch());
     await page.locator('nav button.trajectory[data-name="Mira"]').click();
@@ -522,7 +522,7 @@ test("terminal finish is shown as an agent response without opening tool details
       .locator('nav button.trajectory[data-name="Mira"] .doing')
       .getByText(/finished · run /)
       .waitFor();
-    assert.equal(await log.locator(".tool-line[data-tool=finish]").count(), 0);
+    assert.equal(await log.locator(".tool-line[data-tool=exit]").count(), 0);
     assert.equal(await page.getByRole("combobox", { name: "Record detail" }).inputValue(), "conversation");
   } finally {
     await browser.close();

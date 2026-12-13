@@ -139,7 +139,7 @@ function remoteStatus(host: Machine, a: RosterAgent, now: number, nestedLeave: b
 
 function listingStatus(host: Machine, a: RosterAgent) {
   const status = a.needs ? "Needs you" : a.state;
-  const permission = a.visibility === "write" ? "Can write" : "Read only";
+  const permission = a.visibility === "write" ? "Can write" : a.visibility === "contact" ? "Message only" : "Read only";
   return {
     text: host.owned ? status : `${status} · ${permission}`,
     ring: a.state === "running" ? ("waiting" as const) : null,
@@ -650,7 +650,7 @@ function useMachines(state: HostState, place: Place) {
   const hosts = useMemo(() => machines(data, Boolean(error), owners), [data, error, owners]);
   const { scope, selector } = useScope(hosts, place);
   const retry = state.network && (error || data?.online === false) && (
-    <button className="link remote-retry" title={error} onClick={refresh}>
+    <button className="link remote-retry" title={error ?? data?.relayIssue} onClick={refresh}>
       <span className="rail-label">Network unavailable · Retry</span>
       <span className="rail-symbol">↻</span>
     </button>

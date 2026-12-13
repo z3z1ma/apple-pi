@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { execFile, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,6 +9,7 @@ import { pick } from "../examples/roundtable/ask.ts";
 import { serveHub } from "./relay.ts";
 import {
   call,
+  humanToken,
   launchBrowser,
   openTask,
   say,
@@ -118,7 +121,15 @@ test("one agent recruits three machines; an unprivileged collaborator replies on
   page.setDefaultTimeout(30000);
   try {
     await send(desk.host, "Mira", "Compare the parsers.");
-    await until(() => desk.host.store.selectWait(desk.mira.id), "coordinator waiting for three responses");
+    await until(
+      () => {
+        const result = desk.requests.Mira?.[1]?.findLast((m) => m.role === "toolResult");
+        if (result) assert.match(textOf(result), /"requests":/);
+        return desk.host.store.selectWait(desk.mira.id);
+      },
+      "coordinator waiting for three responses",
+      45000,
+    );
     await page.goto(desk.web.launch());
     await page.locator('nav [data-place="tasks"]').first().waitFor();
     await openTask(page, "Parser roundtable");
@@ -190,4 +201,62 @@ test("laptop handoff: an always-on agent finishes while the requester sleeps and
   await settled(awake.host);
   assert.match(JSON.stringify(awake.requests.Mira![0]), /Result: forty-two/);
   assert.equal(awake.requests.Mira!.length, 1);
+});
+
+const lab = join(import.meta.dirname, "../examples/field-lab");
+const probe = join(lab, "clock-probe.sh");
+test("clock probe rejects extra fields and impossible dates", () => {
+  for (const input of [
+    { zone: "UTC", utc: "2025-02-30T00:00:00Z" },
+    { zone: "UTC", utc: "2025-03-01T00:00:00Z", other: 1 },
+  ]) {
+    const result = spawnSync(probe, { input: JSON.stringify(input), encoding: "utf8" });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Expected zone/);
+  }
+});
+
+test("field lab: pinned computation, live notebook and confirmed handoff through loopback", async (t) => {
+  if (spawnSync("jq", ["--version"]).error) return t.skip("Example needs jq");
+  const connect = await group(t);
+  const work = tempDir("lab-home-");
+  const service = tempDir("lab-service-");
+  const worker = await connect(guest, [say("Accepted the handoff.")], service);
+  const handoff = `"${lab}/handoff.sh" trial guest/${worker.mira.id} 'Explain the offsets.'`;
+  const desk = await connect(laptop, [call("bash", { command: `${handoff} && ${handoff}` }), say("Delivered.")], work);
+  await until(() => worker.net.network().peers().length === 1, "laptop present");
+  mkdirSync(join(service, "operations"));
+  copyFileSync(probe, join(service, "operations/clock-probe.sh"));
+  await worker.host.call(null, "task_create", { title: "Clock lab", path: service });
+  const { revision } = await until(
+    () => worker.host.store.extensionFiles().find((f) => f.name === "clock-probe"),
+    "clock operation live",
+  );
+  await worker.host.call(null, "publish_operation", { name: "clock-probe", revision, peer: "laptop" });
+  await desk.host.call(null, "task_create", { title: "Offset experiment", path: work });
+  const env = {
+    ...process.env,
+    APPLE_PI_TOKEN: await humanToken(desk.web),
+    APPLE_PI_URL: desk.web.url.replace(/\/$/, ""),
+  };
+  const { stdout } = await promisify(execFile)(
+    join(lab, "compare.sh"),
+    [work, "Asia/Kathmandu", "2025-07-01T12:00:00Z", "guest"],
+    { env },
+  );
+  assert.deepEqual(JSON.parse(stdout), [{ offset: "GMT+05:45", peers: ["guest"] }]);
+  assert.deepEqual(Object.keys(worker.requests), [], "computation alone invoked no agent");
+  const page = await (await launchBrowser()).newPage();
+  await page.goto(desk.web.launch());
+  await page.locator('nav [data-place="tasks"]').first().waitFor();
+  await openTask(page, "Offset experiment");
+  await page.locator(".instruments button", { hasText: /^clocks$/i }).click();
+  await page.getByText("GMT+05:45").first().waitFor();
+  worker.net.mail.share(worker.mira.id, "contact");
+  await send(desk.host, "Mira", "Send twice with the same key.");
+  await settled(desk.host);
+  const output = desk.requests.Mira!.at(-1)!.map(textOf).join("\n");
+  assert.equal(output.match(/"status": "accepted"/g)?.length, 2, output);
+  await settled(worker.host);
+  assert.equal(worker.requests.Mira?.length, 1);
 });

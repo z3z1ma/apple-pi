@@ -149,10 +149,10 @@ test("the bundled CLI creates a peer on the same configured provider runtime", {
             tool_calls: [
               {
                 index: 0,
-                id: "call_start",
+                id: "call_spawn",
                 type: "function",
                 function: {
-                  name: "start",
+                  name: "spawn",
                   arguments: JSON.stringify({ name: "CliPeer", message: "Reply from the peer." }),
                 },
               },
@@ -277,23 +277,6 @@ test("the bundled CLI creates a peer on the same configured provider runtime", {
       const names = payload.tools.map((tool: { function: { name: string } }) => tool.function.name);
       for (const name of expectedTools)
         assert.ok(names.includes(name), `native provider tool inventory includes ${name}`);
-      for (const alias of [
-        "completions",
-        "create_task",
-        "set_task_title",
-        "work_on",
-        "leave_task",
-        "set_task_status",
-        "task_completions",
-        "task_execution",
-        "task_state",
-        "claim",
-        "context_checkpoint",
-        "diagnostics",
-        "finish",
-        "start",
-      ])
-        assert.ok(!names.includes(alias), `legacy alias ${alias} is not advertised`);
     }
 
     assert.ok(
@@ -303,7 +286,7 @@ test("the bundled CLI creates a peer on the same configured provider runtime", {
     assert.match(JSON.stringify(peer.messages.at(-1)), /From: main\\nReply from the peer\./);
     assert.ok(
       requests.some((r) => JSON.stringify(r.messages.at(-1)).includes("Started CliPeer")),
-      "the foreground received the native start tool result",
+      "the foreground received the native spawn tool result",
     );
 
     child.stdin.write(JSON.stringify({ id: "state", type: "get_state" }) + "\n");

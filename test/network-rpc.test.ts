@@ -69,3 +69,20 @@ test("authenticated duplex streams isolate calls across reconnections, independe
   assert.deepEqual(await Array.fromAsync(left.network.request("b", "new")), [a.id, JSON.stringify("new")]);
   assert.deepEqual(right.calls, [a, a]);
 });
+
+test("future protocol requests are refused before dispatch; legacy sessions still work", async () => {
+  const left = endpoint(a);
+  const writes: string[] = [];
+  const stream = left.link(b, (frame) => writes.push(frame));
+  const status = () => left.network.diagnostics!().sessions.get(b.id)!;
+  assert.equal(status().protocol, null);
+  stream.accept(JSON.stringify({ id: randomUUID(), type: "open", version: 2 }));
+  assert.deepEqual(left.calls, []);
+  assert.equal(status().compatible, false);
+  assert.match(writes[0]!, /Incompatible network protocol/);
+  stream.accept(JSON.stringify({ id: randomUUID(), type: "open", body: "legacy" }));
+  assert.equal(status().protocol, "legacy");
+  assert.equal(status().compatible, true);
+  assert.deepEqual(left.calls, [b]);
+  await left.network.close();
+});

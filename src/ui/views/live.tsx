@@ -713,11 +713,11 @@ function TaskCard({ state, task }: { state: HostState; task: TaskInfo }) {
   );
 }
 
-// The entry each agent came from: the start call in its starter's record, or the fork point in its parent's.
+// The entry each agent came from: the spawn call in its starter's record, or the fork point in its parent's.
 const CAME_FROM = `SELECT t.name, e.seq, e.id FROM trajectories t JOIN entries e ON e.trajectory_id = coalesce(t.parent_id, t.started_by)
   WHERE (t.parent_id IS NOT NULL AND e.seq = t.parent_seq) OR (t.parent_id IS NULL AND e.role = 'assistant' AND EXISTS (
     SELECT 1 FROM json_each(e.entry, '$.message.content') b WHERE json_extract(b.value, '$.type') = 'toolCall'
-      AND json_extract(b.value, '$.name') = 'start' AND json_extract(b.value, '$.arguments.name') = t.name))`;
+      AND json_extract(b.value, '$.name') = 'spawn' AND json_extract(b.value, '$.arguments.name') = t.name))`;
 type CameFrom = Map<string, { seq: number; id: string }>;
 
 // One row of the origin tree: the agent, then the edge it came by as a printed fact; the agents it started or forked

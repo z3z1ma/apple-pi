@@ -15,7 +15,7 @@ test("record chrome follows the pane width and keeps details, turns and Find rea
       ],
     }).faux,
   );
-  await host.call(null, "start", { name, message: "First question." });
+  await host.call(null, "spawn", { name, message: "First question." });
   await settled(host);
   await send(host, name, "Second question.");
   await settled(host);

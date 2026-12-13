@@ -8,7 +8,7 @@ import { useInstalledEngines } from "../src/verify.ts";
 import {
   alive,
   descendants,
-  opCall,
+  toolCall,
   rows,
   scriptedProvider,
   send,
@@ -307,7 +307,7 @@ test("a verify call by a script ends its engine and releases its budget when the
   writeFileSync(join(bin, "lean"), `#!/bin/sh\necho $$ > ${enginePid}\nexec sleep 305\n`, { mode: 0o755 });
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
-  const verifyCall = `${opCall("verify")} '{"path":"proofs.lean","engine":{"lean":{"theorems":["cheat"]}}}' &`;
+  const verifyCall = `${toolCall("verify")} '{"path":"proofs.lean","engine":{"lean":{"theorems":["cheat"]}}}' &`;
   const { faux } = scriptedProvider({
     Mira: [
       () => fauxAssistantMessage(fauxToolCall("bash", { command: verifyCall })),

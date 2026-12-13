@@ -1,6 +1,5 @@
 import { runsOperation } from "./network-select.ts";
 import { hostNetwork } from "./host-network.ts";
-import { standaloneSpawnArguments } from "./network-spawn.ts";
 import type { PeerConfig } from "./network-transport.ts";
 import { createConsultations } from "./consultation.ts";
 import { snapshotContext } from "./consultation-branch.ts";
@@ -38,18 +37,10 @@ import { readAmbient, withAmbient } from "./ambient.ts";
 import { createAdmission } from "./admission.ts";
 import { createCommands, DEFAULT_LOAD } from "./bash.ts";
 import { captureTasks, interruptions, revisionOf, uncommittedChanges } from "./checkpoint.ts";
-import {
-  createContexts,
-  DEFAULT_EFFORT,
-  EFFORTS,
-  requestSha256,
-  withReadings,
-  withCanonicalDeclarations,
-  type Effort,
-} from "./context.ts";
+import { createContexts, DEFAULT_EFFORT, EFFORTS, requestSha256, withReadings, type Effort } from "./context.ts";
 import { createExtensions } from "./extensions.ts";
 import { agentViews, homeViews } from "./instruments/files.ts";
-import { operationAliases, canonicalOperationName } from "./core/operation-names.ts";
+import { shellToolNames } from "./core/operation-names.ts";
 import { defineOperation, toTool, validate, type Caller, type Operation } from "./operations.ts";
 import { LISTED, listedPosition, nameAt } from "./names.ts";
 import { deadlineText, normalizeDeadline } from "./time.ts";
@@ -59,7 +50,7 @@ import { createTerminals } from "./pty.ts";
 import { createReader } from "./reader.ts";
 import { endMarked, HOST_MARKER, TRAJECTORY_MARKER } from "./shell.ts";
 import { fewOf, nearestOf, WORKSPACE, type Delivery, type Store, type StoredEntry, type Trajectory } from "./store.ts";
-import { bareName, isNameWord, isHumanName, isSideThreadName } from "./core/trajectory-name.ts";
+import { bareName, isAgentId, isNameWord, isHumanName, isSideThreadName } from "./core/trajectory-name.ts";
 import { createTasks, deliveryDetails, deliverySource } from "./tasks.ts";
 import { attachmentDeliveryContent } from "./attachment-delivery.ts";
 import { validateAttachmentSelection } from "./core/attachments.ts";
@@ -70,9 +61,10 @@ import { initializeStore, initializeModels, writeReferences } from "./host-initi
 import { verify } from "./verify.ts";
 import {
   armSelect,
+  selectParameters,
+  scriptSelect,
   clearDismissedWaits,
   resolveSelect,
-  prepareSelectArguments,
   yieldParameters,
   finishParameters,
   nextSelectDeadline,
@@ -623,10 +615,11 @@ export async function createHost({
         inFlight.delete(live.trajectory.id);
         if (ctx.signal?.aborted) return;
         reconcile(live.trajectory, "found before an inference");
+        checkScriptMail(live.trajectory.id);
         append(live, store.pendingDeliveries(live.trajectory.id));
         const { version, stack, through } = contexts.current(live.trajectory);
         const ambient = readAmbient(live.trajectory.cwd);
-        const dispatched = withCanonicalDeclarations(withAmbient(stack, ambient));
+        const dispatched = withAmbient(stack, ambient);
         const tokens = estimateStackTokens(dispatched);
         const reading = readings(live, tokens, ctx.model!);
         const messages = withReadings(dispatched, reading);
@@ -742,23 +735,19 @@ export async function createHost({
       };
       return { ...tool, execute };
     });
-    // Old calls may still appear in a restored transcript or be emitted from remembered context.
-    // Keep them executable, but hide their declarations in every model request.
-    const aliases = Object.entries(operationAliases).flatMap(([name, canonical]) => {
-      const operation = operations.find((candidate) => candidate.name === canonical);
-      return operation
-        ? [{ ...toTool({ ...operation, name }, caller), prepareLoadout: () => ({ hiddenDeclarations: [name] }) }]
-        : [];
-    });
-    return [...own, ...operations.map((operation) => toTool(operation, caller)), ...aliases];
+    return [...own, ...operations.map((operation) => toTool(operation, caller))];
   }
 
+  const localHostId = () => networkConfig?.id ?? "local";
+  function agentAddress(id: string) {
+    const host = localHostId();
+    return { host, id, address: `${host}/${id}` };
+  }
   const spawn = defineOperation({
     name: "spawn",
     description:
       "Spawn a fresh reasoning process whose first message is `message` from you, with any uploaded `attachments`. It runs concurrently. Delegate only an independently useful result.",
     parameters: parameters.spawn,
-    prepareArguments: standaloneSpawnArguments,
     run: async (caller, { name, message, attachments, model, effort, budget, deadline, task, namespace, cwd: dir }) => {
       store.accounting.assignment(task, caller.trajectory?.id ?? null);
       if (caller.trajectory) store.bases.checkedPath(caller.trajectory);
@@ -781,13 +770,14 @@ export async function createHost({
             ? `Started ${name}.`
             : `Created ${name}; it is idle until a message reaches it.`,
         name,
-        address: networkConfig ? `${networkConfig.id}/${store.requireTrajectory(name).id}` : name,
+        ...agentAddress(store.requireTrajectory(name).id),
         ref: `trajectory:${name}`,
       };
     },
   });
   const localSend = tasks.operations.find((op) => op.name === "send")!;
   const network = hostNetwork(networkConfig, {
+    extensions: () => made!,
     store,
     stateDir,
     localSend,
@@ -905,12 +895,16 @@ export async function createHost({
     defineOperation({
       name: "select",
       description:
-        "End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. command_exit supports state/exit_code/success filters. run_completion supports outcome, exact runId or after cursor (read runs before sending new work). task_result filters task outcomes by exact completionId or after cursor (read task_results). task_control waits for exact owned work to become idle/running or its admission mode to become paused/cancelled. task_budget matches a task’s own configured advisory USD/response target at threshold fraction (default 1), measured over its subtree. command_event, state (revision watches via after cursor), observation, link, human_answer, elicitation, consultation, artifact_revision (recorded file links), task_status, lock_release, lock_available and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.",
-      parameters: network.selectParameters,
-      prepareArguments: prepareSelectArguments,
-      run: async (caller, input) => {
+        "End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. delivery matches your receipt id at disposition or a specified status. command_exit supports state/exit_code/success filters. run_completion supports outcome, exact runId or after cursor (read runs before sending new work). task_result filters task outcomes by exact completionId or after cursor (read task_results). task_control waits for exact owned work to become idle/running or its admission mode to become paused/cancelled. task_budget matches a task’s own configured advisory USD/response target at threshold fraction (default 1), measured over its subtree. command_event, state (revision watches via after cursor), observation, link, human_answer, elicitation, consultation, artifact_revision (recorded file links), task_status, lock_release, lock_available and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.",
+      parameters: selectParameters,
+      run: async (caller, input, signal) => {
+        if (caller.trajectory && caller.position().callId !== null) {
+          const stop = signal ? AbortSignal.any([signal, selectShutdown.signal]) : selectShutdown.signal;
+          const params = network.watches ? await network.watches.prepare(input, stop) : input;
+          return scriptSelect(store, caller.trajectory.id, params, emitState, stop);
+        }
         const live = await terminalCaller(caller);
-        const params = network.connection ? await network.connection.watches.prepare(input) : input;
+        const params = network.watches ? await network.watches.prepare(input, signal) : input;
         if (!armSelect(store, live.trajectory.id, params)) {
           live.handoff = "yield";
           const text = "The human dismissed the question. Yielded without arming a wait.";
@@ -939,17 +933,21 @@ export async function createHost({
     defineOperation({
       name: "exit",
       description:
-        "Finish this run without another inference with outcome (default success) and optional JSON result, optionally sending a message to named recipients. Does not retire you. Sole tool call in this turn.",
+        "Finish this run without another inference with outcome (default success) and optional JSON result, optionally notifying local and remote recipients. A partial failure leaves this run open; retry only failed notifications. Does not retire you. Sole tool call in this turn.",
       parameters: finishParameters,
-      run: async (caller, input) => {
+      run: async (caller, input, signal) => {
         const { to = [], refs = [], result, status } = input;
         const live = await terminalCaller(caller);
         const { text, completion } = finishData(input);
-        if (to.length) await network.send.run(caller, { to, message: text, refs, wake: true });
+        const notifications = to.length
+          ? await network.send.run(caller, { to, message: text, refs, wake: true }, signal)
+          : undefined;
+        if (notifications && notifications.status !== "accepted" && notifications.status !== "queued")
+          throw new Error(`Run not finished. Retry only failed notifications. ${notifications.text}`);
         finishCreditors(live, text);
         live.handoff = "finish";
         live.completion = completion;
-        return { text, outcome: completion.outcome, result, status };
+        return { text, outcome: completion.outcome, result, status, ...(notifications && { notifications }) };
       },
     }),
     defineOperation({
@@ -1028,23 +1026,59 @@ export async function createHost({
   // agents made.
   async function call(by: string | null, name: string, params: unknown, signal?: AbortSignal, fullResult = false) {
     if (closed) throw new Error("The host is stopping; nothing was done.");
-    const canonical = canonicalOperationName(name);
-    const own = [...operations, ...controls].find((candidate) => candidate.name === canonical);
-    const operation = own ?? made!.operation(name);
-    if (!operation)
-      throw new Error(
-        `No operation ${name}; ${nearestOf(name, [...operations, ...controls].map((o) => o.name).concat(made!.names()))}.`,
-      );
-    const checked = () => (own ? validate(operation, params) : params);
-    if (by === null && own) return operation.run({ ...human, cwd: humanCwd(), fullResult }, checked(), signal);
+    const own = [...operations, ...controls].find((candidate) => candidate.name === name);
+    if (!own) return callCustom(by, name, params, undefined, undefined, signal, fullResult);
+    signal?.throwIfAborted();
+    const checked = () => validate(own, params);
+    if (by === null) return own.run({ ...human, cwd: humanCwd(), fullResult }, checked(), signal);
+    const trajectory = acting(by);
+    if (name === "introspect")
+      return own.run({ trajectory, cwd: trajectory.cwd, position: human.position, fullResult }, checked(), signal);
+    return recordedCall(trajectory, own, params, checked, signal, name, fullResult);
+  }
+
+  function discoverPublished(by: string | null, peer: string, word: string, signal: AbortSignal) {
+    if (closed || !network.connection) throw new Error("The peer network is unavailable.");
+    if (by !== null) acting(by);
+    return network.connection.published.discover(peer, word, signal);
+  }
+
+  function publishedOperation(peer: string, name: string, revision: string | undefined) {
+    if (!network.connection) throw new Error("Remote operations require a network peer.");
+    if (!revision) throw new Error("Supply the published operation revision from GET /api/ops?host=<host>.");
+    return network.connection.published.operation(peer, name, revision);
+  }
+
+  // Qualified paths are exclusively for custom operations. Never dispatch a host control
+  // as a side effect of resolving a peer address.
+  async function callCustom(
+    by: string | null,
+    name: string,
+    params: unknown,
+    peer: string | undefined,
+    revision: string | undefined,
+    signal?: AbortSignal,
+    fullResult = false,
+  ) {
+    if (closed) throw new Error("The host is stopping; nothing was done.");
+    signal?.throwIfAborted();
     const trajectory = by === null ? null : acting(by);
-    if (trajectory && canonical === "introspect")
-      return operation.run(
-        { trajectory, cwd: trajectory.cwd, position: human.position, fullResult },
-        checked(),
-        signal,
+    const operation = peer ? publishedOperation(peer, name, revision) : made!.operation(name, revision);
+    if (!operation)
+      throw Object.assign(
+        new Error(`No operation ${name}; ${nearestOf(name, controls.map((o) => o.name).concat(made!.names()))}.`),
+        { status: 404 },
       );
-    return recordedCall(trajectory, operation, params, checked, signal, name, fullResult);
+    const result = await recordedCall(
+      trajectory,
+      operation,
+      params,
+      () => params,
+      signal,
+      peer ? `${peer}/${name}` : name,
+      fullResult,
+    );
+    return fullResult && !peer ? { ...result, host: localHostId() } : result;
   }
 
   async function recordedCall(
@@ -1057,6 +1091,7 @@ export async function createHost({
     fullResult = false,
   ) {
     const seq = trajectory ? await scriptPosition(trajectory) : -1;
+    signal?.throwIfAborted();
     const callId = store.addScriptCall(trajectory?.id ?? null, name, params, seq);
     try {
       const result = await operation.run(
@@ -1104,7 +1139,7 @@ export async function createHost({
       `Your working stack is stored in ${context}. The host writes it at every inference and never shortens it automatically. At a natural break, use checkpoint with concise memory, commitments, unresolved requests and evidence pointers; it records a durable version and optionally resets older context, not the transcript or workspace state. Use reset false to save a checkpoint without shortening. You can also edit it to remove, shorten or reorganize anything; if the file changes, your version, followed by what happened since, is what gets sent next, and a host fact says whether the host adopted it. Periodically consider whether editing context.json would improve focus or efficiency, particularly at natural breaks in your work, even well below the context window limit. Weigh the cost of editing and invalidating the cache against the cumulative cost of carrying unnecessary context forward. To view an image, add it as {"type": "image", "data": "<base64>", "mimeType": "image/png"} to a user message in it; a model that takes images sees it at the next inference.`,
       `transcript.jsonl beside it keeps every event${trajectory.parent_seq === null ? "" : ` from seq ${trajectory.parent_seq + 1} on, and the transcript view has them all`}, whatever you edit. model.json there holds your model and effort for later inferences, checked and reported the same way; ${modelsFile} lists the models this host can use.`,
       `Humans read your replies in your transcript; another trajectory receives only what you send it. Signed-in human messages begin "From: person:<id> (name)"; legacy anonymous messages are plain text or begin "From: human"; other trajectories' begin "From: <name>"; host facts begin "Host:". Use \`elicit\` to ask the human a typed question (choices or structured fields); use \`consult\` for independent recommendations and peer review from task participants, optionally before asking the human. Preserve dissent and distinguish recommendations from the human’s decision. For ordinary prose requests use \`send\` with \`request: "human"\`. Pending questions surface in Needs you.${store.people[0]?.id === "solo" ? "" : ` People: ${store.people.map((p) => `person:${p.id} (${p.name})`).join(", ")}.`}`,
-      `Scripts you write can call your own tools except bash, monitor, terminal, checkpoint, select, yield and exit: \`curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>\`. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and ${hostFile} say how. Processes you start end when host ${identity.hostname} stops.`,
+      `Scripts you write can call your own tools except bash, monitor, terminal, checkpoint, yield and exit: \`curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' "$APPLE_PI_URL/api/tools/<tool>"\`. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and ${hostFile} say how. Processes you start end when host ${identity.hostname} stops.`,
       `When a view would help the human understand, explore or decide something, you can use native components for standard interfaces or custom HTML, CSS, JavaScript, SVG and Canvas for interactive visualizations and simulations. HTML views can also embed native components and react to live workspace data. Prefer the simplest presentation that serves the human’s goal.`,
       `Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, current UTC time, trajectory and run elapsed time, advisory deadlines when set, and the host's Bash budget. Older readings remain historical snapshots in your editable stack; use the latest for current decisions.`,
       `Use select to wait for specific events or exit to declare a structured outcome and end the run with an optional handoff. Read runs to inspect durable run outcomes and cursors. Only notify active dependents who need your result to continue; include what you produced, where it is, and any outstanding issue. Avoid duplicate final prose after an explicit handoff. A reply without a tool call also ends your run, using legacy wake behavior. Waiting consumes no inference.`,
@@ -1326,6 +1361,7 @@ export async function createHost({
       }
       const error = directoryFailure(live.trajectory);
       if (error) throw new Error(error);
+      checkScriptMail(id);
       const messages = store.pendingDeliveries(id);
       const last = messages.pop()!;
       append(live, messages);
@@ -1406,6 +1442,11 @@ export async function createHost({
     changed: emitState,
   });
 
+  // The model can consume a waking message before the next coalesced state change.
+  function checkScriptMail(id: string) {
+    for (const [wait, check] of store.scriptSelects) if (wait.trajectory_id === id) check(Date.now());
+  }
+  const selectShutdown = new AbortController();
   let waitTimer: ReturnType<typeof setTimeout> | undefined;
   // State changes are coalesced by emitState; timeouts get their own timer. No idle session or tool is needed.
   function checkSelects() {
@@ -1415,6 +1456,7 @@ export async function createHost({
     const now = Date.now();
     if (store.expireClaims(now)) emitState();
     let deadline = store.nextClaimExpiry();
+    for (const check of store.scriptSelects.values()) deadline = Math.min(deadline, check(now));
     for (const wait of store.selectWaits()) {
       const trajectory = store.trajectoryById(wait.trajectory_id);
       if (!trajectory || !eligibleRun(trajectory)) continue;
@@ -1464,6 +1506,7 @@ export async function createHost({
   function newName(name: string) {
     name = bareName(name);
     if (!isNameWord(name)) throw new Error(`A name is one word of letters, digits, -, _ or .; "${name}" is not.`);
+    if (isAgentId(name)) throw new Error("UUIDs are reserved for agent identities.");
     if (isHumanName(name)) throw new Error("The name human is reserved for the human.");
     if (isSideThreadName(name)) throw new Error("That name format is reserved for Side-Threads.");
     if (name.toLowerCase() === WORKSPACE) throw new Error(`The name ${WORKSPACE} is reserved for the workspace.`);
@@ -1597,7 +1640,7 @@ export async function createHost({
     return {
       text: sideThread ? "Opened a Side-Thread." : `Forked ${fork.name} from ${fork.from} at entry ${fork.entry}.`,
       ref: `trajectory:${sideThread ? fork.id : fork.name}`,
-      id: fork.id,
+      ...agentAddress(fork.id),
       name: fork.name,
       entry: fork.entry,
     };
@@ -1903,7 +1946,7 @@ export async function createHost({
   async function stopAgents(stopper: Trajectory | null, names: string[]) {
     const { lineage, what } = lineageOf(store, stopper, names, { verb: "stop", done: "stopped" });
     await halt(stopper, lineage, what);
-    return what;
+    return { text: `Stopped ${what}.`, agents: lineage.map(({ id, name }) => ({ name, ...agentAddress(id) })) };
   }
 
   // Why an agent is not at rest, or null when it is.
@@ -1950,7 +1993,7 @@ export async function createHost({
     notifyRetired(store, actor, lineage, ids, orphaned, what);
     for (const t of lineage) await disposeRetired(t);
     emitState();
-    return `Retired ${what}.`;
+    return { text: `Retired ${what}.`, agents: lineage.map(({ id, name }) => ({ name, ...agentAddress(id) })) };
   }
 
   async function disposeRetired(t: Trajectory) {
@@ -1979,7 +2022,7 @@ export async function createHost({
         directoryErrors.delete(t.id);
         emitState();
         await deliver(t);
-        return { text: `Verified ${t.cwd} for ${t.name}.` };
+        return { text: `Verified ${t.cwd} for ${t.name}.`, cwd: t.cwd, name: t.name, ...agentAddress(t.id) };
       },
     }),
     elicitationAnswerOperation(store, emitState),
@@ -1998,7 +2041,11 @@ export async function createHost({
         if (task !== undefined) setTaskDeadline(store, caller, task, target);
         else setAgentDeadline(store, caller, name!, target);
         emitState();
-        return { text: `Advisory deadline ${target ?? "cleared"}.` };
+        return {
+          text: `Advisory deadline ${target ?? "cleared"}.`,
+          deadline: target,
+          ...(task === undefined ? agentAddress(store.requireTrajectory(name!).id) : { task }),
+        };
       },
     }),
     defineOperation({
@@ -2017,7 +2064,7 @@ export async function createHost({
         if (task !== undefined) {
           store.accounting.setTaskBudget(task, budget);
           emitState();
-          return { text: `Set budget for task ${task}.` };
+          return { text: `Set budget for task ${task}.`, task, budget };
         }
         if (budget.max_concurrent_runs !== undefined || budget.max_active_commands !== undefined)
           throw new Error("Concurrent run and command caps are task-only limits.");
@@ -2028,7 +2075,7 @@ export async function createHost({
           `The human set your advisory subtree budget: ${JSON.stringify(budget)} (empty means unlimited). Measured usage baseline is retained.`,
         );
         emitState();
-        return { text: `Set advisory budget for ${scope.name}.` };
+        return { text: `Set advisory budget for ${scope.name}.`, budget, ...agentAddress(scope.id) };
       },
     }),
     defineOperation({
@@ -2036,7 +2083,7 @@ export async function createHost({
       description:
         "Stop the named agents and every agent they started directly or indirectly: end their runs, commands and processes, and hold them until you or the human write to them. An agent stops only agents it started directly or indirectly.",
       parameters: Type.Object({ names: Type.Array(Type.String()) }),
-      run: async (caller, { names }) => ({ text: `Stopped ${await stopAgents(caller.trajectory, names)}.` }),
+      run: (caller, { names }) => stopAgents(caller.trajectory, names),
     }),
     defineOperation({
       name: "retire",
@@ -2046,7 +2093,7 @@ export async function createHost({
         names: Type.Array(Type.String()),
         expected_ids: Type.Optional(Type.Array(Type.String())),
       }),
-      run: async (caller, { names, expected_ids }) => ({ text: await retire(caller.trajectory, names, expected_ids) }),
+      run: (caller, { names, expected_ids }) => retire(caller.trajectory, names, expected_ids),
     }),
   ];
 
@@ -2073,6 +2120,7 @@ export async function createHost({
   function stop({ startupFailed = false }: { startupFailed?: boolean } = {}) {
     stopping ??= (async () => {
       closed = true;
+      selectShutdown.abort();
       await network.connection?.close();
       consultations.close();
       if (rewinds.size) await Promise.allSettled(rewinds.values());
@@ -2120,7 +2168,7 @@ export async function createHost({
       finder: views,
       shared,
       commands,
-      hostOperations: [...operations, ...controls].map((o) => o.name).concat(Object.keys(operationAliases)),
+      hostOperations: [...operations, ...controls].map((o) => o.name).concat(shellToolNames),
       deliver,
       changed: emitState,
     });
@@ -2193,6 +2241,9 @@ export async function createHost({
     answerServices: (start: boolean) => made!.answer(start),
     // What the operations list adds about operations agents made.
     madeHelp: (word: string) => made!.help(word),
+    madeDescriptions: (word: string) => made!.describe(word),
+    discoverPublished,
+    callCustom,
     store,
     // The human's change, which the trajectory reads as a fact at its next inference.
     async setModel(name: string, choice: ModelChoice) {

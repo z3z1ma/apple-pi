@@ -25,7 +25,7 @@ test("snooze defers unread navigation without marking read, and a request overri
   const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Report");
-    await host.call(null, "start", { name: "Sol", message: "Report" });
+    await host.call(null, "spawn", { name: "Sol", message: "Report" });
     await settled(host);
     const page = await browser.newPage({ viewport });
     const url = new URL(server.launch());

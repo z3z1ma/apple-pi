@@ -30,7 +30,8 @@ async function viewer(server: Server, id: string) {
       return (await response.json()) as T;
     },
     async post(op: string, body: unknown) {
-      const response = await request(op === "dismiss" ? "needs/dismiss" : `ops/${op}`, body);
+      const tool = ["consult", "consultation_cancel", "elicitation_cancel"].includes(op);
+      const response = await request(op === "dismiss" ? "needs/dismiss" : `${tool ? "tools" : "ops"}/${op}`, body);
       await response.text();
       return response.ok;
     },

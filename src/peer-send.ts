@@ -1,8 +1,10 @@
 import { Type, type Static } from "typebox";
 import { explicitWake } from "./message-routing.ts";
-import { defineOperation, validate, type Operation, type Result } from "./operations.ts";
+import { defineOperation, validate, type Operation, type Result, type Caller } from "./operations.ts";
 import { parameters } from "./parameters.ts";
 import { retryKey, splitAddress, hostPattern, type PeerRoutes } from "./peer-address.ts";
+import { fanout, type Recipient } from "./mail-fanout.ts";
+import type { Store } from "./store.ts";
 
 const schema = Type.Object(
   {
@@ -29,83 +31,146 @@ export interface RemoteSend {
   wake: boolean;
   refs?: string[];
   attachments?: string[];
+  binding?: string;
 }
-function recipientsOf({ request, to = [], host }: Input) {
-  const recipients = request === undefined ? to : [...to, request];
-  return recipients.map((value) => splitAddress(value, host));
+interface NetworkMail {
+  send: (input: RemoteSend, signal?: AbortSignal) => Promise<Result>;
+  resolve: (peer: string, target: string, signal?: AbortSignal) => Promise<{ binding: string; target: string }>;
 }
-function answerRoute({ answers, host }: Input, count: number) {
-  if (typeof answers !== "string" || count) throw new Error("Reply with answers only, without to or request.");
-  return { peer: host ?? "", target: undefined };
+function recipientsOf({ request, to = [] }: Input, routes: PeerRoutes, self: string, host?: string) {
+  function address(value: string, request: boolean) {
+    const { host: peer = self, agent: target } = splitAddress(routes.agent(value), host);
+    if (!target.trim()) throw new Error("A recipient must name an agent or person.");
+    return { peer, target, request };
+  }
+  const recipients = to.map((value) => address(value, false));
+  if (request !== undefined) recipients.unshift(address(request, true));
+  return recipients;
 }
-function destination(input: Input, self: string) {
-  const { host, answers } = input;
-  const routes = recipientsOf(input);
-  if (host === undefined && typeof answers !== "string" && routes.every((r) => !r.host || r.host === self)) return;
-  if (input.task !== undefined || input.broadcast !== undefined)
-    throw new Error("Task and broadcast are local. Address a remote agent directly.");
-  if (host === self) throw new Error("For local mail omit host and use a name or address.");
-  if (answers !== undefined) return answerRoute(input, routes.length);
-  const [route] = routes;
-  if (routes.length !== 1 || !route!.host) throw new Error("Use one remote recipient per send.");
-  return { peer: route!.host, target: route!.agent };
-}
-
 function remoteWake(input: Input) {
   return (
     explicitWake({ quiet: input.quiet, wake: input.wake }) ??
     (input.request !== undefined || input.answers !== undefined)
   );
 }
-
-function canonical(input: Input, routes: PeerRoutes): Input {
+// Local human recipients get attention by default, even for ordinary mail.
+function localWake(input: Input, wake: boolean) {
+  return input.request !== undefined || input.wake !== undefined || input.quiet !== undefined ? { wake } : {};
+}
+function agent(caller: Caller) {
+  const t = caller.trajectory;
+  if (!t || t.id === "workspace")
+    throw new Error("Network send requires an agent. People use the shared conversation.");
+  return { id: t.id, name: t.name };
+}
+function payload({ message, refs, attachments }: Input, routes: PeerRoutes) {
   return {
-    ...input,
-    ...(input.host !== undefined && { host: routes.host(input.host) }),
-    ...(input.to && { to: input.to.map(routes.agent) }),
-    ...(input.request !== undefined && { request: routes.agent(input.request) }),
+    message,
+    ...(refs?.length && { refs: refs.map(routes.evidence) }),
+    ...(attachments?.length && { attachments: attachments.map(routes.evidence) }),
   };
+}
+function localOptions(input: Input, recipients: Recipient[], caller: Caller) {
+  const { host: _, ...options } = input;
+  // Explicit local IDs retain their legacy spelling in SQL. Scope generated
+  // invocation IDs by actor because messages.send_id is workspace-wide.
+  if (options.id === undefined && caller.toolCallId && caller.trajectory)
+    options.id = `${caller.trajectory.id}:${retryKey(caller)}`;
+  if (input.to) options.to = recipients.filter((r) => !r.request).map((r) => r.target);
+  if (input.request !== undefined) options.request = recipients[0]!.target;
+  return options;
+}
+function destinations(input: Input, routes: PeerRoutes, self: string) {
+  const host = input.host === undefined ? undefined : routes.host(input.host);
+  const recipients = recipientsOf(input, routes, self, host);
+  const remote =
+    typeof input.answers === "string" ||
+    (host !== undefined && host !== self) ||
+    recipients.some((r) => r.peer !== self);
+  const grouped = input.task !== undefined || input.broadcast !== undefined;
+  if (remote) checkRemote(input, grouped);
+  return { host, recipients, remote, grouped: grouped || typeof input.answers === "number" };
+}
+function checkRemote(input: Input, grouped: boolean) {
+  if (grouped) throw new Error("Task and broadcast are local. Address a remote agent directly.");
+  if (typeof input.answers === "number") throw new Error("Reply with answers only, without to or request.");
+}
+function offline(): never {
+  throw new Error("Remote send requires a network connection and a host. No local fallback.");
+}
+export function standaloneSend(store: Store, local: Operation, routes: PeerRoutes) {
+  return peerSend(local, { send: offline, resolve: offline }, "local", routes, store, "standalone");
 }
 export function peerSend(
   local: Operation,
-  send: (input: RemoteSend, signal?: AbortSignal) => Promise<Result>,
+  network: NetworkMail,
   self: string,
   routes: PeerRoutes,
+  store: Store,
+  scope: string,
 ) {
   return defineOperation({
     name: "send",
     parameters: schema,
     description:
-      'Send to names, "human", "person:<id>" or one host/agent address. Ordinary mail is passive; wake:true for handoffs. request names one responder; reply with answers=<message ID> alone. Both wake by default. refs cite evidence; attachments copy it. Task and broadcast are local. Retry with the same id.',
+      'Send to any mix of names, UUIDs, host/agent addresses, "human" or "person:<id>". Mail is passive; wake:true for handoffs. request names one responder; reply with answers=<message ID> alone. Both wake by default. refs cite evidence; attachments copy it. Task and broadcast are local. Check individual receipts; retry unchanged with the same id.',
     prepareArguments(input) {
       if (input && typeof input === "object" && "host" in input && typeof input.host !== "string")
         throw new Error("Use a network host ID or omit host for local mail.");
       return input;
     },
     run(caller, input, signal) {
-      input = canonical(input, routes);
-      const route = destination(input, self);
-      if (!route) return local.run(caller, validate(local, input), signal);
-      const { answers, request, message, id, refs, attachments } = input;
-      const t = caller.trajectory;
-      if (!t || t.id === "workspace")
-        throw new Error("Network send requires an agent. People use the shared conversation.");
-
-      return send(
-        {
-          peer: route.peer,
-          key: retryKey(caller, id),
-          actor: { id: t.id, name: t.name },
-          message,
-          target: route.target,
-          request: request !== undefined,
-          answers: typeof answers === "string" ? answers : undefined,
-          wake: remoteWake(input),
-          ...(refs?.length && { refs: refs.map(routes.evidence) }),
-          ...(attachments?.length && { attachments: attachments.map(routes.evidence) }),
-        },
+      const { host, recipients, remote, grouped } = destinations(input, routes, self);
+      const runLocal = (options: Input) => Promise.resolve(local.run(caller, validate(local, options), signal));
+      if (grouped || (!remote && (recipients.length < 2 || !caller.trajectory)))
+        return runLocal(localOptions(input, recipients, caller));
+      const actor = agent(caller);
+      const wake = remoteWake(input);
+      const data = payload(input, routes);
+      const id = retryKey(caller, input.id);
+      const send = (recipient: Pick<RemoteSend, "peer" | "target" | "request" | "binding">, key: string) =>
+        network.send(
+          {
+            peer: recipient.peer,
+            key,
+            actor,
+            message: data.message,
+            target: recipient.target,
+            request: recipient.request,
+            answers: typeof input.answers === "string" ? input.answers : undefined,
+            wake,
+            ...(data.refs && { refs: data.refs }),
+            ...(data.attachments && { attachments: data.attachments }),
+            ...(recipient.binding && { binding: recipient.binding }),
+          },
+          signal,
+        );
+      if (typeof input.answers === "string") {
+        if (recipients.length) throw new Error("Reply with answers only, without to or request.");
+        return send({ peer: host ?? "", target: undefined, request: false }, id);
+      }
+      if (!recipients.length) throw new Error("A message needs recipients or a task.");
+      if (recipients.length === 1) return send(recipients[0]!, id);
+      const localData = { ...data, ...localWake(input, wake) };
+      return fanout({
+        store,
+        scope,
+        self,
+        actor: actor.id,
+        id,
+        recipients,
+        payload: localData,
         signal,
-      );
+        resolve: ({ peer, target }) => network.resolve(peer, target, signal),
+        deliver: (recipient, key) =>
+          recipient.peer === self
+            ? runLocal({
+                ...localData,
+                id: key,
+                ...(recipient.request ? { request: recipient.target } : { to: [recipient.target] }),
+              })
+            : send(recipient, key),
+      });
     },
   });
 }

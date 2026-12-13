@@ -10,6 +10,7 @@ import {
   call,
   contextPath,
   opCall,
+  toolCall,
   launchBrowser,
   openTask,
   rows,
@@ -78,7 +79,7 @@ test("an executable in operations/ is an operation: an agent and the human call 
         command: write(
           join(dirname(contextPath(messages)), "operations", "request-review.sh"),
           script(
-            `read -r input; echo "caller=$APPLE_PI_CALLER input=$input"; ${opCall("link")} '{"from": "human", "relation": "asks", "to": "concept:review"}'`,
+            `read -r input; echo "caller=$APPLE_PI_CALLER input=$input"; ${toolCall("link")} '{"from": "human", "relation": "asks", "to": "concept:review"}'`,
           ),
         ),
       })),
@@ -90,7 +91,7 @@ test("an executable in operations/ is an operation: an agent and the human call 
   const server = await serve(host, 0, () => {});
   try {
     await host.call(null, "send", { to: ["Mira"], message: "Make it." });
-    await host.call(null, "start", { name: "Ada", message: "" });
+    await host.call(null, "spawn", { name: "Ada", message: "" });
     await settled(host);
     await settled(host);
     const mira = host.state().trajectories.find((t) => t.name === "Mira")!;
@@ -173,8 +174,8 @@ test("an executable in operations/ is an operation: an agent and the human call 
 
     // The workspace owns an operation of a task the human created.
     const task = join(work, "task");
-    await host.call(null, "create_task", { title: "Unowned", path: task });
-    await host.call("Ada", "work_on", { task: 1 });
+    await host.call(null, "task_create", { title: "Unowned", path: task });
+    await host.call("Ada", "task_join", { task: 1 });
     mkdirSync(join(task, "operations"));
     writeFileSync(join(task, "operations", "tidy"), script("echo tidy"));
     chmodSync(join(task, "operations", "tidy"), 0o755);
@@ -223,7 +224,7 @@ test("an executable in services/ runs as its owner while the host runs: its line
     chmodSync(join(dir, "operations", "approve"), 0o755);
     const count = JSON.stringify({ query: "SELECT count(*) FROM links WHERE relation = ?", params: ["approves"] });
     const watcher = script(
-      `while :; do n=$(${opCall("introspect")} '${count}' | grep '^\\['); if [ -z "$last" ]; then echo >> ${watching}; elif [ "$n" != "$last" ]; then echo "changed $n"; fi; last=$n; sleep 0.05; done`,
+      `while :; do n=$(${toolCall("introspect")} '${count}' | grep '^\\['); if [ -z "$last" ]; then echo >> ${watching}; elif [ "$n" != "$last" ]; then echo "changed $n"; fi; last=$n; sleep 0.05; done`,
     );
     writeFileSync(path, watcher);
     chmodSync(path, 0o755);
@@ -340,8 +341,8 @@ test("a small composition made only of files: an operation records a request, a 
   const browser = await launchBrowser();
   try {
     const owner = host.state().trajectories[0]!.name;
-    await host.call(owner, "create_task", { title: "Factory", path: dir });
-    await host.call(owner, "work_on", { task: 1 });
+    await host.call(owner, "task_create", { title: "Factory", path: dir });
+    await host.call(owner, "task_join", { task: 1 });
     cpSync(join(import.meta.dirname, "fixtures", "factory"), dir, { recursive: true });
     assert.equal(validateInstrument(readFileSync(join(dir, "instruments", "requests.json"), "utf8")).ok, true);
     await until(
@@ -400,11 +401,11 @@ test("the shared home outlives its author: an agent moves an operation, a servic
   try {
     const mira = host.state().trajectories[0]!;
     dir = join(stateDir, "trajectories", mira.id);
-    await host.call(null, "start", { name: "Ada", message: "" });
+    await host.call(null, "spawn", { name: "Ada", message: "" });
     for (const folder of ["operations", "services", "instruments"]) mkdirSync(join(dir, folder));
     writeFileSync(
       join(dir, "operations", "notify"),
-      script(`${opCall("send")} '{"to": ["Ada"], "wake": true, "message": "hello"}'`),
+      script(`${toolCall("send")} '{"to": ["Ada"], "wake": true, "message": "hello"}'`),
     );
     writeFileSync(join(dir, "operations", "cull"), script(`${opCall("retire")} '{"names": ["Ada"]}' >&2`));
     writeFileSync(join(dir, "services", "ticker"), script("echo tick; exec sleep 1000"));
@@ -458,7 +459,7 @@ test("the shared home outlives its author: an agent moves an operation, a servic
 
     // A view of a task the human created runs its command as the workspace.
     const task = join(work, "task");
-    await host.call(null, "create_task", { title: "Human's", path: task });
+    await host.call(null, "task_create", { title: "Human's", path: task });
     mkdirSync(join(task, "instruments"));
     writeFileSync(
       join(task, "instruments", "v.json"),
@@ -487,7 +488,7 @@ test("the shared home outlives its author: an agent moves an operation, a servic
       /No trajectory named workspace/,
     );
     await assert.rejects(host.call(null, "retire", { names: ["workspace"] }), /No trajectory named workspace/);
-    await assert.rejects(host.call(null, "start", { name: "Workspace", message: "" }), /reserved for the workspace/);
+    await assert.rejects(host.call(null, "spawn", { name: "Workspace", message: "" }), /reserved for the workspace/);
 
     // The ignore file keeps only the shared home and is written once.
     assert.equal(readFileSync(join(stateDir, ".gitignore"), "utf8"), "/*\n!/.gitignore\n!/shared/\n");

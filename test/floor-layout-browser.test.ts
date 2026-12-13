@@ -10,7 +10,7 @@ test("floor rows keep agent state and latest work in a narrow touch viewport", a
     tempDir("floor-work-"),
     scriptedProvider({ [agent]: [say(latest)] }).faux,
   );
-  await host.call(null, "start", { name: agent, message: "Check the report." });
+  await host.call(null, "spawn", { name: agent, message: "Check the report." });
   await settled(host);
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();

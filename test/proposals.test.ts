@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { Type } from "typebox";
 import { type Page } from "playwright-core";
 import { proposable } from "../src/instruments/catalog.ts";
 import { proposal, validateInstrument } from "../src/instruments/validate.ts";
@@ -37,7 +38,7 @@ const readyButtons = {
       on: {
         press: {
           action: "propose",
-          params: { operation: "set_task_status", params: { task: { $template: "${id}" }, status: "ready" } },
+          params: { operation: "task_status", params: { task: { $template: "${id}" }, status: "ready" } },
         },
       },
     },
@@ -79,7 +80,7 @@ const edits = {
         edit: {
           action: "propose",
           params: {
-            operation: "set_task_status",
+            operation: "task_status",
             params: { task: { $state: "/event/row/id" }, status: { $state: "/event/to" } },
           },
         },
@@ -90,7 +91,7 @@ const edits = {
       props: { title: "New task", submit: "Propose it" },
       children: ["title"],
       on: {
-        submit: { action: "propose", params: { operation: "create_task", params: { title: { $state: "/title" } } } },
+        submit: { action: "propose", params: { operation: "task_create", params: { title: { $state: "/title" } } } },
       },
     },
     title: { type: "TextInput", props: { label: "Title", value: { $bindState: "/title" }, required: true } },
@@ -112,8 +113,8 @@ async function workspace(
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: GOALS[0], path: dir });
-  for (const goal of [...GOALS.slice(1), ...extra(GOALS.length)]) await host.call(null, "create_task", { title: goal });
+  await host.call(null, "task_create", { title: GOALS[0], path: dir });
+  for (const goal of [...GOALS.slice(1), ...extra(GOALS.length)]) await host.call(null, "task_create", { title: goal });
   mkdirSync(join(dir, "instruments"));
   const views = {
     kanban: join(dir, "instruments", "kanban.json"),
@@ -131,7 +132,7 @@ async function workspace(
 const said = (what) => out.insertAdjacentHTML("beforeend", "<li>" + what + "</li>");
 const ask = (op, params) => applePi.propose(op, params).then((record) => said("recorded " + record), (error) => said("refused " + error.message));
 ok.onclick = () => ask("link", { from: "human", relation: "approves", to: "task:2" });
-no.onclick = () => ask("set_task_status", { task: 3, status: "closed" });
+no.onclick = () => ask("task_status", { task: 3, status: "closed" });
 ok.disabled = no.disabled = false;
 </script>`,
   );
@@ -180,7 +181,7 @@ test("a card moved on a board bound to propose waits in the composer only, drawn
     assert.match(await moved.innerText(), /from draft/);
     assert.equal(
       (await acts(page).locator(".act-line").innerText()).replace(/\s+/g, " "),
-      "set_task_status task 2 → ready",
+      "task_status task 2 → ready",
       "printed from the operation and its parameters",
     );
     assert.equal(await commit(page).innerText(), "Do 1");
@@ -190,7 +191,7 @@ test("a card moved on a board bound to propose waits in the composer only, drawn
       "with only acts pending there is no recipient line",
     );
 
-    await acts(page).getByRole("button", { name: "Remove set_task_status" }).click();
+    await acts(page).getByRole("button", { name: "Remove task_status" }).click();
     await page
       .locator('.board-column[aria-label="draft"] .card:not([data-pending])', { hasText: "Write the parser" })
       .waitFor();
@@ -203,7 +204,7 @@ test("a card moved on a board bound to propose waits in the composer only, drawn
     await until(
       async () =>
         (await acts(page).locator(".act-line").allInnerTexts()).join().replace(/\s+/g, " ") ===
-        "set_task_status task 2 → closed",
+        "task_status task 2 → closed",
       "a second move replaces the first",
     );
     await page.locator('.board-column[aria-label="closed"] .card[data-pending]').focus();
@@ -211,7 +212,7 @@ test("a card moved on a board bound to propose waits in the composer only, drawn
     await until(
       async () =>
         (await acts(page).locator(".act-line").allInnerTexts()).join().replace(/\s+/g, " ") ===
-        "set_task_status task 2 → ready",
+        "task_status task 2 → ready",
       "and again",
     );
     await page.waitForTimeout(300);
@@ -229,7 +230,7 @@ test("a card moved on a board bound to propose waits in the composer only, drawn
     ]);
     assert.match(
       (await page.locator(".acts-done .recorded").innerText()).replace(/\s+/g, " "),
-      /^recorded set_task_status task 2 → ready /i,
+      /^recorded task_status task 2 → ready /i,
       "the line is now a recorded mark",
     );
     await page
@@ -254,20 +255,20 @@ test("a Table edit and a Form submit bound to propose wait in the composer and d
     await page.getByRole("button", { name: "Propose it" }).click();
     await until(async () => (await acts(page).count()) === 2, "the form's act");
     await page.locator("form.view-form[data-pending]").waitFor();
-    await page.locator(".canvas", { hasText: "set_task_status pending" }).waitFor();
-    await page.locator(".canvas", { hasText: "create_task pending" }).waitFor();
+    await page.locator(".canvas", { hasText: "task_status pending" }).waitFor();
+    await page.locator(".canvas", { hasText: "task_create pending" }).waitFor();
 
     await commit(page).click();
-    await page.locator(".canvas", { hasText: /create_task recorded task:5/ }).waitFor();
+    await page.locator(".canvas", { hasText: /task_create recorded task:5/ }).waitFor();
     await page
-      .locator(".canvas", { hasText: "set_task_status refused Closing a task needs an outcome or reference." })
+      .locator(".canvas", { hasText: "task_status refused Closing a task needs an outcome or reference." })
       .waitFor();
     assert.equal(db("SELECT title FROM tasks WHERE id = 5")[0]![0], "Benchmark the parser");
     assert.equal(await page.locator("form.view-form[data-pending]").count(), 0);
     assert.equal(await row.locator("td[data-pending]").count(), 0, "a refused edit is not drawn as waiting");
-    await acts(page).getByRole("button", { name: "Remove set_task_status" }).click();
+    await acts(page).getByRole("button", { name: "Remove task_status" }).click();
     await until(
-      async () => !(await page.locator(".canvas").innerText()).includes("set_task_status"),
+      async () => !(await page.locator(".canvas").innerText()).includes("task_status"),
       "a removed act leaves /acts",
     );
   }));
@@ -377,7 +378,7 @@ test("a proposal for bash or an unknown operation is refused at commit; proposal
           body: JSON.stringify({ command: "true" }),
         },
       );
-      assert.equal(response.status, 400);
+      assert.equal(response.status, 404);
       assert.match((await response.json()).error, new RegExp(`^No operation ${operation}`));
     }
     assert.deepEqual(db("SELECT count(*) FROM links"), [[0]]);
@@ -418,28 +419,25 @@ test("the checker reads a proposal's parameters against the host's own operation
       }),
     );
   const errors = (params: unknown) => ((r) => (r.ok ? [] : r.errors))(button(params));
-  for (const operation of ["task_status", "set_task_status"])
-    assert.deepEqual(errors({ operation, params: { task: 2, status: "ready" } }), []);
-  for (const operation of ["task_create", "create_task"])
-    assert.deepEqual(proposal(operation, { title: "A task" }), { params: { title: "A task" } });
+  assert.deepEqual(errors({ operation: "task_status", params: { task: 2, status: "ready" } }), []);
+  assert.deepEqual(proposal("task_create", { title: "A task" }), { params: { title: "A task" } });
   assert.deepEqual(
     errors({ operation: "task_status", params: { task: 2, status: "blocked", reason: "Waiting", refs: ["task:3"] } }),
     [],
   );
   assert.ok(proposable.includes("task_status"));
-  assert.ok(!(proposable as readonly string[]).includes("set_task_status"));
   assert.deepEqual(
-    errors({ operation: "set_task_status", params: { task: { $template: "${id}" }, status: "ready" } }),
+    errors({ operation: "task_status", params: { task: { $template: "${id}" }, status: "ready" } }),
     [],
     "a $template that reads as one value",
   );
   assert.deepEqual(
-    errors({ operation: "set_task_status", params: { task: { $template: "task ${id}" }, status: "ready" } }),
+    errors({ operation: "task_status", params: { task: { $template: "task ${id}" }, status: "ready" } }),
     ["b/on/press/params/params/task: a number; a $template here is one ${…}"],
   );
-  assert.deepEqual(errors({ operation: "set_task_status", params: { taks: 2, status: "redy" } }), [
-    "b/on/press/params/params/taks: set_task_status takes task, status, reason, refs, outcome, completion, result",
-    "b/on/press/params/params: set_task_status needs task",
+  assert.deepEqual(errors({ operation: "task_status", params: { taks: 2, status: "redy" } }), [
+    "b/on/press/params/params/taks: task_status takes task, status, reason, refs, outcome, completion, result",
+    "b/on/press/params/params: task_status needs task",
     "b/on/press/params/params/status: must be equal to one of the allowed values",
   ]);
   assert.deepEqual(
@@ -448,28 +446,23 @@ test("the checker reads a proposal's parameters against the host's own operation
   );
   for (const operation of [
     "introspect",
-    "workspace_sql",
     "retry_directory",
+    "network",
     "peers",
     "transcript",
-    "work_on",
+    "task_join",
     "budget",
-    "set_budget",
     "deadline",
-    "set_deadline",
     "select",
     "exit",
-    "finish",
     "yield",
-    "diagnostics",
-    "completions",
-    "task_completions",
+    "stats",
+    "runs",
+    "task_results",
     "task_control",
     "attentiveness",
-    "task_execution",
     "task_usage",
     "lock",
-    "claim",
     "Deploy",
   ])
     assert.match(
@@ -479,29 +472,24 @@ test("the checker reads a proposal's parameters against the host's own operation
     );
   for (const operation of [
     "introspect",
-    "workspace_sql",
     "retry_directory",
+    "network",
     "peers",
     "transcript",
     "budget",
-    "set_budget",
     "deadline",
-    "set_deadline",
     "select",
     "yield",
     "exit",
-    "finish",
-    "context_checkpoint",
-    "diagnostics",
-    "completions",
-    "task_completions",
+    "checkpoint",
+    "stats",
+    "runs",
+    "task_results",
     "task_control",
     "attentiveness",
-    "task_execution",
     "task_usage",
-    "task_state",
+    "state",
     "lock",
-    "claim",
   ])
     assert.deepEqual(proposal(operation, { query: "SELECT 1" }), { error: `A view does not propose ${operation}.` });
   assert.deepEqual(
@@ -513,6 +501,9 @@ test("the checker reads a proposal's parameters against the host's own operation
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   try {
     const outside = [
+      "network",
+      "peers",
+      "transcript",
       "introspect",
       "consult",
       "consultation_cancel",
@@ -553,55 +544,49 @@ test("the checker reads a proposal's parameters against the host's own operation
       [...proposable].sort(),
       "a new host operation is proposable or named here",
     );
-    for (const name of proposable)
-      assert.equal(
-        all.find((o) => o.name === name)!.parameters,
-        parameters[name],
-        `${name} checks against the operation's own schema`,
-      );
+    for (const name of proposable) {
+      const schema = all.find((o) => o.name === name)!.parameters;
+      if (name !== "send" && name !== "spawn") {
+        assert.equal(schema, parameters[name], `${name} checks against the operation's own schema`);
+        continue;
+      }
+      // Routed tools add host and also accept network receipt IDs. Views propose local calls only.
+      const { host: route, ...local } = schema.properties;
+      assert.ok(route);
+      if (name === "send") {
+        assert.ok(Type.IsUnion(local.answers));
+        local.answers = local.answers.anyOf[0]!;
+      }
+      assert.deepEqual(local, parameters[name].properties);
+      assert.deepEqual(schema.required, parameters[name].required);
+    }
   } finally {
     await host.stop();
   }
 });
 
-test("HTTP proposals accept legacy and canonical acts but never permit a restricted operation by alias", async () => {
+test("HTTP proposals accept task creation but refuse restricted tools and controls", async () => {
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   const server = await serve(host, 0, () => {});
   const token = await humanToken(server);
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json" };
-  const propose = (operation: string, body: Record<string, unknown>) =>
-    fetch(
-      `${server.url}api/ops/${operation}?proposed_by=${encodeURIComponent("file:/test@sha256:" + "0".repeat(64))}`,
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-      },
-    );
-  for (const name of ["create_task", "task_create"]) {
-    const response = await propose(name, { title: name });
-    assert.equal(response.status, 200, name);
-    assert.match((await response.json()).ref, /^task:/);
-  }
-  for (const name of [
-    "budget",
-    "set_budget",
-    "exit",
-    "finish",
-    "workspace_sql",
-    "introspect",
-    "task_control",
-    "attentiveness",
-    "task_execution",
-  ]) {
-    const response = await propose(name, {});
-    assert.equal(response.status, 400, name);
+  const propose = (path: string, body: Record<string, unknown>) =>
+    fetch(`${server.url}api/${path}?proposed_by=${encodeURIComponent("file:/test@sha256:" + "0".repeat(64))}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+  const created = await propose("tools/task_create", { title: "A task" });
+  assert.equal(created.status, 200);
+  assert.match((await created.json()).ref, /^task:/);
+  for (const path of ["ops/budget", "tools/introspect", "tools/task_control", "tools/attentiveness"]) {
+    const response = await propose(path, {});
+    assert.equal(response.status, 400, path);
     assert.match((await response.json()).error, /A view does not propose/);
   }
-  const response = await fetch(`${server.url}api/ops`, { headers });
+  const response = await fetch(`${server.url}api/tools`, { headers });
   const { text } = await response.json();
   assert.match(text, /^task_create /m);
-  assert.doesNotMatch(text, /^(create_task|start|set_budget|finish|workspace_sql) /m);
 });
 
 test("an HTML page's proposal is a promise: it resolves with the record when the human commits, and rejects with the host's refusal or when the human removes the act", () =>
@@ -620,7 +605,7 @@ test("an HTML page's proposal is a promise: it resolves with the record when the
       `recorded link:${link}`,
       "refused Closing a task needs an outcome or reference.",
     ]);
-    await acts(page).getByRole("button", { name: "Remove set_task_status" }).click();
+    await acts(page).getByRole("button", { name: "Remove task_status" }).click();
     await frame.locator("#ok").click();
     await acts(page).first().waitFor();
     await acts(page).getByRole("button", { name: "Remove link" }).click();
@@ -692,7 +677,7 @@ test("the human lets one view revision act directly from the host line: a link b
     await move("Ship the parser", "Shift+ArrowLeft");
     await acts(page).first().waitFor();
     assert.equal(status(db, 4), "ready", "changed content does not inherit approval");
-    await acts(page).getByRole("button", { name: "Remove set_task_status" }).click();
+    await acts(page).getByRole("button", { name: "Remove task_status" }).click();
 
     writeFileSync(views.kanban, readFileSync(views.kanban, "utf8").replace(', "dropped"', ""));
     await page.locator('.view-line .view-direct[aria-pressed="true"]').waitFor();

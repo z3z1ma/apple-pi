@@ -13,8 +13,7 @@ import { readPublicOrigin } from "./startup-config.ts";
 import type { Host } from "./host.ts";
 import type { DecisionHistoryFilter, HostEvent, HostState, HostStreamEvent } from "./browser-contract.ts";
 import { usageGroups, usagePeriods, type UsageGroup, type UsagePeriod } from "./core/usage-history.ts";
-import { canonicalOperationName } from "./core/operation-names.ts";
-import { describe } from "./operations.ts";
+import { discoverOperations, invokeOperation } from "./server-operations.ts";
 import {
   choose,
   dismissChoice,
@@ -31,14 +30,13 @@ import {
   watchPaths,
 } from "./instruments/files.ts";
 import { showViews } from "./instruments/sources.ts";
-import { nonProposable, proposable } from "./instruments/catalog.ts";
 
 import { runtimeCommand } from "./layout.ts";
 import { quoteShellArgument } from "./core/shell-quote.ts";
 import { serveStatic } from "./server-assets.ts";
 import { attachmentDisposition } from "./attachments.ts";
 import { isImageMimeType, MAX_ATTACHMENT_BYTES } from "./core/attachments.ts";
-import { readJson, send, refuse } from "./server-http.ts";
+import { acceptsJson, readJson, send, refuse } from "./server-http.ts";
 import { mentionEntries } from "./mention-entries.ts";
 import { getPrompt, listPrompts } from "./prompt-library.ts";
 import { captureWorkspacePatch, changeSource, listWorkspaceChanges, workspaceHistory } from "./workspace-changes.ts";
@@ -53,8 +51,6 @@ import {
 } from "./codebase-files.ts";
 import { maxPreferenceBytes, readDesktopPreferences, saveDesktopPreferences } from "./desktop-preferences.ts";
 import { codebaseGrep } from "./codebase-grep.ts";
-
-const requestAcceptsJson = (request: IncomingMessage) => request.headers.accept?.includes("application/json") ?? false;
 
 const sendJson = (response: ServerResponse, status: number, value: unknown) =>
   send(response, status, "application/json", JSON.stringify(value));
@@ -554,49 +550,11 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         openEvents(response);
       },
     ],
-    [
-      "GET",
-      /^\/api\/ops$/,
-      ({ url }) => {
-        const word = url.searchParams.get("q")?.trim() ?? "";
-        const own = [...host.operations, ...host.controls];
-        if (!word)
-          return {
-            text: `POST /api/ops/<operation> with the JSON parameters and the header "Authorization: Bearer $APPLE_PI_TOKEN" returns the result, or the refusal with an error status.\n${describe(own)}${host.madeHelp("")}`,
-          };
-        const matched = own.filter((o) => `${o.name}\n${o.description}`.toLowerCase().includes(word.toLowerCase()));
-        return { text: [matched.length ? describe(matched) : "", host.madeHelp(word)].filter(Boolean).join("\n") };
-      },
-    ],
-    [
-      "POST",
-      /^\/api\/ops\/([^/]+)$/,
-      async ({ params: [requestedName], body, caller, request, response, url }) => {
-        // Aliases use the same proposal restrictions as their canonical operation.
-        const name = canonicalOperationName(requestedName!);
-        // A client that goes away ends its call's work, such as a query still running.
-        const gone = new AbortController();
-        response.on("close", () => gone.abort());
-        // An act a view proposed and the human committed: the record it made is linked, by the human, to the view's revision.
-        const view = url.searchParams.get("proposed_by");
-        if (view !== null && (caller !== null || !/^(file:\/\S+@sha256:[0-9a-f]{64}|(entry|message):\S+)$/.test(view)))
-          refuse(
-            400,
-            "proposed_by names a view revision as file:<path>@sha256:<hex>, or the entry or message a view is written in, and only the human commits a proposal; nothing was done.",
-          );
-        if (
-          view !== null &&
-          (nonProposable.has(name) ||
-            ([...host.operations, ...host.controls].some((o) => o.name === name) &&
-              !(proposable as string[]).includes(name)))
-        )
-          refuse(400, `A view does not propose ${name}; nothing was done.`);
-        const result = await host.call(caller, requestedName!, body, gone.signal, requestAcceptsJson(request));
-        if (!view || !result.ref) return result;
-        const link = await host.call(null, "link", { from: result.ref, relation: "proposed-by", to: view });
-        return { ...result, provenance: link.ref };
-      },
-    ],
+    ["GET", /^\/api\/tools$/, (call) => discoverOperations(host, call, "tools")],
+    ["POST", /^\/api\/tools\/([^/]+)$/, (call) => invokeOperation(host, call, "tools")],
+    ["GET", /^\/api\/ops$/, (call) => discoverOperations(host, call)],
+    ["POST", /^\/api\/ops\/([^/]+)$/, (call) => invokeOperation(host, call)],
+    ["POST", /^\/api\/ops\/([^/]+)\/([^/]+)$/, (call) => invokeOperation(host, call)],
     ["POST", /^\/api\/stop$/, async () => (await host.stopAll(), {})],
     [
       "POST",
@@ -762,7 +720,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     }
     const path = url.pathname;
     if (["/api/session", "/api/presence"].includes(path)) refuse(403, "A browser session is required.");
-    if (method !== "GET" && !path.startsWith("/api/ops/")) refuse(403, "Only the human can do this.");
+    if (method !== "GET" && !/^\/api\/(?:tools|ops)\//.test(path)) refuse(403, "Only the human can do this.");
     if (path.startsWith("/api/codebase/")) refuse(403, "Only the human can use Codebase.");
   }
 
@@ -811,8 +769,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     const url = URL.parse(request.url ?? "/", origin);
     if (!url) return sendJson(response, 400, { error: "Invalid request URL." });
     const path = url.pathname;
-    // Programs read operation results as plain text; the page asks for JSON.
-    const plain = /^\/api\/ops(\/|$)/.test(path) && !requestAcceptsJson(request);
+    // Both discovery and invocation default to plain text for shell callers.
+    const plain = /^\/api\/(?:tools|ops)(\/|$)/.test(path) && !acceptsJson(request);
     try {
       checkOrigin(request);
       if (await serveStatic(request, response, path)) return;

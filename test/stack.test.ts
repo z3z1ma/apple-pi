@@ -116,7 +116,7 @@ test("the working stack is edited through context.json, history stays, forks cut
   // An edit lands while a peer message arrives.
   await send(host, "Mira", "Begin.");
   await until(() => existsSync(join(work, "editing")), "Mira's edit to start");
-  await host.call(null, "start", { name: "Sol", message: "Tell Mira the peer news." });
+  await host.call(null, "spawn", { name: "Sol", message: "Tell Mira the peer news." });
   await until(
     () => host.state().trajectories.find((t) => t.name === "Mira")?.pending === 1,
     "the peer message to wait for Mira",
@@ -451,7 +451,7 @@ test("a final provider error wakes the agent that started the failed one with th
     fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_request_error: unsupported block" });
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("start", { name: "Kit", message: "Work." }),
+      call("spawn", { name: "Kit", message: "Work." }),
       say("Started."),
       say("Seen."),
       say("Seen again."),
@@ -494,7 +494,7 @@ test("a final provider error wakes the agent that started the failed one with th
       `Host: Kit's inference ${inferences("Kit")[2]![0]} failed with this provider error: invalid_request_error: unsupported block`,
     );
 
-    await host.call(null, "start", { name: "Rex", message: "Work." });
+    await host.call(null, "spawn", { name: "Rex", message: "Work." });
     await settled(host);
     assert.deepEqual(
       rows(stateDir, "SELECT count(*) FROM messages WHERE body LIKE 'Rex''s inference%'"),

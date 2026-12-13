@@ -4,13 +4,22 @@
 import { once } from "node:events";
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { z } from "zod";
+import { visibilityModes } from "./core/network.ts";
+import { peerIdentity } from "./network-link.ts";
+import { offlineHint } from "./network-health.ts";
 import type { HostNetwork } from "./host-network.ts";
 import { hostPattern } from "./peer-address.ts";
 import { streamOwners } from "./network-owner-stream.ts";
-import { readBody, readJson, refuse, send } from "./server-http.ts";
+import { acceptsJson, readBody, readJson, refuse, send } from "./server-http.ts";
 
 const target = z.string().regex(new RegExp(hostPattern));
-const visibility = z.strictObject({ id: z.uuid(), visibility: z.enum(["private", "read", "write"]) });
+const visibility = z.strictObject({
+  id: z.uuid(),
+  visibility: z.enum([...visibilityModes, "default"]),
+  audience: z
+    .union([z.strictObject({ owner: peerIdentity.owner }), z.strictObject({ peer: z.strictObject(peerIdentity) })])
+    .optional(),
+});
 const message = z.strictObject({
   peer: target,
   id: z.uuid(),
@@ -107,7 +116,7 @@ async function tunnel(
   if (remote.owner !== network.self.owner) return refuse(403, "Only the owner can open this workspace.");
   const call = {
     kind: "owner",
-    body: { method, path, json: request.headers.accept?.includes("application/json") ?? false, body },
+    body: { method, path, json: acceptsJson(request), body },
   };
   return pipeWorkspace(network.request(peer, call, controller.signal), response, controller.signal);
 }
@@ -136,11 +145,18 @@ function cursor(url: URL, key: string) {
 }
 async function resource(connection: HostNetwork | undefined, url: URL, request: IncomingMessage) {
   const route = `${request.method} ${url.pathname}`;
-  if (route === "GET /api/network") return connection ? connection.mail.directory(url.searchParams.has("local")) : null;
+  if (route === "GET /api/network")
+    return connection
+      ? {
+          ...(await connection.mail.directory(url.searchParams.has("local"))),
+          sharing: connection.mail.sharing(),
+          relayIssue: offlineHint(connection.network()),
+        }
+      : null;
   if (!connection) return refuse(404, "Standalone Apple Pi.");
   if (route === "POST /api/network/share") {
-    const { id, visibility: access } = visibility.parse(await readJson(request, 4096));
-    connection.mail.share(id, access);
+    const { id, visibility: access, audience } = visibility.parse(await readJson(request, 8192));
+    connection.mail.share(id, access, audience);
     return {};
   }
   if (route === "POST /api/network/send") {

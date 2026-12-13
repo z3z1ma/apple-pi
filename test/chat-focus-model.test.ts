@@ -373,12 +373,10 @@ test("monitor-driven human sends, failures and stops stay visible", () => {
   ]);
 });
 
-test("terminal exit (including historical finish) is a visible result in a peer-woken turn", () => {
-  for (const name of ["exit", "finish"]) {
-    const items = [inbound(0, "peer"), call(1, name, { message: "Artifact ready." }, "Artifact ready.")];
-    assert.equal(humanFacing(items[1]!), true);
-    assert.equal(conversationTurns(turnsOf(items))[0]?.kind, "turn");
-  }
+test("terminal exit is a visible result in a peer-woken turn", () => {
+  const items = [inbound(0, "peer"), call(1, "exit", { message: "Artifact ready." }, "Artifact ready.")];
+  assert.equal(humanFacing(items[1]!), true);
+  assert.equal(conversationTurns(turnsOf(items))[0]?.kind, "turn");
 });
 
 test("network humans and replies stay visible without upgrading collaborator authority", () => {

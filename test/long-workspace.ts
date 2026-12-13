@@ -995,7 +995,7 @@ export async function longWorkspace(stateDir: string) {
         ? `${a.name.toLowerCase()}-${pick(["b", "c", "2", "3", "review", "probe", "retry"])}${int(1, 99)}`
         : undefined;
       const body = pick(HELPER_JOBS)(a.area);
-      const c = toolCall("start", { message: body, ...(named ? { name: named } : {}) });
+      const c = toolCall("spawn", { message: body, ...(named ? { name: named } : {}) });
       yield* act(a, i === 0 ? "Splitting the work." : null, c, function* () {
         const started = start(a, body, "helper", named ? distinct(named) : undefined);
         if (chance(0.01)) started.fate = "fail";
@@ -1007,7 +1007,7 @@ export async function longWorkspace(stateDir: string) {
 
   // A script the agent runs that starts a wide fan-out through the HTTP API, recorded as script calls.
   function* fanOut(a: Agent, prefix: string, count: number) {
-    const command = `for i in $(seq 1 ${count}); do curl -sS -H "Authorization: Bearer $APPLE_PI_TOKEN" $APPLE_PI_URL/api/ops/start -d "{\\"name\\":\\"${prefix}-$i\\",\\"message\\":\\"Run shard $i of ${count} against the patch; report failures only.\\"}"; done`;
+    const command = `for i in $(seq 1 ${count}); do curl -sS -H "Authorization: Bearer $APPLE_PI_TOKEN" $APPLE_PI_URL/api/tools/spawn -d "{\\"name\\":\\"${prefix}-$i\\",\\"message\\":\\"Run shard $i of ${count} against the patch; report failures only.\\"}"; done`;
     const c = toolCall("bash", { command });
     return yield* act(a, `Fanning out ${count} shards.`, c, function* () {
       const { id, stdout, stderr } = store.addCommand({
@@ -1026,7 +1026,7 @@ export async function longWorkspace(stateDir: string) {
       for (let i = 1; i <= count; i++) {
         const name = distinct(`${prefix}-${i}`);
         const body = `Run shard ${i} of ${count} against the patch; report failures only.`;
-        const call = store.addScriptCall(a.id, "start", { name, message: body }, a.synced - 1);
+        const call = store.addScriptCall(a.id, "spawn", { name, message: body }, a.synced - 1);
         const helper = start(a, body, "helper", name);
         store.endScriptCall(call, `Started ${helper.name}.`, false);
         lines.push(`Started ${helper.name}.`);
@@ -1111,7 +1111,7 @@ export async function longWorkspace(stateDir: string) {
       ? pick(PURPOSES)(a.area)
       : `${pick(["Fix", "Measure", "Review", "Migrate", "Document", "Decide on"])} ${a.area.noun}${chance(0.4) ? ` for ${pick(["the release", "EU", "staging", "Friday", "the 4.13 branch"])}` : ""}`;
     const body = chance(0.15) ? pick(SAID) : undefined;
-    const c = toolCall("create_task", { title, ...(body ? { body } : {}), ...(parent ? { parent } : {}) });
+    const c = toolCall("task_create", { title, ...(body ? { body } : {}), ...(parent ? { parent } : {}) });
     const created = { id: 0 };
     yield* act(a, null, c, function* () {
       const task = store.addTask({ title, dir: null, parent_id: parent, created_by: a.id }, tasksRoot);
@@ -1129,7 +1129,7 @@ export async function longWorkspace(stateDir: string) {
     });
     if (!created.id) return;
     const task = created.id;
-    yield* act(a, null, toolCall("work_on", { task }), function* () {
+    yield* act(a, null, toolCall("task_join", { task }), function* () {
       const joined = store.joinTask(task, a.id, a.synced - 1, false);
       if (joined?.joined) notice(task, a, `${a.name} joined.`);
       a.task = task;
@@ -1146,7 +1146,7 @@ export async function longWorkspace(stateDir: string) {
     if (store.task(task).status === status) return;
     if (status === "closed") a.task = null;
     const outcome = status === "closed" ? pick(OUTCOMES) : undefined;
-    yield* act(a, null, toolCall("set_task_status", { task, status, ...(outcome ? { outcome } : {}) }), function* () {
+    yield* act(a, null, toolCall("task_status", { task, status, ...(outcome ? { outcome } : {}) }), function* () {
       const transition = store.setTaskStatus(task, status, outcome ?? null, a.id);
       if (transition.notice === undefined) notice(task, a, `Status ${status}.`);
       yield 0;
@@ -1737,7 +1737,7 @@ export async function longWorkspace(stateDir: string) {
         }
       })();
       scripts[name] = [say(pick(SAID))];
-      void host.call(from, "start", { message: pick(HELPER_JOBS)(pick(AREAS)) }).catch(() => {});
+      void host.call(from, "spawn", { message: pick(HELPER_JOBS)(pick(AREAS)) }).catch(() => {});
       return;
     }
     scripts[to]!.push(say(pick(SAID)));

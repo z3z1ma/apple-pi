@@ -88,7 +88,7 @@ test("an agent opens a host-owned PTY, types into it and reads its screen; its o
     await until(() => requests.Mira?.length === 6, "Mira's read");
     assert.match(last(mira(5)), /^42 \/sub$/m, "the screen shows the answer; the shell kept its cwd");
 
-    await host.call(null, "start", { name: "Sol", message: "Use the terminal." });
+    await host.call(null, "spawn", { name: "Sol", message: "Use the terminal." });
     await until(() => requests.Sol?.length === 2, "Sol's attempt");
     assert.match(last(requests.Sol![1]!), /controlled by Mira; nothing was sent/);
     await settled(host);
@@ -190,8 +190,8 @@ test("no trajectory can take the name human, so none can type into a terminal th
   let id = "";
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("start", { name: "human", message: "" }),
-      call("start", { name: " Human ", message: "" }),
+      call("spawn", { name: "human", message: "" }),
+      call("spawn", { name: " Human ", message: "" }),
       pty(() => ({ id, input: "echo injected\n" })),
       say("refused"),
     ],

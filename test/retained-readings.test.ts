@@ -139,12 +139,11 @@ test("same-entry request attempts replay in dispatch order, including across an 
   const store = openStore(":memory:");
   try {
     store.claimHost({ id: "host", hostname: "test", pid: 1, state_dir: root }, () => false);
-    // A pre-rename transcript retains the declaration names actually sent by that host.
     const system: Message = {
       role: "system",
       content: "System",
       timestamp: 1,
-      toolsAdded: [{ name: "start", description: "Start an agent", parameters: { type: "object" } }],
+      toolsAdded: [{ name: "spawn", description: "Spawn an agent", parameters: { type: "object" } }],
     };
     const user: Message = { role: "user", content: [{ type: "text", text: "Question" }], timestamp: 2 };
     store.addTrajectory(

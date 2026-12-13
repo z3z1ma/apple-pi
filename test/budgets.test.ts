@@ -70,12 +70,12 @@ test("shared targets use spending ancestry, new usage, and durable baselines", (
 
 test("targets reach descendants' inference readings without refusing work", async () => {
   const { faux, readings } = scriptedProvider({
-    Mira: [call("start", { name: "Kid", message: "go", budget: { responses: 0 } }), say("finished")],
-    Kid: [call("start", { name: "Grand", message: "go" }), say("kid done")],
+    Mira: [call("spawn", { name: "Kid", message: "go", budget: { responses: 0 } }), say("finished")],
+    Kid: [call("spawn", { name: "Grand", message: "go" }), say("kid done")],
     Grand: [say("grand done")],
   });
   const host = await startHost(tempDir("budgets-"), tempDir("budgets-work-"), faux);
-  await host.call(null, "set_budget", { name: "Mira", budget: { responses: 1 } });
+  await host.call(null, "budget", { name: "Mira", budget: { responses: 1 } });
   await send(host, "Mira", "go");
   await settled(host);
   const grand = host.state().trajectories.find((t) => t.name === "Grand")!;
@@ -90,5 +90,5 @@ test("targets reach descendants' inference readings without refusing work", asyn
   assert.match(readings.Grand![0]!, /Mira subtree/);
   assert.match(readings.Kid![1]!, /-\d+ left/);
   assert.ok(host.entries("Grand").some((e) => JSON.stringify(e.entry).includes("grand done")));
-  await assert.rejects(host.call(grand.name, "set_budget", { name: "Mira", budget: {} }), /Only the human/);
+  await assert.rejects(host.call(grand.name, "budget", { name: "Mira", budget: {} }), /Only the human/);
 });

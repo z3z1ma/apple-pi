@@ -40,7 +40,7 @@ function seedProjections(db: DatabaseSync) {
     INSERT INTO claims(resource,task_id,owner_id,acquired_at,mode,expires_at) VALUES
       ('shared',1,'b','2026-01-01','shared',NULL),('shared',1,'a','2026-01-01','shared',NULL),
       ('expired',1,NULL,'2026-01-01','exclusive','2000-01-01T00:00:00.000Z'),('locked',2,NULL,'2026-01-01','exclusive',NULL);
-    INSERT INTO select_waits VALUES ('a','all','[{"claim_available":{"resources":["shared","expired","locked"],"mode":"shared","task":1}},{"claim_release":"shared"}]',NULL,'2026-01-01');`);
+    INSERT INTO select_waits VALUES ('a','all','[{"lock_available":{"resources":["shared","expired","locked"],"mode":"shared","task":1}},{"lock_release":"shared"}]',NULL,'2026-01-01');`);
 }
 
 test("all five projection SQL snippets in the documentation run against the real read-only reader", () => {
@@ -72,8 +72,8 @@ test("all five projection SQL snippets in the documentation run against the real
       }),
       [
         ["$", null, null, "all"],
-        ["$[0]", "$", 0, "claim_available"],
-        ["$[1]", "$", 1, "claim_release"],
+        ["$[0]", "$", 0, "lock_available"],
+        ["$[1]", "$", 1, "lock_release"],
       ],
     );
     const edges = results[3]!.rows;
@@ -104,7 +104,7 @@ test("the context lifecycle SQL example locates an actual checkpoint", async () 
     const queries = sqlExamples("context-lifecycle.md");
     assert.equal(queries.length, 1);
     const result = await host.call(null, "introspect", { query: queries[0] }, undefined, true);
-    assert.match(JSON.stringify(result), /context_checkpoint .*Docs example/);
+    assert.match(JSON.stringify(result), /checkpoint .*Docs example/);
   } finally {
     await host.stop();
   }

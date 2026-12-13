@@ -1,4 +1,4 @@
-// The reference grammar: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, observation:<id>, link:<id>, file:<absolute
+// The reference grammar: task:<id>, run:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, observation:<id>, link:<id>, file:<absolute
 // path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; any of them may end with @<revision> and #<fragment>.
 
 import { isHumanName } from "./core/trajectory-name.ts";
@@ -13,6 +13,13 @@ export interface Reference {
   agent: string | null;
   revision: string | null;
   fragment: string | null;
+}
+
+// Resolve only the origin. Paths (including @scope), revision bytes, and
+// fragments aren't addresses, and must survive routing unchanged.
+export function canonicalReference(value: string, address: (value: string) => string) {
+  const match = /^((?:file|entry|run|observation|task|trajectory):)([^@/#\s]+@[^@/#\s]+\/.*)$/i.exec(value.trim());
+  return match ? match[1]! + address(match[2]!) : value;
 }
 
 // Lexical parsing, independent of the runtime's agent lookup and canonical identity.
@@ -35,7 +42,10 @@ export function reference(
 ): Reference {
   const parsed = parseReference(written);
   const { kind, key, revision, fragment } = parsed;
-  if (kind !== "trajectory" && kind !== "entry") return { ...parsed, agent: null };
+  // A qualified reference belongs to another namespace even when its name
+  // happens to exist locally. Never alias it to a local trajectory/entry.
+  if (kind === "entry" ? key.split("/").length > 2 : kind !== "trajectory" || key.includes("/"))
+    return { ...parsed, agent: null };
   return agentReference(kind, key, revision, fragment, agentNamed);
 }
 
@@ -77,7 +87,7 @@ const splitAt = (text: string, i: number): [string, string?] =>
 // The exact references written in a text, each once, in order: the host's kinds and URLs. A reference ends at whitespace,
 // a quote or bracket, and does not take the punctuation that ends a sentence.
 const written =
-  /(?<![\w/])(?:(?:task|message|observation|link):\d+(?:[@#][^\s`"'<>()[\]]+)?|(?:trajectory|entry|concept):[^\s`"'<>()[\]]+|file:\/[^\s`"'<>()[\]]+|[a-z][\w+.-]*:\/\/[^\s`"'<>()[\]]+)/gi;
+  /(?<![\w/])(?:(?:task|run|message|observation|link):(?:[^/\s`'"<>()[\]]+\/)?\d+(?:[@#][^\s`"'<>()[\]]+)?|(?:trajectory|entry|concept):[^\s`"'<>()[\]]+|file:[^/\s`"'<>()[\]]*\/[^\s`"'<>()[\]]+|[a-z][\w+.-]*:\/\/[^\s`"'<>()[\]]+)/gi;
 export const referencesIn = (text: string) => [
   ...new Set(text.match(written)?.map((ref) => ref.replace(/[.,;:!?]+$/, ""))),
 ];

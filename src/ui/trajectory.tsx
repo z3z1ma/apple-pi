@@ -40,7 +40,6 @@ import {
   backgroundLabel,
   type ChatDetail,
 } from "./chat-focus-controls.tsx";
-import { canonicalOperationName } from "../core/operation-names.ts";
 import { splitRefs } from "../references.ts";
 import { SendForm } from "./send-form.tsx";
 import { BudgetForm } from "./budget.tsx";
@@ -540,18 +539,11 @@ type OperationProps = {
 };
 
 function operationTarget(block: any, rest: Record<string, unknown>): string | null {
-  return (canonicalOperationName(block.name) === "spawn" || block.name === "fork") && typeof rest.name === "string"
-    ? rest.name
-    : null;
+  return (block.name === "spawn" || block.name === "fork") && typeof rest.name === "string" ? rest.name : null;
 }
 
 function acknowledged(block: any, outcome: Outcome | undefined) {
-  return Boolean(
-    outcome &&
-    ACKNOWLEDGED.has(canonicalOperationName(block.name)) &&
-    !outcome.message.isError &&
-    !outcome.value.includes("\n"),
-  );
+  return Boolean(outcome && ACKNOWLEDGED.has(block.name) && !outcome.message.isError && !outcome.value.includes("\n"));
 }
 
 function OperationTitle({
@@ -687,7 +679,7 @@ function OperationOutput({
   end?: End | undefined;
 }) {
   const entry = outcome.entry.entry.id;
-  return (block.name === "introspect" || block.name === "workspace_sql") && !end ? (
+  return block.name === "introspect" && !end ? (
     <SqlRows value={outcome.value} entry={entry} selecting={selecting} />
   ) : (
     <Output value={outcome.value} entry={entry} selecting={selecting} end={end} />
@@ -832,19 +824,19 @@ function OtherBlock({ block, reference }: { block: any; reference: string }) {
   return <Output value={text(block)} />;
 }
 
-function declaredFinish(args: Record<string, unknown>): string {
+function declaredOutcome(args: Record<string, unknown>): string {
   if (typeof args.outcome === "string") return args.outcome;
   return args.status === "failure" || args.status === "cancelled" ? args.status : "success";
 }
-function FinishPreview({ block, outcome, name }: { block: any; outcome?: Outcome | undefined; name: string }) {
-  if (outcome?.message.isError) return <p className="host-note fail-fact">Finish failed.</p>;
+function ExitPreview({ block, outcome, name }: { block: any; outcome?: Outcome | undefined; name: string }) {
+  if (outcome?.message.isError) return <p className="host-note fail-fact">Exit failed.</p>;
   const args = block.arguments ?? {};
   const message = outcome?.value ?? args.message ?? args.status;
   return (
     <>
       <OperationMessage name={name} block={block} message={message} outcome={outcome} />
       {outcome ? (
-        <span className="attn-fact">Declared outcome: {declaredFinish(args)}</span>
+        <span className="attn-fact">Declared outcome: {declaredOutcome(args)}</span>
       ) : (
         <span className="attn-fact">Finishing…</span>
       )}
@@ -853,8 +845,7 @@ function FinishPreview({ block, outcome, name }: { block: any; outcome?: Outcome
   );
 }
 function HumanCallPreview({ block, outcome, name }: { block: any; outcome?: Outcome | undefined; name: string }) {
-  if (canonicalOperationName(block.name) === "exit")
-    return <FinishPreview block={block} outcome={outcome} name={name} />;
+  if (block.name === "exit") return <ExitPreview block={block} outcome={outcome} name={name} />;
   return (
     <>
       <OperationMessage name={name} block={block} message={block.arguments?.message} outcome={outcome} />

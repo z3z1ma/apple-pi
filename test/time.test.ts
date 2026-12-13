@@ -15,13 +15,13 @@ test("deadlines and clocks reach readings but never gate work", async () => {
   const deadline = "2000-01-01T00:00:00.000Z";
   const state = tempDir("time-");
   const { faux, readings } = scriptedProvider({
-    Mira: [call("work_on", { task: 1 }), call("start", { name: "Kid", message: "go", deadline }), say("done")],
+    Mira: [call("task_join", { task: 1 }), call("spawn", { name: "Kid", message: "go", deadline }), say("done")],
     Kid: [say("finished")],
   });
   const host = await startHost(state, tempDir("time-work-"), faux);
-  await assert.rejects(host.call(null, "create_task", { title: "bad", deadline: "tomorrow" }));
-  await host.call(null, "create_task", { title: "work", deadline });
-  await host.call(null, "set_deadline", { name: "Mira", deadline });
+  await assert.rejects(host.call(null, "task_create", { title: "bad", deadline: "tomorrow" }));
+  await host.call(null, "task_create", { title: "work", deadline });
+  await host.call(null, "deadline", { name: "Mira", deadline });
   assert.equal(host.state().trajectories[0]!.state, "idle", "deadline does not wake");
   await send(host, "Mira", "go");
   await settled(host);
@@ -32,10 +32,10 @@ test("deadlines and clocks reach readings but never gate work", async () => {
   assert.match(readings.Mira![1]!, /focused task 1:.*advisory task 1 deadline .*overdue/);
   assert.match(readings.Kid![0]!, /advisory trajectory deadline .*overdue/);
   assert.match(readings.Kid![0]!, /advisory ancestor Mira deadline .*overdue/);
-  await assert.rejects(host.call("Kid", "set_deadline", { name: "Mira", deadline: null }));
+  await assert.rejects(host.call("Kid", "deadline", { name: "Mira", deadline: null }));
   assert.equal(host.state().trajectories.find((t) => t.name === "Kid")?.deadline, deadline);
   assert.equal(host.state().tasks[0]!.deadline, deadline);
-  await host.call(null, "set_deadline", { task: 1, deadline: null });
+  await host.call(null, "deadline", { task: 1, deadline: null });
   assert.equal(host.state().tasks[0]!.deadline, null);
   assert.equal(rows(state, "SELECT count(*) FROM deadline_events")[0]![0], 4);
   assert.equal(

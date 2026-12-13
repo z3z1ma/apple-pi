@@ -119,7 +119,7 @@ test("a captured patch scrolls independently, keeps its toolbar and exact old-co
 test("narrow side review bounds long patches and wraps without losing line selection", async () => {
   const cwd = repo();
   const host = await startHost(tempDir("captured-side-state-"), cwd, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: "Side capture" });
+  await host.call(null, "task_create", { title: "Side capture" });
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

@@ -8,6 +8,7 @@ import { defineOperation } from "./operations.ts";
 import type { Store } from "./store.ts";
 
 interface Hooks {
+  changed: () => void;
   store: Store;
   network: () => Network;
   binding: (peer: Peer) => string;
@@ -40,7 +41,7 @@ function refused(error: unknown) {
   return error instanceof Error && error.message === "Network frame too large.";
 }
 
-export function outbox({ store, network, binding, rpc }: Hooks, scope: string) {
+export function outbox({ store, network, binding, rpc, changed }: Hooks, scope: string) {
   const db = store.network.delivery;
   const active = new Map<string, { controller: AbortController; result: Promise<ReturnType<typeof receipt>> }>();
   let timer: NodeJS.Timeout | undefined;
@@ -54,6 +55,7 @@ export function outbox({ store, network, binding, rpc }: Hooks, scope: string) {
   }
   function cancel(id: string) {
     db.done(id, "cancelled");
+    changed();
     active.get(id)?.controller.abort();
   }
   const control = defineOperation({
@@ -65,7 +67,7 @@ export function outbox({ store, network, binding, rpc }: Hooks, scope: string) {
       { additionalProperties: false },
     ),
     run(caller, { id, cancel: stop }) {
-      db.sweep(scope);
+      if (db.sweep(scope)) changed();
       if (get(id).actor !== (caller.trajectory?.id ?? "human")) throw new Error("No such delivery.");
       if (stop) cancel(id);
       return receipt(get(id));
@@ -82,9 +84,11 @@ export function outbox({ store, network, binding, rpc }: Hooks, scope: string) {
       const ack = await rpc(link, host, db.payload(id), signal);
       if (!z.object({ id: z.literal(id) }).safeParse(ack).success) throw new Error("No receipt.");
       db.done(id, "accepted");
+      changed();
     } catch (error) {
       if (refused(error)) {
         db.done(id, "refused");
+        changed();
         throw error;
       }
       db.defer(id);
@@ -122,7 +126,7 @@ export function outbox({ store, network, binding, rpc }: Hooks, scope: string) {
       store.transaction(() => {
         for (const p of live) db.remember(scope, p.id, binding(p));
       });
-    db.sweep(scope);
+    if (db.sweep(scope)) changed();
     schedule();
     const slots = 4 - active.size;
     if (slots < 1 || !live.length) return;

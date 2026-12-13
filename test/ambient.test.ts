@@ -82,7 +82,7 @@ test("ambient context reloads every inference, never enters editable stack, is r
   writeFileSync(human, "Z".repeat(4097));
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(requests.Mira!.length, 2, "edits do not wake idle agents");
-  await host.call(null, "start", { name: "Other", cwd: elsewhere, message: "check" });
+  await host.call(null, "spawn", { name: "Other", cwd: elsewhere, message: "check" });
   await settled(host);
   assert.match(JSON.stringify(requests.Other![0]![0]), /other marker/);
   assert.doesNotMatch(JSON.stringify(requests.Other![0]![0]), /4097 bytes exceeds|second invariant/);

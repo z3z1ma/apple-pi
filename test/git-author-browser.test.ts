@@ -123,7 +123,7 @@ test("Git Ask automatically selects context, forks a normal agent with exact pat
   await panel
     .getByRole("textbox", { name: "Question", exact: true })
     .fill("Why were these two lines revised together?");
-  const posted = page.waitForResponse((r) => r.url().endsWith("/api/ops/fork"));
+  const posted = page.waitForResponse((r) => r.url().endsWith("/api/tools/fork"));
   await submit.click();
   const post = await posted;
   assert.equal(post.status(), 200, await post.text());
@@ -180,7 +180,7 @@ test("Git Ask automatically selects context, forks a normal agent with exact pat
   assert.equal(await panel.getByRole("combobox").count(), 0, "contextual fallback is automatic");
   await panel.getByRole("textbox", { name: "Question", exact: true }).fill("Do you know anything about this change?");
   assert.ok(await submit.isEnabled(), "no-match still permits a side question without a choice");
-  const fallbackPosted = page.waitForResponse((r) => r.url().endsWith("/api/ops/fork"));
+  const fallbackPosted = page.waitForResponse((r) => r.url().endsWith("/api/tools/fork"));
   await submit.click();
   const fallbackPost = await fallbackPosted;
   assert.equal(fallbackPost.status(), 200, await fallbackPost.text());

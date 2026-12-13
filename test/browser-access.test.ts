@@ -151,6 +151,7 @@ const deniedReads = [
   "tasks/1/instruments",
   "inferences/1/stack",
   "ops",
+  "tools",
 ];
 const deniedWrites = [
   "terminals",
@@ -172,22 +173,9 @@ const deniedWrites = [
   "views/data",
   "choices",
   "needs/dismiss",
-  "ops/send?proposed_by=message:1",
-  ...[
-    "spawn",
-    "start",
-    "%73pawn",
-    "fork",
-    "stop",
-    "retire",
-    "link",
-    "task_control",
-    "task_execution",
-    "workspace_sql",
-    "introspect",
-    "budget",
-    "agent_installed_script",
-  ].map((name) => `ops/${name}`),
+  "tools/send?proposed_by=message:1",
+  ...["spawn", "%73pawn", "fork", "link", "task_control", "introspect"].map((name) => `tools/${name}`),
+  ...["stop", "retire", "budget", "agent_installed_script"].map((name) => `ops/${name}`),
 ];
 
 test("a member can watch and write, not operate the host, launch arbitrary work or release a hold", async () => {
@@ -195,7 +183,7 @@ test("a member can watch and write, not operate the host, launch arbitrary work 
   const { token } = await login(server, member.id);
   const admin = (await login(server, owner.id)).token;
   const command = { message: "Hello", to: ["Mira"] };
-  assert.equal((await api(server, admin, "ops/send", command)).status, 200);
+  assert.equal((await api(server, admin, "tools/send", command)).status, 200);
   await settled(host);
   const agent = readFileSync(join(work, "token"), "utf8").trim();
   assert.equal((await api(server, agent, "session")).status, 403);
@@ -206,11 +194,11 @@ test("a member can watch and write, not operate the host, launch arbitrary work 
   for (const path of deniedWrites)
     assert.equal((await api(server, token, path, { kind: "choice", ...command })).status, 403, path);
   assert.equal((await api(server, token, "trajectories/Mira/entries")).status, 200);
-  assert.equal((await api(server, token, "ops/send", { ...command, message: "I am Alex" })).status, 200);
+  assert.equal((await api(server, token, "tools/send", { ...command, message: "I am Alex" })).status, 200);
   const snapshot = await (await api(server, token, "state")).json();
   assert.equal(snapshot.trajectories.find((t: { name: string }) => t.name === "Mira").held, true);
   assert.equal(snapshot.terminals.length, 0);
-  assert.equal((await api(server, admin, "ops/send", command)).status, 200);
+  assert.equal((await api(server, admin, "tools/send", command)).status, 200);
   await settled(host);
   assert.equal(host.state().trajectories.find((t) => t.name === "Mira")!.held, false);
 });

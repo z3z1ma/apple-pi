@@ -2,7 +2,7 @@
 
 The browser harness remains the primary Apple Pi product. The native package is an independent, idiomatic Pi expression of the same workspace philosophy. Comparable user-facing capabilities do not imply importing the host or reproducing its storage, HTTP API, rendering engine or inference loop. Pi owns inference, credentials, ordinary tools, session history and terminal UI. Files and small extension modules provide additional local workspace facilities.
 
-The original four-tool implementation was a foundation, not the current surface. For the current setup, workflow, tool signatures (all 26), commands, lifecycle, refusal behavior and tests, see the [native Pi reference](native-reference.md). The [generated registry](reference-schemas.md) contains exact schemas and callable legacy aliases. The original [spec](plugin-spec.md) and [plan](plugin-plan.md) are historical records.
+The original four-tool implementation was a foundation, not the current surface. For the current setup, workflow, tool signatures (all 26), commands, lifecycle, refusal behavior and tests, see the [native Pi reference](native-reference.md). The [generated registry](reference-schemas.md) contains exact schemas. The original [spec](plugin-spec.md) and [plan](plugin-plan.md) are historical records.
 
 | Harness capability | Native approach |
 |---|---|

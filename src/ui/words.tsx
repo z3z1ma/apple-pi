@@ -10,15 +10,18 @@ import { Workspace } from "./views/host.tsx";
 import { InlineRenderer, type Said } from "./render-context.ts";
 import { Output, type Selecting } from "./output.tsx";
 import { Diagram, InlineMath, MathBlock, Plot, Svg } from "./views/drawing.tsx";
+import { Citation } from "./citation.tsx";
 import { parseReference, splitRefs } from "../references.ts";
 import { isSideThreadName } from "../core/trajectory-name.ts";
 import "./words.css";
 
 // A reference ends at whitespace, a closing parenthesis or punctuation that ends a sentence.
 export const refPattern =
-  /(\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?:message|observation):\d+(?:[@#][^\s)]*[^\s).,;:!?])?)/g;
+  /(\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?:(?:run|observation|task):[^/\s)]+\/|(?:run|message|observation):|task:(?=\d+@))\d+(?:[@#][^\s)]*[^\s).,;:!?])?)/g;
 
-const isRef = (value: string) => /^(entry|file|message|observation):/.test(value);
+const portable = (value: string) =>
+  /^(?:run:|task:(?:\d+@|[^/]+\/)|observation:[^/]+\/|entry:[^/]+\/[^/]+\/|file:[^/]+\/.+@sha256:)/.test(value);
+const isRef = (value: string) => /^(entry|file|message|observation):/.test(value) || portable(value);
 
 type Parsed =
   | {
@@ -71,6 +74,7 @@ function parseFile(value: string): Parsed | null {
 }
 
 function parse(value: string): Parsed {
+  if (portable(value)) return { kind: "other" };
   const location = parseEntry(value) ?? parseFile(value);
   if (location) return location;
   if (/^(message|observation):\d/.test(value)) {
@@ -280,6 +284,7 @@ function WebLink({ href, children }: { href: string; children?: ReactNode }) {
 }
 
 export function RefChip({ value }: { value: string }) {
+  if (portable(value)) return <Citation key={value} value={value} inline />;
   return /^https?:\/\//i.test(value) ? <WebLink href={value} /> : <WorkspaceChip value={value} />;
 }
 

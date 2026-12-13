@@ -7,7 +7,7 @@ test("claims atomically acquire exact names, allow shared holders and transfer w
   const state = tempDir("claims-state-");
   const host = await startHost(state, tempDir("claims-work-"), scriptedProvider({ Mira: [], Kit: [] }).faux);
   await host.call(null, "spawn", { name: "Kit", message: "" });
-  const claim = (actor: string | null, args: Record<string, unknown>) => host.call(actor, "claim", args);
+  const claim = (actor: string | null, args: Record<string, unknown>) => host.call(actor, "lock", args);
   const a = await claim("Mira", { resources: ["R", "r"], mode: "shared" });
   assert.equal(a.acquired, true);
   const b = await claim("Kit", { resources: ["R", "other"], mode: "exclusive" });
@@ -25,20 +25,20 @@ test("claims atomically acquire exact names, allow shared holders and transfer w
   assert.equal(host.store.activeClaim("r"), null);
 });
 
-test("select claim_available resumes on lease expiry with no other host event, including after restart", async () => {
+test("select lock_available resumes on lease expiry with no other host event, including after restart", async () => {
   const state = tempDir("claims-expiry-state-");
   const work = tempDir("claims-expiry-work-");
   const { faux } = scriptedProvider({
-    Mira: [call("select", { any: [{ claim_available: { resources: ["gate", "other"], mode: "shared" } }] })],
+    Mira: [call("select", { any: [{ lock_available: { resources: ["gate", "other"], mode: "shared" } }] })],
     Kit: [],
   });
   const host = await startHost(state, work, faux);
   await host.call(null, "spawn", { name: "Kit", message: "" });
-  await host.call("Kit", "claim", { resource: "gate", lease_ms: 1200 });
+  await host.call("Kit", "lock", { resource: "gate", lease_ms: 1200 });
   await send(host, "Mira", "Wait for gate");
   await until(() => host.store.selectWait(host.store.requireTrajectory("Mira").id), "claim wait");
   await host.stop();
-  const resumed = scriptedProvider({ Mira: [call("finish", {})] });
+  const resumed = scriptedProvider({ Mira: [call("exit", {})] });
   const restarted = await startHost(state, work, resumed.faux);
   await until(() => resumed.requests.Mira?.length === 1, "lease expiry wakes claim waiter");
   await until(

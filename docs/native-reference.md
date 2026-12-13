@@ -84,7 +84,7 @@ The following is a guided interactive exercise, not a promise about a model's wo
 
 ## Agent tool reference
 
-All 26 canonical additional tool signatures below use `?` for an optional property; the arguments are one JSON object, IDs for tasks are positive integers, and `result`/state values are JSON. For exact types and limits, see the [generated registry and JSON schemas](reference-schemas.md). Legacy callable names are hidden from provider declarations; the generated registry lists actual registered aliases. Restricted Pi tool sets may omit aliases or canonical tools. Native record collection names remain unchanged. The foreground and peers install the same stack, except dialogs require the foreground.
+All 26 canonical additional tool signatures below use `?` for an optional property; the arguments are one JSON object, IDs for tasks are positive integers, and `result`/state values are JSON. For exact types and limits, see the [generated registry and JSON schemas](reference-schemas.md). Restricted Pi tool sets may omit tools. Native record collection names remain unchanged. The foreground and peers install the same stack, except dialogs require the foreground.
 
 ### Peers, waits and run settlement
 

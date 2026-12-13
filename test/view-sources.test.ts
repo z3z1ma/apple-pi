@@ -25,7 +25,7 @@ test("a folder of Markdown reviews joined with the workspace's tasks in SQL is g
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: "Reviews", path: dir });
+  await host.call(null, "task_create", { title: "Reviews", path: dir });
   mkdirSync(join(dir, "instruments"), { recursive: true });
   mkdirSync(join(dir, "reviews"));
   copyFileSync(fixture("reviews-md.json"), join(dir, "instruments", "reviews.json"));
@@ -53,7 +53,7 @@ test("a folder of Markdown reviews joined with the workspace's tasks in SQL is g
       ["parser", "Parser EOF", "Mira", "draft"],
       "a flat row: file, front matter and the joined task",
     );
-    await host.call(null, "set_task_status", { task: 1, status: "ready" });
+    await host.call(null, "task_status", { task: 1, status: "ready" });
     await open.filter({ hasText: "ready" }).waitFor();
     await page.locator(".instrument .canvas").evaluate((canvas) => ((canvas as any).kept = true));
 
@@ -90,9 +90,9 @@ test("a run source shows a command's output as its owner, runs again for a pick 
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
   const owner = host.state().trajectories[0]!.name;
-  await host.call(owner, "create_task", { title: "Runs", path: dir });
-  await host.call(owner, "work_on", { task: 1 });
-  await host.call(null, "create_task", { title: "Unowned", path: join(work, "human") });
+  await host.call(owner, "task_create", { title: "Runs", path: dir });
+  await host.call(owner, "task_join", { task: 1 });
+  await host.call(null, "task_create", { title: "Unowned", path: join(work, "human") });
   const view = {
     state: { pick: "a" },
     data: {
@@ -221,7 +221,7 @@ test("an HTML page reads a file, the files of a glob and a command's output with
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(host.state().trajectories[0]!.name, "create_task", { title: "Page", path: dir });
+  await host.call(host.state().trajectories[0]!.name, "task_create", { title: "Page", path: dir });
   mkdirSync(join(dir, "instruments", "data"), { recursive: true });
   mkdirSync(join(dir, "reviews"));
   writeFileSync(join(dir, "instruments", "data", "a.csv"), 'name,note\nparser,"eof, again"\n');
@@ -275,7 +275,7 @@ test("the changes example is a log of the working directory's repository that th
   git("add", ".");
   git("commit", "-qm", "Add b");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(host.state().trajectories[0]!.name, "create_task", { title: "Changes" });
+  await host.call(host.state().trajectories[0]!.name, "task_create", { title: "Changes" });
   const dir = host.state().tasks.find((t) => t.title === "Changes")!.dir;
   mkdirSync(join(dir, "instruments"), { recursive: true });
   copyFileSync(fixture("changes.json"), join(dir, "instruments", "changes.json"));
@@ -316,7 +316,7 @@ test("a run on every second for a minute evaluates no other source and fires no 
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(host.state().trajectories[0]!.name, "create_task", { title: "Ticks", path: dir });
+  await host.call(host.state().trajectories[0]!.name, "task_create", { title: "Ticks", path: dir });
   mkdirSync(join(dir, "instruments"), { recursive: true });
   mkdirSync(join(dir, "data"));
   writeFileSync(join(dir, "data", "a.json"), "[1, 2]");
@@ -373,7 +373,7 @@ test("a run on every second for a minute evaluates no other source and fires no 
       .locator(".instrument .authored .canvas")
       .getByText(new RegExp(`^r ${r} d \\d+ n 3$`))
       .waitFor();
-    await host.call(null, "create_task", { title: "A record" });
+    await host.call(null, "task_create", { title: "A record" });
     await pages[1]
       .locator(".instrument .authored .canvas")
       .getByText(new RegExp(`^r (?!${r} )\\d+ d \\d+ n 3$`))
@@ -391,7 +391,7 @@ test("a change of one file in a folder of 2,000 reaches the page having read tha
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(host.state().trajectories[0]!.name, "create_task", { title: "Notes", path: dir });
+  await host.call(host.state().trajectories[0]!.name, "task_create", { title: "Notes", path: dir });
   mkdirSync(join(dir, "instruments"), { recursive: true });
   mkdirSync(join(dir, "notes"));
   const note = (i: number, status: string) =>
@@ -446,7 +446,7 @@ test("a streamed test run reaches the page as each line is printed, with pass an
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(host.state().trajectories[0]!.name, "create_task", { title: "Live", path: dir });
+  await host.call(host.state().trajectories[0]!.name, "task_create", { title: "Live", path: dir });
   mkdirSync(join(dir, "instruments"), { recursive: true });
   copyFileSync(fixture("tests-live.json"), join(dir, "instruments", "tests.json"));
   writeFileSync(

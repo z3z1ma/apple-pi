@@ -1,6 +1,8 @@
+import { operationGrantSchema, operationGrants } from "./network-operation-store.ts";
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Visibility } from "./core/network.ts";
+import { accessSchema, accessStore, audiences, effectiveRule } from "./network-access.ts";
+import type { Peer, Visibility } from "./core/network.ts";
 import { deliverySchema, deliveryStore } from "./network-delivery-store.ts";
 import { publicActivity } from "./network-mail-transcript.ts";
 import type { PeerConfig } from "./network-transport.ts";
@@ -13,16 +15,12 @@ export function networkScope({ url, id, owner, host, user }: PeerConfig, install
     .digest("hex");
 }
 
-export const networkMailSchema = `
+export const networkMailSchema = `${operationGrantSchema}
 CREATE TABLE IF NOT EXISTS network_claims (
   scope TEXT NOT NULL, agent TEXT NOT NULL REFERENCES trajectories(id),
   text TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(scope,agent)
 );
-CREATE TABLE IF NOT EXISTS network_access (
-  scope TEXT NOT NULL, agent TEXT NOT NULL REFERENCES trajectories(id),
-  visibility TEXT NOT NULL CHECK (visibility IN ('read','write')),
-  PRIMARY KEY(scope,agent)
-);
+${accessSchema}
 CREATE TABLE IF NOT EXISTS network_attribution (
   message_id INTEGER PRIMARY KEY REFERENCES messages(id), sender TEXT NOT NULL, answers TEXT
 );
@@ -56,6 +54,12 @@ interface Reservation {
 }
 
 export function migrateNetworkMail(db: DatabaseSync) {
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('network_access') WHERE name='audience'").get()) {
+    db.exec(`ALTER TABLE network_access RENAME TO previous_access;
+      ${accessSchema}
+      INSERT INTO network_access SELECT scope,agent,'',visibility FROM previous_access;
+      DROP TABLE previous_access;`);
+  }
   // Keep pre-network facts usable by existing select waits. Old receipts grant
   // neither access nor a reply capability, and needn't exist on a new host.
   if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_receipts'").get()) {
@@ -73,6 +77,7 @@ export function networkMailStore(db: DatabaseSync) {
       db.prepare("INSERT INTO network_attribution VALUES (?,?,?)").run(message, sender, answers ?? null);
     },
     network: {
+      grants: operationGrants(db, () => activeScope),
       delivery: deliveryStore(db),
       activate(scope: string) {
         activeScope = scope;
@@ -80,20 +85,12 @@ export function networkMailStore(db: DatabaseSync) {
       inherit(agent: string, parent?: string | null) {
         if (!parent || !activeScope) return;
         db.prepare(
-          `INSERT INTO network_access SELECT scope,?,'read' FROM network_access WHERE scope=? AND agent=?`,
+          `INSERT INTO network_access SELECT scope,?,audience,
+            CASE WHEN visibility IN ('read','write') THEN 'read' ELSE 'private' END
+            FROM network_access WHERE scope=? AND agent=?`,
         ).run(agent, activeScope, parent);
       },
-      share(scope: string, agent: string, visibility: Visibility) {
-        if (visibility === "private")
-          db.prepare("DELETE FROM network_access WHERE scope=? AND agent=?").run(scope, agent);
-        else db.prepare("INSERT OR REPLACE INTO network_access VALUES(?,?,?)").run(scope, agent, visibility);
-      },
-      access(scope: string, agent: string): Visibility {
-        return (
-          (db.prepare("SELECT visibility FROM network_access WHERE scope=? AND agent=?").get(scope, agent)
-            ?.visibility as Visibility | undefined) ?? "private"
-        );
-      },
+      ...accessStore(db),
       describe(scope: string, agent: string, text: string) {
         if (!text) {
           db.prepare("DELETE FROM network_claims WHERE scope=? AND agent=?").run(scope, agent);
@@ -104,7 +101,7 @@ export function networkMailStore(db: DatabaseSync) {
         return { text, at };
       },
       publicActivity: publicActivity(db),
-      agents(scope: string, owned: boolean) {
+      agents(scope: string, owned: boolean, peer?: Peer, compact = false, ids?: string[]) {
         return db
           .prepare(`SELECT t.id,t.name,t.state,t.parent_id,t.started_by,t.cwd,t.held,
           CASE WHEN ?2 THEN coalesce((SELECT e.at FROM entry_times e
@@ -112,11 +109,18 @@ export function networkMailStore(db: DatabaseSync) {
           CASE WHEN ?2 THEN (SELECT substr(tasks.title,1,160) FROM focus f JOIN tasks ON tasks.id=f.task_id
             WHERE f.trajectory_id=t.id AND f.ended_at IS NULL AND tasks.status!='closed') END AS focus,
           c.text AS claim, c.at AS claimedAt, coalesce(a.visibility,'private') AS visibility,
-          CASE WHEN ?2 THEN (SELECT count(*) FROM entries e WHERE e.trajectory_id=t.id AND e.source!='human' AND e.type NOT IN ('model_change','thinking_level_change') AND coalesce(e.role,'')!='system') END AS written
-          FROM trajectories t LEFT JOIN network_access a ON a.agent=t.id AND a.scope=?1
+          CASE WHEN ?5 THEN (SELECT count(*) FROM entries e WHERE e.trajectory_id=t.id AND e.source!='human' AND e.type NOT IN ('model_change','thinking_level_change') AND coalesce(e.role,'')!='system') END AS written
+          FROM trajectories t LEFT JOIN network_access a ON a.rowid=(${effectiveRule("t.id")})
           LEFT JOIN network_claims c ON c.agent=t.id AND c.scope=?1
-          WHERE t.retired_at IS NULL AND t.id!='workspace' AND (?2 OR a.agent IS NOT NULL) ORDER BY t.created_at,t.rowid`)
-          .all(scope, Number(owned)) as {
+          WHERE t.retired_at IS NULL AND t.id!='workspace' AND (?2 OR a.visibility != 'private')
+          ${ids ? "AND t.id IN (SELECT value FROM json_each(?6))" : ""} ORDER BY t.created_at,t.rowid`)
+          .all(
+            scope,
+            Number(owned),
+            ...audiences(owned ? undefined : peer),
+            Number(owned && !compact),
+            ...(ids ? [JSON.stringify(ids)] : []),
+          ) as {
           id: string;
           name: string;
           state: string;

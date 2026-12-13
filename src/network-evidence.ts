@@ -4,7 +4,7 @@ import { basename } from "node:path";
 import { z } from "zod";
 import { decodeAttachment, type AttachmentInput } from "./attachments.ts";
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_TOTAL_ATTACHMENT_BYTES } from "./core/attachments.ts";
-import type { Peer } from "./core/network.ts";
+import { readable, type Peer } from "./core/network.ts";
 import { readTranscript } from "./network-mail-transcript.ts";
 import type { RemoteSend } from "./peer-send.ts";
 import { parseReference } from "./references.ts";
@@ -34,11 +34,24 @@ function parseEvidence(written: string) {
     const file = /^([\w-]{0,64})(\/.+)$/.exec(key);
     if (file) return { kind, host: file[1]!, path: file[2]!, revision, suffix, ref } as const;
   }
-  if (kind === "entry" && !revision) {
+  if (kind === "entry" && revision === null) {
     const entry = /^(?:([\w-]{1,64})\/)?([^/\s]+)\/([^/\s]+)$/.exec(key);
     if (entry) return { kind, host: entry[1] ?? "", agent: entry[2]!, id: entry[3]!, suffix, ref } as const;
   }
-  throw new Error("Use entry:[host/]agent/id or file:[host]/absolute/path@sha256:<hex>.");
+  return recordRef(kind, key, revision, suffix, ref);
+}
+
+function recordRef(kind: string, key: string, revision: string | null, suffix: string, ref: string) {
+  const match = /^(?:([\w-]{1,64})\/)?([1-9]\d*)$/.exec(key);
+  if (match && (kind === "run" || kind === "observation" || kind === "task")) {
+    const id = match[2]!;
+    if (!Number.isSafeInteger(Number(id))) throw new Error(hidden);
+    if (revision !== null && !(kind === "task" && /^[1-9]\d*$/.test(revision))) throw new Error(hidden);
+    return { kind, host: match[1] ?? "", id, revision, suffix, ref } as const;
+  }
+  throw new Error(
+    "Expected entry:[host/]agent/id, file:[host]/path@sha256:<hex>, run:[host/]id, observation:[host/]id or task:[host/]id@completionId.",
+  );
 }
 type Evidence = ReturnType<typeof parseEvidence>;
 type FileRef = Extract<Evidence, { kind: "file" }>;
@@ -96,16 +109,52 @@ function snapshots(store: Store, host: string, ids: string[]) {
   });
 }
 
-function visible(store: Store, scope: string, owned: boolean, id: string) {
-  const agent = store.trajectoryById(id);
-  return agent && id !== "workspace" && !agent.retired_at && (owned || store.network.access(scope, id) !== "private");
-}
-function entryAt(store: Store, scope: string, owned: boolean, item: Extract<Evidence, { kind: "entry" }>) {
-  const owner = store.entryOwner(`${item.agent}/${item.id}`);
-  if (!owner || !visible(store, scope, owned, owner.id)) throw new Error(hidden);
-  const entries = readTranscript(store, owner.id, scope, owned, owner.seq - 1, owner.seq + 1);
-  if (entries[0]?.entry.id !== item.id) throw new Error(hidden);
-  return { owner, entries };
+// Authorization is evaluated both when reserving a citation and when
+// serving it. A record never authorizes a read of any refs nested inside it.
+function reader(store: Store, self: Peer, scope: string, binding: string | null) {
+  const peer = binding === null ? self : (JSON.parse(binding) as Peer);
+  const owned = peer.owner === self.owner;
+  function visible(id: string) {
+    const agent = store.trajectoryById(id);
+    return (
+      agent && id !== "workspace" && !agent.retired_at && (owned || readable(store.network.access(scope, id, peer)))
+    );
+  }
+  function entryAt(item: Extract<Evidence, { kind: "entry" }>) {
+    const owner = store.entryOwner(`${item.agent}/${item.id}`);
+    if (!owner || !visible(owner.id)) throw new Error(hidden);
+    const entries = readTranscript(store, owner.id, scope, owned, owner.seq - 1, owner.seq + 1, peer);
+    if (entries[0]?.entry.id !== item.id) throw new Error(hidden);
+    return { owner, entries };
+  }
+  function recordAt(item: Exclude<Evidence, FileRef | { kind: "entry" }>) {
+    if (item.kind === "task") {
+      // Only immutable closure records, never the working task directory.
+      if (!owned) throw new Error(hidden);
+      const closure = store
+        .taskCompletions(Number(item.id))
+        .find((c) => item.revision === null || c.id === item.revision);
+      if (!closure) throw new Error(hidden);
+      return closure;
+    }
+    if (item.kind === "run") {
+      const author = store.networkEvidence.runAuthor(item.id);
+      if (!author || (!owned && !visible(author))) throw new Error(hidden);
+      const run = store.runCompletions(author, 1, { runId: item.id })[0];
+      if (!run) throw new Error(hidden);
+      return run;
+    }
+    return observationAt(Number(item.id));
+  }
+  function observationAt(key: number) {
+    const observation = store.observations(undefined, key)[0];
+    if (!observation) throw new Error(hidden);
+    if (owned) return observation;
+    const { id, body, subject, refs, author_id, created_at } = observation;
+    if (!author_id || !visible(author_id)) throw new Error(hidden);
+    return { id, body, subject, refs, author_id, created_at };
+  }
+  return { owned, visible, entryAt, recordAt };
 }
 
 type Outbound = RemoteSend & { id: string; binding: string; scope: string };
@@ -113,17 +162,27 @@ function qualify(store: Store, self: Peer, input: Outbound, written: string) {
   if (/^https?:\/\/\S+$/i.test(written)) return written;
   const item = parseEvidence(written);
   // Forwarding a reference never delegates access to the original source.
-  if (item.host && item.host !== self.id) return item.ref;
-  const owned = (JSON.parse(input.binding) as Peer).owner === self.owner;
+  if (item.host && item.host !== self.id) {
+    if (item.kind === "task" && !item.revision) throw new Error("Forward an exact task completion.");
+    return item.ref;
+  }
+  const access = reader(store, self, input.scope, input.binding);
   if (item.kind === "entry") {
-    const { owner } = entryAt(store, input.scope, owned, item);
+    const { owner } = access.entryAt(item);
     return `entry:${self.id}/${owner.id}/${item.id}${item.suffix}`;
   }
-  if (!input.actor || !visible(store, input.scope, owned, input.actor.id)) throw new Error(hidden);
-  fileBytes(item);
-  const ref = `file:${self.id}${item.path}@${item.revision}${item.suffix}`;
+  if (!input.actor || !access.visible(input.actor.id)) throw new Error(hidden);
+  const ref = pin(item, self.id, access);
   store.networkEvidence.cite(input.id, ref);
   return ref;
+}
+function pin(item: Exclude<Evidence, { kind: "entry" }>, host: string, access: ReturnType<typeof reader>) {
+  if (item.kind === "file") {
+    fileBytes(item);
+    return `file:${host}${item.path}@${item.revision}${item.suffix}`;
+  }
+  const record = access.recordAt(item);
+  return `${item.kind}:${host}/${item.id}${item.kind === "task" ? `@${record.id}` : ""}${item.suffix}`;
 }
 
 // Called in the same transaction as the outbound reservation. Retransmission
@@ -148,7 +207,10 @@ interface Delivery {
 export function recordNetworkMessage(store: Store, body: string, mail: Delivery) {
   const refs = mail.refs ?? [];
   const citations = refs.map((written) => {
-    if (!/^https?:\/\/\S+$/i.test(written) && !parseEvidence(written).host) throw new Error(hidden);
+    if (!/^https?:\/\/\S+$/i.test(written)) {
+      const item = parseEvidence(written);
+      if (!item.host || (item.kind === "task" && !item.revision)) throw new Error(hidden);
+    }
     return { ...parseReference(written), agent: null };
   });
   const ids = mail.attachments?.map((item) => store.putAttachment(item).id);
@@ -170,32 +232,71 @@ export function recordNetworkMessage(store: Store, body: string, mail: Delivery)
   );
 }
 
-export function serveEvidence(store: Store, self: Peer, scope: string, peer: string, ref: string) {
+export function serveEvidence(store: Store, self: Peer, scope: string, peer: string | null, ref: string) {
   const item = parseEvidence(ref);
   if (item.host !== self.id) throw new Error(hidden);
-  const owned = self.owner === (JSON.parse(peer) as Peer).owner;
-  if (item.kind === "entry") return entryAt(store, scope, owned, item).entries;
-  const senders = store.networkEvidence.senders(scope, peer, item.ref);
-  if (!senders.some((id) => visible(store, scope, owned, id))) throw new Error(hidden);
-  return copyFile(item);
+  const access = reader(store, self, scope, peer);
+  if (item.kind === "entry") return access.entryAt(item).entries;
+  // Files always require an exact peer grant over the network, even for
+  // another host of the same owner. null denotes in-process reads only.
+  if (peer !== null && (item.kind === "file" || !access.owned)) {
+    const senders = store.networkEvidence.senders(scope, peer, item.ref);
+    if (!senders.some(access.visible)) throw new Error(hidden);
+  }
+  if (item.kind === "file") return copyFile(item);
+  return access.recordAt(item);
+}
+
+function recordResult(item: Exclude<Evidence, FileRef | { kind: "entry" }>, result: unknown) {
+  const schema =
+    item.kind === "task"
+      ? z.looseObject({
+          task: z.literal(Number(item.id)),
+          id: item.revision ? z.literal(item.revision) : z.string().regex(/^[1-9]\d*$/),
+        })
+      : z.looseObject({ id: z.literal(item.kind === "run" ? item.id : Number(item.id)) });
+  const record = schema.parse(result);
+  const revision = item.kind === "task" ? `@${record.id}` : "";
+  const ref = `${item.kind}:${item.host}/${item.id}${revision}${item.suffix}`;
+  return { ref, record, text: JSON.stringify({ ref, record }) };
+}
+
+async function resolvedRef(
+  store: Store,
+  self: string,
+  written: string,
+  resolve: (peer: string, name: string) => Promise<string>,
+) {
+  const parsed = parseEvidence(written);
+  if (parsed.kind === "entry") {
+    const host = parsed.host || self;
+    const agent =
+      host === self ? store.entryOwner(`${parsed.agent}/${parsed.id}`)?.id : await resolve(host, parsed.agent);
+    if (!agent) throw new Error(hidden);
+    return parseEvidence(`entry:${host}/${agent}/${parsed.id}${parsed.suffix}`);
+  }
+  const prefix = parsed.kind === "file" ? self : `${self}/`;
+  return parsed.host ? parsed : parseEvidence(parsed.ref.replace(":", `:${prefix}`));
 }
 
 export async function fetchEvidence(
   store: Store,
+  self: string,
   written: string,
+  resolve: (peer: string, name: string) => Promise<string>,
   request: (peer: string, body: z.infer<typeof evidenceQuery>) => Promise<unknown>,
   preview: (rows: unknown) => { text: string },
 ) {
-  const item = parseEvidence(written);
-  if (!item.host) throw new Error("Use a host-qualified reference as delivered.");
+  const item = await resolvedRef(store, self, written, resolve);
   const result = await request(item.host, { kind: "evidence", ref: item.ref });
   if (item.kind === "entry") {
     z.tuple([z.object({ entry: z.object({ id: z.literal(item.id) }) })]).parse(result);
-    return preview(result);
+    return { ref: item.ref, ...preview(result) };
   }
+  if (item.kind !== "file") return recordResult(item, result);
   const copy = snapshot.parse(result);
   verify(decodeAttachment(copy).bytes, item.revision);
   const attachment = store.putAttachment(copy);
   const text = `Verified ${item.revision}. Retrieve ${attachment.size} bytes via GET $APPLE_PI_URL/api/attachments/${attachment.id} with Authorization: Bearer $APPLE_PI_TOKEN.`;
-  return { attachment, text };
+  return { ref: item.ref, attachment, text };
 }

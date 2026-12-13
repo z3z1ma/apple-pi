@@ -21,7 +21,12 @@ export function attentivenessOperation(store: Store, changed: () => void) {
         throw new Error("Agents may set only their own attentiveness.");
       store.setIdleWake(target.id, idle_wake_ms);
       changed();
-      return { text: `${target.name}: ${idle_wake_ms === null ? "at ease" : `idle wake every ${idle_wake_ms} ms`}.` };
+      return {
+        id: target.id,
+        name: target.name,
+        idle_wake_ms,
+        text: `${target.name}: ${idle_wake_ms === null ? "at ease" : `idle wake every ${idle_wake_ms} ms`}.`,
+      };
     },
   });
 }

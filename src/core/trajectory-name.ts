@@ -7,3 +7,6 @@ export const isHumanName = (name: string) => name.toLowerCase() === "human";
 
 /** Internal presentation name of an ordinary fork opened as a Side-Thread. */
 export const isSideThreadName = (name: string) => /^Side-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(name);
+
+// Reserve the UUID namespace for stable agent identities, not reusable names.
+export const isAgentId = (value: string) => /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value);

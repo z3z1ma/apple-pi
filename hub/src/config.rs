@@ -50,7 +50,7 @@ fn valid_ascii(value: &str, allowed: &[u8]) -> bool {
 impl Registry {
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let config: Config = serde_json::from_slice(bytes).ok()?;
-        if config.kind != "hub" || !(1..=1024).contains(&config.peers.len()) {
+        if config.kind != "hub" || config.peers.len() > 1024 {
             return None;
         }
         let mut tokens = HashSet::new();
@@ -88,6 +88,14 @@ impl Registry {
             registry.insert(peer.id.clone(), (peer, format!("Bearer {digest}")));
         }
         Some(Self(registry))
+    }
+
+    // The digest binds the entire public tuple, not just the peer ID.
+    pub fn unchanged(&self, next: &Self, id: &str) -> bool {
+        self.0
+            .get(id)
+            .zip(next.0.get(id))
+            .is_some_and(|(a, b)| a.1 == b.1)
     }
 
     pub fn authenticate(&self, headers: &HeaderMap) -> Option<Peer> {
@@ -133,7 +141,7 @@ mod tests {
     }
     #[test]
     fn rejects_ambiguous_or_malformed_registry() {
-        assert!(registry(json!([])).is_none());
+        assert!(registry(json!([])).is_some()); // revoke even the last peer
         for (key, value) in [
             ("token", "bad"),
             ("owner", " hi"),

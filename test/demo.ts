@@ -152,14 +152,14 @@ const scripts: Record<string, Step[]> = {
   Mira: [
     act(
       "I'll set up the board layout decision first, so Sol can work on it while I look at the parser.",
-      "create_task",
+      "task_create",
       { title: "Choose a board layout" },
     ),
-    act("Taking the task as my focus.", "work_on", { task: 1 }),
+    act("Taking the task as my focus.", "task_join", { task: 1 }),
     act("Writing the two options and the width measurements into the task directory.", "bash", {
       command: "sh setup-task.sh",
     }),
-    act("Inez can check A at narrow widths independently.", "start", {
+    act("Inez can check A at narrow widths independently.", "spawn", {
       name: "Inez",
       message: "Join task 1 and check option A of design.json at narrow widths.",
     }),
@@ -178,7 +178,7 @@ const scripts: Record<string, Step[]> = {
     act("Now the fixture suite. It should pass.", "bash", { command: "sh fixtures.sh", expect: "success", load: 1 }),
     act(
       "Both fixtures end inside a quoted string with no final newline. Sol can build the board preview meanwhile.",
-      "start",
+      "spawn",
       {
         name: "Sol",
         message: "Build the board preview for task 1 and wait for build/ready.marker before running the e2e check.",
@@ -225,10 +225,10 @@ const scripts: Record<string, Step[]> = {
     act("A Python prompt for poking at the scanner by hand.", "terminal", {
       input: "PYTHON_BASIC_REPL=1 python3 -q\n",
     }),
-    act("The scanner fix is a task of its own, ready for review.", "create_task", {
+    act("The scanner fix is a task of its own, ready for review.", "task_create", {
       title: "Review the scanner fix against fixture 204",
     }),
-    act("Ready for the human's review.", "set_task_status", (messages) => ({
+    act("Ready for the human's review.", "task_status", (messages) => ({
       task: Number(/Created task (\d+)/.exec(lastResult(messages))![1]!),
       status: "ready",
     })),
@@ -241,7 +241,7 @@ const scripts: Record<string, Step[]> = {
     ...spare(),
   ],
   Sol: [
-    act("Joining the layout task.", "work_on", { task: 1 }),
+    act("Joining the layout task.", "task_join", { task: 1 }),
     act("I measured both while building the preview.", "send", () => ({
       task: 1,
       message: `One column keeps the filters reachable at every width, and the e2e run checks the cards the same way at each. I endorse A: ${designRef()}#option=A`,
@@ -262,7 +262,7 @@ const scripts: Record<string, Step[]> = {
     ...spare(),
   ] as Step[],
   Inez: [
-    act("Joining the layout task.", "work_on", { task: 1 }),
+    act("Joining the layout task.", "task_join", { task: 1 }),
     act("Reading the narrow end of the measurements.", "bash", { command: `sed -n '2p;8,9p' ${taskDir}/widths.txt` }),
     act("Recording my objection against option A with the lines it rests on.", "link", () => ({
       from: `${designRef()}#option=A`,
@@ -337,8 +337,8 @@ console.log(`Apple Pi demo host, state ${stateDir}, work ${work}`);
 console.log(server.launch());
 
 await send(host, "Mira", "The parser fails on fixtures 117 and 204. Find out why, and get a reviewer on it.");
-await host.call(null, "start", { name: "Ada", message: "Open a terminal and sign in to the staging deploy CLI." });
-await host.call(null, "start", { name: "Rex", message: "Survey the workspace records." });
+await host.call(null, "spawn", { name: "Ada", message: "Open a terminal and sign in to the staging deploy CLI." });
+await host.call(null, "spawn", { name: "Rex", message: "Survey the workspace records." });
 void until(
   () => host.state().commands.some((c) => c.trajectory === "Rex" && c.command === "sleep 600" && c.state === "running"),
   "Rex's slow job",

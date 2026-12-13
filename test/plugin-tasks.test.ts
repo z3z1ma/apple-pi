@@ -580,7 +580,7 @@ test("native claim sets, shared holders, lease wake and transfer preserve adviso
     call("lock", { resource: "alpha", mode: "shared" }),
     call("lock", { resources: ["gamma", "beta"] }),
     call("lock", { resource: "gamma", lease_ms: 200 }),
-    call("select", { any: [{ claim_available: { resource: "gamma", mode: "shared" } }], timeout_ms: 3000 }),
+    call("select", { any: [{ lock_available: { resource: "gamma", mode: "shared" } }], timeout_ms: 3000 }),
     call("lock", { resource: "gamma", mode: "shared" }),
     call("lock", { resource: "gamma", transfer_to: "main" }),
     call("select", { any: [{ lock_release: "gamma" }], timeout_ms: 0 }),

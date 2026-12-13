@@ -4,7 +4,7 @@ import {
   call,
   humanToken,
   rows,
-  opCall,
+  toolCall,
   say,
   scriptedProvider,
   send,
@@ -20,19 +20,19 @@ test("observations are append-only attributed context, linked references, and no
   const refs = ["file:/w/a path.ts@sha256:ab#L1-L9", "trajectory:kit"];
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("work_on", { task: 1 }),
+      call("task_join", { task: 1 }),
       call("observe", { body, subject: "task:2", refs }),
-      call("bash", { command: `${opCall("observe")} '${JSON.stringify({ body: "From a script" })}'` }),
-      call("work_on", { task: 2 }),
+      call("bash", { command: `${toolCall("observe")} '${JSON.stringify({ body: "From a script" })}'` }),
+      call("task_join", { task: 2 }),
       say("Done"),
     ],
   });
   const host = await startHost(state, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
   try {
-    await host.call(null, "create_task", { title: "Work" });
-    await host.call(null, "create_task", { title: "Subject" });
-    await host.call(null, "start", { name: "Kit", message: "" });
+    await host.call(null, "task_create", { title: "Work" });
+    await host.call(null, "task_create", { title: "Subject" });
+    await host.call(null, "spawn", { name: "Kit", message: "" });
     await send(host, "Mira", "Record findings.");
     await settled(host);
     const before = rows(state, "SELECT count(*) FROM messages");

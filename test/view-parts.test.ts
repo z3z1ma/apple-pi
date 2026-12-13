@@ -14,7 +14,7 @@ async function open(
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: "Parts", path: dir });
+  await host.call(null, "task_create", { title: "Parts", path: dir });
   mkdirSync(join(dir, "instruments"), { recursive: true });
   for (const name of fixtures)
     copyFileSync(join(import.meta.dirname, "fixtures", "views", name), join(dir, "instruments", name));

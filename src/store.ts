@@ -23,7 +23,7 @@ import { taskCompletionSchema, taskCompletionStore } from "./task-completions.ts
 import type { ExplicitTaskOutcome } from "./core/task-outcome.ts";
 import { selectSchema, selectStore } from "./select.ts";
 import { taskCoordinationSchema, taskCoordinationStore } from "./task-coordination.ts";
-import { bareName } from "./core/trajectory-name.ts";
+import { bareName, isAgentId } from "./core/trajectory-name.ts";
 import { readScore } from "./score.ts";
 import type { AmbientSnapshot } from "./ambient.ts";
 import { createHash } from "node:crypto";
@@ -34,7 +34,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { validateBudget, type BudgetTarget, type BudgetReading } from "./budgets.ts";
 import type { Dependency } from "./checkpoint.ts";
-import type { Reference } from "./references.ts";
+import { canonicalReference, type Reference } from "./references.ts";
 import type {
   Command,
   CompletionSummary,
@@ -810,6 +810,8 @@ const beforeDismissals = 833866407;
 const beforePeople = 1863730039;
 const beforeNetworkMail = 1871948986;
 const beforePeerDelivery = 1013296779;
+const beforeScopedSharing = 489828055;
+const beforeCanonicalWaits = 990866695;
 // Used by startup migration and the generated operator reference.
 export const recordSchemaVersions = {
   current: schemaId,
@@ -832,6 +834,8 @@ export const recordSchemaVersions = {
     beforePeople,
     beforeNetworkMail,
     beforePeerDelivery,
+    beforeScopedSharing,
+    beforeCanonicalWaits,
   ],
 };
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
@@ -905,12 +909,52 @@ function migrateBlockedStatus(db: DatabaseSync) {
   }
 }
 
+// Upgrade pending waits once, never reinterpret an incoming call or rewrite
+// immutable evidence. Only group children are events; filter payloads are opaque.
+function upgradeWaits(db: DatabaseSync) {
+  const keys = new Map([
+    ["agent_completion", "run_completion"],
+    ["task_completion", "task_result"],
+    ["task_execution", "task_control"],
+    ["task_state", "state"],
+    ["claim_release", "lock_release"],
+    ["claim_available", "lock_available"],
+  ]);
+  function visit(events: Record<string, unknown>[]) {
+    for (const event of events) {
+      const group = event.any ?? event.all;
+      if (Array.isArray(group)) {
+        visit(group);
+        continue;
+      }
+      for (const [old, name] of keys)
+        if (Object.hasOwn(event, old)) {
+          event[name] = event[old];
+          delete event[old];
+        }
+    }
+  }
+  const update = db.prepare("UPDATE select_waits SET events=? WHERE trajectory_id=?");
+  for (const row of db.prepare("SELECT trajectory_id,events FROM select_waits").all()) {
+    const events = JSON.parse(String(row.events));
+    visit(events);
+    update.run(JSON.stringify(events), row.trajectory_id!);
+  }
+}
+
+function upgradeProjections(db: DatabaseSync) {
+  db.exec(`DROP VIEW IF EXISTS dependency_edges;
+    DROP VIEW IF EXISTS claim_wait_blockers;
+    DROP VIEW IF EXISTS claim_wait_resources;`);
+  db.exec(schema.slice(schema.indexOf("CREATE TABLE")));
+  upgradeWaits(db);
+}
+
 // Additive upgrades retain older records and refresh wait projections.
 function migrateAdditive(db: DatabaseSync) {
   db.exec("BEGIN IMMEDIATE;");
   try {
-    db.exec("DROP VIEW IF EXISTS dependency_edges;");
-    db.exec(schema.slice(schema.indexOf("CREATE TABLE")));
+    upgradeProjections(db);
     migrateNetworkMail(db);
     db.exec(`PRAGMA user_version = ${schemaId}; COMMIT;`);
   } catch (error) {
@@ -936,10 +980,6 @@ function migrateDatabase(db: DatabaseSync, version: number) {
         ALTER TABLE tasks ADD COLUMN quiescence_last_wake_at TEXT;
         ALTER TABLE tasks ADD COLUMN quiescence_last_recipient TEXT REFERENCES trajectories(id);
         DROP VIEW IF EXISTS process_status;`);
-      // Replace read-only projections to recognize both canonical and historical select predicates.
-      db.exec(`DROP VIEW IF EXISTS dependency_edges;
-        DROP VIEW IF EXISTS claim_wait_blockers;
-        DROP VIEW IF EXISTS claim_wait_resources;`);
       if (version !== beforeAttentiveness) migrateClaims(db);
     }
     db.exec("DROP VIEW IF EXISTS task_overview; DROP VIEW IF EXISTS dependency_edges;");
@@ -947,7 +987,7 @@ function migrateDatabase(db: DatabaseSync, version: number) {
     if (version !== beforeClosureRelease) migrateBlockedStatus(db);
     // Remaining changes are additive CREATE IF NOT EXISTS statements. Use the canonical definitions, with
     // the journal/foreign-key pragmas outside the transaction.
-    db.exec(schema.slice(schema.indexOf("CREATE TABLE")));
+    upgradeProjections(db);
     if (db.prepare("PRAGMA foreign_key_check").get()) throw new Error("Foreign key violation during schema upgrade.");
     db.exec(`PRAGMA user_version = ${schemaId}; COMMIT;`);
   } catch (error) {
@@ -972,6 +1012,8 @@ function openDatabase(path: string) {
         beforePeople,
         beforeNetworkMail,
         beforePeerDelivery,
+        beforeScopedSharing,
+        beforeCanonicalWaits,
       ].includes(version)
     )
       migrateAdditive(db);
@@ -1115,34 +1157,27 @@ export function openStore(path: string) {
   // Local-only operations accept the exact qualified addresses returned by peers,
   // but never reinterpret another host's name as a local agent.
   let localPrefix: string | undefined;
-  function localRecord(key: string) {
-    if (!localPrefix || !key.trim().startsWith(localPrefix)) return;
-    const agent = bareName(key.trim().slice(localPrefix.length));
-    const field = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(agent) ? "id" : "name";
+  let canonicalAddress = (value: string) => value.trim();
+  // A record is read by immutable id, retired or not, or by a name held now.
+  function record(key: string) {
+    const qualified = key.includes("/");
+    if (qualified) {
+      key = canonicalAddress(key);
+      if (!localPrefix || !key.startsWith(localPrefix)) return;
+      key = key.slice(localPrefix.length);
+    }
+    const agent = bareName(key);
+    if (qualified && agent === "workspace") return;
     return db
       .prepare(
-        `SELECT * FROM trajectories WHERE ${field} = ? AND id != 'workspace' ${field === "name" ? "AND retired_at IS NULL" : ""}`,
+        `SELECT * FROM trajectories WHERE id = ?1 OR (name = ?2 AND retired_at IS NULL AND id != 'workspace') ORDER BY id = ?1 DESC LIMIT 1`,
       )
-      .get(agent) as unknown as Trajectory | undefined;
+      .get(isAgentId(agent) ? agent.toLowerCase() : key, agent) as unknown as Trajectory | undefined;
   }
   const trajectory = (name: string) => {
-    if (name.includes("/")) {
-      const found = localRecord(name);
-      return found?.retired_at ? undefined : found;
-    }
-    return db
-      .prepare("SELECT * FROM trajectories WHERE name = ? AND retired_at IS NULL AND id != 'workspace'")
-      .get(bareName(name)) as unknown as Trajectory | undefined;
+    const found = record(name);
+    return found?.retired_at || found?.id === "workspace" ? undefined : found;
   };
-  // A record is read by the agent's id, retired or not, or by the name an agent holds now.
-  const record = (key: string) =>
-    key.includes("/")
-      ? localRecord(key)
-      : (db
-          .prepare(
-            "SELECT * FROM trajectories WHERE id = ?1 OR (name = ?2 AND retired_at IS NULL AND id != 'workspace') ORDER BY id = ?1 DESC LIMIT 1",
-          )
-          .get(key, bareName(key)) as unknown as Trajectory | undefined);
   const idOf = (key: string) => record(key)?.id ?? null;
 
   const actorId = (name: string) => (name === "human" ? null : trajectory(name)!.id);
@@ -1499,7 +1534,9 @@ export function openStore(path: string) {
     runCompletions: diagnostics.runCompletions,
     ...selectStore(db),
     ...networkMail,
-    setLocalPeer(id: string) {
+    canonicalReference: (value: string) => canonicalReference(value, canonicalAddress),
+    setLocalPeer(id: string, resolve: (value: string) => string) {
+      canonicalAddress = resolve;
       localPrefix = `${id}/`;
     },
     networkEvidence: networkEvidenceStore(db),
@@ -1583,9 +1620,9 @@ export function openStore(path: string) {
     nextNameIndex: () =>
       (db.prepare("SELECT coalesce(max(name_index), -1) + 1 AS next FROM trajectories").get() as { next: number }).next,
 
-    requireTrajectory(name: string) {
-      const found = trajectory(name);
-      if (!found)
+    requireTrajectory(name: string, mode: "active" | "history" = "active") {
+      const found = mode === "history" ? record(name) : trajectory(name);
+      if (!found || found.id === "workspace")
         throw new Error(
           `No trajectory named ${name}; ${nearestOf(
             bareName(name),
@@ -3007,7 +3044,7 @@ export function openStore(path: string) {
           `SELECT t.id, t.name, t.parent_id, t.parent_seq, t.started_by, t.created_at, t.restored_from,
              (SELECT e.seq FROM entries e, json_each(e.entry, '$.message.content') b
               WHERE t.parent_id IS NULL AND e.trajectory_id = t.started_by AND e.role = 'assistant' AND json_extract(b.value, '$.type') = 'toolCall'
-                AND json_extract(b.value, '$.name') IN ('spawn', 'start') AND json_extract(b.value, '$.arguments.name') = t.name) AS start_seq
+                AND json_extract(b.value, '$.name') = 'spawn' AND json_extract(b.value, '$.arguments.name') = t.name) AS start_seq
            FROM trajectories t WHERE t.id != 'workspace' ORDER BY t.created_at`,
         ) as {
           id: string;

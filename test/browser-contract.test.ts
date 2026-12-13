@@ -41,7 +41,7 @@ test("browser state snapshots and deltas have the same wire shape and value", as
     assert.deepEqual(first.state, await readState());
     assert.deepEqual(first.state, json(host.state()));
     let state = first.state;
-    await host.call(null, "create_task", { title: "Wire contract" });
+    await host.call(null, "task_create", { title: "Wire contract" });
     host.setBashBudget(123);
     while (!state.tasks.length || state.bash.total !== 123) {
       const event = await next();

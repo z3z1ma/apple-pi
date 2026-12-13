@@ -15,9 +15,9 @@ import {
 } from "./harness.ts";
 
 test("idle wake presets and ready-task quiescence are visible live", async () => {
-  const { faux, readings } = scriptedProvider({ Mira: [call("work_on", { task: 1 }), say("waiting")] });
+  const { faux, readings } = scriptedProvider({ Mira: [call("task_join", { task: 1 }), say("waiting")] });
   const host = await startHost(tempDir("attention-state-"), tempDir("attention-work-"), faux);
-  await host.call(null, "create_task", { title: "Quiet work" });
+  await host.call(null, "task_create", { title: "Quiet work" });
   await send(host, "Mira", "go");
   await settled(host);
   const count = readings.Mira!.length;

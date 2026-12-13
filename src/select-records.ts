@@ -1,3 +1,5 @@
+import { hostPattern } from "./peer-address.ts";
+import { taskCompletionFilter } from "./core/task-outcome.ts";
 import { consultationTerminal } from "./core/consultation.ts";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { isAbsolute } from "node:path";
@@ -20,18 +22,37 @@ const taskState = Type.Object(
   },
   strict,
 );
-const observation = Type.Object({ after: cursor, subject: text, task: Type.Optional(Type.Integer()) }, strict);
-const link = Type.Object({ after: cursor, from: text, relation: text, to: text }, strict);
+const host = Type.Optional(Type.String({ pattern: hostPattern }));
+const observation = Type.Object({ host, after: cursor, subject: text, task: Type.Optional(Type.Integer()) }, strict);
+const link = Type.Object({ host, after: cursor, from: text, relation: text, to: text }, strict);
 const humanAnswer = Type.Object({ request: Type.Integer(), after: cursor }, strict);
-const artifactRevision = Type.Object({ path: Type.String(), after: cursor, revision: text }, strict);
-export const recordLeaves = [
-  Type.Object({ state: taskState }, strict),
+const artifactRevision = Type.Object({ host, path: Type.String(), after: cursor, revision: text }, strict);
+export const taskResultLeaf = Type.Object(
+  { task_result: Type.Object({ ...taskCompletionFilter.properties, host }, strict) },
+  strict,
+);
+const durableLeaves = [
   Type.Object({ observation }, strict),
   Type.Object({ link }, strict),
+  Type.Object({ artifact_revision: artifactRevision }, strict),
+] as const;
+export const remoteEventSchema = Type.Union([
+  ...durableLeaves,
+  taskResultLeaf,
+  Type.Object({ agent_idle: Type.String() }, strict),
+]);
+export type RemoteEvent = Static<typeof remoteEventSchema>;
+export function originFilter(event: object) {
+  const fields = ["observation", "link", "artifact_revision", "task_result"];
+  const field = fields.find((key) => Object.hasOwn(event, key));
+  return field ? (event as Record<string, { host?: string }>)[field] : undefined;
+}
+export const recordLeaves = [
+  Type.Object({ state: taskState }, strict),
+  ...durableLeaves,
   Type.Object({ human_answer: humanAnswer }, strict),
   Type.Object({ consultation: Type.Object({ id: Type.Integer() }, strict) }, strict),
   Type.Object({ elicitation: Type.Object({ id: Type.Integer() }, strict) }, strict),
-  Type.Object({ artifact_revision: artifactRevision }, strict),
 ] as const;
 export type RecordLeaf = Static<(typeof recordLeaves)[number]>;
 

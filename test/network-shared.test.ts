@@ -141,3 +141,38 @@ test("a shared send stays locked across navigation and clears only after the des
   assert.equal(await input.inputValue(), "");
   assert.equal(requests, 1);
 });
+
+test("an owner can offer one machine messaging without transcript or decisions and remove it", async (t) => {
+  const { page, frame, join, row, remote, id } = await network(t);
+  const visitor = await join(other, {});
+  const guest = await visitor.open();
+  await page.locator(row).click();
+  const audience = frame.getByLabel("Sharing audience");
+  const sharing = frame.getByLabel("Network sharing");
+  await audience.selectOption({ label: "sam@work (other · sam) · Inherit" });
+  await sharing.selectOption("contact");
+  await frame
+    .locator(".confirm")
+    .getByText(/cannot read history/)
+    .waitFor();
+  await frame.locator('.confirm button[value="yes"]').click();
+  const reads: string[] = [];
+  guest.on("request", (request) => {
+    if (/\/api\/network\/(transcript|decisions)\?/.test(request.url())) reads.push(request.url());
+  });
+  await guest.locator(row).click();
+  const thread = guest.locator(".remote-thread");
+  await thread.getByText(/Transcript and pending decisions are private/).waitFor();
+  const input = thread.getByLabel("Message Mira", { exact: true });
+  await input.fill("Hello without history");
+  await input.press("Enter");
+  await thread.getByText("Message accepted.").waitFor();
+  assert.deepEqual(reads, []);
+  assert.equal(await thread.locator(".log,.remote-decisions").count(), 0);
+  assert.equal(remote.host.network!.mail.sharing().rules.length, 1);
+  await assert.rejects(visitor.host.network!.decisions("devbox", id), /not available/);
+  await sharing.selectOption("default");
+  await frame.locator('.confirm button[value="yes"]').click();
+  await guest.locator(row).waitFor({ state: "detached" });
+  assert.equal(remote.host.network!.mail.sharing().rules.length, 0);
+});

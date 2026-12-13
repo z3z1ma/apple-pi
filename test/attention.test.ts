@@ -27,7 +27,7 @@ test("a call and its result are one item, and picked output lines travel as an e
   const scripts: Record<string, Step[]> = {
     Mira: [
       call("bash", { command: "printf 'alpha\\nbeta\\ngamma\\n'" }),
-      call("start", { name: "Sol", message: "Look at gamma." }),
+      call("spawn", { name: "Sol", message: "Look at gamma." }),
       say("Both done."),
     ],
     Sol: [say("Looked.")],
@@ -65,9 +65,9 @@ test("a call and its result are one item, and picked output lines travel as an e
     assert.equal(await bash.count(), 1);
     await bash.locator(".tool-line .call-open").click();
     await bash.locator(".output.stdout", { hasText: "gamma" }).waitFor();
-    const start = log(page).locator("article.entry", { has: page.locator(".tool-call[data-tool=start]") });
+    const start = log(page).locator("article.entry", { has: page.locator(".tool-call[data-tool=spawn]") });
     assert.equal(await start.count(), 1);
-    assert.doesNotMatch(await log(page).innerText(), /start result/);
+    assert.doesNotMatch(await log(page).innerText(), /spawn result/);
 
     await bash.locator(".output.stdout pre").focus();
     await page.keyboard.press("ArrowDown");
@@ -105,7 +105,7 @@ test("the tab title counts what needs the human, one key walks it oldest first, 
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "start", { name: "Sol", message: "" });
+    await host.call(null, "spawn", { name: "Sol", message: "" });
     const page = await browser.newPage();
     await page.goto(server.launch());
     await page.locator("nav .agents").waitFor();
@@ -316,7 +316,7 @@ test("a choice made in the sheet records the same message as on the task page: t
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "create_task", { title: "Choose a board layout" });
+    await host.call(null, "task_create", { title: "Choose a board layout" });
     const design = join(stateDir, "tasks", "1", "instruments", "design.json");
     mkdirSync(dirname(design), { recursive: true });
     copyFileSync(join(import.meta.dirname, "..", "src", "instruments", "example.json"), design);

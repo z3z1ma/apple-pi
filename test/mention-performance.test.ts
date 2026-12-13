@@ -8,7 +8,7 @@ test("mentions on a long record stay small and responsive, while searching older
     tempDir("mention-work-"),
     scriptedProvider({ Mira: [], Sol: [] }).faux,
   );
-  await host.call(null, "start", { name: "Sol", message: "" });
+  await host.call(null, "spawn", { name: "Sol", message: "" });
   const id = host.store.trajectory("Mira")!.id;
   const timestamp = new Date().toISOString();
   const first = (host.entries("Mira").at(-1)?.seq ?? -1) + 1;

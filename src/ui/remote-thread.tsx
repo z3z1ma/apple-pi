@@ -33,7 +33,13 @@ function Heading({ address, agent, host, refresh }: Target & { refresh: () => vo
         <span title={address}>
           {machineName(host)} <Copy value={address} label="Copy agent address" />
         </span>
-        <span>{agent.visibility === "write" ? "Read & write" : "Read only"}</span>
+        <span>
+          {agent.visibility === "write"
+            ? "Read & write"
+            : agent.visibility === "contact"
+              ? "Message only"
+              : "Read only"}
+        </span>
       </div>
     </header>
   );
@@ -312,7 +318,7 @@ function sharedTarget(address: string, data: NetworkDirectory): Target | undefin
   const host = data.peers.find((peer) => peer.id === address.split("/")[0]);
   if (!host?.online || host.owner === data.self.owner) return;
   const agent = host.agents.find((item) => `${host.id}/${item.id}` === address);
-  if (agent?.visibility === "read" || agent?.visibility === "write") return { address, host, agent };
+  if (agent && agent.visibility !== "private") return { address, host, agent };
   return;
 }
 
@@ -332,5 +338,24 @@ export function RemoteThread({ address }: { address: string }) {
     );
   const { owner, user, host } = target.host;
   const scope = JSON.stringify([data.self.id, data.self.owner, owner, user, host, address]);
+  if (target.agent.visibility === "contact")
+    return (
+      <section
+        key={scope}
+        className="remote-thread record-view"
+        style={agentStyle(undefined, target.agent.name, address)}
+      >
+        <Heading {...target} refresh={refresh} />
+        <p className="empty">You can send messages. Transcript and pending decisions are private.</p>
+        <RemoteCompose
+          to={{ peer: target.host.id, id: target.agent.id }}
+          name={target.agent.name}
+          self={scope}
+          writable
+          refresh={refresh}
+          revision={null}
+        />
+      </section>
+    );
   return <Conversation key={scope} target={target} self={scope} refresh={refresh} />;
 }

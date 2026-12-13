@@ -251,7 +251,7 @@ test("after a retire the name starts a new agent and send reaches it, while old 
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
   try {
-    await host.call(null, "start", { name: "Kit", message: "Hello." });
+    await host.call(null, "spawn", { name: "Kit", message: "Hello." });
     await settled(host);
     const old = host.store.trajectory("Kit")!;
     const {
@@ -269,7 +269,7 @@ test("after a retire the name starts a new agent and send reaches it, while old 
       "No trajectory named Kit; nearest of 1: Mira.",
     );
 
-    await host.call(null, "start", { name: "kit", message: "Hello again." });
+    await host.call(null, "spawn", { name: "kit", message: "Hello again." });
     await settled(host);
     const fresh = host.store.trajectory("Kit")!;
     assert.notEqual(fresh.id, old.id);
@@ -301,7 +301,7 @@ test("after a retire the name starts a new agent and send reaches it, while old 
 
     // A handoff written after the name was reused still points to the entry's original owner.
     await host.call(null, "send", {
-      task: (await host.call(null, "create_task", { title: "Historical handoff" })).id,
+      task: (await host.call(null, "task_create", { title: "Historical handoff" })).id,
       message: "Prior result.",
       refs: [`entry:Kit/${entry}`, `trajectory:${old.id}`],
     });
@@ -342,9 +342,9 @@ test("after a retire the name starts a new agent and send reaches it, while old 
 test("names come back oldest first: never-held listed names, then the listed name retired longest ago, then built names; a starter may give a retired name", async () => {
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   try {
-    for (let i = 0; i < LISTED.length - 1; i++) await host.call(null, "start", { message: "" });
+    for (let i = 0; i < LISTED.length - 1; i++) await host.call(null, "spawn", { message: "" });
     assert.equal(host.state().trajectories.length, LISTED.length);
-    const built = (await host.call(null, "start", { message: "" })).name as string;
+    const built = (await host.call(null, "spawn", { message: "" })).name as string;
     assert.match(built, /^[BDFGKLMNPRSTVZ][aeiou]([bdfgklmnprstvz][aeiou])+[nlr]?$/);
     const word = built.toLowerCase();
     for (let i = 2; i + 1 < word.length; i += 2)
@@ -354,14 +354,14 @@ test("names come back oldest first: never-held listed names, then the listed nam
       await retire(host, name);
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
-    assert.equal((await host.call(null, "start", { message: "" })).name, LISTED[500]);
+    assert.equal((await host.call(null, "spawn", { message: "" })).name, LISTED[500]);
     assert.equal(
-      (await host.call(null, "start", { name: LISTED[200], message: "" })).text,
+      (await host.call(null, "spawn", { name: LISTED[200], message: "" })).text,
       `Created ${LISTED[200]}; it is idle until a message reaches it.`,
     );
-    assert.equal((await host.call(null, "start", { message: "" })).name, LISTED[3]);
+    assert.equal((await host.call(null, "spawn", { message: "" })).name, LISTED[3]);
     assert.notEqual(
-      (await host.call(null, "start", { message: "" })).name,
+      (await host.call(null, "spawn", { message: "" })).name,
       built,
       "no listed name is free, so the next built name",
     );
@@ -378,7 +378,7 @@ test("a retired agent's directory and owned views are gone, its record answers i
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
-    await host.call(null, "start", { name: "Kit", message: "" });
+    await host.call(null, "spawn", { name: "Kit", message: "" });
     const kit = host.store.trajectory("Kit")!;
     const dir = join(host.agentsRoot, kit.id);
     mkdirSync(join(dir, "instruments"), { recursive: true });
@@ -428,7 +428,7 @@ test("a checkpoint taken before a retire restores the agent", async () => {
   let host = await startHost(stateDir, work, faux);
   const checkpoint = join(tempDir("apple-pi-checkpoint-"), "c");
   try {
-    await host.call(null, "start", { name: "Kit", message: "" });
+    await host.call(null, "spawn", { name: "Kit", message: "" });
     await host.checkpoint(checkpoint);
     await retire(host, "Kit");
   } finally {
@@ -455,7 +455,7 @@ test("the human retires an agent from its record's Manage agent menu, confirms t
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "start", { name: "Kit", message: "Hello." });
+    await host.call(null, "spawn", { name: "Kit", message: "Hello." });
     seed(host, [["Rex", "Kit"]]);
     await settled(host);
     const kit = host.store.trajectory("Kit")!;
@@ -501,7 +501,7 @@ test("single retirement confirms consequences, allows a held idle agent with a p
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "start", { name: "Kit", message: "Hello." });
+    await host.call(null, "spawn", { name: "Kit", message: "Hello." });
     await settled(host);
     await host.stopTrajectory("Kit");
     await host.call("Mira", "send", { to: ["Kit"], wake: true, message: "Pending while held." });
@@ -574,7 +574,7 @@ test("the record's Manage agent menu distinguishes reversible archive and restor
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "start", { name: "Kit", message: "" });
+    await host.call(null, "spawn", { name: "Kit", message: "" });
     const kit = host.store.trajectory("Kit")!;
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await page.goto(server.launch());

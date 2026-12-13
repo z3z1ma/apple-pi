@@ -1,24 +1,63 @@
-// Legacy names are dispatch aliases, never separately advertised operations. Keep event and record names unchanged.
-export const operationAliases = {
-  start: "spawn",
-  workspace_sql: "introspect",
-  completions: "runs",
-  create_task: "task_create",
-  set_task_title: "task_rename",
-  work_on: "task_join",
-  leave_task: "task_leave",
-  set_task_status: "task_status",
-  task_completions: "task_results",
-  task_execution: "task_control",
-  task_state: "state",
-  claim: "lock",
-  context_checkpoint: "checkpoint",
-  diagnostics: "stats",
-  set_budget: "budget",
-  set_deadline: "deadline",
-  finish: "exit",
-} as const;
+// These tools have no HTTP handler. A same-named custom executable would be misleading.
+export const shellToolNames = ["bash", "monitor", "terminal"];
 
-export function canonicalOperationName(name: string): string {
-  return Object.hasOwn(operationAliases, name) ? operationAliases[name as keyof typeof operationAliases] : name;
+// Discovery and the generated host inventory describe the same coarse authority.
+// This is documentation, never a substitute for checking the caller at dispatch.
+export function callerScope(name: string) {
+  if ([...shellToolNames, "checkpoint", "yield", "exit"].includes(name)) return "Model only";
+  if (["task_join", "task_leave", "elicit", "select"].includes(name)) return "Model or trajectory script";
+  if (
+    [
+      "budget",
+      "retry_directory",
+      "elicitation_answer",
+      "consultation_decide",
+      "consultation_followup",
+      "publish_operation",
+    ].includes(name)
+  )
+    return "Human HTTP only";
+  if (["deadline", "stop", "retire", "network", "delivery"].includes(name)) return "HTTP (human or scoped trajectory)";
+  return "Model or HTTP";
+}
+
+// The UI can also call controls and agent-defined operations by name. Only the
+// model tools with an HTTP lifecycle belong to the tools namespace.
+const httpTools = new Set([
+  "attentiveness",
+  "consult",
+  "consultation_cancel",
+  "consultation_get",
+  "elicit",
+  "elicitation_cancel",
+  "elicitation_get",
+  "fork",
+  "introspect",
+  "link",
+  "lock",
+  "observe",
+  "peers",
+  "runs",
+  "select",
+  "send",
+  "spawn",
+  "state",
+  "stats",
+  "task_control",
+  "task_create",
+  "task_join",
+  "task_leave",
+  "task_rename",
+  "task_results",
+  "task_status",
+  "task_usage",
+  "transcript",
+  "verify",
+]);
+export function httpTool(name: string) {
+  return httpTools.has(name);
+}
+
+export function operationPath(name: string) {
+  return `/api/${httpTool(name) ? "tools" : "ops"}/${encodeURIComponent(name)}`;
 }

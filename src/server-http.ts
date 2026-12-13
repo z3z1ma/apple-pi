@@ -29,3 +29,10 @@ export function send(response: ServerResponse, status: number, type: string, bod
 export const refuse = (status: number, message: string): never => {
   throw Object.assign(new Error(message), { status });
 };
+
+// An explicit JSON request (including curl --json) opts in; curl's */* keeps the plain-text default.
+export const acceptsJson = (request: IncomingMessage) =>
+  request.headers.accept?.split(",").some((item) => {
+    const [type, ...params] = item.toLowerCase().split(";");
+    return type?.trim() === "application/json" && !params.some((p) => /^\s*q\s*=\s*0(?:\.0*)?\s*$/.test(p));
+  }) ?? false;

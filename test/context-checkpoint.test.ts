@@ -11,7 +11,7 @@ test("context checkpoint trims older context but keeps transcript, batch and dur
   const { faux, requests } = scriptedProvider({
     Mira: [
       call("bash", { command: "echo old-result-7ad" }),
-      call("context_checkpoint", { memory: "Milestone A complete", commitments: ["answer request 123"] }),
+      call("checkpoint", { memory: "Milestone A complete", commitments: ["answer request 123"] }),
       say("Checkpoint continued"),
       say("Peer update read"),
     ],
@@ -30,13 +30,13 @@ test("context checkpoint trims older context but keeps transcript, batch and dur
   const transcript = readFileSync(join(state, "trajectories", agent.id, "transcript.jsonl"), "utf8");
   assert.match(transcript, /old-result-7ad/);
   assert.match(transcript, /Initial prompt-7ad/);
-  const notes = rows(state, "SELECT note FROM stack_versions WHERE note LIKE 'context_checkpoint %'");
+  const notes = rows(state, "SELECT note FROM stack_versions WHERE note LIKE 'checkpoint %'");
   assert.equal(notes.length, 1);
   assert.match(notes[0]![0], /answer request 123/);
   await host.call(null, "spawn", { name: "Sol", message: "Notify Mira" });
   await until(() => requests.Mira!.length === 4, "Mira wakes for peer update");
   await settled(host);
-  const report = await host.call(null, "diagnostics", { trajectory: "Mira" });
+  const report = await host.call(null, "stats", { trajectory: "Mira" });
   const data = JSON.parse(report.text);
   assert.equal(data.trajectories[0].recorded_runs, 2);
   assert.equal(data.trajectories[0].peer_wake_runs, 1);
@@ -48,7 +48,7 @@ test("provider refusal of a checkpoint restores known-good context and subsequen
   const work = tempDir("checkpoint-context-work-");
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("context_checkpoint", { memory: "refuse-me-checkpoint" }),
+      call("checkpoint", { memory: "refuse-me-checkpoint" }),
       () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_request_error: refused" }),
       say("Recovered"),
     ],
@@ -68,11 +68,11 @@ test("record-only checkpoint preserves context and reset retains the whole tool 
   const work = tempDir("checkpoint-context-work-");
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("context_checkpoint", { memory: "record-only", reset: false }),
+      call("checkpoint", { memory: "record-only", reset: false }),
       () =>
         fauxAssistantMessage(
           [
-            fauxToolCall("context_checkpoint", { memory: "trim-now" }),
+            fauxToolCall("checkpoint", { memory: "trim-now" }),
             fauxToolCall("bash", { command: "echo same-batch-tail-7ad" }),
           ],
           { stopReason: "toolUse" },

@@ -71,7 +71,7 @@ test("in-record find jumps across unloaded pages, discloses tools and moves betw
   const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Start the work.");
-    await host.call(null, "start", { name: "Sol", message: "Keep separate." });
+    await host.call(null, "spawn", { name: "Sol", message: "Keep separate." });
     await settled(host);
     for (let i = 0; i < 28; i++) {
       scripts.Mira!.push(say(`Intervening report ${i}. ${"Details follow. ".repeat(30)}`));

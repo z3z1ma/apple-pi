@@ -241,7 +241,7 @@ test("a block the checker refuses shows as code with its errors and its author l
 
 test("an act proposed from a view block waits in the composer and is done only when the human commits it, linked to the entry", () =>
   workspace({ Mira: [say(`Approve?\n\n${fence(approve)}`)] }, async ({ page, origin, db, host }) => {
-    await host.call(null, "create_task", { title: "Ship the parser" });
+    await host.call(null, "task_create", { title: "Ship the parser" });
     await send(host, "Mira", "Go.");
     await settled(host);
     const entry = host.entries("Mira").findLast(({ entry }) => (entry as any).message?.role === "assistant")!.entry.id;

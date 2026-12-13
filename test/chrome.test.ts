@@ -203,10 +203,10 @@ test("the palette ranks a whole match first, offers Stop only for agents that wo
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "start", { name: "Sol", message: "Be here." });
-    await host.call(null, "create_task", { title: "Measure input rates" });
-    await host.call(null, "create_task", { title: "Measure input rates, closed" });
-    await host.call(null, "set_task_status", { task: 2, status: "closed", outcome: "done" });
+    await host.call(null, "spawn", { name: "Sol", message: "Be here." });
+    await host.call(null, "task_create", { title: "Measure input rates" });
+    await host.call(null, "task_create", { title: "Measure input rates, closed" });
+    await host.call(null, "task_status", { task: 2, status: "closed", outcome: "done" });
     await send(host, "Mira", "Wait.");
     await until(() => host.state().commands.some((c) => c.trajectory === "Mira"), "Mira's command");
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -321,7 +321,7 @@ test("Escape closes the topmost layer and nothing else, and focus returns to wha
   const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Look.");
-    await host.call(null, "start", { name: "Sol", message: "Be here." });
+    await host.call(null, "spawn", { name: "Sol", message: "Be here." });
     await settled(host);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());
@@ -487,7 +487,7 @@ test("at narrow widths the page is the current view, the rail is a drawer and st
   const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Ask.");
-    await host.call(null, "start", { name: "Sol", message: "Be here." });
+    await host.call(null, "spawn", { name: "Sol", message: "Be here." });
     await settled(host);
     const page = await browser.newPage({ viewport: { width: 420, height: 860 } });
     await page.goto(server.launch());

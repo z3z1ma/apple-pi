@@ -7,10 +7,25 @@ export class RemoteRefusal extends Error {}
 
 export type Receive = (from: Peer, request: unknown, signal: AbortSignal) => AsyncIterable<string>;
 
+export interface RelayStatus {
+  state: "connecting" | "online" | "offline" | "closed";
+  transport: "ssh" | "tls" | "loopback";
+  presence: "incremental" | "snapshot" | null;
+  lastFailure: { at: string; reason: string } | null;
+  retryAt: string | null;
+  connectedAt: string | null;
+  bufferedBytes: number;
+}
+
 export interface Network {
   self: Peer;
   peers(): Peer[];
+  peer?(id: string): Peer | undefined;
   online(): boolean;
+  diagnostics?(): {
+    relay: RelayStatus | undefined;
+    sessions: Map<string, ReturnType<ReturnType<typeof channel>["status"]>>;
+  };
   request(to: string, request: unknown, signal?: AbortSignal): AsyncIterable<string>;
   close(): Promise<void>;
 }
@@ -29,7 +44,7 @@ export type Attach = (stream: PeerStream) => { accept(frame: string): void; disc
 export function peerNetwork(
   self: Peer,
   receive: Receive,
-  connect: (attach: Attach) => Pick<Network, "online" | "close">,
+  connect: (attach: Attach) => Pick<Network, "online" | "close"> & { status?(): RelayStatus },
 ): Network {
   const sessions = new Map<string, ReturnType<typeof channel>>();
   const link = connect((stream) => {
@@ -52,7 +67,12 @@ export function peerNetwork(
   return {
     self,
     online: () => link.online(),
+    diagnostics: () => ({
+      relay: link.status?.(),
+      sessions: new Map(Array.from(sessions, ([id, session]) => [id, session.status()])),
+    }),
     close: () => link.close(),
+    peer: (id) => sessions.get(id)?.peer,
     peers: () => Array.from(sessions.values(), (r) => r.peer),
     async *request(to, body, signal) {
       const remote = sessions.get(to);
@@ -62,14 +82,18 @@ export function peerNetwork(
   };
 }
 
+// New peers advertise the wire version in requests and successful replies.
+// Earlier peers ignore extra keys and send no version (compatible baseline).
+const version = 1;
 const maxCalls = 64;
 const windowSize = 8;
 const windowBytes = 256 * 1024;
 const id = z.uuid();
 const frameSchema = z.discriminatedUnion("type", [
-  z.object({ id, type: z.literal("open"), body: z.unknown().optional() }),
+  z.object({ id, type: z.literal("open"), version: z.int().optional(), body: z.unknown().optional() }),
   z.object({ id, type: z.literal("data"), text: z.string() }),
-  z.object({ id, type: z.enum(["ack", "cancel", "end"]) }),
+  z.object({ id, type: z.enum(["ack", "cancel"]) }),
+  z.object({ id, type: z.literal("end"), version: z.int().optional() }),
   z.object({ id, type: z.literal("error"), message: z.string().max(512) }),
 ]);
 type Frame = z.infer<typeof frameSchema>;
@@ -143,6 +167,24 @@ function channel(stream: PeerStream, receive: Receive) {
   let connected = true;
   let incomingBytes = 0;
   let queuedBytes = 0;
+  const connectedAt = new Date().toISOString();
+  let lastSuccessfulRequest: string | null = null;
+  let protocol: number | "legacy" | null = null;
+  function compatible(value: number | undefined) {
+    protocol = value ?? "legacy";
+    return value === undefined || value === version;
+  }
+  function status() {
+    return {
+      connectedAt,
+      lastSuccessfulRequest,
+      protocol,
+      compatible: protocol === null ? null : protocol === version || protocol === "legacy",
+      incoming: incoming.size,
+      outgoing: outgoing.size,
+      queuedBytes,
+    };
+  }
 
   function send(frame: Frame) {
     const json = JSON.stringify(frame);
@@ -152,7 +194,11 @@ function channel(stream: PeerStream, receive: Receive) {
     return bytes;
   }
 
-  async function respond(call: string, body: unknown, size: number) {
+  async function respond(call: string, body: unknown, size: number, remoteVersion?: number) {
+    if (!compatible(remoteVersion)) {
+      send({ id: call, type: "error", message: "Incompatible network protocol." });
+      return;
+    }
     if (incoming.has(call)) return;
     if (incoming.size >= maxCalls || incomingBytes + size > 2 * maxFrameBytes) {
       send({ id: call, type: "error", message: "Network peer busy." });
@@ -164,7 +210,7 @@ function channel(stream: PeerStream, receive: Receive) {
     incomingBytes += size;
     try {
       await producer.stream(receive(peer, body, signal), (text) => send({ id: call, type: "data", text }));
-      if (!signal.aborted) send({ id: call, type: "end" });
+      if (!signal.aborted) send({ id: call, type: "end", version });
     } catch (error) {
       // Applications expose only public refusals here, never raw internal exceptions.
       const message = error instanceof Error ? error.message.slice(0, 512) : "Remote request failed";
@@ -193,7 +239,7 @@ function channel(stream: PeerStream, receive: Receive) {
     const abort = () => stop(call, consumer, new DOMException("Network request aborted.", "AbortError"));
     signal?.addEventListener("abort", abort, { once: true });
     try {
-      send({ id: call, type: "open", body });
+      send({ id: call, type: "open", version, body });
       yield* consumer.read(
         (size) => {
           queuedBytes -= size;
@@ -209,6 +255,10 @@ function channel(stream: PeerStream, receive: Receive) {
   function response(frame: Frame) {
     const consumer = outgoing.get(frame.id);
     if (!consumer || consumer.ended) return;
+    if (frame.type === "end") {
+      if (!compatible(frame.version)) return consumer.finish(new Error("Incompatible network protocol."));
+      lastSuccessfulRequest = new Date().toISOString();
+    }
     if (frame.type !== "data")
       return consumer.finish(frame.type === "error" ? new RemoteRefusal(frame.message) : undefined);
     const size = Buffer.byteLength(frame.text);
@@ -232,7 +282,7 @@ function channel(stream: PeerStream, receive: Receive) {
     if (!frame) return;
     switch (frame.type) {
       case "open":
-        void respond(frame.id, frame.body, Buffer.byteLength(json));
+        void respond(frame.id, frame.body, Buffer.byteLength(json), frame.version);
         break;
       case "ack":
         incoming.get(frame.id)?.ack();
@@ -251,5 +301,5 @@ function channel(stream: PeerStream, receive: Receive) {
       if (!consumer.ended) stop(call, consumer, new Error("Network peer disconnected."));
     }
   }
-  return { peer, request, accept, disconnect };
+  return { peer, request, accept, disconnect, status };
 }

@@ -1,4 +1,3 @@
-import { registerNamedTool } from "./tool-names.ts";
 import { randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -1091,7 +1090,7 @@ function commandError(ctx: ExtensionCommandContext, error: unknown): void {
 
 /** Direct task management and quiet closure notices: no scheduling, delegation, host or SQLite. */
 export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
-  registerNamedTool(pi, {
+  pi.registerTool({
     name: "task_create",
     label: "Create task",
     description:
@@ -1123,7 +1122,7 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       );
     },
   });
-  registerNamedTool(pi, {
+  pi.registerTool({
     name: "task_rename",
     label: "Set task title",
     description:
@@ -1135,7 +1134,7 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       return text(`Task ${id} is titled ${task.title}.`, { task });
     },
   });
-  registerNamedTool(pi, {
+  pi.registerTool({
     name: "task_join",
     label: "Work on task",
     description:
@@ -1150,7 +1149,7 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       );
     },
   });
-  registerNamedTool(pi, {
+  pi.registerTool({
     name: "task_leave",
     label: "Leave task",
     description:
@@ -1162,7 +1161,7 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       return text(`Left task ${id}.`, { task: readTask(group, id) });
     },
   });
-  registerNamedTool(pi, {
+  pi.registerTool({
     name: "task_status",
     label: "Set task status",
     description:
@@ -1193,7 +1192,7 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       );
     },
   });
-  registerNamedTool(pi, {
+  pi.registerTool({
     name: "task_results",
     label: "Read task completions",
     description:
@@ -1205,7 +1204,7 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       return text(JSON.stringify(result), result);
     },
   });
-  registerNamedTool(pi, {
+  pi.registerTool({
     name: "state",
     label: "Task state",
     description:
@@ -1243,7 +1242,7 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       return text(JSON.stringify(result), result);
     },
   });
-  registerNamedTool(pi, {
+  pi.registerTool({
     name: "lock",
     label: "Claim resource",
     description:

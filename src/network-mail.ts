@@ -1,8 +1,9 @@
+import { readable, writable, visibilityModes, type Audience } from "./core/network.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { Type } from "typebox";
 import { z } from "zod";
-import type { NetworkAgent, NetworkDirectory, Peer, Visibility } from "./core/network.ts";
-import { bareName } from "./core/trajectory-name.ts";
+import type { NetworkAgent, Peer, Visibility } from "./core/network.ts";
+import { bareName, isNameWord } from "./core/trajectory-name.ts";
 import type { Network, PeerConfig } from "./network-transport.ts";
 import { RemoteRefusal } from "./network-rpc.ts";
 import { outbox } from "./network-outbox.ts";
@@ -18,7 +19,8 @@ import { networkScope } from "./network-mail-store.ts";
 import { readTranscript } from "./network-mail-transcript.ts";
 import type { Store, StoredEntry, Trajectory } from "./store.ts";
 import { defineOperation, type Operation } from "./operations.ts";
-import { peerDiscovery } from "./network-discovery.ts";
+import { observeDirectory } from "./network-health.ts";
+import { peerDiscovery, directoryQuery, filterDirectory, type Directory } from "./network-discovery.ts";
 import { splitAddress, hostPattern, peerRoutes, type PeerRoutes } from "./peer-address.ts";
 import { peerSend, type RemoteSend } from "./peer-send.ts";
 
@@ -31,7 +33,7 @@ interface Host {
   changed: () => void;
   deliver: (t: Trajectory) => Promise<void>;
 }
-const visibility = z.enum(["private", "read", "write"]);
+const visibility = z.enum(visibilityModes);
 const peerId = z.string().regex(/^[\w-]{1,64}$/);
 const text = z
   .string()
@@ -64,7 +66,8 @@ const windowSchema = z.strictObject({
   before: z.int().nonnegative().optional(),
 });
 const incoming = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("directory") }),
+  z.strictObject({ kind: z.literal("directory"), filters: directoryQuery.optional() }),
+  z.strictObject({ kind: z.literal("resolve"), name: name.refine(isNameWord) }),
   windowSchema,
   evidenceQuery,
   request,
@@ -105,25 +108,46 @@ function description({ claim: text, claimedAt: at }: { claim: string | null; cla
   return text && at ? { claim: { text, at } } : {};
 }
 
-function listing(store: Store, scope: string, owned: boolean): NetworkAgent[] {
-  const records = store.network.agents(scope, owned);
+function activity(store: Store, id: string, visibility: Visibility, owned: boolean, at: string | null) {
+  const activeAt = owned ? at : readable(visibility) && store.network.publicActivity(id);
+  return activeAt ? { activeAt } : {};
+}
+// Exact discovery only needs one row and its potential visible origin. Keep
+// both under the ordinary visibility query so hidden parents stay hidden.
+function shortlist(store: Store, filters?: z.infer<typeof directoryQuery>) {
+  if (!filters || (!filters.exact && !z.regexes.uuid().test(filters.term))) return;
+  if (!isNameWord(filters.term)) return [];
+  const t = store.trajectory(filters.term);
+  if (!t) return [];
+  const origin = t.parent_id ?? t.started_by;
+  return origin ? [t.id, origin] : [t.id];
+}
+function listing(
+  store: Store,
+  scope: string,
+  owned: boolean,
+  peer?: Peer,
+  filters?: z.infer<typeof directoryQuery>,
+): NetworkAgent[] {
+  const compact = filters?.compact;
+  const records = store.network.agents(scope, owned, peer, compact, shortlist(store, filters));
+  const detailed = owned && !compact;
   const visible = new Set(records.map((t) => t.id));
-  const pins = owned ? store.agentPins([...visible]) : new Map<string, boolean>();
+  const pins = detailed ? store.agentPins([...visible]) : new Map<string, boolean>();
   const lifts = owned ? store.agentLifts([...visible]) : new Map<string, boolean>();
   const needs = new Set(
-    owned
+    detailed
       ? [...store.humanRequests().map((r) => r.sender), ...store.elicitations.pending().map((e) => e.requester)]
       : [],
   );
   return records.map(({ id, name, state, visibility, parent_id, ...record }) => {
-    const activeAt = owned ? record.activeAt : store.network.publicActivity(id);
     const parent = visibleOrigin(parent_id, visible);
     const agent = {
       id,
       name,
       state,
       visibility,
-      ...(activeAt && { activeAt }),
+      ...activity(store, id, visibility, owned, record.activeAt),
       ...description(record),
       ...(parent && { parent }),
     };
@@ -133,9 +157,7 @@ function listing(store: Store, scope: string, owned: boolean): NetworkAgent[] {
     return {
       ...agent,
       cwd,
-      written,
-      needs: needs.has(name),
-      pinned: Boolean(pins.get(id)),
+      ...(detailed && { written, needs: needs.has(name), pinned: Boolean(pins.get(id)) }),
       ...(focus && { focus }),
       ...(held && { held: true }),
       ...(lifts.get(id) && { lifted: true }),
@@ -151,14 +173,15 @@ function active(store: Store, id: string) {
 function policy({ store, changed, config }: Host, scope: string) {
   const owns = (p: Peer) => p.owner === config.owner;
   function canRead(p: Peer, id: string) {
-    return !!active(store, id) && (owns(p) || store.network.access(scope, id) !== "private");
+    return !!active(store, id) && (owns(p) || readable(store.network.access(scope, id, p)));
   }
   function canWrite(p: Peer, id: string) {
-    return !!active(store, id) && (owns(p) || store.network.access(scope, id) === "write");
+    return !!active(store, id) && (owns(p) || writable(store.network.access(scope, id, p)));
   }
-  function share(id: string, mode: Visibility) {
+  function share(id: string, mode: Visibility | "default", audience?: Audience) {
     if (!active(store, z.uuid().parse(id))) throw new Refused(unavailable);
-    store.network.share(scope, id, visibility.parse(mode));
+    if (mode === "default" && !audience) throw new Refused("Specify a peer or owner to remove an override.");
+    store.network.share(scope, id, mode === "default" ? mode : visibility.parse(mode), audience);
     changed();
   }
   return { owns, canRead, canWrite, share };
@@ -225,34 +248,100 @@ async function rpc(network: Network, to: string, body: unknown, signal?: AbortSi
   return JSON.parse(json);
 }
 
-async function remoteAgents(network: Network, id: string, signal?: AbortSignal): Promise<NetworkAgent[]> {
-  const result = agentsSchema.parse(await rpc(network, id, { kind: "directory" }, signal));
-  // The response came from JSON; absent optional properties cannot contain undefined.
-  return result as NetworkAgent[];
+// Older hosts understand only the unfiltered directory and explicitly reject
+// new queries. Never turn a timeout, malformed reply or a miss into a retry.
+async function lookup(net: Network, peer: string, body: unknown, signal?: AbortSignal) {
+  try {
+    return await rpc(net, peer, body, signal);
+  } catch (error) {
+    if (!(error instanceof RemoteRefusal) || error.message !== "Network mail request failed.") throw error;
+    return rpc(net, peer, { kind: "directory" }, signal);
+  }
 }
-async function resolve(network: Network, peer: string, target: string, signal?: AbortSignal) {
+const pageSchema = z.object({ count: z.int().nonnegative(), agents: agentsSchema });
+async function remoteAgents(
+  net: Network,
+  peer: Peer,
+  filters: z.infer<typeof directoryQuery> | undefined,
+  signal: AbortSignal,
+) {
+  const mine = peer.owner === net.self.owner;
+  // Never send private paths or task titles outside the owner's machines.
+  if (!mine && (filters?.cwd || filters?.focus)) return { agents: [], count: 0 };
+  const body = { kind: "directory", filters };
+  const data = await observeDirectory(peer, async () => {
+    const result = filters ? await lookup(net, peer.id, body, signal) : await rpc(net, peer.id, body, signal);
+    if (Array.isArray(result)) return { agents: agentsSchema.parse(result) };
+    const page = pageSchema.parse(result);
+    if (
+      !filters ||
+      page.agents.length !== Math.min(filters.limit ?? Infinity, Math.max(0, page.count - filters.offset))
+    )
+      throw new Error("Invalid directory page.");
+    return page;
+  });
+  return data as { agents: NetworkAgent[]; count?: number };
+}
+export async function resolve(network: Network, peer: string, target: string, signal?: AbortSignal) {
   const name = bareName(target);
-  if (z.uuid().safeParse(name).success) return name;
-  const agents = await remoteAgents(network, peer, signal);
-  const matches = agents.filter((a) => a.name.toLowerCase() === name.toLowerCase());
-  if (matches.length !== 1)
-    throw new Error(`Expected one visible agent named ${name} on ${peer}. Use peers and its exact UUID.`);
-  return matches[0]!.id;
+  if (z.uuid().safeParse(name).success) return name.toLowerCase();
+  const result = await lookup(network, peer, { kind: "resolve", name }, signal);
+  if (Array.isArray(result)) {
+    const matches = agentsSchema.parse(result).filter((a) => a.name.toLowerCase() === name.toLowerCase());
+    if (matches.length === 1) return matches[0]!.id;
+  } else if (result !== null) return z.uuid().parse(result);
+  throw new Error(`Expected one visible agent named ${name} on ${peer}. Use peers and its exact UUID.`);
 }
 
-function outgoing({ store, network, config }: Host, scope: string) {
-  const { dispatch, ...lifecycle } = outbox({ store, network, binding, rpc }, scope);
+function connected(net: Network, peer: Peer) {
+  const current = net.peer ? net.peer(peer.id) : net.peers().find((p) => p.id === peer.id);
+  return !!current && binding(current) === binding(peer);
+}
+async function scanPeers(net: Network, peers: Peer[], filters?: z.infer<typeof directoryQuery>, signal?: AbortSignal) {
+  const deadline = AbortSignal.timeout(3000);
+  const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  async function scan(p: Peer) {
+    const peer = identity(p);
+    try {
+      stop.throwIfAborted();
+      if (!connected(net, p)) throw new Error("Peer changed during discovery.");
+      return { ...peer, online: true, ...(await remoteAgents(net, p, filters, stop)) };
+    } catch {
+      signal?.throwIfAborted();
+      const online = !!filters && connected(net, p);
+      return { ...peer, online, available: false, agents: [] };
+    }
+  }
+  const rows: Awaited<ReturnType<typeof scan>>[] = [];
+  let index = 0;
+  async function worker() {
+    while (index < peers.length) {
+      const i = index++;
+      rows[i] = await scan(peers[i]!);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(8, peers.length) }, worker));
+  return rows;
+}
+
+function outgoing({ store, network, config, changed }: Host, scope: string) {
+  const { dispatch, ...lifecycle } = outbox({ store, network, binding, rpc, changed }, scope);
   const queue = store.network.delivery;
-  async function route(input: RemoteSend, actor: string, signal?: AbortSignal) {
-    if (input.answers) return queue.reply(scope, actor, input.answers, input.peer);
+  async function resolveTarget(host: string, name: string, signal?: AbortSignal) {
     const live = network()
       .peers()
-      .find((p) => p.id === input.peer);
-    const peer = live ? binding(live) : queue.known(scope, input.peer);
-    if (!peer) throw new Error(`Peer ${input.peer} is not connected or known. Check peers.`);
-    if (!live && !z.uuid().safeParse(bareName(input.target!)).success)
-      throw new Error(`Peer ${input.peer} is offline. Use an exact agent UUID to queue mail.`);
-    const target = await resolve(network(), input.peer, input.target!, signal);
+      .find((p) => p.id === host);
+    const peer = live ? binding(live) : queue.known(scope, host);
+    if (!peer) throw new Error(`Peer ${host} is not connected or known. Check peers.`);
+    if (!live && !z.uuid().safeParse(bareName(name)).success)
+      throw new Error(`Peer ${host} is offline. Use an exact agent UUID to queue mail.`);
+    const target = await resolve(network(), host, name, signal);
+    return { binding: peer, target };
+  }
+  async function route(input: RemoteSend, actor: string, signal?: AbortSignal) {
+    if (input.answers) return queue.reply(scope, actor, input.answers, input.peer);
+    if (input.binding) return { peer: input.binding, target: input.target! };
+    const { binding: peer, target } = await resolveTarget(input.peer, input.target!, signal);
     return { peer, target };
   }
   function enqueue(input: RemoteSend, id: string, target: string, peer: string) {
@@ -289,28 +378,38 @@ function outgoing({ store, network, config }: Host, scope: string) {
       return row.id;
     });
     queue.sweep(scope);
+    changed();
     return dispatch(id, signal);
   }
   function post(input: z.infer<typeof postSchema>) {
     const { peer, id, message, key } = postSchema.parse(input);
     return send({ peer, key, target: id, actor: null, message, request: false, answers: undefined, wake: true });
   }
-  return { send, post, lifecycle };
+  return { send, post, lifecycle, resolveTarget };
 }
 
 export function createNetworkMail(host: Host) {
   const { store, network, config, installation } = host;
   const scope = networkScope(config, installation);
-  store.setLocalPeer(config.id);
   store.network.activate(scope);
   const access = policy(host, scope);
   const accept = ingress(host, scope, access);
-  const { send, post, lifecycle } = outgoing(host, scope);
+  const { send, post, lifecycle, resolveTarget } = outgoing(host, scope);
+  function visibleId(from: Peer, name: string) {
+    const agent = store.trajectory(name);
+    if (!agent || (!access.owns(from) && store.network.access(scope, agent.id, from) === "private")) return null;
+    return agent.id;
+  }
   function handle(from: Peer, body: unknown) {
     const query = incoming.parse(body);
     switch (query.kind) {
-      case "directory":
-        return listing(store, scope, access.owns(from));
+      case "directory": {
+        const owned = access.owns(from);
+        const agents = listing(store, scope, owned, from, query.filters);
+        return query.filters ? filterDirectory(agents, owned, query.filters) : agents;
+      }
+      case "resolve":
+        return visibleId(from, query.name);
       case "send":
         return accept(from, query);
       case "evidence":
@@ -321,7 +420,7 @@ export function createNetworkMail(host: Host) {
         }
       case "transcript": {
         if (!access.canRead(from, query.id)) throw new Refused(unavailable);
-        return readTranscript(store, query.id, scope, access.owns(from), query.after, query.before);
+        return readTranscript(store, query.id, scope, access.owns(from), query.after, query.before, from);
       }
     }
   }
@@ -335,20 +434,23 @@ export function createNetworkMail(host: Host) {
       throw new Refused("Network mail request failed.");
     }
   }
-  async function directory(localOnly = false, hostId?: string): Promise<NetworkDirectory> {
-    const net = network();
-    const peers = await Promise.all(
-      (localOnly ? [] : net.peers().filter((p) => !hostId || p.id === hostId)).map(async (p) => {
-        const peer = identity(p);
-        try {
-          return { ...peer, online: true, agents: await remoteAgents(net, p.id, AbortSignal.timeout(3000)) };
-        } catch {
-          return { ...peer, online: false, agents: [] };
-        }
-      }),
-    );
-    return { self: identity(config), online: net.online(), agents: listing(store, scope, true), peers };
+  function includeOffline(peers: Awaited<ReturnType<typeof scanPeers>>, hostId?: string) {
+    const seen = new Set(peers.map((p) => p.id));
+    for (const record of store.network.delivery.remembered(scope, hostId)) {
+      const peer = identity(JSON.parse(record) as Peer);
+      if (!seen.has(peer.id)) peers.push({ ...peer, online: false, available: false, agents: [] });
+    }
   }
+  const directory: Directory = async (localOnly = false, hostId, filters, signal) => {
+    signal?.throwIfAborted();
+    const net = network();
+    const targets = localOnly ? [] : net.peers().filter((p) => !hostId || p.id === hostId);
+    const peers = await scanPeers(net, targets, filters, signal);
+    signal?.throwIfAborted();
+    if (filters && !localOnly && net.online()) includeOffline(peers, hostId);
+    const agents = hostId && hostId !== config.id ? [] : listing(store, scope, true, undefined, filters);
+    return { self: identity(config), online: net.online(), agents, peers };
+  };
   async function transcript(
     peer: string,
     id: string,
@@ -362,15 +464,23 @@ export function createNetworkMail(host: Host) {
     return entriesSchema.parse(result) as unknown as StoredEntry[];
   }
   const routes = peerRoutes(network, (user, machine) => store.network.delivery.aliases(scope, user, machine));
+  store.setLocalPeer(config.id, routes.agent);
   const extra = tools(host, directory, transcript, scope, routes);
   return {
     ...lifecycle,
     routes,
-    send: peerSend(host.localSend, send, config.id, routes),
+    send: peerSend(host.localSend, { send, resolve: resolveTarget }, config.id, routes, store, scope),
     extra,
     receive,
     directory,
     share: access.share,
+    sharing: () => ({
+      peers: network()
+        .peers()
+        .filter((p) => !access.owns(p))
+        .map(identity),
+      rules: store.network.exceptions(scope),
+    }),
     canRead: access.canRead,
     canWrite: access.canWrite,
     transcript,
@@ -388,7 +498,7 @@ type Transcript = (
 // A single system entry (tool definitions) can be larger than a model page.
 // Preserve the conversation and cursor for every entry, not a prefix of the
 // oldest blob. Only explicit JSON callers need canonical, unabridged entries.
-function readable({ entry }: StoredEntry) {
+function previewEntry({ entry }: StoredEntry) {
   if (entry.type === "custom_message") return entry.content;
   if (entry.type !== "message") return entry.type;
   const m = entry.message;
@@ -398,14 +508,17 @@ function readable({ entry }: StoredEntry) {
   return m.role === "user" ? m.content : m.role;
 }
 function transcriptPreview(entries: StoredEntry[]) {
-  const lines = entries.map((row) => `${row.seq} ${row.source}: ${JSON.stringify(readable(row))}`);
+  const lines = entries.map((row) => `${row.seq} ${row.source}: ${JSON.stringify(previewEntry(row))}`);
   const limit = Math.floor(32000 / Math.max(lines.length, 1));
   const text = lines.map((line) => (line.length > limit ? line.slice(0, limit) + "…" : line)).join("\n");
-  return `${text || "No entries."}\nConversation preview. For full entries POST to /api/ops/transcript with Accept: application/json.`;
+  return `${text || "No entries."}\nConversation preview. For full entries POST to /api/tools/transcript with Accept: application/json.`;
+}
+function transcriptPage(address: string, entries: StoredEntry[]) {
+  return { address, entries, before: entries[0]?.seq, after: entries.at(-1)?.seq };
 }
 function tools(
-  { network, config, store, changed }: Host,
-  directory: (localOnly?: boolean, hostId?: string) => Promise<NetworkDirectory>,
+  { network, config, store, changed }: Pick<Host, "network" | "store" | "changed"> & { config: Peer },
+  directory: Directory,
   transcript: Transcript,
   scope: string,
   routes: PeerRoutes,
@@ -415,9 +528,11 @@ function tools(
   function readEvidence(ref: string, fullResult?: boolean, signal?: AbortSignal) {
     return fetchEvidence(
       store,
+      config.id,
       ref,
+      (peer, name) => resolve(network(), peer, name, signal),
       async (peer, body) => {
-        if (peer === config.id) return serveEvidence(store, config, scope, binding(config), body.ref);
+        if (peer === config.id) return serveEvidence(store, config, scope, null, body.ref);
         return rpc(network(), peer, body, signal);
       },
       (rows) => {
@@ -460,8 +575,32 @@ function tools(
         const id = host === config.id ? store.record(value)?.id : await resolve(network(), host, agent, signal);
         if (!id) throw new Refused(unavailable);
         const entries = await transcript(host, id, after, before, signal);
-        return { ...(caller.fullResult && { entries }), text: transcriptPreview(entries) };
+        return {
+          ...(caller.fullResult && transcriptPage(`${host}/${id}`, entries)),
+          text: transcriptPreview(entries),
+        };
       },
     }),
   ];
+}
+
+// A network of one has the same directory, transcript limits and evidence rules.
+// Do not start transport, activate grants or drain a previous network's outbox.
+export function standaloneTools(store: Store, config: Peer, changed: () => void, routes: PeerRoutes) {
+  const scope = "standalone";
+  store.setLocalPeer(config.id, routes.agent);
+  function network(): never {
+    throw new Error("Remote addresses require a network peer.");
+  }
+  const directory: Directory = async (_, hostId, filters, signal) => {
+    signal?.throwIfAborted();
+    const agents = hostId && hostId !== config.id ? [] : listing(store, scope, true, undefined, filters);
+    return { self: config, online: true, peers: [], agents };
+  };
+  const transcript: Transcript = async (peer, id, after, before) => {
+    if (peer !== config.id || !active(store, id)) throw new Refused(unavailable);
+    if (after !== undefined && before !== undefined) throw new Error("Choose after or before, not both.");
+    return readTranscript(store, id, scope, true, after, before);
+  };
+  return tools({ network, config, store, changed }, directory, transcript, scope, routes);
 }

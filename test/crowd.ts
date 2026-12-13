@@ -9,7 +9,7 @@ import { call, say, scriptedProvider, send, settled, startHost, tempDir, until, 
 const work = (name: string) =>
   call("bash", { command: `until [ -f ${name}.go ]; do sleep 0.2; done; echo ${name} done` });
 const starts = (helpers: Record<string, string>) =>
-  Object.entries(helpers).map(([name, message]) => call("start", { name, message }));
+  Object.entries(helpers).map(([name, message]) => call("spawn", { name, message }));
 const failure: Step = () => {
   throw new Error("provider overloaded (529)");
 };
@@ -135,12 +135,12 @@ export async function crowd() {
   let host = await startHost(stateDir, dir, faux);
 
   await send(host, "Mira", "The parser fails on fixtures 117 and 204. Find out why and split the work.");
-  await host.call(null, "start", {
+  await host.call(null, "spawn", {
     name: "Ada",
     message: "Check that the dashboard deploy is ready for the new board.",
   });
-  await host.call(null, "start", { name: "Rex", message: "Survey the workspace records." });
-  await host.call(null, "start", { name: "Juno", message: "Find out why the board is slow to start." });
+  await host.call(null, "spawn", { name: "Rex", message: "Survey the workspace records." });
+  await host.call(null, "spawn", { name: "Juno", message: "Find out why the board is slow to start." });
   await until(() => host.state().trajectories.length === 35, "the started helpers", 60_000);
   await settled(host);
   const entryOf = (name: string) => host.entries(name).findLast(({ entry }) => entry.type === "message")!.entry.id;

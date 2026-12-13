@@ -53,13 +53,13 @@ export const viewFile = (dir: string, name: string) => (
 // Tasks 1 to 20 are taken up by agents, 21 to 40 are ready, 41 to 60 are drafts, the rest are closed.
 async function createTasks(host: Awaited<ReturnType<typeof startHost>>, from: number, to: number) {
   for (let id = from; id <= to; id++) {
-    await host.call(null, "create_task", {
+    await host.call(null, "task_create", {
       title: title(id),
       body: "Worked out with the agents on it.\n",
       ...(PARENT[id] ? { parent: PARENT[id] } : {}),
     });
-    if ((id > 20 && id <= 40) || id > 60) await host.call(null, "set_task_status", { task: id, status: "ready" });
-    if (id > 60) await host.call(null, "set_task_status", { task: id, status: "closed", outcome: "Done" });
+    if ((id > 20 && id <= 40) || id > 60) await host.call(null, "task_status", { task: id, status: "ready" });
+    if (id > 60) await host.call(null, "task_status", { task: id, status: "closed", outcome: "Done" });
     for (const name of VIEWS[id] ?? []) viewFile(host.store.task(id).dir, name);
   }
 }
@@ -71,7 +71,7 @@ export async function backlog() {
   const onTasks = (name: string, from: number, to: number) =>
     Array.from({ length: to - from + 1 }, (_, k) => from + k)
       .filter((id) => name === "Ada" || id % AGENTS.length === AGENTS.indexOf(name))
-      .map((task) => call("work_on", { task }));
+      .map((task) => call("task_join", { task }));
   const scripts: Record<string, Step[]> = Object.fromEntries(
     AGENTS.map((name) => [name, [...onTasks(name, 1, 4), say("On it.")]]),
   );
@@ -80,7 +80,7 @@ export async function backlog() {
   const host = await startHost(stateDir, dir, faux);
   try {
     await createTasks(host, 1, 4);
-    for (const name of AGENTS) await host.call(null, "start", { name, message: "Work on your tasks." });
+    for (const name of AGENTS) await host.call(null, "spawn", { name, message: "Work on your tasks." });
     await until(() => AGENTS.every((name) => host.state().trajectories.some((t) => t.name === name)), "the agents");
     await settled(host);
   } catch (error) {

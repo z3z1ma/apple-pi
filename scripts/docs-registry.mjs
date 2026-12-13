@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createApplePi } from "../extensions/apple-pi.ts";
-import { operationAliases } from "../src/core/operation-names.ts";
+import { callerScope } from "../src/core/operation-names.ts";
 import { recordSchemaVersions } from "../src/store.ts";
 import { scriptedProvider, startHost, tempDir } from "../test/harness.ts";
 
@@ -52,36 +52,20 @@ export async function registries() {
         ),
     );
     await networkHost.stop();
-    return { browser, model, discovered: [...host.operations, ...host.controls], native, commands, peer };
+    return { browser, model, native, commands, peer };
   } finally {
     await host.stop();
   }
 }
 
-const modelOnly = new Set(["bash", "monitor", "terminal", "checkpoint", "select", "yield", "exit"]);
-const trajectoryOnly = new Set(["task_join", "task_leave", "elicit"]);
 const names = (items) => new Set(items.map((item) => item.name));
-
-function callerScope(name) {
-  if (modelOnly.has(name)) return "Model only";
-  if (trajectoryOnly.has(name)) return "Model or trajectory script";
-  if (
-    ["budget", "retry_directory", "elicitation_answer", "consultation_decide", "consultation_followup"].includes(name)
-  )
-    return "Human HTTP only";
-  if (["deadline", "stop", "retire"].includes(name)) return "HTTP (human or scoped trajectory)";
-  return "Model or HTTP";
-}
 
 function schemaSection(tool, edition) {
   return `### ${edition} ${tool.name}\n\n\`\`\`json schema\n${JSON.stringify(tool.parameters, null, 2)}\n\`\`\`\n`;
 }
 
-export function renderReference({ browser, model, discovered, native, commands, peer }) {
+export function renderReference({ browser, model, native, commands, peer }) {
   const browserNames = names(model);
-  const httpNames = names(discovered);
-  const nativeNames = names(native);
-  const canonicalNative = native.filter((tool) => !Object.hasOwn(operationAliases, tool.name));
   const lines = [
     "# Generated operation schemas",
     "",
@@ -89,42 +73,31 @@ export function renderReference({ browser, model, discovered, native, commands, 
     "",
     "## Browser inventory",
     "",
-    "HTTP discovery lists built-in operations regardless of whether the caller can execute them. Dynamic custom operations are not included. A permitted category is still subject to caller scope, runtime state and each operation's own checks.",
+    "Discover HTTP-callable model tools with `GET /api/tools` and HTTP-only controls and custom operations with `GET /api/ops`. POST JSON to the listed route followed by `/<name>`. Model-only tools have no HTTP route. Custom operations appear in live discovery, not this static inventory. A permitted category is still subject to caller scope, runtime state and each operation's own checks.",
     "",
-    "| Name | Model declaration | HTTP discovery | Caller category |",
+    "| Name | Model declaration | HTTP route | Caller category |",
     "|---|---|---|---|",
     ...browser.map(
       ({ name }) =>
-        `| \`${name}\` | ${browserNames.has(name) ? "Yes" : "No"} | ${httpNames.has(name) ? "Yes" : "No"} | ${callerScope(name)} |`,
+        `| \`${name}\` | ${browserNames.has(name) ? "Yes" : "No"} | ${callerScope(name) === "Model only" ? "—" : browserNames.has(name) ? "`/api/tools`" : "`/api/ops`"} | ${callerScope(name)} |`,
     ),
     "",
     "## Network tools",
     "",
-    "On a [networked host](network.md), these additions and expanded schemas are subject to the usual caller rules. `delivery` is HTTP-only; `select` is model-only. No operations run on the relay.",
+    "On a [networked host](network.md), these additions and expanded schemas are subject to the usual caller rules. `delivery` is HTTP-only; `publish_operation` is human HTTP only. No operations run on the relay.",
     "",
     ...peer.map((tool) => schemaSection(tool, "Peer")),
     "## Native inventory",
     "",
     "Apple Pi extension tools only (not Pi's built-in tools); live profile and peer-group checks still apply.",
     "",
-    ...canonicalNative.map(({ name }) => `- \`${name}\``),
+    ...native.map(({ name }) => `- \`${name}\``),
     "",
     "### Native slash commands",
     "",
     "| Command | Registered description |",
     "|---|---|",
     ...commands.map(({ name, description }) => `| \`/${name}\` | \`${description.replaceAll("|", "\\|")}\` |`),
-    "",
-    "## Compatibility aliases",
-    "",
-    "Aliases are not independently advertised. The browser HTTP column denotes dispatch recognition, not permission. Historical records retain their original spelling.",
-    "",
-    "| Alias | Canonical | Browser model | Browser HTTP | Native tool |",
-    "|---|---|---|---|---|",
-    ...Object.entries(operationAliases).map(
-      ([alias, name]) =>
-        `| \`${alias}\` | \`${name}\` | ${browserNames.has(name) ? "Yes" : "No"} | ${httpNames.has(name) ? "Yes" : "No"} | ${nativeNames.has(alias) ? "Yes" : "No"} |`,
-    ),
     "",
     "## Record schema compatibility",
     "",
@@ -135,7 +108,7 @@ export function renderReference({ browser, model, discovered, native, commands, 
     ...browser.map((tool) => schemaSection(tool, "Browser")),
     "## Native parameter declarations",
     "",
-    ...canonicalNative.map((tool) => schemaSection(tool, "Native")),
+    ...native.map((tool) => schemaSection(tool, "Native")),
   ];
   return lines.join("\n");
 }

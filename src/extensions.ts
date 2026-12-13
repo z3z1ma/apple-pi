@@ -161,9 +161,9 @@ export function createExtensions({
     if (services.reconcile() || filesChanged || refusalsChanged) changed();
   }
 
-  function operation(name: string) {
+  function operation(name: string, revision?: string, remote?: string) {
     const file = store.extensionFiles().find((f) => f.kind === "operation" && f.state === "live" && f.name === name);
-    return file && scriptOperation(store, commands, file);
+    return file && scriptOperation(store, commands, file, revision, remote);
   }
 
   // Every file with its owner's name; a live one whose owner is held is stopped.
@@ -184,15 +184,26 @@ export function createExtensions({
   }
   const operations = () => list().filter((file) => file.kind === "operation" && file.state !== "refused");
 
-  // What the operations list says of the operations agents made: how many there are, or those whose name or description has the word.
+  function describe(word: string) {
+    const lower = word.toLowerCase();
+    return operations()
+      .map(({ name, owner, task, revision, state, path }) => ({
+        name,
+        owner,
+        task,
+        revision,
+        state,
+        description: descriptionOf(path) ?? "",
+        parameters: {},
+      }))
+      .filter((file) => `${file.name}\n${file.description}`.toLowerCase().includes(lower));
+  }
+
   function help(word: string) {
     const all = operations();
     if (!word)
       return `\n${all.length} operation${all.length === 1 ? " was" : "s were"} made by agents; GET /api/ops?q=<word> lists the operations whose name or description has the word.`;
-    const lower = word.toLowerCase();
-    const matched = all
-      .map((file) => ({ ...file, description: descriptionOf(file.path) }))
-      .filter((file) => `${file.name}\n${file.description}`.toLowerCase().includes(lower));
+    const matched = describe(word);
     if (!matched.length) return `No operation made by agents has ${word} in its name or description.`;
     return matched
       .map(
@@ -222,6 +233,7 @@ export function createExtensions({
       services.serve();
       reconcile();
     },
+    describe,
     operation,
     names: () => operations().map((file) => file.name),
     list,

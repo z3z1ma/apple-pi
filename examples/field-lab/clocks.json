@@ -1,0 +1,21 @@
+{
+  "root": "table",
+  "data": { "samples": { "files": "samples/*.json" } },
+  "elements": {
+    "table": {
+      "type": "Table",
+      "props": {
+        "rows": { "$state": "/data/samples" },
+        "columns": [
+          { "label": "Peer", "field": "/value/peer" },
+          { "label": "Zone", "field": "/value/zone" },
+          { "label": "UTC", "field": "/value/utc" },
+          { "label": "Offset", "field": "/value/offset" },
+          { "label": "Zone data", "field": "/value/tzdb" },
+          { "label": "Node", "field": "/value/node" },
+          { "label": "Sample reference", "field": "ref" }
+        ]
+      }
+    }
+  }
+}

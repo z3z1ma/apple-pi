@@ -67,7 +67,7 @@ test("Side-Thread is a normal unnamed fork at the exact historical selection", a
   assert.equal(await form.locator("blockquote").textContent(), chosen);
   assert.equal(await form.getByRole("textbox", { name: "Name of the new agent" }).count(), 0);
   await form.getByRole("textbox", { name: "Question" }).fill("What are the limitations?");
-  const posted = page.waitForResponse((r) => r.url().endsWith("/api/ops/fork"), { timeout: 5000 });
+  const posted = page.waitForResponse((r) => r.url().endsWith("/api/tools/fork"), { timeout: 5000 });
   await form.getByRole("button", { name: "Start Side-Thread" }).click();
   const post = await posted;
   const payload = await post.text();

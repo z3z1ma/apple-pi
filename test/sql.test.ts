@@ -27,7 +27,7 @@ test("a query that never ends blocks no one, and ends with its client, its traje
   const server = await serve(host, 0, () => {});
   const token = await humanToken(server);
   const post = (query: string, signal?: AbortSignal) =>
-    fetch(`${server.url}api/ops/introspect`, {
+    fetch(`${server.url}api/tools/introspect`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, accept: "application/json" },
       body: JSON.stringify({ query }),
@@ -142,27 +142,25 @@ test("each inference's readings are columns an agent reads with introspect, pair
   }
 });
 
-test("both HTTP query names are read-only and cannot be committed as proposals", async () => {
+test("HTTP introspection is read-only and cannot be committed as proposals", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   const server = await serve(host, 0, () => {});
   try {
     const token = await humanToken(server);
-    const post = (name: string, query: string, suffix = "") =>
-      fetch(`${server.url}api/ops/${name}${suffix}`, {
+    const post = (query: string, suffix = "") =>
+      fetch(`${server.url}api/tools/introspect${suffix}`, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, accept: "application/json" },
         body: JSON.stringify({ query }),
       });
-    for (const name of ["introspect", "workspace_sql"]) {
-      const read = await post(name, "SELECT 42 AS answer");
-      assert.equal(read.status, 200);
-      assert.deepEqual(JSON.parse((await read.json()).text), { columns: ["answer"], rows: [[42]] });
-      assert.equal((await post(name, "DELETE FROM tasks")).status, 400);
-      const proposal = await post(name, "SELECT 1", "?proposed_by=message:1");
-      assert.equal(proposal.status, 400);
-      assert.match((await proposal.json()).error, /A view does not propose introspect/);
-    }
+    const read = await post("SELECT 42 AS answer");
+    assert.equal(read.status, 200);
+    assert.deepEqual(JSON.parse((await read.json()).text), { columns: ["answer"], rows: [[42]] });
+    assert.equal((await post("DELETE FROM tasks")).status, 400);
+    const proposal = await post("SELECT 1", "?proposed_by=message:1");
+    assert.equal(proposal.status, 400);
+    assert.match((await proposal.json()).error, /A view does not propose introspect/);
     assert.deepEqual(rows(stateDir, "SELECT count(*) FROM script_calls"), [[0]]);
   } finally {
     await host.stop();
@@ -184,7 +182,7 @@ test("trajectory HTTP JSON queries return full structured cells without model tr
     await settled(host);
     const token = readFileSync(tokenPath, "utf8").trim();
     const post = async (query: string, accept?: string) =>
-      fetch(`${server.url}api/ops/introspect`, {
+      fetch(`${server.url}api/tools/introspect`, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, ...(accept ? { accept } : {}) },
         body: JSON.stringify({ query }),

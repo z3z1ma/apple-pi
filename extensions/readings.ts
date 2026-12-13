@@ -1,4 +1,3 @@
-import { registerNamedTool } from "./tool-names.ts";
 import {
   type ContextWithSystemEvent,
   type ExtensionAPI,
@@ -150,7 +149,7 @@ export function installReadings(pi: ExtensionAPI, current: TaskCurrent): void {
       ])
       .sort((a, b) => a.at.localeCompare(b.at));
   }
-  registerNamedTool(pi, {
+  pi.registerTool({
     name: "stats",
     label: "Performance diagnostics",
     description:

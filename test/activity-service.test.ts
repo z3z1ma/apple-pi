@@ -127,8 +127,8 @@ test("collector stdout wakes Triage after commit; restart replays unreviewed wor
   let host = await startHost(state, work, faux),
     server = await serve(host, 0, () => {});
   try {
-    await host.call(null, "start", { name: "Triage", message: "" });
-    await host.call(null, "start", { name: "Coordinator", message: "" });
+    await host.call(null, "spawn", { name: "Triage", message: "" });
+    await host.call(null, "spawn", { name: "Coordinator", message: "" });
     const owner = host.state().trajectories.find((t) => t.name === "Triage")!;
     const services = join(state, "trajectories", owner.id, "services");
     mkdirSync(services, { recursive: true });

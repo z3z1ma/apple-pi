@@ -1,4 +1,3 @@
-import { registerNamedTool } from "./tool-names.ts";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -31,7 +30,7 @@ import {
   settleRun,
   type CompletionDetails,
 } from "./completions.ts";
-import { notifyWaiters, selectEvents, SELECT_PARAMETERS, prepareSelectArguments } from "./select.ts";
+import { notifyWaiters, selectEvents, SELECT_PARAMETERS } from "./select.ts";
 
 /**
  * Peer agents: independent native SDK sessions in this process, one live group per foreground
@@ -668,7 +667,7 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     const assignmentCursor = owner === null ? undefined : taskClosureCursor(group, owner);
     return { owner, cwd: namespace ? taskWorkspace(group, task!) : ctx.cwd, assignmentCursor };
   }
-  registerNamedTool(pi, {
+  pi.registerTool({
     name: "spawn",
     label: "Start agent",
     description:
@@ -765,7 +764,7 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     },
   });
   for (const operation of ["exit", "yield"])
-    registerNamedTool(pi, {
+    pi.registerTool({
       name: operation,
       label: operation !== "yield" ? "Finish and hand off" : "Yield run",
       description:
@@ -805,7 +804,7 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
         return terminalResult(operation, intent, ids, to, active?.runId);
       },
     });
-  registerNamedTool(pi, {
+  pi.registerTool({
     name: "runs",
     label: "Read run completions",
     description:
@@ -823,7 +822,6 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     description:
       "Wait within this live native session for any/all matching queued peer messages, peer idle states, task_status, state (key or prefix with after cursor), task_control, task_budget, task_result, lock_release, lock_available, run_completion ({agent,outcome?,runId? or after?}), or timeout_ms leaves. Nest nonempty {any:[...]} and {all:[...]} arbitrarily up to 32 levels; root timeout_ms is a separate deadline. No polling or inference until completion. Message matches consume direct mail into this tool result; lifecycle notices do not satisfy message waits. Escape/stop aborts; waits are not restart-durable.",
     parameters: SELECT_PARAMETERS,
-    prepareArguments: prepareSelectArguments,
     async execute(_id, params, signal, _update, ctx) {
       const { group, name } = need(ctx);
       const member = find(group, name)!;

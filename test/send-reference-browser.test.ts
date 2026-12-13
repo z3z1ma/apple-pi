@@ -15,7 +15,7 @@ test("sending an entry uses a keyboard and mouse typeahead ranked by match and r
   await send(host, "Mira", "Question.");
   await settled(host);
   for (const name of ["Kit", "Kite", "Sol"]) {
-    await host.call(null, "start", { name, message: "Wait." });
+    await host.call(null, "spawn", { name, message: "Wait." });
     await settled(host);
   }
   const browser = await launchBrowser();

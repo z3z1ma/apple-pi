@@ -14,7 +14,7 @@ async function opened(title: string, files: (dir: string) => void, name: string)
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title, path: dir });
+  await host.call(null, "task_create", { title, path: dir });
   files(dir);
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();

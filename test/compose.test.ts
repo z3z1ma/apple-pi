@@ -24,6 +24,7 @@ const TOOLS = [
   "lock",
   "monitor",
   "observe",
+  "peers",
   "runs",
   "select",
   "send",
@@ -39,6 +40,7 @@ const TOOLS = [
   "task_status",
   "task_usage",
   "terminal",
+  "transcript",
   "verify",
   "yield",
 ];
@@ -114,8 +116,8 @@ test("a design artifact in a task directory starts nothing: no trajectory, infer
   const taskDir = join(stateDir, "tasks", "1");
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("create_task", { title: "Design the marker parser" }),
-      call("work_on", { task: 1 }),
+      call("task_create", { title: "Design the marker parser" }),
+      call("task_join", { task: 1 }),
       call("bash", {
         command: `printf '# Parser spec\\n\\nImplement the marker parser in src/parser.ts.\\n' > ${taskDir}/spec.md`,
       }),
@@ -124,7 +126,7 @@ test("a design artifact in a task directory starts nothing: no trajectory, infer
     Sol: [],
   });
   const host = await startHost(stateDir, work, faux);
-  await host.call(null, "start", { name: "Sol", message: "" });
+  await host.call(null, "spawn", { name: "Sol", message: "" });
   await send(host, "Mira", "Write a spec for the marker parser.");
   await settled(host);
   assert.match(readFileSync(join(taskDir, "spec.md"), "utf8"), /Implement the marker parser/);
@@ -237,16 +239,16 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
   await host.stop();
 });
 
-test("start without a name gets a short distinct name from the host; a given name is one word", async () => {
+test("spawn without a name gets a short distinct name from the host; a given name is one word", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const { faux } = scriptedProvider({
-    Mira: [call("start", { message: "Review it." }), say("Started.")],
+    Mira: [call("spawn", { message: "Review it." }), say("Started.")],
     Kit: [say("On it.")],
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   await send(host, "Mira", "Get a reviewer.");
   await settled(host);
-  const result = await host.call(null, "start", { message: "" });
+  const result = await host.call(null, "spawn", { message: "" });
   assert.deepEqual([result.text, result.name], ["Created Sol; it is idle until a message reaches it.", "Sol"]);
   assert.deepEqual(
     host.state().trajectories.map((t) => [t.name, t.started_by]),
@@ -257,10 +259,10 @@ test("start without a name gets a short distinct name from the host; a given nam
     ],
   );
   await assert.rejects(
-    host.call(null, "start", { name: "Read the work", message: "" }),
+    host.call(null, "spawn", { name: "Read the work", message: "" }),
     /A name is one word of letters, digits, -, _ or \./,
   );
-  await host.call(null, "start", { name: "test-runner_2.b", message: "" });
+  await host.call(null, "spawn", { name: "test-runner_2.b", message: "" });
   await host.stop();
 });
 

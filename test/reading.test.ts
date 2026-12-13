@@ -49,7 +49,7 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "start", { name: "Vera", message: "Turn 1. Read the scanner." });
+    await host.call(null, "spawn", { name: "Vera", message: "Turn 1. Read the scanner." });
     await settled(host);
     for (let k = 2; k <= TURNS; k++) {
       await send(host, "Vera", `Turn ${k}. Check part ${k}.`);

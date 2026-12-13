@@ -30,7 +30,7 @@ test("launch sessions seed independent operations and browse the target host", a
   assert.deepEqual(await (await get(root)).json(), { path: root, parent: join(root, ".."), directories: [other] });
   assert.equal((await get("../other")).status, 400);
   const spawn = (name: string, token: string) =>
-    fetch(`${server.url}api/ops/spawn`, {
+    fetch(`${server.url}api/tools/spawn`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({ name, message: "start" }),

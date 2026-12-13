@@ -4,6 +4,8 @@
   gap: var(--s1);
 }
 .network-sharing select {
+  max-width: 15em;
+  text-overflow: ellipsis;
   font: inherit;
   border-color: transparent;
   background-color: transparent;

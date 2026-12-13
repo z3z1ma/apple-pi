@@ -12,14 +12,14 @@ The browser harness separates a trajectory's **working stack** from its immutabl
 
 The trajectory's model calls `checkpoint` with its own concise, self-contained memory and commitments. `reset` defaults to `true`; `false` records a version without trimming the working stack. Include unresolved human requests, active dependencies, claims, relevant files and evidence pointers in the memory. This is not a substitute for task state, messages, observations or claims: those are independent durable records and are unaffected by a context reset. The host does not infer that any commitment is fulfilled by checkpointing.
 
-On reset, the host keeps the system prompt, a user-role checkpoint summary and the current assistant tool batch; every event arriving after the checkpoint is appended normally. This ensures pending tool results still have their original calls. The checkpoint is a versioned context edit with a `context_checkpoint` note containing the exact memory, commitments and reset choice. Its dropped entries and prior versions remain queryable. An invalid or oversized checkpoint is refused, and a checkpoint that the provider rejects uses the existing known-good-version rollback mechanism. The full transcript, prior dispatched records, forks and workspace state remain unchanged. `context.json` remains editable. The explicit checkpoint operation is available to the model, not external scripts.
+On reset, the host keeps the system prompt, a user-role checkpoint summary and the current assistant tool batch; every event arriving after the checkpoint is appended normally. This ensures pending tool results still have their original calls. The checkpoint is a versioned context edit with a `checkpoint` note containing the exact memory, commitments and reset choice. Its dropped entries and prior versions remain queryable. An invalid or oversized checkpoint is refused, and a checkpoint that the provider rejects uses the existing known-good-version rollback mechanism. The full transcript, prior dispatched records, forks and workspace state remain unchanged. `context.json` remains editable. The explicit checkpoint operation is available to the model, not external scripts.
 
 A checkpoint is useful when the expected future carrying cost of old context exceeds the cost of summarizing and invalidating a cached prefix. It is not necessary on every turn. To recover omitted evidence, query `transcript` and `tool_calls` using `introspect`; previous notes are in `stack_versions`. For example:
 
 ```sql
 SELECT id, base_seq, note, created_at
 FROM stack_versions
-WHERE note LIKE 'context_checkpoint %'
+WHERE note LIKE 'checkpoint %'
 ORDER BY id;
 ```
 

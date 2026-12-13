@@ -1,3 +1,5 @@
+import { audiences, effectiveRule } from "./network-access.ts";
+import type { Peer } from "./core/network.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { AssistantMessage, TextContent, ToolCall } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
@@ -32,15 +34,16 @@ export function transcriptReader(db: DatabaseSync) {
     owned: boolean,
     after?: number,
     before?: number,
+    peer?: Peer,
   ): Generator<StoredEntry> {
     const direction = after === undefined ? "DESC" : "ASC";
     const ranges = db
-      .prepare(`SELECT ancestor_id, coalesce(through_seq, ?1) AS last_seq FROM lineage
-      WHERE trajectory_id = ?2 AND (?3 OR ancestor_id IN (
-        SELECT agent FROM network_access JOIN trajectories ON trajectories.id = agent
-        WHERE scope = ?4 AND visibility IN ('read','write') AND retired_at IS NULL
-      )) ORDER BY last_seq ${direction}`)
-      .all(Number.MAX_SAFE_INTEGER, id, Number(owned), scope);
+      .prepare(`SELECT ancestor_id, coalesce(through_seq, ?5) AS last_seq FROM lineage
+      JOIN trajectories t ON t.id=ancestor_id
+      LEFT JOIN network_access a ON a.rowid=(${effectiveRule("ancestor_id")})
+      WHERE trajectory_id = ?2 AND (?6 OR (a.visibility IN ('read','write') AND t.retired_at IS NULL))
+      ORDER BY last_seq ${direction}`)
+      .all(scope, id, ...audiences(peer), Number.MAX_SAFE_INTEGER, Number(owned));
     const rows = db.prepare(`SELECT seq, source, stack_version_id, entry FROM entries
       WHERE trajectory_id = ? AND seq > ? AND seq <= ?
       AND (? OR ${publicCandidate})
@@ -158,10 +161,11 @@ export function readTranscript(
   owned: boolean,
   after?: number,
   before?: number,
+  peer?: Peer,
 ): StoredEntry[] {
   const page: StoredEntry[] = [];
   let bytes = 2;
-  for (const item of store.networkTranscript(id, scope, owned, after, before)) {
+  for (const item of store.networkTranscript(id, scope, owned, after, before, peer)) {
     bytes += Buffer.byteLength(JSON.stringify(item)) + Number(page.length > 0);
     if (bytes > pageBytes) {
       // Preserve a cursor even for an individual entry larger than one page.

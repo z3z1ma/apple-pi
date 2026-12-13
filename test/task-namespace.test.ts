@@ -17,10 +17,10 @@ test("opt-in task namespaces select spawn and fork working directories without c
   const host = await startHost(state, repo, faux);
   const cwd = (name: string) => rows(state, `SELECT cwd FROM trajectories WHERE name='${name}'`)[0]?.[0];
   try {
-    await host.call(null, "create_task", { title: "Default", path: artifact });
-    await host.call(null, "create_task", { title: "Custom", workspace: "custom" });
-    await host.call(null, "create_task", { title: "Missing", workspace: "missing" });
-    await host.call(null, "create_task", { title: "Collision" });
+    await host.call(null, "task_create", { title: "Default", path: artifact });
+    await host.call(null, "task_create", { title: "Custom", workspace: "custom" });
+    await host.call(null, "task_create", { title: "Missing", workspace: "missing" });
+    await host.call(null, "task_create", { title: "Collision" });
     assert.equal(existsSync(join(artifact, "workspace")), false);
     await host.call(null, "spawn", { task: 1, name: "Plain", message: "" });
     assert.equal(cwd("Plain"), repo);
@@ -75,8 +75,8 @@ test("checkpoint relocates default execution workspaces for existing agents and 
   const checkpoint = join(tempDir("apple-pi-checkpoint-"), "cut");
   const host = await startHost(state, repo, scriptedProvider({}).faux);
   try {
-    await host.call(null, "create_task", { title: "Default" });
-    await host.call(null, "create_task", { title: "Explicit", workspace: custom });
+    await host.call(null, "task_create", { title: "Default" });
+    await host.call(null, "task_create", { title: "Explicit", workspace: custom });
     await host.call(null, "spawn", { task: 1, namespace: true, name: "Before", message: "" });
     writeFileSync(join(state, "tasks", "1", "workspace", "note.txt"), "copied");
     await host.checkpoint(checkpoint);

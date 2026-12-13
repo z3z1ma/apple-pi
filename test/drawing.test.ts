@@ -239,7 +239,7 @@ async function workspace(run: (page: Page, host: Awaited<ReturnType<typeof start
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: "Review the parser", path: dir, body: tasks });
+  await host.call(null, "task_create", { title: "Review the parser", path: dir, body: tasks });
   mkdirSync(join(dir, "instruments"));
   writeFileSync(join(dir, "instruments", "drawn.json"), JSON.stringify(view));
   writeFileSync(
@@ -275,7 +275,7 @@ test("a task.md draws its diagrams; a view's Plot bound to SQL redraws as the ro
     const bars = canvas.locator('.drawing[data-kind="vega-lite"] svg .mark-rect path');
     await until(async () => (await bars.count()) === 1, "one bar per task");
     await canvas.locator('.drawing[data-kind="mermaid"] svg', { hasText: "two findings" }).waitFor();
-    await host.call(null, "create_task", { title: "Ship the parser" });
+    await host.call(null, "task_create", { title: "Ship the parser" });
     await until(async () => (await bars.count()) === 2, "a bar for the new task");
     await bars.nth(1).click();
     await canvas.getByText("picked Ship the parser").waitFor();

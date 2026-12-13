@@ -271,12 +271,12 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
   );
 });
 
-test("start and fork name a model and effort; the human changes them for the next inference, which reads it as a fact; each inference records and reads what it used", async () => {
+test("spawn and fork name a model and effort; the human changes them for the next inference, which reads it as a fact; each inference records and reads what it used", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const { faux, requests, readings } = scriptedProvider(
     {
       Mira: [
-        call("start", { name: "Ada", message: "hi", model: "faux/thinker", effort: "high" }),
+        call("spawn", { name: "Ada", message: "hi", model: "faux/thinker", effort: "high" }),
         say("started"),
         say("again"),
         say("default"),
@@ -290,7 +290,7 @@ test("start and fork name a model and effort; the human changes them for the nex
   await send(host, "Mira", "Start Ada.");
   await settled(host);
   await assert.rejects(
-    host.call(null, "start", { name: "Bad", message: "", model: "faux/none" }),
+    host.call(null, "spawn", { name: "Bad", message: "", model: "faux/none" }),
     /Unknown model faux\/none/,
   );
   await host.setModel("Mira", { model: "faux/thinker", effort: "low" });
@@ -323,7 +323,7 @@ test("start and fork name a model and effort; the human changes them for the nex
 
   // A stored model that is no longer in the catalog fails the activation: the message stays recorded, the sender
   // learns why it reached no one, and a later delivery activates again.
-  await host.call(null, "start", { name: "Bea", message: "" });
+  await host.call(null, "spawn", { name: "Bea", message: "" });
   host.store.setTrajectoryModel(host.store.trajectory("Bea")!.id, "gone/model", null);
   const refused = await send(host, "Bea", "Are you there?");
   assert.match(
@@ -526,7 +526,7 @@ test("kill <pid> from bash ends a monitor and everything in its process group, t
     );
   const reached = (name: string, text: string) => requests[name]?.flat().some((message) => textOf(message) === text);
   try {
-    await host.call(null, "start", { name: "Sol", message: "Start it." });
+    await host.call(null, "spawn", { name: "Sol", message: "Start it." });
     const [quietPid] = (
       await until(() => facts("Sol").length > 0 && db("SELECT pgid FROM commands"), "the quiet monitor's end fact")
     )[0]!;
@@ -557,7 +557,7 @@ test("kill <pid> from bash ends a monitor and everything in its process group, t
     assert.equal(alive(subshell), false);
 
     host.setBashBudget(1);
-    await host.call(null, "start", { name: "Ada", message: "Hold the budget." });
+    await host.call(null, "spawn", { name: "Ada", message: "Hold the budget." });
     await until(() => host.state().bash.queued === 1, "the second monitor to wait for room");
     const [waiting, state, waitingPid] = db("SELECT id, state, pgid FROM commands ORDER BY id DESC LIMIT 1")[0]!;
     assert.deepEqual([state, waitingPid], ["queued", null]);
@@ -667,7 +667,7 @@ test("work that leaves its process group ends with its trajectory's stop and its
   const started: number[] = [];
   try {
     await send(host, "Mira", "Go.");
-    await host.call(null, "start", { name: "Sol", message: "Go." });
+    await host.call(null, "spawn", { name: "Sol", message: "Go." });
     const terminal = await host.terminals.openForHuman("view");
     await host.terminals.humanAction(terminal, "view", "input", { data: `cd ${work}; ${escape("human")}\r` });
     await settled(host);
@@ -727,12 +727,12 @@ test("a burst of monitor output reaches its agent line by line without stalling 
   }
 });
 
-test("start and fork take a working directory relative to the caller's; a fork in another directory is told so", async () => {
+test("spawn and fork take a working directory relative to the caller's; a fork in another directory is told so", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   mkdirSync(join(work, "sub"));
   const { faux, requests } = scriptedProvider({
-    Mira: [call("start", { name: "Kit", message: "Where are you?", cwd: "sub" }), say("started")],
+    Mira: [call("spawn", { name: "Kit", message: "Where are you?", cwd: "sub" }), say("started")],
     Kit: [call("bash", { command: "pwd" }), say("here")],
     Probe: [say("shared")],
     Apart: [say("apart")],
@@ -743,7 +743,7 @@ test("start and fork take a working directory relative to the caller's; a fork i
     await settled(host);
     assert.match(textOf(requests.Kit![1]!.at(-1)), /\/sub\n/);
     await assert.rejects(
-      host.call(null, "start", { message: "", cwd: "missing" }),
+      host.call(null, "spawn", { message: "", cwd: "missing" }),
       new RegExp(`^Error: ${join(work, "missing")} is not a directory; nothing was started\\.$`),
     );
     const entry = host.entries("Kit").at(-1)!.entry.id;

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { NetworkDecision, Visibility } from "../core/network.ts";
+import type { Audience, NetworkDecision, Visibility } from "../core/network.ts";
 import { request } from "./api.ts";
 
 export type Destination = { peer: string; id: string };
@@ -24,7 +24,8 @@ function change<T>(path: string, body: object) {
   });
 }
 
-export const share = (id: string, visibility: Visibility) => change("share", { id, visibility });
+export const share = (id: string, visibility: Visibility | "default", audience?: Audience) =>
+  change("share", { id, visibility, audience });
 export async function send(to: Destination, message: string, key: string) {
   const result = await change("send", { ...to, message, key });
   const receipt = z

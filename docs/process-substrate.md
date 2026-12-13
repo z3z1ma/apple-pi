@@ -1,6 +1,6 @@
 # Reasoning process substrate
 
-Apple Pi gives reasoning processes mechanisms rather than prescribing an organization. Prioritize verified outcomes over visible activity. Use the model for intellectual work; use durable state, event delivery and scheduling for coordination. The existing `start` spelling remains an alias of `spawn` for recorded calls, scripts and views. Other former tool and predicate names remain [compatibility aliases](tool-vocabulary.md); new model requests advertise the canonical names. This guide describes the browser host. See the [operation schemas](reference-schemas.md) for arguments and [native capabilities](plugin-capabilities.md) for the separate Pi extension. A process (agent/trajectory) persists across many reasoning runs; a run is one admitted period of model and tool execution, which can include multiple inferences and may launch OS commands that outlive it.
+Apple Pi gives reasoning processes mechanisms rather than prescribing an organization. Prioritize verified outcomes over visible activity. Use the model for intellectual work; use durable state, event delivery and scheduling for coordination. Use the [current tool vocabulary](tool-vocabulary.md) in scripts and views. This guide describes the browser host. See the [operation schemas](reference-schemas.md) for arguments and [native capabilities](plugin-capabilities.md) for the separate Pi extension. A process (agent/trajectory) persists across many reasoning runs; a run is one admitted period of model and tool execution, which can include multiple inferences and may launch OS commands that outlive it.
 
 ## Process and mailbox
 
@@ -13,7 +13,7 @@ Apple Pi gives reasoning processes mechanisms rather than prescribing an organiz
 
 ## Waiting for events
 
-`select` is a terminal tool call for the present browser run, not a busy wait or a tool request that keeps the model running. Use it alone in an assistant turn. `any` and `all` accept nonempty arrays of predicates or recursively nested groups, optionally raced against a root `timeout_ms`. A timeout alone is also useful. Nested `{ "timeout_ms": N }` predicates become true N milliseconds after the wait was armed, like any other leaf. Choose exactly one root `any` or `all`, or a timeout alone. There are at most 32 levels and 1024 event nodes. A minimal wait for mail or a timeout is:
+A [trajectory script](host-reference.md#wait-from-a-script) can POST the same `select` expression and await a non-consuming HTTP result. As a model tool, `select` is a terminal call for the present browser run, not a busy wait or a tool request that keeps the model running. Use it alone in an assistant turn. `any` and `all` accept nonempty arrays of predicates or recursively nested groups, optionally raced against a root `timeout_ms`. A timeout alone is also useful. Nested `{ "timeout_ms": N }` predicates become true N milliseconds after the wait was armed, like any other leaf. Choose exactly one root `any` or `all`, or a timeout alone. There are at most 32 levels and 1024 event nodes. A minimal wait for mail or a timeout is:
 
 ```json op=browser:select
 {"any":[{"message":{}}],"timeout_ms":60000}

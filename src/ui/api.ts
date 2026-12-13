@@ -1,3 +1,4 @@
+import { operationPath } from "../core/operation-names.ts";
 import { networkPath, networkPeer, scopedPath } from "./network-scope.ts";
 import { bindViewer, session } from "./identity.ts";
 // The page's one connection to its host: the human's token, every request, the event streams, and the shapes
@@ -166,7 +167,7 @@ export async function requestPeer(peer: string, path: string, init: RequestInit 
   return request(scopedPath(peer, path), init);
 }
 export async function peerOperation(peer: string, name: string, params: Record<string, unknown>): Promise<Result> {
-  const response = await requestPeer(peer, `/api/ops/${encodeURIComponent(name)}`, {
+  const response = await requestPeer(peer, operationPath(name), {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify(params),
@@ -650,8 +651,8 @@ export async function attachmentBlob(id: string): Promise<Blob> {
   return response.blob();
 }
 
-// The model-facing operations, called as the human.
-export const operation = (name: string, params: Record<string, unknown>) => post<Result>(`/api/ops/${name}`, params);
+// Tools and operations called as the human.
+export const operation = (name: string, params: Record<string, unknown>) => post<Result>(operationPath(name), params);
 
 // An act a view proposed, committed by the human: the host's result, or its refusal for the act's own line.
 export async function commitAct(
@@ -659,7 +660,7 @@ export async function commitAct(
   params: Record<string, unknown>,
   proposedBy: string,
 ): Promise<{ error: string } | { error?: undefined; text: string; ref?: string }> {
-  const response = await request(`/api/ops/${encodeURIComponent(name)}?proposed_by=${encodeURIComponent(proposedBy)}`, {
+  const response = await request(`${operationPath(name)}?proposed_by=${encodeURIComponent(proposedBy)}`, {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify(params),
@@ -698,7 +699,7 @@ export async function introspect(
   signal?: AbortSignal,
   params: unknown[] = [],
 ): Promise<{ columns: string[]; rows: unknown[][] } | { error: string }> {
-  const response = await request("/api/ops/introspect", {
+  const response = await request("/api/tools/introspect", {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ query, params }),

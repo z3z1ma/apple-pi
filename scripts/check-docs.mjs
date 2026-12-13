@@ -6,7 +6,6 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import { validate } from "../src/operations.ts";
-import { operationAliases } from "../src/core/operation-names.ts";
 import { registries, renderReference } from "./docs-registry.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -105,7 +104,7 @@ function checkJson(node, inventory) {
   if (!node.meta?.startsWith("op=")) return;
   const [edition, name] = node.meta.slice(3).split(":");
   const operation = inventory[edition]?.find((tool) => tool.name === name);
-  if (!operation || Object.hasOwn(operationAliases, name)) throw new Error(`unknown canonical operation ${node.meta}`);
+  if (!operation) throw new Error(`unknown canonical operation ${node.meta}`);
   validate(operation, value);
 }
 

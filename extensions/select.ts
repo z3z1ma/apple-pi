@@ -121,41 +121,6 @@ export const SELECT_PARAMETERS = Type.Unsafe<Parameters>(
     OBJECT,
   ),
 );
-const legacyKeys: Readonly<Record<string, string>> = {
-  agent_completion: "run_completion",
-  task_completion: "task_result",
-  task_state: "state",
-  task_execution: "task_control",
-  claim_release: "lock_release",
-  claim_available: "lock_available",
-};
-
-function normalizeEventKeys(event: Record<string, unknown>): Record<string, unknown> {
-  const result = { ...event };
-  for (const [old, canonical] of Object.entries(legacyKeys)) {
-    if (Object.hasOwn(event, old) && !Object.hasOwn(event, canonical)) {
-      result[canonical] = result[old];
-      delete result[old];
-    }
-  }
-  return result;
-}
-
-/** Normalize only event objects, leaving filter values and malformed events unchanged. */
-export function prepareSelectArguments(args: unknown): Parameters {
-  let count = 0;
-  function visit(value: unknown, depth: number): unknown {
-    if (++count > 1025 || depth > 33) throw Error("Select exceeds 1024 event nodes or 32 levels.");
-    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
-    const event = value as Record<string, unknown>;
-    const result = normalizeEventKeys(event);
-    for (const group of ["any", "all"]) {
-      if (Array.isArray(event[group])) result[group] = event[group].map((child) => visit(child, depth + 1));
-    }
-    return result;
-  }
-  return visit(args, 1) as Parameters;
-}
 function validateLeaf(event: Leaf) {
   if ("lock_available" in event) claimResources(event.lock_available);
   if ("run_completion" in event && event.run_completion.after !== undefined && event.run_completion.runId !== undefined)
@@ -352,7 +317,6 @@ function exposeMail(e: Envelope) {
   return { id: e.id, from: e.from, text: e.text, quiet: e.quiet, ...(e.refs ? { refs: e.refs } : {}) };
 }
 export function selectEvents(group: Group, member: Member, params: Parameters, signal?: AbortSignal) {
-  params = prepareSelectArguments(params);
   if ((params.any && params.all) || (!params.any && !params.all && params.timeout_ms === undefined))
     throw Error("Specify any or all, or timeout_ms alone.");
   const events = params.any ?? params.all ?? [];

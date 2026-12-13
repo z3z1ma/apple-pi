@@ -25,7 +25,7 @@ test("a side fork leaves the source open; side tabs keep their addresses through
     scriptedProvider({ Mira: [say("Source answer.")], Sol: [say("Fork answer."), say("Updated side answer.")] }).faux,
   );
   const dir = join(work, "task");
-  await host.call(null, "create_task", { title: "Files", path: dir });
+  await host.call(null, "task_create", { title: "Files", path: dir });
   const file = join(dir, "notes.txt");
   writeFileSync(file, "Side file content");
   const viewDir = join(host.sharedRoot, "instruments");
@@ -278,7 +278,7 @@ test("navigation inside the split updates only its tab, including Back and reloa
   const work = tempDir("split-route-work-");
   writeFileSync(join(work, "notes.txt"), "Workspace text");
   const host = await startHost(tempDir("split-route-state-"), work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: "Investigate the handoff" });
+  await host.call(null, "task_create", { title: "Investigate the handoff" });
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1450, height: 900 } });

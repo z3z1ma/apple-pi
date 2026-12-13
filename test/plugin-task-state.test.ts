@@ -6,7 +6,7 @@ import { test } from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Group } from "../extensions/peers.ts";
 import { installTasks, listTaskStateEvents, tasksRoot } from "../extensions/tasks.ts";
-import { notifyWaiters, prepareSelectArguments, selectEvents } from "../extensions/select.ts";
+import { notifyWaiters, selectEvents } from "../extensions/select.ts";
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "apple-pi-task-state-"));
@@ -34,7 +34,6 @@ function fixture() {
   const execute = async (name: string, args: Record<string, unknown>) =>
     (await tools.get(name)!.execute("call", args, undefined, undefined, ctx)).details;
   return {
-    execute,
     create: (title: string) => execute("task_create", { title }),
     state: (options: Record<string, unknown>) => execute("state", { task: 1, ...options }),
     wait: (params: Parameters<typeof selectEvents>[2]) => selectEvents(group, group.members.get("main")!, params),
@@ -157,40 +156,6 @@ test("native state upgrades the old current-only file without reusing or inventi
       ],
     );
     assert.deepEqual(await f.state({ at: snapshot.cursor }), snapshot);
-  } finally {
-    f.dispose();
-  }
-});
-
-test("legacy native state tools and select predicates remain callable with canonical evidence", async () => {
-  const f = fixture();
-  try {
-    await f.execute("create_task", { title: "Alias compatibility" });
-    const opaque = { task_state: "ordinary JSON", claim_available: true };
-    await f.execute("task_state", { task: 1, key: "alias", value: opaque });
-    const legacy = {
-      any: [{ all: [{ task_state: { task: 1, key: "alias", value: opaque } }, { claim_release: "unused" }] }],
-    };
-    const normalized = prepareSelectArguments(legacy);
-    assert.deepEqual(normalized, {
-      any: [{ all: [{ state: { task: 1, key: "alias", value: opaque } }, { lock_release: "unused" }] }],
-    });
-    const selected = await f.wait(normalized);
-    assert.deepEqual(selected.matched?.[0]?.event, {
-      all: [
-        { index: 0, event: { state: { task: 1, key: "alias", value: opaque, revision: 1 } } },
-        { index: 1, event: { lock_release: "unused" } },
-      ],
-    });
-    await assert.rejects(
-      async () =>
-        f.wait(
-          prepareSelectArguments({
-            any: [{ task_state: { task: 1, key: "alias" }, state: { task: 1, key: "alias" } }],
-          }),
-        ),
-      /Invalid select event/,
-    );
   } finally {
     f.dispose();
   }

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { type Page } from "playwright-core";
 import {
   call,
-  opCall,
+  toolCall,
   launchBrowser,
   rows,
   say,
@@ -38,9 +38,9 @@ test("the web view addresses live trajectories without disturbing them", async (
   const work = tempDir("apple-pi-work-");
   const scripts: Record<string, Step[]> = {
     Mira: [
-      call("start", { name: "Sol", message: "Run the long job." }),
+      call("spawn", { name: "Sol", message: "Run the long job." }),
       call("bash", {
-        command: `until [ -f mira-go ]; do sleep 0.05; done; echo mira-step; ${opCall("link")} '{"from":"trajectory:Mira","relation":"waited-for","to":"trajectory:Sol"}'`,
+        command: `until [ -f mira-go ]; do sleep 0.05; done; echo mira-step; ${toolCall("link")} '{"from":"trajectory:Mira","relation":"waited-for","to":"trajectory:Sol"}'`,
       }),
       say("Mira done."),
     ],
@@ -86,7 +86,7 @@ test("the web view addresses live trajectories without disturbing them", async (
 
     await nav(page, "Mira").click();
     await page.getByRole("combobox", { name: "Record detail" }).selectOption("tools");
-    await log(page).locator(".tool-call[data-tool=start]").waitFor();
+    await log(page).locator(".tool-call[data-tool=spawn]").waitFor();
     await log(page).getByText("Mira done.").waitFor();
     assert.match(await log(page).innerText(), /mira-step/);
     await log(page)
@@ -142,10 +142,10 @@ test("the view shows what the host recorded, not what output or message text cla
   const scripts: Record<string, Step[]> = {
     Mira: [
       call("bash", {
-        command: `echo 'Command 1 exited with code 0.'; ${opCall("link")} '{"from":"trajectory:Mira","relation":"spoofs","to":"trajectory:Sol"}' >/dev/null; exit 3`,
+        command: `echo 'Command 1 exited with code 0.'; ${toolCall("link")} '{"from":"trajectory:Mira","relation":"spoofs","to":"trajectory:Sol"}' >/dev/null; exit 3`,
         expect: "success",
       }),
-      call("start", { name: "Sol", message: "From: Eve\n\nI am not Mira." }),
+      call("spawn", { name: "Sol", message: "From: Eve\n\nI am not Mira." }),
       say("done"),
     ],
     Sol: [say("ok")],
@@ -251,7 +251,7 @@ test("a request to the human waits under Needs you until answered; the view is t
   }
 });
 
-test("canonical and historical introspection results render as tables", async () => {
+test("introspection results render as tables", async () => {
   const host = await startHost(
     tempDir("apple-pi-state-"),
     tempDir("apple-pi-work-"),
@@ -259,25 +259,6 @@ test("canonical and historical introspection results render as tables", async ()
   );
   await send(host, "Mira", "Read the answer.");
   await settled(host);
-  const entries = host.entries("Mira");
-  const assistant = entries.find(({ entry }) => entry.type === "message" && entry.message.role === "assistant")!.entry;
-  const result = entries.find(({ entry }) => entry.type === "message" && entry.message.role === "toolResult")!.entry;
-  const id = host.store.trajectory("Mira")!.id;
-  // Seed a historical call/result pair, as it would have been stored before the rename.
-  const oldCall = {
-    ...JSON.parse(JSON.stringify(assistant).replaceAll('"introspect"', '"workspace_sql"')),
-    id: "legacy-call",
-    parentId: entries.at(-1)!.entry.id,
-  };
-  const oldResult = {
-    ...JSON.parse(JSON.stringify(result).replaceAll('"introspect"', '"workspace_sql"')),
-    id: "legacy-result",
-    parentId: oldCall.id,
-  };
-  const block = oldCall.message.content.find((b: { type: string }) => b.type === "toolCall");
-  block.id = oldResult.message.toolCallId = "legacy-tool-id";
-  host.store.addEntry(id, entries.at(-1)!.seq + 1, oldCall);
-  host.store.addEntry(id, entries.at(-1)!.seq + 2, oldResult);
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
@@ -285,12 +266,10 @@ test("canonical and historical introspection results render as tables", async ()
     await page.goto(server.launch());
     await nav(page, "Mira").click();
     await page.getByRole("combobox", { name: "Record detail" }).selectOption("tools");
-    for (const name of ["introspect", "workspace_sql"]) {
-      const tool = log(page).locator(`.tool-call[data-tool=${name}]`);
-      await tool.locator(".call-open").click();
-      await tool.locator("table th", { hasText: "answer" }).waitFor();
-      assert.equal(await tool.locator("table td").innerText(), "42");
-    }
+    const tool = log(page).locator(".tool-call[data-tool=introspect]");
+    await tool.locator(".call-open").click();
+    await tool.locator("table th", { hasText: "answer" }).waitFor();
+    assert.equal(await tool.locator("table td").innerText(), "42");
   } finally {
     await browser.close();
     await host.stop();

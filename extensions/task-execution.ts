@@ -1,4 +1,3 @@
-import { registerNamedTool } from "./tool-names.ts";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -187,7 +186,7 @@ export function installTaskExecution(pi: ExtensionAPI, current: TaskCurrent) {
     content: [{ type: "text" as const, text: JSON.stringify(value) }],
     details: value,
   });
-  registerNamedTool(pi, {
+  pi.registerTool({
     name: "task_control",
     label: "Task execution",
     description:

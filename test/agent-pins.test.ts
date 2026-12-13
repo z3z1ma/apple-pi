@@ -10,7 +10,7 @@ test("agent pins, unpins, archive undo and legacy pins survive host restarts and
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   const page = await browser.newPage();
-  await host.call(null, "start", { name: "Kit", message: "Hello" });
+  await host.call(null, "spawn", { name: "Kit", message: "Hello" });
   await settled(host);
   const kit = host.store.trajectory("Kit")!;
   const mira = host.store.trajectory("Mira")!;
@@ -73,7 +73,7 @@ test("agent pins, unpins, archive undo and legacy pins survive host restarts and
   assert.equal(final.state().trajectories.find((t) => t.id === kit.id)?.pinned, true);
   // A retired agent's pin cannot be inherited by a new agent with the same name.
   await final.call(null, "retire", { names: ["Kit"] });
-  await final.call(null, "start", { name: "Kit", message: "New Kit" });
+  await final.call(null, "spawn", { name: "Kit", message: "New Kit" });
   await until(() => final.state().trajectories.some((t) => t.name === "Kit" && t.id !== kit.id), "new Kit");
   assert.equal(final.state().trajectories.find((t) => t.name === "Kit")?.pinned, null);
 });

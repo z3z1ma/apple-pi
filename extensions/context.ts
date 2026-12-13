@@ -1,4 +1,3 @@
-import { registerNamedTool } from "./tool-names.ts";
 import { randomUUID } from "node:crypto";
 import { Type } from "typebox";
 import {
@@ -428,7 +427,7 @@ export function installContext(pi: ExtensionAPI): void {
       return { resetProblem: error instanceof Error ? error.message : String(error) };
     }
   }
-  registerNamedTool(pi, {
+  pi.registerTool({
     name: "checkpoint",
     label: "Context checkpoint",
     description:

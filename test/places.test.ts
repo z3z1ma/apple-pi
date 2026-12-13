@@ -68,7 +68,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
       "SELECT m.task_id, m.body, d.reason, d.wake FROM messages m JOIN deliveries d ON d.message_id = m.id JOIN trajectories t ON t.id = d.trajectory_id WHERE m.sender_id IS NULL AND m.kind = 'message' AND t.name = 'Mira' ORDER BY m.id",
     );
   try {
-    await host.call(null, "start", { name: "Sol", message: "" });
+    await host.call(null, "spawn", { name: "Sol", message: "" });
     await send(host, "Mira", "Make the workspace's board.");
     await settled(host);
     const listed = await until(() => host.state().views.length === 5 && host.state().views, "Mira's views");
@@ -79,8 +79,8 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
         join(views, name),
       ]),
     );
-    await host.call(null, "create_task", { title: "Ship the board" });
-    await host.call(null, "set_task_status", { task: 1, status: "ready" });
+    await host.call(null, "task_create", { title: "Ship the board" });
+    await host.call(null, "task_status", { task: 1, status: "ready" });
 
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());

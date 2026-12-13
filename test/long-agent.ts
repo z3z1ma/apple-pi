@@ -157,7 +157,7 @@ fs.writeFileSync(f, JSON.stringify([s[0], { role: "user", content: [{ type: "tex
   faux.setResponses([route, route, route, route]);
 
   host = await startHost(stateDir, work, faux);
-  await host.call(null, "start", { name: "Long", message: "" });
+  await host.call(null, "spawn", { name: "Long", message: "" });
   id = host.store.trajectory("Long")!.id;
   await send(host, "Long", "Work through the outputs until done.");
   const long = 600000;

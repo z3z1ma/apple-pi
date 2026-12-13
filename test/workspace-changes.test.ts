@@ -129,7 +129,7 @@ test("workspace changes HTTP routes restrict reads to the human and serve retain
 test("the workspace inspector reviews a captured patch and attaches its exact line reference without sending or staging", async () => {
   const { cwd } = repo();
   const host = await startHost(tempDir("apple-pi-state-"), cwd, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: "Review the changes" });
+  await host.call(null, "task_create", { title: "Review the changes" });
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1740, height: 1000 } });
@@ -187,7 +187,7 @@ test("workspace change browsing filters paths, steps through diffs, and refreshe
   writeFileSync(join(cwd, "notes/first.txt"), "first note\n");
   writeFileSync(join(cwd, "notes/second.txt"), "second note\n");
   const host = await startHost(tempDir("apple-pi-state-"), cwd, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: "Browse changes" });
+  await host.call(null, "task_create", { title: "Browse changes" });
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 2000, height: 1000 } });

@@ -42,8 +42,8 @@ test("a task instrument written with Bash renders, records one attributed choice
   let optionA = "";
   const scripts: Record<string, Step[]> = {
     Mira: [
-      call("create_task", { title: "Choose a board layout" }),
-      call("work_on", { task: 1 }),
+      call("task_create", { title: "Choose a board layout" }),
+      call("task_join", { task: 1 }),
       call("bash", {
         command: [
           `mkdir -p ${dir}/instruments && cp ${example} ${design}`,
@@ -54,12 +54,12 @@ test("a task instrument written with Bash renders, records one attributed choice
           `echo '{"root":"p","elements":{"p":{"type":"Choice","props":{"question":"Ship?","options":[{"id":"Y","label":"Yes"}],"selected":null},"children":[],"on":{"select":{"action":"deploy"}}}}}' > ${dir}/instruments/deploy.json`,
         ].join("\n"),
       }),
-      call("start", { name: "Sol", message: "Join task 1." }),
-      call("start", { name: "Ada", message: "Join task 1." }),
+      call("spawn", { name: "Sol", message: "Join task 1." }),
+      call("spawn", { name: "Ada", message: "Join task 1." }),
       say("Instrument ready."),
     ],
-    Sol: [call("work_on", { task: 1 }), say("Joined.")],
-    Ada: [call("work_on", { task: 1 }), say("Joined.")],
+    Sol: [call("task_join", { task: 1 }), say("Joined.")],
+    Ada: [call("task_join", { task: 1 }), say("Joined.")],
   };
   const { faux, requests } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
@@ -147,7 +147,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     assert.match(await (await repeat).text(), /already recorded/, "an identical repeat click records nothing new");
 
     // A host re-render and a reload are not clicks.
-    host.call(null, "create_task", { title: "Unrelated" });
+    host.call(null, "task_create", { title: "Unrelated" });
     await taskShown(page, host, "Unrelated");
     await page.reload();
     await openInstrument(page, "design.json");
@@ -371,7 +371,7 @@ test("an instrument cannot preset a pressed choice, pass a monitor line off as t
     Mira: [call("monitor", { command: shaped, wake: "lines" }), say("a"), say("b"), say("c")],
   });
   const host = await startHost(stateDir, work, faux);
-  await host.call(null, "create_task", { title: "pick", path: dir });
+  await host.call(null, "task_create", { title: "pick", path: dir });
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
@@ -404,7 +404,7 @@ test("an instrument cannot preset a pressed choice, pass a monitor line off as t
 
     const readsOf = () => reads.filter((url) => url.endsWith(pick)).length;
     const before = readsOf();
-    for (const goal of ["one", "two", "three"]) host.call(null, "create_task", { title: goal });
+    for (const goal of ["one", "two", "three"]) host.call(null, "task_create", { title: goal });
     await taskShown(page, host, "three");
     await page.waitForTimeout(300);
     assert.equal(readsOf(), before, "host changes that leave the instrument's revision alone do not re-read it");
@@ -415,7 +415,7 @@ test("an instrument cannot preset a pressed choice, pass a monitor line off as t
         elements: { ...example.elements, intro: { type: "Text", props: { text: "Revised." }, children: [] } },
       }),
     );
-    host.call(null, "create_task", { title: "four" });
+    host.call(null, "task_create", { title: "four" });
     await instrument.getByText("Revised.").waitFor();
     assert.equal(readsOf(), before + 1, "a new revision is read once");
 
@@ -489,7 +489,7 @@ Promise.all([
     ],
   });
   const host = await startHost(stateDir, work, faux);
-  await host.call(null, "create_task", { title: "views", path: dir });
+  await host.call(null, "task_create", { title: "views", path: dir });
   const served = await serve(host, 0, () => {});
   server.url = served.url;
   const browser = await launchBrowser();
@@ -578,13 +578,13 @@ Promise.all([
     );
     const readsOf = () => reads.filter((url) => url.endsWith("live.html")).length;
     const before = readsOf();
-    for (const goal of ["one", "two"]) host.call(null, "create_task", { title: goal });
+    for (const goal of ["one", "two"]) host.call(null, "task_create", { title: goal });
     await taskShown(page, host, "two");
     await page.waitForTimeout(300);
     assert.equal(readsOf(), before, "host changes that leave the view's revision alone do not re-read it");
     assert.equal(await drawn.innerText(), first, "nor reload its frame");
     writeFileSync(join(views, "live.html"), live("second"));
-    host.call(null, "create_task", { title: "three" });
+    host.call(null, "task_create", { title: "three" });
     await page.frameLocator(".instrument.whole iframe").locator("main", { hasText: "second drawn at" }).waitFor();
     assert.equal(readsOf(), before + 1, "a new revision is read once");
     assert.deepEqual(hits, []);
@@ -603,7 +603,7 @@ test("a view a script rewrites with no agent activity reaches the event stream, 
   const server = await serve(host, 0, () => {});
   const stream = new AbortController();
   try {
-    await host.call(null, "create_task", { title: "Watch the build dashboard" });
+    await host.call(null, "task_create", { title: "Watch the build dashboard" });
     const headers = { authorization: `Bearer ${await humanToken(server)}` };
     const response = await fetch(`${server.url}api/events`, { headers, signal: stream.signal });
     let text = "";
@@ -641,12 +641,12 @@ test("a closed task's views are no longer watched", async () => {
   let states = 0;
   host.subscribe((event) => void (event.type === "state" && states++));
   try {
-    await host.call(null, "create_task", { title: "Watch the build dashboard" });
+    await host.call(null, "task_create", { title: "Watch the build dashboard" });
     mkdirSync(join(view, ".."));
     let seen = states;
     writeFileSync(view, "<p>build 1</p>");
     await until(() => states > seen, "a state event for the new view");
-    await host.call(null, "set_task_status", { task: 1, status: "closed", outcome: "done" });
+    await host.call(null, "task_status", { task: 1, status: "closed", outcome: "done" });
     await new Promise((resolve) => setTimeout(resolve, 300));
     seen = states;
     writeFileSync(view, "<p>build 2</p>");
@@ -664,7 +664,7 @@ test("an agent's HTML page offers a draft to the task composer with its revision
   const view = join(dir, "instruments", "board.html");
   const words = "Sol, what is left before you are done?";
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: "Triage", path: dir });
+  await host.call(null, "task_create", { title: "Triage", path: dir });
   mkdirSync(join(dir, "instruments"));
   const other = "Ada, is the pane 480 px?\nIf not, say which width.";
   const draft = (text: string) => `parent.postMessage({ type: "apple-pi:draft", text: ${JSON.stringify(text)} }, "*")`;
@@ -729,7 +729,7 @@ test("an agent's HTML page reads the workspace through the host, re-reads when t
   const dir = join(work, "task");
   const { faux } = scriptedProvider({ Sol: [say("Here.")] });
   const host = await startHost(stateDir, work, faux);
-  await host.call(null, "create_task", { title: "Live", path: dir });
+  await host.call(null, "task_create", { title: "Live", path: dir });
   mkdirSync(join(dir, "instruments"));
   writeFileSync(
     join(dir, "instruments", "live.html"),
@@ -752,7 +752,7 @@ write.onclick = () => ask(7, "DELETE FROM tasks");
     const reads: string[] = [];
     page.on(
       "request",
-      (request) => request.url().endsWith("/api/ops/introspect") && reads.push(request.postData() ?? ""),
+      (request) => request.url().endsWith("/api/tools/introspect") && reads.push(request.postData() ?? ""),
     );
     await page.goto(server.launch());
     await openTask(page, "Live");
@@ -762,7 +762,7 @@ write.onclick = () => ask(7, "DELETE FROM tasks");
     await frame.locator("#names", { hasText: new RegExp(`^${first}$`) }).waitFor();
     const born = await frame.locator("#born").innerText();
 
-    await host.call(null, "start", { name: "Sol", message: "Join." });
+    await host.call(null, "spawn", { name: "Sol", message: "Join." });
     await frame.locator("#names", { hasText: `${first} Sol` }).waitFor();
     assert.equal(await frame.locator("#born").innerText(), born, "the page re-read without a reload");
 
@@ -788,7 +788,7 @@ test("an HTML page's change handler runs one at a time: changes during a run cau
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(tempDir("apple-pi-state-"), work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: "Live", path: dir });
+  await host.call(null, "task_create", { title: "Live", path: dir });
   mkdirSync(join(dir, "instruments"));
   writeFileSync(
     join(dir, "instruments", "live.html"),
@@ -812,9 +812,9 @@ applePi.onChange(async () => {
     await page.locator(".instruments button", { hasText: "live" }).click();
     const frame = page.frameLocator(".instrument.whole iframe");
     await frame.locator("#runs", { hasText: "0" }).waitFor();
-    await host.call(null, "create_task", { title: "Change 0" });
+    await host.call(null, "task_create", { title: "Change 0" });
     await frame.locator("#busy", { hasText: "busy" }).waitFor();
-    for (let i = 1; i < 5; i++) await host.call(null, "create_task", { title: `Change ${i}` });
+    for (let i = 1; i < 5; i++) await host.call(null, "task_create", { title: `Change ${i}` });
     await frame.locator("#runs", { hasText: /^2$/ }).waitFor();
     await frame.locator("#busy", { hasText: "idle" }).waitFor();
     await page.waitForTimeout(500);
@@ -833,7 +833,7 @@ test("a view's data sources stay live with no agent; its Button drafts with the 
   const view = join(dir, "instruments", "live.json");
   const { faux } = scriptedProvider({ Sol: [say("Here.")] });
   const host = await startHost(stateDir, work, faux);
-  await host.call(null, "create_task", { title: "Live board", path: dir });
+  await host.call(null, "task_create", { title: "Live board", path: dir });
   mkdirSync(join(dir, "instruments", "data"), { recursive: true });
   writeFileSync(view, readFileSync(join(import.meta.dirname, "..", "src", "instruments", "live.json")));
   writeFileSync(join(dir, "instruments", "data", "notes.md"), "Fixture **117** fails.");
@@ -865,7 +865,7 @@ test("a view's data sources stay live with no agent; its Button drafts with the 
     await canvas.getByText("Fixture 117 fails.").waitFor();
     assert.equal(await canvas.getByText("No agent is working.").count(), 0, "visible follows the data");
 
-    await host.call(null, "start", { name: "Sol", message: "Join." });
+    await host.call(null, "spawn", { name: "Sol", message: "Join." });
     await canvas.locator("tr.pressable", { hasText: "Sol" }).waitFor();
     await canvas.locator(".view-facts div", { hasText: /^agents\s*2$/ }).waitFor();
     await settled(host);
@@ -917,7 +917,7 @@ test("an invalid view shows the errors the checker prints", async () => {
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: "Broken", path: dir });
+  await host.call(null, "task_create", { title: "Broken", path: dir });
   mkdirSync(join(dir, "instruments"));
   const file = join(dir, "instruments", "broken.json");
   writeFileSync(
@@ -959,7 +959,7 @@ test("a view that fails on the human's page tells the agents on its task once pe
   const views = join(dir, "instruments");
   const scripts: Record<string, Step[]> = {
     Mira: [
-      call("work_on", { task: 1 }),
+      call("task_join", { task: 1 }),
       call("bash", { command: `printenv APPLE_PI_TOKEN > ${work}/token` }),
       say("Joined."),
       ...Array.from({ length: 12 }, () => say("Seen.")),
@@ -975,7 +975,7 @@ test("a view that fails on the human's page tells the agents on its task once pe
       "SELECT m.body, d.wake, t.name FROM messages m JOIN deliveries d ON d.message_id = m.id JOIN trajectories t ON t.id = d.trajectory_id WHERE m.kind = 'note' AND m.body LIKE 'The view %' ORDER BY m.id",
     );
   try {
-    await host.call(null, "create_task", { title: "Board" });
+    await host.call(null, "task_create", { title: "Board" });
     await send(host, "Mira", "Join task 1.");
     await settled(host);
     mkdirSync(views);
@@ -1078,7 +1078,7 @@ test("a view in the host's state directory reads project files by absolute path;
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "create_task", { title: "Project board" });
+    await host.call(null, "task_create", { title: "Project board" });
     const views = join(stateDir, "tasks", "1", "instruments");
     mkdirSync(views);
     writeFileSync(join(work, "notes.md"), "The scan **passes**.");
@@ -1130,15 +1130,15 @@ test("a choice is recorded on the task whose page shows it; the host says it wok
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "shared");
   const view = join(dir, "instruments", "pick.json");
-  const scripts: Record<string, Step[]> = { Sol: [call("work_on", { task: 1 }), say("Joined."), say("Read it.")] };
+  const scripts: Record<string, Step[]> = { Sol: [call("task_join", { task: 1 }), say("Joined."), say("Read it.")] };
   const { faux, requests } = scriptedProvider(scripts);
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "create_task", { title: "Pick a layout", path: dir });
-    await host.call(null, "create_task", { title: "Same folder, newer", path: dir });
-    await host.call(null, "start", { name: "Sol", message: "Join task 1." });
+    await host.call(null, "task_create", { title: "Pick a layout", path: dir });
+    await host.call(null, "task_create", { title: "Same folder, newer", path: dir });
+    await host.call(null, "spawn", { name: "Sol", message: "Join task 1." });
     await settled(host);
     mkdirSync(join(dir, "instruments"));
     writeFileSync(view, readFileSync(join(import.meta.dirname, "..", "src", "instruments", "example.json")));
@@ -1213,7 +1213,7 @@ test("a draft sent from a view on a task nobody joined reaches the agent that cr
   };
   const scripts: Record<string, Step[]> = {
     Mira: [
-      call("create_task", { title: "Ask about the scan" }),
+      call("task_create", { title: "Ask about the scan" }),
       call("bash", {
         command: `mkdir -p ${dir}/instruments && echo '${JSON.stringify(view)}' > ${dir}/instruments/ask.json`,
       }),
@@ -1260,7 +1260,7 @@ test("a view is a page under the top bar and the score: the task's tabs by name 
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "create_task", { title: "Triage the fixtures" });
+    await host.call(null, "task_create", { title: "Triage the fixtures" });
     const views = join(stateDir, "tasks", "1", "instruments");
     mkdirSync(views);
     const lines = Array.from({ length: 200 }, (_, i) => `Fixture ${i + 1} passes.`).join("\n\n");

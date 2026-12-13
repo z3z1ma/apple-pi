@@ -41,9 +41,9 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "start", { name: "Sol", message: "Wait." });
-    await host.call(null, "start", { name: "Ada", message: "Ask me." });
-    await host.call(null, "start", { name: "Rex", message: "Fail." });
+    await host.call(null, "spawn", { name: "Sol", message: "Wait." });
+    await host.call(null, "spawn", { name: "Ada", message: "Ask me." });
+    await host.call(null, "spawn", { name: "Rex", message: "Fail." });
     await send(host, "Mira", "Go.");
     await settled(host);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

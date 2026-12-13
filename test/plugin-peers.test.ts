@@ -138,7 +138,7 @@ function contextFile(sessionDir: string, sessionId: string) {
   return join(sessionDir, ".apple-pi-context", sessionId, "context.json");
 }
 
-test("start runs a fresh peer concurrently; its send wakes the settled foreground with an attributed message", async () => {
+test("spawn runs a fresh peer concurrently; its send wakes the settled foreground with an attributed message", async () => {
   const t = await setup((agent, c) => {
     const last = lastText(c);
     if (agent === "main" && last.includes("Begin"))
@@ -830,7 +830,7 @@ test("a deferred foreground preflight is not misreported as a failed delivery, e
   }
 });
 
-test("spawn alias, quiet default, explicit wake and terminal finish preserve a single native run", async () => {
+test("spawn, quiet default, explicit wake and terminal exit preserve a single native run", async () => {
   const t = await setup((agent, c) => {
     const last = lastText(c);
     if (agent === "main" && last.includes("Create idle peer"))
@@ -847,7 +847,7 @@ test("spawn alias, quiet default, explicit wake and terminal finish preserve a s
       return fauxAssistantMessage(fauxToolCall("exit", { message: "Completed", to: ["main"], status: "done" }), {
         stopReason: "toolUse",
       });
-    if (agent === "NewPeer") return fauxAssistantMessage("Unexpected inference after finish.");
+    if (agent === "NewPeer") return fauxAssistantMessage("Unexpected inference after exit.");
     return fauxAssistantMessage("Acknowledged.");
   });
   try {
@@ -862,11 +862,11 @@ test("spawn alias, quiet default, explicit wake and terminal finish preserve a s
         jsonl(file).some(
           (e) => e.type === "message" && e.message.role === "toolResult" && e.message.toolName === "exit",
         ),
-      "native finish record",
+      "native exit record",
     );
     await new Promise((r) => setTimeout(r, 50));
     const peerRequests = t.requests.filter((r) => r.agent === "NewPeer");
-    assert.equal(peerRequests.length, 1, "finish terminated the tool batch without a narration inference");
+    assert.equal(peerRequests.length, 1, "exit terminated the tool batch without a narration inference");
     assert.match(JSON.stringify(peerRequests[0]!.messages), /Quiet information/);
     assert.match(JSON.stringify(deliveries(file)), /Quiet information/);
     assert.match(JSON.stringify(deliveries(t.session.sessionManager.getSessionFile()!)), /Completed/);
@@ -1043,7 +1043,7 @@ test("nested select observes explicit settled outcomes and relative timer leaves
     if (tool === "spawn")
       return call("select", {
         all: [
-          { any: [{ agent_completion: { agent: "Worker", outcome: "success" } }, { timeout_ms: 1000 }] },
+          { any: [{ run_completion: { agent: "Worker", outcome: "success" } }, { timeout_ms: 1000 }] },
           { timeout_ms: 15 },
         ],
         timeout_ms: 2000,

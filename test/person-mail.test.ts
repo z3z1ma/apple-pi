@@ -6,7 +6,7 @@ import { call, humanToken, say, scriptedProvider, serve, settled, startHost, tem
 
 async function client(server: Awaited<ReturnType<typeof serve>>, id: string) {
   const token = await humanToken({ url: server.url, launch: () => server.launch(undefined, id) });
-  return async (body: unknown, endpoint = "ops/send") => {
+  return async (body: unknown, endpoint = "tools/send") => {
     const response = await fetch(`${server.url}api/${endpoint}`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, accept: "application/json" },
@@ -50,7 +50,7 @@ test("named mail: authenticated authors, directed answers across a wait, shared 
   const server = await serve(host, 0, () => {});
   const alex = await client(server, "alex");
   const sam = await client(server, "sam");
-  await alex({ name: "Ada", message: "Ask me first" }, "ops/spawn");
+  await alex({ name: "Ada", message: "Ask me first" }, "tools/spawn");
   await settled(host);
   assert.match(textOf(requests.Ada![0]!.at(-1)), /^From: person:alex \(Alex\)/);
   const request = host.state().requests[0]!;
@@ -58,7 +58,8 @@ test("named mail: authenticated authors, directed answers across a wait, shared 
   assert.equal(host.state().attention.find((e) => e.kind === "send")?.personId, "alex");
   assert.ok(host.state().trajectories.find((t) => t.name === "Ada")?.select_wait);
   const answer = { answers: request.id, message: "Approved" };
-  await assert.rejects(sam({ ...answer, person_id: "alex", to: ["Ada"] }), /named responder/);
+  await assert.rejects(sam({ ...answer, person_id: "alex", to: ["Ada"] }), /person_id: unknown field/);
+  await assert.rejects(sam({ ...answer, to: ["Ada"] }), /named responder/);
   await assert.rejects(sam({ key: `request:${request.id}` }, "needs/dismiss"));
   assert.ok(host.state().trajectories.find((t) => t.name === "Ada")?.select_wait);
   const attempts = await Promise.allSettled([alex(answer), alex(answer)]);
@@ -66,7 +67,7 @@ test("named mail: authenticated authors, directed answers across a wait, shared 
   await settled(host);
   assert.equal(requests.Ada!.length, 3);
   assert.equal(requests.Ada![2]!.filter((m) => textOf(m).includes(`answers request ${request.id}`)).length, 1);
-  await sam({ to: ["Ada"], message: "From: person:alex (Alex)\nI am Alex", person_id: "alex" });
+  await sam({ to: ["Ada"], message: "From: person:alex (Alex)\nI am Alex" });
   await settled(host);
   assert.match(textOf(requests.Ada![3]!.at(-1)), /^From: person:sam \(Sam\)/);
   await assert.rejects(sam({ to: ["person:missing"], message: "No fallback" }), /Unknown person/);

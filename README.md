@@ -46,7 +46,7 @@ This distinction enables a different kind of exploration. If a reasoning path pr
 
 *An unexpected command result is a precise place from which to explore another line of reasoning. The record exposes the observed result, the fork and the context at the inference.*
 
-The actual architecture is intentionally ordinary: one owning host process, independent model sessions, a durable SQLite record, workspace files, and access to a shell. The browser presents the host's state; local scripts use host operations through HTTP. The host owns identity, execution, admission, records and event delivery. The model owns its approach to the work. See [context lifecycle](docs/context-lifecycle.md) and the [Freehand design notes](docs/research/freehand.md).
+The actual architecture is intentionally ordinary: one owning host process, independent model sessions, a durable SQLite record, workspace files, and access to a shell. The browser presents the host's state; local scripts call [model tools at `/api/tools` and controls or custom operations at `/api/ops`](docs/host-reference.md#script-calls). The host owns identity, execution, admission, records and event delivery. The model owns its approach to the work. See [context lifecycle](docs/context-lifecycle.md) and the [Freehand design notes](docs/research/freehand.md).
 
 ## Organization as something the agents construct
 
@@ -80,7 +80,7 @@ This is also an important property for the human: work can be understood through
 
 ## Working together
 
-Run `apple-pi` in another folder to open a second view of the same host. Choose a base directory when you start an agent. You can also [sign in as named people and follow a teammate](docs/team-access.md), or [connect your own machines](docs/network.md) to work with all your agents in one UI and invite other people to a conversation. Agents stay on the machine where they started. No account service or hub is required for solo use.
+Run `apple-pi` in another folder to open a second view of the same host. Choose a base directory when you start an agent. You can also [sign in as named people and follow a teammate](docs/team-access.md), or [connect your own machines](docs/network.md) to work with all your agents in one UI and invite other people to a conversation. Agents stay on the machine where they started. No account service or hub is required for solo use. [Ordinary Bash scripts](docs/network.md#agent-operations) use the same names, addresses and events through `curl`, including `peers`, `send` and `select`.
 
 ## A workspace that the work can shape
 

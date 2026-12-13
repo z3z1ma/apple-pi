@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { validate } from "../src/operations.ts";
-import { prepareSelectArguments, selectParameters } from "../src/select.ts";
-import { call, rows, say, scriptedProvider, send, startHost, tempDir, until } from "./harness.ts";
+import { selectParameters } from "../src/select.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { serve, call, rows, say, scriptedProvider, send, startHost, tempDir, until } from "./harness.ts";
 
 const idle = (host: Awaited<ReturnType<typeof startHost>>, name: string) =>
   host.state().trajectories.find((t) => t.name === name)?.state === "idle";
@@ -10,10 +12,10 @@ const waitCount = (state: string) => rows(state, "SELECT count(*) FROM select_wa
 const resumes = (state: string) =>
   rows(state, "SELECT body FROM messages WHERE body LIKE 'Select resumed:%' ORDER BY id").map(([body]) => String(body));
 
-test("select suppresses unrelated wake mail, matches quiet mail, and finish ends without another request", async () => {
+test("select suppresses unrelated wake mail, matches quiet mail, and exit ends without another request", async () => {
   const state = tempDir("select-state-");
   const { faux, requests } = scriptedProvider({
-    Mira: [call("select", { any: [{ message: { from: "Kit" } }] }), call("finish", { message: "Done" })],
+    Mira: [call("select", { any: [{ message: { from: "Kit" } }] }), call("exit", { message: "Done" })],
     Kit: [],
     Sol: [],
   });
@@ -29,7 +31,7 @@ test("select suppresses unrelated wake mail, matches quiet mail, and finish ends
   await host.call("Kit", "send", { to: ["Mira"], message: "quiet matching", quiet: true });
   await until(
     () => waitCount(state) === 0 && requests.Mira!.length === 2 && idle(host, "Mira"),
-    "matched quiet mail and finish",
+    "matched quiet mail and exit",
   );
   assert.match(resumes(state)[0]!, /"any"/);
   assert.match(JSON.stringify(requests.Mira![1]), /quiet matching/);
@@ -43,7 +45,7 @@ test("all predicates combine durable task state, claims, and a matching message;
       call("select", {
         all: [
           { state: { task: 1, key: "ready", value: { b: 2, a: 1 } } },
-          { claim_release: "resource" },
+          { lock_release: "resource" },
           { task_status: { task: 1, status: "ready" } },
           { message: { from: "Kit" } },
         ],
@@ -54,17 +56,17 @@ test("all predicates combine durable task state, claims, and a matching message;
     Kit: [],
   });
   const host = await startHost(state, tempDir("select-work-"), faux);
-  await host.call(null, "create_task", { title: "Test" });
+  await host.call(null, "task_create", { title: "Test" });
   await host.call(null, "spawn", { name: "Kit", message: "" });
-  await host.call("Kit", "claim", { resource: "resource" });
+  await host.call("Kit", "lock", { resource: "resource" });
   await send(host, "Mira", "Wait");
   await until(() => waitCount(state) === 1 && idle(host, "Mira"), "all wait");
   await host.call("Kit", "send", { to: ["Mira"], message: "matching", quiet: true });
-  await host.call("Kit", "task_state", { task: 1, key: "ready", value: { a: 1, b: 2 } });
+  await host.call("Kit", "state", { task: 1, key: "ready", value: { a: 1, b: 2 } });
   assert.equal(requests.Mira!.length, 1);
-  await host.call("Kit", "claim", { resource: "resource", release: true });
+  await host.call("Kit", "lock", { resource: "resource", release: true });
   assert.equal(requests.Mira!.length, 1);
-  await host.call(null, "set_task_status", { task: 1, status: "ready" });
+  await host.call(null, "task_status", { task: 1, status: "ready" });
   await until(
     () => requests.Mira!.length === 2 && waitCount(state) === 1 && idle(host, "Mira"),
     "all matched and second wait",
@@ -119,14 +121,14 @@ test("command exit resumes a waiting model and stop cancels a later wait", async
   assert.equal(resumes(state).length, 1);
 });
 
-test("finish without explicit recipients discharges legacy assignment debt exactly once", async () => {
+test("exit without explicit recipients discharges legacy assignment debt exactly once", async () => {
   const state = tempDir("select-state-");
   const { faux, requests } = scriptedProvider({
     Mira: [call("spawn", { name: "Kit", message: "Do the work" }), call("yield", {}), say("Saw the result")],
     Kit: [
       call("monitor", { command: "sleep 0.15" }),
       call("select", { any: [{ command_exit: 1 }] }),
-      call("finish", { message: "Result 42" }),
+      call("exit", { message: "Result 42" }),
     ],
   });
   const host = await startHost(state, tempDir("select-work-"), faux);
@@ -177,7 +179,7 @@ test("elapsed nested timer is durable across restart and waits for its all sibli
     Mira: [call("select", { any: [{ all: [{ timeout_ms: 100 }, { task_status: { task: 1, status: "ready" } }] }] })],
   });
   const host = await startHost(state, work, first.faux);
-  await host.call(null, "create_task", { title: "Test" });
+  await host.call(null, "task_create", { title: "Test" });
   await send(host, "Mira", "Wait");
   await until(() => waitCount(state) === 1 && idle(host, "Mira"), "nested timer arm");
   await host.stop();
@@ -185,7 +187,7 @@ test("elapsed nested timer is durable across restart and waits for its all sibli
   const second = scriptedProvider({ Mira: [say("Resumed")] });
   const restarted = await startHost(state, work, second.faux);
   assert.equal(waitCount(state), 1);
-  await restarted.call(null, "set_task_status", { task: 1, status: "ready" });
+  await restarted.call(null, "task_status", { task: 1, status: "ready" });
   await until(() => second.requests.Mira?.length === 1 && idle(restarted, "Mira"), "both nested conditions met");
   assert.equal(waitCount(state), 0);
   assert.equal(resumes(state).length, 1);
@@ -198,19 +200,19 @@ test("completion filter ignores stale success and newer failure, then returns ex
   let cursor = "0";
   const { faux, requests } = scriptedProvider({
     Kit: [
-      call("finish", { outcome: "success", result: { old: true } }),
-      call("finish", { outcome: "failure" }),
-      call("finish", { outcome: "success", result: { answer: 42 } }),
+      call("exit", { outcome: "success", result: { old: true } }),
+      call("exit", { outcome: "failure" }),
+      call("exit", { outcome: "success", result: { answer: 42 } }),
     ],
     Mira: [
-      call("select", () => ({ all: [{ agent_completion: { agent: "Kit", outcome: "success", after: cursor } }] })),
+      call("select", () => ({ all: [{ run_completion: { agent: "Kit", outcome: "success", after: cursor } }] })),
       say("Matched"),
     ],
   });
   const host = await startHost(state, tempDir("select-work-"), faux);
   await host.call(null, "spawn", { name: "Kit", message: "First assignment" });
   await until(() => requests.Kit?.length === 1 && idle(host, "Kit"), "old successful run");
-  cursor = String((await host.call(null, "completions", { agent: "Kit" })).cursor);
+  cursor = String((await host.call(null, "runs", { agent: "Kit" })).cursor);
   assert.notEqual(cursor, "0");
   await send(host, "Mira", "Wait for new success");
   await until(() => waitCount(state) === 1 && idle(host, "Mira"), "stale success ignored");
@@ -261,8 +263,7 @@ test("malformed and oversized nested expressions fail before waiting", async () 
   let deep: Deep = { timeout_ms: 0 };
   for (let index = 0; index < 33; index++) deep = { any: [deep] };
   const invalid = [
-    { any: [{ all: [{ message: {}, claim_release: "x" }] }] },
-    { any: [{ all: [{ lock_release: "x", claim_release: "x" }] }] },
+    { any: [{ all: [{ message: {}, lock_release: "x" }] }] },
     { any: [{ all: [{ any: [] }] }] },
     { any: [{ all: [{ command_exit: { id: "wrong" } }] }] },
     { any: [{ all: [{ timeout_ms: -1 }] }] },
@@ -281,15 +282,13 @@ test("malformed and oversized nested expressions fail before waiting", async () 
   assert.match(JSON.stringify(requests.Mira![invalid.length]), /Select allows at most 32 levels and 1024 event nodes/);
 });
 
-// The operation validator coerces a single event into an array: aliases must preserve that behavior too.
-test("model and API validation normalize a legacy leaf before singleton-array coercion", () => {
+test("model and API validation coerce a single event into an array", () => {
   const operation = {
     name: "select",
     description: "",
     parameters: selectParameters,
-    prepareArguments: prepareSelectArguments,
   };
-  assert.deepEqual(validate(operation, { any: { claim_release: "gate" } }), { any: [{ lock_release: "gate" }] });
+  assert.deepEqual(validate(operation, { any: { lock_release: "gate" } }), { any: [{ lock_release: "gate" }] });
 });
 
 test("a watcher reports failed activation once and the pending resume survives retry", async () => {
@@ -299,12 +298,12 @@ test("a watcher reports failed activation once and the pending resume survives r
   });
   const host = await startHost(state, tempDir("select-work-"), faux);
   const { id } = host.store.requireTrajectory("Mira");
-  await host.call(null, "create_task", { title: "Test" });
+  await host.call(null, "task_create", { title: "Test" });
   await send(host, "Mira", "Wait");
   await until(() => waitCount(state) === 1 && !host.sessions().includes(id), "wait released session");
   host.store.setTrajectoryModel(id, "gone/model", null);
   const tail = host.entries("Mira").at(-1)!;
-  await host.call(null, "set_task_status", { task: 1, status: "ready" });
+  await host.call(null, "task_status", { task: 1, status: "ready" });
   await until(() => host.entries("Mira").length > tail.seq + 1, "activation error");
   await assert.rejects(host.deliver(host.store.requireTrajectory("Mira")), /Unknown model gone\/model/);
   assert.ok(!host.sessions().includes(id));
@@ -320,4 +319,53 @@ test("a watcher reports failed activation once and the pending resume survives r
   assert.equal(resumes(state).length, 1);
   assert.match(JSON.stringify(requests.Mira![1]), /Select resumed:/);
   assert.doesNotMatch(JSON.stringify(requests.Mira![1]), /Unknown model/);
+});
+
+test("loopback select matches without consuming mail or replacing a model wait, cancels on disconnect", async () => {
+  const work = tempDir("select-work-");
+  const { faux, requests } = scriptedProvider({
+    Mira: [
+      call("bash", { command: "printenv APPLE_PI_TOKEN > token" }),
+      call("select", { any: [{ message: { from: "Mira" } }] }),
+    ],
+    Kit: [],
+  });
+  const host = await startHost(tempDir("select-state-"), work, faux);
+  const server = await serve(host, 0, () => {});
+  await host.call(null, "spawn", { name: "Kit", message: "" });
+  await send(host, "Mira", "Wait");
+  await until(() => host.store.selectWaits().length && idle(host, "Mira"), "model wait");
+  const modelWait = host.store.selectWaits();
+  const token = readFileSync(join(work, "token"), "utf8").trim();
+  const post = (input: unknown, signal?: AbortSignal) =>
+    fetch(`${server.url}api/tools/select`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+      body: JSON.stringify(input),
+      ...(signal ? { signal } : {}),
+    });
+  const controller = new AbortController();
+  const cancelled = post({ timeout_ms: 60000 }, controller.signal);
+  const request = post({
+    all: [{ any: [{ message: { from: "local/Kit" } }] }, { timeout_ms: 10 }, { peer: { host: "local", online: true } }],
+    timeout_ms: 5000,
+  });
+  await until(() => host.store.scriptSelects.size === 2, "two independent HTTP waits");
+  controller.abort();
+  await assert.rejects(cancelled, /abort/i);
+  await until(() => host.store.scriptSelects.size === 1, "disconnect cleanup");
+  const { id } = await host.call("Kit", "send", { to: ["Mira"], message: "script match", quiet: true });
+  const response = await request;
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).reason.all[0].event.any[0].event.message, id);
+  assert.deepEqual((await (await post({ any: [{ message: { from: "Kit" } }], timeout_ms: 0 })).json()).reason, {
+    any: [{ index: 0, event: { message: id } }],
+  });
+  assert.deepEqual((await (await post({ timeout_ms: 5 })).json()).reason, { timeout: true });
+  assert.deepEqual(host.store.selectWaits(), modelWait);
+  assert.equal(host.store.scriptSelects.size, 0);
+  assert.equal(requests.Mira!.length, 2);
+  assert.equal((await post({ any: [{ delivery: { id } }] })).status, 400);
+  const accepted = await host.call("Kit", "select", { any: [{ delivery: { id } }], timeout_ms: 0 });
+  assert.deepEqual(accepted.reason, { any: [{ index: 0, event: { delivery: { id, status: "accepted" } } }] });
 });

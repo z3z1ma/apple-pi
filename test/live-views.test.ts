@@ -42,20 +42,20 @@ test("a lead's control room shows its fleet live from host facts, filters and se
   const room = join(import.meta.dirname, "fixtures", "views", "control-room.json");
   const scripts: Record<string, Step[]> = {
     Mira: [
-      call("create_task", { title: "Fix the parser" }),
-      call("work_on", { task: 1 }),
+      call("task_create", { title: "Fix the parser" }),
+      call("task_join", { task: 1 }),
       call("bash", { command: `mkdir -p ${dir}/instruments && cp ${room} ${dir}/instruments/` }),
-      call("start", { name: "Ada", message: "Join task 1 and settle the newline question." }),
-      call("start", { name: "Kit", message: "Join task 1 and keep a shell open." }),
+      call("spawn", { name: "Ada", message: "Join task 1 and settle the newline question." }),
+      call("spawn", { name: "Kit", message: "Join task 1 and keep a shell open." }),
       say("The team is working."),
     ],
     Ada: [
-      call("work_on", { task: 1 }),
+      call("task_join", { task: 1 }),
       call("send", { request: "human", message: "Should a file without a final newline parse cleanly?" }),
       say("Asked."),
     ],
     Kit: [
-      call("work_on", { task: 1 }),
+      call("task_join", { task: 1 }),
       call("terminal", { input: "echo kit-screen-$((40 + 2))\n" }),
       call("send", { task: 1, request: "Ada", quiet: true, message: "Does fixture 204 still parse after your patch?" }),
       say("Shell open."),

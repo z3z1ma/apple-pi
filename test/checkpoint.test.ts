@@ -62,7 +62,7 @@ test("a checkpoint carries whole task directories and records to an empty second
 
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("create_task", { title: "Find the marker bug", path: taskDir }),
+      call("task_create", { title: "Find the marker bug", path: taskDir }),
       call("bash", {
         command: [
           `cd ${taskDir} && mkdir -p sub && echo repro-bytes > repro.txt && echo notes > sub/notes.md`,
@@ -71,15 +71,15 @@ test("a checkpoint carries whole task directories and records to an empty second
           `(node watch.mjs > /dev/null 2>&1 & echo $! > watcher.pid)`,
         ].join("\n"),
       }),
-      call("work_on", { task: 1 }),
-      call("start", { name: "Sol", message: "Join task 1." }),
+      call("task_join", { task: 1 }),
+      call("spawn", { name: "Sol", message: "Join task 1." }),
       call("send", { task: 1, message: "Can you confirm the repro?", request: "Sol" }),
       call("link", { from: "task:1", relation: "reproduces", to: `file:${taskDir}/repro.txt@sha256:abcd` }),
       call("monitor", { command: "sleep 60" }),
       call("bash", { command: `echo $$ > ${witness}/job.pid; echo run >> ${witness}/runs.txt; sleep 30` }),
       say("Restored and continuing."),
     ],
-    Sol: [call("work_on", { task: 1 }), say("Joined."), say("Looking at it.")],
+    Sol: [call("task_join", { task: 1 }), say("Joined."), say("Looking at it.")],
     Probe: [say("probe before")],
     Probe2: [say("probe after")],
   });
@@ -478,7 +478,7 @@ test("a checkpoint waits for a task's SQLite writer to commit and snapshots the 
   const stateDir = tempDir("apple-pi-state-");
   const { faux } = scriptedProvider({});
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
-  await host.call(null, "create_task", { title: "Keep a journal-mode database" });
+  await host.call(null, "task_create", { title: "Keep a journal-mode database" });
   const [task] = host.state().tasks;
   assert.ok(task);
   const writer = spawn(
@@ -548,7 +548,7 @@ test("multi-base restore preserves absolute directories, reports missing locatio
   const original = await startHost(state, a, faux);
   const sourceId = installationId(state);
   await original.call(null, "spawn", { name: "Other", cwd: b, message: "" });
-  await original.call(null, "create_task", { title: "External", workspace: external });
+  await original.call(null, "task_create", { title: "External", workspace: external });
   await original.call(null, "spawn", { name: "External", task: 1, namespace: true, message: "" });
   const cut = tempDir("apple-pi-cut-");
   await original.checkpoint(cut);
@@ -594,7 +594,7 @@ test("a task cannot pull the profile into a portable checkpoint", async () => {
   const parent = tempDir("apple-pi-task-");
   const state = join(parent, "profile");
   const host = await startHost(state, parent, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: "Parent", path: parent });
+  await host.call(null, "task_create", { title: "Parent", path: parent });
   const cut = tempDir("apple-pi-cut-");
   await assert.rejects(host.checkpoint(cut), /includes the host state directory/);
   assert.equal(existsSync(join(cut, "tasks")), false);

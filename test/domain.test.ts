@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseReference, reference, splitRefs, withReferences } from "../src/references.ts";
+import { parseReference, reference, referencesIn, splitRefs, withReferences } from "../src/references.ts";
 import { bareName, isHumanName, isNameWord } from "../src/core/trajectory-name.ts";
 
 test("message reference footers preserve body spacing, order and repeated references", () => {
@@ -51,4 +51,14 @@ test("lexical references retain exact spelling without performing agent resoluti
     revision: "v",
     fragment: "view=1",
   });
+});
+
+test("portable references survive prose and link parsing without resolving against local identities", () => {
+  const refs = ["run:box/4", "observation:box/12#lines", "task:box/1@3", "entry:box/Ada/5", "file:box/w/a@sha256:ab"];
+  assert.deepEqual(referencesIn(`${refs.join(", ")}.`), refs);
+  for (const ref of refs) {
+    const parsed = reference(ref, () => assert.fail("unexpected local lookup"));
+    assert.equal(parsed.agent, null);
+    assert.equal(parsed.ref, ref);
+  }
 });

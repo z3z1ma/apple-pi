@@ -1,10 +1,11 @@
-import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { truncateTail } from "@earendil-works/pi-coding-agent";
-import { dirname } from "node:path";
+import { dirname, extname, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionFile, Store } from "./store.ts";
 import type { createCommands } from "./bash.ts";
-import type { Caller, Operation } from "./operations.ts";
+import type { Caller, Result } from "./operations.ts";
 import { revisionOf } from "./instruments/files.ts";
 import type { RunEnd } from "./shell.ts";
 import { quoteShellArgument } from "./core/shell-quote.ts";
@@ -13,15 +14,18 @@ export const what = (file: ExtensionFile) => `The ${file.kind} ${file.path} at r
 export const stderrTail = (path: string) => truncateTail(readFileSync(path, "utf8")).content.trim();
 
 // The author's own words for an operation: the first comment line after the shebang.
-export function descriptionOf(path: string) {
+export function descriptionOf(path: string, revision?: string) {
   try {
-    const comment = readFileSync(path, "utf8")
+    const source = readFileSync(path);
+    if (revision && revisionOf(source) !== revision) return undefined;
+    const comment = source
+      .toString("utf8")
       .split("\n")
       .slice(1)
       .find((line) => line.startsWith("#"));
     return comment?.replace(/^#\s?/, "").trim() ?? "";
   } catch {
-    return "";
+    return revision ? undefined : "";
   }
 }
 
@@ -37,38 +41,62 @@ export function scriptOperation(
   store: Store,
   commands: ReturnType<typeof createCommands>,
   file: ExtensionFile,
-): Operation {
+  pinned?: string,
+  remote?: string,
+) {
   const name = file.name;
   return {
     name,
-    description: descriptionOf(file.path),
+    description: descriptionOf(file.path) ?? "",
     parameters: Type.Object({}),
     run: async (caller: Caller, params: unknown, signal = new AbortController().signal) => {
       const owner = store.trajectoryById(file.owner_id!)!;
       if (owner.held) throw new Error(`${owner.name} is stopped, so its operation ${name} is refused; nothing ran.`);
-      const revision = revisionOf(readFileSync(file.path));
-      const env = { APPLE_PI_CALLER: caller.trajectory?.name ?? "human" };
-      const run = commands.script(
-        owner,
-        {
-          callId: `file:${file.path}@${revision}`,
-          command: quoteShellArgument(file.path),
-          cwd: dirname(dirname(file.path)),
-          input: JSON.stringify(params),
-          env,
-          steer: false,
-        },
-        signal,
-      );
-      store.setScriptCallCommand(caller.position().callId!, run.id);
-      const { end } = await run.ran;
-      if (end.state === "exited" && end.exitCode === 0) {
-        const text = readFileSync(run.stdout, "utf8").replace(/\n$/, "");
-        return { text, ref: /(?:^|\n)Recorded (\S+)\.$/.exec(text)?.[1] };
+      signal.throwIfAborted();
+      const bytes = readFileSync(file.path);
+      const revision = revisionOf(bytes);
+      const source = pinned === undefined ? file.path : snapshot(file.path, bytes, pinned, revision);
+      try {
+        const run = commands.script(
+          owner,
+          {
+            callId: `file:${file.path}@${revision}`,
+            command: quoteShellArgument(source),
+            cwd: dirname(dirname(file.path)),
+            input: JSON.stringify(params),
+            env: { APPLE_PI_CALLER: remote ?? caller.trajectory?.name ?? "human" },
+            steer: false,
+          },
+          signal,
+        );
+        store.setScriptCallCommand(caller.position().callId!, run.id);
+        const { end } = await run.ran;
+        const result = scriptResult(name, run, end, !!remote);
+        return caller.fullResult ? { ...result, name, revision } : result;
+      } finally {
+        if (source !== file.path) rmSync(source, { force: true });
       }
-      const failure = operationFailure(end);
-      const tail = stderrTail(run.stderr);
-      throw new Error(`${name} ${failure}${tail ? `: ${tail}` : ""}`);
     },
-  } as unknown as Operation;
+  };
+}
+
+// A command may queue before Bash starts. Never hash one revision but then
+// execute a replacement at the same path. Keep relative imports working.
+function snapshot(path: string, bytes: Buffer, pinned: string, revision: string) {
+  if (pinned !== revision || !(statSync(path).mode & 0o111)) throw new Error("Operation revision unavailable.");
+  const copy = join(dirname(path), `.apple-pi-${randomUUID()}${extname(path)}`);
+  writeFileSync(copy, bytes, { flag: "wx", mode: 0o700 });
+  return copy;
+}
+
+function scriptResult(name: string, run: { stdout: string; stderr: string }, end: RunEnd, remote: boolean): Result {
+  if (remote && statSync(run.stdout).size > 1024 * 1024) throw new Error("Operation result too large.");
+  if (end.state === "exited" && end.exitCode === 0) {
+    const text = readFileSync(run.stdout, "utf8").replace(/\n$/, "");
+    const ref = /(?:^|\n)Recorded (\S+)\.$/.exec(text)?.[1];
+    return ref ? { text, ref } : { text };
+  }
+  const failure = operationFailure(end);
+  const tail = remote ? "" : stderrTail(run.stderr);
+  throw new Error(`${name} ${failure}${tail ? `: ${tail}` : ""}`);
 }

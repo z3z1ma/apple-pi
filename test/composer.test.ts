@@ -44,7 +44,7 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
     Kit: [say("Reviewing.")],
   });
   const host = await startHost(stateDir, work, faux);
-  await host.call(null, "start", { name: "Sol", message: "" });
+  await host.call(null, "spawn", { name: "Sol", message: "" });
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   const bodies = () => rows(stateDir, "SELECT body FROM messages").map(([body]) => body as string);
@@ -200,9 +200,9 @@ test("a draft from a view opened beside an agent's record lands in that record's
   const host = await startHost(
     stateDir,
     work,
-    scriptedProvider({ Mira: [call("work_on", { task: 1 }), say("Joined.")] }).faux,
+    scriptedProvider({ Mira: [call("task_join", { task: 1 }), say("Joined.")] }).faux,
   );
-  await host.call(null, "create_task", { title: "Triage", path: dir });
+  await host.call(null, "task_create", { title: "Triage", path: dir });
   mkdirSync(join(dir, "instruments"));
   writeFileSync(
     view,
@@ -242,7 +242,7 @@ test("writing to an agent from the Needs You card or the palette opens its recor
   const browser = await launchBrowser();
   try {
     await host.call(null, "send", { to: ["Mira"], message: "Ask first." });
-    await host.call(null, "start", { name: "Sol", message: "Be here." });
+    await host.call(null, "spawn", { name: "Sol", message: "Be here." });
     await settled(host);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());
@@ -289,7 +289,7 @@ test("a long draft from a view rests folded with its references as chips, Send k
   const words = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of the brief.`).join("\n");
   writeFileSync(notes, "one\ntwo\nthree\n");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: "Triage", path: dir });
+  await host.call(null, "task_create", { title: "Triage", path: dir });
   mkdirSync(join(dir, "instruments"));
   writeFileSync(
     view,
@@ -400,7 +400,7 @@ test("prompt slash and palette choices insert literal editable text without send
     work,
     scriptedProvider({ Mira: [say("Here.")], Sol: [say("Here too.")] }).faux,
   );
-  await host.call(null, "start", { name: "Sol", message: "" });
+  await host.call(null, "spawn", { name: "Sol", message: "" });
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
@@ -471,7 +471,7 @@ test("parked words and large pastes stay drafts until a human explicitly sends",
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const host = await startHost(stateDir, work, scriptedProvider({ Mira: [say("Received.")], Sol: [] }).faux);
-  await host.call(null, "start", { name: "Sol", message: "" });
+  await host.call(null, "spawn", { name: "Sol", message: "" });
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
@@ -573,7 +573,7 @@ test("send and next opens an unread agent and keeps the destination's existing d
     work,
     scriptedProvider({ Mira: [say("Received.")], Sol: [say("Unread result.")] }).faux,
   );
-  await host.call(null, "start", { name: "Sol", message: "Work." });
+  await host.call(null, "spawn", { name: "Sol", message: "Work." });
   await settled(host);
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
@@ -614,7 +614,7 @@ test("two tabs and a switched agent use the originating project for prompts and 
   }
   const { faux, requests } = scriptedProvider({ Mira: [say("ok")], Sol: [say("ok")] });
   const host = await startHost(tempDir("prompt-state-"), roots.Mira, faux);
-  await host.call(null, "start", { name: "Sol", message: "", cwd: roots.Sol });
+  await host.call(null, "spawn", { name: "Sol", message: "", cwd: roots.Sol });
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   async function compose(name: keyof typeof roots) {

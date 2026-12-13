@@ -8,19 +8,19 @@ test("a name matches without regard to case or a leading @, results print the st
   const { faux, requests } = scriptedProvider({
     Mira: [
       call("send", { to: "kIT", wake: true, message: "from a model" }),
-      call("set_task_status", { task: "1", status: " Ready " }),
+      call("task_status", { task: "1", status: " Ready " }),
       say("Done."),
     ],
     Kit: [say("one"), say("two"), say("three"), say("four")],
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
-    await host.call(null, "start", { name: "Kit", message: "" });
-    await host.call(null, "create_task", { title: "Ship it" });
-    await assert.rejects(host.call(null, "start", { name: "kit", message: "" }), {
+    await host.call(null, "spawn", { name: "Kit", message: "" });
+    await host.call(null, "task_create", { title: "Ship it" });
+    await assert.rejects(host.call(null, "spawn", { name: "kit", message: "" }), {
       message: "A trajectory named Kit already exists.",
     });
-    await assert.rejects(host.call(null, "start", { name: "@KIT", message: "" }), {
+    await assert.rejects(host.call(null, "spawn", { name: "@KIT", message: "" }), {
       message: "A trajectory named Kit already exists.",
     });
 
@@ -40,7 +40,7 @@ test("a name matches without regard to case or a leading @, results print the st
     );
     await settled(host);
     assert.match(
-      (await host.call(null, "set_task_status", { task: " 1 ", status: "CLOSED", outcome: "done" })).text,
+      (await host.call(null, "task_status", { task: " 1 ", status: "CLOSED", outcome: "done" })).text,
       /^Task 1 is closed\./,
     );
 
@@ -77,8 +77,8 @@ test("a model id matches provider/id or a unique ending of it without regard to 
   const { faux } = scriptedProvider({}, { models: [{ id: "plain" }, { id: "one/kimi-pro" }, { id: "two/kimi-pro" }] });
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   try {
-    await host.call(null, "start", { name: "Sol", message: "", model: "PLAIN", effort: "High" });
-    await host.call(null, "start", { name: "Ada", message: "", model: "One/Kimi-Pro" });
+    await host.call(null, "spawn", { name: "Sol", message: "", model: "PLAIN", effort: "High" });
+    await host.call(null, "spawn", { name: "Ada", message: "", model: "One/Kimi-Pro" });
     assert.deepEqual(
       host
         .state()
@@ -89,10 +89,10 @@ test("a model id matches provider/id or a unique ending of it without regard to 
         ["Ada", "faux/one/kimi-pro", null],
       ],
     );
-    await assert.rejects(host.call(null, "start", { name: "Bo", message: "", model: "kimi-pro" }), {
+    await assert.rejects(host.call(null, "spawn", { name: "Bo", message: "", model: "kimi-pro" }), {
       message: "Model kimi-pro is ambiguous; it ends each of faux/one/kimi-pro, faux/two/kimi-pro.",
     });
-    await assert.rejects(host.call(null, "start", { name: "Bo", message: "", model: "faux/plane" }), (error: Error) =>
+    await assert.rejects(host.call(null, "spawn", { name: "Bo", message: "", model: "faux/plane" }), (error: Error) =>
       /^Unknown model faux\/plane; nearest of \d+: faux\/plain, [^;]+; \S+models\.tsv lists the models this host can use\.$/.test(
         error.message,
       ),
@@ -148,8 +148,8 @@ test("with nine hundred agents a wrong name's refusal names the nearest few and 
     assert.match(refusal, /^No trajectory named Mria; nearest of 900: Mira, /);
     // The whole list was about 8,000 characters; three names and a count stay under 100.
     assert.ok(refusal.length < 100, refusal);
-    await assert.rejects(host.call(null, "sned", {}), {
-      message: /^No operation sned; nearest of \d+: send, stop, /,
+    await assert.rejects(host.call(null, "stpo", {}), {
+      message: /^No operation stpo; nearest of \d+: stop, /,
     });
   } finally {
     await host.stop();

@@ -22,7 +22,7 @@ test("the chat caret tracks live text and stays still with reduced motion", asyn
     { tokensPerSecond: 8, tokenSize: { min: 1, max: 1 } },
   );
   const host = await startHost(tempDir("record-typing-state-"), tempDir("record-typing-work-"), provider.faux);
-  await host.call(null, "start", { name, message: "Ready?" });
+  await host.call(null, "spawn", { name, message: "Ready?" });
   await settled(host);
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();

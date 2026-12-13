@@ -25,13 +25,13 @@ test("a workspace dashboard lists commands from SQL, sorts them, shows the selec
       call("bash", { command: "echo zebra" }),
       call("bash", { command: "echo apple; exit 2" }),
       call("bash", { command: "echo mango" }),
-      call("start", { name: "Sol", message: "Join." }),
+      call("spawn", { name: "Sol", message: "Join." }),
       say("Done."),
     ],
     Sol: [say("Here.")],
   });
   const host = await startHost(stateDir, work, faux);
-  await host.call(null, "create_task", { title: "Watch the workspace", path: dir });
+  await host.call(null, "task_create", { title: "Watch the workspace", path: dir });
   mkdirSync(join(dir, "instruments"), { recursive: true });
   copyFileSync(
     join(import.meta.dirname, "fixtures", "views", "dashboard.json"),
@@ -105,13 +105,13 @@ test("a SQL source bound to view state is read again when the human picks, witho
     Mira: [
       call("bash", { command: "echo mira-one" }),
       call("bash", { command: "echo mira-two" }),
-      call("start", { name: "Sol", message: "Join." }),
+      call("spawn", { name: "Sol", message: "Join." }),
       say("Done."),
     ],
     Sol: [call("bash", { command: "echo sol-one" }), say("Here.")],
   });
   const host = await startHost(stateDir, work, faux);
-  await host.call(null, "create_task", { title: "Drill into an agent", path: dir });
+  await host.call(null, "task_create", { title: "Drill into an agent", path: dir });
   mkdirSync(join(dir, "instruments"), { recursive: true });
   const view = {
     root: "app",
@@ -188,7 +188,7 @@ test("a chart reads exact values, hides a series and binds a brushed range; a gr
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: "Look", path: dir });
+  await host.call(null, "task_create", { title: "Look", path: dir });
   const nodes = ["source", "parse the fixtures", "scan strings", "report"].map((label, i) => ({
     id: i,
     label,
@@ -297,7 +297,7 @@ test("the human's table edits and board moves stay pending in the view and draft
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: "Edit", path: dir });
+  await host.call(null, "task_create", { title: "Edit", path: dir });
   writeView(dir, "edit.json", {
     state: { edits: [], moves: [] },
     root: "page",

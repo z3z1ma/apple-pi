@@ -172,3 +172,47 @@ test("user@machine and peer IDs share canonical routes, local addressing and ret
   await assert.rejects(call("send", { ...note, host: "desk" }), /conflicting/);
   assert.equal(host.store.pendingDeliveries(host.store.requireTrajectory("Mira").id).length, 1);
 });
+
+test("standalone and connected hosts resolve the same six address forms without falling back", async (t) => {
+  const { faux } = scriptedProvider({});
+  const solo = await startHost(tempDir("one-state-"), tempDir("one-work-"), faux);
+  const { source, destination } = await cluster(t);
+  const boxHost = (await destination()).host;
+  for (const host of [solo, source.host]) {
+    const call = (name: string, body: unknown) => host.call("Mira", name, body, undefined, true);
+    const { hosts } = await call("peers", { search: "Mira", exact: true });
+    const self = (hosts as { local: boolean; id: string; alias: string }[]).find((h) => h.local)!;
+    const created = await call("spawn", { host: self.alias, name: "Ada", message: "" });
+    const id = host.store.requireTrajectory("Ada").id;
+    assert.equal(created.address, `${self.id}/${id}`);
+    assert.equal(created.id, id);
+    for (const prefix of ["", `${self.id}/`, `${self.alias}/`]) {
+      for (const name of ["Ada", id]) {
+        const agent = `${prefix}${name}`;
+        assert.equal((await call("runs", { agent })).address, created.address);
+        assert.equal((await call("transcript", { agent })).address, created.address);
+        assert.equal((await call("send", { to: [agent], message: agent })).status, "accepted");
+        assert.equal(host.store.requireTrajectory(agent).id, id);
+      }
+    }
+    assert.equal(host.store.pendingDeliveries(id).length, 6);
+    await assert.rejects(call("spawn", { name: id, message: "" }), /reserved/);
+    await assert.rejects(call("spawn", { host: self.id, id: "not-remote", name: "Ghost", message: "" }));
+    await assert.rejects(call("runs", { agent: `unknown@nowhere/${id}` }));
+    assert.equal(host.store.trajectory("Ghost"), undefined);
+    host.store.retire([id]);
+    assert.equal((await call("runs", { agent: `${self.alias}/${id}` })).address, created.address);
+    await assert.rejects(call("runs", { agent: "Ada" }), /No trajectory/);
+    assert.equal(host.store.trajectory(id), undefined);
+  }
+  const id = boxHost.store.requireTrajectory("Mira").id;
+  for (const prefix of ["box", "dev@server"]) {
+    for (const name of ["Mira", id]) {
+      const agent = `${prefix}/${name}`;
+      for (const op of ["runs", "transcript"]) {
+        const result = await source.host.call("Mira", op, { agent }, undefined, true);
+        assert.equal(result.address, `box/${id}`);
+      }
+    }
+  }
+});

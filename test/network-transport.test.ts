@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { WebSocket } from "ws";
-import { authorization, publicPeer } from "../src/network-link.ts";
+import { networkHealth, observeDirectory, offlineHint } from "../src/network-health.ts";
+import { authorization, publicPeer, write } from "../src/network-link.ts";
 import { connectNetwork, readNetworkConfig, type HubConfig } from "../src/network-transport.ts";
 import { serveHub } from "./relay.ts";
 
@@ -197,4 +198,56 @@ test("hub loss tears down both ends, then live peers reconnect without replaying
   await t.waitFor(() => assert.equal(left.peers().length, 1), wait);
   assert.deepEqual(await Array.fromAsync(left.request("b", "new")), ["started"]);
   assert.equal(calls, 2);
+});
+
+const caller = { trajectory: null, cwd: process.cwd(), position: () => ({ seq: 0, entryId: null, callId: null }) };
+
+test("network reports authenticated sessions, failures and retries without operations, bodies or credentials", async (t) => {
+  const { attach } = await setup(t);
+  const local = attach(a, echo);
+  const health = networkHealth(() => local);
+  const inspect = async () => JSON.parse((await health.run(caller, {})).text);
+  await t.waitFor(() => assert.ok(local.online()), wait);
+  const denied = attach(a, echo);
+  await t.waitFor(() => assert.ok(denied.diagnostics!().relay?.retryAt), wait);
+  assert.equal(denied.diagnostics!().relay?.lastFailure?.reason, "authentication-or-duplicate");
+  assert.match(offlineHint(denied)!, /credentials/);
+  const remote = attach(b, echo);
+  await t.waitFor(() => assert.equal(local.peers().length, 1), wait);
+  assert.equal((await inspect()).relay.presence, "incremental");
+  assert.equal((await inspect()).peers[0].directory, null);
+  await observeDirectory(local.peer!("b")!, () => Array.fromAsync(local.request("b", "private text")));
+  const result = await inspect();
+  const peer = result.peers[0];
+  assert.equal(peer.alias, "ubuntu@linux");
+  assert.equal(peer.directory.available, true);
+  assert.equal(peer.protocol, 1);
+  assert.equal(peer.compatible, true);
+  assert.ok(peer.lastSuccessfulRequest);
+  assert.equal(peer.outgoing, 0);
+  await assert.rejects(
+    observeDirectory(local.peer!("b")!, async () => {
+      throw new Error("private detail");
+    }),
+  );
+  assert.equal((await inspect()).peers[0].directory.available, false);
+  assert.doesNotMatch(JSON.stringify([result, await inspect()]), new RegExp([a.token, b.token, "private"].join("|")));
+  await remote.close();
+  await t.waitFor(() => assert.equal(local.peers().length, 0), wait);
+  attach(b, echo);
+  await t.waitFor(() => assert.equal(local.peers().length, 1), wait);
+  assert.equal((await inspect()).peers[0].directory, null);
+  assert.equal((await inspect()).peers[0].protocol, null);
+});
+
+test("bulk pressure leaves capacity for small calls and control traffic", () => {
+  const sent: string[] = [];
+  const socket = {
+    readyState: WebSocket.OPEN,
+    bufferedAmount: 48 * 1024 * 1024,
+    send: (text: string) => sent.push(text),
+  } as unknown as WebSocket;
+  assert.throws(() => write(socket, "x".repeat(65537)), /busy/);
+  write(socket, "control");
+  assert.deepEqual(sent, ["control"]);
 });

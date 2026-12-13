@@ -70,7 +70,7 @@ test("an agent-authored collector commits each source event once with its cursor
         .findLast((m: Message) => m.role === "toolResult"),
     );
   const polls = () => readFileSync(join(taskDir, "polls.log"), "utf8").split("\n").length - 1;
-  host.call(null, "create_task", { title: "Watch the feed" });
+  host.call(null, "task_create", { title: "Watch the feed" });
 
   // The first collector commits a duplicate-bearing batch, then crashes before its doorbell: its exit wakes Mira, who
   // drains the committed items once and restarts the collector.

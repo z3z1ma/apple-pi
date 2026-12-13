@@ -5,7 +5,7 @@ import { test } from "node:test";
 import type { Host } from "../src/host.ts";
 import {
   call,
-  opCall,
+  toolCall,
   humanToken,
   rows,
   say,
@@ -153,8 +153,8 @@ test("Stop all tells each working trajectory it was a stop of all work; an idle 
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
   try {
-    await host.call(null, "start", { name: "Sol", message: "Go." });
-    await host.call(null, "start", { name: "Rex", message: "Go." });
+    await host.call(null, "spawn", { name: "Sol", message: "Go." });
+    await host.call(null, "spawn", { name: "Rex", message: "Go." });
     await Promise.all([streaming(host, "Sol"), streaming(host, "Rex")]);
     const response = await fetch(`${server.url}api/stop`, {
       method: "POST",
@@ -241,8 +241,8 @@ test("a Stop on a lead stops and holds the workers it started with their command
   const stateDir = tempDir("apple-pi-state-");
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("start", { name: "Kit", message: "Work." }),
-      call("start", { name: "Rex", message: "Work." }),
+      call("spawn", { name: "Kit", message: "Work." }),
+      call("spawn", { name: "Rex", message: "Work." }),
       sleeping,
       say("Seen."),
     ],
@@ -302,7 +302,7 @@ test("a Stop on a lead stops and holds the workers it started with their command
 test("Stop all holds every agent and names the live terminals; a command in a terminal is refused as its agent and wakes nobody; an agent the human starts later is not held", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
-  const late = `until [ -f ${work}/go ]; do sleep 0.05; done; ${opCall("send")} '{"to":["Mira"],"message":"late"}' > ${work}/err; echo $? > ${work}/exit\n`;
+  const late = `until [ -f ${work}/go ]; do sleep 0.05; done; ${toolCall("send")} '{"to":["Mira"],"message":"late"}' > ${work}/err; echo $? > ${work}/exit\n`;
   const { faux, requests } = scriptedProvider({
     Mira: [call("terminal", { input: late }), say("Waiting.")],
     Sol: [sleeping],
@@ -313,7 +313,7 @@ test("Stop all holds every agent and names the live terminals; a command in a te
   try {
     await send(host, "Mira", "Open a terminal.");
     await until(() => requests.Mira?.length === 2 && host.state().trajectories[0]!.state === "idle", "Mira to settle");
-    await host.call(null, "start", { name: "Sol", message: "Go." });
+    await host.call(null, "spawn", { name: "Sol", message: "Go." });
     await running(stateDir, 1);
     const terminal = host.state().terminals[0]!.id;
     await host.stopAll();
@@ -333,7 +333,7 @@ test("Stop all holds every agent and names the live terminals; a command in a te
     assert.deepEqual(rows(stateDir, "SELECT count(*) FROM messages WHERE body = 'late'"), [[0]]);
     assert.deepEqual([requests.Mira!.length, requests.Sol!.length], [2, 1], "nobody woke");
 
-    await host.call(null, "start", { name: "Rex", message: "Go." });
+    await host.call(null, "spawn", { name: "Rex", message: "Go." });
     await until(() => requests.Rex?.length === 1, "Rex to run");
     await idle(host);
     assert.deepEqual(held(host), ["Mira", "Sol"]);
@@ -345,7 +345,7 @@ test("Stop all holds every agent and names the live terminals; a command in a te
 
 test("an agent started by an agent while Stop all runs is held from the start, so nothing escapes the stop", async () => {
   const stateDir = tempDir("apple-pi-state-");
-  const loop = `i=0; while ${opCall("start")} "{\\"name\\":\\"W$i\\",\\"message\\":\\"go\\"}" > /dev/null; do i=$((i+1)); done`;
+  const loop = `i=0; while ${toolCall("spawn")} "{\\"name\\":\\"W$i\\",\\"message\\":\\"go\\"}" > /dev/null; do i=$((i+1)); done`;
   const workers = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`W${i}`, [sleeping]]));
   const { faux } = scriptedProvider({ Mira: [call("monitor", { command: loop }), say("Looping.")], ...workers });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);

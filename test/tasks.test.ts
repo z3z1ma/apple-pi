@@ -44,10 +44,10 @@ test("tasks, sends with attention and links are host records that SQL observes",
 
   const scripts: Record<string, Step[]> = {
     Mira: [
-      call("create_task", { title: "Find the marker bug", path: markerDir }),
-      call("create_task", { title: "Write the repro", parent: 1 }),
-      call("work_on", { task: 1 }),
-      call("start", { name: "Ada", message: "Stand by." }),
+      call("task_create", { title: "Find the marker bug", path: markerDir }),
+      call("task_create", { title: "Write the repro", parent: 1 }),
+      call("task_join", { task: 1 }),
+      call("spawn", { name: "Ada", message: "Stand by." }),
       call("link", { from: "task:1", relation: "requested-by", to: slack }),
       call("link", { from: "concept:marker-assumption", relation: "derived-from", to: slack }),
       call("link", { from: design, relation: "assumes", to: "concept:marker-assumption" }),
@@ -57,7 +57,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
       say("Mira ready."),
     ],
     Ada: [call("send", { to: ["Mira"], quiet: true, message: "Standing by." }), say("Standing by.")],
-    Sol: [call("work_on", { task: 1 }), say("Joined.")],
+    Sol: [call("task_join", { task: 1 }), say("Joined.")],
   };
   const { faux, requests } = scriptedProvider(scripts);
   const host = await startHost(stateDir, repo, faux);
@@ -65,7 +65,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
   const lastResult = (name: string, back = 1) => requests[name]!.at(-back)!.at(-1) as Message & { isError?: boolean };
 
   try {
-    await host.call(null, "start", { name: "Sol", message: "" });
+    await host.call(null, "spawn", { name: "Sol", message: "" });
     await send(host, "Mira", "Begin.");
     await settled(host);
 
@@ -82,7 +82,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
     const workOnEntry = value(
       "SELECT e.entry FROM focus f JOIN entries e ON e.trajectory_id = f.trajectory_id AND e.seq = f.start_seq",
     ) as string;
-    assert.match(workOnEntry, /"name":"work_on"/, "the focus span starts at the entry that called work_on");
+    assert.match(workOnEntry, /"name":"task_join"/, "the focus span starts at the entry that called task_join");
 
     // Links are attributed to author and source entry and cause no fetch, delivery or task change.
     const linkEntry = JSON.parse(
@@ -182,16 +182,16 @@ test("tasks, sends with attention and links are host records that SQL observes",
     assert.deepEqual(outstanding(), [ask], "answering another request does not answer Mira's");
 
     // Leaving, even by the last participant, does not close the task; closing is explicit.
-    scripts.Sol!.push(call("leave_task", { task: 1 }), call("work_on", { task: 2 }), say("Left."));
+    scripts.Sol!.push(call("task_leave", { task: 1 }), call("task_join", { task: 2 }), say("Left."));
     await send(host, "Sol", "Leave task 1.");
     await settled(host);
     scripts.Mira!.push(
-      call("leave_task", { task: 1 }),
+      call("task_leave", { task: 1 }),
       call("introspect", {
         query:
           "SELECT status, (SELECT count(*) FROM participation WHERE task_id = 1 AND left_at IS NULL) FROM tasks WHERE id = 1",
       }),
-      call("set_task_status", { task: 1, status: "closed", outcome: "Marker is .ready; see repro.txt" }),
+      call("task_status", { task: 1, status: "closed", outcome: "Marker is .ready; see repro.txt" }),
       say("Closed."),
     );
     await send(host, "Mira", "Wrap up task 1.");
@@ -239,8 +239,8 @@ test("tasks, sends with attention and links are host records that SQL observes",
     // The explicit disposition answers the request; reopening keeps the earlier close and disposition.
     scripts.Mira!.push(
       call("send", () => ({ answers: sent("ask"), task: 1, message: "The marker is .ready." })),
-      call("set_task_status", { task: 1, status: "ready" }),
-      call("work_on", { task: 1 }),
+      call("task_status", { task: 1, status: "ready" }),
+      call("task_join", { task: 1 }),
       say("Reopened."),
     );
     await send(host, "Mira", "Answer Sol and reopen.");
@@ -270,12 +270,12 @@ test("tasks, sends with attention and links are host records that SQL observes",
       value(
         `SELECT f.task_id FROM focus f JOIN trajectories t ON t.id = f.trajectory_id WHERE t.name = '${name}' AND f.ended_at IS NULL`,
       );
-    host.call(null, "create_task", { title: "Ship the fix" });
-    await host.call(null, "set_task_status", { task: 3, status: "ready" });
+    host.call(null, "task_create", { title: "Ship the fix" });
+    await host.call(null, "task_status", { task: 3, status: "ready" });
     const prior = { Mira: focusOf("Mira"), Sol: focusOf("Sol") };
     assert.deepEqual(prior, { Mira: 1, Sol: 2 });
     for (const name of ["Mira", "Sol"])
-      scripts[name]!.push(call("work_on", { task: 3, pickup: true }), say("Tried pickup."));
+      scripts[name]!.push(call("task_join", { task: 3, pickup: true }), say("Tried pickup."));
     await Promise.all([send(host, "Mira", "Pick up task 3."), send(host, "Sol", "Pick up task 3.")]);
     await settled(host);
     const winners = rows(
@@ -298,7 +298,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
       /"pickup":true/,
       "the focus change ends the previous span at the pickup entry",
     );
-    scripts[loser]!.push(call("work_on", { task: 3 }), say("Joined."));
+    scripts[loser]!.push(call("task_join", { task: 3 }), say("Joined."));
     await send(host, loser, "Join task 3 anyway.");
     await settled(host);
     assert.equal(value("SELECT count(*) FROM participation WHERE task_id = 3 AND left_at IS NULL"), 2);
@@ -400,7 +400,7 @@ test("the web view lists tasks from host state and writes through the same host 
   const requestId = () => rows(stateDir, "SELECT id FROM messages WHERE is_request")[0]![0] as number;
   const scripts: Record<string, Step[]> = {
     Mira: [
-      call("work_on", { task: 1 }),
+      call("task_join", { task: 1 }),
       say("On it."),
       call("send", () => ({ answers: requestId(), message: "Yes, it is fixed." })),
       say("Answered."),
@@ -414,7 +414,7 @@ test("the web view lists tasks from host state and writes through the same host 
     const page = await browser.newPage();
     page.on("dialog", (dialog) => dialog.accept());
     await page.goto(server.launch());
-    await host.call(null, "create_task", {
+    await host.call(null, "task_create", {
       title: "Check the marker",
       body: "The marker moved after the last build.\n",
       path: dir,
@@ -491,20 +491,20 @@ test("the web view lists tasks from host state and writes through the same host 
   }
 });
 
-test("a task is its directory: create_task writes task.md from body or leaves it empty, keeps one already there, and takes a one-line title", async () => {
+test("a task is its directory: task_create writes task.md from body or leaves it empty, keeps one already there, and takes a one-line title", async () => {
   const work = tempDir("apple-pi-work-");
   const stateDir = tempDir("apple-pi-state-");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
   try {
     const body = "# Markers\n\n- [ ] scan the input\n- [ ] report the byte\n";
-    const full = await host.call(null, "create_task", { title: "Parse markers", body });
+    const full = await host.call(null, "task_create", { title: "Parse markers", body });
     const first = join(stateDir, "tasks", "1");
     assert.equal(
       full.text,
       `Created task 1. Its directory is ${first}; its description is ${first}/task.md (4 lines).`,
     );
     assert.equal(readFileSync(join(first, "task.md"), "utf8"), body);
-    const empty = await host.call(null, "create_task", { title: "  Ship it  " });
+    const empty = await host.call(null, "task_create", { title: "  Ship it  " });
     assert.match(empty.text, /\/tasks\/2\/task\.md \(empty\)\.$/);
     assert.equal(readFileSync(join(stateDir, "tasks", "2", "task.md"), "utf8"), "");
 
@@ -512,17 +512,17 @@ test("a task is its directory: create_task writes task.md from body or leaves it
     mkdirSync(kept);
     writeFileSync(join(kept, "task.md"), "Written before.\n");
     assert.equal(
-      (await host.call(null, "create_task", { title: "Adopt", path: kept })).text,
+      (await host.call(null, "task_create", { title: "Adopt", path: kept })).text,
       `Created task 3. Its directory is ${kept}; its description is ${kept}/task.md (1 line).`,
     );
     assert.equal(readFileSync(join(kept, "task.md"), "utf8"), "Written before.\n");
-    await assert.rejects(host.call(null, "create_task", { title: "Clobber", path: kept, body: "New." }), {
+    await assert.rejects(host.call(null, "task_create", { title: "Clobber", path: kept, body: "New." }), {
       message: `${kept}/task.md already exists; nothing was done.`,
     });
-    await assert.rejects(host.call(null, "create_task", { title: "Two\nlines" }), {
+    await assert.rejects(host.call(null, "task_create", { title: "Two\nlines" }), {
       message: "A task's title is one line; its detail goes in body or task.md.",
     });
-    await assert.rejects(host.call(null, "create_task", { title: " " }), { message: "A task needs a title." });
+    await assert.rejects(host.call(null, "task_create", { title: " " }), { message: "A task needs a title." });
     assert.deepEqual(rows(stateDir, "SELECT id, title FROM tasks ORDER BY id"), [
       [1, "Parse markers"],
       [2, "Ship it"],
@@ -533,38 +533,38 @@ test("a task is its directory: create_task writes task.md from body or leaves it
   }
 });
 
-test("set_task_title is a model tool; the task page shows the title, task.md as it is rewritten, its directory, its files and its links both ways, live", async () => {
+test("task_rename is a model tool; the task page shows the title, task.md as it is rewritten, its directory, its files and its links both ways, live", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "marker");
   const outside = tempDir("apple-pi-outside-");
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("work_on", { task: 1 }),
+      call("task_join", { task: 1 }),
       say("On it."),
-      call("set_task_title", { task: 1, title: "Fix the marker for good" }),
+      call("task_rename", { task: 1, title: "Fix the marker for good" }),
       say("Retitled."),
       call("bash", { command: `printf '# Plan\\n\\nAfter **the last build**.\\n' > ${dir}/task.md` }),
       say("Rewrote."),
     ],
-    Sol: [call("work_on", { task: 1 }), say("On it.")],
+    Sol: [call("task_join", { task: 1 }), say("On it.")],
   });
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "create_task", {
+    await host.call(null, "task_create", {
       title: "Fix the marker",
       body: "It moved after:\n\n- the last build\n",
       path: dir,
     });
-    await host.call(null, "create_task", { title: "Ship the release" });
+    await host.call(null, "task_create", { title: "Ship the release" });
     mkdirSync(join(dir, "notes"));
     writeFileSync(join(dir, "notes", "a.txt"), "first note\n");
     writeFileSync(join(dir, "big.log"), "x".repeat(2048));
     symlinkSync(outside, join(dir, "out"));
     await send(host, "Mira", "Work on task 1.");
-    await host.call(null, "start", { name: "Sol", message: "Work on task 1." });
+    await host.call(null, "spawn", { name: "Sol", message: "Work on task 1." });
     await settled(host);
     await host.call("Mira", "link", {
       from: "task:1",
@@ -621,10 +621,10 @@ test("set_task_title is a model tool; the task page shows the title, task.md as 
       ),
       [["Sol", "participant", 0]],
     );
-    await assert.rejects(host.call(null, "set_task_title", { task: 1, title: "Fix the marker for good" }), {
+    await assert.rejects(host.call(null, "task_rename", { task: 1, title: "Fix the marker for good" }), {
       message: "Task 1 already has this title; nothing changed.",
     });
-    await assert.rejects(host.call(null, "set_task_title", { task: 1, title: "Fix\nit" }), {
+    await assert.rejects(host.call(null, "task_rename", { task: 1, title: "Fix\nit" }), {
       message: "A task's title is one line; its detail goes in body or task.md.",
     });
 
@@ -660,7 +660,7 @@ test("set_task_title is a model tool; the task page shows the title, task.md as 
       assert.match(((await refused.json()) as { error: string }).error, /is in no task directory/, path);
     }
 
-    await host.call("Mira", "create_task", { title: "Note the cause" });
+    await host.call("Mira", "task_create", { title: "Note the cause" });
     await page.locator('nav .go-to .row[data-place="tasks"]').click();
     await page.locator('.task-line[data-id="3"] > .t').click();
     await page.getByRole("button", { name: "About task 3" }).click();
@@ -674,12 +674,12 @@ test("set_task_title is a model tool; the task page shows the title, task.md as 
   }
 });
 
-test("work_on with when: of two agents racing one rule, one joins; a condition with no row, a write or bad SQL refuses with nothing changed; the result states the task's facts", async () => {
+test("task_join with when: of two agents racing one rule, one joins; a condition with no row, a write or bad SQL refuses with nothing changed; the result states the task's facts", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const free = "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM participation WHERE task_id = ? AND left_at IS NULL)";
   const scripts: Record<string, Step[]> = {
-    Mira: [call("work_on", { task: 2, when: free, params: [2] }), say("Tried.")],
-    Sol: [call("work_on", { task: 2, when: free, params: [2] }), say("Tried.")],
+    Mira: [call("task_join", { task: 2, when: free, params: [2] }), say("Tried.")],
+    Sol: [call("task_join", { task: 2, when: free, params: [2] }), say("Tried.")],
   };
   const { faux, requests } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
@@ -690,18 +690,18 @@ test("work_on with when: of two agents racing one rule, one joins; a condition w
       "SELECT (SELECT count(*) FROM participation), (SELECT count(*) FROM focus), (SELECT count(*) FROM messages WHERE kind = 'notice')",
     );
   try {
-    await host.call(null, "create_task", { title: "Ship the parser" });
-    await host.call(null, "create_task", {
+    await host.call(null, "task_create", { title: "Ship the parser" });
+    await host.call(null, "task_create", {
       title: "Build the parser",
       parent: 1,
       body: "---\nowner-note: kept\nsize: 3\n---\n# Parser\n\nTokens in, tree out.\n",
     });
-    await host.call(null, "create_task", { title: "Lexer", parent: 2 });
-    await host.call(null, "create_task", { title: "Grammar", parent: 2 });
-    await host.call(null, "set_task_status", { task: 4, status: "ready" });
+    await host.call(null, "task_create", { title: "Lexer", parent: 2 });
+    await host.call(null, "task_create", { title: "Grammar", parent: 2 });
+    await host.call(null, "task_status", { task: 4, status: "ready" });
     await host.call(null, "link", { from: "task:2", relation: "rhymes-with", to: "task:4" });
     await host.call(null, "link", { from: "task:3", relation: "echoes", to: "task:2" });
-    await host.call(null, "start", { name: "Sol", message: "" });
+    await host.call(null, "spawn", { name: "Sol", message: "" });
     await host.call(null, "send", { task: 2, request: "Sol", message: "Which grammar?", quiet: true });
 
     await Promise.all([send(host, "Mira", "Take task 2."), send(host, "Sol", "Take task 2.")]);
@@ -745,9 +745,9 @@ test("work_on with when: of two agents racing one rule, one joins; a condition w
 
     const before = state();
     scripts[loser]!.push(
-      call("work_on", { task: 3, when: "SELECT 1 WHERE 0" }),
-      call("work_on", { task: 3, when: "DELETE FROM tasks" }),
-      call("work_on", { task: 3, when: "SELEC 1" }),
+      call("task_join", { task: 3, when: "SELECT 1 WHERE 0" }),
+      call("task_join", { task: 3, when: "DELETE FROM tasks" }),
+      call("task_join", { task: 3, when: "SELEC 1" }),
       say("Refused."),
     );
     await send(host, loser, "Try task 3.");
@@ -775,14 +775,14 @@ test("work_on with when: of two agents racing one rule, one joins; a condition w
 test("a when that never ends blocks neither the host nor a human Stop, which ends it with nothing joined", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const endless = "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT n FROM r WHERE n < 0";
-  const { faux, requests } = scriptedProvider({ Mira: [call("work_on", { task: 1, when: endless }), say("Done.")] });
+  const { faux, requests } = scriptedProvider({ Mira: [call("task_join", { task: 1, when: endless }), say("Done.")] });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
-    await host.call(null, "create_task", { title: "Wait on nothing" });
+    await host.call(null, "task_create", { title: "Wait on nothing" });
     await send(host, "Mira", "Take it.");
     await until(
       () => rows(stateDir, "SELECT 1 FROM entries WHERE entry LIKE '%WITH RECURSIVE%'").length,
-      "the work_on call",
+      "the task_join call",
     );
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.match(
@@ -804,19 +804,19 @@ test("a when that never ends blocks neither the host nor a human Stop, which end
   }
 });
 
-test("create_task records the creator's entry and focused task; the human's task has neither", async () => {
+test("task_create records the creator's entry and focused task; the human's task has neither", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const { faux } = scriptedProvider({
-    Mira: [call("work_on", { task: 1 }), call("create_task", { title: "Note the cause" }), say("Noted.")],
+    Mira: [call("task_join", { task: 1 }), call("task_create", { title: "Note the cause" }), say("Noted.")],
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
-    await host.call(null, "create_task", { title: "Find the cause" });
+    await host.call(null, "task_create", { title: "Find the cause" });
     await send(host, "Mira", "Work on task 1 and note what you find.");
     await settled(host);
     const entry = rows(
       stateDir,
-      "SELECT e.id FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = 'Mira' AND e.entry LIKE '%\"create_task\"%' AND e.role = 'assistant'",
+      "SELECT e.id FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = 'Mira' AND e.entry LIKE '%\"task_create\"%' AND e.role = 'assistant'",
     )[0]![0];
     assert.deepEqual(rows(stateDir, "SELECT id, source_entry_id, source_task_id FROM tasks ORDER BY id"), [
       [1, null, null],
@@ -836,7 +836,7 @@ test("the task row follows task.md as any writer changes it while the task is no
     Mira: [
       call("bash", { command: `printf -- '---\\ncolour: teal\\n---\\nFirst.\\nSecond.\\n' > ${file}` }),
       say("Wrote."),
-      call("work_on", { task: 1 }),
+      call("task_join", { task: 1 }),
       say("Joined."),
     ],
   });
@@ -845,7 +845,7 @@ test("the task row follows task.md as any writer changes it while the task is no
     rows(stateDir, "SELECT meta ->> '$.colour', description_lines, description_revision FROM tasks WHERE id = 1")[0];
   const sha = (text: string) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
   try {
-    await host.call(null, "create_task", { title: "Plan", path: dir, body: "Draft.\n" });
+    await host.call(null, "task_create", { title: "Plan", path: dir, body: "Draft.\n" });
     assert.deepEqual(row(), [null, 1, sha("Draft.\n")]);
 
     await send(host, "Mira", "Rewrite the plan.");
@@ -863,11 +863,11 @@ test("the task row follows task.md as any writer changes it while the task is no
       /front matter does not parse: line 2: "colour teal" is not "key: value"/,
     );
 
-    await host.call(null, "set_task_status", { task: 1, status: "closed", outcome: "Planned" });
+    await host.call(null, "task_status", { task: 1, status: "closed", outcome: "Planned" });
     writeFileSync(file, "Closed now.\n");
     await new Promise((resolve) => setTimeout(resolve, 500));
     assert.deepEqual(row()!.slice(0, 2), [null, 4], "a closed task is not watched");
-    await host.call(null, "set_task_status", { task: 1, status: "ready" });
+    await host.call(null, "task_status", { task: 1, status: "ready" });
     assert.deepEqual(row(), [null, 1, sha("Closed now.\n")], "reopening brings it up to date");
 
     await host.stop();
@@ -892,7 +892,7 @@ test("task description metadata is retained on an unreadable observation and cle
       "SELECT description_revision, description_changed_at, description_lines, meta FROM tasks WHERE id = 1",
     )[0];
   try {
-    await host.call(null, "create_task", { title: "Plan", path: dir, body: "---\ncolour: teal\n---\nPlan.\n" });
+    await host.call(null, "task_create", { title: "Plan", path: dir, body: "---\ncolour: teal\n---\nPlan.\n" });
     const observed = row();
     assert.ok(observed?.[0]);
     await host.stop();
@@ -901,12 +901,12 @@ test("task description metadata is retained on an unreadable observation and cle
     mkdirSync(file);
     host = await startHost(stateDir, work, faux);
     assert.deepEqual(row(), observed, "startup refresh retains the last observation");
-    const result = await host.call("Mira", "work_on", { task: 1 });
+    const result = await host.call("Mira", "task_join", { task: 1 });
     assert.match(result.text, /could not read .*task\.md: not a regular file; retaining last observed metadata/);
     assert.deepEqual(row(), observed, "explicit refresh retains the last observation");
     rmSync(file, { recursive: true });
     await until(() => row()?.every((cell) => cell === null) ?? false, "absence clears description metadata");
-    const absent = await host.call("Mira", "work_on", { task: 1 });
+    const absent = await host.call("Mira", "task_join", { task: 1 });
     assert.match(absent.text, /task\.md: no file/);
     writeFileSync(file, "Recreated.\n");
     await until(() => row()?.[2] === 1, "regular file observation recovers");
@@ -918,16 +918,16 @@ test("task description metadata is retained on an unreadable observation and cle
 test("retiring an agent ends its participation with a notice to the others, and its task can be picked up", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const { faux } = scriptedProvider({
-    Kit: [call("work_on", { task: 1 }), call("work_on", { task: 2 }), say("On both.")],
-    Sol: [call("work_on", { task: 1 }), say("On it.")],
+    Kit: [call("task_join", { task: 1 }), call("task_join", { task: 2 }), say("On both.")],
+    Sol: [call("task_join", { task: 1 }), say("On it.")],
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
-    await host.call(null, "create_task", { title: "Shared" });
-    await host.call(null, "create_task", { title: "Alone" });
-    await host.call(null, "set_task_status", { task: 2, status: "ready" });
-    await host.call(null, "start", { name: "Kit", message: "Join both." });
-    await host.call(null, "start", { name: "Sol", message: "Join task 1." });
+    await host.call(null, "task_create", { title: "Shared" });
+    await host.call(null, "task_create", { title: "Alone" });
+    await host.call(null, "task_status", { task: 2, status: "ready" });
+    await host.call(null, "spawn", { name: "Kit", message: "Join both." });
+    await host.call(null, "spawn", { name: "Sol", message: "Join task 1." });
     await settled(host);
     await host.call(null, "retire", { names: ["Kit"] });
     assert.deepEqual(
@@ -944,7 +944,7 @@ test("retiring an agent ends its participation with a notice to the others, and 
         [2, "Kit", "Kit left: retired.", null],
       ],
     );
-    const picked = await host.call("Sol", "work_on", { task: 2, pickup: true });
+    const picked = await host.call("Sol", "task_join", { task: 2, pickup: true });
     assert.match(picked.text, /^Joined task 2; it is your focus\./);
   } finally {
     await host.stop();

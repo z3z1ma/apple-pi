@@ -21,7 +21,6 @@
 // Testing: the example must validate (test/instruments-validate.test.ts checks every one); the generated reference
 // lists it in its family's part with no further work; put a browser test at the public seam in test/instruments.test.ts when it acts.
 import { z } from "zod";
-import { canonicalOperationName } from "../core/operation-names.ts";
 import { parameters } from "../parameters.ts";
 import { charts } from "./components/charts.ts";
 import { data } from "./components/data.ts";
@@ -70,13 +69,13 @@ export const proposable = Object.keys(parameters) as [keyof typeof parameters, .
 // Reserved host operations cannot be treated as extension-defined names by either proposal path.
 export const nonProposable = new Set([
   "introspect",
-  "workspace_sql",
   "verify",
   "task_join",
   "task_leave",
   "stop",
   "retire",
   "retry_directory",
+  "network",
   "peers",
   "transcript",
   "budget",
@@ -127,15 +126,17 @@ export const actions = {
     params: z.strictObject({
       operation: z.union([
         z.enum(proposable),
-        z.string().refine((name) => {
-          const canonical = canonicalOperationName(name);
-          return Object.hasOwn(parameters, canonical) || (madeName.test(name) && !nonProposable.has(canonical));
-        }, "a host operation a view proposes, or an operation an agent made: lower-case letters, digits and hyphens"),
+        z
+          .string()
+          .refine(
+            (name) => madeName.test(name) && !nonProposable.has(name),
+            "a host operation a view proposes, or an operation an agent made: lower-case letters, digits and hyphens",
+          ),
       ]),
       params: z.record(z.string(), z.unknown()).optional(),
     }),
     description:
-      "puts one call of a host operation, or of an operation an agent made, by the human in their composer, printed by the host from operation and params. On commit the host calls it as the human and links the record it made proposed-by this view's revision. A commit's acts run in order, not atomically: a refused one stays with the host's refusal. The checker checks built-in params against their schemas, as GET /api/ops lists them; a $template where a number goes is one ${…}. Custom params pass through as JSON and are validated by the operation itself; its registration is checked on commit.",
+      "puts one call of a host operation, or of an operation an agent made, by the human in their composer, printed by the host from operation and params. On commit the host calls it as the human and links the record it made proposed-by this view's revision. A commit's acts run in order, not atomically: a refused one stays with the host's refusal. The checker checks built-in params against their schemas, as listed by GET /api/tools and GET /api/ops; a $template where a number goes is one ${…}. Custom params pass through as JSON and are validated by the operation itself; its registration is checked on commit.",
   },
   open: {
     execution: "host",

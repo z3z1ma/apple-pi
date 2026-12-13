@@ -19,7 +19,7 @@
     "scripts/*.{ts,mjs}",
     "examples/**/*.{ts,mjs}"
   ],
-  "ignoreBinaries": ["cwebp", "rg", "shellcheck"],
+  "ignoreBinaries": ["cwebp", "jq", "rg", "shellcheck"],
   "ignore": ["test/fixtures/views/scan/**"],
   "rules": {
     "cycles": "error"

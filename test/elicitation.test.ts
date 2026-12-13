@@ -100,10 +100,10 @@ test("a held requester remains held on cancellation; task closure and retirement
   assert.equal(host.state().trajectories.find((t) => t.name === "Mira")?.held, true);
   assert.equal(requests.Mira!.length, 2);
   await host.call(null, "spawn", { name: "Kit", message: "" });
-  await host.call(null, "create_task", { title: "Task" });
+  await host.call(null, "task_create", { title: "Task" });
   await host.call("Kit", "elicit", { ...spec, task: 1 });
   await host.call("Kit", "elicit", spec);
-  await host.call(null, "set_task_status", { task: 1, status: "closed", outcome: "Done" });
+  await host.call(null, "task_status", { task: 1, status: "closed", outcome: "Done" });
   assert.equal(host.store.elicitations.get(2).status, "cancelled");
   await host.stopTrajectory("Kit");
   await host.call(null, "retire", { names: ["Kit"] });

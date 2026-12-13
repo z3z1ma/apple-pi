@@ -9,7 +9,7 @@ test("an authored CommitGraph renders aligned ancestry and binds a node through 
   const task = join(work, "task");
   const { faux } = scriptedProvider({});
   const host = await startHost(tempDir("apple-pi-graph-state-"), work, faux);
-  await host.call(null, "create_task", { title: "History graph", path: task });
+  await host.call(null, "task_create", { title: "History graph", path: task });
   mkdirSync(join(task, "instruments"), { recursive: true });
   const nodes = [
     { id: "merge", parents: ["main", "topic"], label: "Merge topic" },

@@ -16,23 +16,29 @@ export async function serveHub(config: HubConfig, port: number) {
     writeFileSync(path, JSON.stringify(config), { mode: 0o600 });
     const child = spawn(executable, [path], {
       env: { ...process.env, PORT: String(port) },
-      stdio: ["ignore", "pipe", "inherit"],
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let log = "";
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      log = (log + chunk).slice(-4096);
     });
     const exited = once(child, "exit");
     const close = async () => {
       if (!child.killed) child.kill();
       await exited;
+      rmSync(directory, { recursive: true, force: true });
     };
     try {
       const [line] = await Promise.race([once(child.stdout, "data"), exited]);
       const url = /ws:\/\/127\.0\.0\.1:\d+/.exec(String(line))?.[0];
       if (!url) throw new Error("Rust relay exited before listening.");
-      return { url, close };
+      return { url, close, path, log: () => log };
     } catch (error) {
       await close();
       throw error;
     }
-  } finally {
+  } catch (error) {
     rmSync(directory, { recursive: true, force: true });
+    throw error;
   }
 }

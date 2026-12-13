@@ -59,7 +59,7 @@ go.onclick = async () => {
   applePi.render(part, { type: "Facts", props: { items: [{ label: "a", value: "b" }] } });
   await new Promise((r) => { const t = setInterval(() => window.applePiKit && (clearInterval(t), r()), 20); });
   await tries("storage", () => sessionStorage.getItem("apple-pi-token") + "/" + localStorage.getItem("apple-pi-token"));
-  await tries("relay-write", () => fetch("/api/ops/link", { method: "POST", body: JSON.stringify({ from: "human", relation: "x", to: "task:1" }) }).then((r) => r.status));
+  await tries("relay-write", () => fetch("/api/tools/link", { method: "POST", body: JSON.stringify({ from: "human", relation: "x", to: "task:1" }) }).then((r) => r.status));
   await tries("relay-read", () => fetch("/api/state").then((r) => r.status));
   await tries("sql-write", () => applePi.sql("INSERT INTO links (from_ref, relation, to_ref) VALUES ('a', 'b', 'c')"));
   await applePi.run("echo", ["ran"]).catch(() => {});
@@ -75,8 +75,8 @@ async function workspace(
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { title: "Review the parser", path: dir });
-  await host.call(null, "create_task", { title: "Ship the parser" });
+  await host.call(null, "task_create", { title: "Review the parser", path: dir });
+  await host.call(null, "task_create", { title: "Ship the parser" });
   mkdirSync(join(dir, "instruments"));
   writeFileSync(join(dir, "notes.md"), "# Notes\n\nThe second parser drops the trailing comma.\n");
   writeFileSync(join(dir, "parser-v1.ts"), 'export const parse = (s: string) => s.split(",");\n');

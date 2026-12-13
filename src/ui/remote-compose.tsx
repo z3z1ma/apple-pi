@@ -153,7 +153,7 @@ export function RemoteCompose({
   name: string;
   self: string;
   writable: boolean;
-  revision: number;
+  revision: number | null;
   refresh: () => void;
 }) {
   const scope = personalKey(`apple-pi:network:${JSON.stringify([self, to.peer, to.id, !!pane])}`);
@@ -162,7 +162,7 @@ export function RemoteCompose({
   if (!writable)
     return (
       <>
-        <Pending to={to} revision={revision} />
+        {revision !== null && <Pending to={to} revision={revision} />}
         {draft.message && <p role="status">Read only. Your draft is kept in this tab.</p>}
       </>
     );
@@ -177,7 +177,7 @@ export function RemoteCompose({
   }
   return (
     <>
-      <Pending to={to} revision={revision} comment={comment} disabled={draft.sending} />
+      {revision !== null && <Pending to={to} revision={revision} comment={comment} disabled={draft.sending} />}
       <form
         className="composer"
         onSubmit={(event) => {
@@ -189,11 +189,9 @@ export function RemoteCompose({
         <div className="to">
           <span className="label">To</span>
           <b title={`${to.peer}/${to.id}`}>{name}</b>
-          <span className="remote-shared">Shared with the network · Collaborator message</span>
+          <span className="remote-shared">Visible to the owner and transcript readers · Collaborator message</span>
         </div>
-        {draft.uncertain && (
-          <p role="alert">{draft.uncertain} Check the conversation or retry unchanged to reuse the same delivery ID.</p>
-        )}
+        {draft.uncertain && <p role="alert">{draft.uncertain} Retry unchanged to reuse the same delivery ID.</p>}
         {draft.receipt && <p role="status">{draft.receipt}</p>}
         {draft.message.length > limit && (
           <p role="alert">Shorten the message by {draft.message.length - limit} characters before sending.</p>

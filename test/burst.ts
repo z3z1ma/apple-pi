@@ -35,7 +35,7 @@ export async function burst() {
     (messages) => {
       const start = lists[name]!.shift();
       return start
-        ? call("start", { name: start, message: `Audit what the README says about ${start}.` })(messages)
+        ? call("spawn", { name: start, message: `Audit what the README says about ${start}.` })(messages)
         : say("Checked.")(messages);
     };
   const { faux } = scriptedProvider(

@@ -79,7 +79,7 @@ test("the composer attaches pasted and picked images to existing and new agent m
   assert.equal(await input.inputValue(), "Look at this image.");
 
   // The send operation is refused once; the pending words and attachment must survive for retry.
-  await page.route("**/api/ops/send", async (route) => {
+  await page.route("**/api/tools/send", async (route) => {
     const body = route.request().postDataJSON();
     assert.equal(body.message, "Look at this image.");
     assert.equal(body.attachments.length, 1);
@@ -90,7 +90,7 @@ test("the composer attaches pasted and picked images to existing and new agent m
   await page.getByRole("alert").getByText("Attachment send refused for test.").waitFor();
   assert.equal(await input.inputValue(), "Look at this image.");
   await drafts.getByRole("button", { name: "Remove pasted.png" }).waitFor();
-  await page.unroute("**/api/ops/send");
+  await page.unroute("**/api/tools/send");
   await page.locator(".refusal").getByRole("button", { name: "Dismiss" }).click();
   await send.click();
   await log.getByText("Image received.", { exact: true }).waitFor();

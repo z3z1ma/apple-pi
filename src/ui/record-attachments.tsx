@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isImageMimeType, type Attachment } from "../core/attachments.ts";
-import { attachmentBlob, attachmentMetadata, bytes } from "./api.ts";
+import { attachmentMetadata } from "./api.ts";
+import { AttachmentDownload } from "./attachment-download.tsx";
 import { useAttachmentUrl } from "./attachment-url.ts";
 import { AnnotatedImage } from "./annotations.tsx";
 import { imageFragment } from "./annotation-model.ts";
@@ -73,37 +74,6 @@ export function Pictures({
       <Picture key={i} src={src} alt={alt} reference={ref} />
     );
   });
-}
-
-function AttachmentDownload({ attachment }: { attachment: Attachment }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
-  const download = async () => {
-    setBusy(true);
-    setError(false);
-    try {
-      const blob = await attachmentBlob(attachment.id);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = attachment.name;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {
-      setError(true);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="sent-attachment-file">
-      <button type="button" className="link" disabled={busy} onClick={() => void download()}>
-        {attachment.name}
-      </button>
-      <span className="fact-line">{bytes(attachment.size)}</span>
-      {error && <span className="fail-fact">Download failed</span>}
-    </div>
-  );
 }
 
 function AttachmentPicture({

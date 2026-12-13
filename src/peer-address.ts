@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
+import { hostname, userInfo } from "node:os";
 import type { Peer } from "./core/network.ts";
 import type { Network } from "./network-transport.ts";
+import { canonicalReference } from "./references.ts";
 import type { Caller } from "./operations.ts";
 
 // Parse before dispatch. A malformed or conflicting route must never become a local action.
@@ -33,7 +35,10 @@ export function peerAlias({ user, host }: Pick<Peer, "user" | "host">) {
   const alias = `${user}@${host}`;
   return valid.test(alias) ? alias : undefined;
 }
-export function peerRoutes(network: () => Network, known: (user: string, machine: string) => string[]) {
+export function peerRoutes(
+  network: () => Pick<Network, "self" | "peers">,
+  known: (user: string, machine: string) => string[],
+) {
   function lookup(value: string) {
     if (!valid.test(value)) throw new Error("Use a peer ID or user@machine.");
     if (!value.includes("@")) return value;
@@ -56,11 +61,19 @@ export function peerRoutes(network: () => Network, known: (user: string, machine
     return host(value.slice(0, slash)) + value.slice(slash);
   }
   function evidence(value: string) {
-    return value.replace(
-      /^(file:|entry:)([^/]+@[^/]+)(?=\/)/i,
-      (_, scheme: string, alias: string) => scheme + host(alias),
-    );
+    return canonicalReference(value, agent);
   }
   return { host, lookup, agent, evidence };
 }
 export type PeerRoutes = ReturnType<typeof peerRoutes>;
+
+export function standalonePeer(): Peer {
+  return { id: "local", owner: "solo", host: hostname(), user: userInfo().username };
+}
+export function standaloneRoutes() {
+  const self = standalonePeer();
+  return peerRoutes(
+    () => ({ self, peers: () => [] }),
+    () => [],
+  );
+}

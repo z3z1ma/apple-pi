@@ -243,7 +243,7 @@ test("a failed legacy upgrade rolls back earlier DDL and keeps its original vers
   assert.deepEqual(readFileSync(path), before);
 });
 
-test("predicate vocabulary migration preserves historical armed leaves and evidence, and graphs both spellings", (t) => {
+test("predicate vocabulary migration canonicalizes pending waits, graph and wake evidence without rewriting opaque values", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "apple-pi-predicate-names-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, "workspace.db");
@@ -273,24 +273,36 @@ test("predicate vocabulary migration preserves historical armed leaves and evide
     reader.close();
     store.close();
   });
-  assert.equal(store.selectWait("b")?.events, raw);
   const canonical = ["run_completion", "task_result", "task_control", "state", "lock_release", "lock_available"];
   const old = legacy.map((leaf) => Object.keys(leaf)[0]!);
   const queryKinds = (id: string) =>
     reader
       .query("SELECT relation FROM dependency_edges WHERE origin='select' AND source_key=? ORDER BY record_key", [id])
       .rows.flat();
-  assert.deepEqual(queryKinds("b"), old);
+  const migrated = legacy.map((leaf, i) => ({ [canonical[i]!]: Object.values(leaf)[0] }));
+  assert.deepEqual(JSON.parse(store.selectWait("b")!.events), [{ all: migrated }]);
+  assert.deepEqual(queryKinds("b"), canonical);
   assert.equal(resolveSelect(store, "b"), false);
   assert.deepEqual(reader.query("SELECT kind,resource FROM claim_wait_blockers ORDER BY path").rows, [
-    ["claim_release", "legacy-active"],
-    ["claim_available", "legacy-active"],
+    ["lock_release", "legacy-active"],
+    ["lock_available", "legacy-active"],
   ]);
   other.exec("UPDATE claims SET released_at='2026-01-03',release_reason='explicit' WHERE resource='legacy-active'");
   assert.equal(resolveSelect(store, "b"), true);
-  // New calls using aliases are normalized to canonical keys; opaque state values are not rewritten.
+  // New calls use canonical keys; opaque state values are not rewritten.
   armSelect(store, "b", {
-    any: [{ all: [{ agent_completion: { agent: "Mira", outcome: "success" } }, ...legacy.slice(1)] }],
+    any: [
+      {
+        all: [
+          { run_completion: { agent: "Mira", outcome: "success" } },
+          { task_result: { task: 1, completionId: "1" } },
+          { task_control: { task: 1, state: "idle" } },
+          { state: { task: 1, key: "opaque", value: { task_state: "opaque", claim_available: true } } },
+          { lock_release: "legacy-active" },
+          { lock_available: { resource: "legacy-active" } },
+        ],
+      },
+    ],
   });
   assert.deepEqual(queryKinds("b"), canonical);
   assert.equal(resolveSelect(store, "b"), true);
@@ -299,9 +311,10 @@ test("predicate vocabulary migration preserves historical armed leaves and evide
     ([body]) => JSON.parse(String(body).slice("Select resumed: ".length)).any[0].event.all,
   );
   for (let i = 0; i < canonical.length; i++) {
-    assert.deepEqual(matches[0][i].event[old[i]!], matches[1][i].event[canonical[i]!]);
+    assert.deepEqual(Object.keys(matches[0][i].event), [canonical[i]]);
+    assert.deepEqual(matches[0][i].event, matches[1][i].event);
   }
-  // Legacy predicate names are accepted at runtime but not in the schema advertised to the model.
+  // Old keys are storage migration inputs only.
   for (const key of old) assert.ok(!JSON.stringify(selectParameters).includes(`"${key}"`));
 });
 

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-// A file grant is just a pointer to the exact citation in an outbound message.
+// An evidence grant is just a pointer to the exact citation in an outbound message.
 // Reuse the reservation's immutable peer binding, actor and installation scope.
 export const networkEvidenceSchema = `
 CREATE TABLE IF NOT EXISTS network_file_refs (
@@ -10,6 +10,10 @@ CREATE TABLE IF NOT EXISTS network_file_refs (
 
 export function networkEvidenceStore(db: DatabaseSync) {
   return {
+    runAuthor(run: string) {
+      const row = db.prepare("SELECT trajectory_id FROM coordination_runs WHERE id=?").get(run);
+      return row && String(row.trajectory_id);
+    },
     cite(message: string, ref: string) {
       db.prepare("INSERT OR IGNORE INTO network_file_refs VALUES (?,?)").run(ref, message);
     },

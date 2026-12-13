@@ -35,7 +35,7 @@ test("large rail branches fold, preserve explicit choices and reveal current anc
   const scripts = Object.fromEntries(names.map((name) => [name, [say(`${name} report`)]]));
   const provider = scriptedProvider({
     ...scripts,
-    Mira: [...names.map((name) => call("start", { name, message: "Check preview" })), say("Delegated checks")],
+    Mira: [...names.map((name) => call("spawn", { name, message: "Check preview" })), say("Delegated checks")],
   });
   const host = await startHost(tempDir("rail-state-"), tempDir("rail-work-"), provider.faux);
   const server = await serve(host, 0, () => {});
@@ -114,7 +114,7 @@ test("large rail branches fold, preserve explicit choices and reveal current anc
 
 test("an open floor archives aged delegated workers without navigation, and new activity brings them back", async () => {
   const scripts = {
-    Mira: [call("start", { name: "Alpha", message: "Check preview" }), say("Delegated check")],
+    Mira: [call("spawn", { name: "Alpha", message: "Check preview" }), say("Delegated check")],
     Alpha: [say("Report ready"), say("Fresh report")],
   };
   const host = await startHost(
@@ -161,7 +161,7 @@ test("manual archive hides a stopped agent with queued messages without retiring
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call(null, "start", { name: "Kit", message: "Check the preview" });
+    await host.call(null, "spawn", { name: "Kit", message: "Check the preview" });
     await settled(host);
     await host.stopTrajectory("Kit");
     await host.call("Mira", "send", { to: ["Kit"], wake: true, message: "Pending while held." });
@@ -316,7 +316,7 @@ test("rail drags open a split, persist sibling order, and spare a lifted fork fr
   const provider = scriptedProvider({
     Mira: [
       call("fork", () => ({ name: "Kid", from: "Mira", entry: host.entries("Mira").at(-1)!.entry.id, message: "go" })),
-      call("start", { name: "Pal", message: "go" }),
+      call("spawn", { name: "Pal", message: "go" }),
       say("done"),
     ],
     Kid: [say("fork report")],

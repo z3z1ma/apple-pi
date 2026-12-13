@@ -4,7 +4,7 @@ This page describes the standalone browser host, not the [Pi extension](plugin-c
 
 ## Script calls
 
-Inside a host-launched script, `APPLE_PI_URL` and `APPLE_PI_TOKEN` identify the host and caller. Send JSON parameters to `POST /api/ops/<operation>` with an `Authorization: Bearer ...` header. Keep tokens private. For example, this read-only query uses positional binding rather than interpolating SQL:
+Inside a host-launched script, `APPLE_PI_URL` and `APPLE_PI_TOKEN` identify the host and caller. Send JSON parameters to `POST /api/tools/<name>` for an HTTP-callable model tool or `POST /api/ops/<name>` for an HTTP-only control or custom operation with an `Authorization: Bearer ...` header. Keep tokens private. For example, this read-only query uses positional binding rather than interpolating SQL:
 
 ```sh runnable
 curl -sS --fail-with-body \
@@ -12,29 +12,50 @@ curl -sS --fail-with-body \
   -H 'Accept: application/json' \
   -H 'Content-Type: application/json' \
   -d '{"query":"SELECT name FROM trajectories WHERE name = ?","params":["Sol"]}' \
-  "$APPLE_PI_URL/api/ops/introspect"
+  "$APPLE_PI_URL/api/tools/introspect"
 ```
 
-`GET /api/ops` lists short built-in parameter shapes and descriptions, plus a count of custom operations. `GET /api/ops?q=word` searches names/descriptions, including custom operations; no match is not an error. JSON discovery returns `{text: string}`, not schemas. Short shapes omit many field constraints; see the [generated tool schemas](reference-schemas.md) and supplied model tool schemas for actual bounds. A custom operation match includes its owner, task (if applicable), held status and description, not a parameter schema. [Historical aliases](tool-vocabulary.md) still dispatch to canonical operations but are not advertised.
+Discovery mirrors these two routes. With `Accept: application/json`:
+
+| Discover | Result | Invoke |
+|---|---|---|
+| `GET /api/tools` | `{text, tools}` — HTTP-callable model tools only | `POST /api/tools/send`, `POST /api/tools/introspect`, … |
+| `GET /api/ops` | `{text, operations}` — HTTP-only controls and custom operations | `POST /api/ops/stop`, `POST /api/ops/local-check`, … |
+
+Append `?q=word` to either discovery URL to filter names and descriptions. Plain text shows short built-in parameter shapes and, for operations, a custom operation count. Built-ins include `name`, `description`, `parameters` (the host's actual tool or control schema) and `callerScope` (a coarse category, **not** permission). Local custom entries include `name`, `description`, `owner`, `task`, `state`, `revision` and a generic parameter declaration; programs validate their own inputs. No matches is an empty array, not an error. Use the exact names returned by discovery. The two routes are not interchangeable.
+
+```sh
+curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" \
+  -H 'Accept: application/json' "$APPLE_PI_URL/api/tools?q=select" |
+  jq '.tools[] | select(.name == "select") | .parameters'
+```
+
+Tool discovery is local. For tools that accept `host`, pass it in the JSON body, not the query string. For custom operations only, `GET /api/ops?host=<peer>&q=word` searches one host by ID or `user@machine` alias. It lists local custom operations if the address identifies this host, otherwise only the peer's published grants for this caller's host. `POST /api/ops/<host>/<name>?revision=sha256:<hex>` invokes the discovered revision with the usual JSON body. A pin is required remotely and optional locally, including on `POST /api/ops/<name>`. A qualified path never invokes a built-in or accepts `proposed_by`. An unavailable peer is not an empty result or a fallback to a local command.
+
+Use JSON fields, not display prose: `observe` and `link` return `id` and `ref`; `task_join` returns `task` and `joined` (false if already participating); `task_status` returns `task`, `status`, `ref`, plus `reason` and `refs` when blocked, or `completion`, `openRequests` and `openChildren` on closure. `stop` and `retire` return `agents` with `name`, `host`, `id`, `address` for the full affected lineage. A disconnected request cancels work still listening for cancellation, not effects already recorded.
 
 | Availability | Operations |
 |---|---|
-| Model only | `bash`, `monitor`, `terminal`, `checkpoint`, `select`, `yield`, `exit` |
+| Model only | `bash`, `monitor`, `terminal`, `checkpoint`, `yield`, `exit` |
 | Model and HTTP | All other advertised built-in model tools, subject to caller checks |
-| HTTP only | `stop`, `retire`, `deadline` |
-| HTTP, human only | `budget`, `retry_directory` (confirm replacement at the recorded path and retry pending mail), `elicitation_answer`, `consultation_decide`, `consultation_followup` |
+| HTTP only | `network`, `delivery` (connected hosts), `stop`, `retire`, `deadline` |
+| HTTP, human only | `publish_operation` (connected hosts), `budget`, `retry_directory` (confirm replacement at the recorded path and retry pending mail), `elicitation_answer`, `consultation_decide`, `consultation_followup` |
 
-Discovery is not permission. The model-only operations `checkpoint`, `select`, `yield` and `exit` are listed by HTTP discovery but are refused when called from a script. `task_join`, `task_leave` and `elicit` require a trajectory caller; a human calling `runs` must specify a trajectory. Held agent callers are refused before invocation. `stop` and `retire` are restricted to descendants for agent callers, and `deadline` can target any task, the calling trajectory or its descendants.
+Discovery is not permission. Model-only tools have no HTTP route and do not appear in HTTP discovery. `select`, `task_join`, `task_leave` and `elicit` require a trajectory caller; a human calling `runs` must specify a trajectory. Held agent callers are refused before invocation. `stop` and `retire` are restricted to descendants for agent callers, and `deadline` can target any task, the calling trajectory or its descendants.
 
 For `peers`, `transcript`, HTTP-only `delivery`, and cross-host `send`, `spawn`, `runs` and `select`, see [network operations](network.md#agent-operations). For named local mail, use `person:<id>` for one person or `human` for shared attention. See [named access](team-access.md) for browser roles and authority.
 
 ### Results and refusals
 
 - Successful calls use status 200. By default the response is plain text with a trailing newline; `Accept: application/json` returns an object with `text` and any operation-specific structured fields, including `ref` if the operation returned a recorded reference. Logical negative results such as lock contention can be 200; inspect the operation result itself.
-- Errors are plain text with a trailing newline or `{error: string}` in JSON mode. Ordinary argument/refusal/unknown-operation errors are 400; invalid identity is 401; forbidden origins or access policy are 403; unmatched routes are 404. `curl --fail-with-body` preserves the error body and returns nonzero for HTTP errors.
+- Errors are plain text with a trailing newline or `{error: string}` in JSON mode. Ordinary argument and operation refusals are 400; invalid identity is 401; forbidden origins or access policy are 403; unmatched routes (including unknown tools or operations and calls in the wrong namespace) are 404. `curl --fail-with-body` preserves the error body and returns nonzero for HTTP errors.
 - Built-in operations use shared model argument validation/coercion; custom operations receive the original parsed JSON without host validation. Disconnecting aborts ongoing call work (including a running read-only query), not already recorded changes.
 - Agent script calls are recorded in `script_calls` except their `introspect` calls. Human built-in calls are not recorded there; custom operation calls, including by a human, are recorded. Validation errors after call creation are recorded, too.
 - `introspect` accepts read-only SQLite `query` and optional positional `params` (array of strings, numbers or null). JSON HTTP results include complete `{text, columns, rows}` without model-facing truncation; model/plain trajectory text may spill the full result to a file. Integers outside JSON's safe range use `{"integer":"<decimal>"}`, blobs `{"blob":"<base64>"}`, and infinities `{"real":"Infinity"}` or `{"real":"-Infinity"}`. See [coordination projections](coordination-projections.md) for supported diagnostic queries.
+
+### Wait from a script
+
+`POST /api/tools/select` accepts the [same event expression](process-substrate.md) as the model tool. For example, `{"any":[{"agent_idle":"local/Ada"}],"timeout_ms":5000}` on a standalone host waits for Ada to be idle or five seconds to elapse. A trajectory script receives `{text, reason}` without consuming mail, suspending a run or replacing a model wait. Timeout is a successful response, not an HTTP failure. Disconnect cancels the script wait; unlike model waits, it does not survive host restart. Pending mail is not a permanent event log. Read cursors before starting work when you need durable completion evidence.
 
 ## Structured questions and deliberation
 

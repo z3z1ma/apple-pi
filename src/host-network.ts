@@ -4,11 +4,16 @@ import { z } from "zod";
 import type { HostState } from "./browser-contract.ts";
 import type { NetworkDecision, Peer } from "./core/network.ts";
 import type { ElicitationSpec } from "./core/elicitation.ts";
+import type { createExtensions } from "./extensions.ts";
+import { standaloneSend } from "./peer-send.ts";
+import { networkHealth } from "./network-health.ts";
+import { networkOperations } from "./network-operations.ts";
+import { networkScope } from "./network-mail-store.ts";
 import { installationId } from "./installation.ts";
-import { createNetworkMail } from "./network-mail.ts";
-import { selectParameters, networkSelectParameters } from "./select.ts";
+import { standalonePeer, standaloneRoutes } from "./peer-address.ts";
+import { createNetworkMail, standaloneTools } from "./network-mail.ts";
 import { networkSelect } from "./network-select.ts";
-import { networkSpawn } from "./network-spawn.ts";
+import { networkSpawn, standaloneSpawn } from "./network-spawn.ts";
 import { connectNetwork, type Network, type PeerConfig } from "./network-transport.ts";
 import type { Store, Trajectory } from "./store.ts";
 import type { Operation } from "./operations.ts";
@@ -16,6 +21,7 @@ import type { Operation } from "./operations.ts";
 interface Hooks {
   store: Store;
   stateDir: string;
+  extensions: () => ReturnType<typeof createExtensions>;
   localSend: Operation;
   spawn: Operation;
   deliver: (target: Trajectory) => Promise<void>;
@@ -26,7 +32,10 @@ interface Hooks {
 }
 
 type OwnerRequest = (input: unknown, signal: AbortSignal) => AsyncIterable<string>;
-const envelope = z.strictObject({ kind: z.enum(["mail", "spawn", "decisions", "owner", "runs"]), body: z.unknown() });
+const envelope = z.strictObject({
+  kind: z.enum(["mail", "spawn", "decisions", "owner", "runs", "operations"]),
+  body: z.unknown(),
+});
 const summaries = z.array(
   z.object({
     type: z.enum(["consultation", "elicitation"]),
@@ -68,16 +77,17 @@ function pending(state: HostState, agent: string): NetworkDecision[] {
 
 export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
   const { store, localSend, spawn, deliver, added, changed, insert } = hooks;
-  if (!config)
+  if (!config) {
+    const routes = standaloneRoutes();
     return {
-      send: localSend,
-      spawn,
-      extra: [],
-      controls: [],
-      selectParameters,
+      send: standaloneSend(store, localSend, routes),
+      spawn: standaloneSpawn(spawn, routes),
+      extra: standaloneTools(store, standalonePeer(), changed, routes),
+      controls: [networkHealth()],
       watches: undefined,
       connection: undefined,
     };
+  }
   if (store.people.length !== 1 || store.people[0]?.id !== "solo")
     throw new Error("Each network peer represents one human owner.");
   const installation = installationId(hooks.stateDir);
@@ -88,7 +98,8 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     return link;
   }
   const mail = createNetworkMail({ config, installation, store, localSend, network, changed, deliver });
-  const watches = networkSelect(store, config, installation, network, changed, mail.directory, mail.routes);
+  const watches = networkSelect(store, config, installation, network, changed, mail.routes);
+  const published = networkOperations(store, network, hooks.extensions, mail.routes);
   const remote = networkSpawn(config, network, store, spawn, {
     installation,
     insert,
@@ -119,11 +130,15 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
         ? await mail.receive(from, body)
         : kind === "spawn"
           ? await remote.receive(from, body)
-          : decisions(from, body);
+          : kind === "operations"
+            ? await published.receive(from, body, signal)
+            : decisions(from, body);
     const text = JSON.stringify(result);
-    for (let offset = 0; offset < text.length; offset += 1048576) yield text.slice(offset, offset + 1048576);
+    const chunk = 128 * 1024;
+    for (let offset = 0; offset < text.length; offset += chunk) yield text.slice(offset, offset + chunk);
   }
   const connection = {
+    published,
     mail,
     watches,
     network,
@@ -157,8 +172,11 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     send: mail.send,
     spawn: remote.spawn,
     extra: mail.extra,
-    controls: mail.controls,
-    selectParameters: networkSelectParameters,
+    controls: [
+      ...mail.controls,
+      ...published.controls,
+      networkHealth(network, store, networkScope(config, installation)),
+    ],
     watches,
     connection,
   };

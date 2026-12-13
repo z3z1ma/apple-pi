@@ -10,7 +10,7 @@ test("task files and views offer their existing open, copy and attach actions on
   const work = tempDir("file-menu-work-");
   const host = await startHost(tempDir("file-menu-state-"), work, scriptedProvider({}).faux);
   const dir = join(work, "task");
-  await host.call(null, "create_task", { title: "Files and views", path: dir });
+  await host.call(null, "task_create", { title: "Files and views", path: dir });
   mkdirSync(join(dir, "notes"));
   writeFileSync(join(dir, "notes", "detail.txt"), "A file");
   mkdirSync(join(dir, "instruments"), { recursive: true });

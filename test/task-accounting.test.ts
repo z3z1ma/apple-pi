@@ -100,11 +100,11 @@ test("ownership is a durable dispatch fact, with disjoint direct usage and hiera
 test("explicit spawn assignment reaches inference readings independently of membership", async () => {
   const { faux, readings } = scriptedProvider({
     Mira: [say("idle")],
-    Kid: [call("work_on", { task: 2 }), say("done"), say("next run")],
+    Kid: [call("task_join", { task: 2 }), say("done"), say("next run")],
   });
   const host = await startHost(tempDir("task-account-host-"), tempDir("task-account-work-"), faux);
-  await host.call(null, "create_task", { title: "first", budget: { responses: 0 } });
-  await host.call(null, "create_task", { title: "second" });
+  await host.call(null, "task_create", { title: "first", budget: { responses: 0 } });
+  await host.call(null, "task_create", { title: "second" });
   await host.call(null, "spawn", { name: "Kid", task: 1, message: "go" });
   await settled(host);
   assert.match(readings.Kid![0]!, /run owner task 1/);

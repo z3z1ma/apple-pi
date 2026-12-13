@@ -15,11 +15,11 @@ import {
 
 test("agent budget picker stages and saves own subtree targets independently of inherited targets", async () => {
   const { faux, readings } = scriptedProvider({
-    Mira: [call("start", { name: "Kid", message: "go" }), say("waiting")],
+    Mira: [call("spawn", { name: "Kid", message: "go" }), say("waiting")],
     Kid: [say("waiting")],
   });
   const host = await startHost(tempDir("budget-state-"), tempDir("budget-work-"), faux);
-  await host.call(null, "set_budget", { name: "Mira", budget: { usd: 2.5, responses: 100 } });
+  await host.call(null, "budget", { name: "Mira", budget: { usd: 2.5, responses: 100 } });
   await send(host, "Mira", "go");
   await settled(host);
   const counts = [readings.Mira!.length, readings.Kid!.length];

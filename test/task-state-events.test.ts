@@ -119,7 +119,7 @@ test("revision predicates replay actual durable changes, including transient val
   store.writeTaskState(1, "queue/a", "null", undefined, by);
   store.writeTaskState(1, "queue/a", null, undefined, by);
   store.writeTaskState(1, "queue/a", "4", null, by);
-  armSelect(store, "b", { any: [{ task_state: { task: 1, prefix: "queue", after: cursor, value: null } }] });
+  armSelect(store, "b", { any: [{ state: { task: 1, prefix: "queue", after: cursor, value: null } }] });
   assert.equal(resolveSelect(store, "b"), true);
   const deletion = store.selectTaskStateEvent({ task: 1, prefix: "queue", after: cursor, absent: true });
   assert.equal(deletion?.value, null);
@@ -132,9 +132,9 @@ test("revision predicates replay actual durable changes, including transient val
   });
   assert.equal(next?.value, "4");
   assert.equal(store.selectTaskStateEvent({ task: 1, prefix: "queue", after: Number(next?.revision) }), undefined);
-  assert.throws(() => armSelect(store, "b", { any: [{ task_state: { task: 1, prefix: "queue" } }] }), /level/);
+  assert.throws(() => armSelect(store, "b", { any: [{ state: { task: 1, prefix: "queue" } }] }), /level/);
   assert.throws(
-    () => armSelect(store, "b", { any: [{ task_state: { task: 1, key: "queue", prefix: "queue", after: 0 } }] }),
+    () => armSelect(store, "b", { any: [{ state: { task: 1, key: "queue", prefix: "queue", after: 0 } }] }),
     /key or prefix/,
   );
 });
@@ -150,12 +150,12 @@ test("record predicates wake on observations, links and explicit artifact revisi
           { artifact_revision: { path: "/tmp/output.txt", revision: "sha256:one", after: 0 } },
         ],
       }),
-      call("finish", {}),
+      call("exit", {}),
     ],
     Kit: [],
   });
   const host = await startHost(state, tempDir("record-select-work-"), faux);
-  await host.call(null, "create_task", { title: "Test" });
+  await host.call(null, "task_create", { title: "Test" });
   await host.call(null, "spawn", { name: "Kit", message: "" });
   await send(host, "Mira", "Wait for the records");
   await until(() => requests.Mira?.length === 1, "record wait armed");

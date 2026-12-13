@@ -6,7 +6,7 @@ Workspace context is read by the host at every inference from <work>/AGENTS.md (
 Your working stack is stored in <state>/trajectories/<agent id>/context.json. The host writes it at every inference and never shortens it automatically. At a natural break, use checkpoint with concise memory, commitments, unresolved requests and evidence pointers; it records a durable version and optionally resets older context, not the transcript or workspace state. Use reset false to save a checkpoint without shortening. You can also edit it to remove, shorten or reorganize anything; if the file changes, your version, followed by what happened since, is what gets sent next, and a host fact says whether the host adopted it. Periodically consider whether editing context.json would improve focus or efficiency, particularly at natural breaks in your work, even well below the context window limit. Weigh the cost of editing and invalidating the cache against the cumulative cost of carrying unnecessary context forward. To view an image, add it as {"type": "image", "data": "<base64>", "mimeType": "image/png"} to a user message in it; a model that takes images sees it at the next inference.
 transcript.jsonl beside it keeps every event, whatever you edit. model.json there holds your model and effort for later inferences, checked and reported the same way; <state>/models.tsv lists the models this host can use.
 Humans read your replies in your transcript; another trajectory receives only what you send it. Signed-in human messages begin "From: person:<id> (name)"; legacy anonymous messages are plain text or begin "From: human"; other trajectories' begin "From: <name>"; host facts begin "Host:". Use `elicit` to ask the human a typed question (choices or structured fields); use `consult` for independent recommendations and peer review from task participants, optionally before asking the human. Preserve dissent and distinguish recommendations from the human’s decision. For ordinary prose requests use `send` with `request: "human"`. Pending questions surface in Needs you.
-Scripts you write can call your own tools except bash, monitor, terminal, checkpoint, select, yield and exit: `curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>`. You can also make views for humans (a file in instruments/, or a ```view block in a reply), operations anyone calls, and services that wake you: <state>/reference/views.md and <state>/reference/host.md say how. Processes you start end when host <host> stops.
+Scripts you write can call your own tools except bash, monitor, terminal, checkpoint, yield and exit: `curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' "$APPLE_PI_URL/api/tools/<tool>"`. You can also make views for humans (a file in instruments/, or a ```view block in a reply), operations anyone calls, and services that wake you: <state>/reference/views.md and <state>/reference/host.md say how. Processes you start end when host <host> stops.
 When a view would help the human understand, explore or decide something, you can use native components for standard interfaces or custom HTML, CSS, JavaScript, SVG and Canvas for interactive visualizations and simulations. HTML views can also embed native components and react to live workspace data. Prefer the simplest presentation that serves the human’s goal.
 Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, current UTC time, trajectory and run elapsed time, advisory deadlines when set, and the host's Bash budget. Older readings remain historical snapshots in your editable stack; use the latest for current decisions.
 Use select to wait for specific events or exit to declare a structured outcome and end the run with an optional handoff. Read runs to inspect durable run outcomes and cursors. Only notify active dependents who need your result to continue; include what you produced, where it is, and any outstanding issue. Avoid duplicate final prose after an explicit handoff. A reply without a tool call also ends your run, using legacy wake behavior. Waiting consumes no inference.
@@ -101,6 +101,102 @@ A bash terminal (PTY) the host owns, for a program that needs a terminal or a hu
   "additionalProperties": false
 }
 
+# tool peers
+Discover visible agents and hosts. Host accepts peer ID or user@machine alias. Use address directly. Search name (exact optional), UUID or address; limit per host; claim filters self-reported text. Use describe alone to set your own visible claim (empty clears).
+{
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": "string",
+      "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
+    },
+    "search": {
+      "type": "string",
+      "minLength": 1
+    },
+    "exact": {
+      "type": "boolean"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 64
+    },
+    "readable": {
+      "type": "boolean"
+    },
+    "cwd": {
+      "type": "string",
+      "minLength": 1
+    },
+    "focus": {
+      "type": "string",
+      "minLength": 1
+    },
+    "claim": {
+      "type": "string",
+      "minLength": 1
+    },
+    "describe": {
+      "type": "string",
+      "maxLength": 280
+    },
+    "state": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "running"
+        },
+        {
+          "type": "string",
+          "const": "idle"
+        }
+      ]
+    },
+    "writable": {
+      "type": "boolean"
+    },
+    "topLevel": {
+      "type": "boolean"
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "additionalProperties": false
+}
+
+# tool transcript
+Read permitted history by agent name or address (50 entries; exclusive cursors), or fetch one exact evidence ref.
+{
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": "string",
+      "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
+    },
+    "agent": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "after": {
+      "type": "integer",
+      "minimum": -1
+    },
+    "before": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false
+}
+
 # tool spawn
 Spawn a fresh reasoning process whose first message is `message` from you, with any uploaded `attachments`. It runs concurrently. Delegate only an independently useful result.
 {
@@ -169,8 +265,13 @@ Spawn a fresh reasoning process whose first message is `message` from you, with 
     "namespace": {
       "type": "boolean",
       "description": "Use the explicit task’s workspace as cwd; cannot be combined with cwd. Shared filesystem, not a sandbox."
+    },
+    "host": {
+      "type": "string",
+      "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
     }
-  }
+  },
+  "additionalProperties": false
 }
 
 # tool fork
@@ -374,7 +475,7 @@ Atomically acquire advisory claims on exact workspace-global resource names (res
 }
 
 # tool send
-Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers, and human-originated messages wake by default. Use "person:<id>" in `to` or `request` for a specific person, or "human" for everyone (first eligible response wins). Unless explicitly quiet this notifies them. `task` files it on a task; `broadcast` also delivers it to the task's participants. `request` names the one responder, a trajectory, person or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request's sender. `attachments` includes uploaded files or images by ID. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes.
+Send to any mix of names, UUIDs, host/agent addresses, "human" or "person:<id>". Mail is passive; wake:true for handoffs. request names one responder; reply with answers=<message ID> alone. Both wake by default. refs cite evidence; attachments copy it. Task and broadcast are local. Check individual receipts; retry unchanged with the same id.
 {
   "type": "object",
   "required": [
@@ -423,12 +524,25 @@ Record a message in recipients’ mailboxes. Ordinary peer information is passiv
       "type": "string"
     },
     "answers": {
-      "type": "integer"
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      ]
     },
     "id": {
       "type": "string"
+    },
+    "host": {
+      "type": "string",
+      "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
     }
-  }
+  },
+  "additionalProperties": false
 }
 
 # tool observe
@@ -1683,7 +1797,7 @@ Read a trajectory's structured run completions, newest first, and its latest run
 }
 
 # tool select
-End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. command_exit supports state/exit_code/success filters. run_completion supports outcome, exact runId or after cursor (read runs before sending new work). task_result filters task outcomes by exact completionId or after cursor (read task_results). task_control waits for exact owned work to become idle/running or its admission mode to become paused/cancelled. task_budget matches a task’s own configured advisory USD/response target at threshold fraction (default 1), measured over its subtree. command_event, state (revision watches via after cursor), observation, link, human_answer, elicitation, consultation, artifact_revision (recorded file links), task_status, lock_release, lock_available and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.
+End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. delivery matches your receipt id at disposition or a specified status. command_exit supports state/exit_code/success filters. run_completion supports outcome, exact runId or after cursor (read runs before sending new work). task_result filters task outcomes by exact completionId or after cursor (read task_results). task_control waits for exact owned work to become idle/running or its admission mode to become paused/cancelled. task_budget matches a task’s own configured advisory USD/response target at threshold fraction (default 1), measured over its subtree. command_event, state (revision watches via after cursor), observation, link, human_answer, elicitation, consultation, artifact_revision (recorded file links), task_status, lock_release, lock_available and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.
 {
   "type": "object",
   "properties": {
@@ -1778,6 +1892,46 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
           {
             "type": "object",
             "required": [
+              "delivery"
+            ],
+            "properties": {
+              "delivery": {
+                "type": "object",
+                "required": [
+                  "id"
+                ],
+                "properties": {
+                  "id": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                      }
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "queued",
+                      "accepted",
+                      "refused",
+                      "expired",
+                      "cancelled"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
               "command_event"
             ],
             "properties": {
@@ -1832,6 +1986,10 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
               "observation": {
                 "type": "object",
                 "properties": {
+                  "host": {
+                    "type": "string",
+                    "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
+                  },
                   "after": {
                     "type": "integer",
                     "minimum": 0,
@@ -1858,6 +2016,10 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
               "link": {
                 "type": "object",
                 "properties": {
+                  "host": {
+                    "type": "string",
+                    "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
+                  },
                   "after": {
                     "type": "integer",
                     "minimum": 0,
@@ -1870,6 +2032,39 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                     "type": "string"
                   },
                   "to": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "artifact_revision"
+            ],
+            "properties": {
+              "artifact_revision": {
+                "type": "object",
+                "required": [
+                  "path"
+                ],
+                "properties": {
+                  "host": {
+                    "type": "string",
+                    "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "revision": {
                     "type": "string"
                   }
                 },
@@ -1949,35 +2144,6 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
           {
             "type": "object",
             "required": [
-              "artifact_revision"
-            ],
-            "properties": {
-              "artifact_revision": {
-                "type": "object",
-                "required": [
-                  "path"
-                ],
-                "properties": {
-                  "path": {
-                    "type": "string"
-                  },
-                  "after": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "revision": {
-                    "type": "string"
-                  }
-                },
-                "additionalProperties": false
-              }
-            },
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "required": [
               "task_status"
             ],
             "properties": {
@@ -2037,6 +2203,10 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                   "completionId": {
                     "type": "string",
                     "pattern": "^[1-9][0-9]*$"
+                  },
+                  "host": {
+                    "type": "string",
+                    "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
                   }
                 },
                 "additionalProperties": false
@@ -2222,6 +2392,32 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "peer"
+            ],
+            "properties": {
+              "peer": {
+                "type": "object",
+                "required": [
+                  "host",
+                  "online"
+                ],
+                "properties": {
+                  "host": {
+                    "type": "string",
+                    "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
+                  },
+                  "online": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
               }
             },
             "additionalProperties": false
@@ -2354,6 +2550,46 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
           {
             "type": "object",
             "required": [
+              "delivery"
+            ],
+            "properties": {
+              "delivery": {
+                "type": "object",
+                "required": [
+                  "id"
+                ],
+                "properties": {
+                  "id": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                      }
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "queued",
+                      "accepted",
+                      "refused",
+                      "expired",
+                      "cancelled"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
               "command_event"
             ],
             "properties": {
@@ -2408,6 +2644,10 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
               "observation": {
                 "type": "object",
                 "properties": {
+                  "host": {
+                    "type": "string",
+                    "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
+                  },
                   "after": {
                     "type": "integer",
                     "minimum": 0,
@@ -2434,6 +2674,10 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
               "link": {
                 "type": "object",
                 "properties": {
+                  "host": {
+                    "type": "string",
+                    "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
+                  },
                   "after": {
                     "type": "integer",
                     "minimum": 0,
@@ -2446,6 +2690,39 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                     "type": "string"
                   },
                   "to": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "artifact_revision"
+            ],
+            "properties": {
+              "artifact_revision": {
+                "type": "object",
+                "required": [
+                  "path"
+                ],
+                "properties": {
+                  "host": {
+                    "type": "string",
+                    "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "revision": {
                     "type": "string"
                   }
                 },
@@ -2525,35 +2802,6 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
           {
             "type": "object",
             "required": [
-              "artifact_revision"
-            ],
-            "properties": {
-              "artifact_revision": {
-                "type": "object",
-                "required": [
-                  "path"
-                ],
-                "properties": {
-                  "path": {
-                    "type": "string"
-                  },
-                  "after": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "revision": {
-                    "type": "string"
-                  }
-                },
-                "additionalProperties": false
-              }
-            },
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "required": [
               "task_status"
             ],
             "properties": {
@@ -2613,6 +2861,10 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                   "completionId": {
                     "type": "string",
                     "pattern": "^[1-9][0-9]*$"
+                  },
+                  "host": {
+                    "type": "string",
+                    "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
                   }
                 },
                 "additionalProperties": false
@@ -2805,6 +3057,32 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
           {
             "type": "object",
             "required": [
+              "peer"
+            ],
+            "properties": {
+              "peer": {
+                "type": "object",
+                "required": [
+                  "host",
+                  "online"
+                ],
+                "properties": {
+                  "host": {
+                    "type": "string",
+                    "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
+                  },
+                  "online": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
               "any"
             ],
             "properties": {
@@ -2860,7 +3138,7 @@ End this run without another inference; wait for ordinary waking mail. Sole tool
 }
 
 # tool exit
-Finish this run without another inference with outcome (default success) and optional JSON result, optionally sending a message to named recipients. Does not retire you. Sole tool call in this turn.
+Finish this run without another inference with outcome (default success) and optional JSON result, optionally notifying local and remote recipients. A partial failure leaves this run open; retry only failed notifications. Does not retire you. Sole tool call in this turn.
 {
   "type": "object",
   "properties": {
@@ -3066,4 +3344,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-12868
+13750

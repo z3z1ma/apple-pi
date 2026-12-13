@@ -34,7 +34,7 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
   const reviewed = new Promise<void>((resolve) => (review = resolve));
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("start", { name: "Sol", message: "Review the parser." }),
+      call("spawn", { name: "Sol", message: "Review the parser." }),
       call("bash", { command: "echo NOISE; exit 2", expect: "success" }),
       call("bash", (messages) => ({ command: `node trim.cjs ${contextPath(messages)}` })),
       say("Trimmed."),
@@ -82,7 +82,7 @@ test("the timeline read holds exactly the session's timed records, with owners, 
     const sol = read.trajectories.find((t) => t.name === "Sol")!;
     assert.equal(sol.started_by, id("Mira"));
     const startEntry = read.entries.find((e) => e.trajectory_id === id("Mira") && e.seq === sol.start_seq)!;
-    assert.equal(startEntry.calls, "start", "the start connector leaves Mira at the entry that called start");
+    assert.equal(startEntry.calls, "spawn", "the start connector leaves Mira at the entry that called spawn");
     const kit = read.trajectories.find((t) => t.name === "Kit")!;
     assert.equal(kit.parent_id, id("Mira"));
     assert.equal(kit.parent_seq, failed.seq, "the fork leaves Mira at the failed entry");
@@ -245,7 +245,7 @@ test("the score is on every view; a failure tick and the full view's lanes open 
     assert.match(await added.innerText(), /Summary: it failed\./);
     await page.locator(".panel .cmp-fold", { hasText: "unchanged" }).first().click();
     const kept = page.locator('.panel .cmp-row[data-change="same"]');
-    assert.ok((await kept.count()) >= 3, "the system prompt, the human's message and the start call are unchanged");
+    assert.ok((await kept.count()) >= 3, "the system prompt, the human's message and the spawn call are unchanged");
     assert.equal(
       await kept
         .locator(".cmp-preview")
@@ -279,7 +279,7 @@ async function idleSession() {
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   try {
     await send(host, "Mira", "Look at the scanner.");
-    await host.call(null, "start", { name: "Ada", message: "Check the deploy." });
+    await host.call(null, "spawn", { name: "Ada", message: "Check the deploy." });
     await settled(host);
   } finally {
     globalThis.Date = Real;
@@ -536,7 +536,7 @@ async function windowSession() {
       [0, "Today"],
     ] as const) {
       ago = hours * 3600_000;
-      await host.call(null, "start", { name, message: "Check in." });
+      await host.call(null, "spawn", { name, message: "Check in." });
       await settled(host);
     }
   } finally {

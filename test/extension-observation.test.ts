@@ -88,7 +88,7 @@ test("task service survives an unresolved file observation and stops upon confir
   const host = await startHost(state, work, scriptedProvider({}).faux);
   const server = await serve(host, 0, () => {});
   try {
-    await host.call(null, "create_task", { title: "Task", path: dir });
+    await host.call(null, "task_create", { title: "Task", path: dir });
     mkdirSync(join(dir, "services"));
     const path = join(dir, "services", "watch");
     writeFileSync(path, "#!/bin/sh\ntouch started\nwhile :; do sleep 1; done\n", { mode: 0o755 });

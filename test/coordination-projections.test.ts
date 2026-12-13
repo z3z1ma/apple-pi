@@ -29,7 +29,7 @@ test("nested waits retain their group, parent, order and immutable identity; edg
   const { db, query } = fixture(t);
   const events = [
     { all: [{ agent_idle: "c" }, { command_exit: { id: 10, success: true } }] },
-    { any: [{ message: { from: "b", task: 2 } }, { task_completion: { task: 1, after: "0" } }, { timeout_ms: 500 }] },
+    { any: [{ message: { from: "b", task: 2 } }, { task_result: { task: 1, after: "0" } }, { timeout_ms: 500 }] },
   ];
   db.prepare("INSERT INTO select_waits VALUES ('a','any',?,999,'2026-01-01')").run(JSON.stringify(events));
   db.exec("INSERT INTO trajectories(id,name,cwd,created_at) VALUES ('d','Kit','/','2026-03-01')");
@@ -40,7 +40,7 @@ test("nested waits retain their group, parent, order and immutable identity; edg
     ["$[0][1]", "$[0]", 1, "command_exit"],
     ["$[1]", "$", 1, "any"],
     ["$[1][0]", "$[1]", 0, "message"],
-    ["$[1][1]", "$[1]", 1, "task_completion"],
+    ["$[1][1]", "$[1]", 1, "task_result"],
     ["$[1][2]", "$[1]", 2, "timeout_ms"],
   ]);
   assert.deepEqual(
@@ -52,7 +52,7 @@ test("nested waits retain their group, parent, order and immutable identity; edg
       ["command", "10", "command_exit", "$[0][1]"],
       ["task", "2", "message", "$[1][0]"],
       ["trajectory", "b", "message", "$[1][0]"],
-      ["task", "1", "task_completion", "$[1][1]"],
+      ["task", "1", "task_result", "$[1][1]"],
     ],
   );
   assert.deepEqual(query("SELECT status,wait_mode,wait_deadline_ms FROM process_status WHERE trajectory_id='a'"), [
@@ -135,7 +135,7 @@ test("shared claims only produce actor-relative conflicts; expired holdings disa
     ('shared',1,'a','2026-01-01','shared',NULL),
     ('expired',1,NULL,'2026-01-01','exclusive','2000-01-01T00:00:00.000Z'),
     ('locked',2,NULL,'2026-01-01','exclusive',NULL);
-    INSERT INTO select_waits VALUES ('a','all','[{"claim_available":{"resources":["shared","expired","locked"],"mode":"shared","task":1}},{"claim_release":"shared"}]',NULL,'2026-01-01');`);
+    INSERT INTO select_waits VALUES ('a','all','[{"lock_available":{"resources":["shared","expired","locked"],"mode":"shared","task":1}},{"lock_release":"shared"}]',NULL,'2026-01-01');`);
   assert.deepEqual(query("SELECT path,resource,owner_id FROM claim_wait_blockers ORDER BY path,owner_id"), [
     ["$[0]", "locked", null],
     ["$[1]", "shared", "a"],
@@ -163,9 +163,9 @@ test("shared claims only produce actor-relative conflicts; expired holdings disa
 test("record predicates retain exact reference filters, scalar command targets and timeout-only waits", (t) => {
   const { db, query } = fixture(t);
   const events = [
-    { task_execution: { task: 1, state: "idle" } },
+    { task_control: { task: 1, state: "idle" } },
     { task_budget: { task: 2, dimension: "usd", threshold: 1 } },
-    { task_state: { task: 2, prefix: "artifacts", after: 4 } },
+    { state: { task: 2, prefix: "artifacts", after: 4 } },
     { command_event: 20 },
     { command_exit: 21 },
     { message: { from: "human", answers: 5 } },
@@ -184,9 +184,9 @@ test("record predicates retain exact reference filters, scalar command targets a
       "SELECT relation,target_kind,target_key FROM dependency_edges WHERE source_key='a' AND origin='select' ORDER BY record_key,target_kind,target_key",
     ),
     [
-      ["task_execution", "task", "1"],
+      ["task_control", "task", "1"],
       ["task_budget", "task", "2"],
-      ["task_state", "task", "2"],
+      ["state", "task", "2"],
       ["command_event", "command", "20"],
       ["command_exit", "command", "21"],
       ["message", "human", "human"],

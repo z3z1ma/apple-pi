@@ -47,10 +47,24 @@ interface Hooks {
 
 // Reject before SDK argument coercion or stripping. A remote request must never
 // turn into a local start, even on a host without a configured network.
-export function standaloneSpawnArguments<T>(input: T) {
+function localArguments<T>(input: T) {
   if (input && typeof input === "object" && ("host" in input || "id" in input))
     throw new Error("Remote spawn requires a network peer. Omit host and id to spawn locally.");
   return input;
+}
+
+export function standaloneSpawn(local: Operation, routes: PeerRoutes): Operation {
+  return {
+    ...local,
+    parameters: Type.Object({ ...fields, host: routed.properties.host }, strict),
+    prepareArguments(input) {
+      if (input && typeof input === "object" && "host" in input) {
+        const { host, ...params } = input;
+        if (typeof host === "string" && host && routes.lookup(host) === "local") return localArguments(params);
+      }
+      return localArguments(input);
+    },
+  };
 }
 
 function route(input: unknown) {
@@ -59,7 +73,7 @@ function route(input: unknown) {
       throw new Error("Use a host ID and, optionally, a unique retry id.");
     return input;
   }
-  return standaloneSpawnArguments(input);
+  return localArguments(input);
 }
 
 function check(body: unknown): asserts body is Request {
@@ -107,12 +121,15 @@ export function networkSpawn(config: PeerConfig, network: () => Network, store: 
     parameters: routed,
     prepareArguments: route,
     async run(caller, input, signal) {
-      if (!("host" in input)) return local.run(caller, standaloneSpawnArguments(input), signal);
+      if (!("host" in input)) return local.run(caller, localArguments(input), signal);
+      const { host, ...params } = input;
+      const destinationId = hooks.routes.host(host as string);
+      if (destinationId === config.id) return local.run(caller, localArguments(params), signal);
       if (!caller.trajectory) throw new Error("Only an agent can spawn via the network.");
       const { id, name } = caller.trajectory;
       const body = {
         ...input,
-        host: hooks.routes.host(input.host as string),
+        host: destinationId,
         id: retryKey(caller, input.id as string | undefined),
         sender: { id, name },
       };

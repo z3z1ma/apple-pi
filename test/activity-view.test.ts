@@ -236,8 +236,8 @@ test("installed Activity view renders in a real browser without services", async
   }
   const { faux, requests } = scriptedProvider({});
   const host = await startHost(stateDir, work, faux);
-  await host.call(null, "create_task", { title: "Activity fixture" });
-  await host.call(null, "create_task", { title: "Related fixture" });
+  await host.call(null, "task_create", { title: "Activity fixture" });
+  await host.call(null, "task_create", { title: "Related fixture" });
   await host.call(null, "link", { from: "task:1", relation: "routes-to", to: "task:2" });
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();

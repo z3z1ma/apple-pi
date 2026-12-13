@@ -49,9 +49,9 @@ test("working-tree attribution reports recorded context separately from possible
   const host = await startHost(tempDir("apple-pi-state-"), cwd, faux);
   await send(host, "Mira", "Make a change");
   await settled(host);
-  await host.call(null, "start", { name: "Kit", message: "Inspect" });
+  await host.call(null, "spawn", { name: "Kit", message: "Inspect" });
   await settled(host);
-  await host.call(null, "start", { name: "Robin", message: "Inspect backup" });
+  await host.call(null, "spawn", { name: "Robin", message: "Inspect backup" });
   await settled(host);
   const patch = await captureWorkspacePatch(cwd, host.sharedRoot, "unstaged", "src.txt");
   const inspect = () =>
@@ -200,9 +200,9 @@ test("no-match recommendation favors related directory context over newer unrela
   const host = await startHost(tempDir("apple-pi-state-"), cwd, faux);
   await send(host, "Mira", "Inspect related file");
   await settled(host);
-  await host.call(null, "start", { name: "Kit", message: "Inspect unrelated file" });
+  await host.call(null, "spawn", { name: "Kit", message: "Inspect unrelated file" });
   await settled(host);
-  await host.call(null, "start", { name: "Robin", cwd: tempDir("other-workspace-"), message: "Inspect elsewhere" });
+  await host.call(null, "spawn", { name: "Robin", cwd: tempDir("other-workspace-"), message: "Inspect elsewhere" });
   await settled(host);
   const patch = await captureWorkspacePatch(cwd, host.sharedRoot, "untracked", "feature/main.txt");
   const result = await workspaceAttribution(host, host.cwd, params(patch.revision));

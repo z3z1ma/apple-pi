@@ -26,7 +26,7 @@ test("Needs you lists a view's open choice once, not after the human chose an op
     { id: "B", label: "Layout B" },
   ];
   try {
-    for (const goal of ["one", "two", "three"]) await host.call(null, "create_task", { title: goal, path: dir });
+    for (const goal of ["one", "two", "three"]) await host.call(null, "task_create", { title: goal, path: dir });
     mkdirSync(join(dir, "instruments"));
     write("first", ab);
     assert.deepEqual(
@@ -42,7 +42,7 @@ test("Needs you lists a view's open choice once, not after the human chose an op
     write("new options", [{ id: "C", label: "Layout C" }, ...ab.slice(1)]);
     assert.equal((await openChoices(host)).length, 1, "a rewrite that drops the chosen option asks again");
 
-    for (const task of [1, 2, 3]) await host.call(null, "set_task_status", { task, status: "closed", outcome: "done" });
+    for (const task of [1, 2, 3]) await host.call(null, "task_status", { task, status: "closed", outcome: "done" });
     assert.deepEqual(await openChoices(host), [], "a view on a closed task asks nothing");
   } finally {
     await host.stop();
@@ -54,8 +54,8 @@ test("a view in a task directory inside another task's directory belongs to the 
   const host = await startHost(tempDir("apple-pi-state-"), work, scriptedProvider({}).faux);
   const view = join(work, "docs", "instruments", "pick.json");
   try {
-    await host.call(null, "create_task", { title: "the repository", path: "." });
-    await host.call(null, "create_task", { title: "the docs", path: "docs" });
+    await host.call(null, "task_create", { title: "the repository", path: "." });
+    await host.call(null, "task_create", { title: "the docs", path: "docs" });
     mkdirSync(join(view, ".."));
     writeFileSync(view, JSON.stringify(example));
     assert.deepEqual(
@@ -79,10 +79,10 @@ test("a choice is recorded on the task the page names; without one, on the open 
       .messages.filter((m) => m.body.startsWith("Chose "))
       .map((m) => [m.task_id, m.body.slice(0, "Chose Layout A".length)]);
   try {
-    await host.call(null, "create_task", { title: "the repository", path: "." });
+    await host.call(null, "task_create", { title: "the repository", path: "." });
     for (const goal of ["the docs", "the docs again", "the docs, closed"])
-      await host.call(null, "create_task", { title: goal, path: "docs" });
-    await host.call(null, "set_task_status", { task: 4, status: "closed", outcome: "done" });
+      await host.call(null, "task_create", { title: goal, path: "docs" });
+    await host.call(null, "task_status", { task: 4, status: "closed", outcome: "done" });
     mkdirSync(join(view, ".."));
     writeFileSync(view, JSON.stringify(example));
     const revision = (await readTaskFile(host, view)).revision;
@@ -146,7 +146,7 @@ test("a queue records one attributed choice per item, Needs you lists it once wi
       .messages.filter((m) => m.body.startsWith("Chose "))
       .map((m) => [m.author, m.task_id, m.body.split(": file:")[0]]);
   try {
-    await host.call(null, "create_task", { title: "Merge the parser changes", path: dir });
+    await host.call(null, "task_create", { title: "Merge the parser changes", path: dir });
     mkdirSync(join(dir, "instruments"));
     writeFileSync(view, JSON.stringify(queue));
     const revision = (await readTaskFile(host, view)).revision;
@@ -199,7 +199,7 @@ test("passing hides only that revision across restarts, without answering or not
   const work = tempDir("apple-pi-work-");
   const start = () => startHost(state, work, scriptedProvider({}).faux);
   const host = await start();
-  await host.call(null, "create_task", { title: "Review", path: work });
+  await host.call(null, "task_create", { title: "Review", path: work });
   const view = join(work, "instruments", "queue.json");
   mkdirSync(join(work, "instruments"));
   writeFileSync(view, JSON.stringify(queue));

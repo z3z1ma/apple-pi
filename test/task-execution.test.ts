@@ -9,21 +9,21 @@ const active = (state: string) =>
     state,
     `SELECT t.name,c.command,c.state FROM commands c JOIN trajectories t ON t.id=c.trajectory_id ORDER BY c.id`,
   );
-const status = (host: Host, task: number) => host.call(null, "task_execution", { task });
-const control = (host: Host, task: number, action: string) => host.call(null, "task_execution", { task, action });
+const status = (host: Host, task: number) => host.call(null, "task_control", { task });
+const control = (host: Host, task: number, action: string) => host.call(null, "task_control", { task, action });
 
 test("task cancellation reaches immutable owned runs and commands, not unrelated focus, membership, or descendants", async () => {
   const state = tempDir("task-execution-");
   const { faux, requests } = scriptedProvider({
     Mira: [
       call("select", {
-        all: [{ task_execution: { task: 1, state: "cancelled" } }, { task_execution: { task: 1, state: "idle" } }],
+        all: [{ task_control: { task: 1, state: "cancelled" } }, { task_control: { task: 1, state: "idle" } }],
       }),
       say("All owned work settled"),
     ],
     Kit: [
       call("monitor", { command: "sleep 60 # old" }),
-      call("work_on", { task: 2 }),
+      call("task_join", { task: 2 }),
       say("Changed focus"),
       call("monitor", { command: "sleep 60 # unrelated" }),
       call("bash", { command: "sleep 60 # unrelated active run" }),
@@ -31,8 +31,8 @@ test("task cancellation reaches immutable owned runs and commands, not unrelated
     Ada: [call("bash", { command: "sleep 60 # owned active run" })],
   });
   const host = await startHost(state, tempDir("task-work-"), faux);
-  await host.call(null, "create_task", { title: "Owned" });
-  await host.call(null, "create_task", { title: "Independent child", parent: 1 });
+  await host.call(null, "task_create", { title: "Owned" });
+  await host.call(null, "task_create", { title: "Independent child", parent: 1 });
   await host.call(null, "spawn", { name: "Kit", task: 1, message: "Begin in task 1" });
   await until(() => requests.Kit?.length === 3 && idle(host, "Kit"), "Kit changes focus");
   await send(host, "Kit", "Work on task 2 now");
@@ -44,7 +44,7 @@ test("task cancellation reaches immutable owned runs and commands, not unrelated
   await send(host, "Mira", "Wait for cancellation");
   await until(() => idle(host, "Mira") && requests.Mira?.length === 1, "wait armed");
   assert.equal((await status(host, 1)).idle, false);
-  await assert.rejects(host.call("Kit", "task_execution", { task: 1, action: "cancel" }), /creator/);
+  await assert.rejects(host.call("Kit", "task_control", { task: 1, action: "cancel" }), /creator/);
   const result = await control(host, 1, "cancel");
   assert.equal(result.mode, "cancelled");
   assert.equal(result.idle, true);
@@ -81,7 +81,7 @@ test("pause drains, retains pending wakes and survives restart; resume admits wo
     Mira: [],
   });
   const host = await startHost(state, work, first.faux);
-  await host.call(null, "create_task", { title: "Paused task" });
+  await host.call(null, "task_create", { title: "Paused task" });
   await host.call(null, "spawn", { task: 1, name: "Kit", message: "Initial work" });
   await until(() => active(state)[0]?.[2] === "running", "command running");
   await control(host, 1, "pause");
@@ -109,10 +109,10 @@ test("hierarchical concurrent-run admissions serialize siblings and keep queued 
   const work = tempDir("task-work-");
   const first = scriptedProvider({ Kit: [], Ada: [], Mira: [say("Independent")] });
   const host = await startHost(state, work, first.faux);
-  await host.call(null, "create_task", { title: "Shared cap" });
-  await host.call(null, "create_task", { title: "First child", parent: 1 });
-  await host.call(null, "create_task", { title: "Second child", parent: 1 });
-  await host.call(null, "set_budget", { task: 1, budget: { max_concurrent_runs: 0 } });
+  await host.call(null, "task_create", { title: "Shared cap" });
+  await host.call(null, "task_create", { title: "First child", parent: 1 });
+  await host.call(null, "task_create", { title: "Second child", parent: 1 });
+  await host.call(null, "budget", { task: 1, budget: { max_concurrent_runs: 0 } });
   await host.call(null, "spawn", { name: "Kit", task: 2, message: "First pending" });
   await host.call(null, "spawn", { name: "Ada", task: 3, message: "Second pending" });
   await send(host, "Mira", "Independent");
@@ -129,7 +129,7 @@ test("hierarchical concurrent-run admissions serialize siblings and keep queued 
   const restarted = await startHost(state, work, second.faux);
   assert.equal(second.requests.Kit, undefined);
   assert.equal(second.requests.Ada, undefined);
-  await restarted.call(null, "set_budget", { task: 1, budget: { max_concurrent_runs: 1 } });
+  await restarted.call(null, "budget", { task: 1, budget: { max_concurrent_runs: 1 } });
   await until(
     () =>
       second.requests.Kit?.length === 2 &&
