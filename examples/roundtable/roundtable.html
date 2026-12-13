@@ -1,0 +1,61 @@
+<style>
+  progress {
+    width: 100%;
+    accent-color: var(--ok);
+  }
+  main {
+    display: grid;
+    gap: var(--s4);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  }
+  article {
+    border-top: 3px solid var(--line);
+    padding: var(--s3);
+    background: var(--bg-2);
+    overflow-wrap: anywhere;
+  }
+  article.answered {
+    border-color: var(--ok);
+  }
+  pre {
+    white-space: pre-wrap;
+    font: inherit;
+  }
+  code {
+    display: block;
+  }
+</style>
+<h1></h1>
+<p aria-live="polite"></p>
+<progress aria-label="Replies"></progress>
+<main></main>
+<script>
+  const show = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+  async function draw() {
+    const { question, requests } = await applePi.file("round.json", "json");
+    const replies = await applePi.sql(
+      `SELECT a.answers, a.sender, m.body, m.refs
+      FROM network_attribution a JOIN messages m ON m.id = a.message_id
+      WHERE a.answers IN (SELECT value FROM json_each(?))`,
+      [JSON.stringify(requests.map((r) => r.id))],
+    );
+    const cards = requests.map(({ address, name, id, atDispatch }) => {
+      const reply = replies.find((r) => r.answers === id && r.sender === address);
+      const card = document.createElement("article");
+      card.append(show("h2", name), show("code", address));
+      if (reply) {
+        card.className = "answered";
+        card.append(show("pre", reply.body));
+        for (const ref of JSON.parse(reply.refs || "[]")) card.append(show("code", ref));
+      } else card.append(show("p", `No reply · ${atDispatch} at dispatch`));
+      return card;
+    });
+    const count = cards.filter((c) => c.className === "answered").length;
+    document.querySelector("h1").textContent = question;
+    document.querySelector("p").textContent = `${count} of ${cards.length} replies`;
+    Object.assign(document.querySelector("progress"), { max: cards.length, value: count });
+    document.querySelector("main").replaceChildren(...cards);
+  }
+  draw();
+  applePi.onChange(draw);
+</script>
