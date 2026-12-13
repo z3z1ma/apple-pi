@@ -14,6 +14,12 @@ repos:
         language: system
         files: ^src-tauri/.*\.rs$
         pass_filenames: false
+      - id: apple-pi-hub-format
+        name: Rust relay formatting
+        entry: cargo fmt --manifest-path hub/Cargo.toml -- --check
+        language: system
+        files: ^hub/.*\.rs$
+        pass_filenames: false
       - id: apple-pi-shell
         name: ShellCheck
         entry: shellcheck
