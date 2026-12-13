@@ -6,6 +6,7 @@ import type { NetworkDecision, Peer } from "./core/network.ts";
 import type { ElicitationSpec } from "./core/elicitation.ts";
 import { installationId } from "./installation.ts";
 import { createNetworkMail } from "./network-mail.ts";
+import { networkSelect } from "./network-select.ts";
 import { networkSpawn } from "./network-spawn.ts";
 import { connectNetwork, type Network, type PeerConfig } from "./network-transport.ts";
 import type { Store, Trajectory } from "./store.ts";
@@ -24,7 +25,7 @@ interface Hooks {
 }
 
 type OwnerRequest = (input: unknown, signal: AbortSignal) => AsyncIterable<string>;
-const envelope = z.strictObject({ kind: z.enum(["mail", "spawn", "decisions", "owner"]), body: z.unknown() });
+const envelope = z.strictObject({ kind: z.enum(["mail", "spawn", "decisions", "owner", "runs"]), body: z.unknown() });
 const summaries = z.array(
   z.object({
     type: z.enum(["consultation", "elicitation"]),
@@ -77,6 +78,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     return link;
   }
   const mail = createNetworkMail({ config, installation, store, localSend, network, changed, deliver });
+  const watches = networkSelect(store, config, installation, network, changed, mail.directory);
   const remote = networkSpawn(config, network, store, spawn, { installation, insert, added, deliver });
   function decisions(from: Peer, id: unknown) {
     if (typeof id !== "string" || !mail.canRead(from, id)) throw new Error("This conversation is not available.");
@@ -86,6 +88,10 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     const input = envelope.safeParse(request);
     if (!input.success) throw new Error("Expected an Apple Pi network request.");
     const { kind, body } = input.data;
+    if (kind === "runs") {
+      yield* watches.receive(from, body, signal);
+      return;
+    }
     if (kind === "owner") {
       if (!ownerApi || from.owner !== network().self.owner)
         throw new Error("This workspace belongs to a different human.");
@@ -103,6 +109,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
   }
   const connection = {
     mail,
+    watches,
     network,
     async decisions(peer: string, id: string) {
       let result = "";
@@ -115,10 +122,17 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     start(api: OwnerRequest) {
       if (link) throw new Error("Network already started.");
       ownerApi = api;
-      link = connectNetwork(config, receive);
+      link = connectNetwork(config, receive, () => {
+        mail.startOutbox();
+        changed();
+      });
+      mail.startOutbox();
+      watches.start();
     },
     async close() {
       ownerApi = undefined;
+      watches.close();
+      await mail.stopOutbox();
       await link?.close();
       link = undefined;
     },

@@ -1,3 +1,4 @@
+import { runsOperation } from "./network-select.ts";
 import { hostNetwork } from "./host-network.ts";
 import { standaloneSpawnArguments } from "./network-spawn.ts";
 import type { PeerConfig } from "./network-transport.ts";
@@ -72,6 +73,7 @@ import {
   clearDismissedWaits,
   resolveSelect,
   selectParameters,
+  networkSelectParameters,
   prepareSelectArguments,
   yieldParameters,
   finishParameters,
@@ -193,7 +195,7 @@ export async function createHost({
 
   const { store, identity } = await initializeStore(stateDir);
   const { modelsFile, usable, models } = await initializeModels(stateDir, modelRuntime);
-  const { viewsFile, hostFile } = writeReferences(stateDir);
+  const { viewsFile, hostFile } = writeReferences(stateDir, networkConfig?.id);
   store.interruptForeignCommands(identity.id);
   store.coordination.interruptForeign(identity.id);
 
@@ -777,6 +779,7 @@ export async function createHost({
             ? `Started ${name}.`
             : `Created ${name}; it is idle until a message reaches it.`,
         name,
+        address: networkConfig ? `${networkConfig.id}/${store.requireTrajectory(name).id}` : name,
         ref: `trajectory:${name}`,
       };
     },
@@ -896,28 +899,17 @@ export async function createHost({
         return { text: JSON.stringify(result, null, 2), ...result };
       },
     }),
-    defineOperation({
-      name: "runs",
-      description:
-        "Read a trajectory's structured run completions, newest first, and its latest run cursor (including an active run). Defaults to your own trajectory. This does not wake anyone.",
-      parameters: Type.Object({ agent: Type.Optional(Type.String()) }),
-      run: (caller, { agent }) => {
-        const trajectory = agent === undefined ? caller.trajectory : store.requireTrajectory(agent);
-        if (!trajectory) throw new Error("Name an agent.");
-        const completions = store.runCompletions(trajectory.id);
-        const cursor = store.coordination.runCursor(trajectory.id);
-        return { text: JSON.stringify({ cursor, completions }), cursor, completions };
-      },
-    }),
+    runsOperation(store, network.connection?.watches),
     defineOperation({
       name: "select",
       description:
         "End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. command_exit supports state/exit_code/success filters. run_completion supports outcome, exact runId or after cursor (read runs before sending new work). task_result filters task outcomes by exact completionId or after cursor (read task_results). task_control waits for exact owned work to become idle/running or its admission mode to become paused/cancelled. task_budget matches a task’s own configured advisory USD/response target at threshold fraction (default 1), measured over its subtree. command_event, state (revision watches via after cursor), observation, link, human_answer, elicitation, consultation, artifact_revision (recorded file links), task_status, lock_release, lock_available and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.",
-      parameters: selectParameters,
+      parameters: network.connection ? networkSelectParameters : selectParameters,
       prepareArguments: prepareSelectArguments,
       run: async (caller, input) => {
         const live = await terminalCaller(caller);
-        if (!armSelect(store, live.trajectory.id, input)) {
+        const params = network.connection ? await network.connection.watches.prepare(input) : input;
+        if (!armSelect(store, live.trajectory.id, params)) {
           live.handoff = "yield";
           const text = "The human dismissed the question. Yielded without arming a wait.";
           live.completion = { outcome: "suspended", detail: text };
@@ -951,7 +943,7 @@ export async function createHost({
         const { to = [], refs = [], result, status } = input;
         const live = await terminalCaller(caller);
         const { text, completion } = finishData(input);
-        if (to.length) await tasks.send(live.trajectory, { to, message: text, refs, wake: true });
+        if (to.length) await network.send.run(caller, { to, message: text, refs, wake: true });
         finishCreditors(live, text);
         live.handoff = "finish";
         live.completion = completion;
@@ -1050,7 +1042,7 @@ export async function createHost({
         checked(),
         signal,
       );
-    return recordedCall(trajectory, operation, params, checked, signal, name);
+    return recordedCall(trajectory, operation, params, checked, signal, name, fullResult);
   }
 
   async function recordedCall(
@@ -1060,6 +1052,7 @@ export async function createHost({
     checked: () => ReturnType<typeof validate>,
     signal?: AbortSignal,
     name = operation.name,
+    fullResult = false,
   ) {
     const seq = trajectory ? await scriptPosition(trajectory) : -1;
     const callId = store.addScriptCall(trajectory?.id ?? null, name, params, seq);
@@ -1067,6 +1060,7 @@ export async function createHost({
       const result = await operation.run(
         {
           trajectory,
+          fullResult,
           cwd: trajectory?.cwd ?? humanCwd(),
           position: () => ({ seq, entryId: null, callId }),
         },
@@ -1103,11 +1097,6 @@ export async function createHost({
     return [
       `You are ${trajectory.name}, a trajectory in an Apple Pi workspace on host ${identity.hostname}, shared with other trajectories and a human.`,
       `You run inside a minimal host: one loop that sends your working stack to your model, runs the tools you call, and appends their results and the messages and host facts that reach you. Nothing else is decided for you. How you approach the work, how you use your context, whether you work alone or with other trajectories, and so on are all yours to manage. Your goal is to do what is asked efficiently and accurately. One trajectory does one thing at a time; you are not limited to one. Work directly unless another trajectory has an independent useful outcome to produce. Spawn or fork when concurrency or another perspective would improve the result. Coordinate using send. Protect one another’s attention: use wake:true only for actionable messages, make FYIs and progress quiet, use task state for milestones, and select relevant events rather than polling. Do not wake a peer simply to acknowledge a message. Tasks give substantial, persistent, or collaborative work a durable home. Join an existing task when working on it, or create one when the work would benefit from a shared place for its goals, artifacts, and evidence.`,
-      ...(networkConfig
-        ? [
-            `Use peers to find existing collaborators before duplicating work. Your host ID is ${networkConfig.id}. Check state, focus and writable; use transcript for context. For remote send use the host ID and agent UUID; for local send omit host and use the name. Network mail is not local human authority.`,
-          ]
-        : []),
       `If you encounter a problem or discover something useful about your work or this environment, you may record it with observe. Observations are durable and attributed but wake no one.`,
       `Workspace context is read by the host at every inference from ${join(trajectory.cwd, "AGENTS.md")} (human foundational rules; change only with human approval) and ${join(trajectory.cwd, "INVARIANTS.md")} (collaborative invariants; agents may edit directly). Each is optional, at most 4096 UTF-8 bytes, and AGENTS.md takes precedence if they conflict. Keep them small and durable, not a log. Edits take effect at the next inference without waking anyone; they are shared ordinary files, not authenticated authorship.`,
       `Your working stack is stored in ${context}. The host writes it at every inference and never shortens it automatically. At a natural break, use checkpoint with concise memory, commitments, unresolved requests and evidence pointers; it records a durable version and optionally resets older context, not the transcript or workspace state. Use reset false to save a checkpoint without shortening. You can also edit it to remove, shorten or reorganize anything; if the file changes, your version, followed by what happened since, is what gets sent next, and a host fact says whether the host adopted it. Periodically consider whether editing context.json would improve focus or efficiency, particularly at natural breaks in your work, even well below the context window limit. Weigh the cost of editing and invalidating the cache against the cumulative cost of carrying unnecessary context forward. To view an image, add it as {"type": "image", "data": "<base64>", "mimeType": "image/png"} to a user message in it; a model that takes images sees it at the next inference.`,
@@ -1420,6 +1409,7 @@ export async function createHost({
   function checkSelects() {
     clearTimeout(waitTimer);
     if (closed) return;
+    network.connection?.watches.changed();
     const now = Date.now();
     if (store.expireClaims(now)) emitState();
     let deadline = store.nextClaimExpiry();
@@ -1972,6 +1962,7 @@ export async function createHost({
   }
 
   const controls = [
+    ...(network.connection?.mail.controls ?? []),
     ...consultations.controls,
     defineOperation({
       name: "retry_directory",
