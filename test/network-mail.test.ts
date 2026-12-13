@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -74,7 +74,7 @@ function fixture(t: TestContext) {
     }
     t.after(close);
     async function run(agent: string, name: string, args: unknown) {
-      const op = [mail.send, ...mail.extra].find((op) => op.name === name)!;
+      const op = [mail.send, ...mail.extra, ...mail.controls].find((op) => op.name === name)!;
       const caller = {
         fullResult: true,
         trajectory: store.requireTrajectory(agent),
@@ -83,7 +83,7 @@ function fixture(t: TestContext) {
       };
       return op.run(caller, validate(op, args));
     }
-    return { store, mail, run, deliver, close };
+    return { store, mail, run, deliver, close, network };
   }
   const a = start(alex),
     b = start(ria),
@@ -365,4 +365,209 @@ test("peers resolves sender addresses, separates namesakes, and never discloses 
   await assert.rejects(a.run("Zeno", "peers", { host: alex.id, search: `desktop/${architect}` }), /conflicting/);
   assert.match((await a.run("Zeno", "peers", { host: "missing" })).text, /not connected/);
   assert.match((await a.run("Zeno", "peers", { search: "nonexistent" })).text, /No visible/);
+});
+
+test("peers exposes reusable addresses and editable, scoped claims only to readers", async (t) => {
+  const { a, b, c, privateId, start } = fixture(t);
+  const address = `${alex.id}/${privateId}`;
+  insert(a.store, `Copy-${privateId}`);
+  const self = await a.run("Zeno", "peers", { search: address });
+  assert.equal(JSON.parse(self.text)[0].count, 1);
+  assert.equal(JSON.parse(self.text)[0].agents[0].address, address);
+  const describe = "Reproduced the reconnect bug";
+  const result = await a.run("Zeno", "peers", { describe });
+  const claim = result.claim as { text: string; at: string };
+  assert.equal(claim.text, describe);
+  assert.equal(new Date(claim.at).toISOString(), claim.at);
+  for (const edit of [
+    { describe, host: server.id },
+    { describe, search: "Dev" },
+    { describe: null },
+    { describe: "first\nsecond" },
+    { describe: "a".repeat(281) },
+  ])
+    await assert.rejects(a.run("Zeno", "peers", edit));
+  const filter = { claim: "RECONNECT", host: alex.id };
+  const own = await c.run("Dev", "peers", filter);
+  assert.deepEqual(JSON.parse(own.text)[0].agents[0].claim, claim);
+  assert.match((await b.run("Architect", "peers", filter)).text, /No visible/);
+  a.mail.share(privateId, "read");
+  insert(a.store, "Child", privateId);
+  const shared = await b.run("Architect", "peers", filter);
+  const rows = JSON.parse(shared.text)[0].agents;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].address, address);
+  assert.equal(rows[0].writable, false);
+  assert.deepEqual(rows[0].claim, claim);
+  assert.doesNotMatch(shared.text, /cwd|written|focus/);
+  assert.deepEqual((shared.hosts as { agents: unknown[] }[])[0]!.agents, rows);
+  a.mail.share(privateId, "private");
+  assert.match((await b.run("Architect", "peers", filter)).text, /No visible/);
+  a.close();
+  const restored = start(alex, "restored");
+  assert.match((await c.run("Dev", "peers", filter)).text, /No visible/);
+  restored.close();
+  const restarted = start(alex);
+  assert.equal((await c.run("Dev", "peers", filter)).text, own.text);
+  assert.equal((await restarted.run("Zeno", "peers", { describe: "" })).claim, null);
+  assert.match((await c.run("Dev", "peers", filter)).text, /No visible/);
+  restarted.store.hold([privateId]);
+  await assert.rejects(restarted.run("Zeno", "peers", { describe }), /unheld/);
+});
+
+function sampleFile(t: TestContext) {
+  const path = join(folder(t), "sample.txt");
+  const data = Buffer.from("source evidence");
+  writeFileSync(path, data);
+  const ref = `file:${path}@sha256:${createHash("sha256").update(data).digest("hex")}`;
+  return { path, data, ref, remote: ref.replace("file:", "file:laptop") };
+}
+
+test("network entry references are exact, follow the public projection and revoke at the source", async (t) => {
+  const { a, b, c, privateId, architect } = fixture(t);
+  b.mail.share(architect, "write");
+  const base = { type: "custom_message", parentId: null, display: true, timestamp: new Date().toISOString() } as const;
+  a.store.addEntry(privateId, 0, { ...base, id: "one", customType: "human", content: "visible" });
+  a.store.addEntry(privateId, 1, { ...base, id: "two", customType: "note", content: "private" });
+  const request = { request: "desktop/Architect", message: "Review", refs: ["entry:Zeno/one"] };
+  await assert.rejects(a.run("Zeno", "send", request), /Evidence unavailable/);
+  a.mail.share(privateId, "read");
+  await assert.rejects(a.run("Zeno", "send", { ...request, refs: ["entry:Zeno/two"] }), /Evidence unavailable/);
+  await a.run("Zeno", "send", request);
+  const item = b.store.pendingDeliveries(architect)[0]!;
+  const ref = `entry:laptop/${privateId}/one`;
+  assert.deepEqual(JSON.parse(item.refs!), [ref]);
+  assert.ok(deliveryContent(item).endsWith(`References:\n- ${ref}`));
+  const result = await b.run("Architect", "transcript", { ref });
+  assert.match(result.text, /visible/);
+  assert.doesNotMatch(JSON.stringify(result), /private/);
+  await assert.rejects(b.run("Architect", "transcript", { ref, after: 0 }), /ref alone/);
+  const hidden = `entry:laptop/${privateId}/two`;
+  await assert.rejects(b.run("Architect", "transcript", { ref: hidden }), /unavailable/);
+  a.mail.share(privateId, "private");
+  await assert.rejects(b.run("Architect", "transcript", { ref }), /unavailable/);
+  assert.match((await c.run("Dev", "transcript", { ref: hidden })).text, /private/);
+});
+
+test("network file references grant only cited bytes to the bound peer, rechecking visibility and hash", async (t) => {
+  const { a, b, c, privateId, architect, start } = fixture(t);
+  const file = sampleFile(t);
+  const input = { to: ["desktop/Architect"], message: "Compare", refs: [file.ref] };
+  b.mail.share(architect, "write");
+  await assert.rejects(a.run("Zeno", "send", input), /Evidence unavailable/);
+  a.mail.share(privateId, "read");
+  await a.run("Zeno", "send", input);
+  const item = b.store.pendingDeliveries(architect)[0]!;
+  assert.equal(item.attachments, null);
+  assert.deepEqual(JSON.parse(item.refs!), [file.remote]);
+  const get = (ref = file.remote) => b.run("Architect", "transcript", { ref });
+  await assert.rejects(c.run("Dev", "transcript", { ref: file.remote }), /unavailable/);
+  await assert.rejects(get(sampleFile(t).remote), /unavailable/);
+  a.close();
+  const restarted = start(alex);
+  const retrieved = await get();
+  const local = retrieved.attachment as { id: string };
+  assert.deepEqual(b.store.attachment(local.id)?.bytes, file.data);
+  writeFileSync(file.path, "changed");
+  await assert.rejects(get(), /unavailable/);
+  await assert.rejects(restarted.run("Zeno", "send", input), /SHA-256/);
+  writeFileSync(file.path, file.data);
+  restarted.mail.share(privateId, "private");
+  await assert.rejects(get(), /unavailable/);
+  assert.deepEqual(b.store.attachment(local.id)?.bytes, file.data);
+});
+
+test("explicit copies travel once with private replies, without granting future reads", async (t) => {
+  const { a, b, privateId, architect } = fixture(t);
+  const file = sampleFile(t);
+  a.mail.share(privateId, "write");
+  const question = await b.run("Architect", "send", { request: "laptop/Zeno", message: "Sample?" });
+  a.mail.share(privateId, "private");
+  const upload = a.store.putAttachment({ name: "extra.txt", mimeType: "text/plain", data: "ZXh0cmE=" });
+  const answer = { answers: question.id, id: "copies", message: "Here", attachments: [upload.id, file.ref] };
+  const receipt = await a.run("Zeno", "send", answer);
+  writeFileSync(file.path, "changed");
+  assert.deepEqual(await a.run("Zeno", "send", answer), receipt);
+  const deliveries = b.store.pendingDeliveries(architect);
+  assert.equal(deliveries.length, 1);
+  const ids = JSON.parse(deliveries[0]!.attachments!) as string[];
+  assert.ok(!ids.includes(upload.id));
+  assert.deepEqual(
+    ids.map((id) => b.store.attachment(id)?.bytes),
+    [Buffer.from("extra"), file.data],
+  );
+  await assert.rejects(b.run("Architect", "transcript", { ref: file.remote }), /unavailable/);
+});
+
+test("an offline private requester gets one delayed answer across restart and lost acknowledgement", async (t) => {
+  const { a, b, architect, start, privateId } = fixture(t);
+  b.mail.share(architect, "write");
+  const { id: answers } = await a.run("Zeno", "send", { request: "desktop/Architect", message: "Review" });
+  b.network.peers = () => [];
+  const reply = { answers, message: "Reviewed", id: "offline-reply" };
+  const { id, status, to } = await b.run("Architect", "send", reply);
+  assert.equal(status, "queued");
+  assert.equal(to, `laptop/${privateId}`);
+  assert.equal(a.store.pendingDeliveries(privateId).length, 0);
+  b.close();
+  const copy = start(ria, "different-installation");
+  copy.mail.startOutbox();
+  await copy.mail.stopOutbox();
+  assert.equal(a.store.pendingDeliveries(privateId).length, 0);
+  copy.close();
+  const resumed = start(ria);
+  const original = resumed.network.request.bind(resumed.network);
+  resumed.network.request = async function* (...args) {
+    for await (const chunk of original(...args)) {
+      yield chunk;
+      throw new Error("lost acknowledgment");
+    }
+  };
+  resumed.mail.startOutbox();
+  await new Promise<void>((done) => setImmediate(done));
+  assert.equal((await resumed.run("Architect", "delivery", { id })).status, "queued");
+  assert.equal(a.store.pendingDeliveries(privateId).length, 1);
+  resumed.network.request = original;
+  resumed.mail.startOutbox();
+  await new Promise<void>((done) => setImmediate(done));
+  await resumed.mail.stopOutbox();
+  assert.equal((await resumed.run("Architect", "delivery", { id })).status, "accepted");
+  assert.equal(a.store.pendingDeliveries(privateId).length, 1);
+  assert.equal(a.deliver.mock.callCount(), 1);
+});
+
+test("queued mail requires a pinned host and UUID; cancellation, expiry, retirement and identity changes stop delivery", async (t) => {
+  const { a, b, architect, start } = fixture(t);
+  b.mail.share(architect, "write");
+  a.mail.startOutbox();
+  await a.mail.stopOutbox();
+  a.close();
+  const sender = start(alex);
+  sender.network.peers = () => [];
+  const run = (args: unknown) => sender.run("Zeno", "send", args);
+  await assert.rejects(run({ to: ["desktop/Architect"], message: "hello" }), /offline/);
+  await assert.rejects(run({ to: [`unknown/${architect}`], message: "hello" }), /not connected/);
+  const to = [`desktop/${architect}`];
+  const { id } = await run({ to, message: "cancel", id: "cancel" });
+  const other = insert(sender.store, "Other");
+  await assert.rejects(sender.run("Other", "delivery", { id, cancel: true }), /No such/);
+  assert.equal((await sender.run("Zeno", "delivery", { id, cancel: true })).status, "cancelled");
+  assert.equal((await run({ to, message: "cancel", id: "cancel" })).status, "cancelled");
+  const expiring = await run({ to, message: "expire" });
+  const future = Date.now() + 8 * 24 * 3600000;
+  const clock = t.mock.method(Date, "now", () => future);
+  assert.equal((await sender.run("Zeno", "delivery", { id: expiring.id })).status, "expired");
+  clock.mock.restore();
+  await sender.run("Other", "send", { to, message: "retire" });
+  sender.store.retire([other]);
+  const pending = await run({ to, message: "wrong identity" });
+  sender.network.peers = () => [{ ...ria, owner: alex.owner }];
+  sender.mail.startOutbox();
+  await new Promise<void>((done) => setImmediate(done));
+  assert.equal((await sender.run("Zeno", "delivery", { id: pending.id })).status, "refused");
+  sender.network.peers = () => [ria];
+  sender.mail.startOutbox();
+  await new Promise<void>((done) => setImmediate(done));
+  await sender.mail.stopOutbox();
+  assert.equal(b.store.pendingDeliveries(architect).length, 0);
 });

@@ -4,11 +4,22 @@ import { z } from "zod";
 import type { NetworkAgent, NetworkDirectory, Peer, Visibility } from "./core/network.ts";
 import { bareName } from "./core/trajectory-name.ts";
 import type { Network, PeerConfig } from "./network-transport.ts";
+import { RemoteRefusal } from "./network-rpc.ts";
+import { outbox } from "./network-outbox.ts";
+import {
+  evidenceFields,
+  evidenceQuery,
+  fetchEvidence,
+  prepareEvidence,
+  recordNetworkMessage,
+  serveEvidence,
+} from "./network-evidence.ts";
 import { networkScope } from "./network-mail-store.ts";
 import { readTranscript } from "./network-mail-transcript.ts";
 import type { Store, StoredEntry, Trajectory } from "./store.ts";
 import { defineOperation, type Operation } from "./operations.ts";
 import { peerDiscovery } from "./network-discovery.ts";
+import { splitAddress } from "./peer-address.ts";
 import { peerSend, type RemoteSend } from "./peer-send.ts";
 
 interface Host {
@@ -42,6 +53,7 @@ const request = z.strictObject({
   request: z.boolean(),
   answers: z.uuidv4().optional(),
   wake: z.boolean(),
+  ...evidenceFields,
 });
 type Mail = z.infer<typeof request>;
 const postSchema = z.strictObject({ peer: peerId, id: z.uuid(), message: text, key });
@@ -54,6 +66,7 @@ const windowSchema = z.strictObject({
 const incoming = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("directory") }),
   windowSchema,
+  evidenceQuery,
   request,
 ]);
 const agentsSchema = z.array(
@@ -68,6 +81,7 @@ const agentsSchema = z.array(
     lifted: z.boolean().optional(),
     held: z.boolean().optional(),
     focus: z.string().max(320).optional(),
+    claim: z.object({ text: z.string().max(560), at: z.iso.datetime() }).optional(),
     written: z.int().optional(),
     needs: z.boolean().optional(),
     pinned: z.boolean().optional(),
@@ -80,11 +94,15 @@ const entriesSchema = z
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const identity = ({ id, owner, host, user }: Peer): Peer => ({ id, owner, host, user });
 const binding = (p: Peer) => JSON.stringify(identity(p));
-class Refused extends Error {}
+class Refused extends RemoteRefusal {}
 const unavailable = "Agent unavailable or not shared for this action.";
 
 function visibleOrigin(id: string | null, visible: Set<string>) {
   return id && visible.has(id) ? id : undefined;
+}
+
+function description({ claim: text, claimedAt: at }: { claim: string | null; claimedAt: string | null }) {
+  return text && at ? { claim: { text, at } } : {};
 }
 
 function listing(store: Store, scope: string, owned: boolean): NetworkAgent[] {
@@ -106,6 +124,7 @@ function listing(store: Store, scope: string, owned: boolean): NetworkAgent[] {
       state,
       visibility,
       ...(activeAt && { activeAt }),
+      ...description(record),
       ...(parent && { parent }),
     };
     if (!owned) return agent;
@@ -148,9 +167,7 @@ function policy({ store, changed, config }: Host, scope: string) {
 function attributed(from: Peer, mail: Mail, sender: string) {
   const role = mail.actor ? `network agent ${JSON.stringify(mail.actor.name)}` : "network collaborator";
   const header = `From: ${sender} (${role}, owner ${JSON.stringify(from.owner)}) · not local human authority · network message ${mail.id}`;
-  const reply = mail.request
-    ? `\nOne reply via send with host=${JSON.stringify(from.id)} and answers=${JSON.stringify(mail.id)}, no to.`
-    : "";
+  const reply = mail.request ? `\nOne reply via send with answers=${JSON.stringify(mail.id)}, no to.` : "";
   const answer = mail.answers ? `\nAnswers network message ${mail.answers}` : "";
   return `${header}${reply}${answer}\n\n${mail.message}`;
 }
@@ -176,7 +193,7 @@ function ingress(host: Host, scope: string, canWrite: ReturnType<typeof policy>[
     const source = actor?.id ?? "human";
     const sender = `${from.id}/${source}`;
     store.transaction(() => {
-      const fact = store.addFact(target, attributed(from, mail, sender), { wake });
+      const fact = recordNetworkMessage(store, attributed(from, mail, sender), mail);
       if (answers && !store.network.answer(scope, peer, answers, source, target, fact.id))
         throw new Refused(unavailable);
       store.networkAttribute(fact.id, sender, answers);
@@ -203,11 +220,6 @@ async function rpc(network: Network, to: string, body: unknown, signal?: AbortSi
   return JSON.parse(json);
 }
 
-function destination(network: Network, id: string) {
-  const peer = network.peers().find((p) => p.id === id);
-  if (!peer) throw new Error(`Peer ${id} is not connected. Check peers or omit host for local operations.`);
-  return peer;
-}
 async function remoteAgents(network: Network, id: string, signal?: AbortSignal): Promise<NetworkAgent[]> {
   const result = agentsSchema.parse(await rpc(network, id, { kind: "directory" }, signal));
   // The response came from JSON; absent optional properties cannot contain undefined.
@@ -223,36 +235,24 @@ async function resolve(network: Network, peer: string, target: string, signal?: 
   return matches[0]!.id;
 }
 
-function outgoing({ store, network }: Host, scope: string) {
-  async function reserve(input: RemoteSend, peer: string, signal?: AbortSignal) {
-    const { answers, key, request } = input;
-    const actor = input.actor?.id ?? "human";
-    const hash = digest(input);
-    function prior() {
-      const old = store.network.reservation(scope, actor, key);
-      if (old && (old.digest !== hash || old.peer !== peer))
-        throw new Error("Retry key already used. Retry unchanged or choose another id.");
-      return old;
-    }
-    const existing = prior();
-    if (existing) return existing;
-    const target = answers
-      ? store.network.replyTo(scope, peer, answers, actor)
-      : await resolve(network(), input.peer, input.target!, signal);
-    if (!target) throw new Error("Only the named responder can answer a network request on that host.");
-    // Pin once, including concurrent retries that resolved the same name.
-    const raced = prior();
-    if (raced) return raced;
-    const route = { scope, peer, target, actor, request, id: randomUUID(), digest: hash };
-    store.network.reserve(route, key);
-    return route;
+function outgoing({ store, network, config }: Host, scope: string) {
+  const { dispatch, ...lifecycle } = outbox({ store, network, binding, rpc }, scope);
+  const queue = store.network.delivery;
+  async function route(input: RemoteSend, actor: string, signal?: AbortSignal) {
+    if (input.answers) return queue.reply(scope, actor, input.answers, input.peer);
+    const live = network()
+      .peers()
+      .find((p) => p.id === input.peer);
+    const peer = live ? binding(live) : queue.known(scope, input.peer);
+    if (!peer) throw new Error(`Peer ${input.peer} is not connected or known. Check peers.`);
+    if (!live && !z.uuid().safeParse(bareName(input.target!)).success)
+      throw new Error(`Peer ${input.peer} is offline. Use an exact agent UUID to queue mail.`);
+    const target = await resolve(network(), input.peer, input.target!, signal);
+    return { peer, target };
   }
-  async function send(input: RemoteSend, signal?: AbortSignal) {
-    key.parse(input.key);
-    text.parse(input.message);
-    const peer = binding(destination(network(), input.peer));
-    const { id, target } = await reserve(input, peer, signal);
-    if (binding(destination(network(), input.peer)) !== peer) throw new Error("Peer identity changed.");
+  function enqueue(input: RemoteSend, id: string, target: string, peer: string) {
+    const status = queue.receipt(scope, id)?.status;
+    if (status && status !== "refused") return;
     const mail = request.parse({
       kind: "send",
       id,
@@ -262,26 +262,45 @@ function outgoing({ store, network }: Host, scope: string) {
       request: input.request,
       answers: input.answers,
       wake: input.wake,
+      ...prepareEvidence(store, config, { ...input, id, target, binding: peer, scope }),
     });
-    const ack = await rpc(network(), input.peer, mail, signal);
-    if (!z.object({ id: z.literal(id) }).safeParse(ack).success)
-      throw new Error("Unconfirmed delivery. Retry with the same id.");
-    return { id, text: `Accepted network message ${id} for ${input.peer}/${target}.` };
+    queue.enqueue(id, mail);
+  }
+  async function send(input: RemoteSend, signal?: AbortSignal) {
+    key.parse(input.key);
+    text.parse(input.message);
+    const actor = input.actor?.id ?? "human";
+    const hash = digest(input);
+    const prior = () => store.network.reservation(scope, actor, input.key);
+    const { peer, target } = prior() ?? (await route(input, actor, signal));
+    signal?.throwIfAborted();
+    const id = store.transaction(() => {
+      // Pin once, including concurrent retries that resolved the same name.
+      const old = prior();
+      if (old && old.digest !== hash) throw new Error("Retry key already used. Retry unchanged or choose another id.");
+      const row = old ?? { peer, target, id: randomUUID(), digest: hash };
+      if (!old) store.network.reserve({ ...row, scope, actor, request: input.request }, input.key);
+      enqueue(input, row.id, row.target, row.peer);
+      return row.id;
+    });
+    queue.sweep(scope);
+    return dispatch(id, signal);
   }
   function post(input: z.infer<typeof postSchema>) {
     const { peer, id, message, key } = postSchema.parse(input);
     return send({ peer, key, target: id, actor: null, message, request: false, answers: undefined, wake: true });
   }
-  return { send, post };
+  return { send, post, lifecycle };
 }
 
 export function createNetworkMail(host: Host) {
   const { store, network, config, installation } = host;
   const scope = networkScope(config, installation);
+  store.setLocalPeer(config.id);
   store.network.activate(scope);
   const access = policy(host, scope);
   const accept = ingress(host, scope, access.canWrite);
-  const { send, post } = outgoing(host, scope);
+  const { send, post, lifecycle } = outgoing(host, scope);
   function handle(from: Peer, body: unknown) {
     const query = incoming.parse(body);
     switch (query.kind) {
@@ -289,6 +308,12 @@ export function createNetworkMail(host: Host) {
         return listing(store, scope, access.owns(from));
       case "send":
         return accept(from, query);
+      case "evidence":
+        try {
+          return serveEvidence(store, config, scope, binding(from), query.ref);
+        } catch {
+          throw new Refused("Evidence unavailable. Check its revision and sharing, or ask for a snapshot.");
+        }
       case "transcript": {
         if (!access.canRead(from, query.id)) throw new Refused(unavailable);
         return readTranscript(store, query.id, scope, access.owns(from), query.after, query.before);
@@ -302,7 +327,7 @@ export function createNetworkMail(host: Host) {
       // The transport relays Error.message. Never return local paths, raw SQL
       // diagnostics, malformed request details or transcript text in failures.
       if (error instanceof Refused) throw error;
-      throw new Error("Network mail request failed.");
+      throw new Refused("Network mail request failed.");
     }
   }
   async function directory(localOnly = false, hostId?: string): Promise<NetworkDirectory> {
@@ -331,9 +356,10 @@ export function createNetworkMail(host: Host) {
     const result = peer === config.id ? await receive(config, body) : await rpc(network(), peer, body, signal);
     return entriesSchema.parse(result) as unknown as StoredEntry[];
   }
-  const extra = tools(host, directory, transcript);
+  const extra = tools(host, directory, transcript, scope);
   return {
-    send: peerSend(host.localSend, send),
+    ...lifecycle,
+    send: peerSend(host.localSend, send, config.id),
     extra,
     receive,
     directory,
@@ -371,29 +397,58 @@ function transcriptPreview(entries: StoredEntry[]) {
   return `${text || "No entries."}\nConversation preview. For full entries POST to /api/ops/transcript with Accept: application/json.`;
 }
 function tools(
-  { network, config, store }: Host,
+  { network, config, store, changed }: Host,
   directory: (localOnly?: boolean, hostId?: string) => Promise<NetworkDirectory>,
   transcript: Transcript,
+  scope: string,
 ) {
   const host = Type.String({ pattern: "^[a-zA-Z0-9_-]{1,64}$" });
   const agent = Type.String({ minLength: 1 });
+  function readEvidence(ref: string, fullResult?: boolean, signal?: AbortSignal) {
+    return fetchEvidence(
+      store,
+      ref,
+      async (peer, body) => {
+        if (peer === config.id) return serveEvidence(store, config, scope, binding(config), body.ref);
+        return rpc(network(), peer, body, signal);
+      },
+      (rows) => {
+        const entries = entriesSchema.parse(rows) as unknown as StoredEntry[];
+        return { ...(fullResult && { entries }), text: transcriptPreview(entries) };
+      },
+    );
+  }
   return [
-    peerDiscovery(directory),
+    peerDiscovery(directory, (id, text) => {
+      const agent = active(store, id);
+      if (!agent || agent.held) throw new Error("Only an active, unheld agent can edit its self-description.");
+      const claim = store.network.describe(scope, id, text);
+      changed();
+      return claim;
+    }),
     defineOperation({
       name: "transcript",
       description:
-        "Read a visible agent’s canonical transcript by name or UUID, locally or with a host ID from peers. Latest 50 entries by default; page by exclusive sequence number. Other owners expose a public projection.",
+        "Read permitted history by agent name or address (50 entries; exclusive cursors), or fetch one exact evidence ref.",
       parameters: Type.Object(
         {
           host: Type.Optional(host),
-          agent,
+          agent: Type.Optional(agent),
+          ref: Type.Optional(Type.String({ minLength: 1 })),
           after: Type.Optional(Type.Integer({ minimum: -1 })),
           before: Type.Optional(Type.Integer({ minimum: 0 })),
         },
         { additionalProperties: false },
       ),
-      async run(caller, { host = config.id, agent, after, before }, signal) {
-        const id = host === config.id ? store.record(agent)?.id : await resolve(network(), host, agent, signal);
+      async run(caller, { host: via, agent: value, ref, after, before }, signal) {
+        if (ref !== undefined) {
+          if ([via, value, before, after].some((field) => field !== undefined)) throw new Error("Use ref alone.");
+          return readEvidence(ref, caller.fullResult, signal);
+        }
+        if (!value) throw new Error("Supply an agent address or an evidence ref.");
+        const { host: peer, agent } = splitAddress(value, via);
+        const host = peer ?? config.id;
+        const id = host === config.id ? store.record(value)?.id : await resolve(network(), host, agent, signal);
         if (!id) throw new Refused(unavailable);
         const entries = await transcript(host, id, after, before, signal);
         return { ...(caller.fullResult && { entries }), text: transcriptPreview(entries) };

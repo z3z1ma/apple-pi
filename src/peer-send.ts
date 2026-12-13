@@ -68,7 +68,8 @@ export function peerSend(
         throw new Error("Network send requires an agent. People use the shared conversation.");
       if (input.task !== undefined || input.broadcast !== undefined)
         throw new Error("Task and broadcast are local. Address a remote agent directly.");
-      const wake = explicitWake(input) ?? (request !== undefined || answers !== undefined);
+      const wake =
+        explicitWake({ quiet: input.quiet, wake: input.wake }) ?? (request !== undefined || answers !== undefined);
       return send(
         {
           peer: route.peer,

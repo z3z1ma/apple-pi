@@ -1,3 +1,4 @@
+import { networkEvidenceSchema, networkEvidenceStore } from "./network-evidence-store.ts";
 import { networkMailSchema, networkMailStore, migrateNetworkMail } from "./network-mail-store.ts";
 import { transcriptReader } from "./network-mail-transcript.ts";
 import { spawnReceipts } from "./network-spawn-store.ts";
@@ -624,7 +625,7 @@ CREATE TABLE IF NOT EXISTS terminal_events (
   note TEXT,
   created_at TEXT NOT NULL
 );
-${personMailSchema}${baseDirectorySchema}${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${networkMailSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}
+${personMailSchema}${baseDirectorySchema}${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${networkMailSchema}${networkEvidenceSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}
 -- Clear quiescence synchronously with activity, including ancestors, even if a scheduler
 -- check sees only the state before and after a short run or membership change.
 ${quiescenceResetTrigger("quiescence_member_join", "AFTER INSERT ON participation WHEN NEW.left_at IS NULL", "SELECT NEW.task_id")}
@@ -808,6 +809,7 @@ const beforeSideThreads = -1728100590;
 const beforeDismissals = 833866407;
 const beforePeople = 1863730039;
 const beforeNetworkMail = 1871948986;
+const beforePeerDelivery = 1013296779;
 // Used by startup migration and the generated operator reference.
 export const recordSchemaVersions = {
   current: schemaId,
@@ -829,6 +831,7 @@ export const recordSchemaVersions = {
     beforeDismissals,
     beforePeople,
     beforeNetworkMail,
+    beforePeerDelivery,
   ],
 };
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
@@ -961,7 +964,16 @@ function openDatabase(path: string) {
   try {
     const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
     const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
-    if ([beforeElicitations, beforeSideThreads, beforeDismissals, beforePeople, beforeNetworkMail].includes(version))
+    if (
+      [
+        beforeElicitations,
+        beforeSideThreads,
+        beforeDismissals,
+        beforePeople,
+        beforeNetworkMail,
+        beforePeerDelivery,
+      ].includes(version)
+    )
       migrateAdditive(db);
     else if (!empty) migrateDatabase(db, version);
     if (!empty && db.prepare("PRAGMA user_version").get()!.user_version !== schemaId) {
@@ -1100,16 +1112,37 @@ export function openStore(path: string) {
     db
       .prepare("SELECT * FROM trajectories WHERE retired_at IS NULL AND id != 'workspace' ORDER BY created_at")
       .all() as unknown as Trajectory[];
-  // The one lookup by name: the agent that holds it now; the name column ignores case.
-  const trajectory = (name: string) =>
-    db
+  // Local-only operations accept the exact qualified addresses returned by peers,
+  // but never reinterpret another host's name as a local agent.
+  let localPrefix: string | undefined;
+  function localRecord(key: string) {
+    if (!localPrefix || !key.trim().startsWith(localPrefix)) return;
+    const agent = bareName(key.trim().slice(localPrefix.length));
+    const field = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(agent) ? "id" : "name";
+    return db
+      .prepare(
+        `SELECT * FROM trajectories WHERE ${field} = ? AND id != 'workspace' ${field === "name" ? "AND retired_at IS NULL" : ""}`,
+      )
+      .get(agent) as unknown as Trajectory | undefined;
+  }
+  const trajectory = (name: string) => {
+    if (name.includes("/")) {
+      const found = localRecord(name);
+      return found?.retired_at ? undefined : found;
+    }
+    return db
       .prepare("SELECT * FROM trajectories WHERE name = ? AND retired_at IS NULL AND id != 'workspace'")
       .get(bareName(name)) as unknown as Trajectory | undefined;
+  };
   // A record is read by the agent's id, retired or not, or by the name an agent holds now.
   const record = (key: string) =>
-    db
-      .prepare("SELECT * FROM trajectories WHERE id = ?1 OR (name = ?2 AND retired_at IS NULL AND id != 'workspace')")
-      .get(key, bareName(key)) as unknown as Trajectory | undefined;
+    key.includes("/")
+      ? localRecord(key)
+      : (db
+          .prepare(
+            "SELECT * FROM trajectories WHERE id = ?1 OR (name = ?2 AND retired_at IS NULL AND id != 'workspace') ORDER BY id = ?1 DESC LIMIT 1",
+          )
+          .get(key, bareName(key)) as unknown as Trajectory | undefined);
   const idOf = (key: string) => record(key)?.id ?? null;
 
   const actorId = (name: string) => (name === "human" ? null : trajectory(name)!.id);
@@ -1466,6 +1499,10 @@ export function openStore(path: string) {
     runCompletions: diagnostics.runCompletions,
     ...selectStore(db),
     ...networkMail,
+    setLocalPeer(id: string) {
+      localPrefix = `${id}/`;
+    },
+    networkEvidence: networkEvidenceStore(db),
     networkTranscript: transcriptReader(db),
     networkSpawn: spawnReceipts(db),
     taskExecution: taskExecutionStore(db),

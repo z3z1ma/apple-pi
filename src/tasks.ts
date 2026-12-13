@@ -43,13 +43,13 @@ function deliverySender(message: Delivery) {
 // The text a delivery becomes for the model: host facts begin with "Host:", messages from trajectories and the
 // authenticated people with "From:". Historical anonymous plain messages retain their original format.
 export function deliveryContent(message: Delivery) {
-  if (message.network_sender) return message.body;
+  const refs = message.refs ? (JSON.parse(message.refs) as string[]) : [];
+  const body = withReferences(message.body, refs);
+  if (message.network_sender) return body;
   if (message.kind === "note" || message.kind === "interruption") return `Host: ${message.body}`;
   if (message.kind === "watcher") return `Host: Process ${message.pid} stdout: ${message.body}`;
   const sender = deliverySender(message);
   const facts = deliveryFacts(message);
-  const refs = message.refs ? (JSON.parse(message.refs) as string[]) : [];
-  const body = withReferences(message.body, refs);
   if (message.kind === "notice") return `Host: Notice from ${sender} · ${facts.join(" · ")}: ${body}`;
   if (!message.sender && !message.person_id && facts.length === 1) return body;
   return `From: ${[sender, ...facts].join(" · ")}\n\n${body}`;
@@ -58,6 +58,7 @@ export function deliveryContent(message: Delivery) {
 // What the human's view needs to show a delivered message without reading its text.
 export const deliveryDetails = (message: Delivery) => ({
   messageId: message.id,
+  ...(message.network_sender && message.refs ? { networkRefs: JSON.parse(message.refs) as string[] } : {}),
   sender: message.network_sender ?? message.sender,
   ...(message.person_id ? { person_id: message.person_id, person_name: message.person_name } : {}),
   ...(message.responder_person_id ? { responder_person_id: message.responder_person_id } : {}),
@@ -469,6 +470,8 @@ export function createTasks({
         const { id, accepted, recipients, humanRecipients, unreached } = await send(caller.trajectory, options);
         if (!accepted)
           return {
+            id,
+            status: "accepted",
             text: `Message ${id} was already accepted with this send ID; nothing new was recorded.`,
             ref: `message:${id}`,
           };
@@ -481,7 +484,7 @@ export function createTasks({
         const text = audience.length
           ? `Accepted message ${id} for ${fewOf(audience)}.`
           : `Accepted message ${id} as a task record; no recipients.`;
-        return { text: [text, ...unreached].join(" "), ref: `message:${id}` };
+        return { id, status: "accepted", text: [text, ...unreached].join(" "), ref: `message:${id}` };
       },
     }),
     defineOperation({
