@@ -11,6 +11,7 @@ import {
   write,
   type PeerConfig,
 } from "./network-link.ts";
+import { sshConnector } from "./network-ssh.ts";
 import { channel, type Receive } from "./network-rpc.ts";
 export { serveHub, readNetworkConfig, type HubConfig, type PeerConfig } from "./network-link.ts";
 
@@ -25,7 +26,7 @@ export interface Network {
 export function connectNetwork(config: PeerConfig, receive: Receive): Network {
   const settings = parseConfig(config);
   if (settings.kind !== "peer") throw new Error("Expected a peer configuration.");
-  const { url } = settings;
+  const { url, ssh } = settings;
   const bearer = authorization(settings);
   const self = publicPeer(settings);
   const remotes = new Map<string, ReturnType<typeof channel>>();
@@ -66,9 +67,13 @@ export function connectNetwork(config: PeerConfig, receive: Receive): Network {
   }
 
   function connect() {
+    retry = undefined;
+    const tunnel = ssh && sshConnector(ssh, url);
     const ws = new WebSocket(url, {
       headers: { "X-Apple-Pi-Peer": self.id, Authorization: bearer },
-      handshakeTimeout: 10000,
+      // Pipes do not implement socket timeouts. The roster deadline below
+      // also bounds SSH startup and the HTTP upgrade.
+      ...(tunnel ? { createConnection: tunnel.createConnection } : { handshakeTimeout: 10000 }),
       maxPayload,
       perMessageDeflate: false,
       followRedirects: false,
@@ -88,9 +93,10 @@ export function connectNetwork(config: PeerConfig, receive: Receive): Network {
         }
       } else remotes.get(text.slice(0, sessionLength))?.accept(text.slice(sessionLength));
     });
-    ws.once("close", () => {
+    ws.once("close", async () => {
       clearTimeout(handshake);
       disconnect();
+      await tunnel?.close();
       if (closed) return stopped.resolve();
       retry = setTimeout(connect, delay + (Math.random() * delay) / 2);
       delay = Math.min(delay * 2, 10000);
@@ -110,7 +116,7 @@ export function connectNetwork(config: PeerConfig, receive: Receive): Network {
       closed = true;
       clearTimeout(retry);
       disconnect();
-      if (socket.readyState === WebSocket.CLOSED) stopped.resolve();
+      if (retry) stopped.resolve();
       else socket.terminate();
       return stopped.promise;
     },

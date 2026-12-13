@@ -40,8 +40,8 @@
   background: var(--bg);
 }
 .rail-machine {
-  display: flex;
-  align-items: stretch;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   margin-block: var(--s1);
 }
 .rail-machine button {
@@ -71,11 +71,12 @@
   stroke-width: 1.5;
 }
 .rail-machine .machine-fold {
-  flex: 1;
+  grid-column: 1 / -1;
+  min-height: var(--s5);
   min-width: 0;
   grid-template-columns: var(--s4) minmax(0, 1fr) auto;
   gap: 0 var(--s1);
-  padding: var(--s1) var(--s2) var(--s1) var(--s1);
+  padding: 0 var(--s2) 0 var(--s1);
   text-align: left;
   font: 600 var(--sans)/1.4 var(--f-sans);
   color: var(--fg);
@@ -93,17 +94,53 @@
   overflow-wrap: anywhere;
 }
 .machine-status,
+.machine-activity,
 .machine-count,
 .remote-retry {
   font: 400 var(--mono-s)/1.5 var(--f-mono);
   color: var(--fg-3);
 }
+.machine-count {
+  font-variant-numeric: tabular-nums;
+}
+.machine-activity {
+  grid-area: 3 / 1 / auto / -1;
+  margin-inline-start: var(--s5);
+  color: var(--fg-2);
+}
+.machine-actions {
+  grid-area: 2 / 2;
+  justify-self: end;
+  display: flex;
+  margin-right: var(--s1);
+}
+.machine-actions button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--s1);
+  padding-inline: var(--s1);
+  min-width: var(--s5);
+  min-height: var(--s5);
+  font: 500 var(--sans-s)/1 var(--f-sans);
+}
+.machine-actions svg {
+  width: var(--s3);
+  height: var(--s3);
+}
+@container rail-list (width < 254px) {
+  .machine-actions span {
+    display: none;
+  }
+}
 .machine-status {
+  min-height: var(--s5);
   display: inline-flex;
   align-items: center;
   gap: var(--s1);
-  grid-column: 2 / -1;
-  justify-self: start;
+  margin-inline-start: var(--s5);
+  overflow-wrap: anywhere;
+  grid-area: 2 / 1;
 }
 .machine-status::before {
   content: "";
@@ -119,13 +156,12 @@
   padding: var(--s2);
   text-align: left;
 }
-/* Line up the trunk with the machine chevron. Only spend horizontal space
-   on this extra level when there are directory headings to connect. */
+/* The machine trunk continues through its last visible child. */
 .machine-contents {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
-.rail:not(.rail-strip) .machine-contents:has(> .directory-heading) {
+.rail:not(.rail-strip) .machine-contents {
   margin-inline-start: var(--s3);
   padding-inline-start: var(--s3);
   border-inline-start: 1px solid var(--line-2);
@@ -145,11 +181,25 @@
   border-top: 1px solid var(--line-2);
   pointer-events: none;
 }
+.rail:not(.rail-strip) .machine-contents:has(> .directory-heading) > :is(.agent-row, .quiet-line, .rollup) {
+  margin-left: calc(var(--s3) + var(--agent-indent, 0px));
+}
+.rail:not(.rail-strip) .remote-leave {
+  padding-inline-start: 0;
+}
+.rail:not(.rail-strip) .remote-agent[data-on-leave="true"] {
+  padding-inline-start: var(--s3);
+}
 .remote-host .directory-heading {
   grid-template-columns: minmax(0, 1fr);
 }
-.rail-strip .rail-machine {
+.rail-strip .rail-machine,
+.rail-strip .machine-actions {
+  display: flex;
+  margin-inline: 0;
   flex-direction: column;
+}
+.rail-strip .rail-machine {
   border-top: 1px solid var(--line);
 }
 .rail-strip .rail-owner {
@@ -168,6 +218,12 @@
   gap: 1px;
   font: 500 var(--mono-s)/1 var(--f-mono);
 }
+.rail-strip .machine-status {
+  display: none;
+}
+.rail-strip .rail-machine:has([data-online="false"]) .machine-fold {
+  color: var(--fg-3);
+}
 .rail-strip .machine-fold .machine-chevron {
   width: var(--s3);
 }
@@ -183,9 +239,21 @@
 
 .remote-host .remote-directory-counts.rail-label {
   display: flex;
+  flex: 0 1 auto;
   flex-wrap: wrap;
   gap: var(--s2);
   color: var(--fg-2);
+}
+.remote-host .remote-directory-counts:empty {
+  display: none;
+}
+.rail:not(.rail-strip) .remote-agent[data-on-leave="true"] .remote-restore {
+  margin-inline-start: calc(var(--s5) + var(--s1));
+  justify-self: start;
+  font-size: var(--mono-s);
+}
+.rail-strip .remote-leave .fold > .rail-symbol {
+  display: inline;
 }
 .remote-host .remote-restore {
   color: var(--ink);

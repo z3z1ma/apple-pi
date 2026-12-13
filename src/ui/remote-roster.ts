@@ -108,7 +108,8 @@ function sumTree(rows: Node[], current: string | undefined) {
 
 export type Disclosure = { key: string; open: boolean; totals: Counts };
 export type RosterRow =
-  | { kind: "directory"; key: string; label: string; cwd: string; fold: Disclosure }
+  | { kind: "directory"; key: string; label: string; cwd: string; leave: number; fold: Disclosure }
+  | { kind: "leave"; key: string; cwd: string; fold: Disclosure }
   | {
       kind: "agent";
       key: string;
@@ -122,14 +123,24 @@ function disclosure(key: string, totals: Counts, folds: IsOpen, filtering: boole
   return { key, totals, open: folds(key, filtering || totals.current, defaultOpen) };
 }
 
+function agentRow(
+  peer: string,
+  agent: RosterAgent,
+  depth: number,
+  fold: Disclosure | undefined,
+  all: Map<string, RosterAgent>,
+): RosterRow {
+  const origin = agent.parent ? all.get(agent.parent) : undefined;
+  return { kind: "agent", key: `${peer}/${agent.id}`, agent, depth, fold, origin };
+}
+
 function appendBranch(out: RosterRow[], nodes: Node[], peer: string, folds: IsOpen, all: Map<string, RosterAgent>) {
   for (let i = 0; i < nodes.length; i++) {
     const { agent, depth, below } = nodes[i]!;
     const defaultOpen = below.pinned || (below.count < 5 && below.quiet < below.count);
     const key = `${peer}/${agent.id}`;
     const fold = below.count ? disclosure(key, below, folds, false, defaultOpen) : undefined;
-    const origin = agent.parent ? all.get(agent.parent) : undefined;
-    out.push({ kind: "agent", key, agent, depth, fold, origin });
+    out.push(agentRow(peer, agent, depth, fold, all));
     if (fold && !fold.open) i += below.count;
   }
 }
@@ -142,22 +153,37 @@ export function remoteRows(
   filtering: boolean,
   all: RosterAgent[],
 ) {
-  const visible = Map.groupBy(agents, (a) => a.cwd ?? "");
-  const bases = new Set(all.filter((a) => !a.hidden).map((a) => a.cwd ?? ""));
-  for (const cwd of visible.keys()) bases.add(cwd);
-  const labelFor = directoryLabels(bases);
+  const base = (a: RosterAgent) => a.cwd ?? "";
+  const visible = Map.groupBy(agents, base);
+  // Search already includes matching agents on leave as ordinary flat rows.
+  // Otherwise keep even a wholly archived directory reachable under its own fold.
+  const leave = Map.groupBy(filtering ? [] : all.filter((a) => a.hidden), base);
+  const labelFor = directoryLabels(new Set(all.map(base)));
   const index = new Map(all.map((a) => [a.id, a]));
   const out: RosterRow[] = [];
-  for (const [cwd, group] of visible) {
-    const { rows, totals } = branch(group, current, filtering);
+  function appendLeave(cwd: string, archived: RosterAgent[], totals: Counts) {
+    if (!archived.length) return;
+    const key = `leave:${peer}/${cwd}`;
+    // Putting the open conversation on leave should still hide its row.
+    const fold = { key, totals, open: folds(key, false, false) };
+    out.push({ kind: "leave", key, cwd, fold });
+    if (fold.open) for (const agent of archived) out.push(agentRow(peer, agent, 1, undefined, index));
+  }
+  for (const cwd of new Set([...visible.keys(), ...leave.keys()])) {
+    const { rows, totals } = branch(visible.get(cwd) ?? [], current, filtering);
+    const archived = leave.get(cwd) ?? [];
+    const hidden = empty();
+    const leaf = empty();
+    for (const agent of archived) add(hidden, agent, current, leaf);
     if (cwd) {
       const key = `directory:${peer}/${cwd}`;
+      totals.current ||= hidden.current;
       const fold = disclosure(key, totals, folds, filtering, true);
-      const label = labelFor(cwd);
-      out.push({ kind: "directory", key, cwd, label, fold });
+      out.push({ kind: "directory", key, cwd, label: labelFor(cwd), leave: archived.length, fold });
       if (!fold.open) continue;
     }
     appendBranch(out, rows, peer, folds, index);
+    appendLeave(cwd, archived, hidden);
   }
   return out;
 }

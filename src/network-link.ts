@@ -2,6 +2,7 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
+import { isAbsolute } from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import type { Peer } from "./core/network.ts";
@@ -29,7 +30,18 @@ const hubSchema = z.strictObject({
     .min(1)
     .max(1024),
 });
-const peerSchema = z.strictObject({ kind: z.literal("peer"), ...identity, token, url });
+const ssh = z.strictObject({
+  host: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,252}$/),
+  config: z
+    .string()
+    .max(4096)
+    .regex(/^[^\p{Cc}]+$/u)
+    .refine(isAbsolute)
+    .optional(),
+});
+const peerSchema = z
+  .strictObject({ kind: z.literal("peer"), ...identity, token, url, ssh: ssh.optional() })
+  .refine((peer) => !peer.ssh || /^ws:\/\/127\.0\.0\.1(?::[1-9]\d*)?\/?$/.test(peer.url));
 export type HubConfig = z.infer<typeof hubSchema>;
 export type PeerConfig = z.infer<typeof peerSchema>;
 

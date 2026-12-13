@@ -122,12 +122,12 @@ const visit = (address: string) => (event: { shiftKey: boolean }) =>
   (event.shiftKey ? openSplit : go)(paths.remote(address));
 const indent = (depth: number) => ({ "--agent-indent": `${Math.min(depth, 3) * 12}px` }) as CSSProperties;
 
-function remoteStatus(host: Machine, a: RosterAgent, now: number) {
+function remoteStatus(host: Machine, a: RosterAgent, now: number, nestedLeave: boolean) {
   const t = a.record;
   if (host.state && t) {
     const doing = activity(host.state, t, now);
     const words = [
-      a.archived && "on leave",
+      a.archived && !nestedLeave && "on leave",
       a.snoozed && "snoozed",
       t.directoryError ? "Directory unavailable" : doing.words,
       t.pending > 0 && `${t.pending} queued`,
@@ -147,7 +147,8 @@ function listingStatus(host: Machine, a: RosterAgent) {
   };
 }
 
-function Identity({ agent, under }: { agent: RosterAgent; under: string | undefined }) {
+function Identity({ row: { agent, origin }, filtering }: { row: AgentRow; filtering: boolean }) {
+  const under = filtering || agent.hidden ? origin?.name : undefined;
   return agent.record ? (
     <AgentIdentity t={agent.record} pinned={!!agent.pinned} under={under} />
   ) : (
@@ -167,9 +168,9 @@ function useReveal(active: boolean) {
 }
 
 type AgentRow = Extract<RosterRow, { kind: "agent" }>;
-function rowDetails(host: Machine, agent: RosterAgent, now: number) {
+function rowDetails(host: Machine, agent: RosterAgent, now: number, nestedLeave: boolean) {
   const t = agent.record;
-  const status = remoteStatus(host, agent, now);
+  const status = remoteStatus(host, agent, now, nestedLeave);
   const text = host.live ? status.text : `last known: ${status.text}`;
   const cost = t ? dollars(t.cost) : null;
   const details = [text, cost, agent.unread && `${agent.unread} unread`, t?.purpose].filter(Boolean).join(" · ");
@@ -201,8 +202,9 @@ function RemoteAgent({
   current: boolean;
   filtering: boolean;
 }) {
-  const { agent, depth, key: address, origin } = row;
-  const { text, cost, status, details, purpose } = rowDetails(host, agent, useNow());
+  const { agent, depth, key: address } = row;
+  const nestedLeave = !!agent.hidden && !filtering;
+  const { text, cost, status, details, purpose } = rowDetails(host, agent, useNow(), nestedLeave);
   const ref = useReveal(current);
   return (
     <div
@@ -210,6 +212,7 @@ function RemoteAgent({
       style={indent(depth)}
       data-depth={depth}
       data-pinned={!!agent.pinned}
+      data-on-leave={nestedLeave}
       onContextMenu={remoteContextMenu}
       onKeyDown={remoteMenuKey}
     >
@@ -236,7 +239,7 @@ function RemoteAgent({
           ring={host.live ? status.ring : null}
         />
         <span className="who">
-          <Identity agent={agent} under={filtering ? origin?.name : undefined} />
+          <Identity row={row} filtering={filtering} />
           {purpose && (
             <span className="purpose" title={purpose}>
               {purpose}
@@ -333,7 +336,7 @@ function useMachineLabel(host: Machine | undefined, count: number, open: boolean
   ]
     .filter(Boolean)
     .join(" · ");
-  return { name, label, status: [status, activity].filter(Boolean).join(" · "), live };
+  return { name, label, status, activity, live };
 }
 
 function MachineHeading({
@@ -349,7 +352,7 @@ function MachineHeading({
   here: boolean;
   workspace?: boolean;
 }) {
-  const { name, label, status, live } = useMachineLabel(host, count, fold.open);
+  const { name, label, status, activity, live } = useMachineLabel(host, count, fold.open);
   const ref = useReveal(!!workspace);
   return (
     <div className="rail-machine" data-here={here && !fold.open}>
@@ -369,35 +372,38 @@ function MachineHeading({
           {name.slice(0, 2).toUpperCase()}
         </span>
         <span className="machine-count rail-label">{count}</span>
-        <span className="machine-status" data-online={live}>
-          <span className="rail-label">{status}</span>
-        </span>
       </button>
+      <span className="machine-status" data-online={live}>
+        <span className="rail-label">{status}</span>
+      </span>
+      {activity && <span className="machine-activity rail-label">{activity}</span>}
       {host?.owned && (
-        <button
-          ref={ref}
-          title={`Open ${host.id}`}
-          aria-label={`Open ${host.id}`}
-          aria-current={workspace}
-          disabled={!host.live}
-          onClick={visit(host.id)}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M7 3H2v11h11V9M6 10l8-8M8 2h6v6" />
-          </svg>
-        </button>
-      )}
-      {host?.owned && (
-        <button
-          title={`New agent on ${host.id}`}
-          aria-label={`New agent on ${host.id}`}
-          disabled={!host.live}
-          onClick={() => startRemote(host.id)}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M8 2v12M2 8h12" />
-          </svg>
-        </button>
+        <div className="machine-actions">
+          <button
+            ref={ref}
+            title={`Open ${host.id} workspace · Shift-click for split`}
+            aria-label={`Open ${host.id}`}
+            aria-current={workspace}
+            disabled={!host.live}
+            onClick={visit(host.id)}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M7 3H2v11h11V9M6 10l8-8M8 2h6v6" />
+            </svg>
+            <span>Workspace</span>
+          </button>
+          <button
+            title={`New agent on ${host.id}`}
+            aria-label={`New agent on ${host.id}`}
+            disabled={!host.live}
+            onClick={() => startRemote(host.id)}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 2v12M2 8h12" />
+            </svg>
+            <span>New</span>
+          </button>
+        </div>
       )}
     </div>
   );
@@ -418,10 +424,23 @@ function countsLabel(n: Counts) {
 }
 
 type Toggle = (fold: Disclosure) => void;
+function DirectoryFacts({ n, leave }: { n: Counts; leave: number }) {
+  return (
+    <span className="remote-directory-counts rail-label">
+      {n.asks > 0 && <span className="attn-fact">{n.asks} asks</span>}
+      {n.blocked > 0 && <span className="fail-fact">{n.blocked} blocked</span>}
+      <Unread count={n.unread} />
+      {n.working > 0 && <span>{n.working} working</span>}
+      {!n.count && leave > 0 && <span>{leave} on leave</span>}
+    </span>
+  );
+}
+
 function RemoteDirectory({ row, toggle }: { row: Extract<RosterRow, { kind: "directory" }>; toggle: Toggle }) {
   const { cwd, label, fold } = row;
   const { open, totals: n } = fold;
-  const title = `${cwd} · ${countsLabel(n)}`;
+
+  const title = [cwd, countsLabel(n), row.leave && `${row.leave} on leave`].filter(Boolean).join(" · ");
   return (
     <div className="directory-heading" data-here={!open && n.current}>
       <button
@@ -432,14 +451,7 @@ function RemoteDirectory({ row, toggle }: { row: Extract<RosterRow, { kind: "dir
       >
         {open ? "▾" : "▸"}
         <span className="rail-label">{label}</span>
-        {!open && (
-          <span className="remote-directory-counts rail-label">
-            {n.asks > 0 && <span className="attn-fact">{n.asks} asks</span>}
-            {n.blocked > 0 && <span className="fail-fact">{n.blocked} blocked</span>}
-            <Unread count={n.unread} />
-            {n.working > 0 && <span>{n.working} working</span>}
-          </span>
-        )}
+        {!open && <DirectoryFacts n={n} leave={row.leave} />}
       </button>
     </div>
   );
@@ -480,6 +492,8 @@ function RemoteRows({ host, rows, current, filtering, toggle }: ListProps) {
       {rows.slice(0, end).map((row) =>
         row.kind === "directory" ? (
           <RemoteDirectory key={row.key} row={row} toggle={toggle} />
+        ) : row.kind === "leave" ? (
+          <Leave key={row.key} row={row} peer={host.id} toggle={toggle} />
         ) : (
           <Fragment key={row.key}>
             <RemoteAgent host={host} row={row} current={current === row.key} filtering={filtering} />
@@ -496,42 +510,33 @@ type Projection = {
   host: Machine;
   agents: RosterAgent[];
   rows: RosterRow[];
-  leave: RosterAgent[];
   current: string | undefined;
   filtering: boolean;
   fold: Fold;
-  expanded: Choices["expanded"];
 };
-function Leave({ model, toggle }: { model: Projection; toggle: Toggle }) {
-  const { host, leave, current } = model;
-  const [open, setOpen] = useState(false);
-  if (!leave.length) return null;
+function Leave({
+  row: { cwd, fold },
+  peer,
+  toggle,
+}: {
+  row: Extract<RosterRow, { kind: "leave" }>;
+  peer: string;
+  toggle: Toggle;
+}) {
+  const { open, totals } = fold;
+  const label = [`Leave on ${peer}`, cwd, totals.count].filter(Boolean).join(" · ");
   return (
-    <>
-      <div className="rollup remote-leave">
-        <button
-          className="fold"
-          aria-expanded={open}
-          title={`${leave.length} on leave on ${host.id}`}
-          aria-label={`Leave on ${host.id} · ${leave.length}`}
-          onClick={() => setOpen(!open)}
-        >
-          <span className="chev" aria-hidden="true">
-            {open ? "▾" : "▸"}
-          </span>
-          <span className="branch-size">Leave · {leave.length}</span>
-        </button>
-      </div>
-      {open && (
-        <RemoteRows
-          host={host}
-          current={current}
-          toggle={toggle}
-          rows={remoteRows(host.id, leave, undefined, model.expanded, true, host.agents)}
-          filtering
-        />
-      )}
-    </>
+    <div className="rollup remote-leave" data-here={!open && totals.current}>
+      <button className="fold" aria-expanded={open} title={label} aria-label={label} onClick={() => toggle(fold)}>
+        <span className="chev" aria-hidden="true">
+          {open ? "▾" : "▸"}
+        </span>
+        <span className="branch-size">Leave · {totals.count}</span>
+        <span aria-hidden="true" className="rail-symbol">
+          L
+        </span>
+      </button>
+    </div>
   );
 }
 
@@ -553,7 +558,6 @@ const RemoteHost = memo(function RemoteHost({ model, toggle }: { model: Projecti
       {fold.open && (
         <MachineContents name={host.name}>
           <RemoteRows {...model} toggle={toggle} />
-          <Leave model={model} toggle={toggle} />
         </MachineContents>
       )}
     </div>
@@ -595,10 +599,9 @@ function projection(host: Machine, words: string[], current: string | undefined,
   const active = current?.startsWith(`${host.id}/`) ? current.slice(host.id.length + 1) : undefined;
   const filtering = words.length > 0;
   const agents = matchingAgents(host, words);
-  const leave = filtering ? [] : host.agents.filter((a) => a.hidden);
   const fold = choices.fold(`remote:${host.id}`, filtering || !!active);
   const rows = fold.open ? remoteRows(host.id, agents, active, choices.expanded, filtering, host.agents) : [];
-  return { host, agents, rows, leave, fold, current, filtering, expanded: choices.expanded };
+  return { host, agents, rows, fold, current, filtering };
 }
 
 function project(hosts: Machine[], scope: string, words: string[], current: string | undefined, choices: Choices) {

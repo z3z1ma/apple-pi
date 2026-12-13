@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { request } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
-import { readPort, readPublicOrigin, readStateDir } from "../src/startup-config.ts";
+import { networkFile, readPort, readPublicOrigin, readStateDir } from "../src/startup-config.ts";
 import { rows, scriptedProvider, serve, startHost, tempDir, until } from "./harness.ts";
 
 const MAIN = join(import.meta.dirname, "..", "src", "main.ts");
@@ -360,4 +360,21 @@ test("a named CLI launch prints distinct links without opening a browser, includ
   } finally {
     if (owner.child.exitCode === null) owner.child.kill("SIGKILL");
   }
+});
+
+test("only the default profile discovers a private network file, with an explicit opt-out", () => {
+  const home = tempDir("network-home-");
+  const state = join(home, ".apple-pi");
+  const dir = join(home, ".config", "apple-pi");
+  const path = join(dir, "network.json");
+  assert.equal(networkFile(state, false, undefined, home), undefined);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path, "{}", { mode: 0o600 });
+  assert.equal(networkFile(state, false, undefined, home), path);
+  assert.equal(networkFile(state, true, undefined, home), undefined);
+  assert.equal(networkFile(join(home, "demo"), false, undefined, home), undefined);
+  chmodSync(path, 0o644);
+  assert.throws(() => networkFile(state, false, undefined, home), /chmod 600/);
+  assert.equal(networkFile(state, false, "off", home), undefined);
+  assert.equal(networkFile(state, false, "custom.json", home), "custom.json");
 });

@@ -2,6 +2,27 @@
 
 Start Apple Pi on each machine as usual. Add a network file to each host that should see the others. Open **your own Apple Pi**, not the hub. Your agents stay on their original machines, with their own directories, model credentials, terminals and histories. Nothing moves to the relay. Without a network file you have ordinary standalone Apple Pi.
 
+## Join an existing network
+
+1. Get **your machine’s** peer details from the operator. Check the relay address and owner: machines with the same owner have full control of one another. Never install an untrusted configuration.
+2. Save the peer JSON as `~/.config/apple-pi/network.json`, owned by you, in a private directory. Use `chmod 600 ~/.config/apple-pi/network.json`. For a TLS relay use its `wss://` origin. For a relay running on this machine use its loopback URL. For a relay reached over SSH see below.
+3. Run **`apple-pi`**. That’s also the command next time. If the host already owns your profile, stop it first when safe: opening another view doesn’t change its settings. Look under **Mine** in the rail.
+
+No file means standalone. `APPLE_PI_NETWORK_FILE=off apple-pi` starts without the saved network. Move the file aside for a lasting change. The saved file applies only to normal startup of the default profile, not a custom state directory or the restore command. To select another file explicitly, use `APPLE_PI_NETWORK_FILE=/private/peer.json apple-pi`. Use solo sign-in, not a [named browser roster](team-access.md).
+
+### Private relay over SSH
+
+Set up a trusted OpenSSH host alias with a verified host key and noninteractive key access. On the **peer only**, use the relay’s loopback URL and add the `ssh` field alongside the other peer fields:
+
+```json
+{
+  "url": "ws://127.0.0.1:5740",
+  "ssh": { "host": "my-relay" }
+}
+```
+
+The alias comes from your local SSH settings, not an invitation. An optional `config` inside `ssh` selects an absolute path to your own trusted SSH config. SSH configs can run programs. Apple Pi uses `ssh -W` directly, verifies the known host key, reconnects on disconnect and closes SSH on shutdown. There’s no local relay port, separate tunnel or launcher to keep running. If offline, check that your SSH alias works in batch mode and allows forwarding to the relay. Never expose the browser host for this.
+
 ## Start a private network
 
 Use the Node CLI. The hub is a separate, loopback-only WebSocket relay. It needs a roster, not a model, Apple Pi profile, database, browser login or development machine. It authenticates connections, announces live peers and multiplexes streams between them. **Trust the relay and its operator**: this is not end-to-end encryption. The relay can see traffic and vouches for identities. It keeps no conversation history or offline queue.
@@ -9,8 +30,8 @@ Use the Node CLI. The hub is a separate, loopback-only WebSocket relay. It needs
 1. Assign one stable peer ID to each `(host, OS user)` pair. Assign the **same owner** only to machines you trust with full control of one another. Different people must have different owner IDs. The operator sets these values; matching OS usernames grant nothing. Use unique IDs of 1–64 ASCII letters, digits, underscores or hyphens. Never recycle an ID.
 2. Generate a different random secret per peer, e.g. `openssl rand -hex 32`. Replace the placeholders below. Keep the JSON files private (directory mode 700, files 600), outside repositories and workspaces. The relay gets the roster; each peer gets only its own entry plus `kind` and `url`.
 3. Start `apple-pi hub /private/hub.json` on the relay machine (from source: `node src/network-hub.ts hub /private/hub.json`). Default port 5740; set `PORT` to change it. Do not run a browser host for this service.
-4. On each other machine, forward the relay port, e.g. `ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:5740:127.0.0.1:5740 relay.example`. Keep that connection open. Alternatively use an authenticated-server TLS proxy supporting WebSocket upgrade and long-lived connections, with a canonical `wss://` origin. Plain `ws://` is for `127.0.0.1` only. No browser host port needs forwarding.
-5. Start each peer with `APPLE_PI_NETWORK_FILE=/private/peer.json apple-pi`. If already running, stop the owning host first: launching another view does not reconfigure it. Use a solo profile, not a [named browser roster](team-access.md). Each participant runs their own host. All peers initiate outbound connections and reconnect automatically.
+4. For other machines, use [SSH](#private-relay-over-ssh) or a TLS proxy supporting WebSocket upgrade and long-lived connections, with a canonical `wss://` origin. Plain `ws://` is for `127.0.0.1` only.
+5. [Join each peer](#join-an-existing-network). Each participant runs their own host. All peers initiate outbound connections and reconnect automatically.
 
 Example relay file:
 
@@ -47,6 +68,7 @@ Alex opens the Mac's usual sign-in link and can work with agents on both machine
 
 ### Working from the rail
 
+- Fold a machine or directory with its name. **Workspace** and **+ New** under a machine name act on that machine, not the one currently open. An owned remote directory’s **Leave** group folds with it; open the group to restore an agent.
 - Use `f` to filter by machine, directory, name or status (try `box unread`), and `u` to jump to the next unread agent across **Mine**. `n` opens the oldest pending question on the machine that asked it. Use `/` to focus the current composer. Ctrl/⌘+Enter sends and moves to the next unread conversation after success.
 - Right-click the row or use **More** for the same agent controls as on this machine. **Copy agent address** gives you `peer/UUID`. Shift-click to open a split. The main record and the split keep separate drafts, even for the same remote agent.
 - The rail gets live activity from owned hosts through one browser stream. If a machine disconnects, the tab can still show its last known roster. Offline rows are not live controls. Check the machine label before retrying a write. **Retry** refreshes the connection, not the previous action.

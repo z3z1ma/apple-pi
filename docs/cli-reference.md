@@ -22,7 +22,7 @@ The installed launcher reports an error if the built runtime is missing (reinsta
 | Variable | Default and meaning |
 |---|---|
 | `APPLE_PI_STATE_DIR` | `~/.apple-pi` for this OS user. Override with a local persistent directory; a relative override resolves from this invocation. Empty paths are refused. |
-| `APPLE_PI_NETWORK_FILE` | Unset for standalone. Set to a private [peer configuration](network.md) on a solo host; read only at startup. |
+| `APPLE_PI_NETWORK_FILE` | Path to a private [peer configuration](network.md), or `off` for standalone. Normal default-profile startup checks `~/.config/apple-pi/network.json` if unset. No file means standalone. |
 | `APPLE_PI_USERS_FILE` | Unset for solo access. Set to the path of a [named browser roster](team-access.md) to issue separate sign-in links. |
 | `APPLE_PI_MODEL` | Pi's `defaultProvider/defaultModel` (from `~/.pi/agent/settings.json`), else `fireworks/accounts/fireworks/models/kimi-k3p1-pro`. Override with canonical `provider/id` or a unique model ID suffix. |
 | `PORT` | `4740`; decimal integer 0–65535, with 0 selecting an ephemeral port. The listener binds loopback only. |

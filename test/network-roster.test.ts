@@ -101,7 +101,7 @@ test("jumping to an unread peer reveals a folded, scoped-out machine in both rai
   await page.locator(`${row} .purpose`).waitFor();
   await machine.click();
   await page.locator(row).waitFor({ state: "detached" });
-  assert.match(await machine.innerText(), /\d+ new/);
+  assert.match(await page.locator(".remote-host .machine-activity").innerText(), /\d+ new/);
   const scope = page.getByRole("combobox", { name: "Filter by machine" });
   await scope.selectOption("local");
   await machine.waitFor({ state: "detached" });
@@ -167,4 +167,26 @@ test("machine and directory folds hold while their active local or remote conver
     await agent.waitFor();
   }
   assert.ok(await page.locator(".rail-scroll").evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+});
+
+test("machine counts share one edge and actions never steal the disclosure click", async (t) => {
+  const { page, frame } = await network(t);
+  const peer = page.locator('[data-remote-host="devbox"]');
+  const counts = page.locator(".machine-count");
+  const actions = peer.locator(".machine-actions");
+  const heading = peer.locator(".machine-fold");
+  for (const width of [292, 212]) {
+    await page.locator(".rail-scroll").evaluate((node, w) => {
+      node.style.width = `${w}px`;
+    }, width);
+    const [local, remote] = await counts.evaluateAll((nodes) => nodes.map((el) => el.getBoundingClientRect().right));
+    assert.equal(local, remote);
+    const fold = (await heading.boundingBox())!;
+    const controls = (await actions.boundingBox())!;
+    assert.ok(controls.y >= fold.y + fold.height - 1);
+    assert.ok(await page.locator(".rail-scroll").evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await heading.click();
+  }
+  await actions.getByRole("button", { name: "New agent on devbox" }).click();
+  await frame.getByRole("heading", { name: "New agent on devbox" }).waitFor();
 });

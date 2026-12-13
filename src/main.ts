@@ -12,7 +12,7 @@ import { EFFORTS } from "./parameters.ts";
 import { createHost, findModel } from "./host.ts";
 import { serve } from "./server.ts";
 import { Refusal } from "./store.ts";
-import { readPort, readPublicOrigin, readStateDir } from "./startup-config.ts";
+import { networkFile, readPort, readPublicOrigin, readStateDir } from "./startup-config.ts";
 import { useInstalledEngines } from "./verify.ts";
 
 const desktop = process.env.APPLE_PI_DESKTOP === "1";
@@ -31,8 +31,9 @@ if (process.env.APPLE_PI_TEAM_FILE || process.env.APPLE_PI_DESKS_FILE)
   throw new Error(
     "The Team and Desks protocols have been retired. Unset their variables for standalone use. Configure APPLE_PI_NETWORK_FILE to join the network.",
   );
-const network =
-  process.env.APPLE_PI_NETWORK_FILE === undefined ? undefined : readNetworkConfig(process.env.APPLE_PI_NETWORK_FILE);
+const [command, dir] = process.argv.slice(2);
+const peerFile = networkFile(stateDir, command === "restore", process.env.APPLE_PI_NETWORK_FILE);
+const network = peerFile === undefined ? undefined : readNetworkConfig(peerFile);
 if (network?.kind === "hub") throw new Error("Run apple-pi hub <config-path> for the standalone network relay.");
 const port = readPort();
 const publicOrigin = readPublicOrigin();
@@ -40,7 +41,6 @@ const people = readPeople();
 if (network && people[0]?.id !== "solo")
   throw new Error("A network peer represents one owner. Unset APPLE_PI_USERS_FILE.");
 if (desktop && people[0]?.id !== "solo") throw new Error("Named sign-in requires the browser CLI, not desktop mode.");
-const [command, dir] = process.argv.slice(2);
 const refuse = (error: unknown): never => {
   if (!(error instanceof Refusal)) throw error;
   console.error(error.message);
