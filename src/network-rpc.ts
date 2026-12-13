@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Peer } from "./core/network.ts";
 
+// Distinguish an explicit peer response from a lost connection or receipt.
+export class RemoteRefusal extends Error {}
+
 export type Receive = (from: Peer, request: unknown, signal: AbortSignal) => AsyncIterable<string>;
 
 export interface Network {
@@ -206,7 +209,8 @@ function channel(stream: PeerStream, receive: Receive) {
   function response(frame: Frame) {
     const consumer = outgoing.get(frame.id);
     if (!consumer || consumer.ended) return;
-    if (frame.type !== "data") return consumer.finish(frame.type === "error" ? new Error(frame.message) : undefined);
+    if (frame.type !== "data")
+      return consumer.finish(frame.type === "error" ? new RemoteRefusal(frame.message) : undefined);
     const size = Buffer.byteLength(frame.text);
     if (consumer.queue.length >= windowSize || queuedBytes + size > 2 * maxFrameBytes) {
       return stop(frame.id, consumer, new Error("Network response buffer full."));
