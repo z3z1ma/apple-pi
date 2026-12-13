@@ -286,3 +286,83 @@ test("pre-network workspace and copied checkpoint preserve pending mail without 
     check.close();
   }
 });
+
+function activity(store: Store, agent: string, timestamp: string, seq = 0, customType = "human") {
+  store.addEntry(agent, seq, {
+    type: "custom_message",
+    id: randomUUID(),
+    parentId: null,
+    timestamp,
+    display: true,
+    customType,
+    content: "entry text not for discovery",
+  });
+}
+
+test("peers ranks own activity before slicing, pages each host, and keeps small hosts visible", async (t) => {
+  const { a, c, privateId } = fixture(t);
+  const fork = insert(a.store, "RecentFork", privateId);
+  const other = insert(a.store, "Other", privateId);
+  for (let i = 0; i < 80; i++) insert(a.store, `Root-${i}`);
+  activity(a.store, privateId, "2099-01-01T00:00:00.000Z");
+  activity(a.store, fork, "2099-01-03T00:00:00.000Z", 1);
+  activity(a.store, other, "2099-01-02T00:00:00.000Z", 1);
+  const result = await c.run("Dev", "peers", {});
+  const hosts = JSON.parse(result.text.split("\n")[0]!);
+  const home = hosts.find((h: Peer) => h.id === alex.id);
+  assert.equal(home.count, 83);
+  assert.equal(home.agents[0].id, privateId);
+  assert.equal(home.agents[0].writable, true);
+  assert.equal(home.agents[0].visibility, "private");
+  assert.equal(home.agents[0].state, "idle");
+  assert.equal(home.nextOffset, 63);
+  assert.equal(hosts.find((h: Peer) => h.id === server.id).agents[0].self, true);
+  assert.match(result.text, /abbreviated/);
+  const next = await c.run("Dev", "peers", { host: alex.id, offset: home.nextOffset });
+  const [page] = JSON.parse(next.text);
+  const all = (result.hosts as typeof hosts).find((h: Peer) => h.id === alex.id).agents;
+  assert.deepEqual([...home.agents, ...page.agents], all);
+  assert.deepEqual(
+    all.slice(-2).map((a: Peer) => a.id),
+    [fork, other],
+  );
+  assert.equal(page.nextOffset, undefined);
+  const children = await c.run("Dev", "peers", { host: alex.id, topLevel: false, cwd: process.cwd(), state: "idle" });
+  assert.deepEqual(JSON.parse(children.text)[0].agents, all.slice(-2));
+  await assert.rejects(c.run("Dev", "peers", { offset: 1 }), /host ID/);
+});
+
+test("peers resolves sender addresses, separates namesakes, and never discloses private activity or focus", async (t) => {
+  const { a, b, c, architect } = fixture(t);
+  const twin = insert(c.store, "Architect");
+  const read = insert(b.store, "Reader");
+  b.mail.share(architect, "write");
+  b.mail.share(read, "read");
+  const { id } = b.store.addTask({ title: "Owner task", dir: null, parent_id: null, created_by: null }, process.cwd());
+  b.store.joinTask(id, architect, -1, false);
+  b.store.hold([architect]);
+  activity(b.store, architect, "2025-01-01T00:00:00.000Z");
+  activity(b.store, read, "2025-02-01T00:00:00.000Z");
+  activity(b.store, architect, "2025-03-01T00:00:00.000Z", 1, "note");
+  const owned = await b.run("Architect", "peers", { host: ria.id });
+  const first = JSON.parse(owned.text)[0].agents[0];
+  assert.equal(first.id, architect);
+  assert.equal(first.focus, "Owner task");
+  assert.equal(first.held, true);
+  assert.equal(JSON.parse((await b.run("Architect", "peers", { host: ria.id, focus: "OWNER" })).text)[0].count, 1);
+  assert.match((await a.run("Zeno", "peers", { host: ria.id, focus: "Owner" })).text, /No visible/);
+  const shared = await a.run("Zeno", "peers", { host: ria.id });
+  assert.doesNotMatch(shared.text, /2025-03|Owner task|held|entry text/);
+  const [reader, writer] = JSON.parse(shared.text)[0].agents;
+  assert.equal(reader.writable, false);
+  assert.equal(writer.activeAt, "2025-01-01T00:00:00.000Z");
+  const matches = await a.run("Zeno", "peers", { search: " @ARCHi ", writable: true });
+  assert.match(matches.text, new RegExp(twin));
+  assert.match(matches.text, new RegExp(architect));
+  const target = await a.run("Zeno", "peers", { search: `desktop/${architect}`, writable: true });
+  assert.deepEqual(JSON.parse(target.text)[0].agents, [writer]);
+  assert.doesNotMatch(target.text, new RegExp(twin));
+  await assert.rejects(a.run("Zeno", "peers", { host: alex.id, search: `desktop/${architect}` }), /conflicting/);
+  assert.match((await a.run("Zeno", "peers", { host: "missing" })).text, /not connected/);
+  assert.match((await a.run("Zeno", "peers", { search: "nonexistent" })).text, /No visible/);
+});

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Visibility } from "./core/network.ts";
+import { publicActivity } from "./network-mail-transcript.ts";
 import type { PeerConfig } from "./network-transport.ts";
 
 // A portable checkpoint restored elsewhere, or a different network, must not opt
@@ -87,17 +88,27 @@ export function networkMailStore(db: DatabaseSync) {
             ?.visibility as Visibility | undefined) ?? "private"
         );
       },
+      publicActivity: publicActivity(db),
       agents(scope: string, owned: boolean) {
         return db
-          .prepare(`SELECT t.id,t.name,t.state,t.parent_id,t.cwd,coalesce(a.visibility,'private') AS visibility,
+          .prepare(`SELECT t.id,t.name,t.state,t.parent_id,t.started_by,t.cwd,t.held,
+          CASE WHEN ?2 THEN coalesce((SELECT e.at FROM entry_times e
+            WHERE e.trajectory_id=t.id ORDER BY e.seq DESC LIMIT 1), t.created_at) END AS activeAt,
+          CASE WHEN ?2 THEN (SELECT substr(tasks.title,1,160) FROM focus f JOIN tasks ON tasks.id=f.task_id
+            WHERE f.trajectory_id=t.id AND f.ended_at IS NULL AND tasks.status!='closed') END AS focus,
+          coalesce(a.visibility,'private') AS visibility,
           CASE WHEN ?2 THEN (SELECT count(*) FROM entries e WHERE e.trajectory_id=t.id AND e.source!='human' AND e.type NOT IN ('model_change','thinking_level_change') AND coalesce(e.role,'')!='system') END AS written
           FROM trajectories t LEFT JOIN network_access a ON a.agent=t.id AND a.scope=?1
-          WHERE t.retired_at IS NULL AND t.id!='workspace' AND (?2 OR a.agent IS NOT NULL) ORDER BY t.created_at`)
+          WHERE t.retired_at IS NULL AND t.id!='workspace' AND (?2 OR a.agent IS NOT NULL) ORDER BY t.created_at,t.rowid`)
           .all(scope, Number(owned)) as {
           id: string;
           name: string;
           state: string;
           parent_id: string | null;
+          started_by: string | null;
+          activeAt: string | null;
+          held: number;
+          focus: string | null;
           cwd: string;
           visibility: Visibility;
           written: number;

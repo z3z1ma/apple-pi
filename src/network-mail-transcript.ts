@@ -6,6 +6,23 @@ import type { Store } from "./store.ts";
 
 const pageBytes = 16 * 1024 * 1024;
 
+const publicCandidate = `(role IN ('assistant','toolResult') OR (type = 'custom_message' AND source IN ('human','peer')))`;
+
+// Only publish activity a reader could see. Never use an inherited entry,
+// hidden host event or reasoning-only turn as evidence about a shared agent.
+export function publicActivity(db: DatabaseSync) {
+  const recent = db.prepare(
+    `SELECT entry FROM entries WHERE trajectory_id = ? AND ${publicCandidate} ORDER BY seq DESC`,
+  );
+  return (id: string) => {
+    for (const row of recent.iterate(id)) {
+      const entry = publicEntry(JSON.parse(String(row.entry)));
+      if (entry) return entry.timestamp;
+    }
+    return;
+  };
+}
+
 // A fork's lineage partitions the transcript into disjoint sequence ranges. Walk
 // these in cursor order so SQLite never has to sort or buffer the entry blobs.
 export function transcriptReader(db: DatabaseSync) {
@@ -26,7 +43,7 @@ export function transcriptReader(db: DatabaseSync) {
       .all(Number.MAX_SAFE_INTEGER, id, Number(owned), scope);
     const rows = db.prepare(`SELECT seq, source, stack_version_id, entry FROM entries
       WHERE trajectory_id = ? AND seq > ? AND seq <= ?
-      AND (? OR role IN ('assistant','toolResult') OR (type = 'custom_message' AND source IN ('human','peer')))
+      AND (? OR ${publicCandidate})
       ORDER BY seq ${direction}`);
     const end = before === undefined ? Number.MAX_SAFE_INTEGER : before - 1;
     for (const { ancestor_id, last_seq } of ranges) {

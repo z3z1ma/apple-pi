@@ -8,6 +8,7 @@ import { networkScope } from "./network-mail-store.ts";
 import { readTranscript } from "./network-mail-transcript.ts";
 import type { Store, StoredEntry, Trajectory } from "./store.ts";
 import { defineOperation, type Operation } from "./operations.ts";
+import { peerDiscovery } from "./network-discovery.ts";
 import { peerSend, type RemoteSend } from "./peer-send.ts";
 
 interface Host {
@@ -62,6 +63,11 @@ const agentsSchema = z.array(
     state: z.enum(["running", "idle"]),
     visibility,
     cwd: z.string().optional(),
+    activeAt: z.iso.datetime().optional(),
+    startedBy: z.uuid().optional(),
+    lifted: z.boolean().optional(),
+    held: z.boolean().optional(),
+    focus: z.string().max(320).optional(),
     written: z.int().optional(),
     needs: z.boolean().optional(),
     pinned: z.boolean().optional(),
@@ -77,23 +83,46 @@ const binding = (p: Peer) => JSON.stringify(identity(p));
 class Refused extends Error {}
 const unavailable = "Agent unavailable or not shared for this action.";
 
+function visibleOrigin(id: string | null, visible: Set<string>) {
+  return id && visible.has(id) ? id : undefined;
+}
+
 function listing(store: Store, scope: string, owned: boolean): NetworkAgent[] {
   const records = store.network.agents(scope, owned);
   const visible = new Set(records.map((t) => t.id));
   const pins = owned ? store.agentPins([...visible]) : new Map<string, boolean>();
+  const lifts = owned ? store.agentLifts([...visible]) : new Map<string, boolean>();
   const needs = new Set(
     owned
       ? [...store.humanRequests().map((r) => r.sender), ...store.elicitations.pending().map((e) => e.requester)]
       : [],
   );
-  return records.map(({ id, name, state, visibility, parent_id, cwd, written }) => ({
-    id,
-    name,
-    state,
-    visibility,
-    ...(parent_id && visible.has(parent_id) && { parent: parent_id }),
-    ...(owned && { cwd, written, needs: needs.has(name), pinned: pins.get(id) ?? false }),
-  }));
+  return records.map(({ id, name, state, visibility, parent_id, ...record }) => {
+    const activeAt = owned ? record.activeAt : store.network.publicActivity(id);
+    const parent = visibleOrigin(parent_id, visible);
+    const agent = {
+      id,
+      name,
+      state,
+      visibility,
+      ...(activeAt && { activeAt }),
+      ...(parent && { parent }),
+    };
+    if (!owned) return agent;
+    const { cwd, written, started_by, focus, held } = record;
+    const startedBy = parent_id ? undefined : visibleOrigin(started_by, visible);
+    return {
+      ...agent,
+      cwd,
+      written,
+      needs: needs.has(name),
+      pinned: Boolean(pins.get(id)),
+      ...(focus && { focus }),
+      ...(held && { held: true }),
+      ...(lifts.get(id) && { lifted: true }),
+      ...(startedBy && { startedBy }),
+    };
+  });
 }
 function active(store: Store, id: string) {
   const t = store.trajectoryById(id);
@@ -323,20 +352,6 @@ type Transcript = (
   before?: number,
   signal?: AbortSignal,
 ) => Promise<StoredEntry[]>;
-// A host with hundreds of local agents must not crowd every remote host out
-// of discovery. Keep the roster first, with a fair share of examples per host.
-function rosterPreview(hosts: (Peer & { agents: NetworkAgent[] })[]) {
-  const json = JSON.stringify(hosts);
-  if (json.length <= 32768) return json;
-  const limit = Math.max(1, Math.floor(64 / hosts.length));
-  const examples = hosts.map(({ agents, ...peer }) => ({
-    ...peer,
-    count: agents.length,
-    agents: agents.slice(0, limit).map(({ id, name, visibility }) => ({ id, name, visibility })),
-  }));
-  return `${JSON.stringify(examples).slice(0, 32768)}\nDirectory abbreviated. Filter peers by host or search, or POST to /api/ops/peers with Accept: application/json.`;
-}
-
 // A single system entry (tool definitions) can be larger than a model page.
 // Preserve the conversation and cursor for every entry, not a prefix of the
 // oldest blob. Only explicit JSON callers need canonical, unabridged entries.
@@ -363,29 +378,7 @@ function tools(
   const host = Type.String({ pattern: "^[a-zA-Z0-9_-]{1,64}$" });
   const agent = Type.String({ minLength: 1 });
   return [
-    defineOperation({
-      name: "peers",
-      description:
-        "Discover connected hosts and visible agents for send, spawn and transcript. Same owner: all agents; others: read or write. Optional host ID and agent name substring or UUID filter.",
-      parameters: Type.Object(
-        { host: Type.Optional(host), search: Type.Optional(agent) },
-        { additionalProperties: false },
-      ),
-      async run(caller, { host, search }) {
-        const { self, online, agents, peers } = await directory(false, host);
-        const hosts = [{ ...self, online, agents }, ...peers]
-          .filter((p) => !host || p.id === host)
-          .map(({ agents, ...p }) => ({
-            ...p,
-            mine: p.owner === self.owner,
-            local: p.id === self.id,
-            agents: agents.filter(
-              (a) => !search || a.id === search || a.name.toLowerCase().includes(search.toLowerCase()),
-            ),
-          }));
-        return { ...(caller.fullResult && { hosts }), text: rosterPreview(hosts) };
-      },
-    }),
+    peerDiscovery(directory),
     defineOperation({
       name: "transcript",
       description:

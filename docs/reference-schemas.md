@@ -67,6 +67,37 @@ On a [networked host](network.md), these additions and expanded schemas are avai
     "search": {
       "type": "string",
       "minLength": 1
+    },
+    "cwd": {
+      "type": "string",
+      "minLength": 1
+    },
+    "focus": {
+      "type": "string",
+      "minLength": 1
+    },
+    "state": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "running"
+        },
+        {
+          "type": "string",
+          "const": "idle"
+        }
+      ]
+    },
+    "writable": {
+      "type": "boolean"
+    },
+    "topLevel": {
+      "type": "boolean"
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
     }
   },
   "additionalProperties": false

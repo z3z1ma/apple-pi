@@ -9,6 +9,11 @@ export interface NetworkAgent {
   id: string;
   name: string;
   state: string;
+  activeAt?: string;
+  startedBy?: string;
+  lifted?: boolean;
+  held?: boolean;
+  focus?: string;
   written?: number;
   visibility: Visibility;
   cwd?: string;
