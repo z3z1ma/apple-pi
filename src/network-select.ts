@@ -36,7 +36,7 @@ function prepareAddresses(
   async function resolveName(host: string, name: string) {
     if (!lookups.has(host)) lookups.set(host, directory(false, host));
     const rows = (await lookups.get(host)!).peers.find((p) => p.id === host)?.agents ?? [];
-    const matches = rows.filter((a) => a.name === name);
+    const matches = rows.filter((a) => a.name.toLowerCase() === name.toLowerCase());
     if (matches.length !== 1)
       throw new Error(`Expected one visible agent named ${name} on ${host}. Use peers and its exact UUID.`);
     return `${host}/${matches[0]!.id}`;

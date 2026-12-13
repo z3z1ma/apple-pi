@@ -176,7 +176,7 @@ function checkDisposition({ actor, request, answers }: Mail) {
   if ((request && answers) || (!actor && (request || answers))) throw new Refused("Invalid network request or answer.");
 }
 
-function ingress(host: Host, scope: string, canWrite: ReturnType<typeof policy>["canWrite"]) {
+function ingress(host: Host, scope: string, access: ReturnType<typeof policy>) {
   const { store } = host;
   return (from: Peer, mail: Mail) => {
     const { id, target, actor, request, wake, answers } = mail;
@@ -189,7 +189,12 @@ function ingress(host: Host, scope: string, canWrite: ReturnType<typeof policy>[
       return { id };
     }
     const t = active(store, target);
-    if (!t || (!answers && !canWrite(from, target))) throw new Refused(unavailable);
+    if (!t) throw new Refused(unavailable);
+    if (!answers && !access.canWrite(from, target)) {
+      if (access.canRead(from, target))
+        throw new Refused(`Delivery unavailable: ${host.config.id}/${t.name} is readable but not writable.`);
+      throw new Refused(unavailable);
+    }
     const source = actor?.id ?? "human";
     const sender = `${from.id}/${source}`;
     store.transaction(() => {
@@ -299,7 +304,7 @@ export function createNetworkMail(host: Host) {
   store.setLocalPeer(config.id);
   store.network.activate(scope);
   const access = policy(host, scope);
-  const accept = ingress(host, scope, access.canWrite);
+  const accept = ingress(host, scope, access);
   const { send, post, lifecycle } = outgoing(host, scope);
   function handle(from: Peer, body: unknown) {
     const query = incoming.parse(body);

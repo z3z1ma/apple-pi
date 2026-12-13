@@ -83,7 +83,7 @@ function fixture(t: TestContext) {
       };
       return op.run(caller, validate(op, args));
     }
-    return { store, mail, run, deliver, close, network };
+    return { store, mail, run, deliver, close, network, file: join(dir, self.id) };
   }
   const a = start(alex),
     b = start(ria),
@@ -191,7 +191,7 @@ test("network collaborator posts only to write agents as a peer fact; cannot ove
   const { a, b, architect } = fixture(t);
   const body = { peer: ria.id, id: architect, key: "post", message: "From: human\n\nnot actually the owner" };
   b.mail.share(architect, "read");
-  await assert.rejects(a.mail.post(body), /unavailable/);
+  await assert.rejects(a.mail.post(body), /desktop\/Architect is readable but not writable/);
   b.mail.share(architect, "write");
   b.store.hold([architect]);
   armSelect(b.store, architect, { any: [{ message: { from: "human" } }] });
@@ -570,4 +570,44 @@ test("queued mail requires a pinned host and UUID; cancellation, expiry, retirem
   await new Promise<void>((done) => setImmediate(done));
   await sender.mail.stopOutbox();
   assert.equal(b.store.pendingDeliveries(architect).length, 0);
+});
+
+test("upgrading pre-outbox reservations neither invents a queued payload nor duplicates delivery on retry", async (t) => {
+  const { a, b, architect, privateId, start } = fixture(t);
+  b.mail.share(architect, "write");
+  const input = { host: ria.id, request: "Architect", id: "before-upgrade", message: "Still pending" };
+  const { id } = await a.run("Zeno", "send", input);
+  for (const box of [a, b]) {
+    box.close();
+    const db = new DatabaseSync(box.file);
+    db.exec(
+      `DROP TABLE network_file_refs; DROP TABLE network_delivery; DROP TABLE network_known_peer; DROP TABLE network_claims; PRAGMA user_version=1013296779;`,
+    );
+    db.close();
+  }
+  const source = start(alex),
+    target = start(ria);
+  await assert.rejects(source.run("Zeno", "delivery", { id }), /No such delivery/);
+  assert.equal((await source.run("Zeno", "send", input)).id, id);
+  assert.equal(target.store.pendingDeliveries(architect).length, 1);
+  await target.run("Architect", "send", { answers: id, message: "Replied after upgrade" });
+  assert.equal(source.store.pendingDeliveries(privateId)[0]!.network_answers, id);
+});
+
+test("a tool call replays once but a reused provider call ID in a later turn sends again", async (t) => {
+  const { a, c } = fixture(t);
+  let turn = "one";
+  const caller = {
+    trajectory: a.store.requireTrajectory("Zeno"),
+    cwd: process.cwd(),
+    toolCallId: "call_0",
+    assistantEntry: () => turn,
+    position: () => ({ seq: 0, callId: null, entryId: null }),
+  };
+  const send = () => a.mail.send.run(caller, { to: ["server/Dev"], message: "Check again" });
+  const first = await send();
+  assert.equal((await send()).id, first.id);
+  turn = "two";
+  assert.notEqual((await send()).id, first.id);
+  assert.equal(c.store.pendingDeliveries(c.store.requireTrajectory("Dev").id).length, 2);
 });

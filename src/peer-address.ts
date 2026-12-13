@@ -15,5 +15,10 @@ export function splitAddress(value: string, host?: string) {
 export function retryKey(caller: Caller, id?: string) {
   if (id !== undefined) return id;
   if (!caller.toolCallId) return randomUUID();
-  return "call:" + createHash("sha256").update(caller.toolCallId).digest("hex");
+  return (
+    "call:" +
+    createHash("sha256")
+      .update(JSON.stringify([caller.assistantEntry?.(), caller.toolCallId]))
+      .digest("hex")
+  );
 }

@@ -30,18 +30,32 @@ export interface RemoteSend {
   refs?: string[];
   attachments?: string[];
 }
-function destination({ host, request, to = [], answers }: Input, self: string) {
+function recipientsOf({ request, to = [], host }: Input) {
   const recipients = request === undefined ? to : [...to, request];
-  const routes = recipients.map((value) => splitAddress(value, host));
+  return recipients.map((value) => splitAddress(value, host));
+}
+function answerRoute({ answers, host }: Input, count: number) {
+  if (typeof answers !== "string" || count) throw new Error("Reply with answers only, without to or request.");
+  return { peer: host ?? "", target: undefined };
+}
+function destination(input: Input, self: string) {
+  const { host, answers } = input;
+  const routes = recipientsOf(input);
   if (host === undefined && typeof answers !== "string" && routes.every((r) => !r.host || r.host === self)) return;
+  if (input.task !== undefined || input.broadcast !== undefined)
+    throw new Error("Task and broadcast are local. Address a remote agent directly.");
   if (host === self) throw new Error("For local mail omit host and use a name or address.");
-  if (answers !== undefined) {
-    if (typeof answers !== "string" || routes.length)
-      throw new Error("Reply with answers only, without to or request.");
-    return { peer: host ?? "", target: undefined };
-  }
-  if (routes.length !== 1 || !routes[0]?.host) throw new Error("Use one remote recipient per send.");
-  return { peer: routes[0].host, target: routes[0].agent };
+  if (answers !== undefined) return answerRoute(input, routes.length);
+  const [route] = routes;
+  if (routes.length !== 1 || !route!.host) throw new Error("Use one remote recipient per send.");
+  return { peer: route!.host, target: route!.agent };
+}
+
+function remoteWake(input: Input) {
+  return (
+    explicitWake({ quiet: input.quiet, wake: input.wake }) ??
+    (input.request !== undefined || input.answers !== undefined)
+  );
 }
 
 export function peerSend(
@@ -66,10 +80,7 @@ export function peerSend(
       const t = caller.trajectory;
       if (!t || t.id === "workspace")
         throw new Error("Network send requires an agent. People use the shared conversation.");
-      if (input.task !== undefined || input.broadcast !== undefined)
-        throw new Error("Task and broadcast are local. Address a remote agent directly.");
-      const wake =
-        explicitWake({ quiet: input.quiet, wake: input.wake }) ?? (request !== undefined || answers !== undefined);
+
       return send(
         {
           peer: route.peer,
@@ -79,7 +90,7 @@ export function peerSend(
           target: route.target,
           request: request !== undefined,
           answers: typeof answers === "string" ? answers : undefined,
-          wake,
+          wake: remoteWake(input),
           ...(refs?.length && { refs }),
           ...(attachments?.length && { attachments }),
         },

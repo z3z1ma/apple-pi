@@ -10,6 +10,7 @@ export interface Caller {
   // A program asked for a full structured response rather than a model-sized preview.
   fullResult?: boolean;
   toolCallId?: string;
+  assistantEntry?: () => string | undefined;
   // The caller's latest transcript entry when it acts, and the script call record when a script acts.
   position: () => { seq: number; entryId: string | null; callId: number | null };
 }

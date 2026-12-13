@@ -72,8 +72,6 @@ import {
   armSelect,
   clearDismissedWaits,
   resolveSelect,
-  selectParameters,
-  networkSelectParameters,
   prepareSelectArguments,
   yieldParameters,
   finishParameters,
@@ -721,6 +719,10 @@ export async function createHost({
     const caller: Caller = {
       trajectory: live.trajectory,
       cwd: live.trajectory.cwd,
+      assistantEntry: () => {
+        sync(live);
+        return live.manager.getEntries().findLast((e) => e.type === "message" && e.message.role === "assistant")?.id;
+      },
       position: () => {
         sync(live);
         const entries = live.manager.getEntries();
@@ -899,12 +901,12 @@ export async function createHost({
         return { text: JSON.stringify(result, null, 2), ...result };
       },
     }),
-    runsOperation(store, network.connection?.watches),
+    runsOperation(store, network.watches),
     defineOperation({
       name: "select",
       description:
         "End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. command_exit supports state/exit_code/success filters. run_completion supports outcome, exact runId or after cursor (read runs before sending new work). task_result filters task outcomes by exact completionId or after cursor (read task_results). task_control waits for exact owned work to become idle/running or its admission mode to become paused/cancelled. task_budget matches a task’s own configured advisory USD/response target at threshold fraction (default 1), measured over its subtree. command_event, state (revision watches via after cursor), observation, link, human_answer, elicitation, consultation, artifact_revision (recorded file links), task_status, lock_release, lock_available and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.",
-      parameters: network.connection ? networkSelectParameters : selectParameters,
+      parameters: network.selectParameters,
       prepareArguments: prepareSelectArguments,
       run: async (caller, input) => {
         const live = await terminalCaller(caller);
@@ -1962,7 +1964,7 @@ export async function createHost({
   }
 
   const controls = [
-    ...(network.connection?.mail.controls ?? []),
+    ...network.controls,
     ...consultations.controls,
     defineOperation({
       name: "retry_directory",

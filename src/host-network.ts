@@ -6,6 +6,7 @@ import type { NetworkDecision, Peer } from "./core/network.ts";
 import type { ElicitationSpec } from "./core/elicitation.ts";
 import { installationId } from "./installation.ts";
 import { createNetworkMail } from "./network-mail.ts";
+import { selectParameters, networkSelectParameters } from "./select.ts";
 import { networkSelect } from "./network-select.ts";
 import { networkSpawn } from "./network-spawn.ts";
 import { connectNetwork, type Network, type PeerConfig } from "./network-transport.ts";
@@ -67,7 +68,16 @@ function pending(state: HostState, agent: string): NetworkDecision[] {
 
 export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
   const { store, localSend, spawn, deliver, added, changed, insert } = hooks;
-  if (!config) return { send: localSend, spawn, extra: [], connection: undefined };
+  if (!config)
+    return {
+      send: localSend,
+      spawn,
+      extra: [],
+      controls: [],
+      selectParameters,
+      watches: undefined,
+      connection: undefined,
+    };
   if (store.people.length !== 1 || store.people[0]?.id !== "solo")
     throw new Error("Each network peer represents one human owner.");
   const installation = installationId(hooks.stateDir);
@@ -137,6 +147,14 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
       link = undefined;
     },
   };
-  return { send: mail.send, spawn: remote.spawn, extra: mail.extra, connection };
+  return {
+    send: mail.send,
+    spawn: remote.spawn,
+    extra: mail.extra,
+    controls: mail.controls,
+    selectParameters: networkSelectParameters,
+    watches,
+    connection,
+  };
 }
 export type HostNetwork = NonNullable<ReturnType<typeof hostNetwork>["connection"]>;
