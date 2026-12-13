@@ -1,5 +1,5 @@
 import type { TestContext } from "node:test";
-import { serveHub } from "../src/network-transport.ts";
+import { serveHub } from "./relay.ts";
 import {
   launchBrowser,
   say,

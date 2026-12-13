@@ -3,6 +3,7 @@
 import { copyFileSync, mkdtempSync, readdirSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { buildRelay, relayAsset } from "../src/hub-binary.ts";
 import { createRequire } from "node:module";
 const [major, minor, patch] = process.versions.bun.split(".").map(Number);
 if (major < 1 || (major === 1 && (minor < 4 || (minor === 4 && patch < 5))))
@@ -29,6 +30,7 @@ try {
       else if (entry.isFile()) file(key, join(path, entry.name));
     }
   }
+  file(relayAsset, buildRelay());
   file("names.txt", join(root, "src/names.txt"));
   file("ui/index.html", join(root, "src/ui/index.html"));
   for (const name of ["example.json", "live.json"]) file(`instruments/${name}`, join(root, "src/instruments", name));

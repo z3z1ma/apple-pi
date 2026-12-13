@@ -4,11 +4,12 @@ import { once } from "node:events";
 import { existsSync, writeFileSync } from "node:fs";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { applyChanges } from "../src/changes.ts";
 import { streamOwners } from "../src/network-owner-stream.ts";
-import { serveHub } from "../src/network-transport.ts";
+import { serveHub } from "./relay.ts";
 import { humanToken, scriptedProvider, serve, startHost, tempDir, until } from "./harness.ts";
 
 const peers = ["mac", "box", "guest", "lab"].map((id, i) => ({
@@ -51,7 +52,15 @@ test("relay command has no workspace, launch page, profile or model prerequisite
   writeFileSync(file, JSON.stringify({ kind: "hub", peers }));
   const child = spawn(process.execPath, [join(import.meta.dirname, "../src/network-hub.ts"), "hub", file], {
     cwd,
-    env: { PORT: "0", HOME: cwd, APPLE_PI_MODEL: "invalid", APPLE_PI_USERS_FILE: "missing" },
+    env: {
+      PATH: process.env.PATH,
+      CARGO_HOME: process.env.CARGO_HOME ?? join(homedir(), ".cargo"),
+      RUSTUP_HOME: process.env.RUSTUP_HOME ?? join(homedir(), ".rustup"),
+      PORT: "0",
+      HOME: cwd,
+      APPLE_PI_MODEL: "invalid",
+      APPLE_PI_USERS_FILE: "missing",
+    },
   });
   t.after(() => {
     child.kill();

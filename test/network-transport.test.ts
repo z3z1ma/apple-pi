@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { authorization, publicPeer } from "../src/network-link.ts";
-import { connectNetwork, readNetworkConfig, serveHub, type HubConfig } from "../src/network-transport.ts";
+import { connectNetwork, readNetworkConfig, type HubConfig } from "../src/network-transport.ts";
+import { serveHub } from "./relay.ts";
 
 const a = { id: "a", owner: "Alex", host: "laptop", user: "alex", token: "A".repeat(43) };
 const b = { id: "b", owner: "Alex", host: "linux", user: "ubuntu", token: "B".repeat(43) };

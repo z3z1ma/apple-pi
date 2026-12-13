@@ -1,9 +1,7 @@
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
-import { once } from "node:events";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createServer, type IncomingMessage } from "node:http";
 import { isAbsolute } from "node:path";
-import { WebSocket, WebSocketServer } from "ws";
+import { WebSocket } from "ws";
 import { z } from "zod";
 import type { Peer } from "./core/network.ts";
 
@@ -108,85 +106,4 @@ export function watch(socket: WebSocket) {
   });
   socket.on("error", () => socket.terminate());
   socket.once("close", () => clearInterval(timer));
-}
-
-interface Link {
-  socket: WebSocket;
-  peer: Peer;
-  session: string;
-}
-
-function authenticate(req: IncomingMessage, peers: Map<string, Peer & { token: string }>) {
-  const id = req.headers["x-apple-pi-peer"];
-  if (typeof id !== "string" || req.headers.origin !== undefined) return;
-  const peer = peers.get(id);
-  if (!peer) return;
-  const expected = Buffer.from(authorization(peer));
-  const provided = Buffer.from(req.headers.authorization ?? "");
-  return provided.length === expected.length && timingSafeEqual(provided, expected) ? publicPeer(peer) : undefined;
-}
-
-// The hub understands only live sessions. A data frame starts with the target
-// session UUID; replace it with the authenticated source, never forward a
-// claimed identity. Reconnecting rotates the UUID, fencing off stale traffic.
-export async function serveHub(config: HubConfig, port: number) {
-  const settings = parseConfig(config);
-  if (settings.kind !== "hub") throw new Error("Expected a hub configuration.");
-  const peers = new Map(settings.peers.map((p) => [p.id, p]));
-  const links = new Map<string, Link>();
-  const authenticated = new WeakMap<IncomingMessage, Peer>();
-  const http = createServer({ headersTimeout: 10000 }, (_req, res) =>
-    res.writeHead(426, { Connection: "close" }).end(),
-  );
-  const server = new WebSocketServer({
-    server: http,
-    path: "/",
-    maxPayload,
-    perMessageDeflate: false,
-    verifyClient: ({ req }: { req: IncomingMessage }) => {
-      const peer = authenticate(req, peers);
-      if (!peer || links.values().some((link) => link.peer.id === peer.id)) return false;
-      authenticated.set(req, peer);
-      return true;
-    },
-  });
-  let closing: Promise<void> | undefined;
-  function announce() {
-    if (closing) return;
-    const roster = "!" + JSON.stringify(Array.from(links.values(), ({ peer, session }) => ({ ...peer, session })));
-    for (const { socket } of links.values()) write(socket, roster);
-  }
-  server.on("connection", (socket, req) => {
-    const peer = authenticated.get(req);
-    if (!peer) return socket.terminate();
-    watch(socket);
-    const session = randomUUID();
-    links.set(session, { socket, peer, session });
-    announce();
-    socket.on("message", (bytes, binary) => {
-      if (binary) return socket.terminate();
-      const text = bytes.toString();
-      const target = links.get(text.slice(0, sessionLength));
-      if (target && target.socket !== socket) write(target.socket, session + text.slice(sessionLength));
-    });
-    socket.once("close", () => {
-      links.delete(session);
-      announce();
-    });
-  });
-  http.listen(port, "127.0.0.1");
-  await once(server, "listening");
-  const address = server.address();
-  if (!address || typeof address === "string") throw new Error("Cannot bind network hub.");
-  return {
-    url: `ws://127.0.0.1:${address.port}`,
-    close() {
-      return (closing ??= new Promise<void>((resolve) => {
-        server.close();
-        http.close(() => resolve());
-        http.closeAllConnections();
-        for (const link of links.values()) link.socket.terminate();
-      }));
-    },
-  };
 }

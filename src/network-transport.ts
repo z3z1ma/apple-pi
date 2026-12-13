@@ -12,7 +12,7 @@ import {
 } from "./network-link.ts";
 import { sshConnector } from "./network-ssh.ts";
 import { peerNetwork, type Attach, type Network, type Receive } from "./network-rpc.ts";
-export { serveHub, readNetworkConfig, type HubConfig, type PeerConfig } from "./network-link.ts";
+export { readNetworkConfig, type HubConfig, type PeerConfig } from "./network-link.ts";
 
 export type { Network } from "./network-rpc.ts";
 

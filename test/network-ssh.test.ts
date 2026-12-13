@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { parseConfig, publicPeer } from "../src/network-link.ts";
-import { connectNetwork, serveHub, type Network, type PeerConfig } from "../src/network-transport.ts";
+import { connectNetwork, type Network, type PeerConfig } from "../src/network-transport.ts";
+import { serveHub } from "./relay.ts";
 
 const a = { id: "a", owner: "Alex", host: "laptop", user: "alex", token: "A".repeat(43) };
 const b = { ...a, id: "b", host: "linux", token: "B".repeat(43) };
