@@ -7,7 +7,7 @@ import { networkScope } from "./network-mail-store.ts";
 import { remoteRuns, runServer, watchRuns } from "./network-runs.ts";
 import type { Network, PeerConfig } from "./network-transport.ts";
 import { defineOperation } from "./operations.ts";
-import { splitAddress } from "./peer-address.ts";
+import { splitAddress, peerAlias, type PeerRoutes } from "./peer-address.ts";
 import { activeRunFilters, visitSelect, type RunFilter } from "./select.ts";
 import type { Store } from "./store.ts";
 
@@ -18,11 +18,13 @@ function prepareAddresses(
   config: PeerConfig,
   network: () => Network,
   directory: Directory,
+  routes: PeerRoutes,
   input: Parameters<typeof visitSelect>[1],
 ) {
   const pending: (() => Promise<void>)[] = [];
   const lookups = new Map<string, Promise<NetworkDirectory>>();
   async function address(value: string, own: boolean) {
+    value = routes.agent(value);
     const { host, agent } = splitAddress(value);
     if (!host || host === config.id) return value.trim();
     const net = network();
@@ -41,6 +43,9 @@ function prepareAddresses(
       throw new Error(`Expected one visible agent named ${name} on ${host}. Use peers and its exact UUID.`);
     return `${host}/${matches[0]!.id}`;
   }
+  function checkIdle(host: string | undefined) {
+    if (host && host !== config.id) throw new Error("Use run_completion with a runs cursor for remote agents.");
+  }
   const prepared = visitSelect(store, input, (event) => {
     if ("message" in event && event.message.from?.includes("/")) {
       const from = event.message.from;
@@ -54,9 +59,11 @@ function prepareAddresses(
         filter.agent = await address(filter.agent, true);
       });
     }
-    if ("agent_idle" in event && event.agent_idle.includes("/")) {
+    if ("peer" in event) event.peer.host = routes.lookup(event.peer.host) ?? event.peer.host;
+    if ("agent_idle" in event) {
+      event.agent_idle = routes.agent(event.agent_idle);
       const { host } = splitAddress(event.agent_idle);
-      if (host !== config.id) throw new Error("Use run_completion with a runs cursor for remote agents.");
+      checkIdle(host);
     }
   });
   return Promise.all(pending.map((run) => run())).then(() => prepared);
@@ -135,6 +142,7 @@ export function networkSelect(
   network: () => Network,
   changed: () => void,
   directory: Directory,
+  routes: PeerRoutes,
 ) {
   const scope = networkScope(config, installation);
   const server = runServer(store, config);
@@ -146,16 +154,19 @@ export function networkSelect(
     online: (host) => {
       if (!started) return undefined;
       const net = network();
+
       if (host === config.id) return net.online();
       // No roster yet (including during reconnect) is not evidence a remote peer is offline.
-      return net.online() ? net.peers().some((p) => p.id === host) : undefined;
+      return net.online() ? net.peers().some((p) => p.id === host || peerAlias(p) === host) : undefined;
     },
     completion: (filter) => client.matches.get(JSON.stringify(filter)),
   };
   return {
     receive: server.receive,
-    prepare: (input: Parameters<typeof visitSelect>[1]) => prepareAddresses(store, config, network, directory, input),
+    prepare: (input: Parameters<typeof visitSelect>[1]) =>
+      prepareAddresses(store, config, network, directory, routes, input),
     runs: (host: string, agent: string, signal?: AbortSignal) => remoteRuns(network(), host, agent, signal),
+    routes,
     self: config.id,
     start() {
       started = true;
@@ -174,6 +185,8 @@ export function networkSelect(
 }
 
 export function runsOperation(store: Store, watches?: ReturnType<typeof networkSelect>) {
+  const canonical = (value: string | undefined) =>
+    value === undefined || !watches ? value : watches.routes.agent(value);
   return defineOperation({
     name: "runs",
     description: watches
@@ -181,6 +194,7 @@ export function runsOperation(store: Store, watches?: ReturnType<typeof networkS
       : "Read a trajectory's structured run completions, newest first, and its latest run cursor (including an active run). Defaults to your own trajectory. This does not wake anyone.",
     parameters: Type.Object({ agent: Type.Optional(Type.String()) }),
     async run(caller, { agent }, signal) {
+      agent = canonical(agent);
       const target = agent === undefined ? undefined : splitAddress(agent);
       if (target?.host && target.host !== watches?.self) {
         if (!watches) throw new Error("Remote runs require a network peer.");

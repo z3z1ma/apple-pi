@@ -465,7 +465,7 @@ test("network file references grant only cited bytes to the bound peer, rechecki
   await assert.rejects(get(sampleFile(t).remote), /unavailable/);
   a.close();
   const restarted = start(alex);
-  const retrieved = await get();
+  const retrieved = await get(file.remote.replace("file:laptop", "file:ab@Mac"));
   const local = retrieved.attachment as { id: string };
   assert.deepEqual(b.store.attachment(local.id)?.bytes, file.data);
   writeFileSync(file.path, "changed");
@@ -548,7 +548,7 @@ test("queued mail requires a pinned host and UUID; cancellation, expiry, retirem
   await assert.rejects(run({ to: ["desktop/Architect"], message: "hello" }), /offline/);
   await assert.rejects(run({ to: [`unknown/${architect}`], message: "hello" }), /not connected/);
   const to = [`desktop/${architect}`];
-  const { id } = await run({ to, message: "cancel", id: "cancel" });
+  const { id } = await run({ to: [`rb@Linux/${architect}`], message: "cancel", id: "cancel" });
   const other = insert(sender.store, "Other");
   await assert.rejects(sender.run("Other", "delivery", { id, cancel: true }), /No such/);
   assert.equal((await sender.run("Zeno", "delivery", { id, cancel: true })).status, "cancelled");
@@ -610,4 +610,11 @@ test("a tool call replays once but a reused provider call ID in a later turn sen
   turn = "two";
   assert.notEqual((await send()).id, first.id);
   assert.equal(c.store.pendingDeliveries(c.store.requireTrajectory("Dev").id).length, 2);
+});
+
+test("an ambiguous user@machine never silently selects one of two peer IDs", async (t) => {
+  const { a } = fixture(t);
+  a.network.peers = () => [server, { ...server, id: "other" }];
+  await assert.rejects(a.run("Zeno", "send", { request: "ubuntu@EC2/Dev", message: "Which?" }), /Ambiguous peer/);
+  assert.equal((await a.run("Zeno", "send", { request: "server/Dev", message: "Explicit" })).status, "accepted");
 });

@@ -4,7 +4,7 @@ import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import type { Peer } from "./core/network.ts";
 import { isNameWord } from "./core/trajectory-name.ts";
-import { retryKey } from "./peer-address.ts";
+import { retryKey, hostPattern, type PeerRoutes } from "./peer-address.ts";
 import { networkScope } from "./network-mail-store.ts";
 import type { Network, PeerConfig } from "./network-transport.ts";
 import { defineOperation, type Operation } from "./operations.ts";
@@ -17,7 +17,10 @@ const key = Type.String({ minLength: 1, maxLength: 128, pattern: "^\\S+$" });
 const uuid = Type.String({ pattern: "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$" });
 const agent = Type.Object({ id: uuid, name: Type.String({ minLength: 1, maxLength: 1024 }) }, strict);
 const fields = parameters.spawn.properties;
-const routed = Type.Object({ ...fields, host: Type.Optional(host), id: Type.Optional(key) }, strict);
+const routed = Type.Object(
+  { ...fields, host: Type.Optional(Type.String({ pattern: hostPattern })), id: Type.Optional(key) },
+  strict,
+);
 const request = Type.Object(
   {
     sender: agent,
@@ -35,6 +38,7 @@ const request = Type.Object(
 );
 type Request = Static<typeof request>;
 interface Hooks {
+  routes: PeerRoutes;
   installation: string;
   insert: (args: Pick<Request, "name" | "cwd" | "model" | "effort" | "budget" | "deadline">) => Trajectory;
   added: (name: string) => void;
@@ -106,7 +110,12 @@ export function networkSpawn(config: PeerConfig, network: () => Network, store: 
       if (!("host" in input)) return local.run(caller, standaloneSpawnArguments(input), signal);
       if (!caller.trajectory) throw new Error("Only an agent can spawn via the network.");
       const { id, name } = caller.trajectory;
-      const body = { ...input, id: retryKey(caller, input.id as string | undefined), sender: { id, name } };
+      const body = {
+        ...input,
+        host: hooks.routes.host(input.host as string),
+        id: retryKey(caller, input.id as string | undefined),
+        sender: { id, name },
+      };
       check(body);
       const actor = store.trajectoryById(id);
       if (!actor || actor.retired_at || actor.held) throw new Error("A held or inactive agent cannot spawn remotely.");

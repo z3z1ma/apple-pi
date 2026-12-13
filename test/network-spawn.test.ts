@@ -147,3 +147,28 @@ test("spawn and discovery addresses round-trip through scripts, including local 
   await assert.rejects(call("transcript", { host: "desk", agent: created.address }), /conflicting/);
   assert.equal(host.store.pendingDeliveries(host.store.requireTrajectory("Worker").id).length, 1);
 });
+
+test("user@machine and peer IDs share canonical routes, local addressing and retry identity", async (t) => {
+  const { source, destination, args, send } = await cluster(t);
+  const target = await destination();
+  const { host } = source;
+  const call = (name: string, input: unknown) => host.call("Mira", name, input, undefined, true);
+  const created = await send({ ...args, host: "dev@server" });
+  assert.deepEqual(await send(), created);
+  assert.equal(created.address, `box/${target.host.store.requireTrajectory("Worker").id}`);
+  const discovery = await call("peers", { host: "box", search: "dev@server/Worker" });
+  assert.match(discovery.text, /"alias":"dev@server"/);
+  assert.match((await call("peers", { host: "dev@server" })).text, /"id":"box"/);
+  const note = { to: ["dev@server/Worker"], message: "Only once", id: "alias-test" };
+  const receipt = await call("send", note);
+  assert.equal(receipt.to, created.address);
+  assert.deepEqual(await call("send", { ...note, to: ["box/Worker"] }), receipt);
+  assert.ok(Array.isArray((await call("transcript", { host: "dev@server", agent: "box/Worker" })).entries));
+  await call("send", { to: ["alex@laptop/Mira"], message: "Self" });
+  assert.equal(host.store.pendingDeliveries(host.store.requireTrajectory("Mira").id).length, 1);
+  for (const value of ["nobody@server", "dev@@server", "@server", "dev@", "dev@Server"]) {
+    await assert.rejects(call("send", { to: [`${value}/Mira`], message: "Not local" }));
+  }
+  await assert.rejects(call("send", { ...note, host: "desk" }), /conflicting/);
+  assert.equal(host.store.pendingDeliveries(host.store.requireTrajectory("Mira").id).length, 1);
+});

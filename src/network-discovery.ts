@@ -3,11 +3,11 @@ import { z } from "zod";
 import type { NetworkAgent, NetworkDirectory, NetworkPeer } from "./core/network.ts";
 import { bareName } from "./core/trajectory-name.ts";
 import { defineOperation } from "./operations.ts";
-import { splitAddress } from "./peer-address.ts";
+import { splitAddress, peerAlias, hostPattern, type PeerRoutes } from "./peer-address.ts";
 
 const query = Type.Object(
   {
-    host: Type.Optional(Type.String({ pattern: "^[a-zA-Z0-9_-]{1,64}$" })),
+    host: Type.Optional(Type.String({ pattern: hostPattern })),
     search: Type.Optional(Type.String({ minLength: 1 })),
     cwd: Type.Optional(Type.String({ minLength: 1 })),
     focus: Type.Optional(Type.String({ minLength: 1 })),
@@ -22,8 +22,8 @@ const query = Type.Object(
 );
 type Query = Static<typeof query>;
 
-function scope({ host, search }: Query) {
-  const route = splitAddress(search ?? "", host);
+function scope({ host, search }: Query, routes: PeerRoutes) {
+  const route = splitAddress(routes.agent(search ?? ""), host === undefined ? undefined : routes.host(host));
   const term = bareName(route.agent).toLowerCase();
   if (search && !term) throw new Error("Use a name, UUID or address.");
   return { host: route.host, term };
@@ -62,7 +62,7 @@ function roster(peer: NetworkPeer, self: NetworkDirectory["self"], term: string,
       ...(local && caller === a.id && { self: true }),
     }))
     .filter((a) => filters.writable === undefined || filters.writable === a.writable);
-  return { ...peer, mine, local, agents };
+  return { ...peer, alias: peerAlias(peer), mine, local, agents };
 }
 type Host = ReturnType<typeof roster>;
 type Agent = Host["agents"][number];
@@ -136,12 +136,13 @@ function checkEdit(input: unknown) {
 
 export function peerDiscovery(
   directory: (localOnly?: boolean, hostId?: string) => Promise<NetworkDirectory>,
+  routes: PeerRoutes,
   describe: (id: string, text: string) => NetworkAgent["claim"] | null,
 ) {
   return defineOperation({
     name: "peers",
     description:
-      "Discover visible agents and hosts. Use address directly. Search name, UUID or address; claim filters self-reported text. Use describe alone to set your own visible claim (empty clears).",
+      "Discover visible agents and hosts. Host accepts peer ID or user@machine alias. Use address directly. Search name, UUID or address; claim filters self-reported text. Use describe alone to set your own visible claim (empty clears).",
     parameters: query,
     prepareArguments: checkEdit,
     async run(caller, filters) {
@@ -151,7 +152,7 @@ export function peerDiscovery(
         const claim = describe(id, filters.describe.trim());
         return { claim, text: claim ? "Self-description set for readers of this agent." : "Self-description cleared." };
       }
-      const { host, term } = scope(filters);
+      const { host, term } = scope(filters, routes);
       if (filters.offset && !host) throw new Error("Supply a host ID to continue from nextOffset.");
       const { self, online, agents, peers } = await directory(false, host);
       const hosts = [{ ...self, online, agents }, ...peers]

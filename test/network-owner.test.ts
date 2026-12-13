@@ -82,6 +82,8 @@ test("relay command has no workspace, launch page, profile or model prerequisite
 test("only owner browsers can open their own workspaces; no nested or session exchange requests", async (t) => {
   const { mac, box, guest } = await network(t);
   const path = "owner/box/api/session";
+  assert.equal((await mac.request("owner/dev%40box/api/session")).status, 200);
+  assert.equal((await guest.request("owner/dev@box/api/session")).status, 403);
   const session = await (await mac.request(path)).json();
   assert.equal(session.cwd, box.host.cwd);
   assert.equal(session.token, undefined);

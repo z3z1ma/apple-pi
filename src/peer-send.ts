@@ -2,12 +2,12 @@ import { Type, type Static } from "typebox";
 import { explicitWake } from "./message-routing.ts";
 import { defineOperation, validate, type Operation, type Result } from "./operations.ts";
 import { parameters } from "./parameters.ts";
-import { retryKey, splitAddress } from "./peer-address.ts";
+import { retryKey, splitAddress, hostPattern, type PeerRoutes } from "./peer-address.ts";
 
 const schema = Type.Object(
   {
     ...parameters.send.properties,
-    host: Type.Optional(Type.String({ pattern: "^[a-zA-Z0-9_-]{1,64}$" })),
+    host: Type.Optional(Type.String({ pattern: hostPattern })),
     answers: Type.Optional(
       Type.Union([
         Type.Integer(),
@@ -58,10 +58,19 @@ function remoteWake(input: Input) {
   );
 }
 
+function canonical(input: Input, routes: PeerRoutes): Input {
+  return {
+    ...input,
+    ...(input.host !== undefined && { host: routes.host(input.host) }),
+    ...(input.to && { to: input.to.map(routes.agent) }),
+    ...(input.request !== undefined && { request: routes.agent(input.request) }),
+  };
+}
 export function peerSend(
   local: Operation,
   send: (input: RemoteSend, signal?: AbortSignal) => Promise<Result>,
   self: string,
+  routes: PeerRoutes,
 ) {
   return defineOperation({
     name: "send",
@@ -74,6 +83,7 @@ export function peerSend(
       return input;
     },
     run(caller, input, signal) {
+      input = canonical(input, routes);
       const route = destination(input, self);
       if (!route) return local.run(caller, validate(local, input), signal);
       const { answers, request, message, id, refs, attachments } = input;
@@ -91,8 +101,8 @@ export function peerSend(
           request: request !== undefined,
           answers: typeof answers === "string" ? answers : undefined,
           wake: remoteWake(input),
-          ...(refs?.length && { refs }),
-          ...(attachments?.length && { attachments }),
+          ...(refs?.length && { refs: refs.map(routes.evidence) }),
+          ...(attachments?.length && { attachments: attachments.map(routes.evidence) }),
         },
         signal,
       );

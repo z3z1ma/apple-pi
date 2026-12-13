@@ -34,6 +34,14 @@ export function deliveryStore(db: DatabaseSync) {
       db.prepare(`INSERT INTO network_known_peer VALUES (?,?,?) ON CONFLICT(scope,host)
         DO UPDATE SET peer=excluded.peer WHERE peer!=excluded.peer`).run(scope, host, peer);
     },
+    aliases(scope: string, user: string, machine: string) {
+      return db
+        .prepare(
+          `SELECT host FROM network_known_peer WHERE scope=? AND json_extract(peer,'$.user')=? AND json_extract(peer,'$.host')=?`,
+        )
+        .all(scope, user, machine)
+        .map((row) => String(row.host));
+    },
     known(scope: string, host: string) {
       return db.prepare("SELECT peer FROM network_known_peer WHERE scope=? AND host=?").get(scope, host)?.peer as
         | string

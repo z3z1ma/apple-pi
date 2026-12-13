@@ -5,10 +5,11 @@ import { once } from "node:events";
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { z } from "zod";
 import type { HostNetwork } from "./host-network.ts";
+import { hostPattern } from "./peer-address.ts";
 import { streamOwners } from "./network-owner-stream.ts";
 import { readBody, readJson, refuse, send } from "./server-http.ts";
 
-const target = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
+const target = z.string().regex(new RegExp(hostPattern));
 const visibility = z.strictObject({ id: z.uuid(), visibility: z.enum(["private", "read", "write"]) });
 const message = z.strictObject({
   peer: target,
@@ -142,9 +143,11 @@ async function resource(connection: HostNetwork | undefined, url: URL, request: 
     connection.mail.share(id, access);
     return {};
   }
-  if (route === "POST /api/network/send")
-    return connection.mail.post(message.parse(await readJson(request, 128 * 1024)));
-  const peer = target.parse(url.searchParams.get("peer"));
+  if (route === "POST /api/network/send") {
+    const input = message.parse(await readJson(request, 128 * 1024));
+    return connection.mail.post({ ...input, peer: connection.mail.routes.host(input.peer) });
+  }
+  const peer = connection.mail.routes.host(target.parse(url.searchParams.get("peer")));
   const id = z.uuid().parse(url.searchParams.get("id"));
   if (route === "GET /api/network/decisions") return connection.decisions(peer, id);
   if (route === "GET /api/network/transcript")
@@ -174,10 +177,17 @@ export async function networkBrowser(
       .min(1)
       .max(64)
       .parse([...new Set(url.searchParams.getAll("peer"))]);
-    return streamOwners(connection.network(), peers, response);
+    return streamOwners(network, [...new Set(peers.map(connection.mail.routes.host))], response);
   }
-  const route = /^\/api\/network\/owner\/([a-zA-Z0-9_-]{1,64})(\/api\/.*)$/.exec(url.pathname);
-  if (route && connection) return tunnel(connection, route[1]!, route[2]! + url.search, request, response);
+  const route = /^\/api\/network\/owner\/([^/]+)(\/api\/.*)$/.exec(url.pathname);
+  if (route && connection)
+    return tunnel(
+      connection,
+      connection.mail.routes.host(decodeURIComponent(route[1]!)),
+      route[2]! + url.search,
+      request,
+      response,
+    );
   const value = await resource(connection, url, request);
   send(response, 200, "application/json", JSON.stringify(value));
 }

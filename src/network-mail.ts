@@ -19,7 +19,7 @@ import { readTranscript } from "./network-mail-transcript.ts";
 import type { Store, StoredEntry, Trajectory } from "./store.ts";
 import { defineOperation, type Operation } from "./operations.ts";
 import { peerDiscovery } from "./network-discovery.ts";
-import { splitAddress } from "./peer-address.ts";
+import { splitAddress, hostPattern, peerRoutes, type PeerRoutes } from "./peer-address.ts";
 import { peerSend, type RemoteSend } from "./peer-send.ts";
 
 interface Host {
@@ -361,10 +361,12 @@ export function createNetworkMail(host: Host) {
     const result = peer === config.id ? await receive(config, body) : await rpc(network(), peer, body, signal);
     return entriesSchema.parse(result) as unknown as StoredEntry[];
   }
-  const extra = tools(host, directory, transcript, scope);
+  const routes = peerRoutes(network, (user, machine) => store.network.delivery.aliases(scope, user, machine));
+  const extra = tools(host, directory, transcript, scope, routes);
   return {
     ...lifecycle,
-    send: peerSend(host.localSend, send, config.id),
+    routes,
+    send: peerSend(host.localSend, send, config.id, routes),
     extra,
     receive,
     directory,
@@ -406,8 +408,9 @@ function tools(
   directory: (localOnly?: boolean, hostId?: string) => Promise<NetworkDirectory>,
   transcript: Transcript,
   scope: string,
+  routes: PeerRoutes,
 ) {
-  const host = Type.String({ pattern: "^[a-zA-Z0-9_-]{1,64}$" });
+  const host = Type.String({ pattern: hostPattern });
   const agent = Type.String({ minLength: 1 });
   function readEvidence(ref: string, fullResult?: boolean, signal?: AbortSignal) {
     return fetchEvidence(
@@ -424,7 +427,7 @@ function tools(
     );
   }
   return [
-    peerDiscovery(directory, (id, text) => {
+    peerDiscovery(directory, routes, (id, text) => {
       const agent = active(store, id);
       if (!agent || agent.held) throw new Error("Only an active, unheld agent can edit its self-description.");
       const claim = store.network.describe(scope, id, text);
@@ -448,10 +451,11 @@ function tools(
       async run(caller, { host: via, agent: value, ref, after, before }, signal) {
         if (ref !== undefined) {
           if ([via, value, before, after].some((field) => field !== undefined)) throw new Error("Use ref alone.");
-          return readEvidence(ref, caller.fullResult, signal);
+          return readEvidence(routes.evidence(ref), caller.fullResult, signal);
         }
         if (!value) throw new Error("Supply an agent address or an evidence ref.");
-        const { host: peer, agent } = splitAddress(value, via);
+        value = routes.agent(value);
+        const { host: peer, agent } = splitAddress(value, via === undefined ? undefined : routes.host(via));
         const host = peer ?? config.id;
         const id = host === config.id ? store.record(value)?.id : await resolve(network(), host, agent, signal);
         if (!id) throw new Refused(unavailable);

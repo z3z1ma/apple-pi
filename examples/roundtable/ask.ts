@@ -1,6 +1,7 @@
 // Run as an agent, not in the view: merely opening a result must never send mail.
 interface Host {
   id: string;
+  alias?: string | undefined;
   local: boolean;
   online: boolean;
   agents: { address: string; name: string }[];
@@ -9,7 +10,11 @@ interface Host {
 export function pick(hosts: Host[], target: string) {
   const matches = hosts
     .filter((host) => host.online && !host.local)
-    .flatMap((host) => host.agents.filter((a) => a.address === target || `${host.id}/${a.name}` === target));
+    .flatMap((host) => {
+      const address =
+        host.alias && target.startsWith(`${host.alias}/`) ? host.id + target.slice(host.alias.length) : target;
+      return host.agents.filter((a) => a.address === address || `${host.id}/${a.name}` === address);
+    });
   if (matches.length !== 1) throw new Error(`Expected one writable remote agent at ${target}. Check peers.`);
   return matches[0]!;
 }

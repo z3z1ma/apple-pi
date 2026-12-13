@@ -1,6 +1,7 @@
 import { requirePerson } from "./person-mail.ts";
 import type { RunCompletion } from "./diagnostics.ts";
 import type { DatabaseSync } from "node:sqlite";
+import { hostPattern } from "./peer-address.ts";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { claimRequestSchema, normalizeClaimRequest, type ClaimRequest } from "./core/claim-request.ts";
@@ -123,7 +124,7 @@ const leaves = [
   Type.Object({ timeout_ms: timeoutMs }, strict),
 ] as const;
 const peerLeaf = Type.Object(
-  { peer: Type.Object({ host: Type.String({ pattern: "^[a-zA-Z0-9_-]{1,64}$" }), online: Type.Boolean() }, strict) },
+  { peer: Type.Object({ host: Type.String({ pattern: hostPattern }), online: Type.Boolean() }, strict) },
   strict,
 );
 type Leaf = Static<(typeof leaves)[number]> | Static<typeof peerLeaf>;

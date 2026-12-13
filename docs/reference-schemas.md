@@ -62,7 +62,7 @@ On a [networked host](network.md), these additions and expanded schemas are subj
   "properties": {
     "host": {
       "type": "string",
-      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+      "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
     },
     "search": {
       "type": "string",
@@ -120,7 +120,7 @@ On a [networked host](network.md), these additions and expanded schemas are subj
   "properties": {
     "host": {
       "type": "string",
-      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+      "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
     },
     "agent": {
       "type": "string",
@@ -215,7 +215,7 @@ On a [networked host](network.md), these additions and expanded schemas are subj
     },
     "host": {
       "type": "string",
-      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+      "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
     },
     "id": {
       "type": "string",
@@ -294,7 +294,7 @@ On a [networked host](network.md), these additions and expanded schemas are subj
     },
     "host": {
       "type": "string",
-      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+      "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
     }
   },
   "additionalProperties": false
@@ -861,7 +861,7 @@ On a [networked host](network.md), these additions and expanded schemas are subj
                 "properties": {
                   "host": {
                     "type": "string",
-                    "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                    "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
                   },
                   "online": {
                     "type": "boolean"
@@ -1463,7 +1463,7 @@ On a [networked host](network.md), these additions and expanded schemas are subj
                 "properties": {
                   "host": {
                     "type": "string",
-                    "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                    "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
                   },
                   "online": {
                     "type": "boolean"

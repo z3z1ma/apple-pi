@@ -25,8 +25,10 @@ async function cluster(t: TestContext) {
 test("peer presence and remote sender names in nested groups wake on the correct machine", async (t) => {
   const join = await cluster(t);
   const a = await join(desk, [
-    call("select", { any: [{ peer: { host: "box", online: true } }] }),
-    call("select", { all: [{ any: [{ message: { from: "box/Mira" } }] }, { peer: { host: "box", online: false } }] }),
+    call("select", { any: [{ peer: { host: "dev@server", online: true } }] }),
+    call("select", {
+      all: [{ any: [{ message: { from: "dev@server/Mira" } }] }, { peer: { host: "box", online: false } }],
+    }),
     say("Done"),
   ]);
   await send(a.host, "Mira", "Watch");
@@ -48,14 +50,14 @@ test("remote run completion follows an exclusive cursor live and catches up afte
   await settled(b.host);
   const a = await join(desk, [
     call("select", () => ({
-      any: [{ run_completion: { agent: "box/Mira", after: String(first.cursor), outcome: "success" } }],
+      any: [{ run_completion: { agent: "dev@server/Mira", after: String(first.cursor), outcome: "success" } }],
     })),
     call("select", () => ({
       any: [{ run_completion: { agent: String(first.address), after: String(BigInt(String(first.cursor)) + 1n) } }],
     })),
   ]);
   await until(() => a.link.peers().length === 1, "visible");
-  const first = await a.host.call("Mira", "runs", { agent: "box/Mira" });
+  const first = await a.host.call("Mira", "runs", { agent: "dev@server/Mira" });
   assert.equal(first.address, `box/${b.host.store.requireTrajectory("Mira").id}`);
   await send(a.host, "Mira", "Watch");
   await until(a.waiting, "waiting for a fresh completion");

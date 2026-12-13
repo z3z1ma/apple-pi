@@ -88,8 +88,14 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     return link;
   }
   const mail = createNetworkMail({ config, installation, store, localSend, network, changed, deliver });
-  const watches = networkSelect(store, config, installation, network, changed, mail.directory);
-  const remote = networkSpawn(config, network, store, spawn, { installation, insert, added, deliver });
+  const watches = networkSelect(store, config, installation, network, changed, mail.directory, mail.routes);
+  const remote = networkSpawn(config, network, store, spawn, {
+    installation,
+    insert,
+    added,
+    deliver,
+    routes: mail.routes,
+  });
   function decisions(from: Peer, id: unknown) {
     if (typeof id !== "string" || !mail.canRead(from, id)) throw new Error("This conversation is not available.");
     return pending(hooks.state(), id);
