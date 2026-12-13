@@ -39,7 +39,7 @@ async function deliver(scope: string, to: Destination, draft: Draft) {
   try {
     const receipt = await send(to, draft.message, draft.key);
     if (load(scope)?.key === draft.key) save(scope);
-    return receipt.text;
+    return receipt.status === "accepted" ? "Message accepted." : receipt.text;
   } finally {
     sending.delete(scope);
   }
@@ -194,11 +194,7 @@ export function RemoteCompose({
         {draft.uncertain && (
           <p role="alert">{draft.uncertain} Check the conversation or retry unchanged to reuse the same delivery ID.</p>
         )}
-        {draft.receipt && (
-          <p role="status" title={draft.receipt}>
-            Message accepted.
-          </p>
-        )}
+        {draft.receipt && <p role="status">{draft.receipt}</p>}
         {draft.message.length > limit && (
           <p role="alert">Shorten the message by {draft.message.length - limit} characters before sending.</p>
         )}

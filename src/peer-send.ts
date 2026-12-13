@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto";
 import { Type, type Static } from "typebox";
 import { explicitWake } from "./message-routing.ts";
-import { defineOperation, validate, type Operation } from "./operations.ts";
+import { defineOperation, validate, type Operation, type Result } from "./operations.ts";
 import { parameters } from "./parameters.ts";
+import { retryKey, splitAddress } from "./peer-address.ts";
 
 const schema = Type.Object(
   {
@@ -27,59 +27,60 @@ export interface RemoteSend {
   request: boolean;
   answers: string | undefined;
   wake: boolean;
+  refs?: string[];
+  attachments?: string[];
 }
-function textOnly({ attachments, refs, task, broadcast }: Input) {
-  if (attachments || refs || task !== undefined || broadcast !== undefined)
-    throw new Error("Attachments, refs, task and broadcast are local. Send remote text only.");
-}
-function remoteTo({ to = [], request, answers }: Input) {
+function destination({ host, request, to = [], answers }: Input, self: string) {
+  const recipients = request === undefined ? to : [...to, request];
+  const routes = recipients.map((value) => splitAddress(value, host));
+  if (host === undefined && typeof answers !== "string" && routes.every((r) => !r.host || r.host === self)) return;
+  if (host === self) throw new Error("For local mail omit host and use a name or address.");
   if (answers !== undefined) {
-    if (typeof answers !== "string" || request !== undefined || to.length)
-      throw new Error("Reply with host and the network request UUID in answers, without to or request.");
-    return;
+    if (typeof answers !== "string" || routes.length)
+      throw new Error("Reply with answers only, without to or request.");
+    return { peer: host ?? "", target: undefined };
   }
-  if (to.length + Number(request !== undefined) !== 1) throw new Error("Use one remote recipient in to or request.");
-  return request ?? to[0];
+  if (routes.length !== 1 || !routes[0]?.host) throw new Error("Use one remote recipient per send.");
+  return { peer: routes[0].host, target: routes[0].agent };
 }
 
 export function peerSend(
   local: Operation,
-  send: (input: RemoteSend, signal?: AbortSignal) => Promise<{ text: string; id: string }>,
+  send: (input: RemoteSend, signal?: AbortSignal) => Promise<Result>,
+  self: string,
 ) {
   return defineOperation({
     name: "send",
     parameters: schema,
     description:
-      local.description +
-      " With host from peers, send text to one remote agent (to or request by name or UUID). Supply a unique id; retry unchanged. Private agents can request and receive one reply: send with host and answers set to the network request UUID, no to. Wait via select.message.answers with that UUID. No remote task, broadcast, attachments or refs.",
+      'Send to names, "human", "person:<id>" or one host/agent address. Ordinary mail is passive; wake:true for handoffs. request names one responder; reply with answers=<message ID> alone. Both wake by default. refs cite evidence; attachments copy it. Task and broadcast are local. Retry with the same id.',
     prepareArguments(input) {
       if (input && typeof input === "object" && "host" in input && typeof input.host !== "string")
         throw new Error("Use a network host ID or omit host for local mail.");
       return input;
     },
     run(caller, input, signal) {
-      const { host, answers, request, message, id } = input;
-      if (host === undefined) {
-        if (typeof answers === "string") throw new Error("Supply host to answer a network request.");
-        return local.run(caller, validate(local, input), signal);
-      }
+      const route = destination(input, self);
+      if (!route) return local.run(caller, validate(local, input), signal);
+      const { answers, request, message, id, refs, attachments } = input;
       const t = caller.trajectory;
       if (!t || t.id === "workspace")
         throw new Error("Network send requires an agent. People use the shared conversation.");
-      textOnly(input);
-      const target = remoteTo(input);
-      const wake =
-        explicitWake({ wake: input.wake, quiet: input.quiet }) ?? (request !== undefined || answers !== undefined);
+      if (input.task !== undefined || input.broadcast !== undefined)
+        throw new Error("Task and broadcast are local. Address a remote agent directly.");
+      const wake = explicitWake(input) ?? (request !== undefined || answers !== undefined);
       return send(
         {
-          peer: host,
-          key: id ?? randomUUID(),
+          peer: route.peer,
+          key: retryKey(caller, id),
           actor: { id: t.id, name: t.name },
           message,
-          target,
+          target: route.target,
           request: request !== undefined,
           answers: typeof answers === "string" ? answers : undefined,
           wake,
+          ...(refs?.length && { refs }),
+          ...(attachments?.length && { attachments }),
         },
         signal,
       );

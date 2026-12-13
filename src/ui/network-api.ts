@@ -27,7 +27,13 @@ function change<T>(path: string, body: object) {
 export const share = (id: string, visibility: Visibility) => change("share", { id, visibility });
 export async function send(to: Destination, message: string, key: string) {
   const result = await change("send", { ...to, message, key });
-  const receipt = z.object({ id: z.uuid(), text: z.string().max(512) }).safeParse(result);
+  const receipt = z
+    .object({
+      id: z.uuid(),
+      text: z.string().max(512),
+      status: z.enum(["accepted", "queued", "cancelled", "expired", "refused"]),
+    })
+    .safeParse(result);
   if (!receipt.success) throw new Error("Delivery was not confirmed.");
   return receipt.data;
 }
