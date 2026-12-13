@@ -132,6 +132,7 @@ import { InferenceRim } from "./inference-rim.tsx";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { RefChip, RefName, Words } from "./words.tsx";
 import { viewBlocks } from "../instruments/validate.ts";
+import { NetworkEvidence } from "./network-evidence.tsx";
 import { Picture, Pictures, SentAttachments } from "./record-attachments.tsx";
 import "./record.css";
 
@@ -1063,7 +1064,13 @@ function Delivery({
   if (source === "watcher" || source === "note")
     return <p className={`host-note${source === "watcher" ? " watcher" : ""}`}>{value}</p>;
   const sender = networkSender(entry);
-  if (sender) return <NetworkDelivery sender={sender} value={value} />;
+  if (sender)
+    return (
+      <>
+        <NetworkDelivery sender={sender} value={value} />
+        <NetworkEvidence details={details} />
+      </>
+    );
   const { head, rest, more } = deliveryHeading(value, details);
   return (
     <>

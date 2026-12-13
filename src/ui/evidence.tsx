@@ -13,6 +13,7 @@ import { When } from "./shell.tsx";
 import { blocksText, Output } from "./trajectory.tsx";
 import type { DeliveryDetails } from "./api.ts";
 import { deliveredWords, networkSender } from "./record-facts.ts";
+import { NetworkEvidence } from "./network-evidence.tsx";
 import { Pictures, SentAttachments } from "./record-attachments.tsx";
 import { AnnotationButton, AnnotatedImage, useAnnotation } from "./annotations.tsx";
 import {
@@ -434,8 +435,15 @@ function entryMessageLabel(message: EntryMessage | undefined) {
 }
 
 function EntryContents({ entry, reference }: { entry: StoredEntry["entry"]; reference: EntryReference }) {
-  if (entry.type === "custom_message" && networkSender(entry))
-    return <p className="network-delivery">{deliveredWords(entry.content, undefined)}</p>;
+  if (entry.type === "custom_message" && networkSender(entry)) {
+    const details = entry.details as DeliveryDetails;
+    return (
+      <>
+        <p className="network-delivery">{deliveredWords(entry.content, details)}</p>
+        <NetworkEvidence details={details} />
+      </>
+    );
+  }
   if (entry.type === "custom_message")
     return (
       <div className="said">
