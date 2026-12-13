@@ -389,10 +389,20 @@ export async function createHost({
         pinned: pins.get(trajectory.id) ?? null,
         lifted: lifts.get(trajectory.id) ?? false,
         purpose: trajectory.purpose,
-        started_by: trajectory.started_by,
-        ...(trajectory.starter_retired ? { starterRetired: true as const } : {}),
-        parent: trajectory.parent,
-        parent_seq: trajectory.parent_seq,
+        // Project a lift once for every browser surface, keeping execution lineage in the store.
+        ...(lifts.get(trajectory.id)
+          ? {
+              started_by: null,
+              parent: null,
+              parent_seq: null,
+              ...(trajectory.parent_seq !== null && { inheritedThrough: trajectory.parent_seq }),
+            }
+          : {
+              started_by: trajectory.started_by,
+              ...(trajectory.starter_retired ? { starterRetired: true as const } : {}),
+              parent: trajectory.parent,
+              parent_seq: trajectory.parent_seq,
+            }),
         inference: trajectory.inference,
         last_text: trajectory.last_text,
         last_entry_at: trajectory.last_entry_at,
@@ -2081,7 +2091,7 @@ export async function createHost({
     defineOperation({
       name: "stop",
       description:
-        "Stop the named agents and every agent they started directly or indirectly: end their runs, commands and processes, and hold them until you or the human write to them. An agent stops only agents it started directly or indirectly.",
+        "Stop the named agents and their descendants, skipping lifted branches unless explicitly named: end their runs, commands and processes, and hold them until you or the human write to them. An agent stops only agents it started directly or indirectly.",
       parameters: Type.Object({ names: Type.Array(Type.String()) }),
       run: (caller, { names }) => stopAgents(caller.trajectory, names),
     }),

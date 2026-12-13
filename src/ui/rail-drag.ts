@@ -15,9 +15,9 @@ import { openSplit, paths } from "./route.ts";
 const ORDER = "apple-pi-rail-order";
 const TYPE = "application/x-apple-pi-rail-agent";
 
-export async function setLifted(t: TrajectoryInfo, lifted: boolean, peer?: string) {
+export async function liftAgent(t: TrajectoryInfo, peer?: string) {
   try {
-    const params = { from: "human", relation: lifted ? "lifted" : "nested", to: `trajectory:${t.id}` };
+    const params = { from: "human", relation: "lifted", to: `trajectory:${t.id}` };
     return Boolean(peer === undefined ? await operation("link", params) : await peerOperation(peer, "link", params));
   } catch (error) {
     showRefusal(`Could not move ${t.name}${peer ? ` on ${peer}` : ""}: ${String(error)}`);
@@ -113,7 +113,7 @@ function railTarget(record: RecordDrag, drag: HTMLElement, event: DragEvent): De
     element: row,
     cue: after ? "after" : "before",
     apply: async () => {
-      if (!lift || (await setLifted(source, true, peer))) order.move(state, source, target, after);
+      if (!lift || (await liftAgent(source, peer))) order.move(state, source, target, after);
     },
   };
 }
@@ -136,7 +136,7 @@ function dropTarget(
   if (!record) return;
   const heading = element.closest<HTMLElement>(".roster-tools");
   if (heading && originOf(record.source))
-    return { element: heading, cue: "lift", apply: () => void setLifted(record.source, true, record.peer) };
+    return { element: heading, cue: "lift", apply: () => void liftAgent(record.source, record.peer) };
   return filtering ? undefined : railTarget(record, drag, event);
 }
 

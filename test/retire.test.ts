@@ -39,7 +39,7 @@ function seed(host: Host, tree: [name: string, startedBy: string | null][]) {
     );
 }
 
-test("a human lift survives restart, cuts guarded retirement but not Stop, and never follows a reused name", async () => {
+test("a human lift survives restart, cuts guarded retirement and Stop, and never follows a reused name", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const start = () => startHost(stateDir, work, scriptedProvider({}).faux);
@@ -60,19 +60,21 @@ test("a human lift survives restart, cuts guarded retirement but not Stop, and n
     await mark(null, "lifted");
     await mark("Rex", "nested");
     assert.match(await refusal(guarded([kit.id, rex.id, ada.id])), /agents to retire changed/);
-    await mark(null, "nested");
-    assert.match(await refusal(guarded([kit.id])), /agents to retire changed/);
+    assert.match(await refusal(mark(null, "nested")), /permanent/);
     await mark(null, "lifted");
     await host.stop();
     host = await start();
     assert.equal(info("Rex").lifted, true);
-    assert.equal(info("Rex").started_by, "Kit");
-    await host.call("Kit", "stop", { names: ["Rex"] });
+    assert.equal(info("Rex").started_by, null);
+    await host.stopTrajectory("Kit");
+    assert.ok(info("Kit").held);
+    assert.ok(!info("Rex").held && !info("Ada").held);
+    await host.call(null, "stop", { names: ["Kit", "Rex"] });
     assert.ok(info("Ada").held);
     assert.equal((await guarded([kit.id])).text, "Retired Kit.");
     seed(host, [["Kit", null]]);
     assert.equal(info("Rex").started_by, null);
-    assert.equal(info("Rex").starterRetired, true);
+    assert.equal(info("Rex").starterRetired, undefined);
     assert.equal(host.store.trajectory("Rex")!.started_by, kit.id);
     assert.equal(info("Ada").started_by, "Rex");
     assert.match(await refusal(host.call("Rex", "send", { to: ["Kit"], message: "Hi" })), /until the human writes/);
@@ -99,8 +101,9 @@ test("explicit retirement roots inside lifted branches remain in reach even alon
     ]);
     for (const name of ["Rex", "Sol"])
       await host.call(null, "link", { from: "human", relation: "lifted", to: `trajectory:${name}` });
-    await host.call("Mira", "stop", { names: ["Kit"] });
+    await host.call("Mira", "stop", { names: ["Kit", "Ada"] });
     assert.ok(host.store.trajectory("Ada")!.held);
+    assert.ok(!host.store.trajectory("Rex")!.held && !host.store.trajectory("Sol")!.held);
     await host.call("Mira", "retire", { names: ["Kit", "Ada", "Sol"] });
     assert.deepEqual(
       host.state().trajectories.map((t) => t.name),

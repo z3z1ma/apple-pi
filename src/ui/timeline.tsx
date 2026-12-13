@@ -146,6 +146,7 @@ function model(read: Read) {
 const moves = (state: HostState) =>
   [
     state.trajectories.length,
+    ...state.trajectories.filter((t) => t.lifted).map((t) => t.id),
     ...state.trajectories.flatMap((t) => (t.inference?.stop_reason === null ? [t.inference.id] : [])),
     "c",
     ...state.commands.map((c) => c.id),

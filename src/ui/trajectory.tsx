@@ -2549,7 +2549,7 @@ function itemCut(item: Item, info: TrajectoryInfo | undefined, name: string) {
 function rewindPointFor(info: TrajectoryInfo | undefined, item: Item | undefined) {
   if (!info || info.id === "workspace" || !item) return null;
   const point = rewindPoint(item);
-  return point && point.seq > (info.parent_seq ?? -1) ? point : null;
+  return point && point.seq > (info.inheritedThrough ?? info.parent_seq ?? -1) ? point : null;
 }
 function RewindMenuItem({
   point,

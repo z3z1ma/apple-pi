@@ -7,7 +7,7 @@ import type { HostState, TrajectoryInfo } from "./api.ts";
 import * as local from "./attention.ts";
 import { remoteAttention } from "./remote-attention.ts";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
-import { setLifted } from "./rail-drag.ts";
+import { liftAgent } from "./rail-drag.ts";
 import { Live } from "./facts.ts";
 import { Kbd, KEYS } from "./keys.tsx";
 import { openSplit, paths } from "./route.ts";
@@ -117,14 +117,12 @@ export function AgentMenuTrigger({
 
 function LiftAction({ t, close, peer }: { t: TrajectoryInfo; close: () => void; peer: string | undefined }) {
   const live = useContext(Live);
-  if (!t.parent && !t.started_by) return null;
+  if (t.lifted || (t.parent_seq === null && !t.started_by)) return null;
   return (
-    <button role="menuitem" disabled={!live} onClick={() => (close(), void setLifted(t, !t.lifted, peer))}>
+    <button role="menuitem" disabled={!live} onClick={() => (close(), void liftAgent(t, peer))}>
       <span>
-        {t.lifted ? `Nest under ${t.parent ?? t.started_by}` : "Lift to top level"}
-        {t.started_by && (
-          <small>{t.lifted ? `Include in ${t.started_by}’s retirement` : `Keep when retiring ${t.started_by}`}</small>
-        )}
+        Lift to top level
+        <small>Permanent{t.started_by && ` · Keep when retiring ${t.started_by}`}</small>
       </span>
     </button>
   );

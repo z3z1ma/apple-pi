@@ -1149,6 +1149,18 @@ export function openStore(path: string) {
     return new Map(links.map(({ id, relation }) => [id, relation === on]));
   }
 
+  const agentLifts = (ids: string[]) => agentMarks(ids, "lifted", "nested");
+
+  // Resolve inherited browser links under a lifted record's own name without
+  // changing authorship for evidence or permissions.
+  function liftedEntry(trajectory: string, id: string) {
+    const t = record(trajectory);
+    if (!t?.parent_id || !agentLifts([t.id]).get(t.id)) return;
+    const row = db.prepare("SELECT seq FROM transcript WHERE trajectory_id = ? AND entry_id = ?").get(t.id, id.trim());
+    if (row) return { trajectory: t.name, id: t.id, retired_at: t.retired_at, seq: Number(row.seq) };
+    return;
+  }
+
   // The agents that are not retired.
   const trajectories = () =>
     db
@@ -1216,6 +1228,16 @@ export function openStore(path: string) {
     script_call_id: number | null;
   }) {
     const { from, to } = link;
+    // Keep historical nested decisions readable, but never let an old client undo a lift.
+    if (
+      link.author_id === null &&
+      from.kind === "human" &&
+      link.relation === "nested" &&
+      to.kind === "trajectory" &&
+      to.revision === null &&
+      to.fragment === null
+    )
+      throw new Error("Lifting an agent to top level is permanent.");
     return Number(
       db
         .prepare(
@@ -2304,7 +2326,7 @@ export function openStore(path: string) {
     },
 
     agentPins: (ids: string[]) => agentMarks(ids, "pinned", "unpinned"),
-    agentLifts: (ids: string[]) => agentMarks(ids, "lifted", "nested"),
+    agentLifts,
 
     choiceDismissed: (path: string, revision: string) =>
       !!db.prepare("SELECT 1 FROM choice_dismissals WHERE path = ? AND revision = ?").get(path, revision),
@@ -2543,8 +2565,12 @@ export function openStore(path: string) {
 
     // The trajectory that recorded an entry, and the entry's position in it, from [entry:]<trajectory>/<id>: of the agents
     // that held the name, retired ones included, the one that recorded that entry id.
-    entryOwner(reference: string) {
+    entryOwner(reference: string, forDisplay = false) {
       const [, trajectory, id] = /^(?:entry:)?(.+)\/([^/]+)$/.exec(reference) ?? [];
+      if (forDisplay && trajectory && id) {
+        const owner = liftedEntry(trajectory, id);
+        if (owner) return owner;
+      }
       return db
         .prepare(
           `SELECT t.name AS trajectory, t.id, t.retired_at, e.seq FROM trajectories t JOIN entries e ON e.trajectory_id = t.id AND e.id = ?2
@@ -3033,7 +3059,7 @@ export function openStore(path: string) {
     },
 
     score(span: { from?: number; to?: number }, buckets: number, pitch: number) {
-      return readScore(db, span, buckets, pitch);
+      return readScore(db, span, buckets, pitch, agentLifts);
     },
 
     // Every timed record of the workspace, each trajectory's own entries only, for drawing them on one time axis.

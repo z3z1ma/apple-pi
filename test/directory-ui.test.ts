@@ -142,8 +142,7 @@ test("directory groups distinguish duplicate basenames, retain attention and lin
     assert.ok(!host.state().trajectories.find((t) => t.name === "Kid")!.lifted);
     await kid.dragTo(page.locator(".roster-tools"));
     await until(() => host.state().trajectories.some((t) => t.name === "Kid" && t.lifted), "explicit lift");
-    await page.locator(".other-base", { hasText: "Forked from Mira" }).click();
-    await page.waitForURL((url) => url.pathname.endsWith("/Mira"));
+    await page.locator(".other-base", { hasText: "Forked from Mira" }).waitFor({ state: "detached" });
   } finally {
     await browser.close();
     await host.stop();

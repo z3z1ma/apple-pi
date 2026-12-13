@@ -273,7 +273,7 @@ export function origin(state: HostState, t: TrajectoryInfo) {
   if (t.parent_seq !== null) return `forked from a retired agent at #${t.parent_seq}`;
   if (t.started_by) return `started by ${t.started_by}`;
   if (t.starterRetired) return "started by a retired agent";
-  const host = state.trajectories.find((x) => !x.started_by && !x.starterRetired && !x.parent);
+  const host = state.trajectories.find((x) => !x.lifted && !x.started_by && !x.starterRetired && !x.parent);
   return host?.id === t.id ? "started by the host" : "started by you";
 }
 

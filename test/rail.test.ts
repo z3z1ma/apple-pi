@@ -350,20 +350,27 @@ test("rail drags open a split, persist sibling order, and spare a lifted fork fr
     await kid.dragTo(page.locator(".roster-tools"));
     await page.locator('.agents [data-walk="Kid"][data-depth="0"]').waitFor();
     await kid.click({ button: "right" });
-    await page.getByRole("menuitem", { name: /Nest under Mira/ }).click();
-    await page.locator('.agents [data-walk="Kid"][data-depth="1"]').waitFor();
+    await page.getByRole("menuitem", { name: /Retire/ }).waitFor();
+    assert.equal(await page.getByRole("menuitem", { name: /Nest under|Lift to/ }).count(), 0);
+    await page.keyboard.press("Escape");
+    assert.equal(await kid.locator(".from").count(), 0);
+    assert.equal(await kid.getAttribute("data-fork"), "false");
     await kid.dragTo(mira, { targetPosition: { x: 30, y: 5 } });
     await page.waitForSelector('.agents > :first-child [data-walk="Kid"][data-depth="0"]');
-    assert.equal(host.state().trajectories.find((t) => t.name === "Kid")?.parent, "Mira");
+    assert.equal(host.state().trajectories.find((t) => t.name === "Kid")?.parent, null);
+    assert.equal(host.store.trajectory("Kid")!.parent_id, host.store.trajectory("Mira")!.id);
+    const inherited = host.entries("Kid")[0]!.entry.id;
+    assert.equal(host.store.entryOwner(`Kid/${inherited}`, true)?.trajectory, "Kid");
+    assert.ok(!host.store.score({}, 100, 1).edges.some((edge) => edge.to === "Kid"));
     await mira.click({ button: "right" });
     await page.getByRole("menuitem", { name: /Retire/ }).click();
-    await page
-      .locator("dialog.confirm", { hasText: "Lifted branches will stay: Kid" })
-      .getByRole("button", { name: "Retire", exact: true })
-      .click();
+    const confirm = page.locator("dialog.confirm");
+    assert.doesNotMatch(await confirm.innerText(), /Kid|lifted/i);
+    await confirm.getByRole("button", { name: "Retire", exact: true }).click();
     await until(() => host.state().trajectories.length === 1, "only lifted agent left");
     assert.equal(host.state().trajectories[0]?.name, "Kid");
-    await kid.locator(".from", { hasText: "⑂ retired #" }).waitFor();
+    await mira.waitFor({ state: "detached" });
+    assert.equal(await kid.locator(".from").count(), 0);
   } finally {
     await browser.close();
     await host.stop();

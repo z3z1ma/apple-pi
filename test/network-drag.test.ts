@@ -43,7 +43,7 @@ test("dragging owned rows reorders siblings, opens a split over an embedded reco
   await oak.dragTo(mira, before);
   await page.locator(`${button("Oak")}[data-depth="0"]`).waitFor();
   await page.reload();
-  await page.locator(`${button("Oak")} .from`).waitFor();
+  await page.locator(`${button("Oak")}[data-depth="0"]`).waitFor();
   assert.deepEqual(await order(), [oakId, id, lyraId]);
   assert.equal(await page.evaluate(() => localStorage.getItem("apple-pi-rail-order")), null);
   assert.ok(!local.host.state().trajectories[0]!.lifted);

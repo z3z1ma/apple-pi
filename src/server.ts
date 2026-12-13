@@ -405,7 +405,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "GET",
       /^\/api\/entries\/([^/]+)$/,
-      ({ params: [id] }) => host.store.entryOwner(id!) ?? refuse(404, `No entry ${id}.`),
+      ({ params: [id] }) => host.store.entryOwner(id!, true) ?? refuse(404, `No entry ${id}.`),
     ],
     [
       "GET",

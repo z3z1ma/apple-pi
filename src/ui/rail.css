@@ -1124,7 +1124,7 @@ button.proc:active {
   outline-offset: -4px;
 }
 :root[data-agent-drag="nested"] .roster-tools::after {
-  content: "Lift to top level";
+  content: "Lift permanently";
   background: var(--bg-2);
 }
 :root[data-agent-drag="nested"] .rail-strip .roster-tools::after {

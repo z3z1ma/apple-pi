@@ -77,7 +77,13 @@ function visibleBuckets(db: DatabaseSync, from: number, to: number, buckets: num
 // The score of [from, to], reduced to what a strip `buckets` wide can draw: each agent's work as runs no finer than
 // one bucket, its first entry in each bucket to point at, and its marks merged when they fall in one bucket of
 // `pitch` buckets. Times are ms; an open span ends at Infinity.
-export function readScore(db: DatabaseSync, span: { from?: number; to?: number }, buckets: number, pitch: number) {
+export function readScore(
+  db: DatabaseSync,
+  span: { from?: number; to?: number },
+  buckets: number,
+  pitch: number,
+  agentLifts: (ids: string[]) => Map<string, boolean>,
+) {
   const all = <Row>(query: string, ...params: (string | number)[]) => db.prepare(query).all(...params) as Row[];
   const bounds = db.prepare("SELECT min(at) AS first, max(at) AS last FROM entry_times").get() as {
     first: string | null;
@@ -94,6 +100,10 @@ export function readScore(db: DatabaseSync, span: { from?: number; to?: number }
   const agents = all<Agent>(
     "SELECT id, name, parent_id, started_by, created_at FROM trajectories WHERE id != 'workspace' ORDER BY created_at",
   );
+  const lifts = agentLifts(agents.map((t) => t.id));
+  agents.forEach((t) => {
+    if (lifts.get(t.id)) t.parent_id = t.started_by = null;
+  });
   const name = new Map(agents.map((t) => [t.id, t.name]));
   const who = (id: string | null) => (id ? name.get(id)! : "you");
   const clock = (iso: string) => new Date(iso).toISOString().slice(11, 19);

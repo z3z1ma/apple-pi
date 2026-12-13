@@ -100,8 +100,8 @@ const binding = (p: Peer) => JSON.stringify(identity(p));
 class Refused extends RemoteRefusal {}
 const unavailable = "Agent unavailable or not shared for this action.";
 
-function visibleOrigin(id: string | null, visible: Set<string>) {
-  return id && visible.has(id) ? id : undefined;
+function visibleOrigin(id: string | null, visible: Set<string>, lifted?: boolean) {
+  return !lifted && id && visible.has(id) ? id : undefined;
 }
 
 function description({ claim: text, claimedAt: at }: { claim: string | null; claimedAt: string | null }) {
@@ -134,14 +134,14 @@ function listing(
   const detailed = owned && !compact;
   const visible = new Set(records.map((t) => t.id));
   const pins = detailed ? store.agentPins([...visible]) : new Map<string, boolean>();
-  const lifts = owned ? store.agentLifts([...visible]) : new Map<string, boolean>();
+  const lifts = store.agentLifts([...visible]);
   const needs = new Set(
     detailed
       ? [...store.humanRequests().map((r) => r.sender), ...store.elicitations.pending().map((e) => e.requester)]
       : [],
   );
   return records.map(({ id, name, state, visibility, parent_id, ...record }) => {
-    const parent = visibleOrigin(parent_id, visible);
+    const parent = visibleOrigin(parent_id, visible, lifts.get(id));
     const agent = {
       id,
       name,
@@ -153,7 +153,7 @@ function listing(
     };
     if (!owned) return agent;
     const { cwd, written, started_by, focus, held } = record;
-    const startedBy = parent_id ? undefined : visibleOrigin(started_by, visible);
+    const startedBy = parent_id ? undefined : visibleOrigin(started_by, visible, lifts.get(id));
     return {
       ...agent,
       cwd,

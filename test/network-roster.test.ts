@@ -86,7 +86,8 @@ test("owned rows show native facts, track starter and lift, and open a filtered 
   await fold.click();
   await child.waitFor();
   await host.call(null, "link", { from: "human", relation: "lifted", to: `trajectory:${lyra.id}` });
-  await child.getByText("lifted").waitFor();
+  await child.and(page.locator('[data-depth="0"]')).waitFor();
+  assert.equal(await child.locator(".from").count(), 0);
   assert.equal(await child.getAttribute("data-depth"), "0");
   await host.call(null, "spawn", { name: "Oak", cwd: tempDir("orchard-work-"), message: "" });
   await roster.locator(".directory-heading").nth(1).waitFor();

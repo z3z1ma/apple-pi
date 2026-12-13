@@ -48,10 +48,10 @@ export function lineageOf(
     );
   const roots = [...new Map(names.map((name) => store.requireTrajectory(name)).map((t) => [t.id, t])).values()];
   if (actor) checkLineage(actor, roots, act, startedBy);
-  // A lift cuts only implicit retirement reach, in both directions: a separately named root
-  // below the cut must not be discarded as redundant. Authority and Stop still use provenance.
-  const lifts = act.verb === "retire" ? store.agentLifts([...byId.keys()]) : null;
-  const parent = (t: Trajectory) => (lifts?.get(t.id) ? null : t.started_by);
+  // Stop and Retire follow visible branches. A separately named root below a lift
+  // must not be discarded as redundant. Authority still uses provenance.
+  const lifts = store.agentLifts([...byId.keys()]);
+  const parent = (t: Trajectory) => (lifts.get(t.id) ? null : t.started_by);
   const children = Map.groupBy(all, parent);
   const rootIds = new Set(roots.map((root) => root.id));
   const lineage = roots.filter(

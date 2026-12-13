@@ -62,13 +62,15 @@ test("remote lift and retirement use the confirmed peer's exact reach", async (t
   await lyra.click({ button: "right" });
   await menu.getByRole("menuitem", { name: /Lift to top level/ }).click();
   await until(() => child()?.lifted, "remote lift");
+  await lyra.and(page.locator('[data-depth="0"]')).waitFor();
   await lyra.click({ button: "right" });
-  await menu.getByRole("menuitem", { name: /Nest under Mira/ }).waitFor();
+  await menu.waitFor();
+  assert.equal(await menu.getByRole("menuitem", { name: /Nest under|Lift to/ }).count(), 0);
   await page.keyboard.press("Escape");
   await page.locator(row).click({ button: "right" });
   await menu.getByRole("menuitem", { name: /Retire/ }).click();
   const confirm = page.getByRole("dialog", { name: "Retire Mira on devbox?" });
-  await confirm.getByText(/Lifted branches will stay: Lyra/).waitFor();
+  assert.doesNotMatch(await confirm.innerText(), /Lyra|lifted/i);
   const retire = page.waitForRequest("**/api/network/owner/devbox/api/ops/retire");
   await confirm.getByRole("button", { name: "Retire" }).click();
   assert.deepEqual((await retire).postDataJSON(), { names: ["Mira"], expected_ids: [id] });

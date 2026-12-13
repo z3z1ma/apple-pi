@@ -50,18 +50,12 @@ export function retireBlockReason(state: HostState, info: TrajectoryInfo): strin
   return busy.length ? `Cannot retire until every agent is at rest: ${busy.join(", ")}.` : null;
 }
 
-function liftedBranches(state: HostState, reach: TrajectoryInfo[]) {
-  const retiring = new Set(reach.map((t) => t.name));
-  const kept = state.trajectories.filter((t) => t.lifted && t.started_by && retiring.has(t.started_by));
-  return kept.length ? [`Lifted branches will stay: ${kept.map((t) => t.name).join(", ")}.`] : [];
-}
-
 function retireTitle(name: string, count: number, peer = networkPeer) {
   const who = count === 1 ? name : `${count} agents`;
   return `Retire ${who}${peer ? ` on ${peer}` : ""}?`;
 }
 
-function confirmRetirement(state: HostState, info: TrajectoryInfo, reach: TrajectoryInfo[], peer?: string) {
+function confirmRetirement(info: TrajectoryInfo, reach: TrajectoryInfo[], peer?: string) {
   const count = reach.length;
   return ask(
     retireTitle(info.name, count, peer),
@@ -72,7 +66,6 @@ function confirmRetirement(state: HostState, info: TrajectoryInfo, reach: Trajec
             .slice(1)
             .map((t) => t.name)
             .join(", ")}).`,
-      ...liftedBranches(state, reach),
       count === 1
         ? `Its name becomes available for reuse and its private agent directory (including agent-owned views and files) is deleted.`
         : "Their names become available for reuse and their private agent directories (including agent-owned views and files) are deleted.",
@@ -89,7 +82,7 @@ export async function retireAgent(state: HostState, info: TrajectoryInfo, peer?:
     return false;
   }
   const reach = reachOf(state, info);
-  if (!(await confirmRetirement(state, info, reach, peer))) return false;
+  if (!(await confirmRetirement(info, reach, peer))) return false;
   try {
     const ids = reach.map((t) => t.id);
     const result =

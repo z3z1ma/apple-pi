@@ -22,10 +22,9 @@ export function AgentIdentity({
       {pinned && <PinGlyph on />}
       {t.parent_seq !== null && (
         <span className="from">
-          ⑂ {under || t.lifted ? `${t.parent ?? "retired"} ` : ""}#{t.parent_seq}
+          ⑂ {under ? `${t.parent ?? "retired"} ` : ""}#{t.parent_seq}
         </span>
       )}
-      {t.lifted && t.parent_seq === null && <span className="from">lifted</span>}
       {under && !t.parent && <span className="from">under {under}</span>}
     </span>
   );
