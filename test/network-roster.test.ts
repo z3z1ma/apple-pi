@@ -16,7 +16,7 @@ test("remote tree counts each reachable descendant once and opens only the activ
     agent("three", { parent: "root", state: "running" }),
     agent("other", { parent: "missing" }),
   ];
-  const folds = { "box/root": true, "box/one": true };
+  const folds = (id: string, reveal: boolean) => reveal || !["box/root", "box/one"].includes(id);
   const project = (current?: string) => remoteRows("box", agents, current, folds, false, agents);
   const rows = project();
   assert.deepEqual(
@@ -36,15 +36,15 @@ test("remote tree counts each reachable descendant once and opens only the activ
 
 test("directory boundaries retain their origin; disambiguate basenames even when filtered", () => {
   const agents = [agent("root", { cwd: "/a/tools" }), agent("child", { parent: "root", cwd: "/b/tools" })];
-  const rows = remoteRows("box", [agents[1]!], undefined, { "directory:box//b/tools": true }, true, agents);
+  const rows = remoteRows("box", [agents[1]!], undefined, (_, reveal) => reveal, true, agents);
   const [dir, child] = rows;
-  assert.ok(dir?.kind === "directory" && dir.fold.forced && dir.label === "/b/tools");
+  assert.ok(dir?.kind === "directory" && dir.fold.open && dir.label === "/b/tools");
   assert.ok(child?.kind === "agent" && child.depth === 0 && child.origin === agents[0]);
 });
 
 test("large, quiet, pinned and cyclic listings stay bounded; matching works with partial facts", () => {
   const chain = Array.from({ length: 12000 }, (_, i) => agent(String(i), { parent: String(i - 1), quiet: true }));
-  const project = () => remoteRows("box", chain, undefined, {}, false, chain);
+  const project = () => remoteRows("box", chain, undefined, (_, __, fallback = true) => fallback, false, chain);
   assert.equal(project()[0]!.fold!.totals.quiet, chain.length - 1);
   chain.at(-1)!.pinned = true;
   assert.equal(project().length, chain.length);
@@ -79,7 +79,12 @@ test("owned rows show native facts, track starter and lift, and open a filtered 
   await filter.press("Enter");
   await roster.locator("[aria-current=true][data-address]").waitFor();
   await filter.fill("");
-  await roster.locator('.rollup .fold[aria-expanded="true"]:disabled').waitFor();
+  await roster.locator('.rollup .fold[aria-expanded="true"]:enabled').waitFor();
+  await fold.click();
+  await child.waitFor({ state: "detached" });
+  await roster.locator(".rollup[data-here=true]").waitFor();
+  await fold.click();
+  await child.waitFor();
   await host.call(null, "link", { from: "human", relation: "lifted", to: `trajectory:${lyra.id}` });
   await child.getByText("lifted").waitFor();
   assert.equal(await child.getAttribute("data-depth"), "0");
@@ -111,4 +116,55 @@ test("jumping to an unread peer reveals a folded, scoped-out machine in both rai
   await page.getByRole("button", { name: "Floor", exact: true }).click();
   await page.locator(row).waitFor({ state: "detached" });
   assert.equal(await machine.getAttribute("aria-expanded"), "false");
+});
+
+test("machine and directory folds hold while their active local or remote conversation stays open", async (t) => {
+  const { page, local, remote, frame, row } = await network(t);
+  // One base on each machine must still produce its own directory control.
+  for (const host of [local.host, remote.host]) {
+    const single = page.locator(`.machine-contents .directory-heading button[title^="${host.cwd} ·"]`);
+    await single.waitFor();
+    assert.equal(await single.locator(".rail-label").innerText(), host.cwd.split("/").at(-1));
+    await host.call(null, "spawn", { name: "Oak", cwd: tempDir("work-"), message: "" });
+  }
+  const remoteGroup = page.locator('[data-remote-host="devbox"]');
+  const localGroup = page.locator(".agents > .machine-contents");
+  const localMachine = page.locator(".agents > .rail-machine .machine-fold");
+  const remoteMachine = remoteGroup.locator(".machine-fold");
+  const localRow = page.locator('.agents [data-walk="Mira"]');
+  for (const [host, group, machine, agent, log] of [
+    [local.host, localGroup, localMachine, localRow, page.locator(".log")],
+    [remote.host, remoteGroup, remoteMachine, page.locator(row), frame.locator(".log")],
+  ] as const) {
+    const headings = group.locator(".directory-heading");
+    await headings.nth(1).waitFor();
+    const heading = group.locator(`.directory-heading button[title^="${host.cwd} ·"]`);
+    const machineLeft = (await machine.boundingBox())!.x;
+    for (const line of await headings.all()) {
+      assert.ok((await line.boundingBox())!.x >= machineLeft + 16);
+      assert.ok(await line.evaluate((el) => parseFloat(getComputedStyle(el, "::before").width) > 0));
+    }
+    await agent.click();
+    await log.waitFor();
+    const url = page.url();
+    await heading.click();
+    await agent.waitFor({ state: "detached" });
+    await group.locator(".directory-heading[data-here=true]").waitFor();
+    await machine.click();
+    await headings.first().waitFor({ state: "detached" });
+    await host.call(null, "link", {
+      from: "human",
+      relation: "pinned",
+      to: `trajectory:${host.state().trajectories.find((a) => a.name === "Mira")!.id}`,
+    });
+    await log.waitFor();
+    assert.equal(await machine.getAttribute("aria-expanded"), "false");
+    assert.equal(page.url(), url);
+    await machine.click();
+    await heading.waitFor();
+    assert.equal(await heading.getAttribute("aria-expanded"), "false");
+    await heading.click();
+    await agent.waitFor();
+  }
+  assert.ok(await page.locator(".rail-scroll").evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
 });

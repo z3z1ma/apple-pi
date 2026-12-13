@@ -1,6 +1,7 @@
 // A directory listing is also the complete model for a collaborator. Only an
 // owned machine can enrich it with native records and personal attention state.
 import type { NetworkAgent } from "../core/network.ts";
+import type { IsOpen } from "./rail-folds.ts";
 import type { TrajectoryInfo } from "./api.ts";
 
 export type RosterAgent = NetworkAgent & {
@@ -64,7 +65,15 @@ function add(to: Counts, a: RosterAgent, current: string | undefined, children: 
   to.current ||= children.current || current === a.id;
 }
 
-const basename = (path: string) => path.split("/").at(-1) || "/";
+export function directoryLabels(bases: Set<string>) {
+  const basename = (path: string) => path.split("/").at(-1) || "/";
+  const names = Map.groupBy(bases, basename);
+  return (cwd: string) => {
+    const name = basename(cwd);
+    return names.get(name)!.length === 1 ? name : cwd;
+  };
+}
+
 type Node = { agent: RosterAgent; depth: number; below: Counts; parent?: Node };
 // One preorder pass to establish rows, then sum from the leaves. No recursion
 // or descendant arrays per ancestor, even for a very deep chain of forks.
@@ -97,7 +106,7 @@ function sumTree(rows: Node[], current: string | undefined) {
   return totals;
 }
 
-export type Disclosure = { key: string; open: boolean; forced: boolean; totals: Counts };
+export type Disclosure = { key: string; open: boolean; totals: Counts };
 export type RosterRow =
   | { kind: "directory"; key: string; label: string; cwd: string; fold: Disclosure }
   | {
@@ -109,14 +118,11 @@ export type RosterRow =
       origin: RosterAgent | undefined;
     };
 
-type Folds = Record<string, boolean>;
-function disclosure(key: string, totals: Counts, folds: Folds, filtering: boolean, defaultOpen: boolean): Disclosure {
-  const forced = filtering || totals.current;
-  const open = forced || !(folds[key] ?? !defaultOpen);
-  return { key, totals, forced, open };
+function disclosure(key: string, totals: Counts, folds: IsOpen, filtering: boolean, defaultOpen: boolean): Disclosure {
+  return { key, totals, open: folds(key, filtering || totals.current, defaultOpen) };
 }
 
-function appendBranch(out: RosterRow[], nodes: Node[], peer: string, folds: Folds, all: Map<string, RosterAgent>) {
+function appendBranch(out: RosterRow[], nodes: Node[], peer: string, folds: IsOpen, all: Map<string, RosterAgent>) {
   for (let i = 0; i < nodes.length; i++) {
     const { agent, depth, below } = nodes[i]!;
     const defaultOpen = below.pinned || (below.count < 5 && below.quiet < below.count);
@@ -132,23 +138,22 @@ export function remoteRows(
   peer: string,
   agents: RosterAgent[],
   current: string | undefined,
-  folds: Folds,
+  folds: IsOpen,
   filtering: boolean,
   all: RosterAgent[],
 ) {
   const visible = Map.groupBy(agents, (a) => a.cwd ?? "");
   const bases = new Set(all.filter((a) => !a.hidden).map((a) => a.cwd ?? ""));
   for (const cwd of visible.keys()) bases.add(cwd);
-  const names = Map.groupBy(bases, basename);
+  const labelFor = directoryLabels(bases);
   const index = new Map(all.map((a) => [a.id, a]));
   const out: RosterRow[] = [];
   for (const [cwd, group] of visible) {
     const { rows, totals } = branch(group, current, filtering);
-    if (bases.size > 1 && cwd) {
+    if (cwd) {
       const key = `directory:${peer}/${cwd}`;
       const fold = disclosure(key, totals, folds, filtering, true);
-      const base = basename(cwd);
-      const label = names.get(base)!.length === 1 ? base : cwd;
+      const label = labelFor(cwd);
       out.push({ kind: "directory", key, cwd, label, fold });
       if (!fold.open) continue;
     }

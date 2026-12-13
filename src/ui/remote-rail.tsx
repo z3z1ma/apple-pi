@@ -1,4 +1,4 @@
-import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { NetworkAgent as Agent, NetworkDirectory, NetworkPeer } from "../core/network.ts";
 import { isSideThreadName } from "../core/trajectory-name.ts";
 import type { HostState } from "./api.ts";
@@ -9,7 +9,8 @@ import { personalKey } from "./identity.ts";
 import { Mark, PinGlyph } from "./marks.tsx";
 import { networkDrop } from "./network-drop.ts";
 import { useOwners, type OwnerSnapshot } from "./owner-snapshots.tsx";
-import { booleanMap, decodePreference, numberMap } from "./preferences.ts";
+import { useRailFolds } from "./rail-folds.ts";
+import { decodePreference, numberMap } from "./preferences.ts";
 import { AgentIdentity, BranchFacts, Unread, rowStatus } from "./rail-facts.tsx";
 import { remoteAttention } from "./remote-attention.ts";
 import { machineName, useDirectory } from "./remote-directory.tsx";
@@ -284,22 +285,15 @@ function RowLinks({ peer, row: { agent, origin } }: { peer: string; row: AgentRo
   );
 }
 
-function useMachineFolds() {
-  const key = personalKey("apple-pi-machine-folds");
-  const read = () => decodePreference(localStorage.getItem(key), booleanMap, {});
-  const [folds, setFolds] = useState(read);
+function useMachineFolds(filter: string) {
+  const { open: expanded, setOpen } = useRailFolds("apple-pi-machine-folds", filter);
   return useMemo(() => {
-    function setOpen(id: string, open: boolean) {
-      const next = { ...read(), [id]: !open };
-      localStorage.setItem(key, JSON.stringify(next));
-      setFolds(next);
+    function fold(id: string, reveal: boolean) {
+      const open = expanded(id, reveal);
+      return { open, toggle: () => setOpen(id, !open) };
     }
-    function fold(id: string, forced: boolean) {
-      const open = forced || !folds[id];
-      return { open, filtering: forced, toggle: () => setOpen(id, !open) };
-    }
-    return { folds, fold, setOpen, toggle: (fold: Disclosure) => setOpen(fold.key, !fold.open) };
-  }, [key, folds]);
+    return { expanded, fold, setOpen, toggle: (fold: Disclosure) => setOpen(fold.key, !fold.open) };
+  }, [expanded, setOpen]);
 }
 
 type Fold = ReturnType<ReturnType<typeof useMachineFolds>["fold"]>;
@@ -364,7 +358,7 @@ function MachineHeading({
         title={label}
         aria-label={`${fold.open ? "Fold" : "Expand"} ${label}`}
         aria-expanded={fold.open}
-        disabled={fold.filtering || !(host?.agents.length ?? count)}
+        disabled={!(host?.agents.length ?? count)}
         onClick={fold.toggle}
       >
         <svg className="machine-chevron" viewBox="0 0 16 16" aria-hidden="true">
@@ -426,12 +420,11 @@ function countsLabel(n: Counts) {
 type Toggle = (fold: Disclosure) => void;
 function RemoteDirectory({ row, toggle }: { row: Extract<RosterRow, { kind: "directory" }>; toggle: Toggle }) {
   const { cwd, label, fold } = row;
-  const { open, forced, totals: n } = fold;
+  const { open, totals: n } = fold;
   const title = `${cwd} · ${countsLabel(n)}`;
   return (
-    <div className="directory-heading">
+    <div className="directory-heading" data-here={!open && n.current}>
       <button
-        disabled={forced}
         aria-expanded={open}
         aria-label={`${open ? "Fold" : "Open"} directory ${title}`}
         title={title}
@@ -453,15 +446,14 @@ function RemoteDirectory({ row, toggle }: { row: Extract<RosterRow, { kind: "dir
 }
 
 function RemoteBranch({ row, fold, toggle }: { row: AgentRow; fold: Disclosure; toggle: Toggle }) {
-  const { forced, open, totals } = fold;
+  const { open, totals } = fold;
   const title = countsLabel(totals);
-  const action = forced ? "Open for the current agent" : open ? "Fold" : "Open";
+  const action = open ? "Fold" : "Open";
   return (
-    <div className="rollup" style={indent(row.depth)}>
+    <div className="rollup" data-here={!open && totals.current} style={indent(row.depth)}>
       <button
         className="fold"
         aria-expanded={open}
-        disabled={forced}
         title={title}
         aria-label={`${action} the agents under ${row.agent.name}: ${title}`}
         onClick={() => toggle(fold)}
@@ -508,6 +500,7 @@ type Projection = {
   current: string | undefined;
   filtering: boolean;
   fold: Fold;
+  expanded: Choices["expanded"];
 };
 function Leave({ model, toggle }: { model: Projection; toggle: Toggle }) {
   const { host, leave, current } = model;
@@ -534,11 +527,20 @@ function Leave({ model, toggle }: { model: Projection; toggle: Toggle }) {
           host={host}
           current={current}
           toggle={toggle}
-          rows={remoteRows(host.id, leave, undefined, {}, true, host.agents)}
+          rows={remoteRows(host.id, leave, undefined, model.expanded, true, host.agents)}
           filtering
         />
       )}
     </>
+  );
+}
+
+export function MachineContents({ name, children }: { name: string | undefined; children: ReactNode }) {
+  if (!name) return children;
+  return (
+    <div className="machine-contents" role="group" aria-label={name}>
+      {children}
+    </div>
   );
 }
 
@@ -549,10 +551,10 @@ const RemoteHost = memo(function RemoteHost({ model, toggle }: { model: Projecti
     <div data-remote-host={host.id} className="remote-host">
       <MachineHeading host={host} count={agents.length} fold={fold} here={here} workspace={current === host.id} />
       {fold.open && (
-        <>
+        <MachineContents name={host.name}>
           <RemoteRows {...model} toggle={toggle} />
           <Leave model={model} toggle={toggle} />
-        </>
+        </MachineContents>
       )}
     </div>
   );
@@ -595,8 +597,8 @@ function projection(host: Machine, words: string[], current: string | undefined,
   const agents = matchingAgents(host, words);
   const leave = filtering ? [] : host.agents.filter((a) => a.hidden);
   const fold = choices.fold(`remote:${host.id}`, filtering || !!active);
-  const rows = fold.open ? remoteRows(host.id, agents, active, choices.folds, filtering, host.agents) : [];
-  return { host, agents, rows, leave, fold, current, filtering };
+  const rows = fold.open ? remoteRows(host.id, agents, active, choices.expanded, filtering, host.agents) : [];
+  return { host, agents, rows, leave, fold, current, filtering, expanded: choices.expanded };
 }
 
 function project(hosts: Machine[], scope: string, words: string[], current: string | undefined, choices: Choices) {
@@ -650,14 +652,19 @@ function useMachines(state: HostState, place: Place) {
       <span className="rail-symbol">↻</span>
     </button>
   );
-  return { hosts, scope, selector, retry, current: place.view === "network" ? place.address : undefined };
+  const localGroup = state.network ? (data ? machineName(data.self) : state.host.hostname) : undefined;
+  return { hosts, localGroup, scope, selector, retry, current: place.view === "network" ? place.address : undefined };
+}
+
+function wantsLocal(words: string[], place: Place) {
+  return words.length > 0 || place.view === "trajectory";
 }
 
 export function useRemoteRail(state: HostState, filter: string, place: Place, localCount: number) {
-  const { hosts, scope, selector, retry, current } = useMachines(state, place);
+  const { hosts, localGroup, scope, selector, retry, current } = useMachines(state, place);
   const words = useMemo(() => agentFilterWords(filter), [filter]);
-  const choices = useMachineFolds();
-  const local = choices.fold("local", !!words.length);
+  const choices = useMachineFolds(filter);
+  const local = choices.fold("local", wantsLocal(words, place));
   const { mine, groups, count, first, foldAgent } = useMemo(
     () => project(hosts, scope, words, current, choices),
     [hosts, scope, words, current, choices],
@@ -666,7 +673,7 @@ export function useRemoteRail(state: HostState, filter: string, place: Place, lo
   const localVisible = !scope.startsWith("remote:");
   const showLocal = localVisible && (!words.length || localCount > 0);
   const row = (model: Projection) => <RemoteHost key={model.host.id} model={model} toggle={toggle} />;
-  const grouped = hosts.length > 0;
+  const grouped = !!localGroup;
   const header = grouped && (
     <>
       {(showLocal || mine.length > 0) && <Owner label="Mine" />}
@@ -694,6 +701,7 @@ export function useRemoteRail(state: HostState, filter: string, place: Place, lo
     first,
     count: count + (localVisible ? localCount : 0),
     localVisible,
+    localGroup,
     localOpen: !grouped || (showLocal && local.open),
     scoped: !!scope,
   };

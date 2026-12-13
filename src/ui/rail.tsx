@@ -28,11 +28,12 @@ import { useAdvance, focusOnArrival } from "./network-keys.ts";
 import { nextUnread, visitUnread } from "./unread.ts";
 import { AgentMenuItems, AgentMenuTrigger, agentContextMenu, agentMenuKey } from "./agent-menu.tsx";
 import { AgentLibrary, agentFilterWords } from "./agent-library.tsx";
-import { booleanMap, decodePreference, savePreference } from "./preferences.ts";
+import { useRailFolds } from "./rail-folds.ts";
 import { activity, dollars, elapsed, indexOf, Live, originOf, primaryAgents, topOf, useNow } from "./facts.ts";
-import { personalKey } from "./identity.ts";
+
 import { startAgentIn, writeTo } from "./composer.tsx";
-import { useRemoteRail } from "./remote-rail.tsx";
+import { directoryLabels } from "./remote-roster.ts";
+import { MachineContents, useRemoteRail } from "./remote-rail.tsx";
 import { chooseMachine } from "./remote-start.tsx";
 import { useRailDrag, useRailOrder } from "./rail-drag.ts";
 import { agentFileDrop } from "./rail-drop.ts";
@@ -120,21 +121,6 @@ function NeedsYou({ state, needs: local }: { state: HostState; needs: Need[] }) 
       </div>
     </section>
   );
-}
-
-const FOLDS = "apple-pi-folds";
-
-// The subtrees the human opened or closed, by agent id; the rest follow their default.
-function useFolds() {
-  const [folds, setFolds] = useState<Record<string, boolean>>(() =>
-    decodePreference(localStorage.getItem(personalKey(FOLDS)), booleanMap, {}),
-  );
-  function setOpen(id: string, open: boolean) {
-    const next = { ...decodePreference(localStorage.getItem(personalKey(FOLDS)), booleanMap, {}), [id]: open };
-    savePreference(FOLDS, next);
-    setFolds(next);
-  }
-  return [folds, setOpen] as const;
 }
 
 function AgentRow({
@@ -297,15 +283,13 @@ function rollupCounts(below: TrajectoryInfo[], tiers: Tiers, needs: Need[]) {
 }
 
 // What a subtree holds, counted: how many work, how many are quiet, a saffron mark when any asks, and its spend.
-const foldLabel = (forced: boolean, open: boolean) => (forced ? "Open for the current agent" : open ? "Fold" : "Open");
-
 function RollUp({
   t,
   below,
   tiers,
   needs,
   open,
-  forced,
+  here,
   depth,
   onToggle,
 }: {
@@ -314,19 +298,18 @@ function RollUp({
   tiers: Tiers;
   needs: Need[];
   open: boolean;
-  forced: boolean;
+  here: boolean;
   depth: number;
   onToggle: () => void;
 }) {
   const { working, quiet, idle, asks, unread, spend, summary } = rollupCounts(below, tiers, needs);
   return (
-    <div className="rollup" style={indent(depth)} data-name={t.name}>
+    <div className="rollup" data-here={here && !open} style={indent(depth)} data-name={t.name}>
       <button
         className="fold"
         aria-expanded={open}
-        disabled={forced}
-        aria-label={`${foldLabel(forced, open)} the agents under ${t.name}: ${summary}`}
-        title={`${summary} · ${dollars(spend)}${forced ? " · Open for the current agent" : ""}`}
+        aria-label={`${open ? "Fold" : "Open"} the agents under ${t.name}: ${summary}`}
+        title={`${summary} · ${dollars(spend)}${here && !open ? " · Contains current agent" : ""}`}
         onClick={onToggle}
       >
         <span className="chev" aria-hidden="true">
@@ -409,7 +392,7 @@ function matches(state: HostState, tiers: Tiers, t: TrajectoryInfo, words: strin
 // The shared roster projection. Rollups represent a folded branch, not another agent mark.
 type RosterItem =
   | { kind: "row"; t: TrajectoryInfo; depth: number; under?: string | undefined }
-  | { kind: "rollup"; t: TrajectoryInfo; depth: number; sub: TrajectoryInfo[]; open: boolean; forced: boolean }
+  | { kind: "rollup"; t: TrajectoryInfo; depth: number; sub: TrajectoryInfo[]; open: boolean; here: boolean }
   | { kind: "quiet"; t: TrajectoryInfo; depth: number; agents: TrajectoryInfo[] };
 
 function visibleAncestors(current: TrajectoryInfo | undefined, byName: Map<string, TrajectoryInfo>) {
@@ -428,7 +411,7 @@ function agentTree(
   state: HostState,
   place: Place,
   tiers: Tiers,
-  folds: Record<string, boolean>,
+  { saved: folds, open }: ReturnType<typeof useRailFolds>,
   filter: string,
   order: ReturnType<typeof useRailOrder>,
 ) {
@@ -453,9 +436,11 @@ function agentTree(
   const active = (t: TrajectoryInfo) => !tiers.quiet.has(t.name) || pins.has(t.name);
   const above = visibleAncestors(current, byName);
   const isOpen = (t: TrajectoryInfo) =>
-    above.has(t.name) ||
-    (folds[t.id] ??
-      (below(t.name).some((x) => pins.has(x.name)) || (below(t.name).length < 5 && below(t.name).some(active))));
+    open(
+      t.id,
+      above.has(t.name),
+      below(t.name).some((x) => pins.has(x.name)) || (below(t.name).length < 5 && below(t.name).some(active)),
+    );
   const asRow = (t: TrajectoryInfo) =>
     active(t) ||
     tiers.snoozed.has(t.name) ||
@@ -469,7 +454,7 @@ function agentTree(
     const out: RosterItem[] = [{ kind: "row", t, depth }];
     if (!sub.length) return out;
     const open = isOpen(t);
-    out.push({ kind: "rollup", t, depth, sub, open, forced: above.has(t.name) });
+    out.push({ kind: "rollup", t, depth, sub, open, here: above.has(t.name) });
     if (!open) return out;
     const direct = kids(t.name);
     out.push(...direct.filter(asRow).flatMap((k) => node(k, depth + 1)));
@@ -685,27 +670,29 @@ type DirectoryRow = {
   label: string;
   agents: TrajectoryInfo[];
   open: boolean;
-  forced: boolean;
+  here: boolean;
 };
 
 // Keep the roster flat for progressive rendering and keyboard navigation. Only
 // cut edges here, in the rail projection; the underlying team tree is intact.
-function groupRows(tree: AgentTree, folds: Record<string, boolean>): (RosterItem | DirectoryRow)[] {
+function groupRows(
+  tree: AgentTree,
+  folds: ReturnType<typeof useRailFolds>,
+  { localOpen, localGroup }: ReturnType<typeof useRemoteRail>,
+): (RosterItem | DirectoryRow)[] {
+  if (!localOpen) return [];
   const shown = tree.filtering ? tree.found.map(({ t }) => t) : tree.shown;
   const groups = Map.groupBy(shown, (t) => t.cwd);
   const bases = new Set([...tree.shown.map((t) => t.cwd), ...groups.keys()]);
-  if (bases.size < 2) return tree.rows;
+  if (!localGroup && bases.size < 2) return tree.rows;
   const rows = Map.groupBy(tree.rows, ({ t }) => t.cwd);
-  const basename = (cwd: string) => cwd.split("/").at(-1) || "/";
-  const names = Map.groupBy(bases, basename);
+  const labelFor = directoryLabels(bases);
   const out: (RosterItem | DirectoryRow)[] = [];
-  const forceOpen = (cwd: string) => tree.filtering || tree.current?.cwd === cwd;
   for (const [cwd, agents] of groups) {
-    const forced = forceOpen(cwd);
-    const open = forced || (folds[cwd] ?? true);
-    const name = basename(cwd);
-    const label = names.get(name)!.length === 1 ? name : cwd;
-    out.push({ kind: "directory", cwd, label, agents, open, forced });
+    const here = tree.current?.cwd === cwd;
+    const open = folds.open(cwd, tree.filtering || here);
+    const label = labelFor(cwd);
+    out.push({ kind: "directory", cwd, label, agents, open, here });
     if (open) out.push(...(rows.get(cwd) ?? []));
   }
   return out;
@@ -722,15 +709,14 @@ function DirectoryHeading({
   needs: Need[];
   toggle: () => void;
 }) {
-  const { cwd, label, agents, open, forced } = item;
+  const { cwd, label, agents, open, here } = item;
   const { working, asks, unread, summary } = rollupCounts(agents, tiers, needs);
   const blocked = agents.filter((t) => t.directoryError).length;
   return (
-    <div className="directory-heading">
+    <div className="directory-heading" data-here={here && !open}>
       <button
         aria-label={`${open ? "Fold" : "Open"} directory ${cwd}: ${summary}`}
         aria-expanded={open}
-        disabled={forced}
         title={`${cwd} · ${summary}`}
         onClick={toggle}
       >
@@ -786,14 +772,10 @@ function Agents({
   const { current, below, isOpen, found, filtering } = tree;
   const remote = useRemoteRail(state, filter, place, tree.count);
   const first = firstMatch(found, remote);
-  const directoryKey = personalKey("apple-pi-directory-folds");
-  const readFolds = () => decodePreference(localStorage.getItem(directoryKey), booleanMap, {});
-  const [directories, setDirectories] = useState(readFolds);
-  const rows = remote.localOpen ? groupRows(tree, directories) : [];
+  const directories = useRailFolds("apple-pi-directory-folds", filter);
+  const rows = groupRows(tree, directories, remote);
   function toggleDirectory(item: DirectoryRow) {
-    const next = { ...readFolds(), [item.cwd]: !item.open };
-    localStorage.setItem(directoryKey, JSON.stringify(next));
-    setDirectories(next);
+    directories.setOpen(item.cwd, !item.open);
   }
   const owners = useOwners();
   const drag = useRailDrag(state, filtering, tree.order, owners);
@@ -829,7 +811,7 @@ function Agents({
           tiers={tiers}
           needs={needs}
           open={item.open}
-          forced={item.forced}
+          here={item.here}
           depth={depth}
           onToggle={() => setOpen(t.id, !item.open)}
         />
@@ -852,6 +834,12 @@ function Agents({
     );
   }
   const { marker, drawn } = useGrowing<HTMLParagraphElement>(rows.length);
+  const localRows = (
+    <>
+      {rows.slice(0, drawn).map(renderItem)}
+      {drawn < rows.length && <p ref={marker} />}
+    </>
+  );
   return (
     <>
       <div className="roster-tools">
@@ -916,8 +904,7 @@ function Agents({
       </div>
       <div className="agents" onDragStart={drag}>
         {remote.header}
-        {rows.slice(0, drawn).map(renderItem)}
-        {drawn < rows.length && <p ref={marker} />}
+        {remote.localOpen && <MachineContents name={remote.localGroup}>{localRows}</MachineContents>}
         {remote.rows}
         {filtering && !first && (
           <p className="empty" role="status">
@@ -1328,7 +1315,8 @@ function RailDrawer({
 export function Rail({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
   const tiers = useTiers(state, needs);
   const [filter, setFilter] = useState("");
-  const [folds, setOpen] = useFolds();
+  const folds = useRailFolds("apple-pi-folds", filter);
+  const { setOpen } = folds;
   const compact = useCompactRail();
   const order = useRailOrder();
   const model = state && tiers ? { state, tiers, tree: agentTree(state, place, tiers, folds, filter, order) } : null;

@@ -119,6 +119,32 @@
   padding: var(--s2);
   text-align: left;
 }
+/* Line up the trunk with the machine chevron. Only spend horizontal space
+   on this extra level when there are directory headings to connect. */
+.machine-contents {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.rail:not(.rail-strip) .machine-contents:has(> .directory-heading) {
+  margin-inline-start: var(--s3);
+  padding-inline-start: var(--s3);
+  border-inline-start: 1px solid var(--line-2);
+  margin-block-end: var(--s2);
+}
+.rail:not(.rail-strip) .machine-contents > .directory-heading {
+  position: relative;
+  margin-top: var(--s1);
+  border-top: 0;
+}
+.rail:not(.rail-strip) .machine-contents > .directory-heading::before {
+  content: "";
+  position: absolute;
+  inset-inline-end: 100%;
+  top: 50%;
+  width: var(--s3);
+  border-top: 1px solid var(--line-2);
+  pointer-events: none;
+}
 .remote-host .directory-heading {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -160,9 +186,6 @@
   flex-wrap: wrap;
   gap: var(--s2);
   color: var(--fg-2);
-}
-.remote-host .directory-heading button:disabled {
-  opacity: 1;
 }
 .remote-host .remote-restore {
   color: var(--ink);

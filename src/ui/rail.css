@@ -565,12 +565,6 @@
   place-items: center;
   color: var(--fg-2);
 }
-.rollup .fold:disabled {
-  opacity: 1;
-}
-.rollup .fold:disabled .chev {
-  color: var(--fg-3);
-}
 .fold .branch-size {
   font-weight: 600;
   color: var(--fg-2);
@@ -1157,6 +1151,10 @@ button.proc:active {
   box-shadow: inset -2px 0 var(--fg);
 }
 
+.rail :is(.rollup, .directory-heading)[data-here="true"] {
+  background: var(--select);
+  box-shadow: var(--chosen);
+}
 .directory-heading {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--s6);

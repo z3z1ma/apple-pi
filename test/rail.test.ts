@@ -64,8 +64,13 @@ test("large rail branches fold, preserve explicit choices and reveal current anc
     await checkFoldedRoster(page, ["Alpha"]);
     await alpha.click();
     await page.getByRole("searchbox", { name: "Filter agents" }).fill("");
-    await fold.and(page.locator('[aria-expanded="true"]:disabled')).waitFor();
+    await fold.and(page.locator('[aria-expanded="true"]:enabled')).waitFor();
     await checkFoldedRoster(page, ["Mira", ...names]);
+    await fold.click();
+    await alpha.waitFor({ state: "detached" });
+    assert.equal(new URL(page.url()).pathname, "/agent/Alpha");
+    await page.reload();
+    await fold.and(page.locator('[aria-expanded="false"]')).waitFor();
     await page.getByRole("button", { name: "Floor", exact: true }).click();
     await fold.and(page.locator('[aria-expanded="false"]')).waitFor();
 
