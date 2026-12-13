@@ -1,0 +1,90 @@
+import type { DatabaseSync } from "node:sqlite";
+
+// Keep only undelivered payloads. The immutable route and receipt survive
+// cancellation, expiry and acceptance, so an old key can never retarget mail.
+export const deliverySchema = `
+CREATE TABLE IF NOT EXISTS network_known_peer (
+  scope TEXT NOT NULL, host TEXT NOT NULL, peer TEXT NOT NULL, PRIMARY KEY(scope,host)
+);
+CREATE TABLE IF NOT EXISTS network_delivery (
+  id TEXT PRIMARY KEY REFERENCES network_outbox(id),
+  status TEXT NOT NULL CHECK(status IN ('queued','accepted','refused','expired','cancelled')),
+  body TEXT, expires INTEGER NOT NULL, retry INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+  CHECK((body IS NOT NULL) = (status='queued'))
+);
+CREATE INDEX IF NOT EXISTS network_due ON network_delivery(retry) WHERE status='queued';
+`;
+
+type Status = "queued" | "accepted" | "refused" | "expired" | "cancelled";
+export interface Route {
+  peer: string;
+  target: string;
+  id: string;
+  actor: string;
+}
+interface Receipt extends Route {
+  status: Status;
+  expires: number;
+}
+const week = 7 * 24 * 60 * 60 * 1000;
+
+export function deliveryStore(db: DatabaseSync) {
+  return {
+    remember(scope: string, host: string, peer: string) {
+      db.prepare(`INSERT INTO network_known_peer VALUES (?,?,?) ON CONFLICT(scope,host)
+        DO UPDATE SET peer=excluded.peer WHERE peer!=excluded.peer`).run(scope, host, peer);
+    },
+    known(scope: string, host: string) {
+      return db.prepare("SELECT peer FROM network_known_peer WHERE scope=? AND host=?").get(scope, host)?.peer as
+        | string
+        | undefined;
+    },
+    reply(scope: string, actor: string, id: string, host: string) {
+      const rows = db
+        .prepare(`SELECT peer, actor AS target FROM network_inbox
+        WHERE scope=? AND target=? AND id=? AND request=1 AND (?='' OR json_extract(peer,'$.id')=?) LIMIT 2`)
+        .all(scope, actor, id, host, host) as { peer: string; target: string }[];
+      if (rows.length !== 1)
+        throw new Error("Only the named responder can answer a unique network request. Check host and request ID.");
+      return rows[0]!;
+    },
+    enqueue(id: string, body: unknown) {
+      db.prepare(`INSERT INTO network_delivery(id,status,body,expires,retry) VALUES (?,'queued',?,?,0)
+        ON CONFLICT(id) DO UPDATE SET status='queued',body=excluded.body,retry=0 WHERE status='refused'`).run(
+        id,
+        JSON.stringify(body),
+        Date.now() + week,
+      );
+    },
+    receipt(scope: string, id: string) {
+      return db
+        .prepare(`SELECT id,actor,peer,target,status,expires FROM network_delivery JOIN network_outbox USING(id)
+        WHERE scope=? AND id=?`)
+        .get(scope, id) as Receipt | undefined;
+    },
+    payload(id: string) {
+      const body = db.prepare("SELECT body FROM network_delivery WHERE id=?").get(id)?.body;
+      if (typeof body !== "string") throw new Error("No queued mail.");
+      return JSON.parse(body) as unknown;
+    },
+    done(id: string, status: Exclude<Status, "queued">) {
+      db.prepare("UPDATE network_delivery SET body=NULL,status=? WHERE id=? AND status='queued'").run(status, id);
+    },
+    defer(id: string) {
+      db.prepare(`UPDATE network_delivery SET attempts=attempts+1,retry=?+min(60000,1000 << min(attempts,6))
+        WHERE id=? AND status='queued'`).run(Date.now(), id);
+    },
+    sweep(scope: string) {
+      db.prepare(`UPDATE network_delivery SET body=NULL,status=CASE WHEN expires<=?1 THEN 'expired' ELSE 'cancelled' END
+        WHERE status='queued' AND id IN (SELECT id FROM network_outbox WHERE scope=?2 AND (expires<=?1 OR
+        actor IN (SELECT id FROM trajectories WHERE retired_at IS NOT NULL)))`).run(Date.now(), scope);
+    },
+    due(scope: string, online: string[], skip: string[], now: number, count: number) {
+      return db
+        .prepare(`SELECT id FROM network_delivery JOIN network_outbox USING(id)
+        WHERE scope=? AND status='queued' AND retry<=? AND json_extract(peer,'$.id') IN (SELECT value FROM json_each(?))
+        AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY retry LIMIT ?`)
+        .all(scope, now, JSON.stringify(online), JSON.stringify(skip), count) as { id: string }[];
+    },
+  };
+}

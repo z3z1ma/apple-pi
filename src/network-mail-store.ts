@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Visibility } from "./core/network.ts";
+import { deliverySchema, deliveryStore } from "./network-delivery-store.ts";
 import { publicActivity } from "./network-mail-transcript.ts";
 import type { PeerConfig } from "./network-transport.ts";
 
@@ -36,7 +37,7 @@ CREATE TABLE IF NOT EXISTS network_inbox (
   scope TEXT NOT NULL, peer TEXT NOT NULL, id TEXT NOT NULL, digest TEXT NOT NULL,
   actor TEXT NOT NULL, target TEXT NOT NULL, request INTEGER NOT NULL,
   message_id INTEGER NOT NULL UNIQUE REFERENCES messages(id), PRIMARY KEY(scope,peer,id)
-);`;
+);${deliverySchema}`;
 
 interface Route {
   scope: string;
@@ -72,6 +73,7 @@ export function networkMailStore(db: DatabaseSync) {
       db.prepare("INSERT INTO network_attribution VALUES (?,?,?)").run(message, sender, answers ?? null);
     },
     network: {
+      delivery: deliveryStore(db),
       activate(scope: string) {
         activeScope = scope;
       },
@@ -155,11 +157,6 @@ export function networkMailStore(db: DatabaseSync) {
           Number(request),
           message,
         );
-      },
-      replyTo(scope: string, peer: string, id: string, actor: string) {
-        return db
-          .prepare(`SELECT actor FROM network_inbox WHERE scope=? AND peer=? AND id=? AND target=? AND request=1`)
-          .get(scope, peer, id, actor)?.actor as string | undefined;
       },
       // The requester alone grants the named remote agent ONE response, not
       // general permission to write. Change this rule here for longer grants.
