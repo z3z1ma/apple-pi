@@ -9,6 +9,7 @@ export interface Caller {
   cwd: string;
   // A program asked for a full structured response rather than a model-sized preview.
   fullResult?: boolean;
+  toolCallId?: string;
   // The caller's latest transcript entry when it acts, and the script call record when a script acts.
   position: () => { seq: number; entryId: string | null; callId: number | null };
 }
@@ -66,8 +67,8 @@ export function toTool(operation: Operation, caller: Caller) {
     parameters: operation.parameters,
     prepareArguments: (args) =>
       coerce(operation.parameters, operation.prepareArguments ? operation.prepareArguments(args) : args),
-    execute: async (_id, params, signal) => {
-      const result = await operation.run(caller, params, signal);
+    execute: async (toolCallId, params, signal) => {
+      const result = await operation.run({ ...caller, toolCallId }, params, signal);
       return { content: [{ type: "text" as const, text: result.text }], details: result };
     },
   });

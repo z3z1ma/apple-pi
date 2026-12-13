@@ -4,6 +4,7 @@ import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import type { Peer } from "./core/network.ts";
 import { isNameWord } from "./core/trajectory-name.ts";
+import { retryKey } from "./peer-address.ts";
 import { networkScope } from "./network-mail-store.ts";
 import type { Network, PeerConfig } from "./network-transport.ts";
 import { defineOperation, type Operation } from "./operations.ts";
@@ -50,8 +51,8 @@ export function standaloneSpawnArguments<T>(input: T) {
 
 function route(input: unknown) {
   if (input && typeof input === "object" && "host" in input) {
-    if (typeof input.host !== "string" || !("id" in input) || typeof input.id !== "string")
-      throw new Error("Remote spawn requires a host ID and unique retry id, both strings.");
+    if (typeof input.host !== "string" || ("id" in input && typeof input.id !== "string"))
+      throw new Error("Use a host ID and, optionally, a unique retry id.");
     return input;
   }
   return standaloneSpawnArguments(input);
@@ -60,7 +61,7 @@ function route(input: unknown) {
 function check(body: unknown): asserts body is Request {
   if (!Value.Check(request, body) || !isNameWord(body.sender.name) || !body.message.trim() || !isAbsolute(body.cwd))
     throw new Error(
-      "Remote spawn needs a unique id, absolute cwd and nonempty message. No task, namespace or attachments.",
+      "Remote spawn needs an absolute cwd on the destination and a nonempty message. No task, namespace or attachments.",
     );
 }
 
@@ -98,16 +99,14 @@ export function networkSpawn(config: PeerConfig, network: () => Network, store: 
   const scope = networkScope(config, hooks.installation);
   const spawn = defineOperation({
     name: "spawn",
-    description:
-      local.description +
-      " Remote: choose a same-owner host ID from peers, give absolute cwd there, nonempty message and unique id; retry unchanged. No remote task, namespace or attachments.",
+    description: local.description + " On another machine you own, give host and absolute cwd there. Returns address.",
     parameters: routed,
     prepareArguments: route,
     async run(caller, input, signal) {
       if (!("host" in input)) return local.run(caller, standaloneSpawnArguments(input), signal);
       if (!caller.trajectory) throw new Error("Only an agent can spawn via the network.");
       const { id, name } = caller.trajectory;
-      const body = { ...input, sender: { id, name } };
+      const body = { ...input, id: retryKey(caller, input.id as string | undefined), sender: { id, name } };
       check(body);
       const actor = store.trajectoryById(id);
       if (!actor || actor.retired_at || actor.held) throw new Error("A held or inactive agent cannot spawn remotely.");
@@ -115,7 +114,13 @@ export function networkSpawn(config: PeerConfig, network: () => Network, store: 
       const link = network();
       const target = destination(link, body);
       store.networkSpawn(scope, id, body.id, digest(target, body)).reserve();
-      return start(link, body, signal);
+      try {
+        return await start(link, body, signal);
+      } catch (error) {
+        throw new Error(
+          `${(error as Error).message} If uncertain, retry unchanged with id=${JSON.stringify(body.id)}.`,
+        );
+      }
     },
   });
   async function receive(from: Peer, body: unknown) {
