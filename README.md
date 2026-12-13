@@ -8,9 +8,18 @@ The experiment is to see how much of the harness can be left unwritten. If a mod
 
 [Get started](#get-started) · [Documentation](docs/README.md) · [The process model](docs/process-substrate.md)
 
-![The Apple Pi workspace with the activity strip, agents, code editor and message composer](docs/screenshots/live-host.png)
+<!-- markdownlint-disable MD033 -->
+<p align="center">
+  <a href="docs/screenshots/engineering-portfolio.png"><img src="docs/screenshots/engineering-portfolio.png" width="49%" alt="A deployment dashboard an agent built inside a conversation"></a>
+  <a href="docs/screenshots/live-host.png"><img src="docs/screenshots/live-host.png" width="49%" alt="The workspace with the agent rail, activity strip, code editor and a draft message"></a>
+</p>
+<p align="center">
+  <a href="docs/screenshots/activity-diagram.png"><img src="docs/screenshots/activity-diagram.png" width="49%" alt="Ori diagramming the architecture of the activity feed"></a>
+  <a href="docs/screenshots/git-terminal.png"><img src="docs/screenshots/git-terminal.png" width="49%" alt="Git history beside a live terminal handed over by an agent"></a>
+</p>
+<!-- markdownlint-enable MD033 -->
 
-*The workspace we use to build Apple Pi.*
+*An agent-built dashboard, the code editor, an architecture sketch and a terminal beside Git. Open any screenshot for a closer look.*
 
 ## Freehand meets Unix
 
@@ -129,6 +138,12 @@ There’s a curious asymmetry in giving a model a shell, a filesystem and the ab
 If you’re working on a font, ask for a type specimen. If you’re tuning a layout algorithm, ask for a slider and a gallery of the cases where it breaks. An agent can [write an interface](docs/view-workflows.md) as a file and open it beside the conversation. It can be useful for ten minutes. That’s a perfectly good lifetime for a piece of software.
 
 A view can read files, run a query over the workspace and update as the answers change. It can be a handful of native components described in JSON, or an HTML page with its own JavaScript and canvas. A useful one can stay in the workspace as an instrument. An interesting one can become the subject of the next conversation.
+
+The dashboard at the top of this page started with a request: “help me visualize this with charts, numbers, and other interesting things.” Here’s the rest of the reply.
+
+![An agent’s reply showing deployment checks over time, priorities and the next milestone for each workstream](docs/screenshots/deployment-progress.png)
+
+The chart answered the immediate question. The agent also left behind a **Work Cockpit** that refreshes from GitHub while it’s open. Tomorrow you can open the instrument instead of asking the question again.
 
 You can point at a region of an image, a line in command output or a hunk of a [captured Git diff](docs/workspace-reference.md#git-changes-and-review) and attach it to a message. When you say “this,” the other participant gets a reference to the thing you meant, even if the working tree has moved on.
 
