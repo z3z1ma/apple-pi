@@ -45,9 +45,9 @@ export async function registries() {
       token: "x".repeat(48),
       url: "ws://127.0.0.1:5740",
     });
-    const peer = networkHost.operations.filter(
+    const peer = [...networkHost.operations, ...networkHost.controls].filter(
       (op) =>
-        !host.operations.some(
+        ![...host.operations, ...host.controls].some(
           (local) => local.name === op.name && JSON.stringify(local.parameters) === JSON.stringify(op.parameters),
         ),
     );
@@ -100,7 +100,7 @@ export function renderReference({ browser, model, discovered, native, commands, 
     "",
     "## Network tools",
     "",
-    "On a [networked host](network.md), these additions and expanded schemas are available to agents and their scripts. No operations run on the relay.",
+    "On a [networked host](network.md), these additions and expanded schemas are subject to the usual caller rules. `delivery` is HTTP-only; `select` is model-only. No operations run on the relay.",
     "",
     ...peer.map((tool) => schemaSection(tool, "Peer")),
     "## Native inventory",
