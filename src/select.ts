@@ -1,4 +1,5 @@
 import { requirePerson } from "./person-mail.ts";
+import type { RunCompletion } from "./diagnostics.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
@@ -121,8 +122,19 @@ const leaves = [
   ),
   Type.Object({ timeout_ms: timeoutMs }, strict),
 ] as const;
-type Leaf = Static<(typeof leaves)[number]>;
-type Event = Leaf | { any: Event[] } | { all: Event[] };
+const peerLeaf = Type.Object(
+  { peer: Type.Object({ host: Type.String({ pattern: "^[a-zA-Z0-9_-]{1,64}$" }), online: Type.Boolean() }, strict) },
+  strict,
+);
+type Leaf = Static<(typeof leaves)[number]> | Static<typeof peerLeaf>;
+export type RunFilter = Extract<Leaf, { run_completion: unknown }>["run_completion"];
+interface SelectNetwork {
+  self: string;
+  scope: string;
+  online: (host: string) => boolean | undefined;
+  completion: (filter: RunFilter) => RunCompletion | undefined;
+}
+type Event = (Leaf & { networkScope?: string }) | { any: Event[] } | { all: Event[] };
 // Some provider adapters strip JSON Schema $defs, so use portable shallow group schemas and validate each
 // nested event recursively before persisting. The same leaf schemas apply at every depth.
 const MAX_DEPTH = 32;
@@ -132,20 +144,20 @@ const groupItems = Type.Array(Type.Unknown(), {
   maxItems: MAX_EVENTS,
   description: "Select events, recursively using the same event grammar.",
 });
-const eventSchema = Type.Union([
-  ...leaves,
-  Type.Object({ any: groupItems }, strict),
-  Type.Object({ all: groupItems }, strict),
-]);
-const events = Type.Array(eventSchema, { minItems: 1, maxItems: MAX_EVENTS });
-export const selectParameters = Type.Object(
-  {
-    any: Type.Optional(events),
-    all: Type.Optional(events),
-    timeout_ms: Type.Optional(timeoutMs),
-  },
-  strict,
-);
+const groups = [Type.Object({ any: groupItems }, strict), Type.Object({ all: groupItems }, strict)] as const;
+const eventSchema = Type.Union([...leaves, peerLeaf, ...groups]);
+function parameters(schema: typeof eventSchema | ReturnType<typeof standaloneEvents>) {
+  const events = Type.Array(schema, { minItems: 1, maxItems: MAX_EVENTS });
+  return Type.Object(
+    { any: Type.Optional(events), all: Type.Optional(events), timeout_ms: Type.Optional(timeoutMs) },
+    strict,
+  );
+}
+function standaloneEvents() {
+  return Type.Union([...leaves, ...groups]);
+}
+export const selectParameters = parameters(standaloneEvents());
+export const networkSelectParameters = parameters(eventSchema);
 export const yieldParameters = Type.Object({ message: Type.Optional(Type.String()) });
 export const finishParameters = Type.Object({
   ...yieldParameters.properties,
@@ -215,6 +227,7 @@ CREATE TABLE IF NOT EXISTS select_waits (
 
 export function selectStore(db: DatabaseSync) {
   return {
+    selectNetwork: {} as { current?: SelectNetwork },
     armSelect(id: string, mode: Wait["mode"], events: Event[], deadline: number | null, now: number) {
       db.prepare(
         `INSERT INTO select_waits VALUES (?, ?, ?, ?, ?) ON CONFLICT(trajectory_id) DO UPDATE SET mode=excluded.mode, events=excluded.events, deadline_ms=excluded.deadline_ms, armed_at=excluded.armed_at`,
@@ -284,15 +297,28 @@ function validateSelectReferences(store: Store, event: Leaf) {
   if (isRecordLeaf(event)) validateRecordLeaf(store, event);
 }
 
+function remote(store: Store, agent: string) {
+  return agent.includes("/") && !agent.startsWith(`${store.selectNetwork.current?.self}/`);
+}
+
+function scoped(store: Store, event: Leaf) {
+  const network = store.selectNetwork.current;
+  if (!network) throw new Error("Network select requires a configured peer.");
+  return { ...event, networkScope: network.scope };
+}
+
 function normalizeCompletion(store: Store, event: Extract<Leaf, { run_completion: unknown }>): Leaf {
   const { agent, runId, after } = event.run_completion;
   if (runId !== undefined && after !== undefined) throw new Error("Use runId or after, not both.");
+  if (remote(store, agent)) return scoped(store, event);
   return { run_completion: { ...event.run_completion, agent: store.requireTrajectory(agent).id } };
 }
 
 function normalizeMessage(store: Store, event: Extract<Leaf, { message: unknown }>): Leaf {
   const { from } = event.message;
-  if (!from || from === "human" || /^[\w-]+\/[\w-]+$/.test(from)) return event;
+  if (!from || from === "human") return event;
+  if (remote(store, from) && /^[\w-]+\/[\w-]+$/.test(from))
+    return store.selectNetwork.current ? scoped(store, event) : event;
   if (from.startsWith("person:")) {
     requirePerson(store.people, from);
     return event;
@@ -306,6 +332,7 @@ function normalizeLeaf(store: Store, event: Leaf, now: number): Leaf {
   if ("run_completion" in event) return normalizeCompletion(store, event);
   if ("message" in event) return normalizeMessage(store, event);
   if ("agent_idle" in event) return { agent_idle: store.requireTrajectory(event.agent_idle).id };
+  if ("peer" in event) return scoped(store, event);
   validateSelectReferences(store, event);
   return event;
 }
@@ -314,6 +341,7 @@ interface NormalizeContext {
   store: Store;
   now: number;
   count: number;
+  visit?: (leaf: Leaf) => void;
 }
 
 function normalizeGroup(context: NormalizeContext, children: unknown[], depth: number): Event[] {
@@ -329,7 +357,31 @@ function normalizeEvent(context: NormalizeContext, event: unknown, depth: number
     throw new Error("Invalid select event: expected exactly one supported event type and its fields.");
   if ("any" in event) return { any: normalizeGroup(context, event.any, depth + 1) };
   if ("all" in event) return { all: normalizeGroup(context, event.all, depth + 1) };
+  if (context.visit) {
+    context.visit(event);
+    return event;
+  }
   return normalizeLeaf(context.store, event, context.now);
+}
+
+// Address lookups may need a network round trip. Validate and bound the whole
+// tree before starting I/O; normal arm-time checks still run after it settles.
+export function visitSelect(store: Store, input: SelectInput, visit: (leaf: Leaf) => void) {
+  const group = input.any ?? input.all;
+  if (!group) return input;
+  const events = normalizeGroup({ store, now: Date.now(), count: 0, visit }, structuredClone(group), 1);
+  return input.any ? { ...input, any: events } : { ...input, all: events };
+}
+
+export function activeRunFilters(store: Store, scope: string) {
+  const filters: RunFilter[] = [];
+  function collect(event: Event) {
+    if ("any" in event) event.any.forEach(collect);
+    else if ("all" in event) event.all.forEach(collect);
+    else if ("run_completion" in event && event.networkScope === scope) filters.push(event.run_completion);
+  }
+  for (const wait of store.selectWaits()) (JSON.parse(wait.events) as Event[]).forEach(collect);
+  return filters;
 }
 
 function selectDeadline(timeout: number | undefined, now: number) {
@@ -409,15 +461,10 @@ function matchCommandExit(store: Store, filter: Extract<Leaf, { command_exit: un
 }
 
 function matchCompletion(store: Store, event: Extract<Leaf, { run_completion: unknown }>) {
-  const { agent, outcome, runId, after } = event.run_completion;
-  const record = store
-    .runCompletions(agent)
-    .find(
-      (record) =>
-        (outcome === undefined || record.outcome === outcome) &&
-        (runId === undefined || record.id === runId) &&
-        (after === undefined || BigInt(record.id) > BigInt(after)),
-    );
+  const filter = event.run_completion;
+  const record = filter.agent.includes("/")
+    ? store.selectNetwork.current?.completion(filter)
+    : store.runCompletions(filter.agent, 1, filter)[0];
   return record ? { run_completion: record } : undefined;
 }
 
@@ -451,7 +498,7 @@ function matchAgentOrClaim(store: Store, actor: string, now: number, event: Agen
   return agent?.state === "idle" ? { agent_idle: agent.name } : undefined;
 }
 
-function matchTaskOrRecord(store: Store, event: Exclude<SharedLeaf, AgentOrClaim>) {
+function matchTaskOrRecord(store: Store, event: Exclude<SharedLeaf, AgentOrClaim | { peer: unknown }>) {
   if ("task_budget" in event) {
     const { task, dimension, threshold } = event.task_budget;
     return store.accounting.budgetReached(task, dimension, threshold) ? event : undefined;
@@ -467,6 +514,10 @@ function matchTaskOrRecord(store: Store, event: Exclude<SharedLeaf, AgentOrClaim
 }
 
 function matchSharedState(store: Store, actor: string, now: number, event: SharedLeaf) {
+  if ("peer" in event)
+    return store.selectNetwork.current?.online(event.peer.host) === event.peer.online
+      ? { peer: event.peer }
+      : undefined;
   return isAgentOrClaim(event) ? matchAgentOrClaim(store, actor, now, event) : matchTaskOrRecord(store, event);
 }
 
@@ -479,6 +530,7 @@ interface MatchContext {
 }
 
 function matchEvent(context: MatchContext, event: Event): unknown {
+  if ("networkScope" in event && event.networkScope !== context.store.selectNetwork.current?.scope) return undefined;
   const key = aliasKey(event);
   if (key === undefined) return matchCanonicalEvent(context, event);
   const matched = matchCanonicalEvent(context, canonicalPredicate(event) as Event);

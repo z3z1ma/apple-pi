@@ -97,14 +97,21 @@ export function createCoordinationDiagnostics(db: DatabaseSync) {
       throw error;
     }
   }
-  function runCompletions(trajectoryId: string, limit = -1): RunCompletion[] {
+  function runCompletions(
+    trajectoryId: string,
+    limit = -1,
+    filter?: { outcome?: RunOutcome | undefined; runId?: string | undefined; after?: string | undefined },
+  ): RunCompletion[] {
+    const { after = "0", runId = null, outcome = null } = filter ?? {};
     return db
       .prepare(`SELECT cast(r.id AS TEXT) AS id, cast(r.id AS TEXT) AS runId, r.trajectory_id AS trajectoryId,
       r.trajectory_id AS sessionId, t.name AS agent, c.outcome, c.result, c.detail, c.metadata, r.end_seq AS atEntry,
       r.started_at AS startedAt, r.ended_at AS endedAt, r.ended_at AS completedAt
       FROM run_completions c JOIN coordination_runs r ON r.id = c.run_id JOIN trajectories t ON t.id = r.trajectory_id
-      WHERE r.trajectory_id = ? ORDER BY r.id DESC LIMIT ?`)
-      .all(trajectoryId, limit)
+      WHERE r.trajectory_id = ? AND r.id > CAST(? AS INTEGER)
+        AND (? IS NULL OR cast(r.id AS TEXT) = ?) AND (? IS NULL OR c.outcome = ?)
+      ORDER BY r.id DESC LIMIT ?`)
+      .all(trajectoryId, after, runId, runId, outcome, outcome, limit)
       .map(({ metadata, result, ...row }) => ({
         ...(row as unknown as Omit<RunCompletion, "result">),
         ...(JSON.parse(String(metadata)) as object),
