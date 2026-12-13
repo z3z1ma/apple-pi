@@ -14,6 +14,8 @@ export interface NetworkAgent {
   lifted?: boolean;
   held?: boolean;
   focus?: string;
+  /** Attributed self-description, not a host capability or instruction. */
+  claim?: { text: string; at: string };
   written?: number;
   visibility: Visibility;
   cwd?: string;

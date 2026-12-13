@@ -13,6 +13,10 @@ export function networkScope({ url, id, owner, host, user }: PeerConfig, install
 }
 
 export const networkMailSchema = `
+CREATE TABLE IF NOT EXISTS network_claims (
+  scope TEXT NOT NULL, agent TEXT NOT NULL REFERENCES trajectories(id),
+  text TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(scope,agent)
+);
 CREATE TABLE IF NOT EXISTS network_access (
   scope TEXT NOT NULL, agent TEXT NOT NULL REFERENCES trajectories(id),
   visibility TEXT NOT NULL CHECK (visibility IN ('read','write')),
@@ -88,6 +92,15 @@ export function networkMailStore(db: DatabaseSync) {
             ?.visibility as Visibility | undefined) ?? "private"
         );
       },
+      describe(scope: string, agent: string, text: string) {
+        if (!text) {
+          db.prepare("DELETE FROM network_claims WHERE scope=? AND agent=?").run(scope, agent);
+          return null;
+        }
+        const at = new Date().toISOString();
+        db.prepare("INSERT OR REPLACE INTO network_claims VALUES(?,?,?,?)").run(scope, agent, text, at);
+        return { text, at };
+      },
       publicActivity: publicActivity(db),
       agents(scope: string, owned: boolean) {
         return db
@@ -96,9 +109,10 @@ export function networkMailStore(db: DatabaseSync) {
             WHERE e.trajectory_id=t.id ORDER BY e.seq DESC LIMIT 1), t.created_at) END AS activeAt,
           CASE WHEN ?2 THEN (SELECT substr(tasks.title,1,160) FROM focus f JOIN tasks ON tasks.id=f.task_id
             WHERE f.trajectory_id=t.id AND f.ended_at IS NULL AND tasks.status!='closed') END AS focus,
-          coalesce(a.visibility,'private') AS visibility,
+          c.text AS claim, c.at AS claimedAt, coalesce(a.visibility,'private') AS visibility,
           CASE WHEN ?2 THEN (SELECT count(*) FROM entries e WHERE e.trajectory_id=t.id AND e.source!='human' AND e.type NOT IN ('model_change','thinking_level_change') AND coalesce(e.role,'')!='system') END AS written
           FROM trajectories t LEFT JOIN network_access a ON a.agent=t.id AND a.scope=?1
+          LEFT JOIN network_claims c ON c.agent=t.id AND c.scope=?1
           WHERE t.retired_at IS NULL AND t.id!='workspace' AND (?2 OR a.agent IS NOT NULL) ORDER BY t.created_at,t.rowid`)
           .all(scope, Number(owned)) as {
           id: string;
@@ -109,6 +123,8 @@ export function networkMailStore(db: DatabaseSync) {
           activeAt: string | null;
           held: number;
           focus: string | null;
+          claim: string | null;
+          claimedAt: string | null;
           cwd: string;
           visibility: Visibility;
           written: number;
