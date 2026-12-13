@@ -144,7 +144,7 @@ export function RailToggle({ compact }: { compact: boolean }) {
   );
 }
 
-export function Layout({ panel }: { panel: boolean }) {
+export function Layout({ panel, noRail = false }: { panel: boolean; noRail?: boolean }) {
   const { folded } = useLayout();
   const even = evenSplit();
   useLayoutEffect(() => {
@@ -166,7 +166,7 @@ export function Layout({ panel }: { panel: boolean }) {
   }, []);
   return (
     <>
-      {!folded && <Edge side="rail" />}
+      {!folded && !noRail && <Edge side="rail" />}
       {panel && (
         <>
           <Edge side="panel" />

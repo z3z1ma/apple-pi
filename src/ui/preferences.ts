@@ -27,10 +27,10 @@ let mirror: ((patch: DesktopPreferences) => Promise<void>) | undefined;
 let pending: DesktopPreferences | undefined;
 let writing = Promise.resolve();
 
-function store(key: string, value: unknown) {
-  if (key !== "apple-pi-theme") window.localStorage.setItem(personalKey(key), JSON.stringify(value));
-  else if (value === "system") window.localStorage.removeItem(personalKey(key));
-  else window.localStorage.setItem(personalKey(key), String(value));
+function store(key: string, value: unknown, peer?: string) {
+  if (key !== "apple-pi-theme") window.localStorage.setItem(personalKey(key, peer), JSON.stringify(value));
+  else if (value === "system") window.localStorage.removeItem(personalKey(key, peer));
+  else window.localStorage.setItem(personalKey(key, peer), String(value));
 }
 
 // The desktop webview's origin and private storage last only for this launch.
@@ -43,8 +43,14 @@ export function connectPreferences(initial: DesktopPreferences | undefined, send
   if (sessionStorage.getItem(personalKey(DESKTOP))) mirror = send;
 }
 
-export function savePreference<K extends keyof DesktopPreferences>(key: K, value: DesktopPreferences[K]) {
-  store(key, value);
+export function savePreference<K extends keyof DesktopPreferences>(
+  key: K,
+  value: DesktopPreferences[K],
+  peer?: string,
+) {
+  store(key, value, peer);
+  // The shell’s desktop mirror is for its own workspace only, never peer data.
+  if (peer) return;
   const send = mirror;
   if (!send) return;
   if (!pending) {

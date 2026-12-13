@@ -7,6 +7,8 @@ import { Evidence, PanelHead } from "./evidence.tsx";
 import { AgentPlace, ViewBeside } from "./instruments.tsx";
 import { Mark, ReopenGlyph, viewTitle } from "./marks.tsx";
 import { TerminalView } from "./terminal.tsx";
+import { useDirectory } from "./remote-directory.tsx";
+import type { NetworkDirectory } from "../core/network.ts";
 import { WorkspacePane } from "./workspace-pane.tsx";
 import {
   chooseSplit,
@@ -433,11 +435,11 @@ function agentTabLabel(state: HostState | undefined, address: string) {
   return agent?.sideThread ? "Side-Thread" : (agent?.name ?? address);
 }
 
-function tabLabel(address: string, state?: HostState): string {
+function tabLabel(address: string, state?: HostState, directory?: NetworkDirectory): string {
   const colon = address.indexOf(":");
   const kind = address.slice(0, colon);
   const value = address.slice(colon + 1);
-  if (kind === "route") return routeTab(value, state);
+  if (kind === "route") return routeTab(value, state, directory);
   if (kind === "agent") return agentTabLabel(state, value);
   if (kind === "terminal") return `Terminal ${value.slice(0, 8)}`;
   if (kind === "file") return value.split("/").at(-1) || value;
@@ -445,7 +447,15 @@ function tabLabel(address: string, state?: HostState): string {
   return `${SPECIAL_TAB_LABELS[kind] ?? kind} ${value}`.trim();
 }
 
-function routeTab(path: string, state?: HostState) {
+function networkLabel(address: string, directory?: NetworkDirectory) {
+  const [peer, id] = address.split("/");
+  if (!id) return `Workspace on ${peer}`;
+  const machine = directory?.peers.find((item) => item.id === peer);
+  const agent = machine?.agents.find((item) => item.id === id);
+  return `${agent?.name ?? id.slice(0, 8)} on ${peer}`;
+}
+
+function routeTab(path: string, state?: HostState, directory?: NetworkDirectory) {
   const target = readPlace(path.split("?")[0]);
   switch (target.view) {
     case "task":
@@ -456,12 +466,13 @@ function routeTab(path: string, state?: HostState) {
       return agentTabLabel(state, target.name);
     case "terminal":
       return `Terminal ${target.id.slice(0, 8)}`;
+    case "network":
+      return networkLabel(target.address, directory);
     default:
       return {
         floor: "Floor",
         timeline: "Time",
         tasks: "Tasks",
-        team: "Team",
         observations: "Observations",
         changes: "Git changes",
         codebase: "Codebase",
@@ -481,13 +492,13 @@ function workspacePath(panel: string) {
   return url.pathname + url.search;
 }
 
-function renderWorkspace(panel: string, path: string, state?: HostState) {
+function renderWorkspace(panel: string, path: string, title: string, state?: HostState) {
   if (!state) return null;
   const agent = panel.startsWith("agent:") ? sideAgent(state, panel.slice(6)) : undefined;
   return (
     <>
       {agent?.sideThread && <ThreadActions key={agent.id} agent={agent} state={state} />}
-      <WorkspacePane path={path} title={tabLabel(panel, state)} />
+      <WorkspacePane path={path} title={title} />
     </>
   );
 }
@@ -502,6 +513,7 @@ function SideTabBar({
   closeTab: (tab: string) => void;
 }) {
   const tabs = sideTabs();
+  const { data: directory } = useDirectory();
   const selected = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const tab = selected.current;
@@ -544,11 +556,11 @@ function SideTabBar({
                   <path d="M4 2h5l3 3v9H4zM9 2v3h3" />
                 </svg>
               )}
-              <span>{tabLabel(tab, state)}</span>
+              <span>{tabLabel(tab, state, directory)}</span>
             </button>
             <button
               className="side-tab-close"
-              aria-label={`Close ${tabLabel(tab, state)} tab`}
+              aria-label={`Close ${tabLabel(tab, state, directory)} tab`}
               onClick={() => closeTab(tab)}
             >
               <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -602,8 +614,9 @@ export function Panel({
     if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("[popover]:popover-open")) close();
   };
   let content;
+  const title = tabLabel(panel, state, useDirectory().data);
   const path = workspacePath(panel);
-  if (path) content = renderWorkspace(panel, path, state);
+  if (path) content = renderWorkspace(panel, path, title, state);
   else if (panel.startsWith("terminal:")) {
     const id = panel.slice(9);
     content =
@@ -633,7 +646,7 @@ export function Panel({
         </button>
       )}
       <SideTabBar panel={panel} state={state} closeTab={closeTab} />
-      <div role="tabpanel" aria-label={tabLabel(panel, state)} id="active-side-view" className="side-content">
+      <div role="tabpanel" aria-label={title} id="active-side-view" className="side-content">
         {content}
       </div>
     </aside>

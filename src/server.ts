@@ -1,4 +1,4 @@
-import { teamLookup, teamRequest } from "./team-wire.ts";
+import { networkBrowser, ownerApi } from "./network-browser.ts";
 import { presenceRoom } from "./presence.ts";
 import { viewRoot } from "./view-root.ts";
 import { browserAccess, checkMemberAccess } from "./browser-access.ts";
@@ -138,14 +138,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   const publicOrigin = readPublicOrigin();
 
   const presence = presenceRoom();
-  const teamClient = () => host.team?.client ?? refuse(404, "Team not configured.");
   const routes: [string, RegExp, (call: Call) => unknown][] = [
-    [
-      "GET",
-      /^\/api\/team$/,
-      ({ url }) => teamClient().snapshot(undefined, teamLookup(Object.fromEntries(url.searchParams))),
-    ],
-    ["POST", /^\/api\/team$/, ({ body }) => teamClient().act(teamRequest(body))],
     ["POST", /^\/api\/presence$/, ({ body }) => presence(currentSession(), body)],
     ["GET", /^\/api\/session$/, () => sessionDetails(currentSession()!)],
     ["GET", /^\/api\/state$/, () => host.state()],
@@ -282,7 +275,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "GET",
       /^\/api\/events$/,
-      ({ request, response }) => {
+      ({ request, response, url }) => {
+        const rosterOnly = url.searchParams.get("roster") === "1";
         openEvents(response);
         // A page that reads slower than the host changes holds no queue here: while its socket is full, only the latest
         // state and each agent's latest partial wait, and an entry is dropped, since the state's last_seq tells the page
@@ -310,10 +304,11 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
           waiting.forEach(write);
         }
         write({ type: "state", state: sent });
-        host.partials().forEach(write);
+        if (!rosterOnly) host.partials().forEach(write);
         request.on(
           "close",
           host.subscribe((event) => {
+            if (rosterOnly && event.type !== "state") return;
             if (!stalled) return event.type === "state" ? send(event.state) : write(event);
             if (event.type === "state") latest = event.state;
             else
@@ -766,13 +761,12 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       return;
     }
     const path = url.pathname;
-    if (["/api/session", "/api/team", "/api/presence"].includes(path)) refuse(403, "A browser session is required.");
+    if (["/api/session", "/api/presence"].includes(path)) refuse(403, "A browser session is required.");
     if (method !== "GET" && !path.startsWith("/api/ops/")) refuse(403, "Only the human can do this.");
     if (path.startsWith("/api/codebase/")) refuse(403, "Only the human can use Codebase.");
   }
 
   function bodyLimit(path: string) {
-    if (path === "/api/team") return 1024 * 1024;
     if (path === "/api/presence") return 2048;
     if (path === "/api/desktop-preferences") return maxPreferenceBytes;
     if (path === "/api/attachments") return Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4096;
@@ -781,10 +775,15 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     return undefined;
   }
 
+  const ownerSession = (session: BrowserSession | undefined) => session?.person.id === "solo";
   async function dispatchRoute(request: IncomingMessage, response: ServerResponse, url: URL, plain: boolean) {
     const path = url.pathname;
     const { caller, session } = identify(request);
     response.setHeader("cache-control", "private, no-store");
+    if (/^\/api\/network(?:\/|$)/.test(path)) {
+      if (!ownerSession(session)) return refuse(403, "A local owner browser session is required.");
+      return networkBrowser(host.network, url, request, response);
+    }
     for (const [method, pattern, handle] of routes) {
       const match = request.method === method && pattern.exec(path);
       if (!match) continue;
@@ -808,13 +807,6 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     refuse(404, "Not found.");
   }
 
-  // Paired machines use a separate protocol and never receive a browser session.
-  async function teamCall(request: IncomingMessage, response: ServerResponse) {
-    const dispatch = host.team?.authenticate?.(request.headers.authorization);
-    if (!dispatch) return refuse(401, "Invalid team credentials.");
-    return sendJson(response, 200, dispatch(await readJson(request, 2 * 1024 * 1024)));
-  }
-
   const server = createServer(async (request, response) => {
     const url = URL.parse(request.url ?? "/", origin);
     if (!url) return sendJson(response, 400, { error: "Invalid request URL." });
@@ -823,7 +815,6 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     const plain = /^\/api\/ops(\/|$)/.test(path) && !requestAcceptsJson(request);
     try {
       checkOrigin(request);
-      if (request.method === "POST" && path === "/api/team/v1") return await teamCall(request, response);
       if (await serveStatic(request, response, path)) return;
       if (request.method === "POST" && path === "/api/session") return await exchangeLaunchCode(request, response);
       await dispatchRoute(request, response, url, plain);
@@ -843,6 +834,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
       server.removeListener("error", reject);
       try {
+        if (host.network) {
+          const { token } = access.exchange(access.issue(host.cwd, "solo", false));
+          host.network.start(ownerApi(origin, token));
+        }
         host.serving(origin);
       } catch (error) {
         server.closeAllConnections();

@@ -1,4 +1,3 @@
-import { teamOperations } from "../src/team-operations.ts";
 import { readFileSync } from "node:fs";
 import { createApplePi } from "../extensions/apple-pi.ts";
 import { operationAliases } from "../src/core/operation-names.ts";
@@ -37,7 +36,23 @@ export async function registries() {
         commands.push({ name, description: command.description });
       },
     });
-    return { browser, model, discovered: [...host.operations, ...host.controls], native, commands };
+    const networkHost = await startHost(tempDir("doc-peer-"), tempDir("doc-work-"), faux, {
+      kind: "peer",
+      id: "laptop",
+      host: "mac",
+      user: "alex",
+      owner: "alex",
+      token: "x".repeat(48),
+      url: "ws://127.0.0.1:5740",
+    });
+    const peer = networkHost.operations.filter(
+      (op) =>
+        !host.operations.some(
+          (local) => local.name === op.name && JSON.stringify(local.parameters) === JSON.stringify(op.parameters),
+        ),
+    );
+    await networkHost.stop();
+    return { browser, model, discovered: [...host.operations, ...host.controls], native, commands, peer };
   } finally {
     await host.stop();
   }
@@ -62,7 +77,7 @@ function schemaSection(tool, edition) {
   return `### ${edition} ${tool.name}\n\n\`\`\`json schema\n${JSON.stringify(tool.parameters, null, 2)}\n\`\`\`\n`;
 }
 
-export function renderReference({ browser, model, discovered, native, commands }) {
+export function renderReference({ browser, model, discovered, native, commands, peer }) {
   const browserNames = names(model);
   const httpNames = names(discovered);
   const nativeNames = names(native);
@@ -83,11 +98,11 @@ export function renderReference({ browser, model, discovered, native, commands }
         `| \`${name}\` | ${browserNames.has(name) ? "Yes" : "No"} | ${httpNames.has(name) ? "Yes" : "No"} | ${callerScope(name)} |`,
     ),
     "",
-    "## Paired peer tools",
+    "## Network tools",
     "",
-    "Only installed on a [paired peer](team.md), for shared agents and their script calls. Not installed on the hub or a standalone host.",
+    "On a [networked host](network.md), these additions and expanded schemas are available to agents and their scripts. No operations run on the relay.",
     "",
-    ...teamOperations({}).map((tool) => schemaSection(tool, "Peer")),
+    ...peer.map((tool) => schemaSection(tool, "Peer")),
     "## Native inventory",
     "",
     "Apple Pi extension tools only (not Pi's built-in tools); live profile and peer-group checks still apply.",

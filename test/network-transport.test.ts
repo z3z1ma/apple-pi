@@ -1,0 +1,199 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { WebSocket } from "ws";
+import { authorization, publicPeer } from "../src/network-link.ts";
+import { connectNetwork, readNetworkConfig, serveHub, type HubConfig } from "../src/network-transport.ts";
+
+const a = { id: "a", owner: "Alex", host: "laptop", user: "alex", token: "A".repeat(43) };
+const b = { id: "b", owner: "Alex", host: "linux", user: "ubuntu", token: "B".repeat(43) };
+const c = { id: "c", owner: "Charles", host: "linux", user: "chuck", token: "C".repeat(43) };
+const config: HubConfig = { kind: "hub", peers: [a, b, c] };
+const wait = { timeout: 5000, interval: 5 };
+
+async function setup(t: TestContext) {
+  const hub = await serveHub(config, 0);
+  t.after(() => hub.close());
+  function attach(peer: typeof a, receive: Parameters<typeof connectNetwork>[1]) {
+    const network = connectNetwork({ ...peer, kind: "peer", url: hub.url }, receive);
+    t.after(() => network.close());
+    return network;
+  }
+  return { hub, attach };
+}
+
+async function* echo(_from: unknown, request: unknown) {
+  yield JSON.stringify(request);
+}
+
+test("network config is strict, rejects ambiguous identities and never echoes secrets", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "network-link-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "peers.json");
+  function read(obj: unknown) {
+    writeFileSync(file, JSON.stringify(obj));
+    return readNetworkConfig(file);
+  }
+  assert.deepEqual(read(config), config);
+  for (const pair of [
+    { ...b, id: a.id },
+    { ...b, token: a.token },
+    { ...b, host: a.host, user: a.user },
+  ]) {
+    assert.throws(() => read({ ...config, peers: [a, pair] }), /Repeated/);
+  }
+  const client = { kind: "peer", ...a, url: "wss://hub.example" };
+  assert.deepEqual(read(client), client);
+  for (const url of [
+    "ws://hub.example",
+    "wss://alice@hub.example",
+    "ws://127.0.0.1:4000/?token=secret",
+    "https://hub.example",
+  ]) {
+    assert.throws(() => read({ ...client, url }), /Invalid network configuration/);
+  }
+  writeFileSync(file, `${a.token} bad json`);
+  assert.throws(() => readNetworkConfig(file), { message: "Cannot read network configuration JSON." });
+});
+
+test("upgrades authenticate the full tuple; neither origin-bearing nor duplicate sessions join", async (t) => {
+  const { hub, attach } = await setup(t);
+  const local = attach(a, echo);
+  await t.waitFor(() => assert.ok(local.online()), wait);
+  async function reject(peer: typeof a, extra = {}) {
+    const socket = new WebSocket(hub.url, {
+      headers: { "X-Apple-Pi-Peer": peer.id, Authorization: authorization(peer), ...extra },
+    });
+    await assert.rejects(once(socket, "open"), /401/);
+  }
+  await reject(a);
+  await reject({ ...b, token: a.token });
+  await reject({ ...b, owner: c.owner });
+  await reject(b, { Origin: "https://example.org" });
+  assert.deepEqual(local.peers(), []);
+  assert.ok(local.online());
+});
+
+test("hub stamps the real sender and rotates sessions; forged control traffic cannot change the roster", async (t) => {
+  const { hub, attach } = await setup(t);
+  const senders: string[] = [];
+  const receiver = attach(a, async function* (from) {
+    senders.push(from.id);
+    yield "ok";
+  });
+  await t.waitFor(() => assert.ok(receiver.online()), wait);
+  const raw = new WebSocket(hub.url, { headers: { "X-Apple-Pi-Peer": c.id, Authorization: authorization(c) } });
+  t.after(() => raw.terminate());
+  const [message] = await once(raw, "message");
+  const text = String(message);
+  assert.ok(text.startsWith("!"));
+  assert.ok(!text.includes(c.token));
+  const session = JSON.parse(text.slice(1)).find((peer: typeof a) => peer.id === "a").session;
+  const open = () => JSON.stringify({ type: "open", id: randomUUID(), from: publicPeer(b), body: {} });
+  raw.send("![]");
+  raw.send(session + "![]");
+  raw.send(session + open());
+  await t.waitFor(() => assert.deepEqual(senders, ["c"]), wait);
+  assert.deepEqual(receiver.peers(), [publicPeer(c)]);
+  await receiver.close();
+  const next = attach(a, async function* (from) {
+    senders.push(from.id);
+    yield "new";
+  });
+  await t.waitFor(() => assert.ok(next.online()), wait);
+  raw.send(session + open());
+  const other = attach(b, echo);
+  await t.waitFor(() => assert.equal(other.peers().length, 2), wait);
+  assert.deepEqual(await Array.fromAsync(other.request("a", {})), ["new"]);
+  assert.deepEqual(senders, ["c", "b"]);
+});
+
+test("a paused stream has bounded credit without blocking other calls or the reverse direction", async (t) => {
+  const { attach } = await setup(t);
+  const left = attach(a, echo);
+  let produced = 0;
+  let cancelled = false;
+  const right = attach(b, async function* (from, request, signal) {
+    if (request !== "stream") {
+      yield JSON.stringify(from);
+      return;
+    }
+    signal.addEventListener("abort", () => {
+      cancelled = true;
+    });
+    while (true) yield String(++produced);
+  });
+  await t.waitFor(() => assert.equal(left.peers().length, 1), wait);
+  const stream = left.request("b", "stream")[Symbol.asyncIterator]();
+  assert.equal((await stream.next()).value, "1");
+  const payload = { body: '\0🌎\n{}"'.repeat(65536) };
+  const results = await Promise.all([
+    Array.fromAsync(right.request("a", payload)),
+    Array.fromAsync(left.request("b", {})),
+  ]);
+  assert.deepEqual(results, [[JSON.stringify(payload)], [JSON.stringify(publicPeer(a))]]);
+  assert.equal(produced, 8);
+  for (let i = 2; i <= 32; i++) assert.equal((await stream.next()).value, String(i));
+  await stream.return?.();
+  await t.waitFor(() => assert.ok(cancelled), wait);
+});
+
+test("abort interrupts an idle response; errors are per request, bounded and do not leak stacks", async (t) => {
+  const { attach } = await setup(t);
+  const left = attach(a, echo);
+  let cancelled = false;
+  attach(b, async function* (_from, body, signal) {
+    if (body === "fail") throw new Error("x".repeat(600));
+    yield "";
+    await once(signal, "abort");
+    cancelled = true;
+  });
+  await t.waitFor(() => assert.equal(left.peers().length, 1), wait);
+  const controller = new AbortController();
+  const stream = left.request("b", null, controller.signal)[Symbol.asyncIterator]();
+  assert.equal((await stream.next()).value, "");
+  const read = stream.next();
+  controller.abort();
+  await assert.rejects(read, { name: "AbortError" });
+  await t.waitFor(() => assert.ok(cancelled), wait);
+  await assert.rejects(Array.fromAsync(left.request("b", "fail")), { message: "x".repeat(512) });
+  await assert.rejects(Array.fromAsync(left.request("missing", "x")), /offline/);
+});
+
+test("hub loss tears down both ends, then live peers reconnect without replaying work", async (t) => {
+  const { hub, attach } = await setup(t);
+  const left = attach(a, echo);
+  let calls = 0,
+    aborted = false;
+  const right = attach(b, async function* (_from, body, signal) {
+    calls++;
+    yield "started";
+    if (body === "block") {
+      await once(signal, "abort");
+      aborted = true;
+    }
+  });
+  await t.waitFor(() => assert.equal(left.peers().length, 1), wait);
+  const stream = left.request("b", "block")[Symbol.asyncIterator]();
+  assert.equal((await stream.next()).value, "started");
+  const port = Number(new URL(hub.url).port);
+  const idle = connect(port, "127.0.0.1");
+  await once(idle, "connect");
+  // Closing an incomplete request can produce either EOF or a TCP reset.
+  idle.on("error", (error: NodeJS.ErrnoException) => assert.equal(error.code, "ECONNRESET"));
+  idle.write("GET / HTTP/1.1\r\n");
+  await hub.close();
+  await assert.rejects(stream.next(), /disconnected/);
+  await t.waitFor(() => assert.ok(aborted && !right.online() && !left.online()), wait);
+  assert.deepEqual(left.peers(), []);
+  const restarted = await serveHub(config, port);
+  t.after(() => restarted.close());
+  await t.waitFor(() => assert.equal(left.peers().length, 1), wait);
+  assert.deepEqual(await Array.fromAsync(left.request("b", "new")), ["started"]);
+  assert.equal(calls, 2);
+});

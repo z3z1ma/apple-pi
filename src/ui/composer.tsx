@@ -1,3 +1,7 @@
+import { useNetworkAdvance } from "./network-keys.ts";
+import { networkPeer } from "./network-scope.ts";
+import { networkNew } from "./pane.ts";
+import { chooseMachine } from "./remote-start.tsx";
 import { personalKey, namedViewer, personAddress, recipientLabel, session } from "./identity.ts";
 // The one place a human writes: to agents, on a task, or to a new agent, with the exact references picked anywhere.
 // It always shows whom it addresses and when the message will arrive.
@@ -172,11 +176,15 @@ function placePicker(layer: HTMLDivElement, area: HTMLTextAreaElement, start: nu
   layer.style.top = `${fitsAbove ? caretTop - layer.offsetHeight - edge : caretBottom + edge}px`;
 }
 
+function sameWorkspace(url: URL) {
+  return url.origin === location.origin && url.searchParams.get("network") === networkPeer;
+}
+
 // A link to an entry, an output line, a file or a view of this interface, as the exact reference it shows.
 function linkedRef(text: string) {
   if (!URL.canParse(text)) return null;
   const url = new URL(text);
-  if (url.origin !== location.origin) return null;
+  if (!sameWorkspace(url)) return null;
   const panel = url.searchParams.get("panel") ?? "";
   if (panel.startsWith("file:")) return panel;
   if (panel.startsWith("view:")) return `file:${panel.slice("view:".length)}`;
@@ -319,8 +327,9 @@ export function writeTo(name: string) {
 }
 
 // Opens the composer addressed to a new agent; from a view without a composer it goes to the floor first.
-export function startAgent() {
-  startAgentIn({});
+export function startAgent(state: HostState | undefined) {
+  if (state?.network) chooseMachine(() => startAgentIn({}));
+  else startAgentIn({});
 }
 
 export function startAgentIn(location: AgentLocation) {
@@ -482,6 +491,7 @@ export function Composer({
   const list = useRef<HTMLDivElement>(null);
   const caretNext = useRef<number | null>(null);
   const tiers = useTiers(state);
+  const prepareAdvance = useNetworkAdvance(state, onAdvance);
   const promptRequest = useRef(0);
   const [loadingPrompt, setLoadingPrompt] = useState(false);
   const [promptError, setPromptError] = useState("");
@@ -871,18 +881,24 @@ export function Composer({
   }
 
   // Commits the pending acts, then sends the words, if any, with the records the acts made; words wait while an act is refused.
+  function afterSend(advance: boolean) {
+    if (!advance || message.fresh) return;
+    if (prepareAdvance) return prepareAdvance();
+    const target = nextName();
+    return target ? () => (onAdvance ?? writeTo)(target) : undefined;
+  }
   async function send(advance = false) {
     const words = message.text.trim();
     const saying = hasWords(message);
     if (!canSend(live, message.acts.length, addressed, saying)) return;
     const form = input.current!.form!;
     if (sendBlocked(form, loadingPrompt, attachments.busy())) return;
-    const target = advance && !message.fresh ? nextName() : undefined;
+    const jump = afterSend(advance);
     const origin = location.href;
     setSending(true);
     try {
       const succeeded = await busy(form, performSend(words, saying, advance));
-      if (succeeded && target && location.href === origin) (onAdvance ?? writeTo)(target);
+      if (succeeded && form.isConnected && location.href === origin) jump?.();
     } finally {
       setSending(false);
     }
@@ -927,6 +943,7 @@ export function Composer({
     }
     if (!(await alsoSend(body, sent))) return false;
     finishSend(advance ? { name: "", model, effort, cwd } : null);
+    followLaunch(started, advance);
     return true;
   }
 
@@ -1462,7 +1479,7 @@ export function Composer({
               className="composer-attach new-recipient"
               type="button"
               disabled={!live || loadingPrompt}
-              onClick={startAgent}
+              onClick={() => startAgent(state)}
             >
               <svg
                 width="16"
@@ -1648,7 +1665,7 @@ export function Composer({
     );
   }
   function shouldOfferAdvance() {
-    return (!codebase || saying) && Boolean(message.fresh || nextName());
+    return (!codebase || saying) && Boolean(message.fresh || afterSend(true));
   }
   function renderAdvanceButton() {
     if (!shouldOfferAdvance()) return null;
@@ -2164,6 +2181,9 @@ function stashKey(event: KeyboardEvent) {
 }
 function sendKey(event: KeyboardEvent) {
   return event.key === "Enter" && (!event.shiftKey || event.metaKey || event.ctrlKey);
+}
+function followLaunch(started: string[], advance: boolean) {
+  if (networkNew() && !advance && started.length === 1) go(paths.trajectory(started[0]!));
 }
 function launchFresh(name: string, model: string, effort: string, body: string, sent: Message) {
   if (!sent.fresh?.cwd) return api.showRefusal("Choose a working directory for the new agent.");

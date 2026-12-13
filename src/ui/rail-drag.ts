@@ -1,6 +1,13 @@
 import { personalKey } from "./identity.ts";
-import { useEffect, useState, type DragEvent as ReactDragEvent } from "react";
-import { operation, showRefusal, type HostState, type TrajectoryInfo } from "./api.ts";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type DragEvent as ReactDragEvent,
+} from "react";
+import { operation, peerOperation, showRefusal, type HostState, type TrajectoryInfo } from "./api.ts";
 import { indexOf, originOf, primaryAgents } from "./facts.ts";
 import { decodePreference, savePreference, stringList } from "./preferences.ts";
 import { openSplit, paths } from "./route.ts";
@@ -8,33 +15,67 @@ import { openSplit, paths } from "./route.ts";
 const ORDER = "apple-pi-rail-order";
 const TYPE = "application/x-apple-pi-rail-agent";
 
-export async function setLifted(t: TrajectoryInfo, lifted: boolean) {
+export async function setLifted(t: TrajectoryInfo, lifted: boolean, peer?: string) {
   try {
-    return Boolean(
-      await operation("link", { from: "human", relation: lifted ? "lifted" : "nested", to: `trajectory:${t.id}` }),
-    );
+    const params = { from: "human", relation: lifted ? "lifted" : "nested", to: `trajectory:${t.id}` };
+    return Boolean(peer === undefined ? await operation("link", params) : await peerOperation(peer, "link", params));
   } catch (error) {
-    showRefusal(`Could not move ${t.name}: ${String(error)}`);
+    showRefusal(`Could not move ${t.name}${peer ? ` on ${peer}` : ""}: ${String(error)}`);
     return false;
   }
 }
 
 // One stable ordering of ids, projected onto each sibling group. New agents follow the ordered ones.
-export function useRailOrder() {
-  const [ids, setIds] = useState(() => decodePreference(localStorage.getItem(personalKey(ORDER)), stringList, []));
-  const rank = new Map(ids.map((id, i) => [id, i]));
-  const position = (t: TrajectoryInfo) => rank.get(t.id) ?? ids.length;
-  const compare = (a: TrajectoryInfo, b: TrajectoryInfo) => position(a) - position(b);
-  function move(state: HostState, source: TrajectoryInfo, target: TrajectoryInfo, after: boolean) {
-    const next = primaryAgents(state)
-      .filter((t) => t !== source)
-      .sort(compare)
-      .map((t) => t.id);
-    next.splice(next.indexOf(target.id) + Number(after), 0, source.id);
-    savePreference(ORDER, next);
-    setIds(next);
+export function useRailOrder(peer?: string) {
+  const key = personalKey(ORDER, peer);
+  const subscribe = useCallback(
+    (update: () => void) => {
+      const changed = (event: StorageEvent) => {
+        if (event.key === key || event.key === null) update();
+      };
+      addEventListener(key, update);
+      addEventListener("storage", changed);
+      return () => {
+        removeEventListener(key, update);
+        removeEventListener("storage", changed);
+      };
+    },
+    [key],
+  );
+  const raw = useSyncExternalStore(subscribe, () => localStorage.getItem(key));
+  return useMemo(() => {
+    const ids = decodePreference(raw, stringList, []);
+    const rank = new Map(ids.map((id, i) => [id, i]));
+    const position = (t: TrajectoryInfo) => rank.get(t.id) ?? ids.length;
+    const compare = (a: TrajectoryInfo, b: TrajectoryInfo) => position(a) - position(b);
+    function move(state: HostState, source: TrajectoryInfo, target: TrajectoryInfo, after: boolean) {
+      const next = primaryAgents(state)
+        .filter((t) => t.id !== source.id)
+        .sort(compare)
+        .map((t) => t.id);
+      next.splice(next.indexOf(target.id) + Number(after), 0, source.id);
+      savePreference(ORDER, next, peer);
+      dispatchEvent(new Event(key));
+    }
+    return { compare, move };
+  }, [raw, key, peer]);
+}
+
+type Rail = { state: HostState; order: ReturnType<typeof useRailOrder> };
+type Owners = ReadonlyMap<string, Rail & { live: boolean }>;
+type RecordDrag = Rail & { source: TrajectoryInfo; peer?: string };
+const selector = ".agents [data-walk], .agents [data-address]";
+function recordDrag(drag: HTMLElement, local: Rail, owners: Owners): RecordDrag | undefined {
+  const address = drag.dataset.address;
+  if (address) {
+    const [peer, id] = address.split("/");
+    const rail = owners.get(peer!);
+    if (!rail?.live) return;
+    const source = indexOf(rail.state).byId.get(id!);
+    return source && { ...rail, source, peer: peer! };
   }
-  return { compare, move };
+  const source = indexOf(local.state).byId.get(drag.dataset.id!);
+  return source && { ...local, source };
 }
 
 type Destination = { element: HTMLElement; cue: string; apply: () => void };
@@ -51,17 +92,20 @@ function sameGroup(source: TrajectoryInfo, target: TrajectoryInfo, drag: HTMLEle
   return originOf(source) === originOf(target) && drag.matches(".chip") === row.matches(".chip");
 }
 
-function railTarget(
-  state: HostState,
-  source: TrajectoryInfo,
-  drag: HTMLElement,
-  event: DragEvent,
-  order: ReturnType<typeof useRailOrder>,
-): Destination | undefined {
-  const row = (event.target as HTMLElement).closest<HTMLElement>(".agents [data-walk]");
-  if (!row || row === drag) return;
-  const target = indexOf(state).byId.get(row.dataset.id!);
+function siblingTarget(event: DragEvent, drag: HTMLElement, { peer, state, source }: RecordDrag) {
+  const row = (event.target as HTMLElement).closest<HTMLElement>(selector);
+  if (!row || row === drag || row.closest<HTMLElement>("[data-remote-host]")?.dataset.remoteHost !== peer) return;
+  const id = peer ? row.dataset.address?.split("/")[1] : row.dataset.id;
+  const target = id && indexOf(state).byId.get(id);
   if (!target || target.cwd !== source.cwd) return;
+  return { row, target };
+}
+
+function railTarget(record: RecordDrag, drag: HTMLElement, event: DragEvent): Destination | undefined {
+  const sibling = siblingTarget(event, drag, record);
+  if (!sibling) return;
+  const { row, target } = sibling;
+  const { source, state, order, peer } = record;
   const lift = originOf(source) !== null && originOf(target) === null;
   if (!lift && !sameGroup(source, target, drag, row)) return;
   const after = insertion(event, row);
@@ -69,38 +113,51 @@ function railTarget(
     element: row,
     cue: after ? "after" : "before",
     apply: async () => {
-      if (!lift || (await setLifted(source, true))) order.move(state, source, target, after);
+      if (!lift || (await setLifted(source, true, peer))) order.move(state, source, target, after);
     },
   };
 }
 
-export function useRailDrag(state: HostState, filtering: boolean, order: ReturnType<typeof useRailOrder>) {
+// A shared conversation has a split destination, but never an owner record.
+// Resolve the source again after every state update, not from transfer text.
+function dropTarget(
+  event: DragEvent,
+  drag: HTMLElement,
+  record: RecordDrag | undefined,
+  filtering: boolean,
+): Destination | undefined {
+  const element = event.target as HTMLElement;
+  const canvas = element.closest<HTMLElement>(".body > .main, .body > .panel");
+  if (canvas) {
+    const address = drag.dataset.address;
+    const path = address ? paths.remote(address) : paths.trajectory(record!.source.name);
+    return { element: canvas, cue: "split", apply: () => openSplit(path) };
+  }
+  if (!record) return;
+  const heading = element.closest<HTMLElement>(".roster-tools");
+  if (heading && originOf(record.source))
+    return { element: heading, cue: "lift", apply: () => void setLifted(record.source, true, record.peer) };
+  return filtering ? undefined : railTarget(record, drag, event);
+}
+
+export function useRailDrag(state: HostState, filtering: boolean, order: Rail["order"], owners: Owners) {
   const [drag, setDrag] = useState<HTMLElement | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!drag) return;
-    const source = indexOf(state).byId.get(drag.dataset.id!);
-    if (!source || !drag.isConnected) return setDrag(null);
+    const record = recordDrag(drag, { state, order }, owners);
+    if (!drag.isConnected || !drag.draggable || (!record && !drag.dataset.address)) return setDrag(null);
     const root = document.documentElement;
-    root.dataset.agentDrag = originOf(source) ? "nested" : "root";
+    root.dataset.agentDrag = record && originOf(record.source) ? "nested" : "root";
     drag.dataset.dragging = "";
     let cue: HTMLElement | undefined;
     function clear() {
       if (cue) delete cue.dataset.agentDrop;
       cue = undefined;
     }
-    const destination = (event: DragEvent): Destination | undefined => {
-      const element = event.target as HTMLElement;
-      const canvas = element.closest<HTMLElement>(".body > .main, .body > .panel");
-      if (canvas) return { element: canvas, cue: "split", apply: () => openSplit(paths.trajectory(source.name)) };
-      const heading = element.closest<HTMLElement>(".roster-tools");
-      if (heading && originOf(source))
-        return { element: heading, cue: "lift", apply: () => void setLifted(source, true) };
-      return filtering ? undefined : railTarget(state, source, drag, event, order);
-    };
-    function handle(event: DragEvent) {
+    const handle = (event: DragEvent) => {
       clear();
       if (!event.dataTransfer?.types.includes(TYPE)) return;
-      const target = destination(event);
+      const target = dropTarget(event, drag, record, filtering);
       if (!target) return;
       event.preventDefault();
       event.stopPropagation();
@@ -112,23 +169,23 @@ export function useRailDrag(state: HostState, filtering: boolean, order: ReturnT
         cue = target.element;
         cue.dataset.agentDrop = target.cue;
       }
-    }
+    };
     const end = () => setDrag(null);
     window.addEventListener("dragover", handle, true);
     window.addEventListener("drop", handle, true);
-    drag.addEventListener("dragend", end);
+    window.addEventListener("dragend", end, true);
     return () => {
       clear();
       delete root.dataset.agentDrag;
       delete drag.dataset.dragging;
       window.removeEventListener("dragover", handle, true);
       window.removeEventListener("drop", handle, true);
-      drag.removeEventListener("dragend", end);
+      window.removeEventListener("dragend", end, true);
     };
-  }, [drag, state, filtering, order]);
+  }, [drag, state, filtering, order, owners]);
   return (event: ReactDragEvent) => {
-    const row = (event.target as HTMLElement).closest<HTMLElement>("[data-walk]");
-    if (!row) return;
+    const row = (event.target as HTMLElement).closest<HTMLElement>(selector);
+    if (!row?.draggable) return;
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData(TYPE, row.dataset.id!);
     setDrag(row);

@@ -1,7 +1,6 @@
-import { connectTeam } from "./team.ts";
-import type { TeamConfig } from "./team-wire.ts";
-import { teamOperations } from "./team-operations.ts";
-import { createTeamIngress } from "./team-ingress.ts";
+import { hostNetwork } from "./host-network.ts";
+import { standaloneSpawnArguments } from "./network-spawn.ts";
+import type { PeerConfig } from "./network-transport.ts";
 import { createConsultations } from "./consultation.ts";
 import { snapshotContext } from "./consultation-branch.ts";
 import { elicitationAnswerOperation, elicitationOperations } from "./elicitation-operations.ts";
@@ -84,7 +83,7 @@ import { attentivenessOperation, createIdleAttention } from "./idle-attention.ts
 import type { AttentionEvent, HostEvent, HostState } from "./browser-contract.ts";
 
 interface HostOptions {
-  team?: TeamConfig;
+  network?: PeerConfig;
   effort?: Effort;
   stateDir: string;
   cwd: string;
@@ -180,7 +179,7 @@ export function findModel(models: readonly Model<Api>[], name: string) {
 }
 
 export async function createHost({
-  team: teamConfig,
+  network: networkConfig,
   stateDir,
   cwd,
   model,
@@ -388,8 +387,7 @@ export async function createHost({
     );
     return {
       host: identity,
-      ...(teamConfig && { team: true }),
-      ...(teamConfig?.kind === "peer" && { teamHost: teamConfig.id }),
+      ...(networkConfig && { network: true }),
       cwd,
       model: `${model.provider}/${model.id}`,
       trajectories: summaries.map((trajectory) => ({
@@ -756,6 +754,7 @@ export async function createHost({
     description:
       "Spawn a fresh reasoning process whose first message is `message` from you, with any uploaded `attachments`. It runs concurrently. Delegate only an independently useful result.",
     parameters: parameters.spawn,
+    prepareArguments: standaloneSpawnArguments,
     run: async (caller, { name, message, attachments, model, effort, budget, deadline, task, namespace, cwd: dir }) => {
       store.accounting.assignment(task, caller.trajectory?.id ?? null);
       if (caller.trajectory) store.bases.checkedPath(caller.trajectory);
@@ -782,27 +781,25 @@ export async function createHost({
       };
     },
   });
-  const deliverTeam = createTeamIngress({
+  const localSend = tasks.operations.find((op) => op.name === "send")!;
+  const network = hostNetwork(networkConfig, {
     store,
-    insert: (name, dir) => insertFresh(name, workingDirectory(cwd, dir)),
+    stateDir,
+    localSend,
+    spawn,
+    deliver,
     added,
     changed: emitState,
-    deliver,
+    state,
+    insert({ name, cwd: dir, model, effort, budget, deadline }) {
+      const agent = insertFresh(name, workingDirectory(cwd, dir), null, { model, effort }, budget);
+      setInitialDeadline(agent.name, deadline === undefined ? null : normalizeDeadline(deadline), null);
+      return agent;
+    },
   });
-  let team: ReturnType<typeof connectTeam> | undefined;
-  function peerTools() {
-    if (teamConfig?.kind !== "peer") return [];
-    return teamOperations({
-      snapshot: (...args) => team!.client.snapshot(...args),
-      act: (...args) => team!.client.act(...args),
-    });
-  }
-  function connect() {
-    if (teamConfig) team = connectTeam(teamConfig, stateDir, store, deliverTeam);
-  }
   const operations = [
-    ...peerTools(),
-    spawn,
+    ...network.extra,
+    network.spawn,
     defineOperation({
       name: "fork",
       description:
@@ -847,7 +844,7 @@ export async function createHost({
         return forkResult(fork, sideThread);
       },
     }),
-    ...tasks.operations,
+    ...tasks.operations.map((op) => (op === localSend ? network.send : op)),
     ...elicitationOperations(store, emitState, (requester, personId) => notify("need", requester, personId)),
     ...consultations.operations,
     attentivenessOperation(store, emitState),
@@ -2078,7 +2075,7 @@ export async function createHost({
   function stop({ startupFailed = false }: { startupFailed?: boolean } = {}) {
     stopping ??= (async () => {
       closed = true;
-      await team?.close();
+      await network.connection?.close();
       consultations.close();
       if (rewinds.size) await Promise.allSettled(rewinds.values());
       clearTimeout(waitTimer);
@@ -2111,7 +2108,6 @@ export async function createHost({
   }
 
   try {
-    connect();
     if (store.trajectories().length === 0) await startTrajectory(undefined, undefined, null);
     for (const trajectory of store.trajectories()) {
       contexts.writeMissing(trajectory);
@@ -2181,7 +2177,6 @@ export async function createHost({
     ],
     serving: (at: string) => {
       url = at;
-      team?.start?.();
       const result = made!.serve();
       checkSelects();
       return result;
@@ -2214,8 +2209,7 @@ export async function createHost({
     cancelCommand: commands.cancel,
     viewCommand: commands.view,
     deliver,
-    team,
-    deliverTeam,
+    network: network.connection,
     checkpoint,
     rewindTrajectory,
     terminals,

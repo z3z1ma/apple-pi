@@ -1,3 +1,7 @@
+import { useNetworkDrop } from "./network-drop.ts";
+import { OwnerSnapshots, useOwners } from "./owner-snapshots.tsx";
+import { useNetworkKeys, mainWorkspace, useArrival } from "./network-keys.ts";
+import { useAllNeeds, useNeedRouting } from "./network-needs.ts";
 import { session } from "./identity.ts";
 import { ViewRoot, rootFor } from "./view-root.ts";
 import { namesView } from "../instruments/validate.ts";
@@ -19,7 +23,7 @@ import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { isSideThreadName } from "../core/trajectory-name.ts";
 import * as api from "./api.ts";
 import type { HostState, HumanRequest, OpenChoice } from "./api.ts";
-import { importLegacyPins, loadSeen, needsOf, openNeeds, useNotifications, useTabSignals } from "./attention.ts";
+import { importLegacyPins, needsOf, openNeeds, useNotifications, useTabSignals } from "./attention.ts";
 import { PresentationUndo } from "./presentation-undo.tsx";
 import { SnoozeDialog } from "./snooze-dialog.tsx";
 import { trackAttention } from "./notification-events.ts";
@@ -35,15 +39,30 @@ import { InlineView, AgentPlace, openPlace, Workspace, type Act, type Draft, typ
 import { KeySheet, typing } from "./keys.tsx";
 import { Layout, loadLayout } from "./layout.tsx";
 import { Palette } from "./palette.tsx";
-import { pane, type HostSnapshot } from "./pane.ts";
+import { NetworkSurface, NetworkFrame, RemoteApp } from "./network-window.tsx";
+import { networkPeer } from "./network-scope.ts";
+import { networkFrame, networkNew, pane, type HostSnapshot } from "./pane.ts";
 import { SharedHost } from "./workspace-pane.tsx";
 import { Panel } from "./panel.tsx";
 import { Rail } from "./rail.tsx";
 import { NeedsSheet } from "./sheet.tsx";
-import { codebaseAgent, codebaseOnly, go, openSide, paths, setParam, useRoute, type Place } from "./route.ts";
+import {
+  workspaceHref,
+  isAgentId,
+  codebaseAgent,
+  codebaseOnly,
+  go,
+  openSide,
+  paths,
+  setParam,
+  useRoute,
+  type Place,
+} from "./route.ts";
 import { applyTheme, HostBar, LostBanner, Refusal, SignedOut, StopReceipt, type Stopped } from "./shell.tsx";
 import { TasksPage, TaskView } from "./tasks.tsx";
-import { Team } from "./team.tsx";
+import { RemoteThread } from "./remote-thread.tsx";
+import { RemoteDirectory } from "./remote-directory.tsx";
+import { MachineDialog } from "./remote-start.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { Observations } from "./observations.tsx";
 import { Score, TimelineView } from "./timeline.tsx";
@@ -129,7 +148,12 @@ function needsKey(event: KeyboardEvent, waiting: number) {
   return event.key === "n" && !event.metaKey && !event.ctrlKey && !event.altKey && waiting;
 }
 function focusWriting(input: RefObject<HTMLTextAreaElement | null>) {
-  if (!revealCodebaseComposer(true)) input.current?.focus({ preventScroll: true });
+  if (revealCodebaseComposer(true)) return;
+  const visible = mainWorkspace();
+  const field =
+    input.current ??
+    (visible?.contentDocument ?? document).querySelector<HTMLTextAreaElement>("form.composer textarea");
+  field?.focus({ preventScroll: true });
 }
 
 function useShortcuts(
@@ -230,6 +254,13 @@ function renderSharedPlace(
   needs: PlaceViewProps["needs"],
   partials: PlaceViewProps["partials"],
 ) {
+  if (networkNew())
+    return (
+      <section className="network-welcome">
+        <h1>New agent on {networkPeer}</h1>
+        <p>Use the composer below to choose a folder, model and name. Files and commands stay on {networkPeer}.</p>
+      </section>
+    );
   if (place.view === "changes") return <GitWorkspace key={rootFor(place, state)} />;
   if (place.view === "codebase")
     return (
@@ -245,7 +276,7 @@ function renderSharedPlace(
         </Suspense>
       </Contained>
     );
-  if (place.view === "team") return <Team key={place.id} taskId={place.id} state={state} />;
+  if (place.view === "network" && place.address) return <RemoteThread key={place.address} address={place.address} />;
   if (place.view === "timeline") return <TimelineView state={state} />;
   if (place.view === "tasks") return <TasksPage state={state} needs={needs} />;
   if (place.view === "place") return <AgentPlace state={state} agent={place.agent} name={place.name} />;
@@ -327,7 +358,6 @@ function useHost() {
         .signIn(() => {
           applyTheme();
           loadLayout();
-          loadSeen();
         })
         .then(setSignedIn, () => setSignedIn(false));
     signIn();
@@ -342,7 +372,9 @@ function useHost() {
   useEffect(() => {
     if (!signedIn) return;
     const abort = new AbortController();
-    const attention = trackAttention(() => void playNotificationSound());
+    const attention = trackAttention(() => {
+      if (!networkFrame) void playNotificationSound();
+    });
     let imported = false;
     api.watchHost(
       (event) => {
@@ -400,6 +432,7 @@ type AppRenderProps = {
   state: HostState | undefined;
   lastEvent: string;
   needs: PlaceViewProps["needs"];
+  waiting: number;
   setPalette: (open: boolean) => void;
   stopped: Stopped | null;
   current: string;
@@ -438,6 +471,7 @@ function renderStatus(
   );
 }
 function draftContext(place: Place, task: AppRenderProps["task"], owner: string | null, state: HostState | undefined) {
+  if (networkNew()) return "network:new";
   if (task) return `task:${task.id}`;
   if (place.view === "codebase" || place.view === "changes") {
     const query = new URLSearchParams({ root: rootFor(place, state) });
@@ -492,7 +526,7 @@ function renderMain({
 >) {
   const composeDock = (
     <>
-      {place.view !== "terminal" && place.view !== "team" && state && (
+      {place.view !== "terminal" && place.view !== "network" && state && (
         <Composer
           state={state}
           to={to}
@@ -524,7 +558,9 @@ function renderMain({
       ) : (
         lostBanner
       )}
-      <div className="view">{view}</div>
+      <div className="view">
+        <NetworkSurface place={place}>{view}</NetworkSurface>
+      </div>
       {!codebase && refusalBanner}
       {codebase ? <CodebaseComposerFloat>{composeDock}</CodebaseComposerFloat> : composeDock}
     </main>
@@ -534,27 +570,34 @@ function renderHeader({
   state,
   connected,
   lastEvent,
-  needs,
+  waiting,
   setPalette,
   stopped,
   current,
   entry,
   place,
 }: AppRenderProps) {
-  if (pane) return null;
+  if (pane || compact(place)) return null;
   return (
     <>
       <HostBar
         {...stateProps(state)}
         connected={connected}
         lastEvent={lastEvent}
-        waiting={needs.length}
+        waiting={waiting}
         onPalette={() => setPalette(true)}
       />
       {renderStatus(stopped, state, current, entry, place)}
     </>
   );
 }
+const compact = (place: Place) => networkFrame && (place.view === "trajectory" || networkNew());
+const noChrome = (place: Place) => pane || compact(place);
+function bodyFor(place: Place, panel: string | null) {
+  if (!compact(place)) return bodyClass(panel);
+  return panel ? "body with-panel network-compact" : "body embedded";
+}
+const notificationsEnabled = (state: HostState | undefined) => !networkFrame && !pane && Boolean(state);
 const bodyClass = (panel: string | null) => (pane ? "body embedded" : panel ? "body with-panel" : "body");
 const codeOnly = (place: Place) => (place.view === "codebase" && codebaseOnly()) || undefined;
 function renderApp(props: AppRenderProps) {
@@ -591,7 +634,7 @@ function renderApp(props: AppRenderProps) {
           <Workspace.Provider value={workspace}>
             <AnnotationProvider
               context={draftContext(place, task, owner, state)}
-              live={connected && Boolean(state) && place.view !== "terminal" && place.view !== "team"}
+              live={connected && Boolean(state) && place.view !== "terminal" && place.view !== "network"}
               onSave={(text, ref) => {
                 const accepted = handle.current?.annotate(text, ref);
                 if (accepted) revealCodebaseComposer(true);
@@ -607,8 +650,8 @@ function renderApp(props: AppRenderProps) {
                   Skip to the main view
                 </a>
                 {renderHeader(props)}
-                <div className={bodyClass(panel)} data-place={place.view} data-code-only={codeOnly(place)}>
-                  {!pane && <Rail {...stateProps(state)} place={place} needs={needs} />}
+                <div className={bodyFor(place, panel)} data-place={place.view} data-code-only={codeOnly(place)}>
+                  {!noChrome(place) && <Rail {...stateProps(state)} place={place} needs={needs} />}
                   {renderMain({
                     state,
                     lost,
@@ -646,10 +689,10 @@ function renderApp(props: AppRenderProps) {
                     open={palette}
                     split={split}
                     onClose={() => setPalette(false)}
-                    waiting={needs.length}
+                    waiting={props.waiting}
                     needs={needs}
                   />
-                  {!pane && <Layout panel={Boolean(panel)} />}
+                  {!pane && <Layout panel={Boolean(panel)} noRail={compact(place)} />}
                   <KeySheet />
                   <PresentationUndo />
                   <SnoozeDialog state={state} needs={needs} />
@@ -671,10 +714,36 @@ function placeContext(place: Place, state: HostState | undefined, answering: Hum
 }
 function resolvePlace(address: Place, state: HostState | undefined): Place {
   const byId =
-    address.view === "trajectory" ? state?.trajectories.find((t) => t.sideThread && t.id === address.name) : undefined;
+    address.view === "trajectory"
+      ? state?.trajectories.find((t) => (networkPeer || t.sideThread) && t.id === address.name)
+      : undefined;
   return byId ? { view: "trajectory", name: byId.name } : address;
 }
 function App({ host }: { host: HostSnapshot }) {
+  return (
+    <RemoteDirectory enabled={Boolean(host.signedIn && host.state?.network && host.connected)}>
+      <OwnerSnapshots>
+        <WorkspaceApp host={host} />
+      </OwnerSnapshots>
+    </RemoteDirectory>
+  );
+}
+function missingAgent(state: HostState | undefined, address: Place, retired: PlaceViewProps["retired"]) {
+  return (
+    networkPeer &&
+    state &&
+    address.view === "trajectory" &&
+    !retired &&
+    !state.trajectories.some((t) => t.id === address.name || (!isAgentId(address.name) && t.name === address.name))
+  );
+}
+function useRemoteStatus(state: HostState | undefined, current: string, connected: boolean) {
+  const agent = networkPeer ? state?.trajectories.find((t) => t.name === current) : undefined;
+  useNetworkDrop(agent, connected);
+  useArrival(agent && `${networkPeer}/${agent.id}`);
+  return [...useOwners()].flatMap(([id, snapshot]) => (snapshot.live ? [id] : []));
+}
+function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const { signedIn, state, connected, lastEvent, partials, choices, setSignedIn } = host;
   const [answering, setAnswering] = useState<HumanRequest | null>(null);
   const [refusal, setRefusal] = useState("");
@@ -761,12 +830,17 @@ function App({ host }: { host: HostSnapshot }) {
   };
 
   const needs = state ? needsOf(state, choices) : [];
-  useTabSignals(needs.length);
-  useNotifications(needs, !pane && Boolean(state));
+  const allNeeds = useAllNeeds(needs);
+  useNeedRouting(allNeeds, needs);
+  useNetworkKeys();
+  useTabSignals(allNeeds.length);
+  useNotifications(allNeeds, notificationsEnabled(state), useRemoteStatus(state, current, connected));
 
-  useShortcuts(current, connected, needs.length, composer, () => setPalette((open) => (open ? null : "main")));
+  useShortcuts(current, connected, allNeeds.length, composer, () => setPalette((open) => (open ? null : "main")));
 
   if (signedIn === false) return <SignedOut />;
+  if (missingAgent(state, address, retired))
+    return <p className="empty">This agent is not in the current roster on this machine.</p>;
 
   const { owner, to } = addressee(place, state, current, task, retired);
   const view = renderPlace({
@@ -785,7 +859,7 @@ function App({ host }: { host: HostSnapshot }) {
     handle,
   });
 
-  return (
+  const shell = (
     <ViewRoot.Provider value={rootFor(place, state)}>
       {renderApp({
         connected,
@@ -794,6 +868,7 @@ function App({ host }: { host: HostSnapshot }) {
         state,
         lastEvent,
         needs,
+        waiting: allNeeds.length,
         setPalette: (open) => setPalette(open ? "main" : null),
         split: palette === "split",
         stopped,
@@ -818,17 +893,24 @@ function App({ host }: { host: HostSnapshot }) {
       })}
     </ViewRoot.Provider>
   );
+  return (
+    <>
+      <MachineDialog state={state} />
+      {shell}
+    </>
+  );
 }
 
 function Shell() {
   const host = useHost();
   // Mount preference consumers only after a desktop launch has restored storage.
   if (host.signedIn === undefined) return null;
-  return (
+  const app = (
     <SharedHost.Provider value={host}>
       <App host={host} />
     </SharedHost.Provider>
   );
+  return networkFrame ? <RemoteApp host={host}>{app}</RemoteApp> : app;
 }
 
 const root = createRoot(document.getElementById("root")!);
@@ -836,8 +918,8 @@ const embedded = pane;
 if (embedded) {
   embedded.receive = api.publishHostEvent;
   embedded.update = () => {
-    if (location.pathname + location.search !== embedded.path) {
-      history.replaceState(null, "", embedded.path);
+    if (location.pathname + location.search !== workspaceHref(embedded.path)) {
+      history.replaceState(null, "", workspaceHref(embedded.path));
       dispatchEvent(new Event("route"));
     }
     root.render(<App host={embedded.host} />);
@@ -846,4 +928,10 @@ if (embedded) {
   addEventListener("pagehide", (event) => {
     if (!event.persisted) root.unmount();
   });
-} else root.render(<Shell />);
+} else if (networkFrame)
+  root.render(
+    <NetworkFrame>
+      <Shell />
+    </NetworkFrame>,
+  );
+else root.render(<Shell />);

@@ -20,7 +20,7 @@ const files: Record<string, [string, string]> = {
 // Each view of the workspace has its own address, and every one of them is the same page.
 const staticFile = (path: string): [string, string] | undefined =>
   files[path] ??
-  (/^\/((agent|t|task|terminal)\/[^/]+|view\/[^/]+\/[^/]+|timeline|tasks|team(?:\/[^/]+)?|observations(?:\/\d+)?|changes|files)$/.test(
+  (/^\/((agent|t|task|terminal)\/[^/]+|view\/[^/]+\/[^/]+|timeline|tasks|network(?:\/[^/]+)?|observations(?:\/\d+)?|changes|files)$/.test(
     path,
   )
     ? page
@@ -32,13 +32,14 @@ const staticFile = (path: string): [string, string] | undefined =>
 
 export async function serveStatic(request: IncomingMessage, response: ServerResponse, path: string) {
   const file = staticFile(path);
-  // The page frames the workspace itself and isolated HTML pages it posts to /frame, and nothing an agent wrote (an image, a font, a
-  // chart's data) can make the page fetch from anywhere but this server.
-  if (file === page)
+  // The shell and all workspace panes share one origin. No remote framing.
+  if (file === page) {
+    response.setHeader("cache-control", "no-store");
     response.setHeader(
       "content-security-policy",
-      "frame-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self'; connect-src 'self'; object-src 'none'",
+      `frame-src 'self'; frame-ancestors 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self'; connect-src 'self'; object-src 'none'`,
     );
+  }
   // Apply the same opaque sandbox and default-deny resource policy before the first byte on both hosts.
   // Chromium additionally enforces Connection-Allowlist for e.g. WebRTC and speculative connections.
   // Don't assume that extra protection on WebKit; desktop also restricts navigation in the native shell.

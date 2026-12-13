@@ -1,6 +1,7 @@
 // One authenticated viewer per document. A split pane inherits the shell's
 // viewer; a new launch link always starts a fresh document, including its drafts.
 import type { BrowserSession } from "../browser-contract.ts";
+import { networkPeer } from "./network-scope.ts";
 import { pane } from "./pane.ts";
 
 let viewer = pane?.viewer;
@@ -12,8 +13,11 @@ export const forMe = (id: string | null | undefined) => !id || id === viewer?.pe
 export const personAddress = (id: string) => `person:${id}`;
 export const namedViewer = () => Boolean(viewer && viewer.person.id !== "solo");
 // Keep existing solo preference/draft keys. The solo id is reserved.
-export const personalKey = (key: string) =>
-  namedViewer() ? `apple-pi-person:${encodeURIComponent(viewer!.person.id)}:${key}` : key;
+export function personalKey(key: string, peer = networkPeer) {
+  const local = namedViewer() ? `apple-pi-person:${encodeURIComponent(viewer!.person.id)}:${key}` : key;
+  // Appearance belongs to the whole window, including embedded workspaces.
+  return peer && key !== "apple-pi-theme" ? `apple-pi-network:${encodeURIComponent(peer)}:${local}` : local;
+}
 export function recipientLabel(address: string) {
   if (address === "human") return "Anyone";
   if (!address.startsWith("person:")) return address;

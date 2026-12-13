@@ -1,0 +1,40 @@
+.machine-dialog .form p {
+  font: 400 var(--sans)/1.5 var(--f-sans);
+  overflow-wrap: anywhere;
+}
+.machine-dialog .form [role="alert"] {
+  color: var(--fail);
+}
+.machine-list {
+  display: grid;
+  border: 1px solid var(--line);
+}
+.machine-list button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s1) var(--s3);
+  padding: var(--s3);
+  text-align: left;
+  border: 0;
+  background: none;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.machine-list button + button {
+  border-top: 1px solid var(--line);
+}
+.machine-list button:enabled:hover {
+  background: var(--select);
+}
+.machine-list button span:first-of-type {
+  grid-row: 2;
+  font: 400 var(--mono)/1.4 var(--f-mono);
+  color: var(--fg-3);
+}
+.machine-list button span:last-child {
+  grid-column: 2;
+  grid-row: 1/3;
+  align-self: center;
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+}

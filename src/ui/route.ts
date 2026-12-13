@@ -1,9 +1,11 @@
+import { networkPeer } from "./network-scope.ts";
 import { personalKey } from "./identity.ts";
 // The view is the URL: / is the floor, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
 // terminal, /changes the Git workspace, /files the codebase, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
 // (panel=stack:<inference> or panel=file:<reference>, repeated tab= for side tabs) and the entry or instrument to show; line=[stdout:|stderr:]<n>
 // names an output line in that entry.
-import { pane } from "./pane.ts";
+import { networkFrame, pane } from "./pane.ts";
+import type { HostState } from "./api.ts";
 import { useEffect, useState } from "react";
 
 export type Place =
@@ -13,7 +15,7 @@ export type Place =
   | { view: "terminal"; id: string }
   | { view: "timeline" }
   | { view: "tasks" }
-  | { view: "team"; id?: string }
+  | { view: "network"; address: string }
   | { view: "changes" }
   | { view: "codebase" }
   | { view: "observations"; id?: number }
@@ -21,11 +23,41 @@ export type Place =
 
 const enc = encodeURIComponent;
 
+// The peer stream may announce a newly started agent after go() runs. The
+// frame retries that navigation when its roster catches up.
+let roster: HostState | undefined;
+let mirror: ((path: string, replace: boolean) => void) | undefined;
+export function bindNetworkRoutes(state: HostState, visit: NonNullable<typeof mirror>) {
+  roster = state;
+  mirror = visit;
+  return () => {
+    roster = undefined;
+    mirror = undefined;
+  };
+}
+
+export const isAgentId = (value: string) => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
+function stableAgent(address: string) {
+  if (isAgentId(address)) return address;
+  const agents = (pane?.host.state ?? roster)?.trajectories;
+  return agents?.find((a) => a.name === address)?.id ?? address;
+}
+
+// A copied link or a page reload must open the same machine as the live view.
+export function workspaceHref(path: string) {
+  if (!networkPeer) return path;
+  const url = new URL(path, location.origin);
+  const route = place(url.pathname);
+  if (route.view === "trajectory") url.pathname = paths.trajectory(stableAgent(route.name));
+  url.searchParams.set("network", networkPeer);
+  return url.pathname + url.search;
+}
+
 export const paths = {
   floor: "/",
   timeline: () => "/timeline",
   tasks: "/tasks",
-  team: (id?: string) => (id ? `/team/${enc(id)}` : "/team"),
+  remote: (address: string, path?: string) => `/network/${enc(address)}${path ? `?remote=${enc(path)}` : ""}`,
   changes: "/changes",
   codebase: "/files",
   observations: (id?: number) => `/observations${id === undefined ? "" : `/${id}`}`,
@@ -56,9 +88,8 @@ function sharedPlace(path: string): Place {
   const observation = /^\/observations(?:\/(\d+))?$/.exec(path);
   if (observation)
     return observation[1] ? { view: "observations", id: Number(observation[1]) } : { view: "observations" };
-  if (path === "/team") return { view: "team" };
-  const sharedTask = /^\/team\/([^/]+)$/.exec(path)?.[1];
-  if (sharedTask) return { view: "team", id: decodeURIComponent(sharedTask) };
+  const remote = /^\/network\/([^/]+)$/.exec(path)?.[1];
+  if (remote) return { view: "network", address: decodeURIComponent(remote) };
   if (path === "/tasks") return { view: "tasks" };
   if (path === paths.codebase) return { view: "codebase" };
   if (path === paths.changes) return { view: "changes" };
@@ -109,7 +140,7 @@ function alreadyInProject(url: URL) {
 }
 
 // Opens another view; the side panel stays open across views.
-export function go(path: string) {
+export function go(path: string, replace = false) {
   const url = new URL(path, location.origin);
   if (alreadyInProject(url)) return;
   restoreCodebaseAgent(url);
@@ -119,8 +150,8 @@ export function go(path: string) {
     url.searchParams.set("panel", panel);
     for (const tab of previous.getAll("tab")) url.searchParams.append("tab", tab);
   }
-  if (url.pathname + url.search === location.pathname + location.search) return;
-  writeRoute(url);
+  if (workspaceHref(url.pathname + url.search) === location.pathname + location.search) return;
+  writeRoute(url, replace);
   changed();
 }
 
@@ -189,14 +220,16 @@ function setSideTabs(tabs: string[], active: string | null, pairing?: string, re
 // Local changes are mirrored in the outer URL. Never add a second Back stop
 // in the embedded document's joint session history.
 export function writeRoute(url: URL, replace = false) {
-  const path = url.pathname + url.search;
-  if (pane || replace) history.replaceState(null, "", path);
+  const path = workspaceHref(url.pathname + url.search);
+  if (pane || networkFrame || replace) history.replaceState(null, "", path);
   else history.pushState(null, "", path);
   pane?.navigate(path, replace);
+  mirror?.(path, replace);
 }
 
 function splitAddress(path: string) {
   const url = new URL(path, location.origin);
+  url.searchParams.delete("network");
   url.searchParams.delete("panel");
   url.searchParams.delete("tab");
   if (!url.search) {
@@ -214,7 +247,7 @@ export function chooseSplit() {
 }
 
 export function openSplit(path: string) {
-  openSide(splitAddress(path));
+  openSide(splitAddress(workspaceHref(path)));
 }
 
 export function navigateSplit(path: string, replace: boolean) {
@@ -231,6 +264,7 @@ export function openSide(tab: string, codebaseAgent?: string) {
     return pane.open(tab);
   }
   if (tab === "browse:") return chooseSplit();
+  if (networkPeer && tab.startsWith("agent:")) tab = `agent:${stableAgent(tab.slice(6))}`;
   const tabs = sideTabs().filter((v) => v !== "browse:");
   if (!tabs.includes(tab)) {
     const at = closedHistory().find((v) => v.address === tab)?.index ?? tabs.length;
@@ -276,7 +310,7 @@ export const codebaseOnly = () => new URLSearchParams(location.search).get("code
 
 export function clearCodebaseAgent(activeAgentName: string | undefined) {
   const old = new URLSearchParams(location.search).get("panel");
-  if (!activeAgentName || old !== `agent:${activeAgentName}`) return setParam("agent", null);
+  if (!activeAgentName || old !== `agent:${stableAgent(activeAgentName)}`) return setParam("agent", null);
   const tabs = sideTabs().filter((tab) => tab !== old);
   setSideTabs(tabs, tabs.at(-1) ?? null, "");
 }

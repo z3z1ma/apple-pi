@@ -2,6 +2,7 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
     "src/instruments/check.ts",
+    "src/network-hub.ts",
     "src/ui/main.tsx",
     "src/ui/views/frame.tsx",
     "src/ui/drawing/*.ts",

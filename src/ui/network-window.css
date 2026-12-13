@@ -1,0 +1,44 @@
+.network-window:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.network-window iframe {
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  width: 100%;
+}
+.network-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: var(--s2) var(--s4);
+  gap: var(--s2) var(--s3);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-2);
+  font-size: var(--sans-s);
+  overflow-wrap: anywhere;
+}
+.network-bar span {
+  margin-right: auto;
+  color: var(--fg-3);
+}
+.network-welcome {
+  max-width: 420px;
+  margin: 14vh auto 0;
+  padding: var(--s5);
+  color: var(--fg-2);
+  line-height: 1.6;
+}
+.network-welcome h1 {
+  color: var(--fg);
+  font: 600 var(--display)/1.25 var(--f-sans);
+}
+/* An owned agent uses the outer rail. Its inspector still has its own divider. */
+:root .body.with-panel.network-compact {
+  --rail-track: 0px;
+}
+.network-window iframe[inert] {
+  visibility: hidden;
+}

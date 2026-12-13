@@ -1,5 +1,5 @@
 import { personalKey } from "./identity.ts";
-import { pane } from "./pane.ts";
+import { networkSplit, pane } from "./pane.ts";
 import type { Attachment } from "../core/attachments.ts";
 import type { Proposal } from "./views/host.tsx";
 
@@ -29,7 +29,8 @@ export const EMPTY: Message = {
   fresh: null,
   acts: [],
 };
-const PREFIX = pane ? "apple-pi-split-draft:" : "apple-pi-draft:";
+// A machine can be open in both columns, each with its own nested inspector.
+const PREFIX = networkSplit ? "apple-pi-network-split-draft:" : pane ? "apple-pi-split-draft:" : "apple-pi-draft:";
 // A paste may exceed the tab storage quota. Keep its actual words in memory until it fits or is attached.
 const volatile = new Map<string, Message>();
 

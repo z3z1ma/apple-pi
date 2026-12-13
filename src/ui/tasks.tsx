@@ -47,7 +47,7 @@ import { indexOf, Live } from "./facts.ts";
 import { typing } from "./keys.tsx";
 import { RegisterFilter } from "./register-filter.tsx";
 import { agentStyle, HumanMark, Mark, viewTitle } from "./marks.tsx";
-import { writeRoute, go, paths, setParam } from "./route.ts";
+import { workspaceHref, writeRoute, go, paths, setParam } from "./route.ts";
 import { Copy, When } from "./shell.tsx";
 import { RefChip, Words } from "./words.tsx";
 import { SentAttachments } from "./record-attachments.tsx";
@@ -1140,7 +1140,7 @@ function TaskContextMenu({ task, id, openTask }: { task: TaskInfo; id: string; o
         <button role="menuitem" onClick={() => copy(`task:${task.id}`)}>
           <span>Copy reference</span>
         </button>
-        <button role="menuitem" onClick={() => copy(new URL(paths.task(task.id), location.href).href)}>
+        <button role="menuitem" onClick={() => copy(new URL(workspaceHref(paths.task(task.id)), location.href).href)}>
           <span>Copy link</span>
         </button>
         {task.status !== "ready" && (

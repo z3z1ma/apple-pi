@@ -1,5 +1,5 @@
 // F6 walks visible workspace areas rather than all of their individual controls.
-import { pane } from "./pane.ts";
+import { networkFrame, pane } from "./pane.ts";
 const areas = ["rail", "record", "composer", "panel"] as const;
 type Area = (typeof areas)[number];
 const remembered = new Map<Area, HTMLElement>();
@@ -49,12 +49,37 @@ function nextArea(available: Area[], backwards: boolean): Area {
   return available[(at + (backwards ? -1 : 1) + available.length) % available.length]!;
 }
 
-function moveFocus(next: Area) {
+type AreaFrame = HTMLIFrameElement & {
+  enterArea?: (backwards: boolean) => void;
+  leaveArea?: (backwards: boolean) => void;
+};
+
+function moveFocus(next: Area, backwards: boolean) {
   if (next !== "rail") document.querySelector<HTMLElement>("#drawer:popover-open")?.hidePopover();
-  focusable(next, region(next)!).focus({ preventScroll: true });
+  const root = region(next)!;
+  if (next === "record") {
+    const frame = root.querySelector<AreaFrame>(".network-window:not([hidden]) iframe:not([inert])");
+    if (frame?.enterArea) return frame.enterArea(backwards);
+  }
+  focusable(next, root).focus({ preventScroll: true });
+}
+
+// The parent sees a single focused iframe. Cross a document boundary only
+// at either end of its areas; the split returns to its tab strip as usual.
+export function leaveNetworkArea(backwards: boolean) {
+  const available = areas.filter((area) => region(area));
+  if (available.length) moveFocus(nextArea(available, backwards), backwards);
+}
+
+function enterNetworkArea(backwards: boolean) {
+  const available = areas.filter((area) => region(area));
+  const first = available.at(backwards ? -1 : 0);
+  if (first) moveFocus(first, backwards);
 }
 
 export function installAreaFocus() {
+  const frame = networkFrame ? (window.frameElement as AreaFrame) : null;
+  if (frame) frame.enterArea = enterNetworkArea;
   const remember = (event: FocusEvent) => {
     if (!(event.target instanceof HTMLElement)) return;
     const area = areaOf(event.target);
@@ -68,14 +93,18 @@ export function installAreaFocus() {
     event.preventDefault();
     event.stopPropagation();
     // Leave the inner document at either end rather than trapping F6 in the split.
-    if (pane && next === available[event.shiftKey ? available.length - 1 : 0]) return pane.focusTabs();
-    moveFocus(next);
+    if (next === available.at(event.shiftKey ? -1 : 0)) {
+      if (pane) return pane.focusTabs();
+      if (frame?.leaveArea) return frame.leaveArea(event.shiftKey);
+    }
+    moveFocus(next, event.shiftKey);
   };
   document.addEventListener("focusin", remember);
   window.addEventListener("keydown", cycle, true);
   return () => {
     document.removeEventListener("focusin", remember);
     window.removeEventListener("keydown", cycle, true);
+    if (frame) delete frame.enterArea;
     remembered.clear();
   };
 }

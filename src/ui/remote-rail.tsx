@@ -1,0 +1,700 @@
+import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import type { NetworkAgent as Agent, NetworkDirectory, NetworkPeer } from "../core/network.ts";
+import { isSideThreadName } from "../core/trajectory-name.ts";
+import type { HostState } from "./api.ts";
+import { agentFilterWords } from "./agent-library.tsx";
+import { isArchived } from "./attention.ts";
+import { activity, dollars, indexOf, primaryAgents, useNow } from "./facts.ts";
+import { personalKey } from "./identity.ts";
+import { Mark, PinGlyph } from "./marks.tsx";
+import { networkDrop } from "./network-drop.ts";
+import { useOwners, type OwnerSnapshot } from "./owner-snapshots.tsx";
+import { booleanMap, decodePreference, numberMap } from "./preferences.ts";
+import { AgentIdentity, BranchFacts, Unread, rowStatus } from "./rail-facts.tsx";
+import { remoteAttention } from "./remote-attention.ts";
+import { machineName, useDirectory } from "./remote-directory.tsx";
+import { RemoteMenu, remoteContextMenu, remoteMenuKey } from "./remote-menu.tsx";
+import {
+  matchesAgent,
+  remoteRows,
+  type Counts,
+  type Disclosure,
+  type RosterAgent,
+  type RosterRow,
+} from "./remote-roster.ts";
+import { startRemote } from "./remote-start.tsx";
+import { go, openSplit, paths, type Place } from "./route.ts";
+import { useGrowing } from "./windowing.ts";
+import "./remote-rail.css";
+
+function withUnread(id: string, agents: Agent[]): RosterAgent[] {
+  const read = decodePreference(localStorage.getItem(personalKey("apple-pi-read", id)), numberMap, {});
+  return agents
+    .filter((a) => !isSideThreadName(a.name))
+    .map((a) => ({ ...a, unread: Math.max(0, (a.written ?? 0) - (read[a.id] ?? 0)) }));
+}
+
+// The directory is polled; a native snapshot supersedes it for membership,
+// relationships and activity. Never join records across hosts by agent name.
+function ownerAgents({ state, tiers, needs, order }: OwnerSnapshot, listing: Agent[]): RosterAgent[] {
+  const visibility = new Map(listing.map((a) => [a.id, a.visibility]));
+  const asks = Map.groupBy(needs, (n) => n.who ?? ("choice" in n ? n.choice.agent : null));
+  const { primaryKids, byName } = indexOf(state);
+  const origins = new Map<string, string>();
+  for (const [name, children] of primaryKids) {
+    const parent = name && byName.get(name);
+    if (parent) for (const child of children) origins.set(child.id, parent.id);
+  }
+  return primaryAgents(state)
+    .sort(order.compare)
+    .map((t) => {
+      const count = asks.get(t.name)?.length ?? 0;
+      const parent = origins.get(t.id);
+      return {
+        id: t.id,
+        name: t.name,
+        cwd: t.cwd,
+        state: t.state,
+        written: t.written,
+        visibility: visibility.get(t.id) ?? "private",
+        ...(parent && { parent }),
+        record: t,
+        pinned: !!t.pinned,
+        needs: count > 0,
+        asks: count,
+        unread: tiers.unseen.get(t.name) ?? 0,
+        archived: isArchived(tiers, t),
+        hidden: tiers.done.has(t.name),
+        quiet: tiers.quiet.has(t.name),
+        snoozed: tiers.snoozed.has(t.name),
+      };
+    });
+}
+
+function machineListing(peer: NetworkPeer, owned: boolean, snapshot: OwnerSnapshot | undefined): RosterAgent[] {
+  if (snapshot) return ownerAgents(snapshot, peer.agents);
+  return owned ? withUnread(peer.id, peer.agents) : peer.agents;
+}
+
+function connection(data: NetworkDirectory, peer: NetworkPeer, stale: boolean, snapshot: OwnerSnapshot | undefined) {
+  const live = !stale && data.online && peer.online && snapshot?.live !== false;
+  return { live, status: stale ? "Unknown" : live ? "Online" : "Offline" };
+}
+
+export function machines(
+  data: NetworkDirectory | undefined,
+  stale: boolean,
+  owners?: ReadonlyMap<string, OwnerSnapshot>,
+) {
+  if (!data) return [];
+  return data.peers.map((peer) => {
+    const owned = peer.owner === data.self.owner;
+    const snapshot = owned ? owners?.get(peer.id) : undefined;
+    return {
+      id: peer.id,
+      name: machineName(peer),
+      user: peer.user,
+      host: peer.host,
+      owner: owned ? null : peer.owner,
+      label: owned ? "Mine" : `Shared by ${peer.owner}`,
+      owned,
+      ...connection(data, peer, stale, snapshot),
+      state: snapshot?.state,
+      agents: machineListing(peer, owned, snapshot),
+    };
+  });
+}
+type Machine = ReturnType<typeof machines>[number];
+
+function matchingAgents(host: Machine, words: string[]) {
+  if (!words.length) return host.agents.filter((a) => !a.hidden);
+  const fields = [host.id, host.host, host.user, host.name, ...host.label.split(/\s+/), host.status, "remote"].map(
+    (s) => s.toLowerCase(),
+  );
+  const terms = words.filter((w) => !fields.some((s) => s.startsWith(w)));
+  return host.agents.filter((a) =>
+    matchesAgent(a, host.id, host.live, terms, a.record && host.state ? activity(host.state, a.record, 0) : undefined),
+  );
+}
+
+const visit = (address: string) => (event: { shiftKey: boolean }) =>
+  (event.shiftKey ? openSplit : go)(paths.remote(address));
+const indent = (depth: number) => ({ "--agent-indent": `${Math.min(depth, 3) * 12}px` }) as CSSProperties;
+
+function remoteStatus(host: Machine, a: RosterAgent, now: number) {
+  const t = a.record;
+  if (host.state && t) {
+    const doing = activity(host.state, t, now);
+    const words = [
+      a.archived && "on leave",
+      a.snoozed && "snoozed",
+      t.directoryError ? "Directory unavailable" : doing.words,
+      t.pending > 0 && `${t.pending} queued`,
+    ].filter(Boolean);
+    return { text: words.join(" · "), ring: doing.ring, style: rowStatus(doing, t) };
+  }
+  return listingStatus(host, a);
+}
+
+function listingStatus(host: Machine, a: RosterAgent) {
+  const status = a.needs ? "Needs you" : a.state;
+  const permission = a.visibility === "write" ? "Can write" : "Read only";
+  return {
+    text: host.owned ? status : `${status} · ${permission}`,
+    ring: a.state === "running" ? ("waiting" as const) : null,
+    style: a.needs ? " attn-fact" : "",
+  };
+}
+
+function Identity({ agent, under }: { agent: RosterAgent; under: string | undefined }) {
+  return agent.record ? (
+    <AgentIdentity t={agent.record} pinned={!!agent.pinned} under={under} />
+  ) : (
+    <span className="nm">
+      <span className="who-name">{agent.name}</span>
+      {agent.pinned && <PinGlyph on />}
+    </span>
+  );
+}
+
+function useReveal(active: boolean) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (active) ref.current?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+  return ref;
+}
+
+type AgentRow = Extract<RosterRow, { kind: "agent" }>;
+function rowDetails(host: Machine, agent: RosterAgent, now: number) {
+  const t = agent.record;
+  const status = remoteStatus(host, agent, now);
+  const text = host.live ? status.text : `last known: ${status.text}`;
+  const cost = t ? dollars(t.cost) : null;
+  const details = [text, cost, agent.unread && `${agent.unread} unread`, t?.purpose].filter(Boolean).join(" · ");
+  return { text, cost, status, details, purpose: t?.purpose };
+}
+
+function rowData(agent: RosterAgent, waiting: boolean) {
+  const t = agent.record;
+  return {
+    "data-state": agent.state,
+    "data-fresh": !!agent.unread,
+    "data-needs": !!agent.needs,
+    "data-snoozed": !!agent.snoozed,
+    "data-waiting": waiting && agent.state === "running",
+    "data-interrupted": t?.interrupted,
+    "data-pending": t?.pending,
+    "data-fork": t?.parent_seq != null,
+  };
+}
+
+function RemoteAgent({
+  row,
+  host,
+  current,
+  filtering,
+}: {
+  row: AgentRow;
+  host: Machine;
+  current: boolean;
+  filtering: boolean;
+}) {
+  const { agent, depth, key: address, origin } = row;
+  const { text, cost, status, details, purpose } = rowDetails(host, agent, useNow());
+  const ref = useReveal(current);
+  return (
+    <div
+      className="agent-row remote-agent"
+      style={indent(depth)}
+      data-depth={depth}
+      data-pinned={!!agent.pinned}
+      onContextMenu={remoteContextMenu}
+      onKeyDown={remoteMenuKey}
+    >
+      <button
+        className="row trajectory"
+        data-id={address}
+        data-address={address}
+        draggable={host.live}
+        ref={ref}
+        data-depth={depth}
+        {...rowData(agent, status.ring === "waiting")}
+        {...networkDrop(host.id, agent.id, host.live && host.owned)}
+        aria-current={current}
+        aria-label={`${agent.name} on ${host.id} · ${details}`}
+        title={[agent.name, host.label, address, agent.cwd, details].filter(Boolean).join(" · ")}
+        onClick={visit(address)}
+      >
+        <Mark
+          name={agent.name}
+          state={host.state}
+          size={depth ? "sm" : "md"}
+          id={host.owned ? agent.id : address}
+          needs={!!agent.needs}
+          ring={host.live ? status.ring : null}
+        />
+        <span className="who">
+          <Identity agent={agent} under={filtering ? origin?.name : undefined} />
+          {purpose && (
+            <span className="purpose" title={purpose}>
+              {purpose}
+            </span>
+          )}
+          <span className={`doing${status.style}`}>{text}</span>
+        </span>
+        <span className="side">
+          {cost && <span className="cost">{cost}</span>}
+          <Unread count={agent.unread ?? 0} />
+        </span>
+      </button>
+      <RemoteMenu peer={host.id} agent={agent} live={host.live} />
+      <RowLinks peer={host.id} row={row} />
+    </div>
+  );
+}
+
+function RowLinks({ peer, row: { agent, origin } }: { peer: string; row: AgentRow }) {
+  return (
+    <>
+      {origin && origin.cwd !== agent.cwd && (
+        <button
+          className="link other-base"
+          title={`${origin.name} · ${origin.cwd}`}
+          onClick={visit(`${peer}/${origin.id}`)}
+        >
+          ↖{" "}
+          <span className="rail-label">
+            {agent.record?.parent ? "Forked from" : "Started by"} {origin.name}
+          </span>
+        </button>
+      )}
+      {agent.archived && (
+        <button
+          className="link other-base remote-restore"
+          title={`Restore ${agent.name} on ${peer}`}
+          aria-label={`Restore ${agent.name} on ${peer}`}
+          onClick={() => remoteAttention(peer).notDone(agent.id)}
+        >
+          <span className="rail-label">Restore</span>
+          <span className="rail-symbol">↺</span>
+        </button>
+      )}
+    </>
+  );
+}
+
+function useMachineFolds() {
+  const key = personalKey("apple-pi-machine-folds");
+  const read = () => decodePreference(localStorage.getItem(key), booleanMap, {});
+  const [folds, setFolds] = useState(read);
+  return useMemo(() => {
+    function setOpen(id: string, open: boolean) {
+      const next = { ...read(), [id]: !open };
+      localStorage.setItem(key, JSON.stringify(next));
+      setFolds(next);
+    }
+    function fold(id: string, forced: boolean) {
+      const open = forced || !folds[id];
+      return { open, filtering: forced, toggle: () => setOpen(id, !open) };
+    }
+    return { folds, fold, setOpen, toggle: (fold: Disclosure) => setOpen(fold.key, !fold.open) };
+  }, [key, folds]);
+}
+
+type Fold = ReturnType<ReturnType<typeof useMachineFolds>["fold"]>;
+function foldedFacts(agents: RosterAgent[]) {
+  const visible = agents.filter((a) => !a.hidden);
+  const unread = visible.reduce((n, a) => n + (a.unread ?? 0), 0);
+  const asks = visible.reduce((n, a) => n + (a.asks ?? Number(!!a.needs)), 0);
+  const working = visible.filter((a) => a.state === "running").length;
+  return [asks && `${asks} asks`, unread && `${unread} new`, working && `${working} working`]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function useMachineLabel(host: Machine | undefined, count: number, open: boolean) {
+  const { data } = useDirectory();
+  const {
+    label: owner,
+    name,
+    id,
+    status,
+    live,
+  } = host ?? {
+    name: data ? machineName(data.self) : "This machine",
+    id: data?.self.id,
+    label: "Mine",
+    status: "This machine",
+    live: true,
+  };
+  const activity = !open && host?.live ? foldedFacts(host.agents) : "";
+  const label = [
+    owner,
+    name,
+    id === name ? undefined : id,
+    status,
+    `${count} ${count === 1 ? "agent" : "agents"}`,
+    activity,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return { name, label, status: [status, activity].filter(Boolean).join(" · "), live };
+}
+
+function MachineHeading({
+  host,
+  count,
+  fold,
+  here,
+  workspace,
+}: {
+  host?: Machine;
+  count: number;
+  fold: Fold;
+  here: boolean;
+  workspace?: boolean;
+}) {
+  const { name, label, status, live } = useMachineLabel(host, count, fold.open);
+  const ref = useReveal(!!workspace);
+  return (
+    <div className="rail-machine" data-here={here && !fold.open}>
+      <button
+        className="machine-fold"
+        title={label}
+        aria-label={`${fold.open ? "Fold" : "Expand"} ${label}`}
+        aria-expanded={fold.open}
+        disabled={fold.filtering || !(host?.agents.length ?? count)}
+        onClick={fold.toggle}
+      >
+        <svg className="machine-chevron" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="m6 4 4 4-4 4" />
+        </svg>
+        <span className="machine-name rail-label">{name}</span>
+        <span aria-hidden="true" className="rail-symbol">
+          {name.slice(0, 2).toUpperCase()}
+        </span>
+        <span className="machine-count rail-label">{count}</span>
+        <span className="machine-status" data-online={live}>
+          <span className="rail-label">{status}</span>
+        </span>
+      </button>
+      {host?.owned && (
+        <button
+          ref={ref}
+          title={`Open ${host.id}`}
+          aria-label={`Open ${host.id}`}
+          aria-current={workspace}
+          disabled={!host.live}
+          onClick={visit(host.id)}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M7 3H2v11h11V9M6 10l8-8M8 2h6v6" />
+          </svg>
+        </button>
+      )}
+      {host?.owned && (
+        <button
+          title={`New agent on ${host.id}`}
+          aria-label={`New agent on ${host.id}`}
+          disabled={!host.live}
+          onClick={() => startRemote(host.id)}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 2v12M2 8h12" />
+          </svg>
+        </button>
+      )}
+    </div>
+  );
+}
+
+function countsLabel(n: Counts) {
+  const parts = [
+    `${n.count} ${n.count === 1 ? "agent" : "agents"}`,
+    `${n.working} working`,
+    `${n.idle} active idle`,
+    `${n.quiet} quiet`,
+    `${n.unread} new`,
+    `${n.asks} asks`,
+  ];
+  if (n.blocked) parts.push(`${n.blocked} blocked`);
+  if (n.spend) parts.push(dollars(n.spend));
+  return parts.join(" · ");
+}
+
+type Toggle = (fold: Disclosure) => void;
+function RemoteDirectory({ row, toggle }: { row: Extract<RosterRow, { kind: "directory" }>; toggle: Toggle }) {
+  const { cwd, label, fold } = row;
+  const { open, forced, totals: n } = fold;
+  const title = `${cwd} · ${countsLabel(n)}`;
+  return (
+    <div className="directory-heading">
+      <button
+        disabled={forced}
+        aria-expanded={open}
+        aria-label={`${open ? "Fold" : "Open"} directory ${title}`}
+        title={title}
+        onClick={() => toggle(fold)}
+      >
+        {open ? "▾" : "▸"}
+        <span className="rail-label">{label}</span>
+        {!open && (
+          <span className="remote-directory-counts rail-label">
+            {n.asks > 0 && <span className="attn-fact">{n.asks} asks</span>}
+            {n.blocked > 0 && <span className="fail-fact">{n.blocked} blocked</span>}
+            <Unread count={n.unread} />
+            {n.working > 0 && <span>{n.working} working</span>}
+          </span>
+        )}
+      </button>
+    </div>
+  );
+}
+
+function RemoteBranch({ row, fold, toggle }: { row: AgentRow; fold: Disclosure; toggle: Toggle }) {
+  const { forced, open, totals } = fold;
+  const title = countsLabel(totals);
+  const action = forced ? "Open for the current agent" : open ? "Fold" : "Open";
+  return (
+    <div className="rollup" style={indent(row.depth)}>
+      <button
+        className="fold"
+        aria-expanded={open}
+        disabled={forced}
+        title={title}
+        aria-label={`${action} the agents under ${row.agent.name}: ${title}`}
+        onClick={() => toggle(fold)}
+      >
+        <span className="chev" aria-hidden="true">
+          {open ? "▾" : "▸"}
+        </span>
+        <BranchFacts {...totals} />
+      </button>
+    </div>
+  );
+}
+
+type ListProps = { host: Machine; rows: RosterRow[]; current: string | undefined; filtering: boolean; toggle: Toggle };
+function RemoteRows({ host, rows, current, filtering, toggle }: ListProps) {
+  // Grow in pages, not one observer per agent. A keyboard jump or deep link
+  // must reveal its target without waiting to scroll through earlier pages.
+  const size = 32;
+  const { marker, drawn } = useGrowing<HTMLParagraphElement>(Math.ceil(rows.length / size));
+  const active = current ? rows.findIndex((row) => row.key === current) : -1;
+  const end = Math.max(drawn * size, active + 2);
+  return (
+    <>
+      {rows.slice(0, end).map((row) =>
+        row.kind === "directory" ? (
+          <RemoteDirectory key={row.key} row={row} toggle={toggle} />
+        ) : (
+          <Fragment key={row.key}>
+            <RemoteAgent host={host} row={row} current={current === row.key} filtering={filtering} />
+            {row.fold && <RemoteBranch row={row} fold={row.fold} toggle={toggle} />}
+          </Fragment>
+        ),
+      )}
+      {end < rows.length && <p ref={marker} />}
+    </>
+  );
+}
+
+type Projection = {
+  host: Machine;
+  agents: RosterAgent[];
+  rows: RosterRow[];
+  leave: RosterAgent[];
+  current: string | undefined;
+  filtering: boolean;
+  fold: Fold;
+};
+function Leave({ model, toggle }: { model: Projection; toggle: Toggle }) {
+  const { host, leave, current } = model;
+  const [open, setOpen] = useState(false);
+  if (!leave.length) return null;
+  return (
+    <>
+      <div className="rollup remote-leave">
+        <button
+          className="fold"
+          aria-expanded={open}
+          title={`${leave.length} on leave on ${host.id}`}
+          aria-label={`Leave on ${host.id} · ${leave.length}`}
+          onClick={() => setOpen(!open)}
+        >
+          <span className="chev" aria-hidden="true">
+            {open ? "▾" : "▸"}
+          </span>
+          <span className="branch-size">Leave · {leave.length}</span>
+        </button>
+      </div>
+      {open && (
+        <RemoteRows
+          host={host}
+          current={current}
+          toggle={toggle}
+          rows={remoteRows(host.id, leave, undefined, {}, true, host.agents)}
+          filtering
+        />
+      )}
+    </>
+  );
+}
+
+const RemoteHost = memo(function RemoteHost({ model, toggle }: { model: Projection; toggle: Toggle }) {
+  const { host, current, fold, agents } = model;
+  const here = !!current?.startsWith(`${host.id}/`);
+  return (
+    <div data-remote-host={host.id} className="remote-host">
+      <MachineHeading host={host} count={agents.length} fold={fold} here={here} workspace={current === host.id} />
+      {fold.open && (
+        <>
+          <RemoteRows {...model} toggle={toggle} />
+          <Leave model={model} toggle={toggle} />
+        </>
+      )}
+    </div>
+  );
+});
+function Owner({ label }: { label: string }) {
+  return (
+    <h3 className="rail-owner" title={label}>
+      <span className="rail-label">{label}</span>
+      <span className="rail-symbol" aria-hidden="true">
+        {label === "Mine" ? "Me" : label.slice("Shared by ".length).slice(0, 2)}
+      </span>
+    </h3>
+  );
+}
+
+function MachineFilter({ hosts, value, choose }: { hosts: Machine[]; value: string; choose: (id: string) => void }) {
+  return (
+    <select
+      className="machine-filter"
+      aria-label="Filter by machine"
+      value={value}
+      onChange={(event) => choose(event.target.value)}
+    >
+      <option value="">All machines</option>
+      <option value="local">This machine</option>
+      {hosts.map((host) => (
+        <option key={host.id} value={`remote:${host.id}`}>
+          {host.label} · {host.name}
+          {host.name !== host.id && ` (${host.id})`}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+type Choices = ReturnType<typeof useMachineFolds>;
+function projection(host: Machine, words: string[], current: string | undefined, choices: Choices): Projection {
+  const active = current?.startsWith(`${host.id}/`) ? current.slice(host.id.length + 1) : undefined;
+  const filtering = words.length > 0;
+  const agents = matchingAgents(host, words);
+  const leave = filtering ? [] : host.agents.filter((a) => a.hidden);
+  const fold = choices.fold(`remote:${host.id}`, filtering || !!active);
+  const rows = fold.open ? remoteRows(host.id, agents, active, choices.folds, filtering, host.agents) : [];
+  return { host, agents, rows, leave, fold, current, filtering };
+}
+
+function project(hosts: Machine[], scope: string, words: string[], current: string | undefined, choices: Choices) {
+  const visible = hosts
+    .filter((host) => !scope || scope === `remote:${host.id}`)
+    .map((host) => projection(host, words, current, choices))
+    .filter((model) => !words.length || model.agents.length);
+  const groups = Map.groupBy(visible, (model) => model.host.owner);
+  const mine = groups.get(null) ?? [];
+  groups.delete(null);
+  const ordered = [...mine, ...[...groups.values()].flat()];
+  const first = ordered.find((m) => m.agents.length);
+  function foldAgent(address: string, expand: boolean) {
+    const model = ordered.find((m) => address.startsWith(`${m.host.id}/`));
+    const row = model?.rows.find((r) => r.key === address);
+    if (row?.kind !== "agent") return;
+    if (row.fold && (expand || row.fold.open)) choices.setOpen(row.key, expand);
+    else if (!expand && row.origin) go(paths.remote(`${model!.host.id}/${row.origin.id}`));
+  }
+  return {
+    mine,
+    groups,
+    foldAgent,
+    count: ordered.reduce((n, m) => n + m.agents.length, 0),
+    first: first ? paths.remote(`${first.host.id}/${first.agents[0]!.id}`) : undefined,
+  };
+}
+// Choosing a machine is deliberate, even when another agent is still open.
+// Only a subsequent navigation (e.g. Next unread) can clear a mismatched scope.
+function useScope(hosts: Machine[], place: Place) {
+  const [selected, choose] = useState("");
+  const destination =
+    place.view === "network" ? `remote:${place.address.split("/")[0]}` : place.view === "trajectory" ? "local" : "";
+  const path = location.pathname;
+  useLayoutEffect(() => {
+    if (destination) choose((before) => (before === destination ? before : ""));
+  }, [path, destination]);
+  const scope = selected === "local" || hosts.some((host) => `remote:${host.id}` === selected) ? selected : "";
+  const selector = hosts.length > 0 && <MachineFilter hosts={hosts} value={scope} choose={choose} />;
+  return { scope, selector };
+}
+
+function useMachines(state: HostState, place: Place) {
+  const { data, error, refresh } = useDirectory();
+  const owners = useOwners();
+  const hosts = useMemo(() => machines(data, Boolean(error), owners), [data, error, owners]);
+  const { scope, selector } = useScope(hosts, place);
+  const retry = state.network && (error || data?.online === false) && (
+    <button className="link remote-retry" title={error} onClick={refresh}>
+      <span className="rail-label">Network unavailable · Retry</span>
+      <span className="rail-symbol">↻</span>
+    </button>
+  );
+  return { hosts, scope, selector, retry, current: place.view === "network" ? place.address : undefined };
+}
+
+export function useRemoteRail(state: HostState, filter: string, place: Place, localCount: number) {
+  const { hosts, scope, selector, retry, current } = useMachines(state, place);
+  const words = useMemo(() => agentFilterWords(filter), [filter]);
+  const choices = useMachineFolds();
+  const local = choices.fold("local", !!words.length);
+  const { mine, groups, count, first, foldAgent } = useMemo(
+    () => project(hosts, scope, words, current, choices),
+    [hosts, scope, words, current, choices],
+  );
+  const { toggle } = choices;
+  const localVisible = !scope.startsWith("remote:");
+  const showLocal = localVisible && (!words.length || localCount > 0);
+  const row = (model: Projection) => <RemoteHost key={model.host.id} model={model} toggle={toggle} />;
+  const grouped = hosts.length > 0;
+  const header = grouped && (
+    <>
+      {(showLocal || mine.length > 0) && <Owner label="Mine" />}
+      {showLocal && <MachineHeading count={localCount} fold={local} here={place.view === "trajectory"} />}
+    </>
+  );
+  const rows = (
+    <>
+      {mine.map(row)}
+      {[...groups].map(([owner, list]) => (
+        <Fragment key={owner}>
+          <Owner label={list[0]!.host.label} />
+          {list.map(row)}
+        </Fragment>
+      ))}
+      {retry}
+    </>
+  );
+
+  return {
+    header,
+    rows,
+    selector,
+    foldAgent,
+    first,
+    count: count + (localVisible ? localCount : 0),
+    localVisible,
+    localOpen: !grouped || (showLocal && local.open),
+    scoped: !!scope,
+  };
+}

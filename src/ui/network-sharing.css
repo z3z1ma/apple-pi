@@ -1,0 +1,26 @@
+.network-sharing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.network-sharing select {
+  font: inherit;
+  border-color: transparent;
+  background-color: transparent;
+}
+.network-sharing select:hover {
+  background-color: var(--bg-3);
+}
+.network-inheritance {
+  font: 400 var(--sans-s)/1.5 var(--f-sans);
+  color: var(--attn);
+}
+.network-attribution {
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  color: var(--fg-3);
+  overflow-wrap: anywhere;
+}
+.network-delivery {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

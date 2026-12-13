@@ -15,6 +15,7 @@ import {
   type Place,
   type Retired,
 } from "./record-model.ts";
+import { ForkSharing, NetworkSharing } from "./network-sharing.tsx";
 import { AttentivenessControl } from "./attentiveness.tsx";
 import { DeadlineForm } from "./deadline.tsx";
 import {
@@ -25,6 +26,7 @@ import {
   visibleWork,
   type ConversationGapPart,
   humanFacing,
+  conversationalHuman,
   humanVisibleCalls,
   backgroundContext,
   backgroundHead,
@@ -91,6 +93,7 @@ import {
   itemsOf,
   kindOf,
   fromHuman,
+  networkSender,
   asksHuman,
   finalOf,
   partsOf,
@@ -120,7 +123,7 @@ export { Output, type LineSelection } from "./output.tsx";
 import { FocusViews, Path, Workspace } from "./instruments.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { Kbd, KEYS, pickedLines, typing } from "./keys.tsx";
-import { go, paths, setParam, useRoute } from "./route.ts";
+import { workspaceHref, go, paths, setParam, useRoute } from "./route.ts";
 import { ask } from "./controls.tsx";
 import { copyEvidence, isMenuKey, menuPoint, selectionContainsPoint, useEvidenceMenu } from "./evidence-menu.tsx";
 import { clearMenuPoint, showMenu, type MenuPoint } from "./context-menu.ts";
@@ -137,7 +140,7 @@ const lineRef = (name: string, s: LineSelection) =>
 
 // The address of an entry, or of lines picked in it, that opens the record there.
 const linkOf = (owner: string, entry: string, s?: LineSelection | null) =>
-  `${location.origin}${paths.trajectory(owner, entry, s ? `${s.stream ? `${s.stream}:` : ""}${s.from}${s.to !== s.from ? `-${s.to}` : ""}` : undefined)}`;
+  `${location.origin}${workspaceHref(paths.trajectory(owner, entry, s ? `${s.stream ? `${s.stream}:` : ""}${s.from}${s.to !== s.from ? `-${s.to}` : ""}` : undefined))}`;
 
 function CopyLink({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
@@ -1022,6 +1025,28 @@ function deliveryHeading(value: string, details: DeliveryDetails | undefined) {
   return { head, rest, more };
 }
 
+// Never resolve another host's text as local views, files, URLs or workspace references.
+function NetworkDelivery({ sender, value }: { sender: string; value: string }) {
+  const { head, rest } = deliveryHeading(value, undefined);
+  return (
+    <>
+      <p className="author delivery">
+        <span className="by">
+          <b>{sender}</b>
+        </span>
+        <span>Network · {sender.endsWith("/human") ? "Collaborator" : "Agent"}</span>
+      </p>
+      {head && (
+        <details className="network-attribution">
+          <summary>Message details</summary>
+          {head}
+        </details>
+      )}
+      <p className="said network-delivery">{rest.join("\n\n")}</p>
+    </>
+  );
+}
+
 function Delivery({
   entry,
   source,
@@ -1037,6 +1062,8 @@ function Delivery({
   const value = deliveredWords(entry.content, details);
   if (source === "watcher" || source === "note")
     return <p className={`host-note${source === "watcher" ? " watcher" : ""}`}>{value}</p>;
+  const sender = networkSender(entry);
+  if (sender) return <NetworkDelivery sender={sender} value={value} />;
   const { head, rest, more } = deliveryHeading(value, details);
   return (
     <>
@@ -1516,6 +1543,7 @@ function ForkForm({
     >
       <form className="form fork" onSubmit={submit} key={formKey}>
         <span className="label">{forkTitle(from, at)}</span>
+        <ForkSharing id={info?.id} />
         <input name="name" placeholder="Name" aria-label="Name of the new agent" required autoComplete="off" />
         <textarea
           name="message"
@@ -1587,6 +1615,7 @@ function SideThreadForm({ from, at, sourceId }: { from: string; at: ForkPoint | 
         <span className="label">
           Side-Thread from this selection · {from} #{at?.seq}
         </span>
+        <ForkSharing id={sourceId} />
         {passage && (
           <blockquote className="side-thread-quote" title={passage.reference}>
             {passage.words}
@@ -2611,6 +2640,7 @@ function ActiveFacts({
       <BudgetForm info={info} />
       <DeadlineForm target={{ name }} deadline={info.deadline} />
       <AttentivenessControl info={info} />
+      <NetworkSharing key={info.id} info={info} />
       <span>{entryCount} entries</span>
     </>
   );
@@ -2833,7 +2863,7 @@ function RecordHeaderFacts({
   );
 }
 function conversationHead(turn: Turn, focused: boolean) {
-  return focused && backgroundHead(turn.head) ? turn.items.find(fromHuman) : turn.head;
+  return focused && backgroundHead(turn.head) ? turn.items.find(conversationalHuman) : turn.head;
 }
 type BackgroundSection = { count: number; label: string };
 function TurnName({
@@ -2862,9 +2892,8 @@ function TurnName({
           : ((head.entries[0].entry as any).details?.sender ?? "host")}
       </b>
       <span className={fromHuman(head) ? "turn-words" : "turn-fact"}>{entryLine(head.entries[0])}</span>
-      {splitRefs(headText(head)).refs.map((ref) => (
-        <RefName key={ref} value={ref} />
-      ))}
+      {!networkSender(head.entries[0].entry) &&
+        splitRefs(headText(head)).refs.map((ref) => <RefName key={ref} value={ref} />)}
     </>
   );
 }

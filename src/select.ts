@@ -30,7 +30,15 @@ const leaves = [
         {
           from: Type.Optional(Type.String()),
           task: Type.Optional(Type.Integer()),
-          answers: Type.Optional(Type.Integer()),
+          answers: Type.Optional(
+            Type.Union([
+              Type.Integer(),
+              Type.String({
+                pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                description: "Network request UUID",
+              }),
+            ]),
+          ),
         },
         strict,
       ),
@@ -338,7 +346,8 @@ function impossibleAfterDismissal(store: Store, mode: Wait["mode"], events: Even
     if ("any" in event) return impossibleAfterDismissal(store, "any", event.any);
     if ("all" in event) return impossibleAfterDismissal(store, "all", event.all);
     if ("human_answer" in event) return store.requestDismissed(event.human_answer.request);
-    if ("message" in event && event.message.answers !== undefined) return store.requestDismissed(event.message.answers);
+    if ("message" in event && typeof event.message.answers === "number")
+      return store.requestDismissed(event.message.answers);
     if ("elicitation" in event) return !!store.elicitations.get(event.elicitation.id).dismissed;
     if ("consultation" in event) return !!store.consultations.get(event.consultation.id).dismissed;
     return false;
@@ -366,7 +375,7 @@ export function armSelect(store: Store, id: string, input: SelectInput, now = Da
 }
 
 function matchesSender(store: Store, m: Delivery, from: string | undefined) {
-  if (m.team_sender) return from === undefined || from === m.team_sender;
+  if (m.network_sender) return from === undefined || from === m.network_sender;
   return (
     m.kind === "message" &&
     (from === undefined || (from === "human" ? m.sender === null : store.selectMessageSource(m.id) === from))
@@ -379,7 +388,7 @@ function matchMessage(store: Store, event: Extract<Event, { message: unknown }>,
     (m) =>
       matchesSender(store, m, from) &&
       (task === undefined || m.task_id === task) &&
-      (answers === undefined || m.answers === answers),
+      (answers === undefined || (typeof answers === "string" ? m.network_answers : m.answers) === answers),
   );
   return m ? { message: m.id } : undefined;
 }
@@ -501,7 +510,7 @@ function matchGroup(context: MatchContext, mode: Wait["mode"], events: Event[]):
 function selectReason(store: Store, wait: Wait, now = Date.now()) {
   const messages = store.pendingDeliveries(wait.trajectory_id);
   const human = messages.find(
-    (m) => (m.kind === "message" && m.sender === null) || m.team_sender?.startsWith("person:"),
+    (m) => (m.kind === "message" && m.sender === null) || m.network_sender?.startsWith("person:"),
   );
   if (human) return { human_interrupt: human.id };
   const context = { store, messages, elapsed: now - Date.parse(wait.armed_at), actor: wait.trajectory_id, now };

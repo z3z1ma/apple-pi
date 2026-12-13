@@ -85,11 +85,13 @@ async function login(server: Server, personId: string, cwd?: string, desktop = f
 test("solo labels the OS account; desktop preferences belong to the launched session, not every tab", async () => {
   const { server } = await start();
   const web = await login(server, "solo");
+  assert.equal(await (await api(server, web.token, "network")).json(), null);
   assert.deepEqual(web.person, { id: "solo", name: userInfo().username, role: "owner" });
   assert.ok(!("preferences" in web));
   assert.equal((await api(server, web.token, "desktop-preferences", {})).status, 404);
   const desktop = await login(server, "solo", undefined, true);
   assert.ok("preferences" in desktop);
+  assert.equal(await (await api(server, desktop.token, "network")).json(), null);
   assert.equal((await api(server, desktop.token, "desktop-preferences", { "apple-pi-theme": "dark" })).status, 200);
 });
 
@@ -197,6 +199,7 @@ test("a member can watch and write, not operate the host, launch arbitrary work 
   await settled(host);
   const agent = readFileSync(join(work, "token"), "utf8").trim();
   assert.equal((await api(server, agent, "session")).status, 403);
+  for (const bearer of [admin, token, agent]) assert.equal((await api(server, bearer, "network")).status, 403);
   assert.equal((await api(server, agent, "host/stop", {})).status, 403);
   assert.equal((await api(server, admin, "ops/stop", { names: ["Mira"] })).status, 200);
   for (const path of deniedReads) assert.equal((await api(server, token, path)).status, 403, path);

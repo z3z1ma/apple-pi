@@ -1,3 +1,4 @@
+import { networkPath, networkPeer, scopedPath } from "./network-scope.ts";
 import { bindViewer, session } from "./identity.ts";
 // The page's one connection to its host: the human's token, every request, the event streams, and the shapes
 // of what the host sends.
@@ -119,7 +120,7 @@ async function sendPreferences(patch: DesktopPreferences) {
 if (session()) connectPreferences(undefined, sendPreferences);
 
 export async function signIn(restored: () => void) {
-  const code = new URLSearchParams(location.hash.slice(1)).get("code");
+  const code = networkPeer ? null : new URLSearchParams(location.hash.slice(1)).get("code");
   if (code !== null) {
     history.replaceState(null, "", location.pathname + location.search);
     // An expired or mistyped link must not silently use the previous identity.
@@ -149,13 +150,30 @@ export async function signIn(restored: () => void) {
 export async function request(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
   headers.set("authorization", `Bearer ${token}`);
-  const response = await fetch(path, { ...init, headers });
+  const response = await fetch(networkPath(path), { ...init, headers });
   if (response.status === 401) {
     token = null;
     sessionStorage.removeItem(TOKEN);
     signedOut();
   }
   return response;
+}
+
+// Explicit host-scoped actions are only issued from the owner shell. A bad
+// destination must never be interpreted as a local operation or a second hop.
+export async function requestPeer(peer: string, path: string, init: RequestInit = {}) {
+  if (networkPeer) throw new Error("Cannot forward through another workspace.");
+  return request(scopedPath(peer, path), init);
+}
+export async function peerOperation(peer: string, name: string, params: Record<string, unknown>): Promise<Result> {
+  const response = await requestPeer(peer, `/api/ops/${encodeURIComponent(name)}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify(params),
+  });
+  if (!response.ok)
+    throw new Error((await response.json().catch(() => ({}))).error ?? `${peer} answered ${response.status}.`);
+  return response.json();
 }
 
 async function get<T>(path: string, init?: RequestInit): Promise<T> {
@@ -260,6 +278,38 @@ export async function watchHost(
       await stream("/api/events", receive, signal);
     } finally {
       onLive(false);
+    }
+  });
+}
+
+type OwnerChange = { peer: string } & (
+  | { state: HostState }
+  | { changes: import("../changes.ts").StateChanges }
+  | { offline: true }
+);
+// A single subscription regardless of the machine count. Never publish these
+// events to the local record listeners: agent names and sequences can collide.
+export function watchOwners(query: string, update: (id: string, state?: HostState) => void, signal: AbortSignal) {
+  return subscribe(signal, async () => {
+    const states = new Map<string, HostState>();
+    try {
+      await stream<OwnerChange>(
+        `/api/network/owners?${new URLSearchParams(query).size > 64 ? "mine=1" : query}`,
+        (event) => {
+          const id = event.peer;
+          if ("offline" in event) {
+            states.delete(id);
+            update(id);
+            return;
+          }
+          const state = "state" in event ? event.state : applyChanges(states.get(id)!, event.changes);
+          states.set(id, state);
+          update(id, state);
+        },
+        signal,
+      );
+    } finally {
+      if (!signal.aborted) for (const id of states.keys()) update(id);
     }
   });
 }
@@ -530,16 +580,25 @@ export const codebaseGrep = (root: string, query: string, regex: boolean, signal
     `/api/codebase/grep?${new URLSearchParams({ root, q: query, ...(regex ? { regex: "1" } : {}) })}`,
     signal ? { signal } : undefined,
   );
-export const codebaseFile = (root: string, path: string, signal?: AbortSignal) =>
-  get<CodebaseFile>(`/api/codebase/file?root=${enc(root)}&path=${enc(path)}`, signal ? { signal } : undefined);
+// A remote split can close while its dirty buffer stays in the outer shell.
+// In that case the shell pins I/O to the original machine, not the active tab.
+function codebaseFilePath(root: string, peer?: string) {
+  const path = `/api/codebase/file?root=${enc(root)}`;
+  if (peer === undefined) return path;
+  if (networkPeer) throw new Error("Cannot forward through another workspace.");
+  return scopedPath(peer, path);
+}
+export const codebaseFile = (root: string, path: string, signal?: AbortSignal, peer?: string) =>
+  get<CodebaseFile>(`${codebaseFilePath(root, peer)}&path=${enc(path)}`, signal ? { signal } : undefined);
 export async function saveCodebaseFile(
   root: string,
   path: string,
   text: string,
   revision: string,
   identity: string | undefined,
+  peer?: string,
 ): Promise<CodebaseSave> {
-  const response = await request(`/api/codebase/file?root=${enc(root)}`, {
+  const response = await request(codebaseFilePath(root, peer), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ path, text, revision, identity }),

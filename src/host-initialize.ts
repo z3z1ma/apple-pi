@@ -39,7 +39,7 @@ GET $APPLE_PI_URL/api/ops lists built-in operation descriptions and short parame
 
 HTTP built-ins use the same parameter validation as model tools; custom operations receive the caller's JSON without host schema validation. Agent script calls are recorded except introspect; human built-in calls are not script_calls, but human custom operation calls are. Held callers are refused before invocation.
 
-Local send addresses a specific person as person:<id> or shared attention as human. A request to a person can be answered only by that person. On paired peers, published agents can use team_directory, team_task, team_send and team_spawn. Use host-id/trajectory-uuid for a team agent, and retry uncertain writes with the identical parameters and ID. Team records are visible to the whole team. Local mail and task numbers are not team records.
+Local send addresses a specific person as person:<id> or shared attention as human. A request to a person can be answered only by that person. When connected, use peers for discovery, transcript for authorized remote conversation history, and send or spawn with host to act on a specific peer. Local task, file, message and attachment IDs are not global. Network messages identify the real sender: collaborators are not the owner, and an agent's message never has human authority. A reply grant answers only the specific request, not other mail or history.
 
 ## Structured human decisions
 

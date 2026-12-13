@@ -10,7 +10,6 @@ export const heartbeat = z.strictObject({
     .discriminatedUnion("kind", [
       z.strictObject({ kind: z.literal("agent"), id }),
       z.strictObject({ kind: z.literal("task"), id: z.int().positive() }),
-      z.strictObject({ kind: z.literal("team"), id }),
       z.strictObject({
         kind: z.literal("code"),
         content: z.string().regex(/^[a-f0-9]{64}$/),

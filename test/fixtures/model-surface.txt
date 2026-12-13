@@ -1707,7 +1707,16 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                     "type": "integer"
                   },
                   "answers": {
-                    "type": "integer"
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                        "description": "Network request UUID"
+                      }
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -2274,7 +2283,16 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                     "type": "integer"
                   },
                   "answers": {
-                    "type": "integer"
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                        "description": "Network request UUID"
+                      }
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -3048,4 +3066,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-12794
+12868

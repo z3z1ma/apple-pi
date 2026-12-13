@@ -50,25 +50,21 @@ HTTP discovery lists built-in operations regardless of whether the caller can ex
 | `stop` | No | Yes | HTTP (human or scoped trajectory) |
 | `retire` | No | Yes | HTTP (human or scoped trajectory) |
 
-## Paired peer tools
+## Network tools
 
-Only installed on a [paired peer](team.md), for shared agents and their script calls. Not installed on the hub or a standalone host.
+On a [networked host](network.md), these additions and expanded schemas are available to agents and their scripts. No operations run on the relay.
 
-### Peer team_directory
+### Peer peers
 
 ```json schema
 {
   "type": "object",
   "properties": {
-    "task": {
+    "host": {
       "type": "string",
-      "minLength": 1
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
     },
-    "message": {
-      "type": "string",
-      "minLength": 1
-    },
-    "delivery": {
+    "search": {
       "type": "string",
       "minLength": 1
     }
@@ -77,172 +73,188 @@ Only installed on a [paired peer](team.md), for shared agents and their script c
 }
 ```
 
-### Peer team_send
+### Peer transcript
 
 ```json schema
 {
   "type": "object",
   "required": [
-    "id",
+    "agent"
+  ],
+  "properties": {
+    "host": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+    },
+    "agent": {
+      "type": "string",
+      "minLength": 1
+    },
+    "after": {
+      "type": "integer",
+      "minimum": -1
+    },
+    "before": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### Peer spawn
+
+```json schema
+{
+  "type": "object",
+  "required": [
     "message"
   ],
   "properties": {
-    "id": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 128,
-      "pattern": "^\\S+$",
-      "description": "Unique retry key. Reuse only for the same action after an uncertain result."
+    "name": {
+      "type": "string"
     },
     "message": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 16384
+      "type": "string"
     },
-    "to": {
+    "attachments": {
       "type": "array",
       "items": {
-        "type": "string",
-        "minLength": 1
+        "type": "string"
       },
-      "maxItems": 500
+      "maxItems": 8,
+      "description": "IDs of uploaded attachments to include with the message."
     },
-    "request": {
+    "model": {
       "type": "string",
-      "minLength": 1
+      "description": "provider/id, or a unique ending of it; default: the host's model."
     },
-    "answers": {
-      "type": "string",
-      "minLength": 1
-    },
-    "task": {
-      "type": "string",
-      "minLength": 1
-    },
-    "broadcast": {
-      "type": "boolean"
-    },
-    "wake": {
-      "type": "boolean"
-    },
-    "refs": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 2048
-      },
-      "maxItems": 12
-    },
-    "artifact": {
-      "type": "object",
-      "required": [
-        "name",
-        "text"
+    "effort": {
+      "enum": [
+        "off",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
       ],
+      "description": "Thinking effort; the nearest level the model supports is used."
+    },
+    "budget": {
+      "type": "object",
       "properties": {
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 255
+        "usd": {
+          "type": "number",
+          "minimum": 0
         },
-        "text": {
-          "type": "string",
-          "maxLength": 65536
+        "responses": {
+          "type": "integer",
+          "minimum": 0
         }
       },
-      "additionalProperties": false
-    }
-  },
-  "additionalProperties": false
-}
-```
-
-### Peer team_task
-
-```json schema
-{
-  "type": "object",
-  "required": [
-    "id",
-    "action"
-  ],
-  "properties": {
-    "id": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 128,
-      "pattern": "^\\S+$",
-      "description": "Unique retry key. Reuse only for the same action after an uncertain result."
-    },
-    "action": {
-      "enum": [
-        "create",
-        "join",
-        "leave",
-        "close",
-        "reopen"
-      ]
-    },
-    "title": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 200
-    },
-    "body": {
-      "type": "string",
-      "maxLength": 16384
+      "description": "Optional advisory subtree targets from creation; not reserved or enforced. Descendants share all enclosing targets."
     },
     "task": {
-      "type": "string",
-      "minLength": 1
-    },
-    "revision": {
       "type": "integer",
-      "minimum": 1
-    }
-  },
-  "additionalProperties": false
-}
-```
-
-### Peer team_spawn
-
-```json schema
-{
-  "type": "object",
-  "required": [
-    "id",
-    "host",
-    "cwd",
-    "message"
-  ],
-  "properties": {
-    "id": {
+      "minimum": 1,
+      "description": "Assign the initial task owner; independent of membership."
+    },
+    "deadline": {
       "type": "string",
-      "minLength": 1,
-      "maxLength": 128,
-      "pattern": "^\\S+$",
-      "description": "Unique retry key. Reuse only for the same action after an uncertain result."
+      "description": "Advisory absolute ISO 8601 deadline with timezone; not enforced."
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Working directory; default yours."
+    },
+    "namespace": {
+      "type": "boolean",
+      "description": "Use the explicit task’s workspace as cwd; cannot be combined with cwd. Shared filesystem, not a sandbox."
     },
     "host": {
       "type": "string",
       "pattern": "^[a-zA-Z0-9_-]{1,64}$"
     },
-    "cwd": {
+    "id": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 4096
-    },
-    "name": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 64
-    },
+      "maxLength": 128,
+      "pattern": "^\\S+$"
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### Peer send
+
+```json schema
+{
+  "type": "object",
+  "required": [
+    "message"
+  ],
+  "properties": {
     "message": {
+      "type": "string"
+    },
+    "attachments": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "description": "IDs of uploaded attachments to include with the message."
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Exact references to hand off alongside the unchanged message body."
+    },
+    "to": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "task": {
+      "type": "integer"
+    },
+    "broadcast": {
+      "type": "boolean"
+    },
+    "quiet": {
+      "type": "boolean",
+      "description": "Explicit compatibility override: true queues, false wakes."
+    },
+    "wake": {
+      "type": "boolean",
+      "description": "Wake the recipient for an actionable handoff; ordinary peer messages default to passive delivery."
+    },
+    "request": {
+      "type": "string"
+    },
+    "answers": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      ]
+    },
+    "id": {
+      "type": "string"
+    },
+    "host": {
       "type": "string",
-      "minLength": 1,
-      "maxLength": 16384
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
     }
   },
   "additionalProperties": false
@@ -326,7 +338,7 @@ Aliases are not independently advertised. The browser HTTP column denotes dispat
 
 ## Record schema compatibility
 
-Current browser record schema ID: `1871948986`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`, `694417728`, `-590142963`, `-282950918`, `364188529`, `1862499682`, `-1728100590`, `833866407`, `1863730039`. Unknown IDs are refused; native Pi sessions use a different record format.
+Current browser record schema ID: `1013296779`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`, `694417728`, `-590142963`, `-282950918`, `364188529`, `1862499682`, `-1728100590`, `833866407`, `1863730039`, `1871948986`. Unknown IDs are refused; native Pi sessions use a different record format.
 
 ## Browser parameter declarations
 
@@ -2073,7 +2085,16 @@ Current browser record schema ID: `1871948986`. Supported legacy IDs: `-78403627
                     "type": "integer"
                   },
                   "answers": {
-                    "type": "integer"
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                        "description": "Network request UUID"
+                      }
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -2640,7 +2661,16 @@ Current browser record schema ID: `1871948986`. Supported legacy IDs: `-78403627
                     "type": "integer"
                   },
                   "answers": {
-                    "type": "integer"
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                        "description": "Network request UUID"
+                      }
+                    ]
                   }
                 },
                 "additionalProperties": false

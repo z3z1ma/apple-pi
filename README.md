@@ -80,7 +80,7 @@ This is also an important property for the human: work can be understood through
 
 ## Working together
 
-Run `apple-pi` in another folder to open a second view of the same host. Choose a base directory when you start an agent. You can also [sign in as named people and follow a teammate](docs/team-access.md), or [connect your own machines](docs/team.md) to exchange work, share task results and start a fresh agent on a dev box. Agents stay on the machine where they started. No account service or hub is required for solo use.
+Run `apple-pi` in another folder to open a second view of the same host. Choose a base directory when you start an agent. You can also [sign in as named people and follow a teammate](docs/team-access.md), or [connect your own machines](docs/network.md) to work with all your agents in one UI and invite other people to a conversation. Agents stay on the machine where they started. No account service or hub is required for solo use.
 
 ## A workspace that the work can shape
 

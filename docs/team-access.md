@@ -1,6 +1,6 @@
 # Named browser access
 
-Use this for a **trusted group** sharing one browser host. This gives people access to the existing host record, not just a fresh team inbox. Use a dedicated host if the existing history or work is private. A named roster does not by itself [connect machines](team.md).
+Use this for a **trusted group** sharing one browser host. This gives people access to the existing host record, not just a fresh team inbox. Use a dedicated host if the existing history or work is private. A named roster does not by itself [connect machines](network.md).
 
 ## Start and sign in
 
@@ -37,7 +37,7 @@ Use separate browser profiles on shared devices. Named draft and reading keys di
 
 - **Members and owners** can watch local agent activity, read shared records including messages, transcripts, tasks, decisions and attachments, exchange messages and attachments, and use presence. Treat directed messages as addressed, not confidential. A named request or decision is for its addressed person, even when the other viewer is an owner. `human` addresses people collectively. Sending to an existing agent can wake it, but member mail cannot release a hold.
 - **Owners** additionally control the local installation: agent creation, lifecycle and model settings; stop, retire and shutdown; terminal access; files, directories, prompts and Git; checkpoints, services, generated views, proposals, scripts and general operations including SQL introspection. A member calling those routes directly is refused, not merely missing a button. Shared history may itself contain paths, commands, file contents or secrets; this is not a sandbox.
-- **Paired hosts** use separate credentials. A local owner is not automatically the owner of a remote host. A configured team lets members collaborate through its directory and shared records; remote creation additionally requires the destination's ownership and start policy. Local trajectories retain their own script credentials and operation rules; those credentials are not browser sessions.
+- **Network access** is separate: [connected hosts](network.md) each represent one owner and do not accept a named roster.
 
 Agents and shell commands run with the executing OS account's permissions. A message can influence a powerful agent even when the sender cannot directly open a terminal. Do not grant access to people you would not trust in that environment.
 
@@ -45,7 +45,7 @@ Agents and shell commands run with the executing OS account's permissions. A mes
 
 In a named session, open **Live collaborators** (the circle and count in the top bar). **Share this tab** is off until you enable it. Each sharing tab appears separately, even if two tabs use the same sign-in. Only people on the same browser server can see one another here. The hub does not relay presence to other servers.
 
-- Sharing shows your name, person ID, a short tab label and, when applicable, the active agent, local task or team task. Only the primary pane shares a location. Other places, including terminals, expose no navigation target. Drafts, side panels, terminal input, scroll positions and arbitrary URL parameters are not sent.
+- Sharing shows your name, person ID, a short tab label and, when applicable, the active agent or local task. Only the primary pane shares a location. Other places, including terminals, expose no navigation target. Drafts, side panels, terminal input, scroll positions and arbitrary URL parameters are not sent.
 - Choose **Follow** beside a tab on a shared record. The primary view follows that tab between shared records, pausing on other surfaces. A follower does not relay the leader's location. Use **Stop following**, navigate or start typing to leave. Following grants no additional access and does not copy inputs, run commands or change the target of an in-flight save.
 - Two owners can independently open the same Codebase file and point to lines with the mouse. A pointer includes a line and a digest of directory identity, path and saved revision, not file contents. A different revision, a different directory, a dirty buffer, a save in progress or a diff hides the pointer. File pointers never navigate another tab.
 - Uncheck **Share this tab** to disappear. Reloading starts private again. A tab that stops responding expires after 10 seconds; following does not silently switch to another tab or resume after expiry. Presence is transient, separate from agent activity and cleared on server restart.

@@ -1,0 +1,158 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { AssistantMessage, TextContent, ToolCall } from "@earendil-works/pi-ai";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { StoredEntry } from "./browser-contract.ts";
+import type { Store } from "./store.ts";
+
+const pageBytes = 16 * 1024 * 1024;
+
+// A fork's lineage partitions the transcript into disjoint sequence ranges. Walk
+// these in cursor order so SQLite never has to sort or buffer the entry blobs.
+export function transcriptReader(db: DatabaseSync) {
+  return function* (
+    id: string,
+    scope: string,
+    owned: boolean,
+    after?: number,
+    before?: number,
+  ): Generator<StoredEntry> {
+    const direction = after === undefined ? "DESC" : "ASC";
+    const ranges = db
+      .prepare(`SELECT ancestor_id, coalesce(through_seq, ?1) AS last_seq FROM lineage
+      WHERE trajectory_id = ?2 AND (?3 OR ancestor_id IN (
+        SELECT agent FROM network_access JOIN trajectories ON trajectories.id = agent
+        WHERE scope = ?4 AND visibility IN ('read','write') AND retired_at IS NULL
+      )) ORDER BY last_seq ${direction}`)
+      .all(Number.MAX_SAFE_INTEGER, id, Number(owned), scope);
+    const rows = db.prepare(`SELECT seq, source, stack_version_id, entry FROM entries
+      WHERE trajectory_id = ? AND seq > ? AND seq <= ?
+      AND (? OR role IN ('assistant','toolResult') OR (type = 'custom_message' AND source IN ('human','peer')))
+      ORDER BY seq ${direction}`);
+    const end = before === undefined ? Number.MAX_SAFE_INTEGER : before - 1;
+    for (const { ancestor_id, last_seq } of ranges) {
+      for (const row of rows.iterate(ancestor_id!, after ?? -1, Math.min(end, Number(last_seq)), Number(owned))) {
+        const raw: SessionEntry = JSON.parse(String(row.entry));
+        const entry = owned ? raw : publicEntry(raw);
+        if (!entry) continue;
+        yield {
+          seq: Number(row.seq),
+          source: row.source as StoredEntry["source"],
+          stack_version_id: owned ? Number(row.stack_version_id) : 0,
+          entry,
+        };
+      }
+    }
+  };
+}
+
+function publicAssistant(message: AssistantMessage): AssistantMessage | undefined {
+  const content: (TextContent | ToolCall)[] = [];
+  for (const block of message.content) {
+    if (block.type === "text") content.push({ type: "text", text: block.text });
+    if (block.type === "toolCall")
+      content.push({ type: "toolCall", id: block.id, name: block.name, arguments: block.arguments });
+  }
+  if (!content.length) return;
+  // Keep the SDK shape without disclosing provider identity, usage, diagnostics
+  // or signatures (including signatures carried by otherwise public blocks).
+  return {
+    role: "assistant",
+    content,
+    timestamp: message.timestamp,
+    api: "",
+    provider: "",
+    model: "",
+    stopReason: content.some((b) => b.type === "toolCall") ? "toolUse" : "stop",
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+  };
+}
+
+function publicDelivery(entry: Extract<SessionEntry, { type: "custom_message" }>): SessionEntry | undefined {
+  const { customType, content } = entry;
+  if (customType !== "human" && customType !== "peer") return;
+  // attachmentDeliveryContent puts the message first. Subsequent blocks
+  // include even non-image attachments' local paths and retrieval metadata.
+  const first = typeof content === "string" ? content : content[0]?.type === "text" ? content[0].text : undefined;
+  if (!first) return;
+  const sender = (entry.details as { sender?: unknown } | undefined)?.sender;
+  return {
+    id: entry.id,
+    timestamp: entry.timestamp,
+    parentId: null,
+    type: "custom_message",
+    customType,
+    content: first,
+    display: true,
+    ...(typeof sender === "string" ? { details: { sender } } : {}),
+  };
+}
+
+function publicEntry(entry: SessionEntry): SessionEntry | undefined {
+  const base = { id: entry.id, timestamp: entry.timestamp, parentId: null };
+  if (entry.type === "custom_message") return publicDelivery(entry);
+  if (entry.type !== "message") return;
+  if (entry.message.role === "assistant") {
+    const message = publicAssistant(entry.message);
+    if (message) return { ...base, type: "message", message };
+  }
+  if (entry.message.role === "toolResult") {
+    const { toolCallId, toolName, isError, timestamp } = entry.message;
+    const content = entry.message.content
+      .filter((b) => b.type === "text")
+      .map(({ text }): TextContent => ({ type: "text", text }));
+    if (content.length)
+      return {
+        ...base,
+        type: "message",
+        message: { role: "toolResult", toolCallId, toolName, isError, timestamp, content },
+      };
+  }
+  return undefined;
+}
+
+function oversized({ seq, entry }: StoredEntry): StoredEntry {
+  return {
+    seq,
+    source: "note",
+    stack_version_id: 0,
+    entry: {
+      type: "custom_message",
+      id: entry.id,
+      timestamp: entry.timestamp,
+      parentId: null,
+      customType: "note",
+      display: true,
+      content: "Entry exceeds the network transcript size limit. Open it on the original host.",
+    },
+  };
+}
+
+export function readTranscript(
+  store: Store,
+  id: string,
+  scope: string,
+  owned: boolean,
+  after?: number,
+  before?: number,
+): StoredEntry[] {
+  const page: StoredEntry[] = [];
+  let bytes = 2;
+  for (const item of store.networkTranscript(id, scope, owned, after, before)) {
+    bytes += Buffer.byteLength(JSON.stringify(item)) + Number(page.length > 0);
+    if (bytes > pageBytes) {
+      // Preserve a cursor even for an individual entry larger than one page.
+      if (!page.length) page.push(oversized(item));
+      break;
+    }
+    page.push(item);
+    if (page.length === 50) break;
+  }
+  return after === undefined ? page.reverse() : page;
+}

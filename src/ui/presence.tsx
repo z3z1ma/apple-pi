@@ -13,7 +13,6 @@ function here(state: HostState): Anchor {
     if (agent) return { kind: "agent", id: agent.id };
   }
   if (at.view === "task" && state.tasks.some((t) => t.id === at.id)) return { kind: "task", id: at.id };
-  if (state.team && at.view === "team" && at.id && /^[a-f\d-]{36}$/i.test(at.id)) return { kind: "team", id: at.id };
   if (at.view === "codebase") return codePointer();
   return null;
 }
@@ -27,7 +26,6 @@ function destination(state: HostState, anchor: Anchor) {
   if (anchor.kind === "task" && state.tasks.some((t) => t.id === anchor.id)) {
     return { path: paths.task(anchor.id), label: `Task ${anchor.id}` };
   }
-  if (state.team && anchor.kind === "team") return { path: paths.team(anchor.id), label: `Shared task ${anchor.id}` };
   return { path: null, label: anchor.kind === "code" ? "Codebase" : "Unavailable" };
 }
 

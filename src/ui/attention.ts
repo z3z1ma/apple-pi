@@ -5,8 +5,8 @@ import { personalKey, forMe, humanAuthor, namedViewer, session } from "./identit
 import type { Elicitation } from "../core/elicitation.ts";
 import type { Consultation } from "../core/consultation.ts";
 import type { ZodType } from "zod";
-import { useContext, useEffect, useRef, useState } from "react";
-import { operation, showRefusal } from "./api.ts";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { operation, peerOperation, showRefusal } from "./api.ts";
 import type { HostState, HumanRequest, OpenChoice, StoredEntry, TrajectoryInfo } from "./api.ts";
 import { below, indexOf, Live, needOf, primaryAgents, quiet, topOf } from "./facts.ts";
 import { decodePreference, nullableNumberMap, numberMap, savePreference, stringList } from "./preferences.ts";
@@ -19,6 +19,7 @@ import {
   markedDone,
 } from "./archive-policy.ts";
 import { viewTitle } from "./marks.tsx";
+import { paths } from "./route.ts";
 import { offerUndo } from "./presentation-undo.tsx";
 
 export type Need = {
@@ -39,7 +40,8 @@ export type Need = {
 );
 
 // The Needs You sheet opens at the item with this key, or at the oldest.
-export const openNeeds = (key?: string) => dispatchEvent(new CustomEvent("needs", { detail: key }));
+export const openNeeds = (key?: string) =>
+  document.dispatchEvent(new CustomEvent("needs", { bubbles: true, detail: key }));
 
 // What waits for the human, oldest first, from host records only.
 export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
@@ -117,24 +119,50 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
 
 const SEEN = "apple-pi-seen";
 const READ = "apple-pi-read";
-const stored = (key: string): Record<string, number> =>
-  decodePreference(localStorage.getItem(personalKey(key)), numberMap, {});
-let seen = stored(SEEN);
-let read = stored(READ);
-export function loadSeen() {
-  seen = stored(SEEN);
-  read = stored(READ);
+const DONE = "apple-pi-done";
+const SNOOZE = "apple-pi-snooze";
+const LEGACY_PINS = "apple-pi-pins";
+const local = <T>(key: string, schema: ZodType<T>, fallback: T, peer?: string): T =>
+  decodePreference(localStorage.getItem(personalKey(key, peer)), schema, fallback);
+
+// The rail and embedded workspace share storage. Native storage events only reach the
+// *other* documents; notify subscribers in the writing document with the same scoped key.
+function useLocal<V extends number | null>(key: string, schema: ZodType<Record<string, V>>, peer?: string) {
+  const scoped = personalKey(key, peer);
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      const changed = (event: StorageEvent) => {
+        if (event.key === scoped || event.key === null) notify();
+      };
+      addEventListener(scoped, notify);
+      addEventListener("storage", changed);
+      return () => {
+        removeEventListener(scoped, notify);
+        removeEventListener("storage", changed);
+      };
+    },
+    [scoped],
+  );
+  const raw = useSyncExternalStore(subscribe, () => localStorage.getItem(scoped));
+  return useMemo(() => decodePreference(raw, schema, {}), [raw, schema]);
 }
 
-// What the human has seen of an agent, by trajectory id: the last entry they saw in its record, and how many of the
-// entries it wrote they had seen then.
-export function markSeen(t: TrajectoryInfo, seq: number, written: number) {
+function save(key: typeof DONE | typeof SNOOZE, value: Record<string, number | null>, peer?: string) {
+  savePreference(key, value, peer);
+  dispatchEvent(new Event(personalKey(key, peer)));
+}
+
+// Always merge with the latest receipts. A slower frame may still be looking at an earlier entry.
+export function markSeen(t: TrajectoryInfo, seq: number, written: number, peer?: string) {
+  const seen = local(SEEN, numberMap, {}, peer);
+  const read = local(READ, numberMap, {}, peer);
   if ((seen[t.id] ?? -1) >= seq && (read[t.id] ?? 0) >= written) return;
-  seen = { ...stored(SEEN), [t.id]: Math.max(seq, seen[t.id] ?? -1) };
-  read = { ...stored(READ), [t.id]: written };
-  savePreference(SEEN, seen);
-  savePreference(READ, read);
-  dispatchEvent(new Event("seen"));
+  seen[t.id] = Math.max(seq, seen[t.id] ?? -1);
+  read[t.id] = Math.max(written, read[t.id] ?? 0);
+  savePreference(SEEN, seen, peer);
+  savePreference(READ, read, peer);
+  dispatchEvent(new Event(personalKey(SEEN, peer)));
+  dispatchEvent(new Event(personalKey(READ, peer)));
 }
 
 // Whether the agent wrote an entry, as the host counts them in a trajectory's written.
@@ -156,55 +184,24 @@ export const writtenThrough = (t: TrajectoryInfo, entries: StoredEntry[], seq: n
 };
 
 export function useSeen() {
-  const [value, setValue] = useState({ seen, read });
-  useEffect(() => {
-    const update = () => setValue({ seen: (seen = stored(SEEN)), read: (read = stored(READ)) });
-    addEventListener("seen", update);
-    addEventListener("storage", update);
-    return () => {
-      removeEventListener("seen", update);
-      removeEventListener("storage", update);
-    };
-  }, []);
-  return value;
+  return { seen: useLocal(SEEN, numberMap), read: useLocal(READ, numberMap) };
 }
 
-// Archive marks are kept in this browser with the agent’s last entry then, or null when the human took it back.
-const LEGACY_PINS = "apple-pi-pins";
-const DONE = "apple-pi-done";
-const local = <T>(key: string, schema: ZodType<T>, fallback: T): T =>
-  decodePreference(localStorage.getItem(personalKey(key)), schema, fallback);
-const save = (key: typeof DONE | typeof SNOOZE, value: Record<string, number | null>) => (
-  savePreference(key, value),
-  dispatchEvent(new Event(key))
-);
-
-function useLocal<T>(key: string, schema: ZodType<T>, fallback: T) {
-  const [value, setValue] = useState(() => local(key, schema, fallback));
-  useEffect(() => {
-    const update = () => setValue(local(key, schema, fallback));
-    addEventListener(key, update);
-    addEventListener("storage", update);
-    return () => {
-      removeEventListener(key, update);
-      removeEventListener("storage", update);
-    };
-  }, [key]);
-  return value;
-}
+const label = (text: string, peer?: string) => (peer ? `${text} · ${peer}` : text);
 
 // Pins belong to the workspace (like view pins), not to the browser origin or a reusable agent name.
-const setPin = (id: string, pinned: boolean) =>
-  operation("link", { from: "human", relation: pinned ? "pinned" : "unpinned", to: `trajectory:${id}` }).catch(
-    (error: unknown) => {
-      showRefusal(`Could not save pin: ${String(error)}`);
-      return null;
-    },
-  );
+function setPin(id: string, pinned: boolean, peer?: string) {
+  const params = { from: "human", relation: pinned ? "pinned" : "unpinned", to: `trajectory:${id}` };
+  const request = peer ? peerOperation(peer, "link", params) : operation("link", params);
+  return request.catch((error: unknown) => {
+    showRefusal(label(`Could not save pin: ${String(error)}`, peer));
+    return null;
+  });
+}
 
-export async function togglePin(t: TrajectoryInfo) {
-  if (!(await setPin(t.id, !t.pinned))) return;
-  if (t.pinned) offerUndo(`Unpinned ${t.name}`, () => void setPin(t.id, true));
+export async function togglePin(t: TrajectoryInfo, peer?: string) {
+  if (!(await setPin(t.id, !t.pinned, peer))) return;
+  if (t.pinned) offerUndo(label(`Unpinned ${t.name}`, peer), () => void setPin(t.id, true, peer));
 }
 
 export const pinsOf = (state: HostState | undefined) =>
@@ -221,7 +218,7 @@ export async function importLegacyPins(state: HostState) {
 
 // Explicit archive takes the eligible part of a subtree off the floor and rail without acknowledging unread entries.
 // A protected descendant stays visible; the caller reports why. Pins are removed only for agents actually archived.
-async function markDone(state: HostState, name: string, choices: readonly OpenChoice[]) {
+async function markDone(state: HostState, name: string, choices: readonly OpenChoice[], peer?: string) {
   const all = state.trajectories.filter((t) => t.name === name).flatMap((t) => [t, ...below(state, t.name)]);
   const reasons = manualArchiveBlockReasons(state, namedViewer() ? pinsOf(state) : new Set(), choices);
   const blocked = all.flatMap((t) => {
@@ -230,21 +227,21 @@ async function markDone(state: HostState, name: string, choices: readonly OpenCh
   });
   const eligible = all.filter((t) => !blocked.some((b) => b.name === t.name));
   const removed = eligible.filter((t) => t.pinned);
-  const results = await Promise.all(removed.map((t) => setPin(t.id, false)));
+  const results = await Promise.all(removed.map((t) => setPin(t.id, false, peer)));
   const unpinned = removed.filter((_, i) => results[i]);
   const archived = eligible.filter((t) => !t.pinned || unpinned.includes(t));
-  const done = local(DONE, nullableNumberMap, {});
-  save(DONE, { ...done, ...Object.fromEntries(archived.map((t) => [t.id, t.last_seq ?? -1])) });
+  const done = local(DONE, nullableNumberMap, {}, peer);
+  save(DONE, { ...done, ...Object.fromEntries(archived.map((t) => [t.id, t.last_seq ?? -1])) }, peer);
   if (archived.length)
-    offerUndo(`Put ${name} on leave`, () => {
-      const current = local(DONE, nullableNumberMap, {});
+    offerUndo(label(`Put ${name} on leave`, peer), () => {
+      const current = local(DONE, nullableNumberMap, {}, peer);
       for (const t of archived) {
         if (current[t.id] !== (t.last_seq ?? -1)) continue;
         if (Object.hasOwn(done, t.id)) current[t.id] = done[t.id]!;
         else delete current[t.id];
+        if (t.pinned) void setPin(t.id, true, peer);
       }
-      save(DONE, current);
-      for (const t of unpinned) void setPin(t.id, true);
+      save(DONE, current, peer);
     });
   return [
     ...blocked,
@@ -254,19 +251,22 @@ async function markDone(state: HostState, name: string, choices: readonly OpenCh
 
 export const choicesOf = (needs: Need[]) => needs.flatMap((need) => ("choice" in need ? [need.choice] : []));
 
-export async function archiveAgent(state: HostState, name: string, needs: Need[]) {
+export async function archiveAgent(state: HostState, name: string, needs: Need[], peer?: string) {
   const t = state.trajectories.find((t) => t.name === name);
   if (!t) return;
   const choices = choicesOf(needs);
   const reason = manualArchiveBlockReason(state, t, namedViewer() ? pinsOf(state) : new Set(), choices);
-  if (reason) return showRefusal(`Cannot put ${name} on leave: ${reason}`);
-  const blocked = await markDone(state, name, choices);
+  if (reason) return showRefusal(label(`Cannot put ${name} on leave: ${reason}`, peer));
+  const blocked = await markDone(state, name, choices, peer);
   if (blocked.length)
-    showRefusal(`Put ${name} on leave; kept visible: ${blocked.map((b) => `${b.name} (${b.reason})`).join(", ")}`);
+    showRefusal(
+      label(`Put ${name} on leave; kept visible: ${blocked.map((b) => `${b.name} (${b.reason})`).join(", ")}`, peer),
+    );
 }
 
 // An explicit restore overrides automatic aging until the human archives the agent again.
-export const notDone = (id: string) => save(DONE, { ...local(DONE, nullableNumberMap, {}), [id]: null });
+export const notDone = (id: string, peer?: string) =>
+  save(DONE, { ...local(DONE, nullableNumberMap, {}, peer), [id]: null }, peer);
 
 export const isArchived = (tiers: Tiers, t: TrajectoryInfo) => tiers.done.has(t.name) || tiers.autoArchived.has(t.name);
 
@@ -298,21 +298,19 @@ function useArchiveClock() {
   return clock;
 }
 
-const SNOOZE = "apple-pi-snooze";
-
-export function snoozeAgent(id: string, name: string, until: number | null) {
-  const current = local(SNOOZE, numberMap, {});
+export function snoozeAgent(id: string, name: string, until: number | null, peer?: string) {
+  const current = local(SNOOZE, numberMap, {}, peer);
   const before = current[id];
   if (until === null) delete current[id];
   else current[id] = until;
-  save(SNOOZE, current);
+  save(SNOOZE, current, peer);
   if (until !== null)
-    offerUndo(`Snoozed ${name}`, () => {
-      const latest = local(SNOOZE, numberMap, {});
+    offerUndo(label(`Snoozed ${name}`, peer), () => {
+      const latest = local(SNOOZE, numberMap, {}, peer);
       if (latest[id] !== until) return;
       if (before === undefined) delete latest[id];
       else latest[id] = before;
-      save(SNOOZE, latest);
+      save(SNOOZE, latest, peer);
     });
 }
 
@@ -328,39 +326,41 @@ function needForAgent(state: HostState, t: TrajectoryInfo, need: Need) {
   return Boolean(task?.participants.some((p) => p.name === t.name));
 }
 
-function useSnooze(state: HostState | undefined, needs: Need[], clock: number) {
-  const marks = useLocal(SNOOZE, numberMap, {});
-  const active = new Map<string, number>();
-  const expired: TrajectoryInfo[] = [];
-  // An urgent event breaks the deferral permanently, rather than re-snoozing once answered.
-  for (const t of state?.trajectories ?? []) {
-    const until = marks[t.id];
-    if (until === undefined) continue;
-    if (until <= clock || snoozeBlocked(state!, t, needs)) expired.push(t);
-    else active.set(t.name, until);
-  }
+function useSnooze(state: HostState | undefined, needs: Need[], clock: number, peer?: string) {
+  const marks = useLocal(SNOOZE, numberMap, peer);
+  const { active, expired } = useMemo(() => {
+    const active = new Map<string, number>();
+    const expired: TrajectoryInfo[] = [];
+    // An urgent event breaks the deferral permanently, rather than re-snoozing once answered.
+    for (const t of state?.trajectories ?? []) {
+      const until = marks[t.id];
+      if (until === undefined) continue;
+      if (until <= clock || snoozeBlocked(state!, t, needs)) expired.push(t);
+      else active.set(t.name, until);
+    }
+    return { active, expired };
+  }, [state, marks, needs, clock]);
   useEffect(() => {
     if (!expired.length) return;
-    const latest = local(SNOOZE, numberMap, {});
+    const latest = local(SNOOZE, numberMap, {}, peer);
     const remove = expired.filter((t) => latest[t.id] === marks[t.id]);
     if (!remove.length) return;
     for (const t of remove) delete latest[t.id];
-    save(SNOOZE, latest);
-  });
+    save(SNOOZE, latest, peer);
+  }, [expired, marks, peer]);
   return active;
 }
 
 // Quiet additions wait for navigation. Archive additions also happen on a clock, even in a long-lived idle tab.
 // Restorations and protection changes take effect immediately. Auto archive never marks entries read.
-export function useTiers(state: HostState | undefined, needs: Need[] = []): Tiers | null {
-  const { read } = useSeen();
-  const pins = pinsOf(state);
-  const marked = useLocal(DONE, nullableNumberMap, {});
+export function useTiers(state: HostState | undefined, needs: Need[] = [], peer?: string): Tiers | null {
+  const read = useLocal(READ, numberMap, peer);
+  const marked = useLocal(DONE, nullableNumberMap, peer);
   // Upgrade name-keyed preferences only when they still describe this exact record.
   // A reused name must not inherit an old archive mark. New marks always use the immutable agent id.
   useEffect(() => {
     if (!state) return;
-    const existing = local(DONE, nullableNumberMap, {});
+    const existing = local(DONE, nullableNumberMap, {}, peer);
     const legacy = state.trajectories.filter((t) => t.id !== t.name && Object.hasOwn(existing, t.name));
     if (!legacy.length) return;
     for (const t of legacy) {
@@ -368,10 +368,10 @@ export function useTiers(state: HostState | undefined, needs: Need[] = []): Tier
       if (!Object.hasOwn(existing, t.id) && (mark === null || mark === (t.last_seq ?? -1))) existing[t.id] = mark;
       delete existing[t.name];
     }
-    save(DONE, existing);
-  }, [state]);
+    save(DONE, existing, peer);
+  }, [state, peer]);
   const clock = useArchiveClock();
-  const snoozed = useSnooze(state, needs, clock);
+  const snoozed = useSnooze(state, needs, clock, peer);
   const held = useRef<{
     at: string;
     clock: number;
@@ -379,37 +379,45 @@ export function useTiers(state: HostState | undefined, needs: Need[] = []): Tier
     quiet: Set<string>;
     auto: Map<string, string>;
   } | null>(null);
-  if (!state) return null;
-  const { unseen, now } = attentionCounts(state, read);
   const at = location.pathname;
-  const previous = held.current?.at === at ? held.current : null;
   const quietAt = at + location.search;
-  const kept = heldCandidates(held.current?.quietAt === quietAt ? held.current.quiet : undefined, now);
-  const choices = needs.flatMap((need) => ("choice" in need ? [need.choice] : []));
-  const snapshot = previous?.clock === clock ? previous.auto : undefined;
-  const auto = holdArchive(
-    state,
-    archiveCandidates(state, unseen, new Set([...pins, ...snoozed.keys()]), marked, choices, Date.now()),
-    snapshot,
-  );
-  held.current = { at, clock, quietAt, quiet: kept, auto };
+  return useMemo(() => {
+    if (!state) return null;
+    const pins = pinsOf(state);
+    const { unseen, now } = attentionCounts(state, read);
+    const previous = held.current?.at === at ? held.current : null;
+    const kept = heldCandidates(held.current?.quietAt === quietAt ? held.current.quiet : undefined, now);
+    const choices = choicesOf(needs);
+    const snapshot = previous?.clock === clock ? previous.auto : undefined;
+    const auto = holdArchive(
+      state,
+      archiveCandidates(state, unseen, new Set([...pins, ...snoozed.keys()]), marked, choices, Date.now()),
+      snapshot,
+    );
+    held.current = { at, clock, quietAt, quiet: kept, auto };
 
-  // Viewing an archived record exposes it in the rail without permanently undoing its archive status.
-  const current = state.trajectories.find(
-    (t) =>
-      at === `/agent/${encodeURIComponent(t.name)}` ||
-      at === `/t/${encodeURIComponent(t.name)}` ||
-      at.startsWith(`/view/${encodeURIComponent(t.name)}/`),
-  )?.name;
-  const manual = markedDone(state, pins, marked, choices);
-  const autoArchived = new Set([...auto.keys()].filter((name) => !manual.has(name)));
-  return {
-    snoozed,
-    quiet: kept,
-    unseen,
-    done: new Set([...manual, ...[...autoArchived].filter((name) => name !== current)]),
-    autoArchived,
-  };
+    // Viewing an archived record exposes it in the rail without permanently undoing its archive status.
+    const current = state.trajectories.find((t) => isCurrent(at, t, peer))?.name;
+    const manual = markedDone(state, pins, marked, choices);
+    const autoArchived = new Set([...auto.keys()].filter((name) => !manual.has(name)));
+    return {
+      snoozed,
+      quiet: kept,
+      unseen,
+      done: new Set([...manual, ...[...autoArchived].filter((name) => name !== current)]),
+      autoArchived,
+    };
+  }, [at, quietAt, state, read, marked, clock, snoozed, needs, peer]);
+}
+
+function isCurrent(at: string, t: TrajectoryInfo, peer?: string) {
+  if (peer) return at === paths.remote(`${peer}/${t.id}`);
+  return (
+    at === paths.trajectory(t.name) ||
+    at === paths.trajectory(t.id) ||
+    at === `/t/${encodeURIComponent(t.name)}` ||
+    at.startsWith(`/view/${encodeURIComponent(t.name)}/`)
+  );
 }
 
 function attentionCounts(state: HostState, read: Record<string, number>) {
@@ -490,21 +498,30 @@ function browserNotice(need: Need) {
 
 // Only fresh needs while away. Keep opaque click tokens in this page, so an
 // old notification cannot accidentally open an item in another workspace.
-export function useNotifications(needs: Need[], ready: boolean) {
+export function useNotifications(needs: Need[], ready: boolean, peers: string[] = []) {
+  const connected = useRef(new Set<string>());
   const known = useRef<Set<string> | null>(null);
   const tokens = useRef(new Map<string, string>());
   useEffect(() => {
     if (!native || !ready) return;
     const clicked = (event: Event) => {
       const key = tokens.current.get((event as CustomEvent<string>).detail);
-      if (key) openNeeds(key);
+      if (key) needs.find((need) => need.key === key)?.act();
     };
     addEventListener("apple-pi-notification", clicked);
     return () => removeEventListener("apple-pi-notification", clicked);
-  }, [ready]);
+  }, [ready, needs]);
   useEffect(() => {
     if (!ready) return;
-    const fresh = known.current ? needs.filter((need) => !known.current!.has(need.key)) : [];
+    // A peer's first snapshot (also after a disconnect) establishes a baseline,
+    // just like the first local state. Never notify old questions as new arrivals.
+    const fresh = known.current
+      ? needs.filter(({ key }) => {
+          const peer = /^peer:([^:]+):/.exec(key)?.[1];
+          return (!peer || connected.current.has(peer)) && !known.current!.has(key);
+        })
+      : [];
+    connected.current = new Set(peers);
     known.current = new Set(needs.map((need) => need.key));
     for (const [token, key] of tokens.current) if (!known.current.has(key)) tokens.current.delete(token);
     const away = () => document.visibilityState !== "visible" || (native && !document.hasFocus());
@@ -520,7 +537,7 @@ export function useNotifications(needs: Need[], ready: boolean) {
         } else browserNotice(need);
       }
     });
-  }, [needs, ready]);
+  }, [needs, ready, peers]);
 }
 
 export function useNotifyPermission() {

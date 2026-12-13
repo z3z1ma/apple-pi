@@ -16,7 +16,7 @@ import { ask, Copy } from "./controls.tsx";
 import { When } from "./time.tsx";
 export { ask, Copy } from "./controls.tsx";
 export { When, fullTime } from "./time.tsx";
-import { go, paths, useRoute } from "./route.ts";
+import { workspaceHref, go, paths, useRoute } from "./route.ts";
 import "./shell.css";
 import { UsageInspector } from "./usage-inspector.tsx";
 
@@ -358,7 +358,7 @@ function StopAll({ state, lost }: { state: HostState; lost: boolean }) {
         data-tip={`All directories on this host · ${stopsAll(state)}`}
         onClick={() => api.stopAll()}
       >
-        Stop all
+        {state?.network ? `Stop all on ${state.host.hostname}` : "Stop all"}
       </button>
     </span>
   );
@@ -373,7 +373,7 @@ export function StopReceipt({ stopped: { agents, commands, at } }: { stopped: St
       <a
         key={name}
         className="link"
-        href={paths.trajectory(name)}
+        href={workspaceHref(paths.trajectory(name))}
         data-agent={name}
         onClick={(e) => (e.preventDefault(), go(paths.trajectory(name)))}
       >
@@ -442,7 +442,7 @@ export function HostBar({
       </button>
       <a
         className="brand"
-        href="/"
+        href={workspaceHref(paths.floor)}
         aria-label="Floor"
         title="Floor"
         onClick={(e) => (e.preventDefault(), go(paths.floor))}

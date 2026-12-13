@@ -50,7 +50,7 @@ test("presence leases are per host, session and tab, not credentials or arbitrar
   const peer = room(sam, read, 1)[0]!;
   assert.deepEqual(peer, { person: "alex", name: "Alex", key: peer.key, anchor: publish.anchor });
   assert.equal(room(jo, read, 1)[0]!.anchor, null);
-  const other = { ...publish, tab: randomUUID(), anchor: { kind: "team", id: randomUUID() } };
+  const other = { ...publish, tab: randomUUID(), anchor: { kind: "agent", id: randomUUID() } };
   assert.deepEqual(room(alex, other, 100), [peer]);
   assert.equal(room(sam, read, 101).length, 2);
   room(alex, { ...read, sequence: 3 }, 102);
@@ -71,10 +71,7 @@ async function participants() {
   const { faux, requests } = scriptedProvider({ Mira: [say("Ready.")] });
   const original = process.env.APPLE_PI_USERS_FILE;
   process.env.APPLE_PI_USERS_FILE = roster;
-  const host = await startHost(tempDir("presence-state-"), cwd, faux, {
-    kind: "hub",
-    peers: [{ id: "laptop", name: "Laptop", owner: "alex", allowStart: false, token: "a".repeat(48) }],
-  }).finally(() => {
+  const host = await startHost(tempDir("presence-state-"), cwd, faux).finally(() => {
     if (original === undefined) delete process.env.APPLE_PI_USERS_FILE;
     else process.env.APPLE_PI_USERS_FILE = original;
   });
@@ -113,16 +110,9 @@ test("a member follows an owner between records, exits manually and never receiv
   assert.equal(await jo.getByLabel("Message draft").inputValue(), "");
   await openTask(alex, "Shared notes");
   await jo.waitForURL(/\/task\/1/);
-  await alex.locator('nav:visible button[data-place="team"]').click();
-  await alex.getByRole("button", { name: "New task", exact: true }).click();
-  await alex.getByLabel("Shared task title").fill("Shared investigation");
-  await alex.getByRole("button", { name: "Create shared task", exact: true }).click();
-  await alex.waitForURL(/\/team\/.+/);
-  await jo.waitForURL(alex.url());
-  await jo.locator(".team-task").waitFor();
   await jo.getByRole("link", { name: "Floor", exact: true }).first().click();
   await jo.locator(".leave-follow").waitFor({ state: "hidden" });
-  assert.match(alex.url(), /\/team\/.+/);
+  assert.match(alex.url(), /\/task\/1/);
   await alex.close();
   await jo.getByRole("button", { name: "Live collaborators" }).click();
   await jo.locator(".live-person").waitFor({ state: "detached" });

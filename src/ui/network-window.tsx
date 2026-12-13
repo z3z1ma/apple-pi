@@ -1,0 +1,222 @@
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { Peer } from "../core/network.ts";
+import { leaveNetworkArea } from "./area-focus.ts";
+import { startAgentIn } from "./composer.tsx";
+import { networkPeer } from "./network-scope.ts";
+import { networkAddress, networkTarget, stillSelected } from "./network-routes.ts";
+import { buffers } from "./workspace-buffers.ts";
+import type { HostSnapshot, PaneFrame } from "./pane.ts";
+import { machineName, useDirectory } from "./remote-directory.tsx";
+import { bindNetworkRoutes, workspaceHref, go, navigateSplit, paths, type Place } from "./route.ts";
+import "./network-window.css";
+
+// The machine is fixed for the lifetime of the document. Keep the document
+// (and its editor buffers) across switches, but stop the inactive host stream.
+type Frame = PaneFrame & {
+  target?: string | null;
+  changed?: () => void;
+  visit?: (from: string, path: string, replace: boolean) => boolean;
+  ready?: (target: string) => void;
+  reconnect?: () => void;
+  leaveArea?: (backwards: boolean) => void;
+};
+function PeerWindow({ peer, target, split }: { peer: Peer; target: string | null; split: boolean }) {
+  const frame = useRef<Frame>(null);
+  const [shown, show] = useState<string | null>(null);
+  const [attempt, retry] = useState(0);
+  const { id } = peer;
+  const navigate = split ? navigateSplit : go;
+  useLayoutEffect(() => {
+    const element = frame.current!;
+    element.target = target;
+    if (split) element.remoteBuffers = (root, right) => buffers(root, right, id);
+    element.ready = show;
+    element.leaveArea = split
+      ? () => document.querySelector<HTMLButtonElement>(".side-tabs [aria-selected=true]")?.focus()
+      : leaveNetworkArea;
+    let expected = target;
+    element.visit = (from, path, replace) => {
+      if (from !== target || !expected || !stillSelected(id, expected, split)) return true;
+      const next = networkAddress(id, path);
+      if (!next) return false;
+      // An edit, panel selection or entry jump already happened inside the
+      // document. Don't briefly make it inert and steal the user's focus.
+      expected = next.target;
+      show(next.target);
+      navigate(next.path, replace);
+      return true;
+    };
+    if (target === null) show(null);
+    element.changed?.();
+    return () => {
+      delete element.remoteBuffers;
+      delete element.visit;
+      delete element.ready;
+      delete element.leaveArea;
+    };
+  }, [target, id, attempt, navigate]);
+  function reconnect() {
+    if (frame.current?.reconnect) frame.current.reconnect();
+    else retry((n) => n + 1);
+  }
+  return (
+    <section className="network-window" hidden={target === null}>
+      <header className="network-bar">
+        <strong>{machineName(peer)}</strong>
+        <span>
+          {id}
+          {target !== shown && " · Connecting…"}
+        </span>
+        {target !== paths.floor && (
+          <button className="link" onClick={() => navigate(paths.remote(id), false)}>
+            Workspace
+          </button>
+        )}
+        {target !== shown && (
+          <button className="link" onClick={reconnect}>
+            Reconnect
+          </button>
+        )}
+      </header>
+      <iframe
+        key={attempt}
+        className={split ? "workspace-pane" : undefined}
+        inert={shown !== target}
+        title={`Workspace on ${id}`}
+        data-network={id}
+        data-network-split={split || undefined}
+        ref={frame}
+        src={`/?network=${encodeURIComponent(id)}`}
+      />
+    </section>
+  );
+}
+
+function useDestination(place: Place) {
+  const { data, error } = useDirectory();
+  const [id, agent] = place.view === "network" ? place.address.split("/") : [];
+  const peer = data?.peers.find((p) => p.id === id);
+  const owned = peer && peer.owner === data?.self.owner;
+  const active = owned && !error && data?.online && peer.online ? peer : null;
+  return { id, agent, peer, owned, active };
+}
+
+function Unavailable({ id }: { id: string }) {
+  const { data, error, refresh } = useDirectory();
+  return (
+    <p className="empty" role="status">
+      {!data && !error ? (
+        "Finding machine…"
+      ) : (
+        <>
+          {id} is unavailable.{" "}
+          <button className="link" onClick={refresh}>
+            Retry
+          </button>
+        </>
+      )}
+    </p>
+  );
+}
+
+type Surface = { place: Place; children: ReactNode; splitPath?: string };
+export function NetworkSurface({ place, children, splitPath }: Surface) {
+  const [visited, remember] = useState<Peer[]>([]);
+  const { id, agent, peer, owned, active } = useDestination(place);
+  useLayoutEffect(() => {
+    if (active && !visited.some((p) => p.id === active.id)) remember([...visited, active]);
+  }, [active, visited]);
+  const params = splitPath ? new URL(splitPath, location.origin).searchParams : new URLSearchParams(location.search);
+  const target = place.view === "network" ? networkTarget(place.address, params) : null;
+  const unavailable = id && !active && (!peer || owned || !agent);
+  return (
+    <>
+      {visited.map((p) => (
+        <PeerWindow key={p.id} peer={p} target={active?.id === p.id ? target : null} split={!!splitPath} />
+      ))}
+      {unavailable ? (
+        <Unavailable id={id} />
+      ) : active ? (
+        !target && <p className="empty">Invalid workspace link.</p>
+      ) : (
+        children
+      )}
+    </>
+  );
+}
+
+const frame = () => window.frameElement as Frame;
+const Selection = createContext("");
+export function NetworkFrame({ children }: { children: ReactNode }) {
+  const [target, select] = useState<string | null>(null);
+  const [attempt, restart] = useState(0);
+  useLayoutEffect(() => {
+    const element = frame();
+    // Apply Back/Forward before rendering. replaceState keeps joint history
+    // owned by the outer shell. Never replay matching child-originated writes.
+    element.changed = () => {
+      const next = element.target ?? null;
+      if (next && workspaceHref(next) !== location.pathname + location.search) {
+        history.replaceState(null, "", workspaceHref(next));
+        dispatchEvent(new Event("route"));
+      }
+      select(next);
+    };
+    element.reconnect = () => restart((n) => n + 1);
+    element.changed();
+    return () => {
+      delete element.changed;
+      delete element.reconnect;
+    };
+  }, []);
+  return (
+    target !== null && (
+      <Selection.Provider key={attempt} value={target}>
+        {children}
+      </Selection.Provider>
+    )
+  );
+}
+
+function useSelection(host: HostSnapshot, target: string) {
+  const { state } = host;
+  const pending = useRef<{ from: string; path: string; replace: boolean } | null>(null);
+  useLayoutEffect(() => {
+    if (!state) return;
+    const visit = (path: string, replace: boolean) => {
+      // A spawn can navigate by name before the new UUID arrives on the stream.
+      // Never publish that name as an immutable outer address.
+      const handled = frame().visit?.(target, workspaceHref(path), replace);
+      pending.current = handled === false ? { from: target, path, replace } : null;
+    };
+    const cleanup = bindNetworkRoutes(state, visit);
+    frame().ready?.(target);
+    const retry = pending.current;
+    if (retry?.from === target) visit(retry.path, retry.replace);
+    else pending.current = null;
+    return cleanup;
+  }, [target, state]);
+  const cwd = state?.cwd;
+  useEffect(() => {
+    if (!cwd || !target.startsWith("/?networkNew=")) return;
+    const timer = requestAnimationFrame(() => startAgentIn({ suggested: cwd }));
+    return () => cancelAnimationFrame(timer);
+  }, [target, cwd]);
+}
+export function RemoteApp({ host, children }: { host: HostSnapshot; children: ReactNode }) {
+  const target = useContext(Selection);
+  useSelection(host, target);
+  useLayoutEffect(() => {
+    if (host.signedIn === false) frame().ready?.(target);
+  }, [host.signedIn, target]);
+  if (!host.signedIn)
+    return (
+      <p className="empty" role="alert">
+        Cannot open {networkPeer}.{" "}
+        <button className="link" onClick={() => frame().reconnect?.()}>
+          Retry
+        </button>
+      </p>
+    );
+  return host.state ? children : null;
+}

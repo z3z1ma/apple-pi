@@ -1,3 +1,5 @@
+import { NetworkSurface } from "./network-window.tsx";
+import { networkPeer } from "./network-scope.ts";
 import { session } from "./identity.ts";
 import { createContext, useContext, useLayoutEffect, useRef } from "react";
 import { openCheckpoint } from "./shell.tsx";
@@ -5,12 +7,25 @@ import { openSettings } from "./settings.tsx";
 import { buffers } from "./workspace-buffers.ts";
 import * as api from "./api.ts";
 import { Workspace } from "./instruments.tsx";
-import { navigateSplit, openSide, codebaseAgent, paths } from "./route.ts";
+import { navigateSplit, openSide, codebaseAgent, paths, place } from "./route.ts";
 import type { HostSnapshot, PaneFrame } from "./pane.ts";
 
 export const SharedHost = createContext<HostSnapshot | null>(null);
 
-export function WorkspacePane({ path, title }: { path: string; title: string }) {
+type WorkspaceProps = { path: string; title: string };
+export function WorkspacePane(props: WorkspaceProps) {
+  // An owned peer needs its own session and stream, not the host snapshot
+  // inherited by ordinary splits. Avoid nesting an intermediate local app.
+  const local = <SharedPane {...props} />;
+  if (networkPeer) return local;
+  return (
+    <NetworkSurface place={place(props.path.split("?")[0])} splitPath={props.path}>
+      {local}
+    </NetworkSurface>
+  );
+}
+
+function SharedPane({ path, title }: WorkspaceProps) {
   const frame = useRef<PaneFrame>(null);
   const host = useContext(SharedHost)!;
   const workspace = useContext(Workspace);
@@ -19,7 +34,9 @@ export function WorkspacePane({ path, title }: { path: string; title: string }) 
     const pairing = codebaseAgent();
     const agent = pairing && host.state?.trajectories.find((t) => t.id === pairing);
     const paired =
-      location.pathname === paths.codebase && !!agent && path.split("?")[0] === paths.trajectory(agent.name);
+      location.pathname === paths.codebase &&
+      !!agent &&
+      [agent.name, agent.id].some((key) => path.split("?")[0] === paths.trajectory(key));
     const data = {
       viewer: session(),
       path,
@@ -45,5 +62,13 @@ export function WorkspacePane({ path, title }: { path: string; title: string }) 
   }, []);
   // The URL is fixed. Only our own application shell can receive the bridge;
   // navigation changes props, not the document or its session history.
-  return <iframe className="workspace-pane" title={title} ref={frame} src="/" />;
+  return (
+    <iframe
+      className="workspace-pane"
+      title={title}
+      ref={frame}
+      data-network={networkPeer}
+      src={networkPeer ? `/?network=${encodeURIComponent(networkPeer)}` : "/"}
+    />
+  );
 }

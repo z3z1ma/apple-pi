@@ -238,6 +238,22 @@ function Author({ state, who, human }: { state: HostState; who: string | null; h
 
 // The desk's text: the latest turns of its record, as many as the frame holds, ending at what it says or runs now.
 // Reading it here counts as seen once the last of it is wholly in view.
+function Spoken({ part, state }: { part: Extract<Part, { kind: "said" }>; state: HostState }) {
+  if (part.who?.includes("/"))
+    return (
+      <>
+        <p className="by">Network · {part.who}</p>
+        <p className="network-delivery">{part.text}</p>
+      </>
+    );
+  return (
+    <>
+      <Author state={state} who={part.who} human={part.human} />
+      <Words text={part.text.trim()} />
+    </>
+  );
+}
+
 function Conversation({
   state,
   t,
@@ -293,8 +309,7 @@ function Conversation({
   const drawn: ReactNode[] = shown.map((part) =>
     part.kind === "said" ? (
       <div key={part.key} className="said">
-        <Author state={state} who={part.who} human={part.human} />
-        <Words text={part.text.trim()} />
+        <Spoken state={state} part={part} />
       </div>
     ) : part.kind === "words" ? (
       <div key={part.key} className="reply">
@@ -1032,7 +1047,7 @@ export function Floor({
           <div className="floor-empty">
             <p>No agents on the floor</p>
             {!lead && (
-              <button className="btn primary" onClick={startAgent}>
+              <button className="btn primary" onClick={() => startAgent(state)}>
                 Start an agent
               </button>
             )}

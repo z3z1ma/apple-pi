@@ -1,3 +1,7 @@
+import { useOwners } from "./owner-snapshots.tsx";
+import { machines } from "./remote-rail.tsx";
+import { useDirectory } from "./remote-directory.tsx";
+import { chooseMachine } from "./remote-start.tsx";
 import { projectPath, useViewRoot } from "./view-root.ts";
 import { personalKey } from "./identity.ts";
 // One field that reaches every place and every operation the human has. It only calls existing operations and
@@ -152,7 +156,7 @@ SELECT agent, task, entry, at, field, role,
   substr(text, max(1, p - 160), 320 + ${text.length}) AS text, p - max(1, p - 160) AS offset, (SELECT count(*) FROM entry_text WHERE entry_text MATCH ${words}) + sum(task IS NOT NULL) OVER () AS total, address
 FROM placed ORDER BY at DESC LIMIT ${limit}`;
 }
-const GROUPS = ["Go", "Drafts", "Prompts", "Do"];
+const GROUPS = ["Go", "Machines", "Drafts", "Prompts", "Do"];
 const words = ({ label, sub, alias }: Line) => (sub || alias ? `${label} ${sub ?? alias}` : label);
 
 // The matched line out of the text around a hit, cut so the match is in view, and where the match sits in it.
@@ -498,7 +502,7 @@ function agentControlLines(state: HostState | undefined, order: Order, current: 
           {
             id: "stop-all",
             group: "Do" as const,
-            label: "Stop all",
+            label: state.network ? `Stop all on ${state.host.hostname}` : "Stop all",
             hint: stopsAll(state),
             stop: true,
             run: () => void api.stopAll(),
@@ -567,7 +571,12 @@ function doLines(
   search: () => void,
 ): Line[] {
   return [
-    { id: "start", group: "Do", label: "Start an agent", run: () => startAgentIn({ suggested }) },
+    {
+      id: "start",
+      group: "Do",
+      label: "Start an agent",
+      run: () => (state?.network ? chooseMachine(() => startAgentIn({ suggested })) : startAgentIn({ suggested })),
+    },
     ...order.map((t) => ({
       id: `write:${t.name}`,
       group: "Do" as const,
@@ -1011,6 +1020,36 @@ function usePromptLines(open: boolean, mode: Mode, place: Place): Line[] {
 
 const palettePlaceQuery = (open: boolean, mode: Mode, path: string) => (open && mode !== "search" ? path : "");
 
+function useRemoteLines(state: HostState | undefined, enabled: boolean, split: boolean): Line[] {
+  const owners = useOwners();
+  const navigate = split ? openSplit : go;
+  const { data, error } = useDirectory();
+  if (!enabled || !state?.network) return [];
+  const lines: Line[] = [];
+  for (const host of machines(data, !!error, owners)) {
+    if (host.owned)
+      lines.push({
+        id: `machine:${host.id}`,
+        group: "Machines",
+        label: `Open ${host.name}`,
+        sub: host.id,
+        hint: host.status,
+        run: () => navigate(paths.remote(host.id)),
+      });
+    for (const a of host.agents) {
+      const address = `${host.id}/${a.id}`;
+      lines.push({
+        id: `remote:${address}`,
+        group: "Machines",
+        label: `${a.name} · ${host.name}`,
+        sub: `${host.label} · ${host.id}`,
+        hint: host.live ? a.state : host.status,
+        run: () => navigate(paths.remote(address)),
+      });
+    }
+  }
+  return lines;
+}
 function usePaletteLines(
   state: HostState | undefined,
   place: Place,
@@ -1032,6 +1071,7 @@ function usePaletteLines(
   const order = state ? roster(state).map(({ t }) => t) : [];
   const root = useViewRoot();
   const lines = goLines(state, order, path, waiting, picked, stack, views, tiers, split, root);
+  lines.push(...useRemoteLines(state, open, split));
   if (!split)
     lines.push(
       ...draftLines(open),

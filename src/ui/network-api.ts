@@ -1,0 +1,108 @@
+import { z } from "zod";
+import type { NetworkDecision, Visibility } from "../core/network.ts";
+import { request } from "./api.ts";
+
+export type Destination = { peer: string; id: string };
+
+async function network<T>(path: string, init: RequestInit): Promise<T> {
+  const timeout = AbortSignal.timeout(20000);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  const response = await request(`/api/network/${path}`, { ...init, signal, cache: "no-store" });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const reason = typeof body?.error === "string" ? body.error.slice(0, 512) : "";
+    throw new Error(reason || `Network request failed (${response.status}).`);
+  }
+  return response.json();
+}
+
+function change<T>(path: string, body: object) {
+  return network<T>(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export const share = (id: string, visibility: Visibility) => change("share", { id, visibility });
+export async function send(to: Destination, message: string, key: string) {
+  const result = await change("send", { ...to, message, key });
+  const receipt = z.object({ id: z.uuid(), text: z.string().max(512) }).safeParse(result);
+  if (!receipt.success) throw new Error("Delivery was not confirmed.");
+  return receipt.data;
+}
+
+// Another owner's host controls every byte in the projection. Keep only inert
+// text and the fields rendered here, never a local entry, view or attachment.
+// Indenting a deeply nested structure can amplify a small payload quadratically.
+function argumentsText(value: object) {
+  const compact = JSON.stringify(value);
+  if (compact.length > 8192 || (compact.match(/[[{]/g)?.length ?? 0) > 12) return compact;
+  return JSON.stringify(value, null, 2);
+}
+const text = z.object({ type: z.literal("text"), text: z.string() });
+const toolCall = z.object({
+  type: z.literal("toolCall"),
+  id: z.string(),
+  name: z.string(),
+  arguments: z.looseObject({}).transform(argumentsText),
+});
+const stamp = z.string().refine((value) => Number.isFinite(Date.parse(value)));
+const row = z.object({
+  seq: z.int().nonnegative(),
+  source: z.enum(["human", "peer", "note", "self", "tool"]),
+  entry: z.discriminatedUnion("type", [
+    z.object({
+      type: z.literal("custom_message"),
+      timestamp: stamp,
+      content: z.string(),
+      details: z.object({ sender: z.string().optional() }).optional(),
+    }),
+    z.object({
+      type: z.literal("message"),
+      timestamp: stamp,
+      message: z.discriminatedUnion("role", [
+        z.object({
+          role: z.literal("assistant"),
+          content: z.array(z.discriminatedUnion("type", [text, toolCall])).max(1024),
+        }),
+        z.object({
+          role: z.literal("toolResult"),
+          toolName: z.string(),
+          isError: z.boolean(),
+          content: z.array(text).max(8192),
+        }),
+      ]),
+    }),
+  ]),
+});
+export type RemoteEntry = z.infer<typeof row>;
+const entries = z.array(row).max(50);
+
+export async function transcript(to: Destination, signal: AbortSignal, page: { before?: number; after?: number }) {
+  const query = new URLSearchParams(to);
+  if (page.before !== undefined) query.set("before", String(page.before));
+  if (page.after !== undefined) query.set("after", String(page.after));
+  const parsed = entries.safeParse(await network(`transcript?${query}`, { signal }));
+  if (!parsed.success) throw new Error("Unexpected shared transcript format.");
+  let last = page.after ?? -1;
+  for (const { seq } of parsed.data) {
+    if (seq <= last || seq >= (page.before ?? Infinity)) throw new Error("Invalid transcript sequence.");
+    last = seq;
+  }
+  return parsed.data;
+}
+
+const decision = z.object({
+  type: z.enum(["elicitation", "consultation"]),
+  id: z.int().positive(),
+  title: z.string(),
+  description: z.string().optional(),
+  questions: z.array(z.string()).max(100),
+});
+export async function decisions(to: Destination, signal: AbortSignal): Promise<NetworkDecision[]> {
+  const result = await network(`decisions?${new URLSearchParams(to)}`, { signal });
+  const parsed = z.array(decision).max(1024).safeParse(result);
+  if (!parsed.success) throw new Error("Unexpected decision format.");
+  return parsed.data;
+}

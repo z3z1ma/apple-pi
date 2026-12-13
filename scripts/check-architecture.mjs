@@ -93,6 +93,7 @@ const packagePolicy = {
     ...sdkPackages,
     ...purePackages,
     "node-pty",
+    "ws",
     "jiti",
     "@xterm/headless",
     "@xterm/addon-serialize",

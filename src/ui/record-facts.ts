@@ -188,6 +188,14 @@ const wakes = (item: Item) => {
     (entry.type === "message" && (entry.message as any).role === "user")
   );
 };
+// Local trajectory names cannot contain a slash. Trust only the host-assigned
+// delivery sender, not an apparent attribution in the message body.
+export function networkSender(entry: StoredEntry["entry"]) {
+  if (entry.type !== "custom_message") return undefined;
+  const sender = (entry.details as DeliveryDetails | undefined)?.sender;
+  return sender?.includes("/") ? sender : undefined;
+}
+
 export const fromHuman = (item: Item) =>
   item.entries[0].source === "human" ||
   (item.entries[0].entry.type === "message" && (item.entries[0].entry.message as any).role === "user");

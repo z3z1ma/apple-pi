@@ -7,7 +7,7 @@ import type { HostState } from "./api.ts";
 import { openPlace, Workspace } from "./instruments.tsx";
 import { PinGlyph, viewTitle } from "./marks.tsx";
 import { fullTime, When } from "./shell.tsx";
-import { openSplit, paths, useRoute } from "./route.ts";
+import { workspaceHref, openSplit, paths, useRoute } from "./route.ts";
 import { useFileMenu } from "./file-menu.tsx";
 import "./places.css";
 
@@ -68,7 +68,7 @@ export function PlacesNav() {
     >
       <a
         className="place"
-        href={paths.place(v.agent, v.path)}
+        href={workspaceHref(paths.place(v.agent, v.path))}
         title={`${viewTitle(v.path)} · ${v.agent} · ${fullTime(v.created)}`}
         aria-current={here(v) ? "page" : undefined}
         aria-keyshortcuts="p"

@@ -37,7 +37,7 @@ function replyTo(store: Store, actor: Trajectory | null, address: Address) {
   return !to.length && task === undefined ? answered : undefined;
 }
 
-function explicitWake(address: Address) {
+export function explicitWake(address: Pick<Address, "quiet" | "wake">) {
   if (address.wake !== undefined && address.quiet !== undefined && address.wake === address.quiet)
     throw new Error("wake and quiet conflict; specify only one.");
   return address.wake ?? (address.quiet === undefined ? undefined : !address.quiet);

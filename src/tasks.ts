@@ -43,6 +43,7 @@ function deliverySender(message: Delivery) {
 // The text a delivery becomes for the model: host facts begin with "Host:", messages from trajectories and the
 // authenticated people with "From:". Historical anonymous plain messages retain their original format.
 export function deliveryContent(message: Delivery) {
+  if (message.network_sender) return message.body;
   if (message.kind === "note" || message.kind === "interruption") return `Host: ${message.body}`;
   if (message.kind === "watcher") return `Host: Process ${message.pid} stdout: ${message.body}`;
   const sender = deliverySender(message);
@@ -57,7 +58,7 @@ export function deliveryContent(message: Delivery) {
 // What the human's view needs to show a delivered message without reading its text.
 export const deliveryDetails = (message: Delivery) => ({
   messageId: message.id,
-  sender: message.sender,
+  sender: message.network_sender ?? message.sender,
   ...(message.person_id ? { person_id: message.person_id, person_name: message.person_name } : {}),
   ...(message.responder_person_id ? { responder_person_id: message.responder_person_id } : {}),
   kind: message.kind,
@@ -67,6 +68,7 @@ export const deliveryDetails = (message: Delivery) => ({
 export type DeliveryDetails = ReturnType<typeof deliveryDetails>;
 
 export function deliverySource(message: Delivery) {
+  if (message.network_sender) return "peer";
   if (message.kind === "watcher") return "watcher";
   if (message.kind !== "message") return "note";
   return message.sender ? "peer" : "human";
@@ -462,6 +464,8 @@ export function createTasks({
         "`attachments` includes uploaded files or images by ID. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes.",
       parameters: parameters.send,
       run: async (caller, options) => {
+        if ("host" in options || "team" in options || "artifact" in options)
+          throw new Error("Remote send requires a network connection and a host. Nothing was sent locally.");
         const { id, accepted, recipients, humanRecipients, unreached } = await send(caller.trajectory, options);
         if (!accepted)
           return {

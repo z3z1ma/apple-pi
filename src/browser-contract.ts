@@ -227,8 +227,7 @@ export type DecisionDetail =
   | { type: "consultation"; record: Consultation };
 
 export interface HostState {
-  team?: boolean;
-  teamHost?: string;
+  network?: boolean;
   host: HostIdentity;
   cwd: string;
   model: string;

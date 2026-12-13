@@ -1,4 +1,6 @@
-import { teamReceiptSchema, teamReceipts } from "./team-receipts.ts";
+import { networkMailSchema, networkMailStore, migrateNetworkMail } from "./network-mail-store.ts";
+import { transcriptReader } from "./network-mail-transcript.ts";
+import { spawnReceipts } from "./network-spawn-store.ts";
 import { currentPerson, readPeople } from "./people.ts";
 import { personMail, personMailSchema, type MailPeople } from "./person-mail.ts";
 import { decisionAnchors } from "./decision-anchors.ts";
@@ -165,7 +167,8 @@ export interface Delivery extends MailPeople {
   sender: string | null;
   is_request: number;
   responder: string | null;
-  team_sender?: string | null;
+  network_sender?: string | null;
+  network_answers?: string | null;
   wake: number;
 }
 
@@ -621,7 +624,7 @@ CREATE TABLE IF NOT EXISTS terminal_events (
   note TEXT,
   created_at TEXT NOT NULL
 );
-${personMailSchema}${baseDirectorySchema}${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${teamReceiptSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}
+${personMailSchema}${baseDirectorySchema}${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${networkMailSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}
 -- Clear quiescence synchronously with activity, including ancestors, even if a scheduler
 -- check sees only the state before and after a short run or membership change.
 ${quiescenceResetTrigger("quiescence_member_join", "AFTER INSERT ON participation WHEN NEW.left_at IS NULL", "SELECT NEW.task_id")}
@@ -804,6 +807,7 @@ const beforeElicitations = 1862499682;
 const beforeSideThreads = -1728100590;
 const beforeDismissals = 833866407;
 const beforePeople = 1863730039;
+const beforeNetworkMail = 1871948986;
 // Used by startup migration and the generated operator reference.
 export const recordSchemaVersions = {
   current: schemaId,
@@ -824,6 +828,7 @@ export const recordSchemaVersions = {
     beforeSideThreads,
     beforeDismissals,
     beforePeople,
+    beforeNetworkMail,
   ],
 };
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
@@ -897,12 +902,13 @@ function migrateBlockedStatus(db: DatabaseSync) {
   }
 }
 
-// Decision substrate upgrades are additive; retain older records and refresh wait projections.
-function migrateElicitations(db: DatabaseSync) {
+// Additive upgrades retain older records and refresh wait projections.
+function migrateAdditive(db: DatabaseSync) {
   db.exec("BEGIN IMMEDIATE;");
   try {
     db.exec("DROP VIEW IF EXISTS dependency_edges;");
     db.exec(schema.slice(schema.indexOf("CREATE TABLE")));
+    migrateNetworkMail(db);
     db.exec(`PRAGMA user_version = ${schemaId}; COMMIT;`);
   } catch (error) {
     db.exec("ROLLBACK");
@@ -955,8 +961,8 @@ function openDatabase(path: string) {
   try {
     const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
     const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
-    if ([beforeElicitations, beforeSideThreads, beforeDismissals, beforePeople].includes(version))
-      migrateElicitations(db);
+    if ([beforeElicitations, beforeSideThreads, beforeDismissals, beforePeople, beforeNetworkMail].includes(version))
+      migrateAdditive(db);
     else if (!empty) migrateDatabase(db, version);
     if (!empty && db.prepare("PRAGMA user_version").get()!.user_version !== schemaId) {
       throw new Refusal(
@@ -971,6 +977,8 @@ function openDatabase(path: string) {
     if (built !== derivedId) rebuildDerived(db);
     // Additive query indexes, independent of record and derived schema versions.
     db.exec(`CREATE INDEX IF NOT EXISTS inferences_by_time ON inferences (created_at, id);
+      CREATE INDEX IF NOT EXISTS entries_written ON entries (trajectory_id)
+        WHERE source != 'human' AND type NOT IN ('model_change', 'thinking_level_change') AND coalesce(role, '') != 'system';
       CREATE INDEX IF NOT EXISTS response_times_by_time ON entry_times (at, trajectory_id, seq) WHERE role='assistant';
       CREATE INDEX IF NOT EXISTS coordination_runs_by_time ON coordination_runs (started_at, id);`);
     // Not 0x10002: that also counts tables with no index, and the search index's table, counted while small, is then
@@ -997,6 +1005,7 @@ export function openStore(path: string) {
   const people = readPeople();
   const db = openDatabase(path);
   const mail = personMail(db, people);
+  const networkMail = networkMailStore(db);
 
   // Work inside an open transaction joins it.
   function transaction<T>(work: () => T): T {
@@ -1456,7 +1465,9 @@ export function openStore(path: string) {
     usageHistory: (period: UsagePeriod, group: UsageGroup, now?: Date) => usageHistory(db, period, group, now),
     runCompletions: diagnostics.runCompletions,
     ...selectStore(db),
-    ...teamReceipts(db),
+    ...networkMail,
+    networkTranscript: transcriptReader(db),
+    networkSpawn: spawnReceipts(db),
     taskExecution: taskExecutionStore(db),
     elicitations,
     consultations: consultationStore(db),
@@ -1556,6 +1567,7 @@ export function openStore(path: string) {
     ) {
       transaction(() => {
         insertTrajectory(trajectory);
+        networkMail.network.inherit(trajectory.id, trajectory.parent_id);
         bases.accept(trajectory);
         accounting.captureSpawn(trajectory.id, trajectory.started_by ?? null, task);
         addStackVersion({ trajectory_id: trajectory.id, ...stack });
@@ -1861,9 +1873,9 @@ export function openStore(path: string) {
     pendingDeliveries: (trajectoryId: string) =>
       db
         .prepare(
-          `SELECT m.id, m.kind, m.body, m.refs, m.attachments, m.command_id, c.pgid AS pid, m.task_id, m.answers, i.sender AS team_sender, s.name AS sender, m.is_request, coalesce(r.name, 'person:' || p.responder_person_id) AS responder, d.wake, p.person_id, p.person_name, p.responder_person_id
+          `SELECT m.id, m.kind, m.body, m.refs, m.attachments, m.command_id, c.pgid AS pid, m.task_id, m.answers, i.sender AS network_sender, i.answers AS network_answers, s.name AS sender, m.is_request, coalesce(r.name, 'person:' || p.responder_person_id) AS responder, d.wake, p.person_id, p.person_name, p.responder_person_id
            FROM deliveries d JOIN messages m ON m.id = d.message_id LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN commands c ON c.id = m.command_id
-           LEFT JOIN team_receipts i ON i.message_id=m.id
+           LEFT JOIN network_attribution i ON i.message_id=m.id
            LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
            WHERE d.trajectory_id = ? AND d.entry_id IS NULL ORDER BY m.id`,
         )

@@ -1,0 +1,150 @@
+import { createHash } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import type { Visibility } from "./core/network.ts";
+import type { PeerConfig } from "./network-transport.ts";
+
+// A portable checkpoint restored elsewhere, or a different network, must not opt
+// agents into sharing. Token rotation on the same installation is harmless.
+export function networkScope({ url, id, owner, host, user }: PeerConfig, installation: string) {
+  return createHash("sha256")
+    .update(JSON.stringify([installation, url, id, owner, host, user]))
+    .digest("hex");
+}
+
+export const networkMailSchema = `
+CREATE TABLE IF NOT EXISTS network_access (
+  scope TEXT NOT NULL, agent TEXT NOT NULL REFERENCES trajectories(id),
+  visibility TEXT NOT NULL CHECK (visibility IN ('read','write')),
+  PRIMARY KEY(scope,agent)
+);
+CREATE TABLE IF NOT EXISTS network_attribution (
+  message_id INTEGER PRIMARY KEY REFERENCES messages(id), sender TEXT NOT NULL, answers TEXT
+);
+-- Reserve an immutable destination and message ID BEFORE attempting a request.
+-- No message body, bearer credential or remote transcript is replicated here.
+CREATE TABLE IF NOT EXISTS network_outbox (
+  scope TEXT NOT NULL, actor TEXT NOT NULL, retry_key TEXT NOT NULL, digest TEXT NOT NULL,
+  id TEXT PRIMARY KEY, peer TEXT NOT NULL, target TEXT NOT NULL, request INTEGER NOT NULL,
+  answered_by INTEGER REFERENCES messages(id), UNIQUE(scope,actor,retry_key)
+);
+CREATE TABLE IF NOT EXISTS network_inbox (
+  scope TEXT NOT NULL, peer TEXT NOT NULL, id TEXT NOT NULL, digest TEXT NOT NULL,
+  actor TEXT NOT NULL, target TEXT NOT NULL, request INTEGER NOT NULL,
+  message_id INTEGER NOT NULL UNIQUE REFERENCES messages(id), PRIMARY KEY(scope,peer,id)
+);`;
+
+interface Route {
+  scope: string;
+  actor: string;
+  peer: string;
+  id: string;
+  target: string;
+  request: boolean;
+  digest: string;
+}
+interface Reservation {
+  id: string;
+  peer: string;
+  target: string;
+  digest: string;
+}
+
+export function migrateNetworkMail(db: DatabaseSync) {
+  // Keep pre-network facts usable by existing select waits. Old receipts grant
+  // neither access nor a reply capability, and needn't exist on a new host.
+  if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_receipts'").get()) {
+    const column = db.prepare("SELECT 1 FROM pragma_table_info('team_receipts') WHERE name='answers'").get();
+    db.exec(
+      `INSERT OR IGNORE INTO network_attribution SELECT message_id,sender,${column ? "answers" : "NULL"} FROM team_receipts WHERE message_id IS NOT NULL`,
+    );
+  }
+}
+
+export function networkMailStore(db: DatabaseSync) {
+  let activeScope: string | undefined;
+  return {
+    networkAttribute(message: number, sender: string, answers?: string) {
+      db.prepare("INSERT INTO network_attribution VALUES (?,?,?)").run(message, sender, answers ?? null);
+    },
+    network: {
+      activate(scope: string) {
+        activeScope = scope;
+      },
+      inherit(agent: string, parent?: string | null) {
+        if (!parent || !activeScope) return;
+        db.prepare(
+          `INSERT INTO network_access SELECT scope,?,'read' FROM network_access WHERE scope=? AND agent=?`,
+        ).run(agent, activeScope, parent);
+      },
+      share(scope: string, agent: string, visibility: Visibility) {
+        if (visibility === "private")
+          db.prepare("DELETE FROM network_access WHERE scope=? AND agent=?").run(scope, agent);
+        else db.prepare("INSERT OR REPLACE INTO network_access VALUES(?,?,?)").run(scope, agent, visibility);
+      },
+      access(scope: string, agent: string): Visibility {
+        return (
+          (db.prepare("SELECT visibility FROM network_access WHERE scope=? AND agent=?").get(scope, agent)
+            ?.visibility as Visibility | undefined) ?? "private"
+        );
+      },
+      agents(scope: string, owned: boolean) {
+        return db
+          .prepare(`SELECT t.id,t.name,t.state,t.parent_id,t.cwd,coalesce(a.visibility,'private') AS visibility,
+          CASE WHEN ?2 THEN (SELECT count(*) FROM entries e WHERE e.trajectory_id=t.id AND e.source!='human' AND e.type NOT IN ('model_change','thinking_level_change') AND coalesce(e.role,'')!='system') END AS written
+          FROM trajectories t LEFT JOIN network_access a ON a.agent=t.id AND a.scope=?1
+          WHERE t.retired_at IS NULL AND t.id!='workspace' AND (?2 OR a.agent IS NOT NULL) ORDER BY t.created_at`)
+          .all(scope, Number(owned)) as {
+          id: string;
+          name: string;
+          state: string;
+          parent_id: string | null;
+          cwd: string;
+          visibility: Visibility;
+          written: number;
+        }[];
+      },
+      reservation(scope: string, actor: string, key: string) {
+        return db
+          .prepare("SELECT id,peer,target,digest FROM network_outbox WHERE scope=? AND actor=? AND retry_key=?")
+          .get(scope, actor, key) as Reservation | undefined;
+      },
+      reserve({ scope, actor, id, peer, target, request, digest }: Route, key: string) {
+        db.prepare(
+          `INSERT INTO network_outbox(scope,actor,retry_key,digest,id,peer,target,request) VALUES (?,?,?,?,?,?,?,?)`,
+        ).run(scope, actor, key, digest, id, peer, target, Number(request));
+      },
+      receipt(scope: string, peer: string, id: string) {
+        return db.prepare("SELECT digest FROM network_inbox WHERE scope=? AND peer=? AND id=?").get(scope, peer, id)
+          ?.digest;
+      },
+      accept({ scope, actor, id, peer, target, request, digest }: Route, message: number) {
+        db.prepare("INSERT INTO network_inbox VALUES (?,?,?,?,?,?,?,?)").run(
+          scope,
+          peer,
+          id,
+          digest,
+          actor,
+          target,
+          Number(request),
+          message,
+        );
+      },
+      replyTo(scope: string, peer: string, id: string, actor: string) {
+        return db
+          .prepare(`SELECT actor FROM network_inbox WHERE scope=? AND peer=? AND id=? AND target=? AND request=1`)
+          .get(scope, peer, id, actor)?.actor as string | undefined;
+      },
+      // The requester alone grants the named remote agent ONE response, not
+      // general permission to write. Change this rule here for longer grants.
+      answer(scope: string, peer: string, id: string, actor: string, target: string, message: number) {
+        return (
+          db
+            .prepare(
+              `UPDATE network_outbox SET answered_by=? WHERE scope=? AND peer=? AND id=? AND target=? AND actor=? AND request=1 AND answered_by IS NULL`,
+            )
+            .run(message, scope, peer, id, actor, target).changes === 1
+        );
+      },
+    },
+  };
+}

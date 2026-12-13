@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
 import { ask } from "./controls.tsx";
 import { Live } from "./facts.ts";
+import { networkPeer } from "./network-scope.ts";
 import { go, paths } from "./route.ts";
 
 const starterIndexes = new WeakMap<HostState, Map<string | null, TrajectoryInfo[]>>();
@@ -55,49 +56,54 @@ function liftedBranches(state: HostState, reach: TrajectoryInfo[]) {
   return kept.length ? [`Lifted branches will stay: ${kept.map((t) => t.name).join(", ")}.`] : [];
 }
 
-export async function retireAgent(state: HostState, info: TrajectoryInfo): Promise<boolean> {
+function retireTitle(name: string, count: number, peer = networkPeer) {
+  const who = count === 1 ? name : `${count} agents`;
+  return `Retire ${who}${peer ? ` on ${peer}` : ""}?`;
+}
+
+function confirmRetirement(state: HostState, info: TrajectoryInfo, reach: TrajectoryInfo[], peer?: string) {
+  const count = reach.length;
+  return ask(
+    retireTitle(info.name, count, peer),
+    [
+      count === 1
+        ? `${info.name} will never run again.`
+        : `${info.name} and the ${count - 1} it started directly or indirectly will never run again (${reach
+            .slice(1)
+            .map((t) => t.name)
+            .join(", ")}).`,
+      ...liftedBranches(state, reach),
+      count === 1
+        ? `Its name becomes available for reuse and its private agent directory (including agent-owned views and files) is deleted.`
+        : "Their names become available for reuse and their private agent directories (including agent-owned views and files) are deleted.",
+      `${count === 1 ? "Its transcript remains" : "Their transcripts remain"} searchable and readable. This cannot be undone; unlike Leave, retirement is permanent.`,
+    ],
+    "Retire",
+  );
+}
+
+export async function retireAgent(state: HostState, info: TrajectoryInfo, peer?: string): Promise<boolean> {
   const reason = retireBlockReason(state, info);
   if (reason) {
     api.showRefusal(reason);
     return false;
   }
   const reach = reachOf(state, info);
-  const count = reach.length;
-  if (
-    !(await ask(
-      count === 1 ? `Retire ${info.name}?` : `Retire ${count} agents?`,
-      [
-        count === 1
-          ? `${info.name} will never run again.`
-          : `${info.name} and the ${count - 1} it started directly or indirectly will never run again (${reach
-              .slice(1)
-              .map((t) => t.name)
-              .join(", ")}).`,
-        ...liftedBranches(state, reach),
-        count === 1
-          ? `Its name becomes available for reuse and its private agent directory (including agent-owned views and files) is deleted.`
-          : "Their names become available for reuse and their private agent directories (including agent-owned views and files) are deleted.",
-        `${count === 1 ? "Its transcript remains" : "Their transcripts remain"} searchable and readable. This cannot be undone; unlike Leave, retirement is permanent.`,
-      ],
-      "Retire",
-    ))
-  )
-    return false;
+  if (!(await confirmRetirement(state, info, reach, peer))) return false;
   try {
-    if (
-      !(await api.retire(
-        info.name,
-        reach.map((t) => t.id),
-      ))
-    )
-      return false;
+    const ids = reach.map((t) => t.id);
+    const result =
+      peer === undefined
+        ? await api.retire(info.name, ids)
+        : await api.peerOperation(peer, "retire", { names: [info.name], expected_ids: ids });
+    if (!result) return false;
   } catch (error) {
     api.showRefusal(
       `Could not confirm retirement; check the current record before retrying. ${error instanceof Error ? error.message : String(error)}`,
     );
     return false;
   }
-  go(paths.trajectory(info.id));
+  go(peer === undefined ? paths.trajectory(info.id) : paths.remote(`${peer}/${info.id}`));
   return true;
 }
 

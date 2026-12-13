@@ -9,6 +9,7 @@ import {
   endOf,
   finalOf,
   fromHuman,
+  networkSender,
   wordsOf,
   type Item,
   type Turn,
@@ -54,13 +55,21 @@ function humanSend(item: Item, call: { id: string; arguments?: Record<string, un
   return !request;
 }
 
+// The host, not the message body, assigns this sender. A collaborator is
+// conversationally visible but remains a peer for authority, editing and routing.
+export function conversationalHuman(item: Item) {
+  if (fromHuman(item)) return true;
+  const { source, entry } = item.entries[0];
+  return source === "peer" && Boolean(networkSender(entry)?.endsWith("/human"));
+}
+
 // True for direct human messages, human-directed sends/requests, and ambiguously routed sends.
 export const humanVisibleCalls = (item: Item) =>
   callsOf(assistantOf(item)).filter(
     (call) => canonicalOperationName(call.name) === "exit" || (call.name === "send" && humanSend(item, call)),
   );
 export const humanFacing = (item: Item) =>
-  fromHuman(item) || Boolean(item.decisions?.length) || humanVisibleCalls(item).length > 0;
+  conversationalHuman(item) || Boolean(item.decisions?.length) || humanVisibleCalls(item).length > 0;
 
 // Host notices (task updates, debt replies, context adoption) are routine traffic. The kind
 // identifies interruptions; legacy stop/error facts use stable host-generated text patterns.
@@ -94,12 +103,12 @@ export function conversationSignal(item: Item, records?: Records) {
   );
 }
 
-const fromPeer = (item: Item) => item.entries[0].source === "peer";
+const fromPeer = (item: Item) => item.entries[0].source === "peer" && !conversationalHuman(item);
 const fromWatcher = (item: Item) => item.entries[0].source === "watcher";
 
 export const backgroundHead = (item: Item | null) => Boolean(item && (fromPeer(item) || fromWatcher(item)));
 
-export const backgroundContext = (turn: Turn) => backgroundHead(turn.head) && !turn.items.some(fromHuman);
+export const backgroundContext = (turn: Turn) => backgroundHead(turn.head) && !turn.items.some(conversationalHuman);
 
 // Label groups by their actual traffic, using the triggering context only when no traffic occurs in a piece.
 export function backgroundKind(items: Item[], fallback: "peer" | "monitor" = "peer"): "peer" | "monitor" | "mixed" {

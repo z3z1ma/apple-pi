@@ -1,0 +1,138 @@
+.remote-thread {
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+}
+.remote-thread .remote-facts {
+  grid-column: 2 / -1;
+  font-size: var(--mono-s);
+}
+.remote-thread .record-toolbar,
+.remote-thread > p,
+.remote-shared,
+.remote-decisions {
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.5 var(--f-sans);
+}
+.remote-thread .record-toolbar strong {
+  color: var(--fg);
+}
+.remote-thread > p,
+.remote-decisions {
+  padding: var(--s2) var(--s5);
+  border-block: 1px solid var(--line);
+}
+.remote-decisions {
+  max-height: 27%;
+  flex: none;
+  overflow: auto;
+}
+.remote-decisions section {
+  margin-block: var(--s3);
+  color: var(--fg);
+}
+.remote-decisions section > * {
+  margin-block-start: var(--s1);
+}
+.remote-decisions ul {
+  padding-inline-start: var(--s5);
+}
+.remote-thread > [role="alert"] {
+  color: var(--fail);
+}
+.remote-thread .log-in > .empty {
+  padding: var(--s5);
+}
+/* Explicit pagination anchoring works identically across web views. */
+.remote-thread .log {
+  overflow-anchor: none;
+}
+.remote-thread .entry:focus-visible {
+  outline-offset: -2px;
+}
+.remote-thread .entry > .bd {
+  grid-template-columns: minmax(0, 1fr);
+}
+.remote-thread .entry + .entry[data-turn] {
+  border-block-start: 1px solid var(--line);
+  margin-block-start: var(--s2);
+}
+.remote-thread .author .copy {
+  margin-inline-start: auto;
+}
+.remote-thread .remote-facts > *,
+.remote-thread .composer .to b {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.remote-thread .composer > p {
+  padding: var(--s1) var(--draft-inset);
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+}
+.remote-thread .composer > p[role="alert"] {
+  color: var(--fail);
+}
+.remote-thread .remote-tool summary,
+.remote-thread .remote-decisions summary {
+  cursor: pointer;
+  color: var(--fg);
+}
+.remote-thread .remote-tool[open] pre {
+  padding-inline-start: var(--s3);
+  border-inline-start: 1px solid var(--line);
+}
+.remote-thread .log-frame {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: min(6rem, 20%);
+}
+.remote-thread .composer {
+  max-height: 42%;
+}
+.remote-thread .record-head {
+  flex: none;
+}
+.remote-thread .said {
+  font: 400 var(--sans-l)/1.65 var(--f-sans);
+  grid-template-columns: minmax(0, 1fr);
+}
+.remote-thread .said .md {
+  color: var(--fg);
+}
+.remote-text,
+.remote-tool pre {
+  white-space: pre-wrap;
+}
+.remote-tool {
+  min-width: 0;
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  color: var(--fg-2);
+}
+.remote-tool pre {
+  color: var(--fg);
+  max-height: 50vh;
+  overflow: auto;
+}
+.remote-shared,
+.remote-thread .composer-send-actions {
+  margin-inline-start: auto;
+}
+.remote-hint {
+  white-space: nowrap;
+  color: var(--fg-3);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+}
+@container record (max-width: 40rem) {
+  .remote-hint {
+    display: none;
+  }
+  .remote-thread .remote-facts {
+    grid-column: 1 / -1;
+  }
+  .remote-thread .record-toolbar,
+  .remote-thread > p,
+  .remote-decisions {
+    padding-inline: var(--s3);
+  }
+}

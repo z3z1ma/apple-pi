@@ -7,12 +7,13 @@ The primary supported runtime is Node 26+. Bun >= 1.4.5 (including the [compiled
 | Invocation | Behavior |
 |---|---|
 | `apple-pi` | Start or attach to your local host, with this directory selected for the new view. |
+| `apple-pi hub <config-path>` | Run only the [network relay](network.md) on loopback (`PORT` defaults to 5740). No profile or provider required. |
 | `apple-pi --help` or `apple-pi -h` | Print usage and exit. |
 | `apple-pi --version` | Print package version and exit. |
 | `apple-pi restore <checkpoint-directory>` | Restore a portable workspace checkpoint into the configured state directory and launch the host. |
 | `apple-pi check-view [--inline] <file>` | Validate a JSON view, or with `--inline` a view block; HTML files are shown as written. |
 
-The installed and standalone executables accept these public commands. From a checkout, `npm run start` builds the UI and starts `src/main.ts`; direct startup is `node /absolute/path/to/repo/src/main.ts` from the desired workspace (build the UI first). The source entry accepts only no command or `restore <checkpoint-directory>`; it does not implement package `--help`, `--version` or `check-view` dispatch. Use `node src/instruments/check.ts [--inline] <file>` for the source checker. The checker exits 2 with no path, 1 on validation failure, 0 on success; warnings may still be emitted on success. With host environment credentials it also resolves written-out view opens against that host. Passing the checker is not an assurance of safe execution.
+The installed and standalone executables accept these public commands. From a checkout, `npm run start` builds the UI and starts `src/main.ts`; direct startup is `node /absolute/path/to/repo/src/main.ts` from the desired workspace (build the UI first). For the relay use `node src/network-hub.ts hub <config-path>`. The main source entry accepts only no command or `restore <checkpoint-directory>`; it does not implement package `--help`, `--version` or `check-view` dispatch. Use `node src/instruments/check.ts [--inline] <file>` for the source checker. The checker exits 2 with no path, 1 on validation failure, 0 on success; warnings may still be emitted on success. With host environment credentials it also resolves written-out view opens against that host. Passing the checker is not an assurance of safe execution.
 
 The installed launcher reports an error if the built runtime is missing (reinstall with lifecycle scripts enabled), Node is older than 26, or explicitly requested Bun is missing or too old. `APPLE_PI_RUNTIME=bun` selects experimental Bun execution of the installed CLI, not the precompiled standalone binary. `npm run demo` uses the scripted test host and requires no model credentials.
 
@@ -21,7 +22,7 @@ The installed launcher reports an error if the built runtime is missing (reinsta
 | Variable | Default and meaning |
 |---|---|
 | `APPLE_PI_STATE_DIR` | `~/.apple-pi` for this OS user. Override with a local persistent directory; a relative override resolves from this invocation. Empty paths are refused. |
-| `APPLE_PI_TEAM_FILE` | Unset for standalone. Set to a private [hub or peer configuration](team.md); read only at startup. |
+| `APPLE_PI_NETWORK_FILE` | Unset for standalone. Set to a private [peer configuration](network.md) on a solo host; read only at startup. |
 | `APPLE_PI_USERS_FILE` | Unset for solo access. Set to the path of a [named browser roster](team-access.md) to issue separate sign-in links. |
 | `APPLE_PI_MODEL` | Pi's `defaultProvider/defaultModel` (from `~/.pi/agent/settings.json`), else `fireworks/accounts/fireworks/models/kimi-k3p1-pro`. Override with canonical `provider/id` or a unique model ID suffix. |
 | `PORT` | `4740`; decimal integer 0–65535, with 0 selecting an ephemeral port. The listener binds loopback only. |
@@ -59,4 +60,4 @@ The source checkpoint remains unchanged; restore refuses a nonempty destination.
 - **Preserved:** otherwise keep the agents' recorded absolute bases, including external task workspaces, even if the host is launched elsewhere. The files outside task directories are **not** backed up. An unavailable or replaced base is reported, not redirected or created. Restore the missing mount or verify the replacement before retrying at that path. Two installations pointed at the same checkout can change each other's files.
 - **Task workspace:** a base equal to a task's default `<task directory>/workspace` moves with that copied task, not with the launch directory. Explicit workspace settings and historical references aren't rewritten. See [task workspaces](task-workspaces.md).
 
-The destination is a new installation. Its identity persists across ordinary restarts; a filesystem copy of another installation's state is not a supported restore. The profile's installation record, hub database and pairing configuration are not part of the workspace backup. Use a fresh, empty local state directory; if restore fails, inspect the error and retry in another empty directory. Do not reuse an existing peer's credentials. A task directory containing the host state directory prevents export; choose task directories that don't encompass the profile. As with other backups, protect the data: task files and recorded conversations may contain secrets.
+The destination is a new installation. Its identity persists across ordinary restarts; a filesystem copy of another installation's state is not a supported restore. The profile's installation record and network configuration are not part of the workspace backup. Use a fresh, empty local state directory; if restore fails, inspect the error and retry in another empty directory. Do not reuse an existing peer's credentials. A task directory containing the host state directory prevents export; choose task directories that don't encompass the profile. As with other backups, protect the data: task files and recorded conversations may contain secrets.

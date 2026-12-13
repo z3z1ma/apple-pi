@@ -26,7 +26,7 @@ curl -sS --fail-with-body \
 
 Discovery is not permission. The model-only operations `checkpoint`, `select`, `yield` and `exit` are listed by HTTP discovery but are refused when called from a script. `task_join`, `task_leave` and `elicit` require a trajectory caller; a human calling `runs` must specify a trajectory. Held agent callers are refused before invocation. `stop` and `retire` are restricted to descendants for agent callers, and `deadline` can target any task, the calling trajectory or its descendants.
 
-For optional `team_directory`, `team_task`, `team_send` and `team_spawn`, see [paired peer operations](team.md#agent-operations). For named local mail, use `person:<id>` for one person or `human` for shared attention. See [named access](team-access.md) for browser roles and authority.
+For `peers`, `transcript` and cross-host `send` and `spawn`, see [network operations](network.md#agent-operations). For named local mail, use `person:<id>` for one person or `human` for shared attention. See [named access](team-access.md) for browser roles and authority.
 
 ### Results and refusals
 

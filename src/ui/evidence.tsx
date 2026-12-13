@@ -12,7 +12,7 @@ import { go, openCodebaseFile, paths } from "./route.ts";
 import { When } from "./shell.tsx";
 import { blocksText, Output } from "./trajectory.tsx";
 import type { DeliveryDetails } from "./api.ts";
-import { deliveredWords } from "./record-facts.ts";
+import { deliveredWords, networkSender } from "./record-facts.ts";
 import { Pictures, SentAttachments } from "./record-attachments.tsx";
 import { AnnotationButton, AnnotatedImage, useAnnotation } from "./annotations.tsx";
 import {
@@ -434,6 +434,8 @@ function entryMessageLabel(message: EntryMessage | undefined) {
 }
 
 function EntryContents({ entry, reference }: { entry: StoredEntry["entry"]; reference: EntryReference }) {
+  if (entry.type === "custom_message" && networkSender(entry))
+    return <p className="network-delivery">{deliveredWords(entry.content, undefined)}</p>;
   if (entry.type === "custom_message")
     return (
       <div className="said">

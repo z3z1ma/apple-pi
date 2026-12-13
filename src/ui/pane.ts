@@ -1,3 +1,4 @@
+import { networkPeer } from "./network-scope.ts";
 // A second workspace document gives the ordinary views their own viewport, focus,
 // global shortcuts and DOM ids. Only the shell owns history and the host stream.
 // The capability lives on our own same-origin frame, never in a URL or postMessage.
@@ -29,5 +30,11 @@ type Pane = {
   update?: () => void;
   receive?: (event: HostEvent) => void;
 };
-export type PaneFrame = HTMLIFrameElement & { workspace?: Pane };
+export type PaneFrame = HTMLIFrameElement & {
+  workspace?: Pane;
+  remoteBuffers?: (root: string, split: boolean) => BufferStore;
+};
 export const pane = typeof window === "undefined" ? undefined : (window.frameElement as PaneFrame | null)?.workspace;
+export const networkFrame = Boolean(networkPeer && !pane && typeof window !== "undefined" && window.parent !== window);
+export const networkSplit = networkFrame && window.frameElement?.hasAttribute("data-network-split");
+export const networkNew = () => networkFrame && new URLSearchParams(location.search).has("networkNew");

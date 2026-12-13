@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { serveHub } from "../src/network-transport.ts";
+import { say, scriptedProvider, settled, startHost, tempDir, until } from "./harness.ts";
+
+const desk = { id: "desk", owner: "a", host: "laptop", user: "alex", token: "d".repeat(48) };
+const box = { id: "box", owner: "a", host: "server", user: "dev", token: "b".repeat(48) };
+const guest = { id: "guest", owner: "b", host: "server", user: "sam", token: "g".repeat(48) };
+async function cluster(t: TestContext) {
+  const hub = await serveHub({ kind: "hub", peers: [desk, box, guest] }, 0);
+  t.after(() => hub.close());
+  const cwd = tempDir("spawn-project-");
+  async function join(peer: typeof desk, state = tempDir("spawn-state-")) {
+    const { faux, requests } = scriptedProvider({ Worker: [say("Working.")] });
+    const host = await startHost(state, tempDir("spawn-work-"), faux, { kind: "peer", url: hub.url, ...peer });
+    host.network!.start(async function* () {
+      yield "";
+    });
+    const link = host.network!.network();
+    await until(() => link.online(), "peer connected");
+    return { host, link, state, requests };
+  }
+  const source = await join(desk);
+  async function destination(state?: string) {
+    const result = await join(box, state);
+    await until(() => source.link.peers().some((p) => p.id === box.id), "source sees destination");
+    return result;
+  }
+  const args = {
+    host: box.id,
+    id: "start-one",
+    name: "Worker",
+    cwd,
+    message: "Check this directory.",
+    budget: { usd: 1, responses: 2 },
+  };
+  const send = (input: unknown = args) => source.host.call("Mira", "spawn", input);
+  return { args, send, source, join, destination };
+}
+
+test("remote spawn commits an attributed first message and recovers the same agent after restart", async (t) => {
+  const { source, destination, args, send } = await cluster(t);
+  const target = await destination();
+  const { store } = target.host;
+  // Force a failure between mail creation and receipt; no partial start is observable.
+  const failed = t.mock.method(store, "networkAttribute", () => {
+    throw new Error("unavailable");
+  });
+  await assert.rejects(send());
+  failed.mock.restore();
+  assert.equal(store.trajectory("Worker"), undefined);
+  assert.equal(target.requests.Worker, undefined);
+  const [first, retry] = await Promise.all([send(), send({ ...args, budget: { responses: 2, usd: 1 } })]);
+  assert.deepEqual(first, retry);
+  const agent = store.requireTrajectory("Worker");
+  assert.equal(first.address, `box/${agent.id}`);
+  assert.equal(agent.cwd, args.cwd);
+  assert.equal(agent.started_by, null);
+  assert.equal(source.host.store.trajectory("Worker"), undefined);
+  await until(() => target.requests.Worker?.length === 1, "remote inference");
+  await settled(target.host);
+  const sender = `desk/${source.host.store.requireTrajectory("Mira").id}`;
+  const entries = store.entries(agent.id).filter((e) => e.entry.type === "custom_message");
+  assert.equal(entries.length, 1);
+  const { source: origin, entry } = entries[0]!;
+  assert.ok(entry.type === "custom_message");
+  assert.equal(origin, "peer");
+  assert.equal(entry.customType, "peer");
+  assert.equal((entry.details as { sender: string }).sender, sender);
+  assert.equal(
+    entry.content,
+    `From: ${sender} (network agent "Mira", owner "a") · not local human authority · remote spawn\n\n${args.message}`,
+  );
+  await assert.rejects(send({ ...args, message: "Another task" }), /already used/);
+  await target.host.stop();
+  await until(() => !source.link.peers().some((p) => p.id === box.id), "destination disconnected");
+  await assert.rejects(send(), /online peer/);
+  const restarted = await destination(target.state);
+  assert.deepEqual(await send(), first);
+  assert.equal(restarted.requests.Worker, undefined);
+});
+
+test("spawn refuses unowned peers at both ends, ambiguous routes and local-only options", async (t) => {
+  const { source, join, destination, args, send } = await cluster(t);
+  const target = await destination();
+  const visitor = await join(guest);
+  await until(() => source.link.peers().length === 2 && visitor.link.peers().length === 2, "all peers online");
+  await assert.rejects(send({ ...args, host: guest.id }), /same owner/);
+  await assert.rejects(source.host.call(null, "spawn", args), /Only an agent/);
+  for (const extra of [
+    { host: null },
+    { host: "" },
+    { id: undefined },
+    { cwd: "." },
+    { message: " " },
+    { attachments: [] },
+    { task: 1 },
+    { namespace: false },
+  ])
+    await assert.rejects(send({ ...args, ...extra }));
+  const sender = { id: source.host.store.requireTrajectory("Mira").id, name: "Mira" };
+  const rpc = async (link: typeof source.link, body: unknown) =>
+    Array.fromAsync(link.request(box.id, { kind: "spawn", body }));
+  await assert.rejects(rpc(visitor.link, { ...args, sender }));
+  await assert.rejects(rpc(source.link, { ...args, sender, host: "elsewhere" }));
+  await assert.rejects(rpc(source.link, { ...args, sender, task: 1 }));
+  await assert.rejects(rpc(source.link, { ...args, sender, deadline: "invalid" }));
+  assert.equal(target.host.store.trajectory("Worker"), undefined);
+  assert.equal(source.host.store.trajectory("Worker"), undefined);
+  await send({ name: "Local", message: "" });
+  assert.equal(source.host.store.requireTrajectory("Local").started_by, sender.id);
+});
+
+test("standalone spawn never silently treats a network destination as local", async () => {
+  const { faux } = scriptedProvider({});
+  const host = await startHost(tempDir("solo-spawn-"), tempDir("solo-project-"), faux);
+  for (const hostId of ["box", null, ""])
+    await assert.rejects(host.call("Mira", "spawn", { host: hostId, name: "Worker", message: "" }), /network peer/);
+  assert.equal(host.store.trajectory("Worker"), undefined);
+});

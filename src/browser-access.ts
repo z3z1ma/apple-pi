@@ -43,7 +43,7 @@ export function browserAccess(people: Person[]) {
 // Opt in, never out: a new route, a new operation, and an agent-installed script are owner-only
 // until deliberately reviewed. Agent tokens have their own, separate operation-level policy.
 const sharedReads = [
-  /^\/api\/(session|state|events|team|mentions|models|usage|score|timeline)$/,
+  /^\/api\/(session|state|events|mentions|models|usage|score|timeline)$/,
   /^\/api\/trajectories\/[^/]+(?:\/(entry-mentions|entries|decision-anchors|edits|inferences|commands|script-calls))?$/,
   /^\/api\/tasks\/\d+(?:\/(messages|links))?$/,
   /^\/api\/decisions(?:\/(elicitation|consultation)\/\d+)?$/,
@@ -64,7 +64,7 @@ export function checkMemberAccess(method: string, url: URL) {
   const path = url.pathname;
   if (method === "GET" && sharedReads.some((pattern) => pattern.test(path))) return;
   if (method === "POST") {
-    if (["/api/team", "/api/presence", "/api/attachments", "/api/needs/dismiss"].includes(path)) return;
+    if (["/api/presence", "/api/attachments", "/api/needs/dismiss"].includes(path)) return;
     // No proposals: those also issue an implicit link operation as the committing human.
     const operation = /^\/api\/ops\/([^/]+)$/.exec(path)?.[1];
     if (operation && sharedOps.has(operation) && !url.searchParams.has("proposed_by")) return;

@@ -128,7 +128,7 @@ export async function startHost(
   stateDir: string,
   cwd: string,
   from: ReturnType<typeof fauxProvider> | string,
-  team?: Parameters<typeof createHost>[0]["team"],
+  network?: Parameters<typeof createHost>[0]["network"],
 ) {
   const modelRuntime = await ModelRuntime.create({
     authPath: join(stateDir, "auth.json"),
@@ -138,7 +138,7 @@ export async function startHost(
   if (typeof from !== "string") modelRuntime.registerNativeProvider(from.provider);
   const model = typeof from === "string" ? findModel(modelRuntime.getModels(), from) : from.getModel();
   if (!model) throw new Error(`${from} is not in Pi's model catalog`);
-  const host = await createHost({ stateDir, cwd, model, modelRuntime, ...(team && { team }) });
+  const host = await createHost({ stateDir, cwd, model, modelRuntime, ...(network && { network }) });
   hosts.add(host);
   return host;
 }

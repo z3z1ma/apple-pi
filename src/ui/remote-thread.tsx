@@ -1,0 +1,336 @@
+import { Component, memo, useContext, useLayoutEffect, useRef, useState } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import type { NetworkAgent, NetworkDirectory, NetworkPeer } from "../core/network.ts";
+import type { RemoteEntry } from "./network-api.ts";
+import { TranscriptControls } from "./remote-transcript-controls.tsx";
+import { Copy } from "./controls.tsx";
+import { agentStyle, HumanMark, Mark } from "./marks.tsx";
+import { wordsOf } from "./record-facts.ts";
+import { RemoteCompose } from "./remote-compose.tsx";
+import { machineName, useDirectory } from "./remote-directory.tsx";
+import { useTranscript } from "./remote-transcript.ts";
+import { Glyph } from "./shell.tsx";
+import { Live, When } from "./time.tsx";
+import "./remote-thread.css";
+
+type Target = { address: string; agent: NetworkAgent; host: NetworkPeer };
+function Heading({ address, agent, host, refresh }: Target & { refresh: () => void }) {
+  return (
+    <header className="viewhead record-head">
+      <Mark id={address} name={agent.name} size="lg" ring={agent.state === "running" ? "waiting" : null} />
+      <div className="titles">
+        <h1 title={address}>{agent.name}</h1>
+        <span className="head-state">{agent.state}</span>
+      </div>
+      <div className="actions">
+        <button className="btn small" onClick={refresh}>
+          Refresh
+        </button>
+      </div>
+      <div className="fact-line remote-facts">
+        <b>{host.owner}</b>
+        <span title={address}>
+          {machineName(host)} <Copy value={address} label="Copy agent address" />
+        </span>
+        <span>{agent.visibility === "write" ? "Read & write" : "Read only"}</span>
+      </div>
+    </header>
+  );
+}
+
+// Remote Markdown is prose only. Never resolve pointers, views, images or links in the local workspace.
+class ProseBoundary extends Component<{ text: string; children: React.ReactNode }> {
+  override state = { plain: false };
+  static getDerivedStateFromError() {
+    return { plain: true };
+  }
+  override render() {
+    return this.state.plain ? <p className="remote-text">{this.props.text}</p> : this.props.children;
+  }
+}
+const RemoteWords = memo(function RemoteWords({ text }: { text: string }) {
+  if (text.length > 32768 || /(?:> *){64}/.test(text)) return <p className="remote-text">{text}</p>;
+  return (
+    <ProseBoundary text={text}>
+      <div className="md">
+        <Markdown
+          remarkPlugins={[remarkGfm]}
+          components={{
+            input: ({ checked }) => <span>{checked ? "☑" : "☐"}</span>,
+            img: ({ alt }) => <span>{alt || "[image]"}</span>,
+            a: ({ children, href }) => (
+              <span>
+                {children}
+                {href && String(children) !== href ? ` (${href})` : ""}
+              </span>
+            ),
+          }}
+        >
+          {text}
+        </Markdown>
+      </div>
+    </ProseBoundary>
+  );
+});
+
+function Tool({ label, text }: { label: string; text: string }) {
+  return (
+    <details className="remote-tool">
+      <summary>{label}</summary>
+      <Copy value={text} label="Copy tool text" />
+      <pre>{text}</pre>
+    </details>
+  );
+}
+
+function Author({ stored, address, name }: { stored: RemoteEntry; address: string; name: string }) {
+  if (stored.entry.type === "message")
+    return (
+      <>
+        <Mark id={address} name={name} size="sm" />
+        <b>{name}</b>
+      </>
+    );
+  if (stored.source === "note") return <b>Host</b>;
+  const details = stored.entry.type === "custom_message" ? stored.entry.details : undefined;
+  if (stored.source === "peer")
+    return (
+      <b>
+        {details?.sender?.endsWith("/human") ? "Collaborator" : "Peer"} · <bdi>{details?.sender ?? "Message"}</bdi>
+      </b>
+    );
+  return (
+    <>
+      <HumanMark size="xs" />
+      <b>Owner</b>
+    </>
+  );
+}
+
+function Delivery({ text }: { text: string }) {
+  const split = text.startsWith("From: ") ? text.indexOf("\n\n") : -1;
+  if (split < 0) return <p className="remote-text">{text}</p>;
+  return (
+    <>
+      <details className="network-attribution">
+        <summary>Message details</summary>
+        {text.slice(0, split)}
+      </details>
+      <p className="remote-text">{text.slice(split + 2)}</p>
+    </>
+  );
+}
+
+function Content({ stored, address, name }: { stored: RemoteEntry; address: string; name: string }) {
+  const { entry } = stored;
+  const message = entry.type === "message" ? entry.message : null;
+  const text = wordsOf(entry.type === "custom_message" ? entry : message);
+  if (message?.role === "toolResult")
+    return <Tool label={`${message.toolName} · ${message.isError ? "Error" : "Result"}`} text={text} />;
+  const assistant = message?.role === "assistant";
+  return (
+    <>
+      {text && (
+        <>
+          <div className="author">
+            <span className="by">
+              <Author stored={stored} address={address} name={name} />
+            </span>
+            <Copy value={text} label="Copy message" />
+          </div>
+          <div className="said">{assistant ? <RemoteWords text={text} /> : <Delivery text={text} />}</div>
+        </>
+      )}
+      {assistant &&
+        message.content.map(
+          (block, index) =>
+            block.type === "toolCall" && <Tool key={index} label={`${block.name} · Call`} text={block.arguments} />,
+        )}
+    </>
+  );
+}
+
+const Entry = memo(function Entry(props: { stored: RemoteEntry; address: string; name: string }) {
+  const { seq, entry } = props.stored;
+  return (
+    <article
+      className="entry"
+      tabIndex={-1}
+      data-seq={seq}
+      data-turn={entry.type === "custom_message" ? true : undefined}
+    >
+      <div className="mg">
+        <span>#{seq}</span>
+        <When at={entry.timestamp} />
+      </div>
+      <div className="bd">
+        <Content {...props} />
+      </div>
+    </article>
+  );
+});
+
+// Preserve the old first row's on-screen position across a prepend, even in
+// browsers without scroll anchoring. The reader may keep moving while it loads.
+function useReading(log: ReturnType<typeof useTranscript>) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const anchor = useRef<{ row: HTMLElement; top: number }>(undefined);
+  const [away, setAway] = useState<number>();
+  const following = away === undefined;
+  const pause = () => setAway((seen) => seen ?? log.entries?.at(-1)?.seq ?? -1);
+  const resume = () => setAway(undefined);
+  function earlier() {
+    pause();
+    const row = content.current!.querySelector<HTMLElement>(".entry");
+    if (row) anchor.current = { row, top: row.offsetTop };
+    viewport.current?.focus({ preventScroll: true });
+    log.earlier();
+  }
+  useLayoutEffect(() => {
+    if (log.loading || !anchor.current) return;
+    const { row, top } = anchor.current;
+    anchor.current = undefined;
+    if (!following) viewport.current!.scrollTop += row.offsetTop - top;
+  }, [log.loading, following]);
+  useLayoutEffect(() => {
+    if (!following) return;
+    const el = viewport.current!;
+    const bottom = () => {
+      el.scrollTop = el.scrollHeight;
+    };
+    bottom();
+    const observer = new ResizeObserver(bottom);
+    observer.observe(el);
+    observer.observe(content.current!);
+    return () => observer.disconnect();
+  }, [following]);
+  const count = away === undefined ? 0 : log.entries?.filter(({ seq }) => seq > away).length;
+  return { viewport, content, following, pause, resume, earlier, count };
+}
+
+function Log({ log, address, name }: { log: ReturnType<typeof useTranscript>; address: string; name: string }) {
+  const { viewport, content, following, pause, resume, earlier, count } = useReading(log);
+  return (
+    <>
+      <TranscriptControls viewport={viewport} entries={log.entries} pause={pause} resume={resume} />
+      <div className="log-frame">
+        <Glyph className="chat-watermark" />
+        <div
+          className={`doc log${following ? " following" : ""}`}
+          ref={viewport}
+          tabIndex={-1}
+          role="region"
+          aria-label="Shared transcript"
+          onScroll={({ currentTarget: el }) =>
+            el.scrollHeight - el.scrollTop - el.clientHeight < 8 ? resume() : pause()
+          }
+          onClickCapture={(event) => {
+            if ((event.target as HTMLElement).closest("summary")) pause();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "End" && event.target === event.currentTarget) resume();
+            if (event.key === "Escape" && (event.target as HTMLElement).matches(".entry")) {
+              event.preventDefault();
+              event.currentTarget.focus({ preventScroll: true });
+            }
+          }}
+        >
+          <div className="log-in" ref={content}>
+            {log.more && (
+              <button className="btn small load-earlier-record" disabled={log.loading} onClick={earlier}>
+                {log.loading ? "Loading…" : "Load earlier entries"}
+              </button>
+            )}
+            {!log.entries?.length && (
+              <p className="empty" role="status">
+                {log.entries ? "No shared entries yet." : "Loading transcript…"}
+              </p>
+            )}
+            {log.entries?.map((stored) => (
+              <Entry key={stored.seq} stored={stored} name={name} address={address} />
+            ))}
+          </div>
+        </div>
+        {!following && (
+          <button
+            className="arrivals"
+            onClick={() => {
+              viewport.current?.focus({ preventScroll: true });
+              resume();
+            }}
+          >
+            {count ? `${count} new` : "Latest"} ↓
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
+function Conversation({ target, self, refresh }: { target: Target; self: string; refresh: () => void }) {
+  const { address, agent, host } = target;
+  const to = { peer: host.id, id: agent.id };
+  const log = useTranscript(to);
+  function reload() {
+    log.refresh();
+    refresh();
+  }
+  return (
+    <section
+      className="remote-thread record-view"
+      data-detail="conversation"
+      style={agentStyle(undefined, agent.name, address)}
+    >
+      <Heading {...target} refresh={reload} />
+      {log.error ? (
+        <p className="remote-unavailable" role="alert">
+          Transcript unavailable. {log.error}{" "}
+          <button className="link" onClick={reload}>
+            Retry
+          </button>
+        </p>
+      ) : (
+        <Log log={log} address={address} name={agent.name} />
+      )}
+      {log.entries && (
+        <RemoteCompose
+          to={to}
+          name={agent.name}
+          self={self}
+          writable={agent.visibility === "write"}
+          refresh={reload}
+          revision={log.revision}
+        />
+      )}
+    </section>
+  );
+}
+
+function sharedTarget(address: string, data: NetworkDirectory): Target | undefined {
+  const host = data.peers.find((peer) => peer.id === address.split("/")[0]);
+  if (!host?.online || host.owner === data.self.owner) return;
+  const agent = host.agents.find((item) => `${host.id}/${item.id}` === address);
+  if (agent?.visibility === "read" || agent?.visibility === "write") return { address, host, agent };
+  return;
+}
+
+export function RemoteThread({ address }: { address: string }) {
+  const { data, error, refresh } = useDirectory();
+  const live = useContext(Live);
+  if (!data && !error) return <p className="empty">Connecting…</p>;
+  const target = data?.online && sharedTarget(address, data);
+  if (!live || error || !target)
+    return (
+      <div className="empty remote-unavailable" role="alert">
+        {error || "The host is offline or this agent is no longer shared with you."}{" "}
+        <button className="btn small" onClick={refresh}>
+          Retry
+        </button>
+      </div>
+    );
+  const { owner, user, host } = target.host;
+  const scope = JSON.stringify([data.self.id, data.self.owner, owner, user, host, address]);
+  return <Conversation key={scope} target={target} self={scope} refresh={refresh} />;
+}

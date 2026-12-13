@@ -12,7 +12,7 @@ import {
   backgroundContext,
   backgroundKind,
 } from "../src/ui/chat-focus.ts";
-import { entryLine, headText, turnsOf, type Item } from "../src/ui/record-facts.ts";
+import { entryLine, fromHuman, headText, turnsOf, type Item } from "../src/ui/record-facts.ts";
 
 type Source = StoredEntry["source"];
 const stored = (seq: number, source: Source, data: object): StoredEntry => ({
@@ -379,4 +379,36 @@ test("terminal exit (including historical finish) is a visible result in a peer-
     assert.equal(humanFacing(items[1]!), true);
     assert.equal(conversationTurns(turnsOf(items))[0]?.kind, "turn");
   }
+});
+
+test("network humans and replies stay visible without upgrading collaborator authority", () => {
+  const peer = (sender: string, seq: number): Item => ({
+    entries: [
+      stored(seq, "peer", {
+        type: "custom_message",
+        customType: "peer",
+        details: { sender },
+        content: "From: desk/human\n\nPlease review.",
+      }),
+    ],
+  });
+  const agent = peer("desk/agent", 1);
+  const collaborator = peer("desk/human", 3);
+  const answer = prose(4);
+  const turns = turnsOf([agent, prose(2), collaborator, answer]);
+  assert.equal(humanFacing(agent), false);
+  assert.equal(humanFacing(collaborator), true);
+  assert.equal(fromHuman(collaborator), false);
+  assert.equal(backgroundContext(turns[1]!), false);
+  assert.deepEqual(
+    conversationTurns(turns).map((p) => p.kind),
+    ["coordination", "turn"],
+  );
+  assert.deepEqual(conversationTurnWork(turns[1]!), []);
+  const mixed = turnsOf([agent, call(2, "bash", { command: "pwd" }), collaborator, answer])[0]!;
+  assert.equal(backgroundContext(mixed), false);
+  assert.deepEqual(
+    conversationGaps(conversationTurnWork(mixed)).map((p) => p.kind),
+    ["activity", "item"],
+  );
 });

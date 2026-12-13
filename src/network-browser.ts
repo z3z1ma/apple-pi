@@ -1,0 +1,183 @@
+// Only the local, signed-in human can open a workspace tunnel. Recheck the
+// authenticated peer's owner on BOTH ends. No source browser or peer credentials
+// cross this boundary; the destination issues its own local-only capability.
+import { once } from "node:events";
+import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
+import { z } from "zod";
+import type { HostNetwork } from "./host-network.ts";
+import { streamOwners } from "./network-owner-stream.ts";
+import { readBody, readJson, refuse, send } from "./server-http.ts";
+
+const target = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
+const visibility = z.strictObject({ id: z.uuid(), visibility: z.enum(["private", "read", "write"]) });
+const message = z.strictObject({
+  peer: target,
+  id: z.uuid(),
+  message: z.string().min(1).max(16384),
+  key: z.string().min(1).max(128),
+});
+const workspace = z.strictObject({
+  method: z.enum(["GET", "POST"]),
+  path: z.string().max(32768),
+  json: z.boolean(),
+  body: z.string(),
+});
+const responseFields = ["content-type", "content-disposition", "x-revision", "x-request-sha256", "x-wire-sha256"];
+const head = z.strictObject({ status: z.int().min(200).max(599), headers: z.record(z.string(), z.string()) });
+const maxBody = 20 * 1024 * 1024;
+
+function localPath(origin: string, path: string, method: string) {
+  const url = new URL(path, origin);
+  if (url.origin !== origin || !url.pathname.startsWith("/api/") || url.pathname + url.search !== path)
+    throw new Error("Invalid workspace path.");
+  // The owner tunnel terminates here. No session exchanges or further tunnels.
+  if (url.pathname.startsWith("/api/network") && !["/api/network", "/api/network/share"].includes(url.pathname))
+    throw new Error("Nested network routing is disabled.");
+  if (method !== "GET" && url.pathname === "/api/session") throw new Error("Session exchange is local only.");
+  return url;
+}
+
+function loopback(url: URL, input: z.infer<typeof workspace>, token: string, signal: AbortSignal) {
+  return new Promise<IncomingMessage>((resolve, reject) => {
+    const request = httpRequest(
+      url,
+      {
+        method: input.method,
+        agent: false,
+        signal,
+        headers: {
+          authorization: `Bearer ${token}`,
+          accept: input.json ? "application/json" : "*/*",
+          "content-type": "application/json",
+        },
+      },
+      resolve,
+    );
+    request.on("error", reject);
+    request.end(input.method === "POST" ? input.body : undefined);
+  });
+}
+
+export function ownerApi(origin: string, token: string) {
+  return async function* serve(input: unknown, signal: AbortSignal) {
+    const parsed = workspace.safeParse(input);
+    if (!parsed.success) throw new Error("Invalid workspace request.");
+    const url = localPath(origin, parsed.data.path, parsed.data.method);
+    if (url.pathname === "/api/network") url.searchParams.set("local", "1");
+    const response = await loopback(url, parsed.data, token, signal);
+    try {
+      const headers = Object.fromEntries(
+        responseFields.flatMap((key) =>
+          typeof response.headers[key] === "string" ? [[key, response.headers[key]]] : [],
+        ),
+      );
+      yield JSON.stringify({ status: response.statusCode, headers });
+      for await (const bytes of response) yield Buffer.from(bytes).toString("base64");
+    } finally {
+      response.destroy();
+    }
+  };
+}
+
+function writeHead(response: ServerResponse, chunk: string) {
+  const { status, headers } = head.parse(JSON.parse(chunk));
+  for (const key of responseFields) if (headers[key]) response.setHeader(key, headers[key]);
+  response.setHeader("x-content-type-options", "nosniff");
+  response.setHeader("content-security-policy", "sandbox; default-src 'none'");
+  response.writeHead(status === 401 ? 502 : status);
+  response.flushHeaders();
+}
+
+async function tunnel(
+  connection: HostNetwork,
+  peer: string,
+  path: string,
+  request: IncomingMessage,
+  response: ServerResponse,
+) {
+  const method = request.method;
+  if (method !== "GET" && method !== "POST") return refuse(405, "Expected GET or POST.");
+  const controller = new AbortController();
+  response.once("close", () => controller.abort());
+  const body = method === "POST" ? await readBody(request, maxBody) : "";
+  const network = connection.network();
+  const remote = network.peers().find((p) => p.id === peer);
+  if (!remote) return refuse(503, "The remote workspace is offline.");
+  if (remote.owner !== network.self.owner) return refuse(403, "Only the owner can open this workspace.");
+  const call = {
+    kind: "owner",
+    body: { method, path, json: request.headers.accept?.includes("application/json") ?? false, body },
+  };
+  return pipeWorkspace(network.request(peer, call, controller.signal), response, controller.signal);
+}
+async function pipeWorkspace(stream: AsyncIterable<string>, response: ServerResponse, signal: AbortSignal) {
+  try {
+    for await (const chunk of stream) {
+      if (!response.headersSent) writeHead(response, chunk);
+      else if (!response.write(Buffer.from(chunk, "base64"))) await once(response, "drain", { signal });
+    }
+    if (!response.headersSent) throw new Error("Missing workspace response.");
+    response.end();
+  } catch {
+    if (response.headersSent) {
+      response.destroy();
+      return;
+    }
+    refuse(502, "Remote workspace disconnected. Check the destination before repeating a change.");
+  }
+}
+
+function cursor(url: URL, key: string) {
+  const value = url.searchParams.get(key);
+  if (value === null) return;
+  if (!/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value))) return refuse(400, "Invalid transcript cursor.");
+  return Number(value);
+}
+async function resource(connection: HostNetwork | undefined, url: URL, request: IncomingMessage) {
+  const route = `${request.method} ${url.pathname}`;
+  if (route === "GET /api/network") return connection ? connection.mail.directory(url.searchParams.has("local")) : null;
+  if (!connection) return refuse(404, "Standalone Apple Pi.");
+  if (route === "POST /api/network/share") {
+    const { id, visibility: access } = visibility.parse(await readJson(request, 4096));
+    connection.mail.share(id, access);
+    return {};
+  }
+  if (route === "POST /api/network/send")
+    return connection.mail.post(message.parse(await readJson(request, 128 * 1024)));
+  const peer = target.parse(url.searchParams.get("peer"));
+  const id = z.uuid().parse(url.searchParams.get("id"));
+  if (route === "GET /api/network/decisions") return connection.decisions(peer, id);
+  if (route === "GET /api/network/transcript")
+    return connection.mail.transcript(peer, id, cursor(url, "after"), cursor(url, "before"));
+  return refuse(404, "Unknown network route.");
+}
+
+export async function networkBrowser(
+  connection: HostNetwork | undefined,
+  url: URL,
+  request: IncomingMessage,
+  response: ServerResponse,
+) {
+  if (connection && url.pathname === "/api/network/owners" && request.method === "GET") {
+    const network = connection.network();
+    if (url.search === "?mine=1") {
+      // A large roster can exceed the HTTP request-line limit. Derive the
+      // bound from live authenticated channels rather than client input.
+      const mine = network
+        .peers()
+        .filter((p) => p.owner === network.self.owner)
+        .map((p) => p.id);
+      return streamOwners(network, mine, response);
+    }
+    const peers = z
+      .array(target)
+      .min(1)
+      .max(64)
+      .parse([...new Set(url.searchParams.getAll("peer"))]);
+    return streamOwners(connection.network(), peers, response);
+  }
+  const route = /^\/api\/network\/owner\/([a-zA-Z0-9_-]{1,64})(\/api\/.*)$/.exec(url.pathname);
+  if (route && connection) return tunnel(connection, route[1]!, route[2]! + url.search, request, response);
+  const value = await resource(connection, url, request);
+  send(response, 200, "application/json", JSON.stringify(value));
+}
