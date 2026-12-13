@@ -1,9 +1,64 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Peer } from "./core/network.ts";
-import { maxPayload, sessionLength } from "./network-link.ts";
 
 export type Receive = (from: Peer, request: unknown, signal: AbortSignal) => AsyncIterable<string>;
+
+export interface Network {
+  self: Peer;
+  peers(): Peer[];
+  online(): boolean;
+  request(to: string, request: unknown, signal?: AbortSignal): AsyncIterable<string>;
+  close(): Promise<void>;
+}
+
+// Transport boundary: one authenticated, ordered, duplex text stream per peer
+// session. The adapter supplies identity (never taken from a frame), delivers
+// frames to accept, and calls disconnect on loss, overload or shutdown. A new
+// session always gets a fresh stream; the old one can never resume or replay.
+interface PeerStream {
+  peer: Peer;
+  maxFrameBytes: number;
+  write(frame: string): void;
+}
+export type Attach = (stream: PeerStream) => { accept(frame: string): void; disconnect(): void };
+
+export function peerNetwork(
+  self: Peer,
+  receive: Receive,
+  connect: (attach: Attach) => Pick<Network, "online" | "close">,
+): Network {
+  const sessions = new Map<string, ReturnType<typeof channel>>();
+  const link = connect((stream) => {
+    const { id } = stream.peer;
+    if (id === self.id || sessions.has(id)) throw new Error("Ambiguous network peer.");
+    // A bounded error reply must fit even with JSON escaping.
+    if (!Number.isSafeInteger(stream.maxFrameBytes) || stream.maxFrameBytes < 4096)
+      throw new Error("Invalid frame limit.");
+    const session = channel(stream, receive);
+    sessions.set(id, session);
+    return {
+      accept: session.accept,
+      disconnect() {
+        if (sessions.get(id) !== session) return;
+        sessions.delete(id);
+        session.disconnect();
+      },
+    };
+  });
+  return {
+    self,
+    online: () => link.online(),
+    close: () => link.close(),
+    peers: () => Array.from(sessions.values(), (r) => r.peer),
+    async *request(to, body, signal) {
+      const remote = sessions.get(to);
+      if (!remote) throw new Error(`Network peer ${to} is offline.`);
+      yield* remote.request(body, signal);
+    },
+  };
+}
+
 const maxCalls = 64;
 const windowSize = 8;
 const windowBytes = 256 * 1024;
@@ -78,7 +133,8 @@ class Consumer {
 
 // Each side has its own request namespace, scoped to one authenticated remote
 // session. No peer can acknowledge, satisfy or cancel another peer's request.
-export function channel(peer: Peer, receive: Receive, write: (frame: string) => void) {
+function channel(stream: PeerStream, receive: Receive) {
+  const { peer, maxFrameBytes } = stream;
   const outgoing = new Map<string, Consumer>();
   const incoming = new Map<string, Producer>();
   let connected = true;
@@ -88,14 +144,14 @@ export function channel(peer: Peer, receive: Receive, write: (frame: string) => 
   function send(frame: Frame) {
     const json = JSON.stringify(frame);
     const bytes = Buffer.byteLength(json);
-    if (bytes + sessionLength > maxPayload) throw new Error("Network frame too large.");
-    if (connected) write(json);
+    if (bytes > maxFrameBytes) throw new Error("Network frame too large.");
+    if (connected) stream.write(json);
     return bytes;
   }
 
   async function respond(call: string, body: unknown, size: number) {
     if (incoming.has(call)) return;
-    if (incoming.size >= maxCalls || incomingBytes + size > 2 * maxPayload) {
+    if (incoming.size >= maxCalls || incomingBytes + size > 2 * maxFrameBytes) {
       send({ id: call, type: "error", message: "Network peer busy." });
       return;
     }
@@ -152,7 +208,7 @@ export function channel(peer: Peer, receive: Receive, write: (frame: string) => 
     if (!consumer || consumer.ended) return;
     if (frame.type !== "data") return consumer.finish(frame.type === "error" ? new Error(frame.message) : undefined);
     const size = Buffer.byteLength(frame.text);
-    if (consumer.queue.length >= windowSize || queuedBytes + size > 2 * maxPayload) {
+    if (consumer.queue.length >= windowSize || queuedBytes + size > 2 * maxFrameBytes) {
       return stop(frame.id, consumer, new Error("Network response buffer full."));
     }
     queuedBytes += size;
@@ -161,6 +217,7 @@ export function channel(peer: Peer, receive: Receive, write: (frame: string) => 
   }
 
   function accept(json: string) {
+    if (!connected || Buffer.byteLength(json) > maxFrameBytes) return;
     let parsed: unknown;
     try {
       parsed = JSON.parse(json);

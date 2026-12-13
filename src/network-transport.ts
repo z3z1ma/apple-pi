@@ -1,5 +1,4 @@
 import { WebSocket } from "ws";
-import type { Peer } from "./core/network.ts";
 import {
   authorization,
   maxPayload,
@@ -12,24 +11,22 @@ import {
   type PeerConfig,
 } from "./network-link.ts";
 import { sshConnector } from "./network-ssh.ts";
-import { channel, type Receive } from "./network-rpc.ts";
+import { peerNetwork, type Attach, type Network, type Receive } from "./network-rpc.ts";
 export { serveHub, readNetworkConfig, type HubConfig, type PeerConfig } from "./network-link.ts";
 
-export interface Network {
-  self: Peer;
-  peers(): Peer[];
-  online(): boolean;
-  request(to: string, request: unknown, signal?: AbortSignal): AsyncIterable<string>;
-  close(): Promise<void>;
-}
+export type { Network } from "./network-rpc.ts";
 
-export function connectNetwork(config: PeerConfig, receive: Receive): Network {
+export function connectNetwork(config: PeerConfig, receive: Receive, changed?: () => void): Network {
   const settings = parseConfig(config);
   if (settings.kind !== "peer") throw new Error("Expected a peer configuration.");
+  return peerNetwork(publicPeer(settings), receive, (attach) => relay(settings, attach, changed));
+}
+
+function relay(settings: PeerConfig, attach: Attach, changed?: () => void) {
   const { url, ssh } = settings;
   const bearer = authorization(settings);
   const self = publicPeer(settings);
-  const remotes = new Map<string, ReturnType<typeof channel>>();
+  const remotes = new Map<string, ReturnType<Attach>>();
   let online = false;
   let closed = false;
   let socket: WebSocket;
@@ -40,7 +37,7 @@ export function connectNetwork(config: PeerConfig, receive: Receive): Network {
   function update(ws: WebSocket, json: string) {
     const roster = rosterSchema.parse(JSON.parse(json));
     const member = roster.find((p) => p.id === self.id);
-    if (!member || JSON.stringify(publicPeer(member)) !== JSON.stringify(self)) return ws.terminate();
+    if (!member || JSON.stringify(publicPeer(member)) !== JSON.stringify(self)) throw new Error("Invalid roster.");
     const current = new Set(roster.map((p) => p.session));
     for (const [session, remote] of remotes) {
       if (!current.has(session)) {
@@ -52,7 +49,11 @@ export function connectNetwork(config: PeerConfig, receive: Receive): Network {
       if (p.id !== self.id && !remotes.has(p.session)) {
         remotes.set(
           p.session,
-          channel(publicPeer(p), receive, (frame) => write(ws, p.session + frame)),
+          attach({
+            peer: publicPeer(p),
+            maxFrameBytes: maxPayload - sessionLength,
+            write: (frame) => write(ws, p.session + frame),
+          }),
         );
       }
     }
@@ -61,9 +62,11 @@ export function connectNetwork(config: PeerConfig, receive: Receive): Network {
   }
 
   function disconnect() {
+    const notify = online && !closed;
     online = false;
     for (const remote of remotes.values()) remote.disconnect();
     remotes.clear();
+    if (notify) changed?.();
   }
 
   function connect() {
@@ -89,8 +92,9 @@ export function connectNetwork(config: PeerConfig, receive: Receive): Network {
           update(ws, text.slice(1));
           clearTimeout(handshake);
         } catch {
-          ws.terminate();
+          return ws.terminate();
         }
+        changed?.();
       } else remotes.get(text.slice(0, sessionLength))?.accept(text.slice(sessionLength));
     });
     ws.once("close", async () => {
@@ -104,14 +108,7 @@ export function connectNetwork(config: PeerConfig, receive: Receive): Network {
   }
   connect();
   return {
-    self,
     online: () => online,
-    peers: () => Array.from(remotes.values(), (r) => r.peer),
-    async *request(to, body, signal) {
-      const remote = remotes.values().find((r) => r.peer.id === to);
-      if (!remote) throw new Error(`Network peer ${to} is offline.`);
-      yield* remote.request(body, signal);
-    },
     close() {
       closed = true;
       clearTimeout(retry);
