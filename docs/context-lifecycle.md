@@ -1,62 +1,183 @@
-# Context lifecycle and coordination diagnostics
+# Keep a long investigation usable
 
-The browser harness separates a trajectory's **working stack** from its immutable transcript. `checkpoint` is an explicit operation for milestones or transitions; the host does not summarize automatically.
+After a day of debugging, an agent has read three versions of the same file. The oldest one fills most of its context. The newest one fixed the bug. The human's instruction **not to deploy** is a single sentence near the beginning. How do you discard the obsolete code without losing the instruction, or the evidence that explains the fix?
+
+In the browser host, change what the agent carries forward, then verify what changed. You don't need to erase its history or start a new agent. The host never automatically shortens the working stack.
+
+## Choose the record that answers your question
+
+| Question | Look here | What it won't tell you |
+|---|---|---|
+| What is the agent carrying forward? | `context.json` in its trajectory directory | The exact input of a past inference |
+| What happened, even if omitted now? | `transcript` tool or SQL view, `tool_calls`, original messages | Whether the model saw it on a later turn |
+| What did the model see on that turn? | **What the model saw** for that inference | Raw provider request bytes or proof the model used a fact |
+| Which result should another agent use now? | Task state, files, evidence references and outstanding requests | A private summary isn't a publication channel |
+| Which model will be requested next? | `model.json` and the host's adoption or rejection fact | The model that produced an earlier answer |
+
+The host prints the absolute stack path in the agent's instructions. `context.json`, `model.json` and `transcript.jsonl` live under `<state>/trajectories/<id>/`. Use the immutable ID for historical queries; names can be reused. A fork's transcript **file** starts after its cut. The SQL `transcript` view includes inherited entries through each cut, with `owner_id` identifying the original writer. Editing a transcript file is not a way to change the recorded history.
+
+## Make a checkpoint you can resume from
+
+Pick a boundary where the next action has changed: reproduction is complete, a candidate is frozen, a decision has arrived. Before trimming, put shared results somewhere the next person can find them. Then try this test: **If the next turn had only your note and the live workspace, could it tell which action would be a mistake?**
+
+Here is Mira's side of the [export handoff](handoff.md) after asking for verification. This is a `checkpoint` model call, not a shell command or a portable backup.
 
 ```json op=browser:checkpoint
 {
-  "memory": "Task 26: parser implemented and tested. The next step is UI integration. Evidence: test/parser.test.ts.",
-  "commitments": ["Deliver parser API to Sol", "Answer request 6123 after validation"],
+  "memory": "Task 42, task.md: fixture round trip only; no upload. I own the export. Candidate key revision 81 points to attempt-3/manifest.json. The old line-count test is invalid: a quoted field contains a newline. Sol is checking parsed rows, request 6123. Last snapshot cursor 94. No result verified yet. Read fresh state and check messages before waiting; reject a check for any other candidate.",
+  "commitments": [
+    "Compare report digests with current input and export before closing 42.",
+    "Report the result and untested production importer to the human."
+  ],
   "reset": true
 }
 ```
 
-The trajectory's model calls `checkpoint` with its own concise, self-contained memory and commitments. `reset` defaults to `true`; `false` records a version without trimming the working stack. Include unresolved human requests, active dependencies, claims, relevant files and evidence pointers in the memory. This is not a substitute for task state, messages, observations or claims: those are independent durable records and are unaffected by a context reset. The host does not infer that any commitment is fulfilled by checkpointing.
+Keep exact decision sources, outstanding request IDs, active claims, in-flight command IDs and the last useful evidence pointers when relevant. “Tests passed” is expensive to recover from if you have forgotten which test, which input or which exception. Don't paste the logs back into the summary. Checkpoint text is recorded durably, not a place for credentials.
 
-On reset, the host keeps the system prompt, a user-role checkpoint summary and the current assistant tool batch; every event arriving after the checkpoint is appended normally. This ensures pending tool results still have their original calls. The checkpoint is a versioned context edit with a `checkpoint` note containing the exact memory, commitments and reset choice. Its dropped entries and prior versions remain queryable. An invalid or oversized checkpoint is refused, and a checkpoint that the provider rejects uses the existing known-good-version rollback mechanism. The full transcript, prior dispatched records, forks and workspace state remain unchanged. `context.json` remains editable. The explicit checkpoint operation is available to the model, not external scripts.
+- `reset:true` (the default) keeps the system message, inserts a user-role summary labeled as the agent's own memory and retains the current assistant tool batch. Later events append normally. A user-role checkpoint is **not** a new instruction from the human.
+- `reset:false` records a version and its note without replacing the older stack. Use it to mark a decision you may need to reconstruct while the raw evidence is still useful. It doesn't free context.
+- Both choices record the supplied memory, commitments and reset choice in `stack_versions.note`. Neither resolves a request, releases a claim, updates the task, arms a wait or changes another agent's context. Scripts cannot invoke this tool.
 
-A checkpoint is useful when the expected future carrying cost of old context exceeds the cost of summarizing and invalidating a cached prefix. It is not necessary on every turn. To recover omitted evidence, query `transcript` and `tool_calls` using `introspect`; previous notes are in `stack_versions`. For example:
+If the same assistant turn calls `checkpoint` and a tool that returns a huge diff, that diff can still appear in the next request. The retained batch keeps results paired with their calls. Finish the noisy work first; checkpoint in a later turn. Confirm the saved version and inspect the next request before assuming the trim worked.
+
+## Understand the cut before editing by hand
+
+A stack version contains messages and a transcript boundary, `base_seq`. The messages **stand for** history through that sequence; they needn't reproduce every entry. The host appends later entries when building a request. This explains three otherwise surprising behaviors:
+
+| Operation | What the new version stands for | Consequence |
+|---|---|---|
+| Edit the file last published through sequence 90 | Your replacement through 90 | A peer message arriving at 91 during the edit survives. Don't copy it into the replacement too. |
+| Reset at sequence 96 | System, summary and current batch through 96 | The result of the checkpoint call itself can arrive later with its call still present. |
+| Human rewinds from head 110 to a message at 65 | Historical stack through 65, **based at 110** | Entries 66–110 stay in history but aren't automatically appended again. |
+
+The host also retains dispatch readings. A stack version can already contain old readings; reconstruction interleaves later retained readings with entries. A sequence number is not a stack version ID, an inference ID or an array position.
+
+### Edit only what you need
+
+Use `context.json` when you want to keep the original wording of a decision, remove a large obsolete result or add an image for a capable model. Work from the **current** file, not a saved copy from yesterday. Avoid simultaneous editors. Parse it as JSON, transform complete messages, and replace the file in one rename from the same directory. Don't leave a partial write for the host to read.
+
+A useful first step is an inventory without message contents. In an agent shell, set `STACK` to the absolute `context.json` path supplied by the host. This read-only command prints array position, role, approximate weight in serialized bytes and call IDs. Bytes are not tokens.
+
+```sh runnable
+node --input-type=module - "$STACK" <<'JS'
+import { readFileSync } from 'node:fs';
+const messages = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+for (const [i, m] of messages.entries()) {
+  const blocks = Array.isArray(m.content) ? m.content : [];
+  const calls = blocks.filter(b => b.type === 'toolCall').map(b => b.id);
+  console.log(i, m.role, Buffer.byteLength(JSON.stringify(m)), m.toolCallId ?? calls.join(','));
+}
+JS
+```
+
+Keep the leading system message intact. Preserve metadata on retained messages. If an assistant called three tools together, keep the whole exchange or remove the whole exchange, not just the largest result. Never remove a call whose answer is still coming. Prefer an explicit summary over modifying historical tool output to look like evidence it never contained.
+
+The [host validator](../src/stack.ts) checks an array of messages, a leading system role, block shapes, earlier calls for results, and estimated size including the later tail. These are local checks, not a guarantee that a provider accepts every arrangement.
+
+| Role | `content` |
+|---|---|
+| `system` | String or array of text blocks |
+| `user` | String or array of text and image blocks |
+| `assistant` | Array of text, thinking or `toolCall` blocks |
+| `toolResult` | Array of text or image blocks; message `toolCallId` must match an earlier call |
+
+Text and thinking blocks carry a string `text` or `thinking` respectively. A `toolCall` needs string `id` and `name` plus an `arguments` object. For an image, add a block like this to a user content array, replacing the placeholder with actual base64 data:
+
+```json
+{"type":"image","data":"<base64>","mimeType":"image/png"}
+```
+
+Look for the host fact, not just a successful shell exit. A valid change creates an `edit` version. Invalid JSON, wrong shapes or excessive estimated size cause rejection and the host republishes the current stack. A provider rejection of an unproven edit can create a `rollback` version from known-good context plus subsequent events. A rate-limit retry need not undo the edit. These paths are exercised in the [stack](../test/stack.test.ts) and [checkpoint tests](../test/context-checkpoint.test.ts).
+
+## Recover a missing fact without restoring the noise
+
+Suppose the next agent doubts why line counting was abandoned. Use `introspect` with `params` bound to `?` in order. First find the relevant versions with the trajectory ID. Notes may include the complete checkpoint, so limit the preview.
 
 ```sql
-SELECT id, base_seq, note, created_at
+SELECT id, base_seq, origin, substr(note, 1, 200) AS reason, created_at
 FROM stack_versions
-WHERE note LIKE 'checkpoint %'
-ORDER BY id;
+WHERE trajectory_id = ? AND origin IN ('edit', 'rollback')
+ORDER BY id DESC LIMIT 10;
 ```
+
+For one version ID, map the recorded dropped sequences back to exact evidence. This is an inventory of entries no longer carried as before, not a semantic diff: a summary can retain the conclusion while the original entry is listed as dropped.
+
+```sql
+SELECT t.seq, t.owner_id, t.entry_id, t.role, t.source
+FROM dropped_entries d
+JOIN stack_versions v ON v.id = d.stack_version_id
+JOIN transcript t ON t.trajectory_id = v.trajectory_id AND t.seq = d.seq
+WHERE v.id = ?
+ORDER BY t.seq DESC LIMIT 30;
+```
+
+Narrow the search to tool exchanges with the trajectory ID and a sequence range. Retrieve only the relevant entry or inspect its result, then carry forward the conclusion and reference. An absent result is not proof that an external side effect didn't happen.
+
+```sql
+SELECT call_seq, call_entry_id, name, result_seq, is_error,
+       substr(arguments, 1, 160) AS input_preview
+FROM tool_calls
+WHERE trajectory_id = ? AND call_seq BETWEEN ? AND ?
+ORDER BY call_seq, call_id LIMIT 20;
+```
+
+For the original restriction, cite the human message rather than the checkpoint's paraphrase. For current files and permissions, verify again. Even a perfect historical reconstruction can be out of date.
 
 ## Inference records and readings
 
-Before each inference the host materializes the working stack from its record, injects the accepted workspace context and records the dispatched request hash. The browser's “What the model saw” inspector rebuilds this exact recorded stack and verifies its hash; it is not a stored raw provider-wire request. A mismatch is refused rather than shown as exact. Later edits do not change the historical inference's recorded context.
+Before dispatch the host builds the stack, incorporates accepted workspace context and prepends a `[host]` line to the last message. It records a hash of the dispatched message array. **What the model saw** reconstructs that inference from its recorded inputs and checks the hash; a mismatch is refused rather than presented as exact. This is not a raw provider-wire capture. `inference_messages` alone does not perform this reconstruction. Later stack edits don't rewrite earlier requests.
 
-Each request opens its last message with one `[host]` line of readings: inference number, current model, context size and window, tokens and cost so far, UTC clock, trajectory/run elapsed time, deadlines and the host Bash admission budget (and focused-task age, if applicable). The line is a snapshot, not an instruction. Only the newest host-supplied reading is current. New readings remain in the editable stack, preserving earlier request prefixes unless the stack is edited; agents may remove or summarize old snapshots without changing the durable inference record or preventing new readings. Earlier inferences recorded before readings became persistent keep their original reconstruction. Use `introspect` on the `inference_readings` SQL view for each inference's recorded model, effort, tokens, cost and duration. See [task accounting](task-accounting.md) for spend scopes and deadlines.
+Read only the newest host-supplied line as current. It reports inference number, model, context estimate and window, cumulative usage and cost, UTC time, trajectory and run elapsed times, applicable task and deadline information and Bash admission readings. Older lines can remain in the stack to preserve request prefixes. Removing them doesn't alter the durable readings or prevent new ones.
+
+### Was shortening worth it?
+
+Compare nearby inferences on the same model and effort. Use the trajectory ID as the parameter:
+
+```sql
+SELECT inference_id, model, effort, context_tokens, input_tokens,
+       cache_read_tokens, cache_write_tokens, output_tokens, cost, seconds, stop_reason
+FROM inference_readings WHERE trajectory_id = ?
+ORDER BY inference_id DESC LIMIT 12;
+```
+
+A smaller stack can still cost more on the first turn after a rewrite if a cached prefix was lost. Compare a stretch of similar work, including the summary turn and any turns spent retrieving evidence. If one answer remains and the context fits, leaving it alone may be cheaper. If many turns will carry obsolete outputs or the model keeps choosing an old implementation, trim sooner. Unknown cost is not zero; `seconds` measures dispatch to recorded response, not total task time. See [task accounting](task-accounting.md) for scope.
 
 ## Diagnostics
 
-`stats({trajectory?: string})` returns recorded run counts, peer and watcher wake runs, no-tool runs, their known cost, cumulative model usage, and task status, child completion, state revision counts and unanswered task requests. Omitting the trajectory returns all trajectories. The structured operation result has `trajectories` and `tasks` fields, and is also accessible through the workspace operations API.
+If the context keeps growing while the work stands still, look for unnecessary wakeups before repeatedly summarizing. Call `stats` with `{"trajectory":"Mira"}` or omit the filter for all agents. Its `trajectories` rows include cumulative usage, recorded runs, peer and watcher wakes, no-tool runs and known costs. `tasks` includes status, children and closures, state revisions and unanswered requests. To inspect recent runs for one immutable ID:
 
-`coordination_runs` is an additive durable SQLite table with host ID, trajectory ID, start/end transcript sequence, eligible waking message IDs, times and an aborted marker. A run may have multiple simultaneous wake causes. A peer wake refers to a message or task notice from another trajectory; a watcher wake refers to a watcher line or command-related fact. Quiet messages consumed during a run do not themselves count as idle wake causes. Explicit selective waits can also lead to host facts without an ordinary waking peer delivery. Run attribution begins on upgraded hosts; old transcripts contribute to cumulative usage but are not retroactively classified. A run interrupted before settling is recorded as interrupted (including recovery on the next host); it does not count as a no-tool run. `run_completions` stores structured outcomes and results keyed by `coordination_runs.id`; the passive `runs` operation exposes this history and a cursor. Earlier runs without structured outcomes are not retroactively classified. An absent cost is not a measured zero; the reported sums are known recorded costs only.
+```sql
+SELECT r.id, r.started_at, r.ended_at, r.wake_ids,
+       r.start_seq, r.end_seq, r.aborted, c.outcome
+FROM coordination_runs r LEFT JOIN run_completions c ON c.run_id = r.id
+WHERE r.trajectory_id = ? ORDER BY r.id DESC LIMIT 10;
+```
 
-No-tool wake counts are **diagnostic signals, not a measure of wasted thinking**. A reply-only run can be a valid terminal answer. Conversely, a run that calls a tool may still be unproductive. Inspect the wake IDs and transcript before optimizing. Prefer quiet FYIs, durable state transitions and selective waits over wakeful acknowledgements and polling. Send a single actionable handoff to active dependents when they need it. Task closure counts describe explicit milestone records, not automatic quality or completion estimates.
+A run can have several wake causes. Peer mail or task notices and watcher or command events may overlap. Quiet mail consumed during a busy run isn't itself an idle wake; a selective wait can resume on a host fact. Older history can contribute usage without recorded wake attribution. Interrupted runs, including those recovered after restart, aren't classified as completed no-tool runs. Missing historical outcomes aren't inferred. `runs` exposes completion history and a cursor without waking the agent.
+
+A no-tool reply may be the decision everyone needed. Inspect the wake IDs and transcript before changing behavior. If every run just acknowledges progress, publish the progress in task state, keep FYIs passive and wait for the [specific result](process-substrate.md) that changes the next action.
 
 ## Model choice file
 
-`<state>/trajectories/<id>/model.json` is a separate editable file read at the next turn boundary (before the session chooses the model for the next inference). It must be a JSON object with **both** `model` (string) and `effort` (string or null). For example, substitute a usable model from the current host's listing:
+To change the target for later inferences, edit `model.json`, not `context.json`. Read `<state>/models.tsv` first: `model`, `context_window`, `input_price`, `output_price` are tab-separated, prices in USD per million tokens, blank if unavailable. This is the host's usable listing, not the entire catalog. Check the new window **before** switching to a smaller model.
 
 ```json
 {"model":"provider/id","effort":null}
 ```
 
-```json
-{"model":"provider/id","effort":"low"}
-```
+Both fields are required in the file. Substitute a usable full name, or a case-insensitive unique suffix. An empty model string selects the host default. Efforts are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; the host uses the nearest supported level. Effort strings are trimmed and case-normalized. Null or a trimmed empty effort inherits the [host default](cli-reference.md), not necessarily `off`.
 
-Efforts are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; the host uses the nearest supported level. Null inherits the host's default, not `off`. Effort strings are trimmed and case-normalized; an empty trimmed effort also selects the default. Model names resolve against the host's usable models by case-insensitive full name or unique suffix; prefer the exact `provider/id`. An empty model string selects the host default. `<state>/models.tsv` has tab-separated columns `model`, `context_window`, `input_price`, `output_price`, with prices in USD per million tokens (blank when unavailable). The listing reflects available credentials, not the entire Pi catalog.
-
-A valid file edit is canonicalized and an adoption fact is recorded. Malformed JSON, missing fields, wrong types, unknown models or effort choices cause the file to be rewritten to the previous choice and a rejection fact recorded. The browser's model settings control can also change the target; its omitted fields select host defaults rather than patching the previous choice. An in-flight inference is not retroactively changed. See the [CLI configuration](cli-reference.md) for the host default.
+The host checks the file at a turn boundary, canonicalizes a valid edit and records adoption. Invalid JSON, missing fields, wrong types or unknown choices restore the previous choice with a rejection fact. The browser's model settings can also set the target; omitted fields there select defaults, not a patch of the previous settings. No setting changes an in-flight request. Verify the actual model and effort in `inference_readings`.
 
 ## Rewind a conversation
 
-In a live agent's conversation, open a complete message's menu and choose **Rewind to here**. Confirm the operation to restore the stack through that message and resume inference on the same trajectory. A running turn is interrupted; a held agent is released, and any active select wait is cancelled. Task admission limits still apply. The target must be an agent's own complete user, delivered message or final assistant message, not an inherited fork entry or an incomplete tool batch.
+To retry a line of thought on the same agent, a human can open a complete message's menu, choose **Rewind to here** and confirm. Choose the agent's own complete user message, delivered message or final assistant message, not an inherited fork entry or an incomplete tool batch. To keep both lines of investigation active, fork instead.
 
-A rewind is a durable stack version standing for the current transcript head, containing the historical prefix through the chosen entry. It is recorded as an `edit` with a `context_rewind` note naming the cut. Newly delivered messages are appended normally; previously delivered messages are not replayed. The record retains the discarded tail and prior inference stacks for inspection. A provider refusal cannot roll back across an explicit human rewind.
+**Before confirming, check what has already happened.** If the discarded conversation sent a request, wrote a file or launched a job, the agent may be about to do it twice. Inspect files, mail, active commands and terminals. When duplicate effects would be unsafe, arrange an execution pause before rewinding and supply the missing constraints before resuming.
 
-This is a context operation, not workspace time travel. Files, task state, delivered mail, completed tool effects and other agents are unchanged. In-flight tools of an interrupted turn can be cancelled; previously launched background work and terminals can continue.
+Rewind interrupts the running turn, releases a hold, cancels an active `select` and schedules continuation subject to task admission. In-flight tools can be cancelled; background work and terminals can continue. Previously delivered mail isn't replayed. Task state, completed effects, other agents and historical evidence remain. The new `edit` version has a `context_rewind` note naming the cut; provider rollback cannot cross it. See the [rewind tests](../test/rewind.test.ts) for the surviving file, cancelled foreground command and paused restart cases, and [context implementation](../src/context.ts) for the version boundaries.
+
+---
+
+[Field guide](README.md) · [Handoff guide](handoff.md)

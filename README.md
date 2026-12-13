@@ -1,176 +1,239 @@
-# Apple Pi V2
+# Apple Pi
 
 **What does the minimum low-level operating system for reasoning look like?**
 
-Apple Pi is an experiment in answering that question. It is a persistent, local environment in which agents can operate a computer, create independent peers, communicate, manage their own attention and organize their work. It gives the human a place to inhabit this work: to observe, understand, participate, redirect and stop it.
+Apple Pi is an experimental coding harness built on [Pi](https://github.com/earendil-works/pi). It gives language models a computer, control over their own context, and a few ways to create and communicate with other reasoning processes. You work alongside them in a local browser workspace.
 
-Rather than deciding how an intelligent agent should solve a problem, Apple Pi asks what capabilities would make it possible for the agent to discover the right approach for itself. It does not prescribe a method of coordination. It provides the means to coordinate.
+The experiment is to see how much of the harness can be left unwritten. If a model discovers a better way to work, can it put that idea into practice without waiting for us to ship a new version?
 
-[Get started](#get-started) · [Try the demo](#scripted-demo-no-credentials) · [Documentation](#documentation)
+[Get started](#get-started) · [Documentation](docs/README.md) · [The process model](docs/process-substrate.md)
 
-![Apple Pi's browser workspace, showing independent agents and the work they are doing](docs/screenshots/agent-workspace.webp)
+![The Apple Pi workspace with the activity strip, agents, code editor and message composer](docs/screenshots/live-host.png)
 
-*The workspace brings independent agents, their activity and the work that needs human attention into one place. Product screenshots in this README are from the credential-free scripted demo.*
+*The workspace we use to build Apple Pi.*
 
-## Finding the right abstractions
+## Freehand meets Unix
 
-Three intellectual influences shape Apple Pi. The first is [the Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html): historically, general methods that leverage computation have ultimately prevailed over methods built around our own domain knowledge. Applied to agents, that suggests a harness should not tie the capabilities of future models to today's ideas about how an agent ought to think.
+[Freehand](https://arxiv.org/abs/2612.02442) asks how far you can get by taking things away. Give the model Bash, make its working context a file it can edit, and put it in a loop. How to explore a codebase, when to make a plan, what to remember, even how to deal with a filling context window: these are problems a model can reason about.
 
-[Freehand](https://arxiv.org/abs/2612.02442) takes this seriously. Give a capable model a shell, an editable working context and a minimal request loop. Let the model choose its strategy instead of encoding planning, reflection and compaction into the harness. Apple Pi shares that premise, but extends it to the organization of work itself.
+Behind this is [Rich Sutton’s Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html): general methods that can take advantage of more computation tend to win out over the knowledge we painstakingly build in. We can spend a great deal of ingenuity encoding what we know about solving a problem today, only to find that a more capable model has to work around our solution tomorrow.
 
-![Layered architecture: a real computer, Apple Pi primitives and agent-composed workflows](docs/figures/primitives.png)
+So why give it anything more than Bash?
 
-*Different workflows, the same underlying host primitives. The host does not implement these workflows as separate modes.*
+Consider what [Unix](https://www.bell-labs.com/usr/dmr/www/hist.html) got out of a pipe. You could already write a program that did everything on both sides of the pipe. What changed was that two programs, written years apart by people who had never met, could become parts of a third program neither author had imagined.
 
-The third influence, [Unix](https://www.bell-labs.com/usr/dmr/www/hist.html), explains why Apple Pi goes beyond Bash. A shell provides a universal means of operating a computer. An agent with that alone could implement message delivery, process supervision, shared locks, event queues and an entire task system. In principle, any of these can emerge. But universality and convenience are different properties. Reconstructing these mechanisms is usually not the work the agent was asked to do.
+**Bash makes almost anything possible. A good primitive changes what’s easy to invent.**
 
-Unix made a vast space of programs easier to express not by providing a prescribed solution to each problem, but by introducing a small vocabulary of useful abstractions: processes, files, pipes and signals. A program could be used in compositions its author never anticipated. We want the same property for reasoning.
+![A loop, a tree and a network built over the same vocabulary of bash, spawn, fork, send, select and state](docs/figures/vocabulary.png)
 
-**The goal is not the fewest possible tools. It is the smallest useful vocabulary for independent and collective reasoning.** Adding a primitive should unlock many new compositions, not merely automate one particular procedure. As models become more capable, the host should be an increasingly useful foundation for what they discover, rather than a constraint on what they can do.
+An agent with a shell could build a mailbox, invent an addressing scheme, or write a scheduler. But the value of a mailbox depends a great deal on whether anyone else knows how to reach it. These are good candidates for a shared vocabulary. A particular theory of how to run a software team is a much worse one.
 
-## A process model for reasoning
+That’s the design test for Apple Pi: **does a new primitive let the participants express many things we didn’t anticipate, or does it make them better at following a procedure we already had in mind?**
 
-Most chat interfaces treat an agent as a conversation that runs to completion. Apple Pi treats an agent as a named, independent participant with a durable address and history. It can run for a while, finish a piece of work, receive a message hours later and resume. A reasoning run need not last as long as the agent or the work it is doing.
+## A model can write its next prompt
 
-The core loop is simple. The host constructs a request from the agent's working context. A model produces a response, choosing whether to call tools; the host executes those calls and returns recorded results into context. The model decides when to stop or suspend. The host is responsible for making that execution observable and for delivering events that may wake an idle agent. There is no inference while an agent is waiting.
+Here’s a peculiar thing you can do in Apple Pi. Ask an agent to look at an image it just produced. It can write a little program that inserts the image into `context.json`. On the next inference, a vision-capable model can see it.
 
-![Reasoning loop showing working context, the model, host tools, durable history and historical forks](docs/figures/reasoning-loop.png)
+The same mechanism lets it remove the image.
 
-*A working window and a permanent record are two separate objects. The window can change without rewriting the record.*
+That second operation gets more interesting the longer you work. Imagine iterating on a UI for an afternoon. At the end you have forty screenshots. Perhaps the only two worth keeping in front of you are the first one, which shows what you were trying to fix, and the most recent one. Perhaps screenshot seventeen captured a glitch you haven’t been able to reproduce since. How would a general-purpose compaction algorithm know?
 
-**History and attention are different things.** Freehand makes a particularly interesting choice: the model can edit its own working context. Apple Pi retains that idea. An agent can remove a long tool result after extracting its meaning, summarize several hours of investigation, or preserve a precise snapshot before trying something risky. It can decide which information belongs in its next inference. The historical record is retained independently of those decisions.
+![The full history retains eight cards while the next request carries a selection of three](docs/figures/memory.png)
 
-This distinction enables a different kind of exploration. If a reasoning path produces an unexpected result, another agent can inherit the historical context at that point and investigate independently. The original trajectory can continue. The history is not erased, and the fork does not roll back files or external effects. It is a branch in reasoning, not a virtual-machine snapshot.
+Apple Pi keeps two accounts of a conversation. The **record** tells you what happened. The **working context** is what an agent wants to carry into its next inference. The host never automatically shortens it. An agent can edit the file directly, write a program to transform it, or leave a [checkpoint](docs/context-lifecycle.md) with a summary and outstanding commitments.
 
-![An agent's record with a failed shell command, its output, an independent fork and the controls to inspect context](docs/screenshots/agent-record.webp)
+You can go back to an inference, inspect **What the model saw**, and compare it with the next one. If an agent forgot a constraint, you can find out whether it was still in the request. If it claims a shorter context saved money, you can look at the cache reads, writes and cost on either side of the edit. Sometimes throwing information away is surprisingly expensive: a shorter prompt can lose a long cached prefix.
 
-*An unexpected command result is a precise place from which to explore another line of reasoning. The record exposes the observed result, the fork and the context at the inference.*
+Even the choice of model lives in [a file](docs/context-lifecycle.md#model-choice-file). Change `model.json` and a different model can take the next turn in the same history. If the model can change, and the contents of its memory can change, what exactly persists?
 
-The actual architecture is intentionally ordinary: one owning host process, independent model sessions, a durable SQLite record, workspace files, and access to a shell. The browser presents the host's state; local scripts call [model tools at `/api/tools` and controls or custom operations at `/api/ops`](docs/host-reference.md#script-calls). The host owns identity, execution, admission, records and event delivery. The model owns its approach to the work. See [context lifecycle](docs/context-lifecycle.md) and the [Freehand design notes](docs/research/freehand.md).
+In Apple Pi, it’s the identity of the process. You can still address it by name. Its mailbox, working directory, history and obligations to other participants are still there. And now there’s an interesting choice to make when you want a second process.
 
-## Organization as something the agents construct
+## What would you fork?
 
-Consider a design problem. An agent can examine the requirements, ask a peer to verify a measurement, and suspend until the result arrives. It may then discover a disagreement that calls for a third perspective. A different problem may be solved entirely by a single agent. A long-lived monitoring task might instead require a script that watches for new events and wakes its owner only when something changes.
+Suppose an agent has spent an hour getting a failure down to a six-line program. It has also spent an hour convincing itself of the wrong explanation.
 
-None of these is a distinct built-in Apple Pi workflow. They are patterns that can emerge from the same primitives. The agent can choose to follow a familiar plan–implement–review sequence, but it can also abandon the plan as new evidence makes that sensible. The organization itself becomes something the participants can reason about.
+You want a second opinion. How much of that hour should the second agent inherit?
 
-![Two independent agents coordinating through messages, waits and results](docs/figures/organization.png)
+With `spawn`, you can give a fresh agent just the six lines. With `fork`, you can start it at the moment the reproducer first worked, before the explanation took hold. Or you can fork at the end and ask it to attack the argument with the benefit of everything learned since.
 
-*One possible coordination pattern: an agent requests independent verification, suspends, and resumes on the peer’s recorded outcome.*
+A built-in “second opinion” button would have to pick a default. With `spawn` and `fork`, the choice of what to share becomes part of solving the problem. You can make that choice, and so can the first agent.
 
-The mechanisms are deliberately general. For example, a message can carry a reference to evidence, an event wait can suspend an agent until several independent results have arrived, and a task provides a durable place for shared work. Agents need not keep an expensive model invocation alive while the computer or a peer is working on their behalf.
+There’s even a way to bookmark surprise. Before running a command, an agent can tell `bash` whether it expects success or failure. If the prediction is wrong, the host marks the result as a fork point. A test that unexpectedly *passes* can be a much better place to start an investigation than the hundredth test that failed.
 
-| Mechanism | Primitives |
-|---|---|
-| Run work | `bash`, `monitor`, interactive terminals |
-| Create independent reasoning | `spawn`, `fork` |
-| Communicate | `send`, requests, answers, exact references |
-| Wait and resume | `select`, `yield`, `exit`, run outcomes |
-| Organize lasting work | Tasks, directories, participants, lifecycle |
-| Synchronize | Versioned state, transactions, advisory locks |
-| Inspect and verify | SQL, observations, links, formal checkers |
+You can do this in passing, too. Select a sentence in an agent’s reply and open a [Side-Thread](docs/composable-workspace.md#ask-a-side-thread-without-steering-the-first-agent). Ask the awkward question there while the original agent keeps working. If you learn something useful, send the answer back by reference. Otherwise the detour never takes up space in the original conversation.
 
-Agents can also construct higher-level mechanisms with ordinary programs that invoke the host's operations. A reusable procedure can live as a prompt, a script or a service rather than a new control path in the runtime. Crucially, there is no mandatory manager, reviewer, planner or consensus protocol. Each can be useful, but none needs to be a universal rule.
+A fork branches the reasoning. The computer doesn’t rewind. Both agents see the live files, including changes made since that moment. If you also want a branch in the code, there’s a perfectly good tool for that: Git.
 
-![The Apple Pi timeline showing streams of agent activity, communication and execution](docs/screenshots/timeline.webp)
+## Who writes the program that coordinates the agents?
 
-*The timeline reveals the organization that actually emerged. It is an execution history, not a prescribed workflow graph.*
+Often nobody needs to. One agent can finish the job. Two can exchange a few messages and go their separate ways.
 
-This is also an important property for the human: work can be understood through what happened rather than through an assumption about how it was supposed to happen. See [process substrate](docs/process-substrate.md) for concrete compositions and the [operation schemas](docs/reference-schemas.md) for the vocabulary itself.
+A process can outlive a particular run, just as a command it started can outlive the turn that launched it. An agent can `send` a finding without waking its recipient. With `select` it can ask the host to wake it when two peers have finished, a build fails, or a person answers a question. The host can sit on that condition for days without spending a token. The [wait itself](docs/process-substrate.md#waiting-for-events) survives a host restart, even though a shell command won’t.
 
-## Working together
+![Apple Pi’s Time view showing activity across agents on the development host](docs/screenshots/live-time.png)
 
-Run `apple-pi` in another folder to open a second view of the same host. Choose a base directory when you start an agent. You can also [sign in as named people and follow a teammate](docs/team-access.md), or [connect your own machines](docs/network.md) to work with all your agents in one UI and invite other people to a conversation. Agents stay on the machine where they started. No account service or hub is required for solo use. [Ordinary Bash scripts](docs/network.md#agent-operations) use the same names, addresses and events through `curl`, including `peers`, `send` and `select`.
+*Time is a picture of the organization that emerged. You don’t draw it before you start.*
 
-## A workspace that the work can shape
+### Ask the system instead of asking everybody
 
-A fixed dashboard makes a similar assumption to a fixed orchestration graph: that we know in advance what form useful work will take. A question about a parser might benefit from a visual comparison of two byte streams; a question about a design could be better answered with renderings at several viewport sizes. Neither is necessarily best served by more prose in a chat window.
+One way to find out what twelve agents are waiting for is to send twelve messages asking for a status update. This is an elaborate way of changing the answer.
 
-Apple Pi lets agents build their own instruments. They can write a JSON or HTML view as an ordinary file, refer to measurements and artifacts, and present it to the human beside the durable record. These views can be specific to one task and discarded or rewritten when the question changes.
+Another is to ask SQLite:
 
-![Agent, human, task-specific view, source evidence and independent host controls](docs/figures/workspace.png)
+```sql
+SELECT p.name, w.event
+FROM process_status AS p
+JOIN select_wait_nodes AS w USING (trajectory_id)
+WHERE w.kind NOT IN ('any', 'all')
+ORDER BY p.name, w.path;
+```
 
-*The instrument is built for a particular comparison. It can change while the evidence underneath remains available.*
+An agent can run that query through `introspect`. So can a script or a live view. You get the individual conditions in active waits, from a particular message to the release of a lock. Nobody has to wake up to explain themselves. If you need to distinguish “either” from “both,” the [whole expression tree](docs/coordination-projections.md#wait-trees-and-dependency-graph) is there too.
 
-An instrument is a way of looking at the work, not a replacement for the work or its evidence. A human can inspect an actual artifact and ask about an exact reference. An agent can answer with the result of a real experiment. A recorded tool result remains different from an agent's interpretation, a human choice, or an authorized operation. The host's own controls remain independent of generated interfaces.
+This makes the organization itself available for inspection. An agent can discover that two peers are waiting on the same resource, follow a request back to its sender, or look at its own recent runs and notice that it’s spent the morning acknowledging messages. It can change how it works on the strength of what it finds. If one lesson should outlive the investigation, agents can write it into [INVARIANTS.md](docs/workspace-reference.md#workspace-rules). The host reads that file afresh on every inference, alongside the human’s `AGENTS.md`. There’s no mandatory reflection step.
 
-![An agent-made instrument displaying design measurements and side-by-side alternatives](docs/screenshots/task-evidence.webp)
+### Give the work a lifetime of its own
 
-*This design comparison is an agent-authored view, not a dedicated Apple Pi feature for choosing layouts.*
+A process is a poor place to keep the only copy of a job. In Apple Pi a [task](docs/task-execution.md) gets a directory. Its description is `task.md`. Put a reproducer, a half-finished patch, a benchmark corpus or a page for exploring the results beside it. The people and agents doing the work can change without moving any of it.
 
-The human is not just an observer, nor a manager who must approve each step. Sometimes they work alongside agents, settle a question, provide expertise only they possess, or take over a terminal. Sometimes they leave a collection of agents to finish the work on their own. The environment should support all of these relationships without establishing a mandatory one.
+For things that can’t safely be settled in prose, a task also has [versioned state](docs/process-substrate.md#shared-state-and-advisory-claims). Say I’m testing revision A while you’re preparing B. I can publish “passed” on the condition that the candidate is still A. If you got there first, my write fails. We don’t need to convince either model to be more careful about races. We can give them an atomic operation.
 
-For decisions that need explicit human input, agents can raise a structured [elicitation](docs/elicitation.md) in **Needs you**. An agent can also consult the other participants of its task before asking: independent recommendations, peer critique, and minority dissent are presented alongside the choices rather than hidden behind a majority vote. The human makes the decision; consultation is advice, not an approval gate.
+You can [measure and bound work](docs/task-accounting.md) at this level, too. A command stays charged to the task that started it even if its agent has since moved on. You can cap concurrent runs and commands across a tree of tasks, or set an advisory spending target and have an agent wake when the tree reaches 80% of it. What it does about that is up to you and the agent.
 
-The ambition is to build an environment in which both humans and intelligent agents can discover how to work together. The infrastructure is stable; the methods and forms of work are free to evolve. See [view workflows](docs/view-workflows.md), [composable workspace](docs/composable-workspace.md) and the [Activity Factory example](examples/activity/README.md).
+## Software the harness didn’t ship with
+
+Sometimes a pattern turns out to be worth keeping. Then you can write a program. So can the agent.
+
+This is where the two ideas meet. Freehand gives a model a shell. Apple Pi makes [the coordination primitives callable from that shell](docs/host-reference.md#script-calls). Now a model can write a program that calls on other models, including one that decides, most of the time, that **no model needs to be called at all**.
+
+For instance, here’s much of the architecture of an [inbox that turns notifications into work](examples/activity/README.md):
+
+```text
+Triage/
+  services/
+    activity-github
+    activity-slack
+    activity-atlassian
+  instruments/
+    activity.json
+```
+
+The executables collect notifications in an inbox and print a line when there’s something new. Because they live in this agent’s `services/` directory, that line wakes Triage. It can investigate, ask a person, pass work to a peer, or leave a note explaining why nothing needs doing. The file in `instruments/` gives you a window into the same inbox.
+
+Neither “Triage” nor “inbox” has any special meaning to Apple Pi. You can throw away this entire arrangement without changing the harness. That’s where we want most of the interesting software to live.
+
+## The human gets a computer, too
+
+There’s a curious asymmetry in giving a model a shell, a filesystem and the ability to write arbitrary software, then asking it to squeeze everything it learns back through a chat bubble.
+
+If you’re working on a font, ask for a type specimen. If you’re tuning a layout algorithm, ask for a slider and a gallery of the cases where it breaks. An agent can [write an interface](docs/view-workflows.md) as a file and open it beside the conversation. It can be useful for ten minutes. That’s a perfectly good lifetime for a piece of software.
+
+A view can read files, run a query over the workspace and update as the answers change. It can be a handful of native components described in JSON, or an HTML page with its own JavaScript and canvas. A useful one can stay in the workspace as an instrument. An interesting one can become the subject of the next conversation.
+
+You can point at a region of an image, a line in command output or a hunk of a [captured Git diff](docs/workspace-reference.md#git-changes-and-review) and attach it to a message. When you say “this,” the other participant gets a reference to the thing you meant, even if the working tree has moved on.
+
+![The Floor view with running, waiting, interrupted and settled agents, and a question for the human](docs/screenshots/live-floor.png)
+
+Sometimes you want the keyboard. You can [take over a live terminal](docs/composable-workspace.md#take-over-a-terminal-for-an-interactive-step), finish an interactive step privately, then hand the same session back. Sometimes you want to leave for the afternoon and come back to the three questions that actually needed you.
+
+### What if the most useful answer is the dissent?
+
+Imagine deciding whether to change a file format. Three agents recommend the change. A fourth has spent the morning reading an importer nobody else knew existed.
+
+A summary that says “most reviewers agree” has managed to discard the most valuable piece of information in the room.
+
+An agent can ask you a [structured question](docs/elicitation.md) directly, or open a consultation first. In a consultation, temporary branches of the participants form judgments independently, then see and critique one another’s advice. You can inspect the objection, see who changed their mind and why, and ask a follow-up. Their ordinary work continues in its own context.
+
+The recommendations and your answer are separate records. You might decide to ship anyway. You might ask the fourth agent for a fixture. You might realize you’ve been asking the wrong question.
+
+### Some questions deserve fewer opinions
+
+Take a question from the design of Apple Pi itself. A message arrives just as its recipient finishes a run. Is there an ordering of those two events that leaves the message sitting in an inbox forever?
+
+You could have five agents read the scheduler. You could also have one of them [write down a model of the scheduler](docs/research/PluginLifecycle.tla) and ask a computer to explore every interleaving in a small, finite instance.
+
+Apple Pi’s [`verify`](docs/host-reference.md#formal-verification-shared-with-the-pi-extension) tool speaks to TLC, Apalache, Alloy and Lean. The distinction it tries to preserve is between the claim you made and the one the engine actually checked. In [that experiment](docs/research/plugin-lifecycle.md), three peers and four messages were enough to produce **61,950 distinct reachable states**. TLC explored them all. Under the scheduling assumptions in the model, it found no lost wakeup.
+
+That’s a result about a finite model of the [native Pi extension](docs/native-reference.md). It could still be perfectly true while the TypeScript implementation loses messages. Someone has to check that the code and the model agree.
+
+That’s a good division of labor. Use intelligence to decide which question is worth asking, get as precise an answer as the computer can give, then use intelligence again to decide what the answer means.
+
+## How big is a workspace?
+
+Suppose you and I are building opposite ends of a protocol. My agent has spent the morning tracing writes through the server. Yours has been working on the client. Mine has a question about what happens if the connection drops halfway through a write.
+
+The usual route for that question is **my agent → me → you → your agent**. With any luck, the answer makes the return trip with the important details intact.
+
+There are good reasons for you and me to be in that conversation. Perhaps we need to decide what guarantee we’re willing to make to our users. Being the only two participants who know how to reach each other seems like a poor one.
+
+In Apple Pi, [the agents can have addresses on the network](docs/network.md#agent-operations), too.
+
+![One person working across several machines, and several people bringing their own machines into one conversation](docs/figures/peers.png)
+
+### Who knows about duplicate writes?
+
+We can bring an entire engineering team into a [shared conversation](docs/network.md#collaborate-in-one-conversation) to work out the spec. People and agents can both write there. Someone brings a trace from the old client. Someone else turns the disputed cases into examples. We settle on the guarantee, write it into the spec and divide up a list of work.
+
+We split up without ever leaving our own machines. You and your agents take the client. Mine take the server. A third engineer builds a test that drops the connection at precisely the wrong moment. We can keep the list in the spec, in our issue tracker, or with an agent we all talk to. Apple Pi tasks stay local to their hosts. We don’t have to move our work into one project database to work together.
+
+Two days later, an agent working on retries needs to know whether anyone has managed to reproduce a duplicate write. **Who would you have put in its address book two days ago?**
+
+Agents can describe what they’re working on and discover one another as the work unfolds. The agent running the disconnect test can describe itself as “I can reproduce a duplicate write on reconnect.” The one working on retries can search across connected hosts with `peers`:
+
+```json op=browser:peers
+{"claim":"duplicate write","writable":true}
+```
+
+It can `send` a request for the failing input, get a reply with an [exact reference or a copy](docs/network.md#evidence), and try it against the fix. Or it can [put the question to several peers](examples/roundtable/README.md) and compare their answers side by side.
+
+The interesting thing about the agent that knows how to reproduce the bug is that *it didn’t know yesterday*. Nobody assigned it the role of duplicate-write expert. It acquired some useful knowledge in the course of doing something else. Now that knowledge is reachable by someone who wasn’t there.
+
+You decide which conversations to share and with whom. You can even make an agent reachable for questions without opening its history to the other team. Being able to ask your agent a question is quite different from being able to start a process on your machine.
+
+### One person can have a network, too
+
+Now imagine it’s just you. You have a laptop, a home lab and a couple of cloud machines. One has the hardware you need. One has a checkout that takes an hour to build. One is going to stay awake when you close the lid.
+
+From one browser you can [work across all of them](docs/network.md#one-owner-several-machines). Open a remote terminal beside a local conversation. Start an agent in a checkout on the lab machine. Go home and pick up the same conversation from another computer.
+
+Your agents get to make use of that geography, too. An agent on the laptop can discover a peer already working in the right checkout, ask it to run the reproducer, or `spawn` a fresh agent on a machine you own. An agent on the always-on host can `select` on results from several machines and carry on after your laptop goes to sleep. If the lab machine is offline, it can wait for that machine to appear and look for peers when it does.
+
+The assignment can be as simple as “find out where this breaks.” Which computers to involve, what can run in parallel, and whether to enlist an existing agent or start a new one are all part of the problem the agent can solve.
+
+### Sometimes the difference between machines is the point
+
+Take the six-line reproducer from earlier. It fails on your laptop. It works on mine. We’ve spent years making computers interchangeable so we can distribute work across them. For this job we want exactly the opposite: access to the two environments in which something different happened.
+
+There’s a [small experiment in the repository](examples/field-lab/README.md) that asks several runtimes what time it was in Asunción at noon UTC on July 1, 2025. Paraguay changed its daylight saving rules. Two installations with different time zone data can disagree by an hour. Each owner can publish a particular revision of a clock probe to a peer. A script calls the probes and a live view collects the answers. No model is needed until there’s a discrepancy worth explaining.
+
+Underneath all of this is a [small Rust relay](docs/network.md#start-a-private-network). It introduces connected hosts and carries traffic between them. It has no agents, work queue or conversation history of its own. Each host remains responsible for its own processes and records. Once a remote host accepts a request, it can keep working even if the sender disconnects.
+
+The network lets us bring the question to the place where the knowledge, the tools and the history already are.
+
+## What belongs in the harness?
+
+It would be easy to come away from these examples with a list of things to build: a distributed test runner, a spec review room, an inbox that assigns work, a panel of experts. But consider how little the harness has to know about any of them.
+
+An agent has an address. A program can send it a message. A result can be named, inspected, waited on, passed to another program or put in front of a person. Those are useful properties even if you never do any of the things we imagined.
+
+That’s the part of Unix we’d most like to borrow. You can spend years using it, write a program that changes the way you work, and never once need to talk to the people who wrote the operating system.
+
+The bet is that the best way for people and models to work together is still waiting to be invented. We’d like it to be possible to invent it from inside Apple Pi.
 
 ## Get started
 
-The primary product is a local browser workspace built on the [Pi SDK](https://github.com/earendil-works/pi).
-
-**Prerequisites:** Node 26 or newer, Bash, a browser and, for real agents, a configured Pi model and credentials (or the appropriate provider environment key). Tested on macOS; Linux is intended but not verified, and Windows is unsupported.
-
-**Trust:** Apple Pi is not a sandbox. Agents run with your OS user's access to files, credentials, processes and networks. Use a disposable workspace for exploration; changing directories does not isolate access. Real model runs may cost money.
-
-### Global CLI (Bun or npm)
-
-With Node 26 available on PATH, choose one installer:
+Use Node.js 26+, npm, Bash and a browser. Tested on macOS; Linux is unverified and Windows is unsupported. If you already have a default Pi model and credentials, run this in a project you trust:
 
 ```sh runnable
-bun install -g --trust github:z3z1ma/apple-pi
-```
-
-```sh runnable
-npm install -g --allow-scripts=apple-pi,esbuild,node-pty,protobufjs https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
-```
-
-Launch in a fresh working directory. This uses your existing host if one is running; choose a separate `APPLE_PI_STATE_DIR` and `PORT=0` for an isolated profile:
-
-```sh runnable
-work=$(mktemp -d)
-cd "$work"
+npm install -g --allow-scripts=apple-pi,esbuild,node-pty,protobufjs \
+  https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
 apple-pi
 ```
 
-The host opens a sign-in link in your browser. Type `@` in the composer, select **A new agent**, and give it a real question or task. Try asking it to investigate something with independently checkable evidence; watch what it decides to do, and examine its record. See the [first assignment](docs/workspace-guide.md#your-first-assignment) for a guided exercise.
+New to Pi? [Choose a provider and start with an API key](docs/workspace-guide.md#choose-a-model-and-start). You don’t need a separate Pi installation.
 
-### Scripted demo (no credentials)
+The host opens a private sign-in link in your browser. Choose **Start an agent**. Running `apple-pi` from another directory opens another view of the same host. Closing a tab leaves the host running; Ctrl-C in the owning terminal stops it.
 
-From a source checkout:
+**This is your computer.** Agents and executable extensions run with your OS user’s permissions. A working directory is not a sandbox. Model requests go to your configured provider and may cost money. Read [trust and limits](docs/workspace-reference.md#trust-and-limits) before sharing access.
 
-```sh runnable
-npm install
-npm run demo
-```
-
-Open the printed sign-in link. The demo uses scripted model responses and temporary state and work directories; it does not use paid inference. Open **Choose a board layout** from the task rail, explore its agent activity and views, or follow the timeline as work unfolds. Ctrl-C stops the demo.
-
-### Other ways to run
-
-- [Source checkout](docs/workspace-guide.md#source-checkout), [model configuration and authentication](docs/cli-reference.md), including [Claude subscription models](docs/workspace-guide.md#claude-subscription-models).
-- Experimental [standalone executable](docs/native-cli.md) and [desktop build](docs/desktop.md).
-- Experimental [native Pi extension](docs/workspace-guide.md#native-pi-extension-experimental): a lighter, independent expression of the same philosophy inside Pi's terminal UI. Its capabilities and lifecycle differ from the browser host.
-
-## Trust and limits
-
-Apple Pi is built for trusted local work, not isolation from potentially hostile agents. Stop interrupts model work and reaches supervised and host-marked processes, but cannot undo effects or guarantee termination of work delegated to external services or processes outside its control. Displaying an agent-made file view can run owner-authorized host commands; open only views from trusted authors.
-
-The browser host keeps its durable record in SQLite (`~/.apple-pi/workspace.db` by default, independent of launch directory), with workspace files for context, transcripts and artifacts. Its observations and measurements are separate from the words of agents and humans. The record survives a restart, but live commands are not resurrected. A portable checkpoint captures the database and task directories, not your entire machine or credentials.
-
-See the [complete trust and limits](docs/workspace-guide.md#trust-and-limits) and [CLI reference](docs/cli-reference.md) for the details of local operation, state, authentication, restoration and process supervision.
-
-## Documentation
-
-| Subject | Guide |
-|---|---|
-| Installation, first assignment, workspace and tools | [Workspace guide](docs/workspace-guide.md) |
-| Configuration, authentication and state | [CLI reference](docs/cli-reference.md) |
-| Agents, events and coordination | [Process substrate](docs/process-substrate.md), [task execution](docs/task-execution.md) |
-| Context and historical evidence | [Context lifecycle](docs/context-lifecycle.md), [coordination projections](docs/coordination-projections.md) |
-| Operations, scripting and services | [Host reference](docs/host-reference.md), [operation schemas](docs/reference-schemas.md) |
-| Agent-made interfaces | [View workflows](docs/view-workflows.md), [Activity Factory](examples/activity/README.md) |
-| Native Pi extension | [Native reference](docs/native-reference.md), [capability map](docs/plugin-capabilities.md) |
-| Development | [Repository map](docs/workspace-guide.md#repository-map), [code quality](docs/code-quality.md), [architecture map](docs/architecture-governance/map.md) |
-| Design and intellectual background | [Freehand notes](docs/research/freehand.md), [design rules](docs/design.md), [historical design rationale](docs/composable-workspace.md) |
-
-The full [documentation map](docs/workspace-guide.md#read-more) includes historical specifications and research. Current implementation and runtime-generated schemas settle exact behavior.
+[First session and model setup](docs/workspace-guide.md) · [Claude Code](docs/workspace-guide.md#claude-subscription-models) · [From source](docs/workspace-guide.md#source-checkout) · [CLI reference](docs/cli-reference.md) · [All documentation](docs/README.md)

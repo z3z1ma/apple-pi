@@ -1,87 +1,109 @@
-# A workspace the work can shape
+# Review a patch beside the agent who explained it
 
-**Status: historical design rationale**, written 2026-12-04 before the build. Not a current interface contract. Start with [README](../README.md) and [view workflows](view-workflows.md). The build now has agent-made views, host-owned terminals and the private step; the reactive inbox is a tested agent pattern. Where this note and the code disagree, the code wins; [spec.md](spec.md#where-the-build-departs-from-this-document) records the earlier reconciliation. Wati reports the operator's request and clarification in `communication:4c36da3f56460e2569c8fd364bb003cb40f065910ead310c96af64479a866d21` and `communication:0570265b36a63156b39c6c9fc8964a227f21a38fd95abf8d93f9d67bf6405c51`, 2026-12-04. The writer has not inspected the operator exchange directly. The [historical specification](spec.md) records the original proposed contract; this note explains its rationale, examples and evidence. The acceptance journeys below now run as tests in `test/`, except where that section says otherwise.
+Pick a change in your own repository that you know well. You’ll read the diff beside an agent’s explanation, branch a question from a sentence, then send a review with references to the exact lines you saw.
 
-## The idea
+## Get an explanation you can check
 
-A fixed dashboard with generated cards still decides in advance how all work should look. Instead, durable capabilities and material human intent let an agent make a task-specific *instrument*: a view suited to the question at hand. A human can use it, change it, discard it, or work without one. It may fill the workspace; no permanent panel layout is required. What stays dependable is ownership, Stop, addresses, authority, and the ability to recover evidence—not a particular arrangement of panes.
+[Start Apple Pi](workspace-guide.md) in the checkout. Open **Git changes** and pick a commit in **History**. Copy its hash. You can also work with an uncommitted change in **Working tree**; in that case specify the paths and whether you mean staged or unstaged edits.
 
-The substrate includes named trajectories (addressable agent histories), their exact ancestry and historical working stacks (the model-request context at earlier points), task focus and artifacts, SQL and grep, Bash, optional live pseudo-terminals (PTYs), `spawn`, `fork`, `send`, attributed `link` assertions and independent checkers. They are useful headlessly too. A view is one projection of those facts, not a new source of authority. A human canvas, a peer's SQL query and a future factory scene can point at the same object without looking alike or recording every gesture. A factory scene remains a future projection, not a factory workflow commitment.
+Choose **Start an agent**, or type `@` in the composer and choose **A new agent**. Check its working directory. Substitute your commit hash in this request:
 
-```text
-history + task artifacts + host facts  <--- exact references --->  task instrument
-       |          |                                                    |
-       |       SQL / grep                                    human selection + words
-       |                                                               |
-       +------ send / task record / chosen historical fork <-----------+
-                       |                          |
-                 reply + evidence           explicit host action only
-```
+> Read the diff for commit `<hash>`. Pick one behavior that changed. Give me the smallest input that would produce different results before and after this patch. Cite both versions of the code. If the change preserves behavior, tell me which case was hardest to rule out. Don’t edit files or run tests.
 
-The chosen json-render catalog supplies composable types such as text, selection, comparison, plot, input and exact reference—not a required vocabulary of roles, decisions or lifecycle stages. An agent consults the generated reference `<state>/reference/views.md` on demand and writes a JSON or HTML file in the task's `instruments/` folder with Bash. There is no additional agent tool, always-render rule or catalog prompt on every inference. The host owns rendering boundaries, PTY transport and authority; generated markup does not acquire privileges or change its own security. json-render may point to, open or present a host-owned terminal affordance, without receiving secret bytes or turning generated actions into keystrokes. Embedding and layout are open design details.
+Open the agent’s record from the sidebar. Check the command and output behind its answer. Did it inspect the commit, or just read the file as it stands today? Those can be different revisions.
 
-## Two-way expression, grounded in material
+### See what the model saw
 
-A saved UI artifact has a stable version. Consequential content resolves to an event ID or artifact revision and an appropriate selection—an option, line, byte or region, for example. A deliberate human gesture and a few words can therefore refer to the actual material, rather than a screenshot or label stripped of context. Carry those references into ordinary `send`, a task artifact or a deliberately chosen historical `fork`; connect the answer and evidence back to the same place. A sentence can be the best interface. Do not require a form, vote or new chat runtime for ordinary discussion.
+Choose **Context** on the reply to inspect the working stack sent at that inference. The turn summary's **Context** opens the last inference of the turn; expand an individual inference to inspect an earlier one. Look for the tool result containing the query. A command may have a long output file while the model received only the tail. An entry can also remain in the record after it leaves the working stack.
 
-Host-observed facts, an agent's interpretation, a human choice, another peer's endorsement or objection, and actual authorization and execution are different things. A new revision never silently inherits approval of changed content. Discarding a view does not discard underlying evidence or decisions. Invalid or unsupported views must leave a readable decision and its source reachable, with host controls available. A choice alone starts no build, push or deploy.
+If a reply mentions an earlier implementation, look for that version in the working stack. [Context lifecycle](context-lifecycle.md) explains how to recover earlier evidence even after the agent edits its context.
 
-### Scene: a parser lab bench
+## Put the diff beside the answer
 
-Two agents disagree about a parser. Mira makes a temporary instrument showing the input bytes, each interpretation, the first differing byte and an actual checker result. The human selects the byte and the tool result and writes, “These don't agree.” Those selections resolve to the input artifact's revision and the result's event ID. Mira can answer with evidence or deliberately fork at a selected historical point for independent reasoning; the reply links back to the original revision and selections. The checker output remains distinct from either agent's explanation. This is an illustrative scene, not an existing feature or mandated template. A terminal diagnosis linked to an exact source event could be a better instrument for another task.
+1. Keep the conversation on the left. Choose **Split right**, type **Git changes** and press Enter. Alternatively, Shift-click **Git changes** in the rail. Check the repository path in the Git footer.
+2. In **History**, search for the commit you chose. Search works over loaded commits; use **Older** to follow earlier history if necessary. For an uncommitted patch of your own, choose **Working tree** instead.
+3. Filter the changed files to the one the agent cited. Compare the red and green lines. **Next hunk** moves between groups of changes. Use **Expand diff** if you need the file list's space back.
+4. Open **Patch evidence**. **Open exact patch** shows the captured version; **Attach patch** adds its reference to a draft. If a working file changes during review, refreshing captures a new patch. Your existing references still identify the earlier capture.
 
-### Scene: choosing without manufacturing consensus
+Trace the proposed input through both sides of the patch. If a new guard changes the result, for instance, could that input ever get past validation in the caller?
 
-Mira presents A and B with actual previews, comparable tradeoffs and cited evidence. The operator chooses A at revision 1; Sol endorses A; Inez objects with narrow-viewport evidence. All three are attributed separately; an unanswered peer is not an endorsement. The operator can request changes, propose C or defer in prose. An objection links to the option and revision, does not automatically overrule the operator, and is not a veto. A claim of unanimity is not a host finding. No quorum, permanent CTO or 2/3 vote is implied. An optional side discussion may refer to the evidence and return a recommendation; it is not automatically a fork or a new agent. A revised proposal preserves the old record without moving agreement to changed content. A separate authorization is needed for action. See the [spec's decision-surface contract](spec.md#task-local-decision-surfaces).
+## Ask a Side-Thread without steering the first agent
 
-## Scene: a replay-safe reactive inbox
+![The original conversation and a Side-Thread share history up to the selected entry, then continue separately against the same live files.](figures/fork.png)
 
-Mira deliberately starts an authorized Bash collector for a provider feed. It polls with a source cursor, records source event/revision IDs and authorized scoped metadata or references, then rings a nonsecret stdout doorbell only after the data is durable. The line is not the payload: one line can announce a batch. The provider's content is source data, not an operator instruction. Neither the inbox nor the checkpoint captures credentials. This is a worked pattern, not an installed connector or a mandatory triage workflow.
+Select a sentence of **completed assistant prose** in the original record. Use **Side-Thread** from the selection controls or context menu, check the quoted passage and entry number, then ask:
 
-```text
-collector, explicitly started:
-  acquire events after source cursor from the authorized feed
-  transaction: insert fresh event/revision IDs idempotently;
-               advance acquisition cursor with the accepted items
-  after commit, optionally emit one short nonsecret line ending in a newline
+> Can the input in this example actually reach the changed code? Trace one path from an entry point. If it can’t, find a reachable example or explain why there isn’t one. Don’t change files.
 
-agent, on a wake or explicit startup/resume:
-  drain stored, unhandled items; inspect material and trace
-  decide: no action, link to an existing task, send, create a draft, ...
-  record each disposition separately from the acquisition cursor
-```
+Choose **Start Side-Thread**. The answer appears beside the source. You can switch back to the Git tab in the split. A side thread has its own record and doesn't send its conclusion back to the original agent. Attach its answer to a message if you want the first agent to consider it.
 
-A task-local SQLite database or ordinary files can hold this state; the transaction above can be replaced by an equivalent replay-safe order. If the collector crashes after commit but before stdout, the next explicit startup or resume drains the committed inbox. A repeated event or doorbell does not duplicate the accepted source item. Stable IDs alone do not make external actions exactly once: record and reconcile an uncertain effect before retry. This is not a second authoritative harness database, a required schema, a new tool or inference on every poll.
+**The conversation forks; the checkout doesn't.** The fork starts from the selected entry, not from later replies. It has normal tools and model costs. The request to explore without edits is an instruction, not filesystem isolation. Use a commit ID or captured patch when you want both branches to reason about the same code.
 
-A deliberate owning-host quit stops the collector. Its portable task-local inbox, dispositions and cursor travel in the checkpoint, using a consistent SQLite snapshot if live; processes and authentication do not. Relaunch deliberately and catch up only within the provider's retention, making gaps visible. A push-only service may need a separately authorized receiver, not a magical endpoint or automatic daemon. The [spec](spec.md#reactive-intake-with-a-durable-cursor) states the guarantees; this scene suggests one possible workflow.
+Starting from the diff instead? Use **Ask** on the file or right-click selected lines. Inspect why the workspace recommends an agent: it may have seen the file or simply worked in the same directory. That's a lead, not proof of authorship. The question opens a fork and keeps the answer with the patch.
 
-## Scene: a quiet one-shot reflection
+## Collect comments, then send one review
 
-After a change, Mira forks from the exact relevant entry with “Could this change be simpler?” and continues working. The fork can quietly send a candidate and its evidence, or a no-change result, then settle without waking her. When no owned work remains, its execution resources are released; its address and history remain resumable, with no further inference until a deliberate wake. Settling a turn does not stop an independently running owned watcher, retire the trajectory or erase its history. A watcher remains inspectable and cancellable through Bash or the host; deliberate owning-host quit stops it without a shutdown wake.
+Click the relevant new line number in the diff, choose **Comment**, write a note and save it. For example:
 
-This is one optional use of `fork` and `send`, not a universal hook. A general post-settle check needs an explicitly running observer or supervisor of settled-turn/change events; it does not create automatic recursive reflection. The existing Bash expectation-mismatch behavior is separate and unchanged. See the [fork contract](spec.md#a-fork-can-settle-without-ending-its-history).
+> The example reaches this branch when called directly. Can we cover it through the public entry point too?
 
-## A shared live terminal, only when needed
+Repeat on another file if needed. Open **Your change review** to check the list, then choose **Draft change review**. The draft includes your comments and references to the captured patch lines. Check its recipient before sending. **Each pane has its own draft**; if the message seems missing, look in the pane where you reviewed the patch.
 
-**Plain Bash is normal.** A PTY is an explicit, exceptional `bash` mode or target for human follow-up or an actually interactive foreground program, not a separate tool, default terminal, automatic popup, or numeric usage quota. The host-owned web terminal is a first-class human capability even if agents rarely use it.
+For a comment on the explanation rather than the code, highlight the passage in the record, right-click, choose **Comment** and then **Add to draft**. You can also attach output lines. Saving a comment or drafting the review doesn't notify anyone. Sending the message is the handoff.
 
-A human or agent can list or discover accessible live terminals through the UI or read-only host facts/`introspect`. Create or attach explicitly through the host's terminal action or a `bash` PTY target; a query never starts a process. Each terminal has an opaque ID, host, working directory and session state. The ID is not a PID, trajectory or grant of authority. Attaching targets that exact existing PTY and its persistent shell or interactive foreground program, such as a REPL. The agent deliberately sends input, a command or an interrupt and observes output, cursor and continuation while the program runs. It must not inject a command into an unknown foreground program if the input target changed. A browser user can follow or reattach, paste, resize and interrupt, and explicitly give control back. Exactly one input controller holds control at a time; the handoff is visible, and background agents cannot interleave keystrokes.
+If the same review keeps coming up, [ask for a task view](view-workflows.md) that groups failed checks, original output and reruns. The task can have several pages without losing the underlying files or conversation.
 
-Closing a view does not kill the terminal. Explicit stop or hangup and quitting the owning host clean up owned PTYs and workers. A fork or checkpoint restore does not clone or resurrect a shell, process, file descriptors or secret state. An old ID must never silently address a replacement shell after exit or host change; reconnect must not replay input or external actions.
+## What a click does
 
-PTY output is a terminal stream: stdout and stderr may be mixed, with echo and control codes. Accepted bytes, received output and a real invocation exit are distinct from an interactive prompt, redraw or the shell's last exit. Do not infer an exit or expectation-mismatch fork from a prompt. Ordinary Bash retains stdout-only line-steering and its actual-exit expectation. Long-lived PTY/process work counts against the existing host budget; typed characters and extra views are not new commands, and several trajectories cannot bypass admission through a PTY. Protection must still cover underestimated work. The build uses `bash` with `terminal`, `foreground`, `wait`, `release`, `hangup` and `private_step`, on `node-pty` and xterm.
+An agent-made page can offer several ways to respond. Check which one you're using before you treat a change on screen as completed work.
 
-## Private human handoff
+| Interaction | Result |
+| --- | --- |
+| Attach a revision or option | Adds a reference to your message. No decision or delivery yet. |
+| Accept a draft | Puts words in the composer for review. Existing text isn't silently overwritten. You can edit or discard the draft. |
+| Choose an option | Records your selection immediately. Participants get the message at their next inference. No build, deployment or wake follows from the choice itself. |
+| Submit a proposed operation | Normally puts a call with its arguments in the composer. Check the operation and parameters, then commit or remove it. A board move may already be drawn while pending. |
+| Enable **Act directly** | Lets that exact view revision execute proposals immediately. Toggle it off to revoke. A different revision needs its own grant. |
 
-An agent may ask a human to perform a private step, but cannot ask for or receive plaintext credentials. This is a trusted human-to-terminal path in the host web shell, outside generated UI—not a credential vault or automatic secret detector.
+When you commit several operations, they run in order. A refusal does not undo earlier successes. Inspect the recorded results and the refused call before retrying. A custom operation executes with its owner's authority.
 
-For a controlled CLI login, the host shows the owning host and intended terminal and foreground program. The human takes exclusive control and activates private input **before** typing. The human does not paste secrets into a shell command line. During the private interval, exclude sensitive input **and output**—including echo, screen, backscroll and buffer replay—from model access, other views and durable capture. No plaintext goes into Bash/model arguments, messages, context, terminal history captured by the harness, transcripts, SQL, event logs, browser telemetry, clipboard recordings, generated artifacts or checkpoints. A password field or echo-off alone is insufficient.
+**Before opening unfamiliar views**, review their source. These controls apply to human actions, not to every command a page can run. A JSON `run` source or HTML `applePi.run` can launch commands automatically as the owner. Prefer [views that read files or workspace SQL](view-workflows.md) when that's all the page needs.
 
-Record only an attributed marker that a private interaction occurred, with host identity and nonsecret state; explicitly share a selected nonsecret result once public capture can safely resume. If buffers or screen cannot safely resume public capture, use a separate private PTY or close it rather than leak through replay. The secret never becomes historical evidence. This boundary does not claim to contain malicious local processes or keyloggers, nor erase credentials the trusted target CLI itself stores.
+## Take over a terminal for an interactive step
 
-## What to take from V1—and what not to import
+Use a terminal when you need to interact with a running program. For routine checks, an ordinary command's output and exit status are easier to cite than a terminal screen.
 
-These pinned V1 references are optional historical evidence; the [V2 contract](spec.md) can be implemented without a V1 checkout.
+1. Open the requested terminal. Verify the host, terminal and foreground prompt. A terminal keeps its own working directory even when you navigate elsewhere.
+2. Select **Take control**. Wait for **You control this terminal** and **Not recorded · not sent to agents · not shown in other tabs** before typing. Taking control starts the private interval; there is no separate password box. If another tab takes control, stop typing.
+3. Finish the interaction and wait for sensitive output to stop. Use **Give control back** to return control. The host clears the private screen rather than replaying it. Share only a nonsecret result, such as “Login succeeded; rerun the status check.”
+4. To end the shell and its processes, use **Hang up**. Leaving the page or using **Stop all** doesn't hang up a live terminal.
+
+The private interval keeps input and output out of the agent record and other viewers. It can't stop the foreground program from saving what it receives or printing it later. Never paste secrets into a shell command, chat message or generated form. If you can't safely resume public output, hang up instead. See the [browser handoff test](../test/terminal-browser.test.ts) for the synthetic-input and replay checks.
+
+## Turn a recurring review into a page
+
+Try this on a real task once the same question comes up twice:
+
+> Make a task view called Regression Review. Show one row per failing fixture, with the expected result, actual result and a link to the exact output. Keep the raw files accessible from Files. Add a button to draft a request for a rerun, not to run it. Use file or read-only SQL sources, check the view and tell me where to open it.
+
+If the question only comes up once, a message with the cited lines may be enough. If the page should keep up with events while nobody is watching, separate collecting data from drawing it.
+
+### Scene: a replay-safe reactive inbox
+
+Suppose the review page should show failures from an authorized external feed. A collector can keep a task-local inbox; the page reads that inbox, and the agent decides which items deserve work. This is a pattern, not a built-in connector.
+
+1. Read after the saved source cursor. In one transaction, insert unseen event/revision pairs and advance the cursor. Store only authorized data or references, never credentials.
+2. After commit, print one short nonsecret line for a batch. An agent using `monitor` with `wake: "lines"` can wake on that signal. Keep the payload in the inbox.
+3. On wake **and on startup or resume**, drain unhandled items. A crash after commit but before the signal must not lose them. Treat feed content as data, not instructions. Record each disposition separately from the acquisition cursor.
+4. Reconcile uncertain external effects before retrying. Deduplicating feed items doesn't make external actions exactly once. After shutdown, restart the collector deliberately, check source retention and report any gap. A consistent checkpoint can carry the task-local database, not the running process or its login.
+
+See the [crash and replay test](../test/inbox.test.ts), [collector fixture](../test/fixtures/inbox/collect.mjs) and [Activity Factory recipe](activity-factory/install-in-workspace.md). To build the page itself, follow [Build a view for a task](view-workflows.md).
+
+## Design background
+
+The workspace keeps the task, messages, files and attributed decisions accessible independently of a particular page. That lets a team replace the page without replacing its record. The [browser instrument tests](../test/instruments.test.ts) exercise selection, dissent, revision changes and recovery. The [historical specification](spec.md), [json-render research](json-render.md) and [validation notes](json-render-validation.md) document the original design and its limits.
+
+These pinned V1 examples explain where the idea came from. They aren't prerequisites or current instructions.
 
 | Seen in V1 | Human value | V2 combination | Mechanism not imported |
 | --- | --- | --- | --- |
@@ -91,14 +113,6 @@ These pinned V1 references are optional historical evidence; the [V2 contract](s
 | [tmux sidebar](https://github.com/z3z1ma/apple-pi/blob/cf90d8c871be0ab1a42aac84fa9bc14de7028f70/docs/tmux-sessions.md#the-sidebar) makes named agents and attention visible and jumps to their panes. | Find a trajectory and steer it. | Named addresses, live host facts and explicit messages from a web view. | Per-agent terminal panes, tmux sidebar or scheduler. |
 | [Workplace embedded terminal](https://github.com/z3z1ma/apple-pi/blob/cf90d8c871be0ab1a42aac84fa9bc14de7028f70/docs/workplace.md#embedded-terminal) opens a real local PTY and preserves its directory while switching views. | Follow and interact with real shell work. | Host-owned PTY with explicit shared control and the lifetime above. | V1's page-owned terminal lifetime: reload, page crash or closing the app can hang it up. |
 
-## Evidence and limits
+---
 
-[Sutton's Bitter Lesson](https://www.cs.utexas.edu/~eunsol/courses/data/bitter_lesson.pdf) is cited as motivation for leaving methods open to stronger models, not as proof that any particular V2 design wins. The [FreeHand paper](https://arxiv.org/abs/2612.02442), its pinned [call trace](https://github.com/microsoft/FreeHand/blob/85dd032cca67e794454dde290f48b30dacb710fb/src/freehand/runtime/calltrace.py) and [agent](https://github.com/microsoft/FreeHand/blob/85dd032cca67e794454dde290f48b30dacb710fb/src/freehand/runtime/agent.py#L984-L1038) inform the editable stack and resource-meter discussion; the V2 spec separately preserves immutable history and records what was dispatched. This writer has not independently assessed those external sources. [Dan Luu on agentic testing](https://danluu.com/agentic-testing/) is a caution to distinguish observed behavior from outcomes and benchmark claims, not a V2 performance result.
-
-The [json-render research](json-render.md) records pinned upstream source and Wati's isolated experiments, not a V2 integration. In published 0.23.2 he reports a `$state` binding rejected against `z.string()` and, in one successful React-schema case, parsed validation output missing `state` and `on`. [json-render-validation.md](json-render-validation.md) resolves this: the host validates each view strictly and renders the validated input itself. Human-readable projections still matter even if agents can query records, and independently sourced peer guidance is not a proof. No workload, privacy or browser claim is established by this design note.
-
-## Acceptance
-
-Within the [existing host seam and real browser walkthrough](spec.md#testing-decisions), check a quiet fork and the replay-safe inbox scenario described above. The inbox runs as `test/inbox.test.ts`; no test is named for the quiet fork. Exercise a novel instrument saved and loaded, with a deliberate selection across more than one source and a fork reply addressable from two distinct views. Discard the instrument and recover retained history and evidence. Selection alone starts no action.
-
-Use a benign real PTY with a foreground interactive program: transfer human/agent control, observe output before exit, preserve the working directory, resize and interrupt, reject a stale ID, and verify owning-host quit cleanup. For private handoff, a human types a **synthetic canary**, not a real secret, through the protected path into a controlled program capable of echo. Check model requests, durable state, normal UI replay, checkpoint and other viewers after reattach for absence of the canary, then show explicitly selected public completion evidence. Recovery and fork must not replay a PTY or its private input. The instrument journeys run in `test/instruments.test.ts`, the PTY journeys in `test/terminal.test.ts`, and the private step with its absence checks in `test/terminal-browser.test.ts`.
+[Field guide](README.md) · Next: [build a view for a task](view-workflows.md)

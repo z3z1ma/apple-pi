@@ -2,6 +2,10 @@
 
 Start Apple Pi on each machine as usual. Add a network file to each host that should see the others. Open **your own Apple Pi**, not the hub. Your agents stay on their original machines, with their own directories, model credentials, terminals and histories. Nothing moves to the relay. Without a network file you have ordinary standalone Apple Pi.
 
+![A laptop and build host each keep their own files and communicate via a relay](figures/network.png)
+
+For example, ask a build host to check a commit while your laptop sleeps. Make sure the build host has the checkout and revision first. Send the assignment and confirm delivery before closing the laptop. The relay doesn’t copy your working tree or run the command. [Field Lab](../examples/field-lab/README.md) shows how to compare evidence from two hosts.
+
 ## Join an existing network
 
 1. Get **your machine’s** peer details from the operator. Check the relay address and owner: machines with the same owner have full control of one another. Never install an untrusted configuration.
@@ -284,3 +288,7 @@ Try the [field lab](../examples/field-lab/README.md) to publish a time-zone prob
 ## Upgrading
 
 The former Team and Desks protocols are not used. Remove their environment settings; old hub records are not imported, served or deleted. Back up stopped profiles before upgrading; see [state compatibility](cli-reference.md#state-compatibility-and-restore). Sharing and retry records are scoped to the installation, network origin and peer identity. Do not repoint the same origin at a different network or reuse an old identity. A portable restore does not automatically publish agents.
+
+---
+
+[Field guide](README.md) · [Named access on one host](team-access.md)
