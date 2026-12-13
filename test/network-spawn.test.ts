@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { serveHub } from "../src/network-transport.ts";
+import { serveHub } from "./relay.ts";
 import { say, scriptedProvider, settled, startHost, tempDir, until } from "./harness.ts";
 
 const desk = { id: "desk", owner: "a", host: "laptop", user: "alex", token: "d".repeat(48) };
@@ -117,4 +117,33 @@ test("standalone spawn never silently treats a network destination as local", as
   for (const hostId of ["box", null, ""])
     await assert.rejects(host.call("Mira", "spawn", { host: hostId, name: "Worker", message: "" }), /network peer/);
   assert.equal(host.store.trajectory("Worker"), undefined);
+});
+
+test("spawn and discovery addresses round-trip through scripts, including local self and conflicting hosts", async (t) => {
+  const { source, destination, args } = await cluster(t);
+  const other = await destination();
+  const { host } = source;
+  const call = (name: string, body: unknown) => host.call("Mira", name, body, undefined, true);
+  const created = await call("spawn", { host: box.id, cwd: args.cwd, name: "Worker", message: "Run once." });
+  const local = await call("spawn", { name: "Worker", message: "" });
+  assert.equal(local.address, `desk/${host.store.requireTrajectory("Worker").id}`);
+  assert.equal(created.address, `box/${other.host.store.requireTrajectory("Worker").id}`);
+  const { hosts } = await call("peers", { search: "Worker" });
+  assert.deepEqual(
+    (hosts as { agents: { address: string }[] }[]).flatMap((h) => h.agents.map((a) => a.address)).sort(),
+    [created.address, local.address],
+  );
+  for (const address of [local.address, created.address]) {
+    const receipt = await call("send", { to: [address], message: "For your mailbox." });
+    assert.equal(receipt.status, "accepted");
+    assert.ok(Array.isArray((await call("transcript", { agent: address })).entries));
+    assert.ok(typeof (await call("runs", { agent: address })).cursor === "string");
+  }
+  assert.equal(host.store.pendingDeliveries(host.store.requireTrajectory("Worker").id).length, 1);
+  for (const bad of ["box/", "box/desk/Worker", "missing/Worker"]) {
+    await assert.rejects(call("send", { to: [bad], message: "Do not deliver locally." }));
+  }
+  await assert.rejects(call("send", { host: "box", to: [local.address], message: "Ambiguous" }), /conflicting/);
+  await assert.rejects(call("transcript", { host: "desk", agent: created.address }), /conflicting/);
+  assert.equal(host.store.pendingDeliveries(host.store.requireTrajectory("Worker").id).length, 1);
 });

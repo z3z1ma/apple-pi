@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { serveHub } from "../src/network-transport.ts";
+import { serveHub } from "./relay.ts";
 import {
   call,
   omitReadings,
@@ -40,9 +40,7 @@ test("two agents use send, select and transcript over the relay without publishi
       assert.ok(result?.role === "toolResult" && result.content[0]?.type === "text");
       const [remote] = JSON.parse(result.content[0].text);
       return {
-        host: remote.id,
-        request: remote.agents[0].id,
-        id: "request-1",
+        request: remote.agents[0].address,
         message: "Check the draft",
         quiet: true,
       };
@@ -56,7 +54,7 @@ test("two agents use send, select and transcript over the relay without publishi
   const recipient = await join(work, [
     call("send", (messages) => {
       const answers = /network message ([\da-f-]{36})/.exec(JSON.stringify(messages))![1]!;
-      return { host: "home", answers, message: "Reviewed the draft", id: "reply-1", quiet: true };
+      return { answers, message: "Reviewed the draft", quiet: true };
     }),
     say("Review sent."),
   ]);
@@ -71,7 +69,7 @@ test("two agents use send, select and transcript over the relay without publishi
   await until(() => sender.requests.Mira?.length === 4, "quiet reply matches select");
   await Promise.all([settled(sender.host), settled(recipient.host)]);
   assert.match(JSON.stringify(sender.requests.Mira![3]), /Reviewed the draft/);
-  const transcript = await sender.host.call("Mira", "transcript", { host: "work", agent: "Mira" });
+  const transcript = await sender.host.call("Mira", "transcript", { agent: "work/Mira" });
   assert.match(transcript.text, /Review sent\./);
   assert.match(transcript.text, /not local human authority/);
   assert.match(transcript.text, /Check the draft/);
