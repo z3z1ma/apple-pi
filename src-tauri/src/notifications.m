@@ -1,4 +1,4 @@
-#import <WebKit/WebKit.h>
+#import "quick-panel.h"
 #import <UserNotifications/UserNotifications.h>
 
 // The controller retains the handler. No general Tauri IPC or URL-opening capability.
@@ -6,6 +6,7 @@ API_AVAILABLE(macos(11.0))
 @interface ApplePiNotifications : NSObject <WKScriptMessageHandlerWithReply, UNUserNotificationCenterDelegate>
 @property(nonatomic, weak) WKWebView *view;
 @property(nonatomic) uint16_t port;
+@property(nonatomic, strong) ApplePiQuickPanel *panel;
 @end
 
 typedef void (^Reply)(id, NSString *);
@@ -24,7 +25,12 @@ static void finish(Reply reply, NSString *result, NSError *error) {
     if (message.webView != self.view || !message.frameInfo.mainFrame ||
         ![origin.protocol isEqual:@"http"] || ![origin.host isEqual:@"127.0.0.1"] ||
         origin.port != self.port || ![message.body isKindOfClass:NSString.class]) {
-        reply(nil, @"Invalid notification source");
+        reply(nil, @"Invalid desktop source");
+        return;
+    }
+    if ([message.name isEqual:@"applePiQuickPanel"]) {
+        NSString *status = [self.panel command:message.body];
+        reply(status, status ? nil : @"Invalid shortcut command");
         return;
     }
     UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
@@ -87,6 +93,9 @@ void apple_pi_notifications(void *webview, uint16_t port) {
         ApplePiNotifications *handler = [ApplePiNotifications new];
         handler.view = view;
         handler.port = port;
+        handler.panel = [[ApplePiQuickPanel alloc] initWithView:view];
+        [view.configuration.userContentController addScriptMessageHandlerWithReply:handler
+            contentWorld:WKContentWorld.pageWorld name:@"applePiQuickPanel"];
         [view.configuration.userContentController addScriptMessageHandlerWithReply:handler
             contentWorld:WKContentWorld.pageWorld name:@"applePiNotifications"];
         UNUserNotificationCenter.currentNotificationCenter.delegate = handler;

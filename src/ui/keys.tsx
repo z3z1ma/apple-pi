@@ -1,5 +1,6 @@
 // Every key the interface answers, by place. The help sheet lists them all; each place prints its own hints from
 // the same entries, so a hint and the sheet cannot disagree.
+import { quickKey } from "./quick-key.ts";
 import { Fragment, useEffect, useRef } from "react";
 import { dismissCodebaseComposer } from "./codebase-compose-events.ts";
 import { installAreaFocus } from "./area-focus.ts";
@@ -9,7 +10,10 @@ const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
 
 type Binding = { keys: string[][]; does: string };
 
+export const quickBinding = { keys: [["⌃⌘J"]], does: "open Needs you from any app (opt in under Settings)" };
+
 export const KEYS = {
+  ...(quickKey ? { desktop: { title: "Desktop", quick: quickBinding } } : {}),
   anywhere: {
     title: "Anywhere",
     palette: { keys: [[`${mod}K`]], does: "go to or do" },
@@ -18,6 +22,7 @@ export const KEYS = {
     needs: { keys: [["n"]], does: "needs you, oldest first" },
     switch: { keys: [["⌥↑", "⌥↓"]], does: "switch agent" },
     unread: { keys: [["u"]], does: "next agent with something new" },
+    catchUp: { keys: [["b"]], does: "catch up on results" },
     tasks: { keys: [["t"]], does: "tasks" },
     stop: { keys: [["⌥."]], does: "stop the agent you see" },
     focus: { keys: [["F6", "⇧F6"]], does: "cycle focus between rail, record, composer and side panel" },

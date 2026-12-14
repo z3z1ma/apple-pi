@@ -48,8 +48,9 @@ const sharedReads = [
   /^\/api\/trajectories\/[^/]+(?:\/(entry-mentions|entries|decision-anchors|edits|inferences|commands|script-calls))?$/,
   /^\/api\/tasks\/\d+(?:\/(messages|links))?$/,
   /^\/api\/decisions(?:\/(elicitation|consultation)\/\d+)?$/,
+  /^\/api\/returns(?:\/\d+)?$/,
   /^\/api\/observations(?:\/\d+)?$/,
-  /^\/api\/messages\/\d+$/,
+  /^\/api\/messages\/\d+(?:\/work)?$/,
   /^\/api\/entries\/[^/]+$/,
   /^\/api\/attachments\/[^/]+(?:\/meta)?$/,
 ];

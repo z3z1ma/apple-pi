@@ -14,6 +14,7 @@ import { choosePrompt, startAgentIn, writeTo } from "./composer.tsx";
 import { listDrafts } from "./drafts.ts";
 import { activity, indexOf, stops, stopsAll, type Ring } from "./facts.ts";
 import {
+  CatchUpGlyph,
   FloorGlyph,
   TimeGlyph,
   TasksGlyph,
@@ -435,6 +436,7 @@ function goLines(
           },
         ]
       : []),
+    { id: "catchUp", group: "Go", label: "Catch up", hint: "Results · Needs you", run: () => navigate(paths.catchUp) },
     { id: "floor", group: "Go", label: "Floor", run: () => navigate(paths.floor) },
     {
       id: "codebase",
@@ -740,6 +742,7 @@ function lineClass(line: Line) {
   return line.stop ? "stopping" : line.id === "more" ? "more" : line.ended ? "ended" : "";
 }
 const placeGlyphs = new Map([
+  ["catchUp", CatchUpGlyph],
   ["floor", FloorGlyph],
   ["time", TimeGlyph],
   ["tasks", TasksGlyph],

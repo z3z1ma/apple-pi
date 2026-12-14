@@ -15,6 +15,7 @@ import {
   togglePin,
   pinsOf,
   useTiers,
+  useDeferredNeeds,
   type Need,
   type Tiers,
 } from "./attention.ts";
@@ -41,6 +42,8 @@ import { Path, viewName } from "./instruments.tsx";
 import { Kbd, KEYS, openKeySheet, typing } from "./keys.tsx";
 import { RailToggle, useCompactRail } from "./layout.tsx";
 import {
+  CatchUpGlyph,
+  SplitGlyph,
   FloorGlyph,
   TimeGlyph,
   TasksGlyph,
@@ -83,8 +86,14 @@ export function Pin({ t, pinned }: { t: TrajectoryInfo; pinned: boolean }) {
   );
 }
 
+function needSummary(need: Need, expanded: boolean, deferred: boolean) {
+  const what = expanded || "elicitation" in need || "consultation" in need ? need.what : need.kind.toLowerCase();
+  return deferred ? `Deferred · ${what}` : what;
+}
+
 function NeedsYou({ state, needs: local }: { state: HostState; needs: Need[] }) {
   const needs = useAllNeeds(local);
+  const deferred = useDeferredNeeds(needs);
   if (!needs.length) return null;
   const twice = new Set(needs.map((need) => need.who).filter((who, i, all) => who && all.indexOf(who) !== i));
   return (
@@ -109,11 +118,7 @@ function NeedsYou({ state, needs: local }: { state: HostState; needs: Need[] }) 
               {need.who ??
                 ("choice" in need ? viewName(need.choice.path) : need.task !== null ? `task ${need.task}` : "")}
             </span>
-            <span className="kind">
-              {twice.has(need.who) || "elicitation" in need || "consultation" in need
-                ? need.what
-                : need.kind.toLowerCase()}
-            </span>
+            <span className="kind">{needSummary(need, twice.has(need.who), deferred.has(need.key))}</span>
             <When at={need.at} />
             {i === 0 && <Kbd of={KEYS.anywhere.needs} />}
           </button>
@@ -1106,14 +1111,6 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
   );
 }
 
-function SplitGlyph() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M1.5 2.5h13v11h-13zM7 2.5v11M9 8h3.5m-2-2 2 2-2 2" />
-    </svg>
-  );
-}
-
 function Destination({
   title,
   path,
@@ -1169,7 +1166,7 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (
-        event.key !== "t" ||
+        !["t", "b"].includes(event.key) ||
         event.metaKey ||
         event.ctrlKey ||
         event.altKey ||
@@ -1178,7 +1175,7 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
       )
         return;
       event.preventDefault();
-      go(paths.tasks);
+      go(event.key === "b" ? paths.catchUp : paths.tasks);
     }
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
@@ -1188,6 +1185,10 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
       <Destination title="Floor" path={paths.floor} current={place.view === "floor"}>
         <FloorGlyph />
         <span className="rail-label">Floor</span>
+      </Destination>
+      <Destination title="Catch up" path={paths.catchUp} current={place.view === "catchUp"}>
+        <CatchUpGlyph />
+        <span className="rail-label">Catch up</span>
       </Destination>
       <Destination title="Time" path={paths.timeline()} current={place.view === "timeline"}>
         <TimeGlyph />

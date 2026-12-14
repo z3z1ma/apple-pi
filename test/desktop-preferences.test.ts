@@ -77,6 +77,7 @@ test("desktop preference API rejects unknown keys, invalid values and oversized 
     "apple-pi-read": { [id]: 3 },
     "apple-pi-done": { [id]: null },
     "apple-pi-snooze": { [id]: Date.now() },
+    "apple-pi-deferred": { "request:12": Date.now() },
   };
   assert.equal(await save(patch), 200);
   for (const value of [
@@ -85,6 +86,7 @@ test("desktop preference API rejects unknown keys, invalid values and oversized 
     { "apple-pi-layout": { token: "bad" } },
     { "apple-pi-theme": "bad" },
     { "apple-pi-read": { draft: 1 } },
+    { "apple-pi-deferred": { "choice:/private/file": 2 } },
   ])
     assert.equal(await save(value), 400);
   assert.equal(await save("a".repeat(maxPreferenceBytes)), 413);

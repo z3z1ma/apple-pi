@@ -66,9 +66,10 @@ const assets = {${mapping}};
 globalThis.applePiNativeAssets = assets;
 const command = process.argv[2];
 if (command === "--version") console.log(${JSON.stringify(version)});
-else if (command === "--help" || command === "-h") console.log("Usage: apple-pi [--help | --version | hub <config-path> | restore <checkpoint-directory> | check-view [--inline] <file>]\\nStarts or attaches to your Apple Pi host (~/.apple-pi), opening a view for this directory.\\nEnvironment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, APPLE_PI_USERS_FILE, APPLE_PI_NETWORK_FILE, PORT, APPLE_PI_PUBLIC_ORIGIN.");
+else if (command === "--help" || command === "-h") console.log("Usage: apple-pi [--help | --version | hub <config-path> | restore <checkpoint-directory> | check-view [--inline] <file> | preview-view <file> <new-directory> [--fixture file.json] [--width 240..3840] [--theme light|dark]]\\nStarts or attaches to your Apple Pi host (~/.apple-pi), opening a view for this directory.\\nEnvironment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, APPLE_PI_USERS_FILE, APPLE_PI_NETWORK_FILE, PORT, APPLE_PI_PUBLIC_ORIGIN.");
 else if (command === "hub") await import(${JSON.stringify(join(root, "src/network-hub.ts"))});
 else if (command === "check-view") await import(${JSON.stringify(join(root, "src/instruments/check.ts"))});
+else if (command === "preview-view") await import(${JSON.stringify(join(root, "src/instruments/preview.ts"))});
 else if (command === "__reader") (await import(${JSON.stringify(join(root, "src/reader.ts"))})).runReader(process.argv[3]);
 else {
   const { registerBunOAuthFlows } = await import("@earendil-works/pi-ai/bun-oauth");

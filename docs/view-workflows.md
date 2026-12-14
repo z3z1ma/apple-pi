@@ -47,6 +47,30 @@ Write `first-decision.json` outside `instruments/` for now:
 
 `root` names an element, and `children` names the elements to draw beneath it. `Choice` defines stable option IDs and human labels. Its `select` event calls `choose`: the host records a `chose` link to the exact option and a message from the human. Task participants receive it at their next inference. **It wakes nobody.** If you want work to start now, send an instruction separately.
 
+## Preview before publishing
+
+For a layout check, keep the draft outside `instruments/`. With Google Chrome installed, run this from the directory containing your draft (installed Node CLI or standalone executable):
+
+```sh
+apple-pi preview-view first-decision.json first-pass
+```
+
+Agents can use the absolute command in `<state>/reference/views.md` from any working directory, including with the desktop sidecar. No extra npm install is needed. From a source checkout, build the interface (`npm run build`) and use `node src/instruments/preview.ts` in place of `apple-pi preview-view`.
+
+The two arguments are the draft (`.json` or `.html`) and a **new** output directory. The preview renders the authored area at 390, 480 and 1280 px in both themes. Inspect the PNGs and `report.json`: each capture includes the first 500 characters of rendered text, page height, horizontal overflow in pixels and errors. Errors and page-level overflow give a nonzero exit. To reproduce one result, add `--width 390 --theme dark` and choose a fresh directory. These are initial viewport captures, not interaction tests. They can contain private content.
+
+The preview runs HTML scripts in the usual sandbox but never contacts the workspace, executes source commands or commits actions. Use `--fixture samples.json` to supply examples instead of live data. For the next view, use `{"data":{"result":"480 px: 12 cards readable."}}`. Keys in `data` name JSON sources; `files` maps paths to sample values for HTML `applePi.file` or text for embedded file previews. Missing samples and unsupported reads such as SQL are diagnostics. Run the regular checker too, and verify live behavior separately with trusted code.
+
+## Compare what you saw
+
+Open a JSON or HTML view on its page or beside a record. **What you saw** remembers the first displayed source revision in this browser. Edit the view and reopen it: **Source changed** compares the loaded definition with that baseline. Expand **Earlier source** to inspect the old text without running its scripts, commands or actions. Opening the comparison does not move the baseline. **Use current as baseline** replaces it without changing the file, recording a choice or notifying anyone.
+
+This is a source comparison, not a replay. Live readings, linked files and interaction state can change under the same revision. The current view still runs normally unless you enable safe mode.
+
+If a page hangs, open its URL with `?safe=1` (or append `&safe=1` to an existing query). You can also choose **i** → **Pause all views in this tab and reload**. The tab, including splits, now shows inert source in place of authored views and HTML previews, even after navigating or reloading. Repair the file or move it out of `instruments/`, then choose **Enable all views and reload**. This does not change any file, revoke permissions, stop other tabs or undo work already started.
+
+The browser keeps up to 32 baselines per viewer and workspace in local IndexedDB, scoped by origin and network peer. A source longer than 524,288 UTF-16 units keeps only its revision and time; a large line comparison may show the two texts without a diff. Browser storage is not a private archive: others with access to the browser profile can read it, and clearing site data or changing origins loses access. Inline message views and the Needs You sheet do not set baselines.
+
 ## Give the reviewer live evidence
 
 Save a file called `measurements.txt` **beside** `instruments/`, not inside it. Start with `480 px: filters visible; 12 cards readable.` Then check and publish this second file as `instruments/layout-review.json`:

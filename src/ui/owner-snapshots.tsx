@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { requestPeer, watchOwners, type HostState, type OpenChoice } from "./api.ts";
-import { needsOf, type Need, type Tiers } from "./attention.ts";
+import { needsOf, useDeferredNeeds, type Need, type Tiers } from "./attention.ts";
 import { Live } from "./facts.ts";
 import { trackAttention } from "./notification-events.ts";
 import { playNotificationSound } from "./notification-sounds.ts";
@@ -13,6 +13,7 @@ import { networkPeer } from "./network-scope.ts";
 export interface OwnerSnapshot {
   state: HostState;
   needs: Need[];
+  deferred: Set<string>;
   tiers: Tiers;
   order: ReturnType<typeof useRailOrder>;
   live: boolean;
@@ -84,13 +85,14 @@ function Observer({ id, machine, report }: { id: string; machine: Machine; repor
   const { state, live } = machine;
   const choices = useChoices(id, machine);
   const needs = useMemo(() => needsOf(state, choices), [state, choices]);
+  const deferred = useDeferredNeeds(needs, id);
   const order = useRailOrder(id);
   const tiers = useRemoteTiers(id, state, needs);
   const attention = useMemo(() => trackAttention(() => void playNotificationSound()), [id]);
   useEffect(() => attention(state), [state, attention]);
   useLayoutEffect(() => {
-    report(id, { state, live, tiers, order, needs });
-  }, [state, live, tiers, order, needs, id, report]);
+    report(id, { state, live, tiers, order, needs, deferred });
+  }, [state, live, tiers, order, needs, deferred, id, report]);
   useLayoutEffect(() => () => report(id), [id, report]);
   return null;
 }

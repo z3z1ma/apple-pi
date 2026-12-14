@@ -1,0 +1,105 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { RunOutcome } from "./browser-contract.ts";
+
+// Shared by instruments and Catch up. A normal prose reply suspends a process; that
+// is not a verdict about the work. A silent select is not a deliverable, either.
+export const workReturnsSchema = `
+CREATE INDEX IF NOT EXISTS runs_by_return ON coordination_runs(ended_at, id);
+CREATE VIEW IF NOT EXISTS work_returns AS
+SELECT r.id AS run_id, r.trajectory_id, t.name AS agent, o.task_id, r.started_at, r.ended_at,
+  c.outcome, coalesce(json_extract(c.metadata,'$.message'),c.detail,'') AS body,
+  json_type(c.metadata,'$.message')='text' AS authored,
+  coalesce(json_extract(c.metadata,'$.refs'),'[]') AS refs, c.result,
+  e.id AS entry_id,
+  (SELECT sum(u.cost) FROM entry_usage u WHERE u.trajectory_id=r.trajectory_id
+    AND u.seq>r.start_seq AND u.seq<=r.end_seq) AS usd,
+  (SELECT count(*) FROM command_run_owners x WHERE x.run_id=r.id) AS commands,
+  (SELECT count(*) FROM command_run_owners x JOIN commands m ON m.id=x.command_id
+    WHERE x.run_id=r.id AND m.mismatch=1) AS surprises
+FROM coordination_runs r JOIN run_completions c ON c.run_id=r.id
+JOIN trajectories t ON t.id=r.trajectory_id
+LEFT JOIN run_task_owners o ON o.run_id=r.id
+LEFT JOIN entries e ON e.trajectory_id=r.trajectory_id AND e.seq=r.end_seq AND e.seq>r.start_seq
+WHERE r.ended_at IS NOT NULL AND (c.outcome!='suspended' OR c.detail IS NOT NULL OR c.result!='null'
+  OR json_extract(c.metadata,'$.message') IS NOT NULL);
+`;
+
+type ReturnRow = {
+  run_id: number;
+  trajectory_id: string;
+  agent: string;
+  task_id: number | null;
+  started_at: string;
+  ended_at: string;
+  outcome: RunOutcome;
+  body: string;
+  authored: number | null;
+  entry_id: string | null;
+  usd: number | null;
+  commands: number;
+  surprises: number;
+};
+
+// Seek by finish time rather than dispatch id: an old run may finish last.
+// Keep bodies, refs and arbitrary structured results off the list response.
+export function workReturns(db: DatabaseSync, before?: number) {
+  const cursor = before ? db.prepare("SELECT ended_at FROM coordination_runs WHERE id=?").get(before) : null;
+  const rows = db
+    .prepare(`SELECT run_id,trajectory_id,agent,task_id,started_at,ended_at,outcome,
+    substr(body,1,480) AS body,authored,entry_id,usd,commands,surprises,
+    authored AND instr(body,char(96,96,96)||'view')>0 AS presentation FROM work_returns
+    WHERE ${cursor ? "(ended_at,run_id)<(?,?) AND" : ""} agent NOT GLOB 'Side-????????-????-????-????-????????????'
+    ORDER BY ended_at DESC,run_id DESC LIMIT 25`)
+    .all(...(cursor ? [String(cursor.ended_at), before!] : [])) as (ReturnRow & { presentation: number | null })[];
+  return { rows: rows.slice(0, 24), more: rows.length > 24 };
+}
+
+// Only a matching assistant reply can own inline choices. A terminal tool's message
+// may also contain a presentation, but its tool receipt is not a reply.
+function replyEntry(db: DatabaseSync, row: ReturnRow) {
+  if (!row.authored || row.outcome !== "suspended" || !row.body.includes("```")) return null;
+  const reply = db
+    .prepare(`SELECT e.id,e.entry FROM coordination_runs r JOIN entries e
+    ON e.trajectory_id=r.trajectory_id AND e.seq>r.start_seq AND e.seq<=r.end_seq
+    WHERE r.id=? AND e.role='assistant' ORDER BY e.seq DESC LIMIT 1`)
+    .get(row.run_id);
+  if (!reply) return null;
+  const { content } = JSON.parse(String(reply.entry)).message as {
+    content: string | { type: string; text?: string }[];
+  };
+  const text =
+    typeof content === "string"
+      ? content
+      : content
+          .filter((b) => b.type === "text")
+          .map((b) => b.text)
+          .join("\n");
+  return text === row.body ? String(reply.id) : null;
+}
+
+export function workReturn(db: DatabaseSync, id: number) {
+  const row = db.prepare("SELECT * FROM work_returns WHERE run_id=?").get(id) as
+    | (ReturnRow & { refs: string; result: string })
+    | undefined;
+  if (!row) return null;
+  const unexpected = db
+    .prepare(`SELECT m.id,m.expect,m.state,m.exit_code,m.fork_entry_id FROM command_run_owners x
+    JOIN commands m ON m.id=x.command_id WHERE x.run_id=? AND m.mismatch=1 ORDER BY m.id LIMIT 20`)
+    .all(id) as {
+    id: number;
+    expect: string;
+    state: string;
+    exit_code: number | null;
+    fork_entry_id: string | null;
+  }[];
+  // Wake candidates are not necessarily the only asks this run addressed. Link to the
+  // same message projection as the conversation, never infer an origin from timing.
+  const asks = db
+    .prepare(`SELECT m.id,substr(m.body,1,200) AS body,p.person_name AS author
+    FROM coordination_runs r, json_each(r.wake_ids) w JOIN messages m ON m.id=w.value
+    LEFT JOIN message_people p ON p.message_id=m.id
+    WHERE r.id=? AND m.kind='message' AND m.sender_id IS NULL AND NOT EXISTS
+      (SELECT 1 FROM network_attribution WHERE message_id=m.id) LIMIT 5`)
+    .all(id) as { id: number; body: string; author: string | null }[];
+  return { ...row, replyEntry: replyEntry(db, row), asks, refs: JSON.parse(row.refs) as string[], unexpected };
+}

@@ -27,12 +27,12 @@ await rm(join(root, outdir), { recursive: true, force: true });
 for (const options of [
   {
     // Application: shared ESM chunks and on-demand drawing imports.
-    entryPoints: ["src/ui/main.tsx"],
+    entryPoints: { app: "src/ui/main.tsx", preview: "src/ui/preview.tsx" },
     format: "esm",
     splitting: true,
     jsx: "automatic",
     outdir,
-    entryNames: "app",
+    entryNames: "[name]",
     chunkNames: "chunks/[name]-[hash]",
     loader: { ".woff2": "file", ".woff": "file" },
     assetNames: "fonts/[name]-[hash]",

@@ -1,0 +1,70 @@
+<style>
+  header {
+    display: flex;
+    gap: var(--s3);
+    flex-wrap: wrap;
+    align-items: center;
+    margin-bottom: var(--s4);
+  }
+  select {
+    max-width: 100%;
+  }
+  strong {
+    margin-right: auto;
+  }
+</style>
+<header>
+  <strong>Shared frames</strong>
+  <select aria-label="Earlier frame"></select>
+  <select aria-label="Frame"></select>
+</header>
+<main>No shared frames yet. Freeze and share from the local window or save from the terminal.</main>
+<script>
+  const [before, after] = document.querySelectorAll("select");
+  const main = document.querySelector("main");
+  function draw() {
+    if (!after.value) {
+      applePi.render(main, null);
+      main.textContent = "No frames shared.";
+      return;
+    }
+    const frame = before.value
+      ? { type: "ImageCompare", props: { before: before.value, after: after.value, layout: "slider" } }
+      : { type: "Image", props: { path: after.value } };
+    applePi.render(main, {
+      root: "stack",
+      elements: {
+        stack: { type: "Stack", props: {}, children: ["frame", "review"] },
+        frame,
+        review: { type: "Review", props: {} },
+      },
+    });
+  }
+  let signature;
+  async function load() {
+    const files = await applePi.files("browser-shots/*.json", "json");
+    const options = files
+      .sort((a, b) => a.value.time.localeCompare(b.value.time))
+      .map(
+        ({ name, value }, i) =>
+          new Option(
+            `${i + 1} · ${value.driver} · ${new Date(value.time).toLocaleTimeString()}`,
+            `browser-shots/${name}.jpg`,
+          ),
+      );
+    const updated = JSON.stringify(files.map((f) => f.ref));
+    if (signature === updated) return;
+    signature = updated;
+    const old = before.value,
+      selected = after.value;
+    before.replaceChildren(new Option("Compare with…", ""), ...options.map((option) => option.cloneNode(true)));
+    after.replaceChildren(...options);
+    before.value = old;
+    after.value = selected;
+    if (!after.value) after.selectedIndex = options.length - 1;
+    if (options.length || selected) draw();
+  }
+  before.onchange = after.onchange = draw;
+  load();
+  applePi.onChange(load);
+</script>

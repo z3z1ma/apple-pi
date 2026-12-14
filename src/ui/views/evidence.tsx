@@ -1,3 +1,4 @@
+import { safeViews, ViewSource } from "./safe.tsx";
 import { useContext, useEffect, useId, useMemo, useRef, useState, type ContextType } from "react";
 import type { evidence as schemas } from "../../instruments/components/evidence.ts";
 import * as api from "../api.ts";
@@ -43,7 +44,7 @@ export function TaskImage({
 // its uncaught errors. On a view's own page it may also read files and run commands as the view's sources do, and, while
 // the human uses it, offer a draft, propose an act, open or attach a reference. The host's components it mounts read
 // through the relay below, which answers only the reads a JSON view's components make.
-export type FrameView = SourceView & { revision: string; owner: string | null; direct: boolean };
+type FrameView = SourceView & { revision: string; owner: string | null; direct: boolean };
 
 const readable =
   /^\/api\/(state|events|timeline|choices\/open|file|path|mentions|watch|entries\/[^/]+|messages\/\d+|tasks\/\d+(\/messages|\/instruments)?|trajectories\/[^/]+(\/(entries|inferences|commands|script-calls))?)$/;
@@ -153,7 +154,12 @@ function queueSql(reads: Promise<void>, id: string | number, data: Record<string
     .then((result) => tell({ type: "apple-pi:rows", id, ...result }));
 }
 
-export function HtmlFrame({ html, title, view }: { html: string; title: string; view?: FrameView }) {
+type FrameProps = { html: string; title: string; view?: FrameView };
+export function HtmlFrame(props: FrameProps) {
+  return safeViews ? <ViewSource title={props.title} text={props.html} /> : <ActiveFrame {...props} />;
+}
+
+function ActiveFrame({ html, title, view }: FrameProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const workspace = useContext(Workspace);
   const doc =

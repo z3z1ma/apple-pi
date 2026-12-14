@@ -83,9 +83,13 @@ test("a button in an agent's reply that opens view:/instruments/<file>.json open
   });
   const browser = await launchBrowser();
   const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  // A disconnected read on the initial render must not be reported as an authoring error.
+  const interrupted = tab.waitForEvent("requestfailed", (request) => request.url().includes("hn-front-page.json"));
+  await tab.route("**/api/view?*hn-front-page.json*", (route) => route.abort(), { times: 1 });
   await tab.goto(server.launch());
   await tab.locator(".hostbar").waitFor();
   await tab.goto(new URL("/agent/Mira", server.url).href);
+  await interrupted;
   await tab.locator(".log .inline-view button", { hasText: "Open the updated graphs" }).first().click();
   await tab.waitForURL(/\/view\/Mira\/hn-front-page$/);
   await tab.getByText("Front page", { exact: true }).waitFor();
@@ -97,6 +101,13 @@ test("a button in an agent's reply that opens view:/instruments/<file>.json open
         "SELECT body FROM messages WHERE kind = 'note' AND body LIKE 'The view entry:Mira/%#view=2 cannot be shown%'",
       )[0],
     "the author's fact",
+  );
+  assert.equal(
+    rows(
+      stateDir,
+      "SELECT body FROM messages WHERE kind = 'note' AND body LIKE 'The view entry:Mira/%#view=1 cannot be shown%'",
+    ).length,
+    0,
   );
   assert.match(
     fact[0],

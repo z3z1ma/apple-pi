@@ -492,6 +492,10 @@ export const viewChoices = (view: string) =>
     `/api/choices?${new URLSearchParams({ view })}`,
   );
 export const scriptCalls = (name: string) => get<ScriptCall[]>(`/api/trajectories/${enc(name)}/script-calls`);
+export type WorkPage = ReturnType<Store["workReturns"]>;
+export type WorkResult = NonNullable<ReturnType<Store["workReturn"]>>;
+export const workReturns = (before?: number) => get<WorkPage>(`/api/returns${before ? `?before=${before}` : ""}`);
+export const workReturn = (id: number) => get<WorkResult>(`/api/returns/${id}`);
 export const timeline = () => get<Timeline>("/api/timeline");
 export const stack = (inference: number) => get<Message[]>(`/api/inferences/${inference}/stack`);
 export const viewNamed = (ref: string, from?: string) =>
@@ -523,6 +527,9 @@ export type Observation = ReturnType<Store["observations"]>[number];
 export const observations = (before?: number) =>
   get<Observation[]>(`/api/observations${before === undefined ? "" : `?before=${before}`}`);
 export const observation = (id: number) => get<Observation>(`/api/observations/${id}`);
+export type MessageWork = NonNullable<ReturnType<Store["messageWork"]>>;
+export const messageWork = (id: number, signal: AbortSignal) =>
+  get<MessageWork>(`/api/messages/${id}/work`, { signal });
 export const message = (id: number) => get<MessageRecord>(`/api/messages/${id}`);
 export const prompts = (root: string) => get<PromptTemplate[]>(`/api/prompts?root=${enc(root)}`);
 export const prompt = (id: string, root: string) => get<PromptContent>(`/api/prompts/${enc(id)}?root=${enc(root)}`);

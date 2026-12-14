@@ -74,9 +74,13 @@ export function viewReference(stateDir: string): Record<string, string> {
 
 const index = (stateDir: string, part: (family: string) => string) => `# Views
 
-A view is a direct-child file in <open task directory>/instruments/, <your stack's directory>/instruments/ or ${join(stateDir, "shared", "instruments")}, which outlives you: a .json view drawn from the components below, or an .html page. A task's view is a page of the task; one in your own directory is a page of the workspace, owned by you, in the human's navigation. Changing the file contents makes a new revision. Closing a task hides its views; retiring its creator leaves its task views but refuses their run commands.
+For substantial replies, use inline views by default. Put each in its own fenced view block among the words it illustrates. One reply can have several views. No file is needed. See “In a reply or message” below.
+
+Create an instrument only when it is useful outside the reply. An instrument is a direct-child file in <open task directory>/instruments/, <your stack's directory>/instruments/ or ${join(stateDir, "shared", "instruments")}, which outlives you: a .json view drawn from the components below, or an .html page. A task's view is a page of the task; one in your own directory is a page of the workspace, owned by you, in the human's navigation. Changing the file contents makes a new revision. Closing a task hides its views; retiring its creator leaves its task views but refuses their run commands.
 
 Check a JSON view before a human sees it: ${runtimeCommand("instruments/check")} <file> checks the spec and exits non-zero on errors. With host URL and token it also checks written-out view: open targets. It does not run data commands or prove rendering will succeed; for .html it only reports that the page is shown as written.
+
+Before publishing JSON or HTML, optionally capture the draft offline: ${runtimeCommand("instruments/preview")} <file> <new-directory> [--width 390] [--theme dark] [--fixture samples.json]. Needs Google Chrome. Use a fresh output directory; captures may contain private content. Inspect PNGs and report.json for narrow and wide layouts, text, horizontal overflow and script errors. HTML scripts run sandboxed; no workspace connection or source commands. Supply fixture values by JSON source name or HTML file path, e.g. {"data":{"result":"example"},"files":{"notes.txt":"sample"}}. Unsupported reads such as SQL fail offline. Test live behavior separately.
 
 A path a view names (a file source, Code, Diff, Preview and the like) is relative to the directory that holds instruments/, or absolute inside the working directory, a task directory, an agent's directory or the shared home (after resolving real paths); the host refuses any other. Create the task without path so its directory is in the host's state directory, keep views and their data there, and point at project files by absolute path.
 
@@ -117,6 +121,8 @@ A human's choice wakes no one: each participant gets it at its next inference as
 Live view errors wake task participants or the trajectory owner, once per revision and error (data source errors once per revision and source name). Stale revision reports are dropped; a task with no participants or a shared view has no agent recipient.
 
 ## In a reply or message
+
+Lead with the takeaway. For example, show a before-and-after comparison, explain the trade-off in a sentence, then offer a follow-up draft in a second view. Use a normal reply for interactive controls: exit and yield messages render read-only. No special completion call is needed.
 
 A fenced block of language view holding a JSON view is drawn in place wherever the human reads the reply or message it is in: the record, the floor, the task page and Needs You. Its spec is frozen: no "data" and no live components. Use absolute paths; referenced evidence is not immutable unless revision-pinned. ${runtimeCommand("instruments/check")} --inline <file> checks one. A block the host refuses shows as code with its errors, which its author gets as a host fact at its next inference. Its open Choice waits in Needs You. A choice is the human's link to the record that holds the block, entry:<agent>/<entry id> for a reply or message:<id> for a message, with #view=<n> for its nth block when it holds several, then option=<id>; the author gets it as a message from the human. A draft goes to the author unless "to" names agents; a proposal waits in the human's composer.
 

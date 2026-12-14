@@ -609,3 +609,32 @@ button.btn.queue-option[data-recorded]:disabled {
 .inline-view > .fact-line {
   padding: var(--s2) 0 0;
 }
+
+.view-info-layer.view-comparison {
+  position-area: none;
+  margin: auto;
+  width: min(74ch, 100vw - 2 * var(--s4));
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--fg);
+}
+.view-comparison .btn {
+  justify-self: start;
+}
+.view-comparison summary {
+  cursor: pointer;
+}
+.view-comparison pre {
+  margin: var(--s1) 0;
+  max-height: 40vh;
+  overflow: auto;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.view-comparison [data-edit="+"] {
+  background: color-mix(in srgb, var(--ok) 10%, var(--bg));
+}
+.view-comparison [data-edit="-"] {
+  background: color-mix(in srgb, var(--fail) 10%, var(--bg));
+}

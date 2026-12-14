@@ -132,6 +132,13 @@ export function PinGlyph({ on = false }: { on?: boolean }) {
   );
 }
 
+export function CatchUpGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2 3.5h12M2 7h8M2 10.5h4M8 11l2 2 4-5" />
+    </svg>
+  );
+}
 export function FloorGlyph() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -224,4 +231,12 @@ function headingOf(source: string | null | undefined) {
   } catch {
     return undefined;
   }
+}
+
+export function SplitGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M1.5 2.5h13v11h-13zM7 2.5v11M9 8h3.5m-2-2 2 2-2 2" />
+    </svg>
+  );
 }

@@ -10,14 +10,20 @@ export const layoutPreference = z.object({
   even: z.boolean().optional(),
 });
 const coordinate = z.number().min(0).max(1);
+export const deferredNeeds = z.record(
+  z.string().regex(/^(?:(?:request|elicitation|consultation):\d+|(?:choice|services):[0-9a-f]{16})$/),
+  z.int().nonnegative(),
+);
 export const desktopPreferences = z
   .strictObject({
     "apple-pi-theme": z.enum(["system", "light", "dark"]),
     "apple-pi-notification-sound": z.strictObject({ muted: z.boolean(), sound: soundId }),
     "apple-pi-layout": layoutPreference.strict(),
+    "apple-pi-catch-up": z.tuple([z.int().nonnegative(), z.int().nonnegative()]),
     "apple-pi-read": z.record(z.uuid(), z.int().nonnegative()),
     "apple-pi-seen": z.record(z.uuid(), z.int().min(-1)),
     "apple-pi-done": z.record(z.uuid(), z.int().min(-1).nullable()),
+    "apple-pi-deferred": deferredNeeds,
     "apple-pi-snooze": z.record(z.uuid(), z.int().nonnegative()),
     "apple-pi-rail-order": z.array(z.uuid()),
     "apple-pi-folds": z.record(z.uuid(), z.boolean()),

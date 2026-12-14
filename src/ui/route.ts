@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 
 export type Place =
   | { view: "floor" }
+  | { view: "catchUp" }
   | { view: "trajectory"; name: string }
   | { view: "task"; id: number }
   | { view: "terminal"; id: string }
@@ -55,6 +56,7 @@ export function workspaceHref(path: string) {
 
 export const paths = {
   floor: "/",
+  catchUp: "/catch-up",
   timeline: () => "/timeline",
   tasks: "/tasks",
   remote: (address: string, path?: string) => `/network/${enc(address)}${path ? `?remote=${enc(path)}` : ""}`,
@@ -84,6 +86,7 @@ export function place(path = location.pathname): Place {
 }
 
 function sharedPlace(path: string): Place {
+  if (path === paths.catchUp) return { view: "catchUp" };
   if (path === "/timeline") return { view: "timeline" };
   const observation = /^\/observations(?:\/(\d+))?$/.exec(path);
   if (observation)

@@ -13,6 +13,7 @@ import {
 import { useDecisionDraft } from "./decision-drafts.ts";
 import { Live } from "./facts.ts";
 import { forMe } from "./identity.ts";
+import { Workspace } from "./instruments.tsx";
 import { Mark } from "./marks.tsx";
 import { When } from "./time.tsx";
 import "./decision-brief.css";
@@ -326,6 +327,7 @@ export function AskRequester({ detail }: { detail: DecisionDetail }) {
 }
 function RequesterMessage({ name, to, decision }: { name: string; to: string; decision: string }) {
   const live = useContext(Live);
+  const workspace = useContext(Workspace);
   const { draft, update, clear } = useDecisionDraft(`investigate:${decision}`);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -360,7 +362,10 @@ function RequesterMessage({ name, to, decision }: { name: string; to: string; de
           onChange={(e) => update({ rationale: e.target.value })}
         />
         <div className="contribution-tools">
-          <small>Sends a message to {name}’s conversation, not an answer.</small>
+          <small>Wakes {name} for discussion. No answer or authorization is sent.</small>
+          <button type="button" className="link" onClick={() => workspace.open(`agent:${to}`)}>
+            Open {name}’s conversation
+          </button>
           <button type="button" className="btn small" disabled={!live || busy || !text} onClick={() => void ask()}>
             Send question
           </button>

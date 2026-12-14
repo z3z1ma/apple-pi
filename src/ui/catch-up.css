@@ -1,0 +1,250 @@
+.catch-up {
+  container: catch / inline-size;
+  --catch-width: min(var(--measure), 920px);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.catch-head,
+.catch-controls,
+.catch-actions,
+.catch-byline,
+.catch-questions h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+.catch-head {
+  padding: var(--s3) max(var(--s4), calc((100% - var(--catch-width)) / 2 + var(--s5)));
+  border-bottom: 1px solid var(--line);
+}
+.catch-head h1 {
+  font: 600 var(--sans-l)/1.4 var(--f-sans);
+  margin-right: auto;
+}
+.catch-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+}
+.catch-reading {
+  max-width: var(--catch-width);
+  margin: auto;
+  padding: var(--s5);
+  overflow-wrap: anywhere;
+}
+.catch-controls {
+  margin-bottom: var(--s2);
+}
+.catch-controls h2 {
+  margin-right: auto;
+}
+.catch-questions {
+  margin-bottom: var(--s5);
+}
+.catch-questions h2 {
+  color: var(--attn);
+  margin-bottom: var(--s3);
+}
+.catch-questions h2::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: var(--attn-mark);
+}
+.catch-question,
+.catch-open,
+.catch-view,
+.catch-split {
+  appearance: none;
+  border: 0;
+  background: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  padding: 0;
+  min-width: 0;
+}
+.catch-question,
+.catch-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--s1);
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--line);
+}
+.catch-question {
+  border-left: 2px solid var(--attn-mark);
+  padding-inline: var(--s3);
+}
+.catch-asks .catch-question {
+  border-left-color: var(--line-2);
+}
+.catch-row {
+  position: relative;
+}
+.catch-row:has(> input) {
+  padding-left: var(--s6);
+}
+.catch-row > input {
+  position: absolute;
+  top: var(--s3);
+  left: var(--s1);
+  z-index: 1;
+  cursor: pointer;
+  accent-color: var(--ink);
+}
+.catch-byline,
+.catch-meta,
+.catch-host,
+.catch-data,
+.catch-unexpected {
+  color: var(--fg-3);
+  font: 400 var(--mono)/1.5 var(--f-mono);
+}
+.catch-byline b {
+  color: var(--fg);
+  font-weight: 600;
+}
+.catch-question .when,
+.catch-age,
+.catch-reading > .catch-byline .when,
+.catch-split {
+  margin-left: auto;
+}
+.catch-split,
+.catch-view {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg-2);
+  height: 24px;
+}
+.catch-split {
+  width: 24px;
+}
+.catch-split svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+.catch-view {
+  gap: var(--s1);
+  font: 500 var(--sans-s)/1 var(--f-sans);
+  padding-inline: var(--s1);
+}
+.catch-view::before {
+  content: "";
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  width: 5px;
+  height: 5px;
+  transform: rotate(-45deg);
+  margin-right: var(--s1);
+}
+.catch-view[aria-expanded="true"]::before {
+  transform: rotate(45deg);
+}
+.catch-split:hover,
+.catch-view:hover,
+.catch-question:hover,
+.catch-row:has(.catch-open:hover) {
+  background: var(--bg-2);
+}
+@media (hover: hover) {
+  .catch-row:not(:hover, :focus-within) .catch-split {
+    opacity: 0;
+  }
+}
+.catch-open {
+  padding-left: calc(20px + var(--s2));
+  font: 400 var(--sans-l)/1.5 var(--f-sans);
+}
+.catch-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.catch-row:has(.catch-expanded) .catch-open {
+  position: relative;
+  justify-self: start;
+  font-size: var(--sans-s);
+  text-decoration: underline;
+}
+.catch-question strong,
+.catch-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font: 400 var(--sans-l)/1.5 var(--f-sans);
+}
+.catch-preview[data-host="true"] {
+  font: 400 var(--mono)/1.5 var(--f-mono);
+}
+.catch-meta {
+  margin: var(--s2) 0 var(--s3);
+}
+.catch-actions {
+  margin-block: var(--s3) var(--s5);
+}
+.catch-expanded {
+  min-width: 0;
+  padding-block: var(--s2);
+}
+.catch-reading > .prose {
+  margin-block: var(--s4);
+}
+.catch-data,
+.catch-unexpected {
+  margin-block: var(--s4);
+}
+.catch-data pre,
+.catch-host {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.catch-unexpected .link {
+  display: block;
+  text-align: left;
+  margin-block: var(--s2);
+}
+.catch-reading .empty {
+  padding-block: var(--s5);
+}
+@container catch (width < 580px) {
+  .catch-reading,
+  .catch-head,
+  .catch-collection {
+    padding-inline: var(--s3);
+  }
+  .catch-open {
+    padding-left: 0;
+  }
+  .catch-byline {
+    column-gap: var(--s1);
+  }
+  .catch-controls h2 {
+    width: 100%;
+  }
+}
+.catch-collection {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s2) max(var(--s3), calc((100% - var(--catch-width)) / 2 + var(--s5)));
+  border-bottom: 1px solid var(--line);
+}
+.catch-row[data-selected="true"] {
+  background: var(--select);
+  box-shadow: var(--chosen);
+}

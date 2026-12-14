@@ -29,7 +29,8 @@ export const resourceFile = (path: string) =>
     : path.startsWith("dist/")
       ? join(packageRoot, path)
       : join(runtimeRoot, path));
-export const runtimeCommand = (path: "main" | "instruments/check") =>
+const nativeCommand = { main: "", "instruments/check": " check-view", "instruments/preview": " preview-view" };
+export const runtimeCommand = (path: keyof typeof nativeCommand) =>
   native
-    ? `${quoteShellArgument(process.execPath)}${path === "main" ? "" : " check-view"}`
+    ? `${quoteShellArgument(process.execPath)}${nativeCommand[path]}`
     : `node ${quoteShellArgument(runtimeFile(path))}`;

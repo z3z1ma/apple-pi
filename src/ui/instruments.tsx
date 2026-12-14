@@ -1,3 +1,4 @@
+import { pauseViews, safeViews, ViewSource } from "./views/safe.tsx";
 import { namedViewer, humanAuthor, recipientLabel } from "./identity.ts";
 import { useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { JSONUIProvider, Renderer, useStateStore } from "@json-render/react";
@@ -42,6 +43,7 @@ export { Path } from "./path.tsx";
 import { RefChip, refPattern, Words as Linked } from "./words.tsx";
 import { useFileMenu } from "./file-menu.tsx";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
+import { ViewComparison } from "./view-comparison.tsx";
 import "./instruments.css";
 
 export { Linked, RefChip, refPattern };
@@ -418,6 +420,7 @@ export function Framed(framing: Framing) {
         report={file.ok ? report : undefined}
       />,
     );
+  if (safeViews) return frame(<ViewSource title={path || "Inline view"} text={file.text} revision={file.revision} />);
   if (!file.ok) return failed([file.text]);
   return (
     <Contained key={file.revision} fallback={(error) => failed([`render failed: ${error.message}`])}>
@@ -481,7 +484,10 @@ function Authored({
   useEffect(() => {
     if (!result.ok || !path) return;
     for (const { at, ref } of viewsOpened(result.spec))
-      api.viewNamed(ref, path).catch((error: Error) => report(`${at}: ${error.message}`));
+      api.viewNamed(ref, path).catch((error: Error) => {
+        // Navigation may interrupt fetch. Only a host refusal is evidence of a broken reference.
+        if (!(error instanceof TypeError)) report(`${at}: ${error.message}`);
+      });
   }, [result, path]);
   if (!result.ok) return failed(result.errors);
   const spec = result.spec;
@@ -928,6 +934,9 @@ function ViewInfo({
             </dd>
           </div>
         </dl>
+        <button className="btn small" type="button" onClick={pauseViews}>
+          Pause all views in this tab and reload
+        </button>
         {children}
       </div>
     </>
@@ -1057,6 +1066,8 @@ function viewOwner(home: Home, state: HostState | undefined) {
   return { maker, owner };
 }
 
+const offersActs = (file: TaskFile) => file.ok && /propose/.test(file.text);
+
 export function InstrumentView({
   path,
   revision,
@@ -1083,7 +1094,18 @@ export function InstrumentView({
   // The host line ends with the mark of the agent that owns the view, or that created its task.
   const { maker, owner } = viewOwner(home, state);
   useEffect(() => {
-    api.taskFile(path).then(setFile, (error: Error) => setRefused(error.message));
+    let current = true;
+    api.taskFile(path).then(
+      (next) => {
+        if (current) setFile(next);
+      },
+      (error: Error) => {
+        if (current) setRefused(error.message);
+      },
+    );
+    return () => {
+      current = false;
+    };
   }, [path, revision]);
   useEffect(() => {
     api.mentions(`file:${path}@`).then(setMentions, (error: Error) => setRefused(error.message));
@@ -1114,10 +1136,27 @@ export function InstrumentView({
       </div>
     );
 
+  const comparison = file.ok && <ViewComparison key={path} path={path} file={file} />;
+  if (safeViews)
+    return (
+      <div className="view-page instrument">
+        <header className="view-line">
+          {tabs}
+          {comparison}
+          {owner}
+        </header>
+        <div className="authored">
+          <ViewSource title={path} text={file.text} revision={file.revision} />
+        </div>
+      </div>
+    );
   const { positions, asked } = recordsOf(path, mentions);
   const direct = allowed(mentions, `file:${path}@${file.revision}`);
-  const control = file.ok && /propose/.test(file.text) && (
-    <DirectControl to={`file:${path}@${file.revision}`} allowed={direct} />
+  const control = (
+    <>
+      {offersActs(file) && <DirectControl to={`file:${path}@${file.revision}`} allowed={direct} />}
+      {comparison}
+    </>
   );
   const loaded = { path, file, home, state, tabs, control, owner, maker, direct, positions, asked };
   if (isHtml(path)) return htmlInstrument(loaded);

@@ -105,6 +105,7 @@ const sdkTypeLayers = new Set(["browser", "pure"]);
 
 function externalAllowed(file, specifier, typeOnly) {
   const owner = layer(file);
+  if (file === "src/instruments/preview.ts" && specifier === "playwright-core") return true;
   if (isBuiltin(specifier)) return nodeLayers.has(owner);
   const pkg = packageName(specifier);
   return packagePolicy[owner].has(pkg) || (typeOnly && sdkTypeLayers.has(owner) && sdkPackages.has(pkg));

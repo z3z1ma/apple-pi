@@ -340,7 +340,7 @@ function compareRows(a: string[], b: string[]) {
   return rows;
 }
 
-function compareLines(a: string[], b: string[]) {
+export function compareLines(a: string[], b: string[]) {
   const rows = compareRows(a, b);
   const changed = rows.flatMap((r, i) => (r.kind === " " ? [] : [i]));
   const hunks: Hunk[] = [];

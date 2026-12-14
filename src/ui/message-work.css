@@ -1,0 +1,36 @@
+.message-work {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.message-work ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.message-work li {
+  border-top: 1px solid var(--line);
+  padding: var(--s3) 0;
+  display: grid;
+  gap: var(--s2);
+}
+.message-work .work-return {
+  background: none;
+  border: none;
+  border-left: 2px solid var(--line-2);
+  padding: 0 var(--s3);
+  text-align: left;
+  display: grid;
+  gap: var(--s1);
+  color: var(--fg);
+  font: inherit;
+}
+.message-work .work-return:hover {
+  border-color: var(--fg);
+}
+.message-work .work-ask,
+.message-work .work-return span:last-child {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}

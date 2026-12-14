@@ -290,3 +290,39 @@ test("the page reference states facts", () => {
     assert.match(html, new RegExp(`applePi\\.${member}\\b`), member);
   assert.doesNotMatch(html, /\b(should|must|always|never)\b/i);
 });
+
+test("safe mode shows inert source across reloads and view switches until explicitly resumed", () =>
+  workspace(async (page, dir) => {
+    const json = join(dir, "instruments", "sample.json");
+    writeFileSync(
+      json,
+      JSON.stringify({
+        root: "a",
+        data: { value: { run: "echo live" } },
+        elements: { a: { type: "Text", props: { text: { $state: "/data/value" } } } },
+      }),
+    );
+    const mounts: string[] = [];
+    page.on("request", (r) => {
+      const path = new URL(r.url()).pathname;
+      if (["/frame", "/api/views/data", "/api/views/read"].includes(path)) mounts.push(path);
+    });
+    const url = new URL(page.url());
+    url.searchParams.set("safe", "1");
+    url.searchParams.set("instrument", join(dir, "instruments", "hooks.html"));
+    await page.goto(url.href);
+    const safe = page.getByRole("region", { name: "View safe mode" });
+    await safe.locator("summary").click();
+    assert.match(await safe.locator("pre").innerText(), /applePi\.run/);
+    await open(page, "sample");
+    await safe.getByText(/sample.json/).waitFor();
+    await page.reload();
+    await safe.getByText(/sample.json/).waitFor();
+    assert.equal(mounts.length, 0);
+    await safe.getByRole("button", { name: "Enable all views and reload" }).click();
+    await page.locator(".canvas").getByText("live").waitFor();
+    assert.ok(mounts.includes("/api/views/data"));
+    await page.getByRole("button", { name: "About Sample" }).click();
+    await page.getByRole("button", { name: /Pause all views/ }).click();
+    await safe.getByText(/sample.json/).waitFor();
+  }));

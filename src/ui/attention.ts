@@ -2,6 +2,7 @@ import { personalKey, forMe, humanAuthor, namedViewer, session } from "./identit
 // How the page reaches the human: what waits for them, what each agent added since they last looked (kept in this
 // browser, or in workspace preferences on desktop), which agents are quiet, the tab title and icon, and a notification when the
 // page is not visible.
+import { deferredNeeds } from "../core/desktop-preferences.ts";
 import type { Elicitation } from "../core/elicitation.ts";
 import type { Consultation } from "../core/consultation.ts";
 import type { ZodType } from "zod";
@@ -31,6 +32,7 @@ export type Need = {
   what: string;
   detail: string;
   act: () => void;
+  peerDeferred?: boolean;
 } & (
   | { request: HumanRequest }
   | { choice: OpenChoice }
@@ -39,7 +41,7 @@ export type Need = {
   | { consultation: Consultation }
 );
 
-// The Needs You sheet opens at the item with this key, or at the oldest.
+// The Needs You sheet opens at the item with this key, or the oldest active item before deferred ones.
 export const openNeeds = (key?: string) =>
   document.dispatchEvent(new CustomEvent("needs", { bubbles: true, detail: key }));
 
@@ -120,6 +122,7 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
 const SEEN = "apple-pi-seen";
 const READ = "apple-pi-read";
 const DONE = "apple-pi-done";
+const DEFERRED = "apple-pi-deferred";
 const SNOOZE = "apple-pi-snooze";
 const LEGACY_PINS = "apple-pi-pins";
 const local = <T>(key: string, schema: ZodType<T>, fallback: T, peer?: string): T =>
@@ -150,6 +153,39 @@ function useLocal<V extends number | null>(key: string, schema: ZodType<Record<s
 function save(key: typeof DONE | typeof SNOOZE, value: Record<string, number | null>, peer?: string) {
   savePreference(key, value, peer);
   dispatchEvent(new Event(personalKey(key, peer)));
+}
+
+// Never mirror service or file paths to desktop preferences. This fingerprint is
+// only for presentation; the original key/revision still owns every host action.
+function deferralKey(need: Need) {
+  if (!("services" in need || "choice" in need)) return need.key;
+  const source = "services" in need ? JSON.stringify(need.services) : need.key;
+  let hash = 0xcbf29ce484222325n;
+  for (let i = 0; i < source.length; i++)
+    hash = BigInt.asUintN(64, (hash ^ BigInt(source.charCodeAt(i))) * 0x100000001b3n);
+  return `${"services" in need ? "services" : "choice"}:${hash.toString(16).padStart(16, "0")}`;
+}
+
+export function useDeferredNeeds(needs: Need[], peer?: string) {
+  const marks = useLocal(DEFERRED, deferredNeeds, peer);
+  return useMemo(
+    () =>
+      new Set(
+        needs
+          .filter((need) => need.peerDeferred ?? marks[deferralKey(need)] === Date.parse(need.at))
+          .map((need) => need.key),
+      ),
+    [marks, needs],
+  );
+}
+
+export function deferNeed(need: Need, defer: boolean) {
+  const marks = local(DEFERRED, deferredNeeds, {});
+  const key = deferralKey(need);
+  if (defer) marks[key] = Date.parse(need.at);
+  else delete marks[key];
+  savePreference(DEFERRED, marks);
+  dispatchEvent(new Event(personalKey(DEFERRED)));
 }
 
 // Always merge with the latest receipts. A slower frame may still be looking at an earlier entry.

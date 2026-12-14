@@ -18,9 +18,9 @@ const files: Record<string, [string, string]> = {
   "/frame.css": [resourceFile("dist/ui/frame.css"), "text/css"],
 };
 // Each view of the workspace has its own address, and every one of them is the same page.
-const staticFile = (path: string): [string, string] | undefined =>
+export const staticFile = (path: string): [string, string] | undefined =>
   files[path] ??
-  (/^\/((agent|t|task|terminal)\/[^/]+|view\/[^/]+\/[^/]+|timeline|tasks|network(?:\/[^/]+)?|observations(?:\/\d+)?|changes|files)$/.test(
+  (/^\/((agent|t|task|terminal)\/[^/]+|view\/[^/]+\/[^/]+|timeline|catch-up|tasks|network(?:\/[^/]+)?|observations(?:\/\d+)?|changes|files)$/.test(
     path,
   )
     ? page
@@ -29,6 +29,16 @@ const staticFile = (path: string): [string, string] | undefined =>
       : /^\/(chunks|frame-drawing)\/[\w.-]+\.js(\.map)?$/.test(path)
         ? [resourceFile(`dist/ui${path}`), path.endsWith(".map") ? "application/json" : "text/javascript"]
         : undefined);
+
+export const frameHeaders = {
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy":
+    "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:; form-action 'none'; base-uri 'none'",
+  "connection-allowlist": "()",
+  "referrer-policy": "no-referrer",
+  "cache-control": "no-store",
+  "x-dns-prefetch-control": "off",
+};
 
 export async function serveStatic(request: IncomingMessage, response: ServerResponse, path: string) {
   const file = staticFile(path);
@@ -44,15 +54,7 @@ export async function serveStatic(request: IncomingMessage, response: ServerResp
   // Chromium additionally enforces Connection-Allowlist for e.g. WebRTC and speculative connections.
   // Don't assume that extra protection on WebKit; desktop also restricts navigation in the native shell.
   if (request.method === "POST" && path === "/frame") {
-    response.writeHead(200, {
-      "content-type": "text/html; charset=utf-8",
-      "content-security-policy":
-        "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:; form-action 'none'; base-uri 'none'",
-      "connection-allowlist": "()",
-      "referrer-policy": "no-referrer",
-      "cache-control": "no-store",
-      "x-dns-prefetch-control": "off",
-    });
+    response.writeHead(200, frameHeaders);
     response.end(new URLSearchParams(await readBody(request)).get("doc"));
     return true;
   }

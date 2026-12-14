@@ -1,0 +1,338 @@
+{
+  "root": "desk",
+  "state": {
+    "show": "works",
+    "pick": null
+  },
+  "data": {
+    "replies": {
+      "sql": "SELECT run_id AS id, ended_at AS at, agent || ' · run ' || run_id AS title, CASE outcome WHEN 'failure' THEN 'failed' WHEN 'suspended' THEN 'reply' ELSE outcome END AS status, CASE WHEN authored THEN substr(body,1,240) || CASE WHEN length(body)>240 THEN '…' ELSE '' END END AS text, 'entry:' || trajectory_id || '/' || entry_id AS ref FROM work_returns WHERE agent NOT GLOB 'Side-????????-????-????-????-????????????' ORDER BY ended_at DESC, run_id DESC LIMIT 12"
+    },
+    "closed": {
+      "sql": "SELECT status_revision AS id, status_changed_at AS at, substr(title,1,140) AS title, CASE outcome WHEN 'failure' THEN 'failed' ELSE outcome END AS status, substr(coalesce(detail, CASE WHEN json_type(result)='text' THEN json_extract(result,'$') WHEN json_type(result,'$.summary')='text' THEN json_extract(result,'$.summary') ELSE nullif(result,'null') END),1,240) AS text, 'task:' || task_id AS ref FROM task_overview WHERE status='closed' ORDER BY status_revision DESC LIMIT 12"
+    },
+    "blocks": {
+      "sql": "SELECT task_id AS id, substr(title,1,140) AS title, substr(blocked_reason,1,240) AS text, 'task:' || task_id AS ref FROM task_overview WHERE status='blocked' ORDER BY status_revision DESC LIMIT 8"
+    },
+    "detail": {
+      "sql": "SELECT run_id AS id, outcome, commands, surprises, usd, 'task:' || task_id AS task, 'entry:' || trajectory_id || '/' || entry_id AS ref, CASE WHEN authored THEN substr(body,1,4000) || CASE WHEN length(body)>4000 THEN '…' ELSE '' END END AS words, CASE WHEN NOT coalesce(authored,0) THEN substr(body,1,1000) END AS diagnostic, substr(nullif(result,'null'),1,2000) AS result FROM work_returns WHERE run_id=?",
+      "params": [
+        {
+          "$state": "/pick/id"
+        }
+      ]
+    }
+  },
+  "elements": {
+    "desk": {
+      "type": "Split",
+      "props": {
+        "sizes": [46, 54],
+        "fill": true,
+        "stackBelow": 800,
+        "labels": ["Team", "Returns"]
+      },
+      "children": ["team", "returns"]
+    },
+    "team": {
+      "type": "Stack",
+      "props": {},
+      "children": ["questions", "blocked", "working", "brief"]
+    },
+    "questions": {
+      "type": "Section",
+      "props": {
+        "title": "Open questions"
+      },
+      "children": ["requests"]
+    },
+    "requests": {
+      "type": "Requests",
+      "props": {
+        "names": "all"
+      }
+    },
+    "blocked": {
+      "type": "Section",
+      "props": {
+        "title": "Recently blocked"
+      },
+      "visible": {
+        "$state": "/data/blocks/0"
+      },
+      "children": ["blocks"]
+    },
+    "blocks": {
+      "type": "List",
+      "props": {
+        "items": {
+          "$state": "/data/blocks"
+        }
+      }
+    },
+    "working": {
+      "type": "Section",
+      "props": {
+        "title": "Team"
+      },
+      "children": ["show", "agents", "commands"]
+    },
+    "show": {
+      "type": "Select",
+      "props": {
+        "label": "Show",
+        "value": {
+          "$bindState": "/show"
+        },
+        "options": [
+          {
+            "id": "works",
+            "label": "Working"
+          },
+          {
+            "id": "asks",
+            "label": "Asking"
+          },
+          {
+            "id": "failed",
+            "label": "Failed"
+          },
+          {
+            "id": "interrupted",
+            "label": "Interrupted"
+          },
+          {
+            "id": "all",
+            "label": "Everyone"
+          }
+        ]
+      }
+    },
+    "agents": {
+      "type": "Agents",
+      "props": {
+        "names": "all",
+        "filter": {
+          "$state": "/show"
+        },
+        "group": "origin"
+      }
+    },
+    "commands": {
+      "type": "Disclosure",
+      "props": {
+        "label": "Live commands · all agents"
+      },
+      "children": ["processes"]
+    },
+    "processes": {
+      "type": "Commands",
+      "props": {
+        "names": "all"
+      }
+    },
+    "brief": {
+      "type": "Button",
+      "props": {
+        "label": "Draft a team check-in"
+      },
+      "on": {
+        "press": {
+          "action": "draft",
+          "params": {
+            "text": "What changed, what is blocked, and which decisions are still open? Cite the records. Report only; do not start new work."
+          }
+        }
+      }
+    },
+    "returns": {
+      "type": "Tabs",
+      "props": {
+        "tabs": ["Recent runs", "Closed tasks"]
+      },
+      "children": ["runs", "tasks"]
+    },
+    "runs": {
+      "type": "Stack",
+      "props": {},
+      "children": ["activity", "inspect", "emptyruns"]
+    },
+    "activity": {
+      "type": "Feed",
+      "props": {
+        "items": {
+          "$state": "/data/replies"
+        },
+        "selected": {
+          "$bindState": "/pick"
+        }
+      },
+      "visible": {
+        "$state": "/data/replies/0"
+      }
+    },
+    "inspect": {
+      "type": "Drawer",
+      "props": {
+        "title": {
+          "$template": "${/pick/title}"
+        },
+        "open": {
+          "$bindState": "/pick"
+        }
+      },
+      "children": ["detail"]
+    },
+    "follow": {
+      "type": "Button",
+      "props": {
+        "label": "Draft a follow-up"
+      },
+      "on": {
+        "press": {
+          "action": "draft",
+          "params": {
+            "text": {
+              "$template": "Review run ${/pick/id}. What evidence supports this result and what remains uncertain? Report only; do not start new work."
+            }
+          }
+        }
+      }
+    },
+    "closures": {
+      "type": "Feed",
+      "props": {
+        "items": {
+          "$state": "/data/closed"
+        }
+      },
+      "visible": {
+        "$state": "/data/closed/0"
+      }
+    },
+    "detail": {
+      "type": "Stack",
+      "props": {},
+      "repeat": {
+        "statePath": "/data/detail",
+        "key": "id"
+      },
+      "children": ["snapshot"]
+    },
+    "snapshot": {
+      "type": "Stack",
+      "props": {},
+      "visible": {
+        "$item": "id",
+        "eq": {
+          "$state": "/pick/id"
+        }
+      },
+      "children": ["facts", "follow", "words", "error", "payload"]
+    },
+    "facts": {
+      "type": "Facts",
+      "props": {
+        "items": [
+          {
+            "label": "Outcome",
+            "value": {
+              "$item": "outcome"
+            }
+          },
+          {
+            "label": "Commands",
+            "value": {
+              "$item": "commands"
+            }
+          },
+          {
+            "label": "Unexpected",
+            "value": {
+              "$item": "surprises"
+            }
+          },
+          {
+            "label": "Spend",
+            "value": {
+              "$item": "usd"
+            },
+            "format": "money"
+          },
+          {
+            "label": "Task",
+            "value": {
+              "$item": "task"
+            },
+            "format": "ref"
+          },
+          {
+            "label": "Record",
+            "value": {
+              "$item": "ref"
+            },
+            "format": "ref"
+          }
+        ]
+      }
+    },
+    "words": {
+      "type": "Text",
+      "props": {
+        "text": {
+          "$item": "words"
+        }
+      },
+      "visible": {
+        "$item": "words"
+      }
+    },
+    "error": {
+      "type": "Json",
+      "props": {
+        "value": {
+          "$item": "diagnostic"
+        }
+      },
+      "visible": {
+        "$item": "diagnostic"
+      }
+    },
+    "payload": {
+      "type": "Json",
+      "props": {
+        "value": {
+          "$item": "result"
+        }
+      },
+      "visible": {
+        "$item": "result"
+      }
+    },
+    "tasks": {
+      "type": "Stack",
+      "props": {},
+      "children": ["closures", "emptytasks"]
+    },
+    "emptyruns": {
+      "type": "Text",
+      "props": {
+        "text": "No recent runs."
+      },
+      "visible": {
+        "$state": "/data/replies/0",
+        "not": true
+      }
+    },
+    "emptytasks": {
+      "type": "Text",
+      "props": {
+        "text": "No closed tasks."
+      },
+      "visible": {
+        "$state": "/data/closed/0",
+        "not": true
+      }
+    }
+  }
+}

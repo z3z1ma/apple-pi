@@ -106,3 +106,23 @@ test("native notification ignores existing peer requests and opens a fresh reque
     .getByRole("heading", { name: "Fresh remote question" })
     .waitFor();
 });
+
+test("deferring a peer decision keeps same-number local decisions active", async (t) => {
+  const { page, frame, remote, local } = await network(t);
+  const fields = [{ id: "now", kind: "boolean", label: "Deploy" }];
+  await remote.host.call("Mira", "elicit", { title: "Remote release", fields });
+  const peer = page.locator("nav .need", { hasText: "Remote release" });
+  await peer.click();
+  await local.host.call("Mira", "elicit", { title: "Local release", fields });
+  const sheet = frame.getByRole("dialog", { name: "Needs you" });
+  await sheet.getByRole("button", { name: "Defer", exact: true }).click();
+  await peer.getByText(/Deferred/).waitFor();
+  await page
+    .locator("nav .need")
+    .first()
+    .getByText(/Local release/)
+    .waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("apple-pi-deferred")), null);
+  assert.equal(remote.host.store.elicitations.get(1).status, "pending");
+  assert.equal(local.host.store.elicitations.get(1).status, "pending");
+});

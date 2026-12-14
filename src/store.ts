@@ -4,6 +4,7 @@ import { transcriptReader } from "./network-mail-transcript.ts";
 import { spawnReceipts } from "./network-spawn-store.ts";
 import { currentPerson, readPeople } from "./people.ts";
 import { personMail, personMailSchema, type MailPeople } from "./person-mail.ts";
+import { messageWork } from "./message-work.ts";
 import { decisionAnchors } from "./decision-anchors.ts";
 import { decisionHistoryStore, installDecisionHistory } from "./decision-history.ts";
 import { consultationSchema, consultationStore } from "./consultation-store.ts";
@@ -13,6 +14,7 @@ import type { UsageGroup, UsagePeriod } from "./core/usage-history.ts";
 import { decodeAttachment, type AttachmentInput } from "./attachments.ts";
 import { validateAttachmentSelection, type Attachment } from "./core/attachments.ts";
 import { migrateClaims } from "./claims.ts";
+import { workReturns, workReturn, workReturnsSchema } from "./work-returns.ts";
 import { coordinationProjectionsSchema } from "./coordination-projections.ts";
 import { baseDirectories, baseDirectorySchema } from "./base-directory.ts";
 import { taskWorkspaceSchema } from "./task-namespace.ts";
@@ -1034,9 +1036,11 @@ function openDatabase(path: string) {
       CREATE INDEX IF NOT EXISTS entries_written ON entries (trajectory_id)
         WHERE source != 'human' AND type NOT IN ('model_change', 'thinking_level_change') AND coalesce(role, '') != 'system';
       CREATE INDEX IF NOT EXISTS response_times_by_time ON entry_times (at, trajectory_id, seq) WHERE role='assistant';
+      CREATE INDEX IF NOT EXISTS coordination_runs_by_start ON coordination_runs (trajectory_id, start_seq, id);
       CREATE INDEX IF NOT EXISTS coordination_runs_by_time ON coordination_runs (started_at, id);`);
     // Not 0x10002: that also counts tables with no index, and the search index's table, counted while small, is then
     // scanned on every merge as it grows.
+    db.exec(workReturnsSchema);
     installDecisionHistory(db);
     // Preserve the link's endpoints and legacy null trajectory author. Anonymous links stay anonymous.
     db.exec(`CREATE TABLE IF NOT EXISTS link_people (
@@ -1553,6 +1557,8 @@ export function openStore(path: string) {
     coordination: diagnostics,
     accounting,
     usageHistory: (period: UsagePeriod, group: UsageGroup, now?: Date) => usageHistory(db, period, group, now),
+    workReturns: (before?: number) => workReturns(db, before),
+    workReturn: (id: number) => workReturn(db, id),
     runCompletions: diagnostics.runCompletions,
     ...selectStore(db),
     ...networkMail,
@@ -1568,6 +1574,7 @@ export function openStore(path: string) {
     elicitations,
     consultations: consultationStore(db),
     decisions: decisionHistoryStore(db),
+    messageWork: (id: number) => messageWork(db, id),
     decisionAnchors: (requester: string, from: number, through: number) =>
       decisionAnchors(db, requester, from, through),
 

@@ -26,7 +26,8 @@ export function useWindow<E extends HTMLElement>(count: number) {
     setSpan((now) => (now[0] === start && now[1] === end ? now : [start, end]));
   };
   useLayoutEffect(() => {
-    const el = ref.current!;
+    const el = ref.current;
+    if (!el) return;
     const box = scroller(el) ?? window;
     box.addEventListener("scroll", place, { passive: true });
     addEventListener("resize", place);

@@ -387,6 +387,16 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ["GET", /^\/api\/trajectories\/([^/]+)\/inferences$/, ({ params: [name] }) => host.store.inferences(name!)],
     ["GET", /^\/api\/trajectories\/([^/]+)\/commands$/, ({ params: [name] }) => host.store.commands(name!)],
     ["GET", /^\/api\/trajectories\/([^/]+)\/script-calls$/, ({ params: [name] }) => host.store.scriptCalls(name!)],
+    [
+      "GET",
+      /^\/api\/returns$/,
+      ({ url }) => host.store.workReturns(Number(url.searchParams.get("before")) || undefined),
+    ],
+    [
+      "GET",
+      /^\/api\/returns\/(\d+)$/,
+      ({ params: [id] }) => host.store.workReturn(Number(id)) ?? refuse(404, `No result for run ${id}.`),
+    ],
     ["GET", /^\/api\/timeline$/, () => host.store.timeline()],
     [
       "GET",
@@ -490,6 +500,11 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       "GET",
       /^\/api\/observations\/(\d+)$/,
       ({ params: [id] }) => host.store.observations(undefined, Number(id))[0] ?? refuse(404, `No observation ${id}.`),
+    ],
+    [
+      "GET",
+      /^\/api\/messages\/(\d+)\/work$/,
+      ({ params: [id] }) => host.store.messageWork(Number(id)) ?? refuse(404, "No such local human message."),
     ],
     [
       "GET",

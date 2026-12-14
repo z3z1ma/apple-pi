@@ -1,6 +1,8 @@
 import { personalKey } from "./identity.ts";
 import { savePreference } from "./preferences.ts";
-import { useRef, useState } from "react";
+import { Kbd, quickBinding } from "./keys.tsx";
+import { panelCommand, quickKey } from "./quick-key.ts";
+import { useEffect, useRef, useState } from "react";
 import { useNotifyPermission } from "./attention.ts";
 import {
   SOUND_OPTIONS,
@@ -33,6 +35,44 @@ function setTheme(chosen: Theme) {
 export const toggleTheme = () => setTheme(isDark() ? "light" : "dark");
 
 export const openSettings = () => document.querySelector<HTMLDialogElement>("#settings")?.showModal();
+
+function QuickPanelSettings() {
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof panelCommand>>>();
+  async function change(command: "status" | "enable" | "disable") {
+    setStatus(undefined);
+    setStatus(await panelCommand(command));
+  }
+  useEffect(() => {
+    change("status");
+  }, []);
+  const enabled = status === "enabled";
+  return (
+    <section>
+      <h3 className="label">Global shortcut</h3>
+      <label className="sound-toggle">
+        <input
+          type="checkbox"
+          checked={enabled}
+          disabled={!status || status === "unavailable"}
+          onChange={(event) => change(event.target.checked ? "enable" : "disable")}
+        />
+        <span>
+          Open Needs you from any app <Kbd of={quickBinding} />
+        </span>
+      </label>
+      {status === "conflict" && <p role="status">Shortcut unavailable or already in use.</p>}
+      {status === "blocked" && (
+        <div className="settings-notifications">
+          <p role="status">Saved shortcut unavailable. Check the box to retry or turn it off.</p>
+          <button type="button" className="btn" onClick={() => change("disable")}>
+            Turn off
+          </button>
+        </div>
+      )}
+      {status === "unavailable" && <p role="status">Shortcut settings unavailable.</p>}
+    </section>
+  );
+}
 
 export function Settings() {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -134,6 +174,7 @@ export function Settings() {
             )}
           </div>
         </section>
+        {quickKey && <QuickPanelSettings />}
       </div>
       <footer className="settings-foot">
         <button type="button" className="btn primary" onClick={() => dialog.current?.close()}>

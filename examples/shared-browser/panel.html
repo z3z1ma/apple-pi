@@ -1,0 +1,153 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta
+  http-equiv="Content-Security-Policy"
+  content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+/>
+<title>Shared browser · Apple Pi</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    font: 15px system-ui;
+  }
+  body {
+    margin: 1rem auto;
+    max-width: 1024px;
+    padding: 0 1rem;
+  }
+  header,
+  footer {
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  strong {
+    margin-right: auto;
+  }
+  button {
+    font: inherit;
+    padding: 0.4rem 0.75rem;
+    border-radius: 0.5rem;
+    border: 1px solid #8888;
+  }
+  button:enabled {
+    cursor: pointer;
+  }
+  #control {
+    background: #1153ac;
+    color: white;
+  }
+  img[hidden] {
+    display: none;
+  }
+  img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 8/5;
+    margin: 0.75rem 0;
+    box-shadow: 0 0 0 1px #8888;
+  }
+  img[tabindex="0"] {
+    cursor: crosshair;
+  }
+  img:focus {
+    outline: 3px solid #378cff;
+  }
+  p {
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
+</style>
+<header>
+  <code id="origin"></code><strong id="status">Connecting…</strong>
+  <button id="control" disabled>Take control</button>
+</header>
+<p>Use test data only. Giving control back exposes the page and its state. Close this window to end instead.</p>
+<img alt="Live test app viewport" draggable="false" />
+<footer>
+  <button id="freeze" disabled>Freeze frame</button>
+  <button id="save" disabled>Share frozen frame with task</button>
+  <span id="help">Watch the terminal drive the app.</span>
+</footer>
+<p role="status" id="notice"></p>
+<script>
+  const find = (id) => document.getElementById(id);
+  const control = find("control"),
+    freeze = find("freeze"),
+    save = find("save"),
+    screenImage = document.querySelector("img");
+  let human = false,
+    frozen = false,
+    timer;
+  // Serialize refresh and pointer/key events; stop collecting inputs as soon as a handoff starts.
+  let chain = Promise.resolve(),
+    waiting = 0,
+    switching = false;
+  function draw(state) {
+    ({ human, frozen } = state);
+    screenImage.hidden = !state.image;
+    if (state.image) screenImage.src = "data:image/jpeg;base64," + state.image;
+    else find("notice").textContent = "Frame unavailable. Close the window if this persists.";
+    screenImage.tabIndex = human && !frozen ? 0 : -1;
+    find("status").textContent = frozen
+      ? "Frozen · app still running"
+      : human
+        ? "You control this page"
+        : "Terminal in control";
+    control.textContent = human ? "Give control back" : "Take control";
+    freeze.textContent = frozen ? "Resume live" : "Freeze frame";
+    freeze.disabled = !human;
+    save.disabled = !frozen;
+    find("help").textContent = frozen
+      ? "Review before sharing."
+      : human
+        ? "Click, type or scroll in the image. Esc stays in the app."
+        : "Watch the terminal drive the app.";
+    if (state.saved) find("notice").textContent = "Shared " + state.saved;
+  }
+  function send(command, change = false) {
+    if (switching || waiting > 48) {
+      find("notice").textContent = "Busy · input skipped";
+      return;
+    }
+    clearTimeout(timer);
+    waiting++;
+    if (change) switching = control.disabled = true;
+    chain = chain.then(async () => {
+      try {
+        draw(await window.drive(command));
+        if (command === "take" || command === "resume") screenImage.focus();
+      } catch {
+        find("notice").textContent = "Action or refresh failed. Check the current controller and app before retrying.";
+      } finally {
+        if (change) switching = false;
+        control.disabled = switching;
+        if (!--waiting && !frozen) timer = setTimeout(() => send("frame"), 300);
+      }
+    });
+  }
+  control.onclick = () => send(human ? "release" : "take", true);
+  freeze.onclick = () => send(frozen ? "resume" : "freeze", true);
+  save.onclick = () => send("save", true);
+  screenImage.onclick = (event) => {
+    if (!human || frozen) return;
+    const bounds = screenImage.getBoundingClientRect();
+    send(
+      `click ${Math.floor((event.offsetX * 1024) / bounds.width)} ${Math.floor((event.offsetY * 640) / bounds.height)}`,
+    );
+  };
+  screenImage.onkeydown = (event) => {
+    if (!human || frozen || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "Tab" && event.shiftKey) return;
+    event.preventDefault();
+    if (event.key.length === 1) send("text " + event.key);
+    else if (!["Shift", "CapsLock"].includes(event.key)) send("key " + event.key);
+  };
+  screenImage.onwheel = (event) => {
+    if (!human || frozen) return;
+    event.preventDefault();
+    send("scroll " + Math.round(event.deltaY));
+  };
+  send("frame");
+</script>

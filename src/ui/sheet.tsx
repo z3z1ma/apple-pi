@@ -15,7 +15,7 @@ import {
 import * as api from "./api.ts";
 import { type HostState, type HumanRequest, type TaskFile } from "./api.ts";
 import { validateInstrument, viewBlocks } from "../instruments/validate.ts";
-import type { Need } from "./attention.ts";
+import { deferNeed, useDeferredNeeds, type Need } from "./attention.ts";
 import { busy, Live } from "./facts.ts";
 import { AgentView, agentHome, Linked, refPattern, RefChip, taskHome, Workspace } from "./instruments.tsx";
 import { Kbd, KEYS, typing } from "./keys.tsx";
@@ -81,7 +81,7 @@ function Words({
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            submit();
+            if (!event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) submit();
           }
         }}
       />
@@ -397,14 +397,17 @@ function sheetEntryFocus(page: HTMLDialogElement) {
 }
 
 // Return to the evidence when the form needs more room than the sheet.
-// Preserve focus on the queue chrome if it is still mounted (e.g. repeated Later presses).
+// Preserve focus on the queue chrome if it is still mounted (e.g. repeated Next presses).
 function useSheetReadingStart(dialog: RefObject<HTMLDialogElement | null>, open: boolean, key: string | undefined) {
   useLayoutEffect(() => {
     const page = dialog.current;
     if (!open || !page) return;
     const opening = !page.open;
     const onHeader = page.querySelector(".sheet-h")?.contains(document.activeElement);
-    if (opening) page.showModal();
+    if (opening) {
+      page.returnValue = "";
+      page.showModal();
+    }
     page.scrollTop = 0;
     if (opening || !onHeader) sheetEntryFocus(page)?.focus({ preventScroll: true });
   }, [dialog, open, key]);
@@ -445,6 +448,81 @@ function QueuePosition({ index, total }: { index: number; total: number }) {
   );
 }
 
+function useQueue(needs: Need[], answered: string[], at: string | null) {
+  const deferred = useDeferredNeeds(needs);
+  return useMemo(() => {
+    const excluded = new Set(answered);
+    const active: Need[] = [];
+    const later: Need[] = [];
+    for (const item of needs) {
+      if (!excluded.has(item.key)) (deferred.has(item.key) ? later : active).push(item);
+    }
+    const list = [...active, ...later];
+    const index = Math.max(
+      0,
+      list.findIndex((item) => item.key === at),
+    );
+    return { list, index, active, later, need: list[index] };
+  }, [needs, answered, at, deferred]);
+}
+
+function Deferral({ queue, visit }: { queue: ReturnType<typeof useQueue>; visit: (key: string) => void }) {
+  const { need, later, active, index } = queue;
+  if (!need) return null;
+  const deferred = index >= active.length;
+  function change(item: Need) {
+    deferNeed(item, !deferred);
+    // Restoring keeps the reader on this item. Deferring advances only to
+    // another active item, never to a different already-deferred question.
+    const next = deferred ? item : (active[index + 1] ?? active.find((n) => n.key !== item.key) ?? item);
+    visit(next.key);
+  }
+  return (
+    <>
+      {later.length > 0 && (
+        <select
+          className="deferred-picker"
+          aria-label="Revisit deferred"
+          value=""
+          onChange={(e) => visit(e.target.value)}
+        >
+          <option value="" disabled>
+            Deferred ({later.length})
+          </option>
+          {later.map((item) => (
+            <option key={item.key} value={item.key}>
+              {item.who && `${item.who} · `}
+              {item.what.slice(0, 100)}
+            </option>
+          ))}
+        </select>
+      )}
+      <button
+        type="button"
+        className="btn small"
+        title={deferred ? "Return to the active queue" : "Keep pending for later, just for you"}
+        onClick={() => change(need)}
+      >
+        {deferred ? "Restore" : "Defer"}
+      </button>
+    </>
+  );
+}
+
+function DeferredStatus({ queue }: { queue: ReturnType<typeof useQueue> }) {
+  if (queue.index < queue.active.length) return null;
+  return (
+    <p className="facts" role="status">
+      Deferred for you · still pending. Restore to put it back in the active queue.
+    </p>
+  );
+}
+
+function nextShortcut(event: KeyboardEvent) {
+  if (event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.shiftKey) return false;
+  return event.altKey ? event.code === "KeyN" : event.key === "n" && plainKey(event);
+}
+
 export function NeedsSheet({
   state,
   needs,
@@ -461,15 +539,8 @@ export function NeedsSheet({
   const [at, setAt] = useState<string | null>(null);
   const [answered, setAnswered] = useState<string[]>([]);
   const [receipt, setReceipt] = useState("");
-  const list = useMemo(() => {
-    const excluded = new Set(answered);
-    return needs.filter((need) => !excluded.has(need.key));
-  }, [needs, answered]);
-  const index = Math.max(
-    0,
-    list.findIndex((need) => need.key === at),
-  );
-  const need = list[index];
+  const queue = useQueue(needs, answered, at);
+  const { list, index, need } = queue;
   const key = need?.key;
   useSheetReadingStart(dialog, open, key);
 
@@ -484,7 +555,11 @@ export function NeedsSheet({
     return () => removeEventListener("needs", open);
   }, []);
 
-  const close = () => dialog.current!.close();
+  const close = () => dialog.current!.close("");
+  // Do not switch out a form being edited when another window reorders the queue.
+  useLayoutEffect(() => {
+    if (open && key && at !== key) setAt(key);
+  }, [open, key, at]);
   const later = () => list.length > 1 && setAt(list[(index + 1) % list.length]?.key ?? null);
   function done(line: string) {
     if (!need) return;
@@ -498,11 +573,10 @@ export function NeedsSheet({
     );
   }
   function onKeyDown(event: KeyboardEvent) {
-    const plain = plainKey(event);
-    if ((event.altKey && event.code === "KeyN") || (event.key === "n" && plain)) {
+    if (nextShortcut(event)) {
       event.preventDefault();
       later();
-    } else if (/^[1-9]$/.test(event.key) && plain) {
+    } else if (/^[1-9]$/.test(event.key) && plainKey(event)) {
       const option = dialog.current!.querySelectorAll<HTMLElement>(".item .option")[Number(event.key) - 1];
       if (option) {
         event.preventDefault();
@@ -513,7 +587,18 @@ export function NeedsSheet({
   }
 
   return (
-    <dialog ref={dialog} className="sheet" aria-label="Needs you" onKeyDown={onKeyDown} onClose={() => setOpen(false)}>
+    <dialog
+      ref={dialog}
+      className="sheet"
+      aria-label="Needs you"
+      onKeyDown={onKeyDown}
+      onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        event.currentTarget.close("return");
+      }}
+      onClose={() => setOpen(false)}
+    >
       {open && (
         <Workspace.Provider value={{ ...workspace, open: (ref, from) => (close(), workspace.open(ref, from)) }}>
           <header className="sheet-h">
@@ -522,13 +607,13 @@ export function NeedsSheet({
               Needs you
             </span>
             <QueuePosition index={index} total={list.length} />
-            <Dismiss key={key} need={need} done={done} />
+            <Deferral queue={queue} visit={setAt} />
             {list.length > 1 && (
               <button className="btn small later" onClick={later}>
-                Later <Kbd of={KEYS.needs.later} />
+                Next <Kbd of={KEYS.needs.later} />
               </button>
             )}
-            <button className="btn small" onClick={close}>
+            <button className="btn small" onClick={() => dialog.current!.close("return")}>
               Close <Kbd of={KEYS.needs.close} />
             </button>
           </header>
@@ -547,7 +632,11 @@ export function NeedsSheet({
               data-kind={need.kind}
               style={need.who ? agentStyle(state, need.who) : undefined}
             >
-              <NeedAuthor state={state} need={need} />
+              <div className="sheet-origin">
+                <NeedAuthor state={state} need={need} />
+                <Dismiss key={key} need={need} done={done} />
+              </div>
+              <DeferredStatus queue={queue} />
               {"request" in need && (
                 <Ask
                   state={state}

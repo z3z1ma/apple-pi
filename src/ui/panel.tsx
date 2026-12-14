@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
 import { type HostState, type Inference, type Message, type MessageRecord, type Timeline } from "./api.ts";
 import { contextOf, tokens } from "./facts.ts";
+import { WorkPanel } from "./message-work.tsx";
 import { Evidence, PanelHead } from "./evidence.tsx";
 import { AgentPlace, ViewBeside } from "./instruments.tsx";
 import { Mark, ReopenGlyph, viewTitle } from "./marks.tsx";
@@ -397,6 +398,13 @@ function renderPanelContent(
   inferences: Inference[],
   close: () => void,
 ) {
+  if (/^work:\d+$/.test(panel))
+    return (
+      <>
+        <PanelHead what="Follow work" whose={`message ${panel.slice(5)}`} onClose={close} />
+        <WorkPanel key={panel} id={Number(panel.slice(5))} />
+      </>
+    );
   if (/^(file|entry|message):/.test(panel))
     return <Evidence key={panel} value={panel} {...stateProps(state)} onClose={close} />;
   if (panel.startsWith("view:")) return renderViewBeside(panel.slice("view:".length), state, close);
@@ -425,6 +433,7 @@ const SPECIAL_TAB_LABELS: Record<string, string> = {
   changes: "Git changes",
   stack: "Stack",
   compare: "Stack edit",
+  work: "Follow work",
 };
 function sideAgent(state: HostState | undefined, address: string) {
   return state?.trajectories.find((t) => t.id === address || t.name === address);
@@ -471,6 +480,7 @@ function routeTab(path: string, state?: HostState, directory?: NetworkDirectory)
     default:
       return {
         floor: "Floor",
+        catchUp: "Catch up",
         timeline: "Time",
         tasks: "Tasks",
         observations: "Observations",

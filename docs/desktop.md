@@ -32,6 +32,12 @@ Use Command+Plus (or Command+Equals) and Command+Minus to zoom the entire worksp
 - Appearance, sound, layout, rail order and folds, floating composer position, read marks, archive and snooze choices survive a relaunch. The desktop host saves these in `desktop-preferences.json` in the workspace state directory. This is not a copy of browser storage: it excludes tokens, drafts and navigation history.
 - Enable notifications in Settings to request macOS permission in the bundled app. When the app is in the background, new items needing attention can trigger a generic banner without workspace text. Clicking it brings the app forward and opens the item if it is still pending in that session. Manage permission in macOS System Settings → Notifications.
 
+## Global shortcut (macOS 11 or later)
+
+In Settings, enable **Open Needs you from any app**. With Apple Pi running, press **Control+Command+J** from another app. The desktop window temporarily shrinks to show the same Needs you queue, not a second session. Press **Esc** or click **Close** to restore the window and switch back. Opening a conversation or moving an answer to the composer keeps Apple Pi in front. Switching away manually cancels the automatic return. An existing dialog takes priority, and a full-screen window keeps its size.
+
+The shortcut is off by default. The desktop app saves the choice in macOS user defaults, not in a workspace or browser. It registers one shortcut with macOS, without monitoring other keystrokes. If another app reserves it, release the shortcut there and retry in Settings. Uncheck it to release it without quitting.
+
 ## App icon
 
 The desktop icon uses the circled Pi glyph from the browser host bar (`src/ui/shell.tsx`) on a rounded tile in the UI’s dark palette. To regenerate the checked-in Tauri PNG and macOS ICNS after editing `src-tauri/icons/icon.svg`, run `sh src-tauri/icons/generate.sh` on macOS. This uses the system `sips` and `iconutil` tools.
@@ -52,10 +58,12 @@ For browser-level regression checks with Playwright WebKit installed, build the 
 
 ```sh runnable
 npm run build
-APPLE_PI_TEST_WEBKIT=1 node --test test/side-views.test.ts test/web-links-browser.test.ts test/rail.test.ts test/attachment-browser.test.ts
+APPLE_PI_TEST_WEBKIT=1 node --test test/side-views.test.ts test/web-links-browser.test.ts test/rail.test.ts test/attachment-browser.test.ts test/quick-panel.test.ts
 ```
 
-These exercise the web engine, not native drag interception, system permissions, downloads to disk through Wry or the macOS opener.
+The shortcut test substitutes a WebKit message handler. To check native activation in a bundled app, enable the shortcut, switch to TextEdit, open the queue, type a draft, press Esc and verify TextEdit receives focus. Reopen to check the draft, then disable the shortcut and verify it no longer brings Apple Pi forward.
+
+The automated tests exercise the web engine, not native drag interception, system permissions, downloads to disk through Wry or the macOS opener.
 
 On arm64 macOS, `cargo check`, the loopback launch URL parser unit test, and Tauri's debug `.app` bundling passed. The final debug bundle was approximately 171 MiB. A GUI smoke test used a fresh temporary HOME/workspace and a stub model key: WKWebView loaded the authenticated React Floor, displayed the live host and correct workspace path, and closing the native window caused the host to log its graceful stop. Both processes exited, with the shell returning status 0. No provider inference was performed.
 

@@ -999,6 +999,25 @@ function DeliveryFacts({ details, more }: { details?: DeliveryDetails | undefine
   );
 }
 
+function FollowWork({ entry, source, close }: { entry: StoredEntry["entry"]; source: string; close?: () => void }) {
+  if (source !== "human" || entry.type !== "custom_message" || networkSender(entry)) return null;
+  const id = (entry.details as DeliveryDetails | undefined)?.messageId;
+  if (!id) return null;
+  return (
+    <button
+      type="button"
+      role={close ? "menuitem" : undefined}
+      className={close ? undefined : "link"}
+      onClick={() => {
+        close?.();
+        setParam("panel", `work:${id}`);
+      }}
+    >
+      Follow work
+    </button>
+  );
+}
+
 function deliverySaid(details: DeliveryDetails | undefined) {
   return details?.sender && details.messageId !== undefined
     ? { ref: `message:${details.messageId}`, agent: details.sender }
@@ -1067,6 +1086,7 @@ function Delivery({
     <>
       <Author state={state} who={details?.sender ?? null} human={humanAuthor(details)} to={name}>
         <DeliveryFacts details={details} more={more} />
+        <FollowWork entry={entry} source={source} />
       </Author>
       {head && !details && <p className="delivered-head">{head}</p>}
       <Words className="said" text={rest.join("\n\n")} said={deliverySaid(details)} />
@@ -3969,6 +3989,7 @@ export function TrajectoryView({
             >
               <span>{fromHuman(menu.item) ? "Edit and fork" : "Fork"}</span>
             </button>
+            <FollowWork entry={menu.item.entries[0].entry} source={menu.item.entries[0].source} close={closeMenu} />
             <RewindMenuItem
               point={point}
               disabled={rewinding}

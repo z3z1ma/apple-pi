@@ -33,6 +33,8 @@ import { CodebaseComposerFloat } from "./codebase-composer-float.tsx";
 import { revealCodebaseComposer } from "./codebase-compose-events.ts";
 import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live, primaryAgents } from "./facts.ts";
+import { CatchUp } from "./catch-up.tsx";
+import { useQuickPanel } from "./quick-panel.ts";
 import { Floor } from "./floor.tsx";
 import { GitWorkspace } from "./git-workspace.tsx";
 import { InlineView, AgentPlace, openPlace, Workspace, type Act, type Draft, type Proposal } from "./instruments.tsx";
@@ -303,6 +305,7 @@ function renderPlace({
     requestAnimationFrame(() => handle.current?.insert(text));
   }
 
+  if (place.view === "catchUp" && state) return <CatchUp state={state} needs={needs} />;
   if (place.view === "observations")
     return <Observations state={state} {...(place.id === undefined ? {} : { id: place.id })} />;
   if (place.view === "terminal")
@@ -713,10 +716,7 @@ function placeContext(place: Place, state: HostState | undefined, answering: Hum
   return { task, open };
 }
 function resolvePlace(address: Place, state: HostState | undefined): Place {
-  const byId =
-    address.view === "trajectory"
-      ? state?.trajectories.find((t) => (networkPeer || t.sideThread) && t.id === address.name)
-      : undefined;
+  const byId = address.view === "trajectory" ? state?.trajectories.find((t) => t.id === address.name) : undefined;
   return byId ? { view: "trajectory", name: byId.name } : address;
 }
 function App({ host }: { host: HostSnapshot }) {
@@ -761,7 +761,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const composer = useRef<HTMLTextAreaElement>(null);
   const handle = useRef<ComposerHandle>(null);
   const { place: address, panel, entry, instrument } = useRoute();
-  // A side-thread address stays immutable, while the existing live record uses its current name.
+  // A record link can stay immutable, while the existing live record uses its current name.
   const place = resolvePlace(address, state);
   const current = place.view === "trajectory" ? place.name : "";
   const { record, retired } = useRetired(current, state);
@@ -832,6 +832,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const needs = state ? needsOf(state, choices) : [];
   const allNeeds = useAllNeeds(needs);
   useNeedRouting(allNeeds, needs);
+  useQuickPanel(connected && Boolean(state));
   useNetworkKeys();
   useTabSignals(allNeeds.length);
   useNotifications(allNeeds, notificationsEnabled(state), useRemoteStatus(state, current, connected));

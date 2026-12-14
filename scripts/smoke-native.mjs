@@ -1,7 +1,7 @@
 // Local-only smoke of the standalone artifact without a provider request.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,7 +11,7 @@ const root = mkdtempSync(join(tmpdir(), "apple-pi-native-smoke-"));
 const executable = join(root, "apple-pi");
 let host;
 try {
-  copyFileSync(resolve(process.argv[2] ?? "dist/native/apple-pi"), executable);
+  copyFileSync(resolve(process.argv.slice(2).find((arg) => arg !== "--preview") ?? "dist/native/apple-pi"), executable);
   const home = join(root, "home");
   mkdirSync(home);
   // Do not inherit real credentials or Pi settings from the smoke-test operator.
@@ -37,6 +37,16 @@ try {
     JSON.stringify({ root: "x", elements: { x: { type: "Text", props: { text: "hello" } } } }),
   );
   assert.match(run("check-view", "view.json"), /can be shown/);
+  // Preview is optional on machines without Chrome. Always exercise native dispatch and
+  // the embedded driver; opt into full rendering with a system Chrome installation.
+  const usage = spawnSync(executable, ["preview-view"], { cwd: root, env, encoding: "utf8", timeout: 10000 });
+  assert.equal(usage.status, 2, usage.stderr);
+  assert.match(usage.stderr, /preview-view <view.json/);
+  if (process.argv.includes("--preview")) {
+    const report = JSON.parse(run("preview-view", "view.json", "captures", "--theme", "dark", "--width", "390"));
+    assert.equal(report.captures[0].text, "hello");
+    assert.deepEqual(report.captures[0].errors, []);
+  }
   host = spawn(executable, [], { cwd: root, env, stdio: ["pipe", "pipe", "inherit"] });
   const exited = once(host, "exit");
   const output = createInterface({ input: host.stdout });
@@ -54,6 +64,8 @@ try {
       host.once("error", reject);
     });
     const url = await ready;
+    const views = readFileSync(join(home, ".apple-pi/reference/views.md"), "utf8");
+    assert.match(views, /apple-pi'? preview-view <file> <new-directory>/);
     assert.equal(url.hostname, "127.0.0.1");
     assert.match(url.hash, /^#code=\S+$/);
     const request = (path, options = {}) =>

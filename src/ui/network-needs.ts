@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { openNeeds, type Need } from "./attention.ts";
+import { openNeeds, useDeferredNeeds, type Need } from "./attention.ts";
 import { useOwners } from "./owner-snapshots.tsx";
 import { networkFrame } from "./pane.ts";
 import { go, paths } from "./route.ts";
@@ -9,7 +9,7 @@ import { go, paths } from "./route.ts";
 export function useAllNeeds(local: Need[]) {
   const owners = useOwners();
   const all = [...local];
-  for (const [peer, { state, needs, live }] of owners) {
+  for (const [peer, { state, needs, live, deferred }] of owners) {
     if (!live) continue;
     for (const need of needs) {
       const agent = state.trajectories.find((t) => t.name === need.who);
@@ -17,10 +17,17 @@ export function useAllNeeds(local: Need[]) {
       const route = agent ? paths.trajectory(agent.id) : paths.floor;
       const act = () =>
         go(paths.remote(address, `${route}?${new URLSearchParams({ need: need.key, show: crypto.randomUUID() })}`));
-      all.push({ ...need, key: `peer:${peer}:${need.key}`, who: need.who ? `${need.who} · ${peer}` : peer, act });
+      all.push({
+        ...need,
+        peerDeferred: deferred.has(need.key),
+        key: `peer:${peer}:${need.key}`,
+        who: need.who ? `${need.who} · ${peer}` : peer,
+        act,
+      });
     }
   }
-  return all.sort((a, b) => a.at.localeCompare(b.at));
+  const deferred = useDeferredNeeds(all);
+  return all.sort((a, b) => Number(deferred.has(a.key)) - Number(deferred.has(b.key)) || a.at.localeCompare(b.at));
 }
 export function useNeedRouting(all: Need[], local: Need[]) {
   const opened = useRef("");

@@ -170,14 +170,73 @@ test("Needs you advances from the top of each item without dropping an unanswere
   await sheet.getByRole("heading", { name: "Second question" }).waitFor();
   assert.equal(await answer.inputValue(), "");
   assert.equal(await sheet.evaluate((element) => element.scrollTop), 0);
-  await sheet.getByRole("button", { name: /^Later/ }).click();
+  await sheet.getByRole("button", { name: /^Next/ }).click();
   await sheet.getByRole("heading", { name: /First question/ }).waitFor();
   assert.equal(await answer.inputValue(), "Unsent answer");
   assert.ok(await sheet.evaluate((element) => element.scrollWidth <= element.clientWidth));
+  for (const key of ["Control+Enter", "Meta+Enter", "Control+Alt+n"]) await answer.press(key);
+  await answer.dispatchEvent("keydown", { key: "Enter", repeat: true });
+  assert.equal(host.state().requests.length, 2);
   await answer.press("Enter");
   await sheet.getByRole("heading", { name: "Second question" }).waitFor();
   await sheet.getByRole("status").filter({ hasText: "answers request" }).waitFor();
   assert.equal(await sheet.evaluate((element) => element.scrollTop), 0);
+});
+
+test("deferral is per item, reversible and never submits draft answers or discussion", async () => {
+  const host = await startHost(
+    tempDir("defer-state-"),
+    tempDir("defer-work-"),
+    scriptedProvider({ Mira: [say("Evidence is ready.")] }).faux,
+  );
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await host.call("Mira", "elicit", spec);
+    await host.call("Mira", "send", { request: "human", message: "Second question" });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(7000);
+    await page.goto(server.launch());
+    const row = page.locator("nav .need", { hasText: spec.title });
+    await row.click();
+    const sheet = page.getByRole("dialog", { name: "Needs you" });
+    const draft = sheet.getByRole("textbox", { name: "Reason", exact: true });
+    await draft.fill("Private unsubmitted draft");
+    await sheet.getByText("Ask Mira to investigate").click();
+    const discussion = sheet.getByLabel("Question for Mira");
+    await discussion.fill("What is the evidence?");
+    await sheet.getByRole("button", { name: "Defer", exact: true }).click();
+    await sheet.getByRole("heading", { name: "Second question" }).waitFor();
+    assert.equal(host.store.inferences("Mira").length, 0);
+    assert.equal(host.state().requests.length, 1);
+    assert.match(await row.innerText(), /Deferred/);
+    assert.equal(await page.locator("nav .need").count(), 2);
+    await sheet.getByRole("combobox", { name: "Revisit deferred" }).selectOption("elicitation:1");
+    assert.equal(await draft.inputValue(), "Private unsubmitted draft");
+    await sheet.getByText("Ask Mira to investigate").click();
+    assert.equal(await discussion.inputValue(), "What is the evidence?");
+    await sheet.getByRole("button", { name: "Send question" }).click();
+    await until(() => host.store.inferences("Mira").length, "discussion");
+    await sheet.getByRole("button", { name: "Open Mira’s conversation" }).click();
+    await sheet.waitFor({ state: "hidden" });
+    await page.locator(".log").getByText("Evidence is ready.", { exact: true }).waitFor();
+    assert.equal(host.store.elicitations.get(1).status, "pending");
+    assert.ok(!JSON.stringify(host.entries("Mira")).includes("Private unsubmitted draft"));
+    await page.reload();
+    await row.waitFor();
+    await page.keyboard.press("n");
+    await sheet.getByRole("heading", { name: "Second question" }).waitFor();
+    await page.keyboard.press("Escape");
+    await row.click();
+    await sheet.getByRole("button", { name: "Restore" }).click();
+    await sheet.getByRole("button", { name: "Defer", exact: true }).waitFor();
+    assert.doesNotMatch(await row.innerText(), /Deferred/);
+    assert.equal(host.store.elicitations.get(1).status, "pending");
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
 });
 
 test("Needs you permanently dismisses individual items without answering or waking the agent", async () => {

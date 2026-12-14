@@ -12,6 +12,7 @@ dialog.sheet {
 }
 .sheet-h {
   position: sticky;
+  flex-wrap: wrap;
   top: 0;
   z-index: 1;
   display: flex;
@@ -57,6 +58,24 @@ dialog.sheet {
   gap: var(--s4);
   padding: var(--s5) var(--sheet-inset) var(--sheet-inset);
   min-width: 0;
+}
+.sheet-origin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.sheet-origin:empty {
+  display: none;
+}
+.sheet-h .deferred-picker {
+  width: 9em;
+  max-width: 100%;
+  font: 500 var(--sans-s)/1.4 var(--f-sans);
+  background: var(--bg-2);
+  color: var(--fg);
+  border: 1px solid var(--line-2);
+  padding: var(--s1);
 }
 .sheet .who {
   display: flex;
@@ -224,9 +243,6 @@ dialog.sheet {
   }
 }
 @container needs-sheet (max-width: 28rem) {
-  .sheet-h {
-    flex-wrap: wrap;
-  }
   .sheet-h .kbd {
     display: none;
   }
@@ -255,6 +271,8 @@ dialog.sheet:focus-visible {
 }
 @media (pointer: coarse) {
   .sheet-h .btn,
+  .sheet-origin .btn,
+  .sheet-h .deferred-picker,
   .sheet .act .btn,
   .sheet .option {
     min-height: 44px;
