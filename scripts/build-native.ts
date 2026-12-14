@@ -70,6 +70,7 @@ else if (command === "--help" || command === "-h") console.log("Usage: apple-pi 
 else if (command === "hub") await import(${JSON.stringify(join(root, "src/network-hub.ts"))});
 else if (command === "check-view") await import(${JSON.stringify(join(root, "src/instruments/check.ts"))});
 else if (command === "preview-view") await import(${JSON.stringify(join(root, "src/instruments/preview.ts"))});
+else if (command === "__browser") await import(${JSON.stringify(join(root, "src/browser-agent-cli.ts"))});
 else if (command === "__reader") (await import(${JSON.stringify(join(root, "src/reader.ts"))})).runReader(process.argv[3]);
 else {
   const { registerBunOAuthFlows } = await import("@earendil-works/pi-ai/bun-oauth");

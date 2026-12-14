@@ -185,7 +185,7 @@ async function get<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 // A refused write is shown through the refusal handler and resolves to null.
-async function post<T>(path: string, body: unknown = {}): Promise<T | null> {
+export async function post<T>(path: string, body: unknown = {}): Promise<T | null> {
   const response = await request(path, {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json" },
@@ -198,7 +198,7 @@ async function post<T>(path: string, body: unknown = {}): Promise<T | null> {
 }
 
 // Calls the stream's handler with each event until the stream ends; rejects when it cannot open or is aborted.
-async function stream<T>(path: string, onEvent: (event: T) => void, signal: AbortSignal) {
+export async function stream<T>(path: string, onEvent: (event: T) => void, signal: AbortSignal) {
   const response = await request(path, { signal });
   return readEvents(response, onEvent, signal);
 }

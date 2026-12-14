@@ -1,3 +1,4 @@
+import { browserWriter } from "./browser-stream.ts";
 import { networkBrowser, ownerApi } from "./network-browser.ts";
 import { presenceRoom } from "./presence.ts";
 import { viewRoot } from "./view-root.ts";
@@ -134,10 +135,11 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   const publicOrigin = readPublicOrigin();
 
   const presence = presenceRoom();
+  const visible = (state: HostState, member: boolean): HostState => (member ? { ...state, browsers: [] } : state);
   const routes: [string, RegExp, (call: Call) => unknown][] = [
     ["POST", /^\/api\/presence$/, ({ body }) => presence(currentSession(), body)],
     ["GET", /^\/api\/session$/, () => sessionDetails(currentSession()!)],
-    ["GET", /^\/api\/state$/, () => host.state()],
+    ["GET", /^\/api\/state$/, () => visible(host.state(), currentPerson()?.role === "member")],
     [
       "POST",
       /^\/api\/desktop-preferences$/,
@@ -278,7 +280,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         // A page that reads slower than the host changes holds no queue here: while its socket is full, only the latest
         // state and each agent's latest partial wait, and an entry is dropped, since the state's last_seq tells the page
         // to read it.
-        let sent = host.state();
+        const member = currentPerson()?.role === "member";
+        let sent = visible(host.state(), member);
         let stalled = false;
         let latest: HostState | null = null;
         const partials = new Map<string, HostEvent>();
@@ -289,6 +292,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
           }
         };
         const send = (state: HostState) => {
+          state = visible(state, member);
           write({ type: "state", changes: stateChanges(sent, state) });
           sent = state;
         };
@@ -566,6 +570,32 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         openEvents(response);
       },
     ],
+    [
+      "POST",
+      /^\/api\/browser-agent$/,
+      ({ caller, body }) =>
+        caller ? host.browsers.agent(caller, body) : refuse(403, "An agent identity is required."),
+    ],
+    ["POST", /^\/api\/browsers$/, () => host.browsers.open()],
+    [
+      "POST",
+      /^\/api\/browsers\/([^/]+)\/([a-z]+)$/,
+      ({ params: [id, action], body }) => host.browsers.action(id!, currentSession()!, action!, body),
+    ],
+    [
+      "GET",
+      /^\/api\/browsers\/([^/]+)\/stream$/,
+      ({ params: [id], response, url }) => {
+        const session = currentSession();
+        if (!session) return refuse(403, "A browser session is required.");
+        response.setHeader("content-type", "application/x-ndjson");
+        response.setHeader("x-accel-buffering", "no");
+        response.once(
+          "close",
+          host.browsers.attach(id!, session, url.searchParams.get("view"), browserWriter(response)),
+        );
+      },
+    ],
     ["GET", /^\/api\/tools$/, (call) => discoverOperations(host, call, "tools")],
     ["POST", /^\/api\/tools\/([^/]+)$/, (call) => invokeOperation(host, call, "tools")],
     ["GET", /^\/api\/ops$/, (call) => discoverOperations(host, call)],
@@ -736,11 +766,13 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     }
     const path = url.pathname;
     if (["/api/session", "/api/presence"].includes(path)) refuse(403, "A browser session is required.");
-    if (method !== "GET" && !/^\/api\/(?:tools|ops)\//.test(path)) refuse(403, "Only the human can do this.");
+    if (method !== "GET" && !/^\/api\/(?:(?:tools|ops)\/|browser-agent$)/.test(path))
+      refuse(403, "Only the human can do this.");
     if (path.startsWith("/api/codebase/")) refuse(403, "Only the human can use Codebase.");
   }
 
   function bodyLimit(path: string) {
+    if (path.startsWith("/api/browser")) return 512 * 1024;
     if (path === "/api/presence") return 2048;
     if (path === "/api/desktop-preferences") return maxPreferenceBytes;
     if (path === "/api/attachments") return Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4096;

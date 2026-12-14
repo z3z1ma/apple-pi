@@ -7,6 +7,7 @@ import { WorkPanel } from "./message-work.tsx";
 import { Evidence, PanelHead } from "./evidence.tsx";
 import { AgentPlace, ViewBeside } from "./instruments.tsx";
 import { Mark, ReopenGlyph, viewTitle } from "./marks.tsx";
+import { BrowserView } from "./browser.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { useDirectory } from "./remote-directory.tsx";
 import type { NetworkDirectory } from "../core/network.ts";
@@ -444,12 +445,18 @@ function agentTabLabel(state: HostState | undefined, address: string) {
   return agent?.sideThread ? "Side-Thread" : (agent?.name ?? address);
 }
 
+function browserLabel(id: string, state?: HostState) {
+  const browser = state?.browsers?.find((b) => b.id === id);
+  return `Browser ${browser?.title || id.slice(0, 8)}`;
+}
+
 function tabLabel(address: string, state?: HostState, directory?: NetworkDirectory): string {
   const colon = address.indexOf(":");
   const kind = address.slice(0, colon);
   const value = address.slice(colon + 1);
   if (kind === "route") return routeTab(value, state, directory);
   if (kind === "agent") return agentTabLabel(state, value);
+  if (kind === "browser") return browserLabel(value, state);
   if (kind === "terminal") return `Terminal ${value.slice(0, 8)}`;
   if (kind === "file") return value.split("/").at(-1) || value;
   if (kind === "view") return viewTitle(value);
@@ -473,6 +480,8 @@ function routeTab(path: string, state?: HostState, directory?: NetworkDirectory)
       return viewTitle(target.name);
     case "trajectory":
       return agentTabLabel(state, target.name);
+    case "browser":
+      return browserLabel(target.id, state);
     case "terminal":
       return `Terminal ${target.id.slice(0, 8)}`;
     case "network":
@@ -592,6 +601,28 @@ function SideTabBar({
   );
 }
 
+function sessionPanel(
+  panel: string,
+  place: Place,
+  close: () => void,
+  onQuoteTerminal: (to: string | null, text: string) => void,
+) {
+  const kind = panel.startsWith("browser:") ? "browser" : "terminal";
+  const id = panel.slice(kind.length + 1);
+  if (place.view === kind && place.id === id)
+    return (
+      <>
+        <PanelHead what={kind === "terminal" ? "Terminal" : "Browser"} whose={id.slice(0, 8)} onClose={close} />
+        <p className="panel-b">This {kind} is already open in the main view.</p>
+      </>
+    );
+  return kind === "browser" ? (
+    <BrowserView key={id} id={id} onClose={close} />
+  ) : (
+    <TerminalView key={id} id={id} onClose={close} onQuote={onQuoteTerminal} />
+  );
+}
+
 export function Panel({
   panel,
   place,
@@ -627,17 +658,8 @@ export function Panel({
   const title = tabLabel(panel, state, useDirectory().data);
   const path = workspacePath(panel);
   if (path) content = renderWorkspace(panel, path, title, state);
-  else if (panel.startsWith("terminal:")) {
-    const id = panel.slice(9);
-    content =
-      place.view === "terminal" && place.id === id ? (
-        <>
-          <PanelHead what="Terminal" whose={id.slice(0, 8)} onClose={close} />
-          <p className="panel-b">This terminal is already open in the main view.</p>
-        </>
-      ) : (
-        <TerminalView key={id} id={id} onClose={close} onQuote={onQuoteTerminal} />
-      );
+  else if (panel.startsWith("terminal:") || panel.startsWith("browser:")) {
+    content = sessionPanel(panel, place, close, onQuoteTerminal);
   } else content = renderPanelContent(panel, state, name, inferences, close);
   return (
     <aside ref={aside} className="panel" aria-label="Side panel" tabIndex={-1} onKeyDown={onKeyDown}>

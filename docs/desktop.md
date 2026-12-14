@@ -29,6 +29,7 @@ Use Command+Plus (or Command+Equals) and Command+Minus to zoom the entire worksp
 ## Desktop behavior
 
 - Drag agents in the rail to reorder them or open a split, and drop files into the composer. Click a file attachment in a record to save it in Downloads. An existing name gets a numbered suffix. Web links in either pane open in the default browser.
+- **Machine → + → Open browser** opens a [shared Chrome tab](browser-tabs.md). The desktop webview remains incognito. Chrome runs separately using its own persistent Apple Pi profile, so tabs and site data survive a relaunch.
 - Appearance, sound, layout, rail order and folds, floating composer position, read marks, archive and snooze choices survive a relaunch. The desktop host saves these in `desktop-preferences.json` in the workspace state directory. This is not a copy of browser storage: it excludes tokens, drafts and navigation history.
 - Enable notifications in Settings to request macOS permission in the bundled app. When the app is in the background, new items needing attention can trigger a generic banner without workspace text. Clicking it brings the app forward and opens the item if it is still pending in that session. Manage permission in macOS System Settings → Notifications.
 

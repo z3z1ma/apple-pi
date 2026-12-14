@@ -20,7 +20,7 @@ const files: Record<string, [string, string]> = {
 // Each view of the workspace has its own address, and every one of them is the same page.
 export const staticFile = (path: string): [string, string] | undefined =>
   files[path] ??
-  (/^\/((agent|t|task|terminal)\/[^/]+|view\/[^/]+\/[^/]+|timeline|catch-up|tasks|network(?:\/[^/]+)?|observations(?:\/\d+)?|changes|files)$/.test(
+  (/^\/((agent|t|task|terminal|browser)\/[^/]+|view\/[^/]+\/[^/]+|timeline|catch-up|tasks|network(?:\/[^/]+)?|observations(?:\/\d+)?|changes|files)$/.test(
     path,
   )
     ? page

@@ -17,7 +17,7 @@ const listeners = new Set<() => void>();
 // Start full views at equal widths; contextual previews keep their compact default.
 function evenSplit() {
   const address = new URLSearchParams(location.search).get("panel") ?? "";
-  return layout.even ?? (!layout.panel && /^(route|changes|agent|terminal):/.test(address));
+  return layout.even ?? (!layout.panel && /^(route|changes|agent|terminal|browser):/.test(address));
 }
 function apply() {
   const root = document.documentElement;

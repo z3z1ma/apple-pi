@@ -244,14 +244,14 @@
   align-items: center;
   justify-content: center;
 }
-.rail-strip .proc.terminal {
+.rail-strip button.proc {
   display: flex;
 }
-.rail-strip .proc.terminal[aria-current="true"] {
+.rail-strip button.proc[aria-current="true"] {
   background: var(--select);
   box-shadow: var(--chosen);
 }
-.rail-strip .proc.terminal .g,
+.rail-strip button.proc .g,
 .rail-strip .proc :is(.c, .m, .x) {
   display: none;
 }

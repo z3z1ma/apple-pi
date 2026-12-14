@@ -20,7 +20,7 @@ A few distinctions help when moving between these views:
 | --- | --- |
 | What came back while I was away? | [Catch up on results](workspace-reference.md#catch-up), then follow a request through the work. |
 | Could one agent coordinate my team? | Try [Studio](../examples/studio/README.md) without installing a manager. |
-| Can I demonstrate a bug to an agent? | [Hand over a disposable local browser](../examples/shared-browser/README.md) and compare shared frames. |
+| Can I demonstrate a bug to an agent? | [Share a persistent browser tab](browser-tabs.md) with [an agent in Bash](browser-agent.md), or try the [disposable browser example](../examples/shared-browser/README.md). |
 | How do I work alongside an agent? | [Put a diff beside its explanation, comment on lines and take over a terminal](composable-workspace.md). |
 | How do I ask without interrupting? | [Side-Threads](host-reference.md#side-thread-questions) and [record navigation](workspace-reference.md#work-alongside-the-record). |
 | Why is this agent waiting? | [Mail and event conditions](process-substrate.md) or [five diagnostic SQL queries](coordination-projections.md). |

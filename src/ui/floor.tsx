@@ -29,7 +29,7 @@ import { Path } from "./instruments.tsx";
 import { Kbd, KEYS, typing } from "./keys.tsx";
 import { agentStyle, HumanMark, Mark, PinGlyph } from "./marks.tsx";
 import { retryAgent } from "./agent-menu.tsx";
-import { Pin, roster, Unread } from "./rail.tsx";
+import { browserControl, Pin, roster, Unread } from "./rail.tsx";
 import { When } from "./shell.tsx";
 import { attachmentSummary, blocksText, deliveredWords, FEW, streamingText } from "./record-facts.ts";
 export { streamingText } from "./record-facts.ts";
@@ -349,9 +349,10 @@ function Conversation({
 }
 
 // What waits on the desk: the question it asks with the host's one control to answer, a failure with Retry,
-// messages queued for it, its terminal.
+// messages queued for it, its live sessions.
 function Now({ state, t, needs }: { state: HostState; t: TrajectoryInfo; needs: Need[] }) {
   const doing = activity(state, t, 0);
+  const browser = state.browsers?.find((b) => b.opened_by === t.name || b.driver === t.name);
   const terminal = state.terminals.find((term) => term.opened_by === t.name || term.controller === t.name);
   const ask = needs.find((need) => need.who === t.name);
   const reachable = useContext(Live);
@@ -360,6 +361,17 @@ function Now({ state, t, needs }: { state: HostState; t: TrajectoryInfo; needs: 
       {t.pending > 0 && (
         <p className="pending">
           {t.pending} message{t.pending > 1 ? "s" : ""} queued
+        </p>
+      )}
+      {browser && (
+        <p className="term-fact pieces">
+          <b>browser {browser.id.slice(0, 8)}</b>
+          <span>{browserControl(browser.driver)}</span>
+          {!ask && (
+            <button className="link" onClick={() => go(paths.browser(browser.id))}>
+              open
+            </button>
+          )}
         </p>
       )}
       {terminal && (

@@ -780,7 +780,16 @@
   background: var(--attn-mark);
 }
 
-/* machine: the host's commands and terminals */
+/* machine: the host's commands, terminals and browsers */
+.machine-menu {
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-block;
+}
+.machine-menu button {
+  justify-content: flex-start;
+  gap: var(--s2);
+  height: var(--s6);
+}
 .machine {
   font: 400 var(--mono-s)/1.4 var(--f-mono);
   color: var(--fg-2);
@@ -863,7 +872,8 @@ button.proc:active {
   box-shadow: none;
   animation: tick 1.2s steps(2) infinite;
 }
-.proc .g.watch {
+.proc .g.watch,
+.proc .g.web {
   border-radius: 50%;
 }
 .proc .g.queue {
@@ -892,6 +902,9 @@ button.proc:active {
   color: var(--fg-3);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+.proc.browser .m {
+  overflow-wrap: anywhere;
 }
 .proc .m {
   grid-column: 2;

@@ -240,6 +240,29 @@ export type DecisionDetail = { updates?: DecisionUpdate[] } & (
   | { type: "consultation"; record: Consultation }
 );
 
+export interface BrowserInfo {
+  id: string;
+  opened_by: string;
+  url: string;
+  title: string;
+  driver: string | null;
+}
+export type BrowserEvent =
+  | { type: "frame"; data: string; width: number; height: number }
+  | {
+      type: "status";
+      title: string;
+      url: string;
+      driver: string | null;
+      control: boolean;
+      width: number;
+      height: number;
+      loading?: boolean;
+    }
+  | { type: "error"; error: string }
+  | { type: "disconnected" }
+  | { type: "closed" };
+
 export interface HostState {
   network?: boolean;
   host: HostIdentity;
@@ -259,6 +282,7 @@ export interface HostState {
   tasks: TaskInfo[];
   views: ViewInfo[];
   terminals: TerminalInfo[];
+  browsers?: BrowserInfo[];
   extensions: ExtensionInfo[];
 }
 

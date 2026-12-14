@@ -46,7 +46,8 @@ test("agent cards and machine processes reuse the existing actions in pointer me
   const processMenu = page.locator(".process-menu:popover-open");
   await processMenu.getByRole("menuitem", { name: "Cancel command" }).click();
   await until(() => host.state().commands.length === 0, "monitor cancelled");
-  await page.locator(".machine .add").click();
+  await page.getByRole("button", { name: "Open terminal or browser" }).click();
+  await page.getByRole("menuitem", { name: "Open terminal", exact: true }).click();
   await page.waitForURL(/\/terminal\//);
   const terminal = page.locator(".machine .proc.terminal");
   await terminal.click({ button: "right" });

@@ -1,3 +1,4 @@
+import { session } from "./identity.ts";
 import { useOwners } from "./owner-snapshots.tsx";
 import { machines } from "./remote-rail.tsx";
 import { useDirectory } from "./remote-directory.tsx";
@@ -36,6 +37,7 @@ import { writeRoute, go, chooseSplit, openSplit, paths, reopenSide, setParam, ty
 import { isDark, openCheckpoint, toggleTheme, When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
 import { pane } from "./pane.ts";
+import { openBrowser } from "./browser.tsx";
 import { openTerminal } from "./terminal.tsx";
 import type { ChosenEntry } from "./trajectory.tsx";
 import { useGrowing } from "./windowing.ts";
@@ -346,21 +348,55 @@ function compareLines(picked: ChosenEntry | null, stack: Stack): Line[] {
     : [];
 }
 function splitLines(split: boolean, root: string): Line[] {
+  const lines: Line[] = [];
+  if (!split)
+    lines.push(
+      { id: "side-views", group: "Go", label: "Split right", alias: "Side views", run: chooseSplit },
+      { id: "side-reopen", group: "Go", label: "Reopen closed tab", alias: "Reopen closed side view", run: reopenSide },
+    );
+  if (session()?.person.role === "member") return lines;
+  const navigate = split ? openSplit : go;
   if (split)
-    return [
-      {
-        id: "new-terminal",
-        group: "Go",
-        label: "New terminal",
-        run: async () => {
-          const id = await openTerminal(root);
-          if (id) openSplit(paths.terminal(id));
-        },
+    lines.push({
+      id: "new-terminal",
+      group: "Go",
+      label: "New terminal",
+      run: async () => {
+        const id = await openTerminal(root);
+        if (id) openSplit(paths.terminal(id));
       },
-    ];
+    });
+  lines.push({
+    id: "new-browser",
+    group: "Go",
+    label: "New browser",
+    alias: "Open Chrome",
+    run: async () => {
+      const id = await openBrowser();
+      if (id) navigate(paths.browser(id));
+    },
+  });
+  return lines;
+}
+function sessionLines(state: HostState | undefined, navigate: (path: string) => void): Line[] {
+  if (!state) return [];
   return [
-    { id: "side-views", group: "Go", label: "Split right", alias: "Side views", run: chooseSplit },
-    { id: "side-reopen", group: "Go", label: "Reopen closed tab", alias: "Reopen closed side view", run: reopenSide },
+    ...state.terminals.map((term) => ({
+      id: `term:${term.id}`,
+      group: "Go" as const,
+      label: `Terminal ${term.opened_by} · ${term.foreground}`,
+      hint: term.id.slice(0, 8),
+      mark: state.trajectories.some((t) => t.name === term.opened_by) ? term.opened_by : undefined,
+      run: () => navigate(paths.terminal(term.id)),
+    })),
+    ...(state.browsers?.map((b) => ({
+      id: `browser:${b.id}`,
+      group: "Go" as const,
+      label: `Browser ${b.opened_by} · ${b.title || b.url}`,
+      hint: b.id.slice(0, 8),
+      mark: state.trajectories.some((t) => t.name === b.opened_by) ? b.opened_by : undefined,
+      run: () => navigate(paths.browser(b.id)),
+    })) ?? []),
   ];
 }
 function placeLines(state: HostState | undefined, views: TaskView[], split: boolean): Line[] {
@@ -392,14 +428,7 @@ function placeLines(state: HostState | undefined, views: TaskView[], split: bool
       hint: v.agent,
       run: () => (split ? openSplit(paths.place(v.agent, v.path)) : openPlace(v.agent, v.path)),
     })) ?? []),
-    ...(state?.terminals.map((term) => ({
-      id: `term:${term.id}`,
-      group: "Go" as const,
-      label: `Terminal ${term.opened_by} · ${term.foreground}`,
-      hint: term.id.slice(0, 8),
-      mark: state.trajectories.some((t) => t.name === term.opened_by) ? term.opened_by : undefined,
-      run: () => navigate(paths.terminal(term.id)),
-    })) ?? []),
+    ...sessionLines(state, navigate),
     ...(state?.commands.map((c) => ({
       id: `cmd:${c.id}`,
       group: "Go" as const,
@@ -1010,7 +1039,7 @@ function chooseLines(open: boolean, mode: Mode, search: () => Line[], go: () => 
 
 function usePromptLines(open: boolean, mode: Mode, place: Place): Line[] {
   const root = usePromptRoot();
-  const prompts = usePrompts(open && mode === "go" && place.view !== "terminal", root);
+  const prompts = usePrompts(open && mode === "go" && place.view !== "terminal" && place.view !== "browser", root);
   return (prompts ?? []).map((prompt) => ({
     id: `prompt:${prompt.id}`,
     group: "Prompts",

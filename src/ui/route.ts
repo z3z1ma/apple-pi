@@ -1,7 +1,7 @@
 import { networkPeer } from "./network-scope.ts";
 import { personalKey } from "./identity.ts";
 // The view is the URL: / is the floor, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
-// terminal, /changes the Git workspace, /files the codebase, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
+// terminal, /browser/<id> a shared browser, /changes the Git workspace, /files the codebase, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
 // (panel=stack:<inference> or panel=file:<reference>, repeated tab= for side tabs) and the entry or instrument to show; line=[stdout:|stderr:]<n>
 // names an output line in that entry.
 import { networkFrame, pane } from "./pane.ts";
@@ -14,6 +14,7 @@ export type Place =
   | { view: "trajectory"; name: string }
   | { view: "task"; id: number }
   | { view: "terminal"; id: string }
+  | { view: "browser"; id: string }
   | { view: "timeline" }
   | { view: "tasks" }
   | { view: "network"; address: string }
@@ -66,6 +67,7 @@ export const paths = {
   trajectory: (name: string, entry?: string, line?: string) =>
     `/agent/${enc(name)}${entry ? `?entry=${enc(entry)}${line ? `&line=${enc(line)}` : ""}` : ""}`,
   task: (id: number, instrument?: string) => `/task/${id}${instrument ? `?instrument=${enc(instrument)}` : ""}`,
+  browser: (id: string) => `/browser/${enc(id)}`,
   terminal: (id: string) => `/terminal/${enc(id)}`,
   // A view's address is its owner and its file name without the suffix.
   place: (agent: string, path: string) =>
@@ -80,7 +82,7 @@ export const paths = {
 export function place(path = location.pathname): Place {
   const [, agent, name] = /^\/view\/([^/]+)\/([^/]+)$/.exec(path) ?? [];
   if (agent && name) return { view: "place", agent: decodeURIComponent(agent), name: decodeURIComponent(name) };
-  const [, kind, value] = /^\/(agent|t|task|terminal)\/([^/]+)$/.exec(path) ?? [];
+  const [, kind, value] = /^\/(agent|t|task|terminal|browser)\/([^/]+)$/.exec(path) ?? [];
   if (value) return detailPlace(kind, value);
   return sharedPlace(path);
 }
@@ -106,8 +108,9 @@ function detailPlace(kind: string | undefined, value: string): Place {
       return { view: "trajectory", name: decodeURIComponent(value) };
     case "task":
       return { view: "task", id: Number(value) };
+    case "browser":
     case "terminal":
-      return { view: "terminal", id: decodeURIComponent(value) };
+      return { view: kind, id: decodeURIComponent(value) };
     default:
       return { view: "floor" };
   }
@@ -238,7 +241,7 @@ function splitAddress(path: string) {
   if (!url.search) {
     const target = place(url.pathname);
     if (target.view === "trajectory") return `agent:${target.name}`;
-    if (target.view === "terminal") return `terminal:${target.id}`;
+    if (target.view === "terminal" || target.view === "browser") return `${target.view}:${target.id}`;
     if (target.view === "changes") return "changes:";
   }
   return `route:${url.pathname}${url.search}`;

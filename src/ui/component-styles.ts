@@ -5,6 +5,7 @@ import "./composer.css";
 import "./places.css";
 import "@xterm/xterm/css/xterm.css";
 import "./terminal.css";
+import "./browser.css";
 import "./rail.css";
 import "./floor.css";
 import "./record.css";

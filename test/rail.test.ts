@@ -285,7 +285,8 @@ test("the compact sidebar keeps navigation and live machine actions without wide
 
     await command.getByRole("button", { name: /Cancel command/ }).click();
     await until(() => host.state().commands.length === 0, "monitor cancelled from compact sidebar");
-    await rail.getByRole("button", { name: "Open terminal", exact: true }).click();
+    await rail.getByRole("button", { name: "Open terminal or browser" }).click();
+    await rail.getByRole("menuitem", { name: "Open terminal", exact: true }).click();
     await page.waitForURL(/\/terminal\//);
     const terminalPath = new URL(page.url()).pathname;
     await floor.click();

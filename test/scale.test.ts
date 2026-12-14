@@ -507,7 +507,8 @@ test("a busy rail: eighteen visible agents four deep (three archived), five view
       await page.locator(".sec-h", { hasText: "Agents 18" }).waitFor();
       await expandBusyTeams(page);
       if (!host.state().terminals.length) {
-        await page.locator(".machine .add").click();
+        await page.getByRole("button", { name: "Open terminal or browser" }).click();
+        await page.getByRole("menuitem", { name: "Open terminal", exact: true }).click();
         await page.waitForURL(/\/terminal\//);
         await page.locator('.rail .places-list .pin[aria-label="Pin Claims Board"]').click();
         await page.locator('.rail .places > .place-row .pin[aria-label="Unpin Claims Board"]').waitFor();

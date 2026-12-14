@@ -116,7 +116,8 @@ test("a human shares a host PTY in the browser; what they do while they hold it 
     page.on("dialog", (dialog) => dialog.accept());
     page.on("console", (message) => logs.push(message.text()));
     await page.goto(server.launch());
-    await page.getByRole("button", { name: "Open terminal" }).click();
+    await page.getByRole("button", { name: "Open terminal or browser" }).click();
+    await page.getByRole("menuitem", { name: "Open terminal", exact: true }).click();
     await control(page).getByText("You control this terminal").waitFor();
     await page.locator(".banner", { hasText: "Not recorded · not sent to agents · not shown in other tabs" }).waitFor();
     id = host.state().terminals[0]!.id;

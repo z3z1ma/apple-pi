@@ -150,7 +150,8 @@ test("a file upload survives navigation away from its composer and can be downlo
     await entered.promise;
     await composer.getByRole("status").getByText("Adding attachments…").waitFor();
     assert.equal(await composer.locator("button.send").isDisabled(), true);
-    await page.getByRole("button", { name: "Open terminal" }).click();
+    await page.getByRole("button", { name: "Open terminal or browser" }).click();
+    await page.getByRole("menuitem", { name: "Open terminal", exact: true }).click();
     await composer.waitFor({ state: "detached" });
     const uploaded = page.waitForResponse(
       (response) => response.url().endsWith("/api/attachments") && response.request().method() === "POST",

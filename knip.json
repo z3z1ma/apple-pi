@@ -1,6 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
+    "src/browser-agent-cli.ts",
     "src/instruments/check.ts",
     "src/instruments/preview.ts",
     "src/network-hub.ts",

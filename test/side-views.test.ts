@@ -317,3 +317,24 @@ test("navigation inside the split updates only its tab, including Back and reloa
   assert.equal(await left.inputValue(), "A floor draft");
   assert.deepEqual(errors, []);
 });
+
+test("the palette creates a browser, restores its deep link and reopens the live tab in a split", async () => {
+  const host = await startHost(tempDir("side-web-state-"), tempDir("side-web-work-"), scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const page = await (await launchBrowser()).newPage({ viewport: { width: 1500, height: 900 } });
+  await page.goto(server.launch());
+  await page.locator(".machine").waitFor();
+  await choosePaletteLine(page, "New browser", "new-browser");
+  await page.locator("main .browser-viewport img[src]").waitFor({ state: "attached" });
+  const [tab] = host.browsers.list();
+  assert.ok(tab);
+  assert.equal(new URL(page.url()).pathname, `/browser/${tab.id}`);
+  assert.equal(await page.locator("main form.composer").count(), 0);
+  await page.reload();
+  await page.locator("main .browser-viewport img[src]").waitFor({ state: "attached" });
+  await page.locator(".browser-view").getByRole("button", { name: "Hide", exact: true }).click();
+  await choosePaletteLine(page, "split right", "side-views");
+  await page.locator(`dialog.palette [data-line="browser:${tab.id}"]`).click();
+  await page.locator(".panel .browser-viewport img[src]").waitFor({ state: "attached" });
+  assert.equal(host.browsers.list().length, 1);
+});

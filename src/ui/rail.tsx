@@ -1,11 +1,12 @@
+import { session as viewer } from "./identity.ts";
 import { projectPath, useViewRoot } from "./view-root.ts";
 // The left rail: the workspace's places, what waits for the human, the agents as a tree by origin, and the machine's
-// live commands and terminals. Default order is creation order, each agent under the one that forked or started it; nothing
+// live commands, terminals and browsers. Default order is creation order, each agent under the one that forked or started it; nothing
 // re-sorts on activity. Large and quiet subtrees fold to one line that counts their descendants; archived agents leave
 // the tree for the searchable archive at the foot.
-import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import * as api from "./api.ts";
-import { clearMenuPoint, showMenu } from "./context-menu.ts";
+import { clearMenuPoint, onMenuKeys, showMenu } from "./context-menu.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
 import {
   archiveAgent,
@@ -58,6 +59,7 @@ import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
 import { go, chooseSplit, openSplit, paths, type Place } from "./route.ts";
+import { closeBrowser, openBrowser } from "./browser.tsx";
 import { hangUpTerminal, openTerminal, terminalFacts } from "./terminal.tsx";
 import { useGrowing } from "./windowing.ts";
 import "./rail.css";
@@ -996,51 +998,159 @@ function CommandRow({ c, now, lost }: { c: HostState["commands"][number]; now: n
   );
 }
 
-function TerminalRow({ t, place, lost }: { t: HostState["terminals"][number]; place: Place; lost: boolean }) {
+type MachineSession = HostState["terminals"][number] | NonNullable<HostState["browsers"]>[number];
+
+export const browserControl = (driver: string | null) => (driver ? `${driver} controls` : "nobody controls");
+
+function sessionDisplay(session: MachineSession) {
+  if ("foreground" in session)
+    return {
+      kind: "terminal" as const,
+      label: session.foreground,
+      facts: terminalFacts(session),
+      detail: `${session.cols}×${session.rows}`,
+      icon: session.private ? "pty private" : "pty",
+    };
+  return {
+    kind: "browser" as const,
+    label: session.url === "about:blank" ? "New tab" : session.title || session.url,
+    facts: browserControl(session.driver),
+    detail: "browser",
+    icon: "web",
+  };
+}
+
+function SessionGlyph({ kind, compact }: { kind: "terminal" | "browser"; compact?: boolean }) {
+  return (
+    <svg
+      className={compact ? "rail-symbol" : undefined}
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      aria-hidden="true"
+    >
+      {kind === "terminal" ? (
+        <path d="M2 3h12v10H2zM4.5 5.5l2 2-2 2m3.5 0h3.5" />
+      ) : (
+        <path d="M2 3h12v10H2zM2 6h12M6 3v3" />
+      )}
+    </svg>
+  );
+}
+
+function SessionRow({ session, place, lost }: { session: MachineSession; place: Place; lost: boolean }) {
   const menu = useRef<HTMLDivElement>(null);
-  const path = paths.terminal(t.id);
+  const { id } = session;
+  const { kind, label, facts, detail, icon } = sessionDisplay(session);
+  const path = paths[kind](id);
+  const terminal = kind === "terminal";
   return (
     <>
       <button
-        className="proc terminal"
-        aria-label={`Terminal: ${t.foreground}`}
-        title={`${t.foreground} · ${terminalFacts(t)}`}
-        aria-current={place.view === "terminal" && place.id === t.id}
+        className={`proc ${kind}`}
+        aria-label={`${terminal ? "Terminal" : "Browser"}: ${label}`}
+        title={`${label} · ${facts}`}
+        aria-current={place.view === kind && place.id === id}
         onClick={visit(path)}
         onContextMenu={(event) => {
           event.preventDefault();
           showMenu(menu.current!, event.currentTarget, { x: event.clientX, y: event.clientY });
         }}
       >
-        <span className={`g pty${t.private ? " private" : ""}`} />
-        <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2 3h12v10H2zM4.5 5.5l2 2-2 2m3.5 0h3.5" />
-        </svg>
-        <code className="c">{t.foreground}</code>
-        <span className="x">
-          {t.cols}×{t.rows}
-        </span>
-        <span className="m">{terminalFacts(t)}</span>
+        <span className={`g ${icon}`} />
+        <SessionGlyph kind={kind} compact />
+        <code className="c">{label}</code>
+        <span className="x">{detail}</span>
+        <span className="m">{facts}</span>
       </button>
-      <RailMenu menu={menu} label={`Actions for terminal ${t.id.slice(0, 8)}`}>
+      <RailMenu menu={menu} label={`Actions for ${kind} ${id.slice(0, 8)}`}>
         <button role="menuitem" onClick={() => (menu.current!.hidePopover(), go(path))}>
-          <span>Open terminal</span>
+          <span>Open {kind}</span>
         </button>
         <button role="menuitem" onClick={() => (menu.current!.hidePopover(), openSplit(path))}>
           <span>Open in split</span>
         </button>
-        <button role="menuitem" disabled={lost} onClick={() => (menu.current!.hidePopover(), hangUpTerminal(t.id))}>
-          <span>Hang up</span>
+        <button
+          role="menuitem"
+          disabled={lost}
+          onClick={() => (menu.current!.hidePopover(), terminal ? hangUpTerminal(id) : closeBrowser(id))}
+        >
+          <span>{terminal ? "Hang up" : "Close browser"}</span>
         </button>
       </RailMenu>
     </>
   );
 }
 
-function machineCounts(commands: number, terminals: number) {
+function MachineHeader({ lost }: { lost: boolean }) {
+  const root = useViewRoot();
+  const menu = useRef<HTMLDivElement>(null);
+  const target = useId();
+  async function launch(kind: "terminal" | "browser", split: boolean) {
+    menu.current!.hidePopover();
+    const id = await (kind === "terminal" ? openTerminal(root) : openBrowser());
+    if (id) (split ? openSplit : go)(paths[kind](id));
+  }
+  return (
+    <>
+      <h2 className="label sec-h">
+        <span className="rail-label">Machine</span>
+        <span className="count cwd">
+          <Path value={root} />
+        </span>
+        <button
+          className="add"
+          aria-label="Open terminal or browser"
+          title="Open terminal or browser"
+          disabled={lost || viewer()?.person.role === "member"}
+          aria-haspopup="menu"
+          popoverTarget={target}
+        >
+          <span className="rail-label">+</span>
+          <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2 3h12v10H2zM8 5v6M5 8h6" />
+          </svg>
+        </button>
+      </h2>
+      <div
+        ref={menu}
+        id={target}
+        className="row-menu machine-menu"
+        popover="auto"
+        role="menu"
+        aria-label="Open on machine"
+        onKeyDown={onMenuKeys}
+        onToggle={(event) => {
+          if (event.newState === "open") event.currentTarget.querySelector("button")?.focus({ preventScroll: true });
+        }}
+      >
+        <button
+          role="menuitem"
+          title={`Open terminal in ${root} · Shift-click to split`}
+          onClick={(event) => launch("terminal", event.shiftKey)}
+        >
+          <SessionGlyph kind="terminal" /> Open terminal
+        </button>
+        <button
+          role="menuitem"
+          title="Open browser · Shift-click to split"
+          onClick={(event) => launch("browser", event.shiftKey)}
+        >
+          <SessionGlyph kind="browser" /> Open browser
+        </button>
+      </div>
+    </>
+  );
+}
+
+function machineCounts(commands: number, terminals: number, browsers: number) {
   return [
     commands && `${commands} command${commands > 1 ? "s" : ""}`,
     terminals && `${terminals} terminal${terminals > 1 ? "s" : ""}`,
+    browsers && `${browsers} browser${browsers > 1 ? "s" : ""}`,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1051,7 +1161,7 @@ function OwnerMark({ state, owner }: { state: HostState; owner: string }) {
   return owner === "human" ? <HumanMark size="xs" /> : null;
 }
 
-// The machine: running and queued commands and live terminals under the agent they belong to, each named by what runs
+// The machine: running and queued commands and live sessions under the agent they belong to, each named by what runs
 // in it. An agent's group folds to its counts.
 function Machine({ state, place }: { state: HostState; place: Place }) {
   const now = useNow();
@@ -1059,34 +1169,20 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // A command that ends within two seconds never shows: it would only flash and move the rows below it.
   const lasting = state.commands.filter((c) => now - Date.parse(c.queued_at) >= 2000);
-  const owners = [...new Set([...lasting.map((c) => c.trajectory), ...state.terminals.map((t) => t.opened_by)])];
-  const root = useViewRoot();
-  async function newTerminal() {
-    const id = await openTerminal(root);
-    if (id) go(paths.terminal(id));
-  }
+  const sessions: MachineSession[] = [...state.terminals, ...(state.browsers ?? [])];
+  const owners = [...new Set([...lasting.map((c) => c.trajectory), ...sessions.map((t) => t.opened_by)])];
   return (
     <section className="machine" aria-label="Machine">
-      <h2 className="label sec-h">
-        <span className="rail-label">Machine</span>
-        <span className="count cwd">
-          <Path value={root} />
-        </span>
-        <button className="add" aria-label="Open terminal" title={`Open terminal in ${root}`} onClick={newTerminal}>
-          <span className="rail-label">+</span>
-          <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M2 3h12v10H2zM8 5v6M5 8h6" />
-          </svg>
-        </button>
-      </h2>
+      <MachineHeader lost={lost} />
       {owners.map((owner) => {
         const commands = lasting.filter((c) => c.trajectory === owner);
-        const terminals = state.terminals.filter((t) => t.opened_by === owner);
+        const owned = sessions.filter((t) => t.opened_by === owner);
+        const terminals = owned.filter((t) => "foreground" in t).length;
         const here =
           (place.view === "trajectory" && place.name === owner) ||
-          terminals.some((t) => place.view === "terminal" && place.id === t.id);
+          owned.some((t) => (place.view === "terminal" || place.view === "browser") && place.id === t.id);
         const shown = open[owner] ?? (owners.length === 1 || here);
-        const counts = machineCounts(commands.length, terminals.length);
+        const counts = machineCounts(commands.length, terminals, owned.length - terminals);
         return (
           <div key={owner} className="owner">
             <button
@@ -1103,7 +1199,7 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
               <span className="n">{counts}</span>
             </button>
             {shown && commands.map((c) => <CommandRow key={c.id} c={c} now={now} lost={lost} />)}
-            {shown && terminals.map((t) => <TerminalRow key={t.id} t={t} place={place} lost={lost} />)}
+            {shown && owned.map((t) => <SessionRow key={t.id} session={t} place={place} lost={lost} />)}
           </div>
         );
       })}

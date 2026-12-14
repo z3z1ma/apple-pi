@@ -149,6 +149,8 @@ You can point at a region of an image, a line in command output or a hunk of a [
 
 ![The Floor view with running, waiting, interrupted and settled agents, and a question for the human](docs/screenshots/live-floor.png)
 
+Open a [shared browser tab](docs/browser-tabs.md) from **Machine → +** to demonstrate a bug, then hand the same page to an agent. Chrome keeps its own persistent profile on the host.
+
 Sometimes you want the keyboard. You can [take over a live terminal](docs/composable-workspace.md#take-over-a-terminal-for-an-interactive-step), finish an interactive step privately, then hand the same session back. Sometimes you want to leave for the afternoon and come back to the three questions that actually needed you.
 
 ### What if the most useful answer is the dissent?

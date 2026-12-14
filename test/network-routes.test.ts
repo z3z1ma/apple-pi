@@ -129,3 +129,23 @@ test("closing a remote editor split retains its unsaved buffer and saves only on
   await until(() => readFileSync(there, "utf8").trim() === "Peer draft", "remote split save");
   assert.equal(readFileSync(here, "utf8"), "Laptop file\n");
 });
+
+test("a browser opened in an owned peer's split stays on that peer through promotion and reload", async (t) => {
+  const { page, frame, remote, local } = await network(t);
+  await page.setViewportSize({ width: 2048, height: 980 });
+  await page.getByRole("button", { name: "Open devbox", exact: true }).click();
+  await frame.getByRole("button", { name: "Open terminal or browser" }).click();
+  await frame.getByRole("menuitem", { name: "Open browser" }).click({ modifiers: ["Shift"] });
+  await frame.locator(".panel .browser-viewport img[src]").waitFor({ state: "attached" });
+  const [tab] = remote.host.browsers.list();
+  assert.ok(tab);
+  assert.deepEqual(local.host.browsers.list(), []);
+  assert.equal(inner(page.url()).searchParams.get("panel"), `browser:${tab.id}`);
+  await frame.locator(".machine .proc.browser").click();
+  await frame.getByText("This browser is already open in the main view.").waitFor();
+  assert.equal(inner(page.url()).pathname, paths.browser(tab.id));
+  await page.reload();
+  await frame.locator("main .browser-viewport img[src]").waitFor({ state: "attached" });
+  assert.equal(await frame.locator(".browser-view").count(), 1);
+  assert.deepEqual(local.host.browsers.list(), []);
+});

@@ -65,6 +65,7 @@ import { TasksPage, TaskView } from "./tasks.tsx";
 import { RemoteThread } from "./remote-thread.tsx";
 import { RemoteDirectory } from "./remote-directory.tsx";
 import { MachineDialog } from "./remote-start.tsx";
+import { BrowserView } from "./browser.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { Observations } from "./observations.tsx";
 import { Score, TimelineView } from "./timeline.tsx";
@@ -308,6 +309,7 @@ function renderPlace({
   if (place.view === "catchUp" && state) return <CatchUp state={state} needs={needs} />;
   if (place.view === "observations")
     return <Observations state={state} {...(place.id === undefined ? {} : { id: place.id })} />;
+  if (place.view === "browser") return <BrowserView key={place.id} id={place.id} onClose={() => go(paths.floor)} />;
   if (place.view === "terminal")
     return <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} onQuote={quoteTerminal} />;
   if (place.view === "task") return renderTask(state, task, place.id, instrument);
@@ -473,6 +475,8 @@ function renderStatus(
     </>
   );
 }
+const hasComposer = (place: Place) => place.view !== "terminal" && place.view !== "browser" && place.view !== "network";
+
 function draftContext(place: Place, task: AppRenderProps["task"], owner: string | null, state: HostState | undefined) {
   if (networkNew()) return "network:new";
   if (task) return `task:${task.id}`;
@@ -529,7 +533,7 @@ function renderMain({
 >) {
   const composeDock = (
     <>
-      {place.view !== "terminal" && place.view !== "network" && state && (
+      {hasComposer(place) && state && (
         <Composer
           state={state}
           to={to}
@@ -637,7 +641,7 @@ function renderApp(props: AppRenderProps) {
           <Workspace.Provider value={workspace}>
             <AnnotationProvider
               context={draftContext(place, task, owner, state)}
-              live={connected && Boolean(state) && place.view !== "terminal" && place.view !== "network"}
+              live={connected && Boolean(state) && hasComposer(place)}
               onSave={(text, ref) => {
                 const accepted = handle.current?.annotate(text, ref);
                 if (accepted) revealCodebaseComposer(true);

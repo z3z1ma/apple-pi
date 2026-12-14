@@ -83,7 +83,8 @@ test("a shared task across linked worktrees keeps the editor, split conversation
   assert.equal(readFileSync(join(b, "notes.txt"), "utf8"), "same edit");
   assert.equal(git(a, "show", ":notes.txt"), "original");
   assert.equal(git(b, "show", ":notes.txt"), "same edit");
-  await two.getByRole("button", { name: "Open terminal" }).click();
+  await two.getByRole("button", { name: "Open terminal or browser" }).click();
+  await two.getByRole("menuitem", { name: "Open terminal", exact: true }).click();
   await two.locator(".xterm-rows", { hasText: /bash-\d/ }).waitFor();
   await two.locator(".xterm-helper-textarea").focus();
   await two.keyboard.type("pwd -P > terminal-path\n");
