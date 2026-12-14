@@ -1085,13 +1085,12 @@ function SessionRow({ session, place, lost }: { session: MachineSession; place: 
   );
 }
 
-function MachineHeader({ lost }: { lost: boolean }) {
-  const root = useViewRoot();
+function MachineHeader({ lost, home }: { lost: boolean; home: string }) {
   const menu = useRef<HTMLDivElement>(null);
   const target = useId();
   async function launch(kind: "terminal" | "browser", split: boolean) {
     menu.current!.hidePopover();
-    const id = await (kind === "terminal" ? openTerminal(root) : openBrowser());
+    const id = await (kind === "terminal" ? openTerminal(home) : openBrowser());
     if (id) (split ? openSplit : go)(paths[kind](id));
   }
   return (
@@ -1099,7 +1098,7 @@ function MachineHeader({ lost }: { lost: boolean }) {
       <h2 className="label sec-h">
         <span className="rail-label">Machine</span>
         <span className="count cwd">
-          <Path value={root} />
+          <Path value={home} />
         </span>
         <button
           className="add"
@@ -1129,7 +1128,7 @@ function MachineHeader({ lost }: { lost: boolean }) {
       >
         <button
           role="menuitem"
-          title={`Open terminal in ${root} · Shift-click to split`}
+          title={`Open terminal in ${home} · Shift-click to split`}
           onClick={(event) => launch("terminal", event.shiftKey)}
         >
           <SessionGlyph kind="terminal" /> Open terminal
@@ -1173,7 +1172,7 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
   const owners = [...new Set([...lasting.map((c) => c.trajectory), ...sessions.map((t) => t.opened_by)])];
   return (
     <section className="machine" aria-label="Machine">
-      <MachineHeader lost={lost} />
+      <MachineHeader lost={lost} home={state.home ?? state.cwd} />
       {owners.map((owner) => {
         const commands = lasting.filter((c) => c.trajectory === owner);
         const owned = sessions.filter((t) => t.opened_by === owner);

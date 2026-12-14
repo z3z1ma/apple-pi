@@ -347,7 +347,7 @@ function compareLines(picked: ChosenEntry | null, stack: Stack): Line[] {
       ]
     : [];
 }
-function splitLines(split: boolean, root: string): Line[] {
+function splitLines(split: boolean, home: string): Line[] {
   const lines: Line[] = [];
   if (!split)
     lines.push(
@@ -362,7 +362,7 @@ function splitLines(split: boolean, root: string): Line[] {
       group: "Go",
       label: "New terminal",
       run: async () => {
-        const id = await openTerminal(root);
+        const id = await openTerminal(home);
         if (id) openSplit(paths.terminal(id));
       },
     });
@@ -481,7 +481,7 @@ function goLines(
       sub: "Workspace changes",
       run: () => navigate(projectPath(paths.changes, root)),
     },
-    ...splitLines(split, root),
+    ...splitLines(split, state?.home ?? root),
     { id: "time", group: "Go", label: "Time", run: () => navigate(paths.timeline()) },
     {
       id: "tasks",

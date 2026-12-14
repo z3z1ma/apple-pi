@@ -266,6 +266,7 @@ export type BrowserEvent =
 export interface HostState {
   network?: boolean;
   host: HostIdentity;
+  home?: string;
   cwd: string;
   model: string;
   trajectories: TrajectoryInfo[];

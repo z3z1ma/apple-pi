@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { quoteShellArgument } from "../src/core/shell-quote.ts";
 import { type Page } from "playwright-core";
 import type { JsonObject, Message } from "@earendil-works/pi-ai";
 import {
@@ -131,7 +132,7 @@ test("a human shares a host PTY in the browser; what they do while they hold it 
 
     // Control is granted before the interactive shell necessarily reaches its first prompt.
     await screenShows(page, /bash-\d+(?:\.\d+)*\$/, "the interactive shell to be ready");
-    await type(page, "echo tick >> ticks.txt\n");
+    await type(page, `echo tick >> ${quoteShellArgument(join(work, "ticks.txt"))}\n`);
     await until(() => existsSync(join(work, "ticks.txt")), "the typed command to run").catch(async (error) => {
       throw new Error(`${error.message}\nscreen:\n${await screen(page)}`);
     });

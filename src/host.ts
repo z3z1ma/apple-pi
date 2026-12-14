@@ -9,6 +9,7 @@ import { taskBudgetText } from "./task-accounting.ts";
 import { taskWorkspace } from "./task-namespace.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import { Type, type Static } from "typebox";
 import {
@@ -181,6 +182,7 @@ export async function createHost({
   providerExtension,
   effort: defaultEffort = DEFAULT_EFFORT,
 }: HostOptions) {
+  const home = homedir();
   const agentDir = join(stateDir, "agent");
   mkdirSync(agentDir, { recursive: true });
   process.env.PI_CODING_AGENT_DIR = agentDir;
@@ -384,6 +386,7 @@ export async function createHost({
     return {
       host: identity,
       ...(networkConfig && { network: true }),
+      home,
       cwd,
       model: `${model.provider}/${model.id}`,
       trajectories: summaries.map((trajectory) => ({

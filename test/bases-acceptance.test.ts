@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
+import { quoteShellArgument } from "../src/core/shell-quote.ts";
 import { test } from "node:test";
 import {
   call,
@@ -83,13 +85,18 @@ test("a shared task across linked worktrees keeps the editor, split conversation
   assert.equal(readFileSync(join(b, "notes.txt"), "utf8"), "same edit");
   assert.equal(git(a, "show", ":notes.txt"), "original");
   assert.equal(git(b, "show", ":notes.txt"), "same edit");
+  for (const viewer of [one, two])
+    assert.equal(await viewer.locator(".machine .cwd .path").getAttribute("title"), homedir());
   await two.getByRole("button", { name: "Open terminal or browser" }).click();
   await two.getByRole("menuitem", { name: "Open terminal", exact: true }).click();
   await two.locator(".xterm-rows", { hasText: /bash-\d/ }).waitFor();
   await two.locator(".xterm-helper-textarea").focus();
-  await two.keyboard.type("pwd -P > terminal-path\n");
   const path = join(b, "terminal-path");
-  await until(() => existsSync(path) && readFileSync(path, "utf8").trim() === b, "terminal in B");
+  await two.keyboard.type(`pwd -P > ${quoteShellArgument(path)}\n`);
+  await until(
+    () => existsSync(path) && readFileSync(path, "utf8").trim() === realpathSync(homedir()),
+    "terminal in host home",
+  );
   await Promise.all([one.close(), two.close()]);
   await server.close();
   await host.stop();
