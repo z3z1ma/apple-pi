@@ -168,6 +168,30 @@ test("a log finds lines with a count, and a long table or log draws only what is
   );
 });
 
+test("tall screenshots fit inside preview and gallery frames without clipping", async () => {
+  const path = "portrait.svg";
+  const view = {
+    root: "shots",
+    elements: {
+      shots: { type: "Stack", props: {}, children: ["preview", "gallery"] },
+      preview: { type: "Preview", props: { path } },
+      gallery: { type: "Gallery", props: { images: [{ path }] } },
+    },
+  };
+  const portrait = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1800"/>');
+  const { show } = await open({ "shots.json": view }, [], {}, { [path]: portrait });
+  const canvas = await show("shots");
+  for (const frame of [".image-frame", ".gallery-frame"]) {
+    const fits = await canvas.locator(`${frame} img`).evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      const box = image.getBoundingClientRect();
+      const bounds = image.parentElement!.getBoundingClientRect();
+      return box.height > 0 && box.top >= bounds.top && box.bottom <= bounds.bottom;
+    });
+    assert.ok(fits, `the entire screenshot is visible in ${frame}`);
+  }
+});
+
 test("a multi-select adds by typing, a calendar pages by month, and a gallery compares the two images marked", async () => {
   const png = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
