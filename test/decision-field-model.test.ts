@@ -142,3 +142,19 @@ test("numeric recommendations share a scale without hiding equal or extreme fini
   assert.equal(narrow.position(1), 0);
   assert.equal(narrow.position(1 + Number.EPSILON), 100);
 });
+
+test("a review responding to human contributions can revise a position before focused follow-ups", () => {
+  const [participant] = fieldParticipants(
+    consultation({
+      judgments: [response({ plan: "a" })],
+      reviews: [response({ plan: "a" })],
+      contributionReviews: [response({ plan: "b" })],
+      followups: [clarification({ responses: [response()] })],
+    }),
+    field,
+  );
+  assert.equal(participant!.current?.stage, "Contribution review");
+  assert.equal(participant!.current?.value, "b");
+  assert.equal(participant!.previous?.stage, "Peer review");
+  assert.equal(participant!.latest?.stage, "Clarification #2");
+});

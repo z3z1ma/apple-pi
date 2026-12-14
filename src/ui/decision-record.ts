@@ -54,13 +54,12 @@ function useRemoteDecision(
   id: number,
   needed: boolean,
   revision: number | undefined,
-  remote: DecisionDetail | undefined,
   setRemote: (detail: DecisionDetail) => void,
 ) {
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!needed || (remote && detailRow(remote).status !== "pending")) return;
+    if (!needed) return;
     const abort = new AbortController();
     setError("");
     void decisionDetail(type, id, abort.signal).then(
@@ -74,6 +73,19 @@ function useRemoteDecision(
     return () => abort.abort();
   }, [needed, type, id, revision, attempt]);
   return { error, retry: () => setAttempt((n) => n + 1) };
+}
+
+function readWhileCollapsed(
+  remote: DecisionDetail | undefined,
+  lastLive: DecisionDetail | undefined,
+  summary: DecisionHistoryRow | undefined,
+) {
+  if (remote && detailRow(remote).status !== "pending") return false;
+  return !summary || !!lastLive || summary.status === "pending";
+}
+
+function updatedRow(detail: DecisionDetail, summary: DecisionHistoryRow | undefined) {
+  return { ...detailRow(detail), updateCount: Math.max(detail.updates?.length ?? 0, summary?.updateCount ?? 0) };
 }
 
 // Live records arrive through the compact state stream. Closed cards with a summary don't read full bodies.
@@ -91,8 +103,9 @@ export function useDecisionRecord(
   useEffect(() => {
     if (active) setLastLive(active);
   }, [active?.record]);
-  const needed = !active && (open || !summary || !!lastLive || summary.status === "pending");
-  const read = useRemoteDecision(type, id, needed, state?.decisionRevision, remote, setRemote);
+  const needed = !active && (open || readWhileCollapsed(remote, lastLive, summary));
+  const read = useRemoteDecision(type, id, needed, state?.decisionRevision, setRemote);
   const detail = active ?? remote ?? lastLive;
-  return { detail, row: detail ? detailRow(detail) : summary, ...read };
+  const row = detail ? updatedRow(detail, summary) : summary;
+  return { detail, row, ...read };
 }

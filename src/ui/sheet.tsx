@@ -437,6 +437,14 @@ function Dismiss({ need, done }: { need: Need | undefined; done: (receipt: strin
   );
 }
 
+function QueuePosition({ index, total }: { index: number; total: number }) {
+  return (
+    <span className="count" role="status">
+      {total > 1 && `${index + 1} of ${total}`}
+    </span>
+  );
+}
+
 export function NeedsSheet({
   state,
   needs,
@@ -513,13 +521,13 @@ export function NeedsSheet({
               <i className="attn-sq" />
               Needs you
             </span>
-            <span className="count" role="status">
-              {list.length > 0 && `${index + 1} of ${list.length}`}
-            </span>
+            <QueuePosition index={index} total={list.length} />
             <Dismiss key={key} need={need} done={done} />
-            <button className="btn small later" aria-disabled={list.length < 2} onClick={later}>
-              Later <Kbd of={KEYS.needs.later} />
-            </button>
+            {list.length > 1 && (
+              <button className="btn small later" onClick={later}>
+                Later <Kbd of={KEYS.needs.later} />
+              </button>
+            )}
             <button className="btn small" onClick={close}>
               Close <Kbd of={KEYS.needs.close} />
             </button>

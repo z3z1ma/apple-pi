@@ -426,3 +426,111 @@
 .df-question-detail > .df-deliberation-detail {
   padding-top: var(--s2);
 }
+.df-alignment,
+.df-shift {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+}
+.df-alignment b {
+  color: var(--fg);
+  font-weight: 550;
+}
+.df-alignment span + span:not(:nth-child(2)) {
+  border-inline-start: 1px solid var(--line-2);
+  padding-inline-start: var(--s2);
+}
+.df-shift .df-words {
+  flex-basis: 100%;
+}
+.df-extras {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.df-quick-summary .df-chip,
+.df-objection .df-chip,
+.df-shift .df-chip {
+  border: 0;
+  padding: var(--s1) 0;
+  background: transparent;
+}
+.df-chip:hover .df-person {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.df-shift .df-chip,
+.df-objection .df-chip {
+  align-self: center;
+}
+.df-question-detail > summary {
+  font-size: var(--sans-s);
+}
+.df-reply {
+  display: grid;
+  gap: var(--s1);
+  justify-items: start;
+}
+@container (min-width: 33rem) {
+  .df-objections {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    align-items: start;
+    gap: var(--s3);
+  }
+  .df-objections .df-objection {
+    padding-block: 0;
+    border-top: none;
+  }
+}
+.elicit-fields > .decision-field:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+.elicit-fields > .decision-field:last-child {
+  padding-bottom: 0;
+}
+
+.df-advice {
+  gap: var(--s3);
+}
+.df-advice .df-shift,
+.df-advice .df-objection {
+  padding-inline-start: var(--s3);
+  border-inline-start: 1px solid var(--line-2);
+  gap: var(--s1) var(--s2);
+}
+.df-advice .df-objection header {
+  color: var(--fg-2);
+  font-size: var(--sans-s);
+}
+.df-shift .df-chip,
+.df-objection .df-chip {
+  color: var(--fg);
+}
+.df-advice .df-alignment {
+  padding-block: var(--s1);
+}
+.df-alignment > span:nth-child(2) {
+  font-weight: 550;
+  color: var(--fg);
+}
+
+.df-follow-actions .btn.small,
+.contribution-tools .btn.small {
+  min-height: var(--s6);
+  height: auto;
+  white-space: normal;
+  padding: var(--s1) var(--s3);
+}
+.df-advice .df-objection + .df-objection {
+  border-top: 0;
+}
+.df-advice .df-words {
+  line-height: 1.6;
+}
+.df-advice .df-shift > span:first-of-type {
+  font: 400 var(--mono-s)/1.45 var(--f-mono);
+}

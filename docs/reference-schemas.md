@@ -19,6 +19,7 @@ Discover HTTP-callable model tools with `GET /api/tools` and HTTP-only controls 
 | `lock` | Yes | `/api/tools` | Model or HTTP |
 | `send` | Yes | `/api/tools` | Model or HTTP |
 | `observe` | Yes | `/api/tools` | Model or HTTP |
+| `decision_update` | Yes | `/api/tools` | Model or trajectory script |
 | `link` | Yes | `/api/tools` | Model or HTTP |
 | `task_create` | Yes | `/api/tools` | Model or HTTP |
 | `task_rename` | Yes | `/api/tools` | Model or HTTP |
@@ -46,6 +47,7 @@ Discover HTTP-callable model tools with `GET /api/tools` and HTTP-only controls 
 | `network` | No | `/api/ops` | HTTP (human or scoped trajectory) |
 | `consultation_decide` | No | `/api/ops` | Human HTTP only |
 | `consultation_followup` | No | `/api/ops` | Human HTTP only |
+| `consultation_contribute` | No | `/api/ops` | Human HTTP only |
 | `retry_directory` | No | `/api/ops` | Human HTTP only |
 | `elicitation_answer` | No | `/api/ops` | Human HTTP only |
 | `deadline` | No | `/api/ops` | HTTP (human or scoped trajectory) |
@@ -825,6 +827,54 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
 }
 ```
 
+### Browser decision_update
+
+```json schema
+{
+  "type": "object",
+  "required": [
+    "decision",
+    "kind",
+    "body",
+    "refs"
+  ],
+  "properties": {
+    "decision": {
+      "type": "string",
+      "pattern": "^(elicitation|consultation):[1-9][0-9]*$"
+    },
+    "kind": {
+      "enum": [
+        "implementation",
+        "concern",
+        "outcome",
+        "revisited"
+      ]
+    },
+    "body": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 12000
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      },
+      "minItems": 1,
+      "maxItems": 32
+    },
+    "successor": {
+      "type": "string",
+      "pattern": "^(elicitation|consultation):[1-9][0-9]*$"
+    }
+  },
+  "additionalProperties": false
+}
+```
+
 ### Browser link
 
 ```json schema
@@ -1063,6 +1113,27 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
       "type": "string",
       "maxLength": 12000
     },
+    "visual": {
+      "type": "object",
+      "required": [
+        "title",
+        "html"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "html": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64000
+        }
+      },
+      "additionalProperties": false,
+      "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
+    },
     "refs": {
       "type": "array",
       "items": {
@@ -1242,6 +1313,27 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
                     "description": {
                       "type": "string",
                       "maxLength": 12000
+                    },
+                    "visual": {
+                      "type": "object",
+                      "required": [
+                        "title",
+                        "html"
+                      ],
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "html": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64000
+                        }
+                      },
+                      "additionalProperties": false,
+                      "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
                     }
                   },
                   "additionalProperties": false
@@ -1316,6 +1408,27 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
                     "description": {
                       "type": "string",
                       "maxLength": 12000
+                    },
+                    "visual": {
+                      "type": "object",
+                      "required": [
+                        "title",
+                        "html"
+                      ],
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "html": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64000
+                        }
+                      },
+                      "additionalProperties": false,
+                      "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
                     }
                   },
                   "additionalProperties": false
@@ -1410,6 +1523,27 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
                     "description": {
                       "type": "string",
                       "maxLength": 12000
+                    },
+                    "visual": {
+                      "type": "object",
+                      "required": [
+                        "title",
+                        "html"
+                      ],
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "html": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64000
+                        }
+                      },
+                      "additionalProperties": false,
+                      "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
                     }
                   },
                   "additionalProperties": false
@@ -1444,6 +1578,9 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
       },
       "minItems": 1,
       "maxItems": 32
+    },
+    "deliberate": {
+      "type": "boolean"
     },
     "to": {
       "type": "string"
@@ -1530,6 +1667,27 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
         "description": {
           "type": "string",
           "maxLength": 12000
+        },
+        "visual": {
+          "type": "object",
+          "required": [
+            "title",
+            "html"
+          ],
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "html": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64000
+            }
+          },
+          "additionalProperties": false,
+          "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
         },
         "refs": {
           "type": "array",
@@ -1710,6 +1868,27 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
                         "description": {
                           "type": "string",
                           "maxLength": 12000
+                        },
+                        "visual": {
+                          "type": "object",
+                          "required": [
+                            "title",
+                            "html"
+                          ],
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "html": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64000
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
                         }
                       },
                       "additionalProperties": false
@@ -1784,6 +1963,27 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
                         "description": {
                           "type": "string",
                           "maxLength": 12000
+                        },
+                        "visual": {
+                          "type": "object",
+                          "required": [
+                            "title",
+                            "html"
+                          ],
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "html": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64000
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
                         }
                       },
                       "additionalProperties": false
@@ -1878,6 +2078,27 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
                         "description": {
                           "type": "string",
                           "maxLength": 12000
+                        },
+                        "visual": {
+                          "type": "object",
+                          "required": [
+                            "title",
+                            "html"
+                          ],
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "html": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64000
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
                         }
                       },
                       "additionalProperties": false
@@ -3741,6 +3962,51 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
       "minItems": 1,
       "maxItems": 12,
       "uniqueItems": true
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### Browser consultation_contribute
+
+```json schema
+{
+  "type": "object",
+  "required": [
+    "id",
+    "kind",
+    "text"
+  ],
+  "properties": {
+    "id": {
+      "type": "integer"
+    },
+    "kind": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "proposal"
+        },
+        {
+          "type": "string",
+          "const": "constraint"
+        },
+        {
+          "type": "string",
+          "const": "challenge"
+        }
+      ]
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "fieldId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
     }
   },
   "additionalProperties": false

@@ -39,6 +39,7 @@ function participantTurns(consultation: Consultation, field: ElicitationField, p
   }
   add(consultation.judgments, "original", "Independent judgment");
   add(consultation.reviews, "review", "Peer review");
+  add(consultation.contributionReviews ?? [], "contribution", "Contribution review");
   for (const followup of consultation.followups ?? []) {
     if (followup.fieldId !== field.id || followup.status !== "complete") continue;
     const stage = `${followup.kind === "clarification" ? "Clarification" : "Reconsideration"} #${followup.id}`;
@@ -63,11 +64,13 @@ export function fieldParticipants(consultation: Consultation, field: Elicitation
 
 export function sameStance(field: ElicitationField, a: FieldTurn, b: FieldTurn) {
   if (a.status !== b.status) return false;
-  const left = a.value;
-  const right = b.value;
+  return sameAnswer(field, a.value, b.value);
+}
+
+export function sameAnswer(field: ElicitationField, left: Value | undefined, right: Value | undefined) {
   if (field.kind === "multi_choice" && Array.isArray(left) && Array.isArray(right))
     return left.length === right.length && left.every((v) => right.includes(v));
-  return JSON.stringify(a.value) === JSON.stringify(b.value);
+  return JSON.stringify(left) === JSON.stringify(right);
 }
 
 export function stanceLabel(field: ElicitationField, turn: FieldTurn) {

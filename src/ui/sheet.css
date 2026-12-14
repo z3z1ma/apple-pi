@@ -260,3 +260,120 @@ dialog.sheet:focus-visible {
     min-height: 44px;
   }
 }
+
+/* A structured decision is the sheet itself, not another card inside it. */
+dialog.sheet:has(.collaborative-decision) {
+  width: min(880px, 100vw - var(--s6));
+  --sheet-inset: clamp(var(--s5), 4vw, 48px);
+  background: var(--bg);
+}
+.sheet:has(.collaborative-decision) .sheet-h {
+  padding: var(--s3) var(--sheet-inset);
+}
+.sheet .item:has(.collaborative-decision) {
+  padding-block-start: var(--s6);
+  gap: var(--s4);
+}
+.sheet .refusals:empty,
+.sheet-h .count:empty {
+  display: none;
+}
+.sheet .collaborative-decision[data-surface="sheet"] {
+  background: transparent;
+  gap: var(--s3);
+}
+.sheet .decision-card-heading h2 {
+  font-size: clamp(var(--display), 3cqi, 28px);
+  line-height: 1.22;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.sheet .decision-card-body {
+  gap: var(--s5);
+  padding: 0;
+  border: 0;
+}
+.sheet .decision-card-body > .elicit-description {
+  font: 400 var(--sans-l)/1.6 var(--f-sans);
+  text-wrap: pretty;
+}
+.sheet .decision-card-body > :is(.decision-overview, .decision-brief) {
+  background: var(--bg-2);
+  padding: var(--s5);
+}
+.sheet .decision-card-body .decision-brief {
+  gap: var(--s4);
+  font-size: var(--sans);
+}
+.sheet .decision-card-body .brief-positions {
+  gap: var(--s5);
+}
+.sheet .decision-card-body .brief-line {
+  gap: var(--s2);
+  padding: var(--s4) 0 0;
+  border-color: var(--line);
+}
+.sheet .decision-card-body .brief-position b {
+  font-size: var(--sans-l);
+}
+.sheet .decision-card-body .decision-brief :is(p, .brief-position b) {
+  display: block;
+}
+.sheet-decision-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.sheet-decision-tools .decision-requester[open] {
+  flex-basis: 100%;
+}
+.sheet-decision-tools .decision-card-actions {
+  margin-inline-start: auto;
+}
+.sheet .decision-card-body > :is(.decision-overview, .decision-brief):not(:empty) + .sheet-decision-tools {
+  margin-top: calc(-1 * var(--s3));
+}
+.sheet .decision-card-body .elicit-actions {
+  margin-bottom: 0;
+  gap: var(--s4);
+}
+.sheet .decision-card-body .elicit-actions .act {
+  gap: var(--s5);
+}
+@container needs-sheet (min-width: 38rem) {
+  .sheet .decision-card-body .elicit-actions:has(.elicit-preview:not([open])):not(:has([role])) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sheet .decision-card-body .elicit-preview:not([open]) {
+    width: auto;
+  }
+}
+@media (width <= 760px) {
+  dialog.sheet:has(.collaborative-decision) {
+    width: 100vw;
+    --sheet-inset: var(--s4);
+  }
+  .sheet .item:has(.collaborative-decision) {
+    padding-block-start: var(--s5);
+  }
+  .sheet:has(.collaborative-decision) .sheet-h {
+    padding-block: var(--s2);
+  }
+  .sheet .decision-card-body > :is(.decision-overview, .decision-brief) {
+    padding: var(--s4);
+  }
+  .sheet .decision-card-body > .elicit-description {
+    font-size: var(--sans);
+  }
+}
+.sheet .item:has(.decision-card-body > .elicit-form:last-child) {
+  padding-block-end: 0;
+}
+/* Let the sticky action bar use the whole decision, even when a tall preview precedes the fields. */
+.sheet .decision-card-body > .elicit-form {
+  display: contents;
+}

@@ -14,6 +14,7 @@ const TOOLS = [
   "consult",
   "consultation_cancel",
   "consultation_get",
+  "decision_update",
   "elicit",
   "elicitation_cancel",
   "elicitation_get",

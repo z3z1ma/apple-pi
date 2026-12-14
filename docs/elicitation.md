@@ -2,6 +2,8 @@
 
 The browser host supports two complementary coordination primitives: a structured question to the human, and a bounded consultation of agents. Neither dictates when the agents should ask for input; they provide a reliable way to collect it when it matters.
 
+Try `npm run demo:decision` from the repository. Open the printed link, select Mira, then **Open workspace**. Toggle **Identity changed** in the reconnect simulator and compare the three agents’ arguments. The demo uses scripted responses in a temporary workspace, not live models. Stop it with Ctrl-C.
+
 ## Human decisions
 
 An elicitation is an attributed, durable question containing one or more typed fields. It can be associated with a task. Pick lists identify alternatives by stable values; labels and descriptions explain them. Defaults and recommendations are distinct from an answer: the human must actually submit the form. The host validates the submitted values independently of the interface.
@@ -63,6 +65,16 @@ Call `elicit` from a trajectory. By default, its current task is associated with
 
 Every field has a unique `id`, a human-readable `label`, and optional `description`, `required`, `default` and `recommended`. All fields are required unless `required:false`; omitted optional fields are not filled by the host. Choices have unique values and human-readable labels; optional descriptions explain trade-offs. Custom values are allowed only when explicitly enabled. A multi-choice answer defaults to at least one value if required, zero otherwise, and can specify stricter limits. An empty array is a valid answer when the minimum is zero. A ranking is a full ordering rather than a subset. Optional `refs` on the question point to supporting evidence.
 
+### When an ordinary question gets a team review
+
+By default, `elicit` starts a bounded consultation if the task is enabled, the requester is one of **2–4 participants**, and the question has a visual, a ranking, or choices with recommendations, descriptions or visual previews. This is a structural rule, not a judgment of importance. The usual two rounds cost up to two branch calls per participant before retries. Without these signals the question goes directly to the human.
+
+Use `deliberate:false` for a routine preference. Use `deliberate:true` to require review even for a plain question or a larger team. Join the relevant task first: explicit review uses the consultation limits below, and a failed start does not leave a pending form. A one-person task gives just that one perspective. No extra agents are invented.
+
+The original ID still works with `select` and `elicitation_get`. A reviewed question also returns `consultationId`. Open it in the conversation or task to **contribute before the agents finish**. The linked form only enters **Needs you** once review finishes. You can ask the requesting agent to investigate in their own conversation; this wakes the agent without submitting a decision or rewriting sealed advice.
+
+For interactive alternatives, see [decision previews](decision-visuals.md). For implementation evidence, concerns and changed assumptions, see [following a decision](decision-updates.md).
+
 ### Wait and resume
 
 The tool returns immediately, allowing unrelated work to continue. To suspend until an actual answer or cancellation, substitute the returned ID for 17:
@@ -83,7 +95,7 @@ No agreement count establishes correctness. Inspect the actual rationale, assump
 
 ### Consult task participants
 
-Call `consult` with an open task and a title, optionally a description. The requester must be a participant (or the human). It returns a consultation ID immediately. With the optional `elicitation` specification, the host collects typed recommendations using exactly the same fields and opens a question after the peer-review round. For example:
+Call `consult` with an open task and a title, optionally a description. The requester must be a participant (or the human). It returns a consultation ID immediately. With the optional `elicitation` specification, the host collects typed recommendations using exactly the same fields and opens a question after deliberation. For example:
 
 ```json op=browser:consult
 {
@@ -127,6 +139,16 @@ Read `consultation_get({id:31})` during the process, or wait for a terminal resu
 ```
 
 `consultation_cancel({id:31})` is available to the requester or human. It stops ongoing branches and cancels any linked, unanswered elicitation. Completed decisions remain on the task and requester records. A human can submit a standalone decision through `consultation_decide` (only while awaiting one).
+
+### Contributing before a decision
+
+During independent judgments or peer review, a human can contribute to a consultation, including a standalone one. For a directed consultation, only its recipient can contribute. For example:
+
+```json op=browser:consultation_contribute
+{"id":31,"fieldId":"rollout","kind":"constraint","text":"We can staff only one region this weekend."}
+```
+
+Choose `proposal`, `constraint` or `challenge`. Omit `fieldId` to address the whole question. Up to eight contributions of 4,000 characters each are recorded with their authors and timestamps. They are not votes, decisions or authorization to act. Independent branches never see them. Input received during independent judgments goes to every peer reviewer. Input received during peer review goes to a single additional round (`contribution_review`) after peer review seals, before the consultation completes or opens for a decision. This can add one model request per participant. The record preserves the original advice, `contributions` and any additional `contributionReviews` separately.
 
 ### Follow-up and decision feedback
 

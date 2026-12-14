@@ -1,10 +1,11 @@
 // The host owns the schema and final validation. Inputs hold typed values locally, never infer an answer from prose.
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { DecisionVisual } from "./decision-visual.tsx";
+import { useContext, useEffect, useRef, useState } from "react";
 import { validateElicitationAnswer } from "../core/elicitation.ts";
 import type { Elicitation, ElicitationField } from "../core/elicitation.ts";
 import type { Consultation } from "../core/consultation.ts";
 import type { HostState } from "./api.ts";
-import { DecisionField } from "./decision-fields.tsx";
+import { DecisionField, DecisionOption, DecisionOptions } from "./decision-fields.tsx";
 import { useDecisionDraft, decisionFeedback } from "./decision-drafts.ts";
 import { displayElicitationValue } from "./elicitation-value.ts";
 import { operation, showRefusal } from "./api.ts";
@@ -81,28 +82,30 @@ function Options({ field, value, set }: ChoiceControlProps) {
     update([...(multi ? values.filter((v) => fixed.has(v)) : []), ...(enabled ? customValues(text, multi) : [])]);
   };
   return (
-    <div className="elicit-options">
+    <DecisionOptions>
       {field.options.map((option, index) => (
-        <label key={option.value} className="elicit-option">
-          <input
-            type={multi ? "checkbox" : "radio"}
-            name={`field-${field.id}`}
-            value={option.value}
-            checked={values.includes(option.value) && (multi || !other)}
-            required={!multi && !other && field.required !== false && index === 0}
-            onChange={(event) => {
-              if (!multi) setOther(false);
-              update(
-                multi
-                  ? event.target.checked
-                    ? [...values, option.value]
-                    : values.filter((v) => v !== option.value)
-                  : [option.value],
-              );
-            }}
-          />
-          <OptionText {...option} recommended={recommended.includes(option.value)} />
-        </label>
+        <DecisionOption key={option.value} value={option.value}>
+          <label className="elicit-option">
+            <input
+              type={multi ? "checkbox" : "radio"}
+              name={`field-${field.id}`}
+              value={option.value}
+              checked={values.includes(option.value) && (multi || !other)}
+              required={!multi && !other && field.required !== false && index === 0}
+              onChange={(event) => {
+                if (!multi) setOther(false);
+                update(
+                  multi
+                    ? event.target.checked
+                      ? [...values, option.value]
+                      : values.filter((v) => v !== option.value)
+                    : [option.value],
+                );
+              }}
+            />
+            <OptionText {...option} recommended={recommended.includes(option.value)} />
+          </label>
+        </DecisionOption>
       ))}
       {field.allowCustom && (
         <CustomOption field={field} multi={multi} other={other} writing={writing} change={changeCustom} />
@@ -119,7 +122,7 @@ function Options({ field, value, set }: ChoiceControlProps) {
           Clear selection
         </button>
       )}
-    </div>
+    </DecisionOptions>
   );
 }
 
@@ -231,25 +234,27 @@ function BooleanOptions({
   set,
 }: Omit<FieldProps, "field"> & { field: Extract<ElicitationField, { kind: "boolean" }> }) {
   return (
-    <div className="elicit-boolean">
+    <DecisionOptions boolean>
       {[true, false].map((v) => (
-        <label key={String(v)} className="elicit-option">
-          <input
-            type="radio"
-            name={`field-${field.id}`}
-            checked={value === v}
-            required={field.required !== false && v}
-            onChange={() => set(v)}
-          />
-          <OptionText label={v ? "Yes" : "No"} recommended={field.recommended === v} />
-        </label>
+        <DecisionOption key={String(v)} value={v}>
+          <label className="elicit-option">
+            <input
+              type="radio"
+              name={`field-${field.id}`}
+              checked={value === v}
+              required={field.required !== false && v}
+              onChange={() => set(v)}
+            />
+            <OptionText label={v ? "Yes" : "No"} recommended={field.recommended === v} />
+          </label>
+        </DecisionOption>
       ))}
       {field.required === false && value !== undefined && (
         <button type="button" className="link" onClick={() => set(undefined)}>
           Clear selection
         </button>
       )}
-    </div>
+    </DecisionOptions>
   );
 }
 
@@ -332,9 +337,7 @@ function FieldFeedback({
 }) {
   return (
     <details className="decision-field-feedback" open={value.trim() ? true : undefined}>
-      <summary>
-        Add feedback on this question <span className="count">optional</span>
-      </summary>
+      <summary>Add a condition or note</summary>
       <textarea
         aria-label={`Feedback on ${field.label}`}
         rows={2}
@@ -350,12 +353,10 @@ function FieldFeedback({
 type ElicitationFormProps = {
   elicitation: Elicitation;
   onDone: (receipt: string) => void;
-  evidence?: ReactNode;
   consultation?: Consultation | undefined;
   state?: HostState | undefined;
   onFollowup?: FieldFollowup | undefined;
   compact?: boolean | undefined;
-  heading?: boolean;
 };
 function useElicitationForm({ elicitation, consultation, onDone }: ElicitationFormProps) {
   const live = useContext(Live);
@@ -425,6 +426,10 @@ function useElicitationForm({ elicitation, consultation, onDone }: ElicitationFo
   return { draft, update, error, sending, recorded, unavailable, disabled, set, cancel, submit };
 }
 type FormState = ReturnType<typeof useElicitationForm>;
+function fieldNote(notes: Record<string, string>, id: string) {
+  return Object.hasOwn(notes, id) ? notes[id]! : "";
+}
+
 function ElicitationFields({
   spec,
   form,
@@ -446,6 +451,18 @@ function ElicitationFields({
       {spec.fields.map((field) => (
         <DecisionField
           key={field.id}
+          note={
+            spec.fields.length > 1 && (
+              <fieldset disabled={disabled} className="decision-feedback-controls">
+                <FieldFeedback
+                  field={field}
+                  value={fieldNote(draft.feedback, field.id)}
+                  set={(text) => update({ feedback: { ...draft.feedback, [field.id]: text } })}
+                />
+              </fieldset>
+            )
+          }
+          draft={Object.hasOwn(draft.answer, field.id) ? draft.answer[field.id] : undefined}
           field={field}
           consultation={consultation}
           state={state}
@@ -458,19 +475,49 @@ function ElicitationFields({
             set={(value) => set(field.id, value)}
             disabled={disabled}
           />
-          <fieldset disabled={disabled} className="decision-feedback-controls">
-            <FieldFeedback
-              field={field}
-              value={draft.feedback[field.id] ?? ""}
-              set={(text) => update({ feedback: { ...draft.feedback, [field.id]: text } })}
-            />
-          </fieldset>
         </DecisionField>
       ))}
     </div>
   );
 }
-function FormActions({ form, consultation }: { form: FormState; consultation?: Consultation | undefined }) {
+function DraftReceipt({ form, spec }: { form: FormState; spec: Elicitation["spec"] }) {
+  const { answer, feedback, rationale } = form.draft;
+  const remaining = spec.fields.filter((field) => field.required !== false && !Object.hasOwn(answer, field.id)).length;
+  return (
+    <details className="elicit-preview">
+      <summary>
+        Review draft <span className="count">{remaining ? `${remaining} required left` : "Not submitted"}</span>
+      </summary>
+      <dl>
+        {spec.fields.map((field) => (
+          <div key={field.id}>
+            <dt>{field.label}</dt>
+            <dd>
+              {Object.hasOwn(answer, field.id) ? displayElicitationValue(field, answer[field.id]!) : "Not answered"}
+            </dd>
+            {fieldNote(feedback, field.id).trim() && <dd className="elicit-help">{feedback[field.id]}</dd>}
+          </div>
+        ))}
+        {rationale.trim() && (
+          <div>
+            <dt>Rationale</dt>
+            <dd>{rationale}</dd>
+          </div>
+        )}
+      </dl>
+    </details>
+  );
+}
+
+function FormActions({
+  form,
+  consultation,
+  spec,
+}: {
+  form: FormState;
+  consultation?: Consultation | undefined;
+  spec: Elicitation["spec"];
+}) {
   const { error, sending, recorded, unavailable, disabled, cancel } = form;
   return (
     <div className="elicit-actions">
@@ -484,6 +531,7 @@ function FormActions({ form, consultation }: { form: FormState; consultation?: C
           Follow-up in progress. Your draft is kept; submit after the replies arrive.
         </p>
       )}
+      {(spec.fields.length > 1 || consultation || spec.visual) && !recorded && <DraftReceipt form={form} spec={spec} />}
       <div className="act">
         <button type="button" className="link" disabled={unavailable} onClick={() => void cancel()}>
           Cancel decision
@@ -496,13 +544,12 @@ function FormActions({ form, consultation }: { form: FormState; consultation?: C
   );
 }
 export function ElicitationForm(props: ElicitationFormProps) {
-  const { elicitation, evidence, consultation, state, onFollowup, compact, heading = true } = props;
+  const { elicitation, consultation, state, onFollowup, compact } = props;
   const { spec } = elicitation;
   const form = useElicitationForm(props);
   return (
     <>
-      {heading && <h2 className="question">{spec.title}</h2>}
-      {spec.description && <p className="elicit-description">{spec.description}</p>}
+      <DecisionVisual visual={spec.visual} />
       {!!spec.refs?.length && (
         <section className="evidence">
           <span className="label">Evidence</span>
@@ -511,9 +558,13 @@ export function ElicitationForm(props: ElicitationFormProps) {
           ))}
         </section>
       )}
-      {evidence}
       <form
         className="elicit-form"
+        data-simple={(!consultation && spec.fields.length === 1) || undefined}
+        onKeyDown={(event) => {
+          // A keyboard choice or number edit is not confirmation.
+          if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
+        }}
         aria-busy={form.sending}
         onSubmit={(event) => {
           event.preventDefault();
@@ -528,20 +579,23 @@ export function ElicitationForm(props: ElicitationFormProps) {
           compact={compact}
           onFollowup={onFollowup}
         />
-        <label className="decision-rationale">
-          <span>
+        <details className="elicit-rationale" open={form.draft.rationale ? true : undefined}>
+          <summary>
             Why this decision? <span className="count">optional · shared with the agents</span>
-          </span>
-          <textarea
-            rows={2}
-            maxLength={12000}
-            value={form.draft.rationale}
-            disabled={form.disabled}
-            onChange={(event) => form.update({ rationale: event.target.value })}
-            placeholder="What should the agents understand about your choice?"
-          />
-        </label>
-        <FormActions form={form} consultation={consultation} />
+          </summary>
+          <label className="decision-rationale">
+            <span className="decision-sr-only">Why this decision?</span>
+            <textarea
+              rows={2}
+              maxLength={12000}
+              value={form.draft.rationale}
+              disabled={form.disabled}
+              onChange={(event) => form.update({ rationale: event.target.value })}
+              placeholder="What should the agents understand about your choice?"
+            />
+          </label>
+        </details>
+        <FormActions form={form} consultation={consultation} spec={spec} />
       </form>
     </>
   );

@@ -6,7 +6,16 @@ const label = Type.String({ minLength: 1, maxLength: 500 });
 const description = Type.Optional(Type.String({ maxLength: 12000 }));
 const value = Type.String({ minLength: 1, maxLength: 12000 });
 const values = Type.Array(value, { maxItems: 100, uniqueItems: true });
-const options = Type.Array(Type.Object({ value, label, description }, strict), { minItems: 1, maxItems: 100 });
+const visual = Type.Optional(
+  Type.Object(
+    { title: label, html: Type.String({ minLength: 1, maxLength: 64000 }) },
+    {
+      ...strict,
+      description: "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding.",
+    },
+  ),
+);
+const options = Type.Array(Type.Object({ value, label, description, visual }, strict), { minItems: 1, maxItems: 100 });
 const common = {
   id: Type.String({ pattern: "^[A-Za-z][A-Za-z0-9_-]{0,63}$" }),
   label,
@@ -54,6 +63,7 @@ export const elicitationSpecSchema = Type.Object(
   {
     title: label,
     description,
+    visual,
     refs: Type.Optional(Type.Array(label, { maxItems: 32 })),
     fields: Type.Array(elicitationFieldSchema, { minItems: 1, maxItems: 32 }),
   },
@@ -150,11 +160,23 @@ function validateField(field: ElicitationField) {
   if (field.default !== undefined) checkValue(field, field.default);
   if (field.recommended !== undefined) checkValue(field, field.recommended);
 }
+function validateVisuals(spec: ElicitationSpec) {
+  const visuals = [
+    spec.visual,
+    ...spec.fields.flatMap((field) => ("options" in field ? field.options.map((option) => option.visual) : [])),
+  ].filter((item) => item !== undefined);
+  // Bound live sandbox count independently of the serialized size limit.
+  if (visuals.length > 16) throw new Error("Use at most 16 visuals per elicitation.");
+  for (const item of visuals) {
+    if (!item.title.trim() || !item.html.trim()) throw new Error("Visuals require a title and HTML.");
+  }
+}
 export function validateElicitationSpec(input: unknown): asserts input is ElicitationSpec {
   if (!Value.Check(elicitationSpecSchema, input)) throw new Error("Invalid elicitation specification.");
   if (!input.title.trim() || new Set(input.fields.map((f) => f.id)).size !== input.fields.length)
     throw new Error("Elicitation requires a title and unique field IDs.");
   input.fields.forEach(validateField);
+  validateVisuals(input);
   if (JSON.stringify(input).length > 128000) throw new Error("Elicitation specification is too large.");
 }
 

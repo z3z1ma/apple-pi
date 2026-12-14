@@ -26,6 +26,7 @@
     "build": "node scripts/build-ui.mjs",
     "start": "npm run build && node src/main.ts",
     "demo": "npm run build && node test/demo.ts",
+    "demo:decision": "npm run build && node test/decision-demo.ts",
     "long": "npm run build && node test/long-workspace.ts",
     "test": "npm run build && node --test --test-timeout=300000 test/*.test.ts",
     "check": "npm run check:types",

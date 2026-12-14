@@ -39,7 +39,7 @@ Use JSON fields, not display prose: `observe` and `link` return `id` and `ref`; 
 | Model only | `bash`, `monitor`, `terminal`, `checkpoint`, `yield`, `exit` |
 | Model and HTTP | All other advertised built-in model tools, subject to caller checks |
 | HTTP only | `network`, `delivery` (connected hosts), `stop`, `retire`, `deadline` |
-| HTTP, human only | `publish_operation` (connected hosts), `budget`, `retry_directory` (confirm replacement at the recorded path and retry pending mail), `elicitation_answer`, `consultation_decide`, `consultation_followup` |
+| HTTP, human only | `publish_operation` (connected hosts), `budget`, `retry_directory` (confirm replacement at the recorded path and retry pending mail), `elicitation_answer`, `consultation_decide`, `consultation_followup`, `consultation_contribute` |
 
 Discovery is not permission. Model-only tools have no HTTP route and do not appear in HTTP discovery. `select`, `task_join`, `task_leave` and `elicit` require a trajectory caller; a human calling `runs` must specify a trajectory. Held agent callers are refused before invocation. `stop` and `retire` are restricted to descendants for agent callers, and `deadline` can target any task, the calling trajectory or its descendants.
 

@@ -10,6 +10,7 @@ import type {
 export type ConsultationPhase =
   | "independent"
   | "peer_review"
+  | "contribution_review"
   | "awaiting_decision"
   | "followup"
   | "decision_review"
@@ -62,6 +63,19 @@ interface ConsultationProgress {
   restarted?: boolean;
 }
 
+export const MAX_CONTRIBUTIONS = 8;
+
+export interface ConsultationContribution {
+  id: number;
+  author?: DecisionPerson | undefined;
+  kind: "proposal" | "constraint" | "challenge";
+  text: string;
+  fieldId?: string | undefined;
+  createdAt: string;
+  /** First round whose branches see this contribution. */
+  round: "peer_review" | "contribution_review";
+}
+
 export interface ConsultationFollowup {
   askedBy?: DecisionPerson | undefined;
   id: number;
@@ -88,8 +102,12 @@ export interface Consultation extends DecisionPeople {
   participants: ConsultationParticipant[];
   judgments: ConsultationResponse[];
   reviews: ConsultationResponse[];
+  contributions?: ConsultationContribution[];
+  contributionReviews?: ConsultationResponse[];
   decisionReviews: ConsultationResponse[];
-  votes?: Partial<Record<"judgments" | "reviews" | "decisionReviews", ConsultationFieldVotes[]>>;
+  votes?: Partial<
+    Record<"judgments" | "reviews" | "contributionReviews" | "decisionReviews", ConsultationFieldVotes[]>
+  >;
   elicitation?: ElicitationSpec | undefined;
   elicitationId: number | null;
   askHuman: boolean;

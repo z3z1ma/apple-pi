@@ -1,9 +1,11 @@
-import { useContext, useId, useRef, useState, type ReactNode } from "react";
+import { DecisionOptionVisuals } from "./decision-visual.tsx";
+import { createContext, useContext, useId, useRef, useState, type ReactNode } from "react";
 import type { Consultation, ConsultationResponse } from "../core/consultation.ts";
 import type { ElicitationAnswer, ElicitationField } from "../core/elicitation.ts";
 import type { HostState } from "./api.ts";
 import { Mark, agentStyle, HumanMark } from "./marks.tsx";
 import { RefChip } from "./words.tsx";
+import { useDecisionDraft } from "./decision-drafts.ts";
 import { Workspace } from "./views/host.tsx";
 import { referencesIn } from "../references.ts";
 import {
@@ -11,6 +13,7 @@ import {
   formatFieldValue,
   numericScale,
   sameStance,
+  sameAnswer,
   stanceLabel,
   type FieldParticipant,
   type FieldTurn,
@@ -31,7 +34,9 @@ interface DecisionFieldProps {
   consultation?: Consultation | undefined;
   /** Recorded human answer only. Draft controls belong in children. */
   answer?: Value | undefined;
+  draft?: Value | undefined;
   children?: ReactNode;
+  note?: ReactNode;
   compact?: boolean | undefined;
   showHeading?: boolean | undefined;
   state?: HostState | undefined;
@@ -97,14 +102,18 @@ function offeredOptions(
   return [...options];
 }
 
-function ChoiceComparison(
-  props: ComparisonProps & { field: Extract<ElicitationField, { kind: "choice" | "multi_choice" }> },
-) {
+function ChoiceComparison(props: ComparisonProps & { extrasOnly?: boolean }) {
+  const { extrasOnly } = props;
   const { field, people } = props;
-  const options = offeredOptions(field, people);
+  if (field.kind !== "choice" && field.kind !== "multi_choice") return null;
+  const options = offeredOptions(field, people).slice(extrasOnly ? field.options.length : 0);
   const none = people.filter((p) => Array.isArray(p.current?.value) && p.current.value.length === 0);
+  if (!options.length && !none.length) return null;
   return (
-    <dl className="df-options" aria-label="Recommendations by option">
+    <dl
+      className={extrasOnly ? "df-extras" : "df-options"}
+      aria-label={extrasOnly ? "Additional recommendations" : "Recommendations by option"}
+    >
       {options.map(([value, label]) => (
         <OptionAdvice
           key={value}
@@ -131,6 +140,44 @@ function OptionAdvice({ label, people, state, reveal }: Omit<ComparisonProps, "f
           people.map(({ person }) => <AdviceChip key={person.id} person={person} state={state} reveal={reveal} />)
         )}
       </dd>
+    </div>
+  );
+}
+
+// Advice is a sibling of the label, never a nested action or a selection event.
+const InlineAdvice = createContext<ComparisonProps | null>(null);
+
+export function DecisionOptions({ children, boolean }: { children: ReactNode; boolean?: boolean }) {
+  const comparison = useContext(InlineAdvice);
+  const name = boolean ? "elicit-boolean" : "elicit-options";
+  if (!comparison) return <div className={name}>{children}</div>;
+  return (
+    <div
+      className={`${name} df-options df-quick-summary${boolean ? " df-sides" : ""}`}
+      role="group"
+      aria-label={boolean ? "Recommendations by side" : "Recommendations by option"}
+    >
+      {children}
+      <ChoiceComparison {...comparison} extrasOnly />
+    </div>
+  );
+}
+
+export function DecisionOption({ value, children }: { value: string | boolean; children: ReactNode }) {
+  const comparison = useContext(InlineAdvice);
+  const people = comparison?.people.filter((p) =>
+    typeof value === "boolean" ? p.current?.value === value : recommendedValues(p).includes(value),
+  );
+  return (
+    <div className={comparison ? "elicit-row df-option" : "elicit-row"}>
+      {children}
+      {comparison && !!people?.length && (
+        <div className="df-chips">
+          {people.map(({ person }) => (
+            <AdviceChip key={person.id} person={person} {...pickComparison(comparison)} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -433,7 +480,11 @@ function ParticipantRecord({
 }
 
 function latestObjection(field: ElicitationField, participant: FieldParticipant) {
-  const latest = participant.latest;
+  // A failed reply or a clarification without a position cannot retract an explicit concern.
+  return concern(field, participant.latest) ?? concern(field, participant.current);
+}
+
+function concern(field: ElicitationField, latest: FieldTurn | undefined) {
   if (!latest || latest.status === "error") return null;
   const advice = latest.response.fieldAdvice?.[field.id];
   const objection = advice?.objections?.[0];
@@ -473,7 +524,10 @@ function FollowupHistory({
   const turns = (consultation.followups ?? []).filter((turn) => turn.fieldId === field.id);
   if (!turns.length) return null;
   return (
-    <details className="df-follow-history" open={turns.some((turn) => turn.status === "pending") || undefined}>
+    <details
+      className="df-follow-history"
+      open={consultation.phase === "followup" || consultation.phase === "awaiting_decision" || undefined}
+    >
       <summary>
         Follow-ups <span className="count">{turns.length}</span>
       </summary>
@@ -491,15 +545,34 @@ function FollowupHistory({
             </p>
           )}
           <p className="df-words">{turn.question}</p>
-          <div className="df-chips">
-            <span className="df-muted">To</span>
-            {consultation.participants
-              .filter((p) => turn.participantIds.includes(p.id))
-              .map((person) => (
-                <AdviceChip key={person.id} person={person} state={state} reveal={reveal} />
-              ))}
-          </div>
+          {turn.status !== "complete" && (
+            <div className="df-chips">
+              <span className="df-muted">To</span>
+              {consultation.participants
+                .filter((p) => turn.participantIds.includes(p.id))
+                .map((person) => (
+                  <AdviceChip key={person.id} person={person} state={state} reveal={reveal} />
+                ))}
+            </div>
+          )}
           {turn.status === "pending" && <p className="df-muted">Responses appear when this round seals.</p>}
+          {turn.status === "complete" &&
+            turn.responses.map((response) => {
+              const participant = consultation.participants.find((p) => p.id === response.participantId);
+              return (
+                participant && (
+                  <div key={participant.id} className="df-reply">
+                    <AdviceChip person={participant} state={state} reveal={reveal} />
+                    <p className={response.error ? "df-failure" : "df-words"}>
+                      {preview(
+                        response.error ?? response.fieldAdvice?.[field.id]?.rationale ?? response.rationale,
+                        420,
+                      )}
+                    </p>
+                  </div>
+                )
+              );
+            })}
         </div>
       ))}
     </details>
@@ -517,21 +590,22 @@ function FollowupEditor({
   state: HostState | undefined;
   onFollowup: FollowupCallback;
 }) {
-  const [kind, setKind] = useState<FollowupKind | null>(null);
-  const [ids, setIds] = useState<string[]>([]);
-  const [question, setQuestion] = useState("");
+  const { draft, update, clear } = useDecisionDraft(`followup:${consultation.id}:${field.id}`);
+  const { answer, rationale: question } = draft;
+  const kind = answer.kind;
+  const ids = Array.isArray(answer.ids) ? answer.ids : [];
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
   const inputId = useId();
   function start(kind: FollowupKind) {
-    setKind(kind);
-    setIds(consultation.participants.map((p) => p.id));
-    setQuestion(
-      kind === "reconsideration"
-        ? "Please reconsider your advice for this question in light of the other responses."
-        : "",
-    );
+    update({
+      answer: { kind, ids: consultation.participants.map((p) => p.id) },
+      rationale:
+        kind === "reconsideration"
+          ? "Please reconsider your advice for this question in light of the other responses."
+          : "",
+    });
     setError("");
   }
   async function submit() {
@@ -540,8 +614,8 @@ function FollowupEditor({
     setBusy(true);
     setError("");
     try {
-      await onFollowup(field.id, kind, ids, question.trim());
-      setKind(null);
+      await onFollowup(field.id, kind as FollowupKind, ids, question.trim());
+      clear();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -549,7 +623,7 @@ function FollowupEditor({
       locked.current = false;
     }
   }
-  if (kind === null)
+  if (!kind)
     return (
       <div className="df-follow-actions">
         <button className="btn small" type="button" onClick={() => start("clarification")}>
@@ -572,7 +646,7 @@ function FollowupEditor({
         value={question}
         maxLength={4000}
         disabled={busy}
-        onChange={(e) => setQuestion(e.target.value)}
+        onChange={(e) => update({ rationale: e.target.value })}
       />
       <fieldset className="df-targets" disabled={busy}>
         <legend className="label">Ask agents</legend>
@@ -582,7 +656,9 @@ function FollowupEditor({
               type="checkbox"
               checked={ids.includes(person.id)}
               onChange={(e) =>
-                setIds((prev) => (e.target.checked ? [...prev, person.id] : prev.filter((id) => id !== person.id)))
+                update({
+                  answer: { kind, ids: e.target.checked ? [...ids, person.id] : ids.filter((id) => id !== person.id) },
+                })
               }
             />
             <PersonName person={person} state={state} />
@@ -595,7 +671,7 @@ function FollowupEditor({
         </p>
       )}
       <div className="df-follow-actions">
-        <button type="button" className="btn small" disabled={busy} onClick={() => setKind(null)}>
+        <button type="button" className="btn small" disabled={busy} onClick={clear}>
           Cancel
         </button>
         <button
@@ -609,6 +685,69 @@ function FollowupEditor({
       </div>
     </div>
   );
+}
+
+function DraftAlignment({ field, people, draft }: ComparisonProps & { draft: Value | undefined }) {
+  const recommendations = people.filter((p) => p.current?.status === "recommended");
+  if (!recommendations.length || draft === undefined) return null;
+  const matches = recommendations.filter((p) => sameAnswer(field, p.current?.value, draft));
+  const different = recommendations.filter((p) => !matches.includes(p));
+  const names = (group: FieldParticipant[]) => group.map((p) => p.person.name).join(", ");
+  return (
+    <div className="df-alignment" role="status">
+      <HumanMark size="sm" />
+      <span>Your draft</span>
+      {!!matches.length && (
+        <span>
+          Matches <b>{names(matches)}</b>
+        </span>
+      )}
+      {!!different.length && (
+        <span>
+          Differs from <b>{names(different)}</b>
+        </span>
+      )}
+    </div>
+  );
+}
+
+function ChangedPositions({ field, people, state, reveal }: ComparisonProps) {
+  return people.map((p) => {
+    if (!p.previous || !p.current) return null;
+    const changed = p.turns
+      .slice(p.turns.indexOf(p.previous) + 1)
+      .find((turn) => turn.status === "recommended" || turn.status === "abstained");
+    const reason = changed?.response.fieldAdvice?.[field.id]?.changeReason;
+    return (
+      <div className="df-shift" key={p.person.id}>
+        <AdviceChip person={p.person} state={state} reveal={reveal} />
+        <span>Changed position</span>
+        <Stance participant={p} field={field} />
+        {reason && <p className="df-words">{preview(reason)}</p>}
+      </div>
+    );
+  });
+}
+
+function DraftCritiques({ field, draft, people, state, reveal }: ComparisonProps & { draft: Value | undefined }) {
+  if (draft === undefined || (field.kind !== "choice" && field.kind !== "multi_choice")) return null;
+  const selected = Array.isArray(draft) ? draft : [draft];
+  return people.map(({ person, current, latest }) => {
+    const advice =
+      latest?.response.fieldAdvice?.[field.id]?.optionCritiques ??
+      current?.response.fieldAdvice?.[field.id]?.optionCritiques;
+    return advice
+      ?.filter(({ value }) => selected.includes(value))
+      .map(({ value, critique }, index) => (
+        <div className="df-objection" key={`${person.id}:${index}`}>
+          <header>
+            <AdviceChip person={person} state={state} reveal={reveal} />
+            On {formatFieldValue(field, value)}
+          </header>
+          <p className="df-words">{preview(critique)}</p>
+        </div>
+      ));
+  });
 }
 
 function QuickSummary({ field, people, state, reveal }: ComparisonProps) {
@@ -632,13 +771,12 @@ function DeliberationDetail({
   state,
   reveal,
   register,
-  compact,
-}: ComparisonProps & { register: (id: string, el: HTMLDetailsElement | null) => void; compact: boolean }) {
+  inline,
+}: ComparisonProps & { register: (id: string, el: HTMLDetailsElement | null) => void; inline: boolean }) {
   const props = { field, people, state, reveal };
   return (
     <div className="df-deliberation-detail">
-      <Comparison {...props} />
-      {!compact && <Objections {...props} />}
+      {!inline && <Comparison {...props} />}
       <div className="df-records" role="group" aria-label="Individual reasoning">
         {people.map((p) => (
           <ParticipantRecord
@@ -654,13 +792,40 @@ function DeliberationDetail({
   );
 }
 
+function AdviceHighlights({
+  comparison,
+  inline,
+  compact,
+  draft,
+}: {
+  comparison: ComparisonProps;
+  inline: boolean;
+  compact: boolean;
+  draft: Value | undefined;
+}) {
+  return (
+    <>
+      <DraftAlignment {...comparison} draft={draft} />
+      {compact && !inline && <QuickSummary {...comparison} />}
+      {inline && <MissingPositions {...comparison} />}
+      <ChangedPositions {...comparison} />
+      <DraftCritiques {...comparison} draft={draft} />
+      <Objections {...comparison} />
+    </>
+  );
+}
+
 function Deliberation({
   field,
   consultation,
   state,
   onFollowup,
   compact,
+  draft,
+  children,
 }: {
+  draft: Value | undefined;
+  children: ReactNode;
   field: ElicitationField;
   consultation: Consultation;
   state: HostState | undefined;
@@ -679,35 +844,46 @@ function Deliberation({
     record.querySelector("summary")?.focus({ preventScroll: true });
   }
   const comparison = { field, people, state, reveal };
+  const inline = !!children && inlineChoices(field);
   function register(id: string, el: HTMLDetailsElement | null) {
     if (el) records.current.set(id, el);
     else records.current.delete(id);
   }
   return (
-    <div className="df-deliberation">
-      {people.some((p) => p.turns.length) ? (
-        <div className="df-advice">
-          <p className="label">Last explicit recommendations</p>
-          {compact && <QuickSummary {...comparison} />}
-          {compact && <Objections {...comparison} />}
-          <details className="df-question-detail" open={!compact || undefined} ref={disclosure}>
-            <summary>Compare recommendations &amp; reasoning</summary>
-            <DeliberationDetail {...comparison} compact={compact} register={register} />
-          </details>
-        </div>
-      ) : (
-        <p className="df-muted">
-          {consultation.phase === "independent"
-            ? "Independent judgments appear when the round seals."
-            : "No response recorded."}
-        </p>
-      )}
-      <FollowupHistory consultation={consultation} field={field} state={state} reveal={reveal} />
-      {onFollowup && consultation.phase === "awaiting_decision" && (
-        <FollowupEditor field={field} consultation={consultation} state={state} onFollowup={onFollowup} />
-      )}
-    </div>
+    <>
+      <InlineAdvice.Provider value={inline ? comparison : null}>{children}</InlineAdvice.Provider>
+      <div className="df-deliberation">
+        {people.some((p) => p.turns.length) ? (
+          <div className="df-advice">
+            <AdviceHighlights comparison={comparison} inline={inline} compact={compact} draft={draft} />
+            <details className="df-question-detail" open={(!compact && !inline) || undefined} ref={disclosure}>
+              <summary>{inline ? "Reasoning & history" : "Compare recommendations & reasoning"}</summary>
+              <DeliberationDetail {...comparison} inline={inline} register={register} />
+            </details>
+          </div>
+        ) : (
+          <p className="df-muted">
+            {consultation.phase === "independent"
+              ? "Independent judgments appear when the round seals."
+              : "No response recorded."}
+          </p>
+        )}
+        <FollowupHistory consultation={consultation} field={field} state={state} reveal={reveal} />
+        {onFollowup && consultation.phase === "awaiting_decision" && (
+          <FollowupEditor field={field} consultation={consultation} state={state} onFollowup={onFollowup} />
+        )}
+      </div>
+    </>
   );
+}
+
+function inlineChoices(field: ElicitationField) {
+  return field.kind === "choice" || field.kind === "multi_choice" || field.kind === "boolean";
+}
+
+function MissingPositions(props: ComparisonProps) {
+  const missing = props.people.filter((p) => p.current?.status !== "recommended" || p.latest !== p.current);
+  return missing.length ? <QuickSummary {...props} people={missing} /> : null;
 }
 
 function FieldHeading({ field, titleId }: { field: ElicitationField; titleId: string }) {
@@ -722,14 +898,74 @@ function FieldHeading({ field, titleId }: { field: ElicitationField; titleId: st
   );
 }
 
-function AnswerContent({
+function OpenAlternatives({
   field,
-  answer,
-  children,
+  controls,
   consultation,
-}: Pick<DecisionFieldProps, "field" | "answer" | "children" | "consultation">) {
+}: {
+  field: ElicitationField;
+  controls: ReactNode;
+  consultation: Consultation | undefined;
+}) {
+  if (controls || consultation?.judgments.length) return null;
+  if (!("options" in field)) return null;
   return (
-    <>
+    <dl className="brief-positions">
+      {field.options.map((option) => (
+        <div className="brief-line" key={option.value}>
+          <dt>
+            <strong>{option.label}</strong>
+          </dt>
+          {option.description && <dd>{option.description}</dd>}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function wrapControls(children: ReactNode) {
+  return children && <div className="df-answer">{children}</div>;
+}
+
+export function DecisionField({
+  field,
+  consultation,
+  answer,
+  draft,
+  children,
+  note,
+  compact = false,
+  showHeading = true,
+  state,
+  onFollowup,
+}: DecisionFieldProps) {
+  const workspace = useContext(Workspace);
+  const titleId = useId();
+  const controls = wrapControls(children);
+  return (
+    <section
+      className={`decision-field${compact ? " df-compact" : ""}`}
+      aria-labelledby={showHeading ? titleId : undefined}
+      aria-label={showHeading ? undefined : field.label}
+    >
+      {showHeading && <FieldHeading field={field} titleId={titleId} />}
+      <OpenAlternatives field={field} controls={controls} consultation={consultation} />
+      <DecisionOptionVisuals field={field} />
+      {consultation ? (
+        <Deliberation
+          field={field}
+          consultation={consultation}
+          state={state ?? workspace.state}
+          onFollowup={onFollowup}
+          compact={compact}
+          draft={draft}
+        >
+          {controls}
+        </Deliberation>
+      ) : (
+        controls
+      )}
+      {note}
       {answer !== undefined && (
         <div className="df-recorded-answer">
           <p className="label">
@@ -738,47 +974,6 @@ function AnswerContent({
           <p className="df-words">{formatFieldValue(field, answer)}</p>
         </div>
       )}
-      {children && (
-        <div className="df-answer">
-          {consultation && answer === undefined && <p className="label">Your answer</p>}
-          {children}
-        </div>
-      )}
-    </>
-  );
-}
-
-export function DecisionField({
-  field,
-  consultation,
-  answer,
-  children,
-  compact = false,
-  showHeading = true,
-  state,
-  onFollowup,
-}: DecisionFieldProps) {
-  const workspace = useContext(Workspace);
-  const titleId = useId();
-  return (
-    <section
-      className={`decision-field${compact ? " df-compact" : ""}`}
-      aria-labelledby={showHeading ? titleId : undefined}
-      aria-label={showHeading ? undefined : field.label}
-    >
-      {showHeading && <FieldHeading field={field} titleId={titleId} />}
-      {consultation && (
-        <Deliberation
-          field={field}
-          consultation={consultation}
-          state={state ?? workspace.state}
-          onFollowup={onFollowup}
-          compact={compact}
-        />
-      )}
-      <AnswerContent field={field} answer={answer} consultation={consultation}>
-        {children}
-      </AnswerContent>
     </section>
   );
 }

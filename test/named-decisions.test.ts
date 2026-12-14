@@ -220,3 +220,26 @@ test("member cancellation authority begins only when a human decision opens", as
   assert.equal(await member.post("consultation_cancel", { id: 2 }), true);
   assert.deepEqual((await owner.read<{ record: Consultation }>("decisions/consultation/2")).record.resolvedBy, sam);
 });
+
+test("early contributions bind the directed recipient's session and are not a decision", async () => {
+  const { host, member, owner, evidence } = await setup();
+  await host.call(null, "task_create", { title: "Deliberate" });
+  await host.call("Mira", "task_join", { task: 1 });
+  await host.call(null, "task_control", { task: 1, action: "pause" });
+  await host.call("Mira", "consult", { task: 1, title: "Plan", to: target, elicitation: spec });
+  const input = { id: 1, kind: "proposal", text: "SAM-PROPOSAL" };
+  assert.equal(await owner.post("consultation_contribute", input), false);
+  assert.equal(await member.post("consultation_contribute", { ...input, author: alex }), false);
+  assert.equal(await member.post("consultation_contribute", input), true);
+  await host.call(null, "task_control", { task: 1, action: "resume" });
+  await until(() => host.store.consultations.get(1).phase === "awaiting_decision", "ready for human");
+  const { record } = await owner.read<{ record: Consultation }>("decisions/consultation/1");
+  assert.deepEqual(
+    record.contributions?.map((c) => c.author),
+    [sam],
+  );
+  assert.equal(record.decision, null);
+  assert.equal(record.resolvedBy, undefined);
+  assert.doesNotMatch(evidence[0]!, /SAM-PROPOSAL/);
+  assert.match(evidence[1]!, /sam.*SAM-PROPOSAL/);
+});

@@ -133,6 +133,7 @@ The system prompt follows the preamble of the Freehand harness ([docs/research/f
 | `task_status` | Set a task to draft, ready, blocked (reason and optional references) or closed (explicit outcome and optional structured result). |
 | `task_results` | Read immutable task outcomes and result history. |
 | `task_control` | Inspect exact task-owned work, pause admission, cancel or resume. |
+| `decision_update` | Append an [evidence-linked update](decision-updates.md) to a resolved decision. |
 | `elicit`, `elicitation_get`, `elicitation_cancel` | Ask a human a structured question, inspect the answer or cancel the request. |
 | `consult`, `consultation_get`, `consultation_cancel` | Gather independent judgments and peer review from task participants, inspect the result or cancel. |
 | `attentiveness` | Set or disable a persistent trajectory idle-wake interval. |

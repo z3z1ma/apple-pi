@@ -5,6 +5,7 @@ import "./consultation.css";
 const phases: Record<Consultation["phase"], string> = {
   independent: "Independent judgments in progress",
   peer_review: "Peer review in progress",
+  contribution_review: "Reviewing human contributions",
   awaiting_decision: "Awaiting decision",
   followup: "Focused follow-up in progress",
   decision_review: "Post-decision review in progress",
@@ -144,12 +145,12 @@ function Round({
   compact = false,
 }: {
   title: string;
-  round: "judgments" | "reviews" | "decisionReviews";
+  round: "judgments" | "reviews" | "contributionReviews" | "decisionReviews";
   consultation: Consultation;
   compact?: boolean;
 }) {
   const responses = consultation[round];
-  if (!responses.length) return null;
+  if (!responses?.length) return null;
   const votes = consultation.votes?.[round];
   const opinions = responses.map((result) => (
     <Response
@@ -194,6 +195,7 @@ export function ConsultationEvidence({
       {consultation.cancellationReason && <p className="fail-fact">{consultation.cancellationReason}</p>}
       <Round title="Independent judgments" consultation={consultation} round="judgments" compact={compact} />
       <Round title="Peer review" consultation={consultation} round="reviews" compact={compact} />
+      <Round title="Contribution review" consultation={consultation} round="contributionReviews" compact={compact} />
       {consultation.decision !== null && (
         <section className="consult-round">
           <h3 className="label">Recorded decision</h3>

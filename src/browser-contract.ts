@@ -208,6 +208,7 @@ export interface DecisionHistoryFilter {
   limit?: number;
 }
 export interface DecisionHistoryRow extends DecisionPeople {
+  updateCount?: number;
   type: DecisionType;
   id: number;
   title: string;
@@ -224,9 +225,20 @@ export interface DecisionHistoryPage {
   total: number;
   tasks: { task: number | null; count: number }[];
 }
-export type DecisionDetail =
+export interface DecisionUpdate {
+  observation: number;
+  kind: "implementation" | "concern" | "outcome" | "revisited";
+  body: string;
+  refs: string[];
+  successor: string | null;
+  authorId: string;
+  author: string;
+  createdAt: string;
+}
+export type DecisionDetail = { updates?: DecisionUpdate[] } & (
   | { type: "elicitation"; record: Elicitation }
-  | { type: "consultation"; record: Consultation };
+  | { type: "consultation"; record: Consultation }
+);
 
 export interface HostState {
   network?: boolean;

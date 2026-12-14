@@ -14,9 +14,8 @@
   padding: 0;
   border: 0;
 }
-.elicit-form,
-.elicit-fields {
-  gap: var(--s5);
+.elicit-form {
+  gap: var(--s4);
 }
 .elicit-field {
   justify-items: start;
@@ -59,8 +58,6 @@
   border-color: var(--fg-3);
 }
 .elicit-options {
-  width: 100%;
-  gap: var(--s1);
   justify-items: start;
 }
 .elicit-option {
@@ -92,19 +89,7 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 var(--s2);
-}
-.elicit-option-text > small {
-  display: block;
-}
-.elicit-boolean {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s2);
-  align-items: center;
-}
-.elicit-boolean .elicit-option {
-  width: auto;
-  min-width: calc(var(--s6) * 2);
+  font-weight: 550;
 }
 .elicit-ranking {
   width: 100%;
@@ -122,7 +107,7 @@
 }
 .elicit-rank-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--s3);
 }
 .elicit-rank-buttons {
@@ -147,10 +132,10 @@
 }
 .sheet:has(.elicit-form) {
   --elicit-inset: var(--sheet-inset, var(--s6));
-  scroll-padding: calc(var(--s6) + var(--s5)) 0 calc(var(--s6) * 2 + var(--s2));
+  scroll-padding: calc(var(--s6) + var(--s5)) 0 calc(var(--s6) * 3);
 }
 .sheet:has(.elicit-actions .refused) {
-  scroll-padding-bottom: calc(var(--s6) * 3);
+  scroll-padding-bottom: calc(var(--s6) * 4);
 }
 .elicit-actions .refused {
   overflow-wrap: anywhere;
@@ -183,4 +168,246 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 0;
+}
+
+/* The answer surface is a working document. Only a human selection gets the ink rail. */
+.elicit-fields {
+  gap: var(--s3);
+}
+.elicit-form[data-simple] {
+  gap: var(--s2);
+}
+.elicit-form[data-simple] .decision-field {
+  border: 0;
+  padding-block: 0;
+  gap: var(--s2);
+}
+.elicit-form .elicit-options,
+.elicit-form .elicit-boolean {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  gap: var(--s2);
+}
+.elicit-form .elicit-row,
+.elicit-form .elicit-options > .elicit-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  transition:
+    background-color var(--fade),
+    border-color var(--fade);
+}
+.elicit-form .elicit-row:has(input:checked),
+.elicit-form .elicit-options > .elicit-option:has(input:checked) {
+  box-shadow: var(--chosen);
+  border-color: var(--line-2);
+  background: var(--select);
+}
+.elicit-form .elicit-row:has(input:focus-visible),
+.elicit-form .elicit-options > .elicit-option:has(input:focus-visible) {
+  border-color: var(--ink);
+}
+.elicit-form .elicit-row {
+  padding: 0;
+}
+.elicit-row .elicit-option,
+.elicit-form .elicit-options > .elicit-option {
+  padding: var(--s3) var(--s4);
+  min-height: calc(var(--s6) + var(--s2));
+  gap: var(--s3);
+  align-content: center;
+}
+.elicit-row .elicit-option {
+  flex: 1 1 13rem;
+  align-self: stretch;
+}
+.elicit-row .df-chips {
+  padding: var(--s1) var(--s4);
+  gap: var(--s1) var(--s3);
+  flex: 0 1 auto;
+}
+.elicit-row:has(.elicit-option:hover) {
+  background: var(--bg-2);
+  border-color: var(--line-2);
+}
+.elicit-row .elicit-option:hover {
+  background: transparent;
+}
+.elicit-option-text > small {
+  display: block;
+  margin-top: var(--s1);
+  color: var(--fg-2);
+}
+.elicit-form .elicit-boolean {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+.elicit-boolean > .link {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.elicit-form .elicit-boolean .elicit-row {
+  align-content: start;
+}
+.elicit-boolean .elicit-row .elicit-option {
+  flex-basis: 6rem;
+}
+.elicit-form[data-simple]
+  .elicit-options:not(.df-options):not(:has(textarea, .link, small:not(.elicit-option-label small), :nth-child(5))) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+.elicit-ranking li + li {
+  border-top: 1px solid var(--line);
+}
+.elicit-rationale summary,
+.elicit-preview summary {
+  cursor: pointer;
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+}
+.elicit-rationale .decision-rationale {
+  margin-top: var(--s2);
+}
+.elicit-preview {
+  min-width: 0;
+}
+.elicit-preview summary {
+  color: var(--fg);
+  font-weight: 550;
+}
+.elicit-preview .count {
+  margin-inline-start: var(--s2);
+}
+.elicit-preview dl {
+  display: grid;
+  gap: var(--s2) var(--s4);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  margin: var(--s2) 0 0;
+  max-height: calc(var(--app-height, 100dvh) * 0.28);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: var(--s3);
+  background: var(--bg-2);
+}
+.elicit-preview dt {
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  color: var(--fg-3);
+}
+.elicit-preview dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+@container (max-width: 18rem) {
+  .elicit-form .elicit-boolean {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.elicit-form .elicit-option input {
+  margin-block-start: 2px;
+  width: var(--s4);
+  height: var(--s4);
+}
+@media (forced-colors: none) {
+  .elicit-form .elicit-option input[type="radio"] {
+    appearance: none;
+    border: 1px solid var(--fg-3);
+    border-radius: 50%;
+    background: var(--bg);
+    transition:
+      border-color var(--fade),
+      box-shadow var(--fade);
+  }
+  .elicit-form .elicit-option input[type="radio"]:checked {
+    border-color: var(--fg);
+    background: var(--fg);
+    box-shadow: inset 0 0 0 3px var(--bg);
+  }
+}
+.elicit-form .elicit-row .df-chip {
+  min-height: var(--s6);
+  align-items: center;
+  color: var(--fg-2);
+}
+.elicit-form .elicit-option-label {
+  letter-spacing: -0.01em;
+  font-weight: 600;
+}
+@container (min-width: 38rem) {
+  .elicit-form .elicit-options.df-options {
+    gap: 0;
+    border-top: 1px solid var(--line);
+  }
+  .elicit-form .elicit-options.df-options > :is(.elicit-row, .elicit-option) {
+    border-width: 0 0 1px;
+    border-color: var(--line);
+  }
+  .elicit-row .elicit-option-text > small {
+    font-size: var(--sans);
+    margin-block-start: 2px;
+  }
+}
+
+.elicit-form .elicit-option input:focus-visible {
+  outline-offset: 3px;
+}
+.elicit-form .elicit-row .df-chip:focus-visible {
+  outline-offset: 2px;
+}
+.elicit-form .elicit-option input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.decision-workspace-content .elicit-form {
+  gap: var(--s5);
+}
+.decision-workspace-content .elicit-actions .send {
+  min-height: calc(var(--s6) + var(--s2));
+  padding-inline: var(--s5);
+}
+.decision-workspace-content .elicit-actions .link {
+  color: var(--fg-2);
+  min-height: var(--s6);
+}
+.decision-workspace-content .elicit-actions .link:hover {
+  color: var(--fg);
+}
+.decision-workspace-content .elicit-actions .act {
+  gap: var(--s4);
+}
+@media (width > 1000px) and (height > 560px) {
+  .decision-workspace-content .elicit-form .elicit-actions:has(.elicit-preview):not(:has([role])) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s3);
+    padding-block: var(--s4);
+    position: sticky;
+    bottom: calc(-1 * var(--s6));
+  }
+  .decision-workspace-content .elicit-preview[open] {
+    flex-basis: 100%;
+  }
+  .decision-workspace-content .elicit-preview:not([open]) {
+    flex: 1 1 auto;
+    width: auto;
+  }
+  .decision-workspace-content .elicit-actions .act {
+    margin-inline-start: auto;
+  }
+  .decision-workspace-content {
+    scroll-padding-block: var(--s4) var(--margin);
+  }
+}
+@media (pointer: coarse) {
+  .collaborative-decision :is(.btn, summary, .link, .df-chip) {
+    min-height: calc(var(--s6) + var(--s2));
+    align-content: center;
+  }
 }

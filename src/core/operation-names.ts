@@ -5,7 +5,8 @@ export const shellToolNames = ["bash", "monitor", "terminal"];
 // This is documentation, never a substitute for checking the caller at dispatch.
 export function callerScope(name: string) {
   if ([...shellToolNames, "checkpoint", "yield", "exit"].includes(name)) return "Model only";
-  if (["task_join", "task_leave", "elicit", "select"].includes(name)) return "Model or trajectory script";
+  if (["task_join", "task_leave", "elicit", "decision_update", "select"].includes(name))
+    return "Model or trajectory script";
   if (
     [
       "budget",
@@ -13,6 +14,7 @@ export function callerScope(name: string) {
       "elicitation_answer",
       "consultation_decide",
       "consultation_followup",
+      "consultation_contribute",
       "publish_operation",
     ].includes(name)
   )
@@ -28,6 +30,7 @@ const httpTools = new Set([
   "consult",
   "consultation_cancel",
   "consultation_get",
+  "decision_update",
   "elicit",
   "elicitation_cancel",
   "elicitation_get",

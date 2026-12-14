@@ -153,7 +153,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         if (!Number.isSafeInteger(n) || n < 1) refuse(400, "Invalid decision ID.");
         try {
           const record = type === "elicitation" ? host.store.elicitations.get(n) : host.store.consultations.get(n);
-          return { type, record };
+          const updates = host.store.decisions.updates(`${type}:${n}`);
+          return { type, record, ...(updates.length && { updates }) };
         } catch (error) {
           if (error instanceof Error && error.message === `No ${type} ${n}.`) refuse(404, error.message);
           throw error;

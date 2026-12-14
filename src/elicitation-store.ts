@@ -71,11 +71,11 @@ export function elicitationStore(
         if (
           db
             .prepare(
-              `SELECT 1 FROM consultations WHERE json_extract(record,'$.elicitationId')=? AND json_extract(record,'$.phase')='followup'`,
+              `SELECT 1 FROM consultations WHERE json_extract(record,'$.elicitationId')=? AND json_extract(record,'$.phase')!='awaiting_decision'`,
             )
             .get(id)
         )
-          throw new Error("Wait for the consultation follow-up to finish before answering.");
+          throw new Error("Wait for the consultation or follow-up to finish before answering.");
         validateElicitationAnswer(spec, answer);
         if (feedback !== undefined) validateDecisionFeedback(spec, feedback);
       }
@@ -135,7 +135,14 @@ export function elicitationStore(
     get,
     owner: (id: number) => row(id).requester_id as string | null,
     list: () => db.prepare(`${projection} ORDER BY e.id`).all().map(decode),
-    pending: () => db.prepare(`${projection} WHERE e.status='pending' ORDER BY e.id`).all().map(decode),
+    pending: () =>
+      db
+        .prepare(`${projection} WHERE e.status='pending' AND NOT EXISTS (
+        SELECT 1 FROM consultations c WHERE json_extract(c.record,'$.elicitationId')=e.id
+          AND json_extract(c.record,'$.phase') NOT IN ('awaiting_decision','followup')
+      ) ORDER BY e.id`)
+        .all()
+        .map(decode),
     answer: (id: number, answer: unknown, feedback?: DecisionFeedback, actor?: DecisionPerson) =>
       settle(id, "answered", answer, feedback, actor),
     cancel: (id: number, actor?: DecisionPerson) => settle(id, "cancelled", undefined, undefined, actor),

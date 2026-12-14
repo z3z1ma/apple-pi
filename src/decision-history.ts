@@ -1,5 +1,10 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import type { DecisionHistoryFilter, DecisionHistoryPage, DecisionHistoryRow } from "./browser-contract.ts";
+import type {
+  DecisionHistoryFilter,
+  DecisionHistoryPage,
+  DecisionHistoryRow,
+  DecisionUpdate,
+} from "./browser-contract.ts";
 
 function installElicitationMetadata(db: DatabaseSync) {
   const columns = db.prepare("PRAGMA table_info(elicitations)").all();
@@ -15,8 +20,8 @@ function installElicitationMetadata(db: DatabaseSync) {
     db.exec("ALTER TABLE elicitations ADD COLUMN feedback TEXT CHECK(feedback IS NULL OR json_valid(feedback))");
 }
 
-// Rebuildable read projection, additive without changing the durable record schema. The epochs are incremented
-// transactionally even when a task closes or a requester retires, or an older build writes to this workspace.
+// Additive metadata (including the durable decision_updates association) and a rebuildable history projection.
+// The epochs advance transactionally, including when a task closes or a requester retires.
 export function installDecisionHistory(db: DatabaseSync) {
   // Optional metadata, not a new durable schema version: older records and older hosts remain readable.
   for (const table of ["elicitations", "consultations"]) {
@@ -50,6 +55,14 @@ export function installDecisionHistory(db: DatabaseSync) {
       id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, counts_revision INTEGER NOT NULL
     );
     INSERT OR IGNORE INTO decision_history_epoch VALUES(1,0,0);
+    CREATE TABLE IF NOT EXISTS decision_updates (
+      observation_id INTEGER PRIMARY KEY REFERENCES observations(id),
+      decision TEXT NOT NULL, kind TEXT NOT NULL, successor TEXT
+    );
+    CREATE INDEX IF NOT EXISTS decision_updates_subject ON decision_updates(decision);
+    CREATE TRIGGER IF NOT EXISTS decision_update_insert AFTER INSERT ON decision_updates BEGIN
+      UPDATE decision_history_epoch SET revision=revision+1;
+    END;
   `);
   db.exec(`CREATE TRIGGER IF NOT EXISTS decision_consultation_link_UPDATE AFTER UPDATE ON consultations
     WHEN json_extract(old.record,'$.elicitationId') IS NOT json_extract(new.record,'$.elicitationId') BEGIN
@@ -128,8 +141,11 @@ function selectRows(type: DecisionType, filter: DecisionHistoryFilter, columns: 
   else if (status !== undefined) bind(`${s.status}=?`, status);
   const query = filter.query?.trim();
   if (query) {
-    where.push(searchCondition(s.searchable));
-    args.push(...s.searchable.map(() => query.toLowerCase()));
+    where.push(`(${searchCondition(s.searchable)} OR EXISTS (
+      SELECT 1 FROM decision_updates u JOIN observations o ON o.id=u.observation_id
+      WHERE u.decision='${type}:' || ${s.table}.id AND decision_contains(o.body,?)
+    ))`);
+    args.push(...s.searchable.map(() => query.toLowerCase()), query.toLowerCase());
   }
   return `SELECT ${columns(s, type)} FROM ${s.table}${where.length ? ` WHERE ${where.join(" AND ")}` : ""}`;
 }
@@ -160,6 +176,26 @@ export function decisionHistoryStore(db: DatabaseSync) {
   let previousCountsRevision = -1;
   let counts: Record<string, number> = {};
   return {
+    parent(eli: number) {
+      return db.prepare("SELECT id FROM consultations WHERE json_extract(record,'$.elicitationId')=?").get(eli)?.id;
+    },
+    indexUpdate(observation: number, decision: string, kind: DecisionUpdate["kind"], successor?: string) {
+      db.prepare("INSERT INTO decision_updates(observation_id,decision,kind,successor) VALUES(?,?,?,?)").run(
+        observation,
+        decision,
+        kind,
+        successor ?? null,
+      );
+    },
+    updates(decision: string): DecisionUpdate[] {
+      return db
+        .prepare(`SELECT u.observation_id AS observation, u.kind, u.successor, o.body, o.refs,
+        o.author_id AS authorId, a.name AS author, o.created_at AS createdAt
+        FROM decision_updates u JOIN observations o ON o.id=u.observation_id JOIN trajectories a ON a.id=o.author_id
+        WHERE u.decision=? ORDER BY u.observation_id`)
+        .all(decision)
+        .map((row) => ({ ...row, refs: JSON.parse(String(row.refs)) }) as DecisionUpdate);
+    },
     summary() {
       const epoch = db.prepare("SELECT revision,counts_revision FROM decision_history_epoch").get()!;
       const countsRevision = Number(epoch.counts_revision);
@@ -184,7 +220,8 @@ export function decisionHistoryStore(db: DatabaseSync) {
       const listing = union(
         filter,
         (s, type) =>
-          `'${type}' AS type,id,${s.title} AS title,${s.status} AS status,${s.phase} AS phase,${s.task} AS task,${s.created} AS createdAt,${s.resolved} AS resolvedAt,${s.target} AS target,${s.actor} AS actor`,
+          `'${type}' AS type,id,${s.title} AS title,${s.status} AS status,${s.phase} AS phase,${s.task} AS task,${s.created} AS createdAt,${s.resolved} AS resolvedAt,${s.target} AS target,${s.actor} AS actor,
+          (SELECT count(*) FROM decision_updates u WHERE u.decision='${type}:' || ${s.table}.id) AS updateCount`,
       );
       const page = db
         .prepare(

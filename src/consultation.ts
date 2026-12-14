@@ -1,4 +1,4 @@
-import { Type } from "typebox";
+import { Type, type Static } from "typebox";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
@@ -7,6 +7,8 @@ import {
   consultationTerminal,
   consultationAwaitingHuman,
   summarizeVotes,
+  MAX_CONTRIBUTIONS,
+  type ConsultationContribution,
   type Consultation,
   type ConsultationResponse,
   type ConsultationFollowup,
@@ -212,32 +214,43 @@ export function createConsultations({
     if (linked.status === "cancelled") cancel(c, "Linked elicitation cancelled.");
   }
 
-  function afterPeerReview(c: Consultation, reviews: ConsultationResponse[]) {
+  function afterDeliberation(c: Consultation) {
     if (c.elicitation && c.askHuman) {
       store.transaction(() => {
         // Linked decision is created exactly once, atomically with the round barrier.
-        const elicitation = store.elicitations.create(
-          records.requesterId(c.id),
-          c.task,
-          c.elicitation!,
-          undefined,
-          c.targetPerson,
-        );
-        records.replace(
-          { ...c, reviews, elicitationId: elicitation.id, phase: "awaiting_decision", progress: undefined },
-          c.phase,
-        );
+        const elicitationId =
+          c.elicitationId ??
+          store.elicitations.create(records.requesterId(c.id), c.task, c.elicitation!, undefined, c.targetPerson).id;
+        records.replace({ ...c, elicitationId, phase: "awaiting_decision", progress: undefined }, c.phase);
       });
       humanNeed(c.requester ?? "human", c.targetPerson?.id);
     } else if (c.reviewDecision) {
-      if (records.replace({ ...c, reviews, phase: "awaiting_decision", progress: undefined }, c.phase))
+      if (records.replace({ ...c, phase: "awaiting_decision", progress: undefined }, c.phase))
         humanNeed(c.requester ?? "human", c.targetPerson?.id);
-    } else complete(c, { reviews });
+    } else complete(c);
   }
 
   function roundParticipants(c: Consultation) {
     const targets = c.phase === "followup" ? c.followups?.at(-1)?.participantIds : undefined;
     return targets ? c.participants.filter((p) => targets.includes(p.id)) : c.participants;
+  }
+
+  function finishDeliberationRound(c: Consultation, responses: ConsultationResponse[]) {
+    const progress = initialProgress(c.participants.length);
+    const votes = summarizeVotes(c, responses);
+    if (c.phase === "independent") {
+      records.replace(
+        { ...c, judgments: responses, votes: { judgments: votes }, phase: "peer_review", progress },
+        c.phase,
+      );
+    } else if (c.phase === "peer_review") {
+      const sealed = { ...c, reviews: responses, votes: { ...c.votes, reviews: votes } };
+      if (c.contributions?.some((entry) => entry.round === "contribution_review"))
+        records.replace({ ...sealed, phase: "contribution_review", progress }, c.phase);
+      else afterDeliberation(sealed);
+    } else if (c.phase === "contribution_review") {
+      afterDeliberation({ ...c, contributionReviews: responses, votes: { ...c.votes, contributionReviews: votes } });
+    } else complete(c, { decisionReviews: responses, votes: { ...c.votes, decisionReviews: votes } });
   }
 
   function finishRound(round: Round) {
@@ -252,17 +265,7 @@ export function createConsultations({
       );
       if (records.replace({ ...c, followups, phase: "awaiting_decision", progress: undefined }, c.phase))
         humanNeed(c.requester ?? "human", c.targetPerson?.id);
-    } else {
-      const key = c.phase === "independent" ? "judgments" : c.phase === "peer_review" ? "reviews" : "decisionReviews";
-      c.votes = { ...c.votes, [key]: summarizeVotes(c, responses) };
-      if (c.phase === "independent")
-        records.replace(
-          { ...c, judgments: responses, phase: "peer_review", progress: initialProgress(c.participants.length) },
-          c.phase,
-        );
-      else if (c.phase === "peer_review") afterPeerReview(c, responses);
-      else complete(c, { decisionReviews: responses });
-    }
+    } else finishDeliberationRound(c, responses);
     changed();
   }
 
@@ -321,16 +324,16 @@ export function createConsultations({
       void dispatch(round, round.remaining.shift()!);
   }
 
+  function linkedSettled(c: Consultation) {
+    return c.elicitationId !== null && store.elicitations.get(c.elicitationId).status !== "pending";
+  }
+
   function advance(c: Consultation) {
     const why = cancellationReason(c);
     if (why) return cancel(c, why);
     if (c.phase === "awaiting_decision") return checkDecision(c);
-    if (
-      c.phase === "followup" &&
-      c.elicitationId !== null &&
-      store.elicitations.get(c.elicitationId).status !== "pending"
-    )
-      return cancel(c, "Linked elicitation settled during follow-up.");
+    if (c.phase !== "decision_review" && linkedSettled(c))
+      return cancel(c, "Linked elicitation settled during deliberation.");
     schedule(c);
   }
 
@@ -369,57 +372,72 @@ export function createConsultations({
     return participants;
   }
 
+  const parameters = Type.Object({
+    task: Type.Integer(),
+    title: Type.String({ minLength: 1, maxLength: 500 }),
+    to: Type.Optional(Type.String()),
+    description: Type.Optional(Type.String({ maxLength: 12000 })),
+    elicitation: Type.Optional(elicitationSpecSchema),
+    reviewDecision: Type.Optional(Type.Boolean()),
+    askHuman: Type.Optional(Type.Boolean()),
+  });
+  function start(
+    caller: Caller,
+    {
+      task,
+      title,
+      to,
+      description,
+      elicitation,
+      reviewDecision = false,
+      askHuman = Boolean(elicitation),
+    }: Static<typeof parameters>,
+    elicitationId: number | null = null,
+  ) {
+    checkQuestion(title, elicitation, askHuman);
+    const targetPerson = decisionTarget(store.people, to);
+    if (targetPerson && !askHuman && !reviewDecision)
+      throw new Error("A directed consultation must ask for a decision.");
+    const participants = eligibleParticipants(caller, task);
+    const taskContext = snapshotTask(store.task(task));
+    const frozen = participants.map(({ id }) => ({ ...snapshot(store.trajectoryById(id)!), taskContext }));
+    const owner = requester(caller);
+    const c = records.create(
+      {
+        ...owner,
+        requestedBy: caller.trajectory ? undefined : decisionActor({}),
+        targetPerson,
+        task,
+        title,
+        description,
+        elicitation,
+        reviewDecision,
+        askHuman,
+        phase: "independent",
+        participants,
+        judgments: [],
+        reviews: [],
+        decisionReviews: [],
+        elicitationId,
+        decision: null,
+        createdAt: new Date().toISOString(),
+        resolvedAt: null,
+        progress: initialProgress(participants.length),
+      },
+      owner.requesterId,
+      frozen,
+      caller.trajectory ? caller.position() : undefined,
+    );
+    return c;
+  }
+
   const consult = defineOperation({
     name: "consult",
     description:
       "Start bounded independent judgments and peer review by task participants' isolated ephemeral branches. Returns an id immediately; use consultation_get or select consultation completion. Optionally supply structured elicitation fields for typed recommendations (askHuman defaults true when supplied; false keeps a standalone consultation). Set `to` to person:<id> for a directed decision (default shared). Set reviewDecision to critique the final human decision. Does not interrupt participant parents; requester receives a completion note.",
-    parameters: Type.Object({
-      task: Type.Integer(),
-      title: Type.String({ minLength: 1, maxLength: 500 }),
-      to: Type.Optional(Type.String()),
-      description: Type.Optional(Type.String({ maxLength: 12000 })),
-      elicitation: Type.Optional(elicitationSpecSchema),
-      reviewDecision: Type.Optional(Type.Boolean()),
-      askHuman: Type.Optional(Type.Boolean()),
-    }),
-    run(
-      caller,
-      { task, title, to, description, elicitation, reviewDecision = false, askHuman = Boolean(elicitation) },
-    ) {
-      checkQuestion(title, elicitation, askHuman);
-      const targetPerson = decisionTarget(store.people, to);
-      if (targetPerson && !askHuman && !reviewDecision)
-        throw new Error("A directed consultation must ask for a decision.");
-      const participants = eligibleParticipants(caller, task);
-      const taskContext = snapshotTask(store.task(task));
-      const frozen = participants.map(({ id }) => ({ ...snapshot(store.trajectoryById(id)!), taskContext }));
-      const owner = requester(caller);
-      const c = records.create(
-        {
-          ...owner,
-          requestedBy: caller.trajectory ? undefined : decisionActor({}),
-          targetPerson,
-          task,
-          title,
-          description,
-          elicitation,
-          reviewDecision,
-          askHuman,
-          phase: "independent",
-          participants,
-          judgments: [],
-          reviews: [],
-          decisionReviews: [],
-          elicitationId: null,
-          decision: null,
-          createdAt: new Date().toISOString(),
-          resolvedAt: null,
-          progress: initialProgress(participants.length),
-        },
-        owner.requesterId,
-        frozen,
-        caller.trajectory ? caller.position() : undefined,
-      );
+    parameters,
+    run(caller, input) {
+      const c = start(caller, input);
       changed();
       return { text: `Started consultation ${c.id}.`, id: c.id, consultation: c };
     },
@@ -444,11 +462,7 @@ export function createConsultations({
         const actor = decisionActor(c);
         if (currentPerson()?.role === "member" && !consultationAwaitingHuman(c.phase))
           throw new Error("Members may cancel only an open human decision.");
-        if (
-          c.decision !== null ||
-          (c.elicitationId !== null && store.elicitations.get(c.elicitationId).status !== "pending")
-        )
-          throw new Error("The decision is already settled.");
+        if (c.decision !== null || linkedSettled(c)) throw new Error("The decision is already settled.");
         c.resolvedBy = actor;
       }
       cancel(c, "Cancelled by requester or human.");
@@ -479,11 +493,59 @@ export function createConsultations({
       return { text: `Decision recorded for consultation ${id}.`, consultation: records.get(id) };
     },
   });
+  function assertContribution(c: Consultation, text: string, fieldId?: string) {
+    if (c.phase !== "independent" && c.phase !== "peer_review")
+      throw new Error("Contributions close when peer review finishes.");
+    const reason = cancellationReason(c);
+    if (reason) throw new Error(reason);
+    if (linkedSettled(c)) throw new Error("The decision is already settled.");
+    if (!text.trim()) throw new Error("Contribution cannot be blank.");
+    if (fieldId !== undefined && !c.elicitation?.fields.some((f) => f.id === fieldId))
+      throw new Error(`Unknown consultation field ${fieldId}.`);
+  }
+
+  const contribute = defineOperation({
+    name: "consultation_contribute",
+    description:
+      "Human only: add a proposal, constraint or challenge during independent judgments or peer review. Inputs are considered together in the next sealed round, never as a decision.",
+    parameters: Type.Object(
+      {
+        id: Type.Integer(),
+        kind: Type.Union([Type.Literal("proposal"), Type.Literal("constraint"), Type.Literal("challenge")]),
+        text: Type.String({ minLength: 1, maxLength: 4000 }),
+        fieldId: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+      },
+      { additionalProperties: false },
+    ),
+    run(caller, { id, kind, text, fieldId }) {
+      if (caller.trajectory) throw new Error("Only the human can contribute to a consultation.");
+      const c = records.get(id);
+      const author = decisionActor(c);
+      assertContribution(c, text, fieldId);
+      const history = c.contributions ?? [];
+      if (history.length >= MAX_CONTRIBUTIONS)
+        throw new Error(`Consultations support at most ${MAX_CONTRIBUTIONS} contributions.`);
+      const entry: ConsultationContribution = {
+        id: history.length + 1,
+        author,
+        kind,
+        text: text.trim(),
+        fieldId,
+        createdAt: new Date().toISOString(),
+        round: c.phase === "independent" ? "peer_review" : "contribution_review",
+      };
+      const contributions = [...history, entry];
+      if (!records.replace({ ...c, contributions }, c.phase)) throw new Error("Consultation phase changed.");
+      // Progress writes and the round barrier use the live copy. Branch prompts filter by the sealed cutoff.
+      const round = rounds.get(id);
+      if (round) round.value.contributions = contributions;
+      changed();
+      return { text: `Queued contribution ${entry.id} for consultation ${id}.`, consultation: records.get(id) };
+    },
+  });
+
   function assertFollowupQuestion(c: Consultation, fieldId: string, question: string) {
-    if (
-      c.phase !== "awaiting_decision" ||
-      (c.elicitationId !== null && store.elicitations.get(c.elicitationId).status !== "pending")
-    )
+    if (c.phase !== "awaiting_decision" || linkedSettled(c))
       throw new Error("Consultation is not awaiting a human decision.");
     const reason = cancellationReason(c);
     if (reason) throw new Error(reason);
@@ -561,8 +623,9 @@ export function createConsultations({
     );
   }
   return {
+    start,
     operations: [consult, get, cancelOperation],
-    controls: [decide, followup],
+    controls: [decide, followup, contribute],
     dismiss,
     check,
     suspendAll() {

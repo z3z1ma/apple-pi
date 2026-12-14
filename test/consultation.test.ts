@@ -7,6 +7,7 @@ import {
   type AssistantMessage,
   type FauxResponseFactory,
 } from "@earendil-works/pi-ai";
+import { snapshotContext } from "../src/consultation-branch.ts";
 import type { Consultation } from "../src/core/consultation.ts";
 import type { ElicitationSpec } from "../src/core/elicitation.ts";
 import { matchRecordLeaf } from "../src/select-records.ts";
@@ -570,4 +571,158 @@ test("silent dismissal retains forms and standalone advice across restart withou
   assert.equal(matchRecordLeaf(restarted.store, { consultation: { id: 1 } }), undefined);
   assert.deepEqual(rows(state, "SELECT count(*) FROM messages"), prior);
   assert.equal(requests.length, 4);
+});
+
+test("human input goes to the next whole round, never to later branches of a running round", async () => {
+  const state = tempDir("consultation-input-");
+  const work = tempDir("consultation-work-");
+  const independent = deferred();
+  const peer = deferred();
+  const first = provider(async (wire) => {
+    if (wire.includes("Form your independent recommendation")) await independent.promise;
+    else await peer.promise;
+    return judgment("Initial", "a");
+  });
+  const host = await startHost(state, work, first.faux);
+  await setup(host);
+  await host.call(null, "budget", { task: 1, budget: { max_concurrent_runs: 1 } });
+  await host.call(null, "consult", { task: 1, title: "Plan", elicitation: spec, reviewDecision: true });
+  await until(() => first.requests.length === 1, "one independent branch");
+  const input = { id: 1, kind: "proposal", text: "  EARLY-IDEA  ", fieldId: "plan" };
+  const contribute = "consultation_contribute";
+  await assert.rejects(host.call("Mira", contribute, input), /human/);
+  await assert.rejects(host.call(null, contribute, { ...input, fieldId: "bad" }), /Unknown/);
+  await assert.rejects(host.call(null, contribute, { ...input, text: "  " }), /blank/);
+  await host.call(null, contribute, input);
+  independent.resolve();
+  await until(() => first.requests.length === 3, "one peer reviewer");
+  assert.doesNotMatch(first.requests.slice(0, 2).join(""), /EARLY-IDEA/);
+  assert.match(first.requests[2]!, /EARLY-IDEA/);
+  await host.call(null, contribute, { id: 1, kind: "constraint", text: "LATE-LIMIT" });
+  await host.call(null, contribute, { id: 1, kind: "challenge", text: "LATE-QUESTION" });
+  const queued = get(host).contributions!;
+  assert.deepEqual(
+    queued.map(({ id, round, text }) => [id, round, text]),
+    [
+      [1, "peer_review", "EARLY-IDEA"],
+      [2, "contribution_review", "LATE-LIMIT"],
+      [3, "contribution_review", "LATE-QUESTION"],
+    ],
+  );
+  await host.stop();
+  peer.resolve();
+  const review = deferred();
+  const second = provider(async (wire) => {
+    if (wire.includes("Critique the independent judgments")) return judgment("SEALED-PEER", "a");
+    if (wire.includes("branch of participant Kit")) await review.promise;
+    return judgment("NEW-ADVICE", "b");
+  });
+  const restarted = await startHost(state, work, second.faux);
+  await until(() => second.requests.length === 4, "second contribution reviewer");
+  const current = get(restarted);
+  assert.equal(current.phase, "contribution_review");
+  assert.equal(current.contributionReviews, undefined);
+  assert.equal(current.elicitationId, null);
+  assert.deepEqual(current.contributions, queued);
+  await assert.rejects(restarted.call(null, contribute, input), /close/);
+  for (const wire of second.requests.slice(0, 2)) {
+    assert.match(wire, /EARLY-IDEA/);
+    assert.doesNotMatch(wire, /LATE-LIMIT|LATE-QUESTION/);
+  }
+  for (const wire of second.requests.slice(2)) {
+    assert.match(wire, /SEALED-PEER/);
+    assert.match(wire, /EARLY-IDEA.*LATE-LIMIT.*LATE-QUESTION/);
+    assert.doesNotMatch(wire, /NEW-ADVICE/);
+  }
+  review.resolve();
+  const awaiting = await phase(restarted, "awaiting_decision");
+  assert.deepEqual(awaiting.reviews, current.reviews);
+  assert.deepEqual(awaiting.votes?.contributionReviews?.[0]?.choices, [{ value: "b", count: 2 }]);
+  assert.equal(awaiting.decision, null);
+  await restarted.call(null, "elicitation_answer", { id: awaiting.elicitationId, answer: { plan: "a" } });
+  const done = await phase(restarted, "complete");
+  assert.deepEqual(done.decision, { plan: "a" });
+  assert.equal(second.requests.length, 6);
+  for (const wire of second.requests.slice(4)) assert.match(wire, /NEW-ADVICE.*LATE-LIMIT/);
+});
+
+test("standalone consultation bounds early contributions and needs no extra round for pre-review input", async () => {
+  const { faux, requests } = provider(() => judgment("Advice", "a"));
+  const host = await startHost(tempDir("consultation-input-"), tempDir("consultation-work-"), faux);
+  await setup(host);
+  await host.call(null, "task_control", { task: 1, action: "pause" });
+  await host.call(null, "consult", { task: 1, title: "Standalone" });
+  const contribute = () =>
+    host.call(null, "consultation_contribute", { id: 1, kind: "challenge", text: "TEAM-CHALLENGE" });
+  for (let i = 0; i < 8; i++) await contribute();
+  await assert.rejects(contribute(), /at most 8/);
+  await host.call(null, "task_control", { task: 1, action: "resume" });
+  const done = await phase(host, "complete");
+  assert.equal(done.contributions?.length, 8);
+  assert.equal(requests.length, 4);
+  for (const wire of requests.slice(2)) assert.match(wire, /TEAM-CHALLENGE/);
+  await assert.rejects(contribute(), /close/);
+});
+
+test("branch questions preserve linked context and preview labels but not sandbox code", async () => {
+  const { faux, requests } = provider(() => judgment("Advice", "a"));
+  const host = await startHost(tempDir("consultation-input-"), tempDir("consultation-work-"), faux);
+  await setup(host);
+  const visual = { title: "PREVIEW-CONTEXT", html: "<p>RAW-PREVIEW-CODE</p>" };
+  const elicitation = {
+    title: "Linked title",
+    description: "Linked details",
+    refs: ["task:1"],
+    visual,
+    fields: [
+      {
+        id: "plan",
+        label: "Plan",
+        kind: "choice",
+        options: [{ value: "a", label: "A", visual: { ...visual, title: "OPTION-CONTEXT" } }],
+      },
+    ],
+  };
+  const snapshot = snapshotContext([
+    fauxAssistantMessage(fauxToolCall("elicit", elicitation)),
+    fauxAssistantMessage(fauxToolCall("consult", { elicitation })),
+  ]);
+  assert.match(snapshot, /OPTION-CONTEXT/);
+  assert.doesNotMatch(snapshot, /RAW-PREVIEW-CODE/);
+  await host.call(null, "consult", { task: 1, title: "Parent title", description: "Parent details", elicitation });
+  await phase(host, "awaiting_decision");
+  for (const wire of requests) {
+    assert.match(
+      wire,
+      /Parent title.*Parent details.*Linked title.*Linked details.*task:1.*PREVIEW-CONTEXT.*OPTION-CONTEXT/,
+    );
+    assert.doesNotMatch(wire, /RAW-PREVIEW-CODE/);
+  }
+});
+
+test("pre-linked elicitation cancellation stops contribution review without opening another decision", async () => {
+  const gate = deferred();
+  const { faux, requests } = provider(async (wire) => {
+    if (wire.includes("Critique the independent judgments")) await gate.promise;
+    if (wire.includes("Reconsider the sealed peer reviews")) await end.promise;
+    return judgment("Advice", "a");
+  });
+  const end = deferred();
+  const host = await startHost(tempDir("consultation-input-"), tempDir("consultation-work-"), faux);
+  await setup(host);
+  await host.call("Mira", "elicit", { task: 1, ...spec, deliberate: true });
+  await until(() => requests.length === 4, "peer review started");
+  const input = { id: 1, kind: "proposal", text: "Draft alternative" };
+  await host.call(null, "consultation_contribute", input);
+  gate.resolve();
+  await until(() => requests.length === 6, "contribution review started");
+  await assert.rejects(host.call(null, "elicitation_answer", { id: 1, answer: { plan: "a" } }), /finish/);
+  await host.call("Mira", "elicitation_cancel", { id: 1 });
+  const cancelled = await phase(host, "cancelled");
+  end.resolve();
+  assert.equal(cancelled.elicitationId, 1);
+  assert.equal(cancelled.contributions?.length, 1);
+  assert.equal(cancelled.contributionReviews, undefined);
+  assert.equal(cancelled.reviews.length, 2);
+  assert.equal(host.store.elicitations.list().length, 1);
 });

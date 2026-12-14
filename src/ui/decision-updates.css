@@ -1,0 +1,22 @@
+.decision-updates ol {
+  list-style: none;
+  padding: 0;
+  margin: var(--s2) 0 0;
+}
+.decision-updates li {
+  border-inline-start: 2px solid var(--line-2);
+  padding-inline-start: var(--s3);
+  margin-block-start: var(--s3);
+}
+.decision-updates strong {
+  color: var(--fg);
+}
+.decision-updates p {
+  margin-block: var(--s1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.decision-updates summary {
+  cursor: pointer;
+  font: 500 var(--mono-s)/1.5 var(--f-mono);
+}

@@ -43,7 +43,8 @@ export function decisionAnchors(db: DatabaseSync, requester: string, from: numbe
         WHERE r.name='consult' AND c.requester_id=?1 AND c.source_seq IS NULL GROUP BY c.id
     )
     SELECT p.type AS type, p.id AS id, p.seq AS seq, json_extract(e.spec,'$.title') AS title,
-      e.status, NULL AS phase, e.task_id AS task, e.created_at AS createdAt, e.resolved_at AS resolvedAt,e.target_person AS target,e.resolved_by AS actor
+      e.status, NULL AS phase, e.task_id AS task, e.created_at AS createdAt, e.resolved_at AS resolvedAt,e.target_person AS target,e.resolved_by AS actor,
+      (SELECT count(*) FROM decision_updates u WHERE u.decision='elicitation:' || e.id) AS updateCount
     FROM positions p JOIN elicitations e ON p.type='elicitation' AND e.id=p.id
     WHERE NOT EXISTS (SELECT 1 FROM consultations c WHERE json_extract(c.record,'$.elicitationId')=e.id)
     UNION ALL
@@ -51,7 +52,8 @@ export function decisionAnchors(db: DatabaseSync, requester: string, from: numbe
       CASE WHEN json_extract(c.record,'$.phase') IN ('complete','cancelled') THEN json_extract(c.record,'$.phase') ELSE 'pending' END,
       json_extract(c.record,'$.phase'),json_extract(c.record,'$.task'),
       json_extract(c.record,'$.createdAt'),json_extract(c.record,'$.resolvedAt'),json_extract(c.record,'$.targetPerson'),
-      coalesce((SELECT resolved_by FROM elicitations WHERE id=json_extract(c.record,'$.elicitationId')),json_extract(c.record,'$.resolvedBy'))
+      coalesce((SELECT resolved_by FROM elicitations WHERE id=json_extract(c.record,'$.elicitationId')),json_extract(c.record,'$.resolvedBy')),
+      (SELECT count(*) FROM decision_updates u WHERE u.decision='consultation:' || c.id)
     FROM positions p JOIN consultations c ON p.type='consultation' AND c.id=p.id
     ORDER BY 3,8,1,2
   `)

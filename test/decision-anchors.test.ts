@@ -78,6 +78,12 @@ test("decision anchors retain model and script creation positions, legacy receip
     assert.equal(response.status, 200);
     return response.json();
   };
+  const update = { kind: "outcome", body: "Consultation result verified", refs: ["task:1"] };
+  await assert.rejects(
+    host.call("Mira", "decision_update", { ...update, decision: `elicitation:${child.id}` }),
+    /Use consultation:/,
+  );
+  await host.call("Mira", "decision_update", { ...update, decision: `consultation:${consultation.id}` });
   const window = await rows("Mira", tail, tail);
   assert.deepEqual(
     window.map((r) => [r.type, r.title]).sort((a, b) => a.join(":").localeCompare(b.join(":"))),
@@ -87,7 +93,11 @@ test("decision anchors retain model and script creation positions, legacy receip
     ],
   );
   assert.equal(window.find((r) => r.type === "consultation")!.id, consultation.id);
-  assert.doesNotMatch(JSON.stringify(window), /Historical body|Settled answer private body|spec|answer/);
+  assert.equal(window.find((r) => r.type === "consultation")!.updateCount, 1);
+  assert.doesNotMatch(
+    JSON.stringify(window),
+    /Historical body|Settled answer private body|spec|answer|Consultation result verified/,
+  );
   assert.equal((await get("Mira", tail, -1)).status, 400);
   await host.call(null, "fork", { name: "Kit", from: "Mira", entry: result.entry.id, message: "" });
   assert.deepEqual(await rows("Kit", -1, tail), [], "shared ancestor entries do not own another copy of a decision");
@@ -119,6 +129,7 @@ test("decision anchors retain model and script creation positions, legacy receip
   await host.stop();
   await server.close();
   const restarted = await startHost(stateDir, work, scriptedProvider({}).faux);
+  assert.equal(restarted.store.decisions.updates(`consultation:${consultation.id}`)[0]?.authorId, mira);
   assert.equal(restarted.store.decisionAnchors(mira, result.seq, result.seq)[0]!.status, "answered");
   assert.deepEqual(
     restarted.store

@@ -11,6 +11,7 @@ const options = [
 ];
 const spec: ElicitationSpec = {
   title: "Rollout plan",
+  description: "Choose a plan before the next release.",
   fields: [
     { id: "plan", kind: "choice", label: "Plan", options },
     { id: "enabled", kind: "boolean", label: "Enabled" },
@@ -21,12 +22,22 @@ const spec: ElicitationSpec = {
   ],
 };
 
-function advice(mira: boolean) {
+function planAdvice(mira: boolean, peer: boolean) {
+  return {
+    rationale: "Release-specific reason",
+    dissent: "Unresolved timing risk",
+    confidence: "medium",
+    ...(mira && peer ? { changeReason: "Alpha supports a canary" } : {}),
+    ...(!mira ? { optionCritiques: [{ value: "a", critique: "Check the migration schedule" }] } : {}),
+  };
+}
+
+function advice(mira: boolean, peer: boolean) {
   return {
     recommendation: mira ? "Alpha rollout" : "Beta rollout",
     rationale: "Overall reason",
     answer: {
-      plan: mira ? "a" : "b",
+      plan: mira && peer ? "a" : "b",
       enabled: mira,
       ...(mira ? { amount: 12 } : {}),
       bundle: mira ? ["a", "b"] : [],
@@ -34,7 +45,7 @@ function advice(mira: boolean) {
       memo: mira ? "Staged launch" : "Full launch",
     },
     fieldAdvice: {
-      plan: { rationale: "Release-specific reason", dissent: "Unresolved timing risk", confidence: "medium" },
+      plan: planAdvice(mira, peer),
       ...(!mira ? { amount: { abstain: true, abstentionReason: "Not enough measurements" } } : {}),
     },
   };
@@ -55,7 +66,11 @@ function provider(gate: Promise<void>) {
         }),
       );
     }
-    return fauxAssistantMessage(JSON.stringify(advice(wire.includes("branch of participant Mira"))));
+    return fauxAssistantMessage(
+      JSON.stringify(
+        advice(wire.includes("branch of participant Mira"), wire.includes("Critique the independent judgments")),
+      ),
+    );
   };
   faux.setResponses([respond, respond, respond, respond]);
   return faux;
@@ -88,6 +103,31 @@ async function checkCompact(card: Locator) {
   await plan.locator(".df-question-detail > summary").click();
   assert.equal(await plan.locator(".df-objections").count(), 1);
   await objection.first().waitFor();
+}
+
+async function verifyDraft(sheet: Locator) {
+  const plan = field(sheet, "Plan");
+  await plan.locator(".df-shift").getByText("Alpha supports a canary", { exact: true }).waitFor();
+  const row = plan.locator(".elicit-row", { hasText: "Alpha" });
+  await row.getByRole("button", { name: /Read Mira/ }).click();
+  const radio = row.getByRole("radio");
+  assert.equal(await radio.isChecked(), false, "reading advice never selects it");
+  await radio.check();
+  const alignment = plan.locator(".df-alignment");
+  assert.match(await alignment.innerText(), /Matches Mira[\s\S]*Differs from Kit/);
+  await plan.locator(".df-objection").getByText("Check the migration schedule", { exact: true }).waitFor();
+  await plan.getByText("Add a condition or note", { exact: true }).click();
+  await plan.getByLabel("Feedback on Plan").fill("Canary only");
+  const review = sheet.locator(".elicit-preview");
+  await review.locator("summary").click();
+  assert.match(await review.innerText(), /Plan\s+Alpha\s+Canary only/);
+  await review.locator("summary").click();
+  await plan.getByRole("radio", { name: "Beta", exact: true }).check();
+  assert.equal(
+    await plan.locator(".df-objection").getByText("Check the migration schedule", { exact: true }).count(),
+    0,
+  );
+  assert.match(await alignment.innerText(), /Matches Kit[\s\S]*Differs from Mira/);
 }
 
 async function followup(sheet: Locator) {
@@ -126,9 +166,23 @@ test("collaborative questions render typed comparisons, compact dissent and a ta
   await page.locator("nav .need", { hasText: spec.title }).click();
   const sheet = page.locator("dialog.sheet[open]");
   await field(sheet, "Plan").locator(".df-options").waitFor();
+  const geometry = await sheet.evaluate((modal) => {
+    const rect = (selector: string) => modal.querySelector(selector)!.getBoundingClientRect();
+    const brief = rect(".decision-overview");
+    return {
+      gutter: rect(".decision-card-heading").left - modal.getBoundingClientRect().left,
+      inset: rect(".brief-topic").left - brief.left,
+      lead: rect(".elicit-description").bottom < brief.top,
+      footer: rect(".elicit-actions").height,
+    };
+  });
+  assert.ok(geometry.gutter >= 32 && geometry.inset >= 16, "sheet and agent perspectives have independent gutters");
+  assert.ok(geometry.lead, "context precedes advice");
+  assert.ok(geometry.footer < 80, "closed draft and submit fit on one line");
   if (process.env.DECISION_FIELD_SCREENSHOT)
     await page.screenshot({ path: process.env.DECISION_FIELD_SCREENSHOT, animations: "disabled" });
   await verifyComparisons(sheet);
+  await verifyDraft(sheet);
   try {
     await followup(sheet);
     assert.equal(record().decision, null);
@@ -141,6 +195,10 @@ test("collaborative questions render typed comparisons, compact dissent and a ta
   await until(() => record().followups?.[0]?.status === "complete", "targeted follow-up sealed");
   const plan = field(sheet, "Plan");
   await plan.getByText("Clarification #1 · complete", { exact: true }).waitFor({ state: "attached" });
+  await plan.locator(".df-reply").getByText("Measured timing supports Beta", { exact: true }).waitFor();
   assert.equal(await plan.getByRole("radio", { name: "Alpha", exact: true }).isChecked(), true);
+  assert.equal(await plan.locator(".df-objections .df-objection").count(), 2, "a clarification does not erase dissent");
+  await page.setViewportSize({ width: 360, height: 722 });
+  assert.equal(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
   assert.equal(record().decision, null);
 });

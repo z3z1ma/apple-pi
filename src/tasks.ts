@@ -1,3 +1,4 @@
+import { decisionUpdateOperation } from "./decision-updates.ts";
 import { currentPerson } from "./people.ts";
 import { validateTaskBudget } from "./task-accounting.ts";
 import { configuredWorkspace } from "./task-namespace.ts";
@@ -514,6 +515,7 @@ export function createTasks({
         return { text: `Recorded observation:${id}.`, id, ref: `observation:${id}` };
       },
     }),
+    decisionUpdateOperation(store, changed, parse),
     defineOperation({
       name: "link",
       description:

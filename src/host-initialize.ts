@@ -35,7 +35,7 @@ GET $APPLE_PI_URL/api/tools lists HTTP-callable model tools. GET $APPLE_PI_URL/a
 | Model only | bash, monitor, terminal, checkpoint, yield, exit |
 | Model and HTTP | Other built-in model tools, subject to caller checks; select, task_join, task_leave and elicit need a trajectory, and a human calling runs must name one |
 | HTTP only | network (connection and caller delivery diagnostics), delivery (network peers), stop, retire (agent only for its descendants), deadline (agent for any task, self or descendants) |
-| HTTP, human only | budget (changing limits after creation), retry_directory (accept the folder at the recorded path and retry pending mail), elicitation_answer, consultation_decide, consultation_followup, publish_operation (network peers) |
+| HTTP, human only | budget (changing limits after creation), retry_directory (accept the folder at the recorded path and retry pending mail), elicitation_answer, consultation_decide, consultation_followup, consultation_contribute, publish_operation (network peers) |
 
 HTTP built-ins use the same parameter validation as model tools; custom operations receive the caller's JSON without host schema validation. Agent script calls are recorded except introspect; human built-in calls are not script_calls, but human custom operation calls are. Held callers are refused before invocation.
 
@@ -52,6 +52,8 @@ POST /api/tools/select with the same event parameters as the model tool. A traje
 ## Structured human decisions
 
 Use elicit for a durable typed question with fields, stable option values, optional defaults and recommendations. Open questions appear in Needs you. Use elicitation_get to read a record and select {elicitation:{id}} to wait for its answer or cancellation. Only the human can submit an answer; defaults are not decisions. Cancel a question only as its requester or the human.
+
+When a decision is easier to try than explain, include visual:{title,html} on the question or individual options. Build a self-contained HTML, SVG or Canvas example with local controls. Show an initial result, label assumptions, and make changes visible. Prefer actual task data and honest estimates over invented precision. Use responsive widths, theme colors and reduced-motion support. The sandbox cannot load external resources, read workspace state or set answers. Keep the text usable on its own.
 
 Use consult for bounded independent and peer-review recommendations from task participants. A consultation can create an elicitation after collecting advice, and can optionally review the eventual decision. Preserve dissent, distinguish missing or abstaining participants from agreement, and never treat model recommendations as human authorization.
 

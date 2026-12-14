@@ -1,4 +1,5 @@
-import { useContext, useId, useRef, useState } from "react";
+import { DecisionVisual, DecisionOptionVisuals } from "./decision-visual.tsx";
+import { type ReactNode, useContext, useId, useRef, useState } from "react";
 import type { Consultation } from "../core/consultation.ts";
 import type { Elicitation, ElicitationAnswer, ElicitationSpec, DecisionFeedback } from "../core/elicitation.ts";
 import { consultationTerminal, consultationAwaitingHuman } from "../core/consultation.ts";
@@ -6,6 +7,7 @@ import { operation, showRefusal, type DecisionDetail, type HostState } from "./a
 import { forMe, session } from "./identity.ts";
 import { Live } from "./facts.ts";
 import { ElicitationForm, type FieldFollowup } from "./elicitation.tsx";
+import { DecisionUpdates } from "./decision-updates.tsx";
 import { DecisionField } from "./decision-fields.tsx";
 import { ConsultationEvidence } from "./consultation.tsx";
 import { useDecisionRecord } from "./decision-record.ts";
@@ -77,7 +79,7 @@ export function DecisionReceipt({
 function SpecEvidence({ spec }: { spec: ElicitationSpec }) {
   return (
     <>
-      {spec.description && <p className="elicit-description">{spec.description}</p>}
+      <DecisionVisual visual={spec.visual} />
       {!!spec.refs?.length && (
         <div className="evidence">
           <span className="label">Evidence</span>
@@ -101,10 +103,13 @@ function PlainDecision({ record, state, compact, onDone }: ContentProps & { reco
       </>
     );
   if (record.status === "pending")
-    return <ElicitationForm elicitation={record} state={state} compact={compact} heading={false} onDone={onDone} />;
+    return <ElicitationForm elicitation={record} state={state} compact={compact} onDone={onDone} />;
   return (
     <>
       <SpecEvidence spec={record.spec} />
+      {record.spec.fields.map((field) => (
+        <DecisionOptionVisuals key={field.id} field={field} includeFieldLabel />
+      ))}
       {record.answer ? (
         <DecisionReceipt spec={record.spec} answer={record.answer} feedback={record.feedback} />
       ) : (
@@ -185,7 +190,7 @@ function LinkedDecision({ consultation, state, compact, onDone }: ContentProps &
         consultation={consultation}
         state={state}
         compact={compact}
-        heading={false}
+
         onFollowup={onFollowup}
         onDone={onDone}
       />
@@ -322,12 +327,7 @@ function ConsultationDeliberation({ consultation, ...props }: ContentProps & { c
       return <LinkedDecision consultation={consultation} {...props} />;
     return <StructuredDeliberation consultation={consultation} {...props} />;
   }
-  return (
-    <>
-      {consultation.description && <p className="elicit-description">{consultation.description}</p>}
-      <ConsultationEvidence consultation={consultation} compact={props.compact} />
-    </>
-  );
+  return <ConsultationEvidence consultation={consultation} compact={props.compact} />;
 }
 function ConsultationContent({ consultation, ...props }: ContentProps & { consultation: Consultation }) {
   const eligible = forMe(consultation.targetPerson?.id);
@@ -349,10 +349,25 @@ function ConsultationContent({ consultation, ...props }: ContentProps & { consul
   );
 }
 
-export function DecisionContent({ detail, ...props }: ContentProps & { detail: DecisionDetail }) {
-  return detail.type === "elicitation" ? (
-    <PlainDecision record={detail.record} {...props} />
-  ) : (
-    <ConsultationContent consultation={detail.record} {...props} />
+export function DecisionContent({
+  detail,
+  evidence,
+  ...props
+}: ContentProps & { detail: DecisionDetail; evidence?: ReactNode }) {
+  const description =
+    detail.type === "elicitation"
+      ? detail.record.spec.description
+      : (detail.record.elicitation?.description ?? detail.record.description);
+  return (
+    <>
+      {description && <p className="elicit-description">{description}</p>}
+      {evidence}
+      {detail.type === "elicitation" ? (
+        <PlainDecision record={detail.record} {...props} />
+      ) : (
+        <ConsultationContent consultation={detail.record} {...props} />
+      )}
+      <DecisionUpdates detail={detail} />
+    </>
   );
 }
