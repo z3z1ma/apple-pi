@@ -853,7 +853,7 @@ function agentGroups(
         members: mine.filter(({ t }) => standing(state, t, now) === s),
       }))
     : group === "origin"
-      ? [...new Set(list.map(({ t }) => (topOf(state, t) ?? t).name))].map((top) => ({
+      ? [...Map.groupBy(list, ({ t }) => (topOf(state, t) ?? t).name)].map(([top, rows]) => ({
           key: top,
           title: (
             <>
@@ -861,15 +861,15 @@ function agentGroups(
               {top}
             </>
           ),
-          list: list.filter(({ t }) => (topOf(state, t) ?? t).name === top),
-          members: list.filter(({ t }) => (topOf(state, t) ?? t).name === top),
+          list: rows,
+          members: rows,
         }))
       : group === "task"
-        ? [...new Set(list.map(({ t }) => focusOf(state, t.name)))].map((task) => ({
+        ? [...Map.groupBy(list, ({ t }) => focusOf(state, t.name))].map(([task, rows]) => ({
             key: String(task?.id ?? "none"),
             title: task ? `task ${task.id} · ${task.title}` : "on no task",
-            list: list.filter(({ t }) => focusOf(state, t.name) === task),
-            members: list.filter(({ t }) => focusOf(state, t.name) === task),
+            list: rows,
+            members: rows,
           }))
         : [{ key: "", title: "", list, members: list }];
 }

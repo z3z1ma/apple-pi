@@ -32,6 +32,7 @@ async function seed() {
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   const { store } = host;
   const start = Date.now() - SPAN;
+  const hostId = host.state().host.id;
   manyAgents(store, host.cwd, 2498, 2);
   const id = randomUUID();
   store.addTrajectory(
@@ -63,7 +64,7 @@ async function seed() {
       at(start + (i / 1000) * SPAN, () => {
         const inference = store.addInference({
           trajectory_id: id,
-          host_id: host.state().host.id,
+          host_id: hostId,
           leaf_entry_id: null,
           model: "faux/faux-1",
           effort: "medium",

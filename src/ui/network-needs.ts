@@ -61,5 +61,5 @@ export function useNeedRouting(all: Need[], local: Need[]) {
     if (!key || !local.some((need) => need.key === key)) return;
     opened.current = location.href;
     openNeeds(key);
-  }, [local]);
+  }, [local, location.href]);
 }

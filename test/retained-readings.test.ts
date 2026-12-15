@@ -228,3 +228,37 @@ test("same-entry request attempts replay in dispatch order, including across an 
     store.close();
   }
 });
+
+test("context checks detect same-size Unicode edits without readopting unchanged stacks", () => {
+  const root = tempDir("apple-pi-unicode-");
+  const store = openStore(":memory:");
+  try {
+    store.claimHost({ id: "host", hostname: "test", pid: 1, state_dir: root }, () => false);
+    const messages: Message[] = [
+      { role: "system", content: "System", timestamp: 1 },
+      { role: "user", content: "α".repeat(50_000) + "🌕", timestamp: 2 },
+    ];
+    store.addTrajectory(
+      { id: "agent", name: "Agent", started_by: null, cwd: root },
+      { base_seq: -1, messages, origin: "start", note: null },
+    );
+    const agent = store.trajectoryById("agent")!;
+    const contexts = createContexts({ store, root, defaultModel: "faux/faux-1", defaultEffort: "off" });
+    const { version } = contexts.materialize(agent);
+    const check = () => {
+      contexts.reconcile(agent, "test", 100_000);
+      return store.latestStackVersion(agent.id);
+    };
+    const path = contexts.paths(agent).context;
+    const original = readFileSync(path, "utf8");
+    assert.equal(original, JSON.stringify(messages, null, 2));
+    assert.equal(check().id, version.id);
+    writeFileSync(path, original.replace("🌕", "🌑"));
+    const edited = check();
+    assert.notEqual(edited.id, version.id);
+    assert.equal(edited.messages[1]!.content, "α".repeat(50_000) + "🌑");
+    assert.equal(check().id, edited.id);
+  } finally {
+    store.close();
+  }
+});

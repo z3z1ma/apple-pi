@@ -17,7 +17,7 @@ import "./sheet.css";
 import { AnnotationProvider } from "./annotations.tsx";
 import { InlineRenderer, ViewRegistry } from "./render-context.ts";
 import { registry } from "./views/registry.tsx";
-import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { isSideThreadName } from "../core/trajectory-name.ts";
@@ -838,7 +838,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
     partials,
   };
 
-  const needs = state ? needsOf(state, choices) : [];
+  const needs = useMemo(() => (state ? needsOf(state, choices) : []), [state, choices]);
   const allNeeds = useAllNeeds(needs);
   useNeedRouting(allNeeds, needs);
   useDesktopDriver(connected && Boolean(state));

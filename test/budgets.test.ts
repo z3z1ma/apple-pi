@@ -45,8 +45,13 @@ test("shared targets use spending ancestry, new usage, and durable baselines", (
   assert.equal(root().completed, 3);
   assert.equal(root().unknown, 1);
   assert.equal(root().in_flight, 2);
+  const inFlight = new Set(["child", "fork"]);
+  const roster = store.rosterBudgets(inFlight);
+  for (const id of ["root", "child", "grand", "fork", "peer"])
+    assert.deepEqual(roster.get(id) ?? [], store.budgetReadings(id, inFlight));
   store.retire(["fork"]);
   assert.equal(root().spent, 1, "retirement does not refund usage");
+  assert.deepEqual(store.rosterBudgets(new Set()).get("grand"), store.budgetReadings("grand"));
   assert.equal(r().find((b) => b.name === "grand")!.spent, 0.5);
   assert.deepEqual(store.budgetReadings("peer"), []);
   assert.equal(store.budgetCrossings("fork").length, 2);

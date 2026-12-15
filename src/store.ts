@@ -46,7 +46,7 @@ import type {
   StoredEntry,
   Task,
   TaskStatus,
-  TaskSummaryRow,
+  TaskInfo,
 } from "./browser-contract.ts";
 export type { StoredEntry, Task, TaskStatus } from "./browser-contract.ts";
 
@@ -1065,6 +1065,27 @@ export function openStore(path: string) {
   const mail = personMail(db, people);
   const networkMail = networkMailStore(db);
 
+  // The host only appends entries. Don't parse assistant JSON or count a long transcript again
+  // for every other agent's update. Invalidate on write and never publish uncommitted results.
+  const entryFacts = db.prepare(`SELECT (SELECT x.text FROM (
+                  SELECT (SELECT group_concat(json_extract(b.value, '$.text'), char(10, 10)) FROM json_each(a.entry, '$.message.content') b
+                          WHERE json_extract(b.value, '$.type') = 'text' AND trim(json_extract(b.value, '$.text'), char(32, 9, 10, 13)) != '') AS text
+                  FROM entries a WHERE a.trajectory_id = ? AND a.role = 'assistant' ORDER BY a.seq DESC) x
+                WHERE x.text IS NOT NULL LIMIT 1) AS last_text,
+               -- The entries it wrote: all but the human's messages, model and effort changes, and system messages.
+               (SELECT count(*) FROM entries e WHERE e.trajectory_id = ? AND e.source != 'human' AND e.type NOT IN ('model_change', 'thinking_level_change')
+                AND coalesce(e.role, '') != 'system') AS written`);
+  type EntryFacts = { last_text: string | null; written: number };
+  const recorded = new Map<string, { seq: number; facts: EntryFacts }>();
+  function transcriptFacts(id: string, seq: number | null) {
+    if (seq === null) return { last_text: null, written: 0 };
+    const prior = recorded.get(id);
+    if (prior?.seq === seq) return prior.facts;
+    const facts = entryFacts.get(id, id) as EntryFacts;
+    if (!db.isTransaction) recorded.set(id, { seq, facts });
+    return facts;
+  }
+
   // Work inside an open transaction joins it.
   function transaction<T>(work: () => T): T {
     if (db.isTransaction) return work();
@@ -1121,6 +1142,27 @@ export function openStore(path: string) {
         .all(b.trajectory_id)
         .filter((m) => inFlight.has(String(m.trajectory_id))).length,
     }));
+  }
+
+  // A state snapshot needs the same subtree totals for every descendant. Aggregate once per
+  // scope, then distribute the readings, including retired members in the totals as usual.
+  function rosterBudgets(inFlight: ReadonlySet<string>) {
+    const byAgent = new Map<string, BudgetReading[]>();
+    const scopes = new Map<string, BudgetReading>();
+    for (const row of db.prepare("SELECT * FROM budget_readings").iterate() as Iterable<
+      Omit<BudgetReading, "in_flight">
+    >)
+      scopes.set(row.trajectory_id, { ...row, in_flight: 0 });
+    if (!scopes.size) return byAgent;
+    for (const member of db.prepare("SELECT * FROM budget_members ORDER BY scope_id").iterate()) {
+      const reading = scopes.get(String(member.scope_id))!;
+      const id = String(member.trajectory_id);
+      if (inFlight.has(id)) reading.in_flight++;
+      const readings = byAgent.get(id) ?? [];
+      readings.push(reading);
+      byAgent.set(id, readings);
+    }
+    return byAgent;
   }
 
   // Whether a query returns a row, read on this connection: it is compiled under an authorizer that lets it only read
@@ -1721,6 +1763,7 @@ export function openStore(path: string) {
         .get(id) as { id: number; created_at: string } | undefined,
     setBudget,
     budgetReadings,
+    rosterBudgets,
     // Thresholds are durable and quiet. Once per dimension and level until the human changes that target.
     budgetCrossings(id: string) {
       return transaction(() =>
@@ -1794,6 +1837,7 @@ export function openStore(path: string) {
 
     addEntry(trajectoryId: string, seq: number, entry: SessionEntry): StoredEntry {
       return transaction(() => {
+        recorded.delete(trajectoryId);
         const source = sourceOf(entry);
         const role = entry.type === "message" ? entry.message.role : null;
         const version = db
@@ -2598,7 +2642,7 @@ export function openStore(path: string) {
           .get(id),
       ),
 
-    // Each trajectory with the facts the interface shows about it, in one statement. The purpose is the first message
+    // Each trajectory with the facts the interface shows about it. The purpose is the first message
     // from whoever started it; the latest text is that of its own latest assistant entry that has any.
     trajectorySummaries: () =>
       (
@@ -2611,18 +2655,11 @@ export function openStore(path: string) {
              SELECT l.id, l.name, l.parent_seq, l.created_at, l.state, l.idle_wake_ms, l.idle_since, l.idle_last_wake_at, l.model, l.effort, l.cwd, l.held, l.purpose,
                IIF(s.retired_at IS NULL, s.name, NULL) AS started_by, s.retired_at IS NOT NULL AS starter_retired,
                IIF(p.retired_at IS NULL, p.name, NULL) AS parent, l.last_seq,
-               json_extract(e.entry, '$.timestamp') AS last_entry_at,
+               e.at AS last_entry_at,
+               (SELECT deadline FROM deadline_events WHERE trajectory_id=l.id ORDER BY id DESC LIMIT 1) AS deadline,
                IIF(i.id IS NULL, NULL, json_object('id', i.id, 'leaf_entry_id', i.leaf_entry_id, 'model', i.model, 'effort', i.effort, 'readings', i.readings,
                  'stop_reason', i.stop_reason, 'error', i.error, 'created_at', i.created_at)) AS inference,
-               (SELECT x.text FROM (
-                  SELECT (SELECT group_concat(json_extract(b.value, '$.text'), char(10, 10)) FROM json_each(a.entry, '$.message.content') b
-                          WHERE json_extract(b.value, '$.type') = 'text' AND trim(json_extract(b.value, '$.text'), char(32, 9, 10, 13)) != '') AS text
-                  FROM entries a WHERE a.trajectory_id = l.id AND a.role = 'assistant' ORDER BY a.seq DESC) x
-                WHERE x.text IS NOT NULL LIMIT 1) AS last_text,
                (SELECT count(*) FROM deliveries d WHERE d.trajectory_id = l.id AND d.entry_id IS NULL AND d.wake) AS pending,
-               -- The entries it wrote: all but the human's messages, model and effort changes, and system messages.
-               (SELECT count(*) FROM entries e WHERE e.trajectory_id = l.id AND e.source != 'human' AND e.type NOT IN ('model_change', 'thinking_level_change')
-                AND coalesce(e.role, '') != 'system') AS written,
                EXISTS (SELECT 1 FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.trajectory_id = l.id AND m.sender_id IS NULL AND m.kind = 'message') AS addressed,
                (SELECT u.cost FROM usage_totals u WHERE u.trajectory_id = l.id) AS cost,
                (SELECT json_object('runId', cast(r.id AS TEXT), 'outcome', c.outcome, 'completedAt', r.ended_at)
@@ -2633,12 +2670,13 @@ export function openStore(path: string) {
                 WHERE d.trajectory_id = l.id AND m.kind = 'note' AND m.sender_id IS NULL AND m.body LIKE 'The human stopped %' ORDER BY d.message_id DESC LIMIT 1), NULL) AS human_stop_at,
                EXISTS (SELECT 1 FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.trajectory_id = l.id AND d.entry_id IS NULL AND m.kind = 'interruption') AS pending_interruption
              FROM latest l LEFT JOIN trajectories s ON s.id = l.started_by LEFT JOIN trajectories p ON p.id = l.parent_id
-             LEFT JOIN inferences i ON i.id = l.inference_id LEFT JOIN entries e ON e.trajectory_id = l.id AND e.seq = l.last_seq
+             LEFT JOIN inferences i ON i.id = l.inference_id LEFT JOIN entry_times e ON e.trajectory_id = l.id AND e.seq = l.last_seq
              ORDER BY l.created_at`,
           )
           .all() as any[]
       ).map((row) => ({
         ...row,
+        ...transcriptFacts(row.id, row.last_seq),
         inference: row.inference === null ? null : (JSON.parse(row.inference) as Inference),
         last_completion: row.last_completion === null ? null : (JSON.parse(row.last_completion) as CompletionSummary),
       })) as (Pick<
@@ -2662,6 +2700,7 @@ export function openStore(path: string) {
         parent: string | null;
         last_seq: number | null;
         last_entry_at: string | null;
+        deadline: string | null;
         inference: Inference | null;
         last_text: string | null;
         pending: number;
@@ -2677,7 +2716,8 @@ export function openStore(path: string) {
     taskSummaries: () =>
       db
         .prepare(
-          `SELECT t.*, (SELECT name FROM trajectories WHERE id = t.created_by) AS creator, (SELECT json_group_array(json_object('id', x.id, 'name', x.name, 'focused', x.focused)) FROM (
+          `SELECT t.*, (SELECT deadline FROM deadline_events WHERE task_id=t.id ORDER BY id DESC LIMIT 1) AS deadline,
+           (SELECT name FROM trajectories WHERE id = t.created_by) AS creator, (SELECT json_group_array(json_object('id', x.id, 'name', x.name, 'focused', x.focused)) FROM (
              SELECT r.id, r.name, EXISTS (SELECT 1 FROM focus f WHERE f.trajectory_id = r.id AND f.task_id = p.task_id AND f.ended_at IS NULL) AS focused
              FROM participation p JOIN trajectories r ON r.id = p.trajectory_id WHERE p.task_id = t.id AND p.left_at IS NULL ORDER BY p.id) x) AS participants
            FROM tasks t ORDER BY t.id`,
@@ -2686,7 +2726,7 @@ export function openStore(path: string) {
         .map((row) => ({
           ...row,
           participants: JSON.parse(row.participants as string),
-        })) as unknown as TaskSummaryRow[],
+        })) as unknown as TaskInfo[],
 
     requestDismissed,
     dismissRequest: (id: number) => transaction(() => mail.dismiss(id, now())),
@@ -2935,6 +2975,7 @@ export function openStore(path: string) {
     retire: (ids: string[]) =>
       transaction(() => {
         const [at, retired] = [now(), JSON.stringify(ids)];
+        for (const id of ids) recorded.delete(id);
         coordination.releaseRetiredClaims(ids, at);
         elicitations.cancelRetired(ids);
         db.prepare("DELETE FROM select_waits WHERE trajectory_id IN (SELECT value FROM json_each(?))").run(retired);

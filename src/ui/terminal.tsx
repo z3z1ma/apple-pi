@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Terminal } from "@xterm/xterm";
+import type { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import * as api from "./api.ts";
@@ -96,16 +96,35 @@ const theme = (box: HTMLElement) => ({
   yellow: token(box, "--attn"),
 });
 
+// Rail and floor facts don't need the emulator. Both kinds of screen share the
+// same on-demand module, and neither starts its stream until the grid is ready.
+function useEmulator() {
+  const [emulator, setEmulator] = useState<typeof import("@xterm/xterm") | Error>();
+  useEffect(() => {
+    let active = true;
+    import("@xterm/xterm").then(
+      (module) => active && setEmulator(module),
+      (error: Error) => active && setEmulator(error),
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+  return emulator;
+}
+
 // The public screen exactly as any other view receives it, read through this page's second identity, row for row at
 // the PTY's size.
 export function usePublicScreen(id: string) {
+  const emulator = useEmulator();
   const [screen, setScreen] = useState<{ lines: string[]; cols: number; rows: number }>({
     lines: [],
     cols: 80,
     rows: 24,
   });
   useEffect(() => {
-    const term = new Terminal({ allowProposedApi: true });
+    if (!emulator || emulator instanceof Error) return;
+    const term = new emulator.Terminal({ allowProposedApi: true });
     let frame: number | undefined;
     const abort = new AbortController();
     const read = () => {
@@ -141,8 +160,8 @@ export function usePublicScreen(id: string) {
       if (frame !== undefined) cancelAnimationFrame(frame);
       term.dispose();
     };
-  }, [id]);
-  return screen;
+  }, [id, emulator]);
+  return emulator instanceof Error ? { ...screen, lines: [`Terminal unavailable: ${emulator.message}`] } : screen;
 }
 
 // Serialize record requests; bursts of stream state changes need only the latest record,
@@ -171,6 +190,7 @@ function recordReader(id: string, signal: AbortSignal, publish: (record: Termina
 }
 
 function useTerminal(id: string) {
+  const emulator = useEmulator();
   const box = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<StateEvent>();
   const [record, setRecord] = useState<TerminalRecord>();
@@ -180,6 +200,8 @@ function useTerminal(id: string) {
   const [selection, setSelection] = useState("");
 
   useEffect(() => {
+    if (!emulator || emulator instanceof Error) return;
+    const { Terminal } = emulator;
     const abort = new AbortController();
     const reader = recordReader(id, abort.signal, setRecord);
     let terminal: Terminal | undefined;
@@ -288,8 +310,17 @@ function useTerminal(id: string) {
       removeEventListener("resize", resizeWindow);
       terminal?.dispose();
     };
-  }, [id]);
-  return { box, state, record, streamEnded, lastFact: lastFact.current, stale, selection };
+  }, [id, emulator]);
+  return {
+    error: emulator instanceof Error ? emulator : null,
+    box,
+    state,
+    record,
+    streamEnded,
+    lastFact: lastFact.current,
+    stale,
+    selection,
+  };
 }
 
 type TerminalSession = ReturnType<typeof useTerminal>;
@@ -527,6 +558,7 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
       <div className="term-body">
         <div className="term-wrap">
           <TerminalBar id={id} status={status} since={history.since} lastFact={session.lastFact} />
+          {session.error && <p role="alert">Terminal unavailable: {session.error.message}</p>}
           <div className="screen">
             <div className="xterm-box" ref={session.box} />
           </div>

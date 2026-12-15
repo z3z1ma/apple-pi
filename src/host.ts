@@ -375,6 +375,7 @@ export async function createHost({
     const names = new Map(summaries.map((t) => [t.id, t.name]));
     const ids = [...names.keys()];
     const pins = store.agentPins(ids);
+    const budgets = store.rosterBudgets(inFlight);
     const lifts = store.agentLifts(ids);
     const waits = new Map(
       store
@@ -426,8 +427,8 @@ export async function createHost({
         cwd: trajectory.cwd,
         ...(directoryErrors.has(trajectory.id) ? { directoryError: directoryErrors.get(trajectory.id)! } : {}),
         cost: trajectory.cost,
-        budgets: store.budgetReadings(trajectory.id, inFlight),
-        deadline: store.trajectoryDeadline(trajectory.id),
+        budgets: budgets.get(trajectory.id) ?? [],
+        deadline: trajectory.deadline,
         idle_wake_ms: trajectory.idle_wake_ms,
         idle_since: trajectory.idle_since,
         idle_last_wake_at: trajectory.idle_last_wake_at,
@@ -444,7 +445,7 @@ export async function createHost({
       attention,
       bash: admission.reading(),
       commands: store.activeCommands(identity.id),
-      tasks: store.taskSummaries().map((task) => ({ ...task, deadline: store.taskDeadline(task.id) })),
+      tasks: store.taskSummaries(),
       views: placed([
         ...views
           .list()

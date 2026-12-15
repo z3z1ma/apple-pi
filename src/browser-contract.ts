@@ -108,11 +108,11 @@ export interface TrajectoryInfo {
   select_wait?: { mode: "any" | "all"; conditions: number; deadline_ms: number | null } | null;
 }
 
-export type TaskSummaryRow = Task & {
+export type TaskInfo = Task & {
+  deadline: string | null;
   creator: string | null;
   participants: { id: string; name: string; focused: number }[];
 };
-export type TaskInfo = TaskSummaryRow & { deadline: string | null };
 
 export interface HumanMail extends HumanRequest {
   recipients: string[];

@@ -32,8 +32,7 @@ export const tokens = (n: number) => {
   const [size, unit] = STEPS.find(([size]) => n >= size) ?? [1, ""];
   return size === 1 ? String(n) : `${(n / size).toFixed(1)}${unit}`;
 };
-export const dollars = (n: number) =>
-  `$${n.toLocaleString("en-US", { minimumFractionDigits: n > 0 && n < 0.01 ? 4 : 2, maximumFractionDigits: n > 0 && n < 0.01 ? 4 : 2 })}`;
+export { dollars } from "./cost.ts";
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const NOTHING_RUNS = "nothing is running";

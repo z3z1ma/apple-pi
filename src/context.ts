@@ -9,7 +9,7 @@ import type { StackVersion, StoredEntry, Store, Trajectory } from "./store.ts";
 
 // Replaces the file instead of writing through it, so whatever was put at its path or its directory's path, a
 // link or a directory included, is replaced and never followed.
-function replaceFile(file: string, text: string) {
+function replaceFile(file: string, text: string | Buffer) {
   const dir = dirname(file);
   if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() === false) rmSync(dir);
   mkdirSync(dir, { recursive: true });
@@ -39,12 +39,12 @@ export const requestSha256 = (messages: Message[]) =>
 
 const transcriptLines = (entries: StoredEntry[]) => entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
 
-// The file's text. A missing file, or anything but a regular file such as a link, is refused.
+// The file's bytes. A missing file, or anything but a regular file such as a link, is refused.
 function readRegular(file: string) {
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (!stat) throw new Error(`${basename(file)} does not exist`);
   if (!stat.isFile()) throw new Error(`${basename(file)} is not a regular file`);
-  return readFileSync(file, "utf8");
+  return readFileSync(file);
 }
 
 export { EFFORTS };
@@ -65,8 +65,9 @@ export function createContexts({
   defaultModel: string;
   defaultEffort: Effort;
 }) {
-  // What the host last wrote to each context.json, and the last entry that text covers.
-  const written = new Map<string, { text: string; through: number }>();
+  // Keep the UTF-8 bytes already encoded for the write. Compare every byte (even on
+  // same-size edits), but only decode the whole stack again when it actually changed.
+  const written = new Map<string, { bytes: Buffer; through: number }>();
   const writtenModels = new Map<string, string>();
 
   const paths = (trajectory: Trajectory) => ({
@@ -171,9 +172,9 @@ export function createContexts({
   }
 
   function publish(trajectory: Trajectory, stack: Message[], through: number) {
-    const text = JSON.stringify(stack, null, 2);
-    replaceFile(paths(trajectory).context, text);
-    written.set(trajectory.id, { text, through });
+    const bytes = Buffer.from(JSON.stringify(stack, null, 2));
+    replaceFile(paths(trajectory).context, bytes);
+    written.set(trajectory.id, { bytes, through });
   }
 
   // Records each entry through base_seq that the previous stack carried and the version adopted after it does not; an
@@ -217,11 +218,12 @@ export function createContexts({
     let text = "";
     let error: string | undefined;
     try {
-      text = readRegular(paths(trajectory).context);
+      const bytes = readRegular(paths(trajectory).context);
+      if (bytes.equals(last.bytes)) return;
+      text = bytes.toString("utf8");
     } catch (readError) {
       error = (readError as Error).message;
     }
-    if (!error && text === last.text) return;
     let candidate: unknown;
     try {
       if (!error) candidate = JSON.parse(text);
@@ -352,7 +354,7 @@ export function createContexts({
     setModel: (name: string, choice: { model: string; effort?: Effort }) => Promise<void>,
   ) {
     try {
-      const text = readRegular(paths(trajectory).model);
+      const text = readRegular(paths(trajectory).model).toString("utf8");
       if (text === writtenModels.get(trajectory.id)) return;
       const edit = JSON.parse(text);
       if (typeof edit?.model !== "string" || !(edit.effort === null || typeof edit.effort === "string"))

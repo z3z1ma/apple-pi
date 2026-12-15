@@ -411,9 +411,11 @@ function useSnooze(state: HostState | undefined, needs: Need[], clock: number, p
   return active;
 }
 
+const noNeeds: Need[] = [];
+
 // Quiet additions wait for navigation. Archive additions also happen on a clock, even in a long-lived idle tab.
 // Restorations and protection changes take effect immediately. Auto archive never marks entries read.
-export function useTiers(state: HostState | undefined, needs: Need[] = [], peer?: string): Tiers | null {
+export function useTiers(state: HostState | undefined, needs: Need[] = noNeeds, peer?: string): Tiers | null {
   const read = useLocal(READ, numberMap, peer);
   const marked = useLocal(DONE, nullableNumberMap, peer);
   // Upgrade name-keyed preferences only when they still describe this exact record.
