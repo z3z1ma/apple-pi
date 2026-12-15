@@ -78,9 +78,9 @@ function recordDrag(drag: HTMLElement, local: Rail, owners: Owners): RecordDrag 
   return source && { ...local, source };
 }
 
-type Destination = { element: HTMLElement; cue: string; apply: () => void };
+export type Destination = { element: HTMLElement; cue: string; apply: () => void };
 
-function insertion(event: DragEvent, element: HTMLElement) {
+export function insertion(event: DragEvent, element: HTMLElement) {
   const box = element.getBoundingClientRect();
   return element.matches(".chip")
     ? event.clientX >= box.left + box.width / 2
@@ -146,48 +146,66 @@ export function useRailDrag(state: HostState, filtering: boolean, order: Rail["o
     if (!drag) return;
     const record = recordDrag(drag, { state, order }, owners);
     if (!drag.isConnected || !drag.draggable || (!record && !drag.dataset.address)) return setDrag(null);
-    const root = document.documentElement;
-    root.dataset.agentDrag = record && originOf(record.source) ? "nested" : "root";
-    drag.dataset.dragging = "";
-    let cue: HTMLElement | undefined;
-    function clear() {
-      if (cue) delete cue.dataset.agentDrop;
-      cue = undefined;
-    }
-    const handle = (event: DragEvent) => {
-      clear();
-      if (!event.dataTransfer?.types.includes(TYPE)) return;
-      const target = dropTarget(event, drag, record, filtering);
-      if (!target) return;
-      event.preventDefault();
-      event.stopPropagation();
-      event.dataTransfer.dropEffect = "move";
-      if (event.type === "drop") {
-        setDrag(null);
-        target.apply();
-      } else {
-        cue = target.element;
-        cue.dataset.agentDrop = target.cue;
-      }
-    };
-    const end = () => setDrag(null);
-    window.addEventListener("dragover", handle, true);
-    window.addEventListener("drop", handle, true);
-    window.addEventListener("dragend", end, true);
-    return () => {
-      clear();
-      delete root.dataset.agentDrag;
-      delete drag.dataset.dragging;
-      window.removeEventListener("dragover", handle, true);
-      window.removeEventListener("drop", handle, true);
-      window.removeEventListener("dragend", end, true);
-    };
+    return trackRailDrag(
+      drag,
+      record && originOf(record.source) ? "nested" : "root",
+      (event) => dropTarget(event, drag, record, filtering),
+      () => setDrag(null),
+    );
   }, [drag, state, filtering, order, owners]);
   return (event: ReactDragEvent) => {
     const row = (event.target as HTMLElement).closest<HTMLElement>(selector);
     if (!row?.draggable) return;
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData(TYPE, row.dataset.id!);
+    startRailDrag(event, row.dataset.id!);
     setDrag(row);
+  };
+}
+
+export function startRailDrag(event: ReactDragEvent, id: string) {
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData(TYPE, id);
+}
+
+export function trackRailDrag(
+  drag: HTMLElement,
+  mode: "nested" | "root" | undefined,
+  resolve: (event: DragEvent) => Destination | undefined,
+  end: () => void,
+) {
+  const root = document.documentElement;
+  if (mode) root.dataset.agentDrag = mode;
+  drag.dataset.dragging = "";
+  let cue: HTMLElement | undefined;
+  function clear() {
+    if (cue) delete cue.dataset.agentDrop;
+    cue = undefined;
+  }
+  const handle = (event: DragEvent) => {
+    clear();
+    if (!event.dataTransfer?.types.includes(TYPE)) return;
+    const target = resolve(event);
+    if (!target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "move";
+    if (event.type === "drop") {
+      end();
+      target.apply();
+    } else {
+      cue = target.element;
+      cue.dataset.agentDrop = target.cue;
+    }
+  };
+
+  window.addEventListener("dragover", handle, true);
+  window.addEventListener("drop", handle, true);
+  window.addEventListener("dragend", end, true);
+  return () => {
+    clear();
+    delete root.dataset.agentDrag;
+    delete drag.dataset.dragging;
+    window.removeEventListener("dragover", handle, true);
+    window.removeEventListener("drop", handle, true);
+    window.removeEventListener("dragend", end, true);
   };
 }

@@ -1,3 +1,4 @@
+import { useRailSort } from "./rail-layout.tsx";
 import { useEffect, useRef } from "react";
 import { openNeeds, useDeferredNeeds, type Need } from "./attention.ts";
 import { useOwners } from "./owner-snapshots.tsx";
@@ -27,7 +28,19 @@ export function useAllNeeds(local: Need[]) {
     }
   }
   const deferred = useDeferredNeeds(all);
-  return all.sort((a, b) => Number(deferred.has(a.key)) - Number(deferred.has(b.key)) || a.at.localeCompare(b.at));
+  all.sort((a, b) => a.at.localeCompare(b.at));
+  const active = useRailSort("needs");
+  const later = useRailSort("deferred");
+  return [
+    ...active(
+      all.filter((n) => !deferred.has(n.key)),
+      (n) => n.key,
+    ),
+    ...later(
+      all.filter((n) => deferred.has(n.key)),
+      (n) => n.key,
+    ),
+  ];
 }
 export function useNeedRouting(all: Need[], local: Need[]) {
   const opened = useRef("");

@@ -1,3 +1,4 @@
+import { useRailSort } from "./rail-layout.tsx";
 import { personAddress, recipientLabel } from "./identity.ts";
 // The Needs You sheet: one waiting item at a time over the current view, oldest first, with its evidence and the
 // host's own control for its kind. Answering records what the other paths record and moves to the next item.
@@ -450,20 +451,26 @@ function QueuePosition({ index, total }: { index: number; total: number }) {
 
 function useQueue(needs: Need[], answered: string[], at: string | null) {
   const deferred = useDeferredNeeds(needs);
+  const sortActive = useRailSort("needs"),
+    sortLater = useRailSort("deferred");
   return useMemo(() => {
     const excluded = new Set(answered);
-    const active: Need[] = [];
-    const later: Need[] = [];
-    for (const item of needs) {
-      if (!excluded.has(item.key)) (deferred.has(item.key) ? later : active).push(item);
-    }
+    const remaining = needs.filter((item) => !excluded.has(item.key));
+    const active = sortActive(
+      remaining.filter((item) => !deferred.has(item.key)),
+      (item) => item.key,
+    );
+    const later = sortLater(
+      remaining.filter((item) => deferred.has(item.key)),
+      (item) => item.key,
+    );
     const list = [...active, ...later];
     const index = Math.max(
       0,
       list.findIndex((item) => item.key === at),
     );
     return { list, index, active, later, need: list[index] };
-  }, [needs, answered, at, deferred]);
+  }, [needs, answered, at, deferred, sortActive, sortLater]);
 }
 
 function Deferral({ queue, visit }: { queue: ReturnType<typeof useQueue>; visit: (key: string) => void }) {

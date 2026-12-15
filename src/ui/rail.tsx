@@ -4,7 +4,7 @@ import { projectPath, useViewRoot } from "./view-root.ts";
 // live commands, terminals and browsers. Default order is creation order, each agent under the one that forked or started it; nothing
 // re-sorts on activity. Large and quiet subtrees fold to one line that counts their descendants; archived agents leave
 // the tree for the searchable archive at the foot.
-import { useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import * as api from "./api.ts";
 import { clearMenuPoint, onMenuKeys, showMenu } from "./context-menu.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
@@ -30,6 +30,7 @@ import { useAdvance, focusOnArrival } from "./network-keys.ts";
 import { nextUnread, visitUnread } from "./unread.ts";
 import { AgentMenuItems, AgentMenuTrigger, agentContextMenu, agentMenuKey } from "./agent-menu.tsx";
 import { AgentLibrary, agentFilterWords } from "./agent-library.tsx";
+import { Sections, SectionToggle, useSection, useSections, useRailHandles, useRailList } from "./rail-layout.tsx";
 import { useRailFolds } from "./rail-folds.ts";
 import { activity, dollars, elapsed, indexOf, Live, originOf, primaryAgents, topOf, useNow } from "./facts.ts";
 
@@ -96,36 +97,51 @@ function needSummary(need: Need, expanded: boolean, deferred: boolean) {
 function NeedsYou({ state, needs: local }: { state: HostState; needs: Need[] }) {
   const needs = useAllNeeds(local);
   const deferred = useDeferredNeeds(needs);
+  const { expanded } = useSection("needs");
+  const active = useRailHandles(
+    "needs",
+    needs.filter((n) => !deferred.has(n.key)),
+    (n) => n.key,
+  );
+  const later = useRailHandles(
+    "deferred",
+    needs.filter((n) => deferred.has(n.key)),
+    (n) => n.key,
+  );
   if (!needs.length) return null;
   const twice = new Set(needs.map((need) => need.who).filter((who, i, all) => who && all.indexOf(who) !== i));
   return (
     <section className="needs" aria-label="Needs you">
       <h2 className="label sec-h">
-        <span className="rail-label">Needs you</span>{" "}
-        <span className="count" title="Needs you">
-          {needs.length}
-        </span>
+        <SectionToggle section="needs">
+          <span className="count" title="Needs you">
+            {needs.length}
+          </span>
+        </SectionToggle>
       </h2>
-      <div className="need-list">
-        {needs.map((need, i) => (
-          <button
-            key={need.key}
-            className="need"
-            data-kind={need.kind}
-            onClick={need.act}
-            title={need.who ? `${need.who} · ${need.what}` : need.what}
-          >
-            {need.who ? <Mark state={state} name={need.who} size="xs" needs /> : <i className="need-dot" />}
-            <span className="who">
-              {need.who ??
-                ("choice" in need ? viewName(need.choice.path) : need.task !== null ? `task ${need.task}` : "")}
-            </span>
-            <span className="kind">{needSummary(need, twice.has(need.who), deferred.has(need.key))}</span>
-            <When at={need.at} />
-            {i === 0 && <Kbd of={KEYS.anywhere.needs} />}
-          </button>
-        ))}
-      </div>
+      {expanded && (
+        <div className="need-list">
+          {needs.map((need, i) => (
+            <button
+              key={need.key}
+              className="need"
+              {...(deferred.has(need.key) ? later : active)(need)}
+              data-kind={need.kind}
+              onClick={need.act}
+              title={need.who ? `${need.who} · ${need.what}` : need.what}
+            >
+              {need.who ? <Mark state={state} name={need.who} size="xs" needs /> : <i className="need-dot" />}
+              <span className="who">
+                {need.who ??
+                  ("choice" in need ? viewName(need.choice.path) : need.task !== null ? `task ${need.task}` : "")}
+              </span>
+              <span className="kind">{needSummary(need, twice.has(need.who), deferred.has(need.key))}</span>
+              <When at={need.at} />
+              {i === 0 && <Kbd of={KEYS.anywhere.needs} />}
+            </button>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -494,7 +510,9 @@ type AgentTree = ReturnType<typeof agentTree>;
 // The switching keys walk the agents as they are shown; the fold keys fold or open the current agent's subtree.
 function walkAgent(event: KeyboardEvent, place: Place) {
   event.preventDefault();
-  const rows = document.querySelectorAll<HTMLElement>(".rail [data-walk], .rail [data-address]");
+  const rows = document.querySelectorAll<HTMLElement>(
+    '.rail .agents:not([data-folded="true"]) :is([data-walk],[data-address])',
+  );
   const routes = [...rows].map(({ dataset }) =>
     dataset.address ? paths.remote(dataset.address) : paths.trajectory(dataset.walk!),
   );
@@ -639,10 +657,11 @@ function RosterHeading({
   const suggested = useViewRoot();
   return (
     <h2 className="label sec-h">
-      <span className="rail-label">Agents</span>{" "}
-      <span className="count" title={model?.tree.filtering ? "Matching agents" : "Agents in the roster"}>
-        {total}
-      </span>
+      <SectionToggle section="agents">
+        <span className="count" title={model?.tree.filtering ? "Matching agents" : "Agents in the roster"}>
+          {total}
+        </span>
+      </SectionToggle>
       {model && !compact && next && (
         <button
           className="next-unread"
@@ -686,16 +705,18 @@ function groupRows(
   tree: AgentTree,
   folds: ReturnType<typeof useRailFolds>,
   { localOpen, localGroup }: ReturnType<typeof useRemoteRail>,
+  order: string[],
 ): (RosterItem | DirectoryRow)[] {
   if (!localOpen) return [];
   const shown = tree.filtering ? tree.found.map(({ t }) => t) : tree.shown;
   const groups = Map.groupBy(shown, (t) => t.cwd);
-  const bases = new Set([...tree.shown.map((t) => t.cwd), ...groups.keys()]);
+  const bases = new Set(order);
   if (!localGroup && bases.size < 2) return tree.rows;
   const rows = Map.groupBy(tree.rows, ({ t }) => t.cwd);
   const labelFor = directoryLabels(bases);
   const out: (RosterItem | DirectoryRow)[] = [];
-  for (const [cwd, agents] of groups) {
+  for (const cwd of order.filter((key) => groups.has(key))) {
+    const agents = groups.get(cwd)!;
     const here = tree.current?.cwd === cwd;
     const open = folds.open(cwd, tree.filtering || here);
     const label = labelFor(cwd);
@@ -710,8 +731,10 @@ function DirectoryHeading({
   tiers,
   needs,
   toggle,
+  drag,
 }: {
   item: DirectoryRow;
+  drag: DragProps;
   tiers: Tiers;
   needs: Need[];
   toggle: () => void;
@@ -722,6 +745,7 @@ function DirectoryHeading({
   return (
     <div className="directory-heading" data-here={here && !open}>
       <button
+        {...drag}
         aria-label={`${open ? "Fold" : "Open"} directory ${cwd}: ${summary}`}
         aria-expanded={open}
         title={`${cwd} · ${summary}`}
@@ -773,6 +797,7 @@ function Agents({
   setOpen: (id: string, open: boolean) => void;
   compact: boolean;
 }) {
+  const { expanded, setExpanded } = useSection("agents");
   const field = useRef<HTMLInputElement>(null);
   const search = useRef<HTMLDivElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
@@ -780,7 +805,12 @@ function Agents({
   const remote = useRemoteRail(state, filter, place, tree.count);
   const first = firstMatch(found, remote);
   const directories = useRailFolds("apple-pi-directory-folds", filter);
-  const rows = groupRows(tree, directories, remote);
+  const bases = useRailList(
+    "directories",
+    [...new Set([...tree.shown.map((t) => t.cwd), ...tree.found.map(({ t }) => t.cwd)])],
+    (cwd) => cwd,
+  );
+  const rows = groupRows(tree, directories, remote, bases.rows);
   function toggleDirectory(item: DirectoryRow) {
     directories.setOpen(item.cwd, !item.open);
   }
@@ -788,6 +818,14 @@ function Agents({
   const drag = useRailDrag(state, filtering, tree.order, owners);
   const archiveReasons = manualArchiveBlockReasons(state, new Set(), choicesOf(needs));
   function askFilter() {
+    if (!expanded) {
+      setExpanded(true);
+      requestAnimationFrame(focusFilter);
+      return;
+    }
+    focusFilter();
+  }
+  function focusFilter() {
     if (matchMedia("(max-width: 760px)").matches) document.getElementById("drawer")?.showPopover();
     if (compact && !search.current?.matches(":popover-open")) filterButton.current?.click();
     field.current?.focus();
@@ -801,6 +839,7 @@ function Agents({
         <DirectoryHeading
           key={`directory:${item.cwd}`}
           item={item}
+          drag={bases.drag(item.cwd)}
           needs={needs}
           tiers={tiers}
           toggle={() => toggleDirectory(item)}
@@ -849,7 +888,7 @@ function Agents({
   );
   return (
     <>
-      <div className="roster-tools">
+      <div className="roster-tools" data-folded={!expanded}>
         <RosterHeading compact={compact} model={{ state, tiers, tree }} total={remote.count} next={next} />
         {compact && (
           <button
@@ -909,7 +948,7 @@ function Agents({
           </div>
         </div>
       </div>
-      <div className="agents" onDragStart={drag}>
+      <div className="agents" data-folded={!expanded} onDragStart={drag}>
         {remote.header}
         {remote.localOpen && <MachineContents name={remote.localGroup}>{localRows}</MachineContents>}
         {remote.rows}
@@ -948,13 +987,25 @@ function RailMenu({
   );
 }
 
-function CommandRow({ c, now, lost }: { c: HostState["commands"][number]; now: number; lost: boolean }) {
+type DragProps = ReturnType<ReturnType<typeof useRailList>["drag"]>;
+function CommandRow({
+  c,
+  now,
+  lost,
+  drag,
+}: {
+  drag: DragProps;
+  c: HostState["commands"][number];
+  now: number;
+  lost: boolean;
+}) {
   const menu = useRef<HTMLDivElement>(null);
   const cancel = () => api.cancelCommand(c.id);
   return (
     <>
       <div
         className="proc command"
+        {...drag}
         data-state={c.state}
         title={c.command}
         onContextMenu={(event) => {
@@ -1041,7 +1092,17 @@ function SessionGlyph({ kind, compact }: { kind: "terminal" | "browser"; compact
   );
 }
 
-function SessionRow({ session, place, lost }: { session: MachineSession; place: Place; lost: boolean }) {
+function SessionRow({
+  session,
+  place,
+  lost,
+  drag,
+}: {
+  drag: DragProps;
+  session: MachineSession;
+  place: Place;
+  lost: boolean;
+}) {
   const menu = useRef<HTMLDivElement>(null);
   const { id } = session;
   const { kind, label, facts, detail, icon } = sessionDisplay(session);
@@ -1051,6 +1112,7 @@ function SessionRow({ session, place, lost }: { session: MachineSession; place: 
     <>
       <button
         className={`proc ${kind}`}
+        {...drag}
         aria-label={`${terminal ? "Terminal" : "Browser"}: ${label}`}
         title={`${label} · ${facts}`}
         aria-current={place.view === kind && place.id === id}
@@ -1096,7 +1158,7 @@ function MachineHeader({ lost, home }: { lost: boolean; home: string }) {
   return (
     <>
       <h2 className="label sec-h">
-        <span className="rail-label">Machine</span>
+        <SectionToggle section="machine" />
         <span className="count cwd">
           <Path value={home} />
         </span>
@@ -1169,50 +1231,93 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
   // A command that ends within two seconds never shows: it would only flash and move the rows below it.
   const lasting = state.commands.filter((c) => now - Date.parse(c.queued_at) >= 2000);
   const sessions: MachineSession[] = [...state.terminals, ...(state.browsers ?? [])];
-  const owners = [...new Set([...lasting.map((c) => c.trajectory), ...sessions.map((t) => t.opened_by)])];
+  const owners = useRailList(
+    "owners",
+    [...new Set([...lasting.map((c) => c.trajectory), ...sessions.map((t) => t.opened_by)])],
+    (owner) => owner,
+  );
+  const { expanded } = useSection("machine");
   return (
     <section className="machine" aria-label="Machine">
       <MachineHeader lost={lost} home={state.home ?? state.cwd} />
-      {owners.map((owner) => {
-        const commands = lasting.filter((c) => c.trajectory === owner);
-        const owned = sessions.filter((t) => t.opened_by === owner);
-        const terminals = owned.filter((t) => "foreground" in t).length;
-        const here =
-          (place.view === "trajectory" && place.name === owner) ||
-          owned.some((t) => (place.view === "terminal" || place.view === "browser") && place.id === t.id);
-        const shown = open[owner] ?? (owners.length === 1 || here);
-        const counts = machineCounts(commands.length, terminals, owned.length - terminals);
-        return (
-          <div key={owner} className="owner">
-            <button
-              className="owner-h"
-              aria-expanded={shown}
-              title={`${owner === "human" ? "you" : owner}: ${counts}`}
-              onClick={() => setOpen({ ...open, [owner]: !shown })}
-            >
-              <span className="chev" aria-hidden="true">
-                {shown ? "▾" : "▸"}
-              </span>
-              <OwnerMark state={state} owner={owner} />
-              <span className="nm">{owner === "human" ? "you" : owner}</span>
-              <span className="n">{counts}</span>
-            </button>
-            {shown && commands.map((c) => <CommandRow key={c.id} c={c} now={now} lost={lost} />)}
-            {shown && owned.map((t) => <SessionRow key={t.id} session={t} place={place} lost={lost} />)}
-          </div>
-        );
-      })}
+      {expanded &&
+        owners.rows.map((owner) => {
+          const commands = lasting.filter((c) => c.trajectory === owner);
+          const owned = sessions.filter((t) => t.opened_by === owner);
+          const terminals = owned.filter((t) => "foreground" in t).length;
+          const here =
+            (place.view === "trajectory" && place.name === owner) ||
+            owned.some((t) => (place.view === "terminal" || place.view === "browser") && place.id === t.id);
+          const shown = open[owner] ?? (owners.rows.length === 1 || here);
+          const counts = machineCounts(commands.length, terminals, owned.length - terminals);
+          return (
+            <div key={owner} className="owner">
+              <button
+                className="owner-h"
+                {...owners.drag(owner)}
+                aria-expanded={shown}
+                title={`${owner === "human" ? "you" : owner}: ${counts}`}
+                onClick={() => setOpen({ ...open, [owner]: !shown })}
+              >
+                <span className="chev" aria-hidden="true">
+                  {shown ? "▾" : "▸"}
+                </span>
+                <OwnerMark state={state} owner={owner} />
+                <span className="nm">{owner === "human" ? "you" : owner}</span>
+                <span className="n">{counts}</span>
+              </button>
+              {shown && (
+                <MachineRows owner={owner} rows={[...commands, ...owned]} now={now} lost={lost} place={place} />
+              )}
+            </div>
+          );
+        })}
     </section>
   );
 }
 
+type MachineItem = MachineSession | HostState["commands"][number];
+function machineKey(item: MachineItem) {
+  return "command" in item ? `command:${item.id}` : paths[sessionDisplay(item).kind](item.id);
+}
+function MachineRows({
+  owner,
+  rows,
+  now,
+  lost,
+  place,
+}: {
+  owner: string;
+  rows: MachineItem[];
+  now: number;
+  lost: boolean;
+  place: Place;
+}) {
+  const list = useRailList(`machine:${owner}`, rows, machineKey);
+  return list.rows.map((item) =>
+    "command" in item ? (
+      <CommandRow key={machineKey(item)} c={item} now={now} lost={lost} drag={list.drag(item)} />
+    ) : (
+      <SessionRow
+        key={machineKey(item)}
+        session={item}
+        place={place}
+        lost={lost}
+        drag={list.drag(item, machineKey(item))}
+      />
+    ),
+  );
+}
+
 function Destination({
+  drag,
   title,
   path,
   current,
   id,
   children,
 }: {
+  drag: DragProps;
   title: string;
   path: string;
   current: boolean;
@@ -1225,6 +1330,7 @@ function Destination({
     <div className="destination">
       <button
         className="row go"
+        {...drag}
         data-place={id}
         title={title}
         aria-current={current}
@@ -1275,21 +1381,48 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, []);
-  return (
-    <section className="go-to" aria-label="Go to">
-      <Destination title="Floor" path={paths.floor} current={place.view === "floor"}>
+  const nav = useRailList(
+    "navigation",
+    ["floor", "catchUp", "time", "tasks", "observations", "codebase", "changes", "split"] as const,
+    (id) => id,
+  );
+  const links = {
+    floor: (
+      <Destination
+        drag={nav.drag("floor", paths.floor)}
+        title="Floor"
+        path={paths.floor}
+        current={place.view === "floor"}
+      >
         <FloorGlyph />
         <span className="rail-label">Floor</span>
       </Destination>
-      <Destination title="Catch up" path={paths.catchUp} current={place.view === "catchUp"}>
+    ),
+    catchUp: (
+      <Destination
+        drag={nav.drag("catchUp", paths.catchUp)}
+        title="Catch up"
+        path={paths.catchUp}
+        current={place.view === "catchUp"}
+      >
         <CatchUpGlyph />
         <span className="rail-label">Catch up</span>
       </Destination>
-      <Destination title="Time" path={paths.timeline()} current={place.view === "timeline"}>
+    ),
+    time: (
+      <Destination
+        drag={nav.drag("time", paths.timeline())}
+        title="Time"
+        path={paths.timeline()}
+        current={place.view === "timeline"}
+      >
         <TimeGlyph />
         <span className="rail-label">Time</span>
       </Destination>
+    ),
+    tasks: (
       <Destination
+        drag={nav.drag("tasks", paths.tasks)}
         title="Tasks"
         path={paths.tasks}
         current={place.view === "tasks" || place.view === "task"}
@@ -1305,11 +1438,21 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
           </span>
         </span>
       </Destination>
-      <Destination title="Observations" path={paths.observations()} current={place.view === "observations"}>
+    ),
+    observations: (
+      <Destination
+        drag={nav.drag("observations", paths.observations())}
+        title="Observations"
+        path={paths.observations()}
+        current={place.view === "observations"}
+      >
         <ObservationsGlyph />
         <span className="rail-label">Observations</span>
       </Destination>
+    ),
+    codebase: (
       <Destination
+        drag={nav.drag("codebase", projectPath(paths.codebase, root))}
         title="Codebase"
         path={projectPath(paths.codebase, root)}
         current={place.view === "codebase"}
@@ -1318,17 +1461,30 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
         <CodebaseGlyph />
         <span className="rail-label">Codebase</span>
       </Destination>
-      <Destination title="Git changes" path={projectPath(paths.changes, root)} current={place.view === "changes"}>
+    ),
+    changes: (
+      <Destination
+        drag={nav.drag("changes", projectPath(paths.changes, root))}
+        title="Git changes"
+        path={projectPath(paths.changes, root)}
+        current={place.view === "changes"}
+      >
         <GitGlyph />
         <span className="rail-label">Git changes</span>
       </Destination>
-      <button className="row go" title="Split right" onClick={chooseSplit}>
+    ),
+    split: (
+      <button {...nav.drag("split")} className="row go" title="Split right" onClick={chooseSplit}>
         <SplitGlyph />
         <span className="rail-label">Split right</span>
       </button>
-      <div className="agent-places">
-        <PlacesNav />
-      </div>
+    ),
+  };
+  return (
+    <section className="go-to" aria-label="Go to">
+      {nav.rows.map((id) => (
+        <Fragment key={id}>{links[id]}</Fragment>
+      ))}
     </section>
   );
 }
@@ -1352,29 +1508,38 @@ function RailDrawer({
   setFilter: (filter: string) => void;
   setOpen: (id: string, open: boolean) => void;
 }) {
+  const sections = useSections();
+  const content = {
+    instruments: <PlacesNav />,
+    needs: state && <NeedsYou state={state} needs={needs} />,
+    agents: (
+      <section className="roster">
+        {!model && <RosterHeading compact={compact} model={null} />}
+        {model && (
+          <Agents
+            {...model}
+            place={place}
+            needs={needs}
+            filter={filter}
+            setFilter={setFilter}
+            setOpen={setOpen}
+            compact={compact}
+          />
+        )}
+      </section>
+    ),
+    machine: state && <Machine state={state} place={place} />,
+  };
   return (
     <div id="drawer" className="drawer" popover="auto">
       <nav className={compact ? "rail rail-strip" : "rail"} aria-label="Places">
         <div className="rail-scroll">
           <Navigation state={state} place={place} needs={needs} />
-          {state && <NeedsYou state={state} needs={needs} />}
-
-          <section className="roster">
-            {!model && <RosterHeading compact={compact} model={null} />}
-            {model && (
-              <Agents
-                {...model}
-                place={place}
-                needs={needs}
-                filter={filter}
-                setFilter={setFilter}
-                setOpen={setOpen}
-                compact={compact}
-              />
-            )}
-          </section>
-
-          {state && <Machine state={state} place={place} />}
+          <Sections.Provider value={sections}>
+            {sections.rows.map((id) => (
+              <Fragment key={id}>{content[id]}</Fragment>
+            ))}
+          </Sections.Provider>
         </div>
         <div className="keys">
           {model && <AgentLibrary state={model.state} tiers={model.tiers} />}

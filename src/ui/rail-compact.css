@@ -10,7 +10,6 @@
   scrollbar-width: none;
 }
 .rail-strip .rail-label:not(.rail [popover] *),
-.rail-strip .roster .sec-h > .count,
 .rail-strip .need > :not(.mark, .need-dot),
 .rail-strip .row.trajectory > :is(.who, .side),
 .rail-strip .owner-h :is(.nm, .n) {
@@ -86,11 +85,6 @@
   position: absolute;
   right: var(--s1);
   top: var(--s1);
-}
-.rail-strip .places > :nth-child(2) {
-  margin-top: var(--s1);
-  padding-top: var(--s1);
-  border-top: 1px solid var(--line);
 }
 .rail-strip :is(.place, .places-more):not(.rail [popover] *) {
   justify-content: center;

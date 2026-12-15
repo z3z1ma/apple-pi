@@ -9,6 +9,7 @@ import { PinGlyph, viewTitle } from "./marks.tsx";
 import { fullTime, When } from "./shell.tsx";
 import { workspaceHref, openSplit, paths, useRoute } from "./route.ts";
 import { useFileMenu } from "./file-menu.tsx";
+import { SectionToggle, useRailList, useSection } from "./rail-layout.tsx";
 import "./places.css";
 
 type Place = HostState["views"][number];
@@ -21,7 +22,18 @@ const pin = (v: Place) =>
 export function PlacesNav() {
   const menu = useFileMenu();
   const all = useContext(Workspace).state?.views ?? [];
-  const views = all.filter((v) => !v.pinned);
+  const { expanded } = useSection("instruments");
+  const pinned = useRailList(
+    "pinned",
+    all.filter((v) => v.pinned),
+    (v) => v.path,
+  );
+  const recent = useRailList(
+    "recent",
+    all.filter((v) => !v.pinned),
+    (v) => v.path,
+  );
+  const views = recent.rows;
   const { place } = useRoute();
   const [search, setSearch] = useState("");
   const here = (v: Place) =>
@@ -68,6 +80,7 @@ export function PlacesNav() {
     >
       <a
         className="place"
+        {...(v.pinned ? pinned : recent).drag(v, paths.place(v.agent, v.path))}
         href={workspaceHref(paths.place(v.agent, v.path))}
         title={`${viewTitle(v.path)} · ${v.agent} · ${fullTime(v.created)}`}
         aria-current={here(v) ? "page" : undefined}
@@ -100,53 +113,59 @@ export function PlacesNav() {
   );
   return (
     <nav className="places" aria-label="Views">
-      <h3 className="label places-heading rail-label">
-        Instruments <span className="count">{all.length}</span>
+      <h3 className="label sec-h places-heading">
+        <SectionToggle section="instruments">
+          <span className="count">{all.length}</span>
+        </SectionToggle>
       </h3>
-      {all.filter((v) => v.pinned).map((v) => link(v))}
-      <div className="places-list">{preview.map((v) => link(v))}</div>
-      {rest.length > 0 && (
+      {expanded && (
         <>
-          <button
-            className="places-more"
-            popoverTarget="places-more"
-            aria-label={`${rest.length} more views`}
-            title={`${rest.length} more views`}
-          >
-            <span className="rail-label">{rest.length} more views</span>
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="m5 6 3 3 3-3" />
-            </svg>
-          </button>
-          <div
-            popover="auto"
-            id="places-more"
-            className="places-more-layer"
-            onToggle={(event) => {
-              if (event.newState === "open") event.currentTarget.querySelector("input")?.focus();
-              else setSearch("");
-            }}
-          >
-            <div className="places-search form">
-              <label htmlFor="places-search">More instruments</label>
-              <input
-                id="places-search"
-                placeholder="Search by name or agent…"
-                value={search}
-                onChange={(event) => setSearch(event.currentTarget.value)}
-              />
-              <span className="fact-line" role="status">
-                {matches.length} of {rest.length} views
-              </span>
-            </div>
-            <div className="places-overflow-list">
-              {matches.map((v) => link(v))}
-              {!matches.length && <p className="fact-line">No matching views.</p>}
-            </div>
-          </div>
+          {pinned.rows.map((v) => link(v))}
+          <div className="places-list">{preview.map((v) => link(v))}</div>
+          {rest.length > 0 && (
+            <>
+              <button
+                className="places-more"
+                popoverTarget="places-more"
+                aria-label={`${rest.length} more views`}
+                title={`${rest.length} more views`}
+              >
+                <span className="rail-label">{rest.length} more views</span>
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="m5 6 3 3 3-3" />
+                </svg>
+              </button>
+              <div
+                popover="auto"
+                id="places-more"
+                className="places-more-layer"
+                onToggle={(event) => {
+                  if (event.newState === "open") event.currentTarget.querySelector("input")?.focus();
+                  else setSearch("");
+                }}
+              >
+                <div className="places-search form">
+                  <label htmlFor="places-search">More instruments</label>
+                  <input
+                    id="places-search"
+                    placeholder="Search by name or agent…"
+                    value={search}
+                    onChange={(event) => setSearch(event.currentTarget.value)}
+                  />
+                  <span className="fact-line" role="status">
+                    {matches.length} of {rest.length} views
+                  </span>
+                </div>
+                <div className="places-overflow-list">
+                  {matches.map((v) => link(v))}
+                  {!matches.length && <p className="fact-line">No matching views.</p>}
+                </div>
+              </div>
+            </>
+          )}
+          {menu.layer}
         </>
       )}
-      {menu.layer}
     </nav>
   );
 }

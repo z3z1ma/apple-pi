@@ -10,7 +10,14 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncE
 import { operation, peerOperation, showRefusal } from "./api.ts";
 import type { HostState, HumanRequest, OpenChoice, StoredEntry, TrajectoryInfo } from "./api.ts";
 import { below, indexOf, Live, needOf, primaryAgents, quiet, topOf } from "./facts.ts";
-import { decodePreference, nullableNumberMap, numberMap, savePreference, stringList } from "./preferences.ts";
+import {
+  preferenceId,
+  decodePreference,
+  nullableNumberMap,
+  numberMap,
+  savePreference,
+  stringList,
+} from "./preferences.ts";
 import {
   archiveCandidates,
   heldCandidates,
@@ -160,10 +167,7 @@ function save(key: typeof DONE | typeof SNOOZE, value: Record<string, number | n
 function deferralKey(need: Need) {
   if (!("services" in need || "choice" in need)) return need.key;
   const source = "services" in need ? JSON.stringify(need.services) : need.key;
-  let hash = 0xcbf29ce484222325n;
-  for (let i = 0; i < source.length; i++)
-    hash = BigInt.asUintN(64, (hash ^ BigInt(source.charCodeAt(i))) * 0x100000001b3n);
-  return `${"services" in need ? "services" : "choice"}:${hash.toString(16).padStart(16, "0")}`;
+  return `${"services" in need ? "services" : "choice"}:${preferenceId(source)}`;
 }
 
 export function useDeferredNeeds(needs: Need[], peer?: string) {

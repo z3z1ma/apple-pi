@@ -26,8 +26,7 @@
 .go-to > * {
   flex: none;
 }
-.go-to,
-.agent-places {
+.go-to {
   display: contents;
 }
 .sec-h {
@@ -1214,4 +1213,71 @@ button.proc:active {
   justify-content: center;
   overflow-wrap: anywhere;
   text-align: center;
+}
+
+/* The label toggles the section; creation and next-unread remain independent. */
+.section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: var(--s5);
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: var(--fg-2);
+}
+.section-toggle:hover,
+.section-toggle:focus-visible {
+  color: var(--fg);
+}
+.section-toggle svg {
+  flex: none;
+  color: var(--fg-3);
+  transition: transform var(--fade);
+}
+.section-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.rail .sec-h .section-toggle {
+  margin-right: auto;
+  flex: 1 0 auto;
+}
+.rail .machine .section-toggle {
+  flex: none;
+  margin-right: 0;
+}
+.rail .section-toggle:active,
+.rail [data-rail-item]:active {
+  cursor: grabbing;
+}
+.rail .agents[data-folded="true"],
+.rail .roster-tools[data-folded="true"] > :not(.sec-h) {
+  display: none;
+}
+.rail-strip .sec-h .section-toggle {
+  width: 100%;
+  justify-content: center;
+  margin: 0;
+  gap: 2px;
+}
+.rail-strip .sec-h .section-toggle .count {
+  margin: 0;
+}
+@container rail-list (width < 292px) {
+  .next-unread .kbd {
+    display: none;
+  }
+}
+@container rail-list (width < 205px) {
+  .rail .roster .sec-h:has(.next-unread) {
+    height: auto;
+    flex-wrap: wrap;
+    padding-block: var(--s1);
+  }
+  .rail .next-unread {
+    order: 1;
+  }
 }

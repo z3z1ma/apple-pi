@@ -14,6 +14,11 @@ export const deferredNeeds = z.record(
   z.string().regex(/^(?:(?:request|elicitation|consultation):\d+|(?:choice|services):[0-9a-f]{16})$/),
   z.int().nonnegative(),
 );
+const fingerprint = z.string().regex(/^[0-9a-f]{16}$/);
+export const railLayout = z.strictObject({
+  folded: z.array(z.enum(["instruments", "needs", "agents", "machine"])),
+  order: z.record(fingerprint, z.array(fingerprint)),
+});
 export const desktopPreferences = z
   .strictObject({
     "apple-pi-theme": z.enum(["system", "light", "dark"]),
@@ -25,6 +30,7 @@ export const desktopPreferences = z
     "apple-pi-done": z.record(z.uuid(), z.int().min(-1).nullable()),
     "apple-pi-deferred": deferredNeeds,
     "apple-pi-snooze": z.record(z.uuid(), z.int().nonnegative()),
+    "apple-pi-rail-layout": railLayout,
     "apple-pi-rail-order": z.array(z.uuid()),
     "apple-pi-folds": z.record(z.uuid(), z.boolean()),
     "apple-pi:codebase-composer-position": z.strictObject({ x: coordinate, y: coordinate }),
