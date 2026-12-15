@@ -132,13 +132,13 @@ function bindKeyboard(field: HTMLTextAreaElement, emit: Emit, signal: AbortSigna
   field.addEventListener("compositionend", () => queueMicrotask(commit), { signal });
 }
 
-function position(image: HTMLImageElement, e: MouseEvent) {
+function position(image: HTMLCanvasElement, e: MouseEvent) {
   const box = image.getBoundingClientRect();
   const pixel = (offset: number, displayed: number, full: number) =>
     Math.max(0, Math.min(full - 1, Math.floor((offset * full) / displayed)));
   return {
-    x: pixel(e.clientX - box.left, box.width, Number(image.dataset.viewportWidth) || image.naturalWidth),
-    y: pixel(e.clientY - box.top, box.height, Number(image.dataset.viewportHeight) || image.naturalHeight),
+    x: pixel(e.clientX - box.left, box.width, Number(image.dataset.viewportWidth) || image.width),
+    y: pixel(e.clientY - box.top, box.height, Number(image.dataset.viewportHeight) || image.height),
     modifiers: modifiers(e),
     buttons: e.buttons,
   };
@@ -147,7 +147,7 @@ function position(image: HTMLImageElement, e: MouseEvent) {
 // Let Chrome disambiguate a tap, long press and scrolling gesture. Focusing
 // the local keyboard here would resize the viewport on every swipe; touch
 // users can open it explicitly after tapping a remote field.
-function bindTouch(image: HTMLImageElement, emit: Emit, signal: AbortSignal) {
+function bindTouch(image: HTMLCanvasElement, emit: Emit, signal: AbortSignal) {
   let active: number | undefined;
   const touch = (type: string, e: PointerEvent) => {
     const { x, y, modifiers } = position(image, e);
@@ -184,7 +184,7 @@ function bindTouch(image: HTMLImageElement, emit: Emit, signal: AbortSignal) {
 }
 
 function bindPointer(
-  image: HTMLImageElement,
+  image: HTMLCanvasElement,
   field: HTMLTextAreaElement,
   emit: Emit,
   signal: AbortSignal,
@@ -235,7 +235,7 @@ function bindPointer(
     (e) => {
       e.preventDefault();
       const unit =
-        e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? Number(image.dataset.viewportHeight) || image.naturalHeight : 1;
+        e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? Number(image.dataset.viewportHeight) || image.height : 1;
       mouse({ ...position(image, e), type: "mouseWheel", deltaX: e.deltaX * unit, deltaY: e.deltaY * unit });
     },
     { passive: false, signal },
@@ -243,7 +243,7 @@ function bindPointer(
 }
 
 export function bindBrowserInput(
-  image: HTMLImageElement,
+  image: HTMLCanvasElement,
   field: HTMLTextAreaElement,
   send: (events: Input[]) => Promise<boolean>,
   driving: () => boolean,

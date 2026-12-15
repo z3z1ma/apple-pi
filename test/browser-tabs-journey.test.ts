@@ -20,8 +20,8 @@ async function background(image: Locator, color: "blue" | "green") {
   await image.waitFor();
   await until(
     () =>
-      image.evaluate((element: HTMLImageElement, expected) => {
-        if (!element.complete || !element.naturalWidth) return false;
+      image.evaluate((element: HTMLCanvasElement, expected) => {
+        if (!element.dataset.viewportWidth) return false;
         const context = document.createElement("canvas").getContext("2d")!;
         context.drawImage(element, 0, 0);
         const [, green, blue] = context.getImageData(10, 60, 1, 1).data;
@@ -65,7 +65,7 @@ test("a human starts a browser draft, an agent publishes it from Bash, and the h
   await page.getByRole("menuitem", { name: "Open browser" }).click();
   const pane = page.locator(".browser-view");
   const address = pane.getByLabel("Address", { exact: true });
-  const image = pane.locator("img");
+  const image = pane.locator("canvas");
   const row = page.locator(".machine .proc.browser");
   await address.fill(`127.0.0.1:${location.port}`);
   await address.press("Enter");

@@ -136,7 +136,7 @@ test("a browser opened in an owned peer's split stays on that peer through promo
   await page.getByRole("button", { name: "Open devbox", exact: true }).click();
   await frame.getByRole("button", { name: "Open terminal or browser" }).click();
   await frame.getByRole("menuitem", { name: "Open browser" }).click({ modifiers: ["Shift"] });
-  await frame.locator(".panel .browser-viewport img[src]").waitFor({ state: "attached" });
+  await frame.locator(".panel .browser-viewport canvas[data-viewport-width]").waitFor({ state: "attached" });
   const [tab] = remote.host.browsers.list();
   assert.ok(tab);
   assert.deepEqual(local.host.browsers.list(), []);
@@ -145,7 +145,7 @@ test("a browser opened in an owned peer's split stays on that peer through promo
   await frame.getByText("This browser is already open in the main view.").waitFor();
   assert.equal(inner(page.url()).pathname, paths.browser(tab.id));
   await page.reload();
-  await frame.locator("main .browser-viewport img[src]").waitFor({ state: "attached" });
+  await frame.locator("main .browser-viewport canvas[data-viewport-width]").waitFor({ state: "attached" });
   assert.equal(await frame.locator(".browser-view").count(), 1);
   assert.deepEqual(local.host.browsers.list(), []);
 });

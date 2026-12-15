@@ -186,7 +186,7 @@
   align-items: center;
   justify-content: center;
 }
-.browser-viewport img {
+.browser-viewport canvas {
   display: block;
   max-width: 100%;
   max-height: 100%;
@@ -214,8 +214,8 @@
 .browser-viewport:has(.browser-start) {
   background: var(--bg-2);
 }
-.browser-start + img,
-.browser-viewport img:not([src]) {
+.browser-start + canvas,
+.browser-viewport canvas:not([data-viewport-width]) {
   display: none;
 }
 .browser-viewport textarea {
@@ -244,7 +244,7 @@
   color: var(--fail);
   overflow-wrap: anywhere;
 }
-.browser-viewport[data-watching="true"] img {
+.browser-viewport[data-watching="true"] canvas {
   cursor: not-allowed;
 }
 .browser-viewport[data-loading="true"]::before {

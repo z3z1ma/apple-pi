@@ -54,7 +54,7 @@ function useViewport() {
 function useBrowser(id: string) {
   const { box, visible } = useViewport();
   const input = useRef<HTMLInputElement>(null);
-  const image = useRef<HTMLImageElement>(null);
+  const image = useRef<HTMLCanvasElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = useState<Status>();
   const [error, setError] = useState("");
@@ -116,7 +116,7 @@ function useBrowser(id: string) {
         if (signal.aborted) return;
         switch (event.type) {
           case "frame":
-            frames.next(event);
+            void frames.next(event);
             break;
           case "status":
             updateStatus(event);
@@ -431,7 +431,7 @@ function SharedBrowser({ id, onClose }: Props) {
             <p>People and agents share this browser profile and its signed-in sessions.</p>
           </div>
         )}
-        <img ref={image} alt="" draggable={false} decoding="async" />
+        <canvas ref={image} aria-label="Shared browser page" />
         <textarea
           ref={field}
           tabIndex={status?.control ? 0 : -1}
