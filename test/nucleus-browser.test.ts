@@ -157,3 +157,37 @@ test("Nucleus deep link fits a narrow touch screen with reduced motion", async (
   await button("Immersive mode").tap();
   await button("Exit immersive mode").tap();
 });
+
+test("Nucleus finder hides untouched forks, not spawned agents or the live orbit", async () => {
+  const { faux } = scriptedProvider({
+    Mira: [say("Ready.")],
+    Scout: [say("Checking."), say("Done.")],
+    Helper: [say("Ready.")],
+  });
+  const host = await startHost(tempDir("nu-picker-"), tempDir("nu-work-"), faux);
+  await send(host, "Mira", "Begin.");
+  await settled(host);
+  await host.call("Mira", "fork", {
+    from: "Mira",
+    entry: host.entries("Mira").at(-1)!.entry.id,
+    name: "Scout",
+    message: "Review.",
+  });
+  await host.call("Mira", "spawn", { name: "Helper", message: "Review." });
+  await settled(host);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage();
+  const url = new URL(server.launch());
+  url.pathname = "/nucleus/Mira";
+  await page.goto(url.href);
+  const { button, canvas, search } = nucleus(page);
+  await button("Find agent").click();
+  await button("Center Helper").waitFor();
+  assert.match((await canvas.getAttribute("aria-label"))!, /2 orbiting agents/);
+  assert.equal(await button("Center Scout").count(), 0);
+  await search.fill("Scout");
+  await page.getByText("No matching agents", { exact: true }).waitFor();
+  await send(host, "Scout", "What did you find?");
+  await button("Center Scout").waitFor();
+});

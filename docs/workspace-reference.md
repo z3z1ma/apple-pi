@@ -215,7 +215,7 @@ Trust:
 
 ### Nucleus
 
-Open **Nucleus** in the rail or palette, or choose **Open in Nucleus** from an agent’s menu. The address `/nucleus` chooses a group; `/nucleus/<agent>` centers one agent. Use the name at the upper left to search by agent, task or purpose. The figure in the middle warms as it works. Small lights represent running or queued commands, and a gold ring marks a request for you.
+Open **Nucleus** in the rail or palette, or choose **Open in Nucleus** from an agent’s menu. The address `/nucleus` chooses a group; `/nucleus/<agent>` centers one agent. Use the name at the upper left to search by agent, task or purpose. The picker omits forks that haven’t received a human message of their own. They still appear on the canvas. The figure in the middle warms as it works. Small lights represent running or queued commands, and a gold ring marks a request for you.
 
 - **Orbit** shows up to 12 nearby relatives, or other active and recent agents when there are no relatives. A completed run can cool down without the agent disappearing.
 - **Gravity** prioritizes local wait relationships. A dashed arrow points from a waiting agent to a possible dependency. With alternative wake conditions, not every target has to finish. Inspect the agent to see wait targets outside the picture.

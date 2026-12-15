@@ -93,9 +93,14 @@ function results(scene: Scene, search: string) {
   const visible = new Set(scene.agents.map((a) => a.name));
   const query = search.trim().toLowerCase();
   const others = scene.all.filter((a) => !visible.has(a.name));
-  return [...scene.agents, ...others]
-    .filter((a) => matches(a, query))
-    .sort((a, b) => Number(b.name.toLowerCase() === query) - Number(a.name.toLowerCase() === query));
+  return (
+    [...scene.agents, ...others]
+      // A fork inherits history, not its parent’s human conversations. The cut
+      // survives a retired parent; a deliberately lifted branch is a root again.
+      .filter(({ t }) => t.parent_seq === null || t.addressed)
+      .filter((a) => matches(a, query))
+      .sort((a, b) => Number(b.name.toLowerCase() === query) - Number(a.name.toLowerCase() === query))
+  );
 }
 export function Finder({ scene, state, center, inspect }: { scene: Scene; state: HostState } & Navigate) {
   const dialog = useRef<HTMLDialogElement>(null);
