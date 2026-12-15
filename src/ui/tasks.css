@@ -226,19 +226,6 @@
 }
 .task-section-head > .ref {
   margin-inline-start: auto;
-  min-width: 0;
-  display: block;
-  border-color: transparent;
-  background: none;
-  padding: 0;
-  color: var(--fg-3);
-  text-decoration: underline;
-  text-decoration-color: var(--line-2);
-  text-underline-offset: 3px;
-}
-.task-section-head > .ref:hover {
-  text-decoration-color: currentColor;
-  color: var(--fg);
 }
 .task-description,
 .task-children {

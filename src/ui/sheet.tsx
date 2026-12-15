@@ -325,7 +325,7 @@ const Question = ({ text }: { text: string }) => <h2 className="question">{text}
 
 function Evidence({ refs }: { refs: string[] }) {
   return (
-    <section className="evidence">
+    <section className="refs">
       <span className="label">Evidence</span>
       {refs.map((ref) => (
         <RefChip key={ref} value={ref} />

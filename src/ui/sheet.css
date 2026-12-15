@@ -111,16 +111,6 @@ dialog.sheet {
   font: 400 var(--mono-s)/1.5 var(--f-mono);
   color: var(--fg-2);
 }
-.sheet .evidence {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2);
-}
-.sheet .evidence .label {
-  margin-right: var(--s1);
-}
-
 .sheet .words {
   display: grid;
   gap: var(--s2);

@@ -2,7 +2,18 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { launchBrowser, openTask, scriptedProvider, serve, startHost, tempDir } from "./harness.ts";
+import {
+  call,
+  launchBrowser,
+  openTask,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  tempDir,
+} from "./harness.ts";
 
 test("reference faces keep file tails, revisions and fragments visible, with exact targets in detail", async () => {
   const work = tempDir("reference-polish-work-");
@@ -58,6 +69,67 @@ test("reference faces keep file tails, revisions and fragments visible, with exa
       assert.ok(await target.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "the chip's face is not clipped");
     }
     assert.ok(await page.locator(".task-view").evaluate((el) => el.scrollWidth <= el.clientWidth));
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("decision evidence shows a task brief, message text and current file excerpt without navigation", async () => {
+  const work = tempDir("chip-work-");
+  const path = join(work, "reconnect.md");
+  writeFileSync(path, "# Reconnect notes\n\nReplay the missing replies.");
+  const spec = {
+    title: "Release decision",
+    refs: ["task:1", "message:1", `file:${path}`],
+    fields: [{ kind: "text", id: "why", label: "Why" }],
+  };
+  const host = await startHost(
+    tempDir("chip-state-"),
+    work,
+    scriptedProvider({ Mira: [call("elicit", spec), say("Waiting")] }).faux,
+  );
+  await host.call(null, "task_create", { title: "Slack continuity", body: "Keep conversation history intact." });
+  await send(host, "Mira", "Check for duplicates before rollout.");
+  await settled(host);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    await page.locator("nav .need", { hasText: spec.title }).click();
+    const sheet = page.locator("dialog.sheet[open]");
+    await sheet.getByRole("heading", { name: spec.title }).waitFor();
+    const chips = sheet.locator(".refs .ref");
+    const faces = await chips.evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        kind: node.querySelector(".ref-mark")?.getAttribute("data-kind"),
+        top: node.getBoundingClientRect().top,
+        width: node.getBoundingClientRect().width,
+      })),
+    );
+    assert.deepEqual(
+      faces.map((face) => face.kind),
+      ["task", "message", "file"],
+    );
+    assert.equal(new Set(faces.map((face) => face.top)).size, 1, "evidence fits on one row, not in a panel column");
+    assert.ok(faces[1]!.width < faces[2]!.width, "chips size to their content");
+
+    assert.match(await chips.first().innerText(), /Slack continuity/);
+    const preview = sheet.locator(".ref-preview:popover-open");
+    await chips.first().hover();
+    await preview.getByText("Keep conversation history intact.").waitFor();
+    await chips.nth(1).hover();
+    await preview.getByText(/Check for duplicates/).waitFor();
+    await chips.last().focus();
+    await preview.getByText(/Replay the missing replies/).waitFor();
+    await chips.last().press("Escape");
+    await preview.waitFor({ state: "hidden" });
+    assert.ok(await sheet.isVisible());
+    writeFileSync(path, "Updated reconnect plan.");
+    await chips.last().hover();
+    await preview.getByText("Updated reconnect plan.").waitFor();
   } finally {
     await browser.close();
     await host.stop();

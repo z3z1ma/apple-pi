@@ -551,7 +551,7 @@ export function ElicitationForm(props: ElicitationFormProps) {
     <>
       <DecisionVisual visual={spec.visual} />
       {!!spec.refs?.length && (
-        <section className="evidence">
+        <section className="refs">
           <span className="label">Evidence</span>
           {spec.refs.map((ref) => (
             <RefChip key={ref} value={ref} />

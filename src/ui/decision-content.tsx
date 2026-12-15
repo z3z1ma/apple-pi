@@ -81,7 +81,7 @@ function SpecEvidence({ spec }: { spec: ElicitationSpec }) {
     <>
       <DecisionVisual visual={spec.visual} />
       {!!spec.refs?.length && (
-        <div className="evidence">
+        <div className="refs">
           <span className="label">Evidence</span>
           {spec.refs.map((ref) => (
             <RefChip key={ref} value={ref} />

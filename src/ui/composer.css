@@ -198,6 +198,13 @@
 }
 .composer .refs-row .picked .remove {
   height: auto;
+  border: 0;
+  border-radius: 6px;
+  margin-inline-start: 2px;
+  background: transparent;
+}
+.composer .refs-row .picked .remove:hover {
+  background: var(--bg-3);
 }
 .refs-row .picked > .ref {
   flex: 0 1 auto;

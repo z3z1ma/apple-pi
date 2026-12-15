@@ -155,34 +155,76 @@
   }
 }
 
-/* the preview of a reference's target, floating beside its chip */
-.ref-preview {
-  width: 440px;
-  max-width: calc(100vw - var(--s5));
-  padding: var(--s2) var(--s3);
-  background: var(--bg-float);
-  border: 1px solid var(--line-2);
-  box-shadow: var(--shadow);
+/* The popover stays in its dialog's top layer. No Markdown or executable views inside excerpts. */
+.ref-preview[popover] {
+  position: fixed;
+  position-area: none;
+  position-try-fallbacks: none;
+  margin: 0;
+  width: 380px;
+  max-width: calc(100vw - 16px);
+  padding: var(--s3) 14px;
+  border-radius: 12px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s2);
+  overflow: hidden;
+  letter-spacing: normal;
+  text-transform: none;
   pointer-events: none;
 }
+.ref-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.ref-heading .ref-detail {
+  font-size: var(--sans-s);
+}
 .ref-preview .ref-target {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s2);
   font: 400 var(--mono-s)/1.4 var(--f-mono);
   color: var(--fg-3);
   overflow-wrap: anywhere;
-}
-.ref-preview .output {
-  font-size: var(--mono-s);
-}
-.ref-preview .output > pre {
-  max-height: calc(12 * 1.55em);
+  max-height: calc(3lh + 9px);
   overflow: hidden;
 }
-.ref-preview .ref-wait {
-  font: 400 var(--mono-s)/1.4 var(--f-mono);
+.ref-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+  white-space: pre-line;
+  line-height: 1.5;
+}
+.ref-preview img {
+  max-width: 100%;
+  max-height: 180px;
+  justify-self: center;
+}
+.ref-changed {
+  color: var(--attn);
+  font-size: var(--sans-s);
+}
+.ref-code {
+  font: 400 var(--mono-s)/1.6 var(--f-mono);
+  max-height: 8lh;
+  overflow: hidden;
+}
+.ref-code > span {
+  display: flex;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ref-code > span::before {
+  content: attr(data-line);
   color: var(--fg-3);
+  min-width: 3ch;
+  text-align: end;
+  margin-right: var(--s2);
+  flex: none;
 }
 
 /* streaming words: the caret follows the last block as it grows */
@@ -204,10 +246,12 @@
 }
 
 /* the references a message carries, by what they point to */
-.md .refs {
+.refs {
+  min-width: 0;
+  align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s1);
+  gap: 6px;
   white-space: normal;
 }
 .ref-name {
@@ -217,31 +261,11 @@
   overflow-wrap: anywhere;
 }
 
-/* Compact, labelled targets wrap instead of losing their distinguishing suffixes. */
-.ref.ref-chip,
-.ref.external-ref {
-  display: inline-block;
-  height: auto;
-  min-height: 22px;
-  padding: 2px var(--s2);
-  min-width: 0;
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  overflow: visible;
-  font-weight: 400;
-  line-height: 1.4;
-  text-align: left;
+.refs > .label {
+  margin-inline-end: var(--s1);
+}
+.md a.external-ref {
   text-decoration: none;
-}
-.ref.external-ref {
-  text-decoration: underline;
-  text-decoration-color: var(--fg-3);
-  text-underline-offset: 2px;
-}
-.ref.external-ref:hover,
-.ref.external-ref:focus-visible {
-  text-decoration-color: currentColor;
 }
 
 /* In chat the typing caret occupies no text width, so blinking cannot move the reply. */

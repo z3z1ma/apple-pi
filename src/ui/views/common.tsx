@@ -1,10 +1,11 @@
+import { WorkspaceChip } from "../ref-chip.tsx";
 // What the data and display components share: formats, the status mark, references, selection, measuring and ticks.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { getByPath } from "@json-render/core";
 import { useBoundProp, useStateStore } from "@json-render/react";
 import { reference } from "../../instruments/components/display.ts";
 import { dollars } from "../facts.ts";
-import { useView } from "./host.tsx";
+import { absolute, useView } from "./host.tsx";
 import type { ViewProps } from "./registry.tsx";
 
 export type Format = "number" | "money" | "duration" | "percent" | "time" | "status" | "ref" | "spark";
@@ -98,20 +99,11 @@ function refLabel(ref: string) {
 }
 
 export function RefButton({ value }: { value: string }) {
-  const { open } = useView();
+  const { open, dir } = useView();
   return (
-    <button
-      type="button"
-      className="ref"
-      title={value}
-      onClick={(e) => {
-        e.stopPropagation();
-        open(value);
-      }}
-      onKeyDown={(e) => e.stopPropagation()}
-    >
+    <WorkspaceChip value={absolute(value, dir)} activate={() => open(value)}>
       {refLabel(value)}
-    </button>
+    </WorkspaceChip>
   );
 }
 

@@ -1,3 +1,4 @@
+import { WorkspaceChip } from "./ref-chip.tsx";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api.ts";
 import { Copy } from "./controls.tsx";
@@ -298,9 +299,9 @@ function ObservationRow({
 
 function ObservationReference({ value }: { value: string }) {
   return /^task:\d+$/.test(value) ? (
-    <button className="ref" onClick={() => go(paths.task(Number(value.slice(5))))}>
-      {value}
-    </button>
+    <WorkspaceChip value={value} ariaLabel={value} activate={() => go(paths.task(Number(value.slice(5))))} />
+  ) : /^(?:https?:\/\/|(?:file|entry|run|message|observation|task):)/.test(value) ? (
+    <RefChip value={value} />
   ) : (
     <Words text={value} />
   );

@@ -49,6 +49,7 @@ import { RegisterFilter } from "./register-filter.tsx";
 import { agentStyle, HumanMark, Mark, viewTitle } from "./marks.tsx";
 import { workspaceHref, writeRoute, go, paths, setParam } from "./route.ts";
 import { Copy, When } from "./shell.tsx";
+import { WorkspaceChip } from "./ref-chip.tsx";
 import { RefChip, Words } from "./words.tsx";
 import { SentAttachments } from "./record-attachments.tsx";
 import { useFileMenu } from "./file-menu.tsx";
@@ -277,7 +278,7 @@ function StatusControl({ task }: { task: TaskInfo }) {
 }
 
 // Keep provenance off the face, but always one click away.
-function TaskDetail({ task, state, messages }: { task: TaskInfo; state: HostState | undefined; messages: number }) {
+function TaskDetail({ task, messages }: { task: TaskInfo; messages: number }) {
   const id = `task-${useId()}`;
   return (
     <>
@@ -311,7 +312,7 @@ function TaskDetail({ task, state, messages }: { task: TaskInfo; state: HostStat
             <div>
               <dt className="label">Origin</dt>
               <dd>
-                <Origin task={task} state={state} />
+                <Origin task={task} />
               </dd>
             </div>
           )}
@@ -376,7 +377,7 @@ function TaskHeader({
       <div className="task-controls">
         <StatusControl key={`${task.id}:${task.status}`} task={task} />
         <DeadlineForm target={{ task: task.id }} deadline={task.deadline} closed={task.status === "closed"} />
-        <TaskDetail task={task} state={state} messages={messages} />
+        <TaskDetail task={task} messages={messages} />
       </div>
       <h1>{task.title}</h1>
       <div className="task-status-line">
@@ -625,8 +626,7 @@ function Subtasks({ task, state }: { task: number; state: HostState | undefined 
 export { Messages };
 
 // The agent that made the task, at its entry then, and the task it was focused on.
-function Origin({ task, state }: { task: TaskInfo; state?: HostState | undefined }) {
-  const { open } = useContext(Workspace);
+function Origin({ task }: { task: TaskInfo }) {
   const from = task.source_task_id;
   return (
     <span>
@@ -635,9 +635,7 @@ function Origin({ task, state }: { task: TaskInfo; state?: HostState | undefined
       {from !== null && (
         <>
           {" · while on "}
-          <button className="ref" onClick={() => open(`task:${from}`)}>
-            {taskTitle(state, from) ?? `task ${from}`}
-          </button>
+          <WorkspaceChip value={`task:${from}`} titleOnly />
         </>
       )}
     </span>
@@ -778,10 +776,6 @@ function Files({ task, at }: { task: TaskInfo; at: string }) {
   );
 }
 
-function taskTitle(state: HostState | undefined, id: number) {
-  return state?.tasks.find((t) => t.id === id)?.title;
-}
-
 // The other end of a link: an agent by its mark, a task by its name, a URL as a link, a record as a chip, the rest as written.
 function LinkEnd({ value, state }: { value: string; state?: HostState | undefined }) {
   const { open } = useContext(Workspace);
@@ -800,12 +794,7 @@ function LinkEnd({ value, state }: { value: string; state?: HostState | undefine
         <b>{key}</b>
       </button>
     );
-  if (kind === "task")
-    return (
-      <button className="ref" onClick={() => open(`task:${key}`)}>
-        {taskTitle(state, Number(key)) ?? value}
-      </button>
-    );
+  if (kind === "task") return <RefChip value={value} />;
   if (/^(?:https?:\/\/|(?:entry|file|message|observation):)/i.test(value)) return <RefChip value={value} />;
   return <span className="end">{value}</span>;
 }

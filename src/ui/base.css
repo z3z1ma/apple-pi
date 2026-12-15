@@ -578,26 +578,66 @@ dialog .form .row {
   white-space: nowrap;
 }
 
-/* an exact reference */
+/* References use a small, consistent type mark, independent of status and agent colors. */
+.ref,
+.ref-heading {
+  --ref-tone: light-dark(#565e70, #c0c7d7);
+}
 .ref {
   display: inline-flex;
   align-items: center;
+  justify-self: start;
   gap: 6px;
-  height: 22px;
-  padding: 0 7px;
+  width: fit-content;
+  min-width: 0;
   max-width: 100%;
-  font: 500 var(--mono-s)/1 var(--f-mono);
+  min-height: var(--s5);
+  padding: 3px 9px 3px 7px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ref-tone) 24%, transparent);
+  background: color-mix(in srgb, var(--ref-tone) 10%, transparent);
   color: var(--fg);
-  background: var(--bg-2);
-  border: 1px solid var(--line-2);
-  white-space: nowrap;
-  vertical-align: 1px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font: 550 var(--sans-s)/1.4 var(--f-sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+  text-transform: none;
+  text-align: start;
+  vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition:
+    background-color var(--fade),
+    border-color var(--fade);
 }
-.ref:hover {
-  background: var(--bg-3);
-  border-color: var(--fg-3);
+:is(.ref, .ref-heading):has(> [data-kind="task"]) {
+  --ref-tone: light-dark(#6941bf, #bf9aff);
+}
+:is(.ref, .ref-heading):has(> [data-kind="message"], > [data-kind="web"]) {
+  --ref-tone: light-dark(#1862b8, #78b7ff);
+}
+:is(.ref, .ref-heading):has(> [data-kind="file"], > [data-kind="view"]) {
+  --ref-tone: light-dark(#057268, #62d7bf);
+}
+:is(.ref, .ref-heading):has(> [data-kind="observation"]) {
+  --ref-tone: light-dark(#935809, #efba75);
+}
+.ref-mark {
+  flex: none;
+  color: var(--ref-tone);
+}
+.ref-copy {
+  min-width: 0;
+}
+.ref-detail {
+  color: var(--fg-2);
+  font-weight: 400;
+}
+.ref:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--ref-tone) 18%, transparent);
+  border-color: color-mix(in srgb, var(--ref-tone) 55%, transparent);
+}
+.ref:focus-visible {
+  outline-color: var(--ref-tone);
 }
 
 /* the seal: a solid ink block, for what the host recorded only */

@@ -50,7 +50,7 @@ export function DecisionUpdates({ detail }: { detail: DecisionDetail }) {
             </div>
             <p>{update.body}</p>
             {update.successor && <Successor value={update.successor} />}
-            <div className="evidence">
+            <div className="refs">
               {update.refs
                 .filter((ref) => ref !== update.successor)
                 .map((ref, i) => (

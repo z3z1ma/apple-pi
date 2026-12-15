@@ -1,3 +1,4 @@
+import { RefFace } from "./ref-face.tsx";
 import { useState } from "react";
 import type { Attachment } from "../core/attachments.ts";
 import { operation } from "./api.ts";
@@ -38,13 +39,13 @@ export function Citation({ value, inline = false }: { value: string; inline?: bo
         <AttachmentDownload attachment={copy} />
       ) : (
         <button
-          className={inline ? "ref ref-chip" : "link"}
+          className="ref ref-chip"
           type="button"
           title={value}
           disabled={busy}
           onClick={preview ? () => setPreview("") : read}
         >
-          {busy ? "Fetching…" : label}
+          <RefFace value={value}>{busy ? "Fetching…" : label}</RefFace>
         </button>
       )}
       {error && <span className="fail-fact">{error}</span>}
