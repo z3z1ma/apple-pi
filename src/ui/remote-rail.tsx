@@ -14,7 +14,7 @@ import { decodePreference, numberMap } from "./preferences.ts";
 import { AgentIdentity, BranchFacts, Unread, rowStatus } from "./rail-facts.tsx";
 import { remoteAttention } from "./remote-attention.ts";
 import { machineName, useDirectory } from "./remote-directory.tsx";
-import { RemoteMenu, remoteContextMenu, remoteMenuKey } from "./remote-menu.tsx";
+import { RemoteDescendantMenu, RemoteMenu, remoteContextMenu, remoteMenuKey } from "./remote-menu.tsx";
 import {
   matchesAgent,
   remoteRows,
@@ -457,12 +457,18 @@ function RemoteDirectory({ row, toggle }: { row: Extract<RosterRow, { kind: "dir
   );
 }
 
-function RemoteBranch({ row, fold, toggle }: { row: AgentRow; fold: Disclosure; toggle: Toggle }) {
+function RemoteBranch({ host, row, fold, toggle }: { host: Machine; row: AgentRow; fold: Disclosure; toggle: Toggle }) {
   const { open, totals } = fold;
   const title = countsLabel(totals);
   const action = open ? "Fold" : "Open";
   return (
-    <div className="rollup" data-here={!open && totals.current} style={indent(row.depth)}>
+    <div
+      onContextMenu={remoteContextMenu}
+      onKeyDown={remoteMenuKey}
+      className="rollup"
+      data-here={!open && totals.current}
+      style={indent(row.depth)}
+    >
       <button
         className="fold"
         aria-expanded={open}
@@ -475,6 +481,7 @@ function RemoteBranch({ row, fold, toggle }: { row: AgentRow; fold: Disclosure; 
         </span>
         <BranchFacts {...totals} />
       </button>
+      <RemoteDescendantMenu peer={host.id} agent={row.agent} live={host.live} />
     </div>
   );
 }
@@ -497,7 +504,7 @@ function RemoteRows({ host, rows, current, filtering, toggle }: ListProps) {
         ) : (
           <Fragment key={row.key}>
             <RemoteAgent host={host} row={row} current={current === row.key} filtering={filtering} />
-            {row.fold && <RemoteBranch row={row} fold={row.fold} toggle={toggle} />}
+            {row.fold && <RemoteBranch host={host} row={row} fold={row.fold} toggle={toggle} />}
           </Fragment>
         ),
       )}

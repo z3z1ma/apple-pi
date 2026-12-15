@@ -31,6 +31,7 @@ import { useOwners } from "./owner-snapshots.tsx";
 import { useRemoteAction } from "./remote-menu.tsx";
 import { useAdvance, focusOnArrival } from "./network-keys.ts";
 import { nextUnread, visitUnread } from "./unread.ts";
+import { DescendantActions } from "./descendant-actions.tsx";
 import { AgentMenuItems, AgentMenuTrigger, agentContextMenu, agentMenuKey } from "./agent-menu.tsx";
 import { AgentLibrary, agentFilterWords } from "./agent-library.tsx";
 import { Sections, SectionToggle, useSection, useSections, useRailHandles, useRailList } from "./rail-layout.tsx";
@@ -310,6 +311,7 @@ function rollupCounts(below: TrajectoryInfo[], tiers: Tiers, needs: Need[]) {
 
 // What a subtree holds, counted: how many work, how many are quiet, a saffron mark when any asks, and its spend.
 function RollUp({
+  state,
   t,
   below,
   tiers,
@@ -319,6 +321,7 @@ function RollUp({
   depth,
   onToggle,
 }: {
+  state: HostState;
   t: TrajectoryInfo;
   below: TrajectoryInfo[];
   tiers: Tiers;
@@ -330,7 +333,14 @@ function RollUp({
 }) {
   const { working, quiet, idle, asks, unread, spend, summary } = rollupCounts(below, tiers, needs);
   return (
-    <div className="rollup" data-here={here && !open} style={indent(depth)} data-name={t.name}>
+    <div
+      onContextMenu={agentContextMenu}
+      onKeyDown={agentMenuKey}
+      className="rollup"
+      data-here={here && !open}
+      style={indent(depth)}
+      data-name={t.name}
+    >
       <button
         className="fold"
         aria-expanded={open}
@@ -356,6 +366,7 @@ function RollUp({
           </span>
         </button>
       )}
+      <DescendantActions menu state={state} lead={t} tiers={tiers} needs={needs} />
     </div>
   );
 }
@@ -854,6 +865,7 @@ function Agents({
     if (item.kind === "rollup")
       return (
         <RollUp
+          state={state}
           key={`${t.name} rollup`}
           t={t}
           below={item.sub}

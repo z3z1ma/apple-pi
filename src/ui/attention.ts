@@ -22,7 +22,6 @@ import {
   archiveCandidates,
   heldCandidates,
   holdArchive,
-  manualArchiveBlockReason,
   manualArchiveBlockReasons,
   markedDone,
 } from "./archive-policy.ts";
@@ -258,14 +257,12 @@ export async function importLegacyPins(state: HostState) {
 
 // Explicit archive takes the eligible part of a subtree off the floor and rail without acknowledging unread entries.
 // A protected descendant stays visible; the caller reports why. Pins are removed only for agents actually archived.
-async function markDone(state: HostState, name: string, choices: readonly OpenChoice[], peer?: string) {
-  const all = state.trajectories.filter((t) => t.name === name).flatMap((t) => [t, ...below(state, t.name)]);
-  const reasons = manualArchiveBlockReasons(state, namedViewer() ? pinsOf(state) : new Set(), choices);
+async function markDone(all: TrajectoryInfo[], name: string, reasons: ReadonlyMap<string, string>, peer?: string) {
   const blocked = all.flatMap((t) => {
     const reason = reasons.get(t.name);
     return reason ? [{ name: t.name, reason }] : [];
   });
-  const eligible = all.filter((t) => !blocked.some((b) => b.name === t.name));
+  const eligible = all.filter((t) => !reasons.has(t.name));
   const removed = eligible.filter((t) => t.pinned);
   const results = await Promise.all(removed.map((t) => setPin(t.id, false, peer)));
   const unpinned = removed.filter((_, i) => results[i]);
@@ -283,10 +280,14 @@ async function markDone(state: HostState, name: string, choices: readonly OpenCh
       }
       save(DONE, current, peer);
     });
-  return [
+  const skipped = [
     ...blocked,
     ...removed.filter((t) => !unpinned.includes(t)).map((t) => ({ name: t.name, reason: "Could not remove pin" })),
   ];
+  if (skipped.length) {
+    const summary = archived.length ? `Put ${name} on leave` : `Could not put ${name} on leave`;
+    showRefusal(label(`${summary}; kept visible: ${skipped.map((b) => `${b.name} (${b.reason})`).join(", ")}`, peer));
+  }
 }
 
 export const choicesOf = (needs: Need[]) => needs.flatMap((need) => ("choice" in need ? [need.choice] : []));
@@ -294,14 +295,33 @@ export const choicesOf = (needs: Need[]) => needs.flatMap((need) => ("choice" in
 export async function archiveAgent(state: HostState, name: string, needs: Need[], peer?: string) {
   const t = state.trajectories.find((t) => t.name === name);
   if (!t) return;
-  const choices = choicesOf(needs);
-  const reason = manualArchiveBlockReason(state, t, namedViewer() ? pinsOf(state) : new Set(), choices);
+  const reasons = leaveReasons(state, needs);
+  const reason = reasons.get(name);
   if (reason) return showRefusal(label(`Cannot put ${name} on leave: ${reason}`, peer));
-  const blocked = await markDone(state, name, choices, peer);
-  if (blocked.length)
-    showRefusal(
-      label(`Put ${name} on leave; kept visible: ${blocked.map((b) => `${b.name} (${b.reason})`).join(", ")}`, peer),
-    );
+  await markDone([t, ...below(state, t.name)], name, reasons, peer);
+}
+
+function leaveReasons(state: HostState, needs: Need[]) {
+  return manualArchiveBlockReasons(state, namedViewer() ? pinsOf(state) : new Set(), choicesOf(needs));
+}
+
+export function descendantLeave(
+  state: HostState,
+  lead: TrajectoryInfo,
+  active: TrajectoryInfo[],
+  needs: Need[],
+  peer?: string,
+) {
+  const reasons = leaveReasons(state, needs);
+  const count = active.filter((t) => !reasons.has(t.name)).length;
+  const reason = active.length
+    ? "All remaining descendants need attention or are protected."
+    : "All descendants are already on leave.";
+  return {
+    count,
+    reason: count ? null : reason,
+    leave: () => markDone(active, `descendants of ${lead.name}`, reasons, peer),
+  };
 }
 
 // An explicit restore overrides automatic aging until the human archives the agent again.

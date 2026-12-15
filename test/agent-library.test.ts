@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
 import { test } from "node:test";
 import { launchBrowser, say, scriptedProvider, serve, settled, startHost, tempDir } from "./harness.ts";
 
@@ -106,6 +108,85 @@ test("retired history browses bounded recent pages and searches beyond them", as
     await retired.getByRole("button", { name: olderName.trim() }).waitFor();
     assert.equal(await entries.count(), 1);
   } finally {
+    await browser.close();
+    await server.close();
+    await host.stop();
+  }
+});
+
+test("Leave cleanup previews all matches, rejects stale batches, and runs automatically only after opt-in", async () => {
+  const host = await startHost(tempDir("cleanup-state-"), tempDir("cleanup-work-"), scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const db = new DatabaseSync(join(host.stateDir, "workspace.db"));
+  try {
+    for (const [name, days] of [
+      ["Old", 35],
+      ["Older", 40],
+      ["Recent", 3],
+    ] as const) {
+      host.store.addTrajectory(
+        { name, id: randomUUID(), cwd: host.cwd, started_by: null },
+        { base_seq: -1, messages: [], origin: "start", note: null },
+      );
+      const at = new Date(Date.now() - 86400000 * days).toISOString();
+      db.prepare("UPDATE trajectories SET created_at=?, idle_since=? WHERE name=?").run(at, at, name);
+    }
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(7000);
+    await page.clock.install();
+    await page.goto(server.launch());
+    const open = page.locator(".archive-open");
+    const cleanup = page.locator(".leave-cleanup");
+    const confirm = page.locator("dialog.confirm");
+    const retire = cleanup.getByRole("button", { name: "Retire 2…" });
+    await open.click();
+    await cleanup.getByText(/Auto off/).click();
+    await page.getByRole("searchbox", { name: "Search agents on leave" }).fill("Recent");
+    await retire.click();
+    assert.match(await confirm.innerText(), /Eligible now \(2\): Older, Old/);
+    await confirm.getByText("Cancel").click();
+    await page.clock.fastForward(61000);
+    assert.ok(host.store.trajectory("Old"));
+    if (!(await cleanup.isVisible())) await open.click();
+    await retire.click();
+    const original = host.store.trajectory("Old")!.idle_since;
+    const change = db.prepare("UPDATE trajectories SET idle_since=? WHERE name='Old'");
+    change.run(new Date().toISOString());
+    const response = () => page.waitForResponse((r) => r.url().endsWith("/api/retire-batch"));
+    const stale = response();
+    await confirm.getByText("Retire", { exact: true }).click();
+    assert.equal((await stale).status(), 409);
+    assert.ok(host.store.trajectory("Older"));
+    change.run(original);
+    if (!(await cleanup.isVisible())) await open.click();
+    await retire.click();
+    const manual = response();
+    await confirm.getByText("Retire", { exact: true }).click();
+    assert.equal((await manual).status(), 200);
+    assert.equal(host.store.trajectory("Old"), undefined);
+    assert.equal(host.store.trajectory("Older"), undefined);
+    if (!(await cleanup.isVisible())) await open.click();
+    await cleanup.getByRole("spinbutton").fill("2");
+    await cleanup.getByText("Enable automatic retirement…").click();
+    await confirm.getByText("Enable", { exact: true }).click();
+    await page.waitForFunction(() =>
+      Object.keys(localStorage).some((k) => k.includes("retire-inactive") && localStorage[k] === "48"),
+    );
+    await page.reload();
+    await open.click();
+    await cleanup.getByText(/Auto after 2 days/).click();
+    await page.keyboard.press("Escape");
+    const automatic = response();
+    await page.clock.fastForward(61000);
+    assert.equal((await automatic).status(), 200);
+    assert.equal(host.store.trajectory("Recent"), undefined);
+    assert.ok(host.store.trajectory("Mira"));
+    await open.click();
+    await cleanup.getByText("Turn off").click();
+    await cleanup.getByText(/Auto off/).waitFor();
+  } finally {
+    db.close();
     await browser.close();
     await server.close();
     await host.stop();

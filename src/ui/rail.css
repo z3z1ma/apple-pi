@@ -421,7 +421,7 @@
   color: var(--fg);
 }
 .row-more:is(:focus-visible, :popover-open),
-.agent-row:is(:hover, :focus-within) .row-more,
+:is(.agent-row, .rollup):is(:hover, :focus-within) .row-more,
 .row-more:has(+ :popover-open) {
   opacity: 1;
 }

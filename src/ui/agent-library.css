@@ -49,3 +49,33 @@
   justify-content: space-between;
   gap: var(--s1);
 }
+.leave-cleanup {
+  padding: var(--s2);
+  border-bottom: 1px solid var(--line);
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.45 var(--f-sans);
+}
+.leave-cleanup summary {
+  cursor: pointer;
+}
+.leave-cleanup summary:hover {
+  color: var(--fg);
+}
+.cleanup-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+.cleanup-controls input,
+.cleanup-controls select {
+  padding: var(--s1);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--fg);
+  font: inherit;
+}
+.cleanup-controls input {
+  width: 6em;
+}

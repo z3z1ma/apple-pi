@@ -28,6 +28,7 @@ import { startAgent } from "./composer.tsx";
 import { Path } from "./instruments.tsx";
 import { Kbd, KEYS, typing } from "./keys.tsx";
 import { agentStyle, HumanMark, Mark, PinGlyph } from "./marks.tsx";
+import { DescendantActions } from "./descendant-actions.tsx";
 import { retryAgent } from "./agent-menu.tsx";
 import { browserControl, Pin, roster, Unread } from "./rail.tsx";
 import { When } from "./shell.tsx";
@@ -951,10 +952,12 @@ function useDensitySwitch(density: Density) {
 function FloorHeader({
   state,
   floor,
+  tiers,
   needs,
   now,
 }: {
   state: HostState;
+  tiers: Tiers | null;
   floor: ReturnType<typeof useFloorPlan>;
   needs: Need[];
   now: number;
@@ -996,9 +999,12 @@ function FloorHeader({
         )}
       </p>
       {lead && (
-        <button className="link all" onClick={() => go(paths.floor)}>
-          All agents
-        </button>
+        <>
+          <button className="link all" onClick={() => go(paths.floor)}>
+            All agents
+          </button>
+          {tiers && <DescendantActions state={state} lead={lead} tiers={tiers} needs={needs} />}
+        </>
       )}
       <span className="density" role="group" aria-label="Density">
         <button className="btn small" aria-pressed={density === "desks"} onClick={() => switchDensity("desks")}>
@@ -1032,7 +1038,7 @@ export function Floor({
   useDensitySwitch(density);
   return (
     <section className="floor-view" data-density={density}>
-      <FloorHeader state={state} floor={floor} needs={needs} now={now} />
+      <FloorHeader tiers={tiers} state={state} floor={floor} needs={needs} now={now} />
       <div className="floor-desks" ref={box}>
         {drawn.length > 0 && density === "desks" && (
           <div className="floor">

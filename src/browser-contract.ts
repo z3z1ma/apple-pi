@@ -269,6 +269,7 @@ export type BrowserEvent =
   | { type: "closed" };
 
 export interface HostState {
+  workspaceCreatedAt?: string;
   network?: boolean;
   host: HostIdentity;
   home?: string;

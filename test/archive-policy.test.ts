@@ -1,3 +1,4 @@
+import { inactiveBatch } from "../src/core/inactive-retirement.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { HostState, OpenChoice, TrajectoryInfo } from "../src/ui/api.ts";
@@ -262,4 +263,34 @@ test("manual archive and restore marks belong to the agent id, not a reusable na
   assert.deepEqual([...markedDone(s, new Set(), { "new-id": 4 }, [])], ["reused"]);
   assert.deepEqual([...candidates(s, new Map(), new Set(), { reused: null })], ["reused"]);
   assert.deepEqual([...candidates(s, new Map(), new Set(), { "new-id": null })], []);
+});
+
+test("inactive retirement requires a full eligible branch and protects newer work and other viewers' questions", () => {
+  const s = state(
+    [
+      agent("Root", hour, { started_by: null }),
+      agent("Parent", hour),
+      agent("Fresh", hour, { started_by: "Parent", idle_since: ago(hour - 1) }),
+      agent("Sibling", hour),
+      agent("LiftParent", hour),
+      agent("Lift", hour - 1, { started_by: "LiftParent", lifted: true }),
+      agent("Restored", hour),
+      agent("Held", hour, { held: true }),
+      agent("Waiting", hour, { select_wait: { mode: "any", conditions: 1, deadline_ms: null } }),
+      agent("Pinned", hour, { pinned: true }),
+      agent("Wake", hour, { idle_wake_ms: 60000 }),
+      agent("NewFork", hour, { created_at: ago(hour - 1) }),
+      agent("Invalid", hour, { last_entry_at: "bad" }),
+      agent("Ask", hour),
+      agent("Choice", hour),
+      agent("Empty", hour, { last_entry_at: null }),
+    ],
+    { requests: [{ sender: "Ask", responder_person_id: "other" }] as HostState["requests"] },
+  );
+  const included = new Set(s.trajectories.map((t) => t.id));
+  included.delete("Restored");
+  const eligible = (hours: number) =>
+    inactiveBatch(s, included, hours, now, [{ agent: "Choice", task: null }]).map((t) => t.name);
+  assert.deepEqual(eligible(1), ["Sibling", "LiftParent", "Empty"]);
+  for (const hours of [0, -1, 0.5, Infinity, NaN, 87601]) assert.deepEqual(eligible(hours), []);
 });

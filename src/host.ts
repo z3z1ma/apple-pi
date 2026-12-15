@@ -239,6 +239,7 @@ export async function createHost({
   if (!existsSync(join(stateDir, ".gitignore")))
     writeFileSync(join(stateDir, ".gitignore"), "/*\n!/.gitignore\n!/shared/\n");
   store.addWorkspace(cwd);
+  const workspaceCreatedAt = store.trajectoryById(WORKSPACE)!.created_at;
   let closed = false;
   const consultations = createConsultations({
     store,
@@ -385,6 +386,7 @@ export async function createHost({
     );
     return {
       host: identity,
+      workspaceCreatedAt,
       ...(networkConfig && { network: true }),
       home,
       cwd,

@@ -1,3 +1,4 @@
+import { retireBatch } from "./batch-retirement.ts";
 import { browserWriter } from "./browser-stream.ts";
 import { networkBrowser, ownerApi } from "./network-browser.ts";
 import { presenceRoom } from "./presence.ts";
@@ -553,6 +554,14 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       ({ params: [id], url }) => host.store.taskLinks(Number(id), Number(url.searchParams.get("count")) || -1),
     ],
     ["GET", /^\/api\/tasks\/(\d+)\/instruments$/, ({ params: [id] }) => listInstruments(host, Number(id))],
+    [
+      "POST",
+      /^\/api\/retire-batch$/,
+      ({ caller, body }) => {
+        if (caller !== null || currentPerson()?.role !== "owner") refuse(403, "Only an owner can retire agents.");
+        return retireBatch(host, body);
+      },
+    ],
     ["GET", /^\/api\/choices\/open$/, () => openChoices(host)],
     // A view reference as read where it was written; an agent's own reference is read from its own directory.
     [

@@ -43,7 +43,11 @@ function unrest(state: HostState, agent: TrajectoryInfo) {
 
 // Mirror the visible parts of the host's at-rest check; the host remains authoritative.
 export function retireBlockReason(state: HostState, info: TrajectoryInfo): string | null {
-  const busy = reachOf(state, info).flatMap((agent) => {
+  return busyReason(state, reachOf(state, info));
+}
+
+function busyReason(state: HostState, reach: TrajectoryInfo[]) {
+  const busy = reach.flatMap((agent) => {
     const why = unrest(state, agent);
     return why ? [`${agent.name} (${why})`] : [];
   });
@@ -55,17 +59,11 @@ function retireTitle(name: string, count: number, peer = networkPeer) {
   return `Retire ${who}${peer ? ` on ${peer}` : ""}?`;
 }
 
-function confirmRetirement(info: TrajectoryInfo, reach: TrajectoryInfo[], peer?: string) {
-  const count = reach.length;
+function confirmRetirement(title: string, who: string, count: number) {
   return ask(
-    retireTitle(info.name, count, peer),
+    title,
     [
-      count === 1
-        ? `${info.name} will never run again.`
-        : `${info.name} and the ${count - 1} it started directly or indirectly will never run again (${reach
-            .slice(1)
-            .map((t) => t.name)
-            .join(", ")}).`,
+      who,
       count === 1
         ? `Its name becomes available for reuse and its private agent directory (including agent-owned views and files) is deleted.`
         : "Their names become available for reuse and their private agent directories (including agent-owned views and files) are deleted.",
@@ -75,6 +73,22 @@ function confirmRetirement(info: TrajectoryInfo, reach: TrajectoryInfo[], peer?:
   );
 }
 
+// The team follows fork parents, but the host cascades down started_by. Name every
+// independent root (including human forks), never an agent outside the reviewed team.
+export function descendantRetirement(state: HostState, lead: TrajectoryInfo, reach: TrajectoryInfo[], peer?: string) {
+  const members = new Set(reach.map((t) => t.name));
+  const index = startedBy(state);
+  const outside = reach.flatMap((t) => index.get(t.name) ?? []).find((t) => !members.has(t.name));
+  const reason = outside ? `Retirement would also affect ${outside.name} outside this team.` : busyReason(state, reach);
+  async function retire() {
+    if (reason || !reach.length) return;
+    const who = `${lead.name} stays. Only these descendants will never run again: ${reach.map((t) => t.name).join(", ")}.`;
+    if (!(await confirmRetirement(retireTitle(reach[0]!.name, reach.length, peer), who, reach.length))) return;
+    await api.retireBatch({ lead: lead.id, ids: reach.map((t) => t.id) }, peer);
+  }
+  return { reason, retire };
+}
+
 export async function retireAgent(state: HostState, info: TrajectoryInfo, peer?: string): Promise<boolean> {
   const reason = retireBlockReason(state, info);
   if (reason) {
@@ -82,22 +96,34 @@ export async function retireAgent(state: HostState, info: TrajectoryInfo, peer?:
     return false;
   }
   const reach = reachOf(state, info);
-  if (!(await confirmRetirement(info, reach, peer))) return false;
+  const count = reach.length;
+  const who =
+    count === 1
+      ? `${info.name} will never run again.`
+      : `${info.name} and the ${count - 1} it started directly or indirectly will never run again (${reach
+          .slice(1)
+          .map((t) => t.name)
+          .join(", ")}).`;
+  if (!(await confirmRetirement(retireTitle(info.name, count, peer), who, count))) return false;
+  if (!(await submitRetirement(info.name, reach, peer))) return false;
+  go(peer === undefined ? paths.trajectory(info.id) : paths.remote(`${peer}/${info.id}`));
+  return true;
+}
+
+async function submitRetirement(name: string, reach: TrajectoryInfo[], peer?: string) {
   try {
     const ids = reach.map((t) => t.id);
     const result =
       peer === undefined
-        ? await api.retire(info.name, ids)
-        : await api.peerOperation(peer, "retire", { names: [info.name], expected_ids: ids });
-    if (!result) return false;
+        ? await api.retire(name, ids)
+        : await api.peerOperation(peer, "retire", { names: [name], expected_ids: ids });
+    return Boolean(result);
   } catch (error) {
     api.showRefusal(
       `Could not confirm retirement; check the current record before retrying. ${error instanceof Error ? error.message : String(error)}`,
     );
     return false;
   }
-  go(peer === undefined ? paths.trajectory(info.id) : paths.remote(`${peer}/${info.id}`));
-  return true;
 }
 
 export function RetireAction({

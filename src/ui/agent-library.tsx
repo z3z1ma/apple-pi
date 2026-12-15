@@ -7,6 +7,9 @@ import { go, paths } from "./route.ts";
 import { When } from "./time.tsx";
 import { useGrowing } from "./windowing.ts";
 import { RetireAction } from "./agent-retire.tsx";
+import { session } from "./identity.ts";
+import { LeaveCleanup } from "./leave-cleanup.tsx";
+import { networkPeer } from "./network-scope.ts";
 import "./agent-library.css";
 
 type Tab = "archive" | "retired";
@@ -250,6 +253,9 @@ export function AgentLibrary({ state, tiers }: { state: api.HostState; tiers: Ti
             Retired
           </button>
         </div>
+        {!networkPeer && state.workspaceCreatedAt && session()?.person.role === "owner" && (
+          <LeaveCleanup key={state.host.id} state={state} tiers={tiers} visible={open && tab === "archive"} />
+        )}
         {tab === "archive" ? <Archive state={state} tiers={tiers} open={open} /> : open && <Retired state={state} />}
       </div>
     </>

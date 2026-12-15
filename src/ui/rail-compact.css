@@ -217,6 +217,9 @@
 .rail-strip .rollup .rollup-asks .rail-label {
   display: none;
 }
+.rail-strip .rollup .row-more {
+  display: none;
+}
 .rail-strip .rollup .team {
   padding: 0;
   display: grid;

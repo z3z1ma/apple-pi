@@ -3,6 +3,7 @@ import { AgentMenuItems, AgentMenuTrigger } from "./agent-menu.tsx";
 import { showRefusal } from "./api.ts";
 import { manualArchiveBlockReason } from "./archive-policy.ts";
 import { choicesOf, isArchived, pinsOf } from "./attention.ts";
+import { DescendantActions } from "./descendant-actions.tsx";
 import { copyEvidence } from "./evidence-menu.tsx";
 import { indexOf } from "./facts.ts";
 import { namedViewer } from "./identity.ts";
@@ -81,5 +82,21 @@ export function RemoteMenu(row: Row) {
     <AgentMenuTrigger name={`${agent.name} on ${peer}`} id={`network-${peer}-${agent.id}`}>
       {(close) => <RemoteItems {...row} close={close} />}
     </AgentMenuTrigger>
+  );
+}
+
+export function RemoteDescendantMenu({ peer, agent, live }: Row) {
+  const owners = useOwners();
+  const target = live && ownedAgent(owners.get(peer), agent.id);
+  if (!target) return null;
+  return (
+    <DescendantActions
+      menu
+      peer={peer}
+      state={target.state}
+      lead={target.t}
+      needs={target.needs}
+      tiers={target.tiers}
+    />
   );
 }
