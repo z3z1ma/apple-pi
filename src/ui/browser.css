@@ -35,30 +35,145 @@
   font: 400 var(--mono-s)/1.4 var(--f-mono);
   color: var(--fg-2);
 }
+.browser-shared {
+  background: var(--bg);
+}
+.browser-shared .browser-bar {
+  gap: var(--s1);
+  padding: var(--s2) var(--s2) var(--s1);
+}
+.browser-shared .browser-bar h1 {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding-left: var(--s2);
+  font-size: var(--sans);
+}
+.browser-shared .browser-bar h1 svg {
+  flex: none;
+  color: var(--fg-3);
+}
+.browser-shared .browser-bar bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .browser-control {
-  max-width: 50%;
-  gap: var(--s3);
-  padding-right: var(--s3);
-  margin-right: var(--s1);
+  max-width: 70%;
+  gap: var(--s1);
+  padding-right: var(--s2);
   border-right: 1px solid var(--line);
+  font: 450 var(--sans-s)/1.3 var(--f-sans);
+}
+.browser-control [role="status"] {
+  margin-inline: var(--s1) var(--s2);
+}
+.browser-control [role="status"]::before {
+  content: "";
+  display: inline-block;
+  vertical-align: 0.1em;
+  background: var(--fg-3);
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+}
+.browser-control [data-active="true"]::before {
+  background: var(--ok);
+}
+.browser-pass,
+.browser-control .btn {
+  padding-inline: var(--s2);
+  font-size: var(--sans-s);
+  border-radius: 7px;
+}
+.browser-pass,
+.browser-icon {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  flex: none;
+  gap: var(--s1);
+  height: 30px;
+  border: none;
+  background: transparent;
+  color: var(--fg-2);
+}
+.browser-icon {
+  border-radius: 7px;
+  width: 30px;
+  padding: 0;
+}
+.browser-pass {
+  position: relative;
+  font-weight: 500;
+}
+.browser-pass select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.browser-pass:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.browser-icon:hover,
+.browser-pass:hover {
+  color: var(--fg);
+  background: var(--select);
+}
+.browser-close:hover {
+  color: var(--fail);
 }
 .browser-nav {
-  padding: 0 var(--s3) var(--s3);
+  padding: 0 var(--s2) var(--s2);
   gap: var(--s1);
 }
-.browser-nav button[type="button"] {
+.browser-nav .btn[type="button"] {
   border-color: transparent;
   padding: 0;
   width: 28px;
   justify-content: center;
 }
-.browser-nav input[type="text"] {
+.browser-nav > input[type="text"] {
   flex: 1;
   font: 400 var(--mono)/1.3 var(--f-mono);
   background: var(--bg-2);
 }
-.browser-nav input[type="text"]:focus {
+.browser-nav > input[type="text"]:focus {
   background: var(--bg);
+}
+.browser-address {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  background: var(--bg-2);
+  border-radius: 9px;
+  border: 1px solid var(--line);
+}
+.browser-address:focus-within {
+  background: var(--bg);
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.browser-address input[type="text"] {
+  flex: 1;
+  height: 30px;
+  padding-left: var(--s3);
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+.browser-address .browser-icon {
+  margin-right: 2px;
+  height: 26px;
+  width: 26px;
+}
+.browser-keyboard {
+  display: none;
 }
 .browser-viewport {
   flex: 1;
@@ -129,26 +244,99 @@
   color: var(--fail);
   overflow-wrap: anywhere;
 }
+.browser-viewport[data-watching="true"] img {
+  cursor: not-allowed;
+}
+.browser-viewport[data-loading="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--ink);
+  pointer-events: none;
+}
 @container (max-width: 640px) {
   .browser-bar {
     flex-wrap: wrap;
   }
+  .browser-shared .browser-bar {
+    flex-wrap: nowrap;
+  }
+  .browser-shared .browser-bar h1,
+  .browser-pass span {
+    display: none;
+  }
   .browser-control {
-    order: 1;
-    flex: 1 0 100%;
-    max-width: 100%;
-    padding-right: 0;
-    margin-right: 0;
-    border: 0;
-    justify-content: space-between;
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+  }
+  .browser-control [role="status"] {
+    margin-right: auto;
   }
   .browser-view .btn {
     padding-inline: var(--s2);
     font-size: var(--sans-s);
   }
-  .browser-nav,
   .browser-bar,
   .browser-footer {
     padding-inline: var(--s2);
   }
+}
+@container (max-width: 360px) {
+  .browser-control,
+  .browser-shared .browser-bar,
+  .browser-nav {
+    gap: 0;
+  }
+  .browser-pass {
+    padding-inline: var(--s1);
+  }
+  .browser-size,
+  .browser-pass svg + span + svg {
+    display: none;
+  }
+}
+@media (any-pointer: coarse) {
+  .browser-shared .browser-icon,
+  .browser-shared .browser-pass,
+  .browser-shared .btn {
+    min-height: 36px;
+    min-width: 36px;
+  }
+  .browser-shared .browser-address input[type="text"],
+  .browser-viewport textarea {
+    font-size: 16px;
+  }
+  .browser-keyboard {
+    display: inline-flex;
+  }
+  .browser-footer {
+    min-height: 44px;
+  }
+  .browser-viewport:focus-within + .browser-footer .browser-notice {
+    display: inline;
+  }
+  .browser-footer .browser-unfocus,
+  .browser-footer .browser-size {
+    display: none;
+  }
+}
+
+.browser-bar .browser-notice {
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+}
+.local-browser-slot {
+  flex: 1;
+  min-height: 0;
+}
+/* A native sibling is above the entire DOM, including its top layer. Yield
+   the slot to workspace overlays and rail drop targets without closing tabs. */
+html:has(dialog[open], :popover-open, [data-dragging]) .local-browser-slot {
+  display: none;
+}
+.browser-share {
+  max-width: 150px;
+  font-size: var(--sans-s);
 }

@@ -1,3 +1,5 @@
+import { useDesktopTabs } from "./desktop-driver.ts";
+import { localBrowser } from "./local-browser.tsx";
 import { session } from "./identity.ts";
 import { useOwners } from "./owner-snapshots.tsx";
 import { machines } from "./remote-rail.tsx";
@@ -369,8 +371,8 @@ function splitLines(split: boolean, home: string): Line[] {
   lines.push({
     id: "new-browser",
     group: "Go",
-    label: "New browser",
-    alias: "Open Chrome",
+    label: localBrowser ? "Open browser" : "New browser",
+    alias: localBrowser ? "New browser" : "Open Chrome",
     run: async () => {
       const id = await openBrowser();
       if (id) navigate(paths.browser(id));
@@ -393,7 +395,7 @@ function sessionLines(state: HostState | undefined, navigate: (path: string) => 
       id: `browser:${b.id}`,
       group: "Go" as const,
       label: `Browser ${b.opened_by} · ${b.title || b.url}`,
-      hint: b.id.slice(0, 8),
+      hint: b.id.slice(0, b.id.startsWith("native-") ? 15 : 8),
       mark: state.trajectories.some((t) => t.name === b.opened_by) ? b.opened_by : undefined,
       run: () => navigate(paths.browser(b.id)),
     })) ?? []),
@@ -1082,6 +1084,13 @@ function useRemoteLines(state: HostState | undefined, enabled: boolean, split: b
   }
   return lines;
 }
+function useDesktopDestinations(state: HostState | undefined) {
+  const desktopTabs = useDesktopTabs();
+  const destinations =
+    state && desktopTabs.length ? { ...state, browsers: [...(state.browsers ?? []), ...desktopTabs] } : state;
+  return destinations;
+}
+
 function usePaletteLines(
   state: HostState | undefined,
   place: Place,
@@ -1102,7 +1111,8 @@ function usePaletteLines(
   const workspace = useContext(Workspace);
   const order = state ? roster(state).map(({ t }) => t) : [];
   const root = useViewRoot();
-  const lines = goLines(state, order, path, waiting, picked, stack, views, tiers, split, root);
+  const destinations = useDesktopDestinations(state);
+  const lines = goLines(destinations, order, path, waiting, picked, stack, views, tiers, split, root);
   lines.push(...useRemoteLines(state, open, split));
   if (!split)
     lines.push(

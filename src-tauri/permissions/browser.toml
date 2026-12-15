@@ -1,0 +1,5 @@
+# Granted dynamically to the verified workspace only, never packaged pages.
+[[permission]]
+identifier = "allow-browser-message"
+description = "Drive the embedded browser pane from the workspace main frame."
+commands.allow = ["browser_message"]

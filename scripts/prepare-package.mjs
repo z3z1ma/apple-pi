@@ -25,8 +25,9 @@ if (existsSync(prebuilds))
 import { spawnSync } from "node:child_process";
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 if (!existsSync(join(packageRoot, "dist/runtime/main.js")) || !existsSync(join(packageRoot, "dist/ui/app.js"))) {
-  for (const target of ["build", "build:runtime"]) {
-    const result = spawnSync("npm", ["run", target], { cwd: packageRoot, stdio: "inherit" });
+  // Invoke Node directly: npm is a .cmd shim on Windows, not a spawnable binary.
+  for (const target of ["scripts/build-ui.mjs", "scripts/build-runtime.mjs"]) {
+    const result = spawnSync(process.execPath, [target], { cwd: packageRoot, stdio: "inherit" });
     if (result.status !== 0) process.exit(result.status ?? 1);
   }
 }

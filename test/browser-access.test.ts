@@ -135,6 +135,8 @@ test("person-bound sessions resist replay, identity substitution and stale crede
 
 const deniedReads = [
   "browsers/abc/stream",
+  "local-browser/desktop",
+  "local-browser/abc/commands",
   "terminals/private",
   "terminals/private/stream?view=v",
   "file",
@@ -158,6 +160,10 @@ const deniedWrites = [
   "browsers",
   "browsers/abc/take",
   "browser-agent",
+  "local-browser/grant",
+  "local-browser/abc/update",
+  "local-browser/abc/reply",
+  "local-browser/abc/revoke",
   "terminals",
   "terminals/private/take",
   "terminals/private/input",

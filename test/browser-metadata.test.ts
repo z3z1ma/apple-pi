@@ -18,7 +18,7 @@ test("URL bursts update viewers immediately but publish only the latest host met
   const tabs = createBrowsers(
     state,
     () => published.push(tabs.list()[0]?.url ?? "closed"),
-    () => {},
+    () => ({ id: "Mira" }),
   );
   const { id } = await tabs.open();
   const tab = bind.mock.calls[0]!.this as BrowserTab;

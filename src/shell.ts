@@ -1,7 +1,7 @@
-import { execFile, spawn, type ChildProcessByStdio } from "node:child_process";
+import { execFile, spawn, spawnSync, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
 import { promisify } from "node:util";
-import { createWriteStream, mkdirSync, openSync, type WriteStream } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, createWriteStream, mkdirSync, openSync, type WriteStream } from "node:fs";
+import { dirname, join } from "node:path";
 import type { Socket } from "node:net";
 import type { Writable } from "node:stream";
 import { finished } from "node:stream/promises";
@@ -9,7 +9,39 @@ import { constants } from "node:os";
 
 const execFileAsync = promisify(execFile);
 
+// Prefer Git for Windows over System32's WSL launcher: a Linux guest cannot
+// inherit a native PATH or the host-private browser launcher reliably.
+export function bashExecutable() {
+  if (process.platform !== "win32") return "bash";
+  for (const base of [
+    process.env.ProgramFiles,
+    process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, "Programs"),
+  ]) {
+    const file = base && join(base, "Git", "bin", "bash.exe");
+    if (file && existsSync(file)) return file;
+  }
+  return "bash";
+}
+
+export function killRunning(child: ChildProcess) {
+  if (!child.pid) return;
+  if (process.platform !== "win32") return killGroup(child.pid);
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  // taskkill can walk only a live process tree, never a saved POSIX group ID.
+  const root = process.env.SystemRoot;
+  if (
+    root &&
+    spawnSync(join(root, "System32", "taskkill.exe"), ["/T", "/F", "/PID", String(child.pid)], {
+      windowsHide: true,
+      timeout: 5000,
+    }).status === 0
+  )
+    return;
+  child.kill("SIGKILL");
+}
+
 export function killGroup(pgid: number) {
+  if (process.platform === "win32") return;
   try {
     process.kill(-pgid, "SIGKILL");
   } catch {
@@ -27,6 +59,9 @@ export const TERMINAL_MARKER = "APPLE_PI_TERMINAL";
 // group leader, until none is left. Each process keeps the environment it inherited, so this finds work
 // that left its process group, for example with setsid or a double fork.
 export async function endMarked(name: string, value: string) {
+  // Windows lacks ps environment enumeration. Active commands are cancelled
+  // separately; detached descendants cannot be safely rediscovered by PID.
+  if (process.platform === "win32") return;
   const entry = new RegExp(`\\s${name}=${value}(\\s|$)`);
   for (;;) {
     const { stdout } = await execFileAsync("ps", ["eww", "-A", "-o", "pid=,pgid=,command="], { maxBuffer: Infinity });
@@ -92,10 +127,11 @@ export async function runCommand(command: string, options: RunOptions): Promise<
     files.push(stdoutFile);
     stderrFile = createWriteStream(options.stderrPath, { fd: openSync(options.stderrPath, "w") });
     files.push(stderrFile);
-    child = spawn("bash", ["-c", command, "bash", ...(options.args ?? [])], {
+    child = spawn(bashExecutable(), ["-c", command, "bash", ...(options.args ?? [])], {
       cwd: options.cwd,
       env: options.env,
-      detached: true,
+      detached: process.platform !== "win32",
+      windowsHide: true,
       stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     }) as typeof child;
     // A command that exits without reading its stdin closes the pipe; that is no error.
@@ -118,7 +154,7 @@ export async function runCommand(command: string, options: RunOptions): Promise<
     options.onStart(pgid);
 
     let timedOut = false;
-    const kill = () => killGroup(pgid);
+    const kill = () => killRunning(child);
     const timer = timeout ? setTimeout(() => ((timedOut = true), kill()), timeout * 1000) : undefined;
     signal.addEventListener("abort", kill, { once: true });
     for (const file of files) file.on("error", (error) => ((writeError ??= error), kill()));

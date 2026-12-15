@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { BrowserEvent } from "../browser-contract.ts";
-import { post, showRefusal, stream } from "./api.ts";
+import { post, showRefusal } from "./api.ts";
 import { bindBrowserInput } from "./browser-input.ts";
+import { browserFrame } from "./browser-frame.ts";
+import { browserStream, type BrowserStreamEvent } from "./browser-stream.ts";
+import { Workspace } from "./views/host.tsx";
 import { ask } from "./controls.tsx";
+import { LocalBrowser, isLocalId, localBrowser, localId } from "./local-browser.tsx";
 import "./browser.css";
 
 const path = (id: string) => `/api/browsers/${encodeURIComponent(id)}`;
@@ -19,6 +23,7 @@ async function write<T>(url: string, body: object = {}) {
 }
 
 export async function openBrowser() {
+  if (localBrowser) return localId;
   return (await write<{ id: string }>("/api/browsers"))?.id;
 }
 
@@ -48,6 +53,7 @@ function useViewport() {
 
 function useBrowser(id: string) {
   const { box, visible } = useViewport();
+  const input = useRef<HTMLInputElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = useState<Status>();
@@ -60,13 +66,15 @@ function useBrowser(id: string) {
     const abort = new AbortController();
     const { signal } = abort;
     const screen = image.current!;
-    const input = field.current!;
+    const keyboard = field.current!;
     let closed = false;
     let disconnect: (() => void) | undefined;
     let retry: number;
 
     async function connect() {
       const view = crypto.randomUUID();
+      const frames = browserFrame(screen);
+      signal.addEventListener("abort", frames.clear, { once: true });
       let current: Status | undefined;
       let claiming: Promise<boolean> | undefined;
       const act = async (action: string, params?: object) =>
@@ -76,7 +84,7 @@ function useBrowser(id: string) {
       const connected = () => current && !signal.aborted;
       const drive = async (action: string, params?: object) => {
         if (!current || signal.aborted) return false;
-        if (["take", "release"].includes(action)) return act(action);
+        if (["take", "release", "handoff"].includes(action)) return act(action, params);
         if (!current.control) {
           if (action === "resize") return false;
           if (!canDrive(current)) return false;
@@ -99,19 +107,16 @@ function useBrowser(id: string) {
         if (canDrive(event))
           disconnect ??= bindBrowserInput(
             screen,
-            input,
+            keyboard,
             (events) => drive("input", { events }),
             () => Boolean(current?.control),
           );
       }
-      function receive(event: BrowserEvent) {
+      function receive(event: BrowserStreamEvent) {
+        if (signal.aborted) return;
         switch (event.type) {
           case "frame":
-            // Keep JPEG traffic out of React and the application state tree.
-            // WebKit can report naturalWidth=0 while the next JPEG decodes, even mid-click.
-            screen.dataset.viewportWidth = String(event.width);
-            screen.dataset.viewportHeight = String(event.height);
-            screen.src = `data:image/jpeg;base64,${event.data}`;
+            frames.next(event);
             break;
           case "status":
             updateStatus(event);
@@ -126,7 +131,7 @@ function useBrowser(id: string) {
         }
       }
       try {
-        await stream<BrowserEvent>(`${path(id)}/stream?view=${view}`, receive, signal);
+        await browserStream(`${path(id)}/stream?view=${view}`, receive, signal);
       } catch (error) {
         if (/\b4\d\d\b/.test((error as Error).message)) {
           closed = true;
@@ -137,8 +142,9 @@ function useBrowser(id: string) {
       if (signal.aborted) return;
       disconnect?.();
       disconnect = undefined;
+      signal.removeEventListener("abort", frames.clear);
+      frames.clear();
       setStatus(undefined);
-      screen.removeAttribute("src");
       if (closed) return;
       setConnection("Reconnecting…");
       retry = window.setTimeout(connect, 1000);
@@ -148,7 +154,6 @@ function useBrowser(id: string) {
       abort.abort();
       clearTimeout(retry);
       disconnect?.();
-      screen.removeAttribute("src");
       setStatus(undefined);
       setConnection("Connecting…");
     };
@@ -158,22 +163,27 @@ function useBrowser(id: string) {
     if (!status?.control) return;
     const node = box.current!;
     let timer: number;
-    const observer = new ResizeObserver(() => {
+    const resize = () => {
       clearTimeout(timer);
       timer = window.setTimeout(() => {
         if (!node.clientWidth || !node.clientHeight) return;
         const width = Math.max(320, Math.min(2560, node.clientWidth));
         const height = Math.max(200, Math.min(1600, node.clientHeight));
-        if (width !== status.width || height !== status.height) control.current("resize", { width, height });
-      }, 120);
-    });
+        const scale = Math.min(2, Math.max(1, window.devicePixelRatio));
+        if (width !== status.width || height !== status.height || scale !== (status.scale ?? 1))
+          control.current("resize", { width, height, scale });
+      }, 90);
+    };
+    const observer = new ResizeObserver(resize);
+    window.addEventListener("resize", resize);
     observer.observe(node);
     return () => {
       clearTimeout(timer);
       observer.disconnect();
+      window.removeEventListener("resize", resize);
     };
-  }, [box, status?.control, status?.width, status?.height]);
-  return { box, image, field, status, connection, error, setError, control };
+  }, [box, status?.control, status?.width, status?.height, status?.scale]);
+  return { box, image, input, field, status, connection, error, setError, control };
 }
 type Browser = ReturnType<typeof useBrowser>;
 
@@ -181,46 +191,68 @@ function canDrive(status: Status | undefined) {
   return status && (status.control || status.driver === null);
 }
 
+function Icon({ path, size = 18 }: { path: string; size?: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={path} />
+    </svg>
+  );
+}
+
+const globe = "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2c6 5 6 15 0 20-6-5-6-15 0-20Z";
+
+function currentAddress(status: Status | undefined) {
+  return status?.url === "about:blank" ? "" : (status?.url ?? "");
+}
+
 function Navigation({ browser }: { browser: Browser }) {
-  const { status, control, field } = browser;
+  const { status, control, field, input } = browser;
   const [draft, setDraft] = useState<string>();
   const allowed = canDrive(status);
-  const url = status?.url === "about:blank" ? "" : (status?.url ?? "");
+  const url = currentAddress(status);
   const address = draft ?? url;
-  const input = useRef<HTMLInputElement>(null);
+  // Keep short intranet names and malformed URLs out of third-party search.
+  // Only an explicit question-mark prefix sends a query to DuckDuckGo.
+  const target = address.trim();
+  const query = target.startsWith("?") ? target.slice(1).trim() : "";
   const first = useRef(true);
   useEffect(() => {
     if (!status || !first.current) return;
     first.current = false;
     if (allowed && !url && document.activeElement === document.body) input.current?.focus({ preventScroll: true });
-  }, [status, allowed, url]);
-  useEffect(() => setDraft(undefined), [url, allowed]);
+  }, [status, allowed, url, input]);
+  // A page can update history while the user edits its address.
+  useEffect(() => {
+    if (!allowed) setDraft(undefined);
+  }, [allowed]);
   const navigate = async (action: string) => {
-    if (await control.current(action, action === "navigate" ? { url: address.trim() } : {})) {
-      setDraft(undefined);
-      field.current?.focus({ preventScroll: true });
-    }
+    const focused = document.activeElement;
+    const url = query ? `https://duckduckgo.com/?q=${encodeURIComponent(query)}` : target;
+    const ok = await control.current(action, action === "navigate" ? { url } : {});
+    if (!ok || document.activeElement !== focused || input.current?.value !== address) return;
+    setDraft(undefined);
+    field.current?.focus({ preventScroll: true });
   };
   const button = (label: string, d: string) => (
     <button
       type="button"
-      className="btn"
+      className="browser-icon"
       aria-label={label}
       title={label}
       disabled={!allowed}
       onClick={() => navigate(label.toLowerCase())}
     >
-      <svg
-        aria-hidden="true"
-        width="16"
-        height="16"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      >
-        <path d={d} />
-      </svg>
+      <Icon path={d} />
     </button>
   );
   return (
@@ -234,55 +266,103 @@ function Navigation({ browser }: { browser: Browser }) {
         if (allowed && address.trim()) navigate("navigate");
       }}
     >
-      {button("Back", "M7 2.5 1.5 8 7 13.5 M2 8h12")}
-      {button("Forward", "M9 2.5 14.5 8 9 13.5 M14 8H2")}
-      {status?.loading ? button("Stop", "M3 3l10 10 M3 13 13 3") : button("Reload", "M14 7a6 6 0 1 0-.6 4 M14 2v5H9")}
-      <input
-        ref={input}
-        aria-label="Address"
-        type="text"
-        inputMode="url"
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="off"
-        spellCheck={false}
-        placeholder="Enter a web address"
-        value={address}
-        readOnly={!allowed}
-        onChange={(e) => setDraft(e.target.value)}
-        onFocus={(e) => e.target.select()}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            setDraft(undefined);
-            e.currentTarget.blur();
-          }
-          e.stopPropagation();
-        }}
-      />
-      <button
-        type="submit"
-        className="btn"
-        onMouseDown={(e) => e.preventDefault()}
-        disabled={!allowed || !address.trim()}
-      >
-        Go
-      </button>
+      {button("Back", "M10 5 3 12l7 7M3 12h18")}
+      {button("Forward", "M14 5l7 7-7 7M3 12h18")}
+      {status?.loading ? button("Stop", "M5 5l14 14M5 19 19 5") : button("Reload", "M20 10a8 8 0 1 0-.7 6M20 4v6h-6")}
+      <div className="browser-address">
+        <input
+          ref={input}
+          aria-label="Address"
+          type="text"
+          inputMode="url"
+          enterKeyHint="go"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          placeholder="Web address or ? search"
+          value={address}
+          readOnly={!allowed}
+          onChange={(e) => setDraft(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onBlur={(e) => {
+            e.currentTarget.scrollLeft = 0;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setDraft(undefined);
+              e.currentTarget.blur();
+            }
+            e.stopPropagation();
+          }}
+        />
+        <button
+          type="submit"
+          className="browser-icon"
+          aria-label="Go"
+          title={query ? "Search DuckDuckGo" : "Go"}
+          onMouseDown={(e) => e.preventDefault()}
+          disabled={!allowed || !address.trim()}
+        >
+          <Icon path={query ? "M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0Zm-2 4 6 6" : "M5 12h14m-6-6 6 6-6 6"} />
+        </button>
+      </div>
     </form>
   );
 }
 
+function PassControl({ browser }: { browser: Browser }) {
+  const agents = useContext(Workspace).state?.trajectories.filter((a) => !a.held) ?? [];
+  if (!agents.length) return null;
+  return (
+    <label
+      className="browser-pass"
+      title="Give control to an agent. Control expires after 30 seconds of inactivity. No message is sent."
+    >
+      <Icon path="M3 20v-2a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v2M13 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM16 10h6m-3-3 3 3-3 3" />
+      <span>Give control</span>
+      <Icon path="m6 9 6 6 6-6" size={14} />
+      <select
+        aria-label="Give control to an agent"
+        value=""
+        onChange={(e) => {
+          const agent = agents.find((a) => a.id === e.target.value);
+          if (agent) browser.control.current("handoff", { agent: agent.id, name: agent.name });
+        }}
+      >
+        <option value="" disabled>
+          Give control to…
+        </option>
+        {agents.map((a) => (
+          <option value={a.id} key={a.id}>
+            {a.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function Handoff({ browser }: { browser: Browser }) {
-  const { status, control, connection } = browser;
+  const { status, control, connection, input, field } = browser;
   if (!status) return <span role="status">{connection}</span>;
-  const driver = status.driver ? `${status.driver} controls` : "No driver";
+  const driver = status.driver ? `${status.driver} controls` : "Available";
+  const label = status.control ? "You control" : driver;
   return (
     <>
-      <span role="status" title={status.control ? "You control" : driver}>
-        {status.control ? "You control" : driver}
+      <span role="status" title={label} data-active={status.control}>
+        {label}
       </span>
+      {status.control && <PassControl browser={browser} />}
       <button
         className={status.control ? "btn" : "btn primary"}
-        onClick={() => control.current(status.control ? "release" : "take")}
+        onClick={async () => {
+          if (status.control) return void control.current("release");
+          const focused = document.activeElement;
+          if (!(await control.current("take")) || document.activeElement !== focused) return;
+          const target = status.url === "about:blank" ? input : field;
+          target.current?.focus({ preventScroll: true });
+        }}
       >
         {status.control ? "Release control" : "Take control"}
       </button>
@@ -295,29 +375,38 @@ function pageTitle(status: Status | undefined) {
   return status.url === "about:blank" ? "New tab" : status.title || status.url;
 }
 
-export function BrowserView({ id, onClose }: Props) {
+export function BrowserView(props: Props) {
+  return isLocalId(props.id) ? <LocalBrowser id={props.id} onClose={props.onClose} /> : <SharedBrowser {...props} />;
+}
+
+function SharedBrowser({ id, onClose }: Props) {
   const browser = useBrowser(id);
   const { status, box, field, image, error, setError } = browser;
   const blank = status?.url === "about:blank";
   const title = pageTitle(status);
   return (
-    <section className="browser-view" aria-label="Shared browser">
+    <section className="browser-view browser-shared" aria-label="Shared browser">
       <header className="browser-bar">
-        <h1 title={`${title} · ${id}`}>{title}</h1>
+        <h1 title={`${title} · ${id}`}>
+          <Icon path={globe} size={16} />
+          <bdi>{title}</bdi>
+        </h1>
         <div className="browser-control">
           <Handoff browser={browser} />
         </div>
-        <button className="btn" onClick={onClose} title="Hide without closing the tab">
-          Hide
+        <button className="browser-icon" aria-label="Hide" onClick={onClose} title="Hide without closing the tab">
+          <Icon path="M5 17h14" />
         </button>
         <button
-          className="btn stop"
+          className="browser-icon browser-close"
+          aria-label="Close tab"
+          title="Close tab for everyone"
           disabled={!status}
           onClick={async () => {
             if (await closeBrowser(id)) onClose();
           }}
         >
-          Close tab
+          <Icon path="m6 6 12 12M6 18 18 6" />
         </button>
       </header>
       <Navigation browser={browser} />
@@ -329,30 +418,20 @@ export function BrowserView({ id, onClose }: Props) {
           </button>
         </p>
       )}
-      <div className="browser-viewport" ref={box}>
+      <div className="browser-viewport" data-watching={!canDrive(status)} data-loading={status?.loading} ref={box}>
         {blank && (
           <div className="browser-start">
-            <svg
-              width="36"
-              height="36"
-              viewBox="0 0 36 36"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              aria-hidden="true"
-            >
-              <circle cx="18" cy="18" r="15" />
-              <ellipse cx="18" cy="18" rx="7" ry="15" />
-              <path d="M4 13h28M4 23h28" />
-            </svg>
+            <Icon path={globe} size={36} />
             <h2>Shared browser</h2>
             <p>
-              {canDrive(status) ? "Enter a web address above to get started." : "Take control to navigate this tab."}
+              {canDrive(status)
+                ? "Enter an address above, or start with ? to search DuckDuckGo."
+                : "Take control to navigate this tab."}
             </p>
             <p>People and agents share this browser profile and its signed-in sessions.</p>
           </div>
         )}
-        <img ref={image} alt="" draggable={false} />
+        <img ref={image} alt="" draggable={false} decoding="async" />
         <textarea
           ref={field}
           tabIndex={status?.control ? 0 : -1}
@@ -363,15 +442,32 @@ export function BrowserView({ id, onClose }: Props) {
           spellCheck={false}
         />
       </div>
-      <footer className="browser-footer">
-        <span className="browser-notice">Shared with people and agents</span>
-        <span className="browser-unfocus">Shift + Esc to leave page input</span>
-        {status && (
-          <span>
-            {status.width} × {status.height}
-          </span>
-        )}
-      </footer>
+      <BrowserFooter browser={browser} />
     </section>
+  );
+}
+
+function BrowserFooter({ browser }: { browser: Browser }) {
+  const { status, field } = browser;
+  const blank = status?.url === "about:blank";
+  return (
+    <footer className="browser-footer">
+      <span className="browser-notice">Shared with people and agents</span>
+      <span className="browser-unfocus">Shift + Esc to leave page input</span>
+      {status && (
+        <span className="browser-size">
+          {status.width} × {status.height}
+        </span>
+      )}
+      {!blank && status?.control && (
+        <button
+          className="browser-icon browser-keyboard"
+          aria-label="Show page keyboard"
+          onClick={() => field.current?.focus({ preventScroll: true })}
+        >
+          <Icon path="M2 5h20v14H2zM6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2M10 12h.2M14 12h.2M18 12h.2M8 15h8" />
+        </button>
+      )}
+    </footer>
   );
 }

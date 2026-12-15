@@ -1,0 +1,42 @@
+name: Desktop
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Linux desktop and headless display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf xvfb x11-utils dbus-x11
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: npm ci
+      - name: Headed host Chrome and virtual display
+        run: node --test test/browser-chrome.test.ts test/browser-display.test.ts test/browser-headed.test.ts
+      - name: Build native sidecar and installer
+        run: npm run build:desktop
+      - name: Unit tests (with staged sidecar)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Standalone host and shutdown
+        run: node scripts/smoke-native.mjs
+      - name: WebView2 browser and workspace isolation
+        if: runner.os == 'Windows'
+        run: node scripts/smoke-desktop.mjs
+      - name: WebKitGTK browser and workspace isolation
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run -a node scripts/smoke-desktop.mjs

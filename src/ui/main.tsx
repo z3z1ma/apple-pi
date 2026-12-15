@@ -35,6 +35,7 @@ import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live, primaryAgents } from "./facts.ts";
 import { CatchUpSummary, useCatchUpSummary } from "./catch-up-mark.ts";
 import { CatchUp } from "./catch-up.tsx";
+import { useDesktopDriver } from "./desktop-driver.ts";
 import { useQuickPanel } from "./quick-panel.ts";
 import { Floor } from "./floor.tsx";
 import { GitWorkspace } from "./git-workspace.tsx";
@@ -840,6 +841,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const needs = state ? needsOf(state, choices) : [];
   const allNeeds = useAllNeeds(needs);
   useNeedRouting(allNeeds, needs);
+  useDesktopDriver(connected && Boolean(state));
   useQuickPanel(connected && Boolean(state));
   useNetworkKeys();
   useTabSignals(allNeeds.length);

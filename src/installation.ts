@@ -4,19 +4,43 @@ import { linkSync, mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, 
 import { join } from "node:path";
 import { z } from "zod";
 
-// Never use a hostname or probe a foreign PID to infer that a shared home is idle.
-let machine: string | undefined;
-function machineFingerprint() {
-  if (machine) return machine;
+// Use stable OS identities, not a mutable account name. Resolve system tools
+// explicitly so the workspace cannot supply a replacement reg.exe or whoami.exe.
+function windowsIdentity() {
+  const root = process.env.SystemRoot;
+  if (!root) throw new Error("Missing SystemRoot for Windows installation identity.");
+  const read = (tool: string, args: string[]) =>
+    execFileSync(join(root, "System32", tool), args, { encoding: "utf8", windowsHide: true });
+  const registry = read("reg.exe", [
+    "query",
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography",
+    "/v",
+    "MachineGuid",
+    "/reg:64",
+  ]);
+  const id = /MachineGuid\s+REG_SZ\s+([\da-f-]+)/i.exec(registry)?.[1];
+  const user = /,"(S-1-\d+(?:-\d+)+)"\s*$/i.exec(read("whoami.exe", ["/user", "/fo", "csv", "/nh"]))?.[1];
+  return { id, user };
+}
+
+function unixIdentity() {
   const id =
     process.platform === "darwin"
       ? /"IOPlatformUUID"\s*=\s*"([\da-f-]+)"/i.exec(
           execFileSync("/usr/sbin/ioreg", ["-rd1", "-c", "IOPlatformExpertDevice"], { encoding: "utf8" }),
         )?.[1]
       : readFileSync("/etc/machine-id", "utf8").trim();
-  if (!id || !/^[a-f0-9]{32}$/i.test(id.replaceAll("-", "")) || !process.getuid)
+  return { id, user: process.getuid?.() };
+}
+
+// Never use a hostname or probe a foreign PID to infer that a shared home is idle.
+let machine: string | undefined;
+function machineFingerprint() {
+  if (machine) return machine;
+  const { id, user } = process.platform === "win32" ? windowsIdentity() : unixIdentity();
+  if (!id || !/^[a-f0-9]{32}$/i.test(id.replaceAll("-", "")) || user === undefined)
     throw new Error("Cannot establish this machine and user for exclusive Apple Pi state.");
-  machine = createHash("sha256").update(`apple-pi:${id}:${process.getuid()}`).digest("hex");
+  machine = createHash("sha256").update(`apple-pi:${id}:${user}`).digest("hex");
   return machine;
 }
 

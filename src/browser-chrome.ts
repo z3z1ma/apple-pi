@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { ChromePipe } from "./browser-chrome-pipe.ts";
+import { chromeDisplay, ChromePipe } from "./browser-chrome-pipe.ts";
 
 export type ChromePage = {
   send: (method: string, params?: Record<string, unknown>) => Promise<any>;
@@ -24,10 +24,11 @@ class Browser {
   private stopping = false;
   private refresh: ReturnType<typeof setInterval>;
   private polling = false;
-  constructor(profileDir: string, events: Events) {
+  constructor(profileDir: string, events: Events, display: Awaited<ReturnType<typeof chromeDisplay>>) {
     this.events = events;
     this.pipe = new ChromePipe(
       profileDir,
+      display,
       ({ sessionId, method, params }) => {
         if (this.stopping) return;
         if (sessionId) this.sessions.get(sessionId)?.emit(method, params);
@@ -87,6 +88,8 @@ class Browser {
   }
   private async popup(targetId: string) {
     const page = await this.attach(targetId);
+    // Window managers vary; never discard a working page if minimization is unsupported.
+    await this.park(targetId).catch(() => {});
     const { targetInfo } = await this.pipe.send("Target.getTargetInfo", { targetId });
     if (!this.tabs.has(targetId) || this.stopping) return;
     this.events.popup(page);
@@ -124,8 +127,35 @@ class Browser {
     ]);
     return page;
   }
-  async open() {
-    const { targetId } = await this.pipe.send("Target.createTarget", { url: "about:blank", newWindow: true });
+  private async park(targetId: string) {
+    // Chrome can restore its window for a site-created popup. Keep its opener
+    // relationship and stream the real popup, rather than rewriting links.
+    await this.pipe.hideOnMac();
+    const { windowId, bounds } = await this.pipe.send("Browser.getWindowForTarget", { targetId });
+    if (bounds.windowState === "normal")
+      await this.pipe.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
+  }
+  // Simultaneous opens must not each create a first window. All further tabs
+  // join the same minimized window without focusing or selecting them.
+  private opening = Promise.resolve();
+  open() {
+    const result = this.opening.then(() => this.openTab());
+    this.opening = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
+  }
+  private async openTab() {
+    const first = !this.tabs.size;
+    // macOS animates minimization, so start the blank window at the far
+    // display edge and minimize it before loading any content.
+    const placement = process.platform === "darwin" ? { left: -30000, top: 30000 } : {};
+    const { targetId } = await this.pipe.send("Target.createTarget", {
+      url: "about:blank",
+      background: true,
+      ...(first ? { newWindow: true, windowState: "minimized", ...placement } : {}),
+    });
     try {
       return await this.attach(targetId);
     } catch (error) {
@@ -143,30 +173,39 @@ class Browser {
 export class Chrome {
   private profileDir: string;
   private events: Events;
-  private browser: Browser | undefined;
+  private browser: Promise<Browser> | undefined;
   constructor(profileDir: string, events: Events) {
     this.profileDir = profileDir;
     this.events = events;
   }
-  async open() {
-    const browser = (this.browser ??= new Browser(this.profileDir, {
-      ...this.events,
-      crashed: () => {
-        if (this.browser !== browser) return;
-        this.browser = undefined;
-        this.events.crashed();
-      },
-    }));
+  private async start(crashed: () => void) {
+    const display = await chromeDisplay();
     try {
+      const browser = new Browser(this.profileDir, { ...this.events, crashed }, display);
       await browser.ready;
+      return browser;
     } catch (error) {
-      if (this.browser === browser) this.browser = undefined;
+      display.close();
       throw error;
     }
+  }
+  async open() {
+    const starting = (this.browser ??= this.start(() => {
+      if (this.browser !== starting) return;
+      this.browser = undefined;
+      this.events.crashed();
+    }));
+    const browser = await starting.catch((error) => {
+      if (this.browser === starting) this.browser = undefined;
+      throw error;
+    });
+    if (this.browser !== starting) throw new Error("Chrome is closed");
     return browser.open();
   }
   async stop() {
-    await this.browser?.stop();
+    const starting = this.browser;
     this.browser = undefined;
+    const browser = await starting?.catch(() => undefined);
+    await browser?.stop();
   }
 }

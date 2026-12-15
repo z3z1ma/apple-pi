@@ -1,3 +1,4 @@
+import { isLocalId } from "./local-browser.tsx";
 // The side panel beside the main area: an inference's exact stack, a referenced file, or the messages between agents.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
@@ -446,6 +447,7 @@ function agentTabLabel(state: HostState | undefined, address: string) {
 }
 
 function browserLabel(id: string, state?: HostState) {
+  if (isLocalId(id)) return "Browser";
   const browser = state?.browsers?.find((b) => b.id === id);
   return `Browser ${browser?.title || id.slice(0, 8)}`;
 }
@@ -609,7 +611,7 @@ function sessionPanel(
 ) {
   const kind = panel.startsWith("browser:") ? "browser" : "terminal";
   const id = panel.slice(kind.length + 1);
-  if (place.view === kind && place.id === id)
+  if (place.view === kind && (place.id === id || (kind === "browser" && isLocalId(place.id) && isLocalId(id))))
     return (
       <>
         <PanelHead what={kind === "terminal" ? "Terminal" : "Browser"} whose={id.slice(0, 8)} onClose={close} />

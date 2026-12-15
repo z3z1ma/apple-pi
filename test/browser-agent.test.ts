@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createServer } from "node:http";
 import { Chrome } from "../src/browser-chrome.ts";
 import { browserAgent } from "../src/browser-agent.ts";
+import { bashExecutable } from "../src/shell.ts";
 import { browserShell } from "../src/browser-agent-shell.ts";
 import { readJson } from "../src/server-http.ts";
 
@@ -77,10 +78,22 @@ test("private CLI sends bearer requests and only writes new screenshot files", a
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     assert.ok(address && typeof address !== "string");
-    const env = { PATH: shell.path, APPLE_PI_TOKEN: "test-token", APPLE_PI_URL: `http://127.0.0.1:${address.port}` };
-    const run = (...args: string[]) => promisify(execFile)("apple-pi-browser", args, { env, cwd });
-    const { stdout } = await run("--tab", "abc", "--json", "fill", "@ref", "' --json $x");
-    assert.deepEqual(JSON.parse(stdout), { action: "fill", id: "abc", ref: "@ref", text: "' --json $x" });
+    assert.equal(shell.path.split(delimiter).slice(1).join(delimiter), process.env.PATH);
+    const env = {
+      ...process.env,
+      PATH: shell.path,
+      APPLE_PI_TOKEN: "test-token",
+      APPLE_PI_URL: `http://127.0.0.1:${address.port}`,
+    };
+    const run = (...args: string[]) =>
+      promisify(execFile)(bashExecutable(), ["-c", 'apple-pi-browser "$@"', "bash", ...args], { env, cwd });
+    const { stdout } = await run("--tab", "abc", "--json", "fill", "@ref", "/path with spaces ' --json $x");
+    assert.deepEqual(JSON.parse(stdout), {
+      action: "fill",
+      id: "abc",
+      ref: "@ref",
+      text: "/path with spaces ' --json $x",
+    });
     await assert.rejects(run("close"), /not yours/);
     await run("screenshot", "test.png");
     assert.equal(readFileSync(join(cwd, "test.png"), "utf8"), "hi");

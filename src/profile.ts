@@ -156,7 +156,15 @@ async function attachedView(path: string, view: View): Promise<never> {
 export async function openProfile(stateDir: string, restore: boolean, view: View) {
   if (restore && existsSync(stateDir) && readdirSync(stateDir).length)
     throw new Refusal(`Restore needs an empty state directory; ${stateDir} is not empty.`);
-  const path = launchSocket(installationId(stateDir));
+  const id = installationId(stateDir);
+  // A Windows named pipe with default permissions is not a private Unix socket.
+  // Keep the SQLite owner lock but do not expose a second-shell launch channel.
+  if (process.platform === "win32") {
+    if (!claim(stateDir))
+      throw new Refusal("Another host owns this profile. Close it before starting Apple Pi on Windows.");
+    return async () => () => {};
+  }
+  const path = launchSocket(id);
   if (!claim(stateDir)) {
     if (restore) throw new Refusal("Cannot restore into a profile owned by another host.");
     return await attachedView(path, view);

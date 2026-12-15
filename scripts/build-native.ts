@@ -9,7 +9,9 @@ const [major, minor, patch] = process.versions.bun.split(".").map(Number);
 if (major < 1 || (major === 1 && (minor < 4 || (minor === 4 && patch < 5))))
   throw new Error("Native Apple Pi needs Bun >= 1.4.5 (node:sqlite authorizer support).");
 const root = resolve(import.meta.dirname, "..");
-const outfile = resolve(process.argv[2] ?? join(root, "dist/native/apple-pi"));
+const outfile = resolve(
+  process.argv[2] ?? join(root, "dist/native", process.platform === "win32" ? "apple-pi.exe" : "apple-pi"),
+);
 const require = createRequire(join(root, "package.json"));
 const piRoot = join(root, "node_modules/@earendil-works/pi-coding-agent");
 function run(command: string, args: string[]) {
@@ -47,7 +49,7 @@ try {
     .map(([, path], i) => {
       const copy = join(temporary, `asset-${i}.bin`);
       copyFileSync(path, copy);
-      return `import asset${i} from ${JSON.stringify(copy)} with { type: "file" };`;
+      return `import asset${i} from ${JSON.stringify(`./asset-${i}.bin`)} with { type: "file" };`;
     })
     .join("\n");
   const mapping = entries.map(([name], i) => `${JSON.stringify(name)}: asset${i}`).join(",\n");
@@ -67,11 +69,11 @@ globalThis.applePiNativeAssets = assets;
 const command = process.argv[2];
 if (command === "--version") console.log(${JSON.stringify(version)});
 else if (command === "--help" || command === "-h") console.log("Usage: apple-pi [--help | --version | hub <config-path> | restore <checkpoint-directory> | check-view [--inline] <file> | preview-view <file> <new-directory> [--fixture file.json] [--width 240..3840] [--theme light|dark]]\\nStarts or attaches to your Apple Pi host (~/.apple-pi), opening a view for this directory.\\nEnvironment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, APPLE_PI_USERS_FILE, APPLE_PI_NETWORK_FILE, PORT, APPLE_PI_PUBLIC_ORIGIN.");
-else if (command === "hub") await import(${JSON.stringify(join(root, "src/network-hub.ts"))});
-else if (command === "check-view") await import(${JSON.stringify(join(root, "src/instruments/check.ts"))});
-else if (command === "preview-view") await import(${JSON.stringify(join(root, "src/instruments/preview.ts"))});
-else if (command === "__browser") await import(${JSON.stringify(join(root, "src/browser-agent-cli.ts"))});
-else if (command === "__reader") (await import(${JSON.stringify(join(root, "src/reader.ts"))})).runReader(process.argv[3]);
+else if (command === "hub") await import("../../src/network-hub.ts");
+else if (command === "check-view") await import("../../src/instruments/check.ts");
+else if (command === "preview-view") await import("../../src/instruments/preview.ts");
+else if (command === "__browser") await import("../../src/browser-agent-cli.ts");
+else if (command === "__reader") (await import("../../src/reader.ts")).runReader(process.argv[3]);
 else {
   const { registerBunOAuthFlows } = await import("@earendil-works/pi-ai/bun-oauth");
   registerBunOAuthFlows();
@@ -109,7 +111,7 @@ else {
       const destination = join(pi, name.slice(3)); mkdirSync(dirname(destination), {recursive: true}); writeFileSync(destination, readFileSync(path));
     }
     process.env.PI_PACKAGE_DIR = pi;
-    await import(${JSON.stringify(join(root, "src/main.ts"))});
+    await import("../../src/main.ts");
   }
 }
 `,

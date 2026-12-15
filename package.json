@@ -33,7 +33,7 @@
     "postinstall": "node scripts/prepare-package.mjs",
     "build:runtime": "node scripts/build-runtime.mjs",
     "build:native": "bun scripts/build-native.ts",
-    "build:desktop": "sh src-tauri/build-desktop.sh",
+    "build:desktop": "node scripts/build-desktop.mjs",
     "pack:build": "npm run build && npm run build:runtime && node scripts/package-hub.mjs && npm pack",
     "check:types": "tsc",
     "check:shell": "shellcheck scripts/install-engines.sh src-tauri/build-desktop.sh src-tauri/icons/generate.sh",

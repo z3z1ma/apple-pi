@@ -43,7 +43,12 @@ export async function navigate(page: ChromePage, action: string, url: unknown) {
   return {};
 }
 
-const inputs = new Set(["Input.dispatchMouseEvent", "Input.dispatchKeyEvent", "Input.insertText"]);
+const inputs = new Set([
+  "Input.dispatchTouchEvent",
+  "Input.dispatchMouseEvent",
+  "Input.dispatchKeyEvent",
+  "Input.insertText",
+]);
 type Input = { method: string; params: Record<string, unknown> };
 function checked(event: Input): Input {
   if (!event || !inputs.has(event.method) || !event.params || typeof event.params !== "object")

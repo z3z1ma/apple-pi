@@ -1,4 +1,5 @@
 #import "quick-panel.h"
+#import "browser-pane.h"
 #import <UserNotifications/UserNotifications.h>
 
 // The controller retains the handler. No general Tauri IPC or URL-opening capability.
@@ -85,11 +86,12 @@ static void finish(Reply reply, NSString *result, NSError *error) {
 }
 @end
 
-void apple_pi_notifications(void *webview, uint16_t port) {
+void apple_pi_notifications(void *webview, uint16_t port, const char *actions) {
     // UNUserNotificationCenter raises an exception for unbundled development binaries.
     if (@available(macOS 11.0, *)) {
-        if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple-pi.desktop"]) return;
         WKWebView *view = (__bridge WKWebView *)webview;
+        installBrowserPane(view, port, [NSString stringWithUTF8String:actions]);
+        if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple-pi.desktop"]) return;
         ApplePiNotifications *handler = [ApplePiNotifications new];
         handler.view = view;
         handler.port = port;

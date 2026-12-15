@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { BrowserEvent, BrowserSession } from "./browser-contract.ts";
 import { Chrome, type ChromePage } from "./browser-chrome.ts";
+import { localBrowsers } from "./browser-local.ts";
 import { browserURL } from "./browser-navigation.ts";
 import { BrowserTab, type TabDetails } from "./browser-tab.ts";
 
@@ -18,7 +19,8 @@ function details(opened_by: string, url = "about:blank"): TabDetails {
 }
 
 // Keep Chrome data and the tab manifest in the machine profile, not in the shared workspace or portable checkpoint.
-export function createBrowsers(stateDir: string, changed: () => void, acting: (agent: string) => unknown) {
+export function createBrowsers(stateDir: string, changed: () => void, acting: (agent: string) => { id: string }) {
+  const local = localBrowsers();
   const dir = join(stateDir, "browser");
   const manifest = join(dir, "tabs.json");
   const tabs = new Map<string, BrowserTab>();
@@ -107,13 +109,13 @@ export function createBrowsers(stateDir: string, changed: () => void, acting: (a
     if (!tab || stopping) throw Object.assign(new Error("Browser tab is no longer open."), { status: 404 });
     return tab;
   }
-  function resolve(id: unknown) {
+  function resolve(id: unknown, ids: string[]) {
     if (id !== undefined && (typeof id !== "string" || !id)) throw new Error("Invalid tab ID.");
-    const matches = [...tabs.keys()].filter((key) => id === undefined || key.startsWith(id));
+    const matches = ids.filter((key) => id === undefined || key.startsWith(id));
     if (matches.length !== 1) throw new Error("Specify a unique open tab ID. Run apple-pi-browser list.");
-    return requireTab(matches[0]!);
+    return matches[0]!;
   }
-  async function open(by: string, url?: unknown) {
+  async function open(by: string, url?: unknown, agent?: string) {
     if (stopping) throw new Error("Host stopping.");
     if (invalid)
       throw new Error(
@@ -122,6 +124,7 @@ export function createBrowsers(stateDir: string, changed: () => void, acting: (a
     const tab = register(details(by, url === undefined ? "about:blank" : browserURL(url)));
     try {
       await tab.ready();
+      if (agent && acting(by).id === agent && !tab.info().driver) tab.assign({ key: `agent:${agent}`, name: by });
     } catch (error) {
       if (!tab.page) forget(tab);
       else update();
@@ -137,6 +140,7 @@ export function createBrowsers(stateDir: string, changed: () => void, acting: (a
   const list = () => [...tabs.values()].map((t) => t.info());
   return {
     list,
+    local,
     open: () => open("human"),
     attach(id: string, session: BrowserSession, view: unknown, send: (event: BrowserEvent) => void) {
       return requireTab(id).attach(viewKey(session, view), send);
@@ -148,20 +152,31 @@ export function createBrowsers(stateDir: string, changed: () => void, acting: (a
         return {};
       }
       const driver = { key: viewKey(session, body.view), name: session.person.name };
+      if (action === "handoff") {
+        const { agent, name } = body;
+        if (typeof name !== "string" || typeof agent !== "string" || acting(name).id !== agent)
+          throw new Error("Agent identity changed.");
+        return tab.handoff(driver.key, { key: `agent:${agent}`, name });
+      }
       return tab.human(driver, action, body);
     },
     async agent(name: string, body: Record<string, any>) {
+      const agent = acting(name).id;
       const check = () => {
-        acting(name);
+        if (acting(name).id !== agent) throw new Error("Agent identity changed.");
       };
-      check();
-      if (body.action === "list") return { tabs: list() };
-      if (body.action === "open") return open(name, body.url);
-      const tab = resolve(body.id);
-      return tab.agent(name, body, check, () => close(tab));
+      const shared = local.list(agent, name);
+      if (body.action === "list") return { tabs: [...list(), ...shared] };
+      if (body.action === "open" && body.id === undefined)
+        return local.native() ? local.open(agent, name, body.url) : open(name, body.url, agent);
+      const id = resolve(body.id, [...tabs.keys(), ...shared.map((tab) => tab.id)]);
+      if (id.startsWith("native-")) return local.run(agent, id, body);
+      const tab = requireTab(id);
+      return tab.agent({ key: `agent:${agent}`, name }, body, check, () => close(tab));
     },
     async stop() {
       stopping = true;
+      local.stop();
       clearTimeout(cooldown);
       if (dirty) flush();
       for (const tab of tabs.values()) tab.disconnect(true);

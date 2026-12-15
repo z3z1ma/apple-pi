@@ -34,7 +34,8 @@ export function inputQueue(send: (events: Input[]) => Promise<boolean>, signal: 
   return (event: Input) => {
     const last = pending.at(-1);
     if (mergeWheel(last, event)) return;
-    if (event.params.type === "mouseMoved" && last?.params.type === "mouseMoved") pending.pop();
+    const type = event.params.type;
+    if ((type === "mouseMoved" || type === "touchMove") && last?.params.type === type) pending.pop();
     pending.push(event);
     if (!busy && pending.length === 1) queueMicrotask(drain);
   };
@@ -103,6 +104,19 @@ function bindKeyboard(field: HTMLTextAreaElement, emit: Emit, signal: AbortSigna
     },
     { signal },
   );
+  // Software keyboards can send only an editing intent, not a real key.
+  field.addEventListener(
+    "beforeinput",
+    (e) => {
+      const edit = e as InputEvent;
+      if (edit.isComposing || edit.inputType !== "deleteContentBackward") return;
+      e.preventDefault();
+      const params = { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 };
+      for (const type of ["rawKeyDown", "keyUp"])
+        emit({ method: "Input.dispatchKeyEvent", params: { ...params, type } });
+    },
+    { signal },
+  );
   // Mobile keyboards and IMEs can commit text without a printable keydown.
   const commit = () => {
     type(field.value);
@@ -130,6 +144,45 @@ function position(image: HTMLImageElement, e: MouseEvent) {
   };
 }
 
+// Let Chrome disambiguate a tap, long press and scrolling gesture. Focusing
+// the local keyboard here would resize the viewport on every swipe; touch
+// users can open it explicitly after tapping a remote field.
+function bindTouch(image: HTMLImageElement, emit: Emit, signal: AbortSignal) {
+  let active: number | undefined;
+  const touch = (type: string, e: PointerEvent) => {
+    const { x, y, modifiers } = position(image, e);
+    const touchPoints = type === "touchStart" || type === "touchMove" ? [{ x, y }] : [];
+    const timestamp = (performance.timeOrigin + e.timeStamp) / 1000;
+    emit({ method: "Input.dispatchTouchEvent", params: { type, timestamp, touchPoints, modifiers } });
+  };
+  image.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (!e.isPrimary || e.pointerType !== "touch") return;
+      e.preventDefault();
+      active = e.pointerId;
+      image.setPointerCapture(active);
+      touch("touchStart", e);
+    },
+    { signal },
+  );
+  image.addEventListener(
+    "pointermove",
+    (e) => {
+      if (e.pointerId === active) touch("touchMove", e);
+    },
+    { signal },
+  );
+  const end = (e: PointerEvent) => {
+    if (e.pointerId !== active) return;
+    active = undefined;
+    touch(e.type === "pointerup" ? "touchEnd" : "touchCancel", e);
+  };
+  image.addEventListener("pointerup", end, { signal });
+  image.addEventListener("pointercancel", end, { signal });
+  image.addEventListener("lostpointercapture", end, { signal });
+}
+
 function bindPointer(
   image: HTMLImageElement,
   field: HTMLTextAreaElement,
@@ -144,7 +197,7 @@ function bindPointer(
   image.addEventListener(
     "pointerdown",
     (e) => {
-      if (!e.isPrimary || e.button > 2) return;
+      if (e.pointerType === "touch" || !e.isPrimary || e.button > 2) return;
       e.preventDefault();
       image.setPointerCapture(e.pointerId);
       field.focus({ preventScroll: true });
@@ -163,13 +216,13 @@ function bindPointer(
   image.addEventListener(
     "pointermove",
     (e) => {
-      if (e.isPrimary && (pressed || driving()))
+      if (e.pointerType !== "touch" && e.isPrimary && (pressed || driving()))
         mouse({ ...position(image, e), type: "mouseMoved", button: pressed ?? "none" });
     },
     { signal },
   );
   const release = (e: PointerEvent) => {
-    if (!pressed || !e.isPrimary) return;
+    if (!pressed || !e.isPrimary || e.pointerType === "touch") return;
     mouse({ ...position(image, e), type: "mouseReleased", button: pressed, buttons: 0, clickCount: clicks });
     pressed = undefined;
   };
@@ -199,6 +252,7 @@ export function bindBrowserInput(
   const emit = inputQueue(send, abort.signal);
   bindKeyboard(field, emit, abort.signal);
   bindPointer(image, field, emit, abort.signal, driving);
+  bindTouch(image, emit, abort.signal);
   return () => {
     abort.abort();
     field.value = "";

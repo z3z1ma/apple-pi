@@ -5,6 +5,10 @@ mod login_path;
 #[cfg(target_os = "macos")]
 mod notifications;
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod browser_bridge;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod native_browser;
 mod zoom;
 
 use std::{
@@ -99,6 +103,11 @@ fn spawn_host(
     path: Option<OsString>,
 ) -> std::io::Result<(Host, mpsc::Receiver<Option<Url>>)> {
     let mut command = Command::new(binary);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW; keep the private pipes.
+    }
     if let Some(path) = path {
         command.env("PATH", path);
     }
@@ -133,6 +142,11 @@ fn spawn_host(
 fn may_navigate(url: &Url, ready: Option<&Url>) -> bool {
     match ready {
         Some(host) => url.origin() == host.origin(),
+        // WebView2 maps Tauri's packaged protocol onto a virtual hostname.
+        None if cfg!(target_os = "windows") => matches!(
+            url.as_str(),
+            "http://tauri.localhost/" | "http://tauri.localhost/index.html"
+        ),
         None => matches!(
             url.as_str(),
             "tauri://localhost/" | "tauri://localhost/index.html"
@@ -161,11 +175,15 @@ fn may_open_external(url: &Url, ready: Option<&Url>) -> bool {
         && matches!(url.scheme(), "http" | "https")
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn open_external(url: Url) {
     thread::spawn(move || {
         // Use the system opener, not PATH or a shell. Reap it off the UI thread.
-        let result = Command::new("/usr/bin/open")
+        #[cfg(target_os = "linux")]
+        let opener = "/usr/bin/xdg-open";
+        #[cfg(target_os = "macos")]
+        let opener = "/usr/bin/open";
+        let result = Command::new(opener)
             .arg(url.as_str())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -177,8 +195,28 @@ fn open_external(url: Url) {
     });
 }
 
-#[cfg(not(target_os = "macos"))]
-fn open_external(_url: Url) {}
+#[cfg(target_os = "windows")]
+fn open_external(url: Url) {
+    use windows::{
+        Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        core::{HSTRING, PCWSTR, w},
+    };
+    // WebView2 runs on the COM-initialized UI thread. No cmd.exe or interpolated command line.
+    let address = HSTRING::from(url.as_str());
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &address,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if result.0 as isize <= 32 {
+        eprintln!("Apple Pi desktop: could not open link in the browser");
+    }
+}
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let cwd = if let Some(arg) = std::env::args_os().nth(1) {
@@ -200,7 +238,18 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let allowed = Arc::clone(&destination);
     let external = Arc::clone(&destination);
     let download_origin = Arc::clone(&destination);
-    let window = WebviewWindowBuilder::new(app, "workspace", WebviewUrl::App("index.html".into()))
+    let builder = WebviewWindowBuilder::new(app, "workspace", WebviewUrl::App("index.html".into()));
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let builder = builder
+        .initialization_script(browser_bridge::initialize(app, Arc::clone(&destination))?)
+        .on_page_load(|_, payload| {
+            // A new document has no tab inventory. Never leave native content
+            // covering a reload, even when the replacement UI fails to start.
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                native_browser::reset();
+            }
+        });
+    let window = builder
         .title("Apple Pi")
         .inner_size(1280.0, 840.0)
         .incognito(true)
@@ -251,6 +300,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 .expect("first handshake");
             #[cfg(target_os = "macos")]
             notifications::install(&window, &url)?;
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            browser_bridge::allow(&window, &url)?;
             window.navigate(url)?;
             Ok(())
         };
@@ -288,7 +339,18 @@ fn report_failure(error: &dyn std::fmt::Display) {
 
 fn main() {
     let zoom = zoom::Zoom::default();
-    let result = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let builder = builder
+        .invoke_handler(tauri::generate_handler![browser_bridge::browser_message])
+        .on_window_event(|window, event| {
+            if window.label() == "workspace"
+                && matches!(event, tauri::WindowEvent::CloseRequested { .. })
+            {
+                native_browser::reset();
+            }
+        });
+    let result = builder
         .menu(zoom::menu)
         .on_menu_event(move |app, event| zoom.apply(app, event.id().as_ref()))
         .setup(|app| {
@@ -302,6 +364,10 @@ fn main() {
         .build(tauri::generate_context!());
     match result {
         Ok(app) => app.run(|app, event| {
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            if matches!(event, RunEvent::ExitRequested { .. }) {
+                native_browser::reset();
+            }
             if let RunEvent::Exit = event
                 && let Some(state) = app.try_state::<Mutex<Lifecycle>>()
             {
@@ -325,7 +391,15 @@ mod tests {
     #[test]
     fn navigation_changes_from_packaged_page_to_verified_origin_only() {
         let host = Url::parse("http://127.0.0.1:4242/").unwrap();
-        let loading = Url::parse("tauri://localhost/index.html").unwrap();
+        let loading = Url::parse(if cfg!(target_os = "windows") {
+            "http://tauri.localhost/index.html"
+        } else {
+            "tauri://localhost/index.html"
+        })
+        .unwrap();
+        for path in ["/other", "/index.html?untrusted", "/index.html#untrusted"] {
+            assert!(!may_navigate(&loading.join(path).unwrap(), None));
+        }
         assert!(may_navigate(&loading, None));
         assert!(!may_navigate(&host, None));
         assert!(!may_navigate(&loading, Some(&host)));

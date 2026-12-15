@@ -1,3 +1,5 @@
+import { useDesktopTabs } from "./desktop-driver.ts";
+import { isLocalId } from "./local-browser.tsx";
 import { CatchUpSummary } from "./catch-up-mark.ts";
 import { session as viewer } from "./identity.ts";
 import { projectPath, useViewRoot } from "./view-root.ts";
@@ -1136,13 +1138,15 @@ function SessionRow({
         <button role="menuitem" onClick={() => (menu.current!.hidePopover(), openSplit(path))}>
           <span>Open in split</span>
         </button>
-        <button
-          role="menuitem"
-          disabled={lost}
-          onClick={() => (menu.current!.hidePopover(), terminal ? hangUpTerminal(id) : closeBrowser(id))}
-        >
-          <span>{terminal ? "Hang up" : "Close browser"}</span>
-        </button>
+        {!isLocalId(id) && (
+          <button
+            role="menuitem"
+            disabled={lost}
+            onClick={() => (menu.current!.hidePopover(), terminal ? hangUpTerminal(id) : closeBrowser(id))}
+          >
+            <span>{terminal ? "Hang up" : "Close browser"}</span>
+          </button>
+        )}
       </RailMenu>
     </>
   );
@@ -1231,7 +1235,7 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // A command that ends within two seconds never shows: it would only flash and move the rows below it.
   const lasting = state.commands.filter((c) => now - Date.parse(c.queued_at) >= 2000);
-  const sessions: MachineSession[] = [...state.terminals, ...(state.browsers ?? [])];
+  const sessions: MachineSession[] = [...state.terminals, ...(state.browsers ?? []), ...useDesktopTabs()];
   const owners = useRailList(
     "owners",
     [...new Set([...lasting.map((c) => c.trajectory), ...sessions.map((t) => t.opened_by)])],

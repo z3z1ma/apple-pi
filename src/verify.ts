@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { Type, type Static } from "typebox";
-import { killGroup } from "./shell.ts";
+import { killRunning } from "./shell.ts";
 import { packageRoot } from "./layout.ts";
 
 const names = Type.Array(Type.String(), { minItems: 1 });
@@ -82,10 +82,16 @@ function runner(
   const deadline = timeoutSeconds === undefined ? undefined : Date.now() + timeoutSeconds * 1000;
   return (command: string, args: string[], input?: string) =>
     new Promise<Run>((resolvePromise, reject) => {
-      const child = spawn(command, args, { cwd, env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(command, args, {
+        cwd,
+        env,
+        detached: process.platform !== "win32",
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
       let output = "";
       let timedOut = false;
-      const kill = () => child.pid && killGroup(child.pid);
+      const kill = () => killRunning(child);
       const timer =
         deadline === undefined
           ? undefined
@@ -114,7 +120,7 @@ export function useInstalledEngines() {
   process.env.TLA2TOOLS_JAR ??= join(engines, "tla2tools.jar");
   process.env.ALLOY_JAR ??= join(engines, "org.alloytools.alloy.dist.jar");
   if (existsSync(join(engines, "elan"))) process.env.ELAN_HOME ??= join(engines, "elan");
-  process.env.PATH = [join(engines, "apalache", "bin"), join(engines, "elan", "bin"), process.env.PATH].join(":");
+  process.env.PATH = [join(engines, "apalache", "bin"), join(engines, "elan", "bin"), process.env.PATH].join(delimiter);
 }
 
 function requireEnv(variable: string, engine: string) {

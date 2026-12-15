@@ -1,6 +1,6 @@
 import type { BrowserEvent, BrowserInfo } from "./browser-contract.ts";
 import type { ChromePage } from "./browser-chrome.ts";
-import { screencast } from "./browser-stream.ts";
+import { density, screencast } from "./browser-stream.ts";
 import { input, navigate } from "./browser-navigation.ts";
 import { browserAgent } from "./browser-agent.ts";
 
@@ -10,6 +10,10 @@ type Viewer = (event: BrowserEvent) => void;
 const observing = new Set(["snapshot", "screenshot", "text", "get"]);
 const navigation = new Set(["navigate", "back", "forward", "reload", "stop"]);
 
+function validDimension(value: number, min: number, max: number) {
+  return Number.isInteger(value) && value >= min && value <= max;
+}
+
 export class BrowserTab {
   readonly details: TabDetails;
   readonly changed: (kind?: "metadata") => void;
@@ -18,6 +22,7 @@ export class BrowserTab {
   private lease: NodeJS.Timeout | undefined;
   private width = 1280;
   private height = 800;
+  private scale = 1;
   private loading = false;
   private last: BrowserEvent | undefined;
   private stopCast: (() => void) | undefined;
@@ -45,6 +50,7 @@ export class BrowserTab {
         control: this.owner?.key === key,
         width: this.width,
         height: this.height,
+        scale: this.scale,
         loading: this.loading,
       });
   }
@@ -59,7 +65,7 @@ export class BrowserTab {
   }
   private paint() {
     if (!this.page || !this.viewers.size || this.stopCast) return;
-    this.stopCast = screencast(this.page, (event) => {
+    this.stopCast = screencast(this.page, this.width, this.height, this.scale, (event) => {
       if (event.type === "frame") this.last = event;
       this.broadcast(event);
     });
@@ -132,6 +138,7 @@ export class BrowserTab {
     this.loading = false;
     this.width = 1280;
     this.height = 800;
+    this.scale = 1;
     clearTimeout(this.lease);
     this.owner = undefined;
     if (!closed) this.broadcast({ type: "disconnected" });
@@ -163,20 +170,22 @@ export class BrowserTab {
       close: () => page.close(),
     };
   }
-  private async resize(page: ChromePage, { width, height }: Record<string, any>) {
-    if (
-      !Number.isInteger(width) ||
-      !Number.isInteger(height) ||
-      width < 320 ||
-      width > 2560 ||
-      height < 200 ||
-      height > 1600
-    )
+  private async resize(page: ChromePage, { width, height, scale = 1 }: Record<string, any>) {
+    if (!Number.isFinite(scale) || scale < 1 || scale > 2) throw new Error("Invalid viewport scale.");
+    if (!validDimension(width, 320, 2560) || !validDimension(height, 200, 1600))
       throw new Error("Invalid viewport size.");
-    await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    // Keep the page's CSS geometry and CDP input coordinates independent of the
+    // viewer's pixel density. Bound raster work to our largest 1x viewport.
+    const deviceScaleFactor = density(width, height, scale);
+    await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor, mobile: false });
+    // Chrome fixes the cast's maximum resolution when it starts, even if the
+    // viewport subsequently grows. Keep the previous image in the client.
+    this.pause();
+    this.scale = scale;
     this.width = width;
     this.height = height;
     this.status();
+    this.paint();
     return {};
   }
   async human(driver: Driver, action: string, body: Record<string, any>) {
@@ -190,22 +199,38 @@ export class BrowserTab {
     if (action === "input") return input(page, body.events);
     return navigate(page, action, body.url);
   }
-  async agent(name: string, body: Record<string, any>, check: () => void, close: () => Promise<void>) {
+  handoff(key: string, agent: Driver) {
+    this.require(key);
+    return this.give(agent);
+  }
+  assign(agent: Driver) {
+    // A navigation may outlast the opening request's original ownership. A
+    // human who took over while it loaded must not be displaced on completion.
+    if (!this.closed && !this.owner) this.give(agent);
+  }
+  private give(agent: Driver) {
+    this.control(agent);
+    this.renew();
+    return {};
+  }
+  private renew() {
+    clearTimeout(this.lease);
+    this.lease = setTimeout(() => this.control(undefined), 30000);
+  }
+  async agent({ key, name }: Driver, body: Record<string, any>, check: () => void, close: () => Promise<void>) {
     const { action } = body;
     if (observing.has(action)) {
       const page = await this.ready();
       check();
       return browserAgent(page, body);
     }
-    const key = `agent:${name}`;
     if (action === "release") {
       this.require(key);
       return this.control(undefined);
     }
     if (!this.owner) this.control({ key, name });
     const owner = this.require(key);
-    clearTimeout(this.lease);
-    this.lease = setTimeout(() => this.control(undefined), 30000);
+    this.renew();
     if (action === "take") return {};
     if (action === "close") {
       await close();

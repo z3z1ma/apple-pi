@@ -1,5 +1,5 @@
 #!/bin/sh
-# Regenerate the Tauri PNG and macOS ICNS from the checked-in SVG (macOS only).
+# Regenerate the Tauri PNG, Windows ICO and macOS ICNS from the checked-in SVG (macOS only).
 set -eu
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
@@ -13,3 +13,4 @@ for size in 16 32 128 256 512; do
 done
 cp "$tmp/icon.iconset/icon_128x128.png" icon.png
 iconutil -c icns "$tmp/icon.iconset" -o icon.icns
+sips -s format ico icon.png --out icon.ico >/dev/null

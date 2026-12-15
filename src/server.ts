@@ -135,6 +135,15 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   const publicOrigin = readPublicOrigin();
 
   const presence = presenceRoom();
+  // Only a local desktop launch can mint these sessions. In particular, the
+  // loopback owner token used by network workspace tunnels is never desktop.
+  function desktopSession() {
+    const session = currentSession();
+    if (!session || !access.desktop(session) || session.person.role !== "owner")
+      return refuse(403, "A desktop owner session is required.");
+    return session.sessionId;
+  }
+  const local = host.browsers.local;
   const visible = (state: HostState, member: boolean): HostState => (member ? { ...state, browsers: [] } : state);
   const routes: [string, RegExp, (call: Call) => unknown][] = [
     ["POST", /^\/api\/presence$/, ({ body }) => presence(currentSession(), body)],
@@ -582,10 +591,53 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       },
     ],
     [
+      "GET",
+      /^\/api\/local-browser\/desktop$/,
+      ({ response }) => {
+        const close = local.register(desktopSession(), { send: writeEvent(response), end: () => response.end() });
+        response.once("close", close);
+        openEvents(response);
+        response.flushHeaders();
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/local-browser\/([^/]+)\/update$/,
+      ({ params: [id], body }) => local.update(desktopSession(), id!, body),
+    ],
+    [
+      "POST",
+      /^\/api\/local-browser\/grant$/,
+      ({ body }) =>
+        local.grant(desktopSession(), body, (agent) => {
+          const target = host.store.trajectoryById(agent);
+          return target?.retired_at === null && !target.held;
+        }),
+    ],
+    [
+      "GET",
+      /^\/api\/local-browser\/([^/]+)\/commands$/,
+      ({ params: [id], response }) => {
+        const close = local.connect(desktopSession(), id!, { send: writeEvent(response), end: () => response.end() });
+        response.once("close", close);
+        openEvents(response);
+        response.flushHeaders();
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/local-browser\/([^/]+)\/reply$/,
+      ({ params: [id], body }) => local.reply(desktopSession(), id!, body),
+    ],
+    ["POST", /^\/api\/local-browser\/([^/]+)\/revoke$/, ({ params: [id] }) => local.revoke(desktopSession(), id!)],
+    [
       "POST",
       /^\/api\/browser-agent$/,
-      ({ caller, body }) =>
-        caller ? host.browsers.agent(caller, body) : refuse(403, "An agent identity is required."),
+      ({ request, body }) => {
+        // A token can be retired while the request body is streaming.
+        const { caller } = identify(request);
+        return caller ? host.browsers.agent(caller, body) : refuse(403, "An agent identity is required.");
+      },
     ],
     ["POST", /^\/api\/browsers$/, () => host.browsers.open()],
     [
@@ -596,14 +648,18 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "GET",
       /^\/api\/browsers\/([^/]+)\/stream$/,
-      ({ params: [id], response, url }) => {
+      ({ params: [id], request, response, url }) => {
         const session = currentSession();
         if (!session) return refuse(403, "A browser session is required.");
-        response.setHeader("content-type", "application/x-ndjson");
         response.setHeader("x-accel-buffering", "no");
         response.once(
           "close",
-          host.browsers.attach(id!, session, url.searchParams.get("view"), browserWriter(response)),
+          host.browsers.attach(
+            id!,
+            session,
+            url.searchParams.get("view"),
+            browserWriter(response, request.headers.accept),
+          ),
         );
       },
     ],
@@ -783,6 +839,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   }
 
   function bodyLimit(path: string) {
+    if (path.startsWith("/api/local-browser/"))
+      return path.endsWith("/reply") ? 12 * 1024 * 1024 : path.endsWith("/update") ? 128 * 1024 : 4096;
     if (path.startsWith("/api/browser")) return 512 * 1024;
     if (path === "/api/presence") return 2048;
     if (path === "/api/desktop-preferences") return maxPreferenceBytes;

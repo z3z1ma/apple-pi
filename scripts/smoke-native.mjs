@@ -8,15 +8,22 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 const root = mkdtempSync(join(tmpdir(), "apple-pi-native-smoke-"));
-const executable = join(root, "apple-pi");
+const windows = process.platform === "win32";
+const binary = windows ? "apple-pi.exe" : "apple-pi";
+const executable = join(root, binary);
 let host;
 try {
-  copyFileSync(resolve(process.argv.slice(2).find((arg) => arg !== "--preview") ?? "dist/native/apple-pi"), executable);
+  copyFileSync(
+    resolve(process.argv.slice(2).find((arg) => arg !== "--preview") ?? join("dist/native", binary)),
+    executable,
+  );
   const home = join(root, "home");
   mkdirSync(home);
   // Do not inherit real credentials or Pi settings from the smoke-test operator.
   const env = {
     HOME: home,
+    APPLE_PI_STATE_DIR: join(home, ".apple-pi"),
+    ...(windows && { SystemRoot: process.env.SystemRoot, USERPROFILE: home, TEMP: root, TMP: root }),
     PATH: process.env.PATH,
     APPLE_PI_DESKTOP: "1",
     PORT: "0",
@@ -64,8 +71,13 @@ try {
       host.once("error", reject);
     });
     const url = await ready;
+    if (windows) {
+      const second = spawnSync(executable, [], { cwd: root, env, encoding: "utf8", timeout: 10000 });
+      assert.equal(second.status, 1, second.stderr);
+      assert.match(second.stderr, /Another host owns this profile/);
+    }
     const views = readFileSync(join(home, ".apple-pi/reference/views.md"), "utf8");
-    assert.match(views, /apple-pi'? preview-view <file> <new-directory>/);
+    assert.match(views, /apple-pi(?:\.exe)?'? preview-view <file> <new-directory>/);
     assert.equal(url.hostname, "127.0.0.1");
     assert.match(url.hash, /^#code=\S+$/);
     const request = (path, options = {}) =>

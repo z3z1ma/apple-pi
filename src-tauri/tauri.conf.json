@@ -15,6 +15,6 @@
     "active": true,
     "targets": ["app"],
     "externalBin": ["binaries/apple-pi"],
-    "icon": ["icons/icon.png", "icons/icon.icns"]
+    "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"]
   }
 }

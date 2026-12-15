@@ -22,7 +22,7 @@
     "scripts/*.{ts,mjs}",
     "examples/**/*.{ts,mjs}"
   ],
-  "ignoreBinaries": ["cwebp", "jq", "rg", "shellcheck"],
+  "ignoreBinaries": ["clang", "cwebp", "jq", "rg", "rustc", "shellcheck", "Xvfb", "xdpyinfo"],
   "ignore": ["test/fixtures/views/scan/**"],
   "rules": {
     "cycles": "error"

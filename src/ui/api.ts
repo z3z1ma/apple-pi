@@ -203,7 +203,7 @@ export async function stream<T>(path: string, onEvent: (event: T) => void, signa
   return readEvents(response, onEvent, signal);
 }
 
-async function readEvents<T>(response: Response, onEvent: (event: T) => void, signal: AbortSignal) {
+export async function readEvents<T>(response: Response, onEvent: (event: T) => void, signal: AbortSignal) {
   if (!response.ok) throw new Error(`The host answered ${response.status}.`);
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
   const cancel = () => void reader.cancel().catch(() => {});
@@ -228,7 +228,7 @@ async function readEvents<T>(response: Response, onEvent: (event: T) => void, si
 
 // Only subscriptions retry: a lost connection or clean EOF starts a fresh subscription after a short delay.
 // Aborting the subscription also cancels that delay; a refused identity ends the loop.
-async function subscribe(signal: AbortSignal, connect: () => Promise<void>) {
+export async function subscribe(signal: AbortSignal, connect: () => Promise<void>) {
   while (!signal.aborted && token) {
     await connect().catch(() => {});
     if (signal.aborted || !token) return;

@@ -1,8 +1,9 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { prepareBrowserDisplay } from "./browser-display.ts";
 
 function executable() {
   if (process.env.APPLE_PI_CHROME_PATH) return process.env.APPLE_PI_CHROME_PATH;
@@ -16,13 +17,22 @@ function executable() {
     .flatMap((dir) =>
       ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"].map((name) => join(dir, name)),
     );
-  const path = [...mac, ...linux].find(existsSync);
+  const windows = [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA].flatMap(
+    (dir) =>
+      dir
+        ? [
+            "Google/Chrome/Application/chrome.exe",
+            "Chromium/Application/chrome.exe",
+            "Microsoft/Edge/Application/msedge.exe",
+          ].map((file) => join(dir, file))
+        : [],
+  );
+  const path = (process.platform === "win32" ? windows : [...mac, ...linux]).find(existsSync);
   if (!path) throw new Error("Install Google Chrome or Chromium, or set APPLE_PI_CHROME_PATH to its executable.");
   return path;
 }
 
-function launch(profileDir: string) {
-  mkdirSync(profileDir, { recursive: true, mode: 0o700 });
+export async function chromeDisplay() {
   // Never forward host credentials (including agent tokens) into browser processes.
   const keys = [
     "PATH",
@@ -37,11 +47,18 @@ function launch(profileDir: string) {
     "XDG_CACHE_HOME",
     "DBUS_SESSION_BUS_ADDRESS",
   ];
+  if (process.platform === "win32") keys.push("SystemRoot", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP");
+  if (process.platform === "linux") keys.push("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY");
   const env = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  return process.platform === "linux" ? prepareBrowserDisplay(env) : { env, close: () => {} };
+}
+
+function launch(profileDir: string, env: NodeJS.ProcessEnv) {
+  mkdirSync(profileDir, { recursive: true, mode: 0o700 });
   return spawn(
     executable(),
     [
-      "--headless",
+      ...(env.WAYLAND_DISPLAY && !env.DISPLAY ? ["--ozone-platform=wayland"] : []),
       "--remote-debugging-pipe",
       `--user-data-dir=${resolve(profileDir)}`,
       // Let Chrome restore its own session cookies, but never navigate stale tabs on startup.
@@ -49,12 +66,17 @@ function launch(profileDir: string) {
       "--no-startup-window",
       "--no-first-run",
       "--no-default-browser-check",
+      // A hidden desktop session must not start playing sound on the host.
+      "--mute-audio",
       "--disable-background-networking",
       "--disable-extensions",
       "--disable-sync",
       "--disable-background-timer-throttling",
       "--disable-renderer-backgrounding",
       "--disable-backgrounding-occluded-windows",
+      // The screencast ceiling follows the native display scale, not the
+      // emulated DPR. Each cast requests only the pixels its viewer needs.
+      "--force-device-scale-factor=2",
       "--window-size=1280,800",
     ],
     { env, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
@@ -74,8 +96,13 @@ export class ChromePipe {
   private serial = 0;
   private stopped = false;
   private exited: Promise<void>;
-  constructor(profileDir: string, event: (message: Event) => void, exited: () => void) {
-    const child = (this.child = launch(profileDir));
+  constructor(
+    profileDir: string,
+    display: Awaited<ReturnType<typeof chromeDisplay>>,
+    event: (message: Event) => void,
+    exited: () => void,
+  ) {
+    const child = (this.child = launch(profileDir, display.env));
     const input = (this.input = child.stdio[3] as Writable);
     const output = child.stdio[4] as Readable;
     // Bun reports failed exec via a child error and leaves the extra pipes null.
@@ -85,6 +112,7 @@ export class ChromePipe {
     }
     this.exited = new Promise((resolve) => {
       const finish = (reason: string) => {
+        display.close();
         this.rejectPending(reason);
         resolve();
         const unexpected = !this.stopped;
@@ -93,7 +121,7 @@ export class ChromePipe {
       };
       child.once("error", (err) => finish(`Cannot start Chrome: ${err.message}`));
       child.once("exit", (code, signal) =>
-        finish(`Chrome exited (${signal ?? code}). Check that its profile is not in use.`),
+        finish(`Chrome exited (${signal ?? code}). Check the graphical session, Chrome sandbox and profile lock.`),
       );
     });
     const disconnect = () => {
@@ -114,6 +142,24 @@ export class ChromePipe {
         if ("id" in msg) this.pending.get(msg.id)?.finish(msg);
         else event(msg);
       }
+    });
+  }
+  // Hide only our dedicated process (not the user's normal Chrome). A minimized
+  // window alone leaves Chrome frontmost on macOS after a site opens a popup.
+  async hideOnMac() {
+    const pid = this.child.pid;
+    if (process.platform !== "darwin" || !pid || this.stopped) return;
+    const script = `ObjC.import('AppKit');
+      function run(argv) {
+        const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0]));
+        app.hide;
+        for (let i=0; i<20 && !app.hidden; i++)
+          $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.01));
+      }`;
+    await new Promise<void>((done) => {
+      execFile("/usr/bin/osascript", ["-l", "JavaScript", "-e", script, String(pid)], { env: {}, timeout: 1500 }, () =>
+        done(),
+      );
     });
   }
   rejectPending(message: string, sessionId?: string) {

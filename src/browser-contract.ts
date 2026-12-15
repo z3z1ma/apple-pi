@@ -247,6 +247,10 @@ export interface BrowserInfo {
   title: string;
   driver: string | null;
 }
+// Negotiated via Accept. Each record starts with an 8-byte big-endian header:
+// u32 payload length, u16 CSS width and height. Zero dimensions mean a UTF-8
+// control event; otherwise the payload is a JPEG, without base64 or JSON.
+export const browserMediaType = "application/vnd.apple-pi.browser-v1";
 export type BrowserEvent =
   | { type: "frame"; data: string; width: number; height: number }
   | {
@@ -258,6 +262,7 @@ export type BrowserEvent =
       width: number;
       height: number;
       loading?: boolean;
+      scale?: number;
     }
   | { type: "error"; error: string }
   | { type: "disconnected" }

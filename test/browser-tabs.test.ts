@@ -55,6 +55,15 @@ test("a desktop session and an agent share control, then the host restores tabs 
   assert.equal((await post(`${tab}/claim`, { view })).status, 400);
   assert.equal((await post(`${tab}/take`, { view })).status, 200);
   await assert.rejects(act("close"), /controls/);
+  const agent = host.state().trajectories.find((t) => t.name === "Mira")!.id;
+  const handoff = (id: string) => post(`${tab}/handoff`, { view, agent: id, name: "Mira" });
+  assert.equal((await handoff("someone-else")).status, 400);
+  assert.equal((await handoff(agent)).status, 200);
+  assert.equal(host.browsers.list()[0]?.driver, "Mira");
+  assert.equal((await handoff(agent)).status, 400, "only the current human driver can grant control");
+  await act("take");
+  assert.equal((await post(`${tab}/take`, { view })).status, 200);
+  await assert.rejects(act("take"), /controls/);
   assert.equal((await post(`${tab}/input`, { view, events: [{ method: "Browser.close", params: {} }] })).status, 400);
   assert.equal((await post(`${tab}/navigate`, { view, url })).status, 200);
   await until(
@@ -64,7 +73,8 @@ test("a desktop session and an agent share control, then the host restores tabs 
   await stream.body!.cancel();
   await until(() => host.browsers.list()[0]?.driver === null, "disconnected human released control");
   await act("take");
-  const other = await host.browsers.open();
+  const other = (await host.browsers.agent("Mira", { action: "open" })) as { id: string };
+  assert.equal(host.browsers.list().find((t) => t.id === other.id)?.driver, "Mira");
   await assert.rejects(host.browsers.agent("Mira", { action: "text" }), /unique/);
   await host.browsers.agent("Mira", { id: other.id, action: "close" });
   await host.stop();

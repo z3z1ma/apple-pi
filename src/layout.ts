@@ -35,7 +35,10 @@ const nativeCommand = {
   "instruments/check": " check-view",
   "instruments/preview": " preview-view",
 };
+// Git Bash accepts drive-letter paths with forward slashes, including inside quotes.
+const shellPath = (path: string) =>
+  quoteShellArgument(process.platform === "win32" ? path.replaceAll("\\", "/") : path);
 export const runtimeCommand = (path: keyof typeof nativeCommand) =>
   native
-    ? `${quoteShellArgument(process.execPath)}${nativeCommand[path]}`
-    : `${path === "browser-agent-cli" ? quoteShellArgument(process.execPath) : "node"} ${quoteShellArgument(runtimeFile(path))}`;
+    ? `${shellPath(process.execPath)}${nativeCommand[path]}`
+    : `${path === "browser-agent-cli" ? shellPath(process.execPath) : "node"} ${shellPath(runtimeFile(path))}`;

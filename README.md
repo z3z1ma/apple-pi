@@ -149,7 +149,7 @@ You can point at a region of an image, a line in command output or a hunk of a [
 
 ![The Floor view with running, waiting, interrupted and settled agents, and a question for the human](docs/screenshots/live-floor.png)
 
-Open a [shared browser tab](docs/browser-tabs.md) from **Machine → +** to demonstrate a bug, then hand the same page to an agent. Chrome keeps its own persistent profile on the host.
+On [Desktop](docs/desktop.md#local-browser), agents can open native browser tabs on their own. Select a tab under **Machine** to watch or take back control, or use **Give control…** on your own tab. All tabs share sign-ins. In the [web workspace](docs/browser-tabs.md), open or watch a tab under **Machine** and use **Give control** or **Take control** on the same page. The host runs regular Chrome with a separate, persistent profile. A Linux server without a graphical session also needs Xvfb.
 
 Sometimes you want the keyboard. You can [take over a live terminal](docs/composable-workspace.md#take-over-a-terminal-for-an-interactive-step), finish an interactive step privately, then hand the same session back. Sometimes you want to leave for the afternoon and come back to the three questions that actually needed you.
 
@@ -239,7 +239,7 @@ The bet is that the best way for people and models to work together is still wai
 
 ## Get started
 
-Use Node.js 26+, npm, Bash and a browser. Tested on macOS; Linux is unverified and Windows is unsupported. If you already have a default Pi model and credentials, run this in a project you trust:
+Use Node.js 26+, npm, Bash and a browser. Tested on macOS; Linux and Windows desktop ports are experimental and not yet verified on-device. If you already have a default Pi model and credentials, run this in a project you trust:
 
 ```sh runnable
 npm install -g --allow-scripts=apple-pi,esbuild,node-pty,protobufjs \
