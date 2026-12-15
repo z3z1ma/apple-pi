@@ -38,9 +38,28 @@ export function createBrowsers(stateDir: string, changed: () => void, acting: (a
       console.error("Unable to save browser tabs:", error);
     }
   }
-  function update() {
+  // A page can rewrite its URL on every scroll event. Viewers already have the
+  // latest status; limit full host rebuilds across all tabs, not manifest saves.
+  let cooldown: NodeJS.Timeout | undefined;
+  let pending = false;
+  function publishMetadata() {
+    cooldown = setTimeout(() => {
+      cooldown = undefined;
+      if (pending) publishMetadata();
+    }, 200);
+    pending = false;
+    changed();
+  }
+  function update(kind?: "metadata") {
     if (stopping) return;
     dirty ??= setTimeout(flush, 150);
+    if (kind === "metadata") {
+      if (cooldown) pending = true;
+      else publishMetadata();
+      return;
+    }
+    // Opening, closing or handing off a tab also publishes all current URLs.
+    pending = false;
     changed();
   }
   function forget(tab: BrowserTab) {
@@ -67,6 +86,7 @@ export function createBrowsers(stateDir: string, changed: () => void, acting: (a
     },
     crashed() {
       for (const tab of tabs.values()) tab.disconnect(false);
+      pending = false;
       changed();
     },
   });
@@ -142,6 +162,7 @@ export function createBrowsers(stateDir: string, changed: () => void, acting: (a
     },
     async stop() {
       stopping = true;
+      clearTimeout(cooldown);
       if (dirty) flush();
       for (const tab of tabs.values()) tab.disconnect(true);
       await chrome.stop();

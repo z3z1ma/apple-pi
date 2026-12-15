@@ -44,11 +44,29 @@ export async function navigate(page: ChromePage, action: string, url: unknown) {
 }
 
 const inputs = new Set(["Input.dispatchMouseEvent", "Input.dispatchKeyEvent", "Input.insertText"]);
+type Input = { method: string; params: Record<string, unknown> };
+function checked(event: Input): Input {
+  if (!event || !inputs.has(event.method) || !event.params || typeof event.params !== "object")
+    throw new Error("Invalid browser input.");
+  return event;
+}
+function motion({ method, params }: Input) {
+  return method === "Input.dispatchMouseEvent" && (params.type === "mouseMoved" || params.type === "mouseWheel");
+}
+
 export async function input(page: ChromePage, events: unknown) {
   if (!Array.isArray(events) || events.length > 128) throw new Error("Invalid browser input batch.");
-  for (const { method, params } of events) {
-    if (!inputs.has(method) || !params || typeof params !== "object") throw new Error("Invalid browser input.");
-    await page.send(method, params);
+  const batch = events.map(checked);
+  // Chrome can take a paint cycle to acknowledge motion. Write a small window
+  // in order on the same CDP pipe so Chrome can sample it at display speed.
+  // A key, button or text insertion is a barrier in both directions. Each send
+  // still goes through the driver's guard, including after every await.
+  for (let i = 0; i < batch.length;) {
+    const start = i;
+    if (motion(batch[i]!)) {
+      while (i < batch.length && i - start < 8 && motion(batch[i]!)) i++;
+    } else i++;
+    await Promise.all(batch.slice(start, i).map(({ method, params }) => page.send(method, params)));
   }
   return {};
 }

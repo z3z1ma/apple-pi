@@ -9,6 +9,7 @@ import { peerIdentity } from "./network-link.ts";
 import { offlineHint } from "./network-health.ts";
 import type { HostNetwork } from "./host-network.ts";
 import { hostPattern } from "./peer-address.ts";
+import { browserFrames } from "./network-browser-frames.ts";
 import { streamOwners } from "./network-owner-stream.ts";
 import { acceptsJson, readBody, readJson, refuse, send } from "./server-http.ts";
 
@@ -82,6 +83,14 @@ export function ownerApi(origin: string, token: string) {
         ),
       );
       yield JSON.stringify({ status: response.statusCode, headers });
+      if (
+        response.statusCode === 200 &&
+        parsed.data.method === "GET" &&
+        /^\/api\/browsers\/[^/]+\/stream$/.test(url.pathname)
+      ) {
+        yield* browserFrames(response);
+        return;
+      }
       for await (const bytes of response) yield Buffer.from(bytes).toString("base64");
     } finally {
       response.destroy();

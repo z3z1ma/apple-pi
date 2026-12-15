@@ -3,9 +3,24 @@
 type Input = { method: string; params: Record<string, unknown> };
 type Emit = (event: Input) => void;
 
+// Chrome acknowledges wheel input at roughly paint speed. Replaying every
+// queued trackpad sample can leave the next click seconds behind the user.
+// Sum only adjacent samples for the same target and gesture: reversals can
+// have different effects at a scroll boundary, even when their sum is zero.
+function mergeWheel(previous: Input | undefined, next: Input) {
+  const a = previous?.params;
+  const b = next.params;
+  if (a?.type !== "mouseWheel" || b.type !== "mouseWheel") return false;
+  if (["x", "y", "buttons", "modifiers"].some((key) => a[key] !== b[key])) return false;
+  if (Number(a.deltaX) * Number(b.deltaX) < 0 || Number(a.deltaY) * Number(b.deltaY) < 0) return false;
+  a.deltaX = Number(a.deltaX) + Number(b.deltaX);
+  a.deltaY = Number(a.deltaY) + Number(b.deltaY);
+  return true;
+}
+
 // One request in flight. Preserve key and button edges even on slow links;
 // intermediate hover positions can be replaced by the latest one.
-function inputQueue(send: (events: Input[]) => Promise<boolean>, signal: AbortSignal) {
+export function inputQueue(send: (events: Input[]) => Promise<boolean>, signal: AbortSignal) {
   const pending: Input[] = [];
   let busy = false;
   async function drain() {
@@ -18,6 +33,7 @@ function inputQueue(send: (events: Input[]) => Promise<boolean>, signal: AbortSi
   }
   return (event: Input) => {
     const last = pending.at(-1);
+    if (mergeWheel(last, event)) return;
     if (event.params.type === "mouseMoved" && last?.params.type === "mouseMoved") pending.pop();
     pending.push(event);
     if (!busy && pending.length === 1) queueMicrotask(drain);
@@ -165,7 +181,8 @@ function bindPointer(
     "wheel",
     (e) => {
       e.preventDefault();
-      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? image.naturalHeight : 1;
+      const unit =
+        e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? Number(image.dataset.viewportHeight) || image.naturalHeight : 1;
       mouse({ ...position(image, e), type: "mouseWheel", deltaX: e.deltaX * unit, deltaY: e.deltaY * unit });
     },
     { passive: false, signal },

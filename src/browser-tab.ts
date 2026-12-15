@@ -12,7 +12,7 @@ const navigation = new Set(["navigate", "back", "forward", "reload", "stop"]);
 
 export class BrowserTab {
   readonly details: TabDetails;
-  readonly changed: () => void;
+  readonly changed: (kind?: "metadata") => void;
   private viewers = new Map<string, Viewer>();
   private owner: Driver | undefined;
   private lease: NodeJS.Timeout | undefined;
@@ -26,7 +26,7 @@ export class BrowserTab {
   private closed = false;
   page: ChromePage | undefined;
 
-  constructor(details: TabDetails, changed: () => void, launch: () => Promise<ChromePage>) {
+  constructor(details: TabDetails, changed: (kind?: "metadata") => void, launch: () => Promise<ChromePage>) {
     this.details = details;
     this.changed = changed;
     this.launch = launch;
@@ -55,7 +55,7 @@ export class BrowserTab {
     if (this.closed || (title === this.details.title && url === this.details.url)) return;
     Object.assign(this.details, { title, url });
     this.status();
-    this.changed();
+    this.changed("metadata");
   }
   private paint() {
     if (!this.page || !this.viewers.size || this.stopCast) return;
