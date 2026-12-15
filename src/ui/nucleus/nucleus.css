@@ -128,6 +128,46 @@
   position: relative;
   z-index: 1;
 }
+.nu-path {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-self: start;
+  max-width: 100%;
+}
+.nu-path .nu-parent {
+  padding: 0 5px;
+  flex-shrink: 2;
+}
+.nu-parent span,
+.nu-expanded span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nu-separator {
+  color: #506079;
+  margin-inline: 2px;
+}
+.nu-path button[aria-pressed="true"] {
+  color: #a9e6ff;
+}
+.nu-stage .nu-expanded {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(75%, 420px);
+  color: #c4e7f7;
+  font-size: 12px;
+  background: #122235eb;
+  border: 1px solid #93ccff26;
+  border-radius: 16px;
+}
+.nu-stage .nu-expanded:hover {
+  background: #203754;
+}
 .nu-top .nu-find {
   justify-self: start;
   color: var(--fg);
@@ -198,7 +238,7 @@
   position: static;
 }
 .nu-stage canvas {
-  touch-action: manipulation;
+  touch-action: none;
   position: absolute;
   inset: 0;
   width: 100%;
@@ -486,12 +526,29 @@
   transform: translateY(calc(100% + 100px));
 }
 .nucleus[data-immersive="true"] :is(.nu-top, .nu-caption) {
-  opacity: 0.36;
+  opacity: 1;
   transition: opacity 0.35s;
 }
-.nucleus[data-immersive="true"] :is(.nu-top, .nu-caption):is(:hover, :has(:focus-visible)) {
-  opacity: 1;
+.nucleus[data-ambient="true"] :is(.nu-top, .nu-caption, .nu-expanded, .nu-peek) {
+  opacity: 0;
+  pointer-events: none;
 }
+.nucleus[data-ambient="true"],
+.nucleus[data-ambient="true"] canvas {
+  cursor: none !important;
+}
+@container nucleus (max-width: 950px) {
+  .nu-caption .nu-tip {
+    display: none;
+  }
+  .nu-parent span {
+    display: none;
+  }
+  .nu-path .nu-parent {
+    flex: none;
+  }
+}
+
 @container nucleus (max-width:780px) {
   .nu-lenses span,
   .nu-caption .nu-tip,
@@ -516,7 +573,7 @@
     margin: 6px 12px;
   }
 }
-@container nucleus (max-width:470px) {
+@container nucleus (max-width:570px) {
   .nu-top {
     padding-top: 6px;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -557,12 +614,30 @@
     --draft-inset: 10px;
   }
 }
+@container nucleus (max-width:390px) {
+  .nu-tools {
+    gap: 0;
+  }
+  .nu-top .nu-tool {
+    width: 28px;
+  }
+  .nu-path .nu-find {
+    padding: 0 3px;
+    gap: 4px;
+  }
+  .nu-path:has(.nu-parent) .nu-find svg:first-child {
+    display: none;
+  }
+}
 @container nucleus (max-width:320px) {
   .nu-lenses span {
     display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .nucleus[data-immersive="true"] :is(.nu-top, .nu-caption) {
+    transition: none;
+  }
   .nu-panel {
     animation: none;
   }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultFocus, entrySignal, project, type Agent } from "../src/ui/nucleus/model-data.ts";
+import { defaultFocus, entrySignal, project, recession, type Agent } from "../src/ui/nucleus/model-data.ts";
+import type { Consultation } from "../src/core/consultation.ts";
 import type { TrajectoryInfo } from "../src/browser-contract.ts";
 
 const timestamp = "2026-03-04T10:20:00Z";
@@ -122,4 +123,110 @@ test("Nucleus uses delivery metadata only, distinguishes direction and suppresse
     from: "Bea",
     to: "Ada",
   });
+});
+
+test("Orbit promotes deep work, requests and fresh completions past stale immediate relatives", () => {
+  const focus = agent("Root");
+  const old = Array.from({ length: 24 }, (_, i) => agent(`Older${i}`, focus.name));
+  const busy = agent("Busy", "Older0", "running");
+  const fresh = agent("Fresh", "Older1");
+  fresh.t.last_completion = { runId: "2", completedAt: "2026-03-04T10:25:00Z", outcome: "success" };
+  const asks = agent("Asks", "Older2");
+  asks.needs = 1;
+  const agents = [focus, ...old, busy, fresh, asks];
+  const scene = project(agents, focus, "orbit", []);
+  assert.deepEqual(scene.agents.slice(0, 4), [focus, asks, busy, fresh]);
+  const more = scene.groups![0]!;
+  assert.equal(more.kind, "overflow");
+  const open = project(agents, focus, "orbit", [], [], more.id);
+  assert.equal(open.agents[1], asks);
+  assert.deepEqual(open.agents.slice(2), more.members.slice(0, 11));
+  assert.equal(open.groups![0]!.members.length, agents.length - scene.agents.length);
+});
+
+test("Recession starts after a grace period, grows smoothly and clears when work resumes", () => {
+  const a = agent("Resting");
+  const now = Date.parse(timestamp);
+  assert.equal(recession(a, now + 15_000), 0);
+  assert.equal(recession(a, now + 135_000), 0.5);
+  const late = recession(a, now + 3_600_000);
+  assert.ok(late > 0.9 && late < 1);
+  a.t.state = "running";
+  assert.equal(recession(a, now + 3_600_000), 0);
+  a.t.state = "idle";
+  a.needs = 1;
+  assert.equal(recession(a, now + 3_600_000), 0);
+});
+
+test("Fork swarms collapse to one group without hiding requests or gravity targets", () => {
+  const focus = agent("Root");
+  const forks = Array.from({ length: 8 }, (_, i) => ({ ...agent(`Fork${i}`, focus.name, "running"), fork: true }));
+  forks[0]!.needs = 1;
+  const agents = [focus, ...forks];
+  focus.t.select_wait = { mode: "any", conditions: 1, deadline_ms: null, agents: ["Fork1"] };
+  const scene = project(agents, focus, "gravity", []);
+  assert.deepEqual(
+    scene.agents.map((a) => a.name),
+    ["Root", "Fork1", "Fork0"],
+  );
+  assert.equal(scene.groups?.length, 1);
+  const group = scene.groups![0]!;
+  assert.equal(group.active, 6);
+  assert.equal(group.anchor, focus.name);
+  const open = project(agents, focus, "gravity", [], [], group.id);
+  assert.equal(open.expanded, group.id);
+  assert.deepEqual(new Set(open.agents), new Set(agents));
+  assert.equal(open.edges.filter((e) => e.kind === "fork").length, 8);
+  assert.equal(project([focus], focus, "gravity", [], [], group.id).expanded, null);
+});
+
+test("Delegated subtrees fold by leader, with every agent reachable even beyond the group cap", () => {
+  const focus = agent("Root");
+  const agents = [focus];
+  for (let i = 0; i < 8; i++) {
+    const lead = agent(`Lead${i}`, focus.name);
+    const mid = agent(`Mid${i}`, lead.name);
+    agents.push(lead, mid, ...Array.from({ length: 6 }, (_, j) => agent(`Leaf${i}-${j}`, mid.name)));
+  }
+  const scene = project(agents, focus, "orbit", []);
+  const groups = scene.groups!;
+  assert.equal(groups.length, 4);
+  assert.equal(groups[0]!.anchor, "Lead0");
+  assert.equal(groups[0]!.members.length, 7);
+  assert.equal(groups.at(-1)!.kind, "overflow");
+  const represented = [...scene.agents, ...groups.flatMap((g) => g.members)];
+  assert.equal(represented.length, agents.length);
+  assert.deepEqual(new Set(represented), new Set(agents));
+});
+
+test("Consultation groups use round progress and resolve actual participants by ID, never branch names", () => {
+  const focus = agent("Root");
+  const participant = agent("Reviewer");
+  const all = [focus, agent("Delegate", focus.name), participant, agent("RetiredName")];
+  const consultation = {
+    id: 9,
+    title: "Choose a design",
+    requesterId: focus.id,
+    phase: "peer_review",
+    participants: [
+      { id: participant.id, name: "Reviewer" },
+      { id: "old-id", name: "RetiredName" },
+    ],
+    progress: { total: 2, completed: 1, running: 1 },
+  } as Consultation;
+  const scene = project(all, focus, "orbit", [], [consultation]);
+  const group = scene.groups![0]!;
+  assert.equal(group.kind, "consultation");
+  assert.equal(group.progress, "peer review · 1/2 complete");
+  assert.deepEqual(group.members, [participant]);
+  assert.ok(!scene.agents.includes(participant));
+  const open = project(all, focus, "orbit", [], [consultation], group.id);
+  assert.equal(open.agents[1], participant);
+  assert.ok(open.agents.every((a) => all.includes(a)));
+  const wide = project(all, focus, "constellation", [], [consultation]);
+  assert.ok(!wide.agents.includes(participant), "reviewers already in the scene fold into the same cluster");
+  participant.needs = 1;
+  assert.ok(project(all, focus, "constellation", [], [consultation]).agents.includes(participant));
+  consultation.phase = "complete";
+  assert.deepEqual(project(all, focus, "orbit", [], [consultation]).groups, []);
 });

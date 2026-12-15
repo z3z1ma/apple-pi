@@ -1,3 +1,5 @@
+import type { Consultation } from "../../core/consultation.ts";
+import { population, working } from "./grouping.ts";
 import type { Command, DeliveryDetails, HostEvent, TaskInfo, TrajectoryInfo } from "../api.ts";
 
 export type Lens = "orbit" | "gravity" | "constellation";
@@ -16,6 +18,7 @@ export type Agent = {
   needs: number;
   task: TaskInfo | null;
   pulseAt: number;
+  recession?: number;
 };
 export type Edge = { from: string; to: string; kind: "spawn" | "fork" | "wait" | "message" };
 export type SceneEvent = Omit<Edge, "kind"> & {
@@ -24,7 +27,24 @@ export type SceneEvent = Omit<Edge, "kind"> & {
   kind: Edge["kind"] | "tool" | "done" | "error" | "needs";
   label: string;
 };
-export type Scene = { focus: Agent; agents: Agent[]; all: Agent[]; edges: Edge[]; events: SceneEvent[] };
+export type AgentGroup = {
+  id: string;
+  label: string;
+  kind: "consultation" | "branch" | "overflow";
+  members: Agent[];
+  active: number;
+  anchor: string | null;
+  progress?: string;
+};
+export type Scene = {
+  groups?: AgentGroup[];
+  expanded?: string | null;
+  focus: Agent;
+  agents: Agent[];
+  all: Agent[];
+  edges: Edge[];
+  events: SceneEvent[];
+};
 
 // The bounded live journal never stores message text, tool arguments, or partial output.
 export function entrySignal({
@@ -49,10 +69,33 @@ export function entrySignal({
   return { ...signal, kind: isError ? "error" : "tool", label: toolName };
 }
 
-const active = (a: Agent) =>
-  Boolean(a.needs || a.commands.length || a.t.state === "running" || a.t.select_wait || a.t.pending);
-const recent = (a: Agent) => a.t.last_entry_at ?? a.t.created_at;
-const priority = (a: Agent, b: Agent) => Number(active(b)) - Number(active(a)) || recent(b).localeCompare(recent(a));
+function lastActive(a: Agent) {
+  const t = a.t;
+  return Math.max(
+    Date.parse(t.last_entry_at ?? t.created_at),
+    Date.parse(t.idle_since ?? t.created_at),
+    Date.parse(t.last_completion?.completedAt ?? t.created_at),
+  );
+}
+
+// Fresh completions linger at full strength; fade over minutes rather than
+// snapping on a status change. A live dependency or request stays legible.
+export function recession(a: Agent, now: number) {
+  if (a.needs || working(a) || a.t.pending) return 0;
+  const age = Math.max(0, now - lastActive(a) - 15_000);
+  const ceiling = a.t.select_wait || a.status === "error" ? 0.45 : 1;
+  return (ceiling * age) / (age + 120_000);
+}
+
+function urgency(a: Agent) {
+  if (a.needs) return 4;
+  if (working(a)) return 3;
+  if (a.t.pending || a.status === "error") return 2;
+  return 0;
+}
+function priority(a: Agent, b: Agent) {
+  return urgency(b) - urgency(a) || lastActive(b) - lastActive(a);
+}
 
 // Prefer a working agent's root so opening Nucleus starts with its crew in view.
 export function defaultFocus(all: Agent[]) {
@@ -79,20 +122,22 @@ function distances(all: Agent[], focus: Agent) {
   return distance;
 }
 
-function visible(all: Agent[], focus: Agent, lens: Lens) {
+function ranked(all: Agent[], focus: Agent, lens: Lens) {
+  const distance = distances(all, focus);
   const others = all.filter((a) => a !== focus);
-  if (lens === "orbit") {
-    const distance = distances(all, focus);
-    const relatives = others.filter((a) => distance.has(a.name));
-    if (relatives.length)
-      return relatives.sort((a, b) => distance.get(a.name)! - distance.get(b.name)! || priority(a, b)).slice(0, 12);
-  }
-  if (lens === "gravity") {
-    const targets = new Set(focus.t.select_wait?.agents);
-    const near = (a: Agent) => Number(targets.has(a.name) || a.t.select_wait?.agents?.includes(focus.name) || false);
-    return others.sort((a, b) => near(b) - near(a) || priority(a, b)).slice(0, 12);
-  }
-  return others.sort(priority).slice(0, lens === "constellation" ? 36 : 12);
+  const family = lens === "orbit" && distance.size > 1;
+  const candidates = family ? others.filter((a) => distance.has(a.name)) : others;
+  const dependencies = new Set(lens === "gravity" ? focus.t.select_wait?.agents : []);
+  if (lens === "gravity")
+    for (const a of others) if (a.t.select_wait?.agents?.includes(focus.name)) dependencies.add(a.name);
+  const proximity = (a: Agent) => distance.get(a.name) ?? Infinity;
+  candidates.sort(
+    (a, b) =>
+      Number(dependencies.has(b.name)) - Number(dependencies.has(a.name)) ||
+      priority(a, b) ||
+      proximity(a) - proximity(b),
+  );
+  return { candidates, dependencies };
 }
 
 function lineage(a: Agent, edges: Edge[], events: SceneEvent[]) {
@@ -138,17 +183,8 @@ function localSignals(a: Agent, edges: Edge[], events: SceneEvent[]) {
     });
 }
 
-export function project(all: Agent[], focus: Agent, lens: Lens, live: SceneEvent[]): Scene {
-  const agents = [focus, ...visible(all, focus, lens)];
-  const joined = new Map(agents.map((a) => [a.name, Date.parse(a.t.created_at)]));
+function appendLive(live: SceneEvent[], joined: Map<string, number>, events: SceneEvent[], edges: Edge[]) {
   const routes = new Set<string>();
-  const edges: Edge[] = [];
-  const events: SceneEvent[] = [];
-  for (const a of agents) {
-    lineage(a, edges, events);
-    completion(a, events);
-    localSignals(a, edges, events);
-  }
   for (const event of live) {
     // Do not attach a retired agent’s recent packets to its namesake.
     if (event.at < (joined.get(event.from) ?? Infinity) || event.at < (joined.get(event.to) ?? Infinity)) continue;
@@ -159,9 +195,36 @@ export function project(all: Agent[], focus: Agent, lens: Lens, live: SceneEvent
     routes.add(route);
     edges.push({ from: event.from, to: event.to, kind: "message" });
   }
+}
+
+export function project(
+  all: Agent[],
+  focus: Agent,
+  lens: Lens,
+  live: SceneEvent[],
+  records: Consultation[] = [],
+  expanded: string | null = null,
+): Scene {
+  const { candidates, dependencies } = ranked(all, focus, lens);
+  const {
+    agents,
+    groups,
+    expanded: opened,
+  } = population(all, focus, lens, candidates, dependencies, records, expanded);
+  const joined = new Map(agents.map((a) => [a.name, Date.parse(a.t.created_at)]));
+  const edges: Edge[] = [];
+  const events: SceneEvent[] = [];
+  for (const a of agents) {
+    lineage(a, edges, events);
+    completion(a, events);
+    localSignals(a, edges, events);
+  }
+  appendLive(live, joined, events, edges);
   const connected = ({ from, to }: Edge) => joined.has(from) && joined.has(to);
   return {
     focus,
+    groups,
+    expanded: opened,
     agents,
     all,
     edges: edges.filter(connected),

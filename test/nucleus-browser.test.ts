@@ -191,3 +191,76 @@ test("Nucleus finder hides untouched forks, not spawned agents or the live orbit
   await send(host, "Scout", "What did you find?");
   await button("Center Scout").waitFor();
 });
+
+test("Nucleus restores the camera, not the inspector, and respects explicit links and ancestry", async () => {
+  const { faux } = scriptedProvider({ Mira: [say("Ready.")], Vega: [say("Ready.")], Lyra: [say("Ready.")] });
+  const host = await startHost(tempDir("nu-camera-"), tempDir("nu-work-"), faux);
+  await send(host, "Mira", "Begin.");
+  await settled(host);
+  await host.call("Mira", "spawn", { name: "Vega", message: "Review." });
+  await settled(host);
+  await host.call("Vega", "spawn", { name: "Lyra", message: "Check." });
+  await settled(host);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage();
+  const { button, center, composer, view } = nucleus(page);
+  const url = new URL(server.launch());
+  url.pathname = "/nucleus/Mira";
+  await page.goto(url.href);
+  await center("Lyra");
+  await button("Gravity").click();
+  await button("Find agent").click();
+  await button("Inspect Mira").click();
+  await composer.locator('.recipient[data-name="Mira"]').waitFor();
+  await page.goto(`${url.origin}/nucleus`);
+  await composer.locator('.recipient[data-name="Lyra"]').waitFor();
+  assert.equal(await button("Gravity").getAttribute("aria-pressed"), "true");
+  await button("Zoom out to Vega").click();
+  await composer.locator('.recipient[data-name="Vega"]').waitFor();
+  await page.goBack();
+  await button("Show ancestors").click();
+  await view.getByRole("dialog", { name: "Ancestors" }).getByRole("button", { name: "Mira", exact: true }).click();
+  await composer.locator('.recipient[data-name="Mira"]').waitFor();
+  await page.goto(`${url.origin}/nucleus/Vega`);
+  await composer.locator('.recipient[data-name="Vega"]').waitFor();
+  await button("Enable Nucleus sound").click();
+  await button("Mute Nucleus").click();
+  await button("Immersive mode").click();
+  await page.locator('.nucleus[data-ambient="true"]').waitFor();
+  await page.mouse.move(100, 120);
+  await page.locator('.nucleus[data-ambient="false"]').waitFor();
+  await button("Exit immersive mode").click();
+});
+
+test("Nucleus expands a crew and can inspect and dismiss a member without retargeting the center", async () => {
+  const names = ["Mira", "Lead", ...Array.from({ length: 7 }, (_, i) => `Scout${i}`)];
+  const { faux } = scriptedProvider(Object.fromEntries(names.map((n) => [n, [say("Done.")]])));
+  const host = await startHost(tempDir("nu-crew-"), tempDir("nu-work-"), faux);
+  await send(host, "Mira", "Begin.");
+  await settled(host);
+  await host.call("Mira", "spawn", { name: "Lead", message: "Review." });
+  for (const name of names.slice(2)) await host.call("Lead", "spawn", { name, message: "Check." });
+  await settled(host);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage();
+  const { button, canvas, composer, view } = nucleus(page);
+  const url = new URL(server.launch());
+  url.pathname = "/nucleus/Mira";
+  await page.goto(url.href);
+  await button("Agent groups").click();
+  await button("Expand Lead’s crew").click();
+  await button("Collapse Lead’s crew").waitFor();
+  assert.match((await canvas.getAttribute("aria-label"))!, /8 orbiting agents/);
+  await button("Members of Lead’s crew").click();
+  await view
+    .getByRole("dialog")
+    .getByRole("button", { name: /Scout3/ })
+    .click();
+  await composer.locator('.recipient[data-name="Scout3"]').waitFor();
+  await button("Close inspector").click();
+  await button("Collapse Lead’s crew").click();
+  await composer.locator('.recipient[data-name="Mira"]').waitFor();
+  assert.match((await canvas.getAttribute("aria-label"))!, /1 orbiting agent/);
+});

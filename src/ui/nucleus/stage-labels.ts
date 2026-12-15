@@ -1,18 +1,30 @@
 import { tint } from "./gems.ts";
+import type { AgentGroup } from "./model.ts";
 import type { Body, Field, Point } from "./orbital.ts";
 
 type Box = Point & { w: number; h: number };
-type Tag = Box & { body: Body; name: string; main: boolean; active: boolean; status: string };
+type Cluster = Point & { radius: number; alpha: number; group: AgentGroup };
+type Subject = Body | Cluster;
+type Tag = Box & { body: Subject; name: string; main: boolean; active: boolean; status: string };
 const overlaps = (a: Box, b: Box) => Math.abs(a.x - b.x) < a.w + b.w + 3 && Math.abs(a.y - b.y) < a.h + b.h + 3;
+const statusFont = '500 10px "Geist Mono Variable",monospace';
 const font = (main: boolean) => `${main ? "580 16" : "510 12"}px "Geist Variable",system-ui,sans-serif`;
 
-function nameplate(ctx: CanvasRenderingContext2D, f: Field, body: Body, main: boolean, active: boolean): Tag {
-  const a = body.agent;
-  const status = main || active ? a.status : "";
+function caption(body: Subject, expanded: boolean) {
+  if ("agent" in body) return { title: body.agent.name, status: expanded ? body.agent.status : "" };
+  const g = body.group;
+  const detail = g.progress ?? `${g.active} active`;
+  return { title: `${g.members.length} · ${g.label}`, status: expanded ? `Expand · ${detail}` : "" };
+}
+
+function nameplate(ctx: CanvasRenderingContext2D, f: Field, body: Subject, main: boolean, active: boolean): Tag {
+  const { title, status: detail } = caption(body, main || active);
+  ctx.font = statusFont;
+  const status = detail.length > 20 ? fit(ctx, detail, Math.min(200, f.x * 1.4)) : detail;
   const h = status ? 19 : 10;
   const max = Math.max(32, Math.min(f.x * 1.5, main ? 240 : active ? 190 : 118));
   ctx.font = font(main);
-  const name = fit(ctx, a.name, max);
+  const name = fit(ctx, title, max);
   const w = Math.max(status.length * 3.6, ctx.measureText(name).width * 0.5 + 6);
   const x = Math.max(w + 6, Math.min(f.x * 2 - w - 6, body.x));
   // Reserve both lines even when only the name is visible. Otherwise the
@@ -34,7 +46,7 @@ function visible(tag: Tag, boxes: Box[]) {
 }
 function paint(ctx: CanvasRenderingContext2D, tag: Tag, alpha: number) {
   const { x, y, body, main, active, status, name } = tag;
-  const color = tint(body.agent);
+  const color = "group" in body ? "#b4c9ff" : tint(body.agent);
   const ty = status ? y - 8 : y;
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -49,10 +61,15 @@ function paint(ctx: CanvasRenderingContext2D, tag: Tag, alpha: number) {
   ctx.fillText(name, x + 5, ty);
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.arc(x - ctx.measureText(name).width / 2 - 3, ty, main ? 3 : 2.2, 0, Math.PI * 2);
+  const left = x - ctx.measureText(name).width / 2 - 3;
+  if ("group" in body) {
+    ctx.moveTo(left - 2, ty - 4);
+    ctx.lineTo(left + 3, ty);
+    ctx.lineTo(left - 2, ty + 4);
+  } else ctx.arc(left, ty, main ? 3 : 2.2, 0, Math.PI * 2);
   ctx.fill();
   if (status) {
-    ctx.font = '500 10px "Geist Mono Variable",monospace';
+    ctx.font = statusFont;
     ctx.letterSpacing = "1px";
     ctx.strokeText(status.toUpperCase(), x, y + 10);
     ctx.fillText(status.toUpperCase(), x, y + 10);
@@ -60,39 +77,68 @@ function paint(ctx: CanvasRenderingContext2D, tag: Tag, alpha: number) {
   ctx.restore();
 }
 
+function opacity(tag: Tag) {
+  const { body, active, main } = tag;
+  if (main || active || "group" in body) return body.alpha;
+  return body.alpha * (1 - 0.46 * (body.agent.recession ?? 0));
+}
+
+function priority(tag: Tag) {
+  if (tag.active) return 5;
+  if (tag.main) return 4;
+  if ("group" in tag.body) return 2;
+  return tag.body.agent.needs ? 3 : 1 - (tag.body.agent.recession ?? 0);
+}
+
 export class Labels {
   private tags: Tag[] = [];
   private opacity = new Map<string, number>();
-  hit(p: Point) {
+  private at(p: Point) {
     return this.tags.find((t) => Math.abs(t.x - p.x) < t.w + 4 && Math.abs(t.y - p.y) < t.h + 3)?.body;
+  }
+  hit(p: Point) {
+    const body = this.at(p);
+    return body && "agent" in body ? body : undefined;
+  }
+  hitGroup(p: Point) {
+    const body = this.at(p);
+    return body && "group" in body ? body.group.id : null;
   }
   draw(
     ctx: CanvasRenderingContext2D,
     f: Field,
-    poses: Map<string, Body>,
+    poses: ReadonlyMap<string, Body>,
     active: string | null,
     enabled: boolean,
     dt: number,
+    groups: ReadonlyMap<string, Cluster>,
+    activeGroup: string | null,
   ) {
-    const all = [...poses.values()];
-    const focus = all[0];
+    const all = [...poses.values(), ...groups.values()];
     const boxes: Box[] = all.map((b) => ({ x: b.x, y: b.y, w: b.radius + 2, h: b.radius + 2 }));
+    const tags: Tag[] = [];
+    for (const body of all) {
+      const lit = "group" in body ? body.group.id === activeGroup : body.agent.name === active;
+      if (enabled || lit) tags.push(nameplate(ctx, f, body, body === all[0], lit));
+    }
+    tags.sort((a, b) => priority(b) - priority(a));
+    this.place(ctx, tags, boxes, dt);
+  }
+  private place(ctx: CanvasRenderingContext2D, tags: Tag[], boxes: Box[], dt: number) {
     this.tags = [];
     const alpha = new Map<string, number>();
-    for (const b of all.sort((a, b) => Number(b.agent.name === active) - Number(a.agent.name === active))) {
-      const n = b.agent.name;
-      const main = b === focus;
-      if (!enabled && n !== active) continue;
-      const tag = nameplate(ctx, f, b, main, n === active);
+    for (const tag of tags) {
+      const b = tag.body;
+      const key = "group" in b ? `group:${b.group.id}` : `agent:${b.agent.id}`;
       const show = visible(tag, boxes);
-      const old = this.opacity.get(n) ?? Number(show);
+      const old = this.opacity.get(key) ?? Number(show);
       const value = old + (Number(show) - old) * (1 - Math.exp(-dt * 18));
-      alpha.set(n, value);
-      if (show) {
+      alpha.set(key, value);
+      if (show && b.alpha > 0.15) {
         boxes.push(tag);
         this.tags.push(tag);
       }
-      if (value > 0.03) paint(ctx, tag, value * b.alpha);
+      if (value > 0.03) paint(ctx, tag, value * opacity(tag));
     }
     this.opacity = alpha;
   }

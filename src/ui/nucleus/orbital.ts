@@ -1,8 +1,11 @@
-import type { Agent, Lens, Scene } from "./model.ts";
+import { releaseDelay } from "./core.ts";
+import { Camera } from "./flight.ts";
+import type { Agent, AgentGroup, Lens, Scene } from "./model.ts";
 
 export type Point = { x: number; y: number };
 type Pose = Point & { z: number; radius: number; alpha: number };
-export type Body = Pose & { agent: Agent };
+export type Body = Pose & { agent: Agent; division?: number };
+type Cluster = Pose & { group: AgentGroup };
 type Plane = { rx: number; ry: number; tilt: number };
 export type Field = Point & { planes: Plane[]; radius: number; gem: number };
 export const turn = Math.PI * 2;
@@ -112,6 +115,10 @@ type Travel = { start: Pose; born: boolean; delay: number };
 // Replan only when membership, relationships, lens or focus change. Snapshot the
 // current moving positions so a second transition can interrupt the first.
 export class Formation {
+  camera = new Camera();
+  groups = new Map<string, Cluster>();
+  private previousGroups = new Map<string, Cluster>();
+  private clusters: AgentGroup[] = [];
   poses = new Map<string, Body>();
   private lens: Lens | null = null;
   private names: string[] = [];
@@ -129,16 +136,26 @@ export class Formation {
     this.source = scene;
     const names = ordered(scene, lens, this.poses);
     const sameFocus = this.focus === scene.focus.name && this.lens === lens;
-    if (sameFocus && this.matches(names)) return;
+    const groups = (scene.groups ?? []).filter((g) => g.id !== scene.expanded);
+    const stable = groups.length === this.clusters.length && groups.every((g, i) => this.clusters[i]?.id === g.id);
+    this.clusters = groups;
+    if (sameFocus && stable && this.matches(names)) return;
+    this.previousGroups = this.groups;
+    this.camera.cut(previous, scene, this.poses, f);
     this.leaving = [...this.poses.values()].filter(
       (b) => !names.includes(b.agent.name) && b.agent.name !== scene.focus.name,
     );
     this.plan(scene, f, names, sameFocus ? previous : null);
-    this.chart = lens === "constellation" ? starChart(names.length) : [];
+    this.chart = lens === "constellation" ? starChart(names.length + groups.length) : [];
     this.names = names;
     this.focus = scene.focus.name;
     this.lens = lens;
     this.elapsed = 0;
+  }
+  private unfold(scene: Scene, n: string) {
+    const cluster = this.previousGroups.get(scene.expanded ?? "");
+    if (cluster?.group.members.some((a) => a.name === n))
+      this.from.set(n, { start: { ...cluster, alpha: 0 }, born: false, delay: 0 });
   }
   private plan(scene: Scene, f: Field, names: string[], previous: Scene | null) {
     this.from.clear();
@@ -151,35 +168,61 @@ export class Formation {
         continue;
       }
       // Re-entering the visible cap is not a birth. Fade into the seat.
-      if (!previous || previous.all.some((a) => a.name === n)) continue;
+      if (!previous) continue;
+      if (previous.all.some((a) => a.name === n)) {
+        this.unfold(scene, n);
+        continue;
+      }
       const agent = agents.get(n)!;
       const origin = this.poses.get(agent.parent ?? "");
       const born = Boolean(origin);
       const parent = origin ?? f;
       const start = { x: parent.x, y: parent.y, radius: agent.fork ? f.gem : 1, z: 0.2, alpha: 0 };
-      this.from.set(n, { start, born, delay });
+      this.from.set(n, { start, born, delay: delay + (born ? releaseDelay : 0) });
       delay = Math.min(0.35, delay + 0.09);
     }
   }
   private move(agent: Agent, target: Pose): Body {
     const travel = this.from.get(agent.name);
-    if (this.elapsed >= 1.5) return { ...target, agent };
+    const projected = this.camera.track(travel?.start, target, agent.name === this.focus);
+    if (projected) return { ...projected, agent };
+    if (this.elapsed >= 1.9) return { ...target, agent };
     if (!travel) return { ...target, agent, alpha: target.alpha * ease(unit(this.elapsed * 2.8)) };
+    return this.travel(agent, target, travel);
+  }
+  private travel(agent: Agent, target: Pose, travel: Travel) {
     const t = ease(unit((this.elapsed - travel.delay) / (travel.born ? 1.15 : 0.75)));
     const bend = travel.born ? (agent.fork ? -0.63 : 1.1) : 0.17;
-    return { ...glide(travel.start, target, t, bend), agent };
+    const body: Body = { ...glide(travel.start, target, t, bend), agent };
+    const age = this.elapsed - travel.delay;
+    if (travel.born && agent.fork) {
+      body.alpha = target.alpha * ease(unit(age / 0.45));
+      if (age >= 0 && age < 0.8) body.division = age / 0.8;
+    }
+    return body;
+  }
+  private cluster(group: AgentGroup, target: Pose): Cluster {
+    const start = this.previousGroups.get(group.id) ?? { ...target, alpha: 0, radius: target.radius * 0.3 };
+    const projected = this.camera.track(start, target, false);
+    return { ...(projected ?? glide(start, target, ease(unit(this.elapsed / 0.75)), 0.17)), group };
   }
   frame(scene: Scene, lens: Lens, f: Field, clock: number, dt: number, still: boolean) {
     if (scene !== this.source || lens !== this.lens) this.reset(scene, lens, f);
     this.elapsed = still ? 2 : this.elapsed + dt;
+    this.camera.advance(this.elapsed);
     const roster = new Map(scene.agents.map((a) => [a.name, a]));
     const focus = this.move(scene.focus, { x: f.x, y: f.y, radius: f.radius, z: 0, alpha: 1 });
-    const crew = this.names.map((n, i) =>
-      this.move(
-        roster.get(n)!,
-        this.chart[i] ? star(this.chart[i], f, clock) : seat(i, this.names.length, f, lens, clock),
-      ),
-    );
+    const place = (i: number) =>
+      this.chart[i] ? star(this.chart[i], f, clock) : seat(i, this.names.length + this.clusters.length, f, lens, clock);
+    const crew = this.names.map((n, i) => {
+      const agent = roster.get(n)!;
+      const target = place(i);
+      const cold = agent.recession ?? 0;
+      target.alpha *= 1 - cold * 0.56;
+      target.radius *= 1 - cold * 0.29;
+      return this.move(agent, target);
+    });
+    this.groups = new Map(this.clusters.map((g, i) => [g.id, this.cluster(g, place(this.names.length + i))]));
     this.poses = new Map([focus, ...crew].map((b) => [b.agent.name, b]));
     if (this.elapsed < 0.8)
       for (const b of this.leaving) {

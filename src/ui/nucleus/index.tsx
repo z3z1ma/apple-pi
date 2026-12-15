@@ -6,9 +6,12 @@ import { startAgent } from "../composer.tsx";
 import { typing } from "../keys.tsx";
 import { go, paths } from "../route.ts";
 import { When } from "../time.tsx";
-import { Finder, Icon, Lenses, Tool, type Navigate } from "./controls.tsx";
+import { Icon, Lenses, Tool, type Navigate } from "./controls.tsx";
 import { Inspector, Peek } from "./inspector.tsx";
 import { useScene, type Agent, type Lens, type Scene } from "./model.ts";
+import { Navigation, Expanded } from "./navigation.tsx";
+import { useAmbient, useRemember, useView } from "./view.ts";
+import { useNucleusSound } from "./sound.ts";
 import { Replay } from "./replay.tsx";
 import { Stage } from "./stage.tsx";
 
@@ -67,7 +70,7 @@ function outside(event: KeyboardEvent) {
     document.querySelector("dialog[open], :popover-open")
   );
 }
-function useControls(dismiss: (() => void) | undefined, replay: () => void) {
+function useControls(dismiss: (() => void) | undefined, replay: () => void, sound: ReturnType<typeof useNucleusSound>) {
   const [paused, pause] = useState(false);
   const [immersive, expand] = useState(false);
   const [labels, label] = useState(true);
@@ -92,6 +95,14 @@ function useControls(dismiss: (() => void) | undefined, replay: () => void) {
   }, [dismiss, immersive]);
   const tools = (
     <div className="nu-tools">
+      {sound.available && (
+        <Tool
+          icon={sound.enabled ? "sound" : "muted"}
+          active={sound.enabled}
+          label={sound.enabled ? "Mute Nucleus" : "Enable Nucleus sound"}
+          action={sound.toggle}
+        />
+      )}
       <Tool icon="replay" label="Replay activity" hint="Replay this group’s recent activity" action={replay} />
       <Tool
         icon="labels"
@@ -108,6 +119,7 @@ function useControls(dismiss: (() => void) | undefined, replay: () => void) {
       <Tool
         icon={immersive ? "exit" : "full"}
         label={immersive ? "Exit immersive mode" : "Immersive mode"}
+        hint={immersive ? "Exit immersive mode" : "Immersive mode · Controls fade when idle"}
         action={() => expand(!immersive)}
       />
     </div>
@@ -204,7 +216,7 @@ function Caption({ scene, agent, inspect }: { scene: Scene; agent: Agent; inspec
           Needs you
         </button>
       ) : (
-        <span className="nu-tip">Double-click to center</span>
+        <span className="nu-tip">Drag to fling · Double-click to center</span>
       )}
     </footer>
   );
@@ -236,22 +248,40 @@ function useSelection(scene: Scene, onRecipient: Props["onRecipient"]) {
   const preview = scene.agents.find((a) => a.name === hover);
   return { target, selected, center, inspect, preview, onHover, dismiss: selected ? () => setPin(null) : undefined };
 }
+function usePlayback(scene: Scene, lens: Lens, dismiss: (() => void) | undefined, expand: (id: string | null) => void) {
+  const listening = useListening();
+  const [replay, showReplay] = useState<Scene | null>(null);
+  const sound = useNucleusSound(scene, lens, !!replay);
+  const collapse = scene.expanded ? () => expand(null) : undefined;
+  const { paused, immersive, labels, tools } = useControls(dismiss ?? collapse, () => showReplay(scene), sound);
+  const ambient = useAmbient(immersive && !dismiss && !listening && !replay);
+  return { listening, replay, showReplay, paused, immersive, labels, tools, ambient };
+}
 function System({
   scene,
   change,
+  expand,
   lens,
   state,
   partials,
   onRecipient,
-}: { scene: Scene; lens: Lens; change: (lens: Lens) => void } & Props) {
+}: { scene: Scene; lens: Lens; expand: (id: string | null) => void; change: (lens: Lens) => void } & Props) {
   const { target, selected, center, inspect, preview, onHover, dismiss } = useSelection(scene, onRecipient);
-  const listening = useListening();
-  const [replay, showReplay] = useState<Scene | null>(null);
-  const { paused, immersive, labels, tools } = useControls(dismiss, () => showReplay(scene));
+  const { listening, replay, showReplay, paused, immersive, labels, tools, ambient } = usePlayback(
+    scene,
+    lens,
+    dismiss,
+    expand,
+  );
+  function group(id: string | null) {
+    dismiss?.();
+    onHover(null);
+    expand(id);
+  }
   return (
-    <section className="nucleus" data-immersive={immersive} aria-label="Nucleus">
+    <section className="nucleus" data-immersive={immersive} data-ambient={ambient} aria-label="Nucleus">
       <header className="nu-top">
-        <Finder scene={scene} state={state} center={center} inspect={inspect} />
+        <Navigation expand={group} scene={scene} state={state} center={center} inspect={inspect} />
         <Lenses lens={lens} change={change} />
         {tools}
       </header>
@@ -269,12 +299,15 @@ function System({
             lens={lens}
             paused={paused || !!replay}
             listening={listening}
-            labels={labels}
+            labels={labels && !ambient}
+            ambient={ambient}
+            onGroup={group}
             selected={selected?.name ?? null}
             onFocus={center}
             onSelect={inspect}
             onHover={onHover}
           />
+          <Expanded scene={scene} expand={group} />
           {preview && !selected && <Peek key={preview.id} agent={preview} partial={partials[preview.name]} />}
         </div>
         {selected && (
@@ -296,10 +329,13 @@ function System({
 }
 export function Nucleus(props: Props) {
   const { state, name, partials, onRecipient } = props;
-  const [lens, change] = useState<Lens>("orbit");
-  const current = useScene(state, name ?? null, lens, partials);
+  const { workspace, lens, change, focus } = useView(state, name);
+  const [expanded, expand] = useState<string | null>(null);
+  const current = useScene(state, focus, lens, partials, expanded);
   const scene = name && current?.focus.name !== name ? null : current;
   const id = scene?.focus.id;
+  useRemember(workspace, id, lens);
+  useEffect(() => expand(null), [id, lens]);
   useLayoutEffect(() => {
     if (!id) onRecipient(null);
   }, [id, onRecipient]);
@@ -307,5 +343,5 @@ export function Nucleus(props: Props) {
     if (!name && id) go(paths.nucleus(id), true);
   }, [name, id]);
   if (!scene) return <Empty {...props} />;
-  return <System {...props} scene={scene} lens={lens} change={change} />;
+  return <System {...props} expand={expand} scene={scene} lens={lens} change={change} />;
 }

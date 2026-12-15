@@ -215,13 +215,17 @@ Trust:
 
 ### Nucleus
 
-Open **Nucleus** in the rail or palette, or choose **Open in Nucleus** from an agent’s menu. The address `/nucleus` chooses a group; `/nucleus/<agent>` centers one agent. Use the name at the upper left to search by agent, task or purpose. The picker omits forks that haven’t received a human message of their own. They still appear on the canvas. The figure in the middle warms as it works. Small lights represent running or queued commands, and a gold ring marks a request for you.
+Open **Nucleus** in the rail or palette, or choose **Open in Nucleus** from an agent’s menu. The address `/nucleus` remembers your last center and lens for this workspace. If that agent is gone, it chooses a new group. `/nucleus/<agent>` always requests that agent. Use the name at the upper left to search by agent, task or purpose. The picker omits forks that haven’t received a human message of their own. They still appear on the canvas. The figure in the middle warms as it works. Small lights represent running or queued commands, and a gold ring marks a request for you.
 
-- **Orbit** shows up to 12 nearby relatives, or other active and recent agents when there are no relatives. A completed run can cool down without the agent disappearing.
+- **Orbit** shows up to 12 relatives, or other agents when there are no relatives. Requests, active work and recent activity take priority. Long-idle agents gradually shrink and dim.
 - **Gravity** prioritizes local wait relationships. A dashed arrow points from a waiting agent to a possible dependency. With alternative wake conditions, not every target has to finish. Inspect the agent to see wait targets outside the picture.
 - **Constellation** shows up to 36 other agents, grouping relatives and drawing their connections. **Live** opens recent signals for the visible group. Message and tool events are collected while Nucleus is open.
 
-Hover for a preview. Select an agent to inspect its work and address the composer to it. Close the inspector to return to the center’s draft. Double-click an agent or choose **Center** in its inspector to move it to the middle. Press `i` for immersive mode, `l` for labels, or Space to pause motion without pausing work. Press `/` to write. Escape closes the inspector or leaves immersive mode.
+Click a miniature constellation or use **Agent groups** to expand a crew, a group of forks, an active consultation or the remaining agents. The group button now lists all members, including those beyond the visible limit. Consultations show round progress and the actual participants, not their private review branches. Click the group name above the orbit to collapse it.
+
+Hover for a preview. Drag and release a satellite to send it swinging back into orbit. Select an agent to inspect its work and address the composer to it. Close the inspector to return to the center’s draft. Double-click an agent or choose **Center** in its inspector to move it to the middle. Use the up arrow beside the name to zoom out to the parent, or the ellipsis to jump to an earlier ancestor. Press `l` for labels, Space to pause motion without pausing work, or `/` to write. Escape closes the inspector, collapses the expanded group or leaves immersive mode.
+
+Press `i` for immersive mode. After a few seconds of inactivity the controls, labels and pointer disappear. Move the pointer, tap or press a key to bring them back. The speaker button enables quiet tones for births, returns, messages and requests while Nucleus is open. Sound starts off and is separate from workspace notifications.
 
 **Replay activity** reconstructs up to the last hour for the visible group from sampled entries, inferences, commands and failures. Scrub or play the recording, which shortens quiet gaps. It does not reconstruct past wait conditions or message traffic. Close replay to return to live activity.
 

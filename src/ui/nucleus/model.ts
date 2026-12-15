@@ -7,13 +7,14 @@ import {
   defaultFocus,
   entrySignal,
   project,
+  recession,
   type Agent,
   type Lens,
   type Scene,
   type SceneEvent,
   type Status,
 } from "./model-data.ts";
-export type { Agent, Edge, Lens, Scene, SceneEvent, Status } from "./model-data.ts";
+export type { Agent, AgentGroup, Edge, Lens, Scene, SceneEvent, Status } from "./model-data.ts";
 
 type Doing = ReturnType<typeof activity>;
 type Partials = Record<string, AgentSessionEvent | null>;
@@ -64,7 +65,7 @@ function roster(state: HostState, now: number) {
     ancestors[depth] = t.name;
     const doing = activity(state, t, now);
     const status = mood(t, doing);
-    return {
+    const agent: Agent = {
       name: t.name,
       id: t.id,
       t,
@@ -79,6 +80,8 @@ function roster(state: HostState, now: number) {
       task: tasks.get(t.id) ?? null,
       pulseAt: 0,
     };
+    agent.recession = recession(agent, now);
+    return agent;
   });
   return { agents, asks };
 }
@@ -134,7 +137,13 @@ function streamed(agents: Agent[], key: string, pulses: Map<string, number>) {
   });
 }
 
-export function useScene(state: HostState, focusName: string | null, lens: Lens, partials: Partials): Scene | null {
+export function useScene(
+  state: HostState,
+  focusName: string | null,
+  lens: Lens,
+  partials: Partials,
+  expanded: string | null = null,
+): Scene | null {
   const now = useNow();
   const { agents, asks } = useMemo(() => roster(state, now), [state, now]);
   const { signals, pulses } = useSignals();
@@ -146,7 +155,7 @@ export function useScene(state: HostState, focusName: string | null, lens: Lens,
     if (focus && !focusName) setInitial(focus.id);
   }, [focus, focusName]);
   return useMemo(
-    () => (focus ? project(all, focus, lens, [...signals, ...asks]) : null),
-    [all, focus, lens, signals, asks],
+    () => (focus ? project(all, focus, lens, [...signals, ...asks], state.consultations, expanded) : null),
+    [all, focus, lens, signals, asks, state.consultations, expanded],
   );
 }

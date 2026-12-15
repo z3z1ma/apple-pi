@@ -1,3 +1,4 @@
+import { Gestures, type Cue } from "./core-gestures.ts";
 import { light, mesh, shell, type Tint } from "./core-mesh.ts";
 import type { Status } from "./model.ts";
 
@@ -14,7 +15,7 @@ type Frame = Point & {
   glance?: Point | null;
   reduced?: boolean;
 };
-type Cue = "success" | "error" | "checkpoint" | "spawn" | "message" | "focus" | "tool";
+export { releaseDelay } from "./core-gestures.ts";
 type Context = CanvasRenderingContext2D;
 const clamp = (x: number) => Math.max(0, Math.min(x, 1));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -97,7 +98,11 @@ class Eyelids {
     this.next = 0;
   }
   openness(dt: number, still: boolean) {
-    if (still) return 1;
+    if (still) {
+      this.next = Math.max(this.next, 1);
+      this.lid.step(0, 35, 0, true);
+      return 1;
+    }
     this.next -= dt;
     if (this.next < -0.22) {
       this.second = !this.second && Math.random() < 0.15;
@@ -180,16 +185,6 @@ function ring(ctx: Context, r: number, color: string, alpha: number, aspect = 1)
   ctx.stroke();
 }
 
-const duration: Record<Cue, number> = {
-  success: 1.25,
-  error: 1.55,
-  checkpoint: 1.65,
-  spawn: 0.85,
-  message: 0.69,
-  focus: 0.85,
-  tool: 0.54,
-};
-
 export class NucleusCore {
   private body = mesh();
   private gaze = new Attention();
@@ -200,31 +195,17 @@ export class NucleusCore {
   private alarm = new Spring();
   private beacon = new Spring();
   private detail = new Spring();
-  private now = 0;
+  private gestures = new Gestures();
   private yaw = 0.32;
   private fresh = true;
-  private fidget = range(14, 26);
-  private until: Record<Cue, number> = { success: 0, error: 0, checkpoint: 0, spawn: 0, message: 0, focus: 0, tool: 0 };
 
   react(cue: Cue) {
-    // Coalesce streams; don't pin the eyes shut or restart a fold mid-flight.
-    if (this.until[cue] > this.now) return;
-    this.until[cue] = this.now + duration[cue];
-    if (cue === "message" || cue === "focus") this.eyes.blink();
-  }
-  private pulse(cue: Cue) {
-    return Math.sin(Math.PI * clamp((this.until[cue] - this.now) / duration[cue])) ** 2;
-  }
-  private settle() {
-    // Motion preference can change during a checkpoint: don't leave the
-    // character folded indefinitely, or replay a backlog when it changes back.
-    for (const cue of Object.keys(this.until) as Cue[]) this.until[cue] = 0;
-    this.fidget = Math.max(this.fidget, 4);
+    if (this.gestures.react(cue) && (cue === "human" || cue === "focus")) this.eyes.blink();
   }
   private motion(f: Frame) {
     const still = !!f.reduced;
     const dt = still ? 0 : Math.min(0.06, Math.max(0, f.dt));
-    this.now += dt;
+
     const snap = this.fresh || still;
     this.fresh = false;
     this.gaze.look(f, dt);
@@ -235,25 +216,18 @@ export class NucleusCore {
     const alarm = this.alarm.step(+(f.mood === "error"), 5, dt, snap);
     const detail = this.detail.step(clamp(0.45 + 0.49 * (f.context ?? 0.36) + heat * 0.35), 4, dt, snap);
     this.yaw += dt * (0.095 + heat * 0.36) * (1 - listen * 0.96) * (1 - 0.56 * waiting);
-    if (((f.mood !== "idle" && f.mood !== "done") || f.listening) && this.fidget > 3.3)
-      this.fidget = Math.max(4, this.fidget);
-    this.fidget -= dt;
-    if (this.fidget < 0) this.fidget = range(19, 39);
-    const tumble = Math.sin(Math.PI * clamp(this.fidget / 3.3)) ** 2;
-    return { heat, listen, waiting, beacon, alarm, detail, tumble, open: this.eyes.openness(dt, still) };
+    const idle = (f.mood === "idle" || f.mood === "done") && !f.listening;
+    const pose = this.gestures.step(dt, idle, still);
+    return { heat, listen, waiting, beacon, alarm, detail, pose, open: this.eyes.openness(dt, still) };
   }
 
   draw(ctx: Context, f: Frame) {
     if (f.radius <= 0) return;
-    if (f.reduced) this.settle();
-    const { heat, listen, waiting, beacon, alarm, detail, tumble, open } = this.motion(f);
-    const success = this.pulse("success"),
-      fold = this.pulse("checkpoint");
-    const concern = Math.max(alarm, this.pulse("error"));
-    const spark = Math.max(this.pulse("tool"), this.pulse("spawn"), this.pulse("message"), success);
-    const tint = palette(heat, listen, concern);
-    const t = this.now,
-      x = this.gaze.x.value,
+    const { heat, listen, waiting, beacon, alarm, detail, pose, open } = this.motion(f);
+    const { t, tumble, fold, spark, smile } = pose;
+    const concern = Math.max(alarm, pose.error);
+    const tint = palette(heat, Math.max(listen, pose.welcome), concern);
+    const x = this.gaze.x.value,
       y = this.gaze.y.value;
     const wave = 0.5 + 0.5 * Math.sin(t * 2.65);
     const r = f.radius / 100;
@@ -261,7 +235,7 @@ export class NucleusCore {
     ctx.save();
     ctx.translate(f.x, f.y);
     ctx.scale(r, r);
-    ctx.translate(0, Math.sin(t * 1.44) * 1.9 + listen * 3);
+    ctx.translate(0, Math.sin(t * 1.44) * 1.9 + listen * 3 - pose.lift);
     light(ctx, 0, 0, 219, tint.base, alpha * (0.28 + spark * 0.14));
     light(ctx, 0, 0, 143, tint.rim, alpha * (0.28 + 0.08 * wave + heat * 0.06));
     if (beacon > 0.01) {
@@ -270,9 +244,9 @@ export class NucleusCore {
     }
     if (fold > 0) ring(ctx, 130 - 124 * fold, tint.light, alpha * Math.sqrt(fold), 0.31);
     ctx.save();
-    const size = (1 + 0.013 * Math.sin(t * 2) + 0.04 * spark + 0.06 * this.pulse("focus")) * (1 - 0.97 * fold);
-    ctx.scale(size, size);
-    ctx.rotate(0.21 + 0.055 * Math.sin(t * 0.47) + tumble * 0.45 + 0.08 * x);
+    const size = (1 + 0.013 * Math.sin(t * 2) + 0.04 * spark + 0.06 * pose.focus) * (1 - 0.97 * fold);
+    ctx.scale(size * (1 - pose.stretch * 0.58), size * (1 + pose.stretch));
+    ctx.rotate(0.21 + 0.055 * Math.sin(t * 0.47) + tumble * 0.45 + 0.08 * x + pose.sideways * 0.012);
     shell(
       ctx,
       this.body,
@@ -280,7 +254,7 @@ export class NucleusCore {
       {
         yaw: this.yaw + 0.125 * x + tumble * 0.54,
         pitch: 0.27 + 0.32 * Math.sin(t * 0.31) + 0.16 * y + tumble * 0.74,
-        detail: clamp(detail + success * 0.49),
+        detail: clamp(detail + smile * 0.49),
         waiting,
         sweep: 142 - 284 * ((t * 0.29) % 1),
         spark,
@@ -289,10 +263,10 @@ export class NucleusCore {
       f.radius,
     );
     ctx.restore();
-    ctx.translate(x * 20, y * 15 - 2 - success * 4);
-    const tilt = -0.19 * concern + 0.048 * x + 0.11 * tumble;
-    const aperture = 1 + listen * 0.12 + beacon * 0.1 + spark * 0.07 - concern * 0.18 - fold * 0.46;
-    face(ctx, tint, open * aperture, tilt, success, alpha);
+    ctx.translate(x * 20 + pose.sideways, y * 15 - 2 + pose.nod);
+    const tilt = -0.19 * concern + 0.048 * x + pose.tilt;
+    const aperture = 1 + listen * 0.12 + beacon * 0.1 + spark * 0.07 - concern * 0.18 - fold * 0.46 - pose.squint;
+    face(ctx, tint, open * Math.max(0, aperture), tilt, smile, alpha);
     ctx.restore();
   }
 }

@@ -19,8 +19,14 @@ export const railLayout = z.strictObject({
   folded: z.array(z.enum(["instruments", "needs", "agents", "machine"])),
   order: z.record(fingerprint, z.array(fingerprint)),
 });
+export const nucleusPreference = z.strictObject({
+  workspace: fingerprint,
+  focus: z.uuid(),
+  lens: z.enum(["orbit", "gravity", "constellation"]),
+});
 export const desktopPreferences = z
   .strictObject({
+    "apple-pi-nucleus": nucleusPreference,
     "apple-pi-theme": z.enum(["system", "light", "dark"]),
     "apple-pi-notification-sound": z.strictObject({ muted: z.boolean(), sound: soundId }),
     "apple-pi-layout": layoutPreference.strict(),

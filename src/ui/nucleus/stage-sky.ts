@@ -24,15 +24,16 @@ function stars() {
 }
 const dust = stars();
 
-export function sky(ctx: Pen, f: Point, time: number, drift: Point) {
+export function sky(ctx: Pen, f: Point, time: number, drift: Point, depth = 0) {
   ctx.save();
   const w = 2 * f.x,
     h = 2 * f.y;
   const count = Math.min(dust.length, Math.round(55 + (w * h) / 2520));
   for (let i = 0; i < count; i++) {
     const s = dust[i]!;
-    const x = w * s.x + drift.x * s.size,
-      y = h * s.y + drift.y * s.size;
+    const scale = 1 + depth * s.size * 0.17;
+    const x = f.x + w * (s.x - 0.5) * scale + drift.x * s.size,
+      y = f.y + h * (s.y - 0.5) * scale + drift.y * s.size;
     ctx.globalAlpha = (0.2 + 0.19 * s.size) * (0.78 + 0.22 * Math.sin(time * 0.72 + s.phase));
     const color = i % 9 === 0 ? "#ffd7b4" : "#b8d6ff";
     if (s.size > 1.6) light(ctx, { x, y }, s.size * 3.7, "#548ac5");

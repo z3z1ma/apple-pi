@@ -58,3 +58,71 @@ test("Seats survive activity reordering; a new child travels from its parent and
   assert.equal(settled.focus.x, frame.x);
   assert.equal(settled.focus.radius, frame.radius);
 });
+
+test("Camera tracks the target on descent, reverses from its current pose and snaps in reduced motion", () => {
+  const formation = new Formation(),
+    scene = roster(3),
+    f = field(960, 580, 3, "orbit");
+  scene.focus.depth = 0;
+  const child = scene.agents[1]!;
+  child.depth = 1;
+  const next = { ...scene, focus: child };
+  formation.frame(scene, "orbit", f, 0, 0, true);
+  const launch = formation.poses.get(child.name)!;
+  const mid = formation.frame(next, "orbit", f, 0, 0.48, false);
+  assert.ok(mid.focus.radius > launch.radius && mid.focus.radius < f.radius);
+  assert.ok(Math.abs(mid.focus.x - (launch.x + f.x) / 2) < 0.01);
+  const depth = formation.camera.sky;
+  assert.ok(depth > 0);
+  const returning = formation.frame(scene, "orbit", f, 0, 0, false);
+  assert.deepEqual(
+    returning.focus,
+    mid.crew.find((b) => b.agent === scene.focus),
+  );
+  assert.equal(formation.camera.sky, depth);
+  formation.frame(scene, "orbit", f, 0, 0.48, false);
+  assert.ok(formation.camera.sky < depth);
+  const end = formation.frame(scene, "orbit", f, 0, 0, true);
+  assert.equal(end.focus.x, f.x);
+  assert.equal(formation.camera.sky, 0);
+});
+
+test("A fork waits for the core to spring back, then splits and settles", () => {
+  const formation = new Formation(),
+    scene = roster(1),
+    f = field(960, 580, 2, "orbit");
+  formation.frame(scene, "orbit", f, 0, 0, true);
+  const next = roster(2);
+  next.agents[2]!.fork = true;
+  formation.frame(next, "orbit", f, 0, 0.26, false);
+  const waiting = formation.poses.get("a2")!;
+  assert.equal(waiting.alpha, 0);
+  assert.equal(waiting.division, undefined);
+  formation.frame(next, "orbit", f, 0, 0.48, false);
+  const bud = formation.poses.get("a2")!;
+  assert.ok(bud.division! > 0 && bud.division! < 1);
+  assert.ok(bud.alpha > 0.5);
+  formation.frame(next, "orbit", f, 0, 1, false);
+  assert.equal(formation.poses.get("a2")!.division, undefined);
+});
+
+test("Clusters own separate seats and open into real agents, never synthetic recipients or births", () => {
+  const formation = new Formation(),
+    scene = roster(3),
+    f = field(960, 580, 3, "orbit");
+  const members = scene.all.slice(2);
+  scene.groups = [{ id: "branch", label: "Group", kind: "branch", anchor: "a0", members, active: 1 }];
+  scene.agents = scene.all.slice(0, 2);
+  formation.frame(scene, "orbit", f, 0, 0, true);
+  const group = formation.groups.get("branch")!;
+  assert.equal(formation.poses.size, 2);
+  assert.notEqual(group.x, formation.poses.get("a1")!.x);
+  formation.frame({ ...scene, agents: scene.all, expanded: "branch" }, "orbit", f, 0, 0, false);
+  assert.equal(formation.groups.size, 0);
+  for (const a of members) {
+    const b = formation.poses.get(a.name)!;
+    assert.equal(b.x, group.x);
+    assert.equal(b.y, group.y);
+    assert.equal(b.division, undefined);
+  }
+});
