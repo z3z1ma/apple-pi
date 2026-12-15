@@ -21,6 +21,7 @@ import {
   FloorGlyph,
   TimeGlyph,
   TasksGlyph,
+  NucleusGlyph,
   ObservationsGlyph,
   CodebaseGlyph,
   GitGlyph,
@@ -469,6 +470,7 @@ function goLines(
       : []),
     { id: "catchUp", group: "Go", label: "Catch up", hint: "Results · Needs you", run: () => navigate(paths.catchUp) },
     { id: "floor", group: "Go", label: "Floor", run: () => navigate(paths.floor) },
+    { id: "nucleus", group: "Go", label: "Nucleus", run: () => navigate(paths.nucleus()) },
     {
       id: "codebase",
       group: "Go",
@@ -773,6 +775,7 @@ function lineClass(line: Line) {
   return line.stop ? "stopping" : line.id === "more" ? "more" : line.ended ? "ended" : "";
 }
 const placeGlyphs = new Map([
+  ["nucleus", NucleusGlyph],
   ["catchUp", CatchUpGlyph],
   ["floor", FloorGlyph],
   ["time", TimeGlyph],

@@ -213,6 +213,18 @@ Trust:
 - **Terminals.** `/terminal/<id>`: watch, take control (private while you hold it) and give it back, resize, interrupt, hang up.
 - **The palette.** `⌘K` (Ctrl K) goes anywhere or does anything; Tab searches every record. `?` lists every key; each place prints its own key hints.
 
+### Nucleus
+
+Open **Nucleus** in the rail or palette, or choose **Open in Nucleus** from an agent’s menu. The address `/nucleus` chooses a group; `/nucleus/<agent>` centers one agent. Use the name at the upper left to search by agent, task or purpose. The figure in the middle warms as it works. Small lights represent running or queued commands, and a gold ring marks a request for you.
+
+- **Orbit** shows up to 12 nearby relatives, or other active and recent agents when there are no relatives. A completed run can cool down without the agent disappearing.
+- **Gravity** prioritizes local wait relationships. A dashed arrow points from a waiting agent to a possible dependency. With alternative wake conditions, not every target has to finish. Inspect the agent to see wait targets outside the picture.
+- **Constellation** shows up to 36 other agents, grouping relatives and drawing their connections. **Live** opens recent signals for the visible group. Message and tool events are collected while Nucleus is open.
+
+Hover for a preview. Select an agent to inspect its work and address the composer to it. Close the inspector to return to the center’s draft. Double-click an agent or choose **Center** in its inspector to move it to the middle. Press `i` for immersive mode, `l` for labels, or Space to pause motion without pausing work. Press `/` to write. Escape closes the inspector or leaves immersive mode.
+
+**Replay activity** reconstructs up to the last hour for the visible group from sampled entries, inferences, commands and failures. Scrub or play the recording, which shortens quiet gaps. It does not reconstruct past wait conditions or message traffic. Close replay to return to live activity.
+
 ### Catch up
 
 Click the bell, press `b` outside an editor or choose **Catch up** in the rail or palette. The bell and rail count results since your reading mark, not pending questions. The top of the page shows pending questions, including those on connected machines you own. Deferred questions stay visible after the others.

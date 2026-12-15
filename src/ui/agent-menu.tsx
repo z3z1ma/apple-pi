@@ -10,7 +10,7 @@ import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { liftAgent } from "./rail-drag.ts";
 import { Live } from "./facts.ts";
 import { Kbd, KEYS } from "./keys.tsx";
-import { openSplit, paths } from "./route.ts";
+import { go, openSplit, paths } from "./route.ts";
 import { openSnoozeAt } from "./snooze-dialog.tsx";
 
 function openRowMenu(event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>, point?: MenuPoint) {
@@ -165,6 +165,11 @@ export function AgentMenuItems({
       <button role="menuitem" onClick={() => (close(), openSplit(record))}>
         <span>Open in split</span>
       </button>
+      {peer === undefined && (
+        <button role="menuitem" onClick={() => (close(), go(paths.nucleus(t.id)))}>
+          <span>Open in Nucleus</span>
+        </button>
+      )}
       <button role="menuitem" aria-keyshortcuts="p" onClick={() => (void actions.togglePin(t), close())}>
         <span>{pinned ? "Unpin" : "Pin"}</span> <Kbd of={KEYS.floor.pin} />
       </button>

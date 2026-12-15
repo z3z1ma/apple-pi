@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 export type Place =
   | { view: "floor" }
   | { view: "catchUp" }
+  | { view: "nucleus"; name?: string }
   | { view: "trajectory"; name: string }
   | { view: "task"; id: number }
   | { view: "terminal"; id: string }
@@ -51,6 +52,7 @@ export function workspaceHref(path: string) {
   const url = new URL(path, location.origin);
   const route = place(url.pathname);
   if (route.view === "trajectory") url.pathname = paths.trajectory(stableAgent(route.name));
+  if (route.view === "nucleus" && route.name) url.pathname = paths.nucleus(stableAgent(route.name));
   url.searchParams.set("network", networkPeer);
   return url.pathname + url.search;
 }
@@ -58,6 +60,7 @@ export function workspaceHref(path: string) {
 export const paths = {
   floor: "/",
   catchUp: "/catch-up",
+  nucleus: (name?: string) => (name ? `/nucleus/${enc(name)}` : "/nucleus"),
   timeline: () => "/timeline",
   tasks: "/tasks",
   remote: (address: string, path?: string) => `/network/${enc(address)}${path ? `?remote=${enc(path)}` : ""}`,
@@ -82,8 +85,9 @@ export const paths = {
 export function place(path = location.pathname): Place {
   const [, agent, name] = /^\/view\/([^/]+)\/([^/]+)$/.exec(path) ?? [];
   if (agent && name) return { view: "place", agent: decodeURIComponent(agent), name: decodeURIComponent(name) };
-  const [, kind, value] = /^\/(agent|t|task|terminal|browser)\/([^/]+)$/.exec(path) ?? [];
+  const [, kind, value] = /^\/(agent|t|task|terminal|browser|nucleus)\/([^/]+)$/.exec(path) ?? [];
   if (value) return detailPlace(kind, value);
+  if (path === paths.nucleus()) return { view: "nucleus" };
   return sharedPlace(path);
 }
 
@@ -103,6 +107,8 @@ function sharedPlace(path: string): Place {
 
 function detailPlace(kind: string | undefined, value: string): Place {
   switch (kind) {
+    case "nucleus":
+      return { view: kind, name: decodeURIComponent(value) };
     case "agent":
     case "t":
       return { view: "trajectory", name: decodeURIComponent(value) };

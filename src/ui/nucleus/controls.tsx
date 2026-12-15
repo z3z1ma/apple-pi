@@ -1,0 +1,174 @@
+import { useRef, useState } from "react";
+import type { Agent, Lens, Scene } from "./model.ts";
+import { Mark } from "../marks.tsx";
+import type { HostState } from "../api.ts";
+
+const paths = {
+  nucleus: "M12 2 21 7v10l-9 5-9-5V7z M3 7l9 4 9-4M12 11v11 M3 17l5-8 4-7 9 15z",
+  orbit: "M14 12a2 2 0 1 0-4 0 2 2 0 1 0 4 0M21 6C17-1-3 13 3 18S25 12 21 6Z",
+  gravity:
+    "M14 12a2 2 0 1 0-4 0 2 2 0 1 0 4 0M5 6l5 5m4 1 5-2m-8 4-3 5M6 5a2 2 0 1 0-4 0 2 2 0 1 0 4 0m16 4a2 2 0 1 0-4 0 2 2 0 1 0 4 0M9 20a2 2 0 1 0-4 0 2 2 0 1 0 4 0",
+  constellation:
+    "M5 15 10 6l7 5 3-7M5 15l13 4-1-8M6 15a1.5 1.5 0 1 0-3 0 1.5 1.5 0 1 0 3 0M11 6a1 1 0 1 0-2 0 1 1 0 1 0 2 0M19 19a1 1 0 1 0-2 0 1 1 0 1 0 2 0",
+  replay: "M3 4v6h6M3 10a9 9 0 1 1 1.8 7M12 7v5l4 3",
+  pause: "M8 5v14M16 5v14",
+  play: "M6 4 19 12 6 20Z",
+  full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  exit: "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5",
+  close: "M6 6l12 12M6 18 18 6",
+  down: "M6 9l6 6 6-6",
+  record: "M5 19 19 5H8M19 5v11",
+  labels: "M3 4h10l9 9-9 9-10-10zM9 9a1 1 0 1 0-2 0 1 1 0 1 0 2 0",
+  signal: "M2 12h5l3-8 4 16 3-8h5",
+  search: "M16 16l5 5M18 10.5A7.5 7.5 0 1 0 3 10.5a7.5 7.5 0 0 0 15 0",
+  inspect: "M3 5h18v14H3zM14 6v12",
+  up: "M5 12l7-7 7 7M12 5v15",
+};
+export function Icon({ name }: { name: keyof typeof paths }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="17"
+      height="17"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}
+export function Tool({
+  label,
+  icon,
+  action,
+  active,
+  hint = label,
+}: {
+  label: string;
+  icon: keyof typeof paths;
+  action: () => void;
+  active?: boolean;
+  hint?: string;
+}) {
+  return (
+    <button type="button" className="nu-tool" aria-label={label} aria-pressed={active} title={hint} onClick={action}>
+      <Icon name={icon} />
+    </button>
+  );
+}
+const lenses: [Lens, string, string][] = [
+  ["orbit", "Orbit", "Explore the agents around this one"],
+  ["gravity", "Gravity", "Follow waits and active work across the workspace"],
+  ["constellation", "Constellation", "See families of agents across the workspace"],
+];
+export function Lenses({ lens, change }: { lens: Lens; change: (lens: Lens) => void }) {
+  return (
+    <div className="nu-lenses" role="group" aria-label="Lens">
+      {lenses.map(([key, label, description]) => (
+        <button
+          key={key}
+          type="button"
+          aria-label={label}
+          aria-pressed={lens === key}
+          title={`${label} · ${description}`}
+          onClick={() => change(key)}
+        >
+          <Icon name={key} />
+          <span>{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export type Navigate = { center: (name: string) => void; inspect: (name: string | null) => void };
+function matches(agent: Agent, query: string) {
+  return [agent.name, agent.task?.title, agent.t.purpose].some((text) => text?.toLowerCase().includes(query));
+}
+function results(scene: Scene, search: string) {
+  const visible = new Set(scene.agents.map((a) => a.name));
+  const query = search.trim().toLowerCase();
+  const others = scene.all.filter((a) => !visible.has(a.name));
+  return [...scene.agents, ...others]
+    .filter((a) => matches(a, query))
+    .sort((a, b) => Number(b.name.toLowerCase() === query) - Number(a.name.toLowerCase() === query));
+}
+export function Finder({ scene, state, center, inspect }: { scene: Scene; state: HostState } & Navigate) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [search, setSearch] = useState("");
+  const [shown, setShown] = useState(false);
+  const rows = shown ? results(scene, search) : [];
+  function choose(agent: Agent, action: (name: string) => void) {
+    dialog.current?.close();
+    action(agent.name);
+  }
+  return (
+    <>
+      <button
+        className="nu-find"
+        type="button"
+        aria-label="Find agent"
+        title={`Center: ${scene.focus.name} · Find an agent`}
+        onClick={() => {
+          setSearch("");
+          setShown(true);
+          dialog.current?.showModal();
+        }}
+      >
+        <Icon name="nucleus" />
+        <span>{scene.focus.name}</span>
+        <Icon name="down" />
+      </button>
+      <dialog
+        className="nu-picker"
+        aria-label="Choose an agent"
+        ref={dialog}
+        onClose={() => setShown(false)}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) dialog.current?.close();
+        }}
+      >
+        <div className="nu-query">
+          <Icon name="search" />
+          <input
+            type="search"
+            autoFocus
+            placeholder="Find agent by name or task"
+            aria-label="Find agent by name or task"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && rows[0]) choose(rows[0], center);
+            }}
+          />
+          <Tool icon="close" label="Close finder" action={() => dialog.current?.close()} />
+        </div>
+        <div className="nu-results" key={search}>
+          {rows.length === 0 && <p>No matching agents</p>}
+          {rows.map((a) => (
+            <div className="nu-result" key={a.id}>
+              <button
+                type="button"
+                aria-label={`Center ${a.name}`}
+                title={`Center ${a.name}`}
+                onClick={() => choose(a, center)}
+              >
+                <Mark state={state} name={a.name} size="xs" />
+                <span>
+                  <strong>{a.name}</strong>
+                  <small>{a.task?.title || a.t.purpose || a.activity}</small>
+                </span>
+                <i className="nu-dot" data-status={a.status} />
+              </button>
+              <Tool icon="inspect" label={`Inspect ${a.name}`} action={() => choose(a, inspect)} />
+            </div>
+          ))}
+        </div>
+      </dialog>
+    </>
+  );
+}

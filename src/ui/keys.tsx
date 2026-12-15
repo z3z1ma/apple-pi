@@ -57,6 +57,13 @@ export const KEYS = {
     filter: { keys: [["f"]], does: "filter tasks" },
     back: { keys: [["Esc"]], does: "back to the list, from a task" },
   },
+  nucleus: {
+    title: "Nucleus",
+    motion: { keys: [["Space"]], does: "pause or resume motion while the data stays live" },
+    labels: { keys: [["l"]], does: "show or hide labels" },
+    immerse: { keys: [["i"]], does: "toggle immersive mode" },
+    close: { keys: [["Esc"]], does: "close the inspector or leave immersive mode" },
+  },
   floor: {
     title: "The floor",
     pin: { keys: [["p"]], does: "pin the agent in focus to a desk" },

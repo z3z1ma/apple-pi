@@ -53,6 +53,7 @@ import {
   FloorGlyph,
   TimeGlyph,
   TasksGlyph,
+  NucleusGlyph,
   ObservationsGlyph,
   CodebaseGlyph,
   GitGlyph,
@@ -1401,7 +1402,7 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
   }, []);
   const nav = useRailList(
     "navigation",
-    ["floor", "catchUp", "time", "tasks", "observations", "codebase", "changes", "split"] as const,
+    ["floor", "nucleus", "catchUp", "time", "tasks", "observations", "codebase", "changes", "split"] as const,
     (id) => id,
   );
   const links = {
@@ -1414,6 +1415,17 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
       >
         <FloorGlyph />
         <span className="rail-label">Floor</span>
+      </Destination>
+    ),
+    nucleus: (
+      <Destination
+        drag={nav.drag("nucleus", paths.nucleus())}
+        title="Nucleus"
+        path={paths.nucleus()}
+        current={place.view === "nucleus"}
+      >
+        <NucleusGlyph />
+        <span className="rail-label">Nucleus</span>
       </Destination>
     ),
     catchUp: (

@@ -14,10 +14,11 @@ import "./palette.css";
 import "./evidence.css";
 import "./panel.css";
 import "./sheet.css";
+import "./nucleus/nucleus.css";
 import { AnnotationProvider } from "./annotations.tsx";
 import { InlineRenderer, ViewRegistry } from "./render-context.ts";
 import { registry } from "./views/registry.tsx";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { isSideThreadName } from "../core/trajectory-name.ts";
@@ -37,6 +38,7 @@ import { CatchUpSummary, useCatchUpSummary } from "./catch-up-mark.ts";
 import { CatchUp } from "./catch-up.tsx";
 import { useDesktopDriver } from "./desktop-driver.ts";
 import { useQuickPanel } from "./quick-panel.ts";
+import { Nucleus } from "./nucleus/index.tsx";
 import { Floor } from "./floor.tsx";
 import { GitWorkspace } from "./git-workspace.tsx";
 import { InlineView, AgentPlace, openPlace, Workspace, type Act, type Draft, type Proposal } from "./instruments.tsx";
@@ -205,6 +207,7 @@ type PlaceViewProps = {
   partials: Record<string, AgentSessionEvent | null>;
   entry: string | null;
   panel: string | null;
+  onRecipient: (name: string | null) => void;
   setChosen: (chosen: ChosenEntry | null) => void;
   handle: RefObject<ComposerHandle | null>;
 };
@@ -236,7 +239,7 @@ function renderTrajectory({
   panel,
   setChosen,
   handle,
-}: Omit<PlaceViewProps, "place" | "task" | "instrument">) {
+}: Omit<PlaceViewProps, "place" | "task" | "instrument" | "onRecipient">) {
   return (
     <TrajectoryView
       key={retired ? `retired:${retired.id}` : current}
@@ -258,6 +261,7 @@ function renderSharedPlace(
   state: HostState,
   needs: PlaceViewProps["needs"],
   partials: PlaceViewProps["partials"],
+  onRecipient: PlaceViewProps["onRecipient"],
 ) {
   if (networkNew())
     return (
@@ -266,6 +270,8 @@ function renderSharedPlace(
         <p>Use the composer below to choose a folder, model and name. Files and commands stay on {networkPeer}.</p>
       </section>
     );
+  if (place.view === "nucleus")
+    return <Nucleus state={state} partials={partials} {...place} onRecipient={onRecipient} />;
   if (place.view === "changes") return <GitWorkspace key={rootFor(place, state)} />;
   if (place.view === "codebase")
     return (
@@ -302,6 +308,7 @@ function renderPlace({
   panel,
   setChosen,
   handle,
+  onRecipient,
 }: PlaceViewProps) {
   function quoteTerminal(to: string | null, text: string) {
     go(to ? paths.trajectory(to) : paths.floor);
@@ -317,7 +324,7 @@ function renderPlace({
   if (place.view === "task") return renderTask(state, task, place.id, instrument);
   if (place.view === "trajectory")
     return renderTrajectory({ current, retired, record, state, needs, partials, entry, panel, setChosen, handle });
-  return state ? renderSharedPlace(place, state, needs, partials) : null;
+  return state ? renderSharedPlace(place, state, needs, partials, onRecipient) : null;
 }
 
 function placeOwner(place: Place, state: HostState | undefined, current: string) {
@@ -482,6 +489,7 @@ const hasComposer = (place: Place) => place.view !== "terminal" && place.view !=
 function draftContext(place: Place, task: AppRenderProps["task"], owner: string | null, state: HostState | undefined) {
   if (networkNew()) return "network:new";
   if (task) return `task:${task.id}`;
+  if (place.view === "nucleus" && !owner) return "nucleus:unaddressed";
   if (place.view === "codebase" || place.view === "changes") {
     const query = new URLSearchParams({ root: rootFor(place, state) });
     if (place.view === "codebase") query.set("agent", owner ? codebaseAgent() : "");
@@ -722,8 +730,9 @@ function placeContext(place: Place, state: HostState | undefined, answering: Hum
   return { task, open };
 }
 function resolvePlace(address: Place, state: HostState | undefined): Place {
-  const byId = address.view === "trajectory" ? state?.trajectories.find((t) => t.id === address.name) : undefined;
-  return byId ? { view: "trajectory", name: byId.name } : address;
+  if (address.view !== "trajectory" && address.view !== "nucleus") return address;
+  const byId = state?.trajectories.find((t) => t.id === address.name);
+  return byId ? { ...address, name: byId.name } : address;
 }
 function App({ host }: { host: HostSnapshot }) {
   const summary = useCatchUpSummary(host.signedIn && host.connected ? host.state : undefined);
@@ -752,6 +761,27 @@ function useRemoteStatus(state: HostState | undefined, current: string, connecte
   useArrival(agent && `${networkPeer}/${agent.id}`);
   return [...useOwners()].flatMap(([id, snapshot]) => (snapshot.live ? [id] : []));
 }
+// Nucleus can focus an agent within a group. Bind that selection to an immutable
+// identity, never to the floor's single-agent fallback or a reused display name.
+function useNucleusRecipient(stateRef: RefObject<HostState | undefined>) {
+  const [id, setId] = useState<string | null>(null);
+  const onRecipient = useCallback(
+    (name: string | null) => {
+      setId(stateRef.current?.trajectories.find((t) => t.name === name)?.id ?? null);
+    },
+    [stateRef],
+  );
+  return { id, onRecipient };
+}
+function nucleusAddressee(state: HostState | undefined, id: string | null) {
+  const owner = state?.trajectories.find((t) => t.id === id)?.name ?? null;
+  const to: Addressee | null = owner ? { kind: "trajectory", name: owner } : null;
+  return { owner, to };
+}
+function composerRoot(place: Place, owner: string | null, state: HostState | undefined) {
+  // Resolve files in the selected agent's project, just as in their record.
+  return rootFor(place.view === "nucleus" && owner ? { view: "trajectory", name: owner } : place, state);
+}
 function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const { signedIn, state, connected, lastEvent, partials, choices, setSignedIn } = host;
   const [answering, setAnswering] = useState<HumanRequest | null>(null);
@@ -767,6 +797,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const [acts, setActs] = useState<Act[]>([]);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const nucleus = useNucleusRecipient(stateRef);
   const composer = useRef<HTMLTextAreaElement>(null);
   const handle = useRef<ComposerHandle>(null);
   const { place: address, panel, entry, instrument } = useRoute();
@@ -853,7 +884,8 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   if (missingAgent(state, address, retired))
     return <p className="empty">This agent is not in the current roster on this machine.</p>;
 
-  const { owner, to } = addressee(place, state, current, task, retired);
+  const { owner, to } =
+    place.view === "nucleus" ? nucleusAddressee(state, nucleus.id) : addressee(place, state, current, task, retired);
   const view = renderPlace({
     place,
     state,
@@ -868,10 +900,11 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
     panel,
     setChosen,
     handle,
+    onRecipient: nucleus.onRecipient,
   });
 
   const shell = (
-    <ViewRoot.Provider value={rootFor(place, state)}>
+    <ViewRoot.Provider value={composerRoot(place, owner, state)}>
       {renderApp({
         connected,
         workspace,

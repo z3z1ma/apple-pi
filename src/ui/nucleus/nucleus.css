@@ -1,0 +1,619 @@
+/* The stage is a dark optical surface, including when the surrounding workspace is light. */
+.main[data-place="nucleus"] {
+  background: #060910;
+  container: nucleus / inline-size;
+}
+.main[data-place="nucleus"] > .view {
+  overflow: hidden;
+}
+.nucleus,
+.main[data-place="nucleus"] > .composer {
+  color-scheme: dark;
+  --bg: #0d131e;
+  --bg-2: #121b29;
+  --bg-3: #1b2738;
+  --line: #202c3c;
+  --line-2: #344257;
+  --fg: #e6edf8;
+  --fg-2: #b1bfd2;
+  --fg-3: #91a2ba;
+  --ink: #cff1ff;
+  --on-ink: #081421;
+  color: var(--fg);
+}
+.main[data-place="nucleus"] > .composer {
+  width: min(760px, calc(100% - 36px));
+  margin: 0 auto 16px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  --draft-inset: 16px;
+  box-shadow:
+    0 12px 40px #0003,
+    inset 0 1px #ffffff03;
+  transition: border-color var(--fade);
+}
+.main[data-place="nucleus"] > .composer:focus-within {
+  border-color: #55778f;
+}
+.main[data-place="nucleus"] > .composer textarea {
+  min-height: 44px;
+  padding-block: 10px 5px;
+}
+.main[data-place="nucleus"] > .composer textarea:focus-visible {
+  box-shadow: none;
+}
+.main[data-place="nucleus"] > .composer :is(.btn, .picked, .addr) {
+  border-radius: 8px;
+}
+.main[data-place="nucleus"] > .composer .to {
+  background: transparent;
+  padding-block: 6px;
+}
+.main[data-place="nucleus"] > .composer .composer-toolbar {
+  padding-bottom: 8px;
+}
+.main[data-place="nucleus"] > .composer .send {
+  min-height: 32px;
+}
+.nucleus {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  isolation: isolate;
+  height: 100%;
+  min-height: 0;
+  font: 450 13px/1.45 var(--f-sans);
+  background: radial-gradient(ellipse 58% 52% at 50% 50%, #10273b 0%, #0b1727 44%, #060910 100%);
+  overflow: hidden;
+}
+.nucleus svg {
+  flex: none;
+}
+.nucleus :is(button, input) {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+}
+.nucleus button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 32px;
+  border-radius: 9px;
+  padding: 0 9px;
+  transition:
+    color var(--fade),
+    background var(--fade);
+}
+.nucleus button:hover {
+  background: #b6d5ff10;
+  color: #fff;
+}
+.nucleus button:active {
+  background: #b6d5ff1a;
+}
+.nucleus :is(button, input):focus-visible {
+  outline: 2px solid #a1e1ff;
+  outline-offset: -2px;
+}
+.nucleus :is(strong, h2) {
+  font-weight: 570;
+}
+.nucleus
+  :is(
+    .nu-find span,
+    .nu-current span,
+    .nu-current strong,
+    .nu-panel h2,
+    .nu-event span,
+    .nu-result strong,
+    .nu-result small
+  ) {
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.nu-top,
+.nu-caption {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  padding: 14px 18px 0;
+  gap: 10px;
+  color: var(--fg-3);
+  position: relative;
+  z-index: 1;
+}
+.nu-top .nu-find {
+  justify-self: start;
+  color: var(--fg);
+  font-weight: 580;
+  max-width: 100%;
+  font-size: 14px;
+  letter-spacing: -0.025em;
+}
+.nu-find svg:first-child {
+  color: #9be1ff;
+  width: 21px;
+  height: 21px;
+  filter: drop-shadow(0 0 6px #4dcaff55);
+}
+.nu-find svg:last-child {
+  color: var(--fg-3);
+  width: 14px;
+}
+.nu-lenses,
+.nu-tools {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.nu-lenses {
+  border: 1px solid #a5c6fd1a;
+  border-radius: 13px;
+  background: #101725ad;
+  padding: 3px;
+  font-size: 12px;
+}
+.nu-lenses button {
+  min-height: 29px;
+  padding: 0 12px;
+}
+.nu-lenses button[aria-pressed="true"] {
+  background: #243044;
+  color: #f2f7ff;
+  box-shadow:
+    0 1px 5px #0003,
+    inset 0 1px #d5edff0c;
+}
+.nu-lenses button[aria-pressed="true"] svg,
+.nu-tools button[aria-pressed="true"] {
+  color: #a9e6ff;
+}
+.nu-tools {
+  justify-self: end;
+}
+.nucleus .nu-tool {
+  width: 32px;
+  padding: 0;
+  flex: none;
+}
+.nu-field {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.nu-stage {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+}
+.nu-field > .nu-stage {
+  position: static;
+}
+.nu-stage canvas {
+  touch-action: manipulation;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.nu-caption {
+  padding: 0 18px 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr);
+  font-size: 12px;
+}
+.nu-caption .nu-live {
+  justify-self: start;
+  font: 450 11px/1.4 var(--f-mono);
+}
+.nu-live svg {
+  color: #86e6c9;
+}
+.nu-live span {
+  border-left: 1px solid var(--line-2);
+  padding-left: 10px;
+  margin-left: 3px;
+}
+.nu-caption .nu-current {
+  justify-self: center;
+  max-width: 100%;
+  color: var(--fg-2);
+}
+.nu-current strong {
+  color: var(--fg);
+  flex-shrink: 0;
+  max-width: 46%;
+}
+.nu-current svg {
+  color: var(--fg-3);
+  width: 14px;
+}
+.nu-caption .nu-tip,
+.nu-caption .nu-needs {
+  justify-self: end;
+}
+.nu-caption .nu-tip {
+  padding-right: 9px;
+}
+.nu-caption .nu-needs,
+.nu-panel .nu-request {
+  color: #ffcf86;
+  background: #f8c27010;
+}
+.nu-dot {
+  display: inline-block;
+  border-radius: 100%;
+  width: 6px;
+  height: 6px;
+  flex: none;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+  color: #8fa5bf;
+}
+.nu-dot[data-status="needs"] {
+  color: #ffd065;
+}
+.nu-dot[data-status="thinking"] {
+  color: #bc9dff;
+}
+.nu-dot[data-status="running"] {
+  color: #63f4cf;
+}
+.nu-dot[data-status="tool"] {
+  color: #ffab73;
+}
+.nu-dot[data-status="held"] {
+  color: #d99fe9;
+}
+.nu-dot[data-status="waiting"] {
+  color: #85caff;
+}
+.nu-dot[data-status="done"] {
+  color: #85dbbf;
+}
+.nu-dot[data-status="error"] {
+  color: #ff8d92;
+}
+.nu-panel,
+.nu-picker {
+  background: #0d1420;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  color: var(--fg);
+  box-shadow: 0 22px 60px #0004;
+}
+.nu-panel {
+  position: relative;
+  margin: 14px 18px 14px 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: min(330px, 36%);
+  animation: nu-enter 0.22s ease-out;
+}
+@keyframes nu-enter {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+.nu-panel header,
+.nu-panel footer,
+.nu-query {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.nu-panel header h2,
+.nu-query h2 {
+  font-size: 15px;
+  flex: 1;
+}
+.nu-panel-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px;
+  overflow-wrap: anywhere;
+  color: var(--fg-2);
+}
+.nu-panel-content > * + * {
+  margin-top: 12px;
+}
+.nu-panel-content .nu-model,
+.nu-stats,
+.nu-panel code {
+  font: 400 11px/1.6 var(--f-mono);
+  color: var(--fg-3);
+}
+.nu-panel code {
+  display: block;
+  white-space: pre-wrap;
+}
+.nu-stats {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-block: 1px solid var(--line);
+  padding: 12px 0;
+}
+.nu-stats span {
+  display: grid;
+}
+.nu-stats b {
+  font: 500 12px/1.6 var(--f-mono);
+  color: var(--fg);
+}
+.nu-doing .nu-dot {
+  vertical-align: middle;
+  margin: 0 9px 2px 0;
+}
+.nu-panel .tail {
+  height: auto;
+  max-height: 144px;
+  overflow: hidden;
+}
+.nu-panel .tail .clip {
+  position: relative;
+  height: auto;
+  max-height: 144px;
+  mask-image: none;
+}
+.nu-panel .tail .clip > * {
+  flex: none;
+}
+.nu-panel .tail.words .md {
+  font-size: 13px;
+}
+.nu-panel .nu-link {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  justify-content: space-between;
+  background: #bfdfff09;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.nu-panel footer {
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+}
+.nu-panel footer button,
+.nu-empty button {
+  flex: 1;
+  background: var(--bg-3);
+}
+.nu-picker {
+  padding: 0;
+  max-width: 480px;
+  overflow: hidden;
+}
+.nu-picker::backdrop {
+  background: #02060d99;
+  backdrop-filter: blur(6px);
+}
+.nu-query input {
+  flex: 1;
+  min-height: 34px;
+  border-radius: 6px;
+  padding: 0 8px;
+  font-size: 15px;
+}
+.nu-query input::placeholder {
+  color: var(--fg-3);
+}
+.nu-results {
+  max-height: min(480px, 56dvh);
+  padding: 6px;
+  overflow: auto;
+}
+.nu-results p {
+  padding: 12px;
+  color: var(--fg-3);
+}
+.nu-result {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 4px;
+}
+.nu-result button:first-child {
+  flex: 1;
+  text-align: left;
+  justify-content: start;
+  padding: 8px 12px;
+  gap: 12px;
+}
+.nu-result button:first-child > span:not(.mark) {
+  flex: 1;
+  min-width: 0;
+}
+.nu-result strong,
+.nu-result small {
+  display: block;
+}
+.nu-result small,
+.nu-event small,
+.nu-event time {
+  font-size: 12px;
+  color: var(--fg-3);
+}
+.nu-results .nu-event {
+  width: 100%;
+  justify-content: start;
+  gap: 12px;
+}
+.nu-event small {
+  margin-left: auto;
+}
+.nu-empty {
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--fg-2);
+}
+.nu-empty > svg {
+  width: 52px;
+  height: 52px;
+  color: #b2edff;
+}
+.nu-empty h2 {
+  font-size: 22px;
+  color: var(--fg);
+}
+.nu-empty button {
+  flex: none;
+}
+.main[data-place="nucleus"]:has(.nucleus[data-immersive="true"]) {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+}
+.main[data-place="nucleus"]:has(.nucleus[data-immersive="true"]) > .composer:not(:focus-within) {
+  position: absolute;
+  bottom: 0;
+  transform: translateY(calc(100% + 100px));
+}
+.nucleus[data-immersive="true"] :is(.nu-top, .nu-caption) {
+  opacity: 0.36;
+  transition: opacity 0.35s;
+}
+.nucleus[data-immersive="true"] :is(.nu-top, .nu-caption):is(:hover, :has(:focus-visible)) {
+  opacity: 1;
+}
+@container nucleus (max-width:780px) {
+  .nu-lenses span,
+  .nu-caption .nu-tip,
+  .nu-live span {
+    display: none;
+  }
+  .nu-lenses button {
+    padding-inline: 9px;
+  }
+  .nu-caption {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .nu-top,
+  .nu-caption {
+    padding-inline: 8px;
+  }
+  .nu-panel {
+    position: absolute;
+    right: 0;
+    inset-block: 0;
+    width: min(340px, calc(100% - 24px));
+    margin: 6px 12px;
+  }
+}
+@container nucleus (max-width:470px) {
+  .nu-top {
+    padding-top: 6px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px;
+  }
+  .nu-lenses {
+    grid-row: 2;
+    grid-column: 1/-1;
+    justify-self: center;
+    padding: 2px;
+  }
+  .nu-lenses span {
+    display: inline;
+  }
+  .nu-lenses button {
+    font-size: 11px;
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .nu-lenses button svg {
+    width: 14px;
+  }
+  .nu-caption {
+    padding-bottom: 5px;
+    gap: 2px;
+  }
+  .nu-caption .nu-current strong {
+    max-width: 80%;
+    flex-shrink: 1;
+  }
+  .nu-current span,
+  .nu-live svg {
+    display: none;
+  }
+  .main[data-place="nucleus"] > .composer {
+    width: calc(100% - 16px);
+    margin-bottom: 8px;
+    --draft-inset: 10px;
+  }
+}
+@container nucleus (max-width:320px) {
+  .nu-lenses span {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nu-panel {
+    animation: none;
+  }
+}
+
+.nu-peek {
+  position: absolute;
+  top: 16px;
+  left: 18px;
+  width: min(32%, 300px);
+  pointer-events: none;
+  border-radius: 14px;
+  padding: 14px;
+  background: #0d1420ed;
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 24px #0003;
+  animation: nu-enter 0.2s ease-out;
+  overflow-wrap: anywhere;
+}
+.nu-right .nu-peek {
+  left: auto;
+  right: 18px;
+}
+.nu-peek > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+.nu-peek small {
+  color: var(--fg-3);
+  font: 400 11px/1.5 var(--f-mono);
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.nu-peek p {
+  margin-top: 8px;
+  max-height: 5.8em;
+  overflow: hidden;
+  color: var(--fg-2);
+  font-size: 12px;
+}
+@container nucleus (max-width:640px) {
+  .nu-peek {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nu-peek {
+    animation: none;
+  }
+}

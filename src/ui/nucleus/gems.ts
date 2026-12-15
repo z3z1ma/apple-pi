@@ -1,0 +1,151 @@
+import { light } from "./core-mesh.ts";
+import type { Agent } from "./model.ts";
+import { turn, unit } from "./orbital.ts";
+
+const colors = {
+  running: "#63f4cf",
+  thinking: "#bc9dff",
+  tool: "#ffab73",
+  waiting: "#85caff",
+  needs: "#ffd065",
+  held: "#d99fe9",
+  idle: "#92a7c9",
+  error: "#ff738d",
+  done: "#86dbb6",
+};
+
+export function tint(agent: Agent): string {
+  return colors[agent.status];
+}
+
+type Context = CanvasRenderingContext2D;
+type Point = { x: number; y: number; z: number };
+type Cut = { points: Point[]; faces: [Point, Point, Point][]; edges: [Point, Point][] };
+
+// Two staggered rings between polar tips. Five corners per ring gives a
+// regular icosahedron. Keep references into the projected points so the
+// renderer can reuse the same three cuts for the entire constellation.
+function cut(sides: number): Cut {
+  const points = Array.from({ length: 2 * sides + 2 }, () => ({ x: 0, y: 0, z: 0 }));
+  const edges: Cut["edges"] = [],
+    faces: Cut["faces"] = [];
+  const ring = (i: number) => points[2 + (i % (2 * sides))]!;
+  for (let i = 0; i < sides * 2; i++) {
+    const pole = points[i % 2]!,
+      a = ring(i),
+      b = ring(i + 1),
+      c = ring(i + 2);
+    edges.push([pole, a], [a, b], [a, c]);
+    faces.push([pole, a, c], [a, b, c]);
+  }
+  return { points, faces, edges };
+}
+const fork = cut(4),
+  simple = cut(3),
+  complex = cut(5);
+
+function spin(points: Point[], time: number, r: number) {
+  const pitch = 0.38 + 0.45 * Math.sin(time * 0.29);
+  const s = Math.sin(pitch),
+    c = Math.cos(pitch);
+  for (const [i, p] of points.entries()) {
+    const angle = time * 0.56 + (i * turn) / (points.length - 2);
+    const side = i < 2 ? 0 : 2 / Math.sqrt(5);
+    const y = (i % 2 ? 1 : -1) * (i < 2 ? 1 : 1 / Math.sqrt(5));
+    const z = side * Math.sin(angle);
+    p.z = z * c + y * s;
+    const scale = r / (1 - 0.1 * p.z);
+    p.x = side * Math.cos(angle) * scale;
+    p.y = (y * c - z * s) * scale;
+  }
+}
+
+function facets(ctx: Context, body: Cut, r: number, color: string, alpha: number) {
+  ctx.fillStyle = color;
+  for (const [a, b, c] of body.faces) {
+    const front = unit((a.z + b.z + c.z) * 1.4);
+    if (!front) continue;
+    const key = unit(0.45 - (a.x + b.x + c.x + a.y + b.y + c.y) / (5 * r));
+    ctx.globalAlpha = alpha * front * (0.06 + 0.28 * key ** 3);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.lineTo(c.x, c.y);
+    ctx.fill();
+  }
+}
+
+function wires(ctx: Context, body: Cut, r: number, color: string, alpha: number) {
+  const stroke = ctx.createLinearGradient(-r * 0.35, -r, r * 0.35, r);
+  stroke.addColorStop(0, "#ffffff");
+  stroke.addColorStop(0.49, color);
+  stroke.addColorStop(1, color + "af");
+  ctx.strokeStyle = stroke;
+  ctx.lineCap = "round";
+  for (const [a, b] of body.edges) {
+    const facing = unit(0.57 + (a.z + b.z));
+    ctx.lineWidth = (0.53 + 0.023 * r) * (0.75 + facing * 0.4);
+    ctx.globalAlpha = alpha * (0.14 + 0.84 * facing);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+  for (const p of body.points) {
+    const amount = alpha * unit(0.62 + p.z * 1.6);
+    if (!amount) continue;
+    const size = 0.61 + 0.034 * r;
+    light(ctx, p.x, p.y, size * 4, color, 0.78 * amount);
+    ctx.fillStyle = "#ffffff";
+    ctx.globalAlpha = amount;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, size, 0, turn);
+    ctx.fill();
+  }
+}
+
+export function companions(ctx: Context, count: number, r: number, time: number, color: string, alpha: number) {
+  if (!count) return;
+  ctx.save();
+  ctx.rotate(-0.39);
+  const visible = Math.min(count, 6);
+  const size = Math.min(3.15, 0.85 + 0.038 * r);
+  for (let i = 0; i < visible; i++) {
+    const angle = time * 2.35 + (turn * i) / visible;
+    const x = (1.14 * r + Math.min(22, 0.45 * r)) * Math.cos(angle),
+      y = 1.14 * r * Math.sin(angle);
+    light(ctx, x, y, size * 4.6, color, alpha);
+    ctx.fillStyle = "#fffdf2";
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(x, y, size, 0, turn);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+export function gem(
+  ctx: Context,
+  agent: Agent,
+  x: number,
+  y: number,
+  radius: number,
+  time: number,
+  highlight: number,
+): void {
+  if (radius <= 0) return;
+  const color = tint(agent);
+  const body = agent.fork ? fork : ["off", "minimal", "low"].includes(agent.t.effort ?? "") ? simple : complex;
+  const alpha = ctx.globalAlpha;
+  const pulse = 0.5 + 0.5 * Math.sin(time * 2.7);
+  const power = 0.13 + 0.12 * agent.heat + 0.24 * highlight + (agent.needs ? 0.21 : 0.04) * pulse;
+  ctx.save();
+  ctx.translate(x, y);
+  light(ctx, 0, 0, radius * 2.15, color, alpha * power);
+  light(ctx, 0, 0, radius * 0.76, color, alpha * (power + 0.08));
+  spin(body.points, time, radius);
+  facets(ctx, body, radius, color, alpha);
+  wires(ctx, body, radius, color, alpha);
+  companions(ctx, agent.commands.length, radius, time, color, alpha);
+  ctx.restore();
+}

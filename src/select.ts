@@ -201,7 +201,58 @@ CREATE TABLE IF NOT EXISTS select_waits (
 );
 `;
 
+// Project local targets, not predicates (which may contain arbitrary task data). An
+// agent mentioned in an any/all tree is a dependency, not necessarily a blocker.
+function waitTarget(event: Leaf, names: Map<string, string>, commands: Map<number, string>) {
+  if ("agent_idle" in event) return names.get(event.agent_idle);
+  if ("run_completion" in event) return names.get(event.run_completion.agent);
+  if ("message" in event) return names.get(event.message.from ?? "");
+  if ("command_event" in event) return commands.get(event.command_event);
+  if ("command_exit" in event)
+    return commands.get(typeof event.command_exit === "number" ? event.command_exit : event.command_exit.id);
+  return undefined;
+}
+
+function selectSummaries(db: DatabaseSync, waits: Wait[], names: Map<string, string>, commands: Map<number, string>) {
+  let locks = false;
+  const summaries = new Map(
+    waits.map((wait) => {
+      const events = JSON.parse(wait.events) as Event[];
+      const agents = new Set<string>();
+      function collect(event: Event) {
+        if ("any" in event) return event.any.forEach(collect);
+        if ("all" in event) return event.all.forEach(collect);
+        if ("lock_release" in event || "lock_available" in event) locks = true;
+        const target = waitTarget(event, names, commands);
+        if (target && target !== names.get(wait.trajectory_id)) agents.add(target);
+      }
+      events.forEach(collect);
+      return [
+        wait.trajectory_id,
+        {
+          mode: wait.mode,
+          conditions: events.length,
+          deadline_ms: wait.deadline_ms,
+          armed_at: wait.armed_at,
+          agents: Array.from(agents),
+        },
+      ] as const;
+    }),
+  );
+  if (locks) {
+    for (const row of db
+      .prepare("SELECT DISTINCT trajectory_id,owner_id FROM claim_wait_blockers WHERE owner_id != trajectory_id")
+      .all()) {
+      const agents = summaries.get(String(row.trajectory_id))?.agents;
+      const owner = names.get(String(row.owner_id));
+      if (owner && agents && !agents.includes(owner)) agents.push(owner);
+    }
+  }
+  return summaries;
+}
+
 export function selectStore(db: DatabaseSync) {
+  const selectWaits = () => db.prepare("SELECT * FROM select_waits ORDER BY armed_at").all() as unknown as Wait[];
   return {
     scriptSelects: new Map<Wait, (now: number) => number>(),
     selectLocalReceipt: (actor: string, id: number) =>
@@ -222,7 +273,9 @@ export function selectStore(db: DatabaseSync) {
         )
         .all()
         .map((r) => String(r.trajectory_id)),
-    selectWaits: () => db.prepare("SELECT * FROM select_waits ORDER BY armed_at").all() as unknown as Wait[],
+    selectWaits,
+    selectSummaries: (names: Map<string, string>, commands: Map<number, string>) =>
+      selectSummaries(db, selectWaits(), names, commands),
     selectCommand: (id: number) => db.prepare("SELECT id,state,exit_code FROM commands WHERE id=?").get(id),
     ...recordSelectStore(db),
     terminalCreditors: (id: string) =>

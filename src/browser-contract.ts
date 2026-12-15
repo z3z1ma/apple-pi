@@ -105,7 +105,13 @@ export interface TrajectoryInfo {
   interrupted: boolean;
   held: boolean;
   last_completion?: CompletionSummary | null;
-  select_wait?: { mode: "any" | "all"; conditions: number; deadline_ms: number | null } | null;
+  select_wait?: {
+    mode: "any" | "all";
+    conditions: number;
+    deadline_ms: number | null;
+    armed_at?: string;
+    agents?: string[];
+  } | null;
 }
 
 export type TaskInfo = Task & {

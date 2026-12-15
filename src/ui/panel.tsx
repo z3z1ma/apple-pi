@@ -492,6 +492,7 @@ function routeTab(path: string, state?: HostState, directory?: NetworkDirectory)
       return {
         floor: "Floor",
         catchUp: "Catch up",
+        nucleus: "Nucleus",
         timeline: "Time",
         tasks: "Tasks",
         observations: "Observations",

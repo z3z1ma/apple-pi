@@ -24,6 +24,7 @@ test("select suppresses unrelated wake mail, matches quiet mail, and exit ends w
   await host.call(null, "spawn", { name: "Sol", message: "" });
   await send(host, "Mira", "Wait for Kit");
   await until(() => waitCount(state) === 1 && idle(host, "Mira"), "durable wait");
+  assert.deepEqual(host.state().trajectories.find((t) => t.name === "Mira")?.select_wait?.agents, ["Kit"]);
   assert.equal(requests.Mira!.length, 1);
   await host.call("Sol", "send", { to: ["Mira"], message: "unrelated", wake: true });
   assert.equal(waitCount(state), 1);
@@ -61,6 +62,9 @@ test("all predicates combine durable task state, claims, and a matching message;
   await host.call("Kit", "lock", { resource: "resource" });
   await send(host, "Mira", "Wait");
   await until(() => waitCount(state) === 1 && idle(host, "Mira"), "all wait");
+  const summary = host.state().trajectories.find((t) => t.name === "Mira")?.select_wait;
+  assert.deepEqual(summary?.agents, ["Kit"]);
+  assert.ok(summary?.armed_at);
   await host.call("Kit", "send", { to: ["Mira"], message: "matching", quiet: true });
   await host.call("Kit", "state", { task: 1, key: "ready", value: { a: 1, b: 2 } });
   assert.equal(requests.Mira!.length, 1);

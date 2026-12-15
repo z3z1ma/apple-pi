@@ -1,0 +1,159 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Page } from "playwright-core";
+import {
+  launchBrowser,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  tempDir,
+  textOf,
+  until,
+} from "./harness.ts";
+
+function nucleus(page: Page) {
+  const view = page.locator("section.nucleus");
+  const button = (name: string) => view.getByRole("button", { name, exact: true });
+  const search = view.getByLabel("Find agent by name or task");
+  const canvas = view.locator(".nu-stage canvas");
+  const composer = page.locator("form.composer");
+  async function center(name: string) {
+    await button("Find agent").click();
+    await search.fill(name);
+    await button(`Center ${name}`).click();
+    await search.waitFor({ state: "hidden" });
+    await composer.locator(`.recipient[data-name="${name}"]`).waitFor();
+  }
+  return { view, button, search, canvas, composer, center };
+}
+
+async function painted(page: Page) {
+  const { canvas } = nucleus(page);
+  await canvas.waitFor();
+  await until(
+    () =>
+      canvas.evaluate((element: HTMLCanvasElement) => {
+        // Sample the rendered stage, not just an allocated backing store or a CSS backdrop.
+        const sample = document.createElement("canvas");
+        sample.width = sample.height = 64;
+        const ctx = sample.getContext("2d")!;
+        ctx.drawImage(element, 0, 0, 64, 64);
+        return new Set(new Uint32Array(ctx.getImageData(0, 0, 64, 64).data.buffer)).size > 16;
+      }),
+    "Nucleus painted the scene",
+  );
+}
+
+test("Nucleus centers live agents, isolates their drafts and sends to the selected recipient", async () => {
+  const { faux, requests } = scriptedProvider({
+    Mira: [say("Review complete.")],
+    Vega: [say("Ready."), say("Rechecked.")],
+  });
+  const host = await startHost(tempDir("nucleus-state-"), tempDir("nucleus-work-"), faux);
+  await send(host, "Mira", "Review the report.");
+  await settled(host);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const { canvas, button, search, composer, center } = nucleus(page);
+  const url = new URL(server.launch());
+  url.pathname = "/nucleus/Unavailable";
+  await page.goto(url.href);
+  await button("Show available agents").waitFor();
+  await composer.waitFor();
+  assert.equal(
+    await composer.locator(".recipient").count(),
+    0,
+    "a missing agent never falls back to the only recipient",
+  );
+  await page.getByRole("button", { name: "Floor", exact: true }).first().click();
+  await page.getByRole("button", { name: "Nucleus", exact: true }).click();
+  await painted(page);
+  await page.keyboard.press("i");
+  await button("Exit immersive mode").waitFor();
+  await page.keyboard.press("l");
+  await button("Show labels").waitFor();
+  await canvas.click({ position: { x: 20, y: 20 } });
+  await page.keyboard.press("Space");
+  await button("Resume motion").waitFor();
+  await page.keyboard.press("i");
+  await button("Immersive mode").waitFor();
+  await center("Mira");
+  await canvas.click();
+  const close = button("Close inspector");
+  await close.waitFor();
+  await page.keyboard.press("Escape");
+  await close.waitFor({ state: "hidden" });
+  const draft = composer.locator("textarea");
+  await draft.pressSequentially("i like this");
+  assert.equal(await draft.inputValue(), "i like this", "scene shortcuts leave typing alone");
+  await button("Immersive mode").waitFor();
+  await button("Show labels").waitFor();
+  await button("Resume motion").waitFor();
+
+  // Join after mount: a frozen animation must not freeze the roster or redirect the draft.
+  await host.call(null, "spawn", { name: "Vega", message: "Get ready." });
+  await settled(host);
+  await button("Find agent").click();
+  await search.fill("Vega");
+  await button("Inspect Vega").click();
+  await close.waitFor();
+  await composer.locator('.recipient[data-name="Vega"]').waitFor();
+  assert.equal(await draft.inputValue(), "");
+  await close.click();
+  await composer.locator('.recipient[data-name="Mira"]').waitFor();
+  assert.equal(await draft.inputValue(), "i like this");
+  await button("Replay activity").click();
+  const replay = page.getByRole("dialog", { name: "Historical replay" });
+  await replay.locator("canvas").waitFor();
+  await button("Play replay").click();
+  await button("Pause replay").waitFor();
+  await replay.getByRole("slider").press("End");
+  await button("Play replay").waitFor();
+  await button("Close replay").click();
+  await replay.waitFor({ state: "hidden" });
+  assert.equal(await draft.inputValue(), "i like this");
+  await center("Vega");
+  assert.equal(await draft.inputValue(), "");
+  await draft.fill("Recheck the totals.");
+  await composer.locator("button.send").click();
+  await until(() => requests.Vega?.length === 2, "Vega receives the follow-up");
+  assert.match(textOf(requests.Vega?.at(-1)?.at(-1)), /Recheck the totals\./);
+  assert.equal(requests.Mira?.length, 1);
+  await center("Mira");
+  assert.equal(await draft.inputValue(), "i like this");
+});
+
+test("Nucleus deep link fits a narrow touch screen with reduced motion", async () => {
+  const name = "performance-review-sweep";
+  const { faux } = scriptedProvider({ [name]: [say("Reviewed.")] });
+  const host = await startHost(tempDir("nucleus-phone-"), tempDir("nucleus-work-"), faux);
+  await host.call(null, "spawn", { name, message: "Check the report." });
+  await settled(host);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage({
+    viewport: { width: 360, height: 740 },
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: "reduce",
+  });
+  const { view, button, composer } = nucleus(page);
+  const url = new URL(server.launch());
+  url.pathname = `/nucleus/${host.state().trajectories.find((agent) => agent.name === name)!.id}`;
+  await page.goto(url.href);
+  await painted(page);
+  await composer.locator(`.recipient[data-name="${name}"]`).waitFor();
+  assert.ok(await view.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "scene fits the pane");
+  for (const lens of ["Gravity", "Constellation", "Orbit"]) {
+    await button(lens).tap();
+    assert.equal(await button(lens).getAttribute("aria-pressed"), "true");
+  }
+  await button(`Inspect ${name}`).tap();
+  await button("Close inspector").tap();
+  await button("Immersive mode").tap();
+  await button("Exit immersive mode").tap();
+});

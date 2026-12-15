@@ -1,0 +1,69 @@
+.nu-replay[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(920px, 95vw);
+  height: min(720px, 90dvh);
+  padding: 0;
+  border-radius: 18px;
+  border-color: var(--line-2);
+  background: #060910;
+  color: var(--fg);
+  font: inherit;
+}
+.nu-replay::backdrop {
+  background: #02040ad9;
+}
+.nu-replay > header,
+.nu-replay-info,
+.nu-transport {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.nu-replay > header {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.nu-replay > header span {
+  color: #f8cd95;
+  font-size: 12px;
+}
+.nu-replay > header button,
+.nu-replay-info span {
+  margin-left: auto;
+  flex: none;
+}
+.nu-replay > p {
+  margin: auto;
+  padding: 18px;
+}
+.nu-replay > .nu-stage {
+  min-height: 120px;
+  pointer-events: none;
+}
+.nu-replay > footer {
+  padding: 12px 18px;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+  color: var(--fg-2);
+}
+.nu-replay-info strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+}
+.nu-transport input {
+  flex: 1;
+  width: 0;
+  accent-color: #a1e1ff;
+  cursor: pointer;
+}
+.nu-transport time {
+  color: #a1e1ff;
+  font-family: var(--f-mono);
+  font-variant-numeric: tabular-nums;
+}
+.nu-replay small {
+  color: var(--fg-3);
+}

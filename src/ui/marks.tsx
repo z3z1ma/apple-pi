@@ -132,6 +132,16 @@ export function PinGlyph({ on = false }: { on?: boolean }) {
   );
 }
 
+export function NucleusGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="2" fill="currentColor" stroke="none" />
+      <ellipse cx="8" cy="8" rx="7" ry="3.5" transform="rotate(-45 8 8)" />
+      <ellipse cx="8" cy="8" rx="7" ry="3.5" transform="rotate(45 8 8)" />
+    </svg>
+  );
+}
+
 export function CatchUpGlyph() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">

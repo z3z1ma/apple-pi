@@ -377,14 +377,8 @@ export async function createHost({
     const pins = store.agentPins(ids);
     const budgets = store.rosterBudgets(inFlight);
     const lifts = store.agentLifts(ids);
-    const waits = new Map(
-      store
-        .selectWaits()
-        .map((wait) => [
-          wait.trajectory_id,
-          { mode: wait.mode, conditions: JSON.parse(wait.events).length as number, deadline_ms: wait.deadline_ms },
-        ]),
-    );
+    const commands = store.activeCommands(identity.id);
+    const waits = store.selectSummaries(names, new Map(commands.map((c) => [c.id, c.trajectory])));
     return {
       host: identity,
       workspaceCreatedAt,
@@ -444,7 +438,7 @@ export async function createHost({
       ...store.decisions.summary(),
       attention,
       bash: admission.reading(),
-      commands: store.activeCommands(identity.id),
+      commands,
       tasks: store.taskSummaries(),
       views: placed([
         ...views
