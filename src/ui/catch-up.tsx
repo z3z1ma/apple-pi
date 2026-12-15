@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { after, bookmark, CatchUpSummary, type Position, useReadingMark } from "./catch-up-mark.ts";
 import * as api from "./api.ts";
 import { type Need, useDeferredNeeds } from "./attention.ts";
@@ -83,11 +83,13 @@ function useCollection() {
   const { pick, focusComposer } = useContext(Workspace);
   const [selecting, setSelecting] = useState(false);
   const [items, setItems] = useState(new Map<number, string>());
-  function toggle(row: Row) {
-    const next = new Map(items);
-    if (!next.delete(row.run_id) && row.entry_id) next.set(row.run_id, `entry:${row.trajectory_id}/${row.entry_id}`);
-    setItems(next);
-  }
+  const toggle = useCallback((row: Row) => {
+    setItems((old) => {
+      const next = new Map(old);
+      if (!next.delete(row.run_id) && row.entry_id) next.set(row.run_id, `entry:${row.trajectory_id}/${row.entry_id}`);
+      return next;
+    });
+  }, []);
   function attach() {
     if (![...items.values()].every((ref) => pick(ref) !== false)) return;
     setItems(new Map());
@@ -106,24 +108,30 @@ function useCollection() {
     },
   };
 }
-function ResultRow({
+// Streaming partials change the workspace, not completed results. Keep each row's
+// props stable until its selection, result or host snapshot actually changes.
+const ResultRow = memo(function ResultRow({
   state,
   row,
-  collection,
+  selecting,
+  selected,
+  toggle,
 }: {
   state: api.HostState;
   row: api.WorkPage["rows"][number];
-  collection: Collection;
+  selecting: boolean;
+  selected: boolean;
+  toggle: Collection["toggle"];
 }) {
   const [show, setShow] = useState(false);
   return (
-    <article className="catch-row" data-selected={collection.items.has(row.run_id)}>
-      {collection.selecting && row.entry_id && (
+    <article className="catch-row" data-selected={selected}>
+      {selecting && row.entry_id && (
         <input
           type="checkbox"
-          checked={collection.items.has(row.run_id)}
+          checked={selected}
           aria-label={`Collect entry from run ${row.run_id}`}
-          onChange={() => collection.toggle(row)}
+          onChange={() => toggle(row)}
         />
       )}
       <div className="catch-byline">
@@ -158,7 +166,7 @@ function ResultRow({
       {show && <Expanded state={state} id={row.run_id} />}
     </article>
   );
-}
+});
 
 function WakeMessages({ row }: { row: api.WorkResult }) {
   if (!row.asks.length) return null;
@@ -301,7 +309,7 @@ function Expanded({ id, state }: { id: number; state: api.HostState }) {
     </section>
   );
 }
-function Result({ state, id }: { state: api.HostState; id: number }) {
+const Result = memo(function Result({ state, id }: { state: api.HostState; id: number }) {
   const { row, error } = useResult(id);
   return (
     <section className="catch-up">
@@ -343,7 +351,7 @@ function Result({ state, id }: { state: api.HostState; id: number }) {
       </div>
     </section>
   );
-}
+});
 
 function useReturns(detail: boolean) {
   const [page, setPage] = useState<api.WorkPage>();
@@ -460,7 +468,10 @@ export function CatchUp({ state, needs }: { state: api.HostState; needs: Need[] 
     addEventListener("catch-up-latest", latest);
     return () => removeEventListener("catch-up-latest", latest);
   }, [page, busy, read]);
-  const { rows, first, visible, older } = readingRows(page, mark, history, exceptions);
+  const { rows, first, visible, older } = useMemo(
+    () => readingRows(page, mark, history, exceptions),
+    [page, mark, history, exceptions],
+  );
   const working = primaryAgents(state).filter((t) => t.state === "running");
   if (detail) return <Result key={id} id={id} state={state} />;
   return (
@@ -498,7 +509,14 @@ export function CatchUp({ state, needs }: { state: api.HostState; needs: Need[] 
             />
             {error && <p role="alert">{error}</p>}
             {visible.map((row) => (
-              <ResultRow collection={collection} state={state} key={row.run_id} row={row} />
+              <ResultRow
+                key={row.run_id}
+                state={state}
+                row={row}
+                selecting={collection.selecting}
+                selected={collection.items.has(row.run_id)}
+                toggle={collection.toggle}
+              />
             ))}
             <ListFooter
               empty={!visible.length}

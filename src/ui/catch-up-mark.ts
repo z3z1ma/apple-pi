@@ -1,4 +1,4 @@
-import { createContext, useState, useSyncExternalStore, useEffect } from "react";
+import { createContext, useState, useSyncExternalStore, useEffect, useMemo } from "react";
 import * as api from "./api.ts";
 import { z } from "zod";
 import { personalKey } from "./identity.ts";
@@ -36,7 +36,8 @@ export function bookmark(row: Row) {
 }
 
 export function useReadingMark() {
-  return decodePreference<Position>(useSyncExternalStore(listen, snapshot), position, [0, 0]);
+  const raw = useSyncExternalStore(listen, snapshot);
+  return useMemo(() => decodePreference<Position>(raw, position, [0, 0]), [raw]);
 }
 const completionSignal = (state: api.HostState) =>
   state.trajectories.map((t) => t.last_completion?.runId ?? "").join(",");
@@ -45,14 +46,15 @@ export const CatchUpSummary = createContext<Summary | undefined>(undefined);
 export function useCatchUpSummary(state: api.HostState | undefined) {
   const [at, id] = useReadingMark();
   const [summary, setSummary] = useState<Summary>();
-  const signal = state && completionSignal(state);
+  const signal = useMemo(() => state && completionSignal(state), [state]);
   useEffect(() => {
     if (signal === undefined) return;
     const request = new AbortController();
     api
       .catchUpSummary(at, id, request.signal)
       .then((value) => {
-        if (!request.signal.aborted) setSummary(value);
+        if (!request.signal.aborted)
+          setSummary((old) => (old?.count === value.count && old.latest === value.latest ? old : value));
       })
       .catch(() => {
         if (!request.signal.aborted) setSummary(undefined);
