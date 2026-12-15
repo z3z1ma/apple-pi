@@ -691,6 +691,9 @@
 }
 
 /* the workspace's places: one line each, the current one selected; agents' places follow a hairline */
+.rail:not(.rail-strip) .catch-count {
+  margin-left: auto;
+}
 .destination {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--s6);

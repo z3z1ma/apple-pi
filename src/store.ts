@@ -14,7 +14,7 @@ import type { UsageGroup, UsagePeriod } from "./core/usage-history.ts";
 import { decodeAttachment, type AttachmentInput } from "./attachments.ts";
 import { validateAttachmentSelection, type Attachment } from "./core/attachments.ts";
 import { migrateClaims } from "./claims.ts";
-import { workReturns, workReturn, workReturnsSchema } from "./work-returns.ts";
+import { catchUpSummary, workReturns, workReturn, workReturnsSchema } from "./work-returns.ts";
 import { coordinationProjectionsSchema } from "./coordination-projections.ts";
 import { baseDirectories, baseDirectorySchema } from "./base-directory.ts";
 import { taskWorkspaceSchema } from "./task-namespace.ts";
@@ -1557,6 +1557,7 @@ export function openStore(path: string) {
     coordination: diagnostics,
     accounting,
     usageHistory: (period: UsagePeriod, group: UsageGroup, now?: Date) => usageHistory(db, period, group, now),
+    catchUpSummary: (at: number, id: number) => catchUpSummary(db, at, id),
     workReturns: (before?: number) => workReturns(db, before),
     workReturn: (id: number) => workReturn(db, id),
     runCompletions: diagnostics.runCompletions,

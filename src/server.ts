@@ -393,6 +393,17 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ["GET", /^\/api\/trajectories\/([^/]+)\/script-calls$/, ({ params: [name] }) => host.store.scriptCalls(name!)],
     [
       "GET",
+      /^\/api\/returns\/summary$/,
+      ({ url }) => {
+        const at = Number(url.searchParams.get("at"));
+        const id = Number(url.searchParams.get("id"));
+        if (!Number.isSafeInteger(at) || at < 0 || at > 8640000000000000 || !Number.isSafeInteger(id) || id < 0)
+          return refuse(400, "Invalid reading mark.");
+        return host.store.catchUpSummary(at, id);
+      },
+    ],
+    [
+      "GET",
       /^\/api\/returns$/,
       ({ url }) => host.store.workReturns(Number(url.searchParams.get("before")) || undefined),
     ],

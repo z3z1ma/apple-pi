@@ -1,3 +1,4 @@
+import { CatchUpSummary } from "./catch-up-mark.ts";
 import { session as viewer } from "./identity.ts";
 import { projectPath, useViewRoot } from "./view-root.ts";
 // The left rail: the workspace's places, what waits for the human, the agents as a tree by origin, and the machine's
@@ -1361,6 +1362,7 @@ function Destination({
 
 // The workspace's places: the floor, time and the tasks, then the views agents made for the whole workspace.
 function Navigation({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
+  const count = useContext(CatchUpSummary)?.count;
   const root = useViewRoot();
   const open = state?.tasks.filter((task) => task.status !== "closed") ?? [];
   const asks = needs.some((need) => need.task !== null && open.some((task) => task.id === need.task));
@@ -1407,6 +1409,11 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
       >
         <CatchUpGlyph />
         <span className="rail-label">Catch up</span>
+        {count !== undefined && (
+          <span aria-hidden="true" className="count catch-count">
+            {count}
+          </span>
+        )}
       </Destination>
     ),
     time: (

@@ -71,7 +71,7 @@ FROM work_returns
 ORDER BY ended_at DESC, run_id DESC LIMIT 12;
 ```
 
-`work_returns` joins completed runs to their recorded outcomes. A suspended run with a reply is included; a silent suspension is not. `authored` distinguishes an agent message from host detail. `refs` and `result` are JSON text. `entry_id` points to the final entry when present, not necessarily a prose answer. `usd` sums recorded usage; `commands` counts owned commands and `surprises` counts prediction mismatches, not failed checks. These facts describe the run, not a particular request or the fate of a task. [Catch up](workspace-reference.md#catch-up) omits side threads from its list; the SQL view includes them. [Studio](../examples/studio/README.md) uses the same projection in an ordinary instrument.
+`work_returns` joins completed runs to their recorded outcomes. A suspended run with a reply is included; a silent suspension is not. `authored` distinguishes an agent message from host detail. `refs` and `result` are JSON text. `entry_id` points to the final entry when present, not necessarily a prose answer. `usd` sums recorded usage; `commands` counts owned commands and `surprises` counts prediction mismatches, not failed checks. These facts describe the run, not a particular request or the fate of a task. [Catch up](workspace-reference.md#catch-up) omits side threads and runs without a local human wake message; the SQL view includes both. [Studio](../examples/studio/README.md) uses the same projection in an ordinary instrument.
 
 ## Wait trees and dependency graph
 

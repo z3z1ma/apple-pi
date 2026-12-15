@@ -494,6 +494,8 @@ export const viewChoices = (view: string) =>
 export const scriptCalls = (name: string) => get<ScriptCall[]>(`/api/trajectories/${enc(name)}/script-calls`);
 export type WorkPage = ReturnType<Store["workReturns"]>;
 export type WorkResult = NonNullable<ReturnType<Store["workReturn"]>>;
+export const catchUpSummary = (at: number, id: number, signal: AbortSignal) =>
+  get<ReturnType<Store["catchUpSummary"]>>(`/api/returns/summary?at=${at}&id=${id}`, { signal });
 export const workReturns = (before?: number) => get<WorkPage>(`/api/returns${before ? `?before=${before}` : ""}`);
 export const workReturn = (id: number) => get<WorkResult>(`/api/returns/${id}`);
 export const timeline = () => get<Timeline>("/api/timeline");

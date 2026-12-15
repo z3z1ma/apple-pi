@@ -2,8 +2,9 @@ import { session } from "./identity.ts";
 import { Presence } from "./presence.tsx";
 // Host chrome: the top bar, confirmations, the lost-connection banner and the signed-out screen. Nothing an agent
 // wrote is drawn here, so these stay usable whatever a view shows.
-import { useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useContext, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { CatchUpSummary } from "./catch-up-mark.ts";
 import { Inbox } from "./inbox.tsx";
 import * as api from "./api.ts";
 import { openNeeds } from "./attention.ts";
@@ -185,54 +186,63 @@ function CheckpointDialog({ lost, stateDir }: { lost: boolean; stateDir: string 
       <button
         className="btn open-checkpoint"
         disabled={lost}
-        onClick={() => (setWritten(null), setEmpty(false), setDir(freshDir(stateDir)), ref.current?.showModal())}
+        onClick={(event) => {
+          event.currentTarget.closest<HTMLElement>("#host-facts")?.hidePopover();
+          setWritten(null);
+          setEmpty(false);
+          setDir(freshDir(stateDir));
+          ref.current?.showModal();
+        }}
       >
         Checkpoint…
       </button>
-      <dialog ref={ref} className="checkpoint" onClick={(e) => e.target === ref.current && ref.current.close()}>
-        <form className="form" noValidate onSubmit={submit}>
-          <h2>Checkpoint</h2>
-          <label>
-            <span className="label">Directory</span>
-            <input
-              name="dir"
-              value={dir}
-              spellCheck={false}
-              onChange={(e) => (setDir(e.target.value), setEmpty(false))}
-            />
-          </label>
-          {empty && <p className="refusal">No directory</p>}
-          <div className="refusals" />
-          {written && (
-            <div className="checkpoint-result">
-              <span className="copyable">
-                <span className="seal">Checkpoint {written.id.slice(0, 8)}</span>
-                <Copy value={written.id} />
-              </span>
-              <p className="copyable">
-                <span>
-                  written to <Path value={written.dir} />
+      {createPortal(
+        <dialog ref={ref} className="checkpoint" onClick={(e) => e.target === ref.current && ref.current.close()}>
+          <form className="form" noValidate onSubmit={submit}>
+            <h2>Checkpoint</h2>
+            <label>
+              <span className="label">Directory</span>
+              <input
+                name="dir"
+                value={dir}
+                spellCheck={false}
+                onChange={(e) => (setDir(e.target.value), setEmpty(false))}
+              />
+            </label>
+            {empty && <p className="refusal">No directory</p>}
+            <div className="refusals" />
+            {written && (
+              <div className="checkpoint-result">
+                <span className="copyable">
+                  <span className="seal">Checkpoint {written.id.slice(0, 8)}</span>
+                  <Copy value={written.id} />
                 </span>
-                <Copy value={written.dir} />
-              </p>
-              {written.dependencies.length > 0 && (
-                <p>{`not captured:\n${written.dependencies.map((d) => `task ${d.task} ${d.path} → ${d.target} (${d.reason})`).join("\n")}`}</p>
-              )}
-              <span className="label">Restore, in the agents' working directory</span>
-              <div className="restore">
-                <pre>{written.restore}</pre>
-                <Copy value={written.restore} />
+                <p className="copyable">
+                  <span>
+                    written to <Path value={written.dir} />
+                  </span>
+                  <Copy value={written.dir} />
+                </p>
+                {written.dependencies.length > 0 && (
+                  <p>{`not captured:\n${written.dependencies.map((d) => `task ${d.task} ${d.path} → ${d.target} (${d.reason})`).join("\n")}`}</p>
+                )}
+                <span className="label">Restore, in the agents' working directory</span>
+                <div className="restore">
+                  <pre>{written.restore}</pre>
+                  <Copy value={written.restore} />
+                </div>
               </div>
+            )}
+            <div className="row">
+              <button type="button" className="btn" onClick={() => ref.current?.close()}>
+                Close
+              </button>
+              <button className="btn primary">Write</button>
             </div>
-          )}
-          <div className="row">
-            <button type="button" className="btn" onClick={() => ref.current?.close()}>
-              Close
-            </button>
-            <button className="btn primary">Write</button>
-          </div>
-        </form>
-      </dialog>
+          </form>
+        </dialog>,
+        document.body,
+      )}
     </>
   );
 }
@@ -321,16 +331,7 @@ function HostPlate({
             <span>Usage history</span>
             <span>{dollars(spend)}</span>
           </button>
-          <button
-            className="btn"
-            disabled={hostControlDisabled(live)}
-            onClick={(event) => {
-              event.currentTarget.closest<HTMLElement>("#host-facts")?.hidePopover();
-              openCheckpoint();
-            }}
-          >
-            Checkpoint…
-          </button>
+          <CheckpointDialog lost={hostControlDisabled(live)} stateDir={host.state_dir} />
           <button className="btn" onClick={toggleTheme}>
             Light or dark
           </button>
@@ -394,11 +395,33 @@ export function StopReceipt({ stopped: { agents, commands, at } }: { stopped: St
   );
 }
 
+function NotificationBell() {
+  const count = useContext(CatchUpSummary)?.count;
+  const label =
+    count === undefined ? "Notifications" : `Notifications · ${count} new ${count === 1 ? "result" : "results"}`;
+  return (
+    <button
+      className="btn notification-bell"
+      aria-label={label}
+      title={`${label} · Catch up`}
+      onClick={() => {
+        dispatchEvent(new Event("catch-up-latest"));
+        go(paths.catchUp);
+      }}
+    >
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <path d="M5 8a5 5 0 0 1 10 0c0 4 2 4 2 6H3c0-2 2-2 2-6ZM8 16.5a2.4 2.4 0 0 0 4 0M10 1.5V3" />
+      </svg>
+      {!!count && <b>{count > 99 ? "99+" : count}</b>}
+    </button>
+  );
+}
+
 function HostActions({ state, lost }: { state: HostState; lost: boolean }) {
   const owner = session()?.person.role !== "member";
   return (
     <span className="group acts">
-      {owner && <CheckpointDialog lost={lost} stateDir={state.host.state_dir} />}
+      <NotificationBell />
       <button className="btn theme" title="Switch theme" aria-label="Light or dark" onClick={toggleTheme}>
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="8" cy="8" r="5.5" />

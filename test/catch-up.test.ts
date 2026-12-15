@@ -11,17 +11,29 @@ test("work_returns follows completion order across ties and old dispatches, skip
   const db = new DatabaseSync(path);
   try {
     db.exec(`INSERT INTO trajectories(id,name,cwd,created_at) VALUES ('a','Ada','/','2026-01-01');
-      INSERT INTO hosts(id,hostname,pid,state_dir,started_at) VALUES ('host','local',1,'/','2026-01-01');`);
+      INSERT INTO hosts(id,hostname,pid,state_dir,started_at) VALUES ('host','local',1,'/','2026-01-01');
+      INSERT INTO messages(id,sender_id,kind,body,created_at) VALUES
+        (1,NULL,'message','human','2026-01-01'), (2,'a','message','peer','2026-01-01'),
+        (3,NULL,'note','service','2026-01-01'), (4,'a','watcher','monitor','2026-01-01');`);
     for (let id = 1; id <= 28; id++) {
       db.prepare(
-        `INSERT INTO coordination_runs(id,trajectory_id,host_id,start_seq,wake_ids,started_at,ended_at) VALUES (?,'a','host',0,'[]','2026-01-01',?)`,
-      ).run(id, id === 1 ? "2026-01-03" : "2026-01-02");
+        `INSERT INTO coordination_runs(id,trajectory_id,host_id,start_seq,wake_ids,started_at,ended_at) VALUES (?,'a','host',0,'[1,2]','2026-01-01',?)`,
+      ).run(id, new Date(id === 1 ? "2026-01-03" : "2026-01-02").toISOString());
       db.prepare(`INSERT INTO run_completions VALUES (?,'suspended','null',?,'{}')`).run(
         id,
         id === 28 ? null : "x".repeat(500),
       );
     }
+    assert.equal(store.catchUpSummary(0, 0).count, 27);
+    assert.equal(store.catchUpSummary(Date.parse("2026-01-02"), 25).count, 3);
+    db.exec(`UPDATE coordination_runs SET wake_ids='[2,3,4]' WHERE id=27;
+      UPDATE coordination_runs SET wake_ids='[]' WHERE id=26`);
+    assert.equal(store.catchUpSummary(0, 0).count, 25);
+    assert.equal(store.catchUpSummary(Date.parse("2026-01-02"), 25).count, 1);
+    assert.ok(store.workReturn(27));
+    assert.equal(store.catchUpSummary(0, 0).latest, 1);
     const page = store.workReturns();
+    assert.equal(page.rows[1]?.run_id, 25);
     assert.equal(page.rows[0]?.run_id, 1);
     assert.equal(page.rows[0]?.body.length, 480);
     assert.equal(store.workReturn(1)?.body.length, 500);
@@ -30,7 +42,7 @@ test("work_returns follows completion order across ties and old dispatches, skip
     const tail = store.workReturns(page.rows.at(-1)?.run_id);
     assert.deepEqual(
       tail.rows.map((r) => r.run_id),
-      [4, 3, 2],
+      [2],
     );
     assert.equal(tail.more, false);
     assert.deepEqual(queryReadOnly(path, "SELECT count(*) FROM work_returns").rows, [[27]]);
@@ -45,6 +57,7 @@ test("Catch up keeps an independent mark, collects exact entries and opens a com
     Mira: [
       call("bash", { command: "true", expect: "failure" }),
       say("The **reproducer** passed."),
+      say("Internal follow-up"),
       say("One more result"),
     ],
     Ada: [call("exit", { message: "Measured startup", result: { ms: 310 } })],
@@ -63,7 +76,8 @@ test("Catch up keeps an independent mark, collects exact entries and opens a com
     const page = await browser.newPage({ viewport: { width: 1300, height: 860 } });
     page.setDefaultTimeout(7000);
     await page.goto(server.launch());
-    await page.getByRole("button", { name: "Catch up", exact: true }).click();
+    await page.locator(".catch-count", { hasText: "2" }).waitFor();
+    await page.getByRole("button", { name: "Notifications · 2 new results" }).click();
     const brief = page.locator(".catch-up");
     await brief.getByText("Measured startup").click();
     await brief.getByText("Structured result").click();
@@ -84,9 +98,16 @@ test("Catch up keeps an independent mark, collects exact entries and opens a com
     await brief.getByText("← Catch up").click();
     await brief.getByText("Caught up").click();
     await brief.getByText("Nothing new since your mark.").waitFor();
+    await page.getByRole("button", { name: "Notifications · 0 new results" }).waitFor();
+    await host.call("Ada", "send", { to: ["Mira"], wake: true, message: "Check internally" });
+    await settled(host);
+    assert.equal(host.store.workReturns().rows.length, 2);
+    assert.deepEqual(host.store.catchUpSummary(Date.parse(ada.ended_at), ada.run_id), { count: 0, latest: null });
     await send(host, "Mira", "Continue");
     await settled(host);
-    await brief.getByText("Refresh activity").click();
+    await page.locator(".catch-count", { hasText: "1" }).waitFor();
+    await brief.getByText("Refresh activity").waitFor();
+    await page.getByRole("button", { name: "Notifications · 1 new result" }).click();
     await brief.getByText("One more result").waitFor();
     assert.equal(await brief.locator(".catch-row").count(), 1);
     await brief.getByText("History", { exact: true }).click();

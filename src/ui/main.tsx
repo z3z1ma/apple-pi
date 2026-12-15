@@ -33,6 +33,7 @@ import { CodebaseComposerFloat } from "./codebase-composer-float.tsx";
 import { revealCodebaseComposer } from "./codebase-compose-events.ts";
 import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live, primaryAgents } from "./facts.ts";
+import { CatchUpSummary, useCatchUpSummary } from "./catch-up-mark.ts";
 import { CatchUp } from "./catch-up.tsx";
 import { useQuickPanel } from "./quick-panel.ts";
 import { Floor } from "./floor.tsx";
@@ -724,10 +725,13 @@ function resolvePlace(address: Place, state: HostState | undefined): Place {
   return byId ? { view: "trajectory", name: byId.name } : address;
 }
 function App({ host }: { host: HostSnapshot }) {
+  const summary = useCatchUpSummary(host.signedIn && host.connected ? host.state : undefined);
   return (
     <RemoteDirectory enabled={Boolean(host.signedIn && host.state?.network && host.connected)}>
       <OwnerSnapshots>
-        <WorkspaceApp host={host} />
+        <CatchUpSummary.Provider value={summary}>
+          <WorkspaceApp host={host} />
+        </CatchUpSummary.Provider>
       </OwnerSnapshots>
     </RemoteDirectory>
   );

@@ -96,7 +96,7 @@ In each agent's recorded `cwd` (not its parent directories, Git root or host sta
 
 **`verify`.** Checks a file with one formal engine: TLC, Apalache, Alloy or Lean. It returns the engine's version, options, verdict, its meaning and evidence as JSON. See the [shared verification reference](host-reference.md#formal-verification-shared-with-the-pi-extension).
 
-**Checkpoints and restore.** The top bar's portable checkpoint captures the database and task directories, not an agent's memory checkpoint. The ordinary worktree is not included unless files are inside captured task directories. It does not carry credentials, live processes or terminals. Restore into an empty destination directory; see the [CLI reference](cli-reference.md) for the exact command and compatibility rules.
+**Checkpoints and restore.** The portable checkpoint in the host menu captures the database and task directories, not an agent's memory checkpoint. The ordinary worktree is not included unless files are inside captured task directories. It does not carry credentials, live processes or terminals. Restore into an empty destination directory; see the [CLI reference](cli-reference.md) for the exact command and compatibility rules.
 
 **Reference handoffs.** `send` can include an optional `refs` array of exact references, such as `file:/work/report.md@sha256:<hex>#L2-L9`, `entry:Kit/<id>`, or `jira:PROJ-1`. The message body and exact array are stored separately (`messages.body` and `messages.refs`), and the host records parsed `cites` links from the message. Recipients see the references alongside the body. A reference is a citation, not an automatic read or grant of access.
 
@@ -209,7 +209,9 @@ Trust:
 
 ### Catch up
 
-Press `b` outside an editor or choose **Catch up** in the rail or palette. The top of the page shows pending questions, including those on connected machines you own. Deferred questions stay visible after the others. The results below are for this host, newest finish first. **Refresh activity** brings in new results without moving the list while you read. **Exceptions** filters the loaded pages to failed or interrupted runs and commands whose outcomes differed from their predictions. An unexpected success counts too.
+Click the bell, press `b` outside an editor or choose **Catch up** in the rail or palette. The bell and rail count results since your reading mark, not pending questions. The top of the page shows pending questions, including those on connected machines you own. Deferred questions stay visible after the others.
+
+Results are for this host, newest finish first. A run appears if a local human message helped start it. A later run triggered only by another agent, a service or a monitor stays out, even in the same conversation. **Refresh activity** brings in new results without moving the list while you read. **Exceptions** filters the loaded pages to failed or interrupted runs and commands whose outcomes differed from their predictions. An unexpected success counts too.
 
 ![Catch up with a pending question and four example results](screenshots/catch-up.png)
 

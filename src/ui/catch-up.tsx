@@ -1,5 +1,5 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { z } from "zod";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { after, bookmark, CatchUpSummary, type Position, useReadingMark } from "./catch-up-mark.ts";
 import * as api from "./api.ts";
 import { type Need, useDeferredNeeds } from "./attention.ts";
 import { useAllNeeds } from "./network-needs.ts";
@@ -7,9 +7,6 @@ import { dollars, elapsed, primaryAgents } from "./facts.ts";
 import { Mark, SplitGlyph } from "./marks.tsx";
 import { go, openSplit, paths, setParam } from "./route.ts";
 import { fullTime, When } from "./time.tsx";
-import { personalKey } from "./identity.ts";
-import { decodePreference, savePreference } from "./preferences.ts";
-import { offerUndo } from "./presentation-undo.tsx";
 import { AnnotationButton } from "./annotations.tsx";
 import { InlineRenderer } from "./render-context.ts";
 import { InlineView } from "./instruments.tsx";
@@ -19,36 +16,6 @@ import { Words, RefChip } from "./words.tsx";
 import "./catch-up.css";
 
 type Row = Omit<api.WorkPage["rows"][number], "presentation">;
-const key = "apple-pi-catch-up";
-const position = z.tuple([z.int().nonnegative().max(8640000000000000), z.int().nonnegative()]);
-type Position = z.infer<typeof position>;
-const snapshot = () => localStorage.getItem(personalKey(key));
-const current = () => decodePreference<Position>(snapshot(), position, [0, 0]);
-const after = (row: Row, [at, id]: Position) =>
-  Date.parse(row.ended_at) > at || (Date.parse(row.ended_at) === at && row.run_id > id);
-function listen(update: () => void) {
-  const scoped = personalKey(key);
-  addEventListener(scoped, update);
-  addEventListener("storage", update);
-  return () => {
-    removeEventListener(scoped, update);
-    removeEventListener("storage", update);
-  };
-}
-function write(value: Position) {
-  savePreference(key, value);
-  dispatchEvent(new Event(personalKey(key)));
-}
-function bookmark(row: Row) {
-  const previous = current();
-  if (!after(row, previous)) return;
-  const next: Position = [Date.parse(row.ended_at), row.run_id];
-  write(next);
-  offerUndo("Reading mark saved", () => {
-    if (current().join() === next.join()) write(previous);
-  });
-}
-
 function Questions({ needs: local }: { needs: Need[] }) {
   const needs = useAllNeeds(local);
   const deferred = useDeferredNeeds(needs);
@@ -378,19 +345,17 @@ function Result({ state, id }: { state: api.HostState; id: number }) {
   );
 }
 
-function useReturns(state: api.HostState, detail: boolean) {
+function useReturns(detail: boolean) {
   const [page, setPage] = useState<api.WorkPage>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [loaded, setLoaded] = useState("");
+  const latest = useContext(CatchUpSummary)?.latest;
   // Freeze the reading order. A returning worker must not move a row under the pointer.
-  const signal = state.trajectories.map((t) => t.last_completion?.runId ?? "").join(",");
   async function read(before?: number) {
     setBusy(true);
     setError("");
     try {
       const next = await api.workReturns(before);
-      if (!before) setLoaded(signal);
       setPage((old) => (before && old ? { rows: [...old.rows, ...next.rows], more: next.more } : next));
     } catch (e) {
       setError(String(e));
@@ -401,7 +366,7 @@ function useReturns(state: api.HostState, detail: boolean) {
   useEffect(() => {
     if (!detail && !page && !busy && !error) void read();
   }, [detail]);
-  return { page, busy, error, read, changed: page && loaded !== signal };
+  return { page, busy, error, read, changed: page && latest != null && latest !== page.rows[0]?.run_id };
 }
 function resultsTitle(history: boolean, mark: Position) {
   if (history) return "History";
@@ -474,16 +439,27 @@ function resultId() {
 export function CatchUp({ state, needs }: { state: api.HostState; needs: Need[] }) {
   const id = resultId();
   const detail = Boolean(id);
-  const { page, busy, error, read, changed } = useReturns(state, detail);
+  const { page, busy, error, read, changed } = useReturns(detail);
   const collection = useCollection();
   const scroll = useRef<HTMLDivElement>(null);
   const top = useRef(0);
   useLayoutEffect(() => {
     if (!detail) scroll.current?.scrollTo(0, top.current);
   }, [detail]);
-  const mark = decodePreference<Position>(useSyncExternalStore(listen, snapshot), position, [0, 0]);
+  const mark = useReadingMark();
   const [history, setHistory] = useState(false);
   const [exceptions, setExceptions] = useState(false);
+  useEffect(() => {
+    function latest() {
+      setHistory(false);
+      setExceptions(false);
+      top.current = 0;
+      scroll.current?.scrollTo(0, 0);
+      if (page && !busy) void read();
+    }
+    addEventListener("catch-up-latest", latest);
+    return () => removeEventListener("catch-up-latest", latest);
+  }, [page, busy, read]);
   const { rows, first, visible, older } = readingRows(page, mark, history, exceptions);
   const working = primaryAgents(state).filter((t) => t.state === "running");
   if (detail) return <Result key={id} id={id} state={state} />;

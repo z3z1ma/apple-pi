@@ -40,6 +40,24 @@ type ReturnRow = {
   surprises: number;
 };
 
+// A thread's past audience says nothing about who started this run. Count a
+// mixed wake once, and use the same provenance rule as the result's ask links.
+const humanAsk = `m.kind='message' AND m.sender_id IS NULL AND NOT EXISTS
+  (SELECT 1 FROM network_attribution WHERE message_id=m.id)`;
+const catchUpFilter = `agent NOT GLOB 'Side-????????-????-????-????-????????????'
+  AND EXISTS (SELECT 1 FROM coordination_runs r, json_each(r.wake_ids) w JOIN messages m ON m.id=w.value
+    WHERE r.id=work_returns.run_id AND ${humanAsk})`;
+
+export function catchUpSummary(db: DatabaseSync, at: number, id: number) {
+  const unread = `FROM work_returns WHERE (ended_at,run_id)>(?,?) AND ${catchUpFilter}`;
+  const since = new Date(at).toISOString();
+  const row = db
+    .prepare(`SELECT count(*) AS total,
+    (SELECT run_id ${unread} ORDER BY ended_at DESC,run_id DESC LIMIT 1) AS latest ${unread}`)
+    .get(since, id, since, id);
+  return { count: Number(row!.total), latest: row!.latest as number | null };
+}
+
 // Seek by finish time rather than dispatch id: an old run may finish last.
 // Keep bodies, refs and arbitrary structured results off the list response.
 export function workReturns(db: DatabaseSync, before?: number) {
@@ -48,7 +66,7 @@ export function workReturns(db: DatabaseSync, before?: number) {
     .prepare(`SELECT run_id,trajectory_id,agent,task_id,started_at,ended_at,outcome,
     substr(body,1,480) AS body,authored,entry_id,usd,commands,surprises,
     authored AND instr(body,char(96,96,96)||'view')>0 AS presentation FROM work_returns
-    WHERE ${cursor ? "(ended_at,run_id)<(?,?) AND" : ""} agent NOT GLOB 'Side-????????-????-????-????-????????????'
+    WHERE ${cursor ? "(ended_at,run_id)<(?,?) AND" : ""} ${catchUpFilter}
     ORDER BY ended_at DESC,run_id DESC LIMIT 25`)
     .all(...(cursor ? [String(cursor.ended_at), before!] : [])) as (ReturnRow & { presentation: number | null })[];
   return { rows: rows.slice(0, 24), more: rows.length > 24 };
@@ -98,8 +116,7 @@ export function workReturn(db: DatabaseSync, id: number) {
     .prepare(`SELECT m.id,substr(m.body,1,200) AS body,p.person_name AS author
     FROM coordination_runs r, json_each(r.wake_ids) w JOIN messages m ON m.id=w.value
     LEFT JOIN message_people p ON p.message_id=m.id
-    WHERE r.id=? AND m.kind='message' AND m.sender_id IS NULL AND NOT EXISTS
-      (SELECT 1 FROM network_attribution WHERE message_id=m.id) LIMIT 5`)
+    WHERE r.id=? AND ${humanAsk} LIMIT 5`)
     .all(id) as { id: number; body: string; author: string | null }[];
   return { ...row, replyEntry: replyEntry(db, row), asks, refs: JSON.parse(row.refs) as string[], unexpected };
 }
