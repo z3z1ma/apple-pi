@@ -7,7 +7,7 @@ import type { HostState } from "./browser-contract.ts";
 
 const ids = z.array(z.string().min(1)).min(1);
 const request = z.union([
-  z.strictObject({ ids, hours: z.number().refine(validHours) }),
+  z.strictObject({ ids, hours: z.number().refine(validHours), includeIdleStates: z.boolean().default(false) }),
   z.strictObject({ ids, lead: z.string().min(1) }),
 ]);
 
@@ -32,7 +32,9 @@ export async function retireBatch(host: Host, input: unknown) {
   const state = host.state();
   const expected = new Set(data.ids);
   const batch =
-    "lead" in data ? team(state, data.lead) : inactiveBatch(state, expected, data.hours, Date.now(), choices);
+    "lead" in data
+      ? team(state, data.lead)
+      : inactiveBatch(state, expected, data.hours, Date.now(), { choices, legacy: !data.includeIdleStates }).eligible;
   if (batch.length !== data.ids.length || !batch.every((t) => expected.has(t.id))) {
     const why = "lead" in data ? "The team changed or is unavailable." : "The inactive agents changed.";
     return refuse(409, `${why} Nothing was retired. Review and confirm again.`);

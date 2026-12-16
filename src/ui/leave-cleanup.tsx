@@ -17,6 +17,13 @@ function readHours(key: string) {
   return validHours(value) ? value : null;
 }
 
+// Keep existing authorizations narrow until the owner confirms the broader rule.
+function readPolicy(key: string) {
+  const updated = readHours(`${key}:idle`);
+  const previous = readHours(key);
+  return { automatic: updated ?? previous, legacy: !updated && !!previous };
+}
+
 const consequence =
   "Retirement is permanent for everyone. Names become reusable and private agent directories are deleted. Transcripts remain searchable.";
 const duration = (hours: number) =>
@@ -25,28 +32,28 @@ const duration = (hours: number) =>
 function useCleanup(state: api.HostState, tiers: Tiers) {
   const key = policyKey(state);
   const live = useContext(Live);
-  const [automatic, setAutomatic] = useState(() => readHours(key));
+  const [{ automatic, legacy }, setPolicy] = useState(() => readPolicy(key));
   const busy = useRef(false);
-  const candidates = (ttl: number) => {
-    const included = new Set(
-      state.trajectories.filter((t) => isArchived(tiers, t) && !tiers.snoozed.has(t.name)).map((t) => t.id),
-    );
-    return inactiveBatch(state, included, ttl, Date.now());
+  const candidates = (ttl: number, legacyRule = false) => {
+    const included = new Set(state.trajectories.filter((t) => isArchived(tiers, t)).map((t) => t.id));
+    return inactiveBatch(state, included, ttl, Date.now(), { snoozed: tiers.snoozed, legacy: legacyRule });
   };
-  const submit = async (ttl: number, agents: api.TrajectoryInfo[]) => {
+  const submit = async (ttl: number, agents: api.TrajectoryInfo[], legacyRule = false) => {
     if (!agents.length || busy.current || !live) return;
     busy.current = true;
     try {
-      await api.retireBatch({ hours: ttl, ids: agents.map((t) => t.id) });
+      await api.retireBatch({ hours: ttl, ids: agents.map((t) => t.id), includeIdleStates: !legacyRule });
     } finally {
       busy.current = false;
     }
   };
   const sweep = useEffectEvent(() => {
-    if (automatic && readHours(key) === automatic) void submit(automatic, candidates(automatic));
+    const current = readPolicy(key);
+    if (automatic && current.automatic === automatic && current.legacy === legacy)
+      void submit(automatic, candidates(automatic, legacy).eligible, legacy);
   });
   useEffect(() => {
-    const sync = () => setAutomatic(readHours(key));
+    const sync = () => setPolicy(readPolicy(key));
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, [key]);
@@ -56,23 +63,31 @@ function useCleanup(state: api.HostState, tiers: Tiers) {
     return () => clearInterval(timer);
   }, [live, automatic]);
   function configure(hours: number | null) {
-    if (hours === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, String(hours));
-    setAutomatic(hours);
+    localStorage.removeItem(key);
+    if (hours === null) localStorage.removeItem(`${key}:idle`);
+    else localStorage.setItem(`${key}:idle`, String(hours));
+    setPolicy(readPolicy(key));
   }
-  return { automatic, configure, candidates, submit, live };
+  return { automatic, legacy, configure, candidates, submit, live };
 }
 
+function policyLabel(automatic: number | null, legacy: boolean) {
+  if (!automatic) return "Auto off";
+  return `Auto after ${duration(automatic)}${legacy ? " (older rule)" : ""}`;
+}
+
+const emptyPreview = { eligible: [], skipped: new Map<string, string[]>() };
+
 export function LeaveCleanup({ state, tiers, visible }: { state: api.HostState; tiers: Tiers; visible: boolean }) {
-  const { automatic, configure, candidates, submit, live } = useCleanup(state, tiers);
+  const { automatic, legacy, configure, candidates, submit, live } = useCleanup(state, tiers);
   const { unit, setUnit, amount, setAmount, hours, valid } = useThreshold(automatic);
-  const batch = visible ? candidates(hours) : [];
+  const { eligible: batch, skipped } = visible ? candidates(hours) : emptyPreview;
   async function confirm(auto: boolean) {
     const title = auto
       ? `Automatically retire after ${duration(hours)}?`
       : `Retire ${batch.length} inactive agent${batch.length === 1 ? "" : "s"}?`;
     const facts = [
-      `All agents on Leave inactive for at least ${duration(hours)}, regardless of search. Includes automatic Leave and unread records.`,
+      `All agents on Leave inactive for at least ${duration(hours)}, regardless of search. Includes automatic Leave, unread records, interrupted agents and stopped agents with queued mail. Retirement cancels waits and periodic wakes.`,
       ...(auto
         ? [
             "Check every minute while this browser is connected. Future matches retire without another prompt. Restore or pin an agent to keep it.",
@@ -89,7 +104,7 @@ export function LeaveCleanup({ state, tiers, visible }: { state: api.HostState; 
   }
   return (
     <details className="leave-cleanup" hidden={!visible}>
-      <summary>Clean up inactive agents · {automatic ? `Auto after ${duration(automatic)}` : "Auto off"}</summary>
+      <summary>Clean up inactive agents · {policyLabel(automatic, legacy)}</summary>
       <div className="cleanup-controls">
         <label>
           Inactive for{" "}
@@ -103,13 +118,12 @@ export function LeaveCleanup({ state, tiers, visible }: { state: api.HostState; 
           Retire {batch.length}…
         </button>
       </div>
-      <p>
-        {valid
-          ? "All of Leave, not just search results. Skips protected agents and parents with ineligible descendants."
-          : `Enter 1–${87600 / unit} whole ${unit === 24 ? "days" : "hours"}.`}
-      </p>
+      <CleanupPreview skipped={skipped} valid={valid} unit={unit} />
       <div className="cleanup-controls">
-        {automatic !== hours && (
+        {legacy && (
+          <p>Your current automatic rule skips stopped, interrupted and waiting agents. Update it to include them.</p>
+        )}
+        {(legacy || automatic !== hours) && (
           <button className="btn small" disabled={!live || !valid} onClick={() => void confirm(true)}>
             {automatic ? "Update" : "Enable"} automatic retirement…
           </button>
@@ -121,6 +135,31 @@ export function LeaveCleanup({ state, tiers, visible }: { state: api.HostState; 
         )}
       </div>
     </details>
+  );
+}
+
+function CleanupPreview({ skipped, valid, unit }: { skipped: Map<string, string[]>; valid: boolean; unit: number }) {
+  return (
+    <>
+      <p>
+        {valid
+          ? "All of Leave, regardless of search. Interrupted agents and stopped agents with queued mail can qualify. Local agent senders are notified of undelivered direct messages."
+          : `Enter 1–${87600 / unit} whole ${unit === 24 ? "days" : "hours"}.`}
+      </p>
+      {skipped.size > 0 && (
+        <div>
+          Skipped · one reason per agent
+          {Array.from(skipped, ([reason, names]) => (
+            <details key={reason}>
+              <summary>
+                {reason} · {names.length}
+              </summary>
+              {names.join(", ")}
+            </details>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 

@@ -2999,7 +2999,19 @@ export function openStore(path: string) {
             `SELECT m.id, m.sender_id FROM open_requests m WHERE m.responder_id IN (SELECT value FROM json_each(?)) ORDER BY m.id`,
           )
           .all(retired) as { id: number; sender_id: string | null }[];
-        return { left, requests };
+        // Only direct, unconsumed mail to stopped recipients. System facts have no
+        // sender, and unanswered requests already get the no-responder notice.
+        // Query after marking the whole batch retired so we never bounce within it.
+        const bounces = db
+          .prepare(`SELECT m.sender_id, t.name, group_concat(m.id, ', ' ORDER BY m.id) AS messages
+          FROM deliveries d JOIN trajectories t ON t.id=d.trajectory_id
+          JOIN messages m ON m.id=d.message_id JOIN trajectories s ON s.id=m.sender_id
+          WHERE d.trajectory_id IN (SELECT value FROM json_each(?)) AND t.held AND d.entry_id IS NULL
+            AND d.reason='to' AND m.kind='message' AND s.retired_at IS NULL AND s.id!='workspace'
+            AND NOT EXISTS (SELECT 1 FROM open_requests r WHERE r.id=m.id AND r.responder_id=t.id)
+          GROUP BY m.sender_id,t.id`)
+          .all(retired) as { sender_id: string; name: string; messages: string }[];
+        return { left, requests, bounces };
       }),
 
     idleTrajectories: () =>

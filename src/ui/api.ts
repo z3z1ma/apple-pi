@@ -730,7 +730,10 @@ const stopping = (name: string | null, request: Promise<unknown>) => (
 export const stopTrajectory = (name: string) => stopping(name, post("/api/ops/stop", { names: [name] }));
 export const retire = (name: string, expected_ids: string[]) =>
   post<Result>("/api/ops/retire", { names: [name], expected_ids });
-export async function retireBatch(batch: { ids: string[] } & ({ lead: string } | { hours: number }), peer?: string) {
+export async function retireBatch(
+  batch: { ids: string[] } & ({ lead: string } | { hours: number; includeIdleStates: boolean }),
+  peer?: string,
+) {
   const path = "/api/retire-batch";
   try {
     if (peer !== undefined && networkPeer) throw new Error("Cannot forward through another workspace.");

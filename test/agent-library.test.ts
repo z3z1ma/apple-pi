@@ -132,7 +132,18 @@ test("Leave cleanup previews all matches, rejects stale batches, and runs automa
       const at = new Date(Date.now() - 86400000 * days).toISOString();
       db.prepare("UPDATE trajectories SET created_at=?, idle_since=? WHERE name=?").run(at, at, name);
     }
+    db.prepare("UPDATE trajectories SET held=1 WHERE name='Recent'").run();
+    const recent = host.store.trajectory("Recent")!;
+    host.store.addFact(recent.id, "An agent ended its run.", { wake: true });
+    await host.call("Mira", "send", { to: ["Recent"], wake: true, message: "Queued while stopped" });
+    const interrupted = host.store.trajectory("Older")!;
+    host.store.addFact(interrupted.id, "Host restarted.", { kind: "interruption" });
+    assert.ok(host.state().trajectories.find((t) => t.id === interrupted.id)?.interrupted);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.addInitScript((marks) => localStorage.setItem("apple-pi-done", JSON.stringify(marks)), {
+      [recent.id]: 0,
+      [interrupted.id]: 0,
+    });
     page.setDefaultTimeout(7000);
     await page.clock.install();
     await page.goto(server.launch());
@@ -143,9 +154,11 @@ test("Leave cleanup previews all matches, rejects stale batches, and runs automa
     await open.click();
     await cleanup.getByText(/Auto off/).click();
     await page.getByRole("searchbox", { name: "Search agents on leave" }).fill("Recent");
+    await cleanup.getByText("Inactive for less than the threshold · 1").click();
+    assert.match(await cleanup.innerText(), /Recent/);
     await retire.click();
     assert.match(await confirm.innerText(), /Eligible now \(2\): Older, Old/);
-    await confirm.getByText("Cancel").click();
+    await confirm.getByRole("button", { name: "Cancel" }).click();
     await page.clock.fastForward(61000);
     assert.ok(host.store.trajectory("Old"));
     if (!(await cleanup.isVisible())) await open.click();
@@ -173,15 +186,37 @@ test("Leave cleanup previews all matches, rejects stale batches, and runs automa
     await page.waitForFunction(() =>
       Object.keys(localStorage).some((k) => k.includes("retire-inactive") && localStorage[k] === "48"),
     );
+    // Simulate an existing authorization created before stopped agents could qualify.
+    await page.evaluate(() => {
+      const key = Object.keys(localStorage).find((k) => k.endsWith(":idle"))!;
+      localStorage.setItem(key.slice(0, -":idle".length), localStorage[key]);
+      localStorage.removeItem(key);
+    });
     await page.reload();
     await open.click();
     await cleanup.getByText(/Auto after 2 days/).click();
+    await cleanup.getByText(/current automatic rule skips stopped, interrupted and waiting agents/).waitFor();
+    await page.clock.fastForward(61000);
+    assert.ok(host.store.trajectory("Recent"));
+    await cleanup.getByText("Update automatic retirement…").click();
+    await confirm.getByText("Enable", { exact: true }).click();
+    await page.waitForFunction(() =>
+      Object.keys(localStorage).some((k) => k.endsWith(":idle") && localStorage[k] === "48"),
+    );
+    await page.reload();
+    await open.click();
+    await cleanup.getByText(/Auto after 2 days/).click();
+    await cleanup.getByRole("button", { name: "Retire 1…" }).waitFor();
     await page.keyboard.press("Escape");
     const automatic = response();
     await page.clock.fastForward(61000);
     assert.equal((await automatic).status(), 200);
     assert.equal(host.store.trajectory("Recent"), undefined);
-    assert.ok(host.store.trajectory("Mira"));
+    const mira = host.store.trajectory("Mira")!;
+    const bounces = host.store.pendingDeliveries(mira.id).filter((m) => m.body.startsWith("Delivery failed:"));
+    assert.equal(bounces.length, 1);
+    assert.equal(bounces[0]!.wake, 0);
+    assert.match(bounces[0]!.body, /Recent retired before receiving queued mail \(message IDs: \d+\)/);
     await open.click();
     await cleanup.getByText("Turn off").click();
     await cleanup.getByText(/Auto off/).waitFor();

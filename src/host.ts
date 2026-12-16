@@ -2010,6 +2010,11 @@ export async function createHost({
     const { requests: orphaned } = store.transaction(() => {
       for (const id of ids) store.cancelSelect(id);
       const ended = store.retire([...ids]);
+      for (const bounce of ended.bounces)
+        store.addFact(
+          bounce.sender_id,
+          `Delivery failed: ${bounce.name} retired before receiving queued mail (message IDs: ${bounce.messages}).`,
+        );
       tasks.retired(ended.left);
       return ended;
     });

@@ -276,6 +276,8 @@ test("inactive retirement requires a full eligible branch and protects newer wor
       agent("Lift", hour - 1, { started_by: "LiftParent", lifted: true }),
       agent("Restored", hour),
       agent("Held", hour, { held: true }),
+      agent("Queued", hour, { held: true, pending: 1 }),
+      agent("Interrupted", hour, { interrupted: true }),
       agent("Waiting", hour, { select_wait: { mode: "any", conditions: 1, deadline_ms: null } }),
       agent("Pinned", hour, { pinned: true }),
       agent("Wake", hour, { idle_wake_ms: 60000 }),
@@ -290,7 +292,34 @@ test("inactive retirement requires a full eligible branch and protects newer wor
   const included = new Set(s.trajectories.map((t) => t.id));
   included.delete("Restored");
   const eligible = (hours: number) =>
-    inactiveBatch(s, included, hours, now, [{ agent: "Choice", task: null }]).map((t) => t.name);
-  assert.deepEqual(eligible(1), ["Sibling", "LiftParent", "Empty"]);
+    inactiveBatch(s, included, hours, now, { choices: [{ agent: "Choice", task: null }] }).eligible.map((t) => t.name);
+  assert.deepEqual(eligible(1), ["Sibling", "LiftParent", "Held", "Queued", "Interrupted", "Waiting", "Wake", "Empty"]);
   for (const hours of [0, -1, 0.5, Infinity, NaN, 87601]) assert.deepEqual(eligible(hours), []);
+});
+
+test("cleanup explains one exclusion per Leave agent and preserves the old automatic scope", () => {
+  const s = state([
+    agent("Root", hour, { started_by: null }),
+    agent("Stopped", hour, { held: true }),
+    agent("Queued", hour, { pending: 1 }),
+    agent("Interrupted", hour, { interrupted: true }),
+    agent("Outside", hour),
+    agent("Snoozed", hour),
+  ]);
+  const included = new Set(["Root", "Stopped", "Queued", "Interrupted", "Snoozed"]);
+  const snoozed = new Map([["Snoozed", now + hour]]);
+  const result = inactiveBatch(s, included, 1, now, { snoozed });
+  assert.deepEqual(
+    result.eligible.map((t) => t.name),
+    ["Stopped", "Interrupted"],
+  );
+  assert.deepEqual(
+    [...result.skipped],
+    [
+      ["Ineligible descendant", ["Root"]],
+      ["Waking message pending", ["Queued"]],
+      ["Snoozed", ["Snoozed"]],
+    ],
+  );
+  assert.deepEqual(inactiveBatch(s, included, 1, now, { snoozed, legacy: true }).eligible, []);
 });
