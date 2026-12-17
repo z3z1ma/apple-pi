@@ -39,4 +39,19 @@ jobs:
         run: node scripts/smoke-desktop.mjs
       - name: WebKitGTK browser and workspace isolation
         if: runner.os == 'Linux'
-        run: dbus-run-session -- xvfb-run -a node scripts/smoke-desktop.mjs
+        run: |
+          # Ubuntu 24.04 restricts the user namespaces WebKitGTK needs for
+          # bubblewrap. Grant them only to the staged desktop smoke binary.
+          export TMPDIR
+          TMPDIR=$(mktemp -d)
+          profile="$TMPDIR/desktop.apparmor"
+          cat > "$profile" <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile apple-pi-desktop-smoke "$TMPDIR/desktop smoke-*/apple-pi-desktop" flags=(unconfined) {
+            userns,
+          }
+          EOF
+          sudo apparmor_parser -a "$profile"
+          trap 'sudo apparmor_parser -R "$profile"' EXIT
+          xvfb-run -a dbus-run-session -- node scripts/smoke-desktop.mjs
