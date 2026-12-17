@@ -69,7 +69,7 @@ test("Nucleus centers live agents, isolates their drafts and sends to the select
     0,
     "a missing agent never falls back to the only recipient",
   );
-  await page.getByRole("button", { name: "Floor", exact: true }).first().click();
+  await page.getByRole("button", { name: "Time", exact: true }).click();
   await page.getByRole("button", { name: "Nucleus", exact: true }).click();
   await painted(page);
   await page.keyboard.press("i");

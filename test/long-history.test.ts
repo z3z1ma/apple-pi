@@ -160,7 +160,7 @@ test("a long history: the state, the score, the record and the event stream stay
       fetched[path] = (fetched[path] ?? 0) + size;
     });
     const started = performance.now();
-    await page.goto(server.launch());
+    await page.goto(server.launchAt("/floor"));
     await page.locator(".lanes .lane").first().waitFor({ timeout: 30_000 });
     const paint = performance.now() - started;
     const nodes = await page.evaluate(() => document.getElementsByTagName("*").length);

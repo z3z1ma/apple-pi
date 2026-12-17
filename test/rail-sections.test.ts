@@ -76,8 +76,10 @@ test("machine sessions reorder across kinds, persist and drag to a split without
   await page.goto(server.launch());
   const terminal = await openSession(page, "terminal");
   const browser = await openSession(page, "browser");
-  await page.getByRole("button", { name: "Floor", exact: true }).click();
+  await page.getByRole("link", { name: "Nucleus", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/");
+  await page.locator("section.nucleus").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Floor", exact: true }).count(), 0);
   const row = (kind: string) => page.locator(`.machine .proc.${kind}`);
   const above = async (first: string, last: string) => {
     const top = await row(first).boundingBox();

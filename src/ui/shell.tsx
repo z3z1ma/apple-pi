@@ -465,14 +465,14 @@ export function HostBar({
       </button>
       <a
         className="brand"
-        href={workspaceHref(paths.floor)}
-        aria-label="Floor"
-        title="Floor"
-        onClick={(e) => (e.preventDefault(), go(paths.floor))}
+        href={workspaceHref(paths.home)}
+        aria-label="Nucleus"
+        title="Nucleus"
+        onClick={(e) => (e.preventDefault(), go(paths.home))}
       >
         <Glyph />
         <span className="brand-name">Apple Pi</span>
-        {place.view !== "floor" && <span className="back">Floor</span>}
+        {place.view !== "nucleus" && <span className="back">Nucleus</span>}
       </a>
       {state ? (
         <HostPlate state={state} live={connected} lastEvent={lastEvent} working={working} spend={spend} />

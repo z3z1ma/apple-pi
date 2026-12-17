@@ -340,7 +340,8 @@ export function Nucleus(props: Props) {
     if (!id) onRecipient(null);
   }, [id, onRecipient]);
   useEffect(() => {
-    if (!name && id) go(paths.nucleus(id), true);
+    // Keep the workspace home stable, including its query and split history.
+    if (!name && id && location.pathname !== paths.home) go(paths.nucleus(id), true);
   }, [name, id]);
   if (!scene) return <Empty {...props} />;
   return <System {...props} expand={expand} scene={scene} lens={lens} change={change} />;

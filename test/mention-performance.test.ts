@@ -35,7 +35,7 @@ test("mentions on a long record stay small and responsive, while searching older
     if (new URL(request.url()).pathname.endsWith("/entries") && !new URL(request.url()).search)
       fullReads.push(request.url());
   });
-  await page.goto(server.launch());
+  await page.goto(server.launchAt("/floor"));
   await page.locator(".hostbar").waitFor();
   // Address Mira from the floor; there is no agent record viewer to confuse the measured requests.
   await field.fill("@Mira");

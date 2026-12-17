@@ -1152,6 +1152,14 @@ dialog.key-sheet[open] {
   .brand {
     padding: 0 var(--s2);
   }
+  .brand:has(.back) .brand-glyph {
+    width: 20px;
+    height: 20px;
+    display: block;
+  }
+  .brand .back {
+    display: none;
+  }
   .hostbar .host-plate > .hn,
   .do-anything .kbd {
     display: none;
@@ -1194,17 +1202,6 @@ dialog.key-sheet[open] {
 }
 .key-hint + .key-hint {
   margin-left: var(--s2);
-}
-
-@media (max-width: 360px) {
-  .brand:has(.back) .brand-glyph {
-    width: 20px;
-    height: 20px;
-    display: block;
-  }
-  .brand .back {
-    display: none;
-  }
 }
 
 @media (width > 760px) {

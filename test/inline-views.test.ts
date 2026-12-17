@@ -109,7 +109,7 @@ async function workspace(
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  await page.goto(server.launch());
+  await page.goto(server.launchAt("/floor"));
   await page.locator(".hostbar").waitFor();
   await run({ page, origin: new URL(server.url).origin, db: (query) => rows(stateDir, query), host });
 }

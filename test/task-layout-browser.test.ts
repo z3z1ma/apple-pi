@@ -66,9 +66,7 @@ test("the narrow task register and tab strip keep titles and navigation reachabl
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 320, height: 820 } });
-  await page.goto(server.launch());
-  await page.getByRole("heading", { name: "Floor" }).waitFor();
-  await page.evaluate(() => (history.pushState(null, "", "/tasks"), dispatchEvent(new Event("route"))));
+  await page.goto(server.launchAt("/tasks"));
   const row = page.locator(".task-line", { hasText: title });
   const name = row.locator(".task-name");
   await name.waitFor();

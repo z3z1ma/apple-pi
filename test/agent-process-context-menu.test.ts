@@ -23,7 +23,7 @@ test("agent cards and machine processes reuse the existing actions in pointer me
   await settled(host);
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  await page.goto(server.launch());
+  await page.goto(server.launchAt("/floor"));
   const desk = page.locator('.desk[data-name="Mira"]');
   await desk.click({ button: "right" });
   const agentMenu = page.locator(".agent-context-menu:popover-open");

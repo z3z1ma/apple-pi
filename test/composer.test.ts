@@ -99,7 +99,7 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
     assert.equal(await field.inputValue(), "");
 
     await field.fill("Half a thought");
-    await page.goto(`${origin}/`);
+    await page.goto(`${origin}/floor`);
     await page.locator(".hostbar").waitFor();
     assert.equal(await field.inputValue(), "", "the floor has its own draft");
     await page.goto(`${origin}/agent/Mira`);
@@ -144,7 +144,7 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
     await page.locator(".hostbar").waitFor();
     assert.equal(await field.inputValue(), "", "a sent draft is gone");
 
-    await page.goto(`${origin}/`);
+    await page.goto(`${origin}/floor`);
     await page.locator(".hostbar").waitFor();
     assert.equal(await field.getAttribute("placeholder"), "Write to @…");
     await mention(page, "@Mi", "Mira");
@@ -161,7 +161,7 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
       "Up recalls the last message to Mira, wherever it was written",
     );
     await field.fill("");
-    await page.goto(`${origin}/`);
+    await page.goto(`${origin}/floor`);
     await page.locator(".hostbar").waitFor();
     assert.ok(await sendButton.isDisabled(), "nobody is addressed on the floor");
     await field.pressSequentially("@");
@@ -175,7 +175,7 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
     await sendButton.click();
     const receipt = page.locator(".recorded button[data-agent=Kit]");
     await receipt.waitFor();
-    assert.equal(new URL(page.url()).pathname, "/", "starting an agent stays on the floor");
+    assert.equal(new URL(page.url()).pathname, "/floor", "starting an agent stays on the floor");
     await until(
       () => host.entries("Kit").some(({ entry }) => JSON.stringify(entry).includes("Review the parser.")),
       "the new agent's first message",

@@ -50,7 +50,6 @@ import { RailToggle, useCompactRail } from "./layout.tsx";
 import {
   CatchUpGlyph,
   SplitGlyph,
-  FloorGlyph,
   TimeGlyph,
   TasksGlyph,
   NucleusGlyph,
@@ -75,7 +74,7 @@ import "./rail-compact.css";
 export const roster = (state: HostState) => indexOf(state).roster;
 
 const visit = (path: string) => (event: { shiftKey: boolean }) => (event.shiftKey ? openSplit : go)(path);
-const teamPath = (name: string) => `/?team=${encodeURIComponent(name)}`;
+const teamPath = (name: string) => `${paths.floor}?team=${encodeURIComponent(name)}`;
 const indent = (depth: number) => ({ "--agent-indent": `${Math.min(depth, 3) * 12}px` }) as CSSProperties;
 
 export function Pin({ t, pinned }: { t: TrajectoryInfo; pinned: boolean }) {
@@ -1377,7 +1376,7 @@ function Destination({
   );
 }
 
-// The workspace's places: the floor, time and the tasks, then the views agents made for the whole workspace.
+// The workspace's places: Nucleus, time and the tasks, then the views agents made for the whole workspace.
 function Navigation({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
   const count = useContext(CatchUpSummary)?.count;
   const root = useViewRoot();
@@ -1402,21 +1401,10 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
   }, []);
   const nav = useRailList(
     "navigation",
-    ["floor", "nucleus", "catchUp", "time", "tasks", "observations", "codebase", "changes", "split"] as const,
+    ["nucleus", "catchUp", "time", "tasks", "observations", "codebase", "changes", "split"] as const,
     (id) => id,
   );
   const links = {
-    floor: (
-      <Destination
-        drag={nav.drag("floor", paths.floor)}
-        title="Floor"
-        path={paths.floor}
-        current={place.view === "floor"}
-      >
-        <FloorGlyph />
-        <span className="rail-label">Floor</span>
-      </Destination>
-    ),
     nucleus: (
       <Destination
         drag={nav.drag("nucleus", paths.nucleus())}

@@ -81,7 +81,7 @@ test("the Needs You tile and the palette's verbs do what they say; a Stop leaves
     await until(() => host.state().commands.some((c) => c.trajectory === "Mira"), "Mira's command");
     await page.locator(".hostbar .stop-all button[data-tip*='1 working agent']").waitFor();
     await palette(page, "floor");
-    await page.waitForURL((url) => url.pathname === "/");
+    await page.waitForURL((url) => url.pathname === "/floor");
     await palette(page, "stop mira");
     await until(
       () => host.state().trajectories.find((t) => t.name === "Mira")?.state === "idle",
@@ -131,12 +131,16 @@ test("the chrome: agents by name, a bar that fits, the keys, search, the folded 
     const stop = (await page.locator(".hostbar .stop-all button").boundingBox())!;
     assert.ok(stop.x >= 0 && stop.x + stop.width <= 1440, `Stop all lies inside the viewport: ${JSON.stringify(stop)}`);
 
-    for (const path of ["/", "/agent/Mira", "/timeline"]) {
+    for (const path of ["/", "/floor", "/agent/Mira", "/timeline"]) {
       await page.evaluate((path) => (history.pushState(null, "", path), dispatchEvent(new Event("route"))), path);
       await page.locator(".hostbar .host-plate").waitFor();
       await page.waitForTimeout(200);
       assert.doesNotMatch(await page.locator("body").innerText(), /trajector/i, `no visible "trajectory" on ${path}`);
     }
+    assert.equal(await page.locator('.rail [data-place="floor"]').count(), 0);
+    await page.locator(".hostbar .brand").click();
+    await page.waitForURL(server.url);
+    await page.locator(".nucleus").waitFor();
 
     await page.keyboard.press("?");
     const sheet = page.locator("dialog.key-sheet[open]");
@@ -490,7 +494,7 @@ test("at narrow widths the page is the current view, the rail is a drawer and st
     await host.call(null, "spawn", { name: "Sol", message: "Be here." });
     await settled(host);
     const page = await browser.newPage({ viewport: { width: 420, height: 860 } });
-    await page.goto(server.launch());
+    await page.goto(server.launchAt("/floor"));
     await page.locator(".hostbar .host-plate").waitFor();
     await page.locator(".desk").first().waitFor();
     assert.equal(await page.locator(".rail").isVisible(), false, "the rail is closed");

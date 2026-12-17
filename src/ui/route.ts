@@ -1,6 +1,6 @@
 import { networkPeer } from "./network-scope.ts";
 import { personalKey } from "./identity.ts";
-// The view is the URL: / is the floor, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
+// The view is the URL: / opens Nucleus, /floor the floor, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
 // terminal, /browser/<id> a shared browser, /changes the Git workspace, /files the codebase, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
 // (panel=stack:<inference> or panel=file:<reference>, repeated tab= for side tabs) and the entry or instrument to show; line=[stdout:|stderr:]<n>
 // names an output line in that entry.
@@ -58,7 +58,8 @@ export function workspaceHref(path: string) {
 }
 
 export const paths = {
-  floor: "/",
+  home: "/",
+  floor: "/floor",
   catchUp: "/catch-up",
   nucleus: (name?: string) => (name ? `/nucleus/${enc(name)}` : "/nucleus"),
   timeline: () => "/timeline",
@@ -87,7 +88,7 @@ export function place(path = location.pathname): Place {
   if (agent && name) return { view: "place", agent: decodeURIComponent(agent), name: decodeURIComponent(name) };
   const [, kind, value] = /^\/(agent|t|task|terminal|browser|nucleus)\/([^/]+)$/.exec(path) ?? [];
   if (value) return detailPlace(kind, value);
-  if (path === paths.nucleus()) return { view: "nucleus" };
+  if (path === paths.home || path === paths.nucleus()) return { view: "nucleus" };
   return sharedPlace(path);
 }
 

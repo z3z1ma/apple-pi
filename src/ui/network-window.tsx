@@ -68,7 +68,7 @@ function PeerWindow({ peer, target, split }: { peer: Peer; target: string | null
           {id}
           {target !== shown && " · Connecting…"}
         </span>
-        {target !== paths.floor && (
+        {target !== paths.home && (
           <button className="link" onClick={() => navigate(paths.remote(id), false)}>
             Workspace
           </button>

@@ -110,7 +110,7 @@ test("a member follows an owner between records, exits manually and never receiv
   assert.equal(await jo.getByLabel("Message draft").inputValue(), "");
   await openTask(alex, "Shared notes");
   await jo.waitForURL(/\/task\/1/);
-  await jo.getByRole("link", { name: "Floor", exact: true }).first().click();
+  await jo.getByRole("link", { name: "Nucleus", exact: true }).first().click();
   await jo.locator(".leave-follow").waitFor({ state: "hidden" });
   assert.match(alex.url(), /\/task\/1/);
   await alex.close();

@@ -32,7 +32,7 @@ test("Shift-click opens an owned peer beside the current workspace with independ
   const split = page.url();
   assert.equal(new URL(split).searchParams.get("panel"), `route:${paths.remote(`devbox/${id}`)}`);
   await page.locator(".panel .network-bar").getByText("Workspace").click();
-  await side.locator(".floor-view").waitFor();
+  await side.locator("section.nucleus").waitFor();
   assert.equal(new URL(page.url()).pathname, new URL(original).pathname);
   await page.goBack();
   await side.locator(".log").getByText("Devbox record").waitFor();
@@ -72,7 +72,7 @@ test("remote file previews replace history; pairing belongs to the remote URL th
   await frame.locator(".panel").waitFor({ state: "detached" });
   assert.equal(page.url(), preview);
   await page.goBack();
-  await frame.locator(".floor-view").waitFor();
+  await frame.locator("section.nucleus").waitFor();
   await page.goForward();
   await line.waitFor();
   await page.goForward();

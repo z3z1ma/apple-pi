@@ -16,7 +16,7 @@ export function networkTarget(address: string, params: URLSearchParams): string 
   if (parts.length > 2 || id === "") return null;
   const fresh = params.get("new");
   if (fresh && !id) return `/?networkNew=${encodeURIComponent(fresh)}`;
-  const path = params.get("remote") ?? (id ? paths.trajectory(id) : paths.floor);
+  const path = params.get("remote") ?? (id ? paths.trajectory(id) : paths.home);
   return checkedPath(path, id);
 }
 
@@ -42,7 +42,7 @@ export function networkAddress(peer: string, path: string) {
   if (!accepts(url.pathname, id)) return null;
   const address = id ? `${peer}/${id}` : peer;
   const target = url.pathname + url.search;
-  const base = id ? paths.trajectory(id) : paths.floor;
+  const base = id ? paths.trajectory(id) : paths.home;
   return { path: paths.remote(address, target === base ? undefined : target), target };
 }
 

@@ -71,7 +71,7 @@ test("large rail branches fold, preserve explicit choices and reveal current anc
     assert.equal(new URL(page.url()).pathname, "/agent/Alpha");
     await page.reload();
     await fold.and(page.locator('[aria-expanded="false"]')).waitFor();
-    await page.getByRole("button", { name: "Floor", exact: true }).click();
+    await page.getByRole("button", { name: "Nucleus", exact: true }).click();
     await fold.and(page.locator('[aria-expanded="false"]')).waitFor();
 
     // Explicitly archive via the roster filter, then restore one result from searchable history.
@@ -129,7 +129,7 @@ test("an open floor archives aged delegated workers without navigation, and new 
     await settled(host);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.clock.install();
-    await page.goto(server.launch());
+    await page.goto(server.launchAt("/floor"));
     await page.locator(".roster .sec-h", { hasText: "Agents 2" }).waitFor();
     await page.locator('.desk[data-name="Alpha"]').waitFor();
     await page.getByRole("button", { name: "Fold the rail" }).click();
@@ -208,8 +208,10 @@ test("rail destinations split without navigating the current page, including on 
     await page.getByRole("button", { name: "Fold the rail" }).click();
     await nav.getByRole("button", { name: "Split right" }).click();
     const palette = page.getByRole("dialog", { name: "Split right" });
-    await palette.waitFor();
-    await page.keyboard.press("Escape");
+    await palette.getByRole("combobox").fill("Floor");
+    await palette.locator("[data-line=floor]").click();
+    await assertSplit(".floor-view");
+    await page.locator("main section.nucleus").waitFor();
     await palette.waitFor({ state: "hidden" });
     await nav.getByRole("button", { name: "Time", exact: true }).click({ modifiers: ["Shift"] });
     await assertSplit(".timeline-view");
@@ -238,12 +240,13 @@ test("the compact sidebar keeps navigation and live machine actions without wide
     await page.goto(server.launch());
     const rail = page.getByRole("navigation", { name: "Places", exact: true });
     const nav = rail.getByRole("region", { name: "Go to" });
-    const baseDestinations = ["Floor", "Time", "Tasks", "Observations", "Git changes"];
+    const baseDestinations = ["Nucleus", "Time", "Tasks", "Observations", "Git changes"];
     const command = rail.locator('.proc.command[title="sleep 60"]');
     await command.waitFor();
     const destinations = await nav
       .locator(".row.go")
       .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("title")!));
+    assert.ok(!destinations.includes("Floor"));
     assert.ok(baseDestinations.every((name) => destinations.includes(name)));
     const expanded = (await rail.boundingBox())!.width;
     const fold = page.getByRole("button", { name: "Fold the rail" });
@@ -260,12 +263,12 @@ test("the compact sidebar keeps navigation and live machine actions without wide
     for (const name of destinations) await nav.getByRole("button", { name, exact: name !== "Tasks" }).waitFor();
     assert.ok((await rail.boundingBox())!.width < expanded / 3, "the sidebar stays compact");
 
-    const floor = nav.getByRole("button", { name: "Floor", exact: true });
+    const nucleus = nav.getByRole("button", { name: "Nucleus", exact: true });
     await nav.getByRole("button", { name: "Time", exact: true }).click();
     await page.waitForURL((url) => url.pathname === "/timeline");
-    await floor.click();
-    await page.waitForURL((url) => url.pathname === "/");
-    assert.equal(await floor.getAttribute("aria-current"), "true");
+    await nucleus.click();
+    await page.waitForURL(/\/nucleus/);
+    assert.equal(await nucleus.getAttribute("aria-current"), "true");
 
     await rail.getByRole("button", { name: "Start an agent", exact: true }).waitFor();
     await rail.getByRole("button", { name: "Settings", exact: true }).waitFor();
@@ -289,7 +292,7 @@ test("the compact sidebar keeps navigation and live machine actions without wide
     await rail.getByRole("menuitem", { name: "Open terminal", exact: true }).click();
     await page.waitForURL(/\/terminal\//);
     const terminalPath = new URL(page.url()).pathname;
-    await floor.click();
+    await nucleus.click();
     const terminal = rail.getByRole("button", { name: /^Terminal:/ });
     await terminal.click();
     await page.waitForURL((url) => url.pathname === terminalPath);
@@ -302,7 +305,7 @@ test("the compact sidebar keeps navigation and live machine actions without wide
     // The mobile drawer is the full rail, even when desktop is set to compact.
     await page.setViewportSize({ width: 480, height: 720 });
     await page.getByRole("button", { name: "Agents and tasks" }).click();
-    await nav.getByRole("button", { name: "Floor", exact: true }).waitFor();
+    await nav.getByRole("button", { name: "Nucleus", exact: true }).waitFor();
     await terminal.waitFor();
     await filter.waitFor();
     assert.ok((await rail.boundingBox())!.width > 200);

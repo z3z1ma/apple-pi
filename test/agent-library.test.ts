@@ -36,7 +36,7 @@ test("agent history distinguishes archive from retirement, and retired records o
     await page.getByText("Old Kit's report.").waitFor();
     await host.call(null, "spawn", { name: "Kit", message: "Different job" });
     await settled(host);
-    await page.getByRole("button", { name: "Floor", exact: true }).click();
+    await page.getByRole("button", { name: "Nucleus", exact: true }).click();
     await page.evaluate(() => document.documentElement.style.setProperty("--rail", "256px"));
     const footer = page.locator(".rail > .keys");
     const footerBox = (await footer.boundingBox())!;

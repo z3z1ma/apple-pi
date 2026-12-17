@@ -89,7 +89,7 @@ test("split Codebase panes keep watches and pending saves on their original dire
   });
   await page.getByRole("button", { name: "Save", exact: true }).click();
   assert.equal(new URL(await saving.promise).searchParams.get("root"), b);
-  await page.getByRole("button", { name: "Floor", exact: true }).click();
+  await page.getByRole("button", { name: "Time", exact: true }).click();
   paused.resolve();
   await until(() => readFileSync(join(b, "notes.txt"), "utf8") === "only in b", "the original save");
   assert.equal(readFileSync(join(a, "notes.txt"), "utf8"), "identical");

@@ -131,7 +131,7 @@ test("a side fork leaves the source open; side tabs keep their addresses through
   await side.getByRole("button", { name: "Reopen closed tab" }).click();
   await side.locator(".file-view", { hasText: "Side file content" }).waitFor();
   assert.deepEqual(await tabs.allTextContents(), ["Sol", "notes.txt", "Board"]);
-  await page.getByRole("button", { name: "Floor", exact: true }).click();
+  await page.getByRole("link", { name: "Nucleus", exact: true }).click();
   assert.equal(new URL(page.url()).pathname, "/");
   await side.locator(".file-view", { hasText: "Side file content" }).waitFor();
   assert.deepEqual(await tabs.allTextContents(), ["Sol", "notes.txt", "Board"]);
@@ -261,7 +261,8 @@ test("Git changes opens a dedicated main workspace from the rail, palette, or fo
   await side.locator(".file-view", { hasText: "Evidence stays beside the workspace" }).waitFor();
   assert.deepEqual(await tabs.allTextContents(), ["another.txt", "evidence.txt"]);
 
-  await rail.getByRole("button", { name: "Floor", exact: true }).click();
+  await rail.getByRole("button", { name: "Nucleus", exact: true }).click();
+  assert.match(new URL(page.url()).pathname, /^\/nucleus(?:\/[^/]+)?$/);
   await page.getByRole("button", { name: "Fold the rail" }).click();
   const strip = page.locator(".rail-strip");
   assert.equal(await strip.getByRole("button", { name: "Side views", exact: true }).count(), 0);
@@ -289,7 +290,7 @@ test("navigation inside the split updates only its tab, including Back and reloa
   page.on("request", (r) => {
     if (new URL(r.url()).pathname === "/api/events") streams++;
   });
-  await page.goto(server.launch());
+  await page.goto(server.launchAt("/floor"));
   const rail = page.locator("nav.rail");
   const left = page.locator(".main form.composer textarea");
   await left.fill("A floor draft");
@@ -298,7 +299,7 @@ test("navigation inside the split updates only its tab, including Back and reloa
   const tasks = right.locator(".tasks-page");
   await tasks.locator(".task-line > .t").first().click();
   await right.locator('.main[data-place="task"]').waitFor();
-  await page.waitForURL((u) => u.pathname === "/" && u.searchParams.get("panel") === "route:/task/1");
+  await page.waitForURL((u) => u.pathname === "/floor" && u.searchParams.get("panel") === "route:/task/1");
   assert.equal(await page.locator(".side-tab").count(), 1);
   assert.equal(await left.inputValue(), "A floor draft");
   await page.goBack();

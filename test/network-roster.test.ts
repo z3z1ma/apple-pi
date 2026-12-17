@@ -114,7 +114,7 @@ test("jumping to an unread peer reveals a folded, scoped-out machine in both rai
   await page.locator(`.rail-strip ${row} .mark`).waitFor();
   assert.ok(await page.locator(".rail-strip .rail-scroll").evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
   await page.getByRole("button", { name: "Open the rail" }).click();
-  await page.getByRole("button", { name: "Floor", exact: true }).click();
+  await page.getByRole("button", { name: "Nucleus", exact: true }).click();
   await page.locator(row).waitFor({ state: "detached" });
   assert.equal(await machine.getAttribute("aria-expanded"), "false");
 });

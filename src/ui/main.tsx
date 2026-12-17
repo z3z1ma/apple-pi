@@ -318,9 +318,9 @@ function renderPlace({
   if (place.view === "catchUp" && state) return <CatchUp state={state} needs={needs} />;
   if (place.view === "observations")
     return <Observations state={state} {...(place.id === undefined ? {} : { id: place.id })} />;
-  if (place.view === "browser") return <BrowserView key={place.id} id={place.id} onClose={() => go(paths.floor)} />;
+  if (place.view === "browser") return <BrowserView key={place.id} id={place.id} onClose={() => go(paths.home)} />;
   if (place.view === "terminal")
-    return <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} onQuote={quoteTerminal} />;
+    return <TerminalView key={place.id} id={place.id} onClose={() => go(paths.home)} onQuote={quoteTerminal} />;
   if (place.view === "task") return renderTask(state, task, place.id, instrument);
   if (place.view === "trajectory")
     return renderTrajectory({ current, retired, record, state, needs, partials, entry, panel, setChosen, handle });

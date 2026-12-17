@@ -107,7 +107,7 @@ test("the tab title counts what needs the human, one key walks it oldest first, 
   try {
     await host.call(null, "spawn", { name: "Sol", message: "" });
     const page = await browser.newPage();
-    await page.goto(server.launch());
+    await page.goto(server.launchAt("/floor"));
     await page.locator("nav .agents").waitFor();
     assert.equal(await page.locator("nav .needs").count(), 0, "Needs You is not drawn while nothing waits");
     // As rows the floor shows one line per agent, so nothing on it counts as read.
@@ -239,7 +239,7 @@ test("a new host's desk reads as a conversation, and reading it there counts as 
   const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await page.goto(server.launch());
+    await page.goto(server.launchAt("/floor"));
     const desk = page.locator('.desk[data-name="Mira"]');
     await desk.locator(".state", { hasText: "no entries yet" }).waitFor();
     assert.equal(await desk.locator(".lines > *").count(), 0, "an empty desk says nothing more");
@@ -291,7 +291,7 @@ test("a desk's Stop stays where it is when its trajectory settles", async () => 
   const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await page.goto(server.launch());
+    await page.goto(server.launchAt("/floor"));
     await send(host, "Mira", "Run it.");
     const desk = page.locator('.desk[data-name="Mira"]');
     await desk.locator(".talk .work .running").waitFor();

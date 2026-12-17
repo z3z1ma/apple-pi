@@ -81,7 +81,7 @@ test("Codebase is a separate place with lazy tree navigation, preview and pinned
       const url = new URL(request.url());
       if (url.pathname === "/api/codebase/entries") directoryReads.push(url.searchParams.get("path") ?? "");
     });
-    await page.goto(server.launch());
+    await page.goto(server.launchAt("/floor"));
     const floor = page.locator(".floor-view");
     await floor.waitFor();
     await floor.locator('[data-name="Mira"]').waitFor();
@@ -177,8 +177,8 @@ test("Codebase is a separate place with lazy tree navigation, preview and pinned
     await codebase.getByText("Discard unsaved changes to notes.txt?").waitFor();
     await codebase.getByRole("button", { name: "Cancel", exact: true }).click();
     await pane.getByText("Unsaved", { exact: true }).waitFor();
-    await goTo.getByRole("button", { name: "Floor", exact: true }).click();
-    await floor.locator('[data-name="Mira"]').waitFor();
+    await goTo.getByRole("button", { name: "Nucleus", exact: true }).click();
+    await page.locator("section.nucleus").waitFor();
     await files.click();
     await editorLine(page, 1, "human edited line");
     await pane.getByText("Unsaved", { exact: true }).waitFor();

@@ -45,7 +45,7 @@ Repeat the block on each launch. For another provider, change both the key varia
 
 ## Your first assignment
 
-On the empty floor, choose **Start an agent**. If you already have agents, type `@` in the composer and select **A new agent**. Check the directory beside the new agent, paste this question and choose **Start a new agent**:
+In an empty workspace, choose **Start an agent**. If you already have agents, type `@` in the composer and select **A new agent**. Check the directory beside the new agent, paste this question and choose **Start a new agent**:
 
 > I’m reviewing a change to a Markdown guide. Someone ran `npm run check` and it passed. Would that catch a link to a missing section in another local Markdown file? Trace the scripts to the code that checks links. Show the commands you used, cite the relevant files and lines, and recommend the smallest check for this change. Don’t edit files, install anything or run the project scripts.
 

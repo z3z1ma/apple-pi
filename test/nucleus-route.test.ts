@@ -3,6 +3,13 @@ import { test } from "node:test";
 import { staticFile } from "../src/server-assets.ts";
 import { paths, place } from "../src/ui/route.ts";
 
+test("home opens Nucleus and Floor has its own reloadable address", () => {
+  assert.deepEqual(place("/"), { view: "nucleus" });
+  assert.equal(paths.floor, "/floor");
+  assert.deepEqual(place(paths.floor), { view: "floor" });
+  assert.deepEqual(staticFile(paths.floor), staticFile("/"));
+});
+
 test("Nucleus and agent deep links reload into the workspace and round-trip one address segment", () => {
   assert.equal(paths.nucleus(), "/nucleus");
   assert.deepEqual(place(paths.nucleus()), { view: "nucleus" });

@@ -366,7 +366,7 @@ function goToView(to: string) {
 export const openView = (task: number, path: string) => goToView(paths.task(task, path));
 export const openPlace = (agent: string, path: string) => goToView(paths.place(agent, path));
 function leaveView(home: Home) {
-  const back = cameFrom ?? (home.task ? paths.task(home.task.id) : paths.floor);
+  const back = cameFrom ?? (home.task ? paths.task(home.task.id) : paths.home);
   cameFrom = null;
   go(back);
 }

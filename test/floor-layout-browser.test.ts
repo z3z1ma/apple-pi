@@ -15,7 +15,7 @@ test("floor rows keep agent state and latest work in a narrow touch viewport", a
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 320, height: 840 }, hasTouch: true, isMobile: true });
-  await page.goto(server.launch());
+  await page.goto(server.launchAt("/floor"));
   const density = page.getByRole("group", { name: "Density" });
   const rows = density.getByRole("button", { name: "Rows" });
   await rows.click();

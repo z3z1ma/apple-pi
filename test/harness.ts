@@ -146,7 +146,12 @@ export async function startHost(
 export async function serve(...args: Parameters<typeof serveHost>) {
   const server = await serveHost(...args);
   servers.add(server);
-  return server;
+  function launchAt(pathname: string) {
+    const url = new URL(server.launch());
+    url.pathname = pathname;
+    return url.href;
+  }
+  return { ...server, launchAt };
 }
 
 export async function launchBrowser(engine = process.env.APPLE_PI_TEST_WEBKIT ? "webkit" : "chromium") {

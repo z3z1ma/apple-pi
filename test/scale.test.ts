@@ -40,7 +40,7 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
       c.seen,
     );
     const page = await context.newPage();
-    await page.goto(server.launch());
+    await page.goto(server.launchAt("/floor"));
 
     await page.locator(".sec-h", { hasText: "Agents 40" }).waitFor();
     for (const name of ["Mira", "Ada", "Rex", "Juno"]) {
@@ -146,7 +146,7 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
     assert.deepEqual((await boxes(page)).slice(0, -1), settledBoxes, "no desk that was there moved");
 
     await page.locator('.rollup[data-name="Rex"] .team').click();
-    await page.waitForURL(/\?team=Rex$/);
+    await page.waitForURL(/\/floor\?team=Rex$/);
     await page.locator(".team-title", { hasText: "Rex" }).waitFor();
     // Two active agents leave a free cell in the first row: the quiet agent that was active last takes it.
     const team = await desks(page);
@@ -155,14 +155,14 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
     await page.locator(`.desk[data-name="${team[2]}"][data-quiet="true"]`).waitFor();
     assert.equal(await benched(page).count(), 8);
     await page.locator(".floor-head .all").click();
-    await page.waitForURL(`${server.url}`);
+    await page.waitForURL(`${server.url}floor`);
 
     // A pinned quiet agent keeps a desk and a row after the human navigates.
     await page.goto(`${server.url}t/Oli`);
     await page.locator(".hostbar").waitFor();
     await page.locator("body").press("p");
     await page.locator('nav .agent-row[data-pinned="true"] .row[data-name="Oli"]').waitFor();
-    await page.goto(`${server.url}?density=desks`);
+    await page.goto(`${server.url}floor?density=desks`);
     await page.locator('.floor .desk[data-name="Oli"] .pin[aria-pressed="true"]').waitFor();
     await page.reload();
     await page.locator('.floor .desk[data-name="Oli"]').waitFor();
@@ -183,7 +183,7 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
 
     const crowded = (await page.locator(".score").boundingBox())!.height;
     const lone = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await lone.goto(smallServer.launch());
+    await lone.goto(smallServer.launchAt("/floor"));
     await lone.locator(".score .time-svg").waitFor();
     assert.equal(
       (await lone.locator(".score").boundingBox())!.height,
@@ -216,7 +216,7 @@ test("forty agents: archive, next unread, the filter by prefix, and delegated ag
       c.seen,
     );
     const page = await context.newPage();
-    await page.goto(server.launch());
+    await page.goto(server.launchAt("/floor"));
     await page.locator(".sec-h", { hasText: "Agents 40" }).waitFor();
 
     // The filter matches by prefix; a state word matches once it is unambiguous.
@@ -252,7 +252,8 @@ test("forty agents: archive, next unread, the filter by prefix, and delegated ag
     await page.waitForURL(/\/agent\/Cal$/);
 
     // Leave takes Ada and her subtree off the rail and the floor; Bea still asks, so she stays.
-    await page.goto(server.url);
+    await page.goto(`${server.url}floor`);
+    await page.locator('.lane[data-name="Ada"]').waitFor();
     await row(page, "Ada").hover();
     await page.locator('nav .agent-row:has(.row[data-name="Ada"]) .row-more').click();
     await page.getByRole("menuitem", { name: /Leave/ }).click();
