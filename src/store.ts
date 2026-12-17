@@ -50,7 +50,6 @@ import { bareName, isAgentId } from "./core/trajectory-name.ts";
 import { humanMark, inspection, readMarks } from "./inspection-reports.ts";
 import type { AmbientSnapshot } from "./ambient.ts";
 import { createHash } from "node:crypto";
-import { constants, copyFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { authorizeRead } from "./sql-reader.ts";
@@ -58,7 +57,6 @@ export { openReader, queryReadOnly } from "./sql-reader.ts";
 import type { Message } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { validateBudget, type BudgetTarget, type BudgetReading } from "./budgets.ts";
-import type { Dependency } from "./checkpoint.ts";
 import { canonicalReference, type Reference } from "./references.ts";
 import type {
   Command,
@@ -84,7 +82,6 @@ export interface Trajectory {
   created_at: string;
   parent_id: string | null;
   parent_seq: number | null;
-  restored_from: string | null;
   model: string | null;
   effort: string | null;
   state: "running" | "idle";
@@ -194,7 +191,7 @@ function quiescenceResetTrigger(name: string, event: string, seed: string): stri
   END;`;
 }
 
-// The unused transcript_bytes column remains in the hashed schema for workspace and checkpoint compatibility.
+// Keep historical backup records, stop values and transcript_bytes in the hashed schema for existing databases.
 const schema = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -1102,32 +1099,6 @@ export const retainedReadingsSql = `SELECT i.id, i.through_seq, i.readings FROM 
   JOIN retained_readings r ON r.inference_id = i.id
   WHERE i.trajectory_id = ? AND i.id < ? AND i.through_seq BETWEEN ? AND ?
     AND (i.through_seq != ? OR i.stack_version_id >= ?) ORDER BY i.through_seq, i.id`;
-
-export interface CheckpointRecord {
-  id: string;
-  host_id: string;
-  dir: string;
-  cwd: string;
-  revision: string | null;
-  dirty: boolean | null;
-  dependencies: Dependency[];
-  created_at: string;
-}
-
-export function recordCheckpoint(db: DatabaseSync, checkpoint: CheckpointRecord) {
-  db.prepare(
-    "INSERT INTO checkpoints (id, host_id, dir, cwd, revision, dirty, dependencies, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-  ).run(
-    checkpoint.id,
-    checkpoint.host_id,
-    checkpoint.dir,
-    checkpoint.cwd,
-    checkpoint.revision,
-    checkpoint.dirty === null ? null : Number(checkpoint.dirty),
-    JSON.stringify(checkpoint.dependencies),
-    checkpoint.created_at,
-  );
-}
 
 export function openStore(path: string, writer?: DatabaseSync) {
   const people = readPeople();
@@ -2110,27 +2081,6 @@ export function openStore(path: string, writer?: DatabaseSync) {
     setInferenceOutcome: (id: number, stopReason: string, error: string | null) =>
       db.prepare("UPDATE inferences SET stop_reason = ?, error = ? WHERE id = ?").run(stopReason, error, id),
 
-    recordCheckpoint: (checkpoint: CheckpointRecord) => recordCheckpoint(db, checkpoint),
-
-    checkpointSource(id: string) {
-      const row = db
-        .prepare(
-          "SELECT c.id, c.host_id, c.created_at, c.cwd, c.revision, c.dirty, c.dependencies, h.hostname, h.state_dir FROM checkpoints c JOIN hosts h ON h.id = c.host_id WHERE c.id = ?",
-        )
-        .get(id) as any;
-      return { ...row, dependencies: JSON.parse(row.dependencies) } as {
-        id: string;
-        host_id: string;
-        created_at: string;
-        cwd: string;
-        revision: string | null;
-        dirty: 0 | 1 | null;
-        dependencies: Dependency[];
-        hostname: string;
-        state_dir: string;
-      };
-    },
-
     // Inferences of the trajectory dispatched on that host whose response was never recorded.
     openInferences: (trajectoryId: string, hostId: string) =>
       db
@@ -3097,68 +3047,3 @@ export function openStore(path: string, writer?: DatabaseSync) {
 }
 
 export type Store = ReturnType<typeof openStore>;
-
-// Keep the historical restore-to-cwd behavior only for a single launch-directory workspace.
-// An installation may have started in an unrelated directory. Its other bases are not implicit
-// relocation requests. Only default task workspaces travel with their captured task directories.
-function restoreBases(db: DatabaseSync, launch: string, cwd: string, tasksRoot: string) {
-  const agents = db
-    .prepare("SELECT id, name, cwd AS source FROM trajectories WHERE retired_at IS NULL AND id != ? ORDER BY rowid")
-    .all(WORKSPACE) as {
-    id: string;
-    name: string;
-    source: string;
-  }[];
-  const single = agents.every((agent) => agent.source === launch);
-  const workspaces = new Map<string, string>();
-  for (const task of db
-    .prepare("SELECT id, dir FROM tasks WHERE id NOT IN (SELECT task_id FROM task_workspaces)")
-    .all())
-    workspaces.set(join(String(task.dir), "workspace"), join(tasksRoot, String(task.id), "workspace"));
-  const move = db.prepare("UPDATE trajectories SET cwd = ? WHERE id = ?");
-  const forget = db.prepare("DELETE FROM trajectory_bases WHERE trajectory_id = ?");
-  move.run(cwd, WORKSPACE);
-  return agents.map(({ id, name, source }) => {
-    const workspace = workspaces.get(source);
-    const target = workspace ?? (single ? cwd : source);
-    const mode = workspace ? "task workspace" : single ? "destination" : "preserved";
-    if (mode !== "preserved") {
-      move.run(target, id);
-      forget.run(id);
-    }
-    return { id, name, source, target, mode };
-  });
-}
-
-// Only the copy goes through the schema gate. The checkpoint's hosts are not running here.
-export function restoreDatabase(checkpointDir: string, path: string, cwd: string, tasksRoot: string) {
-  copyFileSync(join(checkpointDir, "workspace.db"), path, constants.COPYFILE_EXCL);
-  const db = openDatabase(path);
-  try {
-    const {
-      id,
-      dependencies,
-      cwd: launch,
-    } = db
-      .prepare("SELECT id, dependencies, cwd FROM checkpoints ORDER BY created_at DESC, rowid DESC LIMIT 1")
-      .get() as {
-      id: string;
-      dependencies: string;
-      cwd: string;
-    };
-    db.exec("BEGIN IMMEDIATE");
-    db.prepare("UPDATE hosts SET stopped_at = ?, stop = 'checkpoint' WHERE stopped_at IS NULL").run(now());
-    db.prepare("UPDATE trajectories SET restored_from = ?").run(id);
-    const bases = restoreBases(db, launch, cwd, tasksRoot);
-    const tasks = db.prepare("SELECT id, dir AS source FROM tasks ORDER BY id").all() as {
-      id: number;
-      source: string;
-    }[];
-    const moved = tasks.map((task) => ({ ...task, dir: join(tasksRoot, String(task.id)) }));
-    for (const task of moved) db.prepare("UPDATE tasks SET dir = ? WHERE id = ?").run(task.dir, task.id);
-    db.exec("COMMIT");
-    return { checkpoint: id, dependencies: JSON.parse(dependencies) as Dependency[], tasks: moved, bases };
-  } finally {
-    db.close();
-  }
-}

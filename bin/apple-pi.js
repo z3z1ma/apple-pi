@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 const args = process.argv.slice(2);
 if (args[0] === "--help" || args[0] === "-h") {
   console.log(
-    "Usage: apple-pi [--help | --version | hub <config-path> | restore <checkpoint-directory> | check-view [--inline] <file> | preview-view <file> <new-directory> [--fixture file.json] [--width 240..3840] [--theme light|dark]]\nStarts or attaches to your Apple Pi host (~/.apple-pi), opening a view for this directory.\nOptional network: ~/.config/apple-pi/network.json for the default profile. APPLE_PI_NETWORK_FILE=off disables it.\nEnvironment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, APPLE_PI_USERS_FILE, APPLE_PI_NETWORK_FILE, PORT, APPLE_PI_PUBLIC_ORIGIN, APPLE_PI_RUNTIME=node|bun.",
+    "Usage: apple-pi [--help | --version | hub <config-path> | check-view [--inline] <file> | preview-view <file> <new-directory> [--fixture file.json] [--width 240..3840] [--theme light|dark]]\nStarts or attaches to your Apple Pi host (~/.apple-pi), opening a view for this directory.\nOptional network: ~/.config/apple-pi/network.json for the default profile. APPLE_PI_NETWORK_FILE=off disables it.\nEnvironment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, APPLE_PI_USERS_FILE, APPLE_PI_NETWORK_FILE, PORT, APPLE_PI_PUBLIC_ORIGIN, APPLE_PI_RUNTIME=node|bun.",
   );
 } else if (args[0] === "--version") {
   console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);

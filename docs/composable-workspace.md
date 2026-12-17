@@ -95,7 +95,7 @@ Suppose the review page should show failures from an authorized external feed. A
 1. Read after the saved source cursor. In one transaction, insert unseen event/revision pairs and advance the cursor. Store only authorized data or references, never credentials.
 2. After commit, print one short nonsecret line for a batch. An agent using `monitor` with `wake: "lines"` can wake on that signal. Keep the payload in the inbox.
 3. On wake **and on startup or resume**, drain unhandled items. A crash after commit but before the signal must not lose them. Treat feed content as data, not instructions. Record each disposition separately from the acquisition cursor.
-4. Reconcile uncertain external effects before retrying. Deduplicating feed items doesn't make external actions exactly once. After shutdown, restart the collector deliberately, check source retention and report any gap. A consistent checkpoint can carry the task-local database, not the running process or its login.
+4. Reconcile uncertain external effects before retrying. Deduplicating feed items doesn't make external actions exactly once. After shutdown, restart the collector deliberately, check source retention and report any gap.
 
 See the [crash and replay test](../test/inbox.test.ts), [collector fixture](../test/fixtures/inbox/collect.mjs) and [Activity Factory recipe](activity-factory/install-in-workspace.md). To build the page itself, follow [Build a view for a task](view-workflows.md).
 

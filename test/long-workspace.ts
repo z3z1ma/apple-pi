@@ -1,18 +1,17 @@
 // A long-used workspace on the real host with the scripted provider, its history grown by daily use:
-// about 2,500 agents in trees up to five deep, 400 tasks, 300 terminals, 20,000 commands, 30,000 messages, checkpoints,
+// about 2,500 agents in trees up to five deep, 400 tasks, 300 terminals, 20,000 commands, 30,000 messages,
 // Needs You of every kind, and about thirty agents at work or waiting now. `npm run long [state dir]` seeds, starts the
 // host and prints a sign-in URL; Enter prints a fresh one. Without a state directory it uses a temporary one.
 //
 // The history is written as the host writes it: entries through Pi's session manager into store.addEntry, deliveries as
-// host.append makes them, messages, tasks, commands and terminals through the store's own methods. Only checkpoints are
-// inserted with SQL, because store.checkpoint copies the whole database each time. Times are backdated in one place:
+// host.append makes them, messages, tasks, commands and terminals through the store's own methods.
+// Times are backdated in one place:
 // while the history is written, Date is replaced by a clock the simulation sets to each event's time (SeedDate below),
 // so every timestamp the store, Pi and the host write is the simulated one. The present (the last minutes) runs on the
 // real clock through a second host with the scripted provider.
 import { randomBytes, randomUUID } from "node:crypto";
 import { cpSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { requestSha256, withReadings } from "../src/context.ts";
@@ -1375,7 +1374,7 @@ export async function longWorkspace(stateDir: string) {
     if (store.pendingDeliveries(a.id).some((d) => d.wake)) wake(a);
   }
 
-  // The human's history: agents started at the desk, follow-ups, forks from the interface, answers, Stops and checkpoints.
+  // The human's history: agents started at the desk, follow-ups, forks from the interface, answers and Stops.
   setClock(clock() + 3 * MIN);
   const mira = make(
     { id: miraRow.id, name: "Mira" },
@@ -1542,11 +1541,6 @@ export async function longWorkspace(stateDir: string) {
   scheduleHumanActions();
 
   for (const h of human) schedule(h.at, h.act);
-  // Checkpoints: written from the top bar about twice a working day.
-  const checkpoints: number[] = [];
-  for (let day = 0; day < 28; day++)
-    if (isWorkday(START + day * DAY))
-      for (let i = 0; i < int(2, 5); i++) checkpoints.push(atDesk(START + day * DAY + int(0, DAY)));
   wake(mira, 2 * SEC);
 
   const simulated = performance.now();
@@ -1567,20 +1561,6 @@ export async function longWorkspace(stateDir: string) {
   }
   simulate();
   timings.simulate = performance.now() - simulated;
-
-  const db = new DatabaseSync(join(stateDir, "workspace.db"));
-  function writeCheckpoints() {
-    for (const at of checkpoints.filter((t) => t < END)) {
-      const d = new RealDate(at);
-      const two = (n: number) => String(n).padStart(2, "0");
-      const dir = `${stateDir.replace(/\/+[^/]*\/*$/, "")}/checkpoints/${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
-      db.prepare(
-        "INSERT INTO checkpoints (id, host_id, dir, cwd, revision, dirty, dependencies, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      ).run(randomUUID(), hostId, dir, work, hex(20), chance(0.4) ? 1 : 0, "[]", iso(at));
-    }
-  }
-  writeCheckpoints();
-  db.close();
 
   // What the human had read when they left on Friday evening, and what they read in the last hour.
   const seen: Record<string, number> = {};

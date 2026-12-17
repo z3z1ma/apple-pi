@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { Message } from "@earendil-works/pi-ai";
-import { restoreCheckpoint } from "../src/checkpoint.ts";
 import {
   alive,
   call,
@@ -37,7 +36,7 @@ function inbox(dir: string) {
   }
 }
 
-test("an agent-authored collector commits each source event once with its cursor, rings a doorbell, and survives a crash, shutdown and checkpoint", async (t) => {
+test("an agent-authored collector commits each source event once with its cursor, rings a doorbell, and survives a crash and host restart", async (t) => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const source = join(tempDir("apple-pi-feed-"), "source.jsonl");
@@ -120,13 +119,8 @@ test("an agent-authored collector commits each source event once with its cursor
   await until(() => polls() > pollsNow + 20, "twenty more polls");
   assert.equal(mira().length, 10, "polls run no inference");
 
-  // The cursor and inbox travel in a checkpoint taken while the collector runs.
-  const checkpointDir = join(tempDir("apple-pi-checkpoint-"), "cut");
-  await host.checkpoint(checkpointDir);
-  const restored = restoreCheckpoint(checkpointDir, join(tempDir("apple-pi-dest-"), "state"), work);
-  assert.deepEqual(inbox(restored.tasks[0]!.dir), inbox(taskDir));
-
   // A deliberate stop ends the collector; a restart reruns nothing.
+  const beforeStop = inbox(taskDir);
   const collector = Number(readFileSync(join(taskDir, "collector.pid"), "utf8"));
   const inferences = mira().length;
   await host.stop();
@@ -136,7 +130,7 @@ test("an agent-authored collector commits each source event once with its cursor
   appendFileSync(source, event("g"));
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(polls(), pollsAtRestart);
-  assert.deepEqual(inbox(taskDir).items.includes("g@1"), false);
+  assert.deepEqual(inbox(taskDir), beforeStop);
   assert.equal(mira().length, inferences);
   await host.stop();
 });

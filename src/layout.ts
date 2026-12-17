@@ -31,7 +31,6 @@ export const resourceFile = (path: string) =>
       : join(runtimeRoot, path));
 const nativeCommand = {
   "browser-agent-cli": " __browser",
-  main: "",
   "instruments/check": " check-view",
   "instruments/preview": " preview-view",
 };

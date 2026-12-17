@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { restoreCheckpoint } from "../src/checkpoint.ts";
 import { call, rows, say, scriptedProvider, settled, startHost, tempDir } from "./harness.ts";
 
 test("opt-in task namespaces select spawn and fork working directories without changing artifact paths", async () => {
@@ -67,37 +66,32 @@ test("opt-in task namespaces select spawn and fork working directories without c
   }
 });
 
-test("checkpoint relocates default execution workspaces for existing agents and new launches, not explicit configured references", async () => {
+test("a restart preserves default workspaces for existing agents and new launches without recreating missing explicit ones", async () => {
   const state = tempDir("apple-pi-state-");
   const repo = tempDir("apple-pi-work-");
   const custom = join(repo, "custom");
   mkdirSync(custom);
-  const checkpoint = join(tempDir("apple-pi-checkpoint-"), "cut");
   const host = await startHost(state, repo, scriptedProvider({}).faux);
   try {
     await host.call(null, "task_create", { title: "Default" });
     await host.call(null, "task_create", { title: "Explicit", workspace: custom });
     await host.call(null, "spawn", { task: 1, namespace: true, name: "Before", message: "" });
-    writeFileSync(join(state, "tasks", "1", "workspace", "note.txt"), "copied");
-    await host.checkpoint(checkpoint);
+    writeFileSync(join(state, "tasks", "1", "workspace", "note.txt"), "saved");
   } finally {
     await host.stop();
   }
   rmSync(custom, { recursive: true });
-  const dest = tempDir("apple-pi-restored-");
-  const destRepo = tempDir("apple-pi-work-");
-  restoreCheckpoint(checkpoint, dest, destRepo);
-  const restored = await startHost(dest, destRepo, scriptedProvider({}).faux);
-  const cwd = (name: string) => rows(dest, `SELECT cwd FROM trajectories WHERE name='${name}'`)[0]?.[0];
+  const restarted = await startHost(state, repo, scriptedProvider({}).faux);
+  const cwd = (name: string) => rows(state, `SELECT cwd FROM trajectories WHERE name='${name}'`)[0]?.[0];
   try {
-    const workspace = join(dest, "tasks", "1", "workspace");
+    const workspace = join(state, "tasks", "1", "workspace");
     assert.equal(cwd("Before"), workspace);
-    assert.equal(readFileSync(join(workspace, "note.txt"), "utf8"), "copied");
-    await restored.call(null, "spawn", { task: 1, namespace: true, name: "After", message: "" });
+    assert.equal(readFileSync(join(workspace, "note.txt"), "utf8"), "saved");
+    await restarted.call(null, "spawn", { task: 1, namespace: true, name: "After", message: "" });
     assert.equal(cwd("After"), workspace);
-    await assert.rejects(restored.call(null, "spawn", { task: 2, namespace: true, name: "Explicit", message: "" }));
+    await assert.rejects(restarted.call(null, "spawn", { task: 2, namespace: true, name: "Explicit", message: "" }));
     assert.equal(existsSync(custom), false);
   } finally {
-    await restored.stop();
+    await restarted.stop();
   }
 });

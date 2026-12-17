@@ -167,7 +167,22 @@ test("startup configuration validates port and canonical HTTPS origin", () => {
   assert.equal(readPublicOrigin("https://example.test:444"), "https://example.test:444");
 });
 
-test("invalid startup configuration is refused before attempting a restore or initializing state", () => {
+test("the retired restore command is rejected without opening a profile", () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const cwd = tempDir("apple-pi-work-");
+  const { env } = environment(stateDir);
+  const child = spawnSync(process.execPath, [MAIN, "restore", join(cwd, "snapshot")], {
+    cwd,
+    env,
+    encoding: "utf8",
+    timeout: 60000,
+  });
+  assert.equal(child.status, 1);
+  assert.equal(child.stderr.trim(), "Unknown command restore. Run apple-pi --help for usage.");
+  assert.deepEqual(readdirSync(stateDir), []);
+});
+
+test("invalid startup configuration is refused before initializing state", () => {
   const stateDir = tempDir("apple-pi-state-");
   const cwd = tempDir("apple-pi-work-");
   const { env } = environment(stateDir);
@@ -175,7 +190,7 @@ test("invalid startup configuration is refused before attempting a restore or in
     [{ PORT: "65536" }, /PORT must be an integer/],
     [{ APPLE_PI_PUBLIC_ORIGIN: "http://workspace.example.test" }, /APPLE_PI_PUBLIC_ORIGIN must be an HTTPS origin/],
   ] as const) {
-    const child = spawnSync(process.execPath, [MAIN, "restore", join(cwd, "missing-checkpoint")], {
+    const child = spawnSync(process.execPath, [MAIN], {
       cwd,
       env: { ...env, ...override },
       encoding: "utf8",
@@ -367,14 +382,13 @@ test("only the default profile discovers a private network file, with an explici
   const state = join(home, ".apple-pi");
   const dir = join(home, ".config", "apple-pi");
   const path = join(dir, "network.json");
-  assert.equal(networkFile(state, false, undefined, home), undefined);
+  assert.equal(networkFile(state, undefined, home), undefined);
   mkdirSync(dir, { recursive: true });
   writeFileSync(path, "{}", { mode: 0o600 });
-  assert.equal(networkFile(state, false, undefined, home), path);
-  assert.equal(networkFile(state, true, undefined, home), undefined);
-  assert.equal(networkFile(join(home, "demo"), false, undefined, home), undefined);
+  assert.equal(networkFile(state, undefined, home), path);
+  assert.equal(networkFile(join(home, "demo"), undefined, home), undefined);
   chmodSync(path, 0o644);
-  assert.throws(() => networkFile(state, false, undefined, home), /chmod 600/);
-  assert.equal(networkFile(state, false, "off", home), undefined);
-  assert.equal(networkFile(state, false, "custom.json", home), "custom.json");
+  assert.throws(() => networkFile(state, undefined, home), /chmod 600/);
+  assert.equal(networkFile(state, "off", home), undefined);
+  assert.equal(networkFile(state, "custom.json", home), "custom.json");
 });

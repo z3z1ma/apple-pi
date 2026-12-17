@@ -39,7 +39,7 @@ type Span = {
 type Tick = {
   lane: string | null;
   at: number;
-  kind: "wait" | "fail" | "fork" | "checkpoint" | "edit" | "said" | "host";
+  kind: "wait" | "fail" | "fork" | "edit" | "said" | "host";
   open?: boolean | undefined;
   until?: number | undefined;
   from?: string | undefined;
@@ -53,7 +53,7 @@ type Gap = { from: number; to: number };
 
 const HUMAN = "human";
 const humanLane = () => (namedViewer() ? "people" : "you");
-const ON_SCORE = new Set<Tick["kind"]>(["wait", "fail", "fork", "checkpoint"]);
+const ON_SCORE = new Set<Tick["kind"]>(["wait", "fail", "fork"]);
 const CHAR = 6.7;
 const HOUR = 3600_000;
 const WINDOWS = [
@@ -398,7 +398,7 @@ function scoreGeometry(
   const x = axis.x;
   const top = full ? axisH - s1 : 0;
   const shown = ticks.filter((t) => (full ? true : ON_SCORE.has(t.kind) && (t.kind !== "wait" || t.open)));
-  const marks = shown.filter((t) => t.ref || t.kind === "checkpoint");
+  const marks = shown.filter((t) => t.ref);
   const byLane = new Map<string, Span[]>();
   for (const span of spans) {
     const list = byLane.get(span.lane);
@@ -769,18 +769,13 @@ const TickMarks = memo(function TickMarks({
     top,
     height,
     yLane,
-    size: { s1, s2, s3 },
+    size: { s1, s3 },
   } = g;
   const strong = (key: string) => strongLane(g.full, focus, key);
   return shown.map((t, i) => {
     const tx = Math.round(x(end(t.at)));
     const cls = tickClass(t, strong);
-    if (t.lane === null)
-      return t.kind === "checkpoint" ? (
-        <rect key={i} className={cls} x={tx - 1} y={top} width={2} height={s2} data-kind={t.kind} />
-      ) : (
-        <line key={i} className={cls} x1={tx + 0.5} x2={tx + 0.5} y1={top} y2={height} />
-      );
+    if (t.lane === null) return <line key={i} className={cls} x1={tx + 0.5} x2={tx + 0.5} y1={top} y2={height} />;
     const ly = yLane(t.lane);
     if (t.kind === "fork") return <ForkMark key={i} g={g} t={t} tx={tx} ly={ly} cls={cls} state={state} />;
     if (t.kind === "said")

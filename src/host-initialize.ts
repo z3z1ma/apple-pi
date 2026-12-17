@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:
 import { hostname } from "node:os";
 import { join } from "node:path";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { recoverCrashedHosts } from "./checkpoint.ts";
+import { recoverCrashedHosts } from "./host-recovery.ts";
 import { viewReference } from "./instruments/reference.ts";
 import { openStore } from "./store.ts";
 
@@ -77,7 +77,7 @@ A non-hidden executable file directly in operations/ is an operation named by it
 
 A monitor defaults to wake:exit: stdout and stderr remain in its command log files; only completion wakes you. For progress notifications use wake:event and print complete newline-terminated JSON objects with a nonempty string event field (at most 50KB each); ordinary log lines, oversized or incomplete events, and stderr do not wake you. Use wake:lines for legacy stdout line-steering. Notifications are batched over a fixed 3-second window starting at the first pending notification, or flushed on completion. All modes wake on completion.
 
-A non-hidden executable file directly in services/ runs as its owner once the host serves HTTP and its owner can act. Removal, revision, or holding/retiring the owner cancels a running service. Resuming a held owner can restart a cancelled revision. A finished service starts again only when its revision changes or the host restarts. Stdout lines wake its owner in batches, if an agent, as a monitor with wake:lines does; a shared service wakes nobody. After crash/restore, human cancellation, or startup with a previously unrun shared revision, the service waits for the human to start it or leave it until revision change or host restart. Stop all pauses shared services; a new shared service discovered while the host is running can start immediately.
+A non-hidden executable file directly in services/ runs as its owner once the host serves HTTP and its owner can act. Removal, revision, or holding/retiring the owner cancels a running service. Resuming a held owner can restart a cancelled revision. A finished service starts again only when its revision changes or the host restarts. Stdout lines wake its owner in batches, if an agent, as a monitor with wake:lines does; a shared service wakes nobody. After a crash, human cancellation, or startup with a previously unrun shared revision, the service waits for the human to start it or leave it until revision change or host restart. Stop all pauses shared services; a new shared service discovered while the host is running can start immediately.
 `;
 
 export async function initializeStore(stateDir: string) {

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, constants } from "node:sqlite";
 import { test } from "node:test";
 import { armSelect, resolveSelect, selectParameters } from "../src/select.ts";
-import { openReader, openStore, recordSchemaVersions, Refusal, restoreDatabase } from "../src/store.ts";
+import { openReader, openStore, recordSchemaVersions, Refusal } from "../src/store.ts";
 
 test("the runtime reads live and closed WAL databases through read-only SQLite connections", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "apple-pi-sqlite-"));
@@ -181,30 +181,11 @@ function assertUpgraded(path: string, version: number) {
 }
 
 for (const version of versions) {
-  test(`legacy schema ${version} upgrades on open and on checkpoint restore, preserving records`, (t) => {
+  test(`legacy schema ${version} upgrades on open, preserving records`, (t) => {
     const dir = mkdtempSync(join(tmpdir(), "apple-pi-sqlite-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const source = join(dir, "workspace.db");
     legacyDatabase(source, version);
-    const before = readFileSync(source);
-    const destination = join(dir, "restored");
-    mkdirSync(destination);
-    const path = join(destination, "workspace.db");
-    assert.deepEqual(restoreDatabase(dir, path, "/new/work", join(destination, "tasks")), {
-      checkpoint: "cut",
-      bases: [{ id: "a", name: "Mira", source: "/old/work", target: "/new/work", mode: "destination" }],
-      dependencies: [],
-      tasks: [{ id: 1, source: "/old/task", dir: join(destination, "tasks", "1") }],
-    });
-    assertUpgraded(path, version);
-    const reader = openReader(path);
-    try {
-      assert.deepEqual(reader.query("SELECT cwd, restored_from FROM trajectories").rows, [["/new/work", "cut"]]);
-      assert.deepEqual(reader.query("SELECT stop FROM hosts").rows, [["checkpoint"]]);
-    } finally {
-      reader.close();
-    }
-    assert.deepEqual(readFileSync(source), before, "restore upgrades only its copy");
     assertUpgraded(source, version);
     assertUpgraded(source, version); // Reopening is idempotent.
   });
@@ -219,12 +200,6 @@ test("unknown nonempty schemas refuse without changing the record", (t) => {
   db.close();
   const before = readFileSync(path);
   assert.throws(() => openStore(path), Refusal);
-  const destination = join(dir, "restored");
-  mkdirSync(destination);
-  assert.throws(
-    () => restoreDatabase(dir, join(destination, "workspace.db"), "/new/work", join(destination, "tasks")),
-    Refusal,
-  );
   assert.deepEqual(readFileSync(path), before);
 });
 

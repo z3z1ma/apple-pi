@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { Inbox } from "./inbox.tsx";
 import * as api from "./api.ts";
 import { openNeeds } from "./attention.ts";
-import type { Checkpoint, HostState } from "./api.ts";
+import type { HostState } from "./api.ts";
 import { clock } from "./api.ts";
 import { busy, dollars, elapsed, stopsAll, useNow } from "./facts.ts";
 import { KEYS, Kbd } from "./keys.tsx";
@@ -22,8 +22,6 @@ import { UsageInspector } from "./usage-inspector.tsx";
 
 export { applyTheme, isDark, toggleTheme } from "./settings.tsx";
 import { Settings, toggleTheme } from "./settings.tsx";
-
-export const openCheckpoint = () => document.querySelector<HTMLButtonElement>(".open-checkpoint")?.click();
 
 function stopHost(state: HostState) {
   const { hostname, pid } = state.host;
@@ -163,89 +161,6 @@ function BashMeter({ bash, lost }: { bash: HostState["bash"]; lost: boolean }) {
   );
 }
 
-// A new directory beside the host's state directory, named for the moment the dialog opened.
-function freshDir(stateDir: string) {
-  const d = new Date();
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${stateDir.replace(/\/+[^/]*\/*$/, "")}/checkpoints/${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
-}
-
-function CheckpointDialog({ lost, stateDir }: { lost: boolean; stateDir: string }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const [written, setWritten] = useState<Checkpoint | null>(null);
-  const [dir, setDir] = useState("");
-  const [empty, setEmpty] = useState(false);
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!dir.trim()) return setEmpty(true);
-    setWritten(await busy(event.currentTarget, api.checkpoint(dir.trim())));
-  }
-  return (
-    <>
-      <button
-        className="btn open-checkpoint"
-        disabled={lost}
-        onClick={(event) => {
-          event.currentTarget.closest<HTMLElement>("#host-facts")?.hidePopover();
-          setWritten(null);
-          setEmpty(false);
-          setDir(freshDir(stateDir));
-          ref.current?.showModal();
-        }}
-      >
-        Checkpoint…
-      </button>
-      {createPortal(
-        <dialog ref={ref} className="checkpoint" onClick={(e) => e.target === ref.current && ref.current.close()}>
-          <form className="form" noValidate onSubmit={submit}>
-            <h2>Checkpoint</h2>
-            <label>
-              <span className="label">Directory</span>
-              <input
-                name="dir"
-                value={dir}
-                spellCheck={false}
-                onChange={(e) => (setDir(e.target.value), setEmpty(false))}
-              />
-            </label>
-            {empty && <p className="refusal">No directory</p>}
-            <div className="refusals" />
-            {written && (
-              <div className="checkpoint-result">
-                <span className="copyable">
-                  <span className="seal">Checkpoint {written.id.slice(0, 8)}</span>
-                  <Copy value={written.id} />
-                </span>
-                <p className="copyable">
-                  <span>
-                    written to <Path value={written.dir} />
-                  </span>
-                  <Copy value={written.dir} />
-                </p>
-                {written.dependencies.length > 0 && (
-                  <p>{`not captured:\n${written.dependencies.map((d) => `task ${d.task} ${d.path} → ${d.target} (${d.reason})`).join("\n")}`}</p>
-                )}
-                <span className="label">Restore, in the agents' working directory</span>
-                <div className="restore">
-                  <pre>{written.restore}</pre>
-                  <Copy value={written.restore} />
-                </div>
-              </div>
-            )}
-            <div className="row">
-              <button type="button" className="btn" onClick={() => ref.current?.close()}>
-                Close
-              </button>
-              <button className="btn primary">Write</button>
-            </div>
-          </form>
-        </dialog>,
-        document.body,
-      )}
-    </>
-  );
-}
-
 const hostControlDisabled = (live: boolean) => !live || session()?.person.role === "member";
 
 function HostPlate({
@@ -330,7 +245,6 @@ function HostPlate({
             <span>Usage history</span>
             <span>{dollars(spend)}</span>
           </button>
-          <CheckpointDialog lost={hostControlDisabled(live)} stateDir={host.state_dir} />
           <button className="btn" onClick={toggleTheme}>
             Light or dark
           </button>

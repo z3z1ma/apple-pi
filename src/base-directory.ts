@@ -53,7 +53,7 @@ export function baseDirectories(db: DatabaseSync) {
       return `Base directory unavailable: ${base.cwd}. ${(cause as Error).message}`;
     }
     const prior = read.get(base.id);
-    // A legacy trajectory or one explicitly remapped by restore has no guard yet.
+    // A legacy trajectory has no guard yet.
     if (!prior) accept(base, current);
     else if (prior.device !== current.device || prior.inode !== current.inode || prior.birth !== current.birth)
       return `Base directory replaced: ${base.cwd}. Verify the folder before retrying.`;

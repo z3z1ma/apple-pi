@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer, request as httpRequest, Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -89,7 +89,6 @@ async function assertUntrustedRequests(
 test("only the human's token does human actions; a trajectory token reads and calls operations; no identity, a foreign origin or a foreign host is refused", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
-  const checkpointDir = join(tempDir("apple-pi-checkpoint-"), "cp");
   const { faux } = scriptedProvider({
     Mira: [call("bash", { command: `printenv APPLE_PI_TOKEN > ${work}/token` }), say("ok")],
   });
@@ -133,7 +132,6 @@ test("only the human's token does human actions; a trajectory token reads and ca
       ["api/trajectories/Mira/model", { model: "", effort: "" }],
       ["api/bash/budget", { total: 500 }],
       ["api/commands/999/cancel", {}],
-      ["api/checkpoint", { dir: checkpointDir }],
       ["api/terminals", { view: "v" }],
       ["api/terminals/none/take", { view: "v" }],
       ["api/terminals/none/release", { view: "v" }],
@@ -179,7 +177,6 @@ test("only the human's token does human actions; a trajectory token reads and ca
         ["Human task", null],
       ],
     );
-    assert.ok(existsSync(join(checkpointDir, "workspace.db")));
   } finally {
     await host.stop();
     await server.close();
@@ -205,7 +202,6 @@ test("only the human's token does human actions; a trajectory token reads and ca
       [],
       "no identity secret is in the state directory or its SQLite file",
     );
-    assert.deepEqual(filesContaining(checkpointDir, secret), [], "no identity secret is in the checkpoint");
   }
 });
 

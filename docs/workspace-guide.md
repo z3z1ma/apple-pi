@@ -77,7 +77,7 @@ Run `apple-pi` again with the same profile and model configuration to revisit th
 | `apple-pi: command not found` | Check that `$(npm prefix -g)/bin` is on your shell’s `PATH`. |
 | `Apple Pi runtime is missing` | Reinstall with lifecycle scripts enabled. Check the install log for a failed build. |
 | `Model … is not usable` | Match `APPLE_PI_MODEL` to a model in Pi’s catalog. Export the named key in the shell starting the host. If the first request fails, check provider access and billing too. |
-| You see an existing host PID instead of the model you chose | You attached to a running host. Its environment still applies. Use a [separate profile](cli-reference.md#state-compatibility-and-restore) or restart the owner when it’s safe to interrupt its work. |
+| You see an existing host PID instead of the model you chose | You attached to a running host. Its environment still applies. Use a [separate profile](cli-reference.md#state-and-compatibility) or restart the owner when it’s safe to interrupt its work. |
 
 ## Source checkout
 

@@ -18,7 +18,7 @@ function details(opened_by: string, url = "about:blank"): TabDetails {
   return { id: randomUUID(), opened_by, url, title: "" };
 }
 
-// Keep Chrome data and the tab manifest in the machine profile, not in the shared workspace or portable checkpoint.
+// Keep Chrome data and the tab manifest in the machine profile, not in the shared workspace.
 export function createBrowsers(stateDir: string, changed: () => void, acting: (agent: string) => { id: string }) {
   const local = localBrowsers();
   const dir = join(stateDir, "browser");

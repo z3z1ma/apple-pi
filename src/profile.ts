@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, rmSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
 import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,8 +9,8 @@ import { installationId } from "./installation.ts";
 import type { serve } from "./server.ts";
 import { Refusal } from "./store.ts";
 
-// A separate SQLite file keeps the OS writer lock for the entire process lifetime, including restore,
-// startup and shutdown. Never wait on, probe or modify workspace.db to obtain another browser session.
+// A separate SQLite file keeps the OS writer lock for the entire process lifetime, including startup
+// and shutdown. Never wait on, probe or modify workspace.db to obtain another browser session.
 function claim(stateDir: string) {
   const db = new DatabaseSync(join(stateDir, "profile-owner.db"));
   try {
@@ -153,9 +153,7 @@ async function attachedView(path: string, view: View): Promise<never> {
   process.exit(0);
 }
 
-export async function openProfile(stateDir: string, restore: boolean, view: View) {
-  if (restore && existsSync(stateDir) && readdirSync(stateDir).length)
-    throw new Refusal(`Restore needs an empty state directory; ${stateDir} is not empty.`);
+export async function openProfile(stateDir: string, view: View) {
   const id = installationId(stateDir);
   // A Windows named pipe with default permissions is not a private Unix socket.
   // Keep the SQLite owner lock but do not expose a second-shell launch channel.
@@ -165,10 +163,7 @@ export async function openProfile(stateDir: string, restore: boolean, view: View
     return async () => () => {};
   }
   const path = launchSocket(id);
-  if (!claim(stateDir)) {
-    if (restore) throw new Refusal("Cannot restore into a profile owned by another host.");
-    return await attachedView(path, view);
-  }
+  if (!claim(stateDir)) return await attachedView(path, view);
   // Only the lock owner may clear a socket left after a crash.
   rmSync(path, { force: true });
   return async (issue: (view: View) => Launch) => {

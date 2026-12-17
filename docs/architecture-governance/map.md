@@ -13,7 +13,6 @@ bin/apple-pi.js / native executable / Tauri sidecar launcher
                           -> context.ts / stack.ts -> store.ts + files
                           -> tasks.ts / budgets.ts / time.ts -> store.ts
                           -> admission.ts / bash.ts / pty.ts -> OS processes
-                          -> checkpoint.ts -> store.ts + filesystem
                           -> extensions.ts -> workspace operations/services
                           -> verify.ts -> local formal engines
   -> src/server.ts -> host.ts (operation and state endpoints)
@@ -43,7 +42,6 @@ Activity example -> examples/activity/{collect,inbox,adapter}.ts + providers/*
 | Durable store (`store.ts`) | SQLite host/trajectory identities, entries, stack revisions, inferences, tasks, participation/focus, messages/deliveries, links, observations, deadlines, budgets, process records; derived aggregates are rebuildable | `state`, `derived`, `tasks`, `links`, `observations`, `budgets`, `sql`, `scale` tests |
 | Context (`context.ts`, `stack.ts`, `ambient.ts`) | Accepted versions in store + historical entries; editable `context.json`, `model.json`, ambient rules as inputs; history is queried from SQLite | `stack`, `record`, `ambient`, `long-history`, `forgiving` tests |
 | Task semantics (`tasks.ts`) | DB task metadata and delivery; `task.md` and task-directory artifacts are ordinary files; closing is distinct from leaving | `tasks`, `inbox`, `attention`, `choices` tests |
-| Checkpoint (`checkpoint.ts`, `store.ts`) | Checkpoint database plus captured files and external dependency list, not resumed processes | `checkpoint`, `journey`, `stop` tests |
 | Operations (`operations.ts`, `parameters.ts`, `server.ts`) | Typed operation definition, coercion and caller identity shared by model tools and HTTP callers; HTTP manages launch/session authority | `operations`, `main`, `extensions`, `browser` tests |
 | Browser (`ui/api.ts`, `changes.ts`, `ui/main.tsx`) | Client projection and partial streams, routing, local presentation state; host remains record owner | `browser`, `places`, `attention`, `timeline`, `composer` tests |
 | Instruments (`instruments/*`, `ui/views/*`) | Authored JSON/HTML files, catalog schemas, source contracts, ephemeral view state, human-authorized actions | `instruments`, `instruments-validate`, `view-sources`, `live-views`, `view-forms`, `proposals`, `pages`, `drawing` tests |
@@ -103,4 +101,4 @@ AG-10 and AG-11 are concrete cross-consumer ownership gaps, not line-count findi
 
 - `scripts/check-architecture.mjs` checks runtime imports against host, browser, pure, SDK-contract, engine, native and example layers. See its actual policy and `test/architecture.test.ts`; a type-only edge is not necessarily a runtime edge. The quality gate now includes this check.
 - `scripts/build-ui.mjs` owns generated browser asset build options; app, isolated frame and on-demand drawing assets retain separate entry points.
-- `src/startup-config.ts` validates startup configuration before durable state is opened or restored; host lifetime is cleaned up on bind failure. `src/task-description.ts` retains last observed metadata on transient file-read failure, and treats actual absence differently. The DB still owns the observed projection and the file remains the source of the description.
+- `src/startup-config.ts` validates startup configuration before durable state is opened; host lifetime is cleaned up on bind failure. `src/task-description.ts` retains last observed metadata on transient file-read failure, and treats actual absence differently. The DB still owns the observed projection and the file remains the source of the description.

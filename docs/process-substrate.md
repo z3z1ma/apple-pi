@@ -163,7 +163,7 @@ The task page displays task-associated claims, and `introspect` can inspect `act
 
 ## Context and measurement
 
-Use the model-only memory `checkpoint {memory, commitments?, reset?}` at a natural break (see [context lifecycle](context-lifecycle.md); not a portable host checkpoint). Record unresolved obligations, authoritative decisions, evidence references and enough context for the next assignment. The full transcript is unaffected. `reset:false` saves a version without trimming.
+Use the model-only memory `checkpoint {memory, commitments?, reset?}` at a natural break (see [context lifecycle](context-lifecycle.md)). Record unresolved obligations, authoritative decisions, evidence references and enough context for the next assignment. The full transcript is unaffected. `reset:false` saves a version without trimming.
 
 Use `stats` to identify wake-only activity and accumulated usage. Metrics are evidence for investigation, not a productivity score: a no-tool response may be a useful decision, and a tool call may be redundant. Evaluate the substrate on comparable workloads, using independent outcomes and verified artifacts alongside recorded cost and latency.
 

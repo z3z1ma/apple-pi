@@ -37,7 +37,6 @@ type MessageRow = {
   to_id: string | null;
 };
 type HoldRow = { created_at: string; next_at: string | null };
-type CheckpointRow = { id: string; dir: string; created_at: string };
 type HostRow = { hostname: string; pid: number; started_at: string; stopped_at: string | null; stop: string | null };
 type Run = {
   lane: string;
@@ -358,20 +357,6 @@ export function readScore(
     }
     return edges;
   }
-  function collectCheckpoints() {
-    for (const c of all<CheckpointRow>(
-      "SELECT id, dir, created_at FROM checkpoints WHERE created_at BETWEEN ? AND ?",
-      lo,
-      hi,
-    ))
-      mark({
-        lane: null,
-        kind: "checkpoint",
-        at: ms(c.created_at),
-        label: "checkpoint",
-        fact: `checkpoint ${c.id} · ${clock(c.created_at)} · ${c.dir}`,
-      });
-  }
   function collectHosts() {
     for (const h of all<HostRow>(
       "SELECT hostname, pid, started_at, stopped_at, stop FROM hosts WHERE started_at BETWEEN ? AND ? OR stopped_at BETWEEN ? AND ?",
@@ -393,7 +378,7 @@ export function readScore(
           lane: null,
           kind: "host",
           at: ms(h.stopped_at),
-          label: h.stop === "checkpoint" ? "restored" : "host stopped",
+          label: "host stopped",
           fact: `host ${h.hostname} pid ${h.pid} stopped · ${clock(h.stopped_at)}`,
         });
     }
@@ -406,7 +391,6 @@ export function readScore(
   collectMessages();
   collectHolds();
   const edges = collectEdges();
-  collectCheckpoints();
   collectHosts();
   return {
     from,

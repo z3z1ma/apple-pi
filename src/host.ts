@@ -42,7 +42,7 @@ import { currentSession } from "./people.ts";
 import { readAmbient } from "./ambient.ts";
 import { createAdmission } from "./admission.ts";
 import { createCommands, DEFAULT_LOAD } from "./bash.ts";
-import { copyCheckpoint, interruptions } from "./checkpoint.ts";
+import { interruptions } from "./host-recovery.ts";
 import { createContexts, DEFAULT_EFFORT, EFFORTS, type Effort } from "./context.ts";
 import { createExtensions } from "./extensions.ts";
 import { agentViews, homeViews } from "./instruments/files.ts";
@@ -1837,26 +1837,6 @@ export async function createHost({
     await deliver(trajectory);
   }
 
-  let checkpointing = false;
-  async function checkpoint(dir: string) {
-    if (checkpointing) throw new Error("A checkpoint is already in progress.");
-    checkpointing = true;
-    try {
-      for (const live of await allLive()) await flush(live);
-      for (const trajectory of store.trajectories()) reconcile(trajectory, "found before a checkpoint");
-      const result = await copyCheckpoint(
-        store,
-        { id: randomUUID(), host_id: identity.id, dir, cwd, stateDir },
-        hostEnv,
-        selectShutdown.signal,
-      );
-      emitState();
-      return result;
-    } finally {
-      checkpointing = false;
-    }
-  }
-
   // Ends the run and the trajectory's commands, each command's result ending "Command <id> was cancelled <reason>", and
   // returns whether it was running and the commands it ended. A stop while one is in progress shares it and reports nothing.
   async function stopLive(live: Live, reason: string): Promise<{ running: boolean; ended: number[] }> {
@@ -2275,7 +2255,7 @@ export async function createHost({
       });
       emitState();
     },
-    // The human starts or leaves the services that wait after a crash or a restore.
+    // The human starts or leaves the services that wait after a crash.
     answerServices: (start: boolean) => made!.answer(start),
     // What the operations list adds about operations agents made.
     madeHelp: (word: string) => made!.help(word),
@@ -2297,7 +2277,6 @@ export async function createHost({
     viewCommand: commands.view,
     deliver,
     network: network.connection,
-    checkpoint,
     rewindTrajectory,
     terminals,
     browsers,

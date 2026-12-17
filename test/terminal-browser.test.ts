@@ -252,13 +252,10 @@ test("a human shares a host PTY in the browser; what they do while they hold it 
     await control(page).getByText("Mira controls").waitFor();
     const reattached = await screen(page);
     await duplicate.close();
-    const checkpointDir = tempDir("apple-pi-checkpoint-");
-    await host.checkpoint(checkpointDir);
 
     const found = (needle: string) => ({
       "provider requests": JSON.stringify(requests).includes(needle),
       "state directory (SQLite and WAL, context.json, terminal output)": filesContaining(stateDir, needle).length > 0,
-      checkpoint: filesContaining(checkpointDir, needle).length > 0,
       "second viewer's terminal stream": viewer!.seen.text.includes(needle),
       "shared event stream": events.seen.text.includes(needle),
       logs: logs.join("").includes(needle),

@@ -7,7 +7,7 @@ import { deliverySchema, deliveryStore } from "./network-delivery-store.ts";
 import { publicActivity } from "./network-mail-transcript.ts";
 import type { PeerConfig } from "./network-transport.ts";
 
-// A portable checkpoint restored elsewhere, or a different network, must not opt
+// A database copied elsewhere, or a different network, must not opt
 // agents into sharing. Token rotation on the same installation is harmless.
 export function networkScope({ url, id, owner, host, user }: PeerConfig, installation: string) {
   return createHash("sha256")

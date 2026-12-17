@@ -66,7 +66,7 @@ The host tracks these thresholds per agent until restart. Reminders don't wake i
 
 Pick a boundary where the next action has changed: reproduction is complete, a candidate is frozen, a decision has arrived. Before trimming, put shared results somewhere the next person can find them. Then try this test: **If the next turn had only your note and the live workspace, could it tell which action would be a mistake?**
 
-Here is Mira's side of the [export handoff](handoff.md) after asking for verification. This is a `checkpoint` model call, not a shell command or a portable backup.
+Here is Mira's side of the [export handoff](handoff.md) after asking for verification. This is a `checkpoint` model call, not a shell command.
 
 ```json op=browser:checkpoint
 {

@@ -21,7 +21,7 @@ import {
   until,
 } from "./harness.ts";
 
-// A session with a start, a failed command, a stack edit followed by another inference, a checkpoint and a fork.
+// A session with a start, a failed command, a stack edit followed by another inference and a fork.
 async function session() {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
@@ -54,7 +54,6 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
   review();
   await until(() => requests.Mira?.length === 5, "the fact about Sol to wake Mira");
   await settled(host);
-  await host.checkpoint(join(tempDir("apple-pi-checkpoint-"), "ck"));
   const failed = host.entries("Mira").find(({ entry }) => (entry as any).message?.isError)!;
   await host.call(null, "fork", {
     name: "Kit",
@@ -132,10 +131,6 @@ test("the timeline read holds exactly the session's timed records, with owners, 
     );
     ordered(read.messages.map((m) => m.created_at));
 
-    assert.equal(read.checkpoints.length, 1);
-    assert.ok(
-      read.checkpoints[0]!.created_at > edits[0]!.created_at && read.checkpoints[0]!.created_at < kit.created_at,
-    );
     assert.deepEqual(
       read.hosts.map((h) => [h.id, h.stop]),
       [[host.state().host.id, null]],

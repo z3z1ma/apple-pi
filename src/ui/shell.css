@@ -527,39 +527,6 @@
 .stop-receipt .at {
   color: var(--fg-3);
 }
-.checkpoint-result {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--s2);
-  justify-items: start;
-  padding: var(--s3);
-  background: var(--bg-2);
-  border: 1px solid var(--line);
-}
-.checkpoint-result p {
-  white-space: pre-wrap;
-  font-size: var(--mono-s);
-  max-width: 100%;
-  display: flex;
-  gap: 1ch;
-}
-.checkpoint-result .restore {
-  justify-self: stretch;
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s2);
-  padding: var(--s2);
-  background: var(--bg);
-  border: 1px solid var(--line);
-}
-.checkpoint-result pre {
-  flex: 1;
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: 400 var(--mono-s)/1.5 var(--f-mono);
-  color: var(--fg);
-}
 .main:focus-visible {
   outline-offset: -2px;
 }

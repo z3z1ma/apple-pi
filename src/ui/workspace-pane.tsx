@@ -2,7 +2,6 @@ import { NetworkSurface } from "./network-window.tsx";
 import { networkPeer } from "./network-scope.ts";
 import { session } from "./identity.ts";
 import { createContext, useContext, useLayoutEffect, useRef } from "react";
-import { openCheckpoint } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
 import { buffers } from "./workspace-buffers.ts";
 import * as api from "./api.ts";
@@ -47,7 +46,6 @@ function SharedPane({ path, title }: WorkspaceProps) {
       open: openSide,
       navigate: navigateSplit,
       settings: openSettings,
-      checkpoint: openCheckpoint,
       focusTabs: () => document.querySelector<HTMLButtonElement>(".side-tabs [aria-selected=true]")?.focus(),
     };
     if (!element.workspace) element.workspace = data;

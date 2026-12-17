@@ -85,7 +85,6 @@
 .t-mark.t-fail {
   fill: var(--fail);
 }
-.t-mark.t-checkpoint,
 .t-mark.t-edit {
   fill: var(--ink);
 }

@@ -1,6 +1,5 @@
-import { copyCheckpoint } from "../src/checkpoint.ts";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { decodeAttachment } from "../src/attachments.ts";
@@ -10,7 +9,7 @@ import {
   MAX_ATTACHMENTS,
   validateAttachmentSelection,
 } from "../src/core/attachments.ts";
-import { openStore, restoreDatabase } from "../src/store.ts";
+import { openStore } from "../src/store.ts";
 import { call, humanToken, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
 
 const png = Buffer.from(
@@ -70,10 +69,8 @@ test("attachment selection rejects duplicate, unknown, excessive count and exces
   assert.throws(() => validateAttachmentSelection(["a", "b", "c"], lookup), /total/);
 });
 
-test("SQLite attachment bytes and message relationships survive a checkpoint and restore", async () => {
+test("SQLite attachment bytes and message relationships survive reopening the store", () => {
   const root = tempDir("attachment-store-");
-  const checkpoint = join(root, "checkpoint");
-  mkdirSync(checkpoint);
   const store = openStore(join(root, "workspace.db"));
   const attachment = store.putAttachment(upload("photo.png", "image/png", png));
   const second = store.putAttachment(upload("notes.txt", "text/plain", Buffer.from("notes")));
@@ -110,18 +107,10 @@ test("SQLite attachment bytes and message relationships survive a checkpoint and
     id = store.acceptMessage(message, audience).id;
     assert.deepEqual(store.acceptMessage(message, audience), { id, accepted: false });
     assertRecord(store, task, id);
-    await copyCheckpoint(
-      store,
-      { id: "cut", host_id: "host", dir: checkpoint, cwd: root, stateDir: root },
-      process.env,
-      new AbortController().signal,
-    );
   } finally {
     store.close();
   }
-  const restoredPath = join(root, "restored.db");
-  restoreDatabase(checkpoint, restoredPath, root, join(root, "tasks"));
-  const restored = openStore(restoredPath);
+  const restored = openStore(join(root, "workspace.db"));
   try {
     assertRecord(restored, task, id);
   } finally {

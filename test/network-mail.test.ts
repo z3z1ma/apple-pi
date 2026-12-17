@@ -1,4 +1,3 @@
-import { copyCheckpoint } from "../src/checkpoint.ts";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -12,7 +11,7 @@ import type { Network, PeerConfig } from "../src/network-transport.ts";
 import { validate, type Operation } from "../src/operations.ts";
 import { parameters } from "../src/parameters.ts";
 import { armSelect, resolveSelect } from "../src/select.ts";
-import { openStore, restoreDatabase, recordSchemaVersions, type Store } from "../src/store.ts";
+import { openStore, recordSchemaVersions, type Store } from "../src/store.ts";
 import { createTasks, deliveryContent, deliveryDetails, deliverySource } from "../src/tasks.ts";
 
 const alex: Peer = { id: "laptop", owner: "Alex", host: "Mac", user: "ab" };
@@ -258,19 +257,13 @@ test("send preserves local schema; remote routing rejects conflicting or implici
   }
 });
 
-test("pre-network workspace and copied checkpoint preserve pending mail without granting access", async (t) => {
+test("pre-network workspace preserves pending mail without granting access", (t) => {
   const dir = folder(t),
     file = join(dir, "workspace.db");
-  const store = openStore(join(folder(t), "source.db"));
+  const store = openStore(file);
   const id = insert(store, "Legacy");
   const m = store.addFact(id, "historical note");
   store.claimHost({ id: "host", hostname: "localhost", pid: process.pid, state_dir: dir }, () => false);
-  await copyCheckpoint(
-    store,
-    { id: "cut", host_id: "host", dir, cwd: process.cwd(), stateDir: dir },
-    process.env,
-    new AbortController().signal,
-  );
   store.close();
   const db = new DatabaseSync(file);
   db.exec(`DROP TABLE network_access; DROP TABLE network_attribution; DROP TABLE network_outbox; DROP TABLE network_inbox;
@@ -278,20 +271,16 @@ test("pre-network workspace and copied checkpoint preserve pending mail without 
     INSERT INTO team_receipts VALUES('old','installation','legacy/agent',${m.id},NULL,NULL);
     PRAGMA user_version=1871948986;`);
   db.close();
-  const copy = join(dir, "copy.db");
-  assert.equal(restoreDatabase(dir, copy, process.cwd(), dir).checkpoint, "cut");
-  for (const path of [file, copy]) {
-    const reopened = openStore(path);
-    const fact = reopened.pendingDeliveries(id)[0]!;
-    assert.equal(fact.network_sender, "legacy/agent");
-    assert.equal(fact.body, "historical note");
-    assert.equal(reopened.network.access("installation", id), "private");
-    reopened.close();
-    const check = new DatabaseSync(path);
-    assert.equal(check.prepare("PRAGMA user_version").get()!.user_version, recordSchemaVersions.current);
-    assert.equal(check.prepare("PRAGMA foreign_key_check").get(), undefined);
-    check.close();
-  }
+  const reopened = openStore(file);
+  const fact = reopened.pendingDeliveries(id)[0]!;
+  assert.equal(fact.network_sender, "legacy/agent");
+  assert.equal(fact.body, "historical note");
+  assert.equal(reopened.network.access("installation", id), "private");
+  reopened.close();
+  const check = new DatabaseSync(file);
+  assert.equal(check.prepare("PRAGMA user_version").get()!.user_version, recordSchemaVersions.current);
+  assert.equal(check.prepare("PRAGMA foreign_key_check").get(), undefined);
+  check.close();
 });
 
 function activity(store: Store, agent: string, timestamp: string, seq = 0, customType = "human") {

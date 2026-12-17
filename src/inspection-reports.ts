@@ -179,7 +179,7 @@ export const inspection = {
            FROM (${entryHeaders}) e, json_each(e.spawn_names) b
            WHERE e.role = 'assistant' AND e.spawn_names != '[]' GROUP BY e.trajectory_id, b.value
          )
-         SELECT t.id, t.name, t.parent_id, t.parent_seq, t.started_by, t.created_at, t.restored_from, s.start_seq
+         SELECT t.id, t.name, t.parent_id, t.parent_seq, t.started_by, t.created_at, s.start_seq
            FROM trajectories t LEFT JOIN spawns s ON t.parent_id IS NULL AND s.trajectory_id=t.started_by AND s.name=t.name
            WHERE t.id != 'workspace' ORDER BY t.created_at`,
       ) as {
@@ -189,7 +189,6 @@ export const inspection = {
         parent_seq: number | null;
         started_by: string | null;
         created_at: string;
-        restored_from: string | null;
         start_seq: number | null;
       }[],
       entries: all(
@@ -258,11 +257,6 @@ export const inspection = {
         name: string;
         is_error: number | null;
         seq: number;
-        created_at: string;
-      }[],
-      checkpoints: all(`SELECT id, dir, created_at FROM checkpoints ORDER BY created_at`) as {
-        id: string;
-        dir: string;
         created_at: string;
       }[],
       hosts: all(`SELECT id, hostname, pid, started_at, stopped_at, stop FROM hosts ORDER BY started_at`) as {

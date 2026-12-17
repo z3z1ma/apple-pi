@@ -77,12 +77,6 @@ export type Timeline = ReturnType<Store["timeline"]>;
 export type Score = ReturnType<Store["score"]>;
 export type StackEdit = ReturnType<Store["stackEdits"]>[number];
 export type TerminalRecord = ReturnType<Host["terminals"]["record"]>;
-export type Checkpoint = {
-  id: string;
-  dir: string;
-  restore: string;
-  dependencies: { task: number; path: string; target: string; reason: string }[];
-};
 
 // The launcher opens the page with a single-use code in the fragment. It is exchanged once for the human's
 // token, which only this tab keeps (sessionStorage is per origin, port included).
@@ -786,7 +780,6 @@ export const setBashBudget = (total: number) => post<HostState["bash"]>("/api/ba
 export const cancelCommand = (id: number) => post(`/api/commands/${id}/cancel`);
 export const rewind = (trajectory: string, entry: string) =>
   post<Record<string, never>>("/api/rewind", { trajectory, entry });
-export const checkpoint = (dir: string) => post<Checkpoint>("/api/checkpoint", { dir });
 export const stopHost = () => post("/api/host/stop");
 export const stopAll = () => stopping(null, post("/api/stop"));
 export const answerServices = (start: boolean) => post<Result>("/api/services", { start });

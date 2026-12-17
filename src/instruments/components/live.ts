@@ -86,7 +86,7 @@ export const live = {
   Score: {
     props: z.strictObject({ names: who, startedBy: name.optional() }),
     description:
-      'The score for some agents, live: a lane each over the session with waits, failures, checkpoints and messages. names ("all" for every agent), or those startedBy started, else the agents on this view\'s task. A click opens the entry.',
+      'The score for some agents, live: a lane each over the session with waits, failures and messages. names ("all" for every agent), or those startedBy started, else the agents on this view\'s task. A click opens the entry.',
     example: { type: "Score", props: { startedBy: "Mira" } },
   },
   Lineage: {

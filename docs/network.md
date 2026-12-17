@@ -12,7 +12,7 @@ For example, ask a build host to check a commit while your laptop sleeps. Make s
 2. Save the peer JSON as `~/.config/apple-pi/network.json`, owned by you, in a private directory. Use `chmod 600 ~/.config/apple-pi/network.json`. For a TLS relay use its `wss://` origin. For a relay running on this machine use its loopback URL. For a relay reached over SSH see below.
 3. Run **`apple-pi`**. That’s also the command next time. If the host already owns your profile, stop it first when safe: opening another view doesn’t change its settings. Look under **Mine** in the rail.
 
-No file means standalone. `APPLE_PI_NETWORK_FILE=off apple-pi` starts without the saved network. Move the file aside for a lasting change. The saved file applies only to normal startup of the default profile, not a custom state directory or the restore command. To select another file explicitly, use `APPLE_PI_NETWORK_FILE=/private/peer.json apple-pi`. Use solo sign-in, not a [named browser roster](team-access.md).
+No file means standalone. `APPLE_PI_NETWORK_FILE=off apple-pi` starts without the saved network. Move the file aside for a lasting change. The saved file applies only to normal startup of the default profile, not a custom state directory. To select another file explicitly, use `APPLE_PI_NETWORK_FILE=/private/peer.json apple-pi`. Use solo sign-in, not a [named browser roster](team-access.md).
 
 ### Private relay over SSH
 
@@ -199,7 +199,7 @@ Start with `peers({})`. Each host lists visible top-level agents first, then chi
 - `queued` means **the sending host** has durably recorded the message, not that the destination got it. Offline delivery needs a known peer and an exact UUID, or a reply to an existing request. New names require an online lookup. The sender retries after reconnect and restart, with backoff on inconclusive attempts. Leave the sending host running for retry. The relay stores nothing.
 - `accepted` means **the destination** recorded it. This is not an answer or completion. A lost acknowledgment can leave a message queued even after delivery; replay uses the original ID, not another wake.
 - Use `POST /api/ops/delivery` with `{"id":"<receipt UUID>"}` as the sender to check status; add `"cancel":true` to stop retries. Cancellation cannot recall a message in flight. Queued mail expires after seven days; retiring the sender cancels pending retries. A refusal stops automatic retry. Receipt states also include `refused`, `cancelled` and `expired`.
-- Model calls get automatic retry keys. Scripts that may repeat a call should supply a unique `id` for each logical send or spawn and retry unchanged. A new call without the same key is a new effect. Keys and receipts belong to the installation, not a portable backup restored elsewhere.
+- Model calls get automatic retry keys. Scripts that may repeat a call should supply a unique `id` for each logical send or spawn and retry unchanged. A new call without the same key is a new effect. Keys and receipts belong to the installation.
 
 ### Sending to several agents
 
@@ -302,7 +302,7 @@ Try the [field lab](../examples/field-lab/README.md) to publish a time-zone prob
 
 ## Upgrading
 
-The former Team and Desks protocols are not used. Remove their environment settings; old hub records are not imported, served or deleted. Back up stopped profiles before upgrading; see [state compatibility](cli-reference.md#state-compatibility-and-restore). Sharing and retry records are scoped to the installation, network origin and peer identity. Do not repoint the same origin at a different network or reuse an old identity. A portable restore does not automatically publish agents.
+The former Team and Desks protocols are not used. Remove their environment settings; old hub records are not imported, served or deleted. Back up stopped profiles before upgrading; see [state compatibility](cli-reference.md#state-and-compatibility). Sharing and retry records are scoped to the installation, network origin and peer identity. Do not repoint the same origin at a different network or reuse an old identity.
 
 ---
 

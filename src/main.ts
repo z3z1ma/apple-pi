@@ -3,17 +3,22 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { issueLinks, openProfile, showLinks } from "./profile.ts";
 import { readPeople } from "./people.ts";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { findEnvKeys } from "@earendil-works/pi-ai/compat";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { registerClaudeBridge } from "./claude-bridge.ts";
-import { restoreCheckpoint } from "./checkpoint.ts";
 import { EFFORTS } from "./parameters.ts";
 import { createHost, findModel } from "./host.ts";
 import { serve } from "./server.ts";
 import { Refusal } from "./store.ts";
 import { networkFile, readPort, readPublicOrigin, readStateDir } from "./startup-config.ts";
 import { useInstalledEngines } from "./verify.ts";
+
+const command = process.argv[2];
+if (command) {
+  console.error(`Unknown command ${command}. Run apple-pi --help for usage.`);
+  process.exit(1);
+}
 
 const desktop = process.env.APPLE_PI_DESKTOP === "1";
 const cwd = process.cwd();
@@ -31,8 +36,7 @@ if (process.env.APPLE_PI_TEAM_FILE || process.env.APPLE_PI_DESKS_FILE)
   throw new Error(
     "The Team and Desks protocols have been retired. Unset their variables for standalone use. Configure APPLE_PI_NETWORK_FILE to join the network.",
   );
-const [command, dir] = process.argv.slice(2);
-const peerFile = networkFile(stateDir, command === "restore", process.env.APPLE_PI_NETWORK_FILE);
+const peerFile = networkFile(stateDir, process.env.APPLE_PI_NETWORK_FILE);
 const network = peerFile === undefined ? undefined : readNetworkConfig(peerFile);
 if (network?.kind === "hub") throw new Error("Run apple-pi hub <config-path> for the standalone network relay.");
 const port = readPort();
@@ -47,14 +51,11 @@ const refuse = (error: unknown): never => {
   process.exit(1);
 };
 
-if (command === "restore" && !dir) throw new Error("Usage: restore <checkpoint directory>");
-if (command && command !== "restore") throw new Error(`Unknown command ${command}. Commands: restore <dir>.`);
-
 // A second shell needs no provider secrets. Check an already configured profile after startup-option
 // validation, but never initialize a new profile until the owner has a usable model.
 const existing =
-  !command && existsSync(join(stateDir, "profile-owner.db")) && existsSync(join(stateDir, "installation.json"))
-    ? await openProfile(stateDir, false, { cwd, desktop }).catch(refuse)
+  existsSync(join(stateDir, "profile-owner.db")) && existsSync(join(stateDir, "installation.json"))
+    ? await openProfile(stateDir, { cwd, desktop }).catch(refuse)
     : undefined;
 const modelRuntime = await ModelRuntime.create({
   authPath: join(piAgentDir, "auth.json"),
@@ -85,16 +86,7 @@ const keyNames = () =>
   findEnvKeys(provider, new Proxy({}, { get: () => "set" }))?.join(" or ") ?? `an API key for ${provider}`;
 if (!(await modelRuntime.checkAuth(provider))) unusable(`${keyNames()} is not set`);
 
-const listen = existing ?? (await openProfile(stateDir, command === "restore", { cwd, desktop }).catch(refuse));
-if (command === "restore") {
-  let restored;
-  try {
-    restored = restoreCheckpoint(resolve(dir!), stateDir, cwd, { underProfileLock: true });
-  } catch (error) {
-    refuse(error);
-  }
-  console.log(`Restored ${dir} into ${stateDir}: ${JSON.stringify(restored)}`);
-}
+const listen = existing ?? (await openProfile(stateDir, { cwd, desktop }).catch(refuse));
 
 useInstalledEngines();
 const effort = EFFORTS.find((effort) => effort === piSettings.defaultThinkingLevel);

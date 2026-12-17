@@ -36,8 +36,6 @@ import {
 } from "./instruments/files.ts";
 import { showViews } from "./instruments/sources.ts";
 
-import { runtimeCommand } from "./layout.ts";
-import { quoteShellArgument } from "./core/shell-quote.ts";
 import { serveStatic } from "./server-assets.ts";
 import { attachmentDisposition } from "./attachments.ts";
 import { isImageMimeType, MAX_ATTACHMENT_BYTES } from "./core/attachments.ts";
@@ -888,17 +886,6 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         response.on("close", close);
         openEvents(response);
         response.flushHeaders();
-      },
-    ],
-    [
-      "POST",
-      /^\/api\/checkpoint$/,
-      async ({ body }) => {
-        const written = await host.checkpoint(body.dir);
-        return {
-          ...written,
-          restore: `APPLE_PI_STATE_DIR=<empty state directory> ${runtimeCommand("main")} restore ${quoteShellArgument(written.dir)}`,
-        };
       },
     ],
     ["GET", /^\/api\/terminals\/([^/]+)$/, ({ params: [id] }) => host.terminals.record(id!)],

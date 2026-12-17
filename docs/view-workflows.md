@@ -153,7 +153,7 @@ chmod +x "$HOME_DIR/services/local-hello"
 
 Making the file executable on a running host can start it immediately. Inspect **Commands** for its output. The stdout line wakes the agent. A normal exit or failure isn't retried until the file contents change or the host restarts. Remove `services/local-hello` when done.
 
-Shared services wake nobody. After a crash or restore, or for a never-run shared revision found at startup, look in **Needs You** for the start decision. See [host operations](host-reference.md) for cancellation and restart rules.
+Shared services wake nobody. After a crash or for a never-run shared revision found at startup, look in **Needs You** for the start decision. See [host operations](host-reference.md) for cancellation and restart rules.
 
 ### Call only on demand
 

@@ -46,7 +46,7 @@ function machineFingerprint() {
 
 const installation = z.object({ id: z.uuid(), machine: z.string(), directory: z.string(), inode: z.string() });
 
-// The marker is intentionally outside workspace.db and the portable checkpoint. Publish complete bytes
+// The marker is intentionally outside workspace.db. Publish complete bytes
 // atomically, even on concurrent first launch. Refuse raw profile copies rather than cloning an identity.
 export function installationId(stateDir: string): string {
   const machine = machineFingerprint();

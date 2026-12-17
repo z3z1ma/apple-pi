@@ -37,7 +37,7 @@ import { toggleEven } from "./layout.tsx";
 import { decodePreference, numberMap } from "./preferences.ts";
 import { usePromptRoot, usePrompts } from "./prompts.ts";
 import { writeRoute, go, chooseSplit, openSplit, paths, reopenSide, setParam, type Place } from "./route.ts";
-import { isDark, openCheckpoint, toggleTheme, When } from "./shell.tsx";
+import { isDark, toggleTheme, When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
 import { pane } from "./pane.ts";
 import { openBrowser } from "./browser.tsx";
@@ -641,7 +641,6 @@ function doLines(
     ...compareLines(picked, stack),
     ...agentControlLines(state, order, current),
     ...extensionLines(state, path, workspace),
-    { id: "checkpoint", group: "Do", label: "Write a checkpoint", run: pane?.checkpoint ?? openCheckpoint },
     { id: "settings", group: "Do", label: "Settings", run: pane?.settings ?? openSettings },
     { id: "theme", group: "Do", label: open && isDark() ? "Light theme" : "Dark theme", run: toggleTheme },
     ...(new URLSearchParams(location.search).has("panel")

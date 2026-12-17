@@ -377,7 +377,6 @@ await host.call(null, "fork", {
   entry: failed.entry.id,
   message: "Review Mira's scan fix and check it against fixture 204 as well.",
 });
-await host.checkpoint(join(tempDir("apple-pi-demo-checkpoint-"), "checkpoint"));
 
 await until(
   () => {

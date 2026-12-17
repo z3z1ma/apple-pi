@@ -69,7 +69,7 @@ These are wire clients, not a measurement of DOM rendering. Check `diagnostics.e
 Each round waits for all seeded workers to reach the faux provider, then releases them together to stream
 roughly 2.4 KB each at 500 simulated tokens/s. Two whole-history score reports race a separate agent executing
 a shell command, a context checkpoint and a fork. The branch yields. This exercises real SDK sessions,
-transactions, reports, command execution and event fanout, not a paid provider or a portable workspace backup.
+transactions, reports, command execution and event fanout, not a paid provider.
 Background WAL activity depends on run duration and is reported in `diagnostics.writer`.
 
 The JSON report gives milliseconds, sample counts, nearest-rank percentiles for request samples, and

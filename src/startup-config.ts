@@ -30,11 +30,10 @@ function privateFile(file: Stats) {
   return file.isFile() && (!process.getuid || (file.uid === process.getuid() && !(file.mode & 0o077)));
 }
 
-// A peer grants owner authority. Never discover one in a workspace, a
-// restored checkpoint, or a different profile belonging to the same user.
-export function networkFile(stateDir: string, restoring: boolean, override: string | undefined, home = homedir()) {
+// A peer grants owner authority. Never discover one in a workspace or another profile.
+export function networkFile(stateDir: string, override: string | undefined, home = homedir()) {
   if (override !== undefined) return override === "off" ? undefined : override;
-  if (restoring || stateDir !== join(home, ".apple-pi")) return undefined;
+  if (stateDir !== join(home, ".apple-pi")) return undefined;
   const path = join(home, ".config", "apple-pi", "network.json");
   const file = lstatSync(path, { throwIfNoEntry: false });
   if (!file) return undefined;

@@ -23,7 +23,6 @@ type Pane = {
   open: (tab: string) => void;
   focusTabs: () => void;
   settings: () => void;
-  checkpoint: () => void;
   buffers: (root: string) => BufferStore;
   paired: boolean;
   attachToCodebase: (ref: string) => boolean;

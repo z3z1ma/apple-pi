@@ -130,7 +130,7 @@ export function createServices({
     changed();
   }
 
-  // The human's answer to services waiting after a crash, a restore, a Stop of all work or a revision this workspace never ran: start them, or leave them until their
+  // The human's answer to services waiting after a crash, a Stop of all work or a revision this workspace never ran: start them, or leave them until their
   // files change or the host starts again.
   function answer(start: boolean) {
     const waiting = store.extensionFiles().filter((file) => file.kind === "service" && file.state === "waiting");
@@ -144,9 +144,11 @@ export function createServices({
     return { text: `${start ? "Started" : "Left"} ${waiting.length} service${waiting.length === 1 ? "" : "s"}.` };
   }
 
-  // Wait for the human after a crash, restore, or previously unrun workspace service revision.
+  // Wait for the human after a crash or previously unrun workspace service revision.
   function initialize(hostId: string) {
-    const unsafe = ["crash", "checkpoint"].includes(store.previousStop(hostId) ?? "");
+    // Older installations may also record a non-deliberate stop during a workspace move.
+    const previous = store.previousStop(hostId);
+    const unsafe = previous != null && previous !== "deliberate";
     for (const file of store.extensionFiles())
       if (
         file.kind === "service" &&

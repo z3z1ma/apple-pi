@@ -297,7 +297,7 @@ function Choose({
   );
 }
 
-// Services that did not start after a crash or a restore: start them all, or leave them until their files change.
+// Services that did not start after an interrupted shutdown: start them all, or leave them until their files change.
 function Services({ need, onDone }: { need: Extract<Need, { services: unknown }>; onDone: (receipt: string) => void }) {
   const live = useContext(Live);
   const answer = async (start: boolean, button: HTMLElement) => {

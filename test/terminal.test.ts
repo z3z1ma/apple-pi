@@ -4,7 +4,6 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { join } from "node:path";
 import { test } from "node:test";
 import { type JsonObject, type Message } from "@earendil-works/pi-ai";
-import { restoreCheckpoint } from "../src/checkpoint.ts";
 import {
   alive,
   call,
@@ -44,7 +43,7 @@ function watch(host: Awaited<ReturnType<typeof startHost>>, id: string, view: st
   return { seen, detach };
 }
 
-test("an agent opens a host-owned PTY, types into it and reads its screen; its output is appended to a file in the agent's directory; kill <pid> ends it and its child; stop, fork and restore never revive it", async () => {
+test("an agent opens a host-owned PTY, types into it and reads its screen; its output is appended to a file in the agent's directory; kill <pid> ends it and its child; stop, fork and restart never revive it", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   let id = "";
@@ -124,12 +123,6 @@ test("an agent opens a host-owned PTY, types into it and reads its screen; its o
       "a fork opens no terminal",
     );
     await settled(host);
-    const checkpointDir = tempDir("apple-pi-checkpoint-");
-    await host.checkpoint(checkpointDir);
-    assert.deepEqual(
-      host.state().terminals.map((t) => t.id),
-      [second],
-    );
 
     await host.stop();
     assert.ok(
@@ -146,17 +139,6 @@ test("an agent opens a host-owned PTY, types into it and reads its screen; its o
       last(restarted.requests.Mira![1]!),
       new RegExp(`Terminal ${second} belonged to host .* not this host .* no other terminal answers to its ID`),
     );
-    await settled(host);
-    await host.stop();
-
-    const destState = tempDir("apple-pi-dest-");
-    restoreCheckpoint(checkpointDir, destState, tempDir("apple-pi-dest-work-"));
-    const restored = scriptedProvider({ Mira: [pty(() => ({ id: second })), say("gone")] });
-    host = await startHost(destState, work, restored.faux);
-    assert.deepEqual(host.state().terminals, [], "a restore revives no terminal");
-    await send(host, "Mira", "Is the terminal there?");
-    await until(() => restored.requests.Mira?.length === 2, "Mira's attempt after restore");
-    assert.match(last(restored.requests.Mira![1]!), new RegExp(`Terminal ${second} belonged to host`));
     await settled(host);
   } finally {
     await host.stop();
@@ -222,7 +204,7 @@ test("no trajectory can take the name human, so none can type into a terminal th
   }
 });
 
-test("while the human holds a terminal, nothing typed or shown reaches the agent, its output file, the record or a checkpoint; after hand-back the agent sees only what follows, and a monitor on the output file wakes it", async () => {
+test("while the human holds a terminal, nothing typed or shown reaches the agent, its output file or the record; after hand-back the agent sees only what follows, and a monitor on the output file wakes it", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const secret = `SECRET-${randomBytes(12).toString("hex")}`;
@@ -290,8 +272,6 @@ test("while the human holds a terminal, nothing typed or shown reaches the agent
       "the screen after hand-back starts from the hand-back",
     );
     await settled(host);
-    const checkpointDir = tempDir("apple-pi-checkpoint-");
-    await host.checkpoint(checkpointDir);
     human.detach();
     await host.stop();
 
@@ -299,7 +279,6 @@ test("while the human holds a terminal, nothing typed or shown reaches the agent
       "provider requests": JSON.stringify(requests).includes(needle),
       "output file": read(file).includes(needle),
       "state directory (SQLite and WAL, transcripts, contexts)": filesContaining(stateDir, needle).length > 0,
-      checkpoint: filesContaining(checkpointDir, needle).length > 0,
     });
     assert.deepEqual(
       found(`${shown}-2`),
@@ -307,7 +286,6 @@ test("while the human holds a terminal, nothing typed or shown reaches the agent
         "provider requests": true,
         "output file": true,
         "state directory (SQLite and WAL, transcripts, contexts)": true,
-        checkpoint: true,
       },
       "the search finds public output",
     );
@@ -317,7 +295,6 @@ test("while the human holds a terminal, nothing typed or shown reaches the agent
         "provider requests": false,
         "output file": false,
         "state directory (SQLite and WAL, transcripts, contexts)": false,
-        checkpoint: false,
       },
       "the secret is nowhere",
     );

@@ -107,7 +107,7 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
       choice: c,
     })),
   ];
-  // Services that did not start after a crash or a restore wait for the human as one item.
+  // Services that did not start after an interrupted shutdown wait for the human as one item.
   const waiting = state.extensions.filter((e) => e.kind === "service" && e.state === "waiting");
   if (waiting.length && session()?.person.role !== "member")
     needs.push({

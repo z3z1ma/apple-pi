@@ -173,7 +173,6 @@ const deniedWrites = [
   "host/stop",
   "services",
   "commands/1/cancel",
-  "checkpoint",
   "rewind",
   "trajectories/Mira/model",
   "bash/budget",

@@ -20,7 +20,7 @@ The host and bundled browser assets are one release unit. Keep inferred host/sto
 
 ## ADR-005 — Bounded schema evolution (executive choice)
 
-Do not introduce a breaking migration. Preserve existing additive upgrades for the three explicitly known legacy IDs, plus the current schema and initialization of empty databases. Refuse unknown schemas. Restore opens a copied checkpoint database through the same `openDatabase` gate (`src/store.ts:restoreDatabase`); this does not promise arbitrary cross-version or reverse compatibility. Evidence: `test/sqlite-runtime.test.ts` and `test/fixtures/schema/` cover historical DDL, atomic upgrade, refusal, reopen and copied checkpoint recovery; `test/state.test.ts` covers refusal. Compatibility beyond the known IDs still needs explicit evidence. No rollback/downgrade guarantee or new support window is implied.
+Do not introduce a breaking migration. Preserve existing additive upgrades for the three explicitly known legacy IDs, plus the current schema and initialization of empty databases. Refuse unknown schemas. Evidence: `test/sqlite-runtime.test.ts` and `test/fixtures/schema/` cover historical DDL, atomic upgrade, refusal and reopen; `test/state.test.ts` covers refusal. Compatibility beyond the known IDs still needs explicit evidence. No rollback/downgrade guarantee or new support window is implied.
 
 ## ADR-006 — Share only tested pure semantics (implemented principle)
 

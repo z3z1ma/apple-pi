@@ -6,7 +6,6 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -14,7 +13,6 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-ai";
-import { restoreCheckpoint } from "../src/checkpoint.ts";
 import {
   call,
   contextPath,
@@ -38,7 +36,7 @@ const bash = (command: (context: string) => string) =>
 const sqlRows = (message: Message | undefined) => JSON.parse(textOf(message)).rows as unknown[][];
 const lines = (file: string) => readFileSync(file, "utf8").trim().split("\n");
 
-test("the working stack is edited through context.json, history stays, forks cut exact stacks, and a checkpoint continues on a fresh host", async () => {
+test("the working stack is edited through context.json, history stays, forks cut exact stacks, and the stack survives a host restart", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const witness = tempDir("apple-pi-witness-");
@@ -104,7 +102,7 @@ test("the working stack is edited through context.json, history stays, forks cut
       },
       say("forked"),
       bash(() => `echo run >> ${witness}/runs.txt; sleep 30`),
-      say("restored"),
+      say("restarted"),
     ],
     Sol: [call("send", () => ({ to: ["Mira"], wake: true, message: "peer news" })), say("sent"), say("Mira read it.")],
     Before: [call("send", { to: ["Mira"], quiet: true, message: "before done" }), say("before done")],
@@ -261,26 +259,18 @@ test("the working stack is edited through context.json, history stays, forks cut
   assert.ok(!existsSync(transcriptPath));
   writeFileSync(transcriptPath, "{}");
 
-  // Checkpoint while a bash call runs and a message waits, stop the source and remove it.
+  // Restart while a bash call runs and a message waits.
   await send(host, "Mira", "Run the long job.");
   await until(() => existsSync(join(witness, "runs.txt")), "the long job");
   await send(host, "Mira", "queued while busy");
   assert.equal(host.state().trajectories.find((t) => t.name === "Mira")?.pending, 1);
-  const checkpointDir = join(tempDir("apple-pi-checkpoint-"), "cut");
-  await host.checkpoint(checkpointDir);
   const longJob = mira().at(-1)!;
   const running = host.entries("Mira").at(-1)!.entry as any;
   assert.equal(running.message.content[0].name, "bash");
   await host.stop();
   assert.equal(readFileSync(transcriptPath, "utf8"), "{}");
-  renameSync(stateDir, `${stateDir}-gone`);
-  rmSync(`${stateDir}-gone`, { recursive: true });
-  rmSync(work, { recursive: true });
 
-  const destState = join(tempDir("apple-pi-dest-"), "state");
-  const destWork = tempDir("apple-pi-dest-work-");
-  restoreCheckpoint(checkpointDir, destState, destWork);
-  host = await startHost(destState, destWork, faux);
+  host = await startHost(stateDir, work, faux);
   assert.deepEqual(
     host.state().trajectories.map((t) => [t.name, t.state, t.pending]),
     [
@@ -290,39 +280,24 @@ test("the working stack is edited through context.json, history stays, forks cut
       ["After", "idle", 0],
     ],
   );
-  const restoredDir = join(destState, "trajectories", host.store.trajectory("Mira")!.id);
-  assert.ok(existsSync(join(restoredDir, "context.json")));
-  assert.ok(!existsSync(join(restoredDir, "transcript.jsonl")));
+  assert.ok(existsSync(join(host.agentsRoot, host.store.trajectory("Mira")!.id, "context.json")));
+  assert.equal(readFileSync(transcriptPath, "utf8"), "{}");
   assert.match(JSON.stringify(host.entries("Mira")), /ORIGINAL-NOISE-7f3/);
 
-  await send(host, "Mira", "after restore");
+  await send(host, "Mira", "after restart");
   await settled(host);
-  const restored = mira().at(-1)!;
+  const resumed = mira().at(-1)!;
   const expected = json([...longJob, running.message]);
   assert.deepEqual(
-    json(restored.slice(0, expected.length)),
+    json(resumed.slice(0, expected.length)),
     expected,
-    "the restored request continues what the source would have sent",
+    "the next request continues the pre-shutdown stack",
   );
-  const added = restored.slice(expected.length) as any[];
+  const added = resumed.slice(expected.length) as any[];
   assert.equal(added[0].role, "toolResult");
   assert.equal(added[0].toolCallId, running.message.content[0].id);
-  assert.match(textOf(added[0]), /Interrupted.*not run again/);
-  const hostChange = added.map(textOf).find((text) => text.startsWith("Host: Host change"))!;
-  assert.ok(hostChange.includes(stateDir) && hostChange.includes(destState), "source and destination");
-  assert.match(hostChange, new RegExp(`Working directory: ${destWork} \\(verified to exist\\)`));
-  assert.doesNotMatch(hostChange, /Interrupted or unknown prior work/, "the call's own result reports it");
-  assert.ok(
-    added.some((m) => m.role === "system" && m.sections?.preamble?.includes(destState)),
-    "the prompt announces the destination paths",
-  );
-  assert.deepEqual(
-    added
-      .filter((m) => m.role !== "system")
-      .slice(-3)
-      .map(textOf),
-    ["queued while busy", hostChange, "after restore"],
-  );
+  assert.match(textOf(added[0]), /^Command \d+ was cancelled because the host stopped\.$/);
+  assert.deepEqual(added.filter((m) => m.role === "user").map(textOf), ["queued while busy", "after restart"]);
   assert.deepEqual(lines(join(witness, "runs.txt")), ["run"], "the interrupted command was not rerun");
   assert.equal(
     host.entries("Mira").filter(({ entry }) => entry.id === running.id).length,

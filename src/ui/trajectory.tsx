@@ -1099,7 +1099,7 @@ function Delivery({
   );
 }
 
-// A result whose call is not in this record, such as one answered after a restore.
+// A result whose call is not in this record.
 function LoneResult({ entry, ctx }: { entry: StoredEntry; ctx: Context }) {
   const outcome = outcomeOf(entry);
   return (

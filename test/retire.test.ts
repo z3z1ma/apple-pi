@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { restoreCheckpoint } from "../src/checkpoint.ts";
 import type { Host } from "../src/host.ts";
 import { LISTED } from "../src/names.ts";
 import {
@@ -18,7 +17,6 @@ import {
   settled,
   startHost,
   tempDir,
-  textOf,
   until,
 } from "./harness.ts";
 
@@ -419,34 +417,6 @@ test("a retired agent's directory and owned views are gone, its record answers i
     );
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.equal(requests.Mira!.length, asked, "Mira was not woken");
-  } finally {
-    await host.stop();
-  }
-});
-
-test("a checkpoint taken before a retire restores the agent", async () => {
-  const stateDir = tempDir("apple-pi-state-");
-  const work = tempDir("apple-pi-work-");
-  const { faux } = scriptedProvider({ Kit: [say("Back.")] });
-  let host = await startHost(stateDir, work, faux);
-  const checkpoint = join(tempDir("apple-pi-checkpoint-"), "c");
-  try {
-    await host.call(null, "spawn", { name: "Kit", message: "" });
-    await host.checkpoint(checkpoint);
-    await retire(host, "Kit");
-  } finally {
-    await host.stop();
-  }
-  const restored = tempDir("apple-pi-state-");
-  restoreCheckpoint(checkpoint, restored, work);
-  host = await startHost(restored, work, faux);
-  try {
-    const kit = host.store.trajectory("Kit")!;
-    assert.equal(kit.retired_at, null);
-    assert.ok(existsSync(join(host.agentsRoot, kit.id, "context.json")));
-    await send(host, "Kit", "Are you there?");
-    await settled(host);
-    assert.equal(textOf((host.entries("Kit").at(-1)!.entry as any).message), "Back.");
   } finally {
     await host.stop();
   }

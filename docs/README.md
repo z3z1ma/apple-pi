@@ -31,7 +31,7 @@ A few distinctions help when moving between these views:
 
 ## Operating the host
 
-**Start and recover.** [CLI and environment](cli-reference.md) · [Directories and workspace rules](workspace-reference.md#directories-on-one-host) · [Prompt library](workspace-reference.md#prompt-library) · [Portable restore](cli-reference.md#portable-restore-with-several-base-directories)
+**Setup.** [CLI and environment](cli-reference.md) · [Directories and workspace rules](workspace-reference.md#directories-on-one-host) · [Prompt library](workspace-reference.md#prompt-library)
 
 **Bound the work.** [Pause, cancel or close](task-execution.md) · [Usage, advisory spend targets and hard concurrency caps](task-accounting.md) · [Task working directories](task-workspaces.md) · [What Stop can reach](workspace-reference.md#trust-and-limits)
 

@@ -40,7 +40,4 @@ test("host controls fit and stay available when the bar compacts", async () => {
   await page.keyboard.press("Escape");
   await page.getByRole("dialog", { name: "Usage history" }).waitFor({ state: "hidden" });
   await page.locator("#host-facts").waitFor({ state: "hidden" });
-  await plate.click();
-  await page.locator(".host-tools button", { hasText: "Checkpoint" }).click();
-  await page.locator("dialog.checkpoint[open]").waitFor();
 });
