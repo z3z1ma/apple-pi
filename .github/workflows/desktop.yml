@@ -27,7 +27,9 @@ jobs:
       - run: rustup default stable
       - run: npm ci
       - name: Headed host Chrome and virtual display
-        run: node --test test/browser-chrome.test.ts test/browser-display.test.ts test/browser-headed.test.ts
+        # Keep independent Chrome instances from competing for the runner desktop.
+        # The headed test still streams both tabs simultaneously.
+        run: node --test --test-concurrency=1 test/browser-chrome.test.ts test/browser-display.test.ts test/browser-headed.test.ts
       - name: Build native sidecar and installer
         run: npm run build:desktop
       - name: Unit tests (with staged sidecar)
