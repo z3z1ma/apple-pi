@@ -32,6 +32,7 @@ import {
   viewTitle,
 } from "./marks.tsx";
 import { openPlace, openView, Workspace } from "./instruments.tsx";
+import { searchAgents } from "./agent-search.ts";
 import { roster } from "./rail.tsx";
 import { Kbd, KEYS } from "./keys.tsx";
 import { toggleEven } from "./layout.tsx";
@@ -632,7 +633,7 @@ function doLines(
       label: "Start an agent",
       run: () => (state?.network ? chooseMachine(() => startAgentIn({ suggested })) : startAgentIn({ suggested })),
     },
-    ...order.map((t) => ({
+    ...searchAgents(open ? order : [], path.replace(/^write(?: to)?(?: |$)/i, ""), suggested).map(({ agent: t }) => ({
       id: `write:${t.name}`,
       group: "Do" as const,
       label: `Write to ${t.name}`,

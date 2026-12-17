@@ -567,6 +567,9 @@
   gap: 6px;
   padding-right: 4px;
 }
+.nu-result[data-active] button:first-child {
+  background: var(--select);
+}
 .nu-result button:first-child {
   flex: 1;
   text-align: left;

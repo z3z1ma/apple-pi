@@ -54,7 +54,14 @@ test("named viewers share attributed records and addressed requests, not drafts 
   assert.match(JSON.stringify(requests.Mira?.at(-1)), /From: person:alex.*From: person:sam/);
   await draft(alex).fill("Only Alex should see this.");
   await alex.click(".inbox-button");
-  await alex.getByLabel("Direct recipient").selectOption("person:sam");
+  const direct = alex.getByRole("button", { name: "Direct recipient" });
+  await direct.click();
+  await alex.getByRole("combobox", { name: "Find an agent" }).fill("Mira");
+  await alex.getByRole("option", { name: "Mira", exact: true }).click();
+  await alex.getByLabel("Direct message").fill("Draft for Mira");
+  await direct.click();
+  await alex.getByRole("option", { name: "Sam (person:sam)", exact: true }).click();
+  assert.equal(await alex.getByLabel("Direct message").inputValue(), "");
   await alex.getByLabel("Direct message").fill("Can you check this?");
   await alex.getByLabel("Request an answer").check();
   await alex.locator("#inbox button.primary").click();

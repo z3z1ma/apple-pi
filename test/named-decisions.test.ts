@@ -253,7 +253,10 @@ test("an invited member can suggest values from Needs you without taking the dec
   await owner.locator("nav .need", { hasText: "Plan" }).click();
   const ownerRoom = owner.locator("dialog.sheet[open] .decision-voices");
   await ownerRoom.getByRole("button", { name: "Invite", exact: true }).click();
-  await ownerRoom.getByLabel("Invite to this decision").selectOption("person:sam");
+  await ownerRoom.getByRole("button", { name: "Invite to this decision" }).click();
+  await owner.getByRole("option", { name: "A · person:sam", exact: true }).waitFor();
+  assert.equal(await owner.getByRole("option", { name: "A · person:alex", exact: true }).count(), 0);
+  await owner.getByRole("option", { name: "A · person:sam", exact: true }).click();
   await ownerRoom.getByLabel("Invitation message").fill("What would you change?");
   await ownerRoom.getByRole("button", { name: "Send invitation" }).click();
   await member.locator("nav .need", { hasText: "Weigh in" }).click();

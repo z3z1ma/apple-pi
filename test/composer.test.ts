@@ -58,23 +58,17 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
 
     await page.goto(`${origin}/agent/Mira`);
     await field.fill("Look. ");
-    await mention(page, "@So", "Sol");
+    await mention(page, "@Sol", "Sol");
     await page.locator(".composer .recipient", { hasText: "Sol" }).waitFor();
     assert.equal(await field.inputValue(), "Look. @Sol ");
     assert.equal(await sendButton.innerText(), "Send to Mira + Sol");
     await field.pressSequentially("@");
-    const agentRows = page.locator('#mention-list [role="option"][data-group="Agents"]');
-    await agentRows.first().waitFor();
-    assert.deepEqual(
-      await agentRows.evaluateAll((rows) =>
-        rows.map((r) => [r.getAttribute("data-agent"), r.querySelector(".hint")?.textContent]),
-      ),
-      [
-        ["Mira", "added"],
-        ["Sol", "added"],
-      ],
-      "agents stay listed, the picked ones marked",
-    );
+    const agentRows = page.locator('#mention-list [role="option"][data-agent]');
+    await page.locator("#mention-list:popover-open").waitFor();
+    assert.equal(await agentRows.count(), 0, "agents without a prior message stay out of broad suggestions");
+    await field.pressSequentially("Sol");
+    await agentRows.filter({ hasText: "Sol" }).waitFor();
+    assert.equal(await agentRows.locator(".hint").textContent(), "added", "exact lookup marks an existing recipient");
     await page.keyboard.press("Enter");
     assert.equal(await field.inputValue(), "Look. @Sol ", "picking an agent already added adds nothing");
     await sendButton.click();
@@ -147,7 +141,7 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
     await page.goto(`${origin}/floor`);
     await page.locator(".hostbar").waitFor();
     assert.equal(await field.getAttribute("placeholder"), "Write to @…");
-    await mention(page, "@Mi", "Mira");
+    await mention(page, "@Mr", "Mira");
     await field.pressSequentially("from the floor");
     await sendButton.click();
     await page.locator(".recorded").waitFor();
@@ -409,7 +403,7 @@ test("prompt slash and palette choices insert literal editable text without send
     await page.locator(".hostbar").waitFor();
     await page.goto(`${new URL(server.url).origin}/agent/Mira`);
     const field = page.locator("form.composer textarea");
-    await mention(page, "@So", "Sol");
+    await mention(page, "@Sol", "Sol");
     await field.evaluate((area) => {
       const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: new DataTransfer() });
       event.clipboardData!.setData("text", "message:17");

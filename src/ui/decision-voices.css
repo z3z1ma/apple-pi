@@ -10,6 +10,7 @@
 .voice-detail,
 .voice-editor,
 .voice-editor label,
+.voice-recipient,
 .voice-config,
 .voice-attachment,
 .voice-invites > div {
@@ -165,7 +166,8 @@
   gap: var(--s3);
   background: var(--bg-2);
 }
-.voice-editor label {
+.voice-editor label,
+.voice-recipient {
   font-weight: 500;
   gap: var(--s1);
 }

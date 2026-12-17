@@ -6,7 +6,8 @@ import {
   type GitStatusEntry,
 } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
-import { type MouseEvent, useEffect, useRef, useState } from "react";
+import { Questions } from "./codebase-questions.tsx";
+import { type MouseEvent, useContext, useLayoutEffect, useEffect, useRef, useState } from "react";
 import { treeRowFromEvent, useTreeMenu } from "./codebase-tree-menu.tsx";
 import { codebaseEntries, watchPath, workspaceChanges } from "./api.ts";
 import "./codebase-tree.css";
@@ -348,7 +349,15 @@ class TreeGitStatus {
 }
 
 function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
+  const { ask, index } = useContext(Questions);
+  const questions = useRef(index);
   const { model } = useFileTree({
+    renderRowDecoration: ({ item }) => {
+      const count = questions.current.get(item.path)?.length;
+      return count
+        ? { text: `? ${count}`, title: `Ask or view ${count} previous ${count === 1 ? "question" : "questions"}` }
+        : { text: "?", title: "Ask about this path" };
+    },
     paths: [],
     initialExpansion: "closed",
     flattenEmptyDirectories: false,
@@ -360,6 +369,14 @@ function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
     // explicit theme must win even when it differs from the OS preference.
     unsafeCSS: `
       :host { color-scheme: inherit; }
+      [data-item-section="decoration"] > span[title] {pointer-events:auto;cursor:pointer;padding:2px 6px;font:500 var(--mono-s)/1.2 var(--f-mono);color:var(--fg-2);}
+      [data-item-section="decoration"] > span[title]:hover {background:var(--line-2);color:var(--fg);}
+      @media (pointer:coarse) {
+        [data-item-section="decoration"] > span[title] {display:grid;place-items:center;min-width:44px;min-height:44px;}
+      }
+      @media (hover:hover) {
+        [data-type="item"]:not(:hover,:focus-visible) [title="Ask about this path"] {visibility:hidden;}
+      }
       [data-item-section="icon"] > svg { width: var(--trees-icon-width); height: var(--trees-icon-width); }
       [data-item-type="file"] [data-item-section="icon"] { visibility: hidden; }
       [data-item-type="folder"] [data-item-section="content"] { font-weight: 550; }
@@ -367,6 +384,12 @@ function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
       button[data-type="item"]:not(:focus-visible)::before { outline: none; }
     `,
   });
+  useLayoutEffect(() => {
+    if (questions.current === index) return;
+    questions.current = index;
+    // Pierre retains the initial renderer; redraw its rows without replacing the lazy tree.
+    model.setComposition(model.getComposition());
+  }, [model, index]);
   const session = useRef<TreeSession | null>(null);
   const [notice, setNotice] = useState<Notice>({ kind: "loading", message: "Reading project files…" });
   useEffect(() => {
@@ -411,7 +434,28 @@ function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
   };
   return (
     <div className="codebase-tree">
-      <FileTree model={model} aria-label="Project files" onClick={preview} onDoubleClick={pin} {...menu.events} />
+      <FileTree
+        model={model}
+        aria-label="Project files"
+        onClickCapture={(event) => {
+          const row = treeRowFromEvent(event);
+          if (
+            !row ||
+            !event.nativeEvent
+              .composedPath()
+              .some(
+                (node) => node instanceof HTMLElement && node.matches('[data-item-section="decoration"] > span[title]'),
+              )
+          )
+            return;
+          event.preventDefault();
+          event.stopPropagation();
+          ask({ path: row.path });
+        }}
+        onClick={preview}
+        onDoubleClick={pin}
+        {...menu.events}
+      />
       {menu.layer}
       {notice && (
         <div

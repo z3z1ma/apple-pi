@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
 import type { Agent, Lens, Scene } from "./model.ts";
+import { searchAgents } from "../agent-search.ts";
+import { AgentName } from "../agent-picker.tsx";
 import { Mark } from "../marks.tsx";
 import type { HostState } from "../api.ts";
 
@@ -90,27 +92,18 @@ export function Lenses({ lens, change }: { lens: Lens; change: (lens: Lens) => v
 }
 
 export type Navigate = { center: (name: string) => void; inspect: (name: string | null) => void };
-function matches(agent: Agent, query: string) {
-  return [agent.name, agent.task?.title, agent.t.purpose].some((text) => text?.toLowerCase().includes(query));
-}
 function results(scene: Scene, search: string) {
-  const visible = new Set(scene.agents.map((a) => a.name));
-  const query = search.trim().toLowerCase();
-  const others = scene.all.filter((a) => !visible.has(a.name));
-  return (
-    [...scene.agents, ...others]
-      // A fork inherits history, not its parent’s human conversations. The cut
-      // survives a retired parent; a deliberately lifted branch is a root again.
-      .filter(({ t }) => t.parent_seq === null || t.addressed)
-      .filter((a) => matches(a, query))
-      .sort((a, b) => Number(b.name.toLowerCase() === query) - Number(a.name.toLowerCase() === query))
-  );
+  const byId = new Map(scene.all.map((agent) => [agent.id, agent]));
+  const candidates = scene.all.map(({ t, task }) => (task ? { ...t, purpose: `${task.title} ${t.purpose ?? ""}` } : t));
+  return searchAgents(candidates, search).map(({ agent, positions }) => ({ ...byId.get(agent.id)!, positions }));
 }
 export function Finder({ scene, state, center, inspect }: { scene: Scene; state: HostState } & Navigate) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [search, setSearch] = useState("");
   const [shown, setShown] = useState(false);
   const rows = shown ? results(scene, search) : [];
+  const [active, setActive] = useState(0);
+  const selected = Math.min(active, rows.length - 1);
   function choose(agent: Agent, action: (name: string) => void) {
     dialog.current?.close();
     action(agent.name);
@@ -124,6 +117,7 @@ export function Finder({ scene, state, center, inspect }: { scene: Scene; state:
         title={`Center: ${scene.focus.name} · Find an agent`}
         onClick={() => {
           setSearch("");
+          setActive(0);
           setShown(true);
           dialog.current?.showModal();
         }}
@@ -149,17 +143,28 @@ export function Finder({ scene, state, center, inspect }: { scene: Scene; state:
             placeholder="Find agent by name or task"
             aria-label="Find agent by name or task"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setActive(0);
+            }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing && rows[0]) choose(rows[0], center);
+              if (e.nativeEvent.isComposing || !rows[selected]) return;
+              if (e.key === "Enter") choose(rows[selected], center);
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const next = (selected + (e.key === "ArrowUp" ? -1 : 1) + rows.length) % rows.length;
+                setActive(next);
+                dialog.current?.querySelectorAll(".nu-result")[next]?.scrollIntoView({ block: "nearest" });
+              }
             }}
           />
           <Tool icon="close" label="Close finder" action={() => dialog.current?.close()} />
         </div>
         <div className="nu-results" key={search}>
           {rows.length === 0 && <p>No matching agents</p>}
-          {rows.map((a) => (
-            <div className="nu-result" key={a.id}>
+          <p>Type a full name or its first 4 letters to find other agents.</p>
+          {rows.map((a, i) => (
+            <div className="nu-result" data-active={i === selected || undefined} key={a.id}>
               <button
                 type="button"
                 aria-label={`Center ${a.name}`}
@@ -168,7 +173,9 @@ export function Finder({ scene, state, center, inspect }: { scene: Scene; state:
               >
                 <Mark state={state} name={a.name} size="xs" />
                 <span>
-                  <strong>{a.name}</strong>
+                  <strong>
+                    <AgentName name={a.name} positions={a.positions} />
+                  </strong>
                   <small>{a.task?.title || a.t.purpose || a.activity}</small>
                 </span>
                 <i className="nu-dot" data-status={a.status} />

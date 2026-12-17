@@ -39,7 +39,7 @@
 }
 .desktop-tab strong,
 .desktop-tab bdi,
-.desktop-access span {
+.desktop-access > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -78,7 +78,7 @@
   }
 }
 .desktop-strip .btn,
-.desktop-strip select {
+.desktop-strip .desktop-access {
   flex: none;
   font-size: var(--sans-s);
   margin-bottom: var(--s1);
@@ -89,7 +89,9 @@
 .desktop-strip .desktop-access {
   max-width: min(38%, 196px);
 }
-.desktop-strip select.desktop-access {
+.desktop-strip .desktop-access .agent-picker-trigger {
+  margin-bottom: 0;
+  max-width: 100%;
   width: 112px;
 }
 .desktop-browser .desktop-nav {

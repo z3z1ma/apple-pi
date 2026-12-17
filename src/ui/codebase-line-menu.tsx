@@ -13,6 +13,7 @@ type LineHandler = (...lines: Lines) => unknown;
 export type LineEvidence = {
   canAttach?: boolean;
   onAttach: LineHandler;
+  onAsk?: LineHandler | undefined;
   onDiscuss?: LineHandler | undefined;
   lineReference?: ((...lines: Lines) => string | undefined) | undefined;
 };
@@ -121,6 +122,12 @@ export function evidenceGroup(lines: Lines | undefined, evidence: LineEvidence, 
     detail: "Add the exact saved reference to the current draft.",
     run: guarded(evidence.onAttach),
   });
+  if (evidence.onAsk)
+    actions.push({
+      label: `Ask about ${suffix}…`,
+      detail: "Start an independent Side-Thread using this saved code.",
+      run: guarded(evidence.onAsk),
+    });
   if (evidence.onDiscuss)
     actions.push({
       label: `Discuss ${suffix}`,

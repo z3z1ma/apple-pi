@@ -190,7 +190,8 @@ test("Codebase floats a movable composer without reserving space in its reading 
   await hide.click();
   await draft.waitFor({ state: "hidden" });
 
-  await code.getByRole("button", { name: "Open Mira beside editor" }).click();
+  await code.getByRole("button", { name: "Choose chat beside editor" }).click();
+  await code.getByRole("option", { name: "Mira", exact: true }).click();
   const side = page.getByRole("complementary", { name: "Side panel" });
   const reading = side
     .frameLocator("iframe.workspace-pane")

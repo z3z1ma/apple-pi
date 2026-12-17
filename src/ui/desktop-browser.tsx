@@ -1,4 +1,5 @@
 import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AgentPicker } from "./agent-picker.tsx";
 import { showRefusal } from "./api.ts";
 import { ask } from "./controls.tsx";
 import { networkPeer } from "./network-scope.ts";
@@ -298,7 +299,8 @@ function TabButton({ tab }: { tab: Tab }) {
   );
 }
 function Access({ tab }: { tab: Tab }) {
-  const agents = useContext(Workspace).state?.trajectories.filter((agent) => !agent.held) ?? [];
+  const { state } = useContext(Workspace);
+  const agents = state?.trajectories.filter((agent) => !agent.held) ?? [];
   if (tab.grant)
     return (
       <button
@@ -311,24 +313,17 @@ function Access({ tab }: { tab: Tab }) {
       </button>
     );
   return (
-    <select
-      aria-label="Share this tab with an agent"
-      className="desktop-access"
-      value=""
-      disabled={!tab.ready || !agents.length}
-      onChange={(event) =>
-        window.dispatchEvent(new CustomEvent("apple-pi-browser-share", { detail: event.currentTarget.value }))
-      }
-    >
-      <option disabled value="">
-        Share tab…
-      </option>
-      {agents.map((agent) => (
-        <option key={agent.id} value={agent.id}>
-          {agent.name}
-        </option>
-      ))}
-    </select>
+    <div className="desktop-access">
+      <AgentPicker
+        state={state}
+        agents={agents}
+        label="Share this tab with an agent"
+        placeholder="Share tab…"
+        selected=""
+        disabled={!tab.ready || !agents.length}
+        onSelect={(id) => window.dispatchEvent(new CustomEvent("apple-pi-browser-share", { detail: id }))}
+      />
+    </div>
   );
 }
 function webAddress(url: URL) {

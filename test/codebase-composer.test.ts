@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { launchBrowser, say, scriptedProvider, serve, settled, startHost, tempDir } from "./harness.ts";
+import { launchBrowser, say, scriptedProvider, send as tell, serve, settled, startHost, tempDir } from "./harness.ts";
 
 test("the unpaired Codebase composer distinguishes draft context from delivery and exposes the keyboard picker", async () => {
   const cwd = tempDir("codebase-composer-work-");
@@ -10,8 +10,10 @@ test("the unpaired Codebase composer distinguishes draft context from delivery a
   const host = await startHost(
     tempDir("codebase-composer-state-"),
     cwd,
-    scriptedProvider({ Mira: [], Kit: [say("I have an update.")] }).faux,
+    scriptedProvider({ Mira: [say("Ready.")], Kit: [say("I have an update.")] }).faux,
   );
+  await tell(host, "Mira", "Stand by.");
+  await settled(host);
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, hasTouch: true });
@@ -29,12 +31,12 @@ test("the unpaired Codebase composer distinguishes draft context from delivery a
   // Let Kit become unread in Codebase instead of being marked seen by the initial Floor desk.
   await host.call(null, "spawn", { name: "Kit", message: "Stand by." });
   await settled(host);
-  await page.getByRole("button", { name: "Open Kit beside editor" }).waitFor();
   assert.equal(await draft.getAttribute("placeholder"), "Write a draft…");
   assert.equal(await composer.locator(".refs-row").count(), 0, "nothing in the editor is attached by default");
   assert.ok(await send.isDisabled(), "an unaddressed draft cannot send");
   assert.equal(await advance.count(), 0, "unaddressed drafts do not offer a next destination");
-  await page.getByRole("button", { name: "Open Mira beside editor" }).click();
+  await page.getByRole("button", { name: "Choose chat beside editor" }).click();
+  await page.getByRole("option", { name: "Mira", exact: true }).click();
   await composer.locator('.recipient[data-name="Mira"]').waitFor();
   assert.equal(await advance.count(), 0, "an empty addressed draft does not offer to send and advance");
   await page.goBack();

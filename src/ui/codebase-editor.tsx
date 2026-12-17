@@ -1,3 +1,4 @@
+import { useLineQuestions } from "./codebase-questions.tsx";
 import { useSharedPointer } from "./presence-cursor.ts";
 import { useViewRoot } from "./view-root.ts";
 import { parseDiffFromFile, type FileContents, type SelectedLineRange, type ThemeTypes } from "@pierre/diffs";
@@ -403,6 +404,7 @@ function FilePane({
   text,
   onChange,
   onAttach,
+  onAsk,
   onDiscuss,
   lineReference,
   onSave,
@@ -425,12 +427,13 @@ function FilePane({
   }
   const editor = useRef<Editor<"file"> | null>(null);
   const root = useRef<HTMLDivElement | null>(null);
+  const questions = useLineQuestions(path, revision, canAttach);
   useSharedPointer(root, canAttach ? identity : undefined, path, revision);
   const focus = useRef<EditorFocusBoundary | null>(null);
   const project = useViewRoot();
   const file = useMemo(() => ({ name: path, contents: source.input }), [path, source.input]);
   const virtualized = useMemo(() => lineEndings(source.input).length > VIRTUALIZE_AT, [source.input]);
-  const actions = { onAttach, onDiscuss, lineReference, canAttach };
+  const actions = { onAttach, onAsk, onDiscuss, lineReference, canAttach };
   const lineMenu = useCodebaseLineMenu(text, revision, canAttach);
   const openSelection = (source: HTMLElement) => {
     const instance = editor.current;
@@ -488,6 +491,7 @@ function FilePane({
             <File
               key={source.generation}
               file={file}
+              {...questions}
               edit
               editStateKey={JSON.stringify([project, path])}
               options={{ ...baseOptions, themeType: theme }}
@@ -526,6 +530,7 @@ function DiffPane({
   baseText,
   revision,
   onAttach,
+  onAsk,
   onDiscuss,
   lineReference,
   onSave,
@@ -550,7 +555,7 @@ function DiffPane({
         name: "Copy",
         actions: code ? [{ label: from === to ? "Copy Line" : "Copy Lines", run: () => copyEvidence(code) }] : [],
       },
-      evidenceGroup(lines, { onAttach, onDiscuss, lineReference, canAttach }, () => true),
+      evidenceGroup(lines, { onAttach, onAsk, onDiscuss, lineReference, canAttach }, () => true),
     ];
   };
   const virtualized = diff.additionLines.length + diff.deletionLines.length > VIRTUALIZE_AT;

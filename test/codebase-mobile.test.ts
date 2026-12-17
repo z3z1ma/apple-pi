@@ -68,7 +68,8 @@ test("narrow Codebase floats one touch composer across files and retained side t
   await code.locator('[data-item-path="README.md"]').click();
   const file = code.getByRole("tabpanel", { name: "README.md" });
   await file.getByRole("textbox", { name: "README.md" }).waitFor();
-  await code.getByRole("button", { name: "Open Mira beside editor" }).click();
+  await code.getByRole("button", { name: "Choose chat beside editor" }).click();
+  await code.getByRole("option", { name: "Mira", exact: true }).click();
   const side = page.getByRole("complementary", { name: "Side panel" });
   const tabs = side.getByRole("tablist", { name: "Side views" });
   const mira = tabs.getByRole("tab", { name: "Mira" });

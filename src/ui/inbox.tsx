@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AgentPicker } from "./agent-picker.tsx";
 import { operation, type HostState } from "./api.ts";
 import { openNeeds } from "./attention.ts";
 import { forMe, humanAuthor, namedViewer, personalKey, personAddress, recipientLabel, session } from "./identity.ts";
@@ -7,7 +8,12 @@ import "./inbox.css";
 // This is an address book and recent mail, not private chat. One exact target
 // per direct note; use the main composer for task posts or multi-address sends.
 function DirectNote({ state }: { state: HostState }) {
-  const [to, setTo] = useState("");
+  const [selected, setSelected] = useState("");
+  const people = session()!.people.map((p) => {
+    const id = personAddress(p.id);
+    return { id, label: recipientLabel(id) };
+  });
+  const to = people.find((p) => p.id === selected)?.id ?? state.trajectories.find((t) => t.id === selected)?.name;
   const [pending, setPending] = useState(false);
   const [receipt, setReceipt] = useState("");
   const key = personalKey(`apple-pi-note:${to}`);
@@ -24,7 +30,7 @@ function DirectNote({ state }: { state: HostState }) {
       if (!result) return setReceipt("Not sent. Check the host refusal.");
       sessionStorage.removeItem(key);
       form.reset();
-      setTo("");
+      setSelected("");
       setReceipt(result.text);
     } catch (error) {
       setReceipt(String(error));
@@ -34,29 +40,16 @@ function DirectNote({ state }: { state: HostState }) {
   }
   return (
     <form className="form" onSubmit={send}>
-      <select
-        aria-label="Direct recipient"
-        required
-        value={to}
+      <AgentPicker
+        state={state}
+        people={people}
+        label="Direct recipient"
+        clearLabel="Clear recipient"
+        placeholder="Choose a person or agent…"
+        selected={to ? selected : ""}
+        onSelect={setSelected}
         disabled={pending}
-        onChange={(e) => setTo(e.target.value)}
-      >
-        <option value="">Choose a person or agent…</option>
-        <optgroup label="People">
-          {session()!.people.map((p) => (
-            <option key={p.id} value={personAddress(p.id)}>
-              {recipientLabel(personAddress(p.id))}
-            </option>
-          ))}
-        </optgroup>
-        <optgroup label="Agents">
-          {state.trajectories.map((t) => (
-            <option key={t.id} value={t.name}>
-              {t.name}
-            </option>
-          ))}
-        </optgroup>
-      </select>
+      />
       {to && (
         <fieldset key={to} disabled={pending}>
           <textarea

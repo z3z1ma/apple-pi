@@ -194,7 +194,7 @@ test("Nucleus deep link fits a narrow touch screen with reduced motion", async (
   await button("Exit immersive mode").tap();
 });
 
-test("Nucleus finder hides untouched forks, not spawned agents or the live orbit", async () => {
+test("Nucleus finder hides untouched children until deliberate lookup without changing the orbit", async () => {
   const { faux } = scriptedProvider({
     Mira: [say("Ready.")],
     Scout: [say("Checking."), say("Done.")],
@@ -219,11 +219,15 @@ test("Nucleus finder hides untouched forks, not spawned agents or the live orbit
   await page.goto(url.href);
   const { button, canvas, search } = nucleus(page);
   await button("Find agent").click();
-  await button("Center Helper").waitFor();
+  await button("Center Mira").waitFor();
+  assert.equal(await button("Center Helper").count(), 0);
   assert.match((await canvas.getAttribute("aria-label"))!, /2 orbiting agents/);
   assert.equal(await button("Center Scout").count(), 0);
-  await search.fill("Scout");
+  await search.fill("Sco");
   await page.getByText("No matching agents", { exact: true }).waitFor();
+  await search.fill("Scou");
+  await button("Center Scout").waitFor();
+  await search.fill("");
   await send(host, "Scout", "What did you find?");
   await button("Center Scout").waitFor();
 });

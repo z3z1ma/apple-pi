@@ -89,7 +89,7 @@ test("mentions on a long record stay small and responsive, while searching older
   await requestSeen;
   await field.press("Enter");
   assert.equal(await field.inputValue(), "@Mira @recorded", "pending search does not pick a fresh agent or send");
-  await field.fill("@Mira @So");
+  await field.fill("@Mira @Sol");
   await page.locator('#mention-list [data-agent="Sol"]').waitFor();
   await field.press("Enter");
   assert.equal(await field.inputValue(), "@Mira @Sol ");

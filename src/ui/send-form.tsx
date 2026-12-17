@@ -1,46 +1,12 @@
-import { personalKey } from "./identity.ts";
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { searchAgents } from "./agent-search.ts";
+import { AgentDetails } from "./agent-picker.tsx";
+import { useViewRoot } from "./view-root.ts";
+import { useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { withReferences } from "../references.ts";
 import { operation, type HostState, type TrajectoryInfo } from "./api.ts";
 import { busy } from "./facts.ts";
-import { Mark } from "./marks.tsx";
-import { decodePreference, numberMap } from "./preferences.ts";
 import { RefChip } from "./words.tsx";
 import "./send-form.css";
-
-const RECENT = "apple-pi-recent-reference-recipients";
-const recent = () => decodePreference(localStorage.getItem(personalKey(RECENT)), numberMap, {});
-
-// Exact names first, then prefix, substring and finally ordered characters (as in the command palette).
-function fit(name: string, query: string) {
-  const label = name.toLowerCase();
-  if (label === query) return 0;
-  if (label.startsWith(query)) return 1;
-  if (label.includes(query)) return 2;
-  let at = 0;
-  for (const c of query.replace(/\s/g, "")) {
-    at = label.indexOf(c, at) + 1;
-    if (!at) return Infinity;
-  }
-  return 3;
-}
-
-const activityAt = (agent: TrajectoryInfo) => agent.last_entry_at ?? agent.created_at;
-
-function ranked(agents: TrajectoryInfo[], text: string, used: Record<string, number>) {
-  const query = text.trim().toLowerCase();
-  return agents
-    .map((agent) => ({ agent, fit: fit(agent.name, query) }))
-    .filter((row) => Number.isFinite(row.fit))
-    .sort(
-      (a, b) =>
-        a.fit - b.fit ||
-        (used[b.agent.id] ?? 0) - (used[a.agent.id] ?? 0) ||
-        activityAt(b.agent).localeCompare(activityAt(a.agent)) ||
-        a.agent.name.localeCompare(b.agent.name),
-    )
-    .map(({ agent }) => agent);
-}
 
 export function SendForm({
   from,
@@ -57,13 +23,16 @@ export function SendForm({
   const list = useRef<HTMLUListElement>(null);
   const listId = useId();
   const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(true);
   const [active, setActive] = useState<string | null>(null);
-  const [used, setUsed] = useState(recent);
-  const others = state?.trajectories.filter((t) => t.name !== from) ?? [];
-  const rows = ranked(others, query, used);
-  const highlighted = rows.find((agent) => agent.id === active) ?? rows[0];
-  const recipient = others.find((agent) => agent.name === query);
+  const root = useViewRoot();
+  const rows = useMemo(
+    () => (open ? searchAgents(state?.trajectories ?? [], query, root).filter(({ agent }) => agent.name !== from) : []),
+    [open, state?.trajectories, query, root, from],
+  );
+  const highlighted = rows.find(({ agent }) => agent.id === active) ?? rows[0];
+  const recipient = rows.find(({ agent }) => agent.name === query)?.agent;
   const optionId = (agent: TrajectoryInfo) => `${listId}-${agent.id}`;
 
   function choose(agent: TrajectoryInfo) {
@@ -76,7 +45,7 @@ export function SendForm({
     setExpanded(true);
     if (!rows.length) return;
     const at = expanded && highlighted ? rows.indexOf(highlighted) : direction > 0 ? -1 : 0;
-    const next = rows[(at + direction + rows.length) % rows.length]!;
+    const next = rows[(at + direction + rows.length) % rows.length]!.agent;
     setActive(next.id);
     requestAnimationFrame(() => document.getElementById(optionId(next))?.scrollIntoView({ block: "nearest" }));
   }
@@ -90,7 +59,7 @@ export function SendForm({
         return;
       case "Enter":
         event.preventDefault();
-        if (highlighted) choose(highlighted);
+        if (highlighted) choose(highlighted.agent);
         return;
       case "Escape":
         if (expanded) {
@@ -107,9 +76,6 @@ export function SendForm({
     const words = messageInput.current?.value.trim() ?? "";
     const message = withReferences(words, [reference], true);
     if (!(await busy(form, operation("send", { to: [recipient.name], message })))) return;
-    const next = { ...recent(), [recipient.id]: Date.now() };
-    localStorage.setItem(personalKey(RECENT), JSON.stringify(next));
-    setUsed(next);
     setQuery("");
     setActive(null);
     form.reset();
@@ -122,9 +88,9 @@ export function SendForm({
       className="entry-form"
       ref={ref}
       onToggle={(e) => {
+        setOpen(e.newState === "open");
         setExpanded(true);
         if (e.newState !== "open") return;
-        setUsed(recent());
         setActive(null);
         input.current?.focus();
         input.current?.select();
@@ -143,9 +109,10 @@ export function SendForm({
             aria-autocomplete="list"
             aria-expanded={expanded}
             aria-controls={listId}
-            aria-activedescendant={expanded && highlighted ? optionId(highlighted) : undefined}
+            aria-activedescendant={expanded && highlighted ? optionId(highlighted.agent) : undefined}
             autoComplete="off"
-            placeholder="Find an agent…"
+            spellCheck={false}
+            placeholder="Search name or purpose…"
             value={query}
             required
             onChange={(e) => {
@@ -166,7 +133,7 @@ export function SendForm({
           <ul
             ref={list}
             id={listId}
-            className="recipient-options"
+            className="recipient-options agent-picker-list"
             role="listbox"
             aria-label="Agents"
             hidden={!expanded}
@@ -176,22 +143,25 @@ export function SendForm({
                 No matching agents
               </li>
             )}
-            {rows.map((agent) => (
-              <li
-                key={agent.id}
-                id={optionId(agent)}
-                role="option"
-                aria-label={agent.name}
-                aria-selected={agent === highlighted}
-                onMouseMove={() => setActive(agent.id)}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => choose(agent)}
-              >
-                <Mark state={state} name={agent.name} size="xs" />
-                <span className="recipient-name">{agent.name}</span>
-                {agent.purpose && <span className="recipient-purpose">{agent.purpose}</span>}
-              </li>
-            ))}
+            {state &&
+              rows.map((match) => {
+                const { agent, group } = match;
+                return (
+                  <li
+                    key={agent.id}
+                    id={optionId(agent)}
+                    role="option"
+                    aria-label={agent.name}
+                    aria-description={group}
+                    aria-selected={agent === highlighted?.agent}
+                    onMouseMove={() => setActive(agent.id)}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => choose(agent)}
+                  >
+                    <AgentDetails state={state} match={match} />
+                  </li>
+                );
+              })}
           </ul>
         </div>
         <input ref={messageInput} name="message" className="words" placeholder="Message" aria-label="Message" />

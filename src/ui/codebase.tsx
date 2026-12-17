@@ -22,7 +22,9 @@ import {
 } from "./codebase-layout.ts";
 import { CodebaseEditor, type EditorLocation } from "./codebase-editor.tsx";
 import { CodebaseFinder } from "./codebase-finder.tsx";
-import { CodebaseTeam } from "./codebase-team.tsx";
+import { Questions, useCodeQuestions } from "./codebase-questions.tsx";
+import { AgentPicker } from "./agent-picker.tsx";
+import { startAgentIn } from "./composer.tsx";
 import { CodebaseTree } from "./codebase-tree.tsx";
 import { copyEvidence, isMenuKey, menuPoint, useEvidenceMenu } from "./evidence-menu.tsx";
 import { Live, primaryAgents } from "./facts.ts";
@@ -130,10 +132,16 @@ function focusBufferTabs(active: boolean, filesVisible: boolean) {
 }
 
 function Team({ state }: { state: HostState }) {
+  const root = useViewRoot();
   const selected = codebaseAgent();
   const agents = primaryAgents(state);
+  const fresh = selected === "new";
   return (
-    <CodebaseTeam
+    <AgentPicker
+      label="Choose chat beside editor"
+      placeholder={fresh ? "New agent" : "Chat"}
+      clearLabel="Clear agent beside editor"
+      onNew={() => (fresh ? startAgentIn({ suggested: root }) : setParam("agent", "new"))}
       state={state}
       selected={selected}
       onSelect={(id) => {
@@ -340,6 +348,7 @@ function attachmentRevision(tab: Buffer) {
 function useBufferActions({ root, tab, store }: BufferPaneProps) {
   const live = useContext(Live);
   const { pick, focusComposer } = useContext(Workspace);
+  const { ask, index } = useContext(Questions);
   const { receipt, record } = useAttachmentReceipt();
   const revision = live ? attachmentRevision(tab) : undefined;
   const attach = (from?: number, to?: number) => {
@@ -356,6 +365,13 @@ function useBufferActions({ root, tab, store }: BufferPaneProps) {
   return {
     attach,
     attachable: Boolean(revision),
+    questions: index.get(tab.path)?.length ?? 0,
+    ask: (from?: number, to?: number) =>
+      ask({
+        path: tab.path,
+        ...(revision ? { revision } : {}),
+        ...(from && to ? { lines: [from, to] as [number, number] } : {}),
+      }),
     discuss,
     lineReference: (from: number, to: number) =>
       revision ? fileAttachment(root, tab.path, revision, from, to).ref : undefined,
@@ -399,6 +415,15 @@ function BufferBar({
             {reviewing ? "Edit" : "Compare"}
           </button>
         )}
+        <button
+          className="link"
+          disabled={!actions.attachable && !actions.questions}
+          onClick={() => actions.ask()}
+          title="Ask in a Side-Thread or revisit past questions"
+          aria-haspopup="dialog"
+        >
+          {actions.questions ? `Ask · ${actions.questions}` : "Ask"}
+        </button>
         <button
           className="link"
           disabled={!actions.attachable}
@@ -530,6 +555,7 @@ function BufferContent({
         onSave={actions.save}
         onAttach={actions.attach}
         onDiscuss={actions.discuss}
+        onAsk={actions.ask}
         lineReference={actions.lineReference}
         canAttach={actions.attachable}
         focusRequest={focusRequest}
@@ -671,6 +697,7 @@ export default function Codebase({ state }: { state: HostState }) {
     narrow,
     Boolean(snapshot.active),
   );
+  const questions = useCodeQuestions(state, root, store, showBeside);
   const explorer = useId();
   const { finder, setFinder } = useFinder();
   const [focusTarget, setFocusTarget] = useState<{ path: string; request: number; location?: EditorLocation }>();
@@ -728,6 +755,7 @@ export default function Codebase({ state }: { state: HostState }) {
           </button>
         </div>
         <div className="codebase-toolbar-side" role="group" aria-label="Side panel">
+          <Team state={state} />
           <button className="btn small" onClick={() => showBeside(`route:${projectPath(paths.changes, root)}`)}>
             Changes
           </button>
@@ -738,114 +766,116 @@ export default function Codebase({ state }: { state: HostState }) {
           )}
         </div>
       </header>
-      <Team state={state} />
-      <SplitPanes
-        className="codebase-split"
-        fill
-        paneScroll={false}
-        sizes={[1, 4]}
-        minSizes={[176, 240]}
-        labels={["Files", "Editor"]}
-        collapsible="external"
-        folded={filesFolded}
-        onFoldChange={setFilesFolded}
-        stackBelow={STACK_CODEBASE_BELOW}
-      >
-        <section id={explorer} className="codebase-explorer" aria-label="Project files">
-          <header className="codebase-explorer-head">
-            <span className="label">Files</span>
-            <select
-              className="codebase-directory"
-              aria-label="Codebase directory"
-              title={root}
-              value={root}
-              onChange={(event) => go(projectPath(paths.codebase, event.target.value))}
-            >
-              {locations.map((path) => (
-                <option key={path} value={path}>
-                  {path}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="codebase-tree-refresh"
-              title="Refresh files"
-              aria-label="Refresh files"
-              onClick={refreshFiles}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M12.5 6A4.8 4.8 0 1 0 13 9.6M12.5 2.5V6H9" />
-              </svg>
-            </button>
-          </header>
-          <CodebaseTree
-            root={root}
-            active={snapshot.active}
-            onOpen={(path, pin) => {
-              openBuffer(path, pin);
-              if (narrow) requestAnimationFrame(() => editor.current?.focus({ preventScroll: true }));
-            }}
-            refresh={refresh}
-            {...(revealRequest ? { revealRequest } : {})}
-          />
-        </section>
-        <section ref={editor} className="codebase-buffers" aria-label="File buffers" tabIndex={-1}>
-          {snapshot.tabs.length > 0 && (
-            <BufferTabs
-              state={snapshot}
-              store={store}
-              reveal={reveal}
-              askClose={(path) => {
-                if (store.close(path)) restoreAfterClose();
-                else {
-                  const tab = store.get(path);
-                  if (tab && dirty(tab)) setClosing(path);
-                }
-              }}
-            />
-          )}
-          {closing && (
-            <div className="codebase-conflict" role="alert">
-              <span>Discard unsaved changes to {filename(closing)}?</span>
-              <button
-                className="btn small"
-                onClick={() => {
-                  store.close(closing, true);
-                  setClosing(null);
-                  restoreAfterClose();
-                }}
+      <Questions.Provider value={questions.value}>
+        <SplitPanes
+          className="codebase-split"
+          fill
+          paneScroll={false}
+          sizes={[1, 4]}
+          minSizes={[176, 240]}
+          labels={["Files", "Editor"]}
+          collapsible="external"
+          folded={filesFolded}
+          onFoldChange={setFilesFolded}
+          stackBelow={STACK_CODEBASE_BELOW}
+        >
+          <section id={explorer} className="codebase-explorer" aria-label="Project files">
+            <header className="codebase-explorer-head">
+              <span className="label">Files</span>
+              <select
+                className="codebase-directory"
+                aria-label="Codebase directory"
+                title={root}
+                value={root}
+                onChange={(event) => go(projectPath(paths.codebase, event.target.value))}
               >
-                Discard
-              </button>
+                {locations.map((path) => (
+                  <option key={path} value={path}>
+                    {path}
+                  </option>
+                ))}
+              </select>
               <button
-                className="btn small"
-                onClick={() => {
-                  setClosing(null);
-                  focusBufferTabs(Boolean(snapshot.active), narrow);
-                }}
+                type="button"
+                className="codebase-tree-refresh"
+                title="Refresh files"
+                aria-label="Refresh files"
+                onClick={refreshFiles}
               >
-                Cancel
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M12.5 6A4.8 4.8 0 1 0 13 9.6M12.5 2.5V6H9" />
+                </svg>
               </button>
-            </div>
-          )}
-          {active ? (
-            <BufferPane
-              key={active.path}
+            </header>
+            <CodebaseTree
               root={root}
-              tab={active}
-              store={store}
-              reveal={reveal}
-              {...focus}
-              onFocusRequestHandled={(request) =>
-                setFocusTarget((target) => (target?.request === request ? undefined : target))
-              }
+              active={snapshot.active}
+              onOpen={(path, pin) => {
+                openBuffer(path, pin);
+                if (narrow) requestAnimationFrame(() => editor.current?.focus({ preventScroll: true }));
+              }}
+              refresh={refresh}
+              {...(revealRequest ? { revealRequest } : {})}
             />
-          ) : (
-            <EmptyBuffer root={root} recent={store.recent()} find={setFinder} open={openMatch} />
-          )}
-        </section>
-      </SplitPanes>
+          </section>
+          <section ref={editor} className="codebase-buffers" aria-label="File buffers" tabIndex={-1}>
+            {snapshot.tabs.length > 0 && (
+              <BufferTabs
+                state={snapshot}
+                store={store}
+                reveal={reveal}
+                askClose={(path) => {
+                  if (store.close(path)) restoreAfterClose();
+                  else {
+                    const tab = store.get(path);
+                    if (tab && dirty(tab)) setClosing(path);
+                  }
+                }}
+              />
+            )}
+            {closing && (
+              <div className="codebase-conflict" role="alert">
+                <span>Discard unsaved changes to {filename(closing)}?</span>
+                <button
+                  className="btn small"
+                  onClick={() => {
+                    store.close(closing, true);
+                    setClosing(null);
+                    restoreAfterClose();
+                  }}
+                >
+                  Discard
+                </button>
+                <button
+                  className="btn small"
+                  onClick={() => {
+                    setClosing(null);
+                    focusBufferTabs(Boolean(snapshot.active), narrow);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+            {active ? (
+              <BufferPane
+                key={active.path}
+                root={root}
+                tab={active}
+                store={store}
+                reveal={reveal}
+                {...focus}
+                onFocusRequestHandled={(request) =>
+                  setFocusTarget((target) => (target?.request === request ? undefined : target))
+                }
+              />
+            ) : (
+              <EmptyBuffer root={root} recent={store.recent()} find={setFinder} open={openMatch} />
+            )}
+          </section>
+        </SplitPanes>
+      </Questions.Provider>
+      {questions.dialog}
       <CodebaseFinder
         mode={finder}
         select={setFinder}

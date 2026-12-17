@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
 
-test("sending an entry uses a keyboard and mouse typeahead ranked by match and recipient recency", async () => {
+test("sending an entry uses a keyboard and mouse typeahead ranked by match and viewer contact", async () => {
   const state = tempDir("send-ref-state-");
   const { faux } = scriptedProvider({
     Mira: [say("An answer to share.")],
@@ -18,6 +18,7 @@ test("sending an entry uses a keyboard and mouse typeahead ranked by match and r
     await host.call(null, "spawn", { name, message: "Wait." });
     await settled(host);
   }
+  await host.call("Mira", "spawn", { name: "Helper", message: "" });
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(5000);
@@ -44,8 +45,18 @@ test("sending an entry uses a keyboard and mouse typeahead ranked by match and r
     return Promise.all((await options.all()).map((option) => option.getAttribute("aria-label")));
   }
   await open();
-  assert.deepEqual(await names(), ["Sol", "Kite", "Kit"], "recently active agents first, and not the current agent");
+  assert.deepEqual(
+    await names(),
+    ["Sol", "Kite", "Kit"],
+    "recent contacts first, excluding the current agent and untouched children",
+  );
   assert.ok(await sendButton.isDisabled());
+  await recipient.fill("Hel");
+  assert.deepEqual(await names(), [], "a short prefix does not surface an untouched child");
+  await recipient.fill("Help");
+  assert.deepEqual(await names(), ["Helper"], "a deliberate prefix can find a child");
+  await recipient.fill("wait");
+  assert.deepEqual(await names(), ["Sol", "Kite", "Kit"], "purpose is searchable");
   await recipient.fill("zzz");
   await form.getByText("No matching agents").waitFor();
   assert.ok(await sendButton.isDisabled());
@@ -70,12 +81,15 @@ test("sending an entry uses a keyboard and mouse typeahead ranked by match and r
     "SELECT t.name, m.body FROM messages m JOIN deliveries d ON d.message_id=m.id JOIN trajectories t ON t.id=d.trajectory_id WHERE m.body LIKE 'Please review.%'";
   assert.deepEqual(rows(state, query), [["Kit", `Please review.\n\nReferences:\n- entry:Mira/${record.entry.id}`]]);
 
-  // A different agent is now the most recently active, but the explicit recipient history takes precedence.
+  await page.reload();
+  await open();
+  assert.equal((await names())[0], "Kit", "the last successful recipient survives reload");
+  // Contact on another surface reorders reference recipients too.
   await send(host, "Kite", "Another question.");
   await settled(host);
   await page.reload();
   await open();
-  assert.equal((await names())[0], "Kit", "the last successful recipient survives reload");
+  assert.equal((await names())[0], "Kite", "the latest human message takes precedence");
   await recipient.fill("kite");
   assert.deepEqual(await names(), ["Kite"], "a strong match outranks recency");
   await recipient.press("Escape");

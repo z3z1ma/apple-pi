@@ -20,7 +20,7 @@
   padding: var(--s3) var(--s3) var(--s2);
 }
 .browser-bar h1,
-.browser-control span {
+.browser-control > span {
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
@@ -64,10 +64,10 @@
   border-right: 1px solid var(--line);
   font: 450 var(--sans-s)/1.3 var(--f-sans);
 }
-.browser-control [role="status"] {
+.browser-control > [role="status"] {
   margin-inline: var(--s1) var(--s2);
 }
-.browser-control [role="status"]::before {
+.browser-control > [role="status"]::before {
   content: "";
   display: inline-block;
   vertical-align: 0.1em;
@@ -77,16 +77,14 @@
   height: 6px;
   margin-right: 6px;
 }
-.browser-control [data-active="true"]::before {
+.browser-control > [data-active="true"]::before {
   background: var(--ok);
 }
-.browser-pass,
 .browser-control .btn {
   padding-inline: var(--s2);
   font-size: var(--sans-s);
   border-radius: 7px;
 }
-.browser-pass,
 .browser-icon {
   display: inline-flex;
   justify-content: center;
@@ -97,30 +95,18 @@
   border: none;
   background: transparent;
   color: var(--fg-2);
-}
-.browser-icon {
   border-radius: 7px;
   width: 30px;
   padding: 0;
 }
-.browser-pass {
-  position: relative;
+.browser-pass .agent-picker-trigger {
+  border-color: transparent;
+  background: transparent;
+  color: var(--fg-2);
   font-weight: 500;
 }
-.browser-pass select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-.browser-pass:focus-within {
-  outline: 2px solid var(--ink);
-  outline-offset: -2px;
-}
 .browser-icon:hover,
-.browser-pass:hover {
+.browser-pass .agent-picker-trigger:hover {
   color: var(--fg);
   background: var(--select);
 }
@@ -263,7 +249,7 @@
     flex-wrap: nowrap;
   }
   .browser-shared .browser-bar h1,
-  .browser-pass span {
+  .browser-pass .agent-picker-label {
     display: none;
   }
   .browser-control {
@@ -271,7 +257,7 @@
     min-width: 0;
     max-width: none;
   }
-  .browser-control [role="status"] {
+  .browser-control > [role="status"] {
     margin-right: auto;
   }
   .browser-view .btn {
@@ -289,17 +275,16 @@
   .browser-nav {
     gap: 0;
   }
-  .browser-pass {
+  .browser-pass .agent-picker-trigger.btn {
     padding-inline: var(--s1);
   }
   .browser-size,
-  .browser-pass svg + span + svg {
+  .browser-pass .agent-picker-label + span {
     display: none;
   }
 }
 @media (any-pointer: coarse) {
   .browser-shared .browser-icon,
-  .browser-shared .browser-pass,
   .browser-shared .btn {
     min-height: 36px;
     min-width: 36px;

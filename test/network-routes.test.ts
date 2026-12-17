@@ -61,7 +61,8 @@ test("remote file previews replace history; pairing belongs to the remote URL th
   const preview = page.url();
   assert.equal(inner(preview).pathname, paths.codebase);
   assert.equal(inner(preview).searchParams.get("file"), file);
-  await frame.getByRole("button", { name: "Open Mira beside editor", exact: true }).click();
+  await frame.getByRole("button", { name: "Choose chat beside editor" }).click();
+  await frame.getByRole("option", { name: "Mira", exact: true }).click();
   const side = frame.frameLocator(".panel iframe.workspace-pane");
   const record = side.locator(".log").getByText("Devbox record");
   await record.waitFor();

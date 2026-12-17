@@ -1,4 +1,5 @@
 import { useCallback, useContext, useLayoutEffect, useState } from "react";
+import { AgentPicker } from "./agent-picker.tsx";
 import { showRefusal, stream, type TrajectoryInfo } from "./api.ts";
 import { Workspace } from "./views/host.tsx";
 
@@ -96,7 +97,8 @@ function useNativeControls(agents: TrajectoryInfo[], choose: (id: string) => voi
 }
 
 export function LocalAccess({ hide }: { hide: () => void }) {
-  const agents = useContext(Workspace).state?.trajectories.filter((a) => !a.held) ?? [];
+  const { state } = useContext(Workspace);
+  const agents = state?.trajectories.filter((a) => !a.held) ?? [];
   const [chosen, choose] = useState("");
   const done = useCallback(() => choose(""), []);
   useNativeControls(agents, choose, hide);
@@ -107,22 +109,17 @@ export function LocalAccess({ hide }: { hide: () => void }) {
     <>
       <span className="browser-notice">Not shared with agents</span>
       {bridge && (
-        <select
-          className="browser-share"
-          aria-label="Share this tab with an agent"
-          value=""
-          disabled={!agents.length}
-          onChange={(e) => choose(e.target.value)}
-        >
-          <option value="" disabled>
-            Share tab with…
-          </option>
-          {agents.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))}
-        </select>
+        <div className="browser-share">
+          <AgentPicker
+            state={state}
+            agents={agents}
+            label="Share this tab with an agent"
+            placeholder="Share tab with…"
+            selected=""
+            disabled={!agents.length}
+            onSelect={choose}
+          />
+        </div>
       )}
     </>
   );

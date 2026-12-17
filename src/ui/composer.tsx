@@ -19,7 +19,9 @@ import {
 import { isNameWord, isHumanName } from "../core/trajectory-name.ts";
 import { withReferences } from "../references.ts";
 import * as api from "./api.ts";
-import { operation, type HostState, type HumanRequest, type TrajectoryInfo } from "./api.ts";
+import { operation, type HostState, type HumanRequest } from "./api.ts";
+import { searchAgents } from "./agent-search.ts";
+import { AgentName } from "./agent-picker.tsx";
 import { DirectoryPicker } from "./directory-picker.tsx";
 import { useViewRoot } from "./view-root.ts";
 import { useTiers } from "./attention.ts";
@@ -36,7 +38,7 @@ import {
   type Message,
   type Parked,
 } from "./drafts.ts";
-import { activity, busy, focusOf, indexOf, needOf, primaryAgents } from "./facts.ts";
+import { activity, busy, focusOf, indexOf, needOf } from "./facts.ts";
 import {
   AttachmentButton,
   clipboardFiles,
@@ -50,7 +52,7 @@ import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
 import { Path } from "./path.tsx";
 import { matchingPrompts, slashAt, usePrompts, usePublishPromptRoot } from "./prompts.ts";
 import { offerUndo } from "./presentation-undo.tsx";
-import { go, paths } from "./route.ts";
+import { go, paths, openSide, codebaseAgent, setParam } from "./route.ts";
 import { EFFORTS, FEW } from "./trajectory.tsx";
 import { refPattern } from "./words.tsx";
 import "./composer.css";
@@ -81,12 +83,12 @@ type Row = {
   purpose?: string;
   hint?: string;
   mark?: string;
+  positions?: Set<number>;
   lead?: string;
   pick: () => void;
 };
 
 const SENT = "apple-pi-sent:";
-const WRITTEN = "apple-pi-written";
 
 const read = <T,>(key: string, fallback: T): T =>
   JSON.parse(sessionStorage.getItem(personalKey(key)) ?? "null") ?? fallback;
@@ -199,9 +201,6 @@ function lineSuffix(value: string | null) {
   const line = /^(?:(stdout|stderr):)?(\d+)$/.exec(value ?? "");
   return line ? `#${line[1] ? `${line[1]}:` : ""}L${line[2]}-L${line[2]}` : "";
 }
-
-// The first line of the message that started an agent, which the host records beside its name.
-const purposeOf = (t: TrajectoryInfo) => (t as TrajectoryInfo & { purpose?: string | null }).purpose ?? "";
 
 const gets = (name: string) => `${name} gets it when it finishes this step`;
 
@@ -590,7 +589,6 @@ export function Composer({
     setMessage((m) => ({ ...m, ...change, refs: [...new Set([...m.refs, ...refs])] }));
   }
 
-  const written = read<string[]>(WRITTEN, []);
   function expandPrompt(id: string, start: number, end: number) {
     if (!live) return;
     // Refocusing from the prompt library can dispatch select after the request starts.
@@ -622,9 +620,8 @@ export function Composer({
   const rows = pickerRows(promptOpen, prompts, query, token, expandPrompt, () =>
     mentionRows({
       query,
-      written,
+      viewRoot,
       taskInfo,
-      tiers,
       open: mentionOpen,
       state,
       agents,
@@ -808,6 +805,11 @@ export function Composer({
     return () => void (newAgent = focusNow = insertPrompt = null);
   });
 
+  // Wait until the new, project-specific draft and its composer handle are installed.
+  useEffect(() => {
+    if (codebase && codebaseAgent() === "new") newAgent?.({ suggested: viewRoot });
+  }, [shownFor, codebase, viewRoot]);
+
   // Runs each pending act in order as the human; a refused one stays with the host's refusal and the rest still run.
   async function commit(acts: Act[]) {
     const left: Act[] = [];
@@ -857,9 +859,11 @@ export function Composer({
   // Resolve the next unread destination before the host changes the working set.
   function nextName() {
     if (!state || !tiers) return undefined;
-    const { roster, order } = indexOf(state);
-    return roster
-      .map(({ t }) => t)
+    const candidates = codebase
+      ? searchAgents(state.trajectories, "", viewRoot).map(({ agent }) => agent)
+      : indexOf(state).roster.map(({ t }) => t);
+    // Stable sort keeps the picker's order for equally urgent unread conversations.
+    return candidates
       .filter(
         (t) =>
           t.name !== (to?.kind === "trajectory" ? to.name : undefined) &&
@@ -867,7 +871,7 @@ export function Composer({
           !tiers.snoozed.has(t.name) &&
           (tiers.unseen.get(t.name) ?? 0) > 0,
       )
-      .sort((a, b) => needOf(state, a) - needOf(state, b) || order.get(a.name)! - order.get(b.name)!)[0]?.name;
+      .sort((a, b) => needOf(state, a) - needOf(state, b))[0]?.name;
   }
 
   function writeOrigin(fn: (m: Message) => Message) {
@@ -915,6 +919,8 @@ export function Composer({
   }
 
   async function sendFresh(fresh: Fresh, body: string, sent: Message, advance: boolean) {
+    const origin = location.href;
+    let launched: unknown;
     const { model, effort, cwd } = fresh;
     const choices = [model, ...(fresh.additionalModels ?? [])];
     const started: string[] = [];
@@ -922,6 +928,7 @@ export function Composer({
       const result = await launchFresh(i === 0 ? fresh.name.trim() : "", selected, effort, body, sent);
       if (!result) return false;
       const name = String(result.name);
+      launched = result.id;
       started.push(name);
       remember(sent, [`agent:${name}`]);
       // Never retry an already accepted launch. Keep just the unsent choices in the draft.
@@ -942,7 +949,8 @@ export function Composer({
     }
     if (!(await alsoSend(body, sent))) return false;
     finishSend(advance ? { name: "", model, effort, cwd } : null);
-    followLaunch(started, advance);
+    if (currentContext.current === shownFor && location.href === origin)
+      followLaunch(started, advance, codebase ? launched : undefined);
     return true;
   }
 
@@ -990,7 +998,6 @@ export function Composer({
     });
     if (!result) return false;
     remember(sent);
-    write(WRITTEN, [...new Set([...agents, ...written])]);
     finishSend();
     if (currentContext.current === shownFor) {
       setRecorded(result.text);
@@ -1347,7 +1354,10 @@ export function Composer({
               type="button"
               className="remove"
               aria-label="Do not start a new agent"
-              onClick={() => update({ fresh: null })}
+              onClick={() => {
+                update({ fresh: null });
+                if (codebase && codebaseAgent() === "new") setParam("agent", null);
+              }}
             >
               ×
             </button>
@@ -1795,7 +1805,13 @@ export function Composer({
                 >
                   <span className="lead">{row.mark ? <Mark state={state} name={row.mark} size="xs" /> : row.lead}</span>
                   <span className="what">
-                    {row.group === "Files" ? <Path value={row.label} /> : row.label}
+                    {row.positions ? (
+                      <AgentName name={row.label} positions={row.positions} />
+                    ) : row.group === "Files" ? (
+                      <Path value={row.label} />
+                    ) : (
+                      row.label
+                    )}
                     {row.purpose && <span className="purpose">{row.purpose}</span>}
                   </span>
                   {row.hint && (
@@ -1811,6 +1827,7 @@ export function Composer({
             <KeyHint of={KEYS.composer.choose} />
             <KeyHint of={KEYS.composer.pick} />
             <KeyHint of={KEYS.composer.close} />
+            {mentionOpen && !message.fresh && !query && <span>@new · Start an agent</span>}
           </p>
         </div>
       </>
@@ -2050,9 +2067,8 @@ function appendFileRows({
 
 type RowInputs = {
   query: string;
-  written: string[];
+  viewRoot: string;
   taskInfo: ReturnType<typeof addressingOf>["taskInfo"];
-  tiers: ReturnType<typeof useTiers>;
   open: boolean;
   state: HostState | undefined;
   agents: string[];
@@ -2088,48 +2104,32 @@ function appendPeople(rows: Row[], has: (value: string) => boolean, pickAgent: (
     }
   }
 }
+function appendAgentRows(rows: Row[], state: HostState, { agents, query, viewRoot, pickAgent }: RowInputs) {
+  const alreadyAdded: Row[] = [];
+  const now = Date.now();
+  for (const { agent, group, positions } of searchAgents(state.trajectories, query, viewRoot)) {
+    const added = agents.includes(agent.name);
+    const target = added ? alreadyAdded : rows;
+    target.push({
+      key: `agent:${agent.name}`,
+      group: added ? "Already added" : query ? "Agents" : group,
+      label: agent.name,
+      positions,
+      purpose: agent.purpose ?? "",
+      hint: added ? "added" : activity(state, agent, now).words,
+      mark: agent.name,
+      pick: () => pickAgent(agent.name),
+    });
+  }
+  rows.push(...alreadyAdded);
+}
+
 function mentionRows(options: RowInputs) {
-  const {
-    query,
-    written,
-    taskInfo,
-    tiers,
-    open,
-    state,
-    agents,
-    message,
-    base,
-    token,
-    update,
-    replaceToken,
-    pickAgent,
-    pickFresh,
-  } = options;
+  const { query, open, state, message, base, token, update, replaceToken, pickAgent, pickFresh } = options;
   const has = (value: string) => value.toLowerCase().includes(query);
-  const rank = (name: string) => {
-    const at = written.indexOf(name);
-    if (at >= 0) return at;
-    if (taskInfo?.participants.some((p) => p.name === name)) return written.length;
-    return tiers?.quiet.has(name) ? written.length + 2 : written.length + 1;
-  };
   const rows: Row[] = [];
   if (open && state) {
-    rows.push(
-      ...primaryAgents(state)
-        .filter((t) => has(t.name) || has(purposeOf(t)))
-        .sort(
-          (a, b) => Number(agents.includes(a.name)) - Number(agents.includes(b.name)) || rank(a.name) - rank(b.name),
-        )
-        .map((t) => ({
-          key: `agent:${t.name}`,
-          group: "Agents",
-          label: t.name,
-          purpose: purposeOf(t),
-          hint: agents.includes(t.name) ? "added" : activity(state, t, Date.now()).words,
-          mark: t.name,
-          pick: () => pickAgent(t.name),
-        })),
-    );
+    appendAgentRows(rows, state, options);
     appendPeople(rows, has, pickAgent);
     const fresh = (name: string) => ({
       key: "new",
@@ -2138,7 +2138,10 @@ function mentionRows(options: RowInputs) {
       lead: "+",
       pick: () => pickFresh(name),
     });
-    if (!message.fresh && has("a new agent")) rows.push(fresh(""));
+    if (!message.fresh && has("a new agent")) {
+      if (query === "new" && !rows.some((row) => row.label.toLowerCase() === query)) rows.unshift(fresh(""));
+      else rows.push(fresh(""));
+    }
     if (base?.kind !== "task")
       rows.push(
         ...state.tasks
@@ -2181,8 +2184,10 @@ function stashKey(event: KeyboardEvent) {
 function sendKey(event: KeyboardEvent) {
   return event.key === "Enter" && (!event.shiftKey || event.metaKey || event.ctrlKey);
 }
-function followLaunch(started: string[], advance: boolean) {
-  if (networkNew() && !advance && started.length === 1) go(paths.trajectory(started[0]!));
+function followLaunch(started: string[], advance: boolean, pair: unknown) {
+  if (advance || started.length !== 1) return;
+  if (typeof pair === "string") openSide(`agent:${started[0]}`, pair);
+  else if (networkNew()) go(paths.trajectory(started[0]!));
 }
 function launchFresh(name: string, model: string, effort: string, body: string, sent: Message) {
   if (!sent.fresh?.cwd) return api.showRefusal("Choose a working directory for the new agent.");

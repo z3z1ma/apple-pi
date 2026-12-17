@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import type { BrowserEvent } from "../browser-contract.ts";
+import { AgentPicker } from "./agent-picker.tsx";
 import { post, showRefusal } from "./api.ts";
 import { bindBrowserInput } from "./browser-input.ts";
 import { browserFrame } from "./browser-frame.ts";
@@ -312,34 +313,27 @@ function Navigation({ browser }: { browser: Browser }) {
 }
 
 function PassControl({ browser }: { browser: Browser }) {
-  const agents = useContext(Workspace).state?.trajectories.filter((a) => !a.held) ?? [];
+  const { state } = useContext(Workspace);
+  const agents = state?.trajectories.filter((a) => !a.held) ?? [];
   if (!agents.length) return null;
   return (
-    <label
-      className="browser-pass"
-      title="Give control to an agent. Control expires after 30 seconds of inactivity. No message is sent."
-    >
-      <Icon path="M3 20v-2a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v2M13 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM16 10h6m-3-3 3 3-3 3" />
-      <span>Give control</span>
-      <Icon path="m6 9 6 6 6-6" size={14} />
-      <select
-        aria-label="Give control to an agent"
-        value=""
-        onChange={(e) => {
-          const agent = agents.find((a) => a.id === e.target.value);
+    <div className="browser-pass">
+      <AgentPicker
+        title="Give control to an agent. Control expires after 30 seconds of inactivity. No message is sent."
+        state={state}
+        agents={agents}
+        icon={
+          <Icon path="M3 20v-2a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v2M13 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM16 10h6m-3-3 3 3-3 3" />
+        }
+        label="Give control to an agent"
+        placeholder="Give control"
+        selected=""
+        onSelect={(id) => {
+          const agent = agents.find((a) => a.id === id);
           if (agent) browser.control.current("handoff", { agent: agent.id, name: agent.name });
         }}
-      >
-        <option value="" disabled>
-          Give control to…
-        </option>
-        {agents.map((a) => (
-          <option value={a.id} key={a.id}>
-            {a.name}
-          </option>
-        ))}
-      </select>
-    </label>
+      />
+    </div>
   );
 }
 

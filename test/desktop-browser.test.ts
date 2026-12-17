@@ -84,12 +84,16 @@ test("desktop handoff requires confirmation and cannot follow the human to a new
   const { page, pane, calls, list, act } = await desktop();
   await page.getByRole("button", { name: "Open terminal or browser" }).click();
   await page.getByRole("menuitem", { name: "Open browser", exact: true }).click();
-  const picker = pane.getByRole("combobox");
-  await picker.selectOption({ label: "Mira" });
+  async function chooseMira() {
+    await pane.getByRole("button", { name: "Share this tab with an agent" }).click();
+    await page.getByRole("combobox", { name: "Find an agent" }).fill("Mira");
+    await page.getByRole("option", { name: "Mira", exact: true }).click();
+  }
+  await chooseMira();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.locator("dialog.confirm").waitFor({ state: "detached" });
   assert.deepEqual(await list(), []);
-  await picker.selectOption({ label: "Mira" });
+  await chooseMira();
   await page.getByRole("button", { name: "Give control" }).click();
   const id = await until(async () => (await list())[0]?.id, "handoff");
   assert.deepEqual(await act("text", id), { text: "Page contents" });
@@ -97,7 +101,7 @@ test("desktop handoff requires confirmation and cannot follow the human to a new
   await until(async () => !(await list()).length, "switch revoked handoff");
   assert.ok(calls.some((c) => c.action === "revoke"));
   await assert.rejects(act("text", id));
-  await picker.selectOption({ label: "Mira" });
+  await chooseMira();
   await page.getByRole("button", { name: "Give control" }).click();
   const next = await until(async () => (await list())[0]?.id, "new handoff");
   assert.notEqual(next, id);

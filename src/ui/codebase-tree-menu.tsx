@@ -1,5 +1,6 @@
 import type { FileTree as TreeModel } from "@pierre/trees";
-import { type KeyboardEvent, type MouseEvent, useRef, useState } from "react";
+import { Questions } from "./codebase-questions.tsx";
+import { useContext, type KeyboardEvent, type MouseEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { showRefusal } from "./api.ts";
 import { clearMenuPoint, onMenuKeys, showMenu, type MenuPoint } from "./context-menu.ts";
@@ -50,6 +51,7 @@ function actionsForRow(
   model: TreeModel,
   row: TreeRow,
   onOpen: (path: string, pin: boolean) => void,
+  ask: (target: { path: string }) => void,
 ): TreeMenu {
   const path = row.path.replace(/\/$/, "");
   const actions = row.directory
@@ -62,6 +64,7 @@ function actionsForRow(
     path,
     actions: [
       ...actions,
+      { label: row.directory ? "Ask about folder…" : "Ask about file…", run: () => ask({ path: row.path }) },
       { label: "Copy relative path", run: () => void copyPath(path) },
       { label: "Copy absolute path", run: () => void copyPath(`${root.replace(/\/$/, "")}/${path}`) },
     ],
@@ -73,6 +76,7 @@ function isSecondaryDown(event: MouseEvent) {
 }
 
 export function useTreeMenu(root: string, model: TreeModel, onOpen: (path: string, pin: boolean) => void) {
+  const { ask } = useContext(Questions);
   const ref = useRef<HTMLDivElement>(null);
   const [target, setTarget] = useState<TreeMenu | null>(null);
   const close = () => {
@@ -82,7 +86,7 @@ export function useTreeMenu(root: string, model: TreeModel, onOpen: (path: strin
     event.preventDefault();
     event.stopPropagation();
     close();
-    flushSync(() => setTarget(actionsForRow(root, model, row, onOpen)));
+    flushSync(() => setTarget(actionsForRow(root, model, row, onOpen, ask)));
     const menu = ref.current!;
     showMenu(menu, event.currentTarget, point, true);
     menu.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });

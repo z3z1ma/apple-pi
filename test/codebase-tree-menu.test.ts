@@ -60,6 +60,7 @@ test("Codebase explorer menus act on the targeted row without changing the activ
   await menu.waitFor();
   assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), [
     "Expand folder",
+    "Ask about folder…",
     "Copy relative path",
     "Copy absolute path",
   ]);

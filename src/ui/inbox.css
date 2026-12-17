@@ -46,7 +46,7 @@
   & button.primary {
     float: right;
   }
-  & select,
+  & .agent-picker-trigger,
   & textarea {
     width: 100%;
   }

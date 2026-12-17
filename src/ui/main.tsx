@@ -517,13 +517,18 @@ function renderStatus(
 const hasComposer = (place: Place, open?: HumanRequest | null) =>
   place.view === "decisions" ? !!open : !["terminal", "browser", "network"].includes(place.view);
 
+function codebaseDraftAgent(owner: string | null) {
+  const selected = codebaseAgent();
+  return owner || selected === "new" ? selected : "";
+}
+
 function draftContext(place: Place, task: AppRenderProps["task"], owner: string | null, state: HostState | undefined) {
   if (networkNew()) return "network:new";
   if (task) return `task:${task.id}`;
   if (place.view === "nucleus" && !owner) return "nucleus:unaddressed";
   if (place.view === "codebase" || place.view === "changes") {
     const query = new URLSearchParams({ root: rootFor(place, state) });
-    if (place.view === "codebase") query.set("agent", owner ? codebaseAgent() : "");
+    if (place.view === "codebase") query.set("agent", codebaseDraftAgent(owner));
     return `${place.view}:${query}`;
   }
   return owner ? `agent:${owner}` : "floor";

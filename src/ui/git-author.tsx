@@ -1,3 +1,4 @@
+import { AgentPicker } from "./agent-picker.tsx";
 import { personalKey } from "./identity.ts";
 import { useContext, useEffect, useState } from "react";
 import type {
@@ -122,17 +123,19 @@ function AgentChoice({
     .filter((agent) => !agent.sideThread)
     .sort((a, b) => a.name.localeCompare(b.name));
   return (
-    <label className="git-author-choice">
+    <div className="git-author-choice">
       Choose an agent
-      <select value={agentId} onChange={(event) => choose(event.target.value)} disabled={busy}>
-        <option value="">Choose an agent…</option>
-        {agents.map((agent) => (
-          <option key={agent.id} value={agent.id}>
-            {agent.name}
-          </option>
-        ))}
-      </select>
-    </label>
+      <AgentPicker
+        state={state}
+        agents={agents}
+        label="Choose an agent"
+        clearLabel="Clear recipient"
+        placeholder="Choose an agent…"
+        selected={agentId}
+        onSelect={choose}
+        disabled={busy}
+      />
+    </div>
   );
 }
 

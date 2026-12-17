@@ -1,6 +1,7 @@
 import { useContext, useState, useSyncExternalStore } from "react";
 import type { DecisionAuthor, DecisionContribution } from "../core/decision-room.ts";
 import { validateElicitationAnswer, type Elicitation, type ElicitationAnswer } from "../core/elicitation.ts";
+import { AgentPicker } from "./agent-picker.tsx";
 import { operation, type HostState } from "./api.ts";
 import { useDecisionDraft } from "./decision-drafts.ts";
 import { ExactAnswer } from "./decision-review.tsx";
@@ -22,8 +23,8 @@ function recipients(state: HostState | undefined) {
   const people = (viewer?.people ?? [])
     .filter((p) => p.id !== viewer?.person.id)
     .map((p) => ({ id: personAddress(p.id), label: `${p.name} · person:${p.id}` }));
-  const agents = (state?.trajectories ?? []).map((a) => ({ id: a.id, label: `${a.name} · agent` }));
-  return [...people, ...agents].sort((a, b) => a.label.localeCompare(b.label));
+  const agents = state?.trajectories ?? [];
+  return { people, agents, ids: [...people, ...agents].map((o) => o.id) };
 }
 
 // Never attach feedback, rationale or subsequent edits. The preview below and the POST use the same snapshot.
@@ -106,7 +107,7 @@ function useEditor({ record, entry, invite, done, options }: EditorProps) {
   const { draft: note, update, clear } = useDecisionDraft(key);
   const { publish, ...status } = usePublish(key);
   const to = entry ? address(entry.author) : note.feedback.to;
-  const recipient = options.find((o) => o.id === to);
+  const recipient = options.ids.find((id) => id === to) ?? "";
   const prefix = followup(invite, entry);
   const body = note.rationale.trim();
   function send() {
@@ -122,9 +123,9 @@ function useEditor({ record, entry, invite, done, options }: EditorProps) {
 function followup(invite: boolean, entry: DecisionContribution | undefined) {
   return invite && entry ? `Follow-up on contribution #${entry.id}: ` : "";
 }
-function editorNotice(invite: boolean, recipient: ReturnType<typeof recipients>[number] | undefined) {
+function editorNotice(invite: boolean, recipient: string) {
   if (!invite) return "Visible on this decision · not a decision";
-  if (recipient && !recipient.id.startsWith("person:")) return "Visible on this decision · wakes the agent for advice";
+  if (recipient && !recipient.startsWith("person:")) return "Visible on this decision · wakes the agent for advice";
   return "Visible on this decision · requests advice only";
 }
 function Editor(props: EditorProps) {
@@ -133,7 +134,22 @@ function Editor(props: EditorProps) {
   const { prefix, note, update, send, busy, error, disabled } = state;
   return (
     <fieldset className="voice-editor" disabled={busy} aria-busy={busy}>
-      {invite && !entry && <Recipients options={options} state={state} />}
+      {invite && !entry && (
+        <div className="voice-recipient">
+          Invite to this decision
+          <AgentPicker
+            state={props.state}
+            people={options.people}
+            agents={options.agents}
+            label="Invite to this decision"
+            clearLabel="Clear recipient"
+            placeholder="Choose a person or agent"
+            selected={state.recipient}
+            onSelect={(to) => update({ feedback: { to } })}
+            disabled={busy}
+          />
+        </div>
+      )}
       <label>
         {editorLabel(invite, entry)}
         <textarea
@@ -157,22 +173,6 @@ function Editor(props: EditorProps) {
       </div>
       {error && <p role="alert">{error}</p>}
     </fieldset>
-  );
-}
-function Recipients({ options, state }: { options: EditorProps["options"]; state: ReturnType<typeof useEditor> }) {
-  const { recipient, update } = state;
-  return (
-    <label>
-      Invite to this decision
-      <select value={recipient?.id ?? ""} onChange={(e) => update({ feedback: { to: e.target.value } })}>
-        <option value="">Choose a person or agent</option>
-        {options.map((o) => (
-          <option key={o.id} value={o.id}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }
 function Extras({ record, draft, stateData }: EditorProps & { stateData: ReturnType<typeof useEditor> }) {
@@ -212,7 +212,7 @@ export function VoiceActions(props: Props) {
   const [status, report] = useState("");
   const { entry, state } = props;
   const options = recipients(state);
-  const available = entry ? options.some((o) => o.id === address(entry.author)) : options.length > 0;
+  const available = entry ? options.ids.includes(address(entry.author)) : options.ids.length > 0;
   const toggle = (next: typeof mode) => {
     report("");
     edit(mode === next ? undefined : next);

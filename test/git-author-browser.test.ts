@@ -94,7 +94,11 @@ test("Git Ask automatically selects context, forks a normal agent with exact pat
   assert.equal(attribution.recommended.kind, "evidence");
   assert.equal(attribution.recommended.ambiguous, false);
   await panel.getByText("Asking Mira · Best match", { exact: true }).waitFor();
-  assert.equal(await panel.getByRole("combobox").count(), 0, "no recipient selection required");
+  assert.equal(
+    await panel.getByRole("button", { name: "Choose an agent" }).count(),
+    0,
+    "no recipient selection required",
+  );
   const evidenceSummary = panel.getByText("2 possible agents · evidence and limitations", { exact: true });
   assert.equal(await evidenceSummary.locator("..").getAttribute("open"), null, "evidence starts collapsed");
   await panel.getByRole("textbox", { name: "Question", exact: true }).waitFor();
@@ -177,7 +181,11 @@ test("Git Ask automatically selects context, forks a normal agent with exact pat
   assert.equal(await fallbackEvidence.locator("..").getAttribute("open"), null);
   await fallbackEvidence.click();
   await panel.getByText(fallbackAttribution.recommended.reason, { exact: false }).waitFor();
-  assert.equal(await panel.getByRole("combobox").count(), 0, "contextual fallback is automatic");
+  assert.equal(
+    await panel.getByRole("button", { name: "Choose an agent" }).count(),
+    0,
+    "contextual fallback is automatic",
+  );
   await panel.getByRole("textbox", { name: "Question", exact: true }).fill("Do you know anything about this change?");
   assert.ok(await submit.isEnabled(), "no-match still permits a side question without a choice");
   const fallbackPosted = page.waitForResponse((r) => r.url().endsWith("/api/tools/fork"));

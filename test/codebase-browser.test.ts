@@ -208,11 +208,12 @@ test("Codebase is a separate place with lazy tree navigation, preview and pinned
     await tab("notes.txt").click();
 
     // Selecting an agent opens their normal chat while leaving the file editor and composer in place.
-    const chooseMira = codebase.getByRole("button", { name: "Open Mira beside editor", exact: true });
+    const chooseMira = codebase.getByRole("option", { name: "Mira", exact: true });
     const localDraft = page.locator(".composer textarea");
     await page.getByRole("button", { name: "Open composer", exact: true }).click();
     await localDraft.fill("An unaddressed workspace draft");
     const beforePair = page.url();
+    await codebase.getByRole("button", { name: "Choose chat beside editor" }).click();
     await chooseMira.click();
     await page.waitForURL((url) => url.pathname === "/files" && url.searchParams.get("panel") === "agent:Mira");
     const side = page.frameLocator(".panel iframe.workspace-pane");
@@ -225,6 +226,7 @@ test("Codebase is a separate place with lazy tree navigation, preview and pinned
       async () => (await localDraft.inputValue()) === "An unaddressed workspace draft",
       "unaddressed draft restored",
     );
+    await codebase.getByRole("button", { name: "Choose chat beside editor" }).click();
     await chooseMira.click();
     await ready.waitFor();
     await editorLine(page, 1, "human edited line");
@@ -247,13 +249,14 @@ test("Codebase is a separate place with lazy tree navigation, preview and pinned
     await localDraft.fill("Could you review this handoff?");
     await host.call(null, "spawn", { name: "Kit", message: "Stand by to help." });
     await settled(host);
-    const chooseKit = codebase.getByRole("button", { name: "Open Kit beside editor", exact: true });
-    await chooseKit.waitFor();
+    const chooseKit = codebase.getByRole("option", { name: "Kit", exact: true });
+    await until(() => page.getByRole("button", { name: "Send and next", exact: true }).isVisible(), "Kit available");
     await page.getByRole("button", { name: "Send and next", exact: true }).click();
     await page.waitForURL((url) => url.pathname === "/files" && url.searchParams.get("panel") === "agent:Kit");
     await editorLine(page, 1, "human edited line");
     assert.ok((await localDraft.getAttribute("placeholder"))?.includes("Kit"));
     await localDraft.fill("Kit's unsent draft");
+    await codebase.getByRole("button", { name: "Choose chat beside editor" }).click();
     await chooseMira.click();
     assert.equal(await localDraft.inputValue(), "", "a teammate's draft is not carried to another recipient");
     const log = side.getByRole("region", { name: "Mira record" });
@@ -273,6 +276,7 @@ test("Codebase is a separate place with lazy tree navigation, preview and pinned
       ),
       [["Mira", `Could you review this handoff?\n\nReferences:\n- ${ref}\n- ${ref}#L2-L2`]],
     );
+    await codebase.getByRole("button", { name: "Choose chat beside editor" }).click();
     await chooseKit.click();
     assert.equal(await localDraft.inputValue(), "Kit's unsent draft");
     await page.reload();

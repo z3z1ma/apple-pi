@@ -60,7 +60,9 @@ test("web browser fits narrow panes, maps Retina touch input and hands the same 
   assert.ok(await pane.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await screen.tap();
   await until(() => host.browsers.list()[0]?.title === "Tapped", "tap at CSS coordinates");
-  await controls.getByRole("combobox").selectOption({ label: "Mira" });
+  await controls.getByRole("button", { name: "Give control to an agent" }).click();
+  await page.getByRole("combobox", { name: "Find an agent" }).fill("Mira");
+  await page.getByRole("option", { name: "Mira", exact: true }).click();
   await controls.getByText("Mira controls").waitFor();
   assert.equal(await input.getAttribute("readonly"), "");
   await screen.tap();
