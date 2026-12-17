@@ -1,8 +1,9 @@
-/* The closed token sheet. docs/design.md says what each value means. Every ground is white, near-black or a pure
-   grey; ink is the accent; saffron, red and green are signals and agent hues are marks, never grounds. */
+/* Default Apple Pi colors and shared interface tokens. Named palettes override the color roles only. */
 :root {
   color-scheme: light dark;
-
+}
+:root,
+.theme-sample {
   --bg: light-dark(#ffffff, #0b0b0b);
   --bg-2: light-dark(#fafafa, #141414);
   --bg-3: light-dark(#efefef, #202020);
@@ -25,7 +26,8 @@
   --on-fail: light-dark(#ffffff, #0b0b0b);
   --attn: light-dark(#a35200, #ffb224);
   --attn-mark: light-dark(#f5a524, #ffb224);
-
+}
+:root {
   --hatch: repeating-linear-gradient(-45deg, var(--line-2) 0 1px, transparent 1px 5px);
   --shadow-rim: light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.9));
   --shadow-near: light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.5));

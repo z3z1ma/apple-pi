@@ -568,6 +568,14 @@ Promise.all([
     assert.equal(await ground(), "rgb(255, 255, 255)");
     const drawn = page.frameLocator(".instrument.whole iframe").locator("main", { hasText: "first drawn at" });
     const first = await drawn.innerText();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await settings.getByRole("radio", { name: "Nord" }).check();
+    await settings.getByRole("button", { name: "Done" }).click();
+    const nord = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    assert.notEqual(nord, "rgb(255, 255, 255)");
+    await until(async () => (await ground()) === nord, "the frame to adopt the new palette");
+    assert.equal(await drawn.innerText(), first, "a palette switch keeps the live document");
     const [viewBox, areaBox] = await Promise.all([
       page.locator(".instrument.whole iframe").boundingBox(),
       page.locator(".view-page").boundingBox(),

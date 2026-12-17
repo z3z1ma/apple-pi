@@ -92,3 +92,55 @@ test("settings preview, mute, and theme choices persist in this browser", async 
     await server.close();
   }
 });
+
+test("palette previews match the workspace and keep text legible in both modes", async () => {
+  const host = await startHost(
+    tempDir("palette-state-"),
+    tempDir("palette-work-"),
+    scriptedProvider({ Mira: [] }).faux,
+  );
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage({ colorScheme: "light" });
+  await page.addInitScript(() => localStorage.setItem("apple-pi-palette", '"unrecognized"'));
+  await page.goto(server.launch());
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  assert.ok(await dialog.getByRole("radio", { name: "Apple Pi" }).isChecked());
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const choice of await dialog.locator(".theme-choice").all()) {
+      await choice.click();
+      const issues = await choice.evaluate((el) => {
+        const probe = document.body.appendChild(document.createElement("span"));
+        function luminance(role: string) {
+          probe.style.color = `var(--${role})`;
+          const [r, g, b] = getComputedStyle(probe)
+            .color.match(/\d+/g)!
+            .map((n) => Number(n) / 255)
+            .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05;
+        }
+        const problems = [];
+        const swatch = el.querySelector("rect")!;
+        if (getComputedStyle(swatch).fill !== getComputedStyle(document.body).backgroundColor) problems.push("preview");
+        for (const bg of ["bg", "bg-2", "bg-3"]) {
+          const ground = luminance(bg);
+          for (const fg of ["fg", "fg-2", "fg-3", "ink", "ok", "fail", "attn"]) {
+            const ratio = luminance(fg) / ground;
+            if (Math.max(ratio, 1 / ratio) < 4.5) problems.push(`${fg} on ${bg}`);
+          }
+        }
+        probe.remove();
+        return problems;
+      });
+      assert.deepEqual(issues, [], `${await choice.innerText()} ${colorScheme}: ${issues.join(", ")}`);
+    }
+  }
+  await page.keyboard.press("ArrowRight");
+  assert.ok(await dialog.getByRole("radio", { name: "Apple Pi" }).isChecked());
+  await page.keyboard.press("Escape");
+  await page.locator("button.theme").click();
+  assert.equal(await page.locator("html").getAttribute("data-palette"), "apple-pi");
+  assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+});

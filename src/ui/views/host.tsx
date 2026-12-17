@@ -1,5 +1,15 @@
 import { actions } from "../../instruments/catalog.ts";
-import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Component,
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { getByPath, type StateModel, type UIElement } from "@json-render/core";
 import { globBase } from "../../instruments/parse.ts";
 import { statePointers, type View } from "../../instruments/validate.ts";
@@ -259,20 +269,23 @@ const darkNow = () =>
   document.documentElement.dataset.theme === "dark" ||
   (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
 
+function watchAppearance(update: () => void) {
+  const observer = new MutationObserver(update);
+  observer.observe(document.documentElement, { attributeFilter: ["data-theme", "data-palette"] });
+  const media = matchMedia("(prefers-color-scheme: dark)");
+  media.addEventListener("change", update);
+  return () => {
+    observer.disconnect();
+    media.removeEventListener("change", update);
+  };
+}
+
 export function useTheme(): "light" | "dark" {
-  const [dark, setDark] = useState(darkNow);
-  useEffect(() => {
-    const update = () => setDark(darkNow());
-    const observer = new MutationObserver(update);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    const media = matchMedia("(prefers-color-scheme: dark)");
-    media.addEventListener("change", update);
-    return () => {
-      observer.disconnect();
-      media.removeEventListener("change", update);
-    };
-  }, []);
-  return dark ? "dark" : "light";
+  return useSyncExternalStore(watchAppearance, darkNow) ? "dark" : "light";
+}
+
+export function useColorPalette() {
+  return useSyncExternalStore(watchAppearance, () => document.documentElement.dataset.palette ?? "apple-pi");
 }
 
 const verbs: Record<string, string> = Object.fromEntries(

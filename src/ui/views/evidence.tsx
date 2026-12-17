@@ -7,7 +7,7 @@ import { RefChip } from "../words.tsx";
 import { reference } from "../../instruments/catalog.ts";
 import { proposal } from "../../instruments/validate.ts";
 import { absolute, useView, watchedPath, within, Workspace, type SourceView } from "./host.tsx";
-import { frameHead, scheme, postFrame } from "./kit.ts";
+import { frameHead, frameTheme, postFrame, watchFrameTheme } from "./kit.ts";
 import type { Renderers } from "./registry.tsx";
 import { log } from "./log.tsx";
 import { Code } from "./review-code.tsx";
@@ -186,6 +186,7 @@ function ActiveFrame({ html, title, view }: FrameProps) {
   const waiting = useRef(new Map<string, (string | number)[]>());
   const tell = (message: unknown, transfer: Transferable[] = []) =>
     frame.current?.contentWindow?.postMessage(message, "*", transfer);
+  const sendTheme = () => tell({ type: "apple-pi:scheme", ...frameTheme() });
   const mine = view ? workspace.acts.filter((a) => a.path === view.path) : [];
   const told = JSON.stringify(mine);
   const first = useRef(told);
@@ -206,8 +207,7 @@ function ActiveFrame({ html, title, view }: FrameProps) {
     tell({ type: "apple-pi:changed" });
   }, [told]);
   useEffect(() => {
-    const themed = new MutationObserver(() => tell({ type: "apple-pi:scheme", scheme: scheme() }));
-    themed.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const themed = watchFrameTheme(sendTheme);
     const unwatch = api.onHostEvent((event) => event.type !== "partial" && tell({ type: "apple-pi:changed" }));
     let reads = Promise.resolve();
     const watching = new Map<string, () => void>();
@@ -322,7 +322,9 @@ function ActiveFrame({ html, title, view }: FrameProps) {
       removeEventListener("message", receive);
     };
   }, []);
-  return <iframe ref={frame} name={name} className="html-frame" title={title} sandbox="allow-scripts" />;
+  return (
+    <iframe ref={frame} onLoad={sendTheme} name={name} className="html-frame" title={title} sandbox="allow-scripts" />
+  );
 }
 
 export function Preview({ path }: { path: string }) {

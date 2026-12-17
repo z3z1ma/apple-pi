@@ -229,7 +229,7 @@ function useTerminal(id: string) {
     const themed = new MutationObserver(retheme);
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     addEventListener("resize", resizeWindow);
-    themed.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    themed.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-palette"] });
     scheme.addEventListener("change", retheme);
     reader.refresh();
 

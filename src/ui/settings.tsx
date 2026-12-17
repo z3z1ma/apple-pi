@@ -1,8 +1,10 @@
 import { personalKey } from "./identity.ts";
-import { savePreference } from "./preferences.ts";
+import { paletteId } from "../core/desktop-preferences.ts";
+import { palettes, type PaletteId } from "./palettes.ts";
+import { decodePreference, savePreference } from "./preferences.ts";
 import { Kbd, quickBinding } from "./keys.tsx";
 import { panelCommand, quickKey } from "./quick-key.ts";
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { useNotifyPermission } from "./attention.ts";
 import {
   SOUND_OPTIONS,
@@ -13,6 +15,8 @@ import {
 } from "./notification-sounds.ts";
 import "./settings.css";
 
+const PALETTE = "apple-pi-palette";
+const palette = (): PaletteId => decodePreference(localStorage.getItem(personalKey(PALETTE)), paletteId, "apple-pi");
 const THEME = "apple-pi-theme";
 type Theme = "system" | "light" | "dark";
 const theme = (): Theme => {
@@ -20,6 +24,15 @@ const theme = (): Theme => {
   return chosen === "light" || chosen === "dark" ? chosen : "system";
 };
 export const applyTheme = () => {
+  const root = document.documentElement;
+  const id = palette();
+  if (root.dataset.palette !== id) {
+    const previous = paletteId.safeParse(root.dataset.palette);
+    if (previous.success)
+      for (const role of Object.keys(palettes[previous.data].tokens)) root.style.removeProperty(role);
+    for (const [role, value] of Object.entries(palettes[id].tokens)) root.style.setProperty(role, value);
+    root.dataset.palette = id;
+  }
   const chosen = theme();
   if (chosen === "system") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = chosen;
@@ -32,9 +45,53 @@ function setTheme(chosen: Theme) {
   savePreference(THEME, chosen);
   applyTheme();
 }
+export function setPalette(id: PaletteId) {
+  savePreference(PALETTE, id);
+  applyTheme();
+}
 export const toggleTheme = () => setTheme(isDark() ? "light" : "dark");
 
-export const openSettings = () => document.querySelector<HTMLDialogElement>("#settings")?.showModal();
+export const openSettings = () => {
+  const dialog = document.querySelector<HTMLDialogElement>("#settings");
+  dialog?.showModal();
+  dialog?.querySelector(".settings-body")?.scrollTo(0, 0);
+};
+
+function PalettePicker({ selected, choose }: { selected: PaletteId; choose: (id: PaletteId) => void }) {
+  return (
+    <div className="theme-gallery" role="radiogroup" aria-label="Color palette">
+      {paletteId.options.map((id) => {
+        const { name, tokens } = palettes[id];
+        return (
+          <label key={id} className="theme-choice">
+            <input type="radio" name="palette" value={id} checked={selected === id} onChange={() => choose(id)} />
+            <svg
+              className="theme-sample"
+              aria-hidden="true"
+              style={tokens as CSSProperties}
+              viewBox="0 0 128 46"
+              preserveAspectRatio="none"
+            >
+              <rect width="128" height="46" fill="var(--bg)" />
+              <rect width="36" height="46" fill="var(--bg-2)" />
+              <path d="M36 0v46" stroke="var(--line)" />
+              <path d="M6 10h19M6 35h14" stroke="var(--fg-3)" strokeWidth="2" />
+              <rect y="17" width="36" height="11" fill="var(--select)" />
+              <path d="M1 17v11M6 22h23" stroke="var(--ink)" strokeWidth="2" />
+              <path d="M46 10h35" stroke="var(--fg)" strokeWidth="4" />
+              <path d="M46 19h67M46 24h49" stroke="var(--fg-3)" strokeWidth="2" />
+              <path d="M46 35h7" stroke="var(--ok)" strokeWidth="5" />
+              <path d="M56 35h7" stroke="var(--attn-mark)" strokeWidth="5" />
+              <path d="M66 35h7" stroke="var(--fail)" strokeWidth="5" />
+              <rect x="94" y="31" width="24" height="9" fill="var(--ink)" />
+            </svg>
+            <span>{name}</span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
 
 function QuickPanelSettings() {
   const [status, setStatus] = useState<Awaited<ReturnType<typeof panelCommand>>>();
@@ -77,6 +134,15 @@ function QuickPanelSettings() {
 export function Settings() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [appearance, setAppearance] = useState(theme);
+  const [selected, setSelected] = useState(palette);
+  useEffect(() => {
+    const update = () => {
+      setAppearance(theme());
+      setSelected(palette());
+    };
+    window.addEventListener("storage", update);
+    return () => window.removeEventListener("storage", update);
+  }, []);
   const sounds = useSoundPreferences();
   const { native, permission, ask } = useNotifyPermission();
   const [previewFailed, setPreviewFailed] = useState(false);
@@ -91,6 +157,7 @@ export function Settings() {
       onToggle={(event) => {
         if (event.currentTarget.open) {
           setAppearance(theme());
+          setSelected(palette());
           setPreviewFailed(false);
         }
       }}
@@ -101,9 +168,10 @@ export function Settings() {
       </header>
       <div className="form settings-body">
         <section>
-          <h3 className="label">Appearance</h3>
-          <label>
-            <span id="settings-theme-label">Theme</span>
+          <label className="theme-mode">
+            <span className="label" id="settings-theme-label">
+              Theme
+            </span>
             <select
               aria-labelledby="settings-theme-label"
               value={appearance}
@@ -118,6 +186,13 @@ export function Settings() {
               <option value="dark">Dark</option>
             </select>
           </label>
+          <PalettePicker
+            selected={selected}
+            choose={(id) => {
+              setPalette(id);
+              setSelected(id);
+            }}
+          />
         </section>
         <section>
           <h3 className="label">Notification sounds</h3>

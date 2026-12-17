@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import type { drawing as schemas } from "../../instruments/components/drawing.ts";
 import { tint } from "../marks.tsx";
 import { useCarried, useWidth } from "./common.tsx";
-import { useTheme, useView } from "./host.tsx";
+import { useColorPalette, useTheme, useView } from "./host.tsx";
 import type { Renderers } from "./registry.tsx";
 import "./drawing.css";
 
@@ -37,8 +37,9 @@ export type Look = {
   hues: string[];
 };
 const looks = new Map<string, Look>();
-function lookOf(theme: "light" | "dark"): Look {
-  if (looks.has(theme)) return looks.get(theme)!;
+function lookOf(theme: "light" | "dark", palette: string): Look {
+  const key = `${theme}:${palette}`;
+  if (looks.has(key)) return looks.get(key)!;
   const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
   const probe = document.body.appendChild(document.createElement("i"));
   const color = (value: string) => {
@@ -63,7 +64,7 @@ function lookOf(theme: "light" | "dark"): Look {
     hues: Array.from({ length: 10 }, (_, n) => color(tint(n))),
   } as Look;
   probe.remove();
-  looks.set(theme, look);
+  looks.set(key, look);
   return look;
 }
 
@@ -104,13 +105,14 @@ function Drawn({
   const finalize = useRef<(() => void) | undefined>(undefined);
   const seen = useSeen(outer);
   const theme = useTheme();
+  const palette = useColorPalette();
   const { report } = useView();
   const opened = useRef(!closed);
   const [made, setMade] = useState<{ drawn: boolean; error: string | null }>({ drawn: false, error: null });
   useEffect(() => {
     if (!seen || !closed || (sized && !width)) return;
     let gone = false;
-    draw(width, lookOf(theme), outer.current!).then(
+    draw(width, lookOf(theme, palette), outer.current!).then(
       (next) => {
         if (gone) return next.finalize?.();
         box.current!.replaceChildren(next.node);
@@ -125,7 +127,7 @@ function Drawn({
       },
     );
     return () => void (gone = true);
-  }, [seen, closed, theme, sized ? width : 0, drawing]);
+  }, [seen, closed, theme, palette, sized ? width : 0, drawing]);
   useEffect(() => () => finalize.current?.(), []);
   const showSource = !closed || made.error !== null || (opened.current && !made.drawn);
   return (

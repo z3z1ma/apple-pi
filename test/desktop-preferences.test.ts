@@ -34,6 +34,7 @@ test("desktop settings follow a workspace across new ports and private browser c
   });
   assert.ok(token);
   await page.getByLabel("Theme", { exact: true }).selectOption("dark");
+  await page.getByRole("radio", { name: "Tokyo Night" }).check();
   await page.getByLabel("Sound", { exact: true }).selectOption("arcade");
   await page.getByRole("checkbox").uncheck();
   await page.keyboard.press("Escape");
@@ -50,6 +51,8 @@ test("desktop settings follow a workspace across new ports and private browser c
   await fresh.getByRole("button", { name: "Open the rail" }).click();
   await fresh.getByRole("button", { name: "Settings", exact: true }).click();
   assert.equal(await fresh.locator("html").getAttribute("data-theme"), "dark");
+  assert.equal(await fresh.locator("html").getAttribute("data-palette"), "tokyo-night");
+  assert.ok(await fresh.getByRole("radio", { name: "Tokyo Night" }).isChecked());
   assert.equal(await fresh.getByLabel("Sound", { exact: true }).inputValue(), "arcade");
   assert.equal(await fresh.getByRole("checkbox").isChecked(), false);
   assert.equal(await fresh.evaluate(() => sessionStorage.getItem("apple-pi-draft:agent:Mira")), null);
@@ -86,6 +89,7 @@ test("desktop preference API rejects unknown keys, invalid values and oversized 
     { "apple-pi-draft:agent:Mira": "bad" },
     { "apple-pi-layout": { token: "bad" } },
     { "apple-pi-theme": "bad" },
+    { "apple-pi-palette": "bad" },
     { "apple-pi-chat-detail": "bad" },
     { "apple-pi-read": { draft: 1 } },
     { "apple-pi-deferred": { "choice:/private/file": 2 } },

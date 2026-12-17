@@ -39,7 +39,9 @@ import { decodePreference, numberMap } from "./preferences.ts";
 import { usePromptRoot, usePrompts } from "./prompts.ts";
 import { writeRoute, go, chooseSplit, openSplit, paths, reopenSide, setParam, type Place } from "./route.ts";
 import { isDark, toggleTheme, When } from "./shell.tsx";
-import { openSettings } from "./settings.tsx";
+import { paletteId } from "../core/desktop-preferences.ts";
+import { palettes } from "./palettes.ts";
+import { openSettings, setPalette } from "./settings.tsx";
 import { pane } from "./pane.ts";
 import { openBrowser } from "./browser.tsx";
 import { openTerminal } from "./terminal.tsx";
@@ -595,6 +597,22 @@ function extensionLines(
       };
     });
 }
+function themeLines(path: string, open: boolean): Line[] {
+  return [
+    { id: "themes", group: "Do", label: "Choose color theme…", run: pane?.settings ?? openSettings },
+    ...(path.length >= 3 && !pane
+      ? paletteId.options.map((id) => ({
+          id: `theme:${id}`,
+          group: "Do" as const,
+          label: `Use theme ${palettes[id].name}`,
+          alias: id.replaceAll("-", " "),
+          run: () => setPalette(id),
+        }))
+      : []),
+    { id: "theme", group: "Do", label: open && isDark() ? "Light theme" : "Dark theme", run: toggleTheme },
+  ];
+}
+
 function doLines(
   suggested: string,
   state: HostState | undefined,
@@ -644,7 +662,7 @@ function doLines(
     ...agentControlLines(state, order, current),
     ...extensionLines(state, path, workspace),
     { id: "settings", group: "Do", label: "Settings", run: pane?.settings ?? openSettings },
-    { id: "theme", group: "Do", label: open && isDark() ? "Light theme" : "Dark theme", run: toggleTheme },
+    ...themeLines(path, open),
     ...(new URLSearchParams(location.search).has("panel")
       ? [{ id: "even", group: "Do" as const, label: "Split the page evenly with the panel", run: toggleEven }]
       : []),

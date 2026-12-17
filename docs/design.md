@@ -1,6 +1,6 @@
 # Interface design rules
 
-These rules govern the human interface in `src/ui/`. The values live in `src/ui/tokens.css`; this page says what they mean. The agent-facing core (tools, prompt, host facts) is not covered here and is not changed by interface work.
+These rules govern the human interface in `src/ui/`. The values live in `src/ui/tokens.css` and `src/ui/palettes.ts`; this page says what they mean. The agent-facing core (tools, prompt, host facts) is not covered here and is not changed by interface work.
 
 ## The one rule
 
@@ -41,8 +41,8 @@ This is a daily tool. Its record only grows: agents, tasks, terminals, commands,
 
 ## Look
 
-- Grounds are neutral: white and near-black, with pure greys between. No tan, beige, cream or any warm tint on any surface, in the interface or in the demo's fixtures.
-- Preserve code syntax and Git’s visual vocabulary in both themes. Use color for branch paths, file status and change counts, and restrained diff highlights behind changed lines and words. Unchanged code and space outside the file stay on the neutral page ground.
+- The default Apple Pi palette uses white, near-black and pure grey grounds. Named palettes can tint the grounds and ink. Use only semantic tokens in components so surfaces, signals, focus and selection stay coordinated.
+- Preserve code syntax and Git’s visual vocabulary in both light and dark modes. Use color for branch paths, file status and change counts, and restrained diff highlights behind changed lines and words. Unchanged code and space outside the file stay on the page ground.
 - Dark is designed, not inverted: three grounds (page, raised, edge) give depth, agent hues are lighter, and an agent-made view follows the theme.
 - Ink is the accent. Edges are 1px hairlines. Corners are square. The only shadow is on layers that float above the page, and every floating layer has it.
 - No dashed borders anywhere.
@@ -166,5 +166,5 @@ A component that needs a value outside the token sheet is wrong.
 
 - Rail rows say what the agent is doing in plain words built from host facts. The agent's own latest sentence is words and is set as words.
 - What needs the human is reachable from every view, counted in the tab title, and announced by a desktop notification only when the page is not visible.
-- Final prose from an agent the human has messaged and non-quiet messages explicitly addressed to the human play a short sound, even when the page is visible. Settings on the rail and in the palette offer a sound choice, preview, mute, desktop notification permission, and System, Light or Dark appearance. Preferences belong to the browser.
+- Final prose from an agent the human has messaged and non-quiet messages explicitly addressed to the human play a short sound, even when the page is visible. Settings on the rail and in the palette offer a sound choice, preview, mute, desktop notification permission, and a color gallery. Every palette has System, Light and Dark modes. The top-bar switch keeps the palette. Search for a theme by name to select it directly. Preferences belong to the browser or desktop workspace.
 - The interface shows what is new since the human last looked. Opening a conversation defaults to its latest entries, not the first unread entry. Explicit entry links and saved reading positions take precedence.

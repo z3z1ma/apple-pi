@@ -136,6 +136,15 @@ test("an agent's message draws Mermaid, Vega-Lite, math and SVG in the interface
       "the drawings follow the theme",
     );
 
+    const [darkFill, darkLabel] = [await fill(), await label()];
+    await page.locator(".hostbar .do-anything").click();
+    await page.locator("dialog.palette[open]").getByRole("combobox").fill("theme nord");
+    await page.keyboard.press("Enter");
+    await until(
+      async () => (await fill()) !== darkFill && (await label()) !== darkLabel,
+      "the drawings adopt a different palette in the same mode",
+    );
+
     await page.setViewportSize({ width: 420, height: 900 });
     await until(
       async () => (await page.evaluate(() => document.documentElement.scrollWidth)) <= 420,
