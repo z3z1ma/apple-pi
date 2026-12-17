@@ -13,7 +13,7 @@ export function openBrief({ id, name }: Target) {
   dispatchEvent(new CustomEvent<Target>(OPEN, { detail: { id, name } }));
 }
 
-export function BriefPreview({ agent, close }: { agent: TrajectoryInfo; close: () => void }) {
+export function BriefPreview({ agent, close }: { agent: TrajectoryInfo; close?: () => void }) {
   const brief = agent.briefing;
   if (!brief) return null;
   const excerpt = summary(brief.text);
@@ -23,7 +23,7 @@ export function BriefPreview({ agent, close }: { agent: TrajectoryInfo; close: (
       aria-label={`Read ${agent.name}’s brief`}
       aria-haspopup="dialog"
       onClick={() => {
-        close();
+        close?.();
         openBrief(agent);
       }}
     >

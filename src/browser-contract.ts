@@ -86,6 +86,7 @@ export interface TrajectoryInfo {
   parent_seq: number | null;
   inference: Inference | null;
   last_text: string | null;
+  last_text_at?: string;
   last_entry_at: string | null;
   last_seq: number | null;
   created_at: string;
@@ -96,6 +97,8 @@ export interface TrajectoryInfo {
   pending: number;
   written: number;
   addressed: boolean;
+  /** Latest local human message delivered to this agent, by person ID (including queued mail). */
+  lastSent?: Record<string, number>;
   model: string | null;
   effort: string | null;
   cwd: string;

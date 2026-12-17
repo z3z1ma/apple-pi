@@ -1,11 +1,10 @@
-import { openBrief } from "../briefing.tsx";
+import { BriefPreview } from "../briefing.tsx";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { useState, useEffect } from "react";
-import type { BashDetails, HostState } from "../api.ts";
+import { message, type MessageRecord, type BashDetails, type HostState } from "../api.ts";
 import { contextOf, dollars, tokens } from "../facts.ts";
 import type { Need } from "../attention.ts";
 import { personAddress, session } from "../identity.ts";
-import { InertProse } from "../inert-prose.tsx";
 import { summary } from "../reply-summary.ts";
 import { When } from "../time.tsx";
 import { working } from "./grouping.ts";
@@ -121,36 +120,79 @@ function Commands({ agent, partial }: { agent: Agent; partial: PartialEvent }) {
   );
 }
 
-function latestNote(state: HostState, agent: Agent) {
+function latestMail(state: HostState, agent: Agent) {
   const me = session()?.person.id;
-  return state.humanMail?.find(
+  const note = state.humanMail?.find(
     (m) =>
       m.sender === agent.name &&
       !m.is_request &&
       m.created_at >= agent.t.created_at &&
       (m.recipients.includes("human") || (me && m.recipients.includes(personAddress(me)))),
   );
+  const sent = agent.t.lastSent?.[me ?? "solo"];
+  return { note, sent: typeof sent === "number" ? sent : undefined };
 }
 function Excerpt({ text }: { text: string }) {
   return <p className="nu-excerpt">{summary(text) || "Open Record for the full text."}</p>;
 }
-function Messages({
-  reply,
-  live,
-  note,
-}: {
-  reply: Agent["t"]["last_text"];
-  live: boolean;
-  note: ReturnType<typeof latestNote>;
-}) {
+function YourMessage({ id }: { id: number }) {
+  const [sent, setSent] = useState<MessageRecord>();
+  useEffect(() => {
+    let active = true;
+    message(id).then(
+      (row) => active && setSent(row),
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [id]);
+  if (sent?.id !== id) return null;
+  return (
+    <section>
+      <h3>
+        Your last message <When at={sent.created_at} />
+      </h3>
+      <Excerpt text={sent.body} />
+    </section>
+  );
+}
+
+function LastReply({ live, t }: { live: ReturnType<typeof streamingText>; t: Agent["t"] }) {
+  const reply = live || t.last_text;
+  if (!reply) return null;
+  return (
+    <section>
+      <h3>
+        {live ? "Writing now" : "Last reply"}
+        {!live && t.last_text_at && <When at={t.last_text_at} />}
+      </h3>
+      <Excerpt text={reply} />
+    </section>
+  );
+}
+
+function Assignment({ agent }: { agent: Agent }) {
+  const { task, t } = agent;
+  if (task || t.briefing || !t.purpose) return null;
+  return (
+    <section>
+      <h3>Assignment</h3>
+      <Excerpt text={t.purpose} />
+    </section>
+  );
+}
+
+function Exchange({ agent, partial, state }: { agent: Agent; partial: PartialEvent; state: HostState }) {
+  const { t } = agent;
+  const live = streamingText(partial);
+  const reply = live || t.last_text;
+  const { sent, note } = latestMail(state, agent);
+  if (!reply && !sent && !note) return <Assignment agent={agent} />;
   return (
     <>
-      {reply && (
-        <section>
-          <h3>{live ? "Writing now" : "Last reply"}</h3>
-          <Excerpt text={reply} />
-        </section>
-      )}
+      <LastReply live={live} t={t} />
+      {sent && <YourMessage id={sent} />}
       {note && note.body !== reply && (
         <section>
           <h3>
@@ -159,44 +201,6 @@ function Messages({
           <Excerpt text={note.body} />
         </section>
       )}
-    </>
-  );
-}
-function fallback({ t, task }: Agent, reply: Agent["t"]["last_text"], note: ReturnType<typeof latestNote>) {
-  if (task || reply || note || !t.purpose) return null;
-  return (
-    <section>
-      <h3>Assignment</h3>
-      <Excerpt text={t.purpose} />
-    </section>
-  );
-}
-function Brief({ agent, partial, state }: { agent: Agent; partial: PartialEvent; state: HostState }) {
-  const { t } = agent;
-  const live = streamingText(partial);
-  const note = latestNote(state, agent);
-  const reply = live || t.last_text;
-  const messages = <Messages reply={reply} live={!!live} note={note} />;
-  if (!t.briefing) return fallback(agent, reply, note) ?? messages;
-  return (
-    <>
-      <section className="nu-briefing">
-        <h3>
-          Briefing <When at={t.briefing.updatedAt} />{" "}
-          <button className="link" aria-haspopup="dialog" onClick={() => openBrief(t)}>
-            Read full brief
-          </button>
-        </h3>
-        <InertProse text={t.briefing.text} />
-      </section>
-      {live
-        ? messages
-        : (reply || note) && (
-            <details>
-              <summary>Recent messages</summary>
-              {messages}
-            </details>
-          )}
     </>
   );
 }
@@ -236,6 +240,11 @@ export function Inspector({
             <Icon name="record" />
           </button>
         ))}
+        <p className="nu-doing">
+          <i className="nu-dot" data-status={agent.status} />
+          {agent.activity}
+        </p>
+        <Exchange agent={agent} partial={partial} state={state} />
         {task && (
           <button type="button" className="nu-link nu-task" onClick={() => go(paths.task(task.id))}>
             <span>
@@ -246,11 +255,7 @@ export function Inspector({
             <Icon name="record" />
           </button>
         )}
-        <p className="nu-doing">
-          <i className="nu-dot" data-status={agent.status} />
-          {agent.activity}
-        </p>
-        <Brief agent={agent} partial={partial} state={state} />
+        <BriefPreview agent={t} />
         <Connections agent={agent} scene={scene} center={center} />
         <Crew agent={agent} scene={scene} inspect={inspect} />
         <Commands agent={agent} partial={partial} />

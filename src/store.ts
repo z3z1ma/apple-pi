@@ -1119,43 +1119,54 @@ export function openStore(path: string, writer?: DatabaseSync) {
   const countAdded = db.prepare(
     `SELECT count(*) AS n FROM entries e WHERE e.trajectory_id = ? AND e.seq > ? AND ${written}`,
   );
-  const latestText = db.prepare(`SELECT x.text FROM (
-    SELECT (SELECT group_concat(json_extract(b.value, '$.text'), char(10, 10)) FROM json_each(a.entry, '$.message.content') b
+  const latestText = db.prepare(`SELECT x.text, x.at FROM (
+    SELECT json_extract(a.entry, '$.timestamp') AS at, (SELECT group_concat(json_extract(b.value, '$.text'), char(10, 10)) FROM json_each(a.entry, '$.message.content') b
       WHERE json_extract(b.value, '$.type') = 'text' AND trim(json_extract(b.value, '$.text'), char(32, 9, 10, 13)) != '') AS text
     FROM entries a WHERE a.trajectory_id = ? AND a.seq > ? AND a.role = 'assistant' ORDER BY a.seq DESC) x
     WHERE x.text IS NOT NULL LIMIT 1`);
-  type EntryFacts = { last_text: string | null; written: number };
+  type EntryFacts = { last_text: string | null; last_text_at: string | null; written: number };
   const recorded = new Map<string, { seq: number; facts: EntryFacts }>();
-  function lastText(id: string, prior: { seq: number; facts: EntryFacts } | undefined) {
-    return (latestText.get(id, prior?.seq ?? -1)?.text as string | undefined) ?? prior?.facts.last_text ?? null;
+  function lastReply(id: string, prior: { seq: number; facts: EntryFacts } | undefined) {
+    const latest = latestText.get(id, prior?.seq ?? -1);
+    if (latest) return { last_text: String(latest.text), last_text_at: String(latest.at) };
+    return { last_text: prior?.facts.last_text ?? null, last_text_at: prior?.facts.last_text_at ?? null };
   }
   function transcriptFacts(id: string, seq: number | null) {
-    if (seq === null) return { last_text: null, written: 0 };
+    if (seq === null) return { last_text: null, last_text_at: null, written: 0 };
     const prior = recorded.get(id);
     if (prior?.seq === seq) return prior.facts;
     const facts = {
-      last_text: lastText(id, prior),
+      ...lastReply(id, prior),
       written: prior ? prior.facts.written + Number(countAdded.get(id, prior.seq)!.n) : Number(countWritten.get(id)!.n),
     };
     if (!db.isTransaction) recorded.set(id, { seq, facts });
     return facts;
   }
 
-  const humanEvents = db.prepare(`SELECT m.kind, m.created_at FROM deliveries d JOIN messages m ON m.id = d.message_id
+  const humanEvents = db.prepare(`SELECT m.id, m.kind, m.created_at, coalesce(p.person_id, 'solo') AS author,
+      NOT EXISTS (SELECT 1 FROM network_attribution WHERE message_id=m.id) AS local
+    FROM deliveries d JOIN messages m ON m.id = d.message_id LEFT JOIN message_people p ON p.message_id=m.id
     WHERE d.trajectory_id = ? AND d.message_id > ? AND m.sender_id IS NULL
       AND (m.kind = 'message' OR (m.kind = 'note' AND m.body LIKE 'The human stopped %')) ORDER BY d.message_id`);
-  type HumanFacts = { addressed: 0 | 1; human_stop_at: string | null };
+  type HumanFacts = { addressed: 0 | 1; human_stop_at: string | null; lastSent?: Record<string, number> };
   const delivered = new Map<string, { message: number; facts: HumanFacts }>();
-  function humanFacts(id: string, message: number | null) {
+  function humanFacts(id: string, message: number | null): HumanFacts {
     if (message === null) return { addressed: 0, human_stop_at: null };
     const prior = delivered.get(id);
     if (prior?.message === message) return prior.facts;
-    const facts: HumanFacts = { addressed: 0, human_stop_at: null, ...prior?.facts };
-    for (const event of humanEvents.iterate(id, prior?.message ?? 0)) {
-      if (event.kind === "message") facts.addressed = 1;
-      else facts.human_stop_at = String(event.created_at);
-    }
+    const facts = readHumanEvents(id, prior?.message ?? 0, prior?.facts);
     if (!db.isTransaction) delivered.set(id, { message, facts });
+    return facts;
+  }
+  function readHumanEvents(id: string, after: number, previous?: HumanFacts) {
+    const facts: HumanFacts = { addressed: 0, human_stop_at: null, ...previous };
+    for (const event of humanEvents.iterate(id, after)) {
+      if (event.kind === "message") {
+        facts.addressed = 1;
+        // Keep only pointers in the roster. Never mutate an already published snapshot.
+        if (event.local) facts.lastSent = { ...facts.lastSent, [String(event.author)]: Number(event.id) };
+      } else facts.human_stop_at = String(event.created_at);
+    }
     return facts;
   }
 
@@ -1183,9 +1194,11 @@ export function openStore(path: string, writer?: DatabaseSync) {
     deadline: string | null;
     inference: Inference | null;
     last_text: string | null;
+    last_text_at: string | null;
     pending: number;
     written: number;
     addressed: 0 | 1;
+    lastSent?: Record<string, number>;
     cost: number;
     human_stop_at: string | null;
     pending_interruption: 0 | 1;
@@ -1222,7 +1235,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
              LEFT JOIN inferences i ON i.id = l.inference_id LEFT JOIN entry_times e ON e.trajectory_id = l.id AND e.seq = l.last_seq
              ORDER BY l.created_at, l.insertion_order`,
     ({ last_message, pin, lift, mode, events, deadline_ms, armed_at, ...row }) => {
-      const { addressed, human_stop_at } = humanFacts(row.id, last_message);
+      const { addressed, human_stop_at, lastSent } = humanFacts(row.id, last_message);
       const inference = row.inference === null ? null : (JSON.parse(row.inference) as Inference);
       return {
         ...row,
@@ -1231,6 +1244,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
         wait: mode === null ? null : { trajectory_id: row.id, mode, events, deadline_ms, armed_at },
         ...transcriptFacts(row.id, row.last_seq),
         addressed,
+        ...(lastSent && { lastSent }),
         human_stop_at: inference && [null, "toolUse", "aborted"].includes(inference.stop_reason) ? human_stop_at : null,
         inference,
         last_completion: row.last_completion === null ? null : (JSON.parse(row.last_completion) as CompletionSummary),

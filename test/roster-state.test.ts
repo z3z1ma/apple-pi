@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { withSession } from "../src/people.ts";
 import { openStore } from "../src/store.ts";
 
 test("roster facts follow committed entries, including blank replies and reuse of a rolled-back sequence", (t) => {
@@ -39,12 +40,13 @@ test("roster facts follow committed entries, including blank replies and reuse o
   check(0, "first");
   append(1, " \n ");
   check(1, "first");
+  assert.equal(store.trajectorySummaries()[0]!.last_text_at, new Date(0).toISOString());
   append(2, "second");
   check(2, "second");
   check(2, "second");
 });
 
-test("roster tracks committed human deliveries and projects the last Stop only for unfinished runs", (t) => {
+test("roster tracks committed human deliveries and projects the last Stop only for unfinished runs", async (t) => {
   const store = openStore(":memory:");
   t.after(() => store.close());
   store.claimHost({ id: "host", hostname: "local", pid: 1, state_dir: "/" }, () => false);
@@ -94,8 +96,14 @@ test("roster tracks committed human deliveries and projects the last Stop only f
     context_tokens: 0,
   });
   assert.equal(summary().human_stop_at, stop);
-  send("message");
+  assert.equal(summary().lastSent, undefined);
+  const solo = send("message").id;
+  const before = summary();
+  const person = { id: "dee", name: "Dee", role: "member" as const };
+  const dee = await withSession({ person, people: [person], sessionId: "test", cwd: "/" }, () => send("message").id);
   send("message", "a");
+  assert.deepEqual(before.lastSent, { solo });
+  assert.deepEqual(summary().lastSent, { solo, dee });
   assert.equal(summary().addressed, 1);
   assert.equal(summary().human_stop_at, stop);
   store.setInferenceOutcome(inference, "stop", null);

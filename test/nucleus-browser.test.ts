@@ -301,9 +301,9 @@ test("Nucleus expands a crew and can inspect and dismiss a member without retarg
   assert.match((await canvas.getAttribute("aria-label"))!, /1 orbiting agent/);
 });
 
-test("Nucleus updates the briefing live, keeping questions, task and fallback replies accessible", async () => {
+test("Nucleus keeps the latest exchange above the live brief, with questions, task and team accessible", async () => {
   const { faux } = scriptedProvider({
-    Mira: [say("Coordinating.")],
+    Mira: [say("Coordinating."), say("Holding publication.")],
     Vega: [call("monitor", { command: "sleep 60" }), say("**All 12 checks passed.**\n\n```view\n{}\n```")],
   });
   const host = await startHost(tempDir("nu-brief-"), tempDir("nu-work-"), faux);
@@ -332,7 +332,26 @@ test("Nucleus updates the briefing live, keeping questions, task and fallback re
     lead,
     "**Release checks passed.** Vega verified all 12 checks on staging. The release notes are ready.\n\n- **Waiting on you:** choose a release window and approve publication.\n- **Next:** Vega will publish the report. I’ll confirm the rollout and monitor errors.",
   );
-  await page.locator(".nu-briefing strong").first().waitFor();
+  const mira = page.getByLabel("Inspecting Mira");
+  const preview = mira.locator(".brief-excerpt");
+  await preview.waitFor();
+  await mira.locator(".nu-excerpt", { hasText: "Coordinate the release." }).waitFor();
+  assert.match(
+    await mira.innerText(),
+    /Last reply.*Coordinating\..*Your last message.*Coordinate the release\..*Briefing/s,
+  );
+  assert.ok(await preview.evaluate((el) => el.scrollHeight > el.clientHeight));
+  await preview.click();
+  await page
+    .getByRole("dialog", { name: "Mira · Briefing" })
+    .getByText(/monitor errors/)
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await send(host, "Mira", "Wait for my approval.");
+  await settled(host);
+  await mira.getByText("Wait for my approval.").waitFor();
+  await mira.getByText("Holding publication.").waitFor();
+  assert.doesNotMatch(await mira.innerText(), /Coordinate the release\./);
   await page.locator(".nu-crew button", { hasText: "Vega" }).click();
   await composer.locator('.recipient[data-name="Vega"]').waitFor();
   const panel = page.getByLabel("Inspecting Vega");
@@ -347,12 +366,11 @@ test("Nucleus updates the briefing live, keeping questions, task and fallback re
     path,
     "**Staging verified.** Awaiting approval.\n\n- ![No image](https://example.org/image)\n- [Notes](https://example.org)",
   );
-  const brief = panel.locator(".nu-briefing");
+  const brief = panel.locator(".brief-preview");
   await brief.getByText("Staging verified.").waitFor();
   assert.ok(await brief.locator("time").getAttribute("datetime"));
   assert.equal(await brief.locator("img,a").count(), 0);
-  assert.doesNotMatch(await panel.innerText(), /All 12 checks passed/);
-  await panel.getByText("Recent messages").click();
+  assert.doesNotMatch(await panel.innerText(), /Your last message|Recent messages/);
   assert.match(await panel.innerText(), /All 12 checks passed/);
   writeFileSync(path, "Ready for production.");
   await brief.getByText("Ready for production.").waitFor();

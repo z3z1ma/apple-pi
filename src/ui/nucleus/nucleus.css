@@ -424,16 +424,13 @@
   color: var(--fg);
   line-height: 1.55;
 }
-.nu-briefing .md {
-  color: var(--fg);
-  line-height: 1.55;
-  gap: var(--s2);
+.nu-panel .brief-preview {
+  width: 100%;
+  padding: var(--s3) 0 0;
+  color: var(--fg-2);
 }
-.nu-briefing .md :is(h1, h2, h3, h4, h5, h6) {
-  font-size: var(--sans-l);
-}
-.nu-panel details section {
-  margin-top: var(--s3);
+.nu-panel .brief-byline {
+  flex-wrap: wrap;
 }
 .nu-panel details {
   border-top: 1px solid var(--line);

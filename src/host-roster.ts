@@ -27,6 +27,10 @@ export function hostRoster(
     return Boolean(cut) || pending_interruption === 1;
   }
 
+  function exchange({ last_text, last_text_at, lastSent }: Summary) {
+    return { last_text, ...(last_text_at && { last_text_at }), ...(lastSent && { lastSent }) };
+  }
+
   let previous: Summary[] = [];
   let projected: TrajectoryInfo[] = [];
   let dynamic = new Set<string>();
@@ -100,7 +104,7 @@ export function hostRoster(
               parent_seq: trajectory.parent_seq,
             }),
         inference: trajectory.inference,
-        last_text: trajectory.last_text,
+        ...exchange(trajectory),
         last_entry_at: trajectory.last_entry_at,
         last_seq: trajectory.last_seq,
         created_at: trajectory.created_at,
