@@ -1,3 +1,4 @@
+import { detailButton, showDetail } from "./record-detail.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -259,9 +260,9 @@ test("Codebase is a separate place with lazy tree navigation, preview and pinned
     await log.getByText("I reviewed the handoff.", { exact: true }).waitFor();
     await log.getByText("Could you review this handoff?", { exact: true }).waitFor();
     await log.locator(`[data-ref="${ref}#L2-L2"]`).first().waitFor();
-    const detail = side.getByRole("combobox", { name: "Record detail" });
-    assert.equal(await detail.inputValue(), "conversation");
-    await detail.selectOption("full");
+    const detail = detailButton(side);
+    assert.equal(await detail.getAttribute("value"), "conversation");
+    await showDetail(side, "full");
     const activity = log.locator(".entry.setup details").first();
     await activity.waitFor();
     assert.equal(await activity.getAttribute("open"), null, "routine setup is folded, not removed");

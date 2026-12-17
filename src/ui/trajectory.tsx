@@ -1,3 +1,4 @@
+import { openBrief } from "./briefing.tsx";
 import { useVisibleReplies } from "./catch-up-mark.ts";
 import { visibleReading } from "../core/maintenance.ts";
 import { RecordPreview } from "./record-preview.tsx";
@@ -38,6 +39,7 @@ import {
 import {
   ChatFullscreen,
   ChatMode,
+  preferredChatDetail,
   CoordinationFold,
   ToolActivityFold,
   backgroundLabel,
@@ -2821,6 +2823,10 @@ function recordStatus(state: HostState | undefined, info: TrajectoryInfo | undef
   if (connected && state && info) return activity(state, info, Date.now());
   return { word: connected ? "retired" : "last known", ring: null, needs: false, failed: false };
 }
+function briefAction(info: TrajectoryInfo | undefined) {
+  if (!info?.briefing) return;
+  return { title: `Read ${info.name}’s brief`, "aria-haspopup": "dialog" as const, onClick: () => openBrief(info) };
+}
 function RecordHeader({
   state,
   info,
@@ -2840,11 +2846,29 @@ function RecordHeader({
   const status = recordStatus(state, info, connected);
   const hasFacts = info ?? retired;
   const facts = useId();
+  const mark = state && (
+    <Mark state={state} name={name} id={retired?.id} size="lg" ring={status.ring} needs={status.needs} />
+  );
+  const brief = briefAction(info);
   return (
     <header className="viewhead record-head">
-      {state && <Mark state={state} name={name} id={retired?.id} size="lg" ring={status.ring} needs={status.needs} />}
+      {brief && mark ? (
+        <button className="brief-avatar" {...brief} aria-label={brief.title} tabIndex={-1}>
+          {mark}
+        </button>
+      ) : (
+        mark
+      )}
       <div className="titles">
-        <h1 title={name}>{name}</h1>
+        <h1 title={name}>
+          {brief ? (
+            <button className="brief-name" {...brief}>
+              {name}
+            </button>
+          ) : (
+            name
+          )}
+        </h1>
         {hasFacts && (
           <span className="head-state" data-failed={status.failed} data-needs={status.needs}>
             {status.word}
@@ -2986,8 +3010,6 @@ function workerReply(info: TrajectoryInfo | undefined, turns: Turn[], projected:
   return finalOf(last.turns.at(-1)!);
 }
 
-const initialChatDetail = (highlight: string | null): ChatDetail => (highlight ? "full" : "conversation");
-
 export function TrajectoryView({
   name,
   retired,
@@ -3040,7 +3062,7 @@ export function TrajectoryView({
   const [selection, select] = useState<LineSelection | null>(null);
   const [away, setAway] = useState<number | null>(null);
   const [readingIndex, setReading] = useState(0);
-  const [detail, setDetail] = useState<ChatDetail>(initialChatDetail(highlight));
+  const [detail, setDetail] = useState<ChatDetail>(() => (highlight ? "full" : preferredChatDetail()));
   const full = detail === "full";
   const [findJump, setFindJump] = useState(0);
   const findHit = useRef<RecordHit | null>(null);
@@ -4051,6 +4073,7 @@ export function TrajectoryView({
       <RecordHeader state={state} info={info} name={name} retired={retired} entryCount={entries.length} needs={needs} />
       <div className="record-toolbar">
         <ChatMode detail={detail} onChange={changeMode} />
+        <span className="record-divider" aria-hidden="true" />
         <RecordFind trajectory={findScope(retired, info)} onJump={jumpToHit} />
         <DecisionHistory state={state} requesterId={findScope(retired, info)} />
         <TurnBar

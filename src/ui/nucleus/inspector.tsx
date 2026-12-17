@@ -1,3 +1,4 @@
+import { openBrief } from "../briefing.tsx";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { useState, useEffect } from "react";
 import type { BashDetails, HostState } from "../api.ts";
@@ -180,7 +181,10 @@ function Brief({ agent, partial, state }: { agent: Agent; partial: PartialEvent;
     <>
       <section className="nu-briefing">
         <h3>
-          Briefing <When at={t.briefing.updatedAt} />
+          Briefing <When at={t.briefing.updatedAt} />{" "}
+          <button className="link" aria-haspopup="dialog" onClick={() => openBrief(t)}>
+            Read full brief
+          </button>
         </h3>
         <InertProse text={t.briefing.text} />
       </section>

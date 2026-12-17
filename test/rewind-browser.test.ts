@@ -1,3 +1,4 @@
+import { showDetail } from "./record-detail.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { call, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
@@ -72,7 +73,7 @@ test("the conversation offers a confirmed in-place rewind, preserves the record,
   assert.equal(posts, 2);
 
   // Tool-call items don't offer an ambiguous cut through the call/result group.
-  await page.getByRole("combobox", { name: "Record detail" }).selectOption("full");
+  await showDetail(page, "full");
   const tool = log
     .locator("article.entry")
     .filter({ has: page.locator('.tool-line[data-tool="bash"]') })

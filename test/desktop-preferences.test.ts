@@ -73,6 +73,7 @@ test("desktop preference API rejects unknown keys, invalid values and oversized 
     ).status;
   const id = host.state().trajectories[0]!.id;
   const patch = {
+    "apple-pi-chat-detail": "tools",
     "apple-pi-seen": { [id]: 12 },
     "apple-pi-read": { [id]: 3 },
     "apple-pi-done": { [id]: null },
@@ -85,6 +86,7 @@ test("desktop preference API rejects unknown keys, invalid values and oversized 
     { "apple-pi-draft:agent:Mira": "bad" },
     { "apple-pi-layout": { token: "bad" } },
     { "apple-pi-theme": "bad" },
+    { "apple-pi-chat-detail": "bad" },
     { "apple-pi-read": { draft: 1 } },
     { "apple-pi-deferred": { "choice:/private/file": 2 } },
   ])

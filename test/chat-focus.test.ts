@@ -1,3 +1,4 @@
+import { detailButton, showDetail } from "./record-detail.ts";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -46,8 +47,8 @@ test("agent conversation stays human-first amid peer traffic; the full record an
     await page.goto(server.launch());
     await page.locator('nav button.trajectory[data-name="Mira"]').click();
     const log = page.locator(".log");
-    const detail = page.getByRole("combobox", { name: "Record detail" });
-    await detail.locator("option:checked[value=conversation]").waitFor({ state: "attached" });
+    const detail = detailButton(page);
+    await page.locator(".record-view[data-detail=conversation]").waitFor({ state: "attached" });
     await log.getByText("Please review the report.", { exact: true }).waitFor();
     await log.getByText("Your review is underway.", { exact: true }).waitFor();
     await log.getByText("The report is ready for your review.", { exact: true }).waitFor();
@@ -64,7 +65,7 @@ test("agent conversation stays human-first amid peer traffic; the full record an
     await earlySummary.and(page.locator('[aria-expanded="true"]')).waitFor();
     await log.getByText("Internal handoff 1.", { exact: true }).waitFor();
     await log.getByText("Internal acknowledgment 1.", { exact: true }).waitFor();
-    assert.equal(await detail.inputValue(), "conversation", "local reveal keeps conversation mode");
+    assert.equal(await detail.getAttribute("value"), "conversation", "local reveal keeps conversation mode");
     await earlySummary.click();
     await log.getByText("Internal handoff 1.", { exact: true }).waitFor({ state: "hidden" });
 
@@ -78,13 +79,13 @@ test("agent conversation stays human-first amid peer traffic; the full record an
     await log.getByText("Please keep the draft for now.", { exact: true }).waitFor();
     assert.doesNotMatch(await log.innerText(), /Internal handoff 36\.|Internal acknowledgment 36\./);
 
-    await detail.selectOption("full");
-    await detail.locator("option:checked[value=full]").waitFor({ state: "attached" });
+    await showDetail(page, "full");
+    await page.locator(".record-view[data-detail=full]").waitFor({ state: "attached" });
     await log.getByText("Internal handoff 1.", { exact: true }).waitFor();
     await log.getByText("Internal acknowledgment 1.", { exact: true }).waitFor();
     await log.getByText("Internal handoff 36.", { exact: true }).waitFor();
     await log.getByText("Internal acknowledgment 36.", { exact: true }).waitFor();
-    await detail.selectOption("conversation");
+    await showDetail(page, "conversation");
     await log.getByText("Internal handoff 1.", { exact: true }).waitFor({ state: "hidden" });
     await log.getByText("Your instructions are noted.", { exact: true }).waitFor();
 
@@ -93,7 +94,7 @@ test("agent conversation stays human-first amid peer traffic; the full record an
       .find(({ entry, source }) => source === "peer" && JSON.stringify(entry).includes("Internal handoff 1."));
     assert.ok(hidden);
     await page.goto(`${server.url}agent/Mira?entry=${hidden.entry.id}`);
-    await detail.locator("option:checked[value=full]").waitFor({ state: "attached" });
+    await page.locator(".record-view[data-detail=full]").waitFor({ state: "attached" });
     await log.locator("article.entry.highlight").getByText("Internal handoff 1.", { exact: true }).waitFor();
   } finally {
     await browser.close();
@@ -244,8 +245,8 @@ exit 7`,
     await page.goto(server.launch());
     await page.locator('nav button.trajectory[data-name="Mira"]').click();
     const log = page.locator(".log");
-    const detail = page.getByRole("combobox", { name: "Record detail" });
-    await detail.locator("option:checked[value=conversation]").waitFor({ state: "attached" });
+    const detail = detailButton(page);
+    await page.locator(".record-view[data-detail=conversation]").waitFor({ state: "attached" });
     await log.getByText("Keep watching the sensor.", { exact: true }).waitFor();
     await log.getByText("The sensor is being watched.", { exact: true }).waitFor();
     const folds = log.locator("button.activity-fold");
@@ -267,7 +268,7 @@ exit 7`,
     await checks.filter({ hasText: "sensor-check-two" }).waitFor();
     assert.equal(await checks.count(), 2);
     await log.locator(".tool-call[data-tool=send]").waitFor();
-    assert.equal(await detail.inputValue(), "conversation");
+    assert.equal(await detail.getAttribute("value"), "conversation");
     await burst.click();
     await firstPulse.waitFor({ state: "hidden" });
     await checkRequest.waitFor({ state: "hidden" });
@@ -319,21 +320,21 @@ exit 7`,
     await log.getByText(/Process \d+ exited with code 7\./).waitFor();
     await settled(host);
 
-    await detail.selectOption("full");
-    await detail.locator("option:checked[value=full]").waitFor({ state: "attached" });
+    await showDetail(page, "full");
+    await page.locator(".record-view[data-detail=full]").waitFor({ state: "attached" });
     await firstPulse.waitFor();
     await log.locator(".host-note.watcher", { hasText: "sensor-pulse-7" }).waitFor();
     assert.equal(await log.locator(".host-note.watcher").count(), 7);
     await log.getByText("Internal sensor acknowledgment four.", { exact: true }).waitFor();
     await log.getByText("Internal sensor handoff.", { exact: true }).waitFor();
-    await detail.selectOption("conversation");
+    await showDetail(page, "conversation");
     await firstPulse.waitFor({ state: "hidden" });
     const hidden = host
       .entries("Mira")
       .find(({ entry, source }) => source === "watcher" && JSON.stringify(entry).includes("sensor-pulse-1"));
     assert.ok(hidden);
     await page.goto(`${server.url}agent/Mira?entry=${hidden.entry.id}`);
-    await detail.locator("option:checked[value=full]").waitFor({ state: "attached" });
+    await page.locator(".record-view[data-detail=full]").waitFor({ state: "attached" });
     await log.locator("article.entry.highlight .host-note.watcher", { hasText: "sensor-pulse-1" }).waitFor();
   } finally {
     await browser.close();
@@ -369,8 +370,8 @@ test("conversation folds routine tools locally; Tools shows the calls and Full r
     await page.goto(server.launch());
     await page.locator('nav button.trajectory[data-name="Mira"]').click();
     const log = page.locator(".log");
-    const detail = page.getByRole("combobox", { name: "Record detail" });
-    await detail.locator("option:checked[value=conversation]").waitFor({ state: "attached" });
+    const detail = detailButton(page);
+    await page.locator(".record-view[data-detail=conversation]").waitFor({ state: "attached" });
     const routine = log.locator(".tool-line[data-tool=bash]", { hasText: "routine-output" });
     const first = routine.filter({ hasText: "routine-output-one" });
     const activity = log.getByRole("button", { name: /Tool activity.*2 tool calls/ });
@@ -397,21 +398,21 @@ test("conversation folds routine tools locally; Tools shows the calls and Full r
     await activity.click();
     await first.waitFor();
     assert.equal(await routine.count(), 2);
-    assert.equal(await detail.inputValue(), "conversation", "expansion affects only this group");
+    assert.equal(await detail.getAttribute("value"), "conversation", "expansion affects only this group");
     assert.equal(await handoff.count(), 0, "background activity stays folded");
     await first.locator(".call-open").click();
     await log.locator(".output.stdout", { hasText: "routine-output-one" }).waitFor();
     await activity.click();
     await first.waitFor({ state: "hidden" });
 
-    await detail.selectOption("tools");
+    await showDetail(page, "tools");
     await first.waitFor();
     assert.equal(await routine.count(), 2, "Tools has the former conversation's routine tool rows");
     await activity.waitFor({ state: "hidden" });
     assert.equal(await handoff.count(), 0);
-    await detail.selectOption("full");
+    await showDetail(page, "full");
     await handoff.waitFor();
-    await detail.selectOption("conversation");
+    await showDetail(page, "conversation");
     await first.waitFor({ state: "hidden" });
     await handoff.waitFor({ state: "hidden" });
 
@@ -425,7 +426,7 @@ test("conversation folds routine tools locally; Tools shows the calls and Full r
       );
     assert.ok(exact);
     await page.goto(`${server.url}agent/Mira?entry=${exact.entry.id}`);
-    await detail.locator("option:checked[value=full]").waitFor({ state: "attached" });
+    await page.locator(".record-view[data-detail=full]").waitFor({ state: "attached" });
     await log
       .locator("article.entry.highlight .tool-line[data-tool=bash]", { hasText: "routine-output-one" })
       .waitFor();
@@ -463,14 +464,14 @@ test("a mixed assistant item keeps human words and messages in Conversation, wit
     await page.goto(server.launch());
     await page.locator('nav button.trajectory[data-name="Mira"]').click();
     const log = page.locator(".log");
-    const detail = page.getByRole("combobox", { name: "Record detail" });
+    const detail = detailButton(page);
     const item = log.locator("article.entry", { hasText: "A little more checking." });
     const raw = item.locator(".tool-call[data-tool=send], .tool-line[data-tool=bash]");
     const show = item.getByRole("button", { name: "Tool details · 2 calls", exact: true });
     const hide = item.getByRole("button", { name: "Hide tool details · 2 calls", exact: true });
     await item.getByText("The main result looks good.", { exact: true }).waitFor();
     await log.getByText("All done.", { exact: true }).waitFor();
-    assert.equal(await detail.inputValue(), "conversation");
+    assert.equal(await detail.getAttribute("value"), "conversation");
     const prose = log.locator("article.entry", { hasText: "I found something worth checking." });
     await prose.getByRole("button", { name: "Tool details · 1 call", exact: true }).waitFor();
     assert.equal(
@@ -485,11 +486,11 @@ test("a mixed assistant item keeps human words and messages in Conversation, wit
     await hide.waitFor();
     assert.equal(await raw.count(), 2);
     assert.equal(await item.getAttribute("data-entry"), id, "the disclosure reveals the original item");
-    assert.equal(await detail.inputValue(), "conversation");
+    assert.equal(await detail.getAttribute("value"), "conversation");
     await hide.click();
     await show.waitFor();
     assert.equal(await raw.count(), 0);
-    await detail.selectOption("tools");
+    await showDetail(page, "tools");
     await item.locator(".tool-line[data-tool=bash]").waitFor();
     assert.equal(await raw.count(), 2);
     assert.equal(await show.count(), 0);
@@ -523,7 +524,7 @@ test("terminal exit is shown as an agent response without opening tool details",
       .getByText(/finished · run /)
       .waitFor();
     assert.equal(await log.locator(".tool-line[data-tool=exit]").count(), 0);
-    assert.equal(await page.getByRole("combobox", { name: "Record detail" }).inputValue(), "conversation");
+    assert.equal(await detailButton(page).getAttribute("value"), "conversation");
   } finally {
     await browser.close();
     await host.stop();

@@ -1,3 +1,4 @@
+import { showDetail } from "./record-detail.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -284,7 +285,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     await page.locator("form.composer select[name=delivery]").selectOption("quiet");
     await page.click("form.composer button.send");
     await page.locator('nav button.trajectory[data-name="Mira"][data-state="running"]').click();
-    await page.getByRole("combobox", { name: "Record detail" }).selectOption("tools");
+    await showDetail(page, "tools");
     await page.locator(".log").getByText("sleep 30").waitFor();
     await page.click("text=Stop Mira");
     await page.locator('nav button.trajectory[data-name="Mira"][data-state="idle"]').waitFor();

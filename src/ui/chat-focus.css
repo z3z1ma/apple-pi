@@ -1,10 +1,22 @@
 /* Reading modes change only the presentation of the agent's record. */
 .chat-mode {
-  display: flex;
-  align-items: center;
+  display: grid;
+  place-items: center;
   flex: none;
-  gap: var(--s2);
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
   color: var(--fg-2);
+}
+.chat-mode:is(:hover, :focus-visible) {
+  background: var(--bg-3);
+  color: var(--fg);
+}
+.chat-mode:active {
+  background: var(--line);
 }
 .load-earlier-record {
   display: block;
@@ -125,14 +137,6 @@
   padding: var(--s1) var(--s5);
   background: var(--bg-2);
 }
-.record-toolbar .chat-mode select {
-  font-weight: 600;
-  border: 1px solid var(--line-2);
-  background-color: var(--bg);
-}
-.record-toolbar .chat-mode select:hover {
-  border-color: var(--fg-3);
-}
 .record-toolbar .decision-history-toggle {
   border: 0;
   background: transparent;
@@ -145,6 +149,12 @@
 }
 .record-toolbar .turn-bar {
   flex: 1 1 0;
+}
+.record-toolbar .record-divider {
+  align-self: stretch;
+}
+.record-toolbar .record-divider,
+.record-toolbar .turn-bar {
   border-inline-start: 1px solid var(--line-2);
 }
 @container record (max-width: 46rem) {
@@ -176,7 +186,10 @@
 }
 
 @media (pointer: coarse) {
-  .record-toolbar :is(.chat-mode select, button),
+  .chat-mode {
+    width: 44px;
+  }
+  .record-toolbar button,
   .activity-fold,
   .load-earlier-record {
     min-height: 44px;

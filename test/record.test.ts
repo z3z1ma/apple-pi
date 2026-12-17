@@ -1,3 +1,4 @@
+import { showDetail } from "./record-detail.ts";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -80,7 +81,7 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
     const error = (await log.locator(".host-note.fail-fact").innerText()).trim();
     assert.equal((await log.innerText()).split(error).length - 1, 1, "the error is printed once");
     await page.goto(`${origin}/t/Mira`);
-    await page.getByRole("combobox", { name: "Record detail" }).selectOption("tools");
+    await showDetail(page, "tools");
     assert.doesNotMatch(await log.innerText(), /\*\*/, "Markdown marks are not printed");
     assert.ok(!fetched.some((url) => url.includes("example.invalid")), "an image in agent words is not fetched");
     await log.locator(".md-img", { hasText: "https://example.invalid/chart.png" }).waitFor();

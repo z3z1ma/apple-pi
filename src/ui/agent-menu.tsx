@@ -1,3 +1,4 @@
+import { openBrief } from "./briefing.tsx";
 import { useContext, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { clearMenuPoint, onMenuKeys, showMenu, type MenuPoint } from "./context-menu.ts";
@@ -165,11 +166,7 @@ export function AgentMenuItems({
       <button role="menuitem" onClick={() => (close(), openSplit(record))}>
         <span>Open in split</span>
       </button>
-      {peer === undefined && (
-        <button role="menuitem" onClick={() => (close(), go(paths.nucleus(t.id)))}>
-          <span>Open in Nucleus</span>
-        </button>
-      )}
+      {peer === undefined && <LocalAgentViews t={t} close={close} />}
       <button role="menuitem" aria-keyshortcuts="p" onClick={() => (void actions.togglePin(t), close())}>
         <span>{pinned ? "Unpin" : "Pin"}</span> <Kbd of={KEYS.floor.pin} />
       </button>
@@ -233,3 +230,18 @@ export function AgentMenuItems({
 
 // Both the floor's visible Retry button and the agent context menu send the same request.
 export const retryAgent = (name: string) => api.operation("send", { message: "Please try again.", to: [name] });
+
+function LocalAgentViews({ t, close }: { t: TrajectoryInfo; close: () => void }) {
+  return (
+    <>
+      <button role="menuitem" onClick={() => (close(), go(paths.nucleus(t.id)))}>
+        <span>Open in Nucleus</span>
+      </button>
+      {t.briefing && (
+        <button role="menuitem" aria-haspopup="dialog" onClick={() => (close(), openBrief(t))}>
+          <span>Read brief</span>
+        </button>
+      )}
+    </>
+  );
+}

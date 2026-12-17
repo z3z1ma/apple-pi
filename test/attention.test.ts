@@ -1,3 +1,4 @@
+import { showDetail } from "./record-detail.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -48,7 +49,7 @@ test("a call and its result are one item, and picked output lines travel as an e
     const page = await browser.newPage();
     await page.goto(server.launch());
     await row(page, "Mira").click();
-    await page.getByRole("combobox", { name: "Record detail" }).selectOption("tools");
+    await showDetail(page, "tools");
     await log(page).getByText("Both done.").waitFor();
 
     const results = entries.filter(

@@ -16,9 +16,36 @@
   anchor-name: --record-head;
 }
 /* Put the state with the agent, not in the row of model and accounting facts. */
-.record-head > .mark.lg {
+.record-head > .mark.lg,
+.record-head .brief-avatar .mark.lg {
   width: var(--s6);
   height: var(--s6);
+}
+.record-head :is(.brief-name, .brief-avatar) {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+.record-head .brief-avatar .mark {
+  display: block;
+}
+.record-head .brief-name {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  outline-offset: -2px;
+}
+.record-head:has(.brief-avatar:hover) .brief-name,
+.record-head .brief-name:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.12em;
 }
 .viewhead.record-head .titles {
   grid-column: 2;
@@ -61,24 +88,20 @@
   border: 0;
   background-color: transparent;
 }
-.record-toolbar .chat-mode select,
 .record-head .idle-wake-control {
   padding-right: 24px;
   background-position:
     right 11px center,
     right 6px center;
 }
-.record-toolbar .chat-mode select:hover,
 .record-toolbar .record-find-toggle:hover,
 .record-head .idle-wake-control:hover {
   background-color: var(--bg-3);
 }
-.record-toolbar .chat-mode select:active,
 .record-toolbar .record-find-toggle:active,
 .record-head .idle-wake-control:active {
   background-color: var(--line);
 }
-.record-toolbar .chat-mode select:focus-visible,
 .record-toolbar .record-find-toggle:focus-visible,
 .record-head .idle-wake-control:focus-visible {
   outline-offset: -2px;

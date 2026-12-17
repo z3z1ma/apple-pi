@@ -1,3 +1,4 @@
+import { showDetail } from "./record-detail.ts";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -337,7 +338,7 @@ test("Escape closes the topmost layer and nothing else, and focus returns to wha
       ),
       `file:${join(work, "notes.txt")}`,
     );
-    await page.getByRole("combobox", { name: "Record detail" }).selectOption("tools");
+    await showDetail(page, "tools");
     await page.locator(".log .tool-line[data-tool=bash] .call-open").click();
     const output = page.locator("pre[data-entry]").first();
     await output.focus();

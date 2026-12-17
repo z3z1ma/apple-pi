@@ -1,3 +1,4 @@
+import { BriefPreview, BriefReader } from "./briefing.tsx";
 import { budgetText } from "../budgets.ts";
 // One card for any agent the chrome names: rest the pointer or focus on an element with data-agent="<name>" and the
 // card shows what the host knows about that agent, with the two things one does next.
@@ -195,6 +196,7 @@ function Body({
         </span>
       </header>
       <p className={`card-doing${tone}`}>{doing.words}</p>
+      <BriefPreview agent={t} close={onDone} />
       <dl className="card-facts">
         <dt>model</dt>
         <dd>
@@ -301,6 +303,7 @@ export function AgentCard({ state, needs }: { state?: HostState | undefined; nee
         </div>,
         shown?.anchor.closest("dialog") ?? document.body,
       )}
+      <BriefReader state={state} />
       <AgentContextMenu state={state} tiers={tiers} needs={needs} card={card} />
     </>
   );

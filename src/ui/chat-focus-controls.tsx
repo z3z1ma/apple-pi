@@ -1,12 +1,24 @@
 import { useId, useState, useEffect, type ReactNode } from "react";
 import { bareName, isHumanName } from "../core/trajectory-name.ts";
+import { chatDetailPreference } from "../core/desktop-preferences.ts";
+import { personalKey } from "./identity.ts";
+import { decodePreference, savePreference } from "./preferences.ts";
 import { pane } from "./pane.ts";
 import { backgroundKind } from "./chat-focus.ts";
 import type { CommandRecord } from "./api.ts";
 import { assistantOf, callsOf, factsOf, type Item } from "./record-facts.ts";
 import "./chat-focus.css";
 
-export type ChatDetail = "conversation" | "tools" | "full";
+export type ChatDetail = ReturnType<typeof chatDetailPreference.parse>;
+const preference = "apple-pi-chat-detail";
+export function preferredChatDetail(): ChatDetail {
+  return decodePreference(localStorage.getItem(personalKey(preference)), chatDetailPreference, "conversation");
+}
+const modes = {
+  conversation: { label: "Conversation", next: "tools", rows: [] },
+  tools: { label: "Tools", next: "full", rows: [6.5, 9.5] },
+  full: { label: "Full", next: "conversation", rows: [5, 8, 11] },
+} as const;
 
 export function ChatFullscreen() {
   const [expanded, setExpanded] = useState(false);
@@ -55,18 +67,37 @@ export function ChatFullscreen() {
 }
 
 export function ChatMode({ detail, onChange }: { detail: ChatDetail; onChange: (detail: ChatDetail) => void }) {
+  const { label, next, rows } = modes[detail];
+  const hint = `Record detail: ${label}. Switch to ${modes[next].label}`;
   return (
-    <label className="chat-mode">
-      <select
-        aria-label="Record detail"
-        value={detail}
-        onChange={(event) => onChange(event.currentTarget.value as ChatDetail)}
+    <button
+      className="chat-mode"
+      type="button"
+      value={detail}
+      aria-label={hint}
+      title={hint}
+      onClick={() => {
+        onChange(next);
+        savePreference(preference, next);
+      }}
+    >
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 18 18"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
       >
-        <option value="conversation">Conversation</option>
-        <option value="tools">Tools</option>
-        <option value="full">Full</option>
-      </select>
-    </label>
+        <path d="M3.5 2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7l-4 3v-3a2 2 0 0 1-1.5-2V4a2 2 0 0 1 2-2Z" />
+        {rows.map((y, i) => (
+          <line key={y} x1="5" x2={i === rows.length - 1 ? 10.5 : 13} y1={y} y2={y} />
+        ))}
+      </svg>
+    </button>
   );
 }
 
