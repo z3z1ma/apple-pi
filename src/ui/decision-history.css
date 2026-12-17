@@ -92,3 +92,83 @@
     grid-column: 1 / -1;
   }
 }
+
+/* The workspace register reads headers, never a page of simulations. */
+.decisions-page {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 66rem);
+  height: 100%;
+  min-height: 0;
+  margin-inline: auto;
+  container: decision-register / inline-size;
+}
+.decisions-page h1 {
+  font: 600 var(--display)/1.3 var(--f-sans);
+  letter-spacing: -0.025em;
+}
+.decisions-page .decision-heading {
+  padding-top: var(--s5);
+}
+.decisions-page .decision-rows {
+  gap: 0;
+  padding-top: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.decision-register-row {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s4) var(--s3);
+  text-align: start;
+  background: transparent;
+  color: var(--fg);
+  min-width: 0;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.decision-register-row strong {
+  font: 600 var(--sans-l)/1.4 var(--f-sans);
+  letter-spacing: -0.015em;
+  text-wrap: pretty;
+}
+.decision-register-row:is(:hover, :focus-visible) {
+  background: var(--bg-2);
+  outline-offset: -2px;
+}
+.decision-register-row .decision-card-meta {
+  gap: var(--s1) var(--s4);
+}
+.decision-register-row .decision-card-meta time {
+  margin-inline-start: auto;
+}
+.decision-selectors select {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+@container decision-register (width < 35rem) {
+  .decisions-page :is(.decision-heading, .decision-filters, .decision-pagination, .decision-rows) {
+    padding-inline: var(--s3);
+  }
+  .decisions-page .decision-selectors {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--s2);
+  }
+  .decisions-page .decision-selectors label:last-child {
+    grid-column: auto;
+  }
+  .decision-register-row {
+    padding-inline: 0;
+  }
+}
+@container decision-register (width >= 50rem) {
+  .decisions-page .decision-filters {
+    grid-template-columns: minmax(12rem, 2fr) 3fr;
+    align-items: end;
+  }
+  .decisions-page .decision-selectors select {
+    height: var(--s6);
+  }
+}

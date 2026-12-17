@@ -140,7 +140,7 @@ function completedActivity(t: TrajectoryInfo, now: number) {
   return status(word, `run ${completion.runId} · ${when(completion.completedAt, now)}`, "settled");
 }
 function settledActivity(t: TrajectoryInfo, { ask, watcher, background, failed }: ActivityDetails, now: number) {
-  if (ask) return status("waits for you", `${ask.kind} ${ask.id}`);
+  if (ask) return status("waits for you", `${ask.kind === "elicitation" ? "decision" : ask.kind} ${ask.id}`);
   if (t.select_wait) return status("awaiting events", selectWaitText(t.select_wait), "waiting");
   if (watcher) return status("waits for a line", `stdout of process ${watcher.pgid}`, "waiting");
   if (t.interrupted) return status("interrupted", "cut off by a host restart", "settled");

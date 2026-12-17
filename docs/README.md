@@ -26,7 +26,7 @@ A few distinctions help when moving between these views:
 | Why is this agent waiting? | [Mail and event conditions](process-substrate.md) or [five diagnostic SQL queries](coordination-projections.md). |
 | What should I leave for the next person? | [Hand off a moving target](handoff.md). |
 | What can I safely cut from a long conversation? | [Working context, checkpoints and history](context-lifecycle.md). |
-| How do I collect a decision rather than another opinion? | [Human questions, independent recommendations and dissent](elicitation.md). |
+| How do I collect a decision rather than another opinion? | [Human decisions, contributions and dissent](elicitation.md) · [Build an interactive proposal](decision-visuals.md). |
 | Can an agent build the interface I need? | [Publish a task view](view-workflows.md), then inspect [an event-driven example](../examples/activity/README.md). |
 
 ## Operating the host
@@ -42,7 +42,7 @@ A few distinctions help when moving between these views:
 ## Write an integration
 
 1. Find the [operation name](tool-vocabulary.md). A model tool, an HTTP control and a local executable have different callers.
-2. Look up [authentication, discovery and errors](host-reference.md) and the [generated parameter schemas](reference-schemas.md). For an installed host, use the matching `reference/host.md` and `reference/views.md` in its state directory.
+2. Look up [authentication, discovery and errors](host-reference.md) and the [generated parameter schemas](reference-schemas.md). For an installed host, use the matching `reference/host.md`, `reference/views.md` and `reference/decisions.md` in its state directory.
 3. Choose the smallest surface that works. A read-only [SQL projection](coordination-projections.md) may be enough. Use a [view](view-workflows.md) for interaction, an [operation or service](host-reference.md#extension-files) for executable code. These run with real local authority.
 
 ## Design and implementation

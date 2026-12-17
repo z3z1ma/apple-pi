@@ -480,6 +480,7 @@ function routeTab(path: string, state?: HostState, directory?: NetworkDirectory)
         nucleus: "Nucleus",
         timeline: "Time",
         tasks: "Tasks",
+        decisions: "Decisions",
         observations: "Observations",
         changes: "Git changes",
         codebase: "Codebase",

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 // Shared by workspace links, view-local buttons and remote citations. The caller owns navigation.
 const marks = {
+  decision: "M10 1.5 18.5 10 10 18.5 1.5 10Z M6.5 10 9 12.5 13.5 8",
   task: "M5 3h10q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM6.5 10l2.3 2.4 4.8-5",
   message: "M6 15l-3 2V6q0-3 3-3h8q3 0 3 3v6q0 3-3 3H6ZM7 8h6m-6 3h4",
   file: "M5 2h6l5 5v10q0 1-1 1H5q-1 0-1-1V3q0-1 1-1Zm6 0v5h5M7 11h6m-6 3h4",

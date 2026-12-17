@@ -23,7 +23,7 @@ interface ConsultationParticipant {
 }
 
 /** Field-specific evidence is distinct from the recommended typed value in answer[fieldId]. */
-export interface ConsultationFieldAdvice {
+interface ConsultationFieldAdvice {
   rationale?: string | undefined;
   confidence?: "low" | "medium" | "high" | undefined;
   dissent?: string | undefined;
@@ -62,8 +62,6 @@ interface ConsultationProgress {
   /** A previously interrupted unsealed round must be tried again, not reported as complete. */
   restarted?: boolean;
 }
-
-export const MAX_CONTRIBUTIONS = 8;
 
 export interface ConsultationContribution {
   id: number;

@@ -1,0 +1,214 @@
+.decision-voices {
+  container-type: inline-size;
+  font: 400 var(--sans-s)/1.5 var(--f-sans);
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+  scroll-margin-block: var(--s4);
+}
+.decision-voices,
+.voice-snapshot,
+.voice-detail,
+.voice-editor,
+.voice-editor label,
+.voice-config,
+.voice-attachment,
+.voice-invites > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+  min-width: 0;
+}
+.voice-tools,
+.voice-name {
+  display: flex;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.voice-name {
+  gap: var(--s1);
+  color: var(--fg);
+  font-weight: 550;
+}
+.voice-name bdi {
+  min-width: 0;
+}
+.voice-tools > *,
+.decision-voices details {
+  min-width: 0;
+  max-width: 100%;
+}
+.voice-tools > .voice-actions {
+  margin-inline-start: auto;
+}
+.voice-tools > .voice-actions:has(.voice-editor) {
+  flex-basis: 100%;
+}
+.voice-tools > .voice-actions > .voice-tools {
+  justify-content: flex-end;
+}
+.decision-voices small {
+  font: 400 var(--mono-s)/1.45 var(--f-mono);
+  color: var(--fg-3);
+}
+.decision-voices summary {
+  cursor: pointer;
+  padding-block: var(--s1);
+}
+.decision-voices :is(p, blockquote, dd) {
+  margin: 0;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.decision-voices blockquote,
+.voice-revision,
+.voice-past,
+.voice-invites > div {
+  border-inline-start: 2px solid var(--line-2);
+  padding-inline-start: var(--s3);
+}
+.voice-past,
+.voice-invites > div {
+  margin-block-start: var(--s2);
+}
+.voice-list > .voice-tools {
+  padding-block-end: var(--s2);
+}
+.voice-entry {
+  border-top: 1px solid var(--line);
+}
+.voice-entry:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.voice-entry > summary {
+  display: flex;
+  gap: var(--s2);
+  align-items: baseline;
+  padding: var(--s2) var(--s1);
+  list-style: none;
+}
+.voice-entry > summary::-webkit-details-marker {
+  display: none;
+}
+.voice-entry > summary::before {
+  content: "";
+  width: 0.45em;
+  height: 0.45em;
+  flex: none;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: translateY(-0.12em) rotate(-45deg);
+  color: var(--fg-3);
+}
+.voice-entry[open] > summary::before {
+  transform: translateY(-0.24em) rotate(45deg);
+}
+.voice-entry > summary:hover,
+.voice-entry[open] > summary {
+  background: var(--bg-2);
+}
+.voice-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  flex: 1;
+  min-width: 0;
+  gap: var(--s1) var(--s3);
+  align-items: baseline;
+}
+.voice-row[data-compare] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
+}
+.voice-position {
+  display: grid;
+  gap: var(--s1);
+  min-width: 0;
+  color: var(--fg);
+}
+.voice-position strong,
+.voice-excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  unicode-bidi: plaintext;
+}
+.voice-entry[open] .voice-excerpt {
+  display: none;
+}
+.voice-detail {
+  padding: var(--s2) var(--s3) var(--s3);
+  gap: var(--s3);
+}
+.voice-detail > p {
+  font-size: var(--sans);
+  color: var(--fg);
+}
+.voice-config dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  margin: 0;
+  gap: var(--s2) var(--s4);
+}
+.voice-config dt {
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  color: var(--fg-3);
+}
+.voice-config dd {
+  font-weight: 550;
+  color: var(--fg);
+}
+.voice-editor {
+  border: 1px solid var(--line-2);
+  margin: var(--s2) 0 0;
+  padding: var(--s3);
+  gap: var(--s3);
+  background: var(--bg-2);
+}
+.voice-editor label {
+  font-weight: 500;
+  gap: var(--s1);
+}
+.voice-editor textarea,
+.decision-voices select {
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--line-2);
+  padding: var(--s1) var(--s2);
+  min-height: var(--s6);
+}
+.voice-editor textarea {
+  font: 400 var(--sans)/1.5 var(--f-sans);
+  resize: vertical;
+}
+.voice-editor .voice-tools {
+  justify-content: space-between;
+}
+.voice-attachment {
+  gap: var(--s1);
+  justify-items: start;
+}
+.voice-attachment pre {
+  width: 100%;
+  margin: 0;
+  background: var(--bg);
+}
+@container (max-width: 30rem) {
+  .voice-row,
+  .voice-row[data-compare] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .voice-excerpt {
+    grid-column: 1/-1;
+  }
+  .voice-detail,
+  .voice-editor {
+    padding-inline: var(--s2);
+  }
+  .voice-tools button.link {
+    min-height: var(--s6);
+  }
+}

@@ -1,3 +1,4 @@
+import { contributeMail, decisionMailHelp, decisionTarget, sendParameters } from "./decision-mail.ts";
 import { decisionUpdateOperation } from "./decision-updates.ts";
 import { currentPerson } from "./people.ts";
 import { validateTaskBudget } from "./task-accounting.ts";
@@ -464,11 +465,18 @@ export function createTasks({
       description:
         'Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers, and human-originated messages wake by default. Use "person:<id>" in `to` or `request` for a specific person, or "human" for everyone (first eligible response wins). Unless explicitly quiet this notifies them. `task` files it on a task; `broadcast` also delivers it to the task\'s participants. ' +
         '`request` names the one responder, a trajectory, person or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request\'s sender. ' +
-        "`attachments` includes uploaded files or images by ID. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes.",
-      parameters: parameters.send,
+        "`attachments` includes uploaded files or images by ID. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes." +
+        decisionMailHelp,
+      parameters: sendParameters,
       run: async (caller, options) => {
         if ("host" in options || "team" in options || "artifact" in options)
           throw new Error("Remote send requires a network connection and a host. Nothing was sent locally.");
+        const decision = decisionTarget(options);
+        if (decision !== undefined) {
+          const result = contributeMail(store, caller, decision, options, parse);
+          changed();
+          return result;
+        }
         const { id, accepted, recipients, humanRecipients, unreached } = await send(caller.trajectory, options);
         if (!accepted)
           return {

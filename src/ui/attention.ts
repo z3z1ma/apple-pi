@@ -31,7 +31,7 @@ import { offerUndo } from "./presentation-undo.tsx";
 
 export type Need = {
   key: string;
-  kind: "Answer" | "Choose" | "Start" | "Decide";
+  kind: "Answer" | "Choose" | "Start" | "Decide" | "Weigh in";
   at: string;
   who: string | null;
   task: number | null;
@@ -52,6 +52,25 @@ export const openNeeds = (key?: string) =>
   document.dispatchEvent(new CustomEvent("needs", { bubbles: true, detail: key }));
 
 // What waits for the human, oldest first, from host records only.
+function decisionNeed(e: Elicitation) {
+  if (e.status !== "pending") return [];
+  const invited = e.invitedPeople?.find(({ id }) => forMe(id));
+  const decides = forMe(e.targetPerson?.id);
+  if (!decides && !invited) return [];
+  return [
+    {
+      key: `elicitation:${e.id}`,
+      kind: decides ? ("Answer" as const) : ("Weigh in" as const),
+      at: decides ? e.createdAt : invited!.createdAt,
+      who: e.requester,
+      task: e.task,
+      what: decides ? e.spec.title : `Weigh in · ${e.spec.title}`,
+      detail: `decision ${e.id}${e.task !== null ? ` · task ${e.task}` : ""}`,
+      elicitation: e,
+    },
+  ];
+}
+
 export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
   const under = (name: string | null) => {
     const t = indexOf(state).byName.get(name ?? "");
@@ -71,18 +90,7 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
         detail: `${r.sender ?? humanAuthor(r)}${under(r.sender)} · request ${r.id}${r.task_id !== null ? ` · task ${r.task_id}` : ""}`,
         request: r,
       })),
-    ...(state.elicitations ?? [])
-      .filter((e) => forMe(e.targetPerson?.id) && e.status === "pending")
-      .map((e) => ({
-        key: `elicitation:${e.id}`,
-        kind: "Answer" as const,
-        at: e.createdAt,
-        who: e.requester,
-        task: e.task,
-        what: e.spec.title,
-        detail: `elicitation ${e.id}${e.task !== null ? ` · task ${e.task}` : ""}`,
-        elicitation: e,
-      })),
+    ...(state.elicitations ?? []).flatMap(decisionNeed),
     ...(state.consultations ?? [])
       .filter((c) => forMe(c.targetPerson?.id) && c.phase === "awaiting_decision" && c.elicitationId === null)
       .map((c) => ({

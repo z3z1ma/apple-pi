@@ -215,6 +215,10 @@ export interface DecisionHistoryFilter {
   limit?: number;
 }
 export interface DecisionHistoryRow extends DecisionPeople {
+  revision?: number;
+  contributionCount?: number;
+  requester?: string | null;
+  requesterId?: string | null;
   updateCount?: number;
   type: DecisionType;
   id: number;

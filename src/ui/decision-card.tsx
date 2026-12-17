@@ -1,10 +1,13 @@
 // One durable decision, presented as a live conversation card, task card, history row, or focused workspace.
+import { hasDecisionVoices } from "./decision-voices.tsx";
+import { Copy } from "./controls.tsx";
+import { go, paths, workspaceHref } from "./route.ts";
 import { forMe } from "./identity.ts";
 import { Kbd, KEYS } from "./keys.tsx";
 import { type ReactNode, useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Consultation } from "../core/consultation.ts";
 import type { DecisionDetail, DecisionHistoryRow, DecisionType, HostState } from "./api.ts";
-import { Mark } from "./marks.tsx";
+import { HumanMark, Mark } from "./marks.tsx";
 import { When } from "./time.tsx";
 import { Workspace } from "./instruments.tsx";
 import { DecisionContent, DecisionReceipt } from "./decision-content.tsx";
@@ -39,7 +42,7 @@ function requiresDecision(row: DecisionHistoryRow) {
   return row.phase === "awaiting_decision" || (row.type === "elicitation" && row.status === "pending");
 }
 
-function DecisionStatus({ row }: { row: DecisionHistoryRow }) {
+export function DecisionStatus({ row }: { row: DecisionHistoryRow }) {
   const phase = row.phase;
   const label = phase
     ? phaseLabels[phase]
@@ -170,31 +173,107 @@ function CollapsedReceipt({ detail }: { detail: DecisionDetail }) {
   return null;
 }
 
+function jumpToSection(button: HTMLElement, selector: string, index = 0) {
+  const target = button
+    .closest(".decision-desk")
+    ?.querySelectorAll<HTMLElement>(`.decision-workspace-content ${selector}`)[index];
+  if (!target) return;
+  const disclosure = target.closest("details");
+  if (disclosure) disclosure.open = true;
+  target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: "start" });
+}
+
+function sectionLinks(detail: DecisionDetail) {
+  if (detail.type !== "elicitation") return [];
+  const { record } = detail;
+  const interactive =
+    record.spec.presentations?.length ||
+    record.room?.contributions.some((c) => c.visual && c.revision === (record.revision ?? 1));
+  return [
+    ...(interactive ? [["Explore", ".decision-studio"] as const] : []),
+    ...(record.answer ? [["Recorded answer", ".decision-receipt"] as const] : []),
+    ...(hasDecisionVoices(record) ? [["Perspectives", ".decision-voices"] as const] : []),
+    ...(detail.updates?.length ? [["After the decision", ".decision-updates"] as const] : []),
+  ];
+}
+
 function QuestionIndex({ detail }: { detail: DecisionDetail }) {
   const spec = detail.type === "consultation" ? detail.record.elicitation : detail.record.spec;
-  if (!spec || spec.fields.length < 2 || (detail.type === "elicitation" && detail.record.status !== "pending"))
-    return null;
+  const active =
+    detail.type === "consultation" ? detail.record.phase === "awaiting_decision" : detail.record.status === "pending";
+  const sections = sectionLinks(detail);
+  const fields = active ? (spec?.fields ?? []) : [];
+  if (!sections.length && fields.length < 2) return null;
   return (
     <nav className="decision-index" aria-label="Jump to question">
-      {spec.fields.map((field, index) => (
+      {sections.map(([label, selector]) => (
+        <button key={selector} type="button" onClick={(e) => jumpToSection(e.currentTarget, selector)}>
+          <span aria-hidden="true">↓</span>
+          {label}
+        </button>
+      ))}
+      {fields.map((field, index) => (
         <button
           key={field.id}
           type="button"
-          onClick={(event) => {
-            const question = event.currentTarget.closest("dialog")?.querySelectorAll<HTMLElement>(".decision-field")[
-              index
-            ];
-            if (!question) return;
-            question.tabIndex = -1;
-            question.focus({ preventScroll: true });
-            question.scrollIntoView({ block: "start" });
-          }}
+          onClick={(e) => jumpToSection(e.currentTarget, ".elicit-fields > .decision-field", index)}
         >
           <span>{String(index + 1).padStart(2, "0")}</span>
           {field.label}
         </button>
       ))}
     </nav>
+  );
+}
+
+function originRef(row: DecisionHistoryRow) {
+  return `${row.type === "elicitation" ? "decision" : "consultation"}:${row.id}`;
+}
+function DecisionOrigin({ detail, state }: { detail: DecisionDetail; state: HostState | undefined }) {
+  const { open } = useContext(Workspace);
+  const { requester, requesterId, task } = detail.record;
+  return (
+    <div className="decision-origin">
+      {requester && requesterId && (
+        <button type="button" className="link" onClick={() => open(`agent:${requesterId}`)}>
+          <Mark state={state} name={requester} id={requesterId} size="sm" />
+          Requested by {requester}
+        </button>
+      )}
+      {task !== null && (
+        <button type="button" className="link" onClick={() => open(`task:${task}`)}>
+          Task {task} · {state?.tasks.find((t) => t.id === task)?.title ?? "Open task"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Contributors({ detail, state }: { detail: DecisionDetail; state: HostState | undefined }) {
+  if (detail.type !== "elicitation") return null;
+  const { record } = detail;
+  const items = record.room?.contributions.filter((c) => c.revision === (record.revision ?? 1)) ?? [];
+  const authors = new Map(items.map(({ author }) => [`${author.kind}:${author.id}`, author]));
+  if (!authors.size) return null;
+  return (
+    <div className="decision-roster">
+      <span className="label">Contributors · {authors.size}</span>
+      <div>
+        {[...authors].slice(0, 8).map(([key, author]) => (
+          <span key={key} title={key}>
+            {author.kind === "person" ? (
+              <HumanMark size="sm" />
+            ) : (
+              <Mark name={author.name} id={author.id} state={state} size="sm" />
+            )}
+            <bdi>{author.name}</bdi>
+          </span>
+        ))}
+        {authors.size > 8 && <span>+{authors.size - 8} more</span>}
+      </div>
+    </div>
   );
 }
 
@@ -230,6 +309,8 @@ function WorkspaceContext({
         {row && <DecisionPeople row={row} />}
         {detail && (
           <>
+            <DecisionOrigin detail={detail} state={state} />
+            <Contributors detail={detail} state={state} />
             <QuestionIndex detail={detail} />
             <DecisionOverview detail={detail} state={state} workspace />
             <AskRequester detail={detail} />
@@ -237,6 +318,112 @@ function WorkspaceContext({
         )}
       </div>
     </aside>
+  );
+}
+
+type DeskProps = { state: HostState | undefined; onDone: (receipt: string) => void } & ReturnType<
+  typeof useDecisionRecord
+>;
+function DecisionDesk({ detail, row, state, onDone, error, retry }: DeskProps) {
+  return (
+    <div className="decision-desk">
+      <WorkspaceContext detail={detail} row={row} state={state} />
+      <div className="decision-workspace-content">
+        <DecisionError error={error} retry={retry} />
+        {detail && <DecisionContent detail={detail} state={state} compact={false} onDone={onDone} />}
+        {!detail && !error && <p role="status">Loading decision…</p>}
+      </div>
+    </div>
+  );
+}
+
+function RevisionNotice({ revision, detail }: { revision: number | undefined; detail: DecisionDetail | undefined }) {
+  const notice = useRef<HTMLParagraphElement>(null);
+  const current = detail?.type === "elicitation" ? (detail.record.revision ?? 1) : 1;
+  const ready = detail?.type === "elicitation" && !!detail.record.room;
+  useLayoutEffect(() => {
+    if (!ready || !revision || revision >= current) return;
+    const page = notice.current?.closest(".decision-page");
+    const past = page?.querySelector<HTMLDetailsElement>(`details[data-decision-revision="${revision}"]`);
+    const history = past?.closest<HTMLDetailsElement>("details.voice-history");
+    if (!past || !history) return;
+    history.open = true;
+    past.open = true;
+    past.querySelector("summary")?.focus({ preventScroll: true });
+    past.scrollIntoView({ block: "start" });
+  }, [revision, current, ready]);
+  if (!revision || !detail || revision === current) return null;
+  return (
+    <p ref={notice} role="status" className="decision-revision-note">
+      {revision > current ? `Revision ${revision} is unavailable.` : `You followed a link to revision ${revision}.`}{" "}
+      This record is now at revision {current}.
+    </p>
+  );
+}
+
+export function DecisionPage({
+  state,
+  type,
+  id,
+  revision,
+}: {
+  state: HostState | undefined;
+  type: DecisionType;
+  id: number;
+  revision?: number;
+}) {
+  const record = useDecisionRecord(type, id, state, undefined, true);
+  const { row } = record;
+  const [receipt, setReceipt] = useState("");
+  const page = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!receipt || !row || row.status === "pending") return;
+    const target =
+      page.current?.querySelector<HTMLElement>(".decision-receipt") ??
+      page.current?.querySelector<HTMLElement>(".decision-card-meta[role=status]");
+    if (!target) return;
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "start" });
+  }, [receipt, row?.status]);
+  const url = new URL(workspaceHref(paths.decision(type, id, revision)), location.origin);
+  return (
+    <section ref={page} className="decision-workspace decision-page">
+      <header className="decision-workspace-header">
+        <div>
+          <div className="decision-title-meta">
+            <button type="button" className="link" onClick={() => go(paths.decisions)}>
+              ← Decisions
+            </button>
+            {row && (
+              <>
+                <span className="decision-address">
+                  {originRef(row)}
+                  {revision ? `@${revision}` : ""}
+                  <Copy
+                    value={revision ? `${originRef(row)}@${revision}` : originRef(row)}
+                    label="Copy decision reference"
+                  />
+                </span>
+                <DecisionCounts row={row} />
+                <DecisionStatus row={row} />
+              </>
+            )}
+            <span className="decision-address decision-copy-link">
+              Permalink <Copy value={url.href} label="Copy decision link" />
+            </span>
+          </div>
+          <h1>{row?.title ?? `Decision #${id}`}</h1>
+          <RevisionNotice revision={revision} detail={record.detail} />
+          {receipt && (
+            <p className="decision-card-meta" role="status">
+              {receipt}
+            </p>
+          )}
+        </div>
+      </header>
+      <DecisionDesk state={state} onDone={setReceipt} {...record} />
+    </section>
   );
 }
 
@@ -292,7 +479,12 @@ function DecisionWorkspace({
             <div>
               <div className="decision-title-meta">
                 <span className="label">Decision workspace</span>
-                {row && <DecisionStatus row={row} />}
+                {row && (
+                  <>
+                    <DecisionCounts row={row} />
+                    <DecisionStatus row={row} />
+                  </>
+                )}
               </div>
               <h2 id={titleId}>{row?.title ?? "Decision"}</h2>
             </div>
@@ -304,21 +496,34 @@ function DecisionWorkspace({
               </span>
             </button>
           </header>
-          <div className="decision-desk">
-            <WorkspaceContext detail={detail} row={row} state={state} />
-            <div className="decision-workspace-content">
-              {detail ? (
-                <DecisionContent detail={detail} state={state} compact={false} onDone={onDone} />
-              ) : error ? (
-                <DecisionError error={error} retry={retry} />
-              ) : (
-                <p role="status">Loading decision…</p>
-              )}
-            </div>
-          </div>
+          <DecisionDesk detail={detail} row={row} state={state} onDone={onDone} error={error} retry={retry} />
         </Workspace.Provider>
       )}
     </dialog>
+  );
+}
+
+export function DecisionCounts({ row }: { row: DecisionHistoryRow }) {
+  return (
+    <>
+      {row.type === "elicitation" && <span className="decision-revision">Revision {row.revision ?? 1}</span>}
+      {!!row.contributionCount && (
+        <span className="count">
+          {row.contributionCount} {row.contributionCount === 1 ? "contribution" : "contributions"}
+        </span>
+      )}
+      <UpdateCount row={row} />
+    </>
+  );
+}
+
+function DecisionPermalink({ row }: { row: DecisionHistoryRow }) {
+  const { open } = useContext(Workspace);
+  const ref = originRef(row);
+  return (
+    <button type="button" className="link decision-permalink" title={`Open ${ref}`} onClick={() => open(ref)}>
+      {row.type === "consultation" ? "Deliberation" : "Decision"} № {row.id} <span aria-hidden="true">↗</span>
+    </button>
   );
 }
 
@@ -343,6 +548,10 @@ function DecisionCardHeader({
   if (surface === "sheet")
     return (
       <header className="decision-card-heading">
+        <div className="decision-card-kicker">
+          <DecisionPermalink row={row} />
+          <DecisionCounts row={row} />
+        </div>
         <h2>{row.title}</h2>
         <DecisionPeople row={row} />
       </header>
@@ -352,10 +561,8 @@ function DecisionCardHeader({
   return (
     <header className="decision-card-heading">
       <div className="decision-card-kicker">
-        <span className="label">
-          {row.type === "consultation" ? "Deliberation" : "Decision"} № {row.id}
-        </span>
-        <UpdateCount row={row} />
+        <DecisionPermalink row={row} />
+        <DecisionCounts row={row} />
         <DecisionStatus row={row} />
       </div>
       <h3>{row.title}</h3>
@@ -371,6 +578,7 @@ function decisionAction(row: DecisionHistoryRow, open: boolean) {
   if (open) return "Hide details";
   if (row.phase === "independent" || row.phase === "peer_review") return "Explore together";
   if (requiresDecision(row)) return "Review & decide";
+  if (row.type === "elicitation" && row.status === "pending") return "Show details · Weigh in";
   return row.type === "consultation" ? "View deliberation" : "Show details";
 }
 function CardActions({

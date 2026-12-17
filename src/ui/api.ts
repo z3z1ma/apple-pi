@@ -493,10 +493,12 @@ export const commandTail = (name: string, after: number, pending: number[]) =>
   get<{ rows: CommandRecord[]; views: number[] } | CommandRecord[]>(
     `/api/trajectories/${enc(name)}/commands?after=${after}${pending.length ? `&pending=${pending.join(",")}` : ""}`,
   );
-export const dismissNeed = (need: { key: string } | { choice: OpenChoice }) =>
+export const dismissNeed = (need: { key: string; elicitation?: { revision?: number } } | { choice: OpenChoice }) =>
   post<{ text: string }>(
     "/api/needs/dismiss",
-    "choice" in need ? { kind: "choice", path: need.choice.path, revision: need.choice.revision } : { key: need.key },
+    "choice" in need
+      ? { kind: "choice", path: need.choice.path, revision: need.choice.revision }
+      : { key: need.key, revision: need.elicitation?.revision },
   );
 export const openChoices = () => get<OpenChoice[]>("/api/choices/open");
 export const viewChoices = (view: string) =>

@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Traffic model</title>
+    <style>
+      :root {
+        --ink: light-dark(#162e32, #f1faf7);
+        --muted: light-dark(#50686b, #b4caca);
+        --line: light-dark(#d3e2e2, #345156);
+        --accent: light-dark(#007767, #64e1c7);
+      }
+      body {
+        font:
+          14px/1.45 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: clamp(12px, 3vw, 24px);
+        color: var(--ink);
+        background: light-dark(#f7faf9, #102529);
+        font-variant-numeric: tabular-nums;
+      }
+      header,
+      footer,
+      label,
+      .axis {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      h1 {
+        font-size: 1.1rem;
+        margin: 0;
+        letter-spacing: -0.03em;
+      }
+      small,
+      .axis {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .controls {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+        gap: 10px 24px;
+        margin: 16px 0;
+      }
+      output {
+        font-size: 1.15rem;
+        font-weight: 650;
+        color: var(--accent);
+      }
+      input {
+        width: 100%;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        accent-color: var(--accent);
+        margin: 0;
+        height: 32px;
+        cursor: pointer;
+      }
+      .chart {
+        height: 70px;
+        margin-top: 4px;
+        background: linear-gradient(var(--line) 1px, transparent 1px) 0 0/100% 50%;
+        border-bottom: 1px solid var(--line);
+      }
+      .chart div {
+        height: 100%;
+        background: linear-gradient(to top, var(--accent) var(--share), var(--line) var(--share));
+        box-shadow: inset -2px 0 var(--ink);
+      }
+      .key::before {
+        content: "";
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        background: var(--line);
+        margin: 0 5px;
+      }
+      .key:first-child::before {
+        background: var(--accent);
+      }
+      .axis {
+        margin: 4px 0 14px;
+      }
+      strong {
+        display: block;
+        font-size: clamp(21px, 5vw, 27px);
+        letter-spacing: -0.035em;
+        line-height: 1.2;
+      }
+      .metrics {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        margin-top: 16px;
+        padding-top: 14px;
+        flex-wrap: wrap;
+      }
+      button {
+        height: auto;
+        border: none;
+        border-radius: 9px;
+        font: inherit;
+        font-weight: 650;
+        background: var(--accent);
+        color: light-dark(white, #102529);
+        padding: 10px 16px;
+        cursor: pointer;
+      }
+      button:hover {
+        filter: brightness(1.1);
+      }
+      @media (max-height: 430px) and (min-width: 425px) {
+        body {
+          padding: 12px 16px;
+        }
+        .controls {
+          margin: 6px 0;
+        }
+        .axis {
+          margin-bottom: 6px;
+        }
+        .chart {
+          height: 48px;
+        }
+        footer {
+          padding-top: 8px;
+          margin-top: 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Search exposure</h1>
+      <small>12,000 searches / hour</small>
+    </header>
+    <div class="controls">
+      <div>
+        <label for="traffic">Traffic <output id="share"></output></label
+        ><input type="range" id="traffic" min="0" max="100" value="25" step="1" />
+      </div>
+      <div>
+        <label for="duration">Review after <output id="period"></output></label
+        ><input type="range" id="duration" min="1" max="48" value="24" step="1" />
+      </div>
+    </div>
+    <small>Traffic until review · <span class="key">New</span> <span class="key">Existing</span></small>
+    <div class="chart" aria-hidden="true"><div id="window"></div></div>
+    <div class="axis"><span>0 h</span><span>12 h</span><span>24 h</span><span>36 h</span><span>48 h</span></div>
+    <div class="metrics" aria-live="polite">
+      <div><strong id="total"></strong>new-version searches</div>
+      <div><strong id="risk"></strong>extra misses at +0.5 pp</div>
+    </div>
+    <footer>
+      <small>Assumes 5 more misses per 1,000 searches.</small><button type="button">Propose settings</button>
+    </footer>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      let plan = { percent: 25, hours: 24 };
+      function draw() {
+        const { percent, hours } = plan;
+        $("share").textContent = `${percent}%`;
+        $("period").textContent = `${hours} h`;
+        const count = (12000 * hours * percent) / 100;
+        $("total").textContent = Math.round(count).toLocaleString("en-US");
+        $("risk").textContent = Math.round(count * 0.005).toLocaleString("en-US");
+        // Area represents search volume: duration across, traffic share up.
+        $("window").style.width = `${(100 * hours) / 48}%`;
+        $("window").style.setProperty("--share", `${percent}%`);
+      }
+      $("traffic").oninput = (event) => {
+        plan.percent = Math.round(event.target.valueAsNumber);
+        $("traffic").step = 1;
+        $("traffic").value = plan.percent;
+        draw();
+      };
+      $("duration").oninput = (event) => {
+        plan.hours = Math.round(event.target.valueAsNumber);
+        $("duration").step = 1;
+        $("duration").value = plan.hours;
+        draw();
+      };
+      window.decision.onDraft((draft) => {
+        plan = { ...plan, ...draft };
+        // Keep fractional drafts exact; the first slider adjustment returns to whole steps.
+        $("traffic").step = Number.isInteger(plan.percent) ? 1 : "any";
+        $("duration").step = Number.isInteger(plan.hours) ? 1 : "any";
+        $("traffic").value = plan.percent;
+        $("duration").value = plan.hours;
+        draw();
+      });
+      document.querySelector("button").onclick = () => window.decision.propose(plan);
+      draw();
+    </script>
+  </body>
+</html>

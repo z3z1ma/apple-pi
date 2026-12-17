@@ -94,7 +94,7 @@ const sources = {
     phase: "NULL",
     created: "created_at",
     resolved: "resolved_at",
-    searchable: ["spec", "answer", "feedback"],
+    searchable: ["spec", "answer", "feedback", "target_person", "resolved_by"],
   },
   consultation: {
     table: "consultations",
@@ -106,7 +106,7 @@ const sources = {
     phase,
     created: "json_extract(record,'$.createdAt')",
     resolved: "json_extract(record,'$.resolvedAt')",
-    searchable: ["record", linked("spec"), linked("answer"), linked("feedback")],
+    searchable: ["record", linked("spec"), linked("answer"), linked("feedback"), linked("resolved_by")],
   },
 };
 
@@ -119,9 +119,35 @@ function statusFor(type: DecisionType, status: DecisionHistoryFilter["status"]) 
 function searchCondition(columns: string[]) {
   const leafMatch = columns.map(
     (column) =>
-      `EXISTS (SELECT 1 FROM json_tree(${column}) j WHERE j.atom IS NOT NULL AND decision_contains(CASE WHEN j.type IN ('true','false') THEN j.type ELSE CAST(j.atom AS TEXT) END, ?))`,
+      `EXISTS (SELECT 1 FROM json_tree(${column}) j WHERE j.atom IS NOT NULL AND decision_contains(CASE WHEN j.type IN ('true','false') THEN j.type ELSE CAST(j.atom AS TEXT) END, needle))`,
   );
   return `(${leafMatch.join(" OR ")})`;
+}
+
+// The register shows a single canonical row even when a copied reference names an earlier revision
+// or a historical consultation's linked question. Keep ordinary body and citation matches as well.
+function referenceSearch(type: DecisionType) {
+  const id = type === "elicitation" ? "elicitations.id" : "json_extract(consultations.record,'$.elicitationId')";
+  return `${type === "consultation" ? "needle='consultation:' || consultations.id OR" : ""}
+    needle IN ('decision:' || ${id}, 'elicitation:' || ${id}) OR EXISTS (
+      SELECT 1 FROM decision_revisions r WHERE r.decision_id=${id}
+        AND needle IN ('decision:' || ${id} || '@' || r.revision, 'elicitation:' || ${id} || '@' || r.revision)
+    )`;
+}
+
+function roomSearch(type: DecisionType) {
+  return type === "elicitation"
+    ? `OR EXISTS (
+      SELECT 1 FROM decision_revisions r WHERE r.decision_id=elicitations.id AND (
+        decision_contains(coalesce(r.reason,''),needle) OR (r.revision<elicitations.revision AND ${searchCondition(["r.spec"])}))
+    ) OR EXISTS (
+      SELECT 1 FROM decision_contributions c WHERE c.decision_id=elicitations.id AND (
+        decision_contains(c.body,needle) OR ${searchCondition(["c.author", "c.refs", "c.answer", "c.visual"])})
+    ) OR EXISTS (
+      SELECT 1 FROM decision_invitations i WHERE i.decision_id=elicitations.id AND (
+        decision_contains(i.body,needle) OR ${searchCondition(["i.author", "i.recipient"])})
+    )`
+    : "";
 }
 
 type Columns = (source: (typeof sources)[DecisionType], type: DecisionType) => string;
@@ -141,11 +167,17 @@ function selectRows(type: DecisionType, filter: DecisionHistoryFilter, columns: 
   else if (status !== undefined) bind(`${s.status}=?`, status);
   const query = filter.query?.trim();
   if (query) {
-    where.push(`(${searchCondition(s.searchable)} OR EXISTS (
+    bind(
+      `EXISTS (SELECT 1 FROM (SELECT ? AS needle) WHERE ${referenceSearch(type)}
+      OR decision_contains((SELECT name FROM trajectories t WHERE t.id=${s.table}.requester_id),needle)
+      OR ${searchCondition(s.searchable)} ${roomSearch(type)} OR EXISTS (
       SELECT 1 FROM decision_updates u JOIN observations o ON o.id=u.observation_id
-      WHERE u.decision='${type}:' || ${s.table}.id AND decision_contains(o.body,?)
-    ))`);
-    args.push(...s.searchable.map(() => query.toLowerCase()), query.toLowerCase());
+      WHERE u.decision='${type}:' || ${s.table}.id AND (
+        decision_contains(o.body,needle) OR decision_contains(u.kind,needle) OR needle='observation:' || o.id
+        OR needle=replace(u.successor,'elicitation:','decision:') OR ${searchCondition(["o.refs"])})
+    ))`,
+      query.toLowerCase(),
+    );
   }
   return `SELECT ${columns(s, type)} FROM ${s.table}${where.length ? ` WHERE ${where.join(" AND ")}` : ""}`;
 }
@@ -171,7 +203,7 @@ export function decisionHistoryStore(db: DatabaseSync) {
   // SQLite's built-in lower() is ASCII-only. Search decoded JSON leaves (including escaped quotes and labels),
   // case-insensitively in the same Unicode lowercase sense as the browser; never inspect private snapshots.
   db.function("decision_contains", { deterministic: true }, (value, query) =>
-    Number(String(value).toLowerCase().includes(String(query))),
+    Number(value !== null && String(value).toLowerCase().includes(String(query))),
   );
   let previousCountsRevision = -1;
   let counts: Record<string, number> = {};
@@ -221,6 +253,8 @@ export function decisionHistoryStore(db: DatabaseSync) {
         filter,
         (s, type) =>
           `'${type}' AS type,id,${s.title} AS title,${s.status} AS status,${s.phase} AS phase,${s.task} AS task,${s.created} AS createdAt,${s.resolved} AS resolvedAt,${s.target} AS target,${s.actor} AS actor,
+          requester_id AS requesterId,(SELECT name FROM trajectories t WHERE t.id=${s.table}.requester_id) AS requester,
+          ${type === "elicitation" ? "revision,(SELECT count(*) FROM decision_contributions WHERE decision_id=elicitations.id)" : "1 AS revision,0"} AS contributionCount,
           (SELECT count(*) FROM decision_updates u WHERE u.decision='${type}:' || ${s.table}.id) AS updateCount`,
       );
       const page = db
@@ -231,9 +265,8 @@ export function decisionHistoryStore(db: DatabaseSync) {
       const rows = page.map(decisionHeader);
       const counted = union(filter, () => "count(*) AS n");
       const total = Number(db.prepare(`SELECT sum(n) AS total FROM (${counted.sql})`).get(...counted.args)!.total);
-      // Facets belong to the scope, not the current filters, so zero-result searches don't lose their options.
-      const scope: DecisionHistoryFilter =
-        filter.requesterId !== undefined ? { requesterId: filter.requesterId } : { task: filter.task! };
+      // Task is a filter in both registers. Keep other task choices available after selecting one.
+      const scope = filter.requesterId !== undefined ? { requesterId: filter.requesterId } : {};
       const facets = union(scope, (s) => `${s.task} AS task`);
       const tasks = db
         .prepare(`SELECT task,count(*) AS count FROM (${facets.sql}) GROUP BY task ORDER BY task IS NULL, task`)

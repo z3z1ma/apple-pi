@@ -15,6 +15,7 @@
   border: 0;
 }
 .elicit-form {
+  position: relative;
   gap: var(--s4);
 }
 .elicit-field {
@@ -406,8 +407,27 @@
   }
 }
 @media (pointer: coarse) {
-  .collaborative-decision :is(.btn, summary, .link, .df-chip) {
+  :is(.collaborative-decision, .decision-page) :is(.btn, summary, .link, .df-chip) {
     min-height: calc(var(--s6) + var(--s2));
     align-content: center;
   }
+}
+.elicit-suggestion > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.elicit-suggestion > p {
+  margin-block: var(--s2) var(--s4);
+}
+.elicit-draft-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s1) var(--s3);
+  flex-wrap: wrap;
+  padding-block: var(--s3);
+  border-block: 1px solid var(--line-2);
+}
+.elicit-draft-heading h3 {
+  font: 600 var(--sans-l)/1.4 var(--f-sans);
 }

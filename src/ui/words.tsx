@@ -16,7 +16,7 @@ import "./words.css";
 
 // A reference ends at whitespace, a closing parenthesis or punctuation that ends a sentence.
 export const refPattern =
-  /(\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?:(?:run|observation|task):[^/\s)]+\/|(?:run|message|observation):|task:(?=\d+@))\d+(?:[@#][^\s)]*[^\s).,;:!?])?)/g;
+  /(\b(?:decision|elicitation|consultation):[1-9]\d*(?:@[1-9]\d*)?\b(?![@#])|\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?:(?:run|observation|task):[^/\s)]+\/|(?:run|message|observation):|task:(?=\d+@))\d+(?:[@#][^\s)]*[^\s).,;:!?])?)/g;
 
 // Splits each text node at exact references, so they become links the renderer draws as chips.
 function remarkRefs() {

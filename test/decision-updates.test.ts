@@ -87,7 +87,7 @@ test("open history shows live evidence and a successor without replacing the ans
     successor: "elicitation:2",
     body: "Expanded scope",
   });
-  await updates.getByText("Successor · elicitation:2").click();
+  await updates.getByText("Successor · decision:2").click();
   await updates.getByText("Extend pilot · pending").waitFor();
   assert.match(await card.innerText(), /Collect data/);
 });

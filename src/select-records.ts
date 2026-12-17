@@ -1,3 +1,4 @@
+import { omitDecisionSource } from "./decision-room.ts";
 import { hostPattern } from "./peer-address.ts";
 import { taskCompletionFilter } from "./core/task-outcome.ts";
 import { consultationTerminal } from "./core/consultation.ts";
@@ -52,7 +53,7 @@ export const recordLeaves = [
   ...durableLeaves,
   Type.Object({ human_answer: humanAnswer }, strict),
   Type.Object({ consultation: Type.Object({ id: Type.Integer() }, strict) }, strict),
-  Type.Object({ elicitation: Type.Object({ id: Type.Integer() }, strict) }, strict),
+  Type.Object({ elicitation: Type.Object({ id: Type.Integer(), after: cursor }, strict) }, strict),
 ] as const;
 export type RecordLeaf = Static<(typeof recordLeaves)[number]>;
 
@@ -74,6 +75,16 @@ function valueMatches(filter: Static<typeof taskState>, value: SQLOutputValue) {
   );
 }
 
+// Keep exact stored references in receipts, but let either spelling watch the same decision.
+function refFilter(ref: string | undefined) {
+  const match = /^(decision|elicitation):([1-9]\d*(?:@[1-9]\d*)?(?:#.*)?)$/.exec(ref ?? "");
+  return [
+    ref ?? null,
+    ref ?? null,
+    match ? `${match[1] === "decision" ? "elicitation" : "decision"}:${match[2]}` : null,
+  ] as const;
+}
+
 export function recordSelectStore(db: DatabaseSync) {
   return {
     selectTaskValue: (task: number, key: string) =>
@@ -91,16 +102,16 @@ export function recordSelectStore(db: DatabaseSync) {
     selectObservation({ after = 0, subject, task }: Static<typeof observation>) {
       return db
         .prepare(
-          `SELECT id,subject,focused_task_id FROM observations WHERE id>? AND (? IS NULL OR subject=?) AND (? IS NULL OR focused_task_id=?) ORDER BY id LIMIT 1`,
+          `SELECT id,subject,focused_task_id FROM observations WHERE id>? AND (? IS NULL OR subject IN (?,?)) AND (? IS NULL OR focused_task_id=?) ORDER BY id LIMIT 1`,
         )
-        .get(after, subject ?? null, subject ?? null, task ?? null, task ?? null);
+        .get(after, ...refFilter(subject), task ?? null, task ?? null);
     },
     selectLink({ after = 0, from, relation, to }: Static<typeof link>) {
       return db
         .prepare(
-          `SELECT id,from_ref,relation,to_ref FROM links WHERE id>? AND (? IS NULL OR from_ref=?) AND (? IS NULL OR relation=?) AND (? IS NULL OR to_ref=?) ORDER BY id LIMIT 1`,
+          `SELECT id,from_ref,relation,to_ref FROM links WHERE id>? AND (? IS NULL OR from_ref IN (?,?)) AND (? IS NULL OR relation=?) AND (? IS NULL OR to_ref IN (?,?)) ORDER BY id LIMIT 1`,
         )
-        .get(after, from ?? null, from ?? null, relation ?? null, relation ?? null, to ?? null, to ?? null);
+        .get(after, ...refFilter(from), relation ?? null, relation ?? null, ...refFilter(to));
     },
     selectHumanRequest: (id: number) =>
       db
@@ -166,7 +177,23 @@ function matchTaskState(store: Store, filter: Static<typeof taskState>) {
 function matchDecision(store: Store, event: Extract<RecordLeaf, { elicitation: unknown } | { consultation: unknown }>) {
   if ("elicitation" in event) {
     const record = store.elicitations.get(event.elicitation.id);
-    return record.status === "pending" || record.dismissed ? undefined : { elicitation: record };
+    if (record.dismissed) return undefined;
+    if (record.status !== "pending")
+      return { elicitation: { ...record, spec: JSON.parse(JSON.stringify(record.spec, omitDecisionSource)) } };
+    const { id, after } = event.elicitation;
+    if (after === undefined) return undefined;
+    const entry = store.rooms.after(id, after);
+    return entry
+      ? {
+          elicitation: {
+            id,
+            status: record.status,
+            revision: record.revision,
+            contributionId: entry.id,
+            contributionRevision: entry.revision,
+          },
+        }
+      : undefined;
   }
   const record = store.consultations.get(event.consultation.id);
   return consultationTerminal(record.phase) && !record.dismissed ? { consultation: record } : undefined;

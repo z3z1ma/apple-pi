@@ -22,6 +22,7 @@ import {
   TimeGlyph,
   TasksGlyph,
   NucleusGlyph,
+  DecisionsGlyph,
   ObservationsGlyph,
   CodebaseGlyph,
   GitGlyph,
@@ -494,6 +495,7 @@ function goLines(
       key: split ? undefined : KEYS.anywhere.tasks,
       run: () => navigate(paths.tasks),
     },
+    { id: "decisions", group: "Go", label: "Decisions", run: () => navigate(paths.decisions) },
     { id: "observations", group: "Go", label: "Observations", run: () => navigate(paths.observations()) },
     ...(!split && waiting
       ? [
@@ -779,6 +781,7 @@ const placeGlyphs = new Map([
   ["floor", FloorGlyph],
   ["time", TimeGlyph],
   ["tasks", TasksGlyph],
+  ["decisions", DecisionsGlyph],
   ["observations", ObservationsGlyph],
   ["codebase", CodebaseGlyph],
   ["git-changes", GitGlyph],

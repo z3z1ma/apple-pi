@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fauxAssistantMessage, fauxProvider, type FauxResponseFactory } from "@earendil-works/pi-ai";
+import { fauxProvider } from "@earendil-works/pi-ai";
+import { seedConsultation as legacy } from "./legacy-consultation.ts";
 import type { Locator } from "playwright-core";
 import type { ElicitationSpec } from "../src/core/elicitation.ts";
 import {
@@ -281,32 +282,8 @@ test("Needs you permanently dismisses individual items without answering or waki
   }
 });
 
-function consultationProvider() {
-  const faux = fauxProvider();
-  const respond: FauxResponseFactory = async (context) => {
-    faux.appendResponses([respond]);
-    const wire = JSON.stringify(context);
-    const mira = wire.includes("branch of participant Mira");
-    const post = wire.includes("Review the human");
-    return fauxAssistantMessage(
-      JSON.stringify({
-        recommendation: mira ? "Alpha" : "Beta",
-        rationale: mira ? "Less work" : "Longterm support",
-        answer: { plan: mira ? "a" : "b" },
-        dissent: post ? "Risk remains after decision" : "Keep minority view",
-      }),
-    );
-  };
-  faux.setResponses([respond, respond, respond, respond]);
-  return faux;
-}
-
-test("linked consultation advice and tied votes appear beside the form; task record keeps post-decision dissent", async () => {
-  const host = await startHost(
-    tempDir("consult-browser-state-"),
-    tempDir("consult-browser-work-"),
-    consultationProvider(),
-  );
+test("legacy consultation advice and tied votes appear beside the form; task record keeps dissent after decision", async () => {
+  const host = await startHost(tempDir("consult-browser-state-"), tempDir("consult-browser-work-"), fauxProvider());
   await host.call(null, "task_create", { title: "Release task" });
   await host.call(null, "spawn", { name: "Kit", message: "" });
   await host.call("Mira", "task_join", { task: 1 });
@@ -315,7 +292,21 @@ test("linked consultation advice and tied votes appear beside the form; task rec
     title: "Choose release",
     fields: [{ id: "plan", label: "Plan", kind: "choice", options }],
   };
-  await host.call("Mira", "consult", { task: 1, title: "Release review", elicitation, reviewDecision: true });
+  const responses = host.store.participants(1).map(({ name, id }) => ({
+    participantId: id,
+    recommendation: name === "Mira" ? "Alpha" : "Beta",
+    rationale: name === "Mira" ? "Less work" : "Longterm support",
+    answer: { plan: name === "Mira" ? "a" : "b" },
+    dissent: "Keep minority view",
+  }));
+  legacy(host, "Mira", {
+    task: 1,
+    title: "Release review",
+    elicitation,
+    judgments: responses,
+    reviews: responses,
+    reviewDecision: true,
+  });
   await until(() => host.store.consultations.get(1).phase === "awaiting_decision", "consultation ready");
   const browser = await launchBrowser();
   const server = await serve(host, 0, () => {});
@@ -347,7 +338,7 @@ test("linked consultation advice and tied votes appear beside the form; task rec
   );
   await sheet.getByRole("button", { name: "Submit answer" }).click();
   await need.waitFor({ state: "detached" });
-  await until(() => host.store.consultations.get(1).phase === "complete", "post-decision review");
+  await until(() => host.store.consultations.get(1).phase === "complete", "legacy consultation settled");
   await sheet.getByRole("button", { name: /Close/ }).click();
   await openTask(page, "Release task");
   await page.getByRole("tab", { name: "Decisions", exact: true }).click();
@@ -357,8 +348,9 @@ test("linked consultation advice and tied votes appear beside the form; task rec
     .getByRole("button", { name: /Show details|View deliberation/ })
     .click();
   await history.locator(".decision-round-disclosure > summary").click();
-  await history.locator(".consult-evidence").getByText("Post-decision review", { exact: true }).waitFor();
-  assert.match(await history.innerText(), /Risk remains after decision/);
+  await history.locator(".consult-evidence").getByText("Peer review", { exact: true }).first().waitFor();
+  assert.match(await history.innerText(), /Keep minority view/);
+  assert.deepEqual(host.store.consultations.get(1).decisionReviews, [], "no new automated review");
   assert.match(await history.innerText(), /Recorded decision/i);
   await page.getByRole("region", { name: "Elicitations" }).waitFor({ state: "hidden" });
   await page.locator('nav button.trajectory[data-name="Mira"]').click();
@@ -376,11 +368,11 @@ test("standalone review requests a decision through Needs you and retains it aft
   const host = await startHost(
     tempDir("consult-standalone-state-"),
     tempDir("consult-standalone-work-"),
-    consultationProvider(),
+    fauxProvider(),
   );
   await host.call(null, "task_create", { title: "Plan task" });
   await host.call("Mira", "task_join", { task: 1 });
-  await host.call("Mira", "consult", { task: 1, title: "Independent review", reviewDecision: true });
+  legacy(host, "Mira", { task: 1, title: "Independent review", reviewDecision: true });
   await until(() => host.store.consultations.get(1).phase === "awaiting_decision", "standalone advice ready");
   const browser = await launchBrowser();
   const server = await serve(host, 0, () => {});
@@ -422,11 +414,11 @@ test("a consultation using typed recommendations without a linked form can still
   const host = await startHost(
     tempDir("consult-typed-standalone-state-"),
     tempDir("consult-typed-standalone-work-"),
-    consultationProvider(),
+    fauxProvider(),
   );
   await host.call(null, "task_create", { title: "Typed advice task" });
   await host.call("Mira", "task_join", { task: 1 });
-  await host.call("Mira", "consult", {
+  legacy(host, "Mira", {
     task: 1,
     title: "Typed standalone",
     askHuman: false,
@@ -528,11 +520,7 @@ async function expectDecisionPage(cards: Locator, numbers: number[]) {
 }
 
 test("decision history keeps mixed records compact, orders open items first, and searches and pages the full history", async () => {
-  const host = await startHost(
-    tempDir("decisions-browser-state-"),
-    tempDir("decisions-browser-work-"),
-    consultationProvider(),
-  );
+  const host = await startHost(tempDir("decisions-browser-state-"), tempDir("decisions-browser-work-"), fauxProvider());
   await seedDecisionHistory(host);
   const browser = await launchBrowser();
   const server = await serve(host, 0, () => {});

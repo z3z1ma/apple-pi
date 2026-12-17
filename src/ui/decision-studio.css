@@ -1,0 +1,119 @@
+.decision-studio {
+  container: decision-studio / inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 var(--sans-s)/1.45 var(--f-sans);
+}
+.studio-header,
+.studio-exchange,
+.studio-single {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--s2) var(--s3);
+  color: var(--fg-2);
+  background: var(--bg-2);
+}
+.studio-header > div {
+  display: flex;
+  flex-wrap: wrap;
+  margin-inline: calc(-1 * var(--s2));
+}
+.studio-header .link {
+  padding-inline: var(--s2);
+  min-height: var(--s6);
+  text-decoration: none;
+  font-weight: 500;
+  color: inherit;
+}
+.studio-header .link:hover,
+.studio-header .link[aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--bg-3);
+}
+.studio-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 1px;
+  background: var(--line);
+  border-block: 1px solid var(--line);
+}
+.studio-picker button {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  text-align: start;
+  white-space: normal;
+  border: 0;
+  background: var(--bg-2);
+  color: var(--fg-2);
+  padding: var(--s3);
+  font: inherit;
+  cursor: pointer;
+}
+.studio-single {
+  background: var(--bg);
+  justify-content: flex-start;
+  align-items: baseline;
+}
+.studio-single strong,
+.studio-picker strong {
+  font: 550 var(--sans)/1.4 var(--f-sans);
+  color: var(--fg);
+}
+.studio-picker button:hover {
+  background: var(--bg-3);
+}
+.studio-picker button[aria-pressed="true"] {
+  background: var(--bg);
+  box-shadow: inset 0 -3px var(--ink);
+}
+.studio-picker button:focus-visible {
+  outline-offset: -3px;
+}
+.decision-studio select {
+  width: 100%;
+  min-width: 0;
+  padding: var(--s2);
+  font: inherit;
+  background: var(--bg);
+  color: inherit;
+}
+.studio-hint {
+  padding: var(--s2) var(--s3);
+  color: var(--fg-3);
+}
+.studio-canvas {
+  height: clamp(420px, 60dvh, 560px);
+  min-height: 200px;
+  resize: vertical;
+  overflow: hidden;
+  border-block: 1px solid var(--line);
+}
+.decision-studio[data-expanded="true"] .studio-canvas {
+  min-height: 75dvh;
+}
+.studio-exchange {
+  min-height: calc(var(--s6) + var(--s4));
+}
+.studio-exchange .btn {
+  margin-inline-start: auto;
+}
+@container decision-studio (width < 24rem) {
+  .studio-header .link {
+    min-height: 36px;
+  }
+  .studio-picker button {
+    padding: var(--s2) var(--s3);
+  }
+  .studio-exchange .btn {
+    width: 100%;
+    min-height: 36px;
+    justify-content: center;
+  }
+}

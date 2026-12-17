@@ -88,7 +88,7 @@ test("elicitation persists across restart and resumes a select with structured a
   await assert.rejects(restarted.call(null, "elicitation_cancel", { id: 1 }), /already answered/);
 });
 
-test("a held requester remains held on cancellation; task closure and retirement cancel pending forms", async () => {
+test("a held requester remains held on cancellation; task closure cancels but retirement preserves pending forms", async () => {
   const state = tempDir("elicitation-state-");
   const { faux, requests } = scriptedProvider({ Mira: [call("elicit", spec), call("yield", {})], Kit: [] });
   const host = await startHost(state, tempDir("elicitation-work-"), faux);
@@ -107,6 +107,13 @@ test("a held requester remains held on cancellation; task closure and retirement
   assert.equal(host.store.elicitations.get(2).status, "cancelled");
   await host.stopTrajectory("Kit");
   await host.call(null, "retire", { names: ["Kit"] });
-  assert.equal(host.store.elicitations.get(3).status, "cancelled");
+  assert.equal(host.store.elicitations.get(3).status, "pending");
+  assert.deepEqual(
+    host.state().elicitations?.map((e) => e.id),
+    [3],
+  );
+  await host.call(null, "elicitation_answer", { id: 3, answer });
+  assert.deepEqual(host.store.elicitations.get(3).answer, answer);
+  assert.deepEqual(rows(state, "SELECT id FROM messages WHERE body LIKE 'Elicitation 3 %'"), []);
   assert.deepEqual(host.state().elicitations, []);
 });

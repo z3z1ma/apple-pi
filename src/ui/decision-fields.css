@@ -314,54 +314,6 @@
 .df-follow-turn {
   margin-bottom: var(--s3);
 }
-.df-follow-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s2);
-}
-.df-follow-editor {
-  border: 1px solid var(--line-2);
-  padding: var(--s3);
-  display: grid;
-  gap: var(--s3);
-  min-width: 0;
-}
-.df-follow-editor textarea {
-  width: 100%;
-  min-height: var(--s6);
-  max-height: calc(var(--app-height, 100dvh) * 0.4);
-  field-sizing: content;
-  resize: vertical;
-  padding: var(--s2);
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--line-2);
-  border-radius: 0;
-  font: inherit;
-}
-.df-targets {
-  padding: 0;
-  margin: 0;
-  border: 0;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s2) var(--s3);
-}
-.df-targets legend {
-  margin-bottom: var(--s2);
-}
-.df-targets label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s1);
-  min-width: 0;
-  cursor: pointer;
-}
-.df-targets input {
-  accent-color: var(--ink);
-  margin: 0;
-}
 .df-deliberation + .df-answer,
 .df-deliberation + .df-recorded-answer {
   padding-top: var(--s3);
@@ -518,7 +470,6 @@
   color: var(--fg);
 }
 
-.df-follow-actions .btn.small,
 .contribution-tools .btn.small {
   min-height: var(--s6);
   height: auto;
@@ -533,4 +484,16 @@
 }
 .df-advice .df-shift > span:first-of-type {
   font: 400 var(--mono-s)/1.45 var(--f-mono);
+}
+.df-archive {
+  margin-top: var(--s3);
+  display: grid;
+  min-width: 0;
+  gap: var(--s1);
+}
+.df-archive dt code {
+  margin-inline-start: var(--s2);
+  font: 400 var(--mono)/1.5 var(--f-mono);
+  white-space: pre-wrap;
+  color: var(--fg-2);
 }

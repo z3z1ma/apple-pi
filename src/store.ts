@@ -19,6 +19,7 @@ import { spawnReceipts } from "./network-spawn-store.ts";
 import { currentPerson, readPeople } from "./people.ts";
 import { personMail, personMailSchema, type MailPeople } from "./person-mail.ts";
 import { messageWork } from "./message-work.ts";
+import { decisionRoomStore, installDecisionRoom } from "./decision-room.ts";
 import { decisionAnchors } from "./decision-anchors.ts";
 import { decisionHistoryStore, installDecisionHistory } from "./decision-history.ts";
 import { consultationSchema, consultationStore } from "./consultation-store.ts";
@@ -1076,6 +1077,7 @@ function openDatabase(path: string) {
     installRecordHeaders(db);
     installSystemStates(db);
     installDecisionHistory(db);
+    installDecisionRoom(db);
     installRoster(db);
     // Preserve the link's endpoints and legacy null trajectory author. Anonymous links stay anonymous.
     db.exec(`CREATE TABLE IF NOT EXISTS link_people (
@@ -1779,6 +1781,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
     elicitations,
     consultations: consultationStore(db),
     decisions: decisionHistoryStore(db),
+    rooms: decisionRoomStore(db, transaction),
     messageWork: (id: number) => messageWork(db, id),
     decisionAnchors: (requester: string, from: number, through: number) =>
       decisionAnchors(db, requester, from, through),
@@ -2943,7 +2946,6 @@ export function openStore(path: string, writer?: DatabaseSync) {
           delivered.delete(id);
         }
         coordination.releaseRetiredClaims(ids, at);
-        elicitations.cancelRetired(ids);
         db.prepare("DELETE FROM select_waits WHERE trajectory_id IN (SELECT value FROM json_each(?))").run(retired);
         db.prepare(
           "UPDATE trajectories SET retired_at = ?, state = 'idle' WHERE id IN (SELECT value FROM json_each(?))",

@@ -35,7 +35,7 @@ Use separate browser profiles on shared devices. Named draft and reading keys di
 
 ## What each person can do
 
-- **Members and owners** can watch local agent activity, read shared records including messages, transcripts, tasks, decisions and attachments, exchange messages and attachments, and use presence. Treat directed messages as addressed, not confidential. A named request or decision is for its addressed person, even when the other viewer is an owner. `human` addresses people collectively. Sending to an existing agent can wake it, but member mail cannot release a hold.
+- **Members and owners** can watch local agent activity, read shared records including messages, transcripts, tasks, decisions and attachments, exchange messages and attachments, and use presence. Treat directed messages as addressed, not confidential. Only the addressed person can answer a named request or [decision](elicitation.md), even when the other viewer is an owner. Other signed-in people may contribute advice without deciding. `human` addresses people collectively. Sending to an existing agent can wake it, but member mail cannot release a hold.
 - **Owners** additionally control the local installation: agent creation, lifecycle and model settings; stop, retire and shutdown; terminal access; files, directories, prompts and Git; services, generated views, proposals, scripts and general operations including SQL introspection. A member calling those routes directly is refused, not merely missing a button. Shared history may itself contain paths, commands, file contents or secrets; this is not a sandbox.
 - **Network access** is separate: [connected hosts](network.md) each represent one owner and do not accept a named roster.
 

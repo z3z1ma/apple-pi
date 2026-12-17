@@ -62,8 +62,8 @@ const sharedCalls = new Set(
     "elicitation_cancel",
     "consultation_decide",
     "consultation_cancel",
-    "consultation_followup",
-    "consultation_contribute",
+    "decision_invite",
+    "decision_contribute",
   ].map(operationPath),
 );
 export function checkMemberAccess(method: string, url: URL) {

@@ -1157,6 +1157,19 @@ dialog.key-sheet[open] {
     padding: var(--s2) var(--s3);
   }
 }
+@media (max-width: 350px) {
+  .hostbar {
+    gap: 1px;
+    padding-right: var(--s1);
+  }
+  .hostbar .brand {
+    padding-inline: var(--s1);
+  }
+  .hostbar .group.acts {
+    gap: var(--s1);
+    padding-left: 0;
+  }
+}
 @media (max-width: 480px) {
   .key-sheet-h,
   .key-groups {

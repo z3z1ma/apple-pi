@@ -121,7 +121,12 @@ test("decision anchors retain model and script creation positions, legacy receip
   assert.deepEqual((await rows("Mira", tail, tail)).map((r) => r.title).sort(), ["Review", "Script question"]);
   assert.deepEqual(await rows("Mira", tail + 1, tail + 1), [], "a later retrieval is not another creation");
   await host.call(null, "elicitation_answer", { id: 1, answer: { reason: "Recorded answer" } });
-  await host.call(null, "elicitation_cancel", { id: 2 });
+  await host.call("Mira", "send", { to: ["decision:2"], revision: 1, message: "Please reconsider." });
+  await host.call("Mira", "elicit", { ...spec("Revised question"), revise: 2, revision: 1, reason: "New evidence" });
+  const revision = host.store.addScriptCall(mira, "elicit", { revise: 2, revision: 1 }, tail + 20);
+  host.store.endScriptCall(revision, JSON.stringify(host.store.elicitations.get(2)), false);
+  assert.deepEqual(await rows("Mira", tail + 20, tail + 20), [], "a revision receipt is not another creation");
+  await host.call(null, "elicitation_cancel", { id: 2, revision: 2 });
   await settled(host);
   assert.equal((await rows("Mira", result.seq, result.seq))[0]!.status, "answered");
   await host.call(null, "retire", { names: ["Mira"] });
@@ -129,6 +134,9 @@ test("decision anchors retain model and script creation positions, legacy receip
   await host.stop();
   await server.close();
   const restarted = await startHost(stateDir, work, scriptedProvider({}).faux);
+  const revised = restarted.store.decisionAnchors(mira, tail, tail).find((r) => r.type === "elicitation")!;
+  assert.equal(revised.revision, 2);
+  assert.equal(revised.contributionCount, 1);
   assert.equal(restarted.store.decisions.updates(`consultation:${consultation.id}`)[0]?.authorId, mira);
   assert.equal(restarted.store.decisionAnchors(mira, result.seq, result.seq)[0]!.status, "answered");
   assert.deepEqual(

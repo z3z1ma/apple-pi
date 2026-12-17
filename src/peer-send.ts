@@ -1,14 +1,14 @@
 import { Type, type Static } from "typebox";
 import { explicitWake } from "./message-routing.ts";
 import { defineOperation, validate, type Operation, type Result, type Caller } from "./operations.ts";
-import { parameters } from "./parameters.ts";
+import { decisionMailHelp, decisionTarget, sendParameters } from "./decision-mail.ts";
 import { retryKey, splitAddress, hostPattern, type PeerRoutes } from "./peer-address.ts";
 import { fanout, type Recipient } from "./mail-fanout.ts";
 import type { Store } from "./store.ts";
 
 const schema = Type.Object(
   {
-    ...parameters.send.properties,
+    ...sendParameters.properties,
     host: Type.Optional(Type.String({ pattern: hostPattern })),
     answers: Type.Optional(
       Type.Union([
@@ -96,6 +96,9 @@ function destinations(input: Input, routes: PeerRoutes, self: string) {
   if (remote) checkRemote(input, grouped);
   return { host, recipients, remote, grouped: grouped || typeof input.answers === "number" };
 }
+function localOnly({ grouped, remote, recipients }: ReturnType<typeof destinations>, caller: Caller) {
+  return grouped || (!remote && (recipients.length < 2 || !caller.trajectory));
+}
 function checkRemote(input: Input, grouped: boolean) {
   if (grouped) throw new Error("Task and broadcast are local. Address a remote agent directly.");
   if (typeof input.answers === "number") throw new Error("Reply with answers only, without to or request.");
@@ -118,17 +121,19 @@ export function peerSend(
     name: "send",
     parameters: schema,
     description:
-      'Send to any mix of names, UUIDs, host/agent addresses, "human" or "person:<id>". Mail is passive; wake:true for handoffs. request names one responder; reply with answers=<message ID> alone. Both wake by default. refs cite evidence; attachments copy it. Task and broadcast are local. Check individual receipts; retry unchanged with the same id.',
+      'Send to any mix of names, UUIDs, host/agent addresses, "human" or "person:<id>". Mail is passive; wake:true for handoffs. request names one responder; reply with answers=<message ID> alone. Both wake by default. refs cite evidence; attachments copy it. Task and broadcast are local. Check individual receipts; retry unchanged with the same id.' +
+      decisionMailHelp,
     prepareArguments(input) {
       if (input && typeof input === "object" && "host" in input && typeof input.host !== "string")
         throw new Error("Use a network host ID or omit host for local mail.");
       return input;
     },
     run(caller, input, signal) {
-      const { host, recipients, remote, grouped } = destinations(input, routes, self);
       const runLocal = (options: Input) => Promise.resolve(local.run(caller, validate(local, options), signal));
-      if (grouped || (!remote && (recipients.length < 2 || !caller.trajectory)))
-        return runLocal(localOptions(input, recipients, caller));
+      if (decisionTarget(input) !== undefined) return runLocal(input);
+      const route = destinations(input, routes, self);
+      const { host, recipients } = route;
+      if (localOnly(route, caller)) return runLocal(localOptions(input, recipients, caller));
       const actor = agent(caller);
       const wake = remoteWake(input);
       const data = payload(input, routes);

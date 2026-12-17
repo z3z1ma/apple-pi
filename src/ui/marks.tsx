@@ -174,6 +174,14 @@ export function TasksGlyph() {
   );
 }
 
+export function DecisionsGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 1.25 14.75 8 8 14.75 1.25 8Z M5.5 8 7.3 9.8 10.75 6.3" />
+    </svg>
+  );
+}
+
 export function ObservationsGlyph() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">

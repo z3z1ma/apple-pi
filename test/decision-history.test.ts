@@ -124,6 +124,7 @@ test("decision history is scoped, paginated, searchable, and leaves settled bodi
     assert.equal((await history({ status: "cancelled", task: "none" })).total, 1);
     assert.equal((await history({ type: "elicitation", task: "none" })).total, 54);
     const taskOnly = await get<DecisionHistoryPage>("decisions?task=1&type=elicitation");
+    assert.deepEqual(taskOnly.tasks, (await get<DecisionHistoryPage>("decisions")).tasks);
     assert.equal(taskOnly.total, 54); // includes Kit's task-scoped record
     assert.equal((await history({ query: 'CAFÉ "QUOTED"' })).total, 106);
     assert.equal((await history({ query: "COMMITTED ANSWER needle" })).total, 105);
@@ -138,9 +139,9 @@ test("decision history is scoped, paginated, searchable, and leaves settled bodi
     const fullConsultation = await get<DecisionDetail>(`decisions/consultation/${consultation.id}`);
     assert.deepEqual(fullConsultation, { type: "consultation", record: consultation });
     assert.doesNotMatch(JSON.stringify(fullConsultation), /hidden frozen snapshot/);
+    assert.equal((await get<DecisionHistoryPage>("decisions")).total, 110);
+    assert.equal((await get<DecisionHistoryPage>("decisions?task=none")).total, 54);
     for (const path of [
-      "decisions",
-      "decisions?task=none",
       "decisions?task=bad",
       `decisions?requesterId=${mira}&limit=-1`,
       `decisions?requesterId=${mira}&type=wrong`,
@@ -153,7 +154,10 @@ test("decision history is scoped, paginated, searchable, and leaves settled bodi
     assert.ok(streamed.decisionRevision! > initial.decisionRevision!);
     assert.deepEqual(streamed.decisionCounts, initial.decisionCounts);
     assert.equal((await history({ status: "answered" })).total, 107);
-    assert.deepEqual((await get<DecisionDetail>(`decisions/elicitation/${pending.id}`)).record, forms.get(pending.id));
+    assert.deepEqual((await get<DecisionDetail>(`decisions/elicitation/${pending.id}`)).record, {
+      ...forms.get(pending.id),
+      room: host.store.rooms.get(pending.id),
+    });
   } finally {
     abort.abort();
   }
@@ -224,7 +228,15 @@ test("canonical history hides linked forms, preserves legacy answers, feedback s
     page().tasks.map((r) => ({ ...r })),
     [{ task: 1, count: 2 }],
   );
-  for (const query of ["Linked title", "Linked answer needle", "Linked feedback needle", "Field feedback"]) {
+  for (const query of [
+    `consultation:${consultation.id}`,
+    `elicitation:${linked.id}`,
+    `decision:${linked.id}`,
+    "Linked title",
+    "Linked answer needle",
+    "Linked feedback needle",
+    "Field feedback",
+  ]) {
     assert.deepEqual(
       page(query).rows.map(({ type, id }) => [type, id]),
       [["consultation", consultation.id]],
@@ -238,4 +250,47 @@ test("canonical history hides linked forms, preserves legacy answers, feedback s
   assert.equal(forms.get(linked.id).consultationId, consultation.id);
   assert.deepEqual(records.get(consultation.id).decision, forms.get(linked.id).answer);
   assert.deepEqual(records.get(consultation.id).feedback, forms.get(linked.id).feedback);
+});
+
+test("history finds copied references, revision aliases, participants and outcome evidence", async () => {
+  const host = await startHost(tempDir("history-ref-"), tempDir("history-work-"), scriptedProvider({}).faux);
+  await host.call("Mira", "elicit", spec("Original"));
+  await host.call("Mira", "elicit", { ...spec("Current"), revise: 1, revision: 1, reason: "New evidence" });
+  await host.call(null, "elicitation_answer", { id: 1, revision: 2, answer: { choice: "Proceed" } });
+  await host.call("Mira", "decision_update", {
+    decision: "decision:1",
+    kind: "outcome",
+    body: "Measured savings",
+    refs: ["concept:benchmark"],
+  });
+  const page = (query: string) => host.store.decisions.page({ query });
+  for (const query of [
+    "decision:1",
+    "ELICITATION:1@1",
+    "decision:1@2",
+    "Mira",
+    "outcome",
+    "concept:benchmark",
+    "observation:1",
+  ])
+    assert.deepEqual(
+      page(query).rows.map((r) => r.id),
+      [1],
+      query,
+    );
+  assert.equal(page("decision:1@3").total, 0);
+  await host.call("Mira", "elicit", spec("Successor"));
+  await host.call("Mira", "decision_update", {
+    decision: "decision:1",
+    kind: "revisited",
+    body: "Cheaper alternative",
+    refs: ["concept:cost"],
+    successor: "decision:2",
+  });
+  for (const query of ["decision:2", "elicitation:2"])
+    assert.deepEqual(
+      page(query).rows.map((r) => r.id),
+      [2, 1],
+      query,
+    );
 });

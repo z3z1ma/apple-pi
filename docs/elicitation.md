@@ -1,30 +1,36 @@
-# Structured elicitation and consultation
+# Decisions
 
-The browser host supports two complementary coordination primitives: a structured question to the human, and a bounded consultation of agents. Neither dictates when the agents should ask for input; they provide a reliable way to collect it when it matters.
+A decision is a question a human can answer, not a poll. An agent can ask “Which region?” with one call, or build a [traffic simulator](decision-visuals.md) and invite several people and agents to challenge the assumptions. Either way, the host records the question, who contributed what, and the answer separately. No review runs automatically.
 
-Try `npm run demo:decision` from the repository. Open the printed link, select Mira, then **Open workspace**. Toggle **Identity changed** in the reconnect simulator and compare the three agents’ arguments. The demo uses scripted responses in a temporary workspace, not live models. Stop it with Ctrl-C.
+Try `npm run demo:decision` from the repository. Open the printed link and explore the decision in the temporary workspace. The demo uses scripted participants, not live models. Stop it with Ctrl-C.
 
-## Human decisions
+## Reading and answering
 
-An elicitation is an attributed, durable question containing one or more typed fields. It can be associated with a task. Pick lists identify alternatives by stable values; labels and descriptions explain them. Defaults and recommendations are distinct from an answer: the human must actually submit the form. The host validates the submitted values independently of the interface.
+Open a decision in **Needs you** (`n`), its requesting conversation, its task or decision history. These are views of one record. Closing a view doesn’t decide anything. Check the revision, the evidence and any disagreement. If someone has proposed a configuration, review its actual values in the host form. You can change them or use the form without opening a presentation. A simulation, recommendation, response in chat or saved contribution is **not** a submitted answer.
 
-A question is a living **Decision** card in the requesting trajectory's conversation, anchored where it was created. You can answer a simple question there, expand a multi-question decision inline, or open its larger decision workspace. The latter shares the same draft with the conversation. **Needs you** (keyboard shortcut `n`) is the attention queue for outstanding decisions; the task page and searchable, paged decision history show the same durable records. Closing any of these views does not answer or cancel a question. The answer remains a structured record, not a model's interpretation of human prose. The originating agent can inspect the record and wait for resolution without consuming inference while waiting.
+Other people can offer advice even if the question is directed to you. Use an invitation to ask for a perspective, or reply to a specific contribution. Check the author: a contributor can describe a colleague’s view but cannot publish under the colleague’s name. Earlier versions and their advice remain available when the requester changes the question. Recheck a changed specification before submitting; an old tab cannot answer a new revision.
+
+Once you submit, the answer is final for this record. Optional rationale and field comments travel alongside it, not inside the typed values. Answering does not itself execute a rollout or run code in a presentation. The requesting agent may resume work in response. Explain any limits on authorization in the question and answer, not just in a simulator.
+
+### Attention and authority
 
 **Defer** moves just that item behind active questions for you. It stays pending, counted and visible in the rail. Use **Deferred** to revisit a specific item, or **Restore** to move it back. The mark survives reload in this browser and is saved with desktop workspace preferences; answer drafts stay only in the current page. **Next** (`n`, or `Option+N` while typing) simply steps through the queue. None of these actions sends a message, wakes an agent or records a decision.
 
 For more evidence, choose **Ask [requester] to investigate**. **Send question** wakes that agent with the discussion text only, not your draft answer. **Open [requester]’s conversation** takes you to their replies; return through the rail to decide. Neither action authorizes work on the proposed choice.
 
-**Dismiss** in **Needs you** permanently closes the question without sending an answer or waking an agent. A linked consultation closes with it, preserving completed advice and stopping any pending follow-up. The records remain available as `cancelled` with `dismissed: true`. Unlike ordinary cancellation, dismissal does not trigger `select`.
+**Dismiss** permanently closes the question silently. History shows `status:"cancelled"` and `dismissed:true`; unlike ordinary cancellation this does not wake a waiting agent. Drafts are not durable records.
 
-Both `elicit` and `consult` accept a top-level `to: "person:alex"` to direct a human decision to one configured person. Omit `to` or use `"human"` for a shared decision: the first eligible disposition wins, and stale submissions cannot overwrite it. A directed `consult` must request a linked form or a standalone decision. Its target applies to the entire deliberation and any linked form, including follow-ups. Members may cancel only an open human decision, not an independent or peer-review round. Other people can inspect the card and history but cannot answer, ask follow-ups, cancel, or dismiss it. The requesting trajectory can still withdraw its question, and task and retirement controls still apply. An already answered consultation cannot be cancelled by a competing human during decision review.
+Use `to:"person:alex"` to direct a decision to one configured person. Omit `to` for a shared question: the first eligible disposition wins. Directing controls who can answer, cancel as a human or dismiss, **not who can read or contribute**. The requester can withdraw its question. `targetPerson` and `resolvedBy` are identity snapshots, not live roster lookups. Older anonymous records stay anonymous; removing a person doesn’t make a directed question shared.
 
-`targetPerson` records the intended person and `resolvedBy` the human who answered, cancelled or dismissed. Consultations can also have a human `requestedBy`, and follow-ups an `askedBy`. These are `{id, name}` snapshots, not live roster lookups. They come from the host directory and authenticated session, not a submitted author name. Older anonymous records do not acquire an author. Removing a person does not turn their question into a shared question.
+## Ask a question
 
-Use an ordinary `send` request for unstructured conversation or an open-ended discussion; use an elicitation where the answer should conform to a specific choice or form.
+Use `send` with `request:"human"` for a prose reply. For a structured decision, call `elicit` as a trajectory. An open task is optional; the current task applies by default, or supply `task`. Use the returned `id` (`elicitation.id` over HTTP); in these examples substitute your real ID for 17. `decision:17` and `elicitation:17` identify the same record.
 
-### Ask a question
+```json op=browser:elicit
+{"title":"Which region?","options":["US","Europe","Both"]}
+```
 
-Call `elicit` from a trajectory. By default, its current task is associated with the question; pass `task` to associate a different open task. The result includes the question's `elicitation.id`. For example:
+The answer has one field, e.g. `{"choice":"Europe"}`. With only a title you get a text field named `answer`. For multiple fields, stable option values, custom choices or recommendations, supply `fields` instead:
 
 ```json op=browser:elicit
 {
@@ -65,113 +71,58 @@ Call `elicit` from a trajectory. By default, its current task is associated with
 | `ranked_choice` | Array containing every option once, most to least preferred | `options` |
 | `boolean` | `true` or `false` | — |
 | `text` | Nonblank string | — |
-| `number` | Finite number | — |
+| `number` | Finite number | Inclusive `min`, `max` |
 
 Every field has a unique `id`, a human-readable `label`, and optional `description`, `required`, `default` and `recommended`. All fields are required unless `required:false`; omitted optional fields are not filled by the host. Choices have unique values and human-readable labels; optional descriptions explain trade-offs. Custom values are allowed only when explicitly enabled. A multi-choice answer defaults to at least one value if required, zero otherwise, and can specify stricter limits. An empty array is a valid answer when the minimum is zero. A ranking is a full ordering rather than a subset. Optional `refs` on the question point to supporting evidence.
 
-### When an ordinary question gets a team review
+## Invite advice without prescribing a process
 
-By default, `elicit` starts a bounded consultation if the task is enabled, the requester is one of **2–4 participants**, and the question has a visual, a ranking, or choices with recommendations, descriptions or visual previews. This is a structural rule, not a judgment of importance. The usual two rounds cost up to two branch calls per participant before retries. Without these signals the question goes directly to the human.
+A human can answer as soon as you ask. If an experiment or review must happen first, do it **before** `elicit`. Otherwise you can gather evidence while the decision is open. For example, ask the person maintaining a parser and an agent who knows its test suite to check different risks. Address invitations as ordinary mail, with a decision reference:
 
-Use `deliberate:false` for a routine preference. Use `deliberate:true` to require review even for a plain question or a larger team. Join the relevant task first: explicit review uses the consultation limits below, and a failed start does not leave a pending form. A one-person task gives just that one perspective. No extra agents are invented.
+```json op=browser:send
+{"to":["Kit"],"message":"Check the unterminated quote fixture. Post your finding to decision:17.","refs":["decision:17"],"wake":true}
+```
 
-The original ID still works with `select` and `elicitation_get`. A reviewed question also returns `consultationId`. Open it in the conversation or task to **contribute before the agents finish**. The linked form only enters **Needs you** once review finishes. You can ask the requesting agent to investigate in their own conversation; this wakes the agent without submitting a decision or rewriting sealed advice.
+Kit reads `elicitation_get({id:17})` and publishes directly to the local decision. The destination, not a mention in prose or `refs`, makes this a contribution:
 
-For interactive alternatives, see [decision previews](decision-visuals.md). For implementation evidence, concerns and changed assumptions, see [following a decision](decision-updates.md).
+```json op=browser:send
+{
+  "to": ["decision:17"],
+  "revision": 1,
+  "message": "The quoted-string fixture still fails as intended. Accept EOF only after a complete token.",
+  "answer": {"behavior":"accept","checks":["quoted"]},
+  "refs": ["observation:18"]
+}
+```
 
-### Wait and resume
+Use a single decision address. `message` is required; `answer` is an optional, nonempty proposal and may cover just some fields. To reply, set `replyTo` to a contribution ID on this revision. To attach another [interactive presentation](decision-visuals.md), supply `path` to a self-contained HTML file. Use real evidence references. `elicitation_get` includes `room.revisions`, `room.invitations` and `room.contributions` in the detail record. Ordinary mail does not create a `room.invitations` entry; that list records invitations from the decision UI. A reference identifies evidence; it doesn’t verify the claim or grant access.
 
-The tool returns immediately, allowing unrelated work to continue. To suspend until an actual answer or cancellation, substitute the returned ID for 17:
+Other approaches are possible. Ask fresh agents via `spawn` to write assessments before reading the discussion, or `fork` at an earlier entry to test a different assumption. Collect responses by mail, then ask each contributor to publish in their own words. These are ordinary agents with tools, costs and shared workspace access. This is **not** enforced blind review or confidentiality. Silence is not agreement. If all you need is advice, use mail alone.
+
+## Wait, revise or withdraw
+
+To wait for an answer or ordinary cancellation:
 
 ```json op=browser:select
 {"any":[{"elicitation":{"id":17}}]}
 ```
 
-The terminal record has `status` (`answered` or `cancelled`) and `answer` (or `null`). An answer is an object keyed by field ID, for example `{"behavior":"accept","checks":["quoted","encoding"]}`. `elicitation_get({id:17})` reads the record at any time without waiting. `elicitation_answer` is a human-only HTTP operation used by the form; `elicitation_cancel({id:17})` is authorized for the requester or human. An answer may include optional `feedback` with a `rationale` and individual field comments (`fields`, keyed by field ID). Feedback is stored alongside, not inside, the typed answer. A second answer cannot overwrite an existing answer. Closing a question's task or retiring its requester cancels a pending question, rather than inventing a disposition. A host restart preserves the question and answer.
-
-## Consultation
-
-Consultation is advice, not a vote that transfers authority. The host takes a snapshot of relevant task participants and asks isolated consultation workers to weigh the question from each participant's perspective. Their ordinary work and context are not interrupted.
-
-Independent recommendations precede peer review, which lets the workers revise their choices, explain disagreement, or abstain. An absent or failed participant is not an affirmative vote. A standalone consultation can inform an agent's own decision; a deliberative elicitation can present the advice to the human alongside the question. Optional post-decision review records objections, reservations and mitigation suggestions without overturning the human's answer.
-
-No agreement count establishes correctness. Inspect the actual rationale, assumptions, uncertainty and dissent before acting. Related agents may share the same model or inherited assumptions. Deliberation is bounded to avoid unnecessary latency and expense, and partial results should not be mistaken for unanimity.
-
-### Consult task participants
-
-Call `consult` with an open task and a title, optionally a description. The requester must be a participant (or the human). It returns a consultation ID immediately. With the optional `elicitation` specification, the host collects typed recommendations using exactly the same fields and opens a question after deliberation. For example:
-
-```json op=browser:consult
-{
-  "task": 27,
-  "title": "Choose a rollout strategy",
-  "description": "Compare release risk and operational cost using the evidence in your existing context.",
-  "elicitation": {
-    "title": "Which rollout strategy should we use?",
-    "fields": [
-      {
-        "id": "rollout",
-        "kind": "choice",
-        "label": "Rollout strategy",
-        "options": [
-          { "value": "canary", "label": "Canary rollout" },
-          { "value": "staged", "label": "Staged rollout" },
-          { "value": "all", "label": "Single deployment" }
-        ]
-      }
-    ]
-  },
-  "reviewDecision": true
-}
-```
-
-Substitute the actual task ID. Without `elicitation`, the consultation collects written recommendations and peer review only. With `elicitation` and `askHuman:false`, it collects typed recommendations and vote counts without opening a linked human question. Set `reviewDecision:true` to ask the participants for another round after a decision. A consultation without a linked elicitation and with decision review enabled waits for the human to provide a standalone decision in **Needs you**. The optional review does not modify the recorded human choice.
-
-A deliberative elicitation appears as a single collaborative decision in the requester’s conversation and on its task. The linked form is not a second conversation card. A consultation initiated directly by the human without a requesting trajectory appears on the task. The card shows the round's progress while agent judgments are sealed. Once published, each question brings its own agent recommendations, objections and changes of mind alongside the human's answer controls: option-level attribution, a shared scale for numbers, comparable rankings and text proposals. Expand a participant to inspect their reasoning; disagreement remains visible even when other participants agree. No recommendation selects the human's answer for them. After submission, the card records the choice and rationale and retains its deliberation. The durable record contains:
-
-- The frozen participant identities, task, requester, question and phase.
-- Independent judgments and peer reviews with each participant’s recommendation, rationale, confidence, assumptions, trade-offs, what might change their mind, alternatives and dissent where provided.
-- Field-specific `fieldAdvice`, keyed by field ID, with reasoning, confidence, evidence, assumptions, option critiques, objections, and why advice changed (when supplied). A participant can explicitly abstain from a field; a field without a typed recommendation or abstention is missing advice, even when the human must answer it. Older prose-only and typed recommendations remain readable.
-- Typed recommendations and vote counts for structured fields. Multi-select values count as sets; ranking order matters. Counts include the total participant roster and distinguish abstention, error and missing values. They do not automatically select the answer.
-- The linked elicitation ID, actual human decision, optional human feedback, field-focused follow-up history and optional decision-review responses. The linked form and consultation share one decision in history; direct `elicitation_get` and `consultation_get` remain available.
-- Progress counts during an unsealed round (`total`, `completed`, `running`), not the partial contents of that round.
-
-Read `consultation_get({id:31})` during the process, or wait for a terminal result (`complete` or `cancelled`):
+To also wake for a contribution, add `after` with the last contribution ID you’ve seen (zero for the first). This is not a revision number. The wake distinguishes the current `revision` from the `contributionRevision` the advice addresses. Read the record again and advance the cursor before waiting again:
 
 ```json op=browser:select
-{"any":[{"consultation":{"id":31}}]}
+{"any":[{"elicitation":{"id":17,"after":0}}],"timeout_ms":60000}
 ```
 
-`consultation_cancel({id:31})` is available to the requester or human. It stops ongoing branches and cancels any linked, unanswered elicitation. Completed decisions remain on the task and requester records. A human can submit a standalone decision through `consultation_decide` (only while awaiting one).
+If the question itself needs to change, its requester can replace the entire pending specification. Supply the ID, **current** revision, reason and new question, inline or by manifest:
 
-### Contributing before a decision
-
-During independent judgments or peer review, a human can contribute to a consultation, including a standalone one. For a directed consultation, only its recipient can contribute. For example:
-
-```json op=browser:consultation_contribute
-{"id":31,"fieldId":"rollout","kind":"constraint","text":"We can staff only one region this weekend."}
+```json op=browser:elicit
+{"revise":17,"revision":1,"reason":"The importer needs a separate compatibility mode.","path":"decisions/parser/decision.json"}
 ```
 
-Choose `proposal`, `constraint` or `challenge`. Omit `fieldId` to address the whole question. Up to eight contributions of 4,000 characters each are recorded with their authors and timestamps. They are not votes, decisions or authorization to act. Independent branches never see them. Input received during independent judgments goes to every peer reviewer. Input received during peer review goes to a single additional round (`contribution_review`) after peer review seals, before the consultation completes or opens for a decision. This can add one model request per participant. The record preserves the original advice, `contributions` and any additional `contributionReviews` separately.
+The host retains earlier versions. Don’t blindly retry a conflict: re-read the decision and check whether the proposal still applies. Use `elicitation_cancel({id:17,revision:2})` to withdraw revision 2. Closing the task cancels outstanding questions; restarting the host or retiring the requester does not erase them. A retired agent won’t resume to carry out an answer.
 
-### Follow-up and decision feedback
+Check `status` before using `answer`. For the parser example an answered record might contain `{"behavior":"accept","checks":["quoted","encoding"]}`; a cancelled one has `answer:null`. The submitted answer cannot be overwritten. For later outcomes or reconsideration see [following a decision](decision-updates.md).
 
-While a structured consultation awaits the human's decision, the human can ask one or all of the original participants for a clarification or a reconsideration of an individual field using `consultation_followup`. For example:
+## Compatibility
 
-```json op=browser:consultation_followup
-{"id":31,"fieldId":"rollout","kind":"reconsideration","question":"How does the new capacity constraint change your advice?"}
-```
-
-Omit `participantIds` to ask all original participants, or supply one or more participant IDs from the consultation record. Clarification can explain evidence without casting another vote; reconsideration asks for a fresh recommendation and its reasoning. The human's question, targets, and sealed replies append to the decision history instead of overwriting independent judgments or peer review. A pending follow-up seals as a round before another follow-up or final answer can be submitted. Up to eight follow-ups are allowed. They use the original frozen context, previous sealed field advice, and the focused question; very long prior follow-up histories may be shortened in model input, but recorded advice remains intact.
-
-When making a decision the human may add a rationale and field-specific feedback. Other participants receive a durable reference to the recorded human decision; substantive feedback wakes them, otherwise the notice is quiet. This is information, not a task assignment or automatic execution. The original requester receives the normal completion notification after any optional post-decision review. A linked elicitation continues to deliver its structured answer to the requester.
-
-### Execution and bounds
-
-Consultation forks are ephemeral model branches, not new long-lived agents in the team. Each receives a bounded copy of the participant's recorded context, its model and reasoning effort, and a dedicated deliberation prompt. No tools or parent message delivery are available to the branches; their recommendations cannot act on the workspace. Parent agents may continue their own runs. A round publishes its results together, so later independent participants cannot see earlier independent votes. The peer-review round receives the full first-round recommendations; the decision-review round receives both previous rounds and the human decision.
-
-The host allows up to 12 participants per consultation, 12 active consultations, and four concurrent branch requests, also respecting the task's concurrency limit. Each model request has a 90-second timeout and a bounded output. A normal host restart resumes an unfinished round from the frozen input; interrupted attempts may incur model usage again. Progress from unsealed attempts resets on restart, with `restarted` indicating the retry. Sealed rounds are never recomputed. Completed rounds are retained, and the linked question is created once. Task budget readings include consultation branch attempts. Pausing task execution prevents new branch admissions; cancelling execution, closing the task, retiring the requester, or Stop all cancels the consultation. These limits bound a protocol, not an estimate of correctness or a promise of zero cost.
-
-## Trust and scope
-
-These features belong to the standalone browser host (including its desktop wrapper). The separate native Pi extension has its existing foreground `ask_human` tool and does not share the host's consultation or elicitation records. As elsewhere in Apple Pi, local agents are trusted OS processes, not sandboxed principals; protocol isolation is intended to reduce anchoring and preserve ordinary agent context, not protect secrets against malicious local code.
+Earlier consultation records remain historical evidence. Existing questions awaiting a human can still be resolved. There is no new `consult` workflow, `deliberate` flag or automatic round of peer review. Use the tools above for new decisions. The standalone browser host and desktop wrapper share this protocol; the separate native Pi extension uses its own foreground `ask_human` tool.

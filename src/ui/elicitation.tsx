@@ -1,12 +1,16 @@
 // The host owns the schema and final validation. Inputs hold typed values locally, never infer an answer from prose.
+import { DecisionStudio } from "./decision-studio.tsx";
+import { DecisionVoices } from "./decision-voices.tsx";
+import { DecisionReview, type Review } from "./decision-review.tsx";
+import { forMe } from "./identity.ts";
 import { DecisionVisual } from "./decision-visual.tsx";
-import { useContext, useEffect, useRef, useState } from "react";
-import { validateElicitationAnswer } from "../core/elicitation.ts";
-import type { Elicitation, ElicitationField } from "../core/elicitation.ts";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { validateDecisionFeedback, validateElicitationAnswer } from "../core/elicitation.ts";
+import type { Elicitation, ElicitationAnswer, ElicitationField } from "../core/elicitation.ts";
 import type { Consultation } from "../core/consultation.ts";
 import type { HostState } from "./api.ts";
 import { DecisionField, DecisionOption, DecisionOptions } from "./decision-fields.tsx";
-import { useDecisionDraft, decisionFeedback } from "./decision-drafts.ts";
+import { useDecisionDraft, decisionFeedback, type DecisionDraft } from "./decision-drafts.ts";
 import { displayElicitationValue } from "./elicitation-value.ts";
 import { operation, showRefusal } from "./api.ts";
 import { Live } from "./facts.ts";
@@ -266,6 +270,7 @@ function Scalar({ field, value, set }: FieldProps) {
         <textarea
           aria-label={field.label}
           required={required}
+          maxLength={12000}
           rows={1}
           value={typeof value === "string" ? value : ""}
           onChange={(event) => set(event.target.value || undefined)}
@@ -276,6 +281,8 @@ function Scalar({ field, value, set }: FieldProps) {
         <input
           type="number"
           step="any"
+          min={field.min}
+          max={field.max}
           aria-label={field.label}
           required={required}
           value={typeof value === "number" ? value : ""}
@@ -301,12 +308,15 @@ function ChoiceLimits({ field }: { field: Extract<ElicitationField, { kind: "mul
   );
 }
 
-export type FieldFollowup = (
-  fieldId: string,
-  kind: "clarification" | "reconsideration",
-  participantIds: string[],
-  question: string,
-) => void | Promise<void>;
+function NumberLimits({ field }: { field: Extract<ElicitationField, { kind: "number" }> }) {
+  const { min, max } = field;
+  if (min === undefined && max === undefined) return null;
+  return (
+    <p className="elicit-help">
+      {min === undefined ? `At most ${max}` : max === undefined ? `At least ${min}` : `From ${min} to ${max}`}
+    </p>
+  );
+}
 
 function FieldControls({ disabled, ...props }: FieldProps & { disabled: boolean }) {
   const { field } = props;
@@ -316,6 +326,7 @@ function FieldControls({ disabled, ...props }: FieldProps & { disabled: boolean 
         {field.label} {field.required === false && <small>optional</small>}
       </legend>
       {field.kind === "multi_choice" && <ChoiceLimits field={field} />}
+      {field.kind === "number" && <NumberLimits field={field} />}
       <Scalar {...props} />
       {(field.kind === "choice" || field.kind === "multi_choice") && <Options {...props} field={field} />}
       <Ranking {...props} />
@@ -355,13 +366,27 @@ type ElicitationFormProps = {
   onDone: (receipt: string) => void;
   consultation?: Consultation | undefined;
   state?: HostState | undefined;
-  onFollowup?: FieldFollowup | undefined;
   compact?: boolean | undefined;
 };
 function useElicitationForm({ elicitation, consultation, onDone }: ElicitationFormProps) {
   const live = useContext(Live);
   const { spec } = elicitation;
-  const { draft, update, clear } = useDecisionDraft(`elicitation:${elicitation.id}`, spec);
+  const revision = elicitation.revision ?? 1;
+  const authority = forMe(elicitation.targetPerson?.id);
+  const { draft, update, clear } = useDecisionDraft(`elicitation:${elicitation.id}:${revision}`, spec);
+  const [review, setReview] = useState<Review>();
+  const draftHeading = useRef<HTMLElement>(null);
+  const focusDraft = useRef(false);
+  useLayoutEffect(() => {
+    const heading = draftHeading.current;
+    if (!focusDraft.current || !heading) return;
+    focusDraft.current = false;
+    const details = heading.closest("details");
+    if (details) details.open = true;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: "start" });
+  }, [draft]);
+  const needsReview = !!(draft.imported || revision > 1 || spec.presentations?.length);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const [recorded, setRecorded] = useState(false);
@@ -376,11 +401,11 @@ function useElicitationForm({ elicitation, consultation, onDone }: ElicitationFo
     setError("");
   }
   async function cancel() {
-    if (!live || locked.current || !confirm(`Cancel decision without answering?`)) return;
+    if (!authority || !live || locked.current || !confirm(`Cancel decision without answering?`)) return;
     locked.current = true;
     setSending(true);
     try {
-      const result = await operation("elicitation_cancel", { id: elicitation.id });
+      const result = await operation("elicitation_cancel", { id: elicitation.id, revision });
       if (result) {
         setRecorded(true);
         clear();
@@ -393,21 +418,48 @@ function useElicitationForm({ elicitation, consultation, onDone }: ElicitationFo
       setSending(false);
     }
   }
-  async function submit() {
-    if (disabled || locked.current) return;
+  function propose(patch: ElicitationAnswer, source = "Suggested configuration") {
+    if (disabled || review || !Object.keys(patch).length) return;
+    try {
+      validateElicitationAnswer(spec, patch, true);
+      setReview({ kind: "proposal", source, patch, draft });
+    } catch (failure) {
+      setError(String(failure));
+    }
+  }
+  function submit() {
+    if (!authority || disabled || locked.current || review) return;
     try {
       validateElicitationAnswer(spec, draft.answer);
+      const feedback = decisionFeedback(draft);
+      if (feedback) validateDecisionFeedback(spec, feedback);
     } catch (error) {
       return setError(error instanceof Error ? error.message : String(error));
     }
+    if (needsReview) setReview({ kind: "answer", draft });
+    else void record(draft);
+  }
+  function accept() {
+    if (disabled || !review || locked.current) return;
+    setReview(undefined);
+    if (review.kind === "answer") void record(review.draft);
+    else {
+      focusDraft.current = true;
+      update({ answer: { ...review.draft.answer, ...review.patch }, imported: true });
+      setError("");
+    }
+  }
+  async function record(snapshot: DecisionDraft) {
+    if (!authority || disabled || locked.current) return;
     locked.current = true;
     setSending(true);
     setError("");
     try {
-      const feedback = decisionFeedback(draft);
+      const feedback = decisionFeedback(snapshot);
       const result = await operation("elicitation_answer", {
         id: elicitation.id,
-        answer: draft.answer,
+        revision,
+        answer: snapshot.answer,
         ...(feedback && { feedback }),
       });
       if (result) {
@@ -423,7 +475,25 @@ function useElicitationForm({ elicitation, consultation, onDone }: ElicitationFo
       setSending(false);
     }
   }
-  return { draft, update, error, sending, recorded, unavailable, disabled, set, cancel, submit };
+  return {
+    authority,
+    draftHeading,
+    needsReview,
+    review,
+    propose,
+    accept,
+    setReview,
+    draft,
+    update,
+    error,
+    sending,
+    recorded,
+    unavailable,
+    disabled,
+    set,
+    cancel,
+    submit,
+  };
 }
 type FormState = ReturnType<typeof useElicitationForm>;
 function fieldNote(notes: Record<string, string>, id: string) {
@@ -436,14 +506,12 @@ function ElicitationFields({
   consultation,
   state,
   compact,
-  onFollowup,
 }: {
   spec: Elicitation["spec"];
   form: FormState;
   consultation?: Consultation | undefined;
   state?: HostState | undefined;
   compact?: boolean | undefined;
-  onFollowup?: FieldFollowup | undefined;
 }) {
   const { draft, disabled, set, update } = form;
   return (
@@ -452,6 +520,7 @@ function ElicitationFields({
         <DecisionField
           key={field.id}
           note={
+            form.authority &&
             spec.fields.length > 1 && (
               <fieldset disabled={disabled} className="decision-feedback-controls">
                 <FieldFeedback
@@ -467,7 +536,6 @@ function ElicitationFields({
           consultation={consultation}
           state={state}
           compact={compact}
-          onFollowup={!disabled ? onFollowup : undefined}
         >
           <FieldControls
             field={field}
@@ -486,7 +554,7 @@ function DraftReceipt({ form, spec }: { form: FormState; spec: Elicitation["spec
   return (
     <details className="elicit-preview">
       <summary>
-        Review draft <span className="count">{remaining ? `${remaining} required left` : "Not submitted"}</span>
+        Draft summary <span className="count">{remaining ? `${remaining} required left` : "Not submitted"}</span>
       </summary>
       <dl>
         {spec.fields.map((field) => (
@@ -519,16 +587,12 @@ function FormActions({
   spec: Elicitation["spec"];
 }) {
   const { error, sending, recorded, unavailable, disabled, cancel } = form;
+  const submitLabel = form.needsReview ? "Review answer" : "Submit answer";
   return (
     <div className="elicit-actions">
       {error && (
         <p className="refused" role="alert">
           {error}
-        </p>
-      )}
-      {consultation?.phase === "followup" && (
-        <p className="count" role="status">
-          Follow-up in progress. Your draft is kept; submit after the replies arrive.
         </p>
       )}
       {(spec.fields.length > 1 || consultation || spec.visual) && !recorded && <DraftReceipt form={form} spec={spec} />}
@@ -537,14 +601,20 @@ function FormActions({
           Cancel decision
         </button>
         <button className="btn primary send" type="submit" disabled={disabled}>
-          {recorded ? "Recorded" : sending ? "Recording…" : "Submit answer"}
+          {recorded ? "Recorded" : sending ? "Recording…" : submitLabel}
         </button>
       </div>
     </div>
   );
 }
 export function ElicitationForm(props: ElicitationFormProps) {
-  const { elicitation, consultation, state, onFollowup, compact } = props;
+  const { id, revision } = props.elicitation;
+  // Reset custom editors, frames and open confirmation dialogs together on revision.
+  return <RevisionForm key={`${id}:${revision ?? 1}`} {...props} />;
+}
+
+function RevisionForm(props: ElicitationFormProps) {
+  const { elicitation, consultation, state } = props;
   const { spec } = elicitation;
   const form = useElicitationForm(props);
   return (
@@ -558,45 +628,87 @@ export function ElicitationForm(props: ElicitationFormProps) {
           ))}
         </section>
       )}
-      <form
-        className="elicit-form"
-        data-simple={(!consultation && spec.fields.length === 1) || undefined}
-        onKeyDown={(event) => {
-          // A keyboard choice or number edit is not confirmation.
-          if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
-        }}
-        aria-busy={form.sending}
-        onSubmit={(event) => {
-          event.preventDefault();
-          void form.submit();
-        }}
-      >
-        <ElicitationFields
-          spec={spec}
-          form={form}
-          consultation={consultation}
-          state={state}
-          compact={compact}
-          onFollowup={onFollowup}
+      {!consultation && (
+        <>
+          <DecisionStudio record={elicitation} draft={form.draft.answer} onPropose={form.propose} />
+          <DecisionVoices record={elicitation} state={state} draft={form.draft.answer} onPropose={form.propose} />
+        </>
+      )}
+      {form.review && (
+        <DecisionReview
+          record={elicitation}
+          review={form.review}
+          disabled={form.disabled}
+          close={() => {
+            form.setReview(undefined);
+            if (document.activeElement === document.body) form.draftHeading.current?.focus();
+          }}
+          accept={form.accept}
         />
-        <details className="elicit-rationale" open={form.draft.rationale ? true : undefined}>
-          <summary>
-            Why this decision? <span className="count">optional · shared with the agents</span>
-          </summary>
-          <label className="decision-rationale">
-            <span className="decision-sr-only">Why this decision?</span>
-            <textarea
-              rows={2}
-              maxLength={12000}
-              value={form.draft.rationale}
-              disabled={form.disabled}
-              onChange={(event) => form.update({ rationale: event.target.value })}
-              placeholder="What should the agents understand about your choice?"
-            />
-          </label>
-        </details>
-        <FormActions form={form} consultation={consultation} spec={spec} />
-      </form>
+      )}
+      <NativeEditor form={form} {...props} />
     </>
+  );
+}
+
+function NativeEditor({ form, elicitation, consultation, state, compact }: ElicitationFormProps & { form: FormState }) {
+  const { spec } = elicitation;
+  const inputs = (
+    <ElicitationFields spec={spec} form={form} consultation={consultation} state={state} compact={compact} />
+  );
+  if (!form.authority)
+    return (
+      <details open className="elicit-suggestion">
+        <summary ref={form.draftHeading}>Draft a suggestion</summary>
+        <p className="elicit-help">
+          Only <bdi>{elicitation.targetPerson?.name}</bdi> (person:{elicitation.targetPerson?.id}) can decide. You can
+          attach these values to a contribution.
+        </p>
+        <form onSubmit={(event) => event.preventDefault()}>
+          <div className="elicit-form">{inputs}</div>
+        </form>
+      </details>
+    );
+  return (
+    <form
+      className="elicit-form"
+      data-simple={(!consultation && spec.fields.length === 1) || undefined}
+      onKeyDown={(event) => {
+        // A keyboard choice or number edit is not confirmation.
+        if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
+      }}
+      aria-busy={form.sending}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void form.submit();
+      }}
+    >
+      {form.needsReview && (
+        <header className="elicit-draft-heading" ref={form.draftHeading} tabIndex={-1}>
+          <h3>Your draft</h3>
+          <span className="count" role="status">
+            Revision {elicitation.revision ?? 1} · {form.draft.imported ? "Proposal applied · " : ""}Not submitted
+          </span>
+        </header>
+      )}
+      {inputs}
+      <details className="elicit-rationale" open={form.draft.rationale ? true : undefined}>
+        <summary>
+          Why this decision? <span className="count">optional · shared with the agents</span>
+        </summary>
+        <label className="decision-rationale">
+          <span className="decision-sr-only">Why this decision?</span>
+          <textarea
+            rows={2}
+            maxLength={12000}
+            value={form.draft.rationale}
+            disabled={form.disabled}
+            onChange={(event) => form.update({ rationale: event.target.value })}
+            placeholder="What should the agents understand about your choice?"
+          />
+        </label>
+      </details>
+      <FormActions form={form} consultation={consultation} spec={spec} />
+    </form>
   );
 }

@@ -21,6 +21,7 @@ export type Place =
   | { view: "network"; address: string }
   | { view: "changes" }
   | { view: "codebase" }
+  | { view: "decisions"; decision?: { type: "elicitation" | "consultation"; id: number; revision?: number } }
   | { view: "observations"; id?: number }
   | { view: "place"; agent: string; name: string };
 
@@ -67,6 +68,9 @@ export const paths = {
   remote: (address: string, path?: string) => `/network/${enc(address)}${path ? `?remote=${enc(path)}` : ""}`,
   changes: "/changes",
   codebase: "/files",
+  decisions: "/decisions",
+  decision: (type: "elicitation" | "consultation", id: number, revision?: number) =>
+    `/decisions/${type === "consultation" ? "consultation/" : ""}${id}${revision ? `@${revision}` : ""}`,
   observations: (id?: number) => `/observations${id === undefined ? "" : `/${id}`}`,
   trajectory: (name: string, entry?: string, line?: string) =>
     `/agent/${enc(name)}${entry ? `?entry=${enc(entry)}${line ? `&line=${enc(line)}` : ""}` : ""}`,
@@ -89,7 +93,34 @@ export function place(path = location.pathname): Place {
   const [, kind, value] = /^\/(agent|t|task|terminal|browser|nucleus)\/([^/]+)$/.exec(path) ?? [];
   if (value) return detailPlace(kind, value);
   if (path === paths.home || path === paths.nucleus()) return { view: "nucleus" };
-  return sharedPlace(path);
+  return decisionPlace(path) ?? sharedPlace(path);
+}
+
+export function decisionPath(ref: string) {
+  const decision = /^(decision|elicitation|consultation):([1-9]\d*)(?:@([1-9]\d*))?$/.exec(ref);
+  return (
+    decision &&
+    paths.decision(
+      decision[1] === "consultation" ? "consultation" : "elicitation",
+      Number(decision[2]),
+      Number(decision[3]) || undefined,
+    )
+  );
+}
+
+function decisionPlace(path: string): Place | undefined {
+  if (path === paths.decisions) return { view: "decisions" };
+  const decision = /^\/decisions\/(consultation\/)?([1-9]\d*)(?:@([1-9]\d*))?$/.exec(path);
+  if (decision)
+    return {
+      view: "decisions",
+      decision: {
+        type: decision[1] ? "consultation" : "elicitation",
+        id: Number(decision[2]),
+        ...(decision[3] && { revision: Number(decision[3]) }),
+      },
+    };
+  return undefined;
 }
 
 function sharedPlace(path: string): Place {

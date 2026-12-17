@@ -22,7 +22,9 @@ import { RefFace } from "./ref-face.tsx";
 export const Saying = createContext<Said | null>(null);
 const portable = (value: string) =>
   /^(?:run:|task:(?:\d+@|[^/]+\/)|observation:[^/]+\/|entry:[^/]+\/[^/]+\/|file:[^/]+\/.+@sha256:)/.test(value);
-export const isRef = (value: string) => /^(entry|file|message|observation):/.test(value) || portable(value);
+const decisionRef = /^(decision|elicitation|consultation):[1-9]\d*(?:@[1-9]\d*)?$/;
+export const isRef = (value: string) =>
+  decisionRef.test(value) || /^(entry|file|message|observation):/.test(value) || portable(value);
 
 type Parsed =
   | {
@@ -201,6 +203,11 @@ function label(parsed: Parsed, owner: Awaited<ReturnType<typeof ownerOf>> | unde
       </>
     );
   }
+  return simpleLabel(value);
+}
+function simpleLabel(value: string) {
+  if (decisionRef.test(value))
+    return `${value.startsWith("consultation:") ? "Consultation" : "Decision"} #${value.split(":")[1]}`;
   if (/^task:\d+$/.test(value)) return `Task #${value.slice(5)}`;
   return /^https?:\/\//i.test(value) ? externalLabel(value) : value;
 }

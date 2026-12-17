@@ -1,0 +1,12 @@
+{
+  "title": "How much traffic should see the new search?",
+  "description": "Choose the first stage of a search rollout before we reassess. More traffic produces a stronger signal, but exposes more searches if relevance drops. Figures are illustrative; answering does not deploy anything.",
+  "fields": [
+    { "id": "percent", "kind": "number", "label": "Traffic (%)", "min": 0, "max": 100 },
+    { "id": "hours", "kind": "number", "label": "Hours until review", "min": 1, "max": 48 }
+  ],
+  "presentations": [
+    { "title": "Traffic model", "path": "traffic.html" },
+    { "title": "Compare plans", "path": "plans.html" }
+  ]
+}

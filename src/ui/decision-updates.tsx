@@ -9,9 +9,15 @@ const labels = { implementation: "Implementation", concern: "Concern", outcome: 
 
 // Read only the successor's title and disposition here. Don't recursively mount decision forms or update chains.
 function SuccessorInfo({ value }: { value: string }) {
-  const [type, id] = value.split(":");
+  const [type, id] = value.split(/[:@]/);
   const { state } = useContext(Workspace);
-  const { row, error, retry } = useDecisionRecord(type as DecisionType, Number(id), state, undefined, true);
+  const { row, error, retry } = useDecisionRecord(
+    type === "decision" ? "elicitation" : (type as DecisionType),
+    Number(id),
+    state,
+    undefined,
+    true,
+  );
   if (error)
     return (
       <p role="alert">
@@ -21,7 +27,17 @@ function SuccessorInfo({ value }: { value: string }) {
         </button>
       </p>
     );
-  return <p>{row ? `${row.title} · ${row.status}` : "Loading decision…"}</p>;
+  return (
+    <p>
+      {row ? (
+        <>
+          {row.title} · {row.status} <RefChip value={value} />
+        </>
+      ) : (
+        "Loading decision…"
+      )}
+    </p>
+  );
 }
 
 function Successor({ value }: { value: string }) {
@@ -49,7 +65,7 @@ export function DecisionUpdates({ detail }: { detail: DecisionDetail }) {
               <RefChip value={`observation:${update.observation}`} />
             </div>
             <p>{update.body}</p>
-            {update.successor && <Successor value={update.successor} />}
+            {update.successor && <Successor value={update.successor.replace(/^elicitation:/, "decision:")} />}
             <div className="refs">
               {update.refs
                 .filter((ref) => ref !== update.successor)

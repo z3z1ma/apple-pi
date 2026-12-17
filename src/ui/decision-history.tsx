@@ -1,8 +1,10 @@
 // History is a bounded reader of durable decisions, separate from the attention queue and the conversation.
 import { Kbd, KEYS } from "./keys.tsx";
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { decisionHistory, type HostState, type DecisionHistoryPage } from "./api.ts";
-import { DecisionCard } from "./decision-card.tsx";
+import { Activity, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { decisionHistory, type HostState, type DecisionHistoryPage, type DecisionHistoryRow } from "./api.ts";
+import { go, paths, type Place } from "./route.ts";
+import { When } from "./time.tsx";
+import { DecisionCard, DecisionCounts, DecisionPage, DecisionStatus } from "./decision-card.tsx";
 import { Workspace } from "./instruments.tsx";
 import "./decision-history.css";
 
@@ -13,7 +15,7 @@ const statuses = {
   answered: "Answered / complete",
   cancelled: "Cancelled",
 } as const;
-const types = { all: "All types", elicitation: "Elicitation", consultation: "Consultation" } as const;
+const types = { all: "All types", elicitation: "Decisions", consultation: "Legacy consultations" } as const;
 type Filters = { query: string; status: keyof typeof statuses; type: keyof typeof types; task: string };
 const defaults: Filters = { query: "", status: "all", type: "all", task: "all" };
 
@@ -28,7 +30,12 @@ function Failure({ error, retry }: { error: string; retry: () => void }) {
   );
 }
 
-function useDecisionPage(requesterId: string, filters: Filters, offset: number, revision: number | undefined) {
+function useDecisionPage(
+  requesterId: string | undefined,
+  filters: Filters,
+  offset: number,
+  revision: number | undefined,
+) {
   const [result, setResult] = useState<{ key: string; page: DecisionHistoryPage }>();
   const [error, setError] = useState<{ key: string; text: string }>();
   const [retry, setRetry] = useState(0);
@@ -40,7 +47,7 @@ function useDecisionPage(requesterId: string, filters: Filters, offset: number, 
     const timer = setTimeout(() => {
       void decisionHistory(
         {
-          requesterId,
+          ...(requesterId && { requesterId }),
           query: filters.query.trim(),
           ...(filters.status !== "all" && { status: filters.status }),
           ...(filters.type !== "all" && { type: filters.type }),
@@ -178,14 +185,113 @@ function DecisionPagination({
   );
 }
 
+type PageProps = { state: HostState | undefined; decision: Extract<Place, { view: "decisions" }>["decision"] };
+export function DecisionsPage({ state, decision }: PageProps) {
+  // Keep the bounded results, filters and scroll position on return without running
+  // a second reader or persisting a person's search in the address or preferences.
+  return (
+    <>
+      <Activity mode={decision ? "hidden" : "visible"}>
+        <section className="decisions-page">
+          <DecisionLog state={state} />
+        </section>
+      </Activity>
+      {decision && <DecisionPage key={`${decision.type}:${decision.id}`} state={state} {...decision} />}
+    </>
+  );
+}
+
+function RegisterRow({ row, state }: { row: DecisionHistoryRow; state: HostState | undefined }) {
+  const who = row.resolvedBy ?? row.targetPerson;
+  return (
+    <button type="button" className="decision-register-row" onClick={() => go(paths.decision(row.type, row.id))}>
+      <span className="decision-card-kicker">
+        <span className="label">
+          {row.type === "consultation" ? "Consultation" : "Decision"} № {row.id}
+        </span>
+        <DecisionCounts row={row} />
+        <DecisionStatus row={row} />
+      </span>
+      <strong>{row.title}</strong>
+      <span className="decision-card-meta">
+        {row.requester && <span title={row.requesterId ?? undefined}>{row.requester}</span>}
+        {who && (
+          <span title={`person:${who.id}`}>
+            {row.resolvedBy ? "Recorded by" : "For"} {who.name}
+          </span>
+        )}
+        {row.task !== null && <span>{taskLabel(state, row.task)}</span>}
+        <When at={row.resolvedAt ?? row.createdAt} />
+      </span>
+    </button>
+  );
+}
+
+function LogHeading({ close, clear }: { close: (() => void) | undefined; clear: (() => void) | undefined }) {
+  return (
+    <header className="decision-heading">
+      {close ? (
+        <>
+          <h2>Decision history</h2>
+          <button className="btn" aria-label="Close decision history" onClick={close}>
+            Close{" "}
+            <span aria-hidden="true">
+              <Kbd of={KEYS.anywhere.close} />
+            </span>
+          </button>
+        </>
+      ) : (
+        <>
+          <h1>Decisions</h1>
+          {clear && (
+            <button type="button" className="link" onClick={clear}>
+              Clear filters
+            </button>
+          )}
+        </>
+      )}
+    </header>
+  );
+}
+
+function PageStatus({
+  error,
+  retry,
+  page,
+  unfiltered,
+}: {
+  error: string;
+  retry: () => void;
+  page: DecisionHistoryPage | undefined;
+  unfiltered: boolean;
+}) {
+  return (
+    <>
+      {error && <Failure error={error} retry={retry} />}
+      {!page && !error && (
+        <p className="decision-empty" role="status">
+          Loading decisions…
+        </p>
+      )}
+      {page?.rows.length === 0 && (
+        <p className="decision-empty">
+          {unfiltered
+            ? "No decisions yet. Questions from agents and the answers you record will appear here."
+            : "No matching decisions."}
+        </p>
+      )}
+    </>
+  );
+}
+
 function DecisionLog({
   state,
   requesterId,
   close,
 }: {
   state: HostState | undefined;
-  requesterId: string;
-  close: () => void;
+  requesterId?: string;
+  close?: () => void;
 }) {
   const [filters, setFilters] = useState(defaults);
   const [offset, setOffset] = useState(0);
@@ -203,15 +309,17 @@ function DecisionLog({
   }, [page, offset]);
   return (
     <>
-      <header className="decision-heading">
-        <h2>Decision history</h2>
-        <button className="btn" aria-label="Close decision history" onClick={close}>
-          Close{" "}
-          <span aria-hidden="true">
-            <Kbd of={KEYS.anywhere.close} />
-          </span>
-        </button>
-      </header>
+      <LogHeading
+        close={close}
+        clear={
+          filters === defaults
+            ? undefined
+            : () => {
+                setFilters(defaults);
+                move(0);
+              }
+        }
+      />
       <DecisionFilters
         filters={filters}
         tasks={tasks}
@@ -222,25 +330,23 @@ function DecisionLog({
         }}
       />
       <div ref={body} className="decision-rows" aria-busy={!page && !error}>
-        {error && <Failure error={error} retry={retry} />}
-        {!page && !error && (
-          <p className="decision-empty" role="status">
-            Loading decisions…
-          </p>
+        <PageStatus error={error} retry={retry} page={page} unfiltered={!requesterId && filters === defaults} />
+        {page?.rows.map((row) =>
+          !requesterId ? (
+            <RegisterRow key={`${row.type}:${row.id}`} row={row} state={state} />
+          ) : (
+            <DecisionCard
+              key={`${row.type}:${row.id}`}
+              type={row.type}
+              id={row.id}
+              summary={row}
+              state={state}
+              compact
+              surface="history"
+              initiallyOpen={false}
+            />
+          ),
         )}
-        {page?.rows.length === 0 && <p className="decision-empty">No matching decisions.</p>}
-        {page?.rows.map((row) => (
-          <DecisionCard
-            key={`${row.type}:${row.id}`}
-            type={row.type}
-            id={row.id}
-            summary={row}
-            state={state}
-            compact
-            surface="history"
-            initiallyOpen={false}
-          />
-        ))}
       </div>
       <DecisionPagination total={page?.total} offset={offset} move={move} />
     </>

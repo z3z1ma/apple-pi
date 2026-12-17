@@ -13,8 +13,9 @@ export function callerScope(name: string) {
       "retry_directory",
       "elicitation_answer",
       "consultation_decide",
-      "consultation_followup",
-      "consultation_contribute",
+      "consultation_cancel",
+      "decision_invite",
+      "decision_contribute",
       "publish_operation",
     ].includes(name)
   )
@@ -27,9 +28,6 @@ export function callerScope(name: string) {
 // model tools with an HTTP lifecycle belong to the tools namespace.
 const httpTools = new Set([
   "attentiveness",
-  "consult",
-  "consultation_cancel",
-  "consultation_get",
   "decision_update",
   "elicit",
   "elicitation_cancel",

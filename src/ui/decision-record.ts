@@ -28,6 +28,8 @@ function detailRow(detail: DecisionDetail): DecisionHistoryRow {
       targetPerson: e.targetPerson,
       resolvedBy: e.resolvedBy,
       title: e.spec.title,
+      revision: revisionOf(e),
+      contributionCount: e.room?.contributions.length ?? e.contributionCount ?? 0,
       status: e.status,
       task: e.task,
       createdAt: e.createdAt,
@@ -84,8 +86,31 @@ function readWhileCollapsed(
   return !summary || !!lastLive || summary.status === "pending";
 }
 
-function updatedRow(detail: DecisionDetail, summary: DecisionHistoryRow | undefined) {
-  return { ...detailRow(detail), updateCount: Math.max(detail.updates?.length ?? 0, summary?.updateCount ?? 0) };
+function updatedRow(detail: DecisionDetail, summary: DecisionHistoryRow | undefined, active?: DecisionDetail) {
+  const row = detailRow(detail);
+  // While collapsed, the active row can have newer counts than the last opened room.
+  if (active?.type === "elicitation")
+    row.contributionCount = Math.max(row.contributionCount ?? 0, active.record.contributionCount ?? 0);
+  return { ...row, updateCount: Math.max(detail.updates?.length ?? 0, summary?.updateCount ?? 0) };
+}
+
+function revisionOf(record: { revision?: number }) {
+  return record.revision ?? 1;
+}
+
+// An active summary never includes the room. Prefer a matching fetched detail, but
+// never show earlier advice while the new revision is loading, even for one render.
+function currentDetail(active?: DecisionDetail, remote?: DecisionDetail, lastLive?: DecisionDetail) {
+  const live = active ?? lastLive;
+  if (live?.type !== "elicitation") return active ?? remote ?? lastLive;
+  if (remote?.type !== "elicitation") return live;
+  return revisionOf(live.record) > revisionOf(remote.record) ? live : remote;
+}
+
+// A permalink may change before the next effect runs. Never pair its header or
+// controls with a previously fetched record from another decision.
+function matching(detail: DecisionDetail | undefined, type: DecisionType, id: number) {
+  return detail?.type === type && detail.record.id === id ? detail : undefined;
 }
 
 // Live records arrive through the compact state stream. Closed cards with a summary don't read full bodies.
@@ -98,14 +123,16 @@ export function useDecisionRecord(
   open: boolean,
 ) {
   const active = activeDetail(state, type, id);
-  const [remote, setRemote] = useState<DecisionDetail>();
-  const [lastLive, setLastLive] = useState<DecisionDetail>();
+  const [fetched, setRemote] = useState<DecisionDetail>();
+  const [previous, setLastLive] = useState<DecisionDetail>();
+  const remote = matching(fetched, type, id);
+  const lastLive = matching(previous, type, id);
   useEffect(() => {
     if (active) setLastLive(active);
   }, [active?.record]);
-  const needed = !active && (open || readWhileCollapsed(remote, lastLive, summary));
+  const needed = active ? open && type === "elicitation" : open || readWhileCollapsed(remote, lastLive, summary);
   const read = useRemoteDecision(type, id, needed, state?.decisionRevision, setRemote);
-  const detail = active ?? remote ?? lastLive;
-  const row = detail ? updatedRow(detail, summary) : summary;
+  const detail = currentDetail(active, remote, lastLive);
+  const row = detail ? updatedRow(detail, summary, active) : summary;
   return { detail, row, ...read };
 }

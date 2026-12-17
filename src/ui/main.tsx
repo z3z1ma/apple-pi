@@ -60,6 +60,7 @@ import {
   go,
   openSide,
   paths,
+  decisionPath,
   setParam,
   useRoute,
   type Place,
@@ -71,6 +72,7 @@ import { RemoteDirectory } from "./remote-directory.tsx";
 import { MachineDialog } from "./remote-start.tsx";
 import { BrowserView } from "./browser.tsx";
 import { TerminalView } from "./terminal.tsx";
+import { DecisionsPage } from "./decision-history.tsx";
 import { Observations } from "./observations.tsx";
 import { Score, TimelineView } from "./timeline.tsx";
 import { TrajectoryView, type ChosenEntry } from "./trajectory.tsx";
@@ -129,6 +131,8 @@ async function openReference(place: Place, setRefusal: (message: string) => void
 }
 
 async function openNonView(ref: string, setRefusal: (message: string) => void) {
+  const decision = decisionPath(ref);
+  if (decision) return go(decision);
   if (/^observation:\d+$/.test(ref)) return go(paths.observations(Number(ref.slice(12))));
   if (/^(file|message):/.test(ref) || /^entry:.*#image=/.test(ref)) return setParam("panel", ref);
   if (ref.startsWith("task:")) return go(paths.task(Number(ref.slice("task:".length))));
@@ -288,6 +292,16 @@ function renderSharedPlace(
       </Contained>
     );
   if (place.view === "network" && place.address) return <RemoteThread key={place.address} address={place.address} />;
+  return renderWorkspaceRecords(place, state, needs, partials);
+}
+
+function renderWorkspaceRecords(
+  place: Place,
+  state: HostState,
+  needs: PlaceViewProps["needs"],
+  partials: PlaceViewProps["partials"],
+) {
+  if (place.view === "decisions") return <DecisionsPage state={state} decision={place.decision} />;
   if (place.view === "timeline") return <TimelineView state={state} />;
   if (place.view === "tasks") return <TasksPage state={state} needs={needs} />;
   if (place.view === "place") return <AgentPlace state={state} agent={place.agent} name={place.name} />;
@@ -494,11 +508,14 @@ function renderStatus(
     <>
       {" "}
       {stopped && <StopReceipt stopped={stopped} />}
-      {state && <Score state={state} focus={current || null} entry={entry} here={place.view === "timeline"} />}
+      {state && place.view !== "decisions" && (
+        <Score state={state} focus={current || null} entry={entry} here={place.view === "timeline"} />
+      )}
     </>
   );
 }
-const hasComposer = (place: Place) => place.view !== "terminal" && place.view !== "browser" && place.view !== "network";
+const hasComposer = (place: Place, open?: HumanRequest | null) =>
+  place.view === "decisions" ? !!open : !["terminal", "browser", "network"].includes(place.view);
 
 function draftContext(place: Place, task: AppRenderProps["task"], owner: string | null, state: HostState | undefined) {
   if (networkNew()) return "network:new";
@@ -557,7 +574,7 @@ function renderMain({
 >) {
   const composeDock = (
     <>
-      {hasComposer(place) && state && (
+      {hasComposer(place, open) && state && (
         <Composer
           state={state}
           to={to}
@@ -667,7 +684,7 @@ function renderApp(props: AppRenderProps) {
           <Workspace.Provider value={workspace}>
             <AnnotationProvider
               context={draftContext(place, task, owner, state)}
-              live={connected && Boolean(state) && hasComposer(place)}
+              live={connected && Boolean(state) && hasComposer(place, open)}
               onSave={(text, ref) => {
                 const accepted = handle.current?.annotate(text, ref);
                 if (accepted) revealCodebaseComposer(true);

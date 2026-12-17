@@ -4,7 +4,7 @@ import { defineOperation } from "./operations.ts";
 import type { Reference } from "./references.ts";
 import type { Store } from "./store.ts";
 
-const decisionRef = Type.String({ pattern: "^(elicitation|consultation):[1-9][0-9]*$" });
+const decisionRef = Type.String({ pattern: "^(decision|elicitation|consultation):[1-9][0-9]*$" });
 
 // An elicitation opened by a consultation isn't a second decision in history.
 function disposition(store: Store, ref: string) {
@@ -20,7 +20,7 @@ export function decisionUpdateOperation(store: Store, changed: () => void, parse
   return defineOperation({
     name: "decision_update",
     description:
-      "Append an attributed observation to an answered elicitation or completed consultation (decision: elicitation:3 or consultation:2). Cite evidence in refs. Only revisited requires a successor decision ref. Does not change the decision or notify anyone.",
+      "Append an attributed observation to an answered elicitation or completed consultation (decision:3 or legacy consultation:2). Cite evidence in refs. Only revisited requires a successor decision ref. Does not change the decision or notify anyone.",
     parameters: Type.Object(
       {
         decision: decisionRef,
@@ -32,6 +32,8 @@ export function decisionUpdateOperation(store: Store, changed: () => void, parse
       { additionalProperties: false },
     ),
     run(caller, { decision, kind, body, refs, successor }) {
+      decision = decision.replace(/^decision:/, "elicitation:");
+      successor = successor?.replace(/^decision:/, "elicitation:");
       const author = caller.trajectory;
       if (!author) throw new Error("Only a trajectory can report a decision update.");
       if (!body.trim()) throw new Error("A decision update needs a nonempty body.");

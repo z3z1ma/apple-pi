@@ -1,6 +1,6 @@
 # Host operations and integration reference
 
-This page describes the standalone browser host, not the [Pi extension](plugin-capabilities.md). Supported integration surfaces are the CLI, model tools, script operations and their result/reference shapes, documented [SQL projections](coordination-projections.md), and public file conventions. Browser transport and internal SQLite table layouts are implementation details, not a stable third-party API. For the installed version, read the host-generated `<state>/reference/host.md` and `<state>/reference/views.md`. Local scripts execute trusted code with the host user's OS permissions; a trajectory identity is not a sandbox.
+This page describes the standalone browser host, not the [Pi extension](plugin-capabilities.md). Supported integration surfaces are the CLI, model tools, script operations and their result/reference shapes, documented [SQL projections](coordination-projections.md), and public file conventions. Browser transport and internal SQLite table layouts are implementation details, not a stable third-party API. For the installed version, read the host-generated `<state>/reference/host.md`, `<state>/reference/views.md` and `<state>/reference/decisions.md`. Local scripts execute trusted code with the host user's OS permissions; a trajectory identity is not a sandbox.
 
 ## Script calls
 
@@ -39,7 +39,7 @@ Use JSON fields, not display prose: `observe` and `link` return `id` and `ref`; 
 | Model only | `bash`, `monitor`, `terminal`, `checkpoint`, `yield`, `exit` |
 | Model and HTTP | All other advertised built-in model tools, subject to caller checks |
 | HTTP only | `network`, `delivery` (connected hosts), `stop`, `retire`, `deadline` |
-| HTTP, human only | `publish_operation` (connected hosts), `budget`, `retry_directory` (confirm replacement at the recorded path and retry pending mail), `elicitation_answer`, `consultation_decide`, `consultation_followup`, `consultation_contribute` |
+| HTTP, human only | `publish_operation` (connected hosts), `budget`, `retry_directory` (confirm replacement at the recorded path and retry pending mail), `elicitation_answer`, `decision_invite`, `decision_contribute`, `consultation_decide` and `consultation_cancel` (legacy) |
 
 Discovery is not permission. Model-only tools have no HTTP route and do not appear in HTTP discovery. `select`, `task_join`, `task_leave` and `elicit` require a trajectory caller; a human calling `runs` must specify a trajectory. Held agent callers are refused before invocation. `stop` and `retire` are restricted to descendants for agent callers, and `deadline` can target any task, the calling trajectory or its descendants.
 
@@ -59,7 +59,9 @@ For `peers`, `transcript`, HTTP-only `delivery`, and cross-host `send`, `spawn`,
 
 ## Structured questions and deliberation
 
-Use [elicitation and consultation](elicitation.md) for typed human answers, independent task-participant recommendations and recorded disagreement. These are host records, not agent-authored view state. Human authority is separate from model advice.
+Use [decisions](elicitation.md) for typed human answers and attributed advice. `elicit` creates a question or revises your own pending question. An agent contributes with `send` addressed only to `decision:<id>`, including the current `revision`. Use ordinary mail to invite a person or agent. For [authored presentations](decision-visuals.md), see the installed `reference/decisions.md`.
+
+Human controls include `decision_contribute` (`id`, `revision`, `body`; optional `answer`, `refs`, `replyTo`) and `decision_invite` (`id`, `revision`, `to`, `body`). Neither submits an answer. Pass the revision you reviewed when answering or cancelling. `elicitation_get` reads the current revision and its history; a stale revision is not permission to act on a newer question.
 
 ## Side-Thread questions
 

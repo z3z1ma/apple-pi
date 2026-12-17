@@ -1,4 +1,4 @@
-import { DecisionVisual, DecisionOptionVisuals } from "./decision-visual.tsx";
+import { DecisionVisual } from "./decision-visual.tsx";
 import { type ReactNode, useContext, useId, useRef, useState } from "react";
 import type { Consultation } from "../core/consultation.ts";
 import type { Elicitation, ElicitationAnswer, ElicitationSpec, DecisionFeedback } from "../core/elicitation.ts";
@@ -6,9 +6,12 @@ import { consultationTerminal, consultationAwaitingHuman } from "../core/consult
 import { operation, showRefusal, type DecisionDetail, type HostState } from "./api.ts";
 import { forMe, session } from "./identity.ts";
 import { Live } from "./facts.ts";
-import { ElicitationForm, type FieldFollowup } from "./elicitation.tsx";
+import { ElicitationForm } from "./elicitation.tsx";
+import { DecisionStudio } from "./decision-studio.tsx";
+import { DecisionVoices } from "./decision-voices.tsx";
+import { ExactAnswer } from "./decision-review.tsx";
 import { DecisionUpdates } from "./decision-updates.tsx";
-import { DecisionField } from "./decision-fields.tsx";
+import { ArchivedField, DecisionField } from "./decision-fields.tsx";
 import { ConsultationEvidence } from "./consultation.tsx";
 import { useDecisionRecord } from "./decision-record.ts";
 import { decisionFeedback, useDecisionDraft } from "./decision-drafts.ts";
@@ -32,7 +35,7 @@ function ReceiptField({
   compact: boolean;
 }) {
   const value = Object.hasOwn(answer, field.id) ? displayElicitationValue(field, answer[field.id]!) : "Not answered";
-  const note = feedback?.fields?.[field.id];
+  const note = feedback?.fields && Object.hasOwn(feedback.fields, field.id) ? feedback.fields[field.id] : undefined;
   return (
     <div>
       <dt>{field.label}</dt>
@@ -93,60 +96,36 @@ function SpecEvidence({ spec }: { spec: ElicitationSpec }) {
 }
 
 function PlainDecision({ record, state, compact, onDone }: ContentProps & { record: Elicitation }) {
-  if (record.status === "pending" && !forMe(record.targetPerson?.id))
-    return (
-      <>
-        <SpecEvidence spec={record.spec} />
-        {record.spec.fields.map((field) => (
-          <DecisionField key={field.id} field={field} state={state} compact={compact} />
-        ))}
-      </>
-    );
   if (record.status === "pending")
     return <ElicitationForm elicitation={record} state={state} compact={compact} onDone={onDone} />;
   return (
     <>
-      <SpecEvidence spec={record.spec} />
-      {record.spec.fields.map((field) => (
-        <DecisionOptionVisuals key={field.id} field={field} includeFieldLabel />
-      ))}
       {record.answer ? (
-        <DecisionReceipt spec={record.spec} answer={record.answer} feedback={record.feedback} />
+        <>
+          <DecisionReceipt spec={record.spec} answer={record.answer} feedback={record.feedback} />
+          <details className="decision-exact">
+            <summary>Exact recorded values</summary>
+            <ExactAnswer answer={record.answer} />
+          </details>
+        </>
       ) : (
         <p className="count">Cancelled without an answer.</p>
       )}
+      <details className="decision-exact">
+        <summary>Questions and alternatives</summary>
+        {record.spec.fields.map((field) => (
+          <ArchivedField field={field} key={field.id} />
+        ))}
+      </details>
+      <SpecEvidence spec={record.spec} />
+      <DecisionStudio record={record} draft={{}} />
+      <DecisionVoices record={record} state={state} />
     </>
   );
 }
 
-function useFollowup(consultation: Consultation) {
-  const live = useContext(Live);
-  const lock = useRef(false);
-  const callback: FieldFollowup = async (fieldId, kind, participantIds, question) => {
-    if (!live || lock.current || consultation.phase !== "awaiting_decision")
-      throw new Error("This decision is not accepting follow-ups.");
-    lock.current = true;
-    try {
-      const result = await operation("consultation_followup", {
-        id: consultation.id,
-        fieldId,
-        kind,
-        participantIds,
-        question,
-      });
-      if (!result) throw new Error("Follow-up not recorded. Review the refusal and try again.");
-    } finally {
-      lock.current = false;
-    }
-  };
-  return forMe(consultation.targetPerson?.id) && live && consultation.phase === "awaiting_decision"
-    ? callback
-    : undefined;
-}
-
 function StructuredDeliberation({ consultation, state, compact }: ContentProps & { consultation: Consultation }) {
   const spec = consultation.elicitation!;
-  const onFollowup = useFollowup(consultation);
   const answer =
     consultation.elicitationId !== null &&
     consultation.decision &&
@@ -160,14 +139,7 @@ function StructuredDeliberation({ consultation, state, compact }: ContentProps &
       {answer && <DecisionReceipt spec={spec} answer={answer} feedback={consultation.feedback} />}
       <div className="decision-questions">
         {spec.fields.map((field) => (
-          <DecisionField
-            key={field.id}
-            field={field}
-            consultation={consultation}
-            state={state}
-            compact={compact}
-            onFollowup={onFollowup}
-          />
+          <DecisionField key={field.id} field={field} consultation={consultation} state={state} compact={compact} />
         ))}
       </div>
     </>
@@ -182,7 +154,6 @@ function LinkedDecision({ consultation, state, compact, onDone }: ContentProps &
     undefined,
     true,
   );
-  const onFollowup = useFollowup(consultation);
   if (detail?.type === "elicitation" && detail.record.status === "pending") {
     return (
       <ElicitationForm
@@ -190,8 +161,6 @@ function LinkedDecision({ consultation, state, compact, onDone }: ContentProps &
         consultation={consultation}
         state={state}
         compact={compact}
-
-        onFollowup={onFollowup}
         onDone={onDone}
       />
     );

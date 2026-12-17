@@ -5,6 +5,7 @@ import type { ElicitationAnswer, ElicitationSpec } from "../core/elicitation.ts"
 
 export interface DecisionDraft {
   answer: ElicitationAnswer;
+  imported?: boolean;
   rationale: string;
   feedback: Record<string, string>;
 }

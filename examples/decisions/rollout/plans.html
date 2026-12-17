@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Compare plans</title>
+    <style>
+      :root {
+        --ink: light-dark(#162e32, #f1faf7);
+        --muted: light-dark(#50686b, #b4caca);
+        --line: light-dark(#d3e2e2, #345156);
+        --accent: light-dark(#007767, #64e1c7);
+      }
+      body {
+        font:
+          14px/1.45 system-ui,
+          sans-serif;
+        margin: 0;
+        padding: clamp(12px, 3vw, 24px);
+        color: var(--ink);
+        background: light-dark(#f7faf9, #102529);
+        font-variant-numeric: tabular-nums;
+      }
+      h1 {
+        font-size: 1.1rem;
+        letter-spacing: -0.03em;
+        margin: 0;
+      }
+      p {
+        color: var(--muted);
+        margin: 4px 0 15px;
+      }
+      article {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 6px 16px;
+        align-items: center;
+        border-top: 1px solid var(--line);
+        padding: 12px 0;
+      }
+      strong {
+        margin-right: 10px;
+      }
+      small {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      button {
+        height: auto;
+        font: inherit;
+        font-weight: 650;
+        color: var(--accent);
+        background: transparent;
+        border: 1px solid var(--accent);
+        border-radius: 9px;
+        padding: 8px 12px;
+        cursor: pointer;
+        grid-row: 1/3;
+        grid-column: 2;
+      }
+      button:hover {
+        background: var(--accent);
+        color: light-dark(white, #102529);
+      }
+      .track {
+        height: 5px;
+        background: var(--line);
+        border-radius: 4px;
+        overflow: hidden;
+        grid-column: 1/-1;
+      }
+      .track div {
+        height: 100%;
+        background: var(--accent);
+      }
+      @media (max-height: 430px) and (min-width: 425px) {
+        body {
+          padding: 12px 16px;
+        }
+        article {
+          padding: 8px 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Same feature, different bets</h1>
+    <p>
+      At 12,000 searches an hour, a short burst can reach as many searches as a day-long test. Which risk would you
+      take?
+    </p>
+    <main></main>
+    <small id="note">Send a complete draft to compare it with these plans.</small>
+    <script>
+      const main = document.querySelector("main");
+      function render(draft) {
+        const plans = [
+          ["Canary", 5, 4, "Limit exposure"],
+          ["Day cycle", 25, 24, "Cover every hour"],
+          ["Fast read", 75, 8, "Reach volume sooner"],
+        ];
+        if (draft && draft.percent !== undefined && draft.hours !== undefined)
+          plans.push(["Shared draft", draft.percent, draft.hours, "Your settings"]);
+        const max = Math.max(...plans.map(([, percent, hours]) => percent * hours));
+        main.replaceChildren();
+        for (const [name, percent, hours, reason] of plans) {
+          const row = document.createElement("article");
+          row.innerHTML =
+            '<div><strong></strong><span></span></div><small></small><button type="button">Propose</button><div class="track"><div></div></div>';
+          row.querySelector("strong").textContent = name;
+          row.querySelector("span").textContent = `${percent}% · ${hours} h`;
+          const count = Math.round(120 * percent * hours).toLocaleString("en-US");
+          row.querySelector("small").textContent = `${reason} · ${count} searches`;
+          row.querySelector(".track div").style.width = `${(100 * percent * hours) / max}%`;
+          const button = row.querySelector("button");
+          button.setAttribute("aria-label", `Propose ${name}`);
+          button.onclick = () => window.decision.propose({ percent, hours });
+          main.appendChild(row);
+        }
+        document.getElementById("note").hidden = plans.length > 3;
+      }
+      render();
+      window.decision.onDraft(render);
+    </script>
+  </body>
+</html>

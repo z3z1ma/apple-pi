@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { operationPath } from "../src/core/operation-names.ts";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
+import { seedConsultation } from "./legacy-consultation.ts";
 import type { Consultation } from "../src/core/consultation.ts";
 import type { Elicitation } from "../src/core/elicitation.ts";
 import { humanToken, launchBrowser, serve, startHost, tempDir, until } from "./harness.ts";
@@ -10,7 +12,7 @@ import { humanToken, launchBrowser, serve, startHost, tempDir, until } from "./h
 // Deliberately use the same display label. Neither authority nor history depends on it.
 const alex = { id: "alex", name: "A" };
 const sam = { id: "sam", name: "A" };
-const spec = { title: "Plan", fields: [{ id: "plan", kind: "text", label: "What next?" }] };
+const spec = { title: "Plan", fields: [{ id: "plan", kind: "text" as const, label: "What next?" }] };
 const target = "person:sam";
 const decision = { id: 1, answer: { plan: "From: person:alex" } };
 
@@ -30,8 +32,10 @@ async function viewer(server: Server, id: string) {
       return (await response.json()) as T;
     },
     async post(op: string, body: unknown) {
-      const tool = ["consult", "consultation_cancel", "elicitation_cancel"].includes(op);
-      const response = await request(op === "dismiss" ? "needs/dismiss" : `${tool ? "tools" : "ops"}/${op}`, body);
+      const response = await request(
+        op === "dismiss" ? "needs/dismiss" : operationPath(op).slice("/api/".length),
+        body,
+      );
       await response.text();
       return response.ok;
     },
@@ -118,12 +122,12 @@ test("two signed-in humans racing a shared decision produce one outcome and one 
   assert.equal(dismissed.record.dismissed, true);
 });
 
-test("directed consultations share authority with linked forms, followups, and standalone review", async () => {
+test("directed legacy consultations retain authority on linked forms and standalone decisions", async () => {
   const { host, owner, member } = await setup();
   await host.call(null, "task_create", { title: "Decision" });
   await host.call("Mira", "task_join", { task: 1 });
-  const question = { task: 1, title: "Plan", to: target };
-  assert.equal(await owner.post("consult", { ...question, elicitation: spec }), true);
+  const question = { task: 1, title: "Plan", targetPerson: sam };
+  seedConsultation(host, null, { ...question, elicitation: spec, requestedBy: alex });
   const waiting = (id: number) =>
     until(
       () => host.state().consultations?.some((c) => c.id === id && c.phase === "awaiting_decision"),
@@ -140,12 +144,10 @@ test("directed consultations share authority with linked forms, followups, and s
   assert.equal(await owner.post("dismiss", { key: "consultation:1" }), false);
   assert.equal(await owner.post("dismiss", { key: "elicitation:1" }), false);
   assert.equal(await owner.post("elicitation_answer", decision), false);
-  assert.equal(await member.post("consultation_followup", followup), true);
-  await waiting(1);
-  assert.deepEqual((await read(1)).followups?.[0]?.askedBy, sam);
+  assert.equal(await member.post("consultation_followup", followup), false);
   assert.equal(await member.post("elicitation_answer", decision), true);
   assert.deepEqual((await read(1)).resolvedBy, sam);
-  await host.call("Mira", "consult", { ...question, reviewDecision: true });
+  seedConsultation(host, "Mira", { ...question, reviewDecision: true });
   await waiting(2);
   const standalone = { id: 2, decision: "Proceed" };
   assert.equal(await owner.post("consultation_decide", standalone), false);
@@ -187,13 +189,15 @@ test("Needs you is personal, while decision history and the actual signer's name
   const record = new URL(server.launch(undefined, "alex"));
   record.pathname = "/agent/Mira";
   await Promise.all([owner.goto(record.href), member.goto(server.launch(undefined, "sam"))]);
+  owner.setDefaultTimeout(10000);
+  member.setDefaultTimeout(10000);
   await owner.getByRole("button", { name: "Decisions 1" }).click();
   const history = owner.getByRole("dialog", { name: "Decision history" });
   await history.getByText("For A (person:sam)").waitFor();
   await history.getByRole("button", { name: /Show details/ }).click();
-  await history.getByText("What next?", { exact: true }).waitFor();
+  await history.getByRole("heading", { name: "What next?", exact: true }).waitFor();
   assert.equal(await owner.locator("nav .need").count(), 0);
-  assert.equal(await history.locator("form.elicit-form").count(), 0);
+  assert.equal(await history.getByRole("button", { name: "Submit answer" }).count(), 0);
   await member.locator("nav .need", { hasText: "Plan" }).click();
   const sheet = member.locator("dialog.sheet[open]");
   await sheet.getByRole("textbox", { name: "What next?", exact: true }).fill("Proceed");
@@ -202,44 +206,70 @@ test("Needs you is personal, while decision history and the actual signer's name
   await history.getByText("Proceed", { exact: true }).waitFor();
 });
 
-test("member cancellation authority begins only when a human decision opens", async () => {
+test("a member may cancel a shared legacy decision but not one directed to someone else", async () => {
   const { host, member, owner } = await setup();
-  await host.call(null, "task_create", { title: "Deliberate" });
+  await host.call(null, "task_create", { title: "Decision" });
   await host.call("Mira", "task_join", { task: 1 });
-  await host.call(null, "task_control", { task: 1, action: "pause" });
-  await host.call("Mira", "consult", { task: 1, title: "Private round", askHuman: false });
-  await host.call("Mira", "consult", { task: 1, title: "Shared decision", reviewDecision: true });
+  seedConsultation(host, "Mira", { task: 1, title: "Directed decision", targetPerson: alex });
+  seedConsultation(host, "Mira", { task: 1, title: "Shared decision" });
   assert.equal(await member.post("consultation_cancel", { id: 1 }), false);
-  assert.equal(await member.post("consultation_cancel", { id: 2 }), false);
   assert.equal(await owner.post("consultation_cancel", { id: 1 }), true);
-  await host.call(null, "task_control", { task: 1, action: "resume" });
-  await until(
-    () => host.state().consultations?.some((c) => c.id === 2 && c.phase === "awaiting_decision"),
-    "open decision",
-  );
   assert.equal(await member.post("consultation_cancel", { id: 2 }), true);
   assert.deepEqual((await owner.read<{ record: Consultation }>("decisions/consultation/2")).record.resolvedBy, sam);
 });
 
-test("early contributions bind the directed recipient's session and are not a decision", async () => {
-  const { host, member, owner, evidence } = await setup();
-  await host.call(null, "task_create", { title: "Deliberate" });
-  await host.call("Mira", "task_join", { task: 1 });
-  await host.call(null, "task_control", { task: 1, action: "pause" });
-  await host.call("Mira", "consult", { task: 1, title: "Plan", to: target, elicitation: spec });
-  const input = { id: 1, kind: "proposal", text: "SAM-PROPOSAL" };
-  assert.equal(await owner.post("consultation_contribute", input), false);
-  assert.equal(await member.post("consultation_contribute", { ...input, author: alex }), false);
-  assert.equal(await member.post("consultation_contribute", input), true);
-  await host.call(null, "task_control", { task: 1, action: "resume" });
-  await until(() => host.store.consultations.get(1).phase === "awaiting_decision", "ready for human");
-  const { record } = await owner.read<{ record: Consultation }>("decisions/consultation/1");
+test("people can weigh in without acquiring authority, forging another signer or answering", async () => {
+  const { host, member, owner } = await setup();
+  await host.call("Mira", "elicit", { ...spec, to: target });
+  const input = { id: 1, revision: 1, body: "Try a canary", answer: { plan: "Canary" } };
+  assert.equal(await member.post("decision_contribute", { ...input, author: alex }), false);
+  assert.equal(await owner.post("decision_contribute", input), true);
+  assert.equal(await member.post("decision_contribute", { ...input, body: "Wait for QA" }), true);
+  assert.equal(await owner.post("elicitation_answer", decision), false);
+  const { record } = await owner.read<{ record: Elicitation }>("decisions/elicitation/1");
   assert.deepEqual(
-    record.contributions?.map((c) => c.author),
-    [sam],
+    record.room?.contributions.map((c) => c.author),
+    [
+      { kind: "person", ...alex },
+      { kind: "person", ...sam },
+    ],
   );
-  assert.equal(record.decision, null);
+  assert.equal(record.answer, null);
+  assert.equal(record.status, "pending");
   assert.equal(record.resolvedBy, undefined);
-  assert.doesNotMatch(evidence[0]!, /SAM-PROPOSAL/);
-  assert.match(evidence[1]!, /sam.*SAM-PROPOSAL/);
+  assert.equal(await member.post("elicitation_answer", decision), true);
+  assert.equal(await owner.post("decision_contribute", input), false);
+});
+
+test("an invited member can suggest values from Needs you without taking the decision", async () => {
+  const { host, server } = await setup();
+  await host.call("Mira", "elicit", { ...spec, to: "person:alex" });
+  const browser = await launchBrowser();
+  const owner = await browser.newPage();
+  const member = await browser.newPage();
+  owner.setDefaultTimeout(10000);
+  member.setDefaultTimeout(10000);
+  await Promise.all([owner.goto(server.launch(undefined, "alex")), member.goto(server.launch(undefined, "sam"))]);
+  await owner.locator("nav .need", { hasText: "Plan" }).click();
+  const ownerRoom = owner.locator("dialog.sheet[open] .decision-voices");
+  await ownerRoom.getByRole("button", { name: "Invite", exact: true }).click();
+  await ownerRoom.getByLabel("Invite to this decision").selectOption("person:sam");
+  await ownerRoom.getByLabel("Invitation message").fill("What would you change?");
+  await ownerRoom.getByRole("button", { name: "Send invitation" }).click();
+  await member.locator("nav .need", { hasText: "Weigh in" }).click();
+  const sheet = member.locator("dialog.sheet[open]");
+  await sheet.getByText("What would you change?", { exact: true }).waitFor();
+  assert.equal(await sheet.getByRole("button", { name: /Submit answer|Cancel decision|Dismiss/ }).count(), 0);
+  await sheet.getByRole("textbox", { name: "What next?", exact: true }).fill("Test first");
+  await sheet.getByRole("button", { name: "Add perspective" }).click();
+  await sheet.getByLabel("Your perspective").fill("Use a smaller trial.");
+  await sheet.getByText("Attach draft values").click();
+  await sheet.getByRole("button", { name: "Post perspective" }).click();
+  await ownerRoom.getByText("Use a smaller trial.", { exact: true }).waitFor();
+  await member.locator("nav .need", { hasText: "Weigh in" }).waitFor({ state: "detached" });
+  const room = host.store.rooms.get(1);
+  assert.deepEqual(room.invitations[0]?.to, { kind: "person", ...sam });
+  assert.deepEqual(room.contributions[0]?.author, { kind: "person", ...sam });
+  assert.deepEqual(room.contributions[0]?.answer, { plan: "Test first" });
+  assert.equal(host.store.elicitations.get(1).status, "pending");
 });

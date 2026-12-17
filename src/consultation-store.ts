@@ -1,6 +1,5 @@
-import type { Usage } from "@earendil-works/pi-ai";
 import type { DatabaseSync } from "node:sqlite";
-import { consultationTerminal, type Consultation } from "./core/consultation.ts";
+import type { Consultation } from "./core/consultation.ts";
 
 export const consultationSchema = `
 CREATE TABLE IF NOT EXISTS consultations (
@@ -30,7 +29,7 @@ CREATE INDEX IF NOT EXISTS consultation_attempts_task ON consultation_attempts(t
 `;
 
 /** Private frozen evidence for the ephemeral branch; never part of browser/operation projections. */
-export interface ConsultationSnapshot {
+interface ConsultationSnapshot {
   id: string;
   name: string;
   model: string;
@@ -94,62 +93,19 @@ export function consultationStore(db: DatabaseSync) {
       ).map(record),
     requesterId: (id: number) =>
       db.prepare("SELECT requester_id FROM consultations WHERE id=?").get(id)!.requester_id as string | null,
-    snapshots: (id: number) =>
-      JSON.parse(
-        String(db.prepare("SELECT snapshots FROM consultations WHERE id=?").get(id)!.snapshots),
-      ) as ConsultationSnapshot[],
-    /** Guard phase transitions against cancellation, concurrent answers, or a stale round's completion. */
-    startAttempt(value: Consultation, snapshot: ConsultationSnapshot) {
-      return Number(
-        db
-          .prepare(
-            `INSERT INTO consultation_attempts(consultation_id,task_id,participant_id,phase,model,effort,started_at,followup_id) VALUES (?,?,?,?,?,?,?,?)`,
-          )
-          .run(
-            value.id,
-            value.task,
-            snapshot.id,
-            value.phase,
-            snapshot.model,
-            snapshot.effort,
-            new Date().toISOString(),
-            value.phase === "followup" ? (value.followups?.at(-1)?.id ?? null) : null,
-          ).lastInsertRowid,
-      );
-    },
-    endAttempt(id: number, outcome: string, usage?: Usage) {
-      db.prepare(
-        `UPDATE consultation_attempts SET ended_at=?,outcome=?,cost=?,input_tokens=?,output_tokens=?,cache_read_tokens=?,cache_write_tokens=? WHERE id=? AND ended_at IS NULL`,
-      ).run(
-        new Date().toISOString(),
-        outcome,
-        ...(usage
-          ? [usage.cost.total, usage.input, usage.output, usage.cacheRead, usage.cacheWrite]
-          : [null, null, null, null, null]),
-        id,
-      );
-    },
-    /** Includes attempts sealed only at the attempt level, before a crash could publish round progress. */
-    roundAttempted(value: Consultation) {
-      const followupId = value.phase === "followup" ? (value.followups?.at(-1)?.id ?? null) : null;
-      return Boolean(
-        db
-          .prepare(
-            "SELECT 1 FROM consultation_attempts WHERE consultation_id=? AND phase=? AND followup_id IS ? LIMIT 1",
-          )
-          .get(value.id, value.phase, followupId),
-      );
-    },
     interruptAttempts() {
+      // No branch can ever resume. Discard private frozen prompts, not public judgments or accounting.
+      db.prepare(
+        `UPDATE consultations SET snapshots='[]' WHERE snapshots!='[]' AND json_extract(record,'$.phase') NOT IN ('complete','cancelled')`,
+      ).run();
       db.prepare(`UPDATE consultation_attempts SET ended_at=?,outcome='interrupted' WHERE ended_at IS NULL`).run(
         new Date().toISOString(),
       );
     },
     replace(value: Consultation, expected: Consultation["phase"]) {
-      const clearSnapshots = consultationTerminal(value.phase) ? ", snapshots='[]'" : "";
       return (
         db
-          .prepare(`UPDATE consultations SET record=?${clearSnapshots} WHERE id=? AND json_extract(record,'$.phase')=?`)
+          .prepare(`UPDATE consultations SET record=?, snapshots='[]' WHERE id=? AND json_extract(record,'$.phase')=?`)
           .run(JSON.stringify(value), value.id, expected).changes > 0
       );
     },

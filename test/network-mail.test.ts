@@ -257,6 +257,82 @@ test("send preserves local schema; remote routing rejects conflicting or implici
   }
 });
 
+test("decision mail records the authenticated agent's revision-specific advice, never a human answer", async (t) => {
+  const { a, privateId } = fixture(t, true);
+  const owner = insert(a.store, "Owner");
+  const { id } = a.store.elicitations.create(owner, null, {
+    title: "Roll out?",
+    fields: [
+      { kind: "number", id: "percent", label: "Percent" },
+      { kind: "boolean", id: "enable", label: "Enable" },
+    ],
+  });
+  const cwd = folder(t);
+  const caller = {
+    cwd,
+    trajectory: a.store.requireTrajectory("Zeno"),
+    toolCallId: "tool_0",
+    position: () => ({ seq: 0, callId: null, entryId: null }),
+  };
+  const op = a.mail.send;
+  const html = "<title>Cost</title><p>Expensive</p>";
+  writeFileSync(join(cwd, "cost.html"), html);
+  const base = { to: [`decision:${id}`], message: "Too expensive.", revision: 1 };
+  const refs = ["trajectory:Owner", "file:/budget@sha256:abc"];
+  const data = validate(op, { ...base, answer: { enable: false }, refs, path: "cost.html" });
+  await assert.rejects(async () => op.run({ ...caller, trajectory: null }, data), /Only an agent/);
+  const result = await op.run(caller, data);
+  assert.equal(result.ref, `decision:${id}`);
+  writeFileSync(join(cwd, "cost.html"), "Rewritten");
+  await a.run("Owner", "send", { ...base, replyTo: result.contributionId, message: "Pause?", answer: { percent: 0 } });
+  const [first, second] = a.store.rooms.get(id).contributions;
+  assert.deepEqual(first, {
+    id: result.contributionId,
+    author: { kind: "agent", id: privateId, name: "Zeno" },
+    revision: 1,
+    body: base.message,
+    refs,
+    createdAt: first!.createdAt,
+    visual: { title: "Cost", html },
+    answer: { enable: false },
+  });
+  assert.equal(second!.replyTo, result.contributionId);
+  assert.deepEqual(second!.answer, { percent: 0 });
+  assert.equal(a.store.elicitations.get(id).status, "pending");
+  assert.equal(a.store.elicitations.get(id).answer, null);
+  assert.equal(a.deliver.mock.callCount(), 0);
+  for (const fields of [{ revision: 2 }, { answer: { percent: "1" } }, { refs: ["invalid"] }, { replyTo: 999 }])
+    await assert.rejects(a.run("Zeno", "send", { ...base, ...fields }));
+  a.store.elicitations.cancel(id);
+  await assert.rejects(a.run("Zeno", "send", base), /cancelled/);
+  assert.equal(a.store.rooms.get(id).contributions.length, 2);
+});
+
+test("reject decision routes before any local or remote mail fanout", async (t) => {
+  const { a, c } = fixture(t, true);
+  const local = insert(a.store, "Local");
+  const to = ["decision:1"];
+  const mail = { message: "Do not distribute" };
+  await assert.rejects(a.run("Zeno", "send", { ...mail, to }), /revision/);
+  for (const fields of [
+    { to: [...to, local, "server/Dev"] },
+    { to: ["server/decision:1"] },
+    { to: ["decision:0"] },
+    { to: ["decision:9007199254740993"] },
+    { to, host: server.id },
+    { to, request: "human" },
+    { to, id: "retry" },
+    { to, wake: true },
+    { to, task: 1 },
+    { to, attachments: ["photo"] },
+    { to: [local], answer: { ok: true } },
+    { to: ["server/Dev"], path: "missing.html" },
+  ])
+    await assert.rejects(a.run("Zeno", "send", { ...mail, ...fields }), /Decision advice/);
+  assert.deepEqual(a.store.pendingDeliveries(local), []);
+  assert.deepEqual(c.store.pendingDeliveries(c.store.requireTrajectory("Dev").id), []);
+});
+
 test("pre-network workspace preserves pending mail without granting access", (t) => {
   const dir = folder(t),
     file = join(dir, "workspace.db");

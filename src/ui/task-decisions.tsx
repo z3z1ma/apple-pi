@@ -158,7 +158,7 @@ function TaskDecisionSection({
   return (
     <section className="task-decision-section" aria-label={title} hidden={empty}>
       <h3 className="label">
-        {title}{" "}
+        {type === "consultation" ? "Legacy consultations" : "Decision records"}{" "}
         <span className="count">
           {visibleActive.length + total - rows.filter((row) => visibleActive.includes(row.id)).length}
         </span>
@@ -180,18 +180,18 @@ export function TaskDecisions({ task, state }: { task: number; state: HostState 
     <div className="task-decisions">
       <h2 className="label">Decisions</h2>
       <TaskDecisionSection
-        key={`consultation:${task}`}
-        task={task}
-        type="consultation"
-        state={state}
-        activeIds={consultations.map((c) => c.id)}
-      />
-      <TaskDecisionSection
         key={`elicitation:${task}`}
         task={task}
         type="elicitation"
         state={state}
         activeIds={elicitations.map((e) => e.id)}
+      />
+      <TaskDecisionSection
+        key={`consultation:${task}`}
+        task={task}
+        type="consultation"
+        state={state}
+        activeIds={consultations.map((c) => c.id)}
       />
       <p className="empty task-decisions-empty">No decisions yet</p>
     </div>

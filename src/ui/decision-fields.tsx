@@ -1,11 +1,10 @@
 import { DecisionOptionVisuals } from "./decision-visual.tsx";
-import { createContext, useContext, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useId, useRef, type ReactNode } from "react";
 import type { Consultation, ConsultationResponse } from "../core/consultation.ts";
 import type { ElicitationAnswer, ElicitationField } from "../core/elicitation.ts";
 import type { HostState } from "./api.ts";
 import { Mark, agentStyle, HumanMark } from "./marks.tsx";
 import { RefChip } from "./words.tsx";
-import { useDecisionDraft } from "./decision-drafts.ts";
 import { Workspace } from "./views/host.tsx";
 import { referencesIn } from "../references.ts";
 import {
@@ -20,13 +19,6 @@ import {
 } from "./decision-field-model.ts";
 import "./decision-fields.css";
 
-type FollowupKind = "clarification" | "reconsideration";
-type FollowupCallback = (
-  fieldId: string,
-  kind: FollowupKind,
-  participantIds: string[],
-  question: string,
-) => void | Promise<void>;
 type Person = Consultation["participants"][number];
 type Value = ElicitationAnswer[string];
 interface DecisionFieldProps {
@@ -40,7 +32,6 @@ interface DecisionFieldProps {
   compact?: boolean | undefined;
   showHeading?: boolean | undefined;
   state?: HostState | undefined;
-  onFollowup?: FollowupCallback | undefined;
 }
 
 type ComparisonProps = {
@@ -579,114 +570,6 @@ function FollowupHistory({
   );
 }
 
-function FollowupEditor({
-  field,
-  consultation,
-  state,
-  onFollowup,
-}: {
-  field: ElicitationField;
-  consultation: Consultation;
-  state: HostState | undefined;
-  onFollowup: FollowupCallback;
-}) {
-  const { draft, update, clear } = useDecisionDraft(`followup:${consultation.id}:${field.id}`);
-  const { answer, rationale: question } = draft;
-  const kind = answer.kind;
-  const ids = Array.isArray(answer.ids) ? answer.ids : [];
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const locked = useRef(false);
-  const inputId = useId();
-  function start(kind: FollowupKind) {
-    update({
-      answer: { kind, ids: consultation.participants.map((p) => p.id) },
-      rationale:
-        kind === "reconsideration"
-          ? "Please reconsider your advice for this question in light of the other responses."
-          : "",
-    });
-    setError("");
-  }
-  async function submit() {
-    if (!kind || !ids.length || !question.trim() || locked.current) return;
-    locked.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      await onFollowup(field.id, kind as FollowupKind, ids, question.trim());
-      clear();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-      locked.current = false;
-    }
-  }
-  if (!kind)
-    return (
-      <div className="df-follow-actions">
-        <button className="btn small" type="button" onClick={() => start("clarification")}>
-          Ask follow-up
-        </button>
-        <button className="btn small" type="button" onClick={() => start("reconsideration")}>
-          Request reconsideration
-        </button>
-      </div>
-    );
-  return (
-    <div className="df-follow-editor" aria-busy={busy}>
-      <label className="label" htmlFor={inputId}>
-        {kind === "clarification" ? "Follow-up question" : "Reconsideration request"}
-      </label>
-      <textarea
-        id={inputId}
-        autoFocus
-        rows={2}
-        value={question}
-        maxLength={4000}
-        disabled={busy}
-        onChange={(e) => update({ rationale: e.target.value })}
-      />
-      <fieldset className="df-targets" disabled={busy}>
-        <legend className="label">Ask agents</legend>
-        {consultation.participants.map((person) => (
-          <label key={person.id}>
-            <input
-              type="checkbox"
-              checked={ids.includes(person.id)}
-              onChange={(e) =>
-                update({
-                  answer: { kind, ids: e.target.checked ? [...ids, person.id] : ids.filter((id) => id !== person.id) },
-                })
-              }
-            />
-            <PersonName person={person} state={state} />
-          </label>
-        ))}
-      </fieldset>
-      {error && (
-        <p role="alert" className="df-failure">
-          {error}
-        </p>
-      )}
-      <div className="df-follow-actions">
-        <button type="button" className="btn small" disabled={busy} onClick={clear}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="btn small primary"
-          disabled={busy || !question.trim() || !ids.length}
-          onClick={() => void submit()}
-        >
-          {busy ? "Sending…" : "Send request"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 function DraftAlignment({ field, people, draft }: ComparisonProps & { draft: Value | undefined }) {
   const recommendations = people.filter((p) => p.current?.status === "recommended");
   if (!recommendations.length || draft === undefined) return null;
@@ -819,7 +702,6 @@ function Deliberation({
   field,
   consultation,
   state,
-  onFollowup,
   compact,
   draft,
   children,
@@ -829,7 +711,6 @@ function Deliberation({
   field: ElicitationField;
   consultation: Consultation;
   state: HostState | undefined;
-  onFollowup: FollowupCallback | undefined;
   compact: boolean;
 }) {
   const people = fieldParticipants(consultation, field);
@@ -869,9 +750,6 @@ function Deliberation({
           </p>
         )}
         <FollowupHistory consultation={consultation} field={field} state={state} reveal={reveal} />
-        {onFollowup && consultation.phase === "awaiting_decision" && (
-          <FollowupEditor field={field} consultation={consultation} state={state} onFollowup={onFollowup} />
-        )}
       </div>
     </>
   );
@@ -915,6 +793,7 @@ function OpenAlternatives({
         <div className="brief-line" key={option.value}>
           <dt>
             <strong>{option.label}</strong>
+            {option.label !== option.value && <code>{JSON.stringify(option.value)}</code>}
           </dt>
           {option.description && <dd>{option.description}</dd>}
         </div>
@@ -937,7 +816,6 @@ export function DecisionField({
   compact = false,
   showHeading = true,
   state,
-  onFollowup,
 }: DecisionFieldProps) {
   const workspace = useContext(Workspace);
   const titleId = useId();
@@ -956,7 +834,6 @@ export function DecisionField({
           field={field}
           consultation={consultation}
           state={state ?? workspace.state}
-          onFollowup={onFollowup}
           compact={compact}
           draft={draft}
         >
@@ -975,5 +852,22 @@ export function DecisionField({
         </div>
       )}
     </section>
+  );
+}
+
+// Keep the alternatives and their constraints available even after the editor is gone.
+export function ArchivedField({ field }: { field: ElicitationField }) {
+  return (
+    <div className="df-archive">
+      <DecisionField field={field} compact />
+      <p className="df-muted">
+        {field.kind.replaceAll("_", " ")} · {field.id}
+        {"min" in field && field.min !== undefined && ` · min ${field.min}`}
+        {"max" in field && field.max !== undefined && ` · max ${field.max}`}
+        {"allowCustom" in field && field.allowCustom && " · custom values allowed"}
+      </p>
+      {field.default !== undefined && <p>Default · {formatFieldValue(field, field.default)}</p>}
+      {field.recommended !== undefined && <p>Suggested · {formatFieldValue(field, field.recommended)}</p>}
+    </div>
   );
 }

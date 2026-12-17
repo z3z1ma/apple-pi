@@ -1,0 +1,226 @@
+import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import { Value } from "typebox/value";
+import {
+  presentationSchema,
+  validateElicitationSpec,
+  validateElicitationAnswer,
+  type ElicitationSpec,
+} from "./core/elicitation.ts";
+import type { DecisionAuthor, DecisionContribution, DecisionInvitation, DecisionRoom } from "./core/decision-room.ts";
+
+// Keep the current spec on the original row for existing reads, waits and history. The immutable
+// ledger starts at revision one even for older hosts' decisions, with no inferred human identity.
+export function installDecisionRoom(db: DatabaseSync) {
+  if (
+    !db
+      .prepare("PRAGMA table_info(elicitations)")
+      .all()
+      .some((c) => c.name === "revision")
+  )
+    db.exec("ALTER TABLE elicitations ADD COLUMN revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>0)");
+  // "human" is a valid roster ID. Use a non-addressable sentinel for legacy forms without an agent
+  // requester; neither the recipient nor the eventual signer is evidence of who asked the question.
+  const initial = `INSERT INTO decision_revisions(decision_id,revision,created_at,author,spec)
+    SELECT e.id,1,e.created_at,
+      CASE WHEN t.id IS NULL THEN json_object('kind','person','id','(anonymous)','name','Human (unattributed)')
+        ELSE json_object('kind','agent','id',t.id,'name',t.name) END,e.spec
+    FROM elicitations e LEFT JOIN trajectories t ON t.id=e.requester_id`;
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS decision_revisions (
+      decision_id INTEGER NOT NULL REFERENCES elicitations(id), revision INTEGER NOT NULL,
+      created_at TEXT NOT NULL, author TEXT NOT NULL CHECK(json_valid(author)),
+      spec TEXT NOT NULL CHECK(json_valid(spec)), reason TEXT,
+      PRIMARY KEY(decision_id,revision)
+    );
+    CREATE TRIGGER IF NOT EXISTS initial_decision_revision AFTER INSERT ON elicitations BEGIN
+      ${initial} WHERE e.id=new.id;
+    END;
+    ${initial} WHERE NOT EXISTS (SELECT 1 FROM decision_revisions r WHERE r.decision_id=e.id);
+    CREATE TABLE IF NOT EXISTS decision_contributions (
+      id INTEGER PRIMARY KEY, decision_id INTEGER NOT NULL, revision INTEGER NOT NULL,
+      created_at TEXT NOT NULL, author TEXT NOT NULL CHECK(json_valid(author)), body TEXT NOT NULL,
+      refs TEXT NOT NULL CHECK(json_valid(refs)), answer TEXT CHECK(answer IS NULL OR json_valid(answer)),
+      visual TEXT CHECK(visual IS NULL OR json_valid(visual)), reply_to INTEGER REFERENCES decision_contributions(id),
+      FOREIGN KEY(decision_id,revision) REFERENCES decision_revisions(decision_id,revision)
+    );
+    CREATE INDEX IF NOT EXISTS decision_contributions_by_room ON decision_contributions(decision_id,id);
+    CREATE TABLE IF NOT EXISTS decision_invitations (
+      id INTEGER PRIMARY KEY, decision_id INTEGER NOT NULL, revision INTEGER NOT NULL,
+      created_at TEXT NOT NULL, author TEXT NOT NULL CHECK(json_valid(author)), body TEXT NOT NULL,
+      recipient TEXT NOT NULL CHECK(json_valid(recipient)), after_contribution INTEGER NOT NULL,
+      FOREIGN KEY(decision_id,revision) REFERENCES decision_revisions(decision_id,revision)
+    );
+    CREATE INDEX IF NOT EXISTS decision_invitations_by_room ON decision_invitations(decision_id,id);
+  `);
+  // Creating and revising already tick the history epoch via elicitations.
+  for (const table of ["decision_contributions", "decision_invitations"])
+    db.exec(`CREATE TRIGGER IF NOT EXISTS ${table}_insert AFTER INSERT ON ${table} BEGIN
+      UPDATE decision_history_epoch SET revision=revision+1;
+    END;`);
+}
+
+// The cursor, not timestamps, establishes that a contribution came after an invitation.
+export const outstandingInvitations = `(SELECT json_group_array(json_object('id',person,'createdAt',created_at)) FROM (
+  SELECT json_extract(i.recipient,'$.id') AS person,i.created_at,max(i.id)
+  FROM decision_invitations i WHERE i.decision_id=e.id AND json_extract(i.recipient,'$.kind')='person'
+    AND NOT EXISTS (SELECT 1 FROM decision_contributions c WHERE c.decision_id=i.decision_id AND c.id>i.after_contribution
+      AND json_extract(c.author,'$.kind')='person' AND json_extract(c.author,'$.id')=json_extract(i.recipient,'$.id'))
+  GROUP BY person ORDER BY max(i.id)))`;
+
+export function checkDecisionRevision(actual: unknown, expected: number) {
+  if (actual !== expected)
+    throw new Error(`Stale decision revision. Review the current revision (${actual}) before continuing.`);
+}
+
+function snapshot({ kind, id, name }: DecisionAuthor) {
+  return JSON.stringify({ kind, id, name });
+}
+
+type Row = Record<string, SQLOutputValue>;
+function entry(row: Row) {
+  return {
+    id: Number(row.id),
+    revision: Number(row.revision),
+    createdAt: String(row.created_at),
+    author: JSON.parse(String(row.author)) as DecisionAuthor,
+    body: String(row.body),
+  };
+}
+function contribution(row: Row): DecisionContribution {
+  return {
+    ...entry(row),
+    refs: JSON.parse(String(row.refs)),
+    ...(row.answer ? { answer: JSON.parse(String(row.answer)) } : {}),
+    ...(row.visual ? { visual: JSON.parse(String(row.visual)) } : {}),
+    ...(row.reply_to ? { replyTo: Number(row.reply_to) } : {}),
+  };
+}
+function invitation(row: Row): DecisionInvitation {
+  return { ...entry(row), to: JSON.parse(String(row.recipient)) };
+}
+
+function checkText(text: string, field: string, max = 12000) {
+  if (typeof text !== "string" || !text.trim() || text.length > max)
+    throw new Error(`Decision ${field} must be nonblank and at most ${max} characters.`);
+}
+
+type Advice = Pick<DecisionContribution, "body" | "answer" | "visual" | "replyTo"> & { refs?: string[] };
+function validPresentation(visual: unknown) {
+  return Value.Check(presentationSchema, visual) && visual.title.trim() && visual.html.trim();
+}
+function validateAdvice(spec: ElicitationSpec, { body, refs = [], answer, visual }: Advice) {
+  checkText(body, "contribution");
+  if (!Array.isArray(refs) || refs.length > 32) throw new Error("Use at most 32 contribution references.");
+  for (const ref of refs) checkText(ref, "reference", 500);
+  if (answer !== undefined) {
+    validateElicitationAnswer(spec, answer, true);
+    if (!Object.keys(answer).length) throw new Error("A proposed answer must include at least one field.");
+  }
+  if (visual !== undefined && !validPresentation(visual)) throw new Error("Invalid contribution presentation.");
+}
+
+export function decisionRoomStore(db: DatabaseSync, transaction: <T>(work: () => T) => T) {
+  function pending(id: number, revision: number) {
+    const row = db.prepare("SELECT status,revision,spec,requester_id FROM elicitations WHERE id=?").get(id);
+    if (!row) throw new Error(`No decision ${id}.`);
+    if (row.status !== "pending") throw new Error(`Decision ${id} is already ${row.status}.`);
+    checkDecisionRevision(row.revision, revision);
+    if (db.prepare("SELECT 1 FROM consultations WHERE json_extract(record,'$.elicitationId')=?").get(id))
+      throw new Error("Cannot change a legacy consultation form.");
+    return row;
+  }
+  return {
+    get(id: number): DecisionRoom {
+      const revisions = db.prepare("SELECT * FROM decision_revisions WHERE decision_id=? ORDER BY revision").all(id);
+      if (!revisions.length) throw new Error(`No decision ${id}.`);
+      return {
+        revisions: revisions.map((r) => ({
+          revision: Number(r.revision),
+          createdAt: String(r.created_at),
+          author: JSON.parse(String(r.author)),
+          spec: JSON.parse(String(r.spec)),
+          ...(r.reason ? { reason: String(r.reason) } : {}),
+        })),
+        contributions: db
+          .prepare("SELECT * FROM decision_contributions WHERE decision_id=? ORDER BY id")
+          .all(id)
+          .map(contribution),
+        invitations: db
+          .prepare("SELECT * FROM decision_invitations WHERE decision_id=? ORDER BY id")
+          .all(id)
+          .map(invitation),
+      };
+    },
+    after(id: number, after: number) {
+      const row = db
+        .prepare("SELECT * FROM decision_contributions WHERE decision_id=? AND id>? ORDER BY id LIMIT 1")
+        .get(id, after);
+      return row && contribution(row);
+    },
+    revise(id: number, revision: number, author: DecisionAuthor, spec: ElicitationSpec, reason: string) {
+      transaction(() => {
+        const current = pending(id, revision);
+        if (author.kind !== "agent" || current.requester_id !== author.id)
+          throw new Error("Only the requester may revise a decision.");
+        checkText(reason, "revision reason");
+        validateElicitationSpec(spec);
+        const value = JSON.stringify(spec);
+        db.prepare(
+          `INSERT INTO decision_revisions(decision_id,revision,created_at,author,spec,reason) VALUES(?,?,?,?,?,?)`,
+        ).run(id, revision + 1, new Date().toISOString(), snapshot(author), value, reason);
+        db.prepare("UPDATE elicitations SET spec=?,revision=revision+1 WHERE id=?").run(value, id);
+      });
+    },
+    contribute(id: number, revision: number, author: DecisionAuthor, input: Advice) {
+      return transaction(() => {
+        const current = pending(id, revision);
+        validateAdvice(JSON.parse(String(current.spec)), input);
+        const { body, refs = [], answer, visual, replyTo } = input;
+        if (
+          replyTo !== undefined &&
+          !db
+            .prepare("SELECT 1 FROM decision_contributions WHERE id=? AND decision_id=? AND revision=?")
+            .get(replyTo, id, revision)
+        )
+          throw new Error("Reply to a contribution on this decision and revision.");
+        return contribution(
+          db
+            .prepare(`INSERT INTO decision_contributions(decision_id,revision,created_at,author,body,refs,answer,visual,reply_to)
+          VALUES(?,?,?,?,?,?,?,?,?) RETURNING *`)
+            .get(
+              id,
+              revision,
+              new Date().toISOString(),
+              snapshot(author),
+              body,
+              JSON.stringify(refs),
+              answer ? JSON.stringify(answer) : null,
+              visual ? JSON.stringify(visual) : null,
+              replyTo ?? null,
+            )!,
+        );
+      });
+    },
+    invite(id: number, revision: number, author: DecisionAuthor, to: DecisionAuthor, body: string) {
+      return transaction(() => {
+        pending(id, revision);
+        checkText(body, "invitation");
+        return invitation(
+          db
+            .prepare(`INSERT INTO decision_invitations(decision_id,revision,created_at,author,body,recipient,after_contribution)
+          VALUES(?,?,?,?,?,?,(SELECT coalesce(max(id),0) FROM decision_contributions WHERE decision_id=?)) RETURNING *`)
+            .get(id, revision, new Date().toISOString(), snapshot(author), body, snapshot(to), id)!,
+        );
+      });
+    },
+  };
+}
+
+// Do not echo source code into model context via results or select wake messages.
+// A field named html, visual or presentations is still an ordinary answer value.
+export function omitDecisionSource(key: string, value: unknown) {
+  if (key === "visual" && value && typeof value === "object" && "title" in value) return { title: value.title };
+  if (key === "presentations" && Array.isArray(value) && value.every((v) => v && typeof v === "object"))
+    return value.map((v) => ({ title: v.title }));
+  return value;
+}

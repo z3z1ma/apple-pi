@@ -61,11 +61,24 @@ export const scheme = () => document.documentElement.dataset.theme ?? "light dar
 export type FrameIdentity = { path: string; revision: string; owner: string | null; task: number | null; dir: string };
 
 export function frameHead(view?: FrameIdentity) {
+  return isolatedHead(script(JSON.stringify(view ?? null).replaceAll("<", "\\u003c")));
+}
+
+export function isolatedHead(bridge: string) {
   const root = getComputedStyle(document.documentElement);
   const tokens = [...root]
     .filter((name) => name.startsWith("--"))
     .map((name) => `${name}:${root.getPropertyValue(name)}`);
   // One line, so line n of the agent's file is line n + 1 of the page and an error's place is the file's.
-  const head = `<!doctype html><meta name="color-scheme" content="${scheme()}"><style>:root{${tokens.join(";")}}${style}</style><script>${script(JSON.stringify(view ?? null).replaceAll("<", "\\u003c"))}</script>`;
+  const head = `<!doctype html><meta name="color-scheme" content="${scheme()}"><style>:root{${tokens.join(";")}}${style}</style><script>${bridge}</script>`;
   return `${head.replaceAll("\n", " ")}\n`;
+}
+
+// POST rather than srcdoc: /frame sets sandbox and resource restrictions before parsing.
+export function postFrame(name: string, doc: string) {
+  const post = Object.assign(document.createElement("form"), { method: "post", action: "/frame", target: name });
+  post.append(Object.assign(document.createElement("input"), { type: "hidden", name: "doc", value: doc }));
+  document.body.append(post);
+  post.submit();
+  post.remove();
 }

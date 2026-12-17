@@ -29,6 +29,9 @@ export function decisionAnchors(db: DatabaseSync, requester: string, from: numbe
             THEN CAST(substr(body,22) AS INTEGER) END)
         END AS id
       FROM receipts
+      -- A revised legacy question also has an elicit receipt. Only its creation belongs in the transcript.
+      WHERE name!='elicit' OR coalesce(json_extract(details,'$.elicitation.revision'),
+        CASE WHEN json_valid(body) THEN json_extract(body,'$.revision') END,1)=1
     ), positions AS (
       SELECT 'elicitation' AS type, id, source_seq AS seq FROM elicitations
         WHERE requester_id=?1 AND source_seq BETWEEN ?2 AND ?3
@@ -44,6 +47,7 @@ export function decisionAnchors(db: DatabaseSync, requester: string, from: numbe
     )
     SELECT p.type AS type, p.id AS id, p.seq AS seq, json_extract(e.spec,'$.title') AS title,
       e.status, NULL AS phase, e.task_id AS task, e.created_at AS createdAt, e.resolved_at AS resolvedAt,e.target_person AS target,e.resolved_by AS actor,
+      e.revision, (SELECT count(*) FROM decision_contributions WHERE decision_id=e.id) AS contributionCount,
       (SELECT count(*) FROM decision_updates u WHERE u.decision='elicitation:' || e.id) AS updateCount
     FROM positions p JOIN elicitations e ON p.type='elicitation' AND e.id=p.id
     WHERE NOT EXISTS (SELECT 1 FROM consultations c WHERE json_extract(c.record,'$.elicitationId')=e.id)
@@ -53,7 +57,7 @@ export function decisionAnchors(db: DatabaseSync, requester: string, from: numbe
       json_extract(c.record,'$.phase'),json_extract(c.record,'$.task'),
       json_extract(c.record,'$.createdAt'),json_extract(c.record,'$.resolvedAt'),json_extract(c.record,'$.targetPerson'),
       coalesce((SELECT resolved_by FROM elicitations WHERE id=json_extract(c.record,'$.elicitationId')),json_extract(c.record,'$.resolvedBy')),
-      (SELECT count(*) FROM decision_updates u WHERE u.decision='consultation:' || c.id)
+      1, 0, (SELECT count(*) FROM decision_updates u WHERE u.decision='consultation:' || c.id)
     FROM positions p JOIN consultations c ON p.type='consultation' AND c.id=p.id
     ORDER BY 3,8,1,2
   `)

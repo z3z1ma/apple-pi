@@ -453,7 +453,7 @@ function useSheetReadingStart(dialog: RefObject<HTMLDialogElement | null>, open:
 function Dismiss({ need, done }: { need: Need | undefined; done: (receipt: string) => void }) {
   const live = useContext(Live);
   const [pending, setPending] = useState(false);
-  if (!need || "services" in need) return null; // Leave is already the explicit no-start action.
+  if (!need || "services" in need || need.kind === "Weigh in") return null; // Leave is already the explicit no-start action.
   const dismiss = async () => {
     setPending(true);
     try {

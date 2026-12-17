@@ -1,5 +1,5 @@
-import { useContext, useRef, useState } from "react";
-import { MAX_CONTRIBUTIONS, type Consultation, type ConsultationContribution } from "../core/consultation.ts";
+import { useContext, useState } from "react";
+import { type Consultation, type ConsultationContribution } from "../core/consultation.ts";
 import type { Elicitation, ElicitationField, ElicitationAnswer } from "../core/elicitation.ts";
 import { operation, type DecisionDetail, type HostState } from "./api.ts";
 import {
@@ -161,11 +161,6 @@ function FirstRecommendation({ c }: { c: Consultation }) {
   );
 }
 
-const prompts = {
-  proposal: "What if we combined the two approaches?",
-  constraint: "What must be true for this to work?",
-  challenge: "Which assumption should the team revisit?",
-};
 function Contribution({ entry, c }: { entry: ConsultationContribution; c: Consultation }) {
   const field = c.elicitation?.fields.find((f) => f.id === entry.fieldId);
   const responses = entry.round === "peer_review" ? c.reviews : c.contributionReviews;
@@ -185,121 +180,10 @@ function Contribution({ entry, c }: { entry: ConsultationContribution; c: Consul
           ? `Included in ${label}`
           : c.phase === "cancelled"
             ? "Review cancelled"
-            : `Queued for ${label}`}
+            : "No review recorded"}
       </small>
     </li>
   );
-}
-
-function useContribution(c: Consultation) {
-  const { draft, update, clear } = useDecisionDraft(`contribution:${c.id}`);
-  const kind = (draft.answer.kind ?? "proposal") as ConsultationContribution["kind"];
-  const fieldId = String(draft.answer.fieldId ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const locked = useRef(false);
-  const text = draft.rationale.trim();
-  const early = c.phase === "independent" || c.phase === "peer_review";
-  const focus = fieldId || c.elicitation?.fields[0]?.id;
-  async function send() {
-    if (!text || locked.current) return;
-    locked.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const result = early
-        ? await operation("consultation_contribute", { id: c.id, kind, text, ...(fieldId && { fieldId }) })
-        : await operation("consultation_followup", {
-            id: c.id,
-            kind: "reconsideration",
-            fieldId: focus,
-            question: `${kind}: ${text}`,
-          });
-      if (result) clear();
-      else setError("Not shared. Your draft is still here.");
-    } catch (failure) {
-      setError(String(failure));
-    } finally {
-      locked.current = false;
-      setBusy(false);
-    }
-  }
-  return { draft, update, kind, fieldId, busy, error, send, early, focus };
-}
-
-function editorState(c: Consultation, live: boolean, busy: boolean, early: boolean, focus: string | undefined) {
-  const ready = c.phase === "awaiting_decision" && !!focus;
-  const limit = (c.contributions?.length ?? 0) >= MAX_CONTRIBUTIONS;
-  const enabled = live && !busy && (early ? !limit : ready);
-  return { ready, limit, enabled };
-}
-
-function ContributionEditor({ c }: { c: Consultation }) {
-  const live = useContext(Live);
-  const { draft, update, kind, fieldId, busy, error, send, early, focus } = useContribution(c);
-  const { ready, limit, enabled } = editorState(c, !!live, busy, early, focus);
-  if (!early && !draft.rationale) return null;
-  return (
-    <form
-      className="contribution-editor"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (enabled) void send();
-      }}
-    >
-      <div className="contribution-tools">
-        <select
-          aria-label="Contribution type"
-          value={kind}
-          disabled={busy}
-          onChange={(e) => update({ answer: { ...draft.answer, kind: e.target.value } })}
-        >
-          <option value="proposal">Propose an alternative</option>
-          <option value="constraint">Add a constraint</option>
-          <option value="challenge">Challenge an assumption</option>
-        </select>
-        {c.elicitation && (
-          <select
-            aria-label="Discussion topic"
-            value={early ? fieldId : focus}
-            disabled={busy}
-            onChange={(e) => update({ answer: { ...draft.answer, fieldId: e.target.value } })}
-          >
-            {early && <option value="">Whole decision</option>}
-            {c.elicitation.fields.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.label}
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
-      <textarea
-        aria-label="Contribution to deliberation"
-        rows={2}
-        maxLength={3980}
-        value={draft.rationale}
-        readOnly={!enabled}
-        placeholder={prompts[kind]}
-        onChange={(e) => update({ rationale: e.target.value })}
-      />
-      <div className="contribution-tools">
-        <small>{contributionNote(c, limit, ready)}</small>
-        <button className="btn small" disabled={!enabled || !draft.rationale.trim()}>
-          {early ? "Share with team" : "Ask to reconsider"}
-        </button>
-      </div>
-      {error && <p role="alert">{error}</p>}
-    </form>
-  );
-}
-
-function contributionNote(c: Consultation, limit: boolean, ready: boolean) {
-  if (ready) return "The round closed. Send your draft as a follow-up instead.";
-  if (limit) return "Contribution limit reached.";
-  if (c.phase === "independent") return "For peer review, not a decision.";
-  if (c.phase === "peer_review") return "Adds one shared review round, not a decision.";
-  return "Round closed · draft not sent";
 }
 
 export function DecisionDiscussion({ consultation: c }: { consultation: Consultation }) {
@@ -312,7 +196,6 @@ export function DecisionDiscussion({ consultation: c }: { consultation: Consulta
           ))}
         </ol>
       )}
-      {forMe(c.targetPerson?.id) && <ContributionEditor c={c} />}
     </>
   );
 }

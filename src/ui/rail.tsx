@@ -54,6 +54,7 @@ import {
   TimeGlyph,
   TasksGlyph,
   NucleusGlyph,
+  DecisionsGlyph,
   ObservationsGlyph,
   CodebaseGlyph,
   GitGlyph,
@@ -1414,7 +1415,7 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
   }, []);
   const nav = useRailList(
     "navigation",
-    ["nucleus", "catchUp", "time", "tasks", "observations", "codebase", "changes", "split"] as const,
+    ["nucleus", "catchUp", "time", "tasks", "decisions", "observations", "codebase", "changes", "split"] as const,
     (id) => id,
   );
   const links = {
@@ -1473,6 +1474,18 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
             <Kbd of={KEYS.anywhere.tasks} />
           </span>
         </span>
+      </Destination>
+    ),
+    decisions: (
+      <Destination
+        drag={nav.drag("decisions", paths.decisions)}
+        title="Decisions"
+        path={paths.decisions}
+        current={place.view === "decisions"}
+      >
+        <DecisionsGlyph />
+        <span className="rail-label">Decisions</span>
+        {needs.some((n) => "elicitation" in n || "consultation" in n) && <i className="need-dot" />}
       </Destination>
     ),
     observations: (

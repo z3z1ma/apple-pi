@@ -389,7 +389,7 @@
   }
 }
 /* Use the same disclosure affordance on the rail, in the round record and at the point of decision. */
-.collaborative-decision
+:is(.collaborative-decision, .decision-page)
   :is(
     .decision-requester,
     .df-question-detail,
@@ -408,7 +408,7 @@
   font: 500 var(--sans)/1.5 var(--f-sans);
   list-style: none;
 }
-.collaborative-decision
+:is(.collaborative-decision, .decision-page)
   :is(
     .decision-requester,
     .df-question-detail,
@@ -421,7 +421,7 @@
   > summary::-webkit-details-marker {
   display: none;
 }
-.collaborative-decision
+:is(.collaborative-decision, .decision-page)
   :is(
     .decision-requester,
     .df-question-detail,
@@ -442,10 +442,10 @@
   transform: rotate(-45deg);
   transition: transform var(--fade);
 }
-.collaborative-decision details[open] > summary::before {
+:is(.collaborative-decision, .decision-page) details[open] > summary::before {
   transform: rotate(45deg);
 }
-.collaborative-decision summary:hover {
+:is(.collaborative-decision, .decision-page) summary:hover {
   color: var(--fg);
 }
 @container decision-card (max-width: 32rem) {
@@ -455,5 +455,146 @@
   }
   .decision-card-actions .btn {
     padding-inline: var(--s2);
+  }
+}
+
+.decision-permalink,
+.decision-address,
+.decision-revision {
+  color: var(--fg-2);
+  font: 500 var(--mono-s)/1.5 var(--f-mono);
+}
+.decision-permalink:hover {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.decision-address,
+.decision-origin button {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.decision-origin {
+  display: grid;
+  gap: var(--s2);
+  justify-items: start;
+}
+.decision-origin button {
+  text-align: start;
+  white-space: normal;
+}
+.decision-workspace.decision-page {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  container: decision-page / inline-size;
+}
+.decision-page h1 {
+  font: 600 var(--display)/1.3 var(--f-sans);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.decision-page .decision-title-meta {
+  gap: var(--s1) var(--s3);
+}
+.decision-page .decision-workspace-header {
+  padding-block: var(--s4);
+}
+.decision-page .decision-address .copy {
+  height: var(--s5);
+}
+.decision-workspace-content > :is(.refused, [role="status"]) {
+  overflow-wrap: anywhere;
+}
+@container decision-page (width < 52rem) {
+  .decision-page .decision-desk {
+    display: block;
+    overflow: auto;
+  }
+  .decision-page .decision-workspace-content,
+  .decision-page .decision-context {
+    overflow: visible;
+  }
+  .decision-page .decision-context {
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    gap: var(--s2);
+  }
+  .decision-page .decision-index {
+    display: none;
+  }
+  .decision-page .decision-title-meta .decision-status {
+    padding: 0;
+    border: 0;
+  }
+  .decision-page .decision-origin {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1) var(--s3);
+  }
+}
+@container decision-page (width < 40rem) {
+  .decision-page h1 {
+    font-size: var(--sans-l);
+  }
+}
+.decision-page .decision-workspace-header > div {
+  width: 100%;
+}
+.decision-copy-link {
+  margin-inline-start: auto;
+}
+.decision-page .decision-workspace-content {
+  padding-block-start: var(--s4);
+  gap: var(--s4);
+}
+.decision-page .decision-context-body {
+  gap: var(--s4);
+}
+.decision-workspace .decision-context .decision-brief:has(> small:only-child) {
+  display: none;
+}
+/* Without a visible brief, the requester's top rule already separates it from the index. */
+.decision-page .decision-index:has(+ .decision-brief:empty, + .decision-brief > small:only-child) {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.decision-roster {
+  display: grid;
+  gap: var(--s2);
+  padding-block-start: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.decision-roster > div,
+.decision-roster > div > span {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+}
+.decision-roster > div {
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s3);
+  font: 500 var(--sans-s)/1.5 var(--f-sans);
+}
+.decision-revision-note {
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+}
+@container decision-page (width < 52rem) {
+  .decision-page .decision-context-body {
+    gap: var(--s2);
+  }
+  .decision-page .decision-roster {
+    display: none;
+  }
+}
+@media (width <= 800px) {
+  .decision-workspace .decision-roster {
+    display: none;
   }
 }

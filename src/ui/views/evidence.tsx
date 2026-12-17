@@ -7,7 +7,7 @@ import { RefChip } from "../words.tsx";
 import { reference } from "../../instruments/catalog.ts";
 import { proposal } from "../../instruments/validate.ts";
 import { absolute, useView, watchedPath, within, Workspace, type SourceView } from "./host.tsx";
-import { frameHead, scheme } from "./kit.ts";
+import { frameHead, scheme, postFrame } from "./kit.ts";
 import type { Renderers } from "./registry.tsx";
 import { log } from "./log.tsx";
 import { Code } from "./review-code.tsx";
@@ -180,11 +180,7 @@ function ActiveFrame({ html, title, view }: FrameProps) {
   latest.current = { workspace, view };
   const name = useId();
   useEffect(() => {
-    const post = Object.assign(document.createElement("form"), { method: "post", action: "/frame", target: name });
-    post.append(Object.assign(document.createElement("input"), { type: "hidden", name: "doc", value: doc }));
-    document.body.append(post);
-    post.submit();
-    post.remove();
+    postFrame(name, doc);
   }, [doc]);
   // The page's proposals waiting for the human, by act: the asks each answers.
   const waiting = useRef(new Map<string, (string | number)[]>());

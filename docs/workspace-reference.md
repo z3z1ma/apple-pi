@@ -72,7 +72,7 @@ In each agent's recorded `cwd` (not its parent directories, Git root or host sta
 
 **Messages, requests and wakes.** `send` records a message. Ordinary agent-to-agent messages queue passively for the recipient’s next inference. `wake: true` (or the legacy `quiet: false`) explicitly wakes an idle recipient; requests, answers and human-originated messages wake by default. `quiet: true` explicitly queues. `select` can wake on matching queued mail. A message can be a request with one responder, an agent or `"human"`; it stays open until that responder answers. Signed-in human messages start with `From: person:<id> (name)`. Legacy messages can arrive as plain text or begin `From: human`; peer messages begin `From: <name>`.
 
-**Structured elicitation and consultation.** Agents can ask a typed question rather than relying on prose replies. The question appears in **Needs you** with pick lists, ranked choices and other form controls. Task participants can independently consult on the alternatives, critique one another’s recommendations, and optionally review the human’s eventual decision without interrupting their ongoing work. See [structured elicitation and consultation](elicitation.md).
+**Decisions.** An agent can ask a [typed question](elicitation.md) in **Needs you**. Decide directly or invite people and agents to weigh in. Compare their evidence, replies and proposed answers on the revision they reviewed. [Interactive presentations](decision-visuals.md) can suggest answers, never submit them.
 
 **Attentiveness.** A trajectory can opt into periodic idle wakes with `attentiveness`; the human can configure any trajectory. The browser host also notices sustained quiescence in ready, staffed tasks and can wake one eligible participant. These are factual reminders, not assignments or automatic task management. Explicit `select` waits, holds and admission controls take precedence. See [task quiescence](task-execution.md#task-quiescence).
 
@@ -142,8 +142,7 @@ The system prompt follows the preamble of the Freehand harness ([docs/research/f
 | `task_results` | Read immutable task outcomes and result history. |
 | `task_control` | Inspect exact task-owned work, pause admission, cancel or resume. |
 | `decision_update` | Append an [evidence-linked update](decision-updates.md) to a resolved decision. |
-| `elicit`, `elicitation_get`, `elicitation_cancel` | Ask a human a structured question, inspect the answer or cancel the request. |
-| `consult`, `consultation_get`, `consultation_cancel` | Gather independent judgments and peer review from task participants, inspect the result or cancel. |
+| `elicit`, `elicitation_get`, `elicitation_cancel` | Ask or revise a [decision](elicitation.md), read the record or withdraw the question. Use `send` to publish advice to `decision:<id>`. |
 | `attentiveness` | Set or disable a persistent trajectory idle-wake interval. |
 | `task_usage` | Read task and descendant usage and budget envelopes. |
 | `state`, `lock` | Atomic versioned state transactions and snapshots; shared/exclusive advisory claims, sets and leases. |
@@ -223,7 +222,7 @@ Double-click an agent in the rail to center it in **Nucleus**, or choose **Open 
 - **Gravity** prioritizes local wait relationships. A dashed arrow points from a waiting agent to a possible dependency. With alternative wake conditions, not every target has to finish. Inspect the agent to see wait targets outside the picture.
 - **Constellation** shows up to 36 other agents, grouping relatives and drawing their connections. **Live** opens recent signals for the visible group. Message and tool events are collected while Nucleus is open.
 
-Click a miniature constellation or use **Agent groups** to expand a crew, a group of forks, an active consultation or the remaining agents. The group button now lists all members, including those beyond the visible limit. Consultations show round progress and the actual participants, not their private review branches. Click the group name above the orbit to collapse it.
+Click a miniature constellation or use **Agent groups** to expand a crew, a group of forks or the remaining agents. The group button now lists all members, including those beyond the visible limit. Click the group name above the orbit to collapse it.
 
 Hover for a preview. Drag and release a satellite to send it swinging back into orbit. Select an agent to inspect its work and address the composer to it. The inspector opens questions in **Needs you**, links to the focused task and shows its blocker, then shows the agent’s **Briefing** and direct teammates. Expand **Recent messages** for reply and message previews. If there’s no briefing, those previews appear directly instead. Select a teammate to inspect them without moving the center. Expand **Commands** or **Original instructions** for the raw details, or open **Record** for the full conversation. Close the inspector to return to the center’s draft. Double-click an agent or choose **Center** in its inspector to move it to the middle. Use the up arrow beside the name to zoom out to the parent, or the ellipsis to jump to an earlier ancestor. Press `l` for labels, Space to pause motion without pausing work, or `/` to write. Escape closes the inspector, collapses the expanded group or leaves immersive mode.
 

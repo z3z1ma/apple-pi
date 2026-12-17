@@ -30,9 +30,6 @@ Discover HTTP-callable model tools with `GET /api/tools` and HTTP-only controls 
 | `elicit` | Yes | `/api/tools` | Model or trajectory script |
 | `elicitation_get` | Yes | `/api/tools` | Model or HTTP |
 | `elicitation_cancel` | Yes | `/api/tools` | Model or HTTP |
-| `consult` | Yes | `/api/tools` | Model or HTTP |
-| `consultation_get` | Yes | `/api/tools` | Model or HTTP |
-| `consultation_cancel` | Yes | `/api/tools` | Model or HTTP |
 | `attentiveness` | Yes | `/api/tools` | Model or HTTP |
 | `task_control` | Yes | `/api/tools` | Model or HTTP |
 | `checkpoint` | Yes | — | Model only |
@@ -46,10 +43,11 @@ Discover HTTP-callable model tools with `GET /api/tools` and HTTP-only controls 
 | `verify` | Yes | `/api/tools` | Model or HTTP |
 | `network` | No | `/api/ops` | HTTP (human or scoped trajectory) |
 | `consultation_decide` | No | `/api/ops` | Human HTTP only |
-| `consultation_followup` | No | `/api/ops` | Human HTTP only |
-| `consultation_contribute` | No | `/api/ops` | Human HTTP only |
+| `consultation_cancel` | No | `/api/ops` | Human HTTP only |
 | `retry_directory` | No | `/api/ops` | Human HTTP only |
 | `elicitation_answer` | No | `/api/ops` | Human HTTP only |
+| `decision_contribute` | No | `/api/ops` | Human HTTP only |
+| `decision_invite` | No | `/api/ops` | Human HTTP only |
 | `deadline` | No | `/api/ops` | HTTP (human or scoped trajectory) |
 | `budget` | No | `/api/ops` | Human HTTP only |
 | `stop` | No | `/api/ops` | HTTP (human or scoped trajectory) |
@@ -792,6 +790,21 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
     "id": {
       "type": "string"
     },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "answer": {
+      "type": "object"
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1
+    },
+    "replyTo": {
+      "type": "integer",
+      "minimum": 1
+    },
     "host": {
       "type": "string",
       "pattern": "^(?:[a-zA-Z0-9_-]{1,64}|[^@/\\s#]{1,256}@[^@/\\s#]{1,256})$"
@@ -841,7 +854,7 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
   "properties": {
     "decision": {
       "type": "string",
-      "pattern": "^(elicitation|consultation):[1-9][0-9]*$"
+      "pattern": "^(decision|elicitation|consultation):[1-9][0-9]*$"
     },
     "kind": {
       "enum": [
@@ -868,7 +881,7 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
     },
     "successor": {
       "type": "string",
-      "pattern": "^(elicitation|consultation):[1-9][0-9]*$"
+      "pattern": "^(decision|elicitation|consultation):[1-9][0-9]*$"
     }
   },
   "additionalProperties": false
@@ -1099,19 +1112,35 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
 ```json schema
 {
   "type": "object",
-  "required": [
-    "title",
-    "fields"
-  ],
   "properties": {
     "title": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 500
+      "type": "string"
     },
     "description": {
-      "type": "string",
-      "maxLength": 12000
+      "type": "string"
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "path": {
+      "type": "string"
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      }
     },
     "visual": {
       "type": "object",
@@ -1121,472 +1150,35 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
       ],
       "properties": {
         "title": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 500
+          "type": "string"
         },
         "html": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64000
+          "type": "string"
         }
       },
       "additionalProperties": false,
-      "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
-    },
-    "refs": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 500
-      },
-      "maxItems": 32
-    },
-    "fields": {
-      "type": "array",
-      "items": {
-        "anyOf": [
-          {
-            "type": "object",
-            "required": [
-              "id",
-              "label",
-              "kind"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
-              },
-              "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              },
-              "description": {
-                "type": "string",
-                "maxLength": 12000
-              },
-              "required": {
-                "type": "boolean"
-              },
-              "kind": {
-                "type": "string",
-                "const": "text"
-              },
-              "default": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 12000
-              },
-              "recommended": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 12000
-              }
-            },
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "required": [
-              "id",
-              "label",
-              "kind"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
-              },
-              "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              },
-              "description": {
-                "type": "string",
-                "maxLength": 12000
-              },
-              "required": {
-                "type": "boolean"
-              },
-              "kind": {
-                "type": "string",
-                "const": "boolean"
-              },
-              "default": {
-                "type": "boolean"
-              },
-              "recommended": {
-                "type": "boolean"
-              }
-            },
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "required": [
-              "id",
-              "label",
-              "kind"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
-              },
-              "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              },
-              "description": {
-                "type": "string",
-                "maxLength": 12000
-              },
-              "required": {
-                "type": "boolean"
-              },
-              "kind": {
-                "type": "string",
-                "const": "number"
-              },
-              "default": {
-                "type": "number"
-              },
-              "recommended": {
-                "type": "number"
-              }
-            },
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "required": [
-              "id",
-              "label",
-              "kind",
-              "options"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
-              },
-              "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              },
-              "description": {
-                "type": "string",
-                "maxLength": 12000
-              },
-              "required": {
-                "type": "boolean"
-              },
-              "kind": {
-                "type": "string",
-                "const": "choice"
-              },
-              "options": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "required": [
-                    "value",
-                    "label"
-                  ],
-                  "properties": {
-                    "value": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 12000
-                    },
-                    "label": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 500
-                    },
-                    "description": {
-                      "type": "string",
-                      "maxLength": 12000
-                    },
-                    "visual": {
-                      "type": "object",
-                      "required": [
-                        "title",
-                        "html"
-                      ],
-                      "properties": {
-                        "title": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 500
-                        },
-                        "html": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 64000
-                        }
-                      },
-                      "additionalProperties": false,
-                      "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                "minItems": 1,
-                "maxItems": 100
-              },
-              "allowCustom": {
-                "type": "boolean"
-              },
-              "default": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 12000
-              },
-              "recommended": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 12000
-              }
-            },
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "required": [
-              "id",
-              "label",
-              "kind",
-              "options"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
-              },
-              "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              },
-              "description": {
-                "type": "string",
-                "maxLength": 12000
-              },
-              "required": {
-                "type": "boolean"
-              },
-              "kind": {
-                "type": "string",
-                "const": "multi_choice"
-              },
-              "options": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "required": [
-                    "value",
-                    "label"
-                  ],
-                  "properties": {
-                    "value": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 12000
-                    },
-                    "label": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 500
-                    },
-                    "description": {
-                      "type": "string",
-                      "maxLength": 12000
-                    },
-                    "visual": {
-                      "type": "object",
-                      "required": [
-                        "title",
-                        "html"
-                      ],
-                      "properties": {
-                        "title": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 500
-                        },
-                        "html": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 64000
-                        }
-                      },
-                      "additionalProperties": false,
-                      "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                "minItems": 1,
-                "maxItems": 100
-              },
-              "allowCustom": {
-                "type": "boolean"
-              },
-              "min": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 100
-              },
-              "max": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 100
-              },
-              "default": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 12000
-                },
-                "maxItems": 100,
-                "uniqueItems": true
-              },
-              "recommended": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 12000
-                },
-                "maxItems": 100,
-                "uniqueItems": true
-              }
-            },
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "required": [
-              "id",
-              "label",
-              "kind",
-              "options"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
-              },
-              "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              },
-              "description": {
-                "type": "string",
-                "maxLength": 12000
-              },
-              "required": {
-                "type": "boolean"
-              },
-              "kind": {
-                "type": "string",
-                "const": "ranked_choice"
-              },
-              "options": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "required": [
-                    "value",
-                    "label"
-                  ],
-                  "properties": {
-                    "value": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 12000
-                    },
-                    "label": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 500
-                    },
-                    "description": {
-                      "type": "string",
-                      "maxLength": 12000
-                    },
-                    "visual": {
-                      "type": "object",
-                      "required": [
-                        "title",
-                        "html"
-                      ],
-                      "properties": {
-                        "title": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 500
-                        },
-                        "html": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 64000
-                        }
-                      },
-                      "additionalProperties": false,
-                      "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                "minItems": 1,
-                "maxItems": 100
-              },
-              "default": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 12000
-                },
-                "maxItems": 100,
-                "uniqueItems": true
-              },
-              "recommended": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 12000
-                },
-                "maxItems": 100,
-                "uniqueItems": true
-              }
-            },
-            "additionalProperties": false
-          }
-        ]
-      },
-      "minItems": 1,
-      "maxItems": 32
-    },
-    "deliberate": {
-      "type": "boolean"
+      "description": "Preview only. Use path for interactive proposals."
     },
     "to": {
       "type": "string"
     },
     "task": {
-      "type": "integer"
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "revise": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "reason": {
+      "type": "string"
     }
   },
   "additionalProperties": false
@@ -1603,7 +1195,9 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
   ],
   "properties": {
     "id": {
-      "type": "integer"
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
     }
   },
   "additionalProperties": false
@@ -1620,562 +1214,17 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
   ],
   "properties": {
     "id": {
-      "type": "integer"
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
     }
   },
   "additionalProperties": false
-}
-```
-
-### Browser consult
-
-```json schema
-{
-  "type": "object",
-  "required": [
-    "task",
-    "title"
-  ],
-  "properties": {
-    "task": {
-      "type": "integer"
-    },
-    "title": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 500
-    },
-    "to": {
-      "type": "string"
-    },
-    "description": {
-      "type": "string",
-      "maxLength": 12000
-    },
-    "elicitation": {
-      "type": "object",
-      "required": [
-        "title",
-        "fields"
-      ],
-      "properties": {
-        "title": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 500
-        },
-        "description": {
-          "type": "string",
-          "maxLength": 12000
-        },
-        "visual": {
-          "type": "object",
-          "required": [
-            "title",
-            "html"
-          ],
-          "properties": {
-            "title": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 500
-            },
-            "html": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 64000
-            }
-          },
-          "additionalProperties": false,
-          "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
-        },
-        "refs": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500
-          },
-          "maxItems": 32
-        },
-        "fields": {
-          "type": "array",
-          "items": {
-            "anyOf": [
-              {
-                "type": "object",
-                "required": [
-                  "id",
-                  "label",
-                  "kind"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
-                  },
-                  "label": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  },
-                  "description": {
-                    "type": "string",
-                    "maxLength": 12000
-                  },
-                  "required": {
-                    "type": "boolean"
-                  },
-                  "kind": {
-                    "type": "string",
-                    "const": "text"
-                  },
-                  "default": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 12000
-                  },
-                  "recommended": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 12000
-                  }
-                },
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "required": [
-                  "id",
-                  "label",
-                  "kind"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
-                  },
-                  "label": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  },
-                  "description": {
-                    "type": "string",
-                    "maxLength": 12000
-                  },
-                  "required": {
-                    "type": "boolean"
-                  },
-                  "kind": {
-                    "type": "string",
-                    "const": "boolean"
-                  },
-                  "default": {
-                    "type": "boolean"
-                  },
-                  "recommended": {
-                    "type": "boolean"
-                  }
-                },
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "required": [
-                  "id",
-                  "label",
-                  "kind"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
-                  },
-                  "label": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  },
-                  "description": {
-                    "type": "string",
-                    "maxLength": 12000
-                  },
-                  "required": {
-                    "type": "boolean"
-                  },
-                  "kind": {
-                    "type": "string",
-                    "const": "number"
-                  },
-                  "default": {
-                    "type": "number"
-                  },
-                  "recommended": {
-                    "type": "number"
-                  }
-                },
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "required": [
-                  "id",
-                  "label",
-                  "kind",
-                  "options"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
-                  },
-                  "label": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  },
-                  "description": {
-                    "type": "string",
-                    "maxLength": 12000
-                  },
-                  "required": {
-                    "type": "boolean"
-                  },
-                  "kind": {
-                    "type": "string",
-                    "const": "choice"
-                  },
-                  "options": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "required": [
-                        "value",
-                        "label"
-                      ],
-                      "properties": {
-                        "value": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 12000
-                        },
-                        "label": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 500
-                        },
-                        "description": {
-                          "type": "string",
-                          "maxLength": 12000
-                        },
-                        "visual": {
-                          "type": "object",
-                          "required": [
-                            "title",
-                            "html"
-                          ],
-                          "properties": {
-                            "title": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 500
-                            },
-                            "html": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64000
-                            }
-                          },
-                          "additionalProperties": false,
-                          "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
-                        }
-                      },
-                      "additionalProperties": false
-                    },
-                    "minItems": 1,
-                    "maxItems": 100
-                  },
-                  "allowCustom": {
-                    "type": "boolean"
-                  },
-                  "default": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 12000
-                  },
-                  "recommended": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 12000
-                  }
-                },
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "required": [
-                  "id",
-                  "label",
-                  "kind",
-                  "options"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
-                  },
-                  "label": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  },
-                  "description": {
-                    "type": "string",
-                    "maxLength": 12000
-                  },
-                  "required": {
-                    "type": "boolean"
-                  },
-                  "kind": {
-                    "type": "string",
-                    "const": "multi_choice"
-                  },
-                  "options": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "required": [
-                        "value",
-                        "label"
-                      ],
-                      "properties": {
-                        "value": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 12000
-                        },
-                        "label": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 500
-                        },
-                        "description": {
-                          "type": "string",
-                          "maxLength": 12000
-                        },
-                        "visual": {
-                          "type": "object",
-                          "required": [
-                            "title",
-                            "html"
-                          ],
-                          "properties": {
-                            "title": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 500
-                            },
-                            "html": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64000
-                            }
-                          },
-                          "additionalProperties": false,
-                          "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
-                        }
-                      },
-                      "additionalProperties": false
-                    },
-                    "minItems": 1,
-                    "maxItems": 100
-                  },
-                  "allowCustom": {
-                    "type": "boolean"
-                  },
-                  "min": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 100
-                  },
-                  "max": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 100
-                  },
-                  "default": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 12000
-                    },
-                    "maxItems": 100,
-                    "uniqueItems": true
-                  },
-                  "recommended": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 12000
-                    },
-                    "maxItems": 100,
-                    "uniqueItems": true
-                  }
-                },
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "required": [
-                  "id",
-                  "label",
-                  "kind",
-                  "options"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
-                  },
-                  "label": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  },
-                  "description": {
-                    "type": "string",
-                    "maxLength": 12000
-                  },
-                  "required": {
-                    "type": "boolean"
-                  },
-                  "kind": {
-                    "type": "string",
-                    "const": "ranked_choice"
-                  },
-                  "options": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "required": [
-                        "value",
-                        "label"
-                      ],
-                      "properties": {
-                        "value": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 12000
-                        },
-                        "label": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 500
-                        },
-                        "description": {
-                          "type": "string",
-                          "maxLength": 12000
-                        },
-                        "visual": {
-                          "type": "object",
-                          "required": [
-                            "title",
-                            "html"
-                          ],
-                          "properties": {
-                            "title": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 500
-                            },
-                            "html": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64000
-                            }
-                          },
-                          "additionalProperties": false,
-                          "description": "Self-contained sandboxed HTML preview. Local scripts only; no host API or answer binding."
-                        }
-                      },
-                      "additionalProperties": false
-                    },
-                    "minItems": 1,
-                    "maxItems": 100
-                  },
-                  "default": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 12000
-                    },
-                    "maxItems": 100,
-                    "uniqueItems": true
-                  },
-                  "recommended": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 12000
-                    },
-                    "maxItems": 100,
-                    "uniqueItems": true
-                  }
-                },
-                "additionalProperties": false
-              }
-            ]
-          },
-          "minItems": 1,
-          "maxItems": 32
-        }
-      },
-      "additionalProperties": false
-    },
-    "reviewDecision": {
-      "type": "boolean"
-    },
-    "askHuman": {
-      "type": "boolean"
-    }
-  }
-}
-```
-
-### Browser consultation_get
-
-```json schema
-{
-  "type": "object",
-  "required": [
-    "id"
-  ],
-  "properties": {
-    "id": {
-      "type": "integer"
-    }
-  }
-}
-```
-
-### Browser consultation_cancel
-
-```json schema
-{
-  "type": "object",
-  "required": [
-    "id"
-  ],
-  "properties": {
-    "id": {
-      "type": "integer"
-    }
-  }
 }
 ```
 
@@ -2650,6 +1699,11 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
                 "properties": {
                   "id": {
                     "type": "integer"
+                  },
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "additionalProperties": false
@@ -3308,6 +2362,11 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
                 "properties": {
                   "id": {
                     "type": "integer"
+                  },
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "additionalProperties": false
@@ -3917,99 +2976,19 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
 }
 ```
 
-### Browser consultation_followup
+### Browser consultation_cancel
 
 ```json schema
 {
   "type": "object",
   "required": [
-    "id",
-    "fieldId",
-    "question",
-    "kind"
+    "id"
   ],
   "properties": {
     "id": {
       "type": "integer"
-    },
-    "fieldId": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 64
-    },
-    "question": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 4000
-    },
-    "kind": {
-      "anyOf": [
-        {
-          "type": "string",
-          "const": "clarification"
-        },
-        {
-          "type": "string",
-          "const": "reconsideration"
-        }
-      ]
-    },
-    "participantIds": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "minItems": 1,
-      "maxItems": 12,
-      "uniqueItems": true
     }
-  },
-  "additionalProperties": false
-}
-```
-
-### Browser consultation_contribute
-
-```json schema
-{
-  "type": "object",
-  "required": [
-    "id",
-    "kind",
-    "text"
-  ],
-  "properties": {
-    "id": {
-      "type": "integer"
-    },
-    "kind": {
-      "anyOf": [
-        {
-          "type": "string",
-          "const": "proposal"
-        },
-        {
-          "type": "string",
-          "const": "constraint"
-        },
-        {
-          "type": "string",
-          "const": "challenge"
-        }
-      ]
-    },
-    "text": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 4000
-    },
-    "fieldId": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 64
-    }
-  },
-  "additionalProperties": false
+  }
 }
 ```
 
@@ -4043,7 +3022,14 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
   ],
   "properties": {
     "id": {
-      "type": "integer"
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
     },
     "answer": {},
     "feedback": {
@@ -4066,6 +3052,85 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
         }
       },
       "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### Browser decision_contribute
+
+```json schema
+{
+  "type": "object",
+  "required": [
+    "id",
+    "revision",
+    "body"
+  ],
+  "properties": {
+    "id": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "body": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 12000
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 32
+    },
+    "answer": {},
+    "replyTo": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### Browser decision_invite
+
+```json schema
+{
+  "type": "object",
+  "required": [
+    "id",
+    "revision",
+    "body",
+    "to"
+  ],
+  "properties": {
+    "id": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "body": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 12000
+    },
+    "to": {
+      "type": "string"
     }
   },
   "additionalProperties": false

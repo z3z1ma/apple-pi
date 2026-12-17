@@ -505,13 +505,11 @@ test("the checker reads a proposal's parameters against the host's own operation
       "peers",
       "transcript",
       "introspect",
-      "consult",
       "consultation_cancel",
       "consultation_decide",
-      "consultation_followup",
-      "consultation_contribute",
-      "consultation_get",
       "decision_update",
+      "decision_invite",
+      "decision_contribute",
       "elicit",
       "elicitation_answer",
       "elicitation_cancel",
@@ -556,6 +554,11 @@ test("the checker reads a proposal's parameters against the host's own operation
       const { host: route, ...local } = schema.properties;
       assert.ok(route);
       if (name === "send") {
+        // Decision advice is agent-authored, not proposable by a view.
+        ["revision", "answer", "replyTo", "path"].forEach((key) => {
+          assert.ok(local[key]);
+          delete local[key];
+        });
         assert.ok(Type.IsUnion(local.answers));
         local.answers = local.answers.anyOf[0]!;
       }

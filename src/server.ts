@@ -84,6 +84,10 @@ interface Call {
   caller: string | null;
 }
 
+function validRevision(revision: unknown) {
+  return revision === undefined || Number.isSafeInteger(revision);
+}
+
 function decisionInteger(name: string, value: string, minimum: number) {
   const n = Number(value);
   if (!/^\d+$/.test(value) || !Number.isSafeInteger(n) || n < minimum) refuse(400, `Invalid ${name}.`);
@@ -93,7 +97,6 @@ function decisionInteger(name: string, value: string, minimum: number) {
 function decisionScope(params: URLSearchParams): DecisionHistoryFilter {
   const requesterId = params.get("requesterId");
   const task = params.get("task");
-  if (!requesterId && (task === null || task === "none")) refuse(400, "Specify a requester or task.");
   const filter: DecisionHistoryFilter = {};
   if (requesterId) filter.requesterId = requesterId;
   if (task !== null) filter.task = task === "none" ? task : decisionInteger("task", task, 1);
@@ -198,7 +201,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         const n = Number(id);
         if (!Number.isSafeInteger(n) || n < 1) refuse(400, "Invalid decision ID.");
         try {
-          const record = type === "elicitation" ? host.store.elicitations.get(n) : host.store.consultations.get(n);
+          const record =
+            type === "elicitation"
+              ? { ...host.store.elicitations.get(n), room: host.store.rooms.get(n) }
+              : host.store.consultations.get(n);
           const updates = host.store.decisions.updates(`${type}:${n}`);
           return { type, record, ...(updates.length && { updates }) };
         } catch (error) {
@@ -814,7 +820,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         const match = typeof body.key === "string" && /^(request|elicitation|consultation):([1-9]\d*)$/.exec(body.key);
         if (!match || !Number.isSafeInteger(Number(match[2]))) return refuse(400, "Expected a pending question.");
         const kind = match[1] as "request" | "elicitation" | "consultation";
-        host.dismissNeed(kind, Number(match[2]));
+        if (!validRevision(body.revision)) refuse(400, "Expected a decision revision.");
+        host.dismissNeed(kind, Number(match[2]), body.revision);
         return { text: `Dismissed ${kind} ${match[2]}.` };
       },
     ],

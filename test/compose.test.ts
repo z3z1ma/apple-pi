@@ -11,9 +11,6 @@ const TOOLS = [
   "attentiveness",
   "bash",
   "checkpoint",
-  "consult",
-  "consultation_cancel",
-  "consultation_get",
   "decision_update",
   "elicit",
   "elicitation_cancel",
@@ -85,7 +82,6 @@ test("a fresh trajectory's first request declares the tool surface and concise c
     ...system.toolsAdded.flatMap((tool) => [tool.description, ...descriptions(tool.parameters)]),
   ];
   assert.ok(texts.length > TOOLS.length);
-  // "Recommendations" are the data a consultation collects, not prescriptive instructions.
   for (const text of texts)
     assert.doesNotMatch(
       text,
