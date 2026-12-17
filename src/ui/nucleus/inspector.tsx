@@ -12,26 +12,27 @@ import { working } from "./grouping.ts";
 import { streamingText } from "../record-facts.ts";
 import { Mark } from "../marks.tsx";
 import { go, paths } from "../route.ts";
-import { Icon, Tool, type Navigate } from "./controls.tsx";
+import { Icon, type Navigate } from "./controls.tsx";
 import type { Agent, Scene } from "./model.ts";
 
 function Stats({ agent }: { agent: Agent }) {
   const { t } = agent;
   const context = contextOf(t.inference?.readings ?? "");
   return (
-    <div className="nu-stats">
-      <span>
-        Cost <b>{dollars(t.cost)}</b>
-      </span>
+    <dl className="factgrid">
+      <div>
+        <dt>Cost</dt>
+        <dd>{dollars(t.cost)}</dd>
+      </div>
       {context && (
-        <span>
-          Context{" "}
-          <b>
+        <div>
+          <dt>Context</dt>
+          <dd>
             {tokens(context.used)} / {tokens(context.window)}
-          </b>
-        </span>
+          </dd>
+        </div>
       )}
-    </div>
+    </dl>
   );
 }
 function Connections({ agent, scene, center }: { agent: Agent; scene: Scene; center: Navigate["center"] }) {
@@ -212,10 +213,18 @@ export function Inspector({
   const { t, task } = agent;
   return (
     <aside className="nu-panel" aria-label={`Inspecting ${agent.name}`}>
-      <header>
+      <header className="panel-h">
         <Mark state={state} name={agent.name} size="xs" />
-        <h2>{agent.name}</h2>
-        <Tool icon="close" label="Close inspector" action={() => inspect(null)} />
+        <h2 className="panel-title">{agent.name}</h2>
+        <button
+          type="button"
+          className="btn nu-tool"
+          aria-label="Close inspector"
+          title="Close inspector · Esc"
+          onClick={() => inspect(null)}
+        >
+          <Icon name="close" />
+        </button>
       </header>
       <div className="nu-panel-content">
         {needs.map((need) => (
@@ -256,12 +265,12 @@ export function Inspector({
       </div>
       <footer>
         {scene.focus.id !== agent.id && (
-          <button type="button" onClick={() => center(agent.name)}>
+          <button type="button" className="btn" onClick={() => center(agent.name)}>
             <Icon name="orbit" />
             Center
           </button>
         )}
-        <button type="button" onClick={() => go(paths.trajectory(agent.id))}>
+        <button type="button" className="btn primary" onClick={() => go(paths.trajectory(agent.id))}>
           Record
           <Icon name="record" />
         </button>

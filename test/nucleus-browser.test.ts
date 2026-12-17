@@ -88,6 +88,22 @@ test("Nucleus centers live agents, isolates their drafts and sends to the select
   await canvas.click();
   const close = button("Close inspector");
   await close.waitFor();
+  for (const theme of ["light", "dark"]) {
+    const colors = await page.evaluate((mode) => {
+      document.documentElement.dataset.theme = mode;
+      const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+      return {
+        workspace: style("body").color,
+        draft: style(".composer textarea").color,
+        inspector: style(".nu-panel").color,
+        stage: style(".nu-stage").colorScheme,
+      };
+    }, theme);
+    assert.equal(colors.draft, colors.workspace, `${theme} composer follows workspace ink`);
+    assert.equal(colors.inspector, colors.workspace, `${theme} inspector follows workspace ink`);
+    assert.equal(colors.stage, "dark");
+  }
+  await page.evaluate(() => delete document.documentElement.dataset.theme);
   await page.keyboard.press("Escape");
   await close.waitFor({ state: "hidden" });
   const draft = composer.locator("textarea");
