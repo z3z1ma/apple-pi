@@ -11,6 +11,7 @@ import { networkDrop } from "./network-drop.ts";
 import { machineHealth, type StreamIssue } from "./machine-health.ts";
 import { MachineStatus } from "./network-diagnostics.tsx";
 import { useOwnerIssues, useOwners, type OwnerSnapshot } from "./owner-snapshots.tsx";
+import { visitAgent } from "./rail-visit.ts";
 import { useRailFolds } from "./rail-folds.ts";
 import { decodePreference, numberMap } from "./preferences.ts";
 import { AgentIdentity, BranchFacts, Unread, rowStatus } from "./rail-facts.tsx";
@@ -226,7 +227,7 @@ function RemoteAgent({
         aria-current={current}
         aria-label={`${agent.name} on ${host.id} · ${details}`}
         title={[agent.name, host.label, address, agent.cwd, details].filter(Boolean).join(" · ")}
-        onClick={visit(address)}
+        onClick={host.owned ? visitAgent(paths.remote(address), agent.id, host.id) : visit(address)}
       >
         <Mark
           name={agent.name}

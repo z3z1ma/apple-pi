@@ -149,3 +149,10 @@ test("a browser opened in an owned peer's split stays on that peer through promo
   assert.equal(await frame.locator(".browser-view").count(), 1);
   assert.deepEqual(local.host.browsers.list(), []);
 });
+
+test("double-clicking an owned peer agent centers it in that machine's Nucleus", async (t) => {
+  const { page, frame, row, id } = await network(t);
+  await page.locator(row).dblclick({ delay: 50 });
+  await frame.locator("section.nucleus canvas").first().waitFor();
+  assert.equal(inner(page.url()).pathname, paths.nucleus(id));
+});

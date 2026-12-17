@@ -103,6 +103,10 @@ test("large rail branches fold, preserve explicit choices and reveal current anc
     await page.goto(new URL("/timeline", launch).toString());
     await page.locator('.quiet-line [data-agent="Bravo"]').waitFor();
     await checkFoldedRoster(page, ["Mira", "Alpha", "Charlie", "Delta", "Echo", "Bravo"]);
+    await page.locator('.quiet-line [data-agent="Bravo"]').dblclick({ delay: 40 });
+    await page.waitForURL((url) => url.pathname === `/nucleus/${bravo.id}`);
+    await page.goBack();
+    await page.waitForURL(/\/timeline$/);
     await page.locator('.quiet-line [data-agent="Bravo"]').dragTo(page.locator(".roster-tools"));
     await page.locator('.agents [data-walk="Bravo"][data-depth="0"]').waitFor();
   } finally {
@@ -380,4 +384,27 @@ test("rail drags open a split, persist sibling order, and spare a lifted fork fr
     await host.stop();
     await server.close();
   }
+});
+
+test("double-clicking a rail agent centers its identity in Nucleus without a detour in Back history", async () => {
+  const host = await startHost(tempDir("rail-focus-"), tempDir("rail-work-"), scriptedProvider({}).faux);
+  await host.call(null, "spawn", { name: "Sol", message: "" });
+  const sol = host.state().trajectories.find((t) => t.name === "Sol")!;
+  const server = await serve(host, 0, () => {});
+  const page = await (await launchBrowser()).newPage();
+  await page.goto(server.launchAt("/timeline"));
+  const row = page.locator('.agents [data-walk="Sol"]');
+  await row.dblclick({ delay: 50 });
+  await page.waitForURL((url) => url.pathname === `/nucleus/${sol.id}`);
+  await page.locator("section.nucleus canvas").first().waitFor();
+  await page.locator('.composer .recipient[data-name="Sol"]').waitFor();
+  await page.goBack();
+  await page.waitForURL(/\/timeline$/);
+  await page.getByRole("button", { name: "Fold the rail" }).click();
+  await row.click();
+  await page.waitForURL(/\/agent\/Sol$/);
+  await row.dblclick();
+  await page.waitForURL((url) => url.pathname === `/nucleus/${sol.id}`);
+  await page.goBack();
+  await page.waitForURL(/\/agent\/Sol$/);
 });

@@ -35,6 +35,7 @@ import { DescendantActions } from "./descendant-actions.tsx";
 import { AgentMenuItems, AgentMenuTrigger, agentContextMenu, agentMenuKey } from "./agent-menu.tsx";
 import { AgentLibrary, agentFilterWords } from "./agent-library.tsx";
 import { Sections, SectionToggle, useSection, useSections, useRailHandles, useRailList } from "./rail-layout.tsx";
+import { visitAgent } from "./rail-visit.ts";
 import { useRailFolds } from "./rail-folds.ts";
 import { activity, dollars, elapsed, indexOf, Live, originOf, primaryAgents, topOf, useNow } from "./facts.ts";
 
@@ -205,7 +206,7 @@ function AgentRow({
         data-pending={t.pending}
         data-fork={t.parent_seq !== null}
         aria-current={current}
-        onClick={visit(paths.trajectory(t.name))}
+        onClick={visitAgent(paths.trajectory(t.name), t.id)}
       >
         <Mark state={state} name={t.name} size={depth ? "sm" : "md"} ring={doing.ring} needs={doing.needs} />
         <span className="who">
@@ -374,6 +375,9 @@ function RollUp({
 // The quiet agents of an open subtree, on one wrapping line of marks and names.
 function QuietLine({ state, agents, depth }: { state: HostState; agents: TrajectoryInfo[]; depth: number }) {
   const live = useContext(Live);
+  // Opening the record promotes a chip to a row, moving it out from under the second click.
+  const pending = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(pending.current), []);
   return (
     <p className="quiet-line" style={indent(depth)}>
       {agents.map((t) => (
@@ -387,7 +391,16 @@ function QuietLine({ state, agents, depth }: { state: HostState; agents: Traject
           data-name={t.name}
           data-agent={t.name}
           {...agentFileDrop(t.name, live)}
-          onClick={visit(paths.trajectory(t.name))}
+          onClick={(event) => {
+            window.clearTimeout(pending.current);
+            const record = paths.trajectory(t.name);
+            if (event.shiftKey || !event.detail) return visit(record)(event);
+            if (event.detail === 2) return go(paths.nucleus(t.id));
+            const from = location.href;
+            pending.current = window.setTimeout(() => {
+              if (location.href === from) go(record);
+            }, 300);
+          }}
         >
           <Mark state={state} name={t.name} size="xs" />
           <span className="rail-label">
