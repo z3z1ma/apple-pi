@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -20,11 +20,10 @@ import {
 
 const DERIVED = ["lineage", "entry_usage", "usage_totals"];
 
-test("an edit records the entries it dropped, a fork's file holds only its own entries, the wire hash is kept and served, and derived tables rebuild from the record without refusing the database", async () => {
+test("an edit records the entries it dropped, a fork stores only its own entries, the wire hash is kept and served, and derived tables rebuild from the record without refusing the database", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const trim = join(work, "trim.cjs");
-  const { writeFileSync } = await import("node:fs");
   writeFileSync(
     trim,
     `const fs = require("fs"); const f = process.argv[2]; const s = JSON.parse(fs.readFileSync(f, "utf8")); fs.writeFileSync(f, JSON.stringify([s[0], s[1]]));`,
@@ -65,11 +64,14 @@ test("an edit records the entries it dropped, a fork's file holds only its own e
     );
 
     const grandkid = host.store.trajectory("Grandkid")!;
-    const file = readFileSync(join(host.agentsRoot, grandkid.id, "transcript.jsonl"), "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line).seq);
-    assert.equal(file[0], grandkid.parent_seq! + 1, "the file starts after the cut");
+    assert.deepEqual(
+      rows(
+        stateDir,
+        "SELECT min(e.seq) FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = 'Grandkid'",
+      ),
+      [[grandkid.parent_seq! + 1]],
+      "the fork's own entries start after the cut",
+    );
     assert.equal(host.entries("Grandkid")[0]!.seq, 0, "the transcript view holds the whole");
 
     for (const name of ["Mira", "Kid", "Grandkid"]) {

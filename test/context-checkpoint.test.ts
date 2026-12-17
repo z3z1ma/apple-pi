@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, until } from "./harness.ts";
 
@@ -26,8 +24,7 @@ test("context checkpoint trims older context but keeps transcript, batch and dur
   assert.match(next, /Milestone A complete/);
   assert.match(next, /answer request 123/);
   assert.match(next, /Checkpoint saved as stack version/);
-  const agent = host.store.trajectory("Mira")!;
-  const transcript = readFileSync(join(state, "trajectories", agent.id, "transcript.jsonl"), "utf8");
+  const transcript = JSON.stringify(host.entries("Mira"));
   assert.match(transcript, /old-result-7ad/);
   assert.match(transcript, /Initial prompt-7ad/);
   const notes = rows(state, "SELECT note FROM stack_versions WHERE note LIKE 'checkpoint %'");

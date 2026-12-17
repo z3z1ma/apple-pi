@@ -88,7 +88,6 @@ export interface Trajectory {
   held_by: string | null;
   name_index: number | null;
   purpose: string | null;
-  transcript_bytes: number;
   retired_at: string | null;
 }
 
@@ -188,6 +187,7 @@ function quiescenceResetTrigger(name: string, event: string, seed: string): stri
   END;`;
 }
 
+// The unused transcript_bytes column remains in the hashed schema for workspace and checkpoint compatibility.
 const schema = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -2691,13 +2691,6 @@ export function openStore(path: string, writer?: DatabaseSync) {
           db.prepare("INSERT INTO dropped_entries (stack_version_id, seq) VALUES (?, ?)").run(stackVersionId, seq),
         ),
       ),
-
-    setTranscriptBytes: (id: string, bytes: number) =>
-      db.prepare("UPDATE trajectories SET transcript_bytes = ? WHERE id = ?").run(bytes, id),
-
-    transcriptBytes: (id: string) =>
-      (db.prepare("SELECT transcript_bytes FROM trajectories WHERE id = ?").get(id) as { transcript_bytes: number })
-        .transcript_bytes,
 
     endScriptCall: (id: number, result: string, isError: boolean, structured?: unknown) =>
       db

@@ -194,7 +194,8 @@ test("a checkpoint carries whole task directories and records to an empty second
   );
   for (const name of ["Mira", "Sol", "Probe"]) {
     const dir = join(destState, "trajectories", host.store.trajectory(name)!.id);
-    assert.ok(existsSync(join(dir, "context.json")) && existsSync(join(dir, "transcript.jsonl")), name);
+    assert.ok(existsSync(join(dir, "context.json")), name);
+    assert.ok(!existsSync(join(dir, "transcript.jsonl")), name);
   }
 
   // Records travel: task directory, participation and focus, outstanding attention, links, the pending message.
@@ -241,17 +242,16 @@ test("a checkpoint carries whole task directories and records to an empty second
     [[2]],
     "restored history answers SQL",
   );
-  const grep = spawnSync("grep", ["-rl", "Can you confirm the repro", join(destState, "trajectories")], {
-    encoding: "utf8",
-  });
-  assert.equal(
-    grep.stdout
-      .trim()
-      .split("\n")
-      .filter((file) => file.endsWith("transcript.jsonl")).length,
-    2,
-    "and grep: Mira's and Sol's; the fork Probe's file holds only its own entries",
+  assert.deepEqual(
+    rows(
+      destState,
+      `SELECT DISTINCT t.name FROM entries e JOIN trajectories t ON t.id = e.trajectory_id
+      WHERE e.entry LIKE '%Can you confirm the repro%' ORDER BY t.name`,
+    ),
+    [["Mira"], ["Sol"]],
+    "only Mira and Sol own entries about the request",
   );
+  assert.match(JSON.stringify(host.entries("Probe")), /Can you confirm the repro/, "Probe inherits the request");
 
   // The first destination inference sees the host change before the pending message; nothing reruns.
   await send(host, "Mira", "after restore");

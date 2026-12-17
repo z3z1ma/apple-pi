@@ -115,6 +115,3 @@ export function sessionIdCheck(db: DatabaseSync, id: string) {
   const exists = db.prepare("SELECT 1 FROM transcript WHERE trajectory_id = ? AND entry_id = ? LIMIT 1");
   return (entry: string) => !!exists.get(id, entry);
 }
-
-export const transcriptLines = (entries: StoredEntry[]) =>
-  entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");

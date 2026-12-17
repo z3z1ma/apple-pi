@@ -30,13 +30,13 @@ For the roster target, use `--agents 2500 --depth 10`. Larger profiles require *
 This changes **all** unspecified defaults. The full command below is for dedicated hardware only:
 
 ```sh
-# Very expensive! 10 million real entries, 100 GB payload plus JSON, indexes, WAL and transcript mirrors.
+# Very expensive! 10 million real entries, 100 GB payload plus JSON, indexes and WAL.
 TMPDIR=/path/to/dedicated/scratch npm run --silent bench:host -- --large > scale.json
 ```
 
 The scratch directory must already exist. The full profile requires more than 441 GB free at preflight;
 this is an estimate, not a quota. Seeding can take hours. Free space is checked again between batches.
-The generator uses the store's normal write path with batches of at most 256 entries and mirrors the JSONL.
+The generator uses the store's normal write path with batches of at most 256 entries.
 It alternates larger user records with short assistant replies, then installs a stack edit at the head so
 working sets stay small as lifetime history grows. Content is repetitive, not a real-world search vocabulary.
 The fixture closes before a fresh host opens it. `dbBytes` measures the database alone, not total scratch use.
@@ -116,11 +116,11 @@ the host's stream reader. It is not time on the wire or time to a painted token.
   files still require complete byte checks. A staged context is published only after the inference commit
   and an intervening edit wins. Keep the trajectory directories and their parent on one filesystem.
   The SDK's final provider payload can differ from the host stack and is hashed independently in full.
-- **Durability** comes from SQLite, not a preview or the JSONL mirror. Inference records, provider payload
+- **Durability** comes from SQLite, not a preview. Inference records, provider payload
   hashes and message batches use an ordered child writer. The SDK waits for acknowledgement before the
   next dependent step. Each batch uses one transaction with separate job savepoints; a response, outcome,
-  usage, indexes and expected transcript size commit together. An ambiguous acknowledgement is not a
-  reason to replay a provider request or tool. A missing or short mirror is rebuilt from SQLite. Watch
+  usage and search indexes commit together. An ambiguous acknowledgement is not a
+  reason to replay a provider request or tool. Watch
   `queued`, `rejected`, `commitMaxMs` and `walPending`; sustained pending frames can indicate a long-lived
   reader. A separate process attempts passive WAL checkpoints. Synchronous control transactions and
   non-message edits can still contend for SQLite's one write lock.

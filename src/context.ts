@@ -1,6 +1,5 @@
-import { transcriptLines } from "./transcript-read.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
@@ -118,7 +117,7 @@ export function publicationCache(limit = 32 * 1024 * 1024) {
   return { get, set, has: (id: string) => markers.has(id) };
 }
 
-// Keeps each trajectory's context.json, model.json and transcript.jsonl in step with the database, adopts or
+// Keeps each trajectory's context.json and model.json in step with the database, adopts or
 // rejects edits to context.json and model.json as host facts, and builds the stack each request sends.
 export function createContexts({
   store,
@@ -137,7 +136,6 @@ export function createContexts({
 
   const paths = (trajectory: Trajectory) => ({
     context: join(root, trajectory.id, "context.json"),
-    transcript: join(root, trajectory.id, "transcript.jsonl"),
     model: join(root, trajectory.id, "model.json"),
   });
 
@@ -253,34 +251,9 @@ export function createContexts({
     return { stack, sha256, recorded: inference.request_sha256, wire: inference.wire_sha256 };
   }
 
-  // A fork's file holds its own entries; its ancestors' are in theirs and in the transcript view.
-  function writeTranscript(trajectory: Trajectory) {
-    const text = transcriptLines(store.entries(trajectory.id, trajectory.parent_seq ?? -1));
-    replaceFile(paths(trajectory).transcript, text);
-    store.setTranscriptBytes(trajectory.id, Buffer.byteLength(text));
-  }
-
-  // Appends one line per new entry. A file that is not the regular file of the size last written is written whole again.
-  function appendTranscript(
-    trajectory: Trajectory,
-    entries: StoredEntry[],
-    committed?: { before: number; text: string },
-  ) {
-    const file = paths(trajectory).transcript;
-    const bytes = committed?.before ?? store.transcriptBytes(trajectory.id);
-    if (!regularFile(file) || lstatSync(file).size !== bytes) return writeTranscript(trajectory);
-    const text = committed?.text ?? transcriptLines(entries);
-    appendFileSync(file, text);
-    if (!committed) store.setTranscriptBytes(trajectory.id, bytes + Buffer.byteLength(text));
-  }
-
-  // Writes each of the trajectory's files that is missing, and transcript.jsonl when its size is not the size last
-  // written, without reading any of them.
   function writeMissing(trajectory: Trajectory) {
-    const { context, transcript, model } = paths(trajectory);
+    const { context, model } = paths(trajectory);
     if (!regularFile(context)) materialize(trajectory);
-    if (!regularFile(transcript) || lstatSync(transcript).size !== trajectory.transcript_bytes)
-      writeTranscript(trajectory);
     if (!regularFile(model)) writeModel(trajectory);
   }
 
@@ -563,8 +536,6 @@ export function createContexts({
     paths,
     stackAt,
     dispatched,
-    writeTranscript,
-    appendTranscript,
     writeMissing,
     writeUnwritten,
     materialize,

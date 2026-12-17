@@ -82,9 +82,9 @@ test("with two thousand agents, twenty run and settle: each settled agent gives 
   }
 });
 
-test("one agent through two thousand inferences, with stack edits, forks, a model change, a rollback and a host restart: each request rebuilt from the records is exactly what the provider received, at a storage cost per inference and a transcript write per entry that do not grow with history", async () => {
+test("one agent through two thousand inferences, with stack edits, forks, a model change, a rollback and a host restart: each request rebuilt from the records is exactly what the provider received, with bounded database storage per inference and entry", async () => {
   const stateDir = tempDir("apple-pi-state-");
-  const { host, received, events, samples } = await longAgent(stateDir, tempDir("apple-pi-work-"), 2000);
+  const { host, received, events } = await longAgent(stateDir, tempDir("apple-pi-work-"), 2000);
   try {
     assert.ok(events.edits.length >= 3 && events.forks.length === 2 && events.rollback > 0, JSON.stringify(events));
     assert.deepEqual(rows(stateDir, "SELECT DISTINCT model FROM inferences ORDER BY model"), [
@@ -110,38 +110,34 @@ test("one agent through two thousand inferences, with stack edits, forks, a mode
       );
     }
 
-    // Measured on the development Mac: 587 bytes per inference (572 KB with the whole stack stored, before), and 2.2 KB
-    // written per entry, one line (before, the whole file at every entry: 7.4 MB on average, 15.7 MB at the end). The
-    // bounds allow four times that.
-    const [inferenceBytes, inferences, entries] = rows(
-      stateDir,
-      "SELECT (SELECT sum(pgsize) FROM dbstat WHERE name = 'inferences'), (SELECT count(*) FROM inferences), (SELECT count(*) FROM entries WHERE trajectory_id = (SELECT id FROM trajectories WHERE name = 'Long'))",
-    )[0]!;
-    assert.ok(inferenceBytes / inferences < 2400, `${(inferenceBytes / inferences).toFixed(0)} bytes per inference`);
-    const file = statSync(join(stateDir, "trajectories", host.store.trajectory("Long")!.id, "transcript.jsonl"));
-    assert.equal(
-      new Set(samples.map((s) => s.inode)).size,
-      1,
-      "the transcript file was appended to, never replaced, the host restart included",
-    );
-    assert.ok(file.size / entries < 9000, `${(file.size / entries).toFixed(0)} bytes written per entry`);
+    // Bound the SQLite space for both tables, including page overhead.
+    for (const [table, limit] of [
+      ["inferences", 2400],
+      ["entries", 9000],
+    ] as const) {
+      const [bytes, count] = rows(
+        stateDir,
+        `SELECT (SELECT sum(pgsize) FROM dbstat WHERE name = '${table}'), (SELECT count(*) FROM ${table})`,
+      )[0]!;
+      assert.ok(bytes / count < limit, `${table}: ${(bytes / count).toFixed(0)} bytes per row`);
+    }
   } finally {
     await host.stop();
   }
 });
 
-test("a host start does work proportional to what is live: with two thousand agents of a hundred entries each it writes no file and reads none", async () => {
+test("a host start does work proportional to what is live: with two thousand agents of a hundred entries each it leaves current stacks untouched", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const { faux } = scriptedProvider({});
   let host = await startHost(stateDir, work, faux);
   manyAgents(host.store, work, AGENTS, 100);
-  const transcript = join(stateDir, "trajectories", host.store.trajectory("Seed0")!.id, "transcript.jsonl");
+  const context = join(stateDir, "trajectories", host.store.trajectory("Seed0")!.id, "context.json");
   await host.stop();
   // This start writes every agent's files, which the seed did not; the next one finds them current.
   host = await startHost(stateDir, work, faux);
   await host.stop();
-  const written = statSync(transcript).mtimeMs;
+  const written = statSync(context).mtimeMs;
   const before = process.memoryUsage().rss;
   const started = performance.now();
   host = await startHost(stateDir, work, faux);
@@ -152,7 +148,7 @@ test("a host start does work proportional to what is live: with two thousand age
     // (before: 18 s and 216 MB). The bounds allow ten times the time and three times the memory.
     assert.ok(ms < 1000, `host start took ${ms.toFixed(0)} ms`);
     assert.ok(grown < 120, `resident memory grew ${grown.toFixed(0)} MB during the start`);
-    assert.equal(statSync(transcript).mtimeMs, written, "a current transcript is not written again");
+    assert.equal(statSync(context).mtimeMs, written, "a current stack is not written again");
   } finally {
     await host.stop();
   }
@@ -362,18 +358,17 @@ test("with two thousand agents, fifty retires of thirty-eight agents each give b
     )[0]!;
     t.diagnostic(
       `state ${before.state.toFixed(1)} ms at ${AGENTS} agents, ${after.state.toFixed(1)} ms after; retire ${Math.min(...times).toFixed(0)}-${Math.max(...times).toFixed(0)} ms each; ` +
-        `disk ${before.disk} bytes before, ${after.disk} after (${((before.disk - after.disk) / retired).toFixed(0)} per retired agent); ` +
+        `trajectory files ${before.disk} bytes before, ${after.disk} after (${((before.disk - after.disk) / retired).toFixed(0)} per retired agent); ` +
         `retired agents hold ${entries} entries of ${entryBytes} bytes in a ${databaseBytes}-byte database; ${grown.toFixed(0)} MB of resident memory grown during the retires`,
     );
-    // Measured on the development Mac in three runs: state 30-40 ms at 2,000 agents and 1.4-2.2 ms at the 100 that remain;
-    // 20-42 ms per retire of 38 agents; 26.6 KB of disk given back per retired agent (53 MB to 2.4 MB); the retired agents
-    // still hold 24.8 MB of entries in a 46 MB database; 11-26 MB of resident memory grown during the retires, whatever ran before in the process.
-    // The bounds allow ten times the times and three times the memory.
+    // Without a history mirror, this fixture freed about 12 KB of working files per retired agent on the
+    // development Mac. Check directory removal and retained history directly rather than assuming a file size.
     assert.equal(retired, 50 * 38);
     assert.equal(host.state().trajectories.length, AGENTS - retired);
     assert.ok(after.state < 22, `state took ${after.state.toFixed(1)} ms after the retires`);
     assert.ok(Math.max(...times) < 420, `the slowest retire took ${Math.max(...times).toFixed(0)} ms`);
-    assert.ok((before.disk - after.disk) / retired > 26000, `${after.disk} bytes remain of ${before.disk}`);
+    assert.equal(entries, retired * 20);
+    assert.equal(readdirSync(host.agentsRoot).length, AGENTS - retired);
     assert.ok(grown < 80, `resident memory grew ${grown.toFixed(0)} MB during the retires`);
   } finally {
     await host.stop();

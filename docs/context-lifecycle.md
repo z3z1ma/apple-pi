@@ -14,7 +14,20 @@ In the browser host, change what the agent carries forward, then verify what cha
 | Which result should another agent use now? | Task state, files, evidence references and outstanding requests | A private summary isn't a publication channel |
 | Which model will be requested next? | `model.json` and the host's adoption or rejection fact | The model that produced an earlier answer |
 
-The host prints the absolute stack path in the agent's instructions. `context.json`, `model.json` and `transcript.jsonl` live under `<state>/trajectories/<id>/`. Use the immutable ID for historical queries; names can be reused. A fork's transcript **file** starts after its cut. The SQL `transcript` view includes inherited entries through each cut, with `owner_id` identifying the original writer. Editing a transcript file is not a way to change the recorded history.
+The host prints the absolute stack path in the agent's instructions. `context.json` and `model.json` live under `<state>/trajectories/<id>/`. The host no longer creates or updates `transcript.jsonl`. Old copies are left untouched and can be stale.
+
+## Search history
+
+Use `transcript` to page through history or read an exact entry. The `transcript` SQL view includes inherited entries through each fork cut; `owner_id` identifies the original writer. Use immutable trajectory IDs for historical queries because names can be reused.
+
+For workspace-wide full-text search, pass this query to `introspect` with a parameter such as `"briefing"`. The contentless FTS5 index matches searchable words in messages, commands and output. Join by SQLite row ID to get each original entry once, rather than a hit for every fork that inherited it. The index excludes system messages and duplicate task deliveries; query the original records for exhaustive inspection.
+
+```sql
+SELECT e.trajectory_id, e.seq, e.id, e.role
+FROM entry_text AS x JOIN entries AS e ON e.rowid = x.rowid
+WHERE entry_text MATCH ?
+ORDER BY x.rowid DESC LIMIT 20
+```
 
 ## Briefings and reminders
 

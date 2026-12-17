@@ -1,6 +1,5 @@
 import { fork, spawn, type ChildProcess } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { transcriptLines } from "./transcript-read.ts";
 import { isNative } from "./layout.ts";
 import { openStore, type Store, type StoredEntry } from "./store.ts";
 
@@ -17,7 +16,7 @@ type Request =
   | Append
   | { kind: "inference"; input: Input }
   | { kind: "wire"; args: Parameters<Store["setWireSha256"]> };
-type Receipt = { before: number; text: string; rows: Omit<StoredEntry, "entry">[] };
+type Receipt = Omit<StoredEntry, "entry">[];
 type Reply = { value: Receipt | number | null } | { error: string };
 type Response = { replies: Reply[]; commitMs: number };
 
@@ -28,14 +27,9 @@ function apply(store: Store, request: Request) {
     return null;
   }
   const { id, seq, entries, outcome } = request;
-  const before = store.transcriptBytes(id);
   const added = entries.map((entry, i) => store.addEntry(id, seq + i, entry));
   if (outcome && !store.setInferenceOutcome(...outcome).changes) throw new Error("Missing response inference.");
-  const text = transcriptLines(added);
-  // Store the expected size in the same commit. A crash between COMMIT and
-  // mirroring the JSONL is detected by writeMissing on the next startup.
-  store.setTranscriptBytes(id, before + Buffer.byteLength(text));
-  return { before, text, rows: added.map(({ seq, source, stack_version_id }) => ({ seq, source, stack_version_id })) };
+  return added.map(({ seq, source, stack_version_id }) => ({ seq, source, stack_version_id }));
 }
 
 function batchWriter(db: DatabaseSync, path: string, owner: string) {

@@ -44,7 +44,7 @@ By default `~/.apple-pi/` for your OS user holds the durable record (`workspace.
 
 **Agent briefing.** For substantial work, the agent writes a short `briefing.md` next to `context.json`. Nucleus shows the latest version with its file modification time. This is a human-facing snapshot, not private memory, a verified host fact or a replacement for a question in **Needs you**. The host watches the file even while the agent is idle; it does not add its contents to model requests. See [briefings and reminders](context-lifecycle.md#briefings-and-reminders).
 
-**Working context.** `context.json` is the editable working context; the durable history stays intact. `transcript.jsonl` receives each new entry (a fork’s file starts after its cut); the `transcript` SQL view includes the full inherited history. The host validates edits before the next inference, reporting adoption or rejection as a host fact. If a provider rejects the edited stack, the host can roll back to the last known-good version. `model.json` controls model and effort at the next turn, while `models.tsv` lists available models. An agent's `checkpoint` tool records durable memory and optionally replaces older context; this is not a portable host backup. See [context lifecycle](context-lifecycle.md) for file syntax, rejection and recovery.
+**Working context.** `context.json` is the editable working context; the durable history stays intact. The `transcript` tool and SQL view include inherited history through each fork cut. Use `introspect` for [full-text search](context-lifecycle.md#search-history). The host validates edits before the next inference, reporting adoption or rejection as a host fact. If a provider rejects the edited stack, the host can roll back to the last known-good version. `model.json` controls model and effort at the next turn, while `models.tsv` lists available models. An agent's `checkpoint` tool records durable memory and optionally replaces older context; this is not a portable host backup. See [context lifecycle](context-lifecycle.md) for file syntax, rejection and recovery.
 
 ### Directories on one host
 
@@ -120,7 +120,7 @@ In each agent's recorded `cwd` (not its parent directories, Git root or host sta
 
 ## Agent tools
 
-The system prompt follows the preamble of the Freehand harness ([docs/research/freehand.md](research/freehand.md)): the agent's name and host; the host is a minimal loop and nothing else is decided for the agent; its aim is to do what is asked efficiently and accurately; its stack is a file it can edit, which the host never shortens, and good context management keeps it focused; where its transcript and model files are; how messages and host facts look; the `curl` call that reaches the host's HTTP API and where views, operations and services are described; the host line on each request; and that a reply without a tool call ends the run, which a waking message or host fact starts again. The core tool families are:
+The system prompt follows the preamble of the Freehand harness ([docs/research/freehand.md](research/freehand.md)): the agent's name and host; the host is a minimal loop and nothing else is decided for the agent; its aim is to do what is asked efficiently and accurately; its stack is a file it can edit, which the host never shortens, and good context management keeps it focused; how to query history and where its model file is; how messages and host facts look; the `curl` call that reaches the host's HTTP API and where views, operations and services are described; the host line on each request; and that a reply without a tool call ends the run, which a waking message or host fact starts again. The core tool families are:
 
 | Tool | What it does |
 |---|---|
@@ -321,7 +321,7 @@ The bundled inspector reads `GET /api/diagnostics/performance` with an owner bro
 | `src/main.ts` | Entry point: environment, model check, `restore`, start, sign-in links. |
 | `src/host.ts` | The owning host: agents, the system prompt, tools, request assembly, Stop. |
 | `src/store.ts` | SQLite schema, migrations and record storage. |
-| `src/context.ts` | `context.json`, `model.json`, `transcript.jsonl`: write, adopt, reject, roll back; rebuild what an inference sent. |
+| `src/context.ts` | `context.json`, `model.json`: write, adopt, reject, roll back; rebuild what an inference sent. |
 | `src/stack.ts` | Stack checks and unanswered-call detection. |
 | `src/bash.ts` | The `bash`, `monitor` and `terminal` tools: commands, line steering, expectations. |
 | `src/shell.ts` | Process groups, environment markers and `endMarked`. |

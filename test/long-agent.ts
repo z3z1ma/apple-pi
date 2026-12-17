@@ -2,7 +2,7 @@
 // 100k tokens, is edited back down several times, forks on the way, changes model, survives a provider refusal
 // (rolled back) and a host restart. Every request the provider received is kept only as the sha256 of its JSON.
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   fauxAssistantMessage,
@@ -53,17 +53,10 @@ export interface LongAgent {
   received: Record<string, string[]>;
   // What happened on the way, by inference index of the long agent.
   events: { edits: number[]; forks: number[]; rollback: number; modelChange: number; restart: number };
-  // The transcript file's size and inode, the -wal file's size and the database's size, sampled at each of the long agent's requests.
-  samples: { transcript: number; inode: number; wal: number; db: number }[];
 }
 
 // Seeds the agent named Long in a fresh host on stateDir with `count` inferences, and returns the host still running.
-export async function longAgent(
-  stateDir: string,
-  work: string,
-  count = 2000,
-  transcriptFile = "transcript.jsonl",
-): Promise<LongAgent> {
+export async function longAgent(stateDir: string, work: string, count = 2000): Promise<LongAgent> {
   const out = join(work, "out");
   mkdirSync(out, { recursive: true });
   const sizes = Array.from({ length: 32 }, (_, k) => 200 + ((k * 7919) % 32) * 90);
@@ -95,11 +88,7 @@ fs.writeFileSync(f, JSON.stringify([s[0], { role: "user", content: [{ type: "tex
   };
   const forkAt = [Math.floor(count * 0.2), Math.floor(count * 0.55)];
   const poisonAt = Math.floor(count * 0.75);
-  const samples: LongAgent["samples"] = [];
   let host: Host;
-  let id = "";
-  const size = (file: string) => statSync(file, { throwIfNoEntry: false })?.size ?? 0;
-  const transcript = () => statSync(join(stateDir, "trajectories", id, transcriptFile), { throwIfNoEntry: false });
   const toolUse = (text: string, name: string, args: Record<string, string>) =>
     fauxAssistantMessage([fauxText(text), fauxToolCall(name, args)], { stopReason: "toolUse" });
 
@@ -146,19 +135,12 @@ fs.writeFileSync(f, JSON.stringify([s[0], { role: "user", content: [{ type: "tex
     const name = requestingAgent(context.messages);
     (received[name] ??= []).push(sha256(JSON.stringify(context.messages)));
     if (name !== "Long") return fauxAssistantMessage("Branch noted.");
-    samples.push({
-      transcript: transcript()?.size ?? 0,
-      inode: transcript()?.ino ?? 0,
-      wal: size(join(stateDir, "workspace.db-wal")),
-      db: size(join(stateDir, "workspace.db")),
-    });
     return step(received.Long!.length - 1, context.messages);
   };
   faux.setResponses([route, route, route, route]);
 
   host = await startHost(stateDir, work, faux);
   await host.call(null, "spawn", { name: "Long", message: "" });
-  id = host.store.trajectory("Long")!.id;
   await send(host, "Long", "Work through the outputs until done.");
   const long = 600000;
   await until(() => received.Long?.length === events.restart + 1, "the long agent's first half", long);
@@ -168,7 +150,7 @@ fs.writeFileSync(f, JSON.stringify([s[0], { role: "user", content: [{ type: "tex
   await send(host, "Long", "Continue.");
   await until(() => received.Long!.length === count, "the long agent's second half", long);
   await settled(host);
-  return { host, stateDir, received, events, samples };
+  return { host, stateDir, received, events };
 }
 
 // Writes `agents` idle agents with `entries` realistic entries each (a user message, then assistant calls and tool

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { maintenanceReminders, visibleReading } from "../src/core/maintenance.ts";
@@ -65,7 +65,7 @@ test("maintenance travels in replayable readings without deliveries, transcript 
   assert.match(visibleReading(second!), /\[host\] inference 2/);
   assert.doesNotMatch(third!, /maintenance/);
   assert.ok(!JSON.stringify(fullRequests.Mira).includes("private test sentinel"));
-  assert.doesNotMatch(readFileSync(join(root, "transcript.jsonl"), "utf8"), /\[maintenance\]/);
+  assert.doesNotMatch(JSON.stringify(host.entries("Mira")), /\[maintenance\]/);
   for (const inference of host.store.inferences("Mira")) {
     const dispatched = host.dispatched(inference.id)!;
     assert.equal(dispatched.sha256, dispatched.recorded);

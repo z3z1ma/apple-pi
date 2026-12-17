@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { createContexts } from "../src/context.ts";
 import { openStore } from "../src/store.ts";
 import { createWriter } from "../src/writer.ts";
 
@@ -63,7 +62,10 @@ test("writer acknowledges ordered commits, isolates bad jobs, drains and rejects
     const receipt = await append;
     assert.equal(store.inferenceRequest(id)?.wire_sha256, "wire");
     assert.equal(store.entries("A").length, 1);
-    assert.equal(store.transcriptBytes("A"), Buffer.byteLength(receipt.text));
+    assert.deepEqual(
+      receipt.map((row) => ({ ...row, entry })),
+      store.entries("A"),
+    );
     const after = store.trajectorySummaries();
     assert.equal(after[0]!.last_text, "Hi 🌞");
     assert.equal(after[0]!.inference?.stop_reason, "stop");
@@ -104,11 +106,8 @@ test("backlog is bounded and shutdown drains accepted jobs before releasing the 
 });
 
 for (const phase of ["before", "after", "acked"])
-  test(`SIGKILL at ${phase} commit boundary preserves atomic response, usage and restart repair`, async (t) => {
-    const { store, path, root, input, entry } = fixture(t);
-    const contexts = createContexts({ store, root, defaultModel: "faux", defaultEffort: "off" });
-    const trajectory = store.trajectoryById("A")!;
-    contexts.writeMissing(trajectory);
+  test(`SIGKILL at ${phase} commit boundary preserves atomic response, usage and search on restart`, async (t) => {
+    const { store, path, input, entry } = fixture(t);
     const id = store.addInference(input);
     // Inject a real kill on either side of SQLite COMMIT, without production failpoints.
     const script = `import {DatabaseSync} from 'node:sqlite';
@@ -141,11 +140,18 @@ for (const phase of ["before", "after", "acked"])
       assert.equal(reopened.entries("A").length, expected);
       assert.equal(reopened.usage("A").responses, expected);
       assert.equal(reopened.trajectorySummaries()[0]!.inference?.stop_reason, expected ? "stop" : null);
-      const restored = createContexts({ store: reopened, root, defaultModel: "faux", defaultEffort: "off" });
-      restored.writeMissing(reopened.trajectoryById("A")!);
-      const mirror = readFileSync(restored.paths(trajectory).transcript, "utf8");
-      assert.equal(Buffer.byteLength(mirror), reopened.transcriptBytes("A"));
-      assert.equal(mirror, expected ? `${JSON.stringify(reopened.entries("A")[0])}\n` : "");
+      const db = new DatabaseSync(path, { readOnly: true });
+      try {
+        const hits = db
+          .prepare("SELECT e.id FROM entry_text x JOIN entries e ON e.rowid=x.rowid WHERE entry_text MATCH ?")
+          .all("Hi");
+        assert.deepEqual(
+          hits.map((hit) => hit.id),
+          expected ? [entry.id] : [],
+        );
+      } finally {
+        db.close();
+      }
     } finally {
       reopened.close();
     }

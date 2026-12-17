@@ -1,7 +1,7 @@
 // npm run bench:host. Seed through the production store, then start a fresh host over the closed fixture.
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, statSync, statfsSync } from "node:fs";
+import { statSync, statfsSync } from "node:fs";
 import { join } from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
@@ -10,7 +10,6 @@ import { parseArgs } from "node:util";
 import { serveHub } from "./relay.ts";
 import { Worker } from "node:worker_threads";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { transcriptLines } from "../src/transcript-read.ts";
 import { restoreSession } from "../src/session-restore.ts";
 import { openStore } from "../src/store.ts";
 import {
@@ -87,13 +86,9 @@ function seed() {
         { id, name: `Bench${a}`, started_by: null, cwd: work },
         { base_seq: -1, messages: [], origin: "start", note: null },
       );
-      const dir = join(state, "trajectories", id);
-      mkdirSync(dir, { recursive: true });
-      const transcript = join(dir, "transcript.jsonl");
       for (let base = 0; base < depth; base += 256) {
         checkSpace(100e6);
-        const lines = store.transaction(() => {
-          const batch = [];
+        store.transaction(() => {
           for (let seq = base; seq < Math.min(base + 256, depth); seq++) {
             const stamp = epoch + seq * 1000;
             const text = `agent ${a} step ${seq} ${filler}`.slice(0, seq % 2 ? 48 : bytes * 2 - 48);
@@ -101,21 +96,16 @@ function seed() {
               seq % 2
                 ? fauxAssistantMessage(text, { timestamp: stamp })
                 : { role: "user" as const, content: [{ type: "text" as const, text }], timestamp: stamp };
-            batch.push(
-              store.addEntry(id, seq, {
-                type: "message",
-                id: `e${seq}`,
-                parentId: seq ? `e${seq - 1}` : null,
-                timestamp: new Date(stamp).toISOString(),
-                message,
-              }),
-            );
+            store.addEntry(id, seq, {
+              type: "message",
+              id: `e${seq}`,
+              parentId: seq ? `e${seq - 1}` : null,
+              timestamp: new Date(stamp).toISOString(),
+              message,
+            });
           }
-          return transcriptLines(batch);
         });
-        appendFileSync(transcript, lines);
       }
-      store.setTranscriptBytes(id, statSync(transcript).size);
       store.addStackVersion({
         trajectory_id: id,
         base_seq: depth - 1,

@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -226,11 +227,15 @@ test("the working stack is edited through context.json, history stays, forks cut
   assert.deepEqual(after.slice(0, 5), req[2]!.slice(0, 5), "cut at the mail: the edited stack with its tail");
   assert.match(textOf(after[5]!), /^Host: You are After, forked from Mira/);
   assert.match(textOf(after.at(-1)), /^From: Mira · message \d+\n\nbrief after$/);
-  assert.doesNotMatch(
-    readFileSync(join(stateDir, "trajectories", host.store.trajectory("After")!.id, "transcript.jsonl"), "utf8"),
-    /ORIGINAL-NOISE/,
-    "a fork's file holds only its own entries",
+  assert.deepEqual(
+    rows(
+      stateDir,
+      "SELECT count(*) FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = 'After' AND e.entry LIKE '%ORIGINAL-NOISE%'",
+    ),
+    [[0]],
+    "a fork does not duplicate its ancestry",
   );
+  assert.ok(!existsSync(join(host.agentsRoot, host.store.trajectory("After")!.id, "transcript.jsonl")));
   assert.match(JSON.stringify(host.entries("After")), /ORIGINAL-NOISE/, "a fork's transcript includes its ancestry");
   const miraEntries = host.entries("Mira");
   const cutSeq = miraEntries.findIndex(({ entry }) => entry.type === "custom_message" && entry.customType === "peer");
@@ -250,9 +255,10 @@ test("the working stack is edited through context.json, history stays, forks cut
   await settled(host);
   assert.equal(requests.After!.length, 3);
 
-  // History is intact and the transcript file is regenerated from the database.
+  // History stays in the database; a legacy transcript file is left alone.
   const transcriptPath = join(stateDir, "trajectories", host.store.trajectory("Mira")!.id, "transcript.jsonl");
-  assert.match(readFileSync(transcriptPath, "utf8"), /ORIGINAL-NOISE-7f3/);
+  assert.match(JSON.stringify(host.entries("Mira")), /ORIGINAL-NOISE-7f3/);
+  assert.ok(!existsSync(transcriptPath));
   writeFileSync(transcriptPath, "{}");
 
   // Checkpoint while a bash call runs and a message waits, stop the source and remove it.
@@ -260,17 +266,13 @@ test("the working stack is edited through context.json, history stays, forks cut
   await until(() => existsSync(join(witness, "runs.txt")), "the long job");
   await send(host, "Mira", "queued while busy");
   assert.equal(host.state().trajectories.find((t) => t.name === "Mira")?.pending, 1);
-  assert.match(
-    readFileSync(transcriptPath, "utf8"),
-    /ORIGINAL-NOISE-7f3/,
-    "an accidental edit of transcript.json is overwritten",
-  );
   const checkpointDir = join(tempDir("apple-pi-checkpoint-"), "cut");
   await host.checkpoint(checkpointDir);
   const longJob = mira().at(-1)!;
   const running = host.entries("Mira").at(-1)!.entry as any;
   assert.equal(running.message.content[0].name, "bash");
   await host.stop();
+  assert.equal(readFileSync(transcriptPath, "utf8"), "{}");
   renameSync(stateDir, `${stateDir}-gone`);
   rmSync(`${stateDir}-gone`, { recursive: true });
   rmSync(work, { recursive: true });
@@ -290,7 +292,8 @@ test("the working stack is edited through context.json, history stays, forks cut
   );
   const restoredDir = join(destState, "trajectories", host.store.trajectory("Mira")!.id);
   assert.ok(existsSync(join(restoredDir, "context.json")));
-  assert.match(readFileSync(join(restoredDir, "transcript.jsonl"), "utf8"), /ORIGINAL-NOISE-7f3/);
+  assert.ok(!existsSync(join(restoredDir, "transcript.jsonl")));
+  assert.match(JSON.stringify(host.entries("Mira")), /ORIGINAL-NOISE-7f3/);
 
   await send(host, "Mira", "after restore");
   await settled(host);
@@ -366,7 +369,7 @@ test("a rate-limited request after an edit is retried with the edited stack inst
   await host.stop();
 });
 
-test("a link or directory put at context.json, transcript.jsonl, model.json or their directory is replaced, never written through, and the edit is rejected", async () => {
+test("a link or directory put at context.json, model.json or their directory is replaced, never written through, and the edit is rejected", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const canary = join(work, "canary.txt");
@@ -381,9 +384,12 @@ test("a link or directory put at context.json, transcript.jsonl, model.json or t
       ),
       bash(
         (context) =>
-          `cd ${join(context, "..")}; rm context.json transcript.jsonl model.json; mkdir -p context.json/a transcript.jsonl/a model.json/a`,
+          `cd ${join(context, "..")}; mv transcript.jsonl ${work}/legacy-link; rm context.json model.json; mkdir -p context.json/a transcript.jsonl/a model.json/a`,
       ),
-      bash((context) => `rm -r ${join(context, "..")}; ln -s ${elsewhere} ${join(context, "..")}`),
+      bash(
+        (context) =>
+          `mv ${join(context, "..", "transcript.jsonl")} ${work}/legacy-dir; rm -r ${join(context, "..")}; ln -s ${elsewhere} ${join(context, "..")}`,
+      ),
       say("done"),
     ],
   });
@@ -391,6 +397,8 @@ test("a link or directory put at context.json, transcript.jsonl, model.json or t
   try {
     await send(host, "Mira", "Link them, then make directories of them.");
     await settled(host);
+    assert.equal(readlinkSync(join(work, "legacy-link")), canary, "a legacy transcript symlink is untouched");
+    assert.deepEqual(readdirSync(join(work, "legacy-dir")), ["a"], "a legacy transcript directory is untouched");
     assert.equal(readFileSync(canary, "utf8"), "the human's file");
     assert.equal(readFileSync(db).subarray(0, 15).toString(), "SQLite format 3");
     assert.deepEqual(readdirSync(elsewhere), [], "nothing is written into a linked directory");
@@ -406,17 +414,10 @@ test("a link or directory put at context.json, transcript.jsonl, model.json or t
         new RegExp(`^Host: Rejected the model\\.json edit: model\\.json ${reason}\\. Nothing changed;`),
       );
     }
-    const [context, transcript, model] = ["context.json", "transcript.jsonl", "model.json"].map((file) =>
+    const [context, model] = ["context.json", "model.json"].map((file) =>
       join(stateDir, "trajectories", host.store.trajectory("Mira")!.id, file),
     );
     assert.match(readFileSync(context!, "utf8"), /Link them/, "context.json is the stack again");
-    assert.deepEqual(
-      readFileSync(transcript!, "utf8")
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line).seq),
-      host.entries("Mira").map((e) => e.seq),
-    );
     assert.deepEqual(JSON.parse(readFileSync(model!, "utf8")), { model: "faux/faux-1", effort: null });
 
     // A model.json the host cannot replace fails the start of a turn: the trajectory stays idle with the reason recorded.
