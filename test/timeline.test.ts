@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import type { Timeline } from "../src/ui/api.ts";
@@ -146,6 +147,78 @@ test("the timeline read holds exactly the session's timed records, with owners, 
   }
 });
 
+test("a narrow score still includes earlier open work, but not older completed work or future failures", async () => {
+  const { host, stateDir, server } = await session();
+  const db = new DatabaseSync(join(stateDir, "workspace.db"));
+  try {
+    const from = Date.now() + 60_000;
+    const to = from + 1_000;
+    const mira = host.store.trajectory("Mira")!.id;
+    db.prepare(
+      "UPDATE inferences SET stop_reason=NULL WHERE id=(SELECT max(id) FROM inferences WHERE trajectory_id=?)",
+    ).run(mira);
+    const insert = db.prepare(`INSERT INTO script_calls (trajectory_id,name,arguments,is_error,seq,created_at)
+      VALUES (?,?,'{}',1,0,?)`);
+    for (const [name, at] of [
+      ["early", from - 1],
+      ["start", from],
+      ["end", to],
+      ["late", to + 1],
+    ] as const)
+      insert.run(mira, name, new Date(at).toISOString());
+    db.prepare("UPDATE stack_versions SET created_at=? WHERE origin='edit'").run(new Date(from).toISOString());
+    const score = host.store.score({ from, to }, 100, 1);
+    assert.equal(score.working, true);
+    assert.deepEqual(
+      score.runs.map((r) => [r.lane, r.from, r.count]),
+      [["Mira", from, 1]],
+    );
+    assert.deepEqual(
+      score.marks.filter((m) => m.kind === "fail").map((m) => m.label),
+      ["agent start failed", "agent end failed"],
+    );
+    assert.equal(score.marks.filter((m) => m.kind === "edit").length, 1);
+  } finally {
+    db.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("a slow score request coalesces resizes and refreshes the latest width even after failure", async () => {
+  const { host, server } = await session();
+  const browser = await launchBrowser();
+  const gate = Promise.withResolvers<void>();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const widths: number[] = [];
+    await page.route("**/api/score?*", async (route) => {
+      widths.push(Number(new URL(route.request().url()).searchParams.get("buckets")));
+      if (widths.length > 1) return route.continue();
+      await gate.promise;
+      await route.fulfill({ status: 503, body: "unavailable" });
+    });
+    await page.goto(server.launch());
+    await until(() => widths.length, "the first score request");
+    for (const width of [1200, 1000, 800]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(
+        () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+      );
+    }
+    assert.equal(widths.length, 1);
+    gate.resolve();
+    await page.locator('.score .t-lane[data-lane="Mira"]').waitFor({ state: "attached" });
+    assert.equal(widths.length, 2);
+    assert.ok(widths[1]! <= 800 && widths[1]! < widths[0]!);
+  } finally {
+    gate.resolve();
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
 test("the score is on every view; a failure tick and the full view's lanes open the entry hover names; the playhead forks and compares", async () => {
   const { host, server, failed } = await session();
   const browser = await launchBrowser();
@@ -260,6 +333,26 @@ test("the score is on every view; a failure tick and the full view's lanes open 
   }
 });
 
+// Script short turns independently of real worker startup and scheduling delays. Each
+// clock read advances one millisecond; only the scripted offsets create idle breaks.
+async function scriptedTime<T>(ago: () => number, work: () => Promise<T>) {
+  const Real = Date;
+  let tick = Real.now();
+  const now = () => tick++ - ago();
+  globalThis.Date = class extends Real {
+    constructor(...a: []) {
+      if (a.length) super(...a);
+      else super(now());
+    }
+    static override now = now;
+  } as DateConstructor;
+  try {
+    return await work();
+  } finally {
+    globalThis.Date = Real;
+  }
+}
+
 // A first stretch three hours ago in which Ada asks the human, then a second stretch now: the host's clock is shifted
 // for the first one only.
 async function idleSession() {
@@ -267,23 +360,16 @@ async function idleSession() {
     Mira: [call("bash", { command: "echo one" }), say("Done."), say("Again.")],
     Ada: [call("send", { request: "human", message: "May I rotate the token?" }), say("Asked."), say("Thanks.")],
   });
-  const Real = Date;
-  const before = (3 * 3600 + 5 * 60) * 1000;
-  globalThis.Date = class extends Real {
-    constructor(...a: []) {
-      if (a.length) super(...a);
-      else super(Real.now() - before);
-    }
-    static override now = () => Real.now() - before;
-  } as DateConstructor;
-  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
-  try {
-    await send(host, "Mira", "Look at the scanner.");
-    await host.call(null, "spawn", { name: "Ada", message: "Check the deploy." });
-    await settled(host);
-  } finally {
-    globalThis.Date = Real;
-  }
+  const host = await scriptedTime(
+    () => 185 * 60_000,
+    async () => {
+      const first = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+      await send(first, "Mira", "Look at the scanner.");
+      await first.call(null, "spawn", { name: "Ada", message: "Check the deploy." });
+      await settled(first);
+      return first;
+    },
+  );
   await send(host, "Mira", "Go on.");
   await settled(host);
   return { host, server: await serve(host, 0, () => {}) };
@@ -365,29 +451,23 @@ async function settledSession() {
       say("Three."),
     ],
   });
-  const Real = Date;
   let ago = 42 * 60000;
-  globalThis.Date = class extends Real {
-    constructor(...a: []) {
-      if (a.length) super(...a);
-      else super(Real.now() - ago);
-    }
-    static override now = () => Real.now() - ago;
-  } as DateConstructor;
-  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
-  try {
-    for (const [minutes, message] of [
-      [42, "First."],
-      [30, "Second."],
-      [20, "Third."],
-    ] as const) {
-      ago = minutes * 60000;
-      await send(host, "Mira", message);
-      await settled(host);
-    }
-  } finally {
-    globalThis.Date = Real;
-  }
+  const host = await scriptedTime(
+    () => ago,
+    async () => {
+      const session = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+      for (const [minutes, message] of [
+        [42, "First."],
+        [30, "Second."],
+        [20, "Third."],
+      ] as const) {
+        ago = minutes * 60000;
+        await send(session, "Mira", message);
+        await settled(session);
+      }
+      return session;
+    },
+  );
   return { host, server: await serve(host, 0, () => {}) };
 }
 

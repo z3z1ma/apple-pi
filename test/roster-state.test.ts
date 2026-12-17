@@ -43,3 +43,93 @@ test("roster facts follow committed entries, including blank replies and reuse o
   check(2, "second");
   check(2, "second");
 });
+
+test("roster tracks committed human deliveries and projects the last Stop only for unfinished runs", (t) => {
+  const store = openStore(":memory:");
+  t.after(() => store.close());
+  store.claimHost({ id: "host", hostname: "local", pid: 1, state_dir: "/" }, () => false);
+  store.addTrajectory(
+    { id: "a", name: "Ada", started_by: null, cwd: "/" },
+    { base_seq: -1, messages: [], origin: "start", note: null },
+  );
+  const send = (kind: "message" | "note", sender_id: string | null = null) =>
+    store.acceptMessage(
+      {
+        kind,
+        sender_id,
+        body: "The human stopped Ada",
+        task_id: null,
+        send_id: null,
+        is_request: false,
+        responder_id: null,
+        answers: null,
+      },
+      [{ trajectory_id: "a", reason: "to", wake: false }],
+    );
+  const summary = () => store.trajectorySummaries()[0]!;
+  send("message", "a");
+  assert.equal(summary().addressed, 0);
+  assert.throws(
+    () =>
+      store.transaction(() => {
+        send("message");
+        assert.equal(summary().addressed, 1);
+        throw new Error("rollback");
+      }),
+    /rollback/,
+  );
+  const stop = store.message(send("note").id)!.created_at;
+  assert.equal(summary().addressed, 0);
+  assert.equal(summary().human_stop_at, null);
+  const inference = store.addInference({
+    trajectory_id: "a",
+    host_id: "host",
+    leaf_entry_id: null,
+    model: "test",
+    effort: "none",
+    stack_version_id: store.latestStackVersion("a").id,
+    through_seq: -1,
+    readings: "",
+    request_sha256: "test",
+    context_tokens: 0,
+  });
+  assert.equal(summary().human_stop_at, stop);
+  send("message");
+  send("message", "a");
+  assert.equal(summary().addressed, 1);
+  assert.equal(summary().human_stop_at, stop);
+  store.setInferenceOutcome(inference, "stop", null);
+  assert.equal(summary().human_stop_at, null);
+});
+
+test("incremental roster matches a fresh read through membership, deadline and state changes", (t) => {
+  const store = openStore(":memory:");
+  t.after(() => store.close());
+  const check = () => {
+    const rows = store.trajectorySummaries();
+    assert.deepEqual(rows, store.transaction(store.trajectorySummaries));
+    return rows;
+  };
+  assert.deepEqual(check(), []);
+  for (const id of ["a", "b", "c"]) {
+    const prior = check();
+    store.addTrajectory(
+      { id, name: id, cwd: "/", started_by: id === "a" ? null : "a" },
+      { base_seq: -1, messages: [], origin: "start", note: null },
+    );
+    const next = check();
+    if (prior.length) assert.equal(next[0], prior[0], "appending a new agent preserves prior rows");
+  }
+  const before = check();
+  store.setDeadline({ trajectory: "b" }, new Date().toISOString(), null);
+  store.setTrajectoryModel("c", "provider/model", null);
+  const after = check();
+  assert.equal(before[0], after[0], "unchanged rows were not rebuilt");
+  assert.notEqual(before[1], after[1]);
+  assert.notEqual(before[2], after[2]);
+  store.retire(["a"]);
+  assert.deepEqual(
+    check().map((row) => row.starter_retired),
+    [1, 1],
+  );
+});

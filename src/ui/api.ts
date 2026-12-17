@@ -11,6 +11,7 @@ import type { Attachment } from "../core/attachments.ts";
 import type { WorkspaceAttribution } from "../core/workspace-attribution.ts";
 import type { BashDetails } from "../bash.ts";
 import { applyChanges } from "../changes.ts";
+import type { panelReads } from "../panel-read.ts";
 import type { Host } from "../host.ts";
 import type {
   DecisionAnchor,
@@ -179,6 +180,8 @@ export async function peerOperation(peer: string, name: string, params: Record<s
 
 async function get<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await request(path, init);
+  if (networkPeer && response.status === 404 && path.startsWith("/api/timeline/"))
+    throw new Error(`Update ${networkPeer} to view this panel.`);
   if (!response.ok)
     throw new Error((await response.json().catch(() => ({}))).error ?? `The host answered ${response.status}.`);
   return response.json();
@@ -479,8 +482,13 @@ export const score = (span: { from?: number; to?: number }, buckets: number, pit
   get<Score>(
     `/api/score?${new URLSearchParams({ buckets: String(buckets), pitch: String(pitch), ...Object.fromEntries(Object.entries(span).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(Math.round(v))]]))) })}`,
   );
-export const inferences = (name: string) => get<Inference[]>(`/api/trajectories/${enc(name)}/inferences`);
+export const inferences = (name: string, after = 0) =>
+  get<Inference[]>(`/api/trajectories/${enc(name)}/inferences${after ? `?after=${after}` : ""}`);
 export const commands = (name: string) => get<CommandRecord[]>(`/api/trajectories/${enc(name)}/commands`);
+export const commandTail = (name: string, after: number, pending: number[]) =>
+  get<{ rows: CommandRecord[]; views: number[] } | CommandRecord[]>(
+    `/api/trajectories/${enc(name)}/commands?after=${after}${pending.length ? `&pending=${pending.join(",")}` : ""}`,
+  );
 export const dismissNeed = (need: { key: string } | { choice: OpenChoice }) =>
   post<{ text: string }>(
     "/api/needs/dismiss",
@@ -491,7 +499,8 @@ export const viewChoices = (view: string) =>
   get<ReturnType<typeof import("../instruments/files.ts").viewChoices>>(
     `/api/choices?${new URLSearchParams({ view })}`,
   );
-export const scriptCalls = (name: string) => get<ScriptCall[]>(`/api/trajectories/${enc(name)}/script-calls`);
+export const scriptCalls = (name: string, after = 0) =>
+  get<ScriptCall[]>(`/api/trajectories/${enc(name)}/script-calls${after ? `?after=${after}` : ""}`);
 export type WorkPage = ReturnType<Store["workReturns"]>;
 export type WorkResult = NonNullable<ReturnType<Store["workReturn"]>>;
 export const catchUpSummary = (at: number, id: number, signal: AbortSignal) =>
@@ -499,6 +508,10 @@ export const catchUpSummary = (at: number, id: number, signal: AbortSignal) =>
 export const workReturns = (before?: number) => get<WorkPage>(`/api/returns${before ? `?before=${before}` : ""}`);
 export const workReturn = (id: number) => get<WorkResult>(`/api/returns/${id}`);
 export const timeline = () => get<Timeline>("/api/timeline");
+export const exchange = (value: string, signal: AbortSignal) =>
+  get<ReturnType<typeof panelReads.exchange>>(`/api/timeline/exchange?thread=${enc(value)}`, { signal });
+export const compare = (before: number, after: number) =>
+  get<ReturnType<typeof panelReads.compare>>(`/api/timeline/compare/${before}/${after}`);
 export const stack = (inference: number) => get<Message[]>(`/api/inferences/${inference}/stack`);
 export const viewNamed = (ref: string, from?: string) =>
   get<ReturnType<typeof import("../instruments/files.ts").viewNamed>>(
@@ -523,7 +536,8 @@ export const taskLinks = (task: number, count: number) => get<TaskLinks>(`/api/t
 export const taskFiles = (task: number, path: string, count: number) =>
   get<TaskFiles>(`/api/tasks/${task}/files?${new URLSearchParams({ path, count: String(count) })}`);
 export const terminalRecord = (id: string) => get<TerminalRecord>(`/api/terminals/${enc(id)}`);
-export const instruments = (task: number) => get<Instrument[]>(`/api/tasks/${task}/instruments`);
+export const instruments = (task: number, signal?: AbortSignal) =>
+  get<Instrument[]>(`/api/tasks/${task}/instruments`, { signal: signal ?? null });
 export const taskSummary = (task: number) => get<TaskSummary>(`/api/tasks/${task}`);
 export type Observation = ReturnType<Store["observations"]>[number];
 export const observations = (before?: number) =>
@@ -538,6 +552,11 @@ export const prompt = (id: string, root: string) => get<PromptContent>(`/api/pro
 export const directories = (path: string, signal: AbortSignal) =>
   get<{ path: string; parent: string | null; directories: string[] }>(`/api/directories?path=${enc(path)}`, { signal });
 export const models = () => get<Host["models"]>("/api/models");
+export type PerformanceSnapshot = ReturnType<
+  ReturnType<typeof import("../host-performance.ts").hostPerformance>["snapshot"]
+>;
+export const performanceSnapshot = (signal: AbortSignal) =>
+  get<PerformanceSnapshot>("/api/diagnostics/performance", { signal });
 export const usageHistory = (period: UsagePeriod, group: UsageGroup) =>
   get<UsageHistory>(`/api/usage?period=${period}&group=${group}`);
 export const workspaceAttribution = (

@@ -1,3 +1,5 @@
+import { useMarkRoster } from "./facts.ts";
+import { commandActivity, recordTail } from "./record-tail.ts";
 import { personalKey, myMessage } from "./identity.ts";
 // Record data and its indexed reading model, independent of presentation and scrolling.
 import { z } from "zod";
@@ -148,6 +150,45 @@ function isTurnOpen(
       (turn.key >= opened || turn === highlighted || turn === unread || (turn === last && working)))
   );
 }
+function useRecordActivity(name: string, key: string, info: TrajectoryInfo | undefined, revision: number) {
+  const [inferences, setInferences] = useState<Inference[]>([]);
+  const [calls, setCalls] = useState<ScriptCall[]>([]);
+  const [records, setRecords] = useState<CommandRecord[]>([]);
+  const update = useRef<() => void>(() => {});
+  const agent = info?.id ?? key;
+  useEffect(() => {
+    setInferences([]);
+    setCalls([]);
+    setRecords([]);
+    const attempts = recordTail(
+      (after) => api.inferences(agent, after),
+      (i) => i.stop_reason === null,
+      setInferences,
+    );
+    const scripts = recordTail(
+      (after) => api.scriptCalls(agent, after),
+      (c) => c.is_error === null,
+      setCalls,
+    );
+    const commands = commandActivity((after, pending) => api.commandTail(agent, after, pending), setRecords);
+    update.current = () => {
+      void commands.refresh();
+      void attempts.refresh();
+      void scripts.refresh();
+    };
+    return () => {
+      commands.close();
+      attempts.close();
+      scripts.close();
+    };
+  }, [agent]);
+  useEffect(() => {
+    if (!name) return;
+    update.current();
+  }, [name, agent, info?.last_seq, info?.inference?.id, info?.inference?.stop_reason, info?.state, revision]);
+  return { inferences, calls, records };
+}
+
 export function useRecordData(
   name: string,
   key: string,
@@ -166,27 +207,10 @@ export function useRecordData(
     retired ? null : (info?.last_seq ?? null),
     !retired,
   );
-  const [inferences, setInferences] = useState<Inference[]>([]);
-  const [calls, setCalls] = useState<ScriptCall[]>([]);
-  const [records, setRecords] = useState<CommandRecord[]>([]);
   const [stackEdits, setStackEdits] = useState<StackEdit[]>([]);
   const [revision, setRevision] = useState(0);
   const refresh = () => setRevision((n) => n + 1);
-  useEffect(() => {
-    if (!name) return;
-    api.inferences(key).then(
-      (next) => setInferences((previous) => keep(previous, next)),
-      () => setInferences([]),
-    );
-    api.scriptCalls(key).then(
-      (next) => setCalls((previous) => keep(previous, next)),
-      () => setCalls([]),
-    );
-    api.commands(key).then(
-      (next) => setRecords((previous) => keep(previous, next)),
-      () => setRecords([]),
-    );
-  }, [name, info?.last_seq, info?.inference?.id, info?.state, revision]);
+  const { inferences, calls, records } = useRecordActivity(name, key, info, revision);
   useEffect(() => {
     let current = true;
     if (name)
@@ -259,12 +283,10 @@ export function useRecordContext(
   entries: StoredEntry[],
   stackEdits: StackEdit[],
 ) {
-  const forks = state?.trajectories.filter((t) => t.parent === name) ?? [];
+  const forks = useMemo(() => state?.trajectories.filter((t) => t.parent === name) ?? [], [state?.trajectories, name]);
   const openStack = panel?.startsWith("stack:") ? Number(panel.slice(6)) : null;
   const streaming = streamingText(partial);
-  // The roster as marks need it: a new object only when an agent is added, renamed or forked.
-  const rosterKey = state?.trajectories.map((t) => `${t.id}:${t.name}:${t.parent}:${t.parent_seq}`).join() ?? "";
-  const people = useMemo(() => state, [rosterKey]);
+  const people = useMarkRoster(state);
   // An inherited entry belongs to the agent it was recorded in: up the fork chain while its seq is at or before the fork point.
   const ownerAt = (seq: number) => {
     let t = info;

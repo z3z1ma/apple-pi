@@ -56,12 +56,33 @@ test("ownership is a durable dispatch fact, with disjoint direct usage and hiera
     dir: root,
   };
   const command = store.addCommand(cmd);
+  store.accounting.setTaskBudget(child, { responses: 3 });
+  assert.deepEqual(
+    store.accounting
+      .taskBudgetReadings(child)
+      .map(({ task_id, spent, completed, unknown, active_runs, active_commands }) => [
+        task_id,
+        spent,
+        completed,
+        unknown,
+        active_runs,
+        active_commands,
+      ]),
+    [
+      [parent, 1, 2, 1, 1, 1],
+      [child, 1, 2, 1, 1, 1],
+    ],
+  );
+  assert.equal(store.accounting.budgetReached(child, "responses"), false);
+  assert.equal(store.accounting.budgetReached(child, "responses", 0.5), true);
   assert.throws(() => store.addCommand({ ...cmd, call_id: "cmd2" }), /limit reached/);
   // The service/operation owner can happen to have a concurrent run. A host-launched extension
   // script is not part of that run, nor may its launch be refused by that run's command cap.
   const extension = store.addCommand({ ...cmd, call_id: "file:/service@revision" });
   assert.equal(store.accounting.taskUsage(parent).subtree.active_commands, 1);
   store.endCommand(extension.id, "exited", 0, false);
+  const leaf = store.accounting.taskUsage(child);
+  assert.deepEqual(leaf.direct, leaf.subtree);
   assert.equal(store.accounting.taskUsage(parent).direct.responses, 0);
   assert.equal(store.accounting.taskUsage(parent).subtree.responses, 2);
   assert.equal(store.accounting.taskUsage(parent).subtree.unknown_cost, 1);
@@ -75,6 +96,9 @@ test("ownership is a durable dispatch fact, with disjoint direct usage and hiera
   assert.equal(resolveSelect(store, "observer"), true);
   assert.equal(store.accounting.budgetReached(child, "usd"), false, "threshold is against own envelope");
   store.coordination.end(run, { outcome: "success" });
+  const reading = store.accounting.taskBudgetReadings(child)[0]!;
+  assert.equal(reading.active_runs, 0);
+  assert.equal(reading.active_commands, 1);
   assert.equal(store.accounting.runLimit(child), null);
   assert.equal(store.accounting.taskUsage(parent).subtree.active_commands, 1, "background command survives run");
   const run2 = store.coordination.start("host", "agent", []);

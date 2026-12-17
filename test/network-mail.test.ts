@@ -1,3 +1,4 @@
+import { copyCheckpoint } from "../src/checkpoint.ts";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -257,22 +258,19 @@ test("send preserves local schema; remote routing rejects conflicting or implici
   }
 });
 
-test("pre-network workspace and copied checkpoint preserve pending mail without granting access", (t) => {
+test("pre-network workspace and copied checkpoint preserve pending mail without granting access", async (t) => {
   const dir = folder(t),
     file = join(dir, "workspace.db");
-  const store = openStore(":memory:");
+  const store = openStore(join(folder(t), "source.db"));
   const id = insert(store, "Legacy");
   const m = store.addFact(id, "historical note");
   store.claimHost({ id: "host", hostname: "localhost", pid: process.pid, state_dir: dir }, () => false);
-  store.checkpoint({
-    id: "cut",
-    host_id: "host",
-    dir,
-    cwd: process.cwd(),
-    revision: null,
-    dirty: null,
-    dependencies: [],
-  });
+  await copyCheckpoint(
+    store,
+    { id: "cut", host_id: "host", dir, cwd: process.cwd(), stateDir: dir },
+    process.env,
+    new AbortController().signal,
+  );
   store.close();
   const db = new DatabaseSync(file);
   db.exec(`DROP TABLE network_access; DROP TABLE network_attribution; DROP TABLE network_outbox; DROP TABLE network_inbox;

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { type Message } from "@earendil-works/pi-ai";
 import { createContexts, requestSha256, withReadings } from "../src/context.ts";
-import { openStore } from "../src/store.ts";
+import { openStore, queryReadOnly, retainedReadingsSql } from "../src/store.ts";
 import { call, say, scriptedProvider, send, settled, startHost, tempDir } from "./harness.ts";
 
 function readingBlocks(messages: Message[]) {
@@ -261,4 +261,57 @@ test("context checks detect same-size Unicode edits without readopting unchanged
   } finally {
     store.close();
   }
+});
+
+test("retained readings seek only the stack sequence range and replay attempts in index order", (t) => {
+  const path = join(tempDir("apple-pi-readings-"), "workspace.db");
+  const store = openStore(path);
+  t.after(() => store.close());
+  store.claimHost({ id: "host", hostname: "test", pid: 1, state_dir: "/" }, () => false);
+  store.addTrajectory(
+    { id: "agent", name: "Agent", started_by: null, cwd: "/" },
+    { base_seq: -1, messages: [], origin: "start", note: null },
+  );
+  const initial = store.latestStackVersion("agent");
+  const dispatch = (seq: number, version: number, readings: string) =>
+    store.addInference({
+      trajectory_id: "agent",
+      host_id: "host",
+      leaf_entry_id: null,
+      model: "test",
+      effort: "off",
+      stack_version_id: version,
+      through_seq: seq,
+      readings,
+      retainReadings: true,
+      request_sha256: "test",
+      context_tokens: 0,
+    });
+  dispatch(9, initial.id, "before");
+  dispatch(10, initial.id, "absorbed");
+  const edit = store.addStackVersion({
+    trajectory_id: "agent",
+    base_seq: 10,
+    messages: [],
+    origin: "edit",
+    note: null,
+  });
+  dispatch(10, edit, "retry");
+  dispatch(10, edit, "retry again");
+  dispatch(11, edit, "next");
+  const cut = dispatch(11, edit, "later attempt");
+  dispatch(12, edit, "future");
+  const version = store.stackVersion(edit);
+  const plan = JSON.stringify(queryReadOnly(path, `EXPLAIN QUERY PLAN ${retainedReadingsSql}`).rows);
+  assert.deepEqual(
+    store.retainedReadings(version, 11, cut).map((r) => r.readings),
+    ["retry", "retry again", "next"],
+  );
+  assert.match(plan, /through_seq>\? AND through_seq<\?/);
+  assert.doesNotMatch(plan, /TEMP B-TREE/);
+  assert.deepEqual(store.retainedReadings(version, 9), []);
+  assert.deepEqual(
+    store.retainedReadings(version, 11).map((r) => r.readings),
+    ["retry", "retry again", "next", "later attempt"],
+  );
 });

@@ -273,3 +273,26 @@
     max-width: 18ch;
   }
 }
+.host-performance {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+  margin-top: var(--s3);
+}
+.host-performance .btn {
+  justify-self: start;
+}
+.host-performance dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: var(--s2) var(--s5);
+  margin-top: var(--s2);
+}
+.host-performance dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s2);
+  border-bottom: 1px solid var(--line);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  overflow-wrap: anywhere;
+}

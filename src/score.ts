@@ -85,7 +85,9 @@ export function readScore(
   agentLifts: (ids: string[]) => Map<string, boolean>,
 ) {
   const all = <Row>(query: string, ...params: (string | number)[]) => db.prepare(query).all(...params) as Row[];
-  const bounds = db.prepare("SELECT min(at) AS first, max(at) AS last FROM entry_times").get() as {
+  const bounds = db
+    .prepare("SELECT (SELECT min(at) FROM entry_times) AS first, (SELECT max(at) FROM entry_times) AS last")
+    .get() as {
     first: string | null;
     last: string | null;
   };
@@ -176,9 +178,15 @@ export function readScore(
 
   function collectInferences() {
     const inferences = all<InferenceRow>(
-      `SELECT i.id, i.trajectory_id, i.created_at, i.stop_reason, i.error, i.model,
+      // Keep the time seek bounded even with unfinished work older than the window.
+      `WITH visible AS (
+        SELECT id FROM inferences WHERE created_at BETWEEN ? AND ?
+        UNION ALL SELECT id FROM inferences WHERE stop_reason IS NULL AND created_at < ?
+      )
+      SELECT i.id, i.trajectory_id, i.created_at, i.stop_reason, i.error, i.model,
      (SELECT min(x.at) FROM entry_times x WHERE x.trajectory_id = i.trajectory_id AND x.role = 'assistant' AND x.at >= i.created_at) AS ended_at
-   FROM inferences i WHERE i.created_at <= ? AND (i.created_at >= ? OR i.stop_reason IS NULL) ORDER BY i.created_at`,
+   FROM visible v JOIN inferences i ON i.id=v.id ORDER BY i.created_at, i.id`,
+      lo,
       hi,
       lo,
     );
@@ -237,7 +245,7 @@ export function readScore(
   }
   function collectScriptFailures() {
     for (const s of all<ScriptRow>(
-      "SELECT id, trajectory_id, name, created_at FROM script_calls WHERE is_error AND trajectory_id IS NOT NULL AND created_at BETWEEN ? AND ?",
+      "SELECT id, trajectory_id, name, created_at FROM script_calls WHERE is_error AND trajectory_id IS NOT NULL AND created_at BETWEEN ? AND ? ORDER BY id",
       lo,
       hi,
     )) {
@@ -254,7 +262,7 @@ export function readScore(
   }
   function collectEdits() {
     for (const v of all<EditRow>(
-      "SELECT id, trajectory_id, base_seq, origin, note, created_at FROM stack_versions WHERE origin IN ('edit', 'rollback') AND created_at BETWEEN ? AND ?",
+      "SELECT id, trajectory_id, base_seq, origin, note, created_at FROM stack_versions WHERE origin IN ('edit', 'rollback') AND created_at BETWEEN ? AND ? ORDER BY id",
       lo,
       hi,
     )) {
@@ -279,13 +287,21 @@ export function readScore(
   }
   function collectMessages() {
     const messages = all<MessageRow>(
-      `SELECT m.id, m.sender_id, m.task_id, m.is_request, m.responder_id, m.created_at, x.dismissed_at, substr(m.body, 1, instr(m.body || char(10), char(10)) - 1) AS line,
+      `WITH visible AS (
+        SELECT id FROM messages WHERE kind='message' AND (sender_id IS NULL OR (is_request AND responder_id IS NULL))
+          AND created_at BETWEEN ? AND ?
+        UNION ALL SELECT id FROM messages WHERE kind='message' AND is_request AND responder_id IS NULL AND created_at < ?
+      )
+      SELECT m.id, m.sender_id, m.task_id, m.is_request, m.responder_id, m.created_at, x.dismissed_at, substr(m.body, 1, instr(m.body || char(10), char(10)) - 1) AS line,
      (SELECT min(a.created_at) FROM messages a WHERE a.answers = m.id) AS answered_at,
      (SELECT d.entry_id FROM deliveries d WHERE d.message_id = m.id AND d.entry_id IS NOT NULL LIMIT 1) AS entry_id,
      (SELECT d.trajectory_id FROM deliveries d WHERE d.message_id = m.id AND d.entry_id IS NOT NULL LIMIT 1) AS to_id
-   FROM messages m LEFT JOIN request_dismissals x ON x.message_id = m.id WHERE m.kind = 'message' AND (m.sender_id IS NULL OR (m.is_request AND m.responder_id IS NULL)) AND m.created_at <= ?
-     AND (m.created_at >= ? OR (m.is_request AND m.responder_id IS NULL AND (x.dismissed_at IS NULL OR x.dismissed_at >= ?) AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id AND a.created_at < ?)))`,
+   FROM visible v JOIN messages m ON m.id=v.id LEFT JOIN request_dismissals x ON x.message_id = m.id
+   WHERE m.created_at >= ? OR ((x.dismissed_at IS NULL OR x.dismissed_at >= ?)
+     AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id AND a.created_at < ?)) ORDER BY m.id`,
+      lo,
       hi,
+      lo,
       lo,
       lo,
       lo,

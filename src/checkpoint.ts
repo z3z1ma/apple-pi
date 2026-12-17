@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, fork, spawn } from "node:child_process";
 import {
   closeSync,
   cpSync,
@@ -12,13 +12,23 @@ import {
   realpathSync,
   unlinkSync,
   readSync,
+  rmSync,
   statSync,
 } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { endMarked, HOST_MARKER } from "./shell.ts";
-import { openStore, Refusal, restoreDatabase, type Store, type Trajectory } from "./store.ts";
+import { isNative } from "./layout.ts";
+import {
+  openStore,
+  recordCheckpoint,
+  type CheckpointRecord,
+  Refusal,
+  restoreDatabase,
+  type Store,
+  type Trajectory,
+} from "./store.ts";
 
 // A symlink in a task directory whose target was not captured: outside every task directory, or missing.
 export interface Dependency {
@@ -28,7 +38,7 @@ export interface Dependency {
   reason: "outside the checkpoint" | "missing";
 }
 
-export function revisionOf(cwd: string) {
+function revisionOf(cwd: string) {
   try {
     return execFileSync("git", ["-C", cwd, "rev-parse", "HEAD"], {
       encoding: "utf8",
@@ -40,7 +50,7 @@ export function revisionOf(cwd: string) {
 }
 
 // Whether git status lists any change in cwd; null when cwd is not in a Git work tree.
-export function uncommittedChanges(cwd: string) {
+function uncommittedChanges(cwd: string) {
   try {
     return (
       execFileSync("git", ["-C", cwd, "status", "--porcelain"], {
@@ -71,7 +81,7 @@ function isSqlite(path: string) {
 // Copies each task directory to dir/tasks/<id>: ordinary files byte for byte, SQLite databases as a
 // consistent snapshot (without their -wal, -shm or -journal files), symlinks as links. Link targets
 // are never read. Returns the links whose target was not captured.
-export function captureTasks(tasks: { id: number; dir: string }[], dir: string, stateDir: string) {
+function captureTasks(tasks: { id: number; dir: string }[], dir: string, stateDir: string) {
   // An explicit task directory could even be the user's home. Never sweep installation
   // identity, hub state or other profile-only data into a portable backup that way.
   const profile = realpathSync(stateDir);
@@ -121,6 +131,78 @@ export function captureTasks(tasks: { id: number; dir: string }[], dir: string, 
     });
   }
   return dependencies;
+}
+
+type Capture = Pick<CheckpointRecord, "id" | "host_id" | "dir" | "cwd"> & { stateDir: string };
+type Answer = { record: CheckpointRecord } | { error: string; refusal: boolean };
+
+// VACUUM pins a coherent WAL snapshot. Enumerate tasks from that cut, never from the
+// advancing source. Files are observed afterwards (each task SQLite DB at its own cut);
+// there is no atomic snapshot across the database, ordinary files and Git.
+function capture({ path, stateDir, ...input }: Capture & { path: string }): CheckpointRecord {
+  const { dir, cwd } = input;
+  mkdirSync(dir, { recursive: true });
+  if (readdirSync(dir).length > 0) throw new Error(`A checkpoint needs an empty directory; ${dir} is not empty.`);
+  const staging = join(dir, `.${input.id}.db`);
+  try {
+    const source = new DatabaseSync(path, { readOnly: true, timeout: SNAPSHOT_BUSY_TIMEOUT_MS });
+    const created_at = new Date().toISOString();
+    try {
+      source.prepare("VACUUM INTO ?").run(staging);
+    } finally {
+      source.close();
+    }
+    const copy = new DatabaseSync(staging);
+    let record: CheckpointRecord;
+    try {
+      const tasks = copy.prepare("SELECT id, dir FROM tasks ORDER BY id").all() as { id: number; dir: string }[];
+      const dependencies = captureTasks(tasks, dir, stateDir);
+      record = { ...input, created_at, dependencies, revision: revisionOf(cwd), dirty: uncommittedChanges(cwd) };
+      recordCheckpoint(copy, record);
+    } finally {
+      copy.close();
+    }
+    // Restore must never see a database without its task trees and checkpoint row.
+    linkSync(staging, join(dir, "workspace.db"));
+    return record;
+  } finally {
+    rmSync(staging, { force: true });
+  }
+}
+
+/** @public Also called by the generated native launcher in scripts/build-native.ts. */
+export function runCheckpoint() {
+  process.once("message", (request: Capture & { path: string }) => {
+    let answer: Answer;
+    try {
+      answer = { record: capture(request) };
+    } catch (error) {
+      answer = { error: (error as Error).message, refusal: error instanceof Refusal };
+    }
+    process.send!(answer);
+  });
+}
+
+if (import.meta.main && !isNative) runCheckpoint();
+
+export async function copyCheckpoint(store: Store, input: Capture, env: NodeJS.ProcessEnv, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const record = await new Promise<CheckpointRecord>((resolve, reject) => {
+    const options = { env, signal, killSignal: "SIGKILL", stdio: ["ignore", "ignore", "inherit", "ipc"] } as const;
+    const child = isNative
+      ? spawn(process.execPath, ["__checkpoint"], { ...options, stdio: [...options.stdio] })
+      : fork(import.meta.filename, [], { ...options, execArgv: [], stdio: [...options.stdio] });
+    child.once("error", reject);
+    child.once("close", () => reject(new Error("Checkpoint process stopped without a result.")));
+    child.once("message", (answer: Answer) => {
+      if ("record" in answer) resolve(answer.record);
+      else reject(answer.refusal ? new Refusal(answer.error) : new Error(answer.error));
+    });
+    child.send({ ...input, path: store.path });
+  });
+  signal.throwIfAborted();
+  store.recordCheckpoint(record);
+  return { id: record.id, dir: record.dir, dependencies: record.dependencies };
 }
 
 // What the trajectory had in progress on a host that ended without finishing it.

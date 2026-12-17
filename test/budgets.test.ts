@@ -30,7 +30,7 @@ test("shared targets use spending ancestry, new usage, and durable baselines", (
   spend("child", 0, 1);
   store.setBudget("root", { usd: 1, responses: 3 });
   add("grand", "child", { usd: 0.25 });
-  add("peer", null);
+  add("peer", null, { responses: 5 });
   store.addTrajectory(
     { id: "fork", name: "fork", started_by: "grand", parent_id: "peer", parent_seq: 0, cwd: "/" },
     stack,
@@ -53,6 +53,11 @@ test("shared targets use spending ancestry, new usage, and durable baselines", (
   assert.equal(root().spent, 1, "retirement does not refund usage");
   assert.deepEqual(store.rosterBudgets(new Set()).get("grand"), store.budgetReadings("grand"));
   assert.equal(r().find((b) => b.name === "grand")!.spent, 0.5);
+  assert.deepEqual(
+    store.budgetReadings("peer").map((b) => b.name),
+    ["peer"],
+  );
+  store.setBudget("peer", {});
   assert.deepEqual(store.budgetReadings("peer"), []);
   assert.equal(store.budgetCrossings("fork").length, 2);
   assert.deepEqual(store.budgetCrossings("grand"), []);

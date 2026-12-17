@@ -79,7 +79,15 @@ test("a checkpoint carries whole task directories and records to an empty second
       call("bash", { command: `echo $$ > ${witness}/job.pid; echo run >> ${witness}/runs.txt; sleep 30` }),
       say("Restored and continuing."),
     ],
-    Sol: [call("task_join", { task: 1 }), say("Joined."), say("Looking at it.")],
+    Sol: [
+      call("task_join", { task: 1 }),
+      async (messages) => {
+        // Keep Sol's run-ending note pending, not delivered in one of Mira's earlier inferences.
+        await until(() => existsSync(join(witness, "job.pid")), "Mira to be busy before Sol finishes");
+        return say("Joined.")(messages);
+      },
+      say("Looking at it."),
+    ],
     Probe: [say("probe before")],
     Probe2: [say("probe after")],
   });
@@ -481,26 +489,34 @@ test("a checkpoint waits for a task's SQLite writer to commit and snapshots the 
   await host.call(null, "task_create", { title: "Keep a journal-mode database" });
   const [task] = host.state().tasks;
   assert.ok(task);
-  const writer = spawn(
-    process.execPath,
-    [
-      "-e",
-      `const { DatabaseSync } = require("node:sqlite");
-     const db = new DatabaseSync("journal.db");
-     db.exec("CREATE TABLE rows (n INTEGER); BEGIN EXCLUSIVE; INSERT INTO rows VALUES (1);");
-     require("node:fs").writeFileSync("locked", "");
-     setTimeout(() => db.exec("COMMIT"), 500);`,
-    ],
-    { cwd: task.dir, stdio: "inherit" },
-  );
-  await until(() => existsSync(join(task.dir, "locked")), "the writer to hold its lock");
+  // Only this event loop can release the lock. While the copier waits, commit a
+  // new task on the host: neither its row nor a spurious directory may leak into the cut.
+  const writer = new DatabaseSync(join(task.dir, "journal.db"));
+  writer.exec("CREATE TABLE rows (n INTEGER); BEGIN EXCLUSIVE; INSERT INTO rows VALUES (1);");
   const checkpointDir = join(tempDir("apple-pi-checkpoint-"), "cut");
-  await host.checkpoint(checkpointDir);
-  await new Promise((resolve) => writer.once("exit", resolve));
-  const snapshot = new DatabaseSync(join(checkpointDir, "tasks", String(task.id), "journal.db"), { readOnly: true });
-  assert.deepEqual(json(snapshot.prepare("SELECT n FROM rows").all()), [{ n: 1 }]);
-  snapshot.close();
-  await host.stop();
+  try {
+    const pending = host.checkpoint(checkpointDir);
+    await until(() => existsSync(join(checkpointDir, "tasks", String(task.id))), "task capture after the database cut");
+    assert.equal(existsSync(join(checkpointDir, "workspace.db")), false);
+    await assert.rejects(host.checkpoint(checkpointDir), /already in progress/);
+    await host.call(null, "task_create", { title: "After the cut" });
+    writer.exec("COMMIT");
+    const { id } = await pending;
+    assert.deepEqual(rows(stateDir, "SELECT id FROM tasks ORDER BY id"), [[1], [2]]);
+    assert.deepEqual(rows(checkpointDir, "SELECT id FROM tasks"), [[1]]);
+    assert.equal(existsSync(join(checkpointDir, "tasks", "2")), false);
+    assert.deepEqual(rows(checkpointDir, "SELECT id FROM checkpoints"), [[id]]);
+    assert.deepEqual(rows(stateDir, "SELECT * FROM checkpoints"), rows(checkpointDir, "SELECT * FROM checkpoints"));
+    const snapshot = new DatabaseSync(join(checkpointDir, "tasks", String(task.id), "journal.db"), { readOnly: true });
+    try {
+      assert.deepEqual(json(snapshot.prepare("SELECT n FROM rows").all()), [{ n: 1 }]);
+    } finally {
+      snapshot.close();
+    }
+  } finally {
+    writer.close();
+    await host.stop();
+  }
 });
 
 test("a human Stop's hold survives a host restart and a checkpoint restore; the host-change fact says the working tree had uncommitted changes", async () => {
@@ -598,5 +614,27 @@ test("a task cannot pull the profile into a portable checkpoint", async () => {
   const cut = tempDir("apple-pi-cut-");
   await assert.rejects(host.checkpoint(cut), /includes the host state directory/);
   assert.equal(existsSync(join(cut, "tasks")), false);
+  assert.equal(existsSync(join(cut, "workspace.db")), false);
+  assert.deepEqual(rows(state, "SELECT * FROM checkpoints"), []);
   await host.stop();
+});
+
+test("shutdown aborts an in-flight checkpoint without publishing the incomplete cut", async () => {
+  const state = tempDir("apple-pi-state-");
+  const host = await startHost(state, tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  await host.call(null, "task_create", { title: "Blocked capture" });
+  const task = host.state().tasks[0]!;
+  const writer = new DatabaseSync(join(task.dir, "blocked.db"));
+  const cut = tempDir("apple-pi-checkpoint-");
+  try {
+    writer.exec("CREATE TABLE t (n INTEGER); BEGIN EXCLUSIVE;");
+    const aborted = assert.rejects(host.checkpoint(cut), /abort/i);
+    await until(() => existsSync(join(cut, "tasks", String(task.id))), "copy to reach the locked task");
+    await Promise.all([host.stop(), aborted]);
+    assert.equal(existsSync(join(cut, "workspace.db")), false);
+    assert.deepEqual(rows(state, "SELECT * FROM checkpoints"), []);
+  } finally {
+    writer.close();
+    await host.stop();
+  }
 });

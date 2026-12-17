@@ -115,10 +115,11 @@ function isRunCommand(callId: string) {
 }
 
 export function createTaskAccounting(db: DatabaseSync) {
+  const currentRun = db.prepare(
+    "SELECT id FROM coordination_runs WHERE trajectory_id=? AND ended_at IS NULL ORDER BY id DESC LIMIT 1",
+  );
   const activeRun = (trajectoryId: string): string | null => {
-    const row = db
-      .prepare(`SELECT id FROM coordination_runs WHERE trajectory_id=? AND ended_at IS NULL ORDER BY id DESC LIMIT 1`)
-      .get(trajectoryId);
+    const row = currentRun.get(trajectoryId);
     return row ? String(row.id) : null;
   };
   const prospectiveOwner = (trajectoryId: string) => prospectiveTaskOwner(db, trajectoryId);
@@ -156,24 +157,35 @@ export function createTaskAccounting(db: DatabaseSync) {
     const run = activeRun(trajectoryId);
     if (run !== null) db.prepare("INSERT INTO terminal_run_owners VALUES (?, ?)").run(terminalId, run);
   }
+  // Start with the small task tree. Materialize just its run ids once, rather than
+  // rebuilding the owner list for each resource in the detailed usage report.
+  const tree = `WITH RECURSIVE tree(id) AS (
+    SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id=tree.id WHERE ?
+  )`;
+  const modelUsage = `${tree}, owned(id) AS MATERIALIZED (
+    SELECT o.run_id FROM tree CROSS JOIN run_task_owners o ON o.task_id=tree.id
+  ), branches AS (SELECT * FROM consultation_attempts WHERE task_id IN tree),
+  model AS (SELECT input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost FROM entry_usage u JOIN assistant_entry_run_owners e ON e.trajectory_id=u.trajectory_id AND e.seq=u.seq WHERE e.run_id IN owned
+    UNION ALL SELECT input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost FROM branches WHERE ended_at IS NOT NULL AND cost IS NOT NULL)`;
+  // Admission depends only on outstanding work. Drive these joins from the state
+  // indexes, including background commands whose owning run has already ended.
+  const activeRuns = `(SELECT count(*) FROM coordination_runs r CROSS JOIN run_task_owners o ON o.run_id=r.id
+    WHERE r.ended_at IS NULL AND o.task_id IN tree) + (SELECT count(*) FROM consultation_attempts WHERE task_id IN tree AND ended_at IS NULL)`;
+  const activeCommands = `(SELECT count(*) FROM commands c CROSS JOIN command_run_owners a ON a.command_id=c.id
+    CROSS JOIN run_task_owners o ON o.run_id=a.run_id WHERE c.state IN ('queued','running') AND o.task_id IN tree)`;
   function usage(taskId: number, recursive: boolean): TaskResourceUsage {
     return db
-      .prepare(`WITH RECURSIVE tree(id) AS (
-        SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id=tree.id WHERE ?
-      ), owned(id) AS (SELECT run_id FROM run_task_owners WHERE task_id IN (SELECT id FROM tree)),
-      branches AS (SELECT * FROM consultation_attempts WHERE task_id IN (SELECT id FROM tree)),
-      model AS (SELECT input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost FROM entry_usage u JOIN assistant_entry_run_owners e ON e.trajectory_id=u.trajectory_id AND e.seq=u.seq WHERE e.run_id IN owned
-        UNION ALL SELECT input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost FROM branches WHERE ended_at IS NOT NULL AND cost IS NOT NULL),
+      .prepare(`${modelUsage},
       cmds AS (SELECT c.* FROM commands c JOIN command_run_owners o ON o.command_id=c.id WHERE o.run_id IN owned),
       terms AS (SELECT t.* FROM terminals t JOIN terminal_run_owners o ON o.terminal_id=t.id WHERE o.run_id IN owned)
       SELECT (SELECT count(*) FROM owned)+(SELECT count(*) FROM branches) AS runs,
-        (SELECT count(*) FROM coordination_runs WHERE id IN owned AND ended_at IS NULL)+(SELECT count(*) FROM branches WHERE ended_at IS NULL) AS active_runs,
+        ${activeRuns} AS active_runs,
         (SELECT count(*) FROM inference_run_owners WHERE run_id IN owned)+(SELECT count(*) FROM branches) AS inferences,
         count(*) AS responses, count(*)-count(cost) AS unknown_cost, coalesce(sum(cost),0) AS usd,
         coalesce(sum(input_tokens),0) AS input_tokens, coalesce(sum(output_tokens),0) AS output_tokens,
         coalesce(sum(cache_read_tokens),0) AS cache_read_tokens, coalesce(sum(cache_write_tokens),0) AS cache_write_tokens,
         (SELECT count(*) FROM cmds) AS commands,
-        (SELECT count(*) FROM cmds WHERE state IN ('queued','running')) AS active_commands,
+        ${activeCommands} AS active_commands,
         (SELECT coalesce(sum(load * max(0,(julianday(coalesce(ended_at,'now'))-julianday(started_at))*86400)),0)
           FROM cmds WHERE started_at IS NOT NULL) AS bash_load_seconds,
         (SELECT count(*) FROM terms) AS terminals,
@@ -181,8 +193,13 @@ export function createTaskAccounting(db: DatabaseSync) {
       .get(taskId, Number(recursive)) as TaskResourceUsage;
   }
   function taskUsage(taskId: number) {
-    if (!db.prepare("SELECT 1 FROM tasks WHERE id=?").get(taskId)) throw new Error(`No task ${taskId}.`);
-    return { task_id: taskId, direct: usage(taskId, false), subtree: usage(taskId, true) };
+    const task = db
+      .prepare("SELECT EXISTS(SELECT 1 FROM tasks WHERE parent_id=t.id) AS children FROM tasks t WHERE t.id=?")
+      .get(taskId);
+    if (!task) throw new Error(`No task ${taskId}.`);
+    const direct = usage(taskId, false);
+    const subtree = task.children ? usage(taskId, true) : direct;
+    return { task_id: taskId, direct: { ...direct }, subtree: { ...subtree } };
   }
   function setTaskBudget(taskId: number, budget: TaskBudgetTarget) {
     validateTaskBudget(budget);
@@ -197,39 +214,41 @@ export function createTaskAccounting(db: DatabaseSync) {
       new Date().toISOString(),
     );
   }
-  function taskBudgetReadings(taskId: number): TaskBudgetReading[] {
-    const rows = db
+  const anyBudget = db.prepare("SELECT 1 FROM task_budgets LIMIT 1");
+  function envelopes(taskId: number) {
+    if (!anyBudget.get()) return [];
+    return db
       .prepare(`WITH RECURSIVE ancestors(id) AS (SELECT ? UNION ALL SELECT t.parent_id FROM tasks t JOIN ancestors a ON t.id=a.id WHERE t.parent_id IS NOT NULL)
       SELECT b.task_id, t.title, b.usd, b.responses, b.max_concurrent_runs, b.max_active_commands FROM task_budgets b JOIN tasks t ON t.id=b.task_id
       WHERE b.task_id IN ancestors AND (b.usd IS NOT NULL OR b.responses IS NOT NULL OR b.max_concurrent_runs IS NOT NULL OR b.max_active_commands IS NOT NULL) ORDER BY b.task_id`)
       .all(taskId) as Omit<TaskBudgetReading, "spent" | "completed" | "unknown" | "active_runs" | "active_commands">[];
+  }
+  function taskBudgetReadings(taskId: number): TaskBudgetReading[] {
+    const rows = envelopes(taskId);
+    if (!rows.length) return [];
+    const totals = db.prepare(`${modelUsage} SELECT coalesce(sum(cost),0) AS spent, count(*) AS completed,
+      count(*)-count(cost) AS unknown, ${activeRuns} AS active_runs, ${activeCommands} AS active_commands FROM model`);
     return rows.map((row) => {
-      const u = usage(row.task_id, true);
-      return {
-        ...row,
-        spent: u.usd,
-        completed: u.responses,
-        unknown: u.unknown_cost,
-        active_runs: u.active_runs,
-        active_commands: u.active_commands,
-      };
+      return { ...row, ...totals.get(row.task_id, 1) } as TaskBudgetReading;
     });
   }
   function limit(taskId: number | null, dimension: "runs" | "commands") {
     if (taskId === null) return null;
-    for (const b of taskBudgetReadings(taskId)) {
+    for (const b of envelopes(taskId)) {
       const cap = dimension === "runs" ? b.max_concurrent_runs : b.max_active_commands;
-      const active = dimension === "runs" ? b.active_runs : b.active_commands;
-      if (cap !== null && active >= cap)
-        return `Task ${b.task_id} subtree ${dimension} limit reached (${active}/${cap}).`;
+      if (cap === null) continue;
+      const count = dimension === "runs" ? activeRuns : activeCommands;
+      const active = Number(db.prepare(`${tree} SELECT ${count} AS active`).get(b.task_id, 1)!.active);
+      if (active >= cap) return `Task ${b.task_id} subtree ${dimension} limit reached (${active}/${cap}).`;
     }
     return null;
   }
   function budgetReached(taskId: number, dimension: "usd" | "responses", threshold = 1) {
-    const row = taskBudgetReadings(taskId).find((b) => b.task_id === taskId);
-    if (!row) return false;
-    const target = row[dimension];
-    return target !== null && (dimension === "usd" ? row.spent : row.completed) >= target * threshold;
+    const target = db.prepare("SELECT usd,responses FROM task_budgets WHERE task_id=?").get(taskId)?.[dimension];
+    if (target == null) return false;
+    const aggregate = dimension === "usd" ? "coalesce(sum(cost),0)" : "count(*)";
+    const total = db.prepare(`${modelUsage} SELECT ${aggregate} AS total FROM model`).get(taskId, 1)!.total;
+    return Number(total) >= Number(target) * threshold;
   }
   const runLimit = (taskId: number | null) => limit(taskId, "runs");
   function commandLimit(trajectoryId: string, callId: string) {

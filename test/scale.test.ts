@@ -121,7 +121,7 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
     await other.goto(`${server.url}t/Ada`);
     // A compact coordination summary is the read surface for Ada's latest peer-only run.
     const adaLog = other.locator(".log");
-    await adaLog.locator(".coordination-fold", { hasText: "Agent coordination" }).first().waitFor();
+    await adaLog.locator("button.activity-fold", { hasText: "Agent coordination" }).first().waitFor();
     assert.doesNotMatch(await adaLog.innerText(), /It can retry once the provider answers\./);
     await row(page, "Ada").and(page.locator('[data-fresh="false"]')).waitFor();
     await page.mouse.move(400, 400);

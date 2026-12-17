@@ -2,7 +2,7 @@ import { isLocalId } from "./local-browser.tsx";
 // The side panel beside the main area: an inference's exact stack, a referenced file, or the messages between agents.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
-import { type HostState, type Inference, type Message, type MessageRecord, type Timeline } from "./api.ts";
+import { type HostState, type Inference, type Message } from "./api.ts";
 import { contextOf, tokens } from "./facts.ts";
 import { WorkPanel } from "./message-work.tsx";
 import { Evidence, PanelHead } from "./evidence.tsx";
@@ -188,24 +188,17 @@ function renderComparisonRow(
     </li>
   );
 }
-function CompareNote({
-  owner,
-  baseEntry,
-  version,
-}: {
-  owner: Timeline["trajectories"][number] | undefined;
-  baseEntry: Timeline["entries"][number] | undefined;
-  version: Timeline["stack_versions"][number] | undefined;
-}) {
+type Comparison = NonNullable<Awaited<ReturnType<typeof api.compare>>>;
+function CompareNote({ baseEntry, version }: Comparison) {
   return (
-    ((owner && baseEntry) || version?.note) && (
+    (baseEntry || version.note) && (
       <p className="cmp-note">
-        {owner && baseEntry && (
-          <button className="link" onClick={() => go(paths.trajectory(owner.name, baseEntry.id))}>
-            {owner.name} through #{baseEntry.seq}
+        {baseEntry && (
+          <button className="link" onClick={() => go(paths.trajectory(version.name, baseEntry.id))}>
+            {version.name} through #{baseEntry.seq}
           </button>
         )}
-        {version?.note && <span> adopted {version.note}</span>}
+        {version.note && <span> adopted {version.note}</span>}
       </p>
     )
   );
@@ -221,22 +214,24 @@ function comparisonRows(stacks: [Message[], Message[]] | null, versionLength: nu
 }
 function ComparePanel({ before, after }: { before: number; after: number }) {
   const [stacks, setStacks] = useState<[Message[], Message[]] | null>(null);
-  const [read, setRead] = useState<Timeline | null>(null);
+  const [read, setRead] = useState<Comparison | null>(null);
   const [unfolded, setUnfolded] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    Promise.all([api.stack(before), api.stack(after)]).then(setStacks, (e: Error) => setError(e.message));
-    api.timeline().then(setRead, () => {});
+    Promise.all([api.stack(before), api.stack(after), api.compare(before, after)]).then(
+      ([a, b, comparison]) => {
+        setRead(comparison);
+        setStacks([a, b]);
+      },
+      (e: Error) => setError(e.message),
+    );
   }, [before, after]);
-  const [a, b] = [read?.inferences.find((i) => i.id === before), read?.inferences.find((i) => i.id === after)];
-  const owner = read?.trajectories.find((t) => t.id === b?.trajectory_id);
-  const version = read?.stack_versions.find((v) => v.id === b?.stack_version_id);
-  const entryOf = (callId: string | undefined) => callId && read?.entries.find((e) => e.call_id === callId);
-  const baseEntry = read?.entries.find((e) => e.trajectory_id === owner?.id && e.seq === version?.base_seq);
-  const rows = comparisonRows(stacks, version?.message_count ?? 0);
+  const owner = read?.version;
+  const entries = new Map(read?.calls.map((e) => [e.call_id, e]));
+  const rows = comparisonRows(stacks, owner?.message_count ?? 0);
   const MARK = { same: "", removed: "−", new: "+", later: "+" };
   const cell = (message: any, change: Row["change"]) => {
-    const removedEntry = change === "removed" ? entryOf(message.toolCallId) : undefined;
+    const removedEntry = change === "removed" ? entries.get(message.toolCallId) : undefined;
     return (
       <div className={`cmp-cell ${change}`}>
         <p className="cmp-h">
@@ -266,9 +261,9 @@ function ComparePanel({ before, after }: { before: number; after: number }) {
   };
   return (
     <div className="panel-b">
-      {error && <p className="fact-line">No such inference</p>}
+      {error && <p className="fact-line">{error}</p>}
       <div className="cmp-head">
-        {[a, b].map((i, k) => (
+        {(read?.headers ?? [null, null]).map((i, k) => (
           <p key={k} className="fact-line">
             <b>
               {k ? "after" : "before"} · inference {k ? after : before}
@@ -282,64 +277,54 @@ function ComparePanel({ before, after }: { before: number; after: number }) {
       <ol className="cmp">
         {rows.map((row, k) => renderComparisonRow(row, k, rows, unfolded, setUnfolded, stacks, cell))}
       </ol>
-      {stacks && <CompareNote owner={owner} baseEntry={baseEntry} version={version} />}
+      {stacks && read && <CompareNote {...read} />}
     </div>
   );
 }
 
 // The messages between two agents, or on one task, in the order the host recorded them; each links to where it arrived.
 function ExchangePanel({ value, state }: { value: string; state?: HostState | undefined }) {
-  const [, a, b] = value.split(":");
-  const [read, setRead] = useState<Timeline | null>(null);
-  const [bodies, setBodies] = useState<Map<number, MessageRecord>>(new Map());
+  const [thread, setThread] = useState<Awaited<ReturnType<typeof api.exchange>> | null>(null);
+  const [error, setError] = useState("");
   useEffect(() => {
-    api.timeline().then(setRead, () => {});
-  }, [value, state]);
-  const nameOf = (id: string | null) => (id ? (read?.trajectories.find((t) => t.id === id)?.name ?? id) : "you");
-  const between = (m: Timeline["messages"][number]) => {
-    const to = m.deliveries.map((d) => nameOf(d.trajectory_id));
-    const from = nameOf(m.sender_id);
-    return (from === a && b !== undefined && to.includes(b)) || (from === b && a !== undefined && to.includes(a));
-  };
-  const thread = read?.messages.filter((m) => (a === "task" ? m.task_id === Number(b) : between(m))) ?? [];
-  const wanted = thread.map((m) => m.id).join(",");
-  useEffect(() => {
-    if (!wanted) return;
-    Promise.all(wanted.split(",").map((id) => api.message(Number(id)))).then(
-      (found) => setBodies(new Map(found.map((m) => [m.id, m]))),
-      () => {},
+    const abort = new AbortController();
+    api.exchange(value.slice("exchange:".length), abort.signal).then(
+      (messages) => {
+        setThread(messages);
+        setError("");
+      },
+      (e: Error) => {
+        if (!abort.signal.aborted) setError(e.message);
+      },
     );
-  }, [wanted]);
-  const entryAt = (trajectory: string, seq: number | null) =>
-    read?.entries.find((e) => e.trajectory_id === trajectory && e.seq === seq);
+    return () => abort.abort();
+  }, [value, state]);
   return (
     <div className="panel-b">
-      {read && !thread.length && <p className="fact-line">No messages yet.</p>}
+      {error && <p className="fact-line">{error}</p>}
+      {thread && !thread.length && <p className="fact-line">No messages yet.</p>}
       <ol className="thread">
-        {thread.map((m) => (
+        {thread?.map((m) => (
           <li key={m.id} className="thread-m" data-message={m.id}>
             <p className="fact-line">
               <b>
-                {nameOf(m.sender_id)} → {m.deliveries.map((d) => nameOf(d.trajectory_id)).join(", ") || "nobody yet"}
+                {m.sender} → {m.deliveries.map((d) => d.name).join(", ") || "nobody yet"}
               </b>
               <span>message {m.id}</span>
-              {m.is_request ? (
-                <span className="asks">asks {m.responder_id ? nameOf(m.responder_id) : "you"}</span>
-              ) : null}
+              {m.is_request ? <span className="asks">asks {m.responder}</span> : null}
               {m.answers !== null && <span>answers {m.answers}</span>}
               <When at={m.created_at} />
             </p>
             <div className="said">
-              <Words text={bodies.get(m.id)?.body ?? m.line} />
+              <Words text={m.body} />
             </div>
-            <SentAttachments ids={bodies.get(m.id)?.attachments} reference={`message:${m.id}`} />
+            <SentAttachments ids={m.attachments} reference={`message:${m.id}`} />
             <p className="thread-links">
               {m.deliveries.map((d) => {
-                const entry = entryAt(d.trajectory_id, d.seq);
-                const name = nameOf(d.trajectory_id);
-                return entry ? (
-                  <button key={d.trajectory_id} className="link" onClick={() => go(paths.trajectory(name, entry.id))}>
-                    #{entry.seq} in {name}'s record
+                const { name, id, seq } = d;
+                return id ? (
+                  <button key={d.trajectory_id} className="link" onClick={() => go(paths.trajectory(name, id))}>
+                    #{seq} in {name}'s record
                   </button>
                 ) : (
                   <span key={d.trajectory_id}>not yet in {name}'s record</span>

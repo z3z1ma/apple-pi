@@ -1,3 +1,6 @@
+import { hostRoster } from "./host-roster.ts";
+import { createProviderTransport } from "./provider-transport.ts";
+import { createProviderStreams } from "./provider-streams.ts";
 import { browserShell } from "./browser-agent-shell.ts";
 import { runsOperation } from "./network-select.ts";
 import { hostNetwork } from "./host-network.ts";
@@ -8,7 +11,7 @@ import { elicitationAnswerOperation, elicitationOperations } from "./elicitation
 import { taskBudgetText } from "./task-accounting.ts";
 import { taskWorkspace } from "./task-namespace.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { existsSync, mkdirSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import { Type, type Static } from "typebox";
@@ -18,14 +21,13 @@ import {
   type Api,
   type AssistantMessage,
   type Model,
-  type ToolCall,
 } from "@earendil-works/pi-ai";
 import {
   createAgentSession,
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_LINES,
   DefaultResourceLoader,
-  SessionManager,
+  type SessionManager,
   SettingsManager,
   truncateHead,
   type AgentSession,
@@ -35,11 +37,11 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { workingDirectory } from "./base-directory.ts";
 import { currentSession } from "./people.ts";
-import { readAmbient, withAmbient } from "./ambient.ts";
+import { readAmbient } from "./ambient.ts";
 import { createAdmission } from "./admission.ts";
 import { createCommands, DEFAULT_LOAD } from "./bash.ts";
-import { captureTasks, interruptions, revisionOf, uncommittedChanges } from "./checkpoint.ts";
-import { createContexts, DEFAULT_EFFORT, EFFORTS, requestSha256, withReadings, type Effort } from "./context.ts";
+import { copyCheckpoint, interruptions } from "./checkpoint.ts";
+import { createContexts, DEFAULT_EFFORT, EFFORTS, type Effort } from "./context.ts";
 import { createExtensions } from "./extensions.ts";
 import { agentViews, homeViews } from "./instruments/files.ts";
 import { shellToolNames } from "./core/operation-names.ts";
@@ -50,6 +52,7 @@ import { budgetText, type BudgetTarget } from "./budgets.ts";
 import { taskBudgetTarget, parameters } from "./parameters.ts";
 import { createBrowsers } from "./browser-tabs.ts";
 import { createTerminals } from "./pty.ts";
+import { createWriter } from "./writer.ts";
 import { createReader } from "./reader.ts";
 import { endMarked, HOST_MARKER, TRAJECTORY_MARKER } from "./shell.ts";
 import { fewOf, nearestOf, WORKSPACE, type Delivery, type Store, type StoredEntry, type Trajectory } from "./store.ts";
@@ -57,8 +60,8 @@ import { bareName, isAgentId, isNameWord, isHumanName, isSideThreadName } from "
 import { createTasks, deliveryDetails, deliverySource } from "./tasks.ts";
 import { attachmentDeliveryContent } from "./attachment-delivery.ts";
 import { validateAttachmentSelection } from "./core/attachments.ts";
-import { stackError, unansweredCalls } from "./stack.ts";
-import { estimateStackTokens } from "./stack-validation.ts";
+import { sessionSeeds } from "./session-restore.ts";
+import { stackError } from "./stack.ts";
 import { lineageOf, notifyRetired, setTaskDeadline, setAgentDeadline } from "./host-lineage.ts";
 import { initializeStore, initializeModels, writeReferences } from "./host-initialize.ts";
 import { verify } from "./verify.ts";
@@ -73,7 +76,7 @@ import {
   nextSelectDeadline,
 } from "./select.ts";
 import type { CompletionInput } from "./diagnostics.ts";
-import { taskExecutionOperation } from "./task-execution.ts";
+import { taskExecutionOperation } from "./task-execution-operation.ts";
 import { attentivenessOperation, createIdleAttention } from "./idle-attention.ts";
 import type { AttentionEvent, HostEvent, HostState } from "./browser-contract.ts";
 
@@ -85,6 +88,8 @@ interface HostOptions {
   model: Model<Api>;
   modelRuntime: ModelRuntime;
   providerExtension?: ExtensionFactory;
+  // Unrecognized extensions may inspect the full Pi branch during their lifecycle.
+  providerNeedsHistory?: boolean;
 }
 
 export type { HostEvent, HostState } from "./browser-contract.ts";
@@ -97,6 +102,9 @@ interface Live {
   synced: number;
   // SDK entries are a dense array. Durable sequence numbers may have gaps after an older host's failed commit.
   nextSeq: number;
+  committing?: Promise<void> | undefined;
+  outcome?: Parameters<Store["setInferenceOutcome"]> | undefined;
+  preparing?: Promise<void> | undefined;
   inference?: undefined | { id: number; stackVersionId: number; tokens: number; contextWindow: number };
   // The run's latest response, when it was a provider error.
   failure?: undefined | { inference: number; error: string; tokens: number; contextWindow: number; overflow: boolean };
@@ -147,19 +155,6 @@ function finishData({ message, status, outcome, result, refs = [] }: Static<type
   return { text, completion };
 }
 
-// Answers calls that have no result, so the model neither reads Pi's generic "No result provided" nor reruns them.
-function answerCalls(manager: SessionManager, calls: ToolCall[], text: string) {
-  for (const call of calls)
-    manager.appendMessage({
-      role: "toolResult",
-      toolCallId: call.id,
-      toolName: call.name,
-      content: [{ type: "text", text }],
-      isError: true,
-      timestamp: Date.now(),
-    });
-}
-
 // The model named provider/id, or by a unique ending of it after a slash, without regard to case. An ambiguous
 // ending is refused.
 export function findModel(models: readonly Model<Api>[], name: string) {
@@ -173,6 +168,12 @@ export function findModel(models: readonly Model<Api>[], name: string) {
   return endings[0];
 }
 
+// A model change can activate a virtual router mid-session. It reads its state
+// and previous turns from Pi's native branch, not the editable provider stack.
+function needsFullBranch(models: Model<Api>[], extension?: ExtensionFactory, needsHistory = !!extension) {
+  return needsHistory || models.some((candidate) => candidate.api === "pi-virtual");
+}
+
 export async function createHost({
   network: networkConfig,
   stateDir,
@@ -180,6 +181,7 @@ export async function createHost({
   model,
   modelRuntime,
   providerExtension,
+  providerNeedsHistory,
   effort: defaultEffort = DEFAULT_EFFORT,
 }: HostOptions) {
   const home = homedir();
@@ -189,14 +191,16 @@ export async function createHost({
 
   const { store, identity } = await initializeStore(stateDir);
   const { modelsFile, usable, models } = await initializeModels(stateDir, modelRuntime);
+  const fullBranch = needsFullBranch(usable, providerExtension, providerNeedsHistory);
+  const seeds = sessionSeeds(store, fullBranch);
   const { viewsFile, hostFile } = writeReferences(stateDir, networkConfig?.id);
   store.interruptForeignCommands(identity.id);
   store.coordination.interruptForeign(identity.id);
 
   const listeners = new Set<(event: HostEvent) => void>();
   const emit = (event: HostEvent) => listeners.forEach((listener) => listener(event));
-  // Each trajectory's latest work in progress, for a view that connects while it streams.
-  const partials = new Map<string, AgentSessionEvent>();
+  const streams = createProviderStreams(emit);
+  const transport = createProviderTransport();
   // Each subscriber's evaluation, run once for every burst of changes.
   const watchers = new Set<() => void>();
   // The state is computed once for a burst of changes, and only while someone listens.
@@ -269,6 +273,7 @@ export async function createHost({
   const hostEnv = { ...process.env, [HOST_MARKER]: identity.id };
   const browserCli = browserShell();
   const reader = createReader(store.path, hostEnv);
+  const writer = createWriter(store, identity.id, hostEnv);
   const coordination = {
     start: (id: string, wakeIds: number[]) => store.coordination.start(identity.id, id, wakeIds),
     end: (id: string, completion: CompletionInput, aborted?: boolean) =>
@@ -343,23 +348,6 @@ export async function createHost({
     terminalCall: terminals.agentCall,
   });
 
-  // It had work open when an earlier host stopped: its interruption or host change fact has not reached it yet, or its
-  // latest inference, made before this host started, did not finish its run and no human Stop ended that run.
-  function interrupted({
-    id,
-    inference,
-    human_stop_at: stopped,
-    pending_interruption,
-  }: ReturnType<Store["trajectorySummaries"]>[number]) {
-    const cut =
-      inference &&
-      inference.created_at < identity.started_at &&
-      [null, "toolUse", "aborted"].includes(inference.stop_reason) &&
-      !store.coordination.completed(id, inference.created_at) &&
-      !(stopped && stopped >= inference.created_at);
-    return Boolean(cut) || pending_interruption === 1;
-  }
-
   // The workspace's views as the human orders them: those they pinned, in the order pinned, then the rest, most recently
   // changed first.
   function placed<View extends { path: string; changed: string }>(list: View[]) {
@@ -370,15 +358,10 @@ export async function createHost({
       .sort((a, b) => rank(a) - rank(b) || b.changed.localeCompare(a.changed));
   }
 
+  const roster = hostRoster(store, identity.started_at, inFlight, directoryErrors);
   function state(): HostState {
-    const summaries = store.trajectorySummaries();
-    const names = new Map(summaries.map((t) => [t.id, t.name]));
-    const ids = [...names.keys()];
-    const pins = store.agentPins(ids);
-    const budgets = store.rosterBudgets(inFlight);
-    const lifts = store.agentLifts(ids);
     const commands = store.activeCommands(identity.id);
-    const waits = store.selectSummaries(names, new Map(commands.map((c) => [c.id, c.trajectory])));
+    const { names, trajectories } = roster(commands);
     return {
       host: identity,
       workspaceCreatedAt,
@@ -386,51 +369,7 @@ export async function createHost({
       home,
       cwd,
       model: `${model.provider}/${model.id}`,
-      trajectories: summaries.map((trajectory) => ({
-        id: trajectory.id,
-        name: trajectory.name,
-        ...(isSideThreadName(trajectory.name) ? { sideThread: true as const } : {}),
-        pinned: pins.get(trajectory.id) ?? null,
-        lifted: lifts.get(trajectory.id) ?? false,
-        purpose: trajectory.purpose,
-        // Project a lift once for every browser surface, keeping execution lineage in the store.
-        ...(lifts.get(trajectory.id)
-          ? {
-              started_by: null,
-              parent: null,
-              parent_seq: null,
-              ...(trajectory.parent_seq !== null && { inheritedThrough: trajectory.parent_seq }),
-            }
-          : {
-              started_by: trajectory.started_by,
-              ...(trajectory.starter_retired ? { starterRetired: true as const } : {}),
-              parent: trajectory.parent,
-              parent_seq: trajectory.parent_seq,
-            }),
-        inference: trajectory.inference,
-        last_text: trajectory.last_text,
-        last_entry_at: trajectory.last_entry_at,
-        last_seq: trajectory.last_seq,
-        created_at: trajectory.created_at,
-        state: trajectory.state,
-        pending: trajectory.pending,
-        written: trajectory.written,
-        addressed: trajectory.addressed === 1,
-        model: trajectory.model,
-        effort: trajectory.effort,
-        cwd: trajectory.cwd,
-        ...(directoryErrors.has(trajectory.id) ? { directoryError: directoryErrors.get(trajectory.id)! } : {}),
-        cost: trajectory.cost,
-        budgets: budgets.get(trajectory.id) ?? [],
-        deadline: trajectory.deadline,
-        idle_wake_ms: trajectory.idle_wake_ms,
-        idle_since: trajectory.idle_since,
-        idle_last_wake_at: trajectory.idle_last_wake_at,
-        interrupted: interrupted(trajectory),
-        held: trajectory.held === 1,
-        select_wait: waits.get(trajectory.id) ?? null,
-        last_completion: trajectory.last_completion,
-      })),
+      trajectories,
       requests: store.humanRequests(),
       humanMail: store.humanMail(),
       elicitations: store.elicitations.pending(),
@@ -462,20 +401,69 @@ export async function createHost({
     };
   }
 
+  // Session listeners run before SDK persistence. The underlying Agent's next
+  // awaited listener runs after it and before tools or another provider request.
+  // Acknowledgement covers the outcome, entries, delivery, usage and search index.
+  async function commitMessages(live: Live) {
+    if (live.committing) await live.committing;
+    const entries = live.manager.getEntries().slice(live.synced);
+    if (!entries.length) return;
+    const id = live.trajectory.id;
+    const seq = live.nextSeq;
+    live.committing = writer
+      .append(id, seq, entries, live.outcome)
+      .then(
+        (receipt) =>
+          publishEntries(
+            live,
+            receipt.rows.map((row, i) => ({ ...row, entry: entries[i]! })),
+            receipt,
+          ),
+        (error: unknown) => {
+          // Disconnect after COMMIT but before receipt: consult the authoritative
+          // sequence, never repeat a possibly committed INSERT or tool invocation.
+          const saved = store.entries(id, seq - 1);
+          if (
+            saved.length !== entries.length ||
+            saved.some((row, i) => row.seq !== seq + i || row.entry.id !== entries[i]!.id)
+          )
+            throw error;
+          contexts.writeTranscript(live.trajectory);
+          publishEntries(live, saved);
+        },
+      )
+      .finally(() => {
+        live.committing = undefined;
+      });
+    await live.committing;
+  }
+
+  async function flush(live: Live) {
+    while (live.committing || live.preparing) await (live.committing ?? live.preparing);
+    sync(live);
+  }
+
+  // Non-message SDK edits can originate in synchronous control operations.
   function sync(live: Live) {
+    if (live.committing || live.synced === live.manager.getEntryCount()) return;
     const entries = live.manager.getEntries();
-    if (live.synced === entries.length) return;
     const added: StoredEntry[] = [];
     store.transaction(() => {
       for (let i = live.synced; i < entries.length; i++)
         added.push(store.addEntry(live.trajectory.id, live.nextSeq + added.length, entries[i]!));
+      if (live.outcome && added.some((e) => e.entry.type === "message" && e.entry.message.role === "assistant"))
+        store.setInferenceOutcome(...live.outcome);
     });
-    // A failed commit must not advance the cursor: retry the entire batch without leaving a sequence gap.
+    publishEntries(live, added, null);
+  }
+
+  function publishEntries(live: Live, added: StoredEntry[], mirror?: { before: number; text: string } | null) {
     live.nextSeq += added.length;
-    live.synced = entries.length;
-    contexts.appendTranscript(live.trajectory, added);
+    live.synced += added.length;
+    if (added.some((e) => e.entry.type === "message" && e.entry.message.role === "assistant")) live.outcome = undefined;
+    if (mirror !== undefined) contexts.appendTranscript(live.trajectory, added, mirror ?? undefined);
     for (const entry of added) {
-      partials.delete(live.trajectory.name);
+      streams.clear(live.trajectory.name);
       emit({ type: "entry", trajectory: live.trajectory.name, entry });
     }
     if (added.some(({ entry }) => entry.type === "message" && entry.message.role === "assistant")) {
@@ -505,6 +493,15 @@ export async function createHost({
   }
 
   function onSessionEvent(live: Live, event: AgentSessionEvent) {
+    const name = live.trajectory.name;
+    if (event.type === "message_update" || event.type === "tool_execution_update") {
+      const start = performance.now();
+      // Updates aren't entries. Check for concurrent appends without copying the entire SDK history per delta.
+      sync(live);
+      streams.update(name, event, start);
+      return;
+    }
+    streams.boundary(name, event);
     // A Stop is not a provider failure; Pi persists the message after its listeners run.
     if (
       live.stopping &&
@@ -514,13 +511,8 @@ export async function createHost({
     )
       delete event.message.errorMessage;
     sync(live);
-    const name = live.trajectory.name;
     recordSessionOutcome(live, event);
     if (event.type === "agent_settled") settleSession(live, event.aborted);
-    else if (event.type === "message_update" || event.type === "tool_execution_update") {
-      partials.set(name, event);
-      emit({ type: "partial", trajectory: name, event });
-    }
   }
 
   function settleSession(live: Live, aborted: boolean) {
@@ -548,7 +540,7 @@ export async function createHost({
     live.finalReply = false;
     if (live.failure && !aborted) reportFailure(live.trajectory, live.failure);
     live.failure = undefined;
-    partials.delete(live.trajectory.name);
+    streams.finish(live.trajectory.name);
     emit({ type: "partial", trajectory: live.trajectory.name, event: null });
     // A waking message that arrived after the run's last inference boundary starts the next run.
     if (!aborted) void startTurn(live).then(() => release(live));
@@ -560,7 +552,7 @@ export async function createHost({
       const { stopReason, errorMessage } = event.message;
       live.finalReply = isFinalReply(event.message);
       live.replyText = replyText(event.message);
-      store.setInferenceOutcome(live.inference.id, stopReason, errorMessage ?? null);
+      live.outcome = [live.inference.id, stopReason, errorMessage ?? null];
       // Pi retries a rate limit, overload or server error itself; only a refusal of the request rolls back an edit.
       if (stopReason === "error" && !isRetryableAssistantError(event.message))
         contexts.rollback(live.trajectory, live.inference.stackVersionId, errorMessage ?? "error");
@@ -582,8 +574,8 @@ export async function createHost({
   // A run that settles on a provider error has failed for good, Pi's own retries included. Whoever started the
   // trajectory is told; the human, who sees the failed state, is not.
   function reportFailure(trajectory: Trajectory, failure: NonNullable<Live["failure"]>) {
-    const starter = store.trajectories().find((t) => t.id === trajectory.started_by);
-    if (!starter) return;
+    const starter = trajectory.started_by && store.trajectoryById(trajectory.started_by);
+    if (!starter || starter.retired_at) return;
     const size =
       failure.overflow && failure.contextWindow
         ? ` at a stack of about ${failure.tokens} tokens for a context window of ${failure.contextWindow} tokens`
@@ -624,49 +616,66 @@ export async function createHost({
     (live: Live): ExtensionFactory =>
     (pi) => {
       // The request is the accepted stack version followed by every entry after it, not Pi's own projection.
-      pi.on("context_with_system", (_event, ctx) => {
-        sync(live);
-        live.inference = undefined;
-        inFlight.delete(live.trajectory.id);
-        if (ctx.signal?.aborted) return;
-        reconcile(live.trajectory, "found before an inference");
-        checkScriptMail(live.trajectory.id);
-        append(live, store.pendingDeliveries(live.trajectory.id));
-        const { version, stack, through } = contexts.current(live.trajectory);
-        const ambient = readAmbient(live.trajectory.cwd);
-        const dispatched = withAmbient(stack, ambient);
-        const tokens = estimateStackTokens(dispatched);
-        const reading = readings(live, tokens, ctx.model!);
-        const messages = withReadings(dispatched, reading);
-        const id = store.addInference({
-          trajectory_id: live.trajectory.id,
-          host_id: identity.id,
-          leaf_entry_id: ctx.sessionManager.getLeafId(),
-          model: `${ctx.model!.provider}/${ctx.model!.id}`,
-          effort: pi.getThinkingLevel(),
-          stack_version_id: version.id,
-          through_seq: through,
-          readings: reading,
-          request_sha256: requestSha256(messages),
-          context_tokens: tokens,
-          ambient,
-          retainReadings: true,
-        });
-        contexts.publish(live.trajectory, withReadings(stack, reading), through);
-        live.inference = { id, stackVersionId: version.id, tokens, contextWindow: ctx.model!.contextWindow };
-        inFlight.add(live.trajectory.id);
-        emitState();
-        return { messages };
+      pi.on("context_with_system", async (_event, ctx) => {
+        const pending = Promise.withResolvers<void>();
+        live.preparing = pending.promise;
+        try {
+          if (live.committing) await live.committing;
+          sync(live);
+          live.inference = undefined;
+          inFlight.delete(live.trajectory.id);
+          if (ctx.signal?.aborted) return;
+          reconcile(live.trajectory, "found before an inference");
+          checkScriptMail(live.trajectory.id);
+          append(live, store.pendingDeliveries(live.trajectory.id));
+          const ambient = readAmbient(live.trajectory.cwd);
+          const { version, through, tokens, reading, messages, sha256, publish } = contexts.prepare(
+            live.trajectory,
+            ambient,
+            (size) => readings(live, size, ctx.model!),
+          );
+          const id = await writer.inference({
+            trajectory_id: live.trajectory.id,
+            host_id: identity.id,
+            leaf_entry_id: ctx.sessionManager.getLeafId(),
+            model: `${ctx.model!.provider}/${ctx.model!.id}`,
+            effort: pi.getThinkingLevel(),
+            stack_version_id: version.id,
+            through_seq: through,
+            readings: reading,
+            request_sha256: sha256,
+            context_tokens: tokens,
+            ambient,
+            retainReadings: true,
+          });
+          live.inference = { id, stackVersionId: version.id, tokens, contextWindow: ctx.model!.contextWindow };
+          await publish(id);
+          inFlight.add(live.trajectory.id);
+          emitState();
+          return { messages };
+        } catch (error) {
+          // Pi reports hook errors and continues. Never send an unrecorded request.
+          live.session.agent.abort();
+          throw error;
+        } finally {
+          live.preparing = undefined;
+          pending.resolve();
+        }
       });
       // Pi chooses the model of a request before the context hooks run, so model.json is read at the end of each turn.
       pi.on("turn_end", () => contexts.reconcileModel(live.trajectory, setModel));
       // Real providers hand the SDK's payload here before sending it; the faux provider does not.
-      pi.on("before_provider_request", (event) => {
-        if (live.inference)
-          store.setWireSha256(
+      pi.on("before_provider_request", async (event) => {
+        if (!live.inference) return;
+        try {
+          await writer.wire(
             live.inference.id,
             createHash("sha256").update(JSON.stringify(event.payload)).digest("hex"),
           );
+        } catch (error) {
+          live.session.agent.abort();
+          throw error;
+        }
       });
     };
 
@@ -893,8 +902,8 @@ export async function createHost({
       description:
         "Read coordination metrics: recorded idle wake runs, peer and watcher no-tool runs and cost, cumulative model usage, task status and state revisions. No-tool runs may be useful; wake causes may overlap.",
       parameters: Type.Object({ trajectory: Type.Optional(Type.String()) }),
-      run: (_caller, { trajectory }) => {
-        const report = store.coordination.report(trajectory);
+      run: async (_caller, { trajectory }, signal) => {
+        const report = await reader.report("stats", signal, trajectory);
         return { text: JSON.stringify(report), ...report };
       },
     }),
@@ -1131,8 +1140,8 @@ export async function createHost({
 
   async function scriptPosition(trajectory: Trajectory) {
     const live = await liveOf(trajectory.id);
-    if (live) sync(live);
-    return store.entries(trajectory.id).at(-1)?.seq ?? -1;
+    if (live) await flush(live);
+    return store.lastSeq(trajectory.id);
   }
 
   function acting(by: string) {
@@ -1166,39 +1175,18 @@ export async function createHost({
     ].join("\n");
   }
 
+  // Promise continuations from a fan-out can otherwise construct every SDK
+  // session before sockets get another poll. Chain *admission*, not completion:
+  // no session waits for another agent's extensions, provider or tool calls.
+  let nextSession = Promise.resolve();
   async function createLive(trajectory: Trajectory): Promise<Live> {
     contexts.writeUnwritten(trajectory);
-    const header = {
-      type: "session" as const,
-      version: 3,
-      id: trajectory.id,
-      timestamp: trajectory.created_at,
-      cwd: trajectory.cwd,
-    };
-    const history = store.entries(trajectory.id);
-    const stored = history.map((row) => row.entry);
-    const cutIndex = history.findLastIndex((row) => row.seq <= (trajectory.parent_seq ?? -1));
+    const selected = trajectory.model ? resolveModel(trajectory.model) : model;
     const live = {
       trajectory,
-      manager: SessionManager.inMemory(trajectory.cwd, { id: trajectory.id }, [header, ...stored]),
-      synced: stored.length,
-      nextSeq: (history.at(-1)?.seq ?? -1) + 1,
+      ...seeds.resume(trajectory),
       stops: 0,
     } as Live;
-    // Every call without a result belongs to an earlier host or, at a fork cut, to the parent; none is rerun.
-    const parent = trajectory.parent_id ? store.trajectoryById(trajectory.parent_id) : undefined;
-    if (parent && stored.length === cutIndex + 1)
-      answerCalls(
-        live.manager,
-        unansweredCalls(stored, -1),
-        `No result in this fork: ${trajectory.name} was forked from ${parent.name} at this call, before its result. It was not run here; whatever it did happened in ${parent.name}.`,
-      );
-    else
-      answerCalls(
-        live.manager,
-        unansweredCalls(stored, cutIndex),
-        "Interrupted: this call did not finish on the host that ran it. Its outcome is unknown; it was not run again.",
-      );
     const settingsManager = SettingsManager.inMemory({
       compaction: { enabled: false },
       cacheWarming: "off",
@@ -1218,11 +1206,13 @@ export async function createHost({
       extensionFactories: [recorder(live), ...(providerExtension ? [providerExtension] : [])],
     });
     await resourceLoader.reload();
+    nextSession = nextSession.then(() => new Promise<void>((ready) => setImmediate(ready)));
+    await nextSession;
     const customTools = tools(live);
     const { session } = await createAgentSession({
       cwd: trajectory.cwd,
       agentDir,
-      model: trajectory.model ? resolveModel(trajectory.model) : model,
+      model: selected,
       thinkingLevel: (trajectory.effort as Effort | null) ?? defaultEffort,
       modelRuntime,
       resourceLoader,
@@ -1232,6 +1222,7 @@ export async function createHost({
       customTools,
     });
     live.session = session;
+    session.agent.streamFunction = transport.wrap(session.agent.streamFunction);
     // The SDK's finishTurn boundary runs after all tool results are persisted, and can end a run without
     // aborting it or making another provider request. No tool stays in flight while a wait is armed.
     const finishTurn = session.agent.finishTurn;
@@ -1250,6 +1241,7 @@ export async function createHost({
     };
     if (providerExtension) await session.bindExtensions({ onError: (error) => console.error(error.error) });
     session.subscribe((event) => onSessionEvent(live, event));
+    session.agent.subscribe((event) => (event.type === "message_end" ? commitMessages(live) : undefined));
     sync(live);
     return live;
   }
@@ -1309,7 +1301,7 @@ export async function createHost({
       live.stopping ||
       rewinds.has(id) ||
       live.inference ||
-      partials.has(name) ||
+      streams.has(name) ||
       store.trajectoryById(id)!.state === "running" ||
       commands.owns(id)
     );
@@ -1318,10 +1310,25 @@ export async function createHost({
   async function release(live: Live) {
     const { id, name } = live.trajectory;
     if (sessionBusy(live)) return;
-    if (!store.selectWait(id) && store.pendingDeliveries(id).some((message) => message.wake)) return;
+    const wait = store.selectWait(id);
+    if (!wait && store.hasPendingWake(id)) return;
     if (terminals.list().some((terminal) => terminal.controller === name || terminal.returns_to?.name === name)) return;
     lives.delete(id);
     await disposeSession(live);
+    if (wait && !fullBranch) {
+      const deadline = nextSelectDeadline(wait);
+      if (Number.isFinite(deadline)) prefetchWake(id, deadline);
+    }
+  }
+  function prefetchWake(id: string, deadline: number) {
+    setImmediate(() => {
+      if (closed || lives.has(id)) return;
+      try {
+        seeds.prefetch(id, deadline);
+      } catch {
+        // A speculative read is optional. Normal activation reports persistent errors.
+      }
+    });
   }
   async function disposeSession(live: Live) {
     if (providerExtension) await live.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
@@ -1331,6 +1338,7 @@ export async function createHost({
 
   function endUnsettledTurn(live: Live, runId: string, completion: CompletionInput) {
     if (live.runId !== runId) return;
+    streams.finish(live.trajectory.name);
     store.transaction(() => {
       coordination.end(runId, completion);
       store.setTrajectoryState(live.trajectory.id, "idle");
@@ -1356,13 +1364,7 @@ export async function createHost({
     const runId = store.transaction(() => {
       store.taskExecution.clearDeferred(id);
       store.setTrajectoryState(id, "running");
-      return coordination.start(
-        id,
-        store
-          .pendingDeliveries(id)
-          .filter((m) => m.wake)
-          .map((m) => m.id),
-      );
+      return coordination.start(id, store.pendingWakeIds(id));
     });
     live.runId = runId;
     live.completion = undefined;
@@ -1401,8 +1403,7 @@ export async function createHost({
     const task = store.accounting.prospectiveOwner(id);
     const blocked =
       task !== null && (store.taskExecution.mode(task) !== "enabled" || store.accounting.runLimit(task) !== null);
-    if (blocked && (store.selectWait(id) || store.pendingDeliveries(id).some((m) => m.wake)))
-      store.taskExecution.defer(id);
+    if (blocked && (store.selectWait(id) || store.hasPendingWake(id))) store.taskExecution.defer(id);
     return blocked;
   }
 
@@ -1411,9 +1412,7 @@ export async function createHost({
   }
 
   function canWake(id: string) {
-    return store.selectWait(id)
-      ? resolveSelect(store, id)
-      : store.pendingDeliveries(id).some((message) => message.wake);
+    return store.selectWait(id) ? resolveSelect(store, id) : store.hasPendingWake(id);
   }
 
   // Directory failures are local, not provider errors. Leave mail unconsumed and
@@ -1683,14 +1682,13 @@ export async function createHost({
   }
 
   function forkCut(source: Trajectory, entryId: string | undefined, sideThread: boolean) {
-    const history = store.entries(source.id);
     if (entryId !== undefined) {
-      const cut = history.find(({ entry }) => entry.id === entryId.trim());
+      const cut = store.entryById(source.id, entryId.trim());
       if (!cut) throw new Error(`${source.name} has no entry ${entryId.trim()}.`);
       return { seq: cut.seq, entry: cut.entry.id, stack: contexts.stackAt(source.id, cut.seq) };
     }
     if (!sideThread) throw new Error("A named fork requires an entry.");
-    const latest = history.at(-1);
+    const latest = store.transcriptWindow(source.id, {}, 1)[0];
     if (latest) return { seq: latest.seq, entry: latest.entry.id, stack: contexts.stackAt(source.id, latest.seq) };
     const initial = contexts.current(source);
     return { seq: initial.through, entry: null, stack: initial.stack };
@@ -1715,7 +1713,7 @@ export async function createHost({
     const given = forkName(name, sideThread);
     const source = forkSource(from, sideThread);
     const sourceLive = await liveOf(source.id);
-    if (sourceLive) sync(sourceLive);
+    if (sourceLive) await flush(sourceLive);
     const cut = forkCut(source, entryId, sideThread);
     store.addTrajectory(
       {
@@ -1783,7 +1781,7 @@ export async function createHost({
   function rewindTarget(id: string, entryId: string) {
     const trajectory = store.trajectoryById(id);
     if (!trajectory || trajectory.retired_at || id === WORKSPACE) throw new Error("Rewind requires an active agent.");
-    const cut = store.entries(id).find(({ entry }) => entry.id === entryId);
+    const cut = store.entryById(id, entryId);
     if (!cut || cut.seq <= (trajectory.parent_seq ?? -1))
       throw new Error("Rewind requires an entry in this agent's own conversation.");
     if (!rewindableMessage(cut))
@@ -1817,7 +1815,7 @@ export async function createHost({
       const live = await liveOf(id);
       if (live) await interruptForRewind(live);
       if (closed) throw new Error("The host is stopping; rewind was not applied.");
-      if (live) sync(live);
+      if (live) await flush(live);
       return contexts.rewind(trajectory, cut, stack);
     })();
     rewinds.set(id, work);
@@ -1830,26 +1828,24 @@ export async function createHost({
     await deliver(trajectory);
   }
 
-  // Captures every task directory and then the database into an empty directory, after reconciling every
-  // context.json. Returns the task directories' links whose targets were not captured.
+  let checkpointing = false;
   async function checkpoint(dir: string) {
-    mkdirSync(dir, { recursive: true });
-    if (readdirSync(dir).length > 0) throw new Error(`A checkpoint needs an empty directory; ${dir} is not empty.`);
-    for (const live of await allLive()) sync(live);
-    for (const trajectory of store.trajectories()) reconcile(trajectory, "found before a checkpoint");
-    const id = randomUUID();
-    const dependencies = captureTasks(store.tasks(), dir, stateDir);
-    store.checkpoint({
-      id,
-      host_id: identity.id,
-      dir,
-      cwd,
-      revision: revisionOf(cwd),
-      dirty: uncommittedChanges(cwd),
-      dependencies,
-    });
-    emitState();
-    return { id, dir, dependencies };
+    if (checkpointing) throw new Error("A checkpoint is already in progress.");
+    checkpointing = true;
+    try {
+      for (const live of await allLive()) await flush(live);
+      for (const trajectory of store.trajectories()) reconcile(trajectory, "found before a checkpoint");
+      const result = await copyCheckpoint(
+        store,
+        { id: randomUUID(), host_id: identity.id, dir, cwd, stateDir },
+        hostEnv,
+        selectShutdown.signal,
+      );
+      emitState();
+      return result;
+    } finally {
+      checkpointing = false;
+    }
   }
 
   // Ends the run and the trajectory's commands, each command's result ending "Command <id> was cancelled <reason>", and
@@ -1975,18 +1971,14 @@ export async function createHost({
   // Why an agent is not at rest, or null when it is.
   function unrest(t: Trajectory) {
     if (rewinds.has(t.id)) return "rewinding";
-    if (store.trajectoryById(t.id)!.state === "running" || partials.has(t.name)) return "running";
+    if (store.trajectoryById(t.id)!.state === "running" || streams.has(t.name)) return "running";
     const command = store.activeCommands(identity.id).find((c) => c.trajectory === t.name);
     if (command) return `command ${command.id} ${command.state}`;
     const terminal = terminals
       .list()
       .find((x) => x.opened_by === t.name || x.controller === t.name || x.returns_to?.name === t.name);
     if (terminal) return `terminal ${terminal.id} live`;
-    if (
-      !store.selectWait(t.id) &&
-      !store.trajectoryById(t.id)!.held &&
-      store.pendingDeliveries(t.id).some((message) => message.wake)
-    )
+    if (!store.selectWait(t.id) && !store.trajectoryById(t.id)!.held && store.hasPendingWake(t.id))
       return "a waking message pending";
     return null;
   }
@@ -2028,7 +2020,7 @@ export async function createHost({
     const live = lives.get(t.id);
     lives.delete(t.id);
     browsers.local.stop(t.id);
-    partials.delete(t.name);
+    streams.finish(t.name);
     for (const [token, name] of tokens) if (name === t.name) tokens.delete(token);
     const session = await live?.catch(() => undefined);
     if (session) await disposeSession(session);
@@ -2163,7 +2155,7 @@ export async function createHost({
       views.close();
       shared.close();
       const all = await allLive();
-      all.forEach(sync);
+      await Promise.all(all.map(flush));
       const cutOff = interruptions(
         store,
         identity.id,
@@ -2173,7 +2165,9 @@ export async function createHost({
       await Promise.all(all.map((live) => stopLive(live, "because the host stopped")));
       for (const [trajectory, fact] of cutOff) store.addFact(trajectory, fact, { kind: "interruption" });
       await Promise.all(all.map(disposeSession));
+      await transport.close();
       await Promise.all([terminals.stop(), browsers.stop()]);
+      await writer.close();
       await endMarked(HOST_MARKER, identity.id);
       // A failed startup must not release services waiting for human approval on the next startup.
       store.markHostStopped(identity.id, startupFailed ? "crash" : "deliberate");
@@ -2233,6 +2227,9 @@ export async function createHost({
     // A record by the agent's id, retired or not, or by the name it holds now.
     entries: (key: string) => store.entries(store.record(key)?.id ?? store.requireTrajectory(key).id),
     dispatched: contexts.dispatched,
+    report: reader.report,
+    reportMetrics: reader.metrics,
+    writerMetrics: writer.metrics,
     call,
     // Calls evaluate once for every burst of host changes; returns the unsubscribe.
     onChanges: (evaluate: () => void) => (watchers.add(evaluate), () => void watchers.delete(evaluate)),
@@ -2297,7 +2294,9 @@ export async function createHost({
     stopAll,
     models,
     stop,
-    partials: () => [...partials].map(([trajectory, event]): HostEvent => ({ type: "partial", trajectory, event })),
+    partials: streams.partials,
+    onStreamFailure: streams.onFailure,
+    streamMetrics: () => ({ ...streams.snapshot(), ...transport.snapshot() }),
     subscribe(listener: (event: HostEvent) => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);

@@ -146,3 +146,31 @@ test("a single oversized owner row has an explicit cursor instead of blocking ol
   assert.deepEqual(sequence(readTranscript(store, "a", scope, true, undefined, 1)), [0]);
   assert.deepEqual(sequence(readTranscript(store, "a", scope, false)), [0, 2]);
 });
+
+test("transcript seeks span nested cuts, empty generations and gaps without leaking later entries", (t) => {
+  const store = fixture(t);
+  const append = (id: string, seq: number) => store.addEntry(id, seq, delivery(seq, "human", id));
+  const fork = (id: string, parent_id: string, parent_seq: number) => {
+    store.addTrajectory(
+      { id, name: id, started_by: null, cwd: "/", parent_id, parent_seq },
+      { base_seq: parent_seq, messages: [], origin: "fork", note: null },
+    );
+    assert.equal(store.lastSeq(id), parent_seq);
+  };
+  assert.equal(store.lastSeq("a"), -1);
+  for (const seq of [0, 2, 4]) append("a", seq);
+  fork("b", "a", 2);
+  append("b", 5);
+  append("b", 9);
+  fork("c", "b", 5);
+  fork("d", "c", 5);
+  append("d", 8);
+  assert.equal(store.lastSeq("d"), 8);
+  assert.deepEqual(sequence(store.entries("d")), [0, 2, 5, 8]);
+  assert.deepEqual(sequence(store.entries("d", 0, 5)), [2, 5]);
+  assert.deepEqual(sequence(store.transcriptWindow("d", { around: "id-5" }, 4)), [0, 2, 5, 8]);
+  assert.deepEqual(sequence(store.transcriptWindow("d", { before: 8 }, 2)), [2, 5]);
+  assert.deepEqual(sequence(store.transcriptWindow("d", { after: 2 }, 2)), [5, 8]);
+  assert.equal(store.entryById("d", "id-4"), undefined);
+  assert.equal(store.entryById("d", "id-5")?.seq, 5);
+});

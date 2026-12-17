@@ -66,7 +66,8 @@ test("a name matches without regard to case or a leading @, results print the st
     await send(host, "Mira", "Tell Kit and mark the task ready.");
     await settled(host);
     assert.match(textOf(requests.Mira![1]!.at(-1)), /^Accepted message \d+ for Kit \(wakes\)\.$/);
-    assert.equal(textOf(requests.Mira![2]!.at(-1)), "Task 1 is ready.");
+    // Kit can finish concurrently, appending a host fact after the tool result.
+    assert.equal(textOf(requests.Mira![2]!.findLast((m) => m.role === "toolResult")), "Task 1 is ready.");
     assert.match(textOf(requests.Kit!.at(-1)!.at(-1)), /^From: Mira · message \d+\n\nfrom a model$/);
   } finally {
     await host.stop();

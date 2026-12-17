@@ -1,3 +1,4 @@
+import { taskViewQueue } from "./task-view-queue.ts";
 import { humanAuthor, recipientLabel } from "./identity.ts";
 import { TaskDecisions } from "./task-decisions.tsx";
 import { quiescenceWakeEstimate } from "./attentiveness.tsx";
@@ -8,6 +9,8 @@ import { DeadlineForm } from "./deadline.tsx";
 import { namesView } from "../instruments/validate.ts";
 import {
   Fragment,
+  memo,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -43,7 +46,7 @@ import {
 } from "./api.ts";
 import type { Need } from "./attention.ts";
 import { InstrumentView, Linked, openView, Path, taskHome, Workspace } from "./instruments.tsx";
-import { indexOf, Live } from "./facts.ts";
+import { indexOf, Live, useMarkRoster } from "./facts.ts";
 import { typing } from "./keys.tsx";
 import { RegisterFilter } from "./register-filter.tsx";
 import { agentStyle, HumanMark, Mark, viewTitle } from "./marks.tsx";
@@ -1057,20 +1060,21 @@ function movedAt(state: HostState, task: TaskInfo) {
 // Each task's views, read again when the task moves.
 function useTaskViews(state: HostState, tasks: TaskInfo[]) {
   const [views, setViews] = useState(new Map<number, Instrument[]>());
-  const read = useRef(new Map<number, string>());
+  const queue = useRef<ReturnType<typeof taskViewQueue<Instrument[]>> | null>(null);
   useEffect(() => {
-    for (const task of tasks) {
-      const moved = movedAt(state, task);
-      if (read.current.get(task.id) === moved) continue;
-      read.current.set(task.id, moved);
-      instruments(task.id).then(
-        (list) => {
-          if (read.current.get(task.id) === moved) setViews((all) => new Map(all).set(task.id, list));
-        },
-        () => {},
-      );
-    }
-  });
+    const reads = taskViewQueue(instruments, (updates) =>
+      setViews((prior) => {
+        const next = new Map(prior);
+        for (const [id, list] of updates) next.set(id, list);
+        return next;
+      }),
+    );
+    queue.current = reads;
+    return () => reads.close();
+  }, []);
+  useEffect(() => {
+    for (const task of tasks) queue.current!.request(task.id, movedAt(state, task));
+  }, [tasks, state.trajectories]);
   return views;
 }
 
@@ -1200,14 +1204,16 @@ function TaskLineViews({ views, task, onSelect }: { views: Instrument[]; task: n
   );
 }
 
-function TaskLine({
+const noViews: Instrument[] = [];
+const TaskLine = memo(function TaskLine({
   state,
   task,
   depth,
   views,
   waits,
   selected,
-  onSelect,
+  select,
+  moved,
 }: {
   state: HostState;
   task: TaskInfo;
@@ -1215,8 +1221,10 @@ function TaskLine({
   views: Instrument[];
   waits: boolean;
   selected: boolean;
-  onSelect: () => void;
+  select: (id: number) => void;
+  moved: string;
 }) {
+  const onSelect = () => select(task.id);
   const menuId = useId();
   const openTask = (files = false) => {
     onSelect();
@@ -1263,7 +1271,7 @@ function TaskLine({
           </span>
         ))}
       </Fits>
-      <When at={movedAt(state, task)} />
+      <When at={moved} />
       <button
         className="task-row-actions"
         aria-label={`Actions for ${task.title}`}
@@ -1279,7 +1287,7 @@ function TaskLine({
       <TaskContextMenu task={task} id={menuId} openTask={openTask} />
     </div>
   );
-}
+});
 
 function TaskListEmpty({ visible, total }: { visible: number; total: number }) {
   if (visible) return null;
@@ -1311,9 +1319,10 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   const list = useRef<HTMLDivElement>(null);
   const closedToggle = useRef<HTMLButtonElement>(null);
   const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const open = state.tasks.filter((task) => task.status !== "closed");
+  const roster = useMarkRoster(state);
+  const open = useMemo(() => state.tasks.filter((task) => task.status !== "closed"), [state.tasks]);
   const views = useTaskViews(state, closedOpen ? state.tasks : open);
-  const viewsOf = (task: TaskInfo) => views.get(task.id) ?? [];
+  const viewsOf = (task: TaskInfo) => views.get(task.id) ?? noViews;
   const tree = useMemo(() => taskTree(state.tasks), [state.tasks]);
   const waiting = new Set(needs.map((need) => need.task));
 
@@ -1323,7 +1332,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
       value ? url.searchParams.set(key, value === true ? "1" : String(value)) : url.searchParams.delete(key);
     writeRoute(url, true);
   }
-  const select = (id: number | null) => (setAt(id), remember({ at: id }));
+  const select = useCallback((id: number | null) => (setAt(id), remember({ at: id })), []);
   const rows = () => [...list.current!.querySelectorAll<HTMLButtonElement>(".task-line > .t")];
 
   useEffect(() => {
@@ -1350,13 +1359,14 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
     return group.map((task) => (
       <TaskLine
         key={task.id}
-        state={state}
+        state={roster}
+        moved={movedAt(state, task)}
         task={task}
         depth={depths.get(task.id) ?? 0}
         views={viewsOf(task)}
         waits={waiting.has(task.id)}
         selected={at === task.id}
-        onSelect={() => select(task.id)}
+        select={select}
       />
     ));
   };

@@ -1,3 +1,4 @@
+import { copyCheckpoint } from "../src/checkpoint.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -69,7 +70,7 @@ test("attachment selection rejects duplicate, unknown, excessive count and exces
   assert.throws(() => validateAttachmentSelection(["a", "b", "c"], lookup), /total/);
 });
 
-test("SQLite attachment bytes and message relationships survive a checkpoint and restore", () => {
+test("SQLite attachment bytes and message relationships survive a checkpoint and restore", async () => {
   const root = tempDir("attachment-store-");
   const checkpoint = join(root, "checkpoint");
   mkdirSync(checkpoint);
@@ -109,15 +110,12 @@ test("SQLite attachment bytes and message relationships survive a checkpoint and
     id = store.acceptMessage(message, audience).id;
     assert.deepEqual(store.acceptMessage(message, audience), { id, accepted: false });
     assertRecord(store, task, id);
-    store.checkpoint({
-      id: "cut",
-      host_id: "host",
-      dir: checkpoint,
-      cwd: root,
-      revision: null,
-      dirty: null,
-      dependencies: [],
-    });
+    await copyCheckpoint(
+      store,
+      { id: "cut", host_id: "host", dir: checkpoint, cwd: root, stateDir: root },
+      process.env,
+      new AbortController().signal,
+    );
   } finally {
     store.close();
   }

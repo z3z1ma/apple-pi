@@ -54,8 +54,7 @@ interface Hooks {
 export function createIdleAttention(store: Store, hooks: Hooks) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
-  const pending = (id: string) => store.pendingDeliveries(id).some((m) => m.wake);
-  const eligible = (t: Trajectory) => hooks.eligible(t) && !store.selectWait(t.id) && !pending(t.id);
+  const eligible = (t: Trajectory) => hooks.eligible(t) && !store.selectWait(t.id) && !store.hasPendingWake(t.id);
 
   // A wake is an ordinary factual delivery. Its scheduling timestamp and durable recovery
   // marker commit with the fact, so a restart cannot duplicate or strand an undelivered wake.
@@ -175,10 +174,11 @@ export function createIdleAttention(store: Store, hooks: Hooks) {
   function check(now = Date.now()) {
     clearTimeout(timer);
     if (stopped) return;
-    const trajectories = store.trajectories();
-    const byId = new Map(trajectories.map((t) => [t.id, t]));
     const tasks = store.taskSummaries();
-    const busy = busyTaskIds(relevantTasks(tasks), trajectories);
+    const relevant = relevantTasks(tasks);
+    const trajectories = store.attentionCandidates(relevant.flatMap((t) => t.participants.map((p) => p.id)));
+    const byId = new Map(trajectories.map((t) => [t.id, t]));
+    const busy = busyTaskIds(relevant, trajectories);
     const results = [
       ...tasks.map((task) => checkTask(task, busy, byId, now)),
       ...trajectories.map((t) => checkTrajectory(t, now)),

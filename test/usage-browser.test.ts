@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { launchBrowser, say, scriptedProvider, send, serve, settled, startHost, tempDir, until } from "./harness.ts";
 
 test("the spend meter opens recorded usage, changes grouping and period, and refreshes explicitly", async () => {
@@ -81,6 +82,16 @@ test("the spend meter opens recorded usage, changes grouping and period, and ref
   // The dashboard stacks on narrow screens; only the detailed table scrolls horizontally.
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await body.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  await dialog.getByText("Host performance", { exact: true }).click();
+  const timings = dialog.getByRole("region", { name: "Current window timings" });
+  await timings.getByText("Event loop delay", { exact: true }).waitFor();
+  await dialog.getByText("Model streams", { exact: true }).click();
+  await dialog.getByText("max gap ms", { exact: true }).waitFor();
+  assert.ok(await body.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  const snapshot = page.waitForResponse("**/api/diagnostics/performance");
+  await dialog.getByRole("button", { name: "Update performance" }).click();
+  assert.equal((await snapshot).status(), 200);
+  await dialog.getByText("Host performance", { exact: true }).click();
   await dialog.getByText("How usage is counted", { exact: true }).click();
   await dialog.getByText(/Recorded entries only/).waitFor();
   await body.evaluate((el) => (el.scrollTop = el.scrollHeight));
@@ -132,4 +143,31 @@ test("usage charts distinguish empty and incomplete recorded samples", async () 
   await page.setViewportSize({ width: 320, height: 720 });
   const body = dialog.locator(".usage-body");
   assert.ok(await body.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+});
+
+test("the owner can inspect a provider failure recorded before opening the inspector", async () => {
+  const failure = () =>
+    fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_request_error: private-refusal" });
+  const host = await startHost(
+    tempDir("incident-"),
+    tempDir("incident-work-"),
+    scriptedProvider({ Mira: [failure] }).faux,
+  );
+  const server = await serve(host, 0, () => {});
+  await send(host, "Mira", "go");
+  await settled(host);
+  const page = await (await launchBrowser()).newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(server.launch());
+  await page.getByRole("button", { name: /Spend.*usage history/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Usage history" });
+  await dialog.getByText("Host performance", { exact: true }).click();
+  await dialog
+    .getByText(/Provider error · SDK gap/)
+    .first()
+    .click();
+  await dialog
+    .getByText(/At failure:/)
+    .first()
+    .waitFor();
+  assert.doesNotMatch(await dialog.locator(".host-performance").innerText(), /Mira|private-refusal/);
 });

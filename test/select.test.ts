@@ -26,7 +26,13 @@ test("select suppresses unrelated wake mail, matches quiet mail, and exit ends w
   await until(() => waitCount(state) === 1 && idle(host, "Mira"), "durable wait");
   assert.deepEqual(host.state().trajectories.find((t) => t.name === "Mira")?.select_wait?.agents, ["Kit"]);
   assert.equal(requests.Mira!.length, 1);
-  await host.call("Sol", "send", { to: ["Mira"], message: "unrelated", wake: true });
+  const { id } = host.store.requireTrajectory("Mira");
+  await host.call("Sol", "send", { to: ["Mira"], message: "unrelated quiet", quiet: true });
+  assert.equal(host.store.hasPendingWake(id), false);
+  const first = await host.call("Sol", "send", { to: ["Mira"], message: "unrelated", wake: true });
+  const second = await host.call("Sol", "send", { to: ["Mira"], message: "also unrelated", wake: true });
+  assert.equal(host.store.hasPendingWake(id), true);
+  assert.deepEqual(host.store.pendingWakeIds(id), [first.id, second.id]);
   assert.equal(waitCount(state), 1);
   assert.equal(requests.Mira!.length, 1);
   await host.call("Kit", "send", { to: ["Mira"], message: "quiet matching", quiet: true });
@@ -34,6 +40,8 @@ test("select suppresses unrelated wake mail, matches quiet mail, and exit ends w
     () => waitCount(state) === 0 && requests.Mira!.length === 2 && idle(host, "Mira"),
     "matched quiet mail and exit",
   );
+  assert.equal(host.store.hasPendingWake(id), false);
+  assert.deepEqual(host.store.pendingWakeIds(id), []);
   assert.match(resumes(state)[0]!, /"any"/);
   assert.match(JSON.stringify(requests.Mira![1]), /quiet matching/);
   assert.match(JSON.stringify(requests.Mira![1]), /unrelated/);

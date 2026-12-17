@@ -8,27 +8,26 @@ test("a failed transcript commit retries the tool result without leaving a seque
   const state = tempDir("transcript-retry-");
   const { faux } = scriptedProvider({ Mira: [call("bash", { command: "echo marker" }), say("Done")] });
   const host = await startHost(state, tempDir("transcript-work-"), faux);
-  const { transaction } = host.store;
-  const addEntry = host.store.addEntry.bind(host.store);
-  let fail = false;
+  // Agent messages now commit in a different process. Fail that actual write,
+  // then lift the fault when the host checks whether the commit reached SQLite.
+  const db = new DatabaseSync(join(state, "workspace.db"));
+  db.exec(`CREATE TRIGGER fail_result AFTER INSERT ON entries WHEN NEW.role='toolResult'
+    BEGIN SELECT RAISE(ABORT, 'simulated commit failure'); END`);
+  const entries = host.store.entries;
   let failed = false;
-  host.store.addEntry = (...args) => {
-    const entry = addEntry(...args);
-    if (!failed && entry.entry.type === "message" && entry.entry.message.role === "toolResult") fail = true;
-    return entry;
+  host.store.entries = (...args) => {
+    if (!failed && host.writerMetrics().failed) {
+      db.exec("DROP TRIGGER fail_result");
+      failed = true;
+    }
+    return entries(...args);
   };
-  host.store.transaction = (work) =>
-    transaction(() => {
-      const result = work();
-      if (fail) {
-        fail = false;
-        failed = true;
-        throw new Error("simulated commit failure");
-      }
-      return result;
-    });
-  await send(host, "Mira", "Run command");
-  await settled(host);
+  try {
+    await send(host, "Mira", "Run command");
+    await settled(host);
+  } finally {
+    db.close();
+  }
   assert.ok(failed);
   assert.deepEqual(rows(state, "SELECT max(seq)+1-count(*), count(*) FILTER (WHERE role='toolResult') FROM entries"), [
     [0, 1],

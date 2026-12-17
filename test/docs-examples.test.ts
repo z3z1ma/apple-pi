@@ -43,7 +43,7 @@ function seedProjections(db: DatabaseSync) {
     INSERT INTO select_waits VALUES ('a','all','[{"lock_available":{"resources":["shared","expired","locked"],"mode":"shared","task":1}},{"lock_release":"shared"}]',NULL,'2026-01-01');`);
 }
 
-test("all five projection SQL snippets in the documentation run against the real read-only reader", () => {
+test("all six projection SQL snippets in the documentation run against the real read-only reader", () => {
   const file = join(tempDir("docs-projections-"), "workspace.db");
   openStore(file).close();
   const db = new DatabaseSync(file);
@@ -55,8 +55,8 @@ test("all five projection SQL snippets in the documentation run against the real
   const reader = openReader(file);
   try {
     const queries = sqlExamples("coordination-projections.md");
-    assert.equal(queries.length, 5, "new example queries need fixture assertions");
-    const results = queries.map((query, index) => reader.query(query, index === 2 ? ["a"] : [], true));
+    assert.equal(queries.length, 6, "new example queries need fixture assertions");
+    const results = queries.map((query, index) => reader.query(query, index === 3 ? ["a"] : [], true));
     assert.deepEqual(results[0]!.rows, [
       ["Ada", "running", 2, 1, "all"],
       ["Mira", "idle", null, null, null],
@@ -65,8 +65,9 @@ test("all five projection SQL snippets in the documentation run against the real
       [1, "One", "ready", null, "paused", 1, 0, 1, 1],
       [2, "Two", "draft", null, "enabled", 1, 1, 0, 0],
     ]);
+    assert.deepEqual(results[2]!.rows, [], "active runs are not completed work returns");
     assert.deepEqual(
-      results[2]!.rows.map((row) => {
+      results[3]!.rows.map((row) => {
         assert.ok(Array.isArray(row));
         return row.slice(0, 4);
       }),
@@ -76,14 +77,14 @@ test("all five projection SQL snippets in the documentation run against the real
         ["$[1]", "$", 1, "lock_release"],
       ],
     );
-    const edges = results[3]!.rows;
+    const edges = results[4]!.rows;
     assert.ok(
       edges.some(
         (row) => JSON.stringify(row) === JSON.stringify(["task", "1", "depends-on", "task", "2", "link", "1"]),
       ),
     );
     assert.ok(edges.some((row) => Array.isArray(row) && row[2] === "claim_conflict"));
-    assert.deepEqual(results[4]!.rows, [
+    assert.deepEqual(results[5]!.rows, [
       ["a", "$[0]", "locked", "human", "exclusive", null],
       ["a", "$[1]", "shared", "Mira", "shared", null],
       ["a", "$[1]", "shared", "Ada", "shared", null],
@@ -102,7 +103,7 @@ test("the context queries trace a real checkpoint, its tool call, readings and r
     await send(host, "Mira", "Checkpoint the demonstration.");
     await settled(host);
     const queries = sqlExamples("context-lifecycle.md");
-    assert.equal(queries.length, 5);
+    assert.equal(queries.length, 6);
     const id = host.state().trajectories[0]!.id;
     const rows = async (index: number, params: (string | number)[]) => {
       const result = await host.call(null, "introspect", { query: queries[index], params }, undefined, true);

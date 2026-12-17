@@ -8,13 +8,13 @@ import type { HubConfig } from "../src/network-link.ts";
 
 let executable: string;
 // Always exercise the production Rust server, including in SSH and host tests.
-export async function serveHub(config: HubConfig, port: number) {
-  executable ??= buildRelay();
+export async function serveHub(config: HubConfig, port: number, prebuilt?: string) {
+  const binary = prebuilt ?? (executable ??= buildRelay());
   const directory = mkdtempSync(join(tmpdir(), "hub-roster-"));
   try {
     const path = join(directory, "hub.json");
     writeFileSync(path, JSON.stringify(config), { mode: 0o600 });
-    const child = spawn(executable, [path], {
+    const child = spawn(binary, [path], {
       env: { ...process.env, PORT: String(port) },
       stdio: ["ignore", "pipe", "pipe"],
     });

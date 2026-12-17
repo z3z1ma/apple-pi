@@ -27,6 +27,7 @@
     "start": "npm run build && node src/main.ts",
     "demo": "npm run build && node test/demo.ts",
     "demo:decision": "npm run build && node test/decision-demo.ts",
+    "bench:host": "node scripts/bench-host.mjs",
     "long": "npm run build && node test/long-workspace.ts",
     "test": "npm run build && node --test --test-timeout=300000 test/*.test.ts",
     "check": "npm run check:types",

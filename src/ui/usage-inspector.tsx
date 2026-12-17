@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { type UsageGroup, type UsageHistory, type UsageMeasure, type UsagePeriod } from "../core/usage-history.ts";
 import { type HostState, usageHistory } from "./api.ts";
+import { HostPerformance } from "./host-performance.tsx";
+import { session } from "./identity.ts";
 import { dollars } from "./facts.ts";
 import { Kbd, KEYS } from "./keys.tsx";
 import { UsageVisuals, type UsageMetric } from "./usage-visuals.tsx";
@@ -335,6 +337,7 @@ export function UsageInspector({ spend, lost, state }: { spend: number; lost: bo
           <UsageReadout {...{ data, lost, loading, error }} />
         </header>
         <div className="usage-body" aria-busy={!lost && loading}>
+          {open && session()?.person.role === "owner" && <HostPerformance lost={lost} />}
           {data && <History data={data} state={state} metric={metric} setMetric={setMetric} />}
           {lost && !data && <p className="usage-state">No history loaded.</p>}
         </div>

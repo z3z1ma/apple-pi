@@ -1,3 +1,17 @@
+import { installTaskSummaries, taskSummaryReader } from "./task-summary-read.ts";
+import { installSystemStates, systemStates } from "./session-system.ts";
+import { installRecordHeaders, recordHeaders } from "./record-headers.ts";
+import { installRoster, rosterReader } from "./roster-read.ts";
+import {
+  readEntries,
+  readWindow,
+  entryById,
+  lastAssistantSeq,
+  sessionRows,
+  sessionMarker,
+  sessionIdCheck,
+  type WindowAt,
+} from "./transcript-read.ts";
 import { networkEvidenceSchema, networkEvidenceStore } from "./network-evidence-store.ts";
 import { networkMailSchema, networkMailStore, migrateNetworkMail } from "./network-mail-store.ts";
 import { transcriptReader } from "./network-mail-transcript.ts";
@@ -23,15 +37,17 @@ import { taskExecutionSchema, taskExecutionStore } from "./task-execution.ts";
 import { createCoordinationDiagnostics, diagnosticsSchema } from "./diagnostics.ts";
 import { taskCompletionSchema, taskCompletionStore } from "./task-completions.ts";
 import type { ExplicitTaskOutcome } from "./core/task-outcome.ts";
-import { selectSchema, selectStore } from "./select.ts";
+import { selectSchema, selectStore, type Wait } from "./select.ts";
 import { taskCoordinationSchema, taskCoordinationStore } from "./task-coordination.ts";
 import { bareName, isAgentId } from "./core/trajectory-name.ts";
-import { readScore } from "./score.ts";
+import { humanMark, inspection, readMarks } from "./inspection-reports.ts";
 import type { AmbientSnapshot } from "./ambient.ts";
 import { createHash } from "node:crypto";
 import { constants, copyFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { constants as sqlite, DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { authorizeRead } from "./sql-reader.ts";
+export { openReader, queryReadOnly } from "./sql-reader.ts";
 import type { Message } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { validateBudget, type BudgetTarget, type BudgetReading } from "./budgets.ts";
@@ -46,7 +62,6 @@ import type {
   StoredEntry,
   Task,
   TaskStatus,
-  TaskInfo,
 } from "./browser-contract.ts";
 export type { StoredEntry, Task, TaskStatus } from "./browser-contract.ts";
 
@@ -88,7 +103,7 @@ export interface StackVersion {
 
 export type Description = Pick<Task, "description_revision" | "description_changed_at" | "description_lines" | "meta">;
 
-type MessageKind = "message" | "notice" | "watcher" | "note" | "interruption";
+export type MessageKind = "message" | "notice" | "watcher" | "note" | "interruption";
 
 interface MessageRow extends MailPeople {
   humanRecipients?: string[];
@@ -128,17 +143,6 @@ interface TaskMessage extends MailPeople {
   answered_by: number | null;
   dismissed_at: string | null;
   audience: { name: string; reason: Audience["reason"]; delivered: 0 | 1 }[];
-}
-
-interface ScriptCall {
-  id: number;
-  name: string;
-  arguments: string;
-  result: string | null;
-  result_json: string | null;
-  is_error: 0 | 1 | null;
-  seq: number;
-  created_at: string;
 }
 
 export interface ExtensionFile {
@@ -635,6 +639,12 @@ ${quiescenceResetTrigger("quiescence_member_leave", "AFTER UPDATE OF left_at ON 
 ${quiescenceResetTrigger("quiescence_member_running", "AFTER UPDATE OF state ON trajectories WHEN OLD.state != 'running' AND NEW.state = 'running'", "SELECT task_id FROM participation WHERE trajectory_id = NEW.id AND left_at IS NULL")}
 ${quiescenceResetTrigger("quiescence_owned_run", "AFTER INSERT ON run_task_owners WHEN NEW.task_id IS NOT NULL", "SELECT NEW.task_id")}`;
 
+// Shared by the full roster view and the scoped inference query.
+const budgetColumns = `SELECT b.trajectory_id, t.name, b.usd, b.responses,
+  coalesce(sum(u.cost), 0) - b.baseline_usd AS spent,
+  coalesce(sum(u.responses), 0) - b.baseline_responses AS completed,
+  sum((SELECT count(*) FROM entry_usage e WHERE e.trajectory_id = m.trajectory_id AND e.cost IS NULL)) - b.baseline_unknown AS unknown`;
+
 // What is rebuilt from the record (rebuildDerived): a change here rebuilds it and never refuses a database.
 const derived = `
 CREATE TABLE derived (schema_id INTEGER NOT NULL);
@@ -707,10 +717,7 @@ WITH RECURSIVE members(scope_id, trajectory_id) AS (
   UNION ALL SELECT m.scope_id, t.id FROM members m JOIN trajectories t ON t.started_by = m.trajectory_id
 ) SELECT * FROM members;
 CREATE VIEW budget_readings AS
-SELECT b.trajectory_id, t.name, b.usd, b.responses,
-  coalesce(sum(u.cost), 0) - b.baseline_usd AS spent,
-  coalesce(sum(u.responses), 0) - b.baseline_responses AS completed,
-  sum((SELECT count(*) FROM entry_usage e WHERE e.trajectory_id = m.trajectory_id AND e.cost IS NULL)) - b.baseline_unknown AS unknown
+${budgetColumns}
 FROM budgets b JOIN trajectories t ON t.id=b.trajectory_id JOIN budget_members m ON m.scope_id=b.trajectory_id
 JOIN usage_totals u ON u.trajectory_id=m.trajectory_id GROUP BY b.trajectory_id;
 -- The editable stack of each inference, before ambient context and readings: stack version messages by position, then transcript entries
@@ -1003,6 +1010,8 @@ function migrateDatabase(db: DatabaseSync, version: number) {
 // Gives the schema to an empty database, upgrades known versions and refuses unknown record schemas.
 function openDatabase(path: string) {
   const db = new DatabaseSync(path);
+  // The previous host may just have died, leaving WAL recovery on another connection.
+  db.exec("PRAGMA busy_timeout=5000");
   try {
     const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
     const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
@@ -1033,6 +1042,7 @@ function openDatabase(path: string) {
     if (built !== derivedId) rebuildDerived(db);
     // Additive query indexes, independent of record and derived schema versions.
     db.exec(`CREATE INDEX IF NOT EXISTS inferences_by_time ON inferences (created_at, id);
+      CREATE INDEX IF NOT EXISTS inferences_by_sequence ON inferences (trajectory_id, through_seq);
       CREATE INDEX IF NOT EXISTS entries_written ON entries (trajectory_id)
         WHERE source != 'human' AND type NOT IN ('model_change', 'thinking_level_change') AND coalesce(role, '') != 'system';
       CREATE INDEX IF NOT EXISTS response_times_by_time ON entry_times (at, trajectory_id, seq) WHERE role='assistant';
@@ -1040,13 +1050,34 @@ function openDatabase(path: string) {
       CREATE INDEX IF NOT EXISTS coordination_runs_by_time ON coordination_runs (started_at, id);`);
     // Not 0x10002: that also counts tables with no index, and the search index's table, counted while small, is then
     // scanned on every merge as it grows.
+    db.exec(`CREATE INDEX IF NOT EXISTS idle_attention ON trajectories(created_at) WHERE retired_at IS NULL AND idle_wake_ms IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS stacks_by_agent ON stack_versions(trajectory_id);
+      CREATE INDEX IF NOT EXISTS commands_view ON commands(trajectory_id) WHERE args IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS scripts_by_agent ON script_calls(trajectory_id);
+      CREATE INDEX IF NOT EXISTS task_children ON tasks(parent_id);
+      CREATE INDEX IF NOT EXISTS unknown_entry_cost ON entry_usage(trajectory_id) WHERE cost IS NULL;`);
     db.exec(workReturnsSchema);
+    // The score runs on every view. Cover edits and failed calls: even their timestamps
+    // sit beyond potentially large payloads on SQLite overflow pages.
+    db.exec(`CREATE INDEX IF NOT EXISTS score_edits ON stack_versions (created_at, trajectory_id, base_seq, origin, note)
+        WHERE origin IN ('edit', 'rollback');
+      CREATE INDEX IF NOT EXISTS score_failures ON script_calls (created_at, trajectory_id, name)
+        WHERE is_error AND trajectory_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS score_pending ON inferences (created_at) WHERE stop_reason IS NULL;
+      CREATE INDEX IF NOT EXISTS score_responses ON entry_times (trajectory_id, at) WHERE role='assistant';
+      CREATE INDEX IF NOT EXISTS score_entries ON entry_times (at, trajectory_id, seq);
+      CREATE INDEX IF NOT EXISTS score_messages ON messages (created_at)
+        WHERE kind='message' AND (sender_id IS NULL OR (is_request AND responder_id IS NULL));`);
+    installTaskSummaries(db);
+    installRecordHeaders(db);
+    installSystemStates(db);
     installDecisionHistory(db);
+    installRoster(db);
     // Preserve the link's endpoints and legacy null trajectory author. Anonymous links stay anonymous.
     db.exec(`CREATE TABLE IF NOT EXISTS link_people (
       link_id INTEGER PRIMARY KEY REFERENCES links(id), person_id TEXT NOT NULL, person_name TEXT NOT NULL
     )`);
-    db.exec("PRAGMA optimize=0x02");
+    db.exec("PRAGMA optimize=0x02; PRAGMA busy_timeout=0");
     return db;
   } catch (error) {
     db.close();
@@ -1059,32 +1090,173 @@ const outputPaths = (dir: string, id: number) => ({
   stderr: join(dir, String(id), "stderr"),
 });
 
-export function openStore(path: string) {
+// Bound both ends of the sequence index; its implicit rowid orders attempts at the same entry.
+export const retainedReadingsSql = `SELECT i.id, i.through_seq, i.readings FROM inferences i
+  JOIN retained_readings r ON r.inference_id = i.id
+  WHERE i.trajectory_id = ? AND i.id < ? AND i.through_seq BETWEEN ? AND ?
+    AND (i.through_seq != ? OR i.stack_version_id >= ?) ORDER BY i.through_seq, i.id`;
+
+export interface CheckpointRecord {
+  id: string;
+  host_id: string;
+  dir: string;
+  cwd: string;
+  revision: string | null;
+  dirty: boolean | null;
+  dependencies: Dependency[];
+  created_at: string;
+}
+
+export function recordCheckpoint(db: DatabaseSync, checkpoint: CheckpointRecord) {
+  db.prepare(
+    "INSERT INTO checkpoints (id, host_id, dir, cwd, revision, dirty, dependencies, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    checkpoint.id,
+    checkpoint.host_id,
+    checkpoint.dir,
+    checkpoint.cwd,
+    checkpoint.revision,
+    checkpoint.dirty === null ? null : Number(checkpoint.dirty),
+    JSON.stringify(checkpoint.dependencies),
+    checkpoint.created_at,
+  );
+}
+
+export function openStore(path: string, writer?: DatabaseSync) {
   const people = readPeople();
-  const db = openDatabase(path);
+  const db = writer ?? openDatabase(path);
+  const headers = recordHeaders(db);
+  const systemState = systemStates(db);
+  const replayReadings = db.prepare(retainedReadingsSql);
   const mail = personMail(db, people);
   const networkMail = networkMailStore(db);
 
-  // The host only appends entries. Don't parse assistant JSON or count a long transcript again
-  // for every other agent's update. Invalidate on write and never publish uncommitted results.
-  const entryFacts = db.prepare(`SELECT (SELECT x.text FROM (
-                  SELECT (SELECT group_concat(json_extract(b.value, '$.text'), char(10, 10)) FROM json_each(a.entry, '$.message.content') b
-                          WHERE json_extract(b.value, '$.type') = 'text' AND trim(json_extract(b.value, '$.text'), char(32, 9, 10, 13)) != '') AS text
-                  FROM entries a WHERE a.trajectory_id = ? AND a.role = 'assistant' ORDER BY a.seq DESC) x
-                WHERE x.text IS NOT NULL LIMIT 1) AS last_text,
-               -- The entries it wrote: all but the human's messages, model and effort changes, and system messages.
-               (SELECT count(*) FROM entries e WHERE e.trajectory_id = ? AND e.source != 'human' AND e.type NOT IN ('model_change', 'thinking_level_change')
-                AND coalesce(e.role, '') != 'system') AS written`);
+  // The host appends entries, and accepts messages with their entire audience atomically.
+  // Revisit only the tail since the last snapshot, never publishing an uncommitted cursor.
+  // Cold counts use entries_written; adding a seq bound there would read every entry body.
+  const written = `e.source != 'human' AND e.type NOT IN ('model_change', 'thinking_level_change') AND coalesce(e.role, '') != 'system'`;
+  const countWritten = db.prepare(`SELECT count(*) AS n FROM entries e WHERE e.trajectory_id = ? AND ${written}`);
+  const countAdded = db.prepare(
+    `SELECT count(*) AS n FROM entries e WHERE e.trajectory_id = ? AND e.seq > ? AND ${written}`,
+  );
+  const latestText = db.prepare(`SELECT x.text FROM (
+    SELECT (SELECT group_concat(json_extract(b.value, '$.text'), char(10, 10)) FROM json_each(a.entry, '$.message.content') b
+      WHERE json_extract(b.value, '$.type') = 'text' AND trim(json_extract(b.value, '$.text'), char(32, 9, 10, 13)) != '') AS text
+    FROM entries a WHERE a.trajectory_id = ? AND a.seq > ? AND a.role = 'assistant' ORDER BY a.seq DESC) x
+    WHERE x.text IS NOT NULL LIMIT 1`);
   type EntryFacts = { last_text: string | null; written: number };
   const recorded = new Map<string, { seq: number; facts: EntryFacts }>();
+  function lastText(id: string, prior: { seq: number; facts: EntryFacts } | undefined) {
+    return (latestText.get(id, prior?.seq ?? -1)?.text as string | undefined) ?? prior?.facts.last_text ?? null;
+  }
   function transcriptFacts(id: string, seq: number | null) {
     if (seq === null) return { last_text: null, written: 0 };
     const prior = recorded.get(id);
     if (prior?.seq === seq) return prior.facts;
-    const facts = entryFacts.get(id, id) as EntryFacts;
+    const facts = {
+      last_text: lastText(id, prior),
+      written: prior ? prior.facts.written + Number(countAdded.get(id, prior.seq)!.n) : Number(countWritten.get(id)!.n),
+    };
     if (!db.isTransaction) recorded.set(id, { seq, facts });
     return facts;
   }
+
+  const humanEvents = db.prepare(`SELECT m.kind, m.created_at FROM deliveries d JOIN messages m ON m.id = d.message_id
+    WHERE d.trajectory_id = ? AND d.message_id > ? AND m.sender_id IS NULL
+      AND (m.kind = 'message' OR (m.kind = 'note' AND m.body LIKE 'The human stopped %')) ORDER BY d.message_id`);
+  type HumanFacts = { addressed: 0 | 1; human_stop_at: string | null };
+  const delivered = new Map<string, { message: number; facts: HumanFacts }>();
+  function humanFacts(id: string, message: number | null) {
+    if (message === null) return { addressed: 0, human_stop_at: null };
+    const prior = delivered.get(id);
+    if (prior?.message === message) return prior.facts;
+    const facts: HumanFacts = { addressed: 0, human_stop_at: null, ...prior?.facts };
+    for (const event of humanEvents.iterate(id, prior?.message ?? 0)) {
+      if (event.kind === "message") facts.addressed = 1;
+      else facts.human_stop_at = String(event.created_at);
+    }
+    if (!db.isTransaction) delivered.set(id, { message, facts });
+    return facts;
+  }
+
+  type RosterRow = Pick<
+    Trajectory,
+    | "id"
+    | "name"
+    | "parent_seq"
+    | "created_at"
+    | "state"
+    | "model"
+    | "effort"
+    | "cwd"
+    | "held"
+    | "purpose"
+    | "idle_wake_ms"
+    | "idle_since"
+    | "idle_last_wake_at"
+  > & {
+    started_by: string | null;
+    starter_retired: 0 | 1;
+    parent: string | null;
+    last_seq: number | null;
+    last_entry_at: string | null;
+    deadline: string | null;
+    inference: Inference | null;
+    last_text: string | null;
+    pending: number;
+    written: number;
+    addressed: 0 | 1;
+    cost: number;
+    human_stop_at: string | null;
+    pending_interruption: 0 | 1;
+    pinned: boolean | null;
+    lifted: boolean;
+    wait: Wait | null;
+    last_completion: CompletionSummary | null;
+  };
+  const trajectorySummaries = rosterReader<RosterRow>(
+    db,
+    (filter) => `WITH latest AS (
+               SELECT t.*, t.rowid AS insertion_order, (SELECT max(i.id) FROM inferences i WHERE i.trajectory_id = t.id) AS inference_id,
+                 (SELECT max(e.seq) FROM entries e WHERE e.trajectory_id = t.id) AS last_seq
+               FROM trajectories t WHERE t.retired_at IS NULL AND t.id != 'workspace' ${filter})
+             SELECT l.id, l.name, l.parent_seq, l.created_at, l.state, l.idle_wake_ms, l.idle_since, l.idle_last_wake_at, l.model, l.effort, l.cwd, l.held, l.purpose,
+               IIF(s.retired_at IS NULL, s.name, NULL) AS started_by, s.retired_at IS NOT NULL AS starter_retired,
+               IIF(p.retired_at IS NULL, p.name, NULL) AS parent, l.last_seq,
+               e.at AS last_entry_at,
+               (SELECT relation FROM links WHERE ${humanMark} AND to_agent=l.id AND relation IN ('pinned','unpinned') ORDER BY id DESC LIMIT 1) AS pin,
+               (SELECT relation FROM links WHERE ${humanMark} AND to_agent=l.id AND relation IN ('lifted','nested') ORDER BY id DESC LIMIT 1) AS lift,
+               w.mode, w.events, w.deadline_ms, w.armed_at,
+               (SELECT deadline FROM deadline_events WHERE trajectory_id=l.id ORDER BY id DESC LIMIT 1) AS deadline,
+               IIF(i.id IS NULL, NULL, json_object('id', i.id, 'leaf_entry_id', i.leaf_entry_id, 'model', i.model, 'effort', i.effort, 'readings', i.readings,
+                 'stop_reason', i.stop_reason, 'error', i.error, 'created_at', i.created_at)) AS inference,
+               (SELECT count(*) FROM deliveries d WHERE d.trajectory_id = l.id AND d.entry_id IS NULL AND d.wake) AS pending,
+               (SELECT max(d.message_id) FROM deliveries d WHERE d.trajectory_id = l.id) AS last_message,
+               (SELECT u.cost FROM usage_totals u WHERE u.trajectory_id = l.id) AS cost,
+               (SELECT json_object('runId', cast(r.id AS TEXT), 'outcome', c.outcome, 'completedAt', r.ended_at)
+                FROM coordination_runs r JOIN run_completions c ON c.run_id = r.id
+                WHERE r.trajectory_id = l.id ORDER BY r.id DESC LIMIT 1) AS last_completion,
+               EXISTS (SELECT 1 FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.trajectory_id = l.id AND d.entry_id IS NULL AND m.kind = 'interruption') AS pending_interruption
+             FROM latest l LEFT JOIN trajectories s ON s.id = l.started_by LEFT JOIN trajectories p ON p.id = l.parent_id
+             LEFT JOIN select_waits w ON w.trajectory_id=l.id
+             LEFT JOIN inferences i ON i.id = l.inference_id LEFT JOIN entry_times e ON e.trajectory_id = l.id AND e.seq = l.last_seq
+             ORDER BY l.created_at, l.insertion_order`,
+    ({ last_message, pin, lift, mode, events, deadline_ms, armed_at, ...row }) => {
+      const { addressed, human_stop_at } = humanFacts(row.id, last_message);
+      const inference = row.inference === null ? null : (JSON.parse(row.inference) as Inference);
+      return {
+        ...row,
+        pinned: pin === null ? null : pin === "pinned",
+        lifted: lift === "lifted",
+        wait: mode === null ? null : { trajectory_id: row.id, mode, events, deadline_ms, armed_at },
+        ...transcriptFacts(row.id, row.last_seq),
+        addressed,
+        human_stop_at: inference && [null, "toolUse", "aborted"].includes(inference.stop_reason) ? human_stop_at : null,
+        inference,
+        last_completion: row.last_completion === null ? null : (JSON.parse(row.last_completion) as CompletionSummary),
+      };
+    },
+  );
 
   // Work inside an open transaction joins it.
   function transaction<T>(work: () => T): T {
@@ -1129,25 +1301,30 @@ export function openStore(path: string) {
     });
   }
 
+  const hasBudgets = db.prepare("SELECT 1 FROM budgets WHERE usd IS NOT NULL OR responses IS NOT NULL LIMIT 1");
   function budgetReadings(id: string, inFlight: ReadonlySet<string> = new Set()) {
-    if (!db.prepare("SELECT 1 FROM budgets WHERE usd IS NOT NULL OR responses IS NOT NULL LIMIT 1").get()) return [];
+    if (!hasBudgets.get()) return [];
+    // Walk up spending ancestry first. Filtering the grouped budget_readings view
+    // instead expands *every* enabled subtree, even for an unrelated trajectory.
     const rows = db
-      .prepare(`SELECT r.* FROM budget_readings r WHERE r.trajectory_id IN
-      (SELECT scope_id FROM budget_members WHERE trajectory_id=?)`)
-      .all(id) as unknown as Omit<BudgetReading, "in_flight">[];
-    return rows.map((b) => ({
-      ...b,
-      in_flight: db
-        .prepare("SELECT trajectory_id FROM budget_members WHERE scope_id=?")
-        .all(b.trajectory_id)
-        .filter((m) => inFlight.has(String(m.trajectory_id))).length,
-    }));
+      .prepare(`WITH RECURSIVE ancestors(id) AS (
+      SELECT ? UNION ALL SELECT t.started_by FROM ancestors a JOIN trajectories t ON t.id=a.id WHERE t.started_by IS NOT NULL
+    ), members(scope_id, trajectory_id) AS (
+      SELECT a.id, a.id FROM ancestors a JOIN budgets b ON b.trajectory_id=a.id WHERE b.usd IS NOT NULL OR b.responses IS NOT NULL
+      UNION ALL SELECT m.scope_id, t.id FROM members m JOIN trajectories t ON t.started_by=m.trajectory_id
+    ) ${budgetColumns}, sum(m.trajectory_id IN (SELECT value FROM json_each(?))) AS in_flight
+    FROM members m CROSS JOIN budgets b ON b.trajectory_id=m.scope_id
+    CROSS JOIN trajectories t ON t.id=b.trajectory_id CROSS JOIN usage_totals u ON u.trajectory_id=m.trajectory_id
+    GROUP BY b.trajectory_id ORDER BY b.trajectory_id`)
+      .all(id, JSON.stringify([...inFlight]));
+    return rows.map((row) => ({ ...row }) as BudgetReading);
   }
 
   // A state snapshot needs the same subtree totals for every descendant. Aggregate once per
   // scope, then distribute the readings, including retired members in the totals as usual.
   function rosterBudgets(inFlight: ReadonlySet<string>) {
     const byAgent = new Map<string, BudgetReading[]>();
+    if (!hasBudgets.get()) return byAgent;
     const scopes = new Map<string, BudgetReading>();
     for (const row of db.prepare("SELECT * FROM budget_readings").iterate() as Iterable<
       Omit<BudgetReading, "in_flight">
@@ -1168,7 +1345,7 @@ export function openStore(path: string) {
   // Whether a query returns a row, read on this connection: it is compiled under an authorizer that lets it only read
   // and runs with query_only set, so it can change nothing.
   function holds(sql: string, params: SQLInputValue[]) {
-    db.setAuthorizer((action) => (reads.has(action) ? sqlite.SQLITE_OK : sqlite.SQLITE_DENY));
+    db.setAuthorizer(authorizeRead);
     let statement;
     try {
       statement = db.prepare(sql);
@@ -1183,18 +1360,7 @@ export function openStore(path: string) {
     }
   }
 
-  // Last human decision per immutable trajectory id, including explicit removals.
-  function agentMarks(ids: string[], on: string, off: string) {
-    const links = db
-      .prepare(
-        `SELECT to_agent AS id, relation FROM links WHERE to_kind = 'trajectory'
-         AND to_agent IN (SELECT value FROM json_each(?)) AND relation IN (?, ?)
-         AND from_kind = 'human' AND author_id IS NULL AND to_revision IS NULL AND to_fragment IS NULL ORDER BY links.id`,
-      )
-      .all(JSON.stringify(ids), on, off) as { id: string; relation: string }[];
-    return new Map(links.map(({ id, relation }) => [id, relation === on]));
-  }
-
+  const agentMarks = (ids: string[], on: string, off: string) => readMarks(db, ids, on, off);
   const agentLifts = (ids: string[]) => agentMarks(ids, "lifted", "nested");
 
   // Resolve inherited browser links under a lifted record's own name without
@@ -1248,20 +1414,33 @@ export function openStore(path: string) {
   }
 
   function addStackVersion(version: Omit<StackVersion, "id">) {
-    return Number(
-      db
-        .prepare(
-          "INSERT INTO stack_versions (trajectory_id, base_seq, messages, origin, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .run(
-          version.trajectory_id,
-          version.base_seq,
-          JSON.stringify(version.messages),
-          version.origin,
-          version.note,
-          now(),
-        ).lastInsertRowid,
-    );
+    return transaction(() => {
+      const createdAt = now();
+      const id = Number(
+        db
+          .prepare(
+            "INSERT INTO stack_versions (trajectory_id, base_seq, messages, origin, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+          )
+          .run(
+            version.trajectory_id,
+            version.base_seq,
+            JSON.stringify(version.messages),
+            version.origin,
+            version.note,
+            createdAt,
+          ).lastInsertRowid,
+      );
+      headers.stack.run(
+        id,
+        version.trajectory_id,
+        version.base_seq,
+        version.messages.length,
+        version.origin,
+        version.note,
+        createdAt,
+      );
+      return id;
+    });
   }
 
   function addLink(link: {
@@ -1560,16 +1739,17 @@ export function openStore(path: string) {
   }
 
   // Upgrade pre-release records without reopening tasks or rewriting completion history.
-  transaction(() => {
-    const stale = db
-      .prepare(`SELECT id, title FROM tasks t WHERE status='closed' AND (
+  if (!writer)
+    transaction(() => {
+      const stale = db
+        .prepare(`SELECT id, title FROM tasks t WHERE status='closed' AND (
       EXISTS (SELECT 1 FROM participation p WHERE p.task_id=t.id AND p.left_at IS NULL) OR
       EXISTS (SELECT 1 FROM focus f WHERE f.task_id=t.id AND f.ended_at IS NULL) OR
       EXISTS (SELECT 1 FROM spawn_task_owners s WHERE s.task_id=t.id AND NOT EXISTS
         (SELECT 1 FROM released_spawn_task_owners x WHERE x.trajectory_id=s.trajectory_id)))`)
-      .all();
-    for (const task of stale) releaseClosedTask(Number(task.id), String(task.title), null, "Status closed.", now());
-  });
+        .all();
+      for (const task of stale) releaseClosedTask(Number(task.id), String(task.title), null, "Status closed.", now());
+    });
 
   function checkTaskJoin(taskId: number, pickup: boolean, when?: { sql: string; params: SQLInputValue[] }) {
     const task = db.prepare("SELECT status FROM tasks WHERE id = ?").get(taskId);
@@ -1622,6 +1802,10 @@ export function openStore(path: string) {
       decisionAnchors(db, requester, from, through),
 
     transaction,
+    inTransaction: () => db.isTransaction,
+    // Only the running host enables this, with a separate connection doing passive checkpoints.
+    backgroundWrites: (enabled: boolean) =>
+      db.exec(enabled ? "PRAGMA busy_timeout=5000; PRAGMA wal_autocheckpoint=0" : "PRAGMA wal_autocheckpoint=1000"),
 
     // Records the host unless a running host owns the database, in one step, and returns the earlier hosts that
     // never recorded their stop.
@@ -1672,6 +1856,15 @@ export function openStore(path: string) {
       },
 
     trajectories,
+
+    // On every change inspect only timed agents and participants of relevant tasks.
+    attentionCandidates: (members: string[]) =>
+      db
+        .prepare(`SELECT * FROM trajectories WHERE retired_at IS NULL AND id != 'workspace' AND id IN (
+          SELECT id FROM trajectories WHERE retired_at IS NULL AND idle_wake_ms IS NOT NULL
+          UNION ALL SELECT value FROM json_each(?)
+        ) ORDER BY created_at, rowid`)
+        .all(JSON.stringify(members)) as unknown as Trajectory[],
 
     trajectory,
 
@@ -1747,7 +1940,7 @@ export function openStore(path: string) {
     ancestorDeadlines: (id: string) =>
       db
         .prepare(`WITH RECURSIVE ancestors(id) AS (SELECT started_by FROM trajectories WHERE id=? UNION ALL SELECT t.started_by FROM trajectories t JOIN ancestors a ON t.id=a.id)
-      SELECT t.name, d.deadline FROM ancestors a JOIN trajectories t ON t.id=a.id JOIN deadline_events d ON d.id=(SELECT id FROM deadline_events WHERE trajectory_id=t.id ORDER BY id DESC LIMIT 1) WHERE d.deadline IS NOT NULL`)
+      SELECT t.name, d.deadline FROM ancestors a CROSS JOIN trajectories t ON t.id=a.id CROSS JOIN deadline_events d ON d.id=(SELECT id FROM deadline_events WHERE trajectory_id=t.id ORDER BY id DESC LIMIT 1) WHERE d.deadline IS NOT NULL`)
         .all(id) as { name: string; deadline: string }[],
     activeTaskDeadlines: (id: string) =>
       db
@@ -1788,25 +1981,26 @@ export function openStore(path: string) {
       );
     },
 
-    // The trajectory's transcript, including its ancestry through the fork cut.
-    entries: (trajectoryId: string, afterSeq = -1, throughSeq = Number.MAX_SAFE_INTEGER) =>
-      (
+    // No transcript payloads for an operation's position, including a fresh fork at its parent cut.
+    lastSeq: (id: string) =>
+      Number(
         db
-          .prepare(
-            "SELECT seq, source, entry, stack_version_id FROM transcript WHERE trajectory_id = ? AND seq > ? AND seq <= ? ORDER BY seq",
-          )
-          .all(trajectoryId, afterSeq, throughSeq) as {
-          seq: number;
-          source: Source;
-          entry: string;
-          stack_version_id: number;
-        }[]
-      ).map((row): StoredEntry => ({
-        seq: row.seq,
-        source: row.source,
-        entry: JSON.parse(row.entry),
-        stack_version_id: row.stack_version_id,
-      })),
+          .prepare(`SELECT coalesce((SELECT max(seq) FROM entries WHERE trajectory_id=?1),
+      (SELECT parent_seq FROM trajectories WHERE id=?1), -1) AS seq`)
+          .get(id)!.seq,
+      ),
+    lastAssistantSeq: (id: string) => lastAssistantSeq(db, id),
+    systemState,
+    sessionRows: (id: string, role: "system" | "toolResult", after = -1) => sessionRows(db, id, role, after),
+    sessionMarker: (id: string, type: "model_change" | "thinking_level_change" | "custom_message") =>
+      sessionMarker(db, id, type),
+    sessionIdCheck: (id: string) => sessionIdCheck(db, id),
+    sessionAtLeaf(id: string, seq: number, leaf: string) {
+      const last = db.prepare("SELECT seq, id FROM entries WHERE trajectory_id=? ORDER BY seq DESC LIMIT 1").get(id);
+      return last?.seq === seq && last.id === leaf;
+    },
+    entryById: (id: string, entry: string) => entryById(db, id, entry),
+    entries: (id: string, after?: number, through?: number) => readEntries(db, id, after, through),
 
     addStackVersion,
 
@@ -1837,7 +2031,7 @@ export function openStore(path: string) {
 
     addEntry(trajectoryId: string, seq: number, entry: SessionEntry): StoredEntry {
       return transaction(() => {
-        recorded.delete(trajectoryId);
+        if (seq <= (recorded.get(trajectoryId)?.seq ?? -1)) recorded.delete(trajectoryId);
         const source = sourceOf(entry);
         const role = entry.type === "message" ? entry.message.role : null;
         const version = db
@@ -1846,6 +2040,8 @@ export function openStore(path: string) {
         db.prepare(
           "INSERT INTO entries (trajectory_id, seq, id, parent_id, type, role, source, entry, stack_version_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ).run(trajectoryId, seq, entry.id, entry.parentId, entry.type, role, source, JSON.stringify(entry), version.id);
+        headers.entry(trajectoryId, seq, source, version.id, entry);
+        if (role === "system") systemState(trajectoryId, seq);
         db.prepare("INSERT INTO entry_times VALUES (?, ?, ?, ?)").run(trajectoryId, seq, entry.timestamp, role);
         db.prepare(searchable("e.trajectory_id = ? AND e.seq = ?")).run(trajectoryId, seq);
         recordEntryUsage(trajectoryId, seq, entry);
@@ -1856,6 +2052,7 @@ export function openStore(path: string) {
     },
 
     addInference(inference: {
+      created_at?: string;
       trajectory_id: string;
       host_id: string;
       leaf_entry_id: string | null;
@@ -1885,7 +2082,7 @@ export function openStore(path: string) {
             inference.readings,
             inference.request_sha256,
             inference.context_tokens,
-            now(),
+            inference.created_at ?? now(),
           );
         const id = Number(result.lastInsertRowid);
         accounting.captureInference(inference.trajectory_id, id);
@@ -1902,30 +2099,7 @@ export function openStore(path: string) {
     setInferenceOutcome: (id: number, stopReason: string, error: string | null) =>
       db.prepare("UPDATE inferences SET stop_reason = ?, error = ? WHERE id = ?").run(stopReason, error, id),
 
-    // Writes a consistent copy of the whole database to dir/workspace.db, including this checkpoint's own record.
-    checkpoint(checkpoint: {
-      id: string;
-      host_id: string;
-      dir: string;
-      cwd: string;
-      revision: string | null;
-      dirty: boolean | null;
-      dependencies: Dependency[];
-    }) {
-      db.prepare(
-        "INSERT INTO checkpoints (id, host_id, dir, cwd, revision, dirty, dependencies, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      ).run(
-        checkpoint.id,
-        checkpoint.host_id,
-        checkpoint.dir,
-        checkpoint.cwd,
-        checkpoint.revision,
-        checkpoint.dirty === null ? null : Number(checkpoint.dirty),
-        JSON.stringify(checkpoint.dependencies),
-        now(),
-      );
-      db.prepare("VACUUM INTO ?").run(join(checkpoint.dir, "workspace.db"));
-    },
+    recordCheckpoint: (checkpoint: CheckpointRecord) => recordCheckpoint(db, checkpoint),
 
     checkpointSource(id: string) {
       const row = db
@@ -2467,56 +2641,20 @@ export function openStore(path: string) {
           | undefined
       )?.stop ?? null,
 
-    scriptCalls: (trajectory: string) =>
-      db
-        .prepare(
-          `SELECT c.id, c.name, c.arguments, c.result, c.result_json, c.is_error, c.seq, c.created_at
-           FROM script_calls c WHERE c.trajectory_id = ? ORDER BY c.id`,
-        )
-        .all(idOf(trajectory)) as unknown as ScriptCall[],
-
-    inferences: (trajectory: string) =>
-      db
-        .prepare(
-          `SELECT i.id, i.leaf_entry_id, i.model, i.effort, i.readings, i.stop_reason, i.error, i.created_at
-           FROM inferences i WHERE i.trajectory_id = ? ORDER BY i.id`,
-        )
-        .all(idOf(trajectory)) as unknown as Inference[],
-
-    // A trajectory's Bash launches with what the host recorded about each.
-    commands: (trajectory: string) =>
-      db
-        .prepare(
-          `SELECT c.id, c.call_id, c.command, c.background, c.steer_lines, c.load, c.expect, c.state, c.pgid, c.exit_code, c.mismatch, c.fork_entry_id, c.queued_at, c.started_at, c.ended_at
-           FROM commands c WHERE c.trajectory_id = ? ORDER BY c.id`,
-        )
-        .all(idOf(trajectory)) as {
-        id: number;
-        call_id: string;
-        command: string;
-        background: number;
-        steer_lines: number;
-        load: number;
-        expect: "success" | "failure" | null;
-        state: string;
-        pgid: number | null;
-        exit_code: number | null;
-        mismatch: number | null;
-        fork_entry_id: string | null;
-        queued_at: string;
-        started_at: string | null;
-        ended_at: string | null;
-      }[],
+    scriptCalls: (trajectory: string) => inspection.scriptCalls(db, idOf(trajectory)),
+    inferences: (trajectory: string) => inspection.inferences(db, idOf(trajectory)),
+    commands: (trajectory: string) => inspection.commands(db, idOf(trajectory)),
 
     // Readings dispatched after the version's base, including same-entry attempts on this or a later version.
     retainedReadings: (version: StackVersion, throughSeq: number, beforeId = Number.MAX_SAFE_INTEGER) =>
-      db
-        .prepare(
-          `SELECT i.id, i.through_seq, i.readings FROM inferences i JOIN retained_readings r ON r.inference_id = i.id
-         WHERE i.trajectory_id = ? AND i.id < ? AND i.through_seq <= ?
-           AND (i.through_seq > ? OR (i.through_seq = ? AND i.stack_version_id >= ?)) ORDER BY i.through_seq, i.id`,
-        )
-        .all(version.trajectory_id, beforeId, throughSeq, version.base_seq, version.base_seq, version.id) as {
+      replayReadings.all(
+        version.trajectory_id,
+        beforeId,
+        version.base_seq,
+        throughSeq,
+        version.base_seq,
+        version.id,
+      ) as {
         id: number;
         through_seq: number;
         readings: string;
@@ -2566,54 +2704,7 @@ export function openStore(path: string) {
         .prepare("UPDATE script_calls SET result = ?, is_error = ?, result_json = ? WHERE id = ?")
         .run(result, isError ? 1 : 0, structured === undefined ? null : JSON.stringify(structured), id),
 
-    // Messages and links whose text contains a reference, with their authors.
-    mentions: (text: string) => ({
-      messages: db
-        .prepare(
-          `SELECT m.id, m.task_id, m.kind, m.body, m.refs, m.created_at, s.name AS author, IIF(m.is_request, coalesce(r.name, 'person:' || p.responder_person_id, 'human'), NULL) AS responder,
-             p.person_id,p.person_name,p.responder_person_id,pass.person_id AS dismissed_by_person_id,pass.person_name AS dismissed_by_person_name,
-             (SELECT d.dismissed_at FROM request_dismissals d WHERE d.message_id = m.id) AS dismissed_at,
-             (SELECT min(a.id) FROM messages a WHERE a.answers = m.id) AS answered_by
-           FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
-           LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN request_passes pass ON pass.message_id=m.id
-           WHERE instr(m.body, ?1) > 0 OR EXISTS (SELECT 1 FROM json_each(m.refs) WHERE instr(value, ?1) > 0) ORDER BY m.id`,
-        )
-        .all(text) as {
-        id: number;
-        task_id: number | null;
-        kind: MessageRow["kind"];
-        body: string;
-        refs: string | null;
-        created_at: string;
-        author: string | null;
-        person_id: string | null;
-        person_name: string | null;
-        responder_person_id: string | null;
-        responder: string | null;
-        answered_by: number | null;
-        dismissed_at: string | null;
-      }[],
-      links: db
-        .prepare(
-          `SELECT l.id, l.from_ref, l.from_kind, l.relation, l.to_ref, l.note, l.source_entry_id, l.created_at, a.name AS author,p.person_id,p.person_name FROM links l
-           LEFT JOIN link_people p ON p.link_id=l.id
-           LEFT JOIN trajectories a ON a.id = l.author_id
-           WHERE instr(l.from_ref, ?1) > 0 OR instr(l.to_ref, ?1) > 0 OR instr(coalesce(l.note, ''), ?1) > 0 ORDER BY l.id`,
-        )
-        .all(text) as {
-        id: number;
-        from_ref: string;
-        person_id: string | null;
-        person_name: string | null;
-        from_kind: string;
-        relation: string;
-        to_ref: string;
-        note: string | null;
-        source_entry_id: string | null;
-        created_at: string;
-        author: string | null;
-      }[],
-    }),
+    mentions: (text: string) => inspection.mentions(db, text),
 
     // The trajectory that recorded an entry, and the entry's position in it, from [entry:]<trajectory>/<id>: of the agents
     // that held the name, retired ones included, the one that recorded that entry id.
@@ -2642,91 +2733,9 @@ export function openStore(path: string) {
           .get(id),
       ),
 
-    // Each trajectory with the facts the interface shows about it. The purpose is the first message
-    // from whoever started it; the latest text is that of its own latest assistant entry that has any.
-    trajectorySummaries: () =>
-      (
-        db
-          .prepare(
-            `WITH latest AS (
-               SELECT t.*, (SELECT max(i.id) FROM inferences i WHERE i.trajectory_id = t.id) AS inference_id,
-                 (SELECT max(e.seq) FROM entries e WHERE e.trajectory_id = t.id) AS last_seq
-               FROM trajectories t WHERE t.retired_at IS NULL AND t.id != 'workspace')
-             SELECT l.id, l.name, l.parent_seq, l.created_at, l.state, l.idle_wake_ms, l.idle_since, l.idle_last_wake_at, l.model, l.effort, l.cwd, l.held, l.purpose,
-               IIF(s.retired_at IS NULL, s.name, NULL) AS started_by, s.retired_at IS NOT NULL AS starter_retired,
-               IIF(p.retired_at IS NULL, p.name, NULL) AS parent, l.last_seq,
-               e.at AS last_entry_at,
-               (SELECT deadline FROM deadline_events WHERE trajectory_id=l.id ORDER BY id DESC LIMIT 1) AS deadline,
-               IIF(i.id IS NULL, NULL, json_object('id', i.id, 'leaf_entry_id', i.leaf_entry_id, 'model', i.model, 'effort', i.effort, 'readings', i.readings,
-                 'stop_reason', i.stop_reason, 'error', i.error, 'created_at', i.created_at)) AS inference,
-               (SELECT count(*) FROM deliveries d WHERE d.trajectory_id = l.id AND d.entry_id IS NULL AND d.wake) AS pending,
-               EXISTS (SELECT 1 FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.trajectory_id = l.id AND m.sender_id IS NULL AND m.kind = 'message') AS addressed,
-               (SELECT u.cost FROM usage_totals u WHERE u.trajectory_id = l.id) AS cost,
-               (SELECT json_object('runId', cast(r.id AS TEXT), 'outcome', c.outcome, 'completedAt', r.ended_at)
-                FROM coordination_runs r JOIN run_completions c ON c.run_id = r.id
-                WHERE r.trajectory_id = l.id ORDER BY r.id DESC LIMIT 1) AS last_completion,
-               -- Read only where the latest inference did not end its run, the one case the human's last Stop decides.
-               IIF(i.id IS NOT NULL AND (i.stop_reason IS NULL OR i.stop_reason IN ('toolUse', 'aborted')), (SELECT m.created_at FROM deliveries d JOIN messages m ON m.id = d.message_id
-                WHERE d.trajectory_id = l.id AND m.kind = 'note' AND m.sender_id IS NULL AND m.body LIKE 'The human stopped %' ORDER BY d.message_id DESC LIMIT 1), NULL) AS human_stop_at,
-               EXISTS (SELECT 1 FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.trajectory_id = l.id AND d.entry_id IS NULL AND m.kind = 'interruption') AS pending_interruption
-             FROM latest l LEFT JOIN trajectories s ON s.id = l.started_by LEFT JOIN trajectories p ON p.id = l.parent_id
-             LEFT JOIN inferences i ON i.id = l.inference_id LEFT JOIN entry_times e ON e.trajectory_id = l.id AND e.seq = l.last_seq
-             ORDER BY l.created_at`,
-          )
-          .all() as any[]
-      ).map((row) => ({
-        ...row,
-        ...transcriptFacts(row.id, row.last_seq),
-        inference: row.inference === null ? null : (JSON.parse(row.inference) as Inference),
-        last_completion: row.last_completion === null ? null : (JSON.parse(row.last_completion) as CompletionSummary),
-      })) as (Pick<
-        Trajectory,
-        | "id"
-        | "name"
-        | "parent_seq"
-        | "created_at"
-        | "state"
-        | "model"
-        | "effort"
-        | "cwd"
-        | "held"
-        | "purpose"
-        | "idle_wake_ms"
-        | "idle_since"
-        | "idle_last_wake_at"
-      > & {
-        started_by: string | null;
-        starter_retired: 0 | 1;
-        parent: string | null;
-        last_seq: number | null;
-        last_entry_at: string | null;
-        deadline: string | null;
-        inference: Inference | null;
-        last_text: string | null;
-        pending: number;
-        written: number;
-        addressed: 0 | 1;
-        cost: number;
-        human_stop_at: string | null;
-        pending_interruption: 0 | 1;
-        last_completion: CompletionSummary | null;
-      })[],
+    trajectorySummaries,
 
-    // Every task with its current participants, in one statement.
-    taskSummaries: () =>
-      db
-        .prepare(
-          `SELECT t.*, (SELECT deadline FROM deadline_events WHERE task_id=t.id ORDER BY id DESC LIMIT 1) AS deadline,
-           (SELECT name FROM trajectories WHERE id = t.created_by) AS creator, (SELECT json_group_array(json_object('id', x.id, 'name', x.name, 'focused', x.focused)) FROM (
-             SELECT r.id, r.name, EXISTS (SELECT 1 FROM focus f WHERE f.trajectory_id = r.id AND f.task_id = p.task_id AND f.ended_at IS NULL) AS focused
-             FROM participation p JOIN trajectories r ON r.id = p.trajectory_id WHERE p.task_id = t.id AND p.left_at IS NULL ORDER BY p.id) x) AS participants
-           FROM tasks t ORDER BY t.id`,
-        )
-        .all()
-        .map((row) => ({
-          ...row,
-          participants: JSON.parse(row.participants as string),
-        })) as unknown as TaskInfo[],
+    taskSummaries: taskSummaryReader(db),
 
     requestDismissed,
     dismissRequest: (id: number) => transaction(() => mail.dismiss(id, now())),
@@ -2975,7 +2984,10 @@ export function openStore(path: string) {
     retire: (ids: string[]) =>
       transaction(() => {
         const [at, retired] = [now(), JSON.stringify(ids)];
-        for (const id of ids) recorded.delete(id);
+        for (const id of ids) {
+          recorded.delete(id);
+          delivered.delete(id);
+        }
         coordination.releaseRetiredClaims(ids, at);
         elicitations.cancelRetired(ids);
         db.prepare("DELETE FROM select_waits WHERE trajectory_id IN (SELECT value FROM json_each(?))").run(retired);
@@ -3026,7 +3038,7 @@ export function openStore(path: string) {
     brokenDebts: () =>
       db
         .prepare(
-          `SELECT d.debtor_id, b.name AS debtor, d.creditor_id FROM debts d JOIN trajectories b ON b.id = d.debtor_id
+          `SELECT d.debtor_id, b.name AS debtor, d.creditor_id FROM debts d CROSS JOIN trajectories b ON b.id = d.debtor_id
            WHERE b.state = 'idle' AND NOT b.held
              AND (SELECT i.stop_reason FROM inferences i WHERE i.trajectory_id = b.id ORDER BY i.id DESC LIMIT 1) IN ('stop', 'length')
              AND NOT EXISTS (SELECT 1 FROM deliveries p JOIN messages m ON m.id = p.message_id WHERE p.trajectory_id = b.id AND p.entry_id IS NULL AND (p.wake OR m.kind = 'interruption'))
@@ -3066,173 +3078,12 @@ export function openStore(path: string) {
         cost: number;
       },
 
-    // A trajectory's transcript in a window of `count` entries: those after a seq, before a seq, around an entry or a
-    // seq, or at the end.
-    transcriptWindow(
-      trajectoryId: string,
-      at: { after?: number; before?: number; around?: string; at?: number },
-      count: number,
-    ) {
-      const seqs = (query: string, ...params: (string | number)[]) =>
-        (db.prepare(query).all(trajectoryId, ...params) as { seq: number }[]).map((row) => row.seq);
-      const target =
-        at.around !== undefined
-          ? seqs("SELECT seq FROM transcript WHERE trajectory_id = ? AND entry_id = ?", at.around)[0]
-          : at.after !== undefined
-            ? at.after + 1
-            : at.at;
-      const end = target ?? at.before ?? Number.MAX_SAFE_INTEGER;
-      const half = at.after !== undefined ? 0 : target === undefined ? count : Math.ceil(count / 2);
-      const older = seqs(
-        "SELECT seq FROM transcript WHERE trajectory_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?",
-        end,
-        half,
-      );
-      const newer =
-        target === undefined
-          ? []
-          : seqs(
-              "SELECT seq FROM transcript WHERE trajectory_id = ? AND seq >= ? ORDER BY seq LIMIT ?",
-              target,
-              count - older.length,
-            );
-      const all = [...older, ...newer];
-      return all.length ? this.entries(trajectoryId, Math.min(...all) - 1, Math.max(...all)) : [];
-    },
+    transcriptWindow: (id: string, at: WindowAt, count: number) => readWindow(db, id, at, count),
 
-    // Each edit and rollback of a trajectory's stack, with the first inference that sent it and the one before that.
-    stackEdits(trajectoryId: string) {
-      const versions = db
-        .prepare(
-          "SELECT id, base_seq, origin, note, created_at FROM stack_versions WHERE trajectory_id = ? AND origin IN ('edit', 'rollback') ORDER BY id",
-        )
-        .all(trajectoryId) as (Pick<StackVersion, "id" | "base_seq" | "origin" | "note"> & { created_at: string })[];
-      const sent = db
-        .prepare("SELECT id, stack_version_id, created_at FROM inferences WHERE trajectory_id = ? ORDER BY id")
-        .all(trajectoryId) as { id: number; stack_version_id: number; created_at: string }[];
-      const first = new Map<number, number>();
-      sent.forEach((i, at) => first.has(i.stack_version_id) || first.set(i.stack_version_id, at));
-      return versions.map((v) => {
-        const after = first.get(v.id);
-        const at = after ?? sent.findLastIndex((i) => i.created_at < v.created_at) + 1;
-        return { ...v, before: at > 0 ? sent[at - 1]!.id : null, after: after === undefined ? null : sent[after]!.id };
-      });
-    },
-
-    score(span: { from?: number; to?: number }, buckets: number, pitch: number) {
-      return readScore(db, span, buckets, pitch, agentLifts);
-    },
-
-    // Every timed record of the workspace, each trajectory's own entries only, for drawing them on one time axis.
-    timeline() {
-      const all = (query: string) => db.prepare(query).all();
-      return {
-        trajectories: all(
-          `SELECT t.id, t.name, t.parent_id, t.parent_seq, t.started_by, t.created_at, t.restored_from,
-             (SELECT e.seq FROM entries e, json_each(e.entry, '$.message.content') b
-              WHERE t.parent_id IS NULL AND e.trajectory_id = t.started_by AND e.role = 'assistant' AND json_extract(b.value, '$.type') = 'toolCall'
-                AND json_extract(b.value, '$.name') = 'spawn' AND json_extract(b.value, '$.arguments.name') = t.name) AS start_seq
-           FROM trajectories t WHERE t.id != 'workspace' ORDER BY t.created_at`,
-        ) as {
-          id: string;
-          name: string;
-          parent_id: string | null;
-          parent_seq: number | null;
-          started_by: string | null;
-          created_at: string;
-          restored_from: string | null;
-          start_seq: number | null;
-        }[],
-        entries: all(
-          `SELECT trajectory_id, seq, id, json_extract(entry, '$.timestamp') AS at, type, role, source, stack_version_id,
-             json_extract(entry, '$.message.toolName') AS tool, json_extract(entry, '$.message.toolCallId') AS call_id, json_extract(entry, '$.message.isError') AS is_error,
-             (SELECT group_concat(json_extract(b.value, '$.name'), ' ') FROM json_each(entry, '$.message.content') b
-              WHERE role = 'assistant' AND json_extract(b.value, '$.type') = 'toolCall') AS calls
-           FROM entries ORDER BY trajectory_id, seq`,
-        ) as {
-          trajectory_id: string;
-          seq: number;
-          id: string;
-          at: string;
-          type: string;
-          role: string | null;
-          source: Source;
-          stack_version_id: number;
-          tool: string | null;
-          call_id: string | null;
-          is_error: number | null;
-          calls: string | null;
-        }[],
-        inferences: all(
-          `SELECT id, trajectory_id, leaf_entry_id, stack_version_id, model, stop_reason, error, created_at, context_tokens AS context FROM inferences ORDER BY id`,
-        ) as {
-          id: number;
-          trajectory_id: string;
-          leaf_entry_id: string | null;
-          stack_version_id: number;
-          model: string;
-          stop_reason: string | null;
-          error: string | null;
-          created_at: string;
-          context: number;
-        }[],
-        stack_versions: all(
-          `SELECT id, trajectory_id, base_seq, json_array_length(messages) AS message_count, origin, note, created_at FROM stack_versions ORDER BY id`,
-        ) as {
-          id: number;
-          trajectory_id: string;
-          base_seq: number;
-          message_count: number;
-          origin: StackVersion["origin"];
-          note: string | null;
-          created_at: string;
-        }[],
-        // Messages sent with send, each with where it arrived and, for a request, when it was answered.
-        messages: all(
-          `SELECT m.id, m.sender_id, m.task_id, substr(m.body, 1, instr(m.body || char(10), char(10)) - 1) AS line, m.is_request, m.responder_id, m.answers, m.created_at,
-             (SELECT d.dismissed_at FROM request_dismissals d WHERE d.message_id = m.id) AS dismissed_at,
-             (SELECT min(a.created_at) FROM messages a WHERE a.answers = m.id) AS answered_at,
-             (SELECT json_group_array(json_object('trajectory_id', d.trajectory_id, 'seq', e.seq)) FROM deliveries d
-              LEFT JOIN entries e ON e.trajectory_id = d.trajectory_id AND e.id = d.entry_id WHERE d.message_id = m.id) AS deliveries
-           FROM messages m WHERE m.kind = 'message' ORDER BY m.id`,
-        ).map((row) => ({ ...row, deliveries: JSON.parse(row.deliveries as string) })) as {
-          id: number;
-          sender_id: string | null;
-          task_id: number | null;
-          line: string;
-          is_request: number;
-          responder_id: string | null;
-          answers: number | null;
-          created_at: string;
-          answered_at: string | null;
-          dismissed_at: string | null;
-          deliveries: { trajectory_id: string; seq: number | null }[];
-        }[],
-        script_calls: all(
-          `SELECT id, trajectory_id, name, is_error, seq, created_at FROM script_calls ORDER BY id`,
-        ) as {
-          id: number;
-          trajectory_id: string;
-          name: string;
-          is_error: number | null;
-          seq: number;
-          created_at: string;
-        }[],
-        checkpoints: all(`SELECT id, dir, created_at FROM checkpoints ORDER BY created_at`) as {
-          id: string;
-          dir: string;
-          created_at: string;
-        }[],
-        hosts: all(`SELECT id, hostname, pid, started_at, stopped_at, stop FROM hosts ORDER BY started_at`) as {
-          id: string;
-          hostname: string;
-          pid: number;
-          started_at: string;
-          stopped_at: string | null;
-          stop: "deliberate" | "crash" | "checkpoint" | null;
-        }[],
-      };
-    },
+    stackEdits: (id: string) => inspection.stackEdits(db, id),
+    score: (span: { from?: number; to?: number }, buckets: number, pitch: number) =>
+      inspection.score(db, span, buckets, pitch),
+    timeline: () => inspection.timeline(db),
 
     close: () => {
       db.exec("PRAGMA optimize");
@@ -3305,83 +3156,5 @@ export function restoreDatabase(checkpointDir: string, path: string, cwd: string
     return { checkpoint: id, dependencies: JSON.parse(dependencies) as Dependency[], tasks: moved, bases };
   } finally {
     db.close();
-  }
-}
-
-const reads = new Set([sqlite.SQLITE_SELECT, sqlite.SQLITE_READ, sqlite.SQLITE_FUNCTION, sqlite.SQLITE_RECURSIVE]);
-// A write to the database file is let through to SQLite, which refuses it as a write to a read-only database.
-const writes = new Set([sqlite.SQLITE_INSERT, sqlite.SQLITE_UPDATE, sqlite.SQLITE_DELETE]);
-// The pragmas that read the schema of a named table or index; any other pragma is allowed only without a value.
-const schemaPragmas = new Set([
-  "table_info",
-  "table_xinfo",
-  "index_list",
-  "index_info",
-  "index_xinfo",
-  "foreign_key_list",
-]);
-
-// A read-only connection whose queries only read: it refuses ATTACH (so VACUUM INTO too), transactions, temporary
-// objects and setting a pragma, so a query can write no file and leaves nothing behind for the next query on it.
-export function openReader(path: string) {
-  const db = new DatabaseSync(path, { readOnly: true });
-  db.setAuthorizer((action, name, value, database) =>
-    reads.has(action) ||
-    (writes.has(action) && database === "main") ||
-    (action === sqlite.SQLITE_PRAGMA && (value === null || schemaPragmas.has(String(name).toLowerCase())))
-      ? sqlite.SQLITE_OK
-      : sqlite.SQLITE_DENY,
-  );
-  function query(query: string, params: SQLInputValue[] = [], lossless = false) {
-    try {
-      const statement = db.prepare(query);
-      statement.setReturnArrays(true);
-      if (lossless) statement.setReadBigInts(true);
-      const rows = statement.all(...params);
-      // JSON cannot represent all SQLite values natively. The tagged cells preserve large integers, blobs and
-      // infinities without colliding with SQLite's scalar text values (including JSON stored as text).
-      return {
-        columns: statement.columns().map((column) => column.name),
-        rows: lossless
-          ? rows.map((row) =>
-              (row as unknown as unknown[]).map((value) => {
-                if (typeof value === "bigint")
-                  return Number.isSafeInteger(Number(value)) ? Number(value) : { integer: value.toString() };
-                if (value instanceof Uint8Array) return { blob: Buffer.from(value).toString("base64") };
-                if (typeof value === "number" && !Number.isFinite(value)) return { real: String(value) };
-                return value;
-              }),
-            )
-          : rows,
-      };
-    } catch (error) {
-      const message = (error as Error).message;
-      if (!/^no such (table|column)/.test(message)) throw error;
-      // Names the columns of the tables and views the query mentions, or of all of them if it mentions none.
-      const names = db
-        .prepare("SELECT name FROM sqlite_schema WHERE type IN ('table', 'view') ORDER BY name")
-        .all()
-        .map((row) => row.name as string);
-      const mentioned = names.filter((name) => new RegExp(`\\b${name}\\b`, "i").test(query));
-      const columns = (name: string) =>
-        db
-          .prepare(`PRAGMA table_info(${name})`)
-          .all()
-          .map((column) => column.name)
-          .join(", ");
-      throw new Error(
-        `${message}. Columns: ${(mentioned.length ? mentioned : names).map((name) => `${name}(${columns(name)})`).join("; ")}.`,
-      );
-    }
-  }
-  return { query, close: () => db.close() };
-}
-
-export function queryReadOnly(path: string, query: string, params: SQLInputValue[] = []) {
-  const reader = openReader(path);
-  try {
-    return reader.query(query, params);
-  } finally {
-    reader.close();
   }
 }

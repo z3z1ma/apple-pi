@@ -1,3 +1,5 @@
+import type { ReportArgs } from "./reports.ts";
+import type { inspectionReports } from "./inspection-reports.ts";
 import { retireBatch } from "./batch-retirement.ts";
 import { browserWriter } from "./browser-stream.ts";
 import { networkBrowser, ownerApi } from "./network-browser.ts";
@@ -10,10 +12,11 @@ import { browseDirectories, directoryIdentity } from "./base-directory.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { stateChanges } from "./changes.ts";
+import { hostPerformance } from "./host-performance.ts";
+import { eventEncoder } from "./event-encoder.ts";
 import { readPublicOrigin } from "./startup-config.ts";
 import type { Host } from "./host.ts";
-import type { DecisionHistoryFilter, HostEvent, HostState, HostStreamEvent } from "./browser-contract.ts";
+import type { DecisionHistoryFilter, HostEvent, HostState } from "./browser-contract.ts";
 import { usageGroups, usagePeriods, type UsageGroup, type UsagePeriod } from "./core/usage-history.ts";
 import { discoverOperations, invokeOperation } from "./server-operations.ts";
 import {
@@ -145,11 +148,44 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     return session.sessionId;
   }
   const local = host.browsers.local;
-  const visible = (state: HostState, member: boolean): HostState => (member ? { ...state, browsers: [] } : state);
+  const encoder = eventEncoder();
+  let metrics: ReturnType<typeof hostPerformance>;
+  // Abort queued work or kill an active reader if a tab goes away during an expensive scan.
+  async function report<K extends keyof typeof inspectionReports | "usage">(
+    response: ServerResponse,
+    name: K,
+    ...args: ReportArgs<K>
+  ) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (response.destroyed) abort();
+    response.once("close", abort);
+    try {
+      return await host.report(name, controller.signal, ...args);
+    } finally {
+      response.off("close", abort);
+    }
+  }
+  async function jsonReport<K extends keyof typeof inspectionReports>(
+    response: ServerResponse,
+    name: K,
+    ...args: ReportArgs<K>
+  ) {
+    const bytes = await report(response, name, ...args);
+    if (!response.destroyed) send(response, 200, "application/json", bytes);
+  }
   const routes: [string, RegExp, (call: Call) => unknown][] = [
     ["POST", /^\/api\/presence$/, ({ body }) => presence(currentSession(), body)],
+    [
+      "GET",
+      /^\/api\/diagnostics\/performance$/,
+      ({ caller }) => {
+        if (caller !== null || currentPerson()?.role !== "owner") refuse(403, "A host owner session is required.");
+        return metrics.snapshot();
+      },
+    ],
     ["GET", /^\/api\/session$/, () => sessionDetails(currentSession()!)],
-    ["GET", /^\/api\/state$/, () => visible(host.state(), currentPerson()?.role === "member")],
+    ["GET", /^\/api\/state$/, () => encoder.visible(host.state(), currentPerson()?.role === "member")],
     [
       "POST",
       /^\/api\/desktop-preferences$/,
@@ -234,12 +270,12 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "GET",
       /^\/api\/usage$/,
-      ({ url }) => {
+      ({ response, url }) => {
         const period = (url.searchParams.get("period") ?? "7d") as UsagePeriod;
         const group = (url.searchParams.get("group") ?? "agent") as UsageGroup;
         if (!usagePeriods.includes(period) || !usageGroups.includes(group))
           refuse(400, "Invalid usage period or grouping.");
-        return host.store.usageHistory(period, group);
+        return report(response, "usage", period, group);
       },
     ],
     ["POST", /^\/api\/attachments$/, ({ body }) => host.store.putAttachment(body)],
@@ -291,22 +327,27 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         // state and each agent's latest partial wait, and an entry is dropped, since the state's last_seq tells the page
         // to read it.
         const member = currentPerson()?.role === "member";
-        let sent = visible(host.state(), member);
+        let sent = encoder.visible(host.state(), member);
+        const pressure = metrics.connect(response);
         let stalled = false;
         let latest: HostState | null = null;
         const partials = new Map<string, HostEvent>();
-        const write = (event: HostStreamEvent) => {
-          if (!response.write(`${JSON.stringify(event)}\n`) && !stalled) {
+        const writeLine = (encoded: string) => {
+          pressure.write();
+          if (!response.write(encoded) && !stalled) {
+            pressure.stall();
             stalled = true;
             response.once("drain", drain);
           }
         };
+        const write = (event: HostEvent) => writeLine(encoder.line(event));
         const send = (state: HostState) => {
-          state = visible(state, member);
-          write({ type: "state", changes: stateChanges(sent, state) });
+          state = encoder.visible(state, member);
+          writeLine(encoder.delta(sent, state));
           sent = state;
         };
         function drain() {
+          pressure.resume();
           stalled = false;
           const waiting = [...partials.values()];
           partials.clear();
@@ -321,6 +362,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
           host.subscribe((event) => {
             if (rosterOnly && event.type !== "state") return;
             if (!stalled) return event.type === "state" ? send(event.state) : write(event);
+            pressure.defer();
             if (event.type === "state") latest = event.state;
             else
               partials.set(
@@ -350,24 +392,24 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "GET",
       /^\/api\/trajectories\/([^/]+)\/entries$/,
-      ({ params: [key], url }) => {
+      ({ response, params: [key], url }) => {
         // A window of the record: the entries after a seq, or `count` of them before a seq, around an entry, or at the end.
         const count = url.searchParams.get("count");
-        if (count === null) return host.entries(key!);
+        const id = host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id;
+        if (count === null) return jsonReport(response, "entries", id);
         const window: { after?: number; before?: number; at?: number; around?: string } = {};
         for (const name of ["after", "before", "at"] as const) {
           if (url.searchParams.has(name)) window[name] = Number(url.searchParams.get(name));
         }
         const around = url.searchParams.get("around");
         if (around !== null) window.around = around;
-        const id = host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id;
-        return host.store.transcriptWindow(id, window, Number(count));
+        return jsonReport(response, "window", id, window, Number(count));
       },
     ],
     [
       "GET",
       /^\/api\/trajectories\/([^/]+)\/decision-anchors$/,
-      ({ params: [key], url }) => {
+      ({ response, params: [key], url }) => {
         const seq = (name: string) => {
           const value = url.searchParams.get(name) ?? "";
           return value === "-1" ? -1 : decisionInteger(name, value, 0);
@@ -376,53 +418,97 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
           through = seq("through");
         if (from > through) refuse(400, "Invalid decision anchor range.");
         const id = host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id;
-        return host.store.decisionAnchors(id, from, through);
+        return jsonReport(response, "decisionAnchors", id, from, through);
       },
     ],
     [
       "GET",
       /^\/api\/trajectories\/([^/]+)\/edits$/,
-      ({ params: [key] }) =>
-        host.store.stackEdits(host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id),
+      ({ response, params: [key] }) =>
+        jsonReport(response, "stackEdits", host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id),
     ],
     [
       "GET",
       /^\/api\/score$/,
-      ({ url }) => {
+      ({ response, url }) => {
         const number = (name: string) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : undefined);
         const span: { from?: number; to?: number } = {};
         for (const name of ["from", "to"] as const) {
           const value = number(name);
           if (value !== undefined) span[name] = value;
         }
-        return host.store.score(span, number("buckets") ?? 1, number("pitch") ?? 1);
+        return jsonReport(response, "score", span, number("buckets") ?? 1, number("pitch") ?? 1);
       },
     ],
-    ["GET", /^\/api\/trajectories\/([^/]+)\/inferences$/, ({ params: [name] }) => host.store.inferences(name!)],
-    ["GET", /^\/api\/trajectories\/([^/]+)\/commands$/, ({ params: [name] }) => host.store.commands(name!)],
-    ["GET", /^\/api\/trajectories\/([^/]+)\/script-calls$/, ({ params: [name] }) => host.store.scriptCalls(name!)],
+    [
+      "GET",
+      /^\/api\/trajectories\/([^/]+)\/inferences$/,
+      ({ response, url, params: [name] }) =>
+        jsonReport(
+          response,
+          "inferences",
+          host.store.record(name!)?.id ?? null,
+          decisionInteger("after", url.searchParams.get("after") ?? "0", 0),
+        ),
+    ],
+    [
+      "GET",
+      /^\/api\/trajectories\/([^/]+)\/commands$/,
+      ({ response, url, params: [name] }) => {
+        const id = host.store.record(name!)?.id ?? null;
+        const after = url.searchParams.get("after");
+        if (after === null) return jsonReport(response, "commands", id);
+        const pending =
+          url.searchParams
+            .get("pending")
+            ?.split(",")
+            .map((n) => decisionInteger("pending", n, 1)) ?? [];
+        return jsonReport(response, "commandTail", id, decisionInteger("after", after, 0), pending);
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/trajectories\/([^/]+)\/script-calls$/,
+      ({ response, url, params: [name] }) =>
+        jsonReport(
+          response,
+          "scriptCalls",
+          host.store.record(name!)?.id ?? null,
+          decisionInteger("after", url.searchParams.get("after") ?? "0", 0),
+        ),
+    ],
     [
       "GET",
       /^\/api\/returns\/summary$/,
-      ({ url }) => {
+      ({ response, url }) => {
         const at = Number(url.searchParams.get("at"));
         const id = Number(url.searchParams.get("id"));
         if (!Number.isSafeInteger(at) || at < 0 || at > 8640000000000000 || !Number.isSafeInteger(id) || id < 0)
           return refuse(400, "Invalid reading mark.");
-        return host.store.catchUpSummary(at, id);
+        return jsonReport(response, "catchUpSummary", at, id);
       },
     ],
     [
       "GET",
       /^\/api\/returns$/,
-      ({ url }) => host.store.workReturns(Number(url.searchParams.get("before")) || undefined),
+      ({ response, url }) => jsonReport(response, "workReturns", Number(url.searchParams.get("before")) || undefined),
     ],
     [
       "GET",
       /^\/api\/returns\/(\d+)$/,
       ({ params: [id] }) => host.store.workReturn(Number(id)) ?? refuse(404, `No result for run ${id}.`),
     ],
-    ["GET", /^\/api\/timeline$/, () => host.store.timeline()],
+    ["GET", /^\/api\/timeline$/, ({ response }) => jsonReport(response, "timeline")],
+    [
+      "GET",
+      /^\/api\/timeline\/exchange$/,
+      ({ response, url }) => jsonReport(response, "exchange", url.searchParams.get("thread") ?? ""),
+    ],
+    [
+      "GET",
+      /^\/api\/timeline\/compare\/(\d+)\/(\d+)$/,
+      ({ response, params: [before, after] }) => jsonReport(response, "compare", Number(before), Number(after)),
+    ],
     [
       "GET",
       /^\/api\/inferences\/(\d+)\/stack$/,
@@ -514,7 +600,11 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
           caller === null && url.searchParams.has("root") ? viewRoot(host, url) : undefined,
         ),
     ],
-    ["GET", /^\/api\/mentions$/, ({ url }) => host.store.mentions(url.searchParams.get("text") ?? "")],
+    [
+      "GET",
+      /^\/api\/mentions$/,
+      ({ response, url }) => jsonReport(response, "mentions", url.searchParams.get("text") ?? ""),
+    ],
     ["GET", /^\/api\/tasks\/(\d+)$/, ({ params: [id] }) => taskSummary(host, Number(id))],
     [
       "GET",
@@ -895,6 +985,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     const url = URL.parse(request.url ?? "/", origin);
     if (!url) return sendJson(response, 400, { error: "Invalid request URL." });
     const path = url.pathname;
+    metrics.request(response, path);
     // Both discovery and invocation default to plain text for shell callers.
     const plain = /^\/api\/(?:tools|ops)(\/|$)/.test(path) && !acceptsJson(request);
     try {
@@ -917,6 +1008,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     server.listen(port, "127.0.0.1", () => {
       origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
       server.removeListener("error", reject);
+      metrics = hostPerformance(host);
+      server.once("close", metrics.close);
       try {
         if (host.network) {
           const { token } = access.exchange(access.issue(host.cwd, "solo", false));

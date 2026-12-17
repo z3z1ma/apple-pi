@@ -134,6 +134,7 @@ test("person-bound sessions resist replay, identity substitution and stale crede
 });
 
 const deniedReads = [
+  "diagnostics/performance",
   "browsers/abc/stream",
   "local-browser/desktop",
   "local-browser/abc/commands",
@@ -197,6 +198,15 @@ test("a member can watch and write, not operate the host, launch arbitrary work 
   await settled(host);
   const agent = readFileSync(join(work, "token"), "utf8").trim();
   assert.equal((await api(server, agent, "session")).status, 403);
+  assert.equal((await api(server, agent, "diagnostics/performance")).status, 403);
+  const performance = await api(server, admin, "diagnostics/performance");
+  assert.equal(performance.status, 200);
+  assert.equal(performance.headers.get("cache-control"), "private, no-store");
+  const reading = await performance.json();
+  assert.ok(reading.streams.started > 0);
+  assert.equal(typeof reading.reports.queued, "number");
+  assert.ok(Object.keys(reading.writer).length > 0);
+  for (const secret of [admin, agent, token, work, "Mira"]) assert.ok(!JSON.stringify(reading).includes(secret));
   assert.equal((await api(server, agent, "browsers/abc/stream")).status, 403);
   assert.equal((await api(server, agent, "browsers", {})).status, 403);
   for (const bearer of [admin, token, agent]) assert.equal((await api(server, bearer, "network")).status, 403);

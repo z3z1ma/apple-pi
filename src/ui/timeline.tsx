@@ -15,6 +15,7 @@ import {
   type PointerEvent,
   type WheelEvent,
 } from "react";
+import { useWindow } from "./windowing.ts";
 import { namedViewer } from "./identity.ts";
 import * as api from "./api.ts";
 import { clock, type HostState, type Inference, type Score as Read, type StackEdit, type StoredEntry } from "./api.ts";
@@ -139,7 +140,8 @@ function model(read: Read) {
     reach = Math.max(reach, to);
   }
   gaps.push({ from: reach, to: Infinity });
-  return { lanes, spans, ticks, edges, own, last: read.last, working: read.working, gaps };
+  const byChild = new Map(edges.map((e) => [e.to, e]));
+  return { lanes, spans, ticks, edges, byChild, own, last: read.last, working: read.working, gaps };
 }
 
 // What runs and what waits: the score is read again when any of it starts or ends, or an agent is added.
@@ -271,12 +273,17 @@ function useScoreData(state: HostState, full: boolean, range: Range | null, dura
   const [now, setNow] = useState(Date.now());
   const from = range?.from,
     to = range?.to;
+  // Movement queues one trailing refresh, but must not invalidate an in-flight
+  // result: continuous activity could otherwise starve the strip of updates.
+  const flight = useRef<{ busy: boolean; pending?: () => void }>({ busy: false });
+  const request = useRef<(() => void) | null>(null);
   useEffect(() => {
-    // Losing the host stream (including on reload) should stop reads, not start another one.
     if (!live || !size.w) return;
+    const slot = flight.current;
     let current = true;
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
+      slot.busy = true;
       const span = from !== undefined && to !== undefined ? { from, to } : { from: Date.now() - duration };
       try {
         const next = await api.score(span, width, size.s2);
@@ -286,16 +293,28 @@ function useScoreData(state: HostState, full: boolean, range: Range | null, dura
         }
       } catch {
         // Keep the last successfully read score while the host is unavailable.
+      } finally {
+        slot.busy = false;
+        const pending = slot.pending;
+        delete slot.pending;
+        if (pending) pending();
+        else if (current && from === undefined) timer = setTimeout(schedule, 30_000);
       }
-      // A trailing window also ages out old work while the workspace is idle.
-      if (current && from === undefined) timer = setTimeout(refresh, 30_000);
     };
-    void refresh();
+    function schedule() {
+      clearTimeout(timer);
+      if (slot.busy) slot.pending = schedule;
+      else void refresh();
+    }
+    request.current = schedule;
     return () => {
       current = false;
+      request.current = null;
+      delete slot.pending;
       clearTimeout(timer);
     };
-  }, [from, to, duration, width, size.s2, moved, live]);
+  }, [from, to, duration, width, size.w, size.s2, live]);
+  useEffect(() => request.current?.(), [from, to, duration, width, size.w, size.s2, live, moved]);
   const m = useMemo(() => read && model(read), [read]);
   // The present edge moves while something works, and only as often as it moves a pixel.
   const every = useRef(1000);
@@ -391,6 +410,11 @@ function scoreGeometry(
     spans,
     ticks,
     byLane,
+    ticksByLane: Map.groupBy(shown, (t) => t.lane),
+    waits: shown.filter((t) => t.kind === "wait"),
+    first: 0,
+    offset: 0,
+    canvasHeight: height,
     present,
     end,
     from,
@@ -411,6 +435,29 @@ function scoreGeometry(
   };
 }
 type Geometry = ReturnType<typeof scoreGeometry>;
+
+// Keep a single global coordinate system. The names reserve the full scroll height;
+// the SVG viewport moves over it without moving the axis, marks or pointer origin.
+// Navigation retains the chronological marks from every lane, not just painted rows.
+function laneWindow(g: Geometry, first: number, end: number): Geometry {
+  if (!g.full || (first === 0 && end === g.lanes.length)) return g;
+  // A filter can shorten the list before the observer has measured its new bounds.
+  first = Math.min(first, g.lanes.length - 1);
+  end = Math.max(first + 1, end);
+  const lanes = g.lanes.slice(first, end);
+  const offset = first ? g.axisH + first * g.size.s6 : 0;
+  const canvasHeight = g.axisH + end * g.size.s6 - offset;
+  const spans = lanes.flatMap(({ key }) => g.byLane.get(key) ?? []);
+  const shown = [...(g.ticksByLane.get(null) ?? []), ...lanes.flatMap(({ key }) => g.ticksByLane.get(key) ?? [])];
+  return { ...g, lanes, spans, ticks: shown, shown, first, offset, canvasHeight };
+}
+
+function revealMark(box: HTMLDivElement, g: Geometry, hit: Hit) {
+  const view = box.closest<HTMLElement>(".view");
+  if (!view || !g.full) return;
+  const y = box.getBoundingClientRect().top + g.yLane(hit.ref?.lane ?? hit.lane) - view.getBoundingClientRect().top;
+  if (y < g.size.s6 || y > view.clientHeight - g.size.s6 * 3) view.scrollTop += y - view.clientHeight / 3;
+}
 
 function nearestEntry(list: Entry[], t: number, x: Geometry["x"], px: number) {
   const i = firstFrom(list, t);
@@ -488,7 +535,9 @@ function useScoreControls(m: Model, g: Geometry, box: React.RefObject<HTMLDivEle
       const next =
         cursor < 0 ? (move > 0 ? 0 : marks.length - 1) : Math.min(marks.length - 1, Math.max(0, cursor + move));
       setCursor(next);
-      setHit({ ...toHit(marks[next]!), keys: true });
+      const target = toHit(marks[next]!);
+      revealMark(box.current!, g, target);
+      setHit({ ...target, keys: true });
       setCross(x(marks[next]!.at));
     } else if (event.key === "Enter" && hit) open(hit);
     else if (event.key === "Escape") {
@@ -596,7 +645,7 @@ function placeLabels(g: Geometry, selected: Entry | undefined, hit: Controls["hi
   const marked = [
     ...new Set([
       play,
-      hit?.tick,
+      hit?.tick && shown.includes(hit.tick) ? hit.tick : undefined,
       ...shown.filter((t) => t.kind === "fail" || t.kind === "edit" || (t.kind === "wait" && t.open)),
     ]),
   ].filter((t): t is Tick => Boolean(t && t.lane));
@@ -620,7 +669,6 @@ const LanePaths = memo(function LanePaths({
     full,
     lanes,
     byLane,
-    shown,
     x,
     yLane,
     end,
@@ -645,7 +693,7 @@ const LanePaths = memo(function LanePaths({
 
   return lanes.map(({ key, t }) => {
     const ly = yLane(key);
-    const waits = key === HUMAN ? shown.filter((w) => w.kind === "wait") : [];
+    const waits = key === HUMAN ? g.waits : [];
     return (
       <g
         key={key}
@@ -807,7 +855,7 @@ const AxisLines = memo(function AxisLines({ g }: { g: Geometry }) {
       ))}
       {full &&
         lanes
-          .slice(1)
+          .slice(g.first ? 0 : 1)
           .map(
             (l) =>
               l.depth === 0 && (
@@ -851,8 +899,11 @@ function EdgePaths({
   } = g;
   const touches = (e: Edge, lane: string | undefined) => lane !== undefined && (e.from === lane || e.to === lane);
   const hovered = hit && !hit.keys ? (hit.ref?.lane ?? hit.lane) : undefined;
-  const few = m.edges.length <= lanes.length;
-  const edges = m.edges.filter(
+  const few = m.edges.length <= index.size;
+  // A child owns its incoming connector. Keep the true parent coordinate even
+  // when the parent is far above the viewport, and clip at the SVG boundary.
+  const candidates = full ? lanes.flatMap((l) => m.byChild.get(l.key) ?? []) : m.edges;
+  const edges = candidates.filter(
     (e) =>
       e.at >= g.from && e.at <= g.to && index.has(e.from) && index.has(e.to) && ((full && few) || touches(e, hovered)),
   );
@@ -879,7 +930,8 @@ function ScorePlot({ g, m, state, controls, focus, selected, range, here, live }
   const {
     full,
     plot,
-    height,
+    canvasHeight,
+    offset,
     x,
     size,
     yLane,
@@ -895,7 +947,9 @@ function ScorePlot({ g, m, state, controls, focus, selected, range, here, live }
     <svg
       className="time-svg"
       width={plot}
-      height={height}
+      height={canvasHeight}
+      viewBox={full ? `0 ${offset} ${plot} ${canvasHeight}` : undefined}
+      style={full ? { marginTop: offset } : undefined}
       tabIndex={0}
       role="group"
       aria-label={full ? "Lanes" : "The score — last 24 hours"}
@@ -1044,7 +1098,15 @@ function ScoreTip({ g, controls, state, onPick }: PlotProps & { onPick: Props["o
     )
   );
 }
-const LaneNames = memo(function LaneNames({ g, state }: { g: Geometry; state: HostState }) {
+const LaneNames = memo(function LaneNames({
+  g,
+  state,
+  list,
+}: {
+  g: Geometry;
+  state: HostState;
+  list: React.RefObject<HTMLDivElement | null>;
+}) {
   const {
     gutter,
     axisH,
@@ -1052,19 +1114,24 @@ const LaneNames = memo(function LaneNames({ g, state }: { g: Geometry; state: Ho
     size: { s1, s6 },
   } = g;
   return (
-    <div className="time-names" style={{ width: gutter, paddingTop: axisH }}>
-      {lanes.map(({ key, t, depth }) => (
-        <div
-          key={key}
-          className="time-name"
-          data-top={depth === 0 || undefined}
-          style={{ height: s6 }}
-          title={t ? key : humanLane()}
-        >
-          {t ? <Mark state={state} name={key} size="xs" /> : <span className="t-you" />}
-          <span style={{ paddingInlineStart: Math.min(3, depth) * s1 }}>{t ? key : humanLane()}</span>
-        </div>
-      ))}
+    <div className="time-names" style={{ width: gutter, height: g.height, paddingTop: axisH }}>
+      <div ref={list} role="list" aria-label="Timeline lanes" style={{ marginTop: g.first * s6 }}>
+        {lanes.map(({ key, t, depth }) => (
+          <div
+            key={key}
+            className="time-name"
+            role="listitem"
+            aria-posinset={g.index.get(key)! + 1}
+            aria-setsize={g.index.size}
+            data-top={depth === 0 || undefined}
+            style={{ height: s6 }}
+            title={t ? key : humanLane()}
+          >
+            {t ? <Mark state={state} name={key} size="xs" /> : <span className="t-you" />}
+            <span style={{ paddingInlineStart: Math.min(3, depth) * s1 }}>{t ? key : humanLane()}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 });
@@ -1148,15 +1215,17 @@ function ScoreContents({
   live: boolean;
   box: React.RefObject<HTMLDivElement | null>;
 }) {
-  const controls = useScoreControls(m, g, box, onPick);
+  const { ref, start, end } = useWindow<HTMLDivElement>(g.full ? g.lanes.length : 0);
+  const drawn = useMemo(() => laneWindow(g, start, end), [g, start, end]);
+  const controls = useScoreControls(m, drawn, box, onPick);
   const { cross } = controls;
   const { axis, plot, gutter, height } = g;
   const selected =
     entry && focus ? m.own.get(focus)?.find((e) => e.id === entry && e.at >= g.from && e.at <= g.to) : undefined;
-  const props = { g, m, state, controls, focus, selected, range, here, live };
+  const props = { g: drawn, m, state, controls, focus, selected, range, here, live };
   return (
     <>
-      {g.full && <LaneNames g={g} state={state} />}
+      {g.full && <LaneNames g={drawn} state={state} list={ref} />}
       <ScorePlot {...props} />
       {cross !== null && cross >= 0 && cross <= plot && (
         <span className="time-cross" style={{ left: `clamp(6ch, ${gutter + cross}px, 100% - 6ch)`, top: height }}>

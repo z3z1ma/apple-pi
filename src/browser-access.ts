@@ -45,6 +45,7 @@ export function browserAccess(people: Person[]) {
 // until deliberately reviewed. Agent tokens have their own, separate operation-level policy.
 const sharedReads = [
   /^\/api\/(session|state|events|mentions|models|usage|score|timeline)$/,
+  /^\/api\/timeline\/(exchange|compare\/\d+\/\d+)$/,
   /^\/api\/trajectories\/[^/]+(?:\/(entry-mentions|entries|decision-anchors|edits|inferences|commands|script-calls))?$/,
   /^\/api\/tasks\/\d+(?:\/(messages|links))?$/,
   /^\/api\/decisions(?:\/(elicitation|consultation)\/\d+)?$/,

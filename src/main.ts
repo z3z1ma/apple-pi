@@ -104,7 +104,8 @@ const host = await createHost({
   cwd,
   model,
   modelRuntime,
-  ...(bridge ? { providerExtension: bridge } : {}),
+  // The bridge uses only the session identity, not past SDK entries.
+  ...(bridge ? { providerExtension: bridge, providerNeedsHistory: false } : {}),
   ...(effort === undefined ? {} : { effort }),
 }).catch(refuse);
 const server = await (async () => {

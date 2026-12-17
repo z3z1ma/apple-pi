@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { forMe } from "./identity.ts";
 // Plain words built from host facts, shared by every area that prints them.
 import type { HostState, TrajectoryInfo } from "./api.ts";
@@ -298,5 +299,28 @@ export async function busy<T>(element: Element, work: Promise<T>) {
   }
 }
 
-export const focusOf = (state: HostState, name: string) =>
-  state.tasks.find((task) => task.participants.some((p) => p.name === name && p.focused));
+// Most stream updates leave the task list intact. Share its index across snapshots.
+const focuses = new WeakMap<HostState["tasks"], Map<string, HostState["tasks"][number]>>();
+function indexFocus(tasks: HostState["tasks"]) {
+  const index = new Map<string, HostState["tasks"][number]>();
+  for (const task of tasks) {
+    for (const person of task.participants) {
+      if (person.focused && !index.has(person.name)) index.set(person.name, task);
+    }
+  }
+  focuses.set(tasks, index);
+  return index;
+}
+export function focusOf({ tasks }: HostState, name: string) {
+  return (focuses.get(tasks) ?? indexFocus(tasks)).get(name);
+}
+
+// For marks only: preserve identity while the roster, fork relationships and hue order are unchanged.
+export function useMarkRoster<T extends HostState | undefined>(state: T): T {
+  const trajectories = state?.trajectories;
+  const key = useMemo(
+    () => JSON.stringify(trajectories?.map((t) => [t.id, t.name, t.parent, t.parent_seq])),
+    [trajectories],
+  );
+  return useMemo(() => state, [key]);
+}

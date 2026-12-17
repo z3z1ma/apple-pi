@@ -1,19 +1,27 @@
+import { transcriptLines } from "./transcript-read.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
-import { withAmbient } from "./ambient.ts";
+import { droppedEntries } from "./context-drops.ts";
+import { withAmbient, type AmbientSnapshot } from "./ambient.ts";
+import { estimateStackTokens } from "./stack-validation.ts";
 import { EFFORTS } from "./parameters.ts";
 import { entryMessages, stackError } from "./stack.ts";
 import type { StackVersion, StoredEntry, Store, Trajectory } from "./store.ts";
 
 // Replaces the file instead of writing through it, so whatever was put at its path or its directory's path, a
 // link or a directory included, is replaced and never followed.
-function replaceFile(file: string, text: string | Buffer) {
+function prepareDestination(file: string) {
   const dir = dirname(file);
   if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() === false) rmSync(dir);
   mkdirSync(dir, { recursive: true });
   if (lstatSync(file, { throwIfNoEntry: false })?.isDirectory()) rmSync(file, { recursive: true });
+}
+
+function replaceFile(file: string, text: string | Buffer) {
+  prepareDestination(file);
   const temporary = `${file}.${randomUUID()}`;
   writeFileSync(temporary, text, { flag: "wx" });
   renameSync(temporary, file);
@@ -37,8 +45,6 @@ export function withReadings(stack: Message[], readings: string) {
 export const requestSha256 = (messages: Message[]) =>
   createHash("sha256").update(JSON.stringify(messages)).digest("hex");
 
-const transcriptLines = (entries: StoredEntry[]) => entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
-
 // The file's bytes. A missing file, or anything but a regular file such as a link, is refused.
 function readRegular(file: string) {
   const stat = lstatSync(file, { throwIfNoEntry: false });
@@ -52,6 +58,66 @@ export type Effort = (typeof EFFORTS)[number];
 // The effort of a trajectory that chose none; a model without it uses the nearest level it supports.
 export const DEFAULT_EFFORT: Effort = "medium";
 
+// A published request is an open JSON array: the hash omits its closing bracket,
+// and the editable file includes it. Never hold a reference to provider messages.
+type Published = {
+  version: number;
+  ambient: string;
+  inference: number;
+  attempts: number;
+  length: number;
+  tokens: number;
+  hash: ReturnType<typeof createHash>;
+};
+
+type Saved = { bytes: Buffer; prefix?: Published };
+type Marker = { through: number; data: Saved | string };
+const hotData = (marker?: Marker) => (typeof marker?.data === "object" ? marker.data : undefined);
+const fingerprint = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const matches = ({ data }: Marker, bytes: Buffer) =>
+  typeof data === "string" ? data === fingerprint(bytes) : bytes.equals(data.bytes);
+
+// A marker survives eviction: an unpublished edit still belongs to the through
+// cursor shown on disk, and an in-flight publisher checks the marker by identity.
+// Only the hot set retains editable bytes, ambient text and resumable hash state.
+export function publicationCache(limit = 32 * 1024 * 1024) {
+  const markers = new Map<string, Marker>();
+  const hot = new Map<string, number>();
+  let used = 0;
+  function remove(id: string) {
+    used -= hot.get(id) ?? 0;
+    hot.delete(id);
+  }
+  function get(id: string) {
+    const size = hot.get(id);
+    if (size !== undefined) {
+      hot.delete(id);
+      hot.set(id, size);
+    }
+    return markers.get(id);
+  }
+  function set(id: string, { through, ...data }: Saved & { through: number }) {
+    remove(id);
+    // Charge the whole backing store (including pooled buffers) and allow for
+    // the open hash state, containers and two-byte ambient strings.
+    const size = data.bytes.buffer.byteLength + 1024 + 2 * (data.prefix?.ambient.length ?? 0);
+    if (size > limit) {
+      markers.set(id, { through, data: fingerprint(data.bytes) });
+      return;
+    }
+    while (used + size > limit) {
+      const oldest = hot.keys().next().value!;
+      const marker = markers.get(oldest)!;
+      marker.data = fingerprint(hotData(marker)!.bytes);
+      remove(oldest);
+    }
+    used += size;
+    hot.set(id, size);
+    markers.set(id, { through, data });
+  }
+  return { get, set, has: (id: string) => markers.has(id) };
+}
+
 // Keeps each trajectory's context.json, model.json and transcript.jsonl in step with the database, adopts or
 // rejects edits to context.json and model.json as host facts, and builds the stack each request sends.
 export function createContexts({
@@ -59,15 +125,14 @@ export function createContexts({
   root,
   defaultModel,
   defaultEffort,
+  written = publicationCache(),
 }: {
   store: Store;
   root: string;
   defaultModel: string;
   defaultEffort: Effort;
+  written?: ReturnType<typeof publicationCache>;
 }) {
-  // Keep the UTF-8 bytes already encoded for the write. Compare every byte (even on
-  // same-size edits), but only decode the whole stack again when it actually changed.
-  const written = new Map<string, { bytes: Buffer; through: number }>();
   const writtenModels = new Map<string, string>();
 
   const paths = (trajectory: Trajectory) => ({
@@ -75,6 +140,66 @@ export function createContexts({
     transcript: join(root, trajectory.id, "transcript.jsonl"),
     model: join(root, trajectory.id, "model.json"),
   });
+
+  // Projected messages are plain JSON. Copy containers but share immutable strings, including
+  // large tool results, rather than serializing and decoding them on every inference.
+  function copy<T>(value: T): T {
+    if (!value || typeof value !== "object") return value;
+    if (Array.isArray(value)) return value.map(copy) as T;
+    const result = { ...value };
+    for (const key of Object.keys(result) as (keyof T)[]) result[key] = copy(result[key]);
+    return result;
+  }
+
+  // Only cache projections of committed, immutable entries. Re-read retained attempts on every
+  // call (even at the same sequence) and never let providers mutate a cached message. Budget
+  // both message text and object overhead across all trajectories, evicting least recent first.
+  type Projection = { seq: number; messages: Message[] };
+  type Prefix = { rows: Projection[]; weight: number };
+  const prefixes = new Map<number, Prefix>();
+  const budget = 32 * 1024 * 1024;
+  let weight = 0;
+
+  // Decline unusually deep JSON rather than recursively copying arbitrary tool payloads.
+  function charge(value: unknown, depth = 0): number {
+    if (depth > 64) return Infinity;
+    if (typeof value === "string") return 32 + 2 * value.length;
+    if (!value || typeof value !== "object") return 16;
+    let size = 64;
+    for (const key of Object.keys(value)) {
+      size += 16 + 2 * key.length + charge((value as Record<string, unknown>)[key], depth + 1);
+    }
+    return size;
+  }
+
+  function project(entries: StoredEntry[]): Projection[] {
+    return entries.map(({ seq, entry }) => ({ seq, messages: entryMessages(entry) }));
+  }
+
+  function currentRows(version: StackVersion) {
+    if (store.inTransaction()) return project(store.entries(version.trajectory_id, version.base_seq));
+    const prefix: Prefix = prefixes.get(version.id) ?? { rows: [], weight: 0 };
+    const after = prefix.rows.at(-1)?.seq ?? version.base_seq;
+    const entries = store.entries(version.trajectory_id, after);
+    const tail = project(entries);
+    prefixes.delete(version.id);
+    prefixes.set(version.id, prefix);
+    const rows = prefix.rows.map(({ seq, messages }) => ({ seq, messages: copy(messages) }));
+    for (const [index, row] of tail.entries()) {
+      // A projected string may be a slice retaining the input JSON. Charge the whole entry.
+      const cost = charge(entries[index]);
+      if (row.seq !== after + index + 1 || prefix.weight + cost > budget) break;
+      prefix.rows.push({ seq: row.seq, messages: copy(row.messages) });
+      weight += cost;
+      prefix.weight += cost;
+    }
+    while (weight > budget || prefixes.size > 32) {
+      const oldest = prefixes.keys().next().value!;
+      weight -= prefixes.get(oldest)!.weight;
+      prefixes.delete(oldest);
+    }
+    return rows.concat(tail);
+  }
 
   // Interleave retained dispatch snapshots with entries, in order. Stack versions already absorb the
   // readings through their base; only later readings (or new attempts at that same base) are replayed.
@@ -85,7 +210,10 @@ export function createContexts({
     beforeId?: number,
     atEntry = false,
   ) {
-    const entries = store.entries(trajectoryId, version.base_seq, throughSeq);
+    const entries =
+      throughSeq === undefined
+        ? currentRows(version)
+        : project(store.entries(trajectoryId, version.base_seq, throughSeq));
     const through = entries.at(-1)?.seq ?? version.base_seq;
     const snapshots = store.retainedReadings(version, atEntry ? through - 1 : through, beforeId);
     const stack = [...version.messages];
@@ -96,11 +224,11 @@ export function createContexts({
       }
     };
     apply(version.base_seq);
-    for (const { seq, entry } of entries) {
-      stack.push(...entryMessages(entry));
+    for (const { seq, messages } of entries) {
+      stack.push(...messages);
       apply(seq);
     }
-    return { stack, through };
+    return { stack, through, snapshots, contiguous: through - version.base_seq === entries.length };
   }
 
   function stackAt(trajectoryId: string, seq: number) {
@@ -133,13 +261,17 @@ export function createContexts({
   }
 
   // Appends one line per new entry. A file that is not the regular file of the size last written is written whole again.
-  function appendTranscript(trajectory: Trajectory, entries: StoredEntry[]) {
+  function appendTranscript(
+    trajectory: Trajectory,
+    entries: StoredEntry[],
+    committed?: { before: number; text: string },
+  ) {
     const file = paths(trajectory).transcript;
-    const bytes = store.transcriptBytes(trajectory.id);
+    const bytes = committed?.before ?? store.transcriptBytes(trajectory.id);
     if (!regularFile(file) || lstatSync(file).size !== bytes) return writeTranscript(trajectory);
-    const text = transcriptLines(entries);
+    const text = committed?.text ?? transcriptLines(entries);
     appendFileSync(file, text);
-    store.setTranscriptBytes(trajectory.id, bytes + Buffer.byteLength(text));
+    if (!committed) store.setTranscriptBytes(trajectory.id, bytes + Buffer.byteLength(text));
   }
 
   // Writes each of the trajectory's files that is missing, and transcript.jsonl when its size is not the size last
@@ -161,7 +293,8 @@ export function createContexts({
 
   function current(trajectory: Trajectory) {
     const version = store.latestStackVersion(trajectory.id);
-    return { version, ...stackFrom(version, trajectory.id) };
+    const { stack, through } = stackFrom(version, trajectory.id);
+    return { version, stack, through };
   }
 
   // Writes the current stack to context.json and returns it with its version and the last entry it covers.
@@ -177,38 +310,89 @@ export function createContexts({
     written.set(trajectory.id, { bytes, through });
   }
 
-  // Records each entry through base_seq that the previous stack carried and the version adopted after it does not; an
-  // entry is carried when each of its messages is in the stack as written.
-  function recordDropped(
-    trajectory: Trajectory,
-    previous: Message[],
+  // Rows and retained attempts are append-only. With a contiguous committed history,
+  // exactly the attempt we just published and no other new readings, the old carriers
+  // cannot have changed. A same-entry retry (or a tail with no messages) changes the
+  // last carrier, so rebuild it all, as for an edit, a rollback, or an ambient change.
+  function reusable(
+    prior: Published | undefined,
     version: number,
-    messages: Message[],
-    baseSeq: number,
+    ambient: string,
+    result: ReturnType<typeof stackFrom>,
   ) {
-    const carried = (stack: Message[]) => {
-      const key = (message: Message) => {
-        if (message.role !== "user" && message.role !== "toolResult") return JSON.stringify(message);
-        const content =
-          typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content;
-        return JSON.stringify({
-          ...message,
-          content: content.filter((block) => block.type !== "text" || !block.text.startsWith("[host] inference ")),
-        });
-      };
-      const texts = new Set(stack.map(key));
-      return (messages: Message[]) => messages.length > 0 && messages.every((message) => texts.has(key(message)));
-    };
-    const [before, after] = [carried(previous), carried(messages)];
-    const dropped = store.entries(trajectory.id, -1, baseSeq).filter(({ entry }) => {
-      const own = entryMessages(entry);
-      return before(own) && !after(own);
-    });
-    store.addDroppedEntries(
-      version,
-      dropped.map((entry) => entry.seq),
-    );
+    if (!prior || prior.version !== version || prior.ambient !== ambient) return;
+    if (prior.length >= result.stack.length || prior.attempts !== result.snapshots.length) return;
+    return prior.inference === result.snapshots.at(-1)?.id ? prior : undefined;
   }
+
+  function prepare(trajectory: Trajectory, ambient: AmbientSnapshot, readings: (tokens: number) => string) {
+    const version = store.latestStackVersion(trajectory.id);
+    const result = stackFrom(version, trajectory.id);
+    const { stack, through, snapshots } = result;
+    const cacheable = result.contiguous && !store.inTransaction();
+    const key = JSON.stringify(ambient);
+    const last = written.get(trajectory.id);
+    const saved = hotData(last);
+    const prefix = cacheable ? reusable(saved?.prefix, version.id, key, result) : undefined;
+    const start = prefix?.length ?? 0;
+    const dispatched = withAmbient(stack, ambient);
+    const beforeLast = (prefix?.tokens ?? 0) + estimateStackTokens(dispatched.slice(start, -1));
+    const tokens = beforeLast + estimateStackTokens(dispatched.slice(-1));
+    const reading = readings(tokens);
+    const messages = withReadings(dispatched, reading);
+    const hash = prefix ? prefix.hash.copy().update(",") : createHash("sha256").update("[");
+    hash.update(JSON.stringify(messages.slice(start)).slice(1, -1));
+    const sha256 = hash.copy().update("]").digest("hex");
+    const retained = beforeLast + estimateStackTokens(messages.slice(-1));
+    // Pretty-print a whole array even for a suffix to preserve nested indentation.
+    // Replace only the final ASCII newline and bracket, never decode the old bytes.
+    const pretty = JSON.stringify(withReadings(stack.slice(start), reading), null, 2);
+    const bytes = prefix
+      ? Buffer.concat([saved!.bytes.subarray(0, -2), Buffer.from("," + pretty.slice(1))])
+      : Buffer.from(pretty);
+    async function publish(inference: number) {
+      // Stage outside the editable trajectory directory. A directory swap during
+      // the write must redirect neither the temporary file nor its cleanup.
+      const file = paths(trajectory).context;
+      const temporary = join(root, `.context-${randomUUID()}`);
+      const handle = await open(temporary, "wx", 0o600);
+      let renamed = false;
+      try {
+        try {
+          await handle.writeFile(bytes);
+        } finally {
+          await handle.close();
+        }
+        // Both the commit and the write yielded. Leave intervening edits for
+        // reconcile, with their original through cursor and the committed tail.
+        if (written.get(trajectory.id) !== last) return;
+        if (!last) prepareDestination(file);
+        else if (!regularFile(file) || !matches(last, readRegular(file))) return;
+        renameSync(temporary, file);
+        renamed = true;
+      } finally {
+        if (!renamed) rmSync(temporary, { force: true });
+      }
+      written.set(trajectory.id, {
+        bytes,
+        through,
+        ...(cacheable && {
+          prefix: {
+            version: version.id,
+            ambient: key,
+            inference,
+            attempts: snapshots.length + 1,
+            length: messages.length,
+            tokens: retained,
+            hash,
+          },
+        }),
+      });
+    }
+    return { version, through, tokens, reading, messages, sha256, publish };
+  }
+
+  const dropped = droppedEntries(store);
 
   // Adopts or rejects a changed context.json. An adopted edit stands for the stack through the entry the
   // file showed; every later entry stays in the stack after it.
@@ -219,7 +403,7 @@ export function createContexts({
     let error: string | undefined;
     try {
       const bytes = readRegular(paths(trajectory).context);
-      if (bytes.equals(last.bytes)) return;
+      if (matches(last, bytes)) return;
       text = bytes.toString("utf8");
     } catch (readError) {
       error = (readError as Error).message;
@@ -246,7 +430,7 @@ export function createContexts({
         origin: "edit",
         note: cause,
       });
-      recordDropped(trajectory, previous, id, candidate as Message[], last.through);
+      store.addDroppedEntries(id, dropped(trajectory.id, previous, candidate as Message[], last.through));
       store.addFact(
         trajectory.id,
         `Adopted the context.json edit ${cause} as stack version ${id}. Events after it stay in the stack; context.json shows the result.`,
@@ -263,12 +447,11 @@ export function createContexts({
     contextWindow: number,
   ) {
     const { stack: previous, through } = current(trajectory);
-    const entries = store.entries(trajectory.id);
-    const assistant = entries.findLastIndex(
-      ({ entry }) => entry.type === "message" && entry.message.role === "assistant",
-    );
-    if (assistant < 0) throw new Error("A checkpoint requires a current assistant tool call.");
-    const batch = entries.slice(assistant).flatMap(({ entry }) => entryMessages(entry));
+    const assistant = store.lastAssistantSeq(trajectory.id);
+    if (assistant === undefined) throw new Error("A checkpoint requires a current assistant tool call.");
+    const batch = options.reset
+      ? store.entries(trajectory.id, assistant - 1).flatMap(({ entry }) => entryMessages(entry))
+      : [];
     const summary: Message = {
       role: "user",
       content: `Context checkpoint (your own retained working memory; refer to the transcript for evidence):\n${JSON.stringify(options, null, 2)}`,
@@ -277,6 +460,7 @@ export function createContexts({
     const messages = options.reset ? [previous[0]!, summary, ...batch] : previous;
     const error = stackError(messages, contextWindow);
     if (error) throw new Error(`Checkpoint rejected: ${error}`);
+    const removed = dropped(trajectory.id, previous, messages, through);
     const id = store.transaction(() => {
       const id = store.addStackVersion({
         trajectory_id: trajectory.id,
@@ -285,7 +469,7 @@ export function createContexts({
         origin: "edit",
         note: `checkpoint ${JSON.stringify(options)}`,
       });
-      recordDropped(trajectory, previous, id, messages, through);
+      store.addDroppedEntries(id, removed);
       return id;
     });
     materialize(trajectory);
@@ -297,6 +481,7 @@ export function createContexts({
   // stays in the record and is not appended to the new stack on the next dispatch.
   function rewind(trajectory: Trajectory, cut: StoredEntry, messages: Message[]) {
     const { stack: previous, through } = current(trajectory);
+    const removed = dropped(trajectory.id, previous, messages, through);
     const id = store.transaction(() => {
       const id = store.addStackVersion({
         trajectory_id: trajectory.id,
@@ -305,7 +490,7 @@ export function createContexts({
         origin: "edit",
         note: `context_rewind ${JSON.stringify({ entry: cut.entry.id, seq: cut.seq })}`,
       });
-      recordDropped(trajectory, previous, id, messages, through);
+      store.addDroppedEntries(id, removed);
       store.cancelSelect(trajectory.id);
       store.releaseHold(trajectory.id);
       store.addFact(
@@ -335,7 +520,7 @@ export function createContexts({
       origin: "rollback",
       note: `provider rejected stack version ${failed.id}: ${error}`,
     });
-    recordDropped(trajectory, failed.messages, id, messages, failed.base_seq);
+    store.addDroppedEntries(id, dropped(trajectory.id, failed.messages, messages, failed.base_seq));
     materialize(trajectory);
     const fact = `The provider rejected stack version ${failed.id} (${error}). The stack was rolled back to known-good version ${good.id} plus every later event, as stack version ${id}; context.json shows it.`;
     store.addFact(trajectory.id, fact, { wake: true });
@@ -384,7 +569,7 @@ export function createContexts({
     writeUnwritten,
     materialize,
     current,
-    publish,
+    prepare,
     reconcile,
     rollback,
     checkpoint,

@@ -183,7 +183,7 @@ export const finishParameters = Type.Object({
 });
 
 type SelectInput = { any?: unknown[]; all?: unknown[]; timeout_ms?: number };
-interface Wait {
+export interface Wait {
   trajectory_id: string;
   mode: "any" | "all";
   events: string;
@@ -214,6 +214,8 @@ function waitTarget(event: Leaf, names: Map<string, string>, commands: Map<numbe
 }
 
 function selectSummaries(db: DatabaseSync, waits: Wait[], names: Map<string, string>, commands: Map<number, string>) {
+  // Command owners and live lock blockers can change without touching the waiting row.
+  const dynamic = new Set<string>();
   let locks = false;
   const summaries = new Map(
     waits.map((wait) => {
@@ -222,7 +224,10 @@ function selectSummaries(db: DatabaseSync, waits: Wait[], names: Map<string, str
       function collect(event: Event) {
         if ("any" in event) return event.any.forEach(collect);
         if ("all" in event) return event.all.forEach(collect);
-        if ("lock_release" in event || "lock_available" in event) locks = true;
+        if ("lock_release" in event || "lock_available" in event) {
+          locks = true;
+          dynamic.add(wait.trajectory_id);
+        } else if ("command_exit" in event || "command_event" in event) dynamic.add(wait.trajectory_id);
         const target = waitTarget(event, names, commands);
         if (target && target !== names.get(wait.trajectory_id)) agents.add(target);
       }
@@ -248,10 +253,26 @@ function selectSummaries(db: DatabaseSync, waits: Wait[], names: Map<string, str
       if (owner && agents && !agents.includes(owner)) agents.push(owner);
     }
   }
-  return summaries;
+  return { summaries, dynamic };
 }
 
+type SelectDelivery = Pick<
+  Delivery,
+  "id" | "kind" | "command_id" | "task_id" | "answers" | "network_sender" | "network_answers"
+> & {
+  sender_id: string | null;
+};
+
 export function selectStore(db: DatabaseSync) {
+  // Rechecked for each wait on every state change. Match stable sender IDs in one pass;
+  // leave bodies, attachments and display names for the actual delivery boundary.
+  const mail = db.prepare(`SELECT m.id,m.kind,m.command_id,m.task_id,m.answers,m.sender_id,
+    i.sender AS network_sender,i.answers AS network_answers
+    FROM deliveries d JOIN messages m ON m.id=d.message_id LEFT JOIN network_attribution i ON i.message_id=m.id
+    WHERE d.trajectory_id=? AND d.entry_id IS NULL ORDER BY m.id`);
+  const waking = `SELECT message_id FROM deliveries WHERE trajectory_id=? AND entry_id IS NULL AND wake`;
+  const hasWake = db.prepare(waking);
+  const wakeIds = db.prepare(`${waking} ORDER BY message_id`);
   const selectWaits = () => db.prepare("SELECT * FROM select_waits ORDER BY armed_at").all() as unknown as Wait[];
   return {
     scriptSelects: new Map<Wait, (now: number) => number>(),
@@ -274,8 +295,8 @@ export function selectStore(db: DatabaseSync) {
         .all()
         .map((r) => String(r.trajectory_id)),
     selectWaits,
-    selectSummaries: (names: Map<string, string>, commands: Map<number, string>) =>
-      selectSummaries(db, selectWaits(), names, commands),
+    selectSummaries: (waits: Wait[], names: Map<string, string>, commands: Map<number, string>) =>
+      selectSummaries(db, waits, names, commands),
     selectCommand: (id: number) => db.prepare("SELECT id,state,exit_code FROM commands WHERE id=?").get(id),
     ...recordSelectStore(db),
     terminalCreditors: (id: string) =>
@@ -287,12 +308,9 @@ export function selectStore(db: DatabaseSync) {
       claimBlockers(db, request, actor, new Date(now).toISOString()),
     selectClaimHeld: (resource: string) =>
       Boolean(db.prepare("SELECT 1 FROM active_claims WHERE resource=?").get(resource)),
-    selectMessageSource: (id: number) =>
-      db
-        .prepare(
-          "SELECT coalesce(sender_id,'person:' || person_id) AS source FROM messages LEFT JOIN message_people ON message_id=id WHERE id=?",
-        )
-        .get(id)?.source,
+    selectDeliveries: (id: string) => mail.all(id) as unknown as SelectDelivery[],
+    hasPendingWake: (id: string) => !!hasWake.get(id),
+    pendingWakeIds: (id: string) => wakeIds.all(id).map((row) => Number(row.message_id)),
   };
 }
 
@@ -561,19 +579,18 @@ export async function scriptSelect(
   }
 }
 
-function matchesSender(store: Store, m: Delivery, from: string | undefined) {
+function matchesSender(m: SelectDelivery, from: string | undefined) {
   if (m.network_sender) return from === undefined || from === m.network_sender;
   return (
-    m.kind === "message" &&
-    (from === undefined || (from === "human" ? m.sender === null : store.selectMessageSource(m.id) === from))
+    m.kind === "message" && (from === undefined || (from === "human" ? m.sender_id === null : m.sender_id === from))
   );
 }
 
-function matchMessage(store: Store, event: Extract<Event, { message: unknown }>, messages: Delivery[]) {
+function matchMessage(event: Extract<Event, { message: unknown }>, messages: SelectDelivery[]) {
   const { from, task, answers } = event.message;
   const m = messages.find(
     (m) =>
-      matchesSender(store, m, from) &&
+      matchesSender(m, from) &&
       (task === undefined || m.task_id === task) &&
       (answers === undefined || (typeof answers === "string" ? m.network_answers : m.answers) === answers),
   );
@@ -605,8 +622,8 @@ function matchCompletion(store: Store, event: Extract<Leaf, { run_completion: un
 
 type MailOrCommand = Extract<Leaf, { message: unknown } | { command_exit: unknown } | { command_event: unknown }>;
 
-function matchMailOrCommand(store: Store, event: MailOrCommand, messages: Delivery[]) {
-  if ("message" in event) return matchMessage(store, event, messages);
+function matchMailOrCommand(store: Store, event: MailOrCommand, messages: SelectDelivery[]) {
+  if ("message" in event) return matchMessage(event, messages);
   if ("command_exit" in event) return matchCommandExit(store, event.command_exit);
   const m = messages.find((m) => m.kind === "watcher" && m.command_id === event.command_event);
   return m ? { command_event: m.id } : undefined;
@@ -658,7 +675,7 @@ function matchSharedState(store: Store, actor: string, now: number, event: Share
 
 interface MatchContext {
   store: Store;
-  messages: Delivery[];
+  messages: SelectDelivery[];
   elapsed: number;
   actor: string;
   now: number;
@@ -707,9 +724,9 @@ function matchGroup(context: MatchContext, mode: Wait["mode"], events: Event[]):
 // Predicates are level-triggered against durable state. Message leaves match only undelivered messages, including quiet
 // ones. The owner consumes all pending messages at the first inference after the wait resolves, as in legacy turns.
 function selectReason(store: Store, wait: Wait, now = Date.now()) {
-  const messages = store.pendingDeliveries(wait.trajectory_id);
+  const messages = store.selectDeliveries(wait.trajectory_id);
   const human = messages.find(
-    (m) => (m.kind === "message" && m.sender === null) || m.network_sender?.startsWith("person:"),
+    (m) => (m.kind === "message" && m.sender_id === null) || m.network_sender?.startsWith("person:"),
   );
   if (human) return { human_interrupt: human.id };
   const context = { store, messages, elapsed: now - Date.parse(wait.armed_at), actor: wait.trajectory_id, now };
