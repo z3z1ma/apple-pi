@@ -126,6 +126,10 @@ try {
     const result = await sql("SELECT 42 AS answer");
     assert.equal(result.status, 200);
     assert.deepEqual(await result.json(), { columns: ["answer"], rows: [[42]] });
+    const regex = await sql(
+      "SELECT 'ABC' REGEXP '(?i)bc', regexp_extract('a12', '([0-9]+)', 1), regexp_replace('abc', 'b', 'x')",
+    );
+    assert.deepEqual((await regex.json()).rows, [[1, "12", "axc"]]);
     host.stdin.end();
     assert.deepEqual(await exited, [0, null]);
     assert.equal(count, 1);

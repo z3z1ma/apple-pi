@@ -63,6 +63,7 @@ Test names refer to `test/<name>.test.ts`; they identify existing coverage seams
 | React + json-render | React hand-built host places plus dynamic agent views; `views/registry.tsx` maps schema families to renderers. HTML frame is separate presentation option. |
 | xterm | Headless terminal emulation, serialization and browser terminal display; node-pty provides process transport. Roles are complementary. |
 | Vega/Vega-Lite, Mermaid, KaTeX | Separate chart, diagram and mathematical expression formats, loaded by drawing modules; review bundle costs before replacing. |
+| RE2JS | `src/sql-regex.ts` registers RE2 search, extraction and replacement for isolated SQL readers without loading native extensions. |
 | SQLite + JSONL + ordinary files | Host authoritative database and projections, native SDK history and task files, activity inbox transactions. Ownership boundaries intentionally differ. |
 | Two context validators | `src/stack.ts` and `extensions/context.ts` share field checks and token estimates through `stack-validation.ts`; replay/branch policies and persistence remain distinct. |
 | Two peer/task implementations | `src/host.ts`/`src/tasks.ts` vs `extensions/peers.ts`/`extensions/tasks.ts`. Contracts intentionally not equivalent: mailbox durability, routing, fork cuts and storage differ. Share only proven common semantics. |

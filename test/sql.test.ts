@@ -209,3 +209,35 @@ test("trajectory HTTP JSON queries return full structured cells without model tr
     await server.close();
   }
 });
+
+test("introspect supports RE2 search, capture and global replacement on the isolated reader", async () => {
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  const sql = async (query: string, params: string[] = []) =>
+    JSON.parse((await host.call(null, "introspect", { query, params })).text).rows;
+  try {
+    assert.deepEqual(
+      await sql(
+        `WITH samples(s) AS (VALUES ('ID:42'), ('none'), (NULL))
+      SELECT s REGEXP ?, regexp_extract(s, '[0-9]+'), regexp_extract(s, 'ID:([0-9]+)', 1) FROM samples`,
+        ["(?i)^id:"],
+      ),
+      [
+        [1, "42", "42"],
+        [0, null, null],
+        [null, null, null],
+      ],
+    );
+    assert.deepEqual(
+      await sql(`SELECT regexp_replace('a1 b2', '([a-z])([0-9])', '$2$1$$'),
+      regexp_replace('😀', '', '-'), regexp_replace(NULL, '.', ''), regexp_extract('b', '(a)?b', 1)`),
+      [["1a$ 2b$", "-😀-", null, null]],
+    );
+    await assert.rejects(sql("SELECT 'a' REGEXP '(?=a)'"), /error parsing regexp/);
+    await assert.rejects(sql("SELECT regexp_extract('a', 'a', 1)"), /capture group/);
+    await assert.rejects(sql("SELECT 'a' REGEXP ?", ["a".repeat(4097)]), /4096/);
+    await assert.rejects(sql("SELECT regexp_replace(printf('%3000s',''), ' ', printf('%3000s',''))"), /result exceeds/);
+    assert.deepEqual(await sql("SELECT ? NOT REGEXP '^(a+)+$'", ["a".repeat(50000) + "!"]), [[1]]);
+  } finally {
+    await host.stop();
+  }
+});

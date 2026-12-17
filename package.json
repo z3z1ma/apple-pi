@@ -81,6 +81,7 @@
     "node-pty": "^1.1.0",
     "pi-claude-bridge": "0.13.2",
     "playwright-core": "^1.65.2",
+    "re2js": "2.11.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",

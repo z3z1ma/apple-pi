@@ -29,6 +29,21 @@ WHERE entry_text MATCH ?
 ORDER BY x.rowid DESC LIMIT 20
 ```
 
+### Match and transform text with regex
+
+`introspect` supports RE2 patterns on every host. For example, find Git commands and extract the subcommand:
+
+```sql
+SELECT id, regexp_extract(command, '^git\s+(\S+)', 1) AS subcommand
+FROM commands WHERE command REGEXP '^git\s+' ORDER BY id DESC LIMIT 20
+```
+
+- `text REGEXP pattern` searches anywhere in the text. Use `^` and `$` to anchor a match or `(?i)` for case-insensitive matching. Lookaround and pattern backreferences are unsupported.
+- `regexp_extract(text, pattern[, group])` returns the first match (group 0 by default), or `NULL` for no match or an unmatched optional group.
+- `regexp_replace(text, pattern, replacement)` replaces every match. Use `$0` for the whole match, `$1` for the first capture and `$$` for a literal dollar sign. The result is limited to 8,388,608 UTF-16 code units.
+
+All three return `NULL` for `NULL` arguments. Patterns are limited to 4,096 UTF-16 code units. Bind patterns with `?` to avoid SQL quoting. Regex scans candidate rows; narrow large searches first with indexed filters or FTS5.
+
 ## Briefings and reminders
 
 `briefing.md` in the trajectory directory answers a different question from `context.json`: **what does a human catching up need to know?** For substantial work, agents are asked to replace the briefing when the situation changes, including before waiting or finishing. Aim for about 100 words: the goal, what changed and how you know, the next step and anything blocked. A coordinator can summarize its team. For example:

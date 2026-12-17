@@ -1,5 +1,6 @@
 // Keep the child import graph independent of store initialization, migrations and the host SDK.
 import { constants as sqlite, DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { registerRegex } from "./sql-regex.ts";
 
 const reads = new Set([sqlite.SQLITE_SELECT, sqlite.SQLITE_READ, sqlite.SQLITE_FUNCTION, sqlite.SQLITE_RECURSIVE]);
 export function authorizeRead(action: number) {
@@ -22,6 +23,7 @@ const schemaPragmas = new Set([
 // objects and setting a pragma, so a query can write no file and leaves nothing behind for the next query on it.
 export function openReader(path: string) {
   const db = new DatabaseSync(path, { readOnly: true });
+  registerRegex(db);
   db.setAuthorizer((action, name, value, database) =>
     (writes.has(action) && database === "main") ||
     (action === sqlite.SQLITE_PRAGMA && (value === null || schemaPragmas.has(String(name).toLowerCase())))

@@ -988,7 +988,7 @@ export async function createHost({
     }),
     defineOperation({
       name: "introspect",
-      description: `Examine the workspace's recorded state with one read-only SQLite query (trajectories, messages, entries, inferences, tasks, commands and links, among others); params bind its ? placeholders in order. Returns column names and rows as JSON; a result over ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB is cut and saved whole to a file named in the result. sqlite_schema and PRAGMA table_info show the schema.`,
+      description: `Examine the workspace's recorded state with one read-only SQLite query (trajectories, messages, entries, inferences, tasks, commands and links, among others); params bind its ? placeholders in order. Returns column names and rows as JSON; a result over ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB is cut and saved whole to a file named in the result. sqlite_schema and PRAGMA table_info show the schema. RE2 regex: text REGEXP pattern, regexp_extract(text, pattern[, group]), regexp_replace(text, pattern, replacement).`,
       parameters: Type.Object({
         query: Type.String(),
         params: Type.Optional(Type.Array(Type.Union([Type.String(), Type.Number(), Type.Null()]))),
