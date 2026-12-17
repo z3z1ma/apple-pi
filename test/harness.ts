@@ -146,8 +146,8 @@ export async function startHost(
 export async function serve(...args: Parameters<typeof serveHost>) {
   const server = await serveHost(...args);
   servers.add(server);
-  function launchAt(pathname: string) {
-    const url = new URL(server.launch());
+  function launchAt(pathname: string, cwd?: string) {
+    const url = new URL(server.launch(cwd));
     url.pathname = pathname;
     return url.href;
   }

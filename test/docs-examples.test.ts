@@ -103,18 +103,20 @@ test("the context queries trace a real checkpoint, its tool call, readings and r
     await send(host, "Mira", "Checkpoint the demonstration.");
     await settled(host);
     const queries = sqlExamples("context-lifecycle.md");
-    assert.equal(queries.length, 6);
+    assert.equal(queries.length, 7);
     const id = host.state().trajectories[0]!.id;
     const rows = async (index: number, params: (string | number)[]) => {
       const result = await host.call(null, "introspect", { query: queries[index], params }, undefined, true);
       return JSON.parse(result.text).rows;
     };
-    const versions = await rows(0, [id]);
+    assert.ok((await rows(0, ["checkpoint"])).some((row: string[]) => row[0] === id));
+    assert.deepEqual(await rows(1, []), []); // No Git commands ran in this workspace.
+    const versions = await rows(2, [id]);
     assert.match(versions[0][3], /checkpoint .*Docs example/);
-    assert.deepEqual(await rows(1, [versions[0][0]]), []); // reset: false preserves every entry.
-    assert.equal((await rows(2, [id, 0, 100]))[0][2], "checkpoint");
-    assert.equal((await rows(3, [id])).length, 2);
-    assert.equal((await rows(4, [id])).length, 1);
+    assert.deepEqual(await rows(3, [versions[0][0]]), []); // reset: false preserves every entry.
+    assert.equal((await rows(4, [id, 0, 100]))[0][2], "checkpoint");
+    assert.equal((await rows(5, [id])).length, 2);
+    assert.equal((await rows(6, [id])).length, 1);
   } finally {
     await host.stop();
   }

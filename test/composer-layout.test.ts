@@ -94,7 +94,7 @@ test("the composer keeps the writing surface and the grouped send controls usabl
   assert.match(await field.inputValue(), /Keep the existing draft intact/);
   await composer.locator(".composer-attachment", { hasText: "notes.txt" }).waitFor();
   assert.equal(await send.innerText(), "Send to Mira");
-  await page.goto(server.url);
+  await page.goto(new URL("/floor", server.url).href);
   const draft = page.getByRole("textbox", { name: "Message draft" });
   await draft.fill("Review this draft.");
   await page.locator("form.composer .new-recipient").click();

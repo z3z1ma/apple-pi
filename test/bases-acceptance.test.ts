@@ -65,7 +65,7 @@ test("a shared task across linked worktrees keeps the editor, split conversation
   const editor = new URL(server.launch(a));
   editor.pathname = "/files";
   editor.searchParams.set("file", "notes.txt");
-  await Promise.all([one.goto(editor.href), two.goto(server.launch(b))]);
+  await Promise.all([one.goto(editor.href), two.goto(server.launchAt("/floor", b))]);
   await one.getByRole("textbox", { name: "notes.txt" }).click();
   await one.keyboard.press("ControlOrMeta+a");
   await one.keyboard.insertText("edited in A");

@@ -49,8 +49,8 @@ test("New keeps an explicit directory per draft and per tab; the chosen base sup
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const one = await context.newPage(),
       two = await context.newPage();
-    await one.goto(server.launch(a));
-    await two.goto(server.launch(root));
+    await one.goto(server.launchAt("/floor", a));
+    await two.goto(server.launchAt("/floor", root));
     await newAgent(one);
     await directory(one, a).waitFor();
     assert.equal(await one.locator(".directory-heading").count(), 0);
