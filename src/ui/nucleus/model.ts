@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { onHostEvent, type HostState, type TaskInfo, type TrajectoryInfo } from "../api.ts";
-import { activity, indexOf, useNow } from "../facts.ts";
-import { forMe } from "../identity.ts";
+import { activity, elapsed, indexOf, useNow } from "../facts.ts";
+import type { Need } from "../attention.ts";
 import {
   defaultFocus,
   entrySignal,
@@ -41,36 +41,36 @@ function mood(t: TrajectoryInfo, doing: Doing): Status {
   return doing.word === "finished" ? "done" : "idle";
 }
 
-function requests(state: HostState) {
-  const { elicitations, decisions } = indexOf(state);
-  const events: SceneEvent[] = [];
-  function ask(name: string | null, at: string, id: string) {
-    if (name) events.push({ from: name, to: name, at: Date.parse(at), kind: "needs", label: "needs you", id });
-  }
-  for (const r of state.requests) if (forMe(r.responder_person_id)) ask(r.sender, r.created_at, `request:${r.id}`);
-  for (const e of elicitations) ask(e.requester, e.createdAt, `elicitation:${e.id}`);
-  for (const c of decisions) ask(c.requester, c.createdAt, `consultation:${c.id}`);
-  return events;
+function headline(t: TrajectoryInfo, doing: Doing, now: number) {
+  if (t.held) return "On hold";
+  const cmd = doing.foreground;
+  if (cmd?.state === "running") return `Running a command · ${elapsed(cmd.started_at ?? cmd.queued_at, now)}`;
+  if (doing.inference && t.state === "running") return `Thinking · ${elapsed(doing.inference.created_at, now)}`;
+  if (doing.word === "waits for you") return "Waiting for you";
+  return doing.words[0]!.toUpperCase() + doing.words.slice(1);
 }
 
-function roster(state: HostState, now: number) {
+function roster(state: HostState, now: number, needs: Need[]) {
   const { commandsOf, roster } = indexOf(state);
   const tasks = new Map<string, TaskInfo>();
   for (const task of state.tasks) for (const p of task.participants) if (p.focused) tasks.set(p.id, task);
-  const asks = requests(state);
+  const asks: SceneEvent[] = [];
+  for (const { who, at, key } of needs) {
+    if (who) asks.push({ from: who, to: who, at: Date.parse(at), kind: "needs", label: "needs you", id: key });
+  }
   const counts = new Map<string, number>();
   for (const ask of asks) counts.set(ask.from, (counts.get(ask.from) ?? 0) + 1);
   const ancestors: string[] = [];
   const agents = roster.map(({ t, depth }): Agent => {
     ancestors[depth] = t.name;
     const doing = activity(state, t, now);
-    const status = mood(t, doing);
+    const status = counts.has(t.name) && !t.held ? "needs" : mood(t, doing);
     const agent: Agent = {
       name: t.name,
       id: t.id,
       t,
       status,
-      activity: t.held ? "held" : doing.words,
+      activity: headline(t, doing, now),
       heat: heat[status],
       parent: ancestors[depth - 1] ?? null,
       depth,
@@ -142,10 +142,11 @@ export function useScene(
   focusName: string | null,
   lens: Lens,
   partials: Partials,
+  needs: Need[],
   expanded: string | null = null,
 ): Scene | null {
   const now = useNow();
-  const { agents, asks } = useMemo(() => roster(state, now), [state, now]);
+  const { agents, asks } = useMemo(() => roster(state, now, needs), [state, now, needs]);
   const { signals, pulses } = useSignals();
   const phases = phaseKey(partials);
   const all = useMemo(() => streamed(agents, phases, pulses), [agents, phases, pulses]);

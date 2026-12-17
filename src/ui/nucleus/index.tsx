@@ -1,3 +1,4 @@
+import type { Need } from "../attention.ts";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { HostState } from "../api.ts";
@@ -16,6 +17,7 @@ import { Replay } from "./replay.tsx";
 import { Stage } from "./stage.tsx";
 
 type Props = {
+  needs: Need[];
   state: HostState;
   name?: string;
   partials: Record<string, AgentSessionEvent | null>;
@@ -77,7 +79,7 @@ function useControls(dismiss: (() => void) | undefined, replay: () => void, soun
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (outside(e)) return;
-      if (e.key === " " && (e.target as Element).closest('button,a,[role="button"]')) return;
+      if (e.key === " " && (e.target as Element).closest('button,a,summary,[role="button"]')) return;
       const actions: Record<string, (() => void) | undefined> = {
         " ": () => pause((p) => !p),
         i: () => expand((p) => !p),
@@ -264,6 +266,7 @@ function System({
   lens,
   state,
   partials,
+  needs,
   onRecipient,
 }: { scene: Scene; lens: Lens; expand: (id: string | null) => void; change: (lens: Lens) => void } & Props) {
   const { target, selected, center, inspect, preview, onHover, dismiss } = useSelection(scene, onRecipient);
@@ -314,6 +317,7 @@ function System({
           <Inspector
             key={selected.id}
             state={state}
+            needs={needs.filter((n) => n.who === selected.name)}
             agent={selected}
             scene={scene}
             partial={partials[selected.name]}
@@ -331,7 +335,7 @@ export function Nucleus(props: Props) {
   const { state, name, partials, onRecipient } = props;
   const { workspace, lens, change, focus } = useView(state, name);
   const [expanded, expand] = useState<string | null>(null);
-  const current = useScene(state, focus, lens, partials, expanded);
+  const current = useScene(state, focus, lens, partials, props.needs, expanded);
   const scene = name && current?.focus.name !== name ? null : current;
   const id = scene?.focus.id;
   useRemember(workspace, id, lens);

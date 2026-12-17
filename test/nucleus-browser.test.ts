@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import {
+  call,
   launchBrowser,
   say,
   scriptedProvider,
@@ -263,4 +266,72 @@ test("Nucleus expands a crew and can inspect and dismiss a member without retarg
   await button("Collapse Lead’s crew").click();
   await composer.locator('.recipient[data-name="Mira"]').waitFor();
   assert.match((await canvas.getAttribute("aria-label"))!, /1 orbiting agent/);
+});
+
+test("Nucleus updates the briefing live, keeping questions, task and fallback replies accessible", async () => {
+  const { faux } = scriptedProvider({
+    Mira: [say("Coordinating.")],
+    Vega: [call("monitor", { command: "sleep 60" }), say("**All 12 checks passed.**\n\n```view\n{}\n```")],
+  });
+  const host = await startHost(tempDir("nu-brief-"), tempDir("nu-work-"), faux);
+  await send(host, "Mira", "Coordinate the release.");
+  await settled(host);
+  await host.call("Mira", "spawn", {
+    name: "Vega",
+    message: "Check the release. " + "Long instructions. ".repeat(100),
+  });
+  await settled(host);
+  await host.call(null, "task_create", { title: "Release checks" });
+  await host.call("Vega", "task_join", { task: 1 });
+  await host.call("Vega", "task_status", { task: 1, status: "blocked", reason: "Waiting for a release window" });
+  await host.call("Vega", "send", { to: ["human"], message: "The release notes are ready." });
+  await host.call("Vega", "send", { request: "human", message: "Publish the report?" });
+  await host.call("Vega", "send", { request: "human", message: "Schedule the release?" });
+  const server = await serve(host, 0, () => {});
+  const page = await (await launchBrowser()).newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(7000);
+  await page.goto(server.launch());
+  const { button, composer, center } = nucleus(page);
+  await center("Mira");
+  await button("Inspect Mira").click();
+  const lead = join(host.agentsRoot, host.store.trajectory("Mira")!.id, "briefing.md");
+  writeFileSync(
+    lead,
+    "**Release checks passed.** Vega verified all 12 checks on staging. The release notes are ready.\n\n- **Waiting on you:** choose a release window and approve publication.\n- **Next:** Vega will publish the report. I’ll confirm the rollout and monitor errors.",
+  );
+  await page.locator(".nu-briefing strong").first().waitFor();
+  await page.locator(".nu-crew button", { hasText: "Vega" }).click();
+  await composer.locator('.recipient[data-name="Vega"]').waitFor();
+  const panel = page.getByLabel("Inspecting Vega");
+  const visible = await panel.innerText();
+  assert.match(visible, /Release checks/);
+  assert.match(visible, /Blocked · Waiting for a release window/);
+  assert.match(visible, /All 12 checks passed\./);
+  assert.match(visible, /The release notes are ready/);
+  assert.doesNotMatch(visible, /Long instructions|```view|sleep 60/);
+  const path = join(host.agentsRoot, host.store.trajectory("Vega")!.id, "briefing.md");
+  writeFileSync(
+    path,
+    "**Staging verified.** Awaiting approval.\n\n- ![No image](https://example.org/image)\n- [Notes](https://example.org)",
+  );
+  const brief = panel.locator(".nu-briefing");
+  await brief.getByText("Staging verified.").waitFor();
+  assert.ok(await brief.locator("time").getAttribute("datetime"));
+  assert.equal(await brief.locator("img,a").count(), 0);
+  assert.doesNotMatch(await panel.innerText(), /All 12 checks passed/);
+  await panel.getByText("Recent messages").click();
+  assert.match(await panel.innerText(), /All 12 checks passed/);
+  writeFileSync(path, "Ready for production.");
+  await brief.getByText("Ready for production.").waitFor();
+  unlinkSync(path);
+  await brief.waitFor({ state: "detached" });
+  assert.match(await panel.innerText(), /All 12 checks passed/);
+  await panel.getByText(/^Commands/).click();
+  assert.match(await panel.innerText(), /sleep 60/);
+  await panel.getByRole("button", { name: /Schedule the release/ }).click();
+  const sheet = page.getByRole("dialog", { name: "Needs you" });
+  await sheet.getByRole("heading", { name: "Schedule the release?" }).waitFor();
+  await page.keyboard.press("Escape");
+  await panel.getByText("Original instructions").click();
+  assert.match(await panel.innerText(), /Long instructions/);
 });

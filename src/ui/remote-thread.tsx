@@ -1,6 +1,5 @@
-import { Component, memo, useContext, useLayoutEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { memo, useContext, useLayoutEffect, useRef, useState } from "react";
+import { InertProse } from "./inert-prose.tsx";
 import type { NetworkAgent, NetworkDirectory, NetworkPeer } from "../core/network.ts";
 import type { RemoteEntry } from "./network-api.ts";
 import { TranscriptControls } from "./remote-transcript-controls.tsx";
@@ -44,41 +43,6 @@ function Heading({ address, agent, host, refresh }: Target & { refresh: () => vo
     </header>
   );
 }
-
-// Remote Markdown is prose only. Never resolve pointers, views, images or links in the local workspace.
-class ProseBoundary extends Component<{ text: string; children: React.ReactNode }> {
-  override state = { plain: false };
-  static getDerivedStateFromError() {
-    return { plain: true };
-  }
-  override render() {
-    return this.state.plain ? <p className="remote-text">{this.props.text}</p> : this.props.children;
-  }
-}
-const RemoteWords = memo(function RemoteWords({ text }: { text: string }) {
-  if (text.length > 32768 || /(?:> *){64}/.test(text)) return <p className="remote-text">{text}</p>;
-  return (
-    <ProseBoundary text={text}>
-      <div className="md">
-        <Markdown
-          remarkPlugins={[remarkGfm]}
-          components={{
-            input: ({ checked }) => <span>{checked ? "☑" : "☐"}</span>,
-            img: ({ alt }) => <span>{alt || "[image]"}</span>,
-            a: ({ children, href }) => (
-              <span>
-                {children}
-                {href && String(children) !== href ? ` (${href})` : ""}
-              </span>
-            ),
-          }}
-        >
-          {text}
-        </Markdown>
-      </div>
-    </ProseBoundary>
-  );
-});
 
 function Tool({ label, text }: { label: string; text: string }) {
   return (
@@ -145,7 +109,7 @@ function Content({ stored, address, name }: { stored: RemoteEntry; address: stri
             </span>
             <Copy value={text} label="Copy message" />
           </div>
-          <div className="said">{assistant ? <RemoteWords text={text} /> : <Delivery text={text} />}</div>
+          <div className="said">{assistant ? <InertProse text={text} /> : <Delivery text={text} />}</div>
         </>
       )}
       {assistant &&

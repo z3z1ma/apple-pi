@@ -179,7 +179,7 @@ export function homeFiles(dir: string, known: HomeFile[] = []) {
 
 // The files of agents' own directories (<root>/<trajectory id>/<folder>/), read once at start and then kept by one
 // recursive watch of the root, so a change costs the same however many agents there are.
-export function agentViews(root: string, changed: () => void) {
+export function agentViews(root: string, changed: () => void, observeHome?: (id: string, file?: string) => void) {
   const files = new Map<string, HomeFile & { trajectory: string }>();
   const read = (trajectory: string, folder: Folder, name: string) => {
     const file = homeFile(join(root, trajectory), folder, name);
@@ -191,10 +191,15 @@ export function agentViews(root: string, changed: () => void) {
     for (const file of known) files.delete(file.path);
     for (const file of homeFiles(join(root, trajectory), known)) files.set(file.path, { ...file, trajectory });
   };
-  readdirSync(root).forEach(scan);
+  readdirSync(root).forEach((id) => {
+    observeHome?.(id);
+    scan(id);
+  });
   const watcher = watch(root, { recursive: true }, (_, file) => {
     const [trajectory, folder, name, ...deeper] = (file ?? "").split(sep);
-    if (!trajectory || (folder !== undefined && !isFolder(folder))) return;
+    if (!trajectory) return;
+    if (name === undefined) observeHome?.(trajectory, folder);
+    if (folder !== undefined && !isFolder(folder)) return;
     if (!isFolder(folder) || name === undefined) scan(trajectory);
     else if (!deeper.length) read(trajectory, folder, name);
     changed();

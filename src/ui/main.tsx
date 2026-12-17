@@ -271,7 +271,7 @@ function renderSharedPlace(
       </section>
     );
   if (place.view === "nucleus")
-    return <Nucleus state={state} partials={partials} {...place} onRecipient={onRecipient} />;
+    return <Nucleus needs={needs} state={state} partials={partials} {...place} onRecipient={onRecipient} />;
   if (place.view === "changes") return <GitWorkspace key={rootFor(place, state)} />;
   if (place.view === "codebase")
     return (

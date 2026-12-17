@@ -1,9 +1,14 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { useState, useEffect } from "react";
 import type { BashDetails, HostState } from "../api.ts";
-import { activity, contextOf, dollars, tokens, useNow } from "../facts.ts";
-import { openNeeds } from "../attention.ts";
-import { streamingText, Tail } from "../floor.tsx";
+import { contextOf, dollars, tokens } from "../facts.ts";
+import type { Need } from "../attention.ts";
+import { personAddress, session } from "../identity.ts";
+import { InertProse } from "../inert-prose.tsx";
+import { summary } from "../reply-summary.ts";
+import { When } from "../time.tsx";
+import { working } from "./grouping.ts";
+import { streamingText } from "../record-facts.ts";
 import { Mark } from "../marks.tsx";
 import { go, paths } from "../route.ts";
 import { Icon, Tool, type Navigate } from "./controls.tsx";
@@ -33,12 +38,6 @@ function Connections({ agent, scene, center }: { agent: Agent; scene: Scene; cen
   const waits = new Set(agent.t.select_wait?.agents);
   return (
     <>
-      {agent.task && (
-        <button type="button" className="nu-link" onClick={() => go(paths.task(agent.task!.id))}>
-          Task {agent.task.id} · {agent.task.title}
-          <Icon name="record" />
-        </button>
-      )}
       {parent && (
         <button type="button" className="nu-link" onClick={() => center(parent.name)}>
           {agent.fork ? "Forked" : "Started"} by {parent.name}
@@ -49,24 +48,164 @@ function Connections({ agent, scene, center }: { agent: Agent; scene: Scene; cen
         .filter((a) => waits.has(a.name))
         .map((e) => (
           <button key={e.id} type="button" className="nu-link" onClick={() => center(e.name)}>
-            Wait target · {e.name}
+            Waiting on {e.name}
             <Icon name="orbit" />
           </button>
         ))}
     </>
   );
 }
+function Crew({ agent, scene, inspect }: { agent: Agent; scene: Scene; inspect: Navigate["inspect"] }) {
+  const [expanded, setExpanded] = useState(false);
+  const members = scene.all
+    .filter((a) => a.parent === agent.name)
+    .sort(
+      (a, b) =>
+        Number(!!b.needs) - Number(!!a.needs) ||
+        Number(working(b)) - Number(working(a)) ||
+        (b.t.last_entry_at ?? b.t.created_at).localeCompare(a.t.last_entry_at ?? a.t.created_at),
+    );
+  if (!members.length) return null;
+  const asking = members.filter((a) => a.needs).length;
+  return (
+    <section className="nu-crew">
+      <h3>
+        Team · {members.length}
+        <span>
+          {members.filter(working).length} active{asking ? ` · ${asking} need${asking === 1 ? "s" : ""} you` : ""}
+        </span>
+      </h3>
+      {members.slice(0, expanded ? members.length : 3).map((a) => (
+        <button type="button" key={a.id} onClick={() => inspect(a.name)}>
+          <i className="nu-dot" data-status={a.status} />
+          <span>
+            <strong>{a.name}</strong>
+            <small>{previewText(null, a)}</small>
+          </span>
+          <small>{a.needs ? "Needs you" : a.activity.split(" · ")[0]}</small>
+        </button>
+      ))}
+      {members.length > 3 && (
+        <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Show fewer" : `Show all ${members.length} agents`}
+        </button>
+      )}
+    </section>
+  );
+}
+
+type PartialEvent = AgentSessionEvent | null | undefined;
+function commandOutput(partial: PartialEvent) {
+  const details =
+    partial?.type === "tool_execution_update" ? (partial.partialResult?.details as BashDetails | undefined) : undefined;
+  return details?.stdout || details?.stderr ? details : null;
+}
+function Commands({ agent, partial }: { agent: Agent; partial: PartialEvent }) {
+  const output = commandOutput(partial);
+  if (!agent.commands.length && !output) return null;
+  return (
+    <details>
+      <summary>Commands{agent.commands.length ? ` · ${agent.commands.length}` : ""}</summary>
+      {agent.commands.map((c) => (
+        <code key={c.id}>
+          {c.background ? "Monitor" : "Shell"} · {c.state}
+          {"\n"}
+          {c.command}
+        </code>
+      ))}
+      {output?.stdout && <code>{output.stdout}</code>}
+      {output?.stderr && <code>{output.stderr}</code>}
+    </details>
+  );
+}
+
+function latestNote(state: HostState, agent: Agent) {
+  const me = session()?.person.id;
+  return state.humanMail?.find(
+    (m) =>
+      m.sender === agent.name &&
+      !m.is_request &&
+      m.created_at >= agent.t.created_at &&
+      (m.recipients.includes("human") || (me && m.recipients.includes(personAddress(me)))),
+  );
+}
+function Excerpt({ text }: { text: string }) {
+  return <p className="nu-excerpt">{summary(text) || "Open Record for the full text."}</p>;
+}
+function Messages({
+  reply,
+  live,
+  note,
+}: {
+  reply: Agent["t"]["last_text"];
+  live: boolean;
+  note: ReturnType<typeof latestNote>;
+}) {
+  return (
+    <>
+      {reply && (
+        <section>
+          <h3>{live ? "Writing now" : "Last reply"}</h3>
+          <Excerpt text={reply} />
+        </section>
+      )}
+      {note && note.body !== reply && (
+        <section>
+          <h3>
+            Message to you <When at={note.created_at} />
+          </h3>
+          <Excerpt text={note.body} />
+        </section>
+      )}
+    </>
+  );
+}
+function fallback({ t, task }: Agent, reply: Agent["t"]["last_text"], note: ReturnType<typeof latestNote>) {
+  if (task || reply || note || !t.purpose) return null;
+  return (
+    <section>
+      <h3>Assignment</h3>
+      <Excerpt text={t.purpose} />
+    </section>
+  );
+}
+function Brief({ agent, partial, state }: { agent: Agent; partial: PartialEvent; state: HostState }) {
+  const { t } = agent;
+  const live = streamingText(partial);
+  const note = latestNote(state, agent);
+  const reply = live || t.last_text;
+  const messages = <Messages reply={reply} live={!!live} note={note} />;
+  if (!t.briefing) return fallback(agent, reply, note) ?? messages;
+  return (
+    <>
+      <section className="nu-briefing">
+        <h3>
+          Briefing <When at={t.briefing.updatedAt} />
+        </h3>
+        <InertProse text={t.briefing.text} />
+      </section>
+      {live
+        ? messages
+        : (reply || note) && (
+            <details>
+              <summary>Recent messages</summary>
+              {messages}
+            </details>
+          )}
+    </>
+  );
+}
+
 export function Inspector({
   agent,
+  needs,
   scene,
   state,
   partial,
   center,
   inspect,
-}: { agent: Agent; scene: Scene; state: HostState; partial: AgentSessionEvent | null | undefined } & Navigate) {
-  const { t } = agent;
-  const doing = activity(state, t, useNow());
-  const request = doing.ask;
+}: { agent: Agent; scene: Scene; state: HostState; needs: Need[]; partial: PartialEvent } & Navigate) {
+  const { t, task } = agent;
   return (
     <aside className="nu-panel" aria-label={`Inspecting ${agent.name}`}>
       <header>
@@ -75,32 +214,41 @@ export function Inspector({
         <Tool icon="close" label="Close inspector" action={() => inspect(null)} />
       </header>
       <div className="nu-panel-content">
-        <p className="nu-model">{[t.model || state.model, t.effort].filter(Boolean).join(" · ")}</p>
-        {t.purpose && <p>{t.purpose}</p>}
-        <Stats agent={agent} />
-        {request && (
-          <button
-            type="button"
-            className="nu-link nu-request"
-            onClick={() => openNeeds(`${request.kind}:${request.id}`)}
-          >
-            Needs you · {request.kind} {request.id}
+        {needs.map((need) => (
+          <button type="button" className="nu-link nu-request" key={need.key} onClick={need.act}>
+            <span>
+              <strong>Needs you · {need.kind}</strong>
+              <span className="nu-excerpt">{summary(need.what) || need.detail}</span>
+            </span>
+            <Icon name="record" />
+          </button>
+        ))}
+        {task && (
+          <button type="button" className="nu-link nu-task" onClick={() => go(paths.task(task.id))}>
+            <span>
+              <small>Task {task.id}</small>
+              <strong>{task.title}</strong>
+              {task.blocked_reason && <span className="nu-blocked">Blocked · {task.blocked_reason}</span>}
+            </span>
             <Icon name="record" />
           </button>
         )}
         <p className="nu-doing">
           <i className="nu-dot" data-status={agent.status} />
-          {doing.words}
+          {agent.activity}
         </p>
-        {agent.commands
-          .filter((c) => c.background)
-          .map((c) => (
-            <code key={c.id}>
-              {c.state} · {c.command}
-            </code>
-          ))}
-        <Tail t={t} partial={partial} running={t.state === "running"} />
+        <Brief agent={agent} partial={partial} state={state} />
         <Connections agent={agent} scene={scene} center={center} />
+        <Crew agent={agent} scene={scene} inspect={inspect} />
+        <Commands agent={agent} partial={partial} />
+        {t.purpose && (
+          <details>
+            <summary>Original instructions</summary>
+            <p>{t.purpose}</p>
+          </details>
+        )}
+        <Stats agent={agent} />
+        <p className="nu-model">{[t.model || state.model, t.effort].filter(Boolean).join(" · ")}</p>
       </div>
       <footer>
         {scene.focus.id !== agent.id && (
@@ -135,13 +283,19 @@ export function Peek({ agent, partial }: { agent: Agent; partial: AgentSessionEv
         <small>{dollars(agent.t.cost)}</small>
       </div>
       <small>{agent.activity}</small>
-      {tail && <p>{tail.trim().slice(-180)}</p>}
+      {tail && <p>{tail.slice(0, 180)}</p>}
     </div>
   );
 }
 
 function previewText(partial: AgentSessionEvent | null | undefined, agent: Agent) {
-  const out =
-    partial?.type === "tool_execution_update" ? (partial.partialResult?.details as BashDetails | undefined) : undefined;
-  return out?.stderr || out?.stdout || streamingText(partial) || agent.t.last_text || agent.t.purpose;
+  return summary(
+    agent.t.briefing?.text ||
+      agent.task?.blocked_reason ||
+      agent.task?.title ||
+      streamingText(partial) ||
+      agent.t.last_text ||
+      agent.t.purpose ||
+      "",
+  );
 }

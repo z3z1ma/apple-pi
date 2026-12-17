@@ -1,3 +1,4 @@
+import { summary } from "./reply-summary.ts";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { after, bookmark, CatchUpSummary, type Position, useReadingMark } from "./catch-up-mark.ts";
 import * as api from "./api.ts";
@@ -50,18 +51,6 @@ const resultPath = (row: Row) => `${paths.catchUp}?result=${row.run_id}`;
 function byline(row: Row) {
   if (row.outcome === "suspended") return "Reply";
   return row.outcome[0]!.toUpperCase() + row.outcome.slice(1);
-}
-// The list is text only. Keep link labels, not destinations, fenced source or
-// Markdown controls. Never mount authored components until the reader asks.
-function summary(text: string) {
-  return text
-    .slice(0, 480)
-    .split(/```|~~~/, 1)[0]!
-    .replace(/!?\[([^\]\n]*)\]\([^\n)]*(?:\)|$)/g, "$1")
-    .replace(/^\s*(?:#{1,6}|>|[-*+])\s+/gm, "")
-    .replace(/\*\*|`|~~/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 function preview(row: Row) {
   return summary(row.body) || (row.body.includes("```view") ? "View in reply" : `Run ${row.run_id}`);

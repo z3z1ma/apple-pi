@@ -1,3 +1,4 @@
+import { visibleReading } from "../core/maintenance.ts";
 import { RecordPreview } from "./record-preview.tsx";
 import { humanAuthor, myMessage } from "./identity.ts";
 import { DecisionCard } from "./decision-card.tsx";
@@ -1322,7 +1323,7 @@ function Readings({
   const context = contextOf(inference.readings);
   const usage = (response?.entry as any)?.message?.usage;
   return (
-    <div className="readings" title={inference.readings}>
+    <div className="readings" title={visibleReading(inference.readings)}>
       <b>inference {inference.id}</b>
       <span>
         {inference.model.split("/").pop()}

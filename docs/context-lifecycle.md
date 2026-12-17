@@ -16,6 +16,24 @@ In the browser host, change what the agent carries forward, then verify what cha
 
 The host prints the absolute stack path in the agent's instructions. `context.json`, `model.json` and `transcript.jsonl` live under `<state>/trajectories/<id>/`. Use the immutable ID for historical queries; names can be reused. A fork's transcript **file** starts after its cut. The SQL `transcript` view includes inherited entries through each cut, with `owner_id` identifying the original writer. Editing a transcript file is not a way to change the recorded history.
 
+## Briefings and reminders
+
+`briefing.md` in the trajectory directory answers a different question from `context.json`: **what does a human catching up need to know?** For substantial work, agents are asked to replace the briefing when the situation changes, including before waiting or finishing. Aim for about 100 words: the goal, what changed and how you know, the next step and anything blocked. A coordinator can summarize its team. For example:
+
+> **Release checks passed.** Vega verified all 12 checks on staging. The release notes are ready.
+>
+> - **Waiting on you:** choose a release window and approve publication.
+> - **Next:** Vega will publish the report. I’ll confirm the rollout and monitor errors.
+
+Use a real request for a decision; writing a briefing doesn't notify anyone. Keep secrets and private reasoning out. This is an ordinary shared file, not an authenticated statement or a versioned log. It survives a local restart but isn't part of a portable database checkpoint. Nucleus renders Markdown as prose without loading images or running views. Use a regular UTF-8 file of at most 8192 bytes; missing, empty, invalid, oversized or symlinked files yield no briefing. Atomic replacement avoids showing partial edits.
+
+At an existing model request, the host may append a maintenance reminder to the agent's `[host]` reading:
+
+- **Briefing:** check for meaningful changes after 10 minutes or 16,000 tokens of estimated context growth since the first sample, last observed valid update or last reminder. A trim lowers the growth baseline.
+- **Context:** consider pruning or checkpointing at each 64,000-token boundary and at 50%, 75% and 90% of the model window. Crossing several boundaries at once gives one prompt. A drop of more than 25% from the last nudge re-arms lower thresholds.
+
+The host tracks these thresholds per agent until restart. Reminders don't wake idle agents, create transcript entries, send notifications or automatically rewrite either file. They’re hidden from the normal conversation but preserved in **What the model saw** for accurate reconstruction.
+
 ## Make a checkpoint you can resume from
 
 Pick a boundary where the next action has changed: reproduction is complete, a candidate is frozen, a decision has arrived. Before trimming, put shared results somewhere the next person can find them. Then try this test: **If the next turn had only your note and the live workspace, could it tell which action would be a mistake?**
