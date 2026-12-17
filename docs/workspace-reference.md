@@ -237,13 +237,19 @@ Click the bell to see **Needs you**, unread replies and recent history without l
 
 ![A notification with a comparison chart, a follow-up choice and a reply field](screenshots/notification-reader.png)
 
-Press `b` outside an editor or choose **Catch up** for the full list. Replies are for your messages on this host, newest first within each section. An agent pausing to wait doesn't notify you; the answer when it resumes can. Internal agent messages, side threads and routine host status changes stay out. A failure on your request can still appear. Questions include connected machines you own, with deferred questions last.
+Press `b` outside an editor or choose **Catch up** to read the full replies together. Pending requests come first. Answer local questions inline; a request from another machine opens on its owner. Deferred questions come last in that queue.
 
-![Catch up with a pending question and four example replies](screenshots/catch-up.png)
+![A pending question with inline answer controls and a conversation index](screenshots/catch-up.png)
 
-The bell and rail count unread replies, not outstanding decisions. Opening a reply marks it read. Seeing the reply in a focused chat also clears its notification. **Mark all as read** covers older pages too, without answering a question, waking anyone or changing your place in a conversation. Read status is stored per person in the workspace. Read replies stay available under **Earlier**.
+Each conversation shows its latest reply per task, with older replies folded underneath. On wide screens, **In this feed** jumps between conversations. Reply directly below an answer, or Shift-click **Open chat** to see the conversation beside the feed. New arrivals wait behind **↑ New replies** so they don't interrupt your reading.
 
-In the full reader, the composer addresses the original agent if still active. **Details** holds timings, costs, command outcomes, references and structured results. **Follow work** opens the trail for the triggering message. Shift-click a reply to open it beside the list. To share several replies, use **Select replies** and attach them to a draft. Choices use the original reply; views from `exit`, `yield` or retired agents are read-only. Safe mode shows source instead.
+![The reading feed with a chart, earlier updates and a follow-up field](screenshots/catch-feed.png)
+
+The bell and rail count unread replies, not outstanding decisions. A reply counts as read when you open it in the bell or pause on it in the focused feed or chat. Folded replies stay unread. Read replies stay in place on this visit. **Mark all as read** in the bell covers older pages too, without answering a question or waking anyone. Read status is stored per person in the workspace.
+
+Replies are for your messages on this host. An agent pausing to wait doesn't notify you; the answer when it resumes can. Internal agent messages, side threads and routine host status changes stay out. A failure on your request can still appear.
+
+**Details** holds timings, costs, command outcomes, references and structured results. **Follow work** opens the trail for the triggering message. To share several replies, use **Select replies** and attach them to a draft. Choices use the original reply; views from `exit`, `yield` or retired agents are read-only. Safe mode shows source instead. In the expanded reader the composer addresses the original agent if still active.
 
 ![An expanded reply in Catch up with a comparison chart and a follow-up choice, using example measurements](screenshots/catch-up-view.png)
 

@@ -116,10 +116,10 @@ test("Bell opens replies in place, shares read state with Catch up, and keeps ev
     await brief.getByText("You’re all caught up").waitFor();
     await page.reload();
     await brief.getByText("You’re all caught up").waitFor();
-    await brief.getByText(/The reproducer passed/).click();
-    await brief.getByText("Details", { exact: true }).click();
+    const thread = brief.locator(".feed-thread", { hasText: "Mira" });
+    await thread.getByText("reproducer", { exact: true }).waitFor();
+    await thread.getByText("Details", { exact: true }).click();
     await brief.getByText(/expected failure · exit 0/).waitFor();
-    await brief.getByText("← Catch up").click();
     await host.call("Ada", "send", { to: ["Mira"], wake: true, message: "Check internally" });
     await settled(host);
     assert.equal(host.store.workReturns().rows.length, 2);
@@ -127,12 +127,13 @@ test("Bell opens replies in place, shares read state with Catch up, and keeps ev
     await send(host, "Mira", "Continue");
     await settled(host);
     await page.locator(".catch-count", { hasText: "1" }).waitFor();
-    await brief.getByText("One more result").waitFor();
-    assert.equal(await brief.locator(".catch-row").count(), 3);
-    await brief.getByText("One more result").click();
-    await brief.getByText("Details", { exact: true }).click();
+    await brief.getByRole("button", { name: "↑ New replies" }).click();
+    await thread.getByText("One more result").waitFor();
+    assert.equal(await brief.locator(".feed-thread").count(), 2);
+    await thread.getByText("1 earlier reply").waitFor();
+    await thread.getByText("Details", { exact: true }).click();
     await brief.getByRole("region", { name: "Human wake messages" }).getByText("Continue").waitFor();
-    await brief.getByText("Open chat", { exact: false }).click();
+    await thread.getByText("Open chat", { exact: false }).click();
     await page.waitForURL(new RegExp(`/agent/${mira.trajectory_id}`));
     await page.locator(".prose").getByText("One more result", { exact: true }).first().waitFor();
   } finally {
@@ -214,12 +215,14 @@ test("Catch up shows an agent-designed result with the original reply's interact
     await page.evaluate(() => document.fonts.ready);
     await brief.screenshot({ path: join(process.env.APPLE_PI_SHOTS, "catch-up-view.png") });
   }
-  await brief.locator(".tile-press", { hasText: "Warm start" }).click();
-  await brief.getByText("You chose warm").waitFor();
-  await brief.getByText("Open chat", { exact: false }).click();
+  await brief.getByText("← Catch up").click();
+  const authored = brief.getByRole("article", { name: "Reply from Mira" });
+  await authored.locator(".tile-press", { hasText: "Warm start" }).click();
+  await authored.getByText("You chose warm").waitFor();
+  await authored.getByText("Open chat", { exact: false }).click();
   await page.locator(".log .inline-view .seal", { hasText: "You chose warm" }).waitFor();
   await page.getByRole("button", { name: "Catch up", exact: true }).click();
-  await brief.getByText("Timing receipt").click();
+  await brief.getByRole("article", { name: "Reply from Ada" }).getByText("Timing receipt").waitFor();
   await brief.locator("[inert] figure").waitFor();
   await page.goto(new URL(`/catch-up?result=${mira!.run_id}&safe=1`, server.url).href);
   await brief.getByText("Enable all views and reload").first().waitFor();
@@ -260,8 +263,8 @@ test("Catch up lists long questions and replies without native button chrome, ra
   url.pathname = "/catch-up";
   await page.goto(url.href);
   const brief = page.locator(".view .catch-up");
-  await brief.getByText(/The import now preserves all custom fields/).waitFor();
-  await brief.getByText(/The release checklist still/).waitFor();
+  await brief.getByText("all custom fields", { exact: true }).waitFor();
+  await brief.locator(".feed-need-body").getByRole("link", { name: "release checklist" }).waitFor();
   await page.evaluate(() => document.fonts.ready);
   const inbox = page.locator("#notification-inbox");
   await page.locator(".notification-bell").click();
@@ -276,36 +279,25 @@ test("Catch up lists long questions and replies without native button chrome, ra
   await page.locator("dialog.sheet[open]").waitFor();
   await inbox.waitFor({ state: "hidden" });
   await page.keyboard.press("Escape");
+  await page.locator("dialog.sheet").waitFor({ state: "hidden" });
   assert.doesNotMatch(await brief.innerText(), /https:|\*\*|```/);
   for (const width of [1200, 390]) {
     await brief.evaluate((el, width) => {
       el.style.width = `${width}px`;
-      el.style.height = "676px";
+      el.style.height = "880px";
     }, width);
-    const previews = brief.locator(".catch-question strong, .catch-preview");
-    const dims = await previews.evaluateAll((els) =>
-      els.map((el) => {
-        const style = getComputedStyle(el.closest("button")!);
-        return {
-          border: style.borderRightWidth,
-          background: style.backgroundColor,
-          wrap: style.whiteSpace,
-          lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)),
-          overflow: el.scrollWidth > el.clientWidth + 1,
-        };
-      }),
+    const body = brief.locator(".feed-body .prose").first();
+    assert.match(await body.innerText(), /list of skipped rows/);
+    assert.equal(await body.getByRole("link", { name: "migration report" }).count(), 1);
+    assert.ok(
+      await body.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1),
     );
-    assert.equal(dims.length, 5);
-    for (const d of dims) {
-      assert.equal(d.border, "0px");
-      assert.equal(d.background, "rgba(0, 0, 0, 0)");
-      assert.equal(d.wrap, "normal");
-      assert.ok(!d.overflow);
-    }
-    assert.equal(dims[1]!.lines, 2);
     assert.ok(await brief.locator(".catch-scroll").evaluate((el) => el.scrollWidth === el.clientWidth));
     if (process.env.APPLE_PI_SHOTS)
-      await brief.screenshot({ path: join(process.env.APPLE_PI_SHOTS, `catch-list-${width}.png`) });
+      await brief.screenshot({
+        animations: "disabled",
+        path: join(process.env.APPLE_PI_SHOTS, `catch-list-${width}.png`),
+      });
   }
 });
 
@@ -359,4 +351,84 @@ test("A wait is silent, its resumed answer notifies once and reading the chat cl
   await page.locator(".log .prose").getByText("Here is the answer").first().waitFor();
   await page.locator(".catch-count", { hasText: "0" }).waitFor();
   assert.equal(host.store.catchUpSummary(0, 0).count, 0);
+});
+
+test("Catch up reads only visible replies, keeps them in place and sends follow-ups without leaving the feed", async () => {
+  const chart =
+    "```view\n" +
+    JSON.stringify({
+      root: "speed",
+      elements: {
+        speed: {
+          type: "Chart",
+          props: {
+            title: "Cold start · milliseconds",
+            mark: "bar",
+            rows: [
+              { build: "Baseline", ms: 420 },
+              { build: "Cache", ms: 355 },
+              { build: "Lazy loading", ms: 310 },
+            ],
+            x: "build",
+            y: "ms",
+          },
+        },
+      },
+    }) +
+    "\n```";
+  const { faux } = scriptedProvider({
+    Mira: [
+      say("Baseline was 420 ms. I’ll compare both changes."),
+      say(
+        `## Cold starts are 26% faster\n\nLoading the editor on demand cut **110 ms** from startup. It beat the cache alone by 45 ms, without changing warm starts.\n\n${chart}\n\nI’d ship lazy loading first and keep the cache out of this release.`,
+      ),
+      say("I’ll run the mobile comparison."),
+    ],
+    Lin: [
+      say(
+        "The **release checklist** is ready. All 18 browser tests passed, including the new regression test for imported contacts.",
+      ),
+    ],
+    Ada: [say("The migration preserved all 2,048 contacts. Three duplicate addresses were merged.")],
+  });
+  const host = await startHost(tempDir("feed-state-"), tempDir("feed-work-"), faux);
+  await send(host, "Mira", "Measure the baseline");
+  await settled(host);
+  for (const name of ["Ada", "Lin"]) {
+    await host.call(null, "spawn", { name, message: "Check the release" });
+    await settled(host);
+  }
+  await send(host, "Mira", "Compare the two options");
+  await settled(host);
+  const server = await serve(host, 0, () => {});
+  const page = await (await launchBrowser()).newPage({ viewport: { width: 1700, height: 1150 } });
+  page.setDefaultTimeout(7000);
+  const url = new URL(server.launch());
+  url.pathname = "/catch-up";
+  await page.goto(url.href);
+  const feed = page.locator(".view .catch-up");
+  const top = feed.locator(".feed-thread").first();
+  await top.locator("figure").waitFor();
+  await top.getByText("1 earlier reply · 1 unread").waitFor();
+  assert.equal(await feed.locator(".feed-thread").count(), 3);
+  await page.evaluate(() => document.fonts.ready);
+  if (process.env.APPLE_PI_SHOTS) await feed.screenshot({ path: join(process.env.APPLE_PI_SHOTS, "feed.png") });
+  await feed.evaluate((el) => {
+    el.style.height = "410px";
+  });
+  await until(() => host.store.catchUpSummary(0, 0).count === 3, "only the first response is visible", 4000);
+  await top.locator("figure").waitFor();
+  await top.locator(".feed-history summary").click();
+  const first = top.getByText("Baseline was 420 ms.", { exact: false });
+  await first.scrollIntoViewIfNeeded();
+  await until(() => !host.store.workReturns().rows.at(-1)!.unread, "opened earlier reply is now visible", 4000);
+  const reply = top.getByRole("textbox", { name: "Reply to Mira" }).first();
+  await reply.fill("Check mobile too");
+  await reply.press("Enter");
+  await top.getByText("Sent", { exact: true }).waitFor();
+  await feed.getByText("↑ New replies").waitFor();
+  await first.waitFor();
+  assert.equal(new URL(page.url()).pathname, "/catch-up");
+  await feed.getByText("↑ New replies").click();
+  await top.getByText("I’ll run the mobile comparison.").waitFor();
 });

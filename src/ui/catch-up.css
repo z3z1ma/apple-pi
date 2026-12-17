@@ -268,7 +268,3 @@
     margin-left: var(--s5);
   }
 }
-.catch-row[data-selected="true"] {
-  background: var(--select);
-  box-shadow: var(--chosen);
-}

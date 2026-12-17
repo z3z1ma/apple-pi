@@ -1,0 +1,105 @@
+.feed-needs {
+  margin-bottom: var(--s6);
+  overflow-wrap: anywhere;
+}
+.feed-needs > .label,
+.feed-need-origin {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.feed-needs > .label {
+  color: var(--attn);
+  margin-bottom: var(--s3);
+}
+.feed-need {
+  border-top: 1px solid var(--line);
+}
+.feed-need-toggle {
+  display: grid;
+  gap: var(--s2);
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  text-align: start;
+  white-space: normal;
+  background: none;
+  border: 0;
+  padding: var(--s4) 0;
+}
+.feed-need-origin,
+.feed-need-note {
+  flex-wrap: wrap;
+  color: var(--fg-3);
+  font: 400 var(--mono)/1.4 var(--f-mono);
+}
+.feed-need-origin b {
+  font: 600 var(--sans)/1.4 var(--f-sans);
+  color: var(--fg);
+}
+.feed-need-action,
+.feed-need-chat {
+  color: var(--fg-2);
+  font: 500 var(--sans-s)/1.4 var(--f-sans);
+}
+.feed-need-action {
+  margin-inline-start: auto;
+}
+.feed-need-toggle:hover .feed-need-action {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.feed-need-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font: 450 var(--sans-l)/1.5 var(--f-sans);
+}
+.feed-need-body {
+  container: needs-sheet / inline-size;
+  --sheet-inset: 0px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+  padding-bottom: var(--s5);
+}
+.feed-need-body .feed-need-chat {
+  justify-self: start;
+  text-align: start;
+  white-space: normal;
+}
+.feed-need-body .option .kbd {
+  display: none;
+}
+.feed-need-body > .prose {
+  font: 400 var(--sans-l)/1.6 var(--f-sans);
+}
+.feed-need-body.sheet > .words {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  margin: 0;
+}
+.feed-need-body.sheet > .words textarea {
+  min-height: 40px;
+  max-height: 25dvh;
+  padding: var(--s2);
+  field-sizing: content;
+  resize: none;
+}
+.feed-need-body.sheet > .words .act {
+  grid-area: 1 / 2;
+  max-width: 36cqw;
+}
+.feed-need-body.sheet > .words .refused {
+  grid-column: 1/-1;
+}
+.feed-need-body.sheet > .words .send {
+  font-size: var(--sans);
+  overflow-wrap: anywhere;
+}
+@container needs-sheet (width < 520px) {
+  .feed-need-body > .words .kbd {
+    display: none;
+  }
+}

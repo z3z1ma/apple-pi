@@ -869,6 +869,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
     requestAnimationFrame(() => handle.current?.toParticipants(task));
   }
   const workspace = {
+    answer,
     open: openRef,
     pick: (ref: string) => {
       if (!handle.current?.pick(ref)) return false;

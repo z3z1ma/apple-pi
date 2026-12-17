@@ -52,6 +52,7 @@ export const Workspace = createContext<{
   open: (ref: string, from?: string) => void;
   pick: (ref: string) => boolean | void;
   focusComposer?: () => void;
+  answer?: (request: api.HumanRequest, here?: boolean) => void;
   draft: (draft: Draft) => void;
   propose: (act: Proposal) => string | undefined;
   withdraw: (id: string) => void;

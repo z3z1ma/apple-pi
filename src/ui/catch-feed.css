@@ -1,0 +1,195 @@
+.catch-head.feed-head {
+  padding-block: var(--s4);
+}
+.catch-head.feed-head h1 {
+  font-size: var(--display);
+  letter-spacing: -0.04em;
+}
+.feed-layout {
+  max-width: var(--catch-width);
+  margin: auto;
+  padding: var(--s6) var(--s5);
+  overflow-wrap: anywhere;
+}
+.feed-column {
+  min-width: 0;
+}
+.feed-index {
+  display: none;
+}
+.feed-column > .label {
+  margin-bottom: var(--s3);
+}
+.feed-column > .feed-thread + .label {
+  margin-top: var(--s6);
+}
+.feed-thread {
+  border-top: 1px solid var(--line);
+  padding-block: var(--s5);
+  scroll-margin-top: var(--s4);
+}
+.feed-reply > .catch-byline {
+  margin-bottom: var(--s3);
+}
+.feed-reply > .catch-byline b {
+  font: 600 var(--sans)/1.4 var(--f-sans);
+}
+.feed-reply > .catch-byline .when {
+  margin-left: 0;
+}
+.feed-reply > .catch-byline .link {
+  margin-left: auto;
+  color: var(--fg-2);
+  font: 500 var(--sans-s)/1.4 var(--f-sans);
+}
+.feed-body {
+  position: relative;
+}
+.feed-sight {
+  position: absolute;
+  inset: 0 0 auto;
+  height: min(96px, 100%);
+  pointer-events: none;
+}
+.feed-body > .prose > :is(h1, h2):first-child {
+  font-size: var(--display);
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+}
+.feed-topic {
+  font-weight: 500;
+  white-space: normal;
+  text-align: left;
+  margin-bottom: var(--s3);
+}
+.feed-reply .catch-reply {
+  border: 1px solid var(--line);
+  margin-top: var(--s4);
+  padding: var(--s1) var(--s2);
+  align-items: center;
+}
+.feed-reply .catch-reply:focus-within {
+  border-color: var(--fg-3);
+}
+.feed-reply .catch-reply textarea {
+  min-height: 30px;
+  line-height: 1.6;
+}
+.feed-reply .catch-reply .btn:disabled {
+  background: none;
+  color: var(--fg-2);
+  border-color: transparent;
+}
+.feed-reply .catch-details,
+.feed-history {
+  margin-top: var(--s3);
+  border: 0;
+  padding: 0;
+}
+.feed-reply .catch-details > summary,
+.feed-history > summary {
+  color: var(--fg-3);
+  font: 400 var(--mono)/1.6 var(--f-mono);
+  width: fit-content;
+}
+.feed-reply .catch-details > summary:hover,
+.feed-history > summary:hover {
+  color: var(--fg);
+}
+.feed-history > .feed-reply {
+  margin-top: var(--s5);
+  padding-inline-start: var(--s4);
+  border-left: 1px solid var(--line-2);
+}
+.feed-reply[data-selected="true"] > .catch-byline {
+  background: var(--select);
+  box-shadow: var(--chosen);
+}
+@container catch (width < 580px) {
+  .feed-layout {
+    padding: var(--s5) var(--s3);
+  }
+  .feed-thread {
+    padding-block: var(--s4);
+  }
+}
+@container catch (width >= 1000px) {
+  .feed-scroll {
+    container-type: size;
+  }
+  .feed-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 216px;
+    gap: calc(2 * var(--s6));
+    max-width: var(--measure);
+  }
+  .catch-head.feed-head {
+    padding-inline: max(var(--s5), calc((100% - var(--measure)) / 2 + var(--s5)));
+  }
+  .feed-index {
+    display: grid;
+    align-self: start;
+    position: sticky;
+    top: var(--s6);
+    gap: var(--s1);
+    max-height: calc(100cqh - 2 * var(--s6));
+    overflow: auto;
+  }
+  .feed-index h2 {
+    margin: 0 var(--s2) var(--s3);
+  }
+  .feed-index button {
+    background: none;
+    border: 0;
+    padding: var(--s2);
+    display: flex;
+    gap: var(--s2);
+    color: var(--fg-2);
+    align-items: baseline;
+    text-align: left;
+    min-width: 0;
+  }
+  .feed-index button:hover {
+    background: var(--bg-2);
+    color: var(--fg);
+  }
+  .feed-index .mark {
+    align-self: start;
+  }
+  .feed-jump {
+    min-width: 0;
+    font-weight: 550;
+    color: var(--fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .feed-jump > span {
+    margin-top: var(--s1);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    white-space: normal;
+    font: 400 var(--sans-s)/1.45 var(--f-sans);
+    color: var(--fg-3);
+  }
+  .feed-jump > span:empty {
+    display: none;
+  }
+
+  .feed-index .catch-dot {
+    align-self: start;
+    margin-top: 5px;
+  }
+  .feed-index .catch-dot,
+  .feed-index .count {
+    margin-left: auto;
+    flex: none;
+  }
+  .feed-wait {
+    width: 6px;
+    height: 6px;
+    margin-inline: 5px;
+    background: var(--attn-mark);
+  }
+}

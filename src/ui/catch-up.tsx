@@ -6,19 +6,11 @@ import * as api from "./api.ts";
 import { type Need, useDeferredNeeds } from "./attention.ts";
 import { useAllNeeds } from "./network-needs.ts";
 import { QuickReply } from "./notification-reply.tsx";
-import { dollars, elapsed } from "./facts.ts";
-import { Mark } from "./marks.tsx";
+import { Byline, Details, Presentation, type Preview, record, resultPath, preview } from "./catch-result.tsx";
+import { CatchFeed } from "./catch-feed.tsx";
 import { go, openSplit, paths, setParam } from "./route.ts";
-import { fullTime, When } from "./time.tsx";
-import { AnnotationButton } from "./annotations.tsx";
-import { InlineRenderer } from "./render-context.ts";
-import { InlineView } from "./instruments.tsx";
-import { safeViews } from "./views/safe.tsx";
-import { Workspace } from "./views/host.tsx";
-import { Words, RefChip } from "./words.tsx";
+import { When } from "./time.tsx";
 import "./catch-up.css";
-
-type Row = Omit<api.WorkPage["rows"][number], "presentation" | "unread">;
 function Questions({ needs, close }: { needs: Need[]; close?: (() => void) | undefined }) {
   const deferred = useDeferredNeeds(needs);
   const [all, setAll] = useState(false);
@@ -53,81 +45,13 @@ function Questions({ needs, close }: { needs: Need[]; close?: (() => void) | und
   );
 }
 
-const issue = (row: Row) => row.outcome === "failure" || row.outcome === "interrupted";
-const record = (row: Row) => paths.trajectory(row.trajectory_id, row.entry_id ?? undefined);
-const resultPath = (row: Row) => `${paths.catchUp}?result=${row.run_id}`;
-function preview(row: Row) {
-  return summary(row.body) || (row.body.includes("```view") ? "View in reply" : "Open reply");
-}
-function Byline({ state, row }: { state: api.HostState; row: Row }) {
+function ResultRow({ state, row, open }: { state: api.HostState; row: Preview; open: (row: Preview) => void }) {
   return (
-    <>
-      <Mark state={state} name={row.agent} id={row.trajectory_id} size="sm" />
-      <b>{row.agent}</b>
-      {issue(row) && <span className="fail-fact">{row.outcome === "failure" ? "Failed" : "Interrupted"}</span>}
-      <When at={row.ended_at} />
-    </>
-  );
-}
-
-type Collection = ReturnType<typeof useCollection>;
-function useCollection() {
-  const { pick, focusComposer } = useContext(Workspace);
-  const [selecting, setSelecting] = useState(false);
-  const [items, setItems] = useState(new Map<number, string>());
-  const toggle = useCallback((row: Row) => {
-    setItems((old) => {
-      const next = new Map(old);
-      if (!next.delete(row.run_id) && row.entry_id) next.set(row.run_id, `entry:${row.trajectory_id}/${row.entry_id}`);
-      return next;
-    });
-  }, []);
-  function attach() {
-    if (![...items.values()].every((ref) => pick(ref) !== false)) return;
-    setItems(new Map());
-    setSelecting(false);
-    focusComposer?.();
-  }
-  return {
-    items,
-    toggle,
-    attach,
-    selecting,
-    select: () => setSelecting(true),
-    clear: () => {
-      setItems(new Map());
-      setSelecting(false);
-    },
-  };
-}
-type Preview = api.WorkPage["rows"][number];
-function ResultRow({
-  state,
-  row,
-  collection,
-  open,
-}: {
-  state: api.HostState;
-  row: Preview;
-  collection: Collection;
-  open: (row: Preview) => void;
-}) {
-  const selected = collection.items.has(row.run_id);
-  return (
-    <article className="catch-row" data-unread={!!row.unread} data-selected={selected}>
-      {collection.selecting && row.entry_id && (
-        <input
-          type="checkbox"
-          checked={selected}
-          aria-label={`Collect reply from ${row.agent}`}
-          onChange={() => collection.toggle(row)}
-        />
-      )}
+    <article className="catch-row" data-unread={!!row.unread}>
       <button
         className="catch-open"
         onClick={(event) => {
-          if (collection.selecting && row.entry_id) collection.toggle(row);
-          else if (event.shiftKey) openSplit(resultPath(row));
+          if (event.shiftKey) openSplit(resultPath(row));
           else open(row);
         }}
       >
@@ -143,114 +67,6 @@ function ResultRow({
   );
 }
 
-function WakeMessages({ row }: { row: api.WorkResult }) {
-  if (!row.asks.length) return null;
-  return (
-    <section className="catch-asks" aria-label="Human wake messages">
-      {row.asks.map((ask) => (
-        <button key={ask.id} className="catch-question" onClick={() => setParam("panel", `work:${ask.id}`)}>
-          <span className="catch-byline">
-            <b>{ask.author ?? "human"} · wake</b>
-            <span className="link">Follow work →</span>
-          </span>
-          <strong>{summary(ask.body) || `Message ${ask.id}`}</strong>
-        </button>
-      ))}
-    </section>
-  );
-}
-function ResultActions({ row }: { row: api.WorkResult }) {
-  const { pick, focusComposer } = useContext(Workspace);
-  const ref = row.entry_id ? `entry:${row.trajectory_id}/${row.entry_id}` : null;
-  return (
-    <div className="catch-actions">
-      <button className="btn small" onClick={() => openSplit(record(row))}>
-        Inspect work
-      </button>
-      {row.task_id !== null && (
-        <button className="btn small" onClick={() => go(paths.task(row.task_id!))}>
-          Open task
-        </button>
-      )}
-      {ref && (
-        <>
-          <button
-            className="btn small"
-            onClick={() => {
-              if (pick(ref) !== false) focusComposer?.();
-            }}
-          >
-            Attach entry
-          </button>
-          <AnnotationButton reference={ref} label={`run ${row.run_id} · ${row.agent}`} />
-        </>
-      )}
-    </div>
-  );
-}
-function ResultEvidence({ row }: { row: api.WorkResult }) {
-  return (
-    <>
-      {row.refs.length > 0 && (
-        <div className="catch-actions">
-          {row.refs.map((ref, i) => (
-            <RefChip key={i} value={ref} />
-          ))}
-        </div>
-      )}
-      {row.result !== "null" && (
-        <details className="catch-data">
-          <summary>Structured result</summary>
-          <pre>{JSON.stringify(JSON.parse(row.result), null, 2)}</pre>
-        </details>
-      )}
-      {row.unexpected.length > 0 && (
-        <section className="catch-unexpected">
-          <h2 className="label">Unexpected command outcomes</h2>
-          {row.unexpected.map((cmd) => (
-            <button
-              className="link"
-              key={cmd.id}
-              onClick={() => openSplit(paths.trajectory(row.trajectory_id, cmd.fork_entry_id ?? undefined))}
-            >
-              Command {cmd.id} · expected {cmd.expect} · {cmd.exit_code === null ? cmd.state : `exit ${cmd.exit_code}`}{" "}
-              ↗
-            </button>
-          ))}
-          {row.surprises > row.unexpected.length && (
-            <p>
-              First {row.unexpected.length} of {row.surprises}
-            </p>
-          )}
-        </section>
-      )}
-    </>
-  );
-}
-// Exit/yield text and archived replies still get their presentation. They have no
-// active, verifiable reply address for a draft, proposal or choice.
-function ReadOnlyView({ text, n }: { text: string; n: number }) {
-  return (
-    <>
-      <p className="catch-meta">Read-only view</p>
-      <div inert>
-        <InlineView text={text} n={n} said={null} />
-      </div>
-    </>
-  );
-}
-function Presentation({ row, state }: { row: api.WorkResult; state: api.HostState }) {
-  if (!row.authored) return <pre className="catch-host">{row.body}</pre>;
-  const active = state.trajectories.some((t) => t.id === row.trajectory_id && t.name === row.agent);
-  if (safeViews) return <Words text={row.body} />;
-  if (active && row.replyEntry)
-    return <Words text={row.body} said={{ agent: row.agent, ref: `entry:${row.agent}/${row.replyEntry}` }} />;
-  return (
-    <InlineRenderer.Provider value={ReadOnlyView}>
-      <Words text={row.body} />
-    </InlineRenderer.Provider>
-  );
-}
 export function useResult(id: number) {
   const [result, setResult] = useState<{ id: number; row?: api.WorkResult; error?: string }>();
   useEffect(() => {
@@ -279,21 +95,6 @@ export function useResult(id: number) {
   return result?.id === id ? result : undefined;
 }
 export const OpenReply = createContext<ReturnType<typeof useResult>>(undefined);
-function Details({ row }: { row: api.WorkResult }) {
-  return (
-    <details className="catch-details">
-      <summary>Details</summary>
-      <p className="catch-meta">
-        {fullTime(row.ended_at)} · {elapsed(row.started_at, Date.parse(row.ended_at))} elapsed
-        {row.usd !== null && ` · ${dollars(row.usd)} recorded`} · {row.commands}{" "}
-        {row.commands === 1 ? "command" : "commands"}
-      </p>
-      <ResultActions row={row} />
-      <WakeMessages row={row} />
-      <ResultEvidence row={row} />
-    </details>
-  );
-}
 function ReaderHeader({
   row,
   back,
@@ -466,39 +267,6 @@ function ReadAll({ first }: { first: Preview | undefined }) {
     </>
   );
 }
-function ListHeader({ compact, collection, rows }: { compact: boolean; collection: Collection; rows: Preview[] }) {
-  return (
-    <header className="catch-head">
-      <h1>{compact ? "Notifications" : "Catch up"}</h1>
-      {collection.selecting ? (
-        <>
-          <button className="btn primary small" disabled={!collection.items.size} onClick={collection.attach}>
-            Attach {collection.items.size} to draft
-          </button>
-          <button className="link" onClick={collection.clear}>
-            Cancel
-          </button>
-        </>
-      ) : (
-        <>
-          <ReadAll first={rows[0]} />
-          {!compact && rows.length > 0 && (
-            <button
-              className="catch-select"
-              onClick={collection.select}
-              title="Select replies to attach to a draft"
-              aria-label="Select replies"
-            >
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M3 5l2 2 3-4M3 13l2 2 3-4M11 5h6m-6 8h6" />
-              </svg>
-            </button>
-          )}
-        </>
-      )}
-    </header>
-  );
-}
 function Unread({
   rows,
   feed,
@@ -561,36 +329,24 @@ function Sections({
     </>
   );
 }
-function ReplyList({
-  state,
-  needs,
-  close,
-  id,
-  open,
-}: {
-  state: api.HostState;
-  needs: Need[];
-  close?: () => void;
-  id: number;
-  open: (id: number) => void;
-}) {
+function Notifications({ state, needs, close }: { state: api.HostState; needs: Need[]; close: () => void }) {
   const feed = useReturns();
   const { rows } = feed;
-  const collection = useCollection();
+  const [id, open] = useState(0);
   const scroll = useRef<HTMLDivElement>(null);
   const top = useRef(0);
-  const full = useContext(OpenReply);
-  const compact = useResult(close ? id : 0);
+  const compact = useResult(id);
   useLayoutEffect(() => {
     if (!id) scroll.current?.scrollTo(0, top.current);
   }, [id]);
-  if (id) return <Reader key={id} state={state} result={close ? compact : full} close={close} back={() => open(0)} />;
-  const render = (row: Preview) => (
-    <ResultRow key={row.run_id} state={state} row={row} collection={collection} open={() => open(row.run_id)} />
-  );
+  if (id) return <Reader key={id} state={state} result={compact} close={close} back={() => open(0)} />;
+  const render = (row: Preview) => <ResultRow key={row.run_id} state={state} row={row} open={() => open(row.run_id)} />;
   return (
     <>
-      <ListHeader compact={!!close} collection={collection} rows={rows} />
+      <header className="catch-head">
+        <h1>Notifications</h1>
+        <ReadAll first={rows[0]} />
+      </header>
       <div
         className="catch-scroll"
         ref={scroll}
@@ -603,33 +359,32 @@ function ReplyList({
           <Sections feed={feed} waiting={!!needs.length} render={render} />
         </div>
       </div>
-      {close && (
-        <button
-          className="catch-footer"
-          onClick={() => {
-            close();
-            go(paths.catchUp);
-          }}
-        >
-          Open Catch up <span>↗</span>
-        </button>
-      )}
+      <button
+        className="catch-footer"
+        onClick={() => {
+          close();
+          go(paths.catchUp);
+        }}
+      >
+        Open Catch up <span>↗</span>
+      </button>
     </>
   );
 }
 export function CatchUp({ state, needs }: { state: api.HostState; needs: Need[] }) {
   const all = useAllNeeds(needs);
+  const full = useContext(OpenReply);
+  const id = resultId();
   return (
     <section className="catch-up">
-      <ReplyList state={state} needs={all} id={resultId()} open={(id) => setParam("result", id ? String(id) : null)} />
+      {id ? (
+        <Reader key={id} state={state} result={full} close={undefined} back={() => setParam("result", null)} />
+      ) : (
+        <CatchFeed state={state} needs={all} />
+      )}
     </section>
   );
 }
-function Notifications({ state, needs, close }: { state: api.HostState; needs: Need[]; close: () => void }) {
-  const [id, open] = useState(0);
-  return <ReplyList state={state} needs={needs} close={close} id={id} open={open} />;
-}
-
 export function NotificationBell({ state, needs }: { state: api.HostState; needs: Need[] }) {
   const count = useContext(CatchUpSummary)?.count;
   const [open, setOpen] = useState(false);

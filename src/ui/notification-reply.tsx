@@ -34,7 +34,7 @@ export function QuickReply({ row }: { row: WorkResult }) {
   return (
     <form className="catch-reply" onSubmit={send}>
       <textarea
-        rows={2}
+        rows={1}
         aria-label={`Reply to ${row.agent}`}
         placeholder={`Reply to ${row.agent}…`}
         value={text}

@@ -129,7 +129,9 @@ function Ask({
   onDone,
   onCompose,
   drafts,
+  feed,
 }: {
+  feed: boolean;
   state: HostState;
   need: Need;
   request: HumanRequest;
@@ -166,7 +168,7 @@ function Ask({
   }
   return (
     <>
-      {request.sender && viewBlocks(request.body).length ? (
+      {request.sender && (feed || viewBlocks(request.body).length) ? (
         // A draft from a view in the request answers it in the composer.
         <Workspace.Provider
           value={{ ...workspace, draft: (draft) => (workspace.draft(draft), onCompose(request, true)) }}
@@ -187,7 +189,7 @@ function Ask({
         draft={drafts.get(need.key) ?? ""}
         save={(text) => saveDraft(drafts, need.key, text)}
       />
-      {compose && (
+      {compose && !feed && (
         <p className="aside">
           <button className="link" onClick={() => onCompose(request)}>
             Answer in the composer
@@ -365,6 +367,40 @@ function StructuredNeed({ state, need, onDone }: { state: HostState; need: Need;
       />
     );
   return null;
+}
+
+// Host actions and answer semantics are identical in the queue and the Catch up feed.
+export function NeedResponse({
+  state,
+  need,
+  drafts,
+  onDone,
+  onCompose,
+  feed = false,
+}: {
+  feed?: boolean;
+  state: HostState;
+  need: Need;
+  drafts: Map<string, string>;
+  onDone: (receipt: string) => void;
+  onCompose: (request: HumanRequest, here?: boolean) => void;
+}) {
+  if (need.peerDeferred !== undefined) return null; // Only the owning host can answer a remote item.
+  if ("request" in need)
+    return (
+      <Ask
+        feed={feed}
+        state={state}
+        need={need}
+        request={need.request}
+        drafts={drafts}
+        onDone={onDone}
+        onCompose={onCompose}
+      />
+    );
+  if ("choice" in need) return <Choose state={state} need={need} onDone={onDone} />;
+  if ("services" in need) return <Services need={need} onDone={onDone} />;
+  return <StructuredNeed state={state} need={need} onDone={onDone} />;
 }
 
 function taskLabel(state: HostState, task: number) {
@@ -644,19 +680,13 @@ export function NeedsSheet({
                 <Dismiss key={key} need={need} done={done} />
               </div>
               <DeferredStatus queue={queue} />
-              {"request" in need && (
-                <Ask
-                  state={state}
-                  need={need}
-                  request={need.request}
-                  drafts={drafts.current}
-                  onDone={done}
-                  onCompose={(request, here) => (close(), onCompose(request, here))}
-                />
-              )}
-              {"choice" in need && <Choose state={state} need={need} onDone={done} />}
-              {"services" in need && <Services need={need} onDone={done} />}
-              <StructuredNeed state={state} need={need} onDone={done} />
+              <NeedResponse
+                state={state}
+                need={need}
+                drafts={drafts.current}
+                onDone={done}
+                onCompose={(request, here) => (close(), onCompose(request, here))}
+              />
               <div className="refusals" />
             </article>
           ) : (
