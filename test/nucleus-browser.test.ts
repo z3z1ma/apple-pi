@@ -89,8 +89,11 @@ test("Nucleus centers live agents, isolates their drafts and sends to the select
   const close = button("Close inspector");
   await close.waitFor();
   for (const theme of ["light", "dark"]) {
-    const colors = await page.evaluate((mode) => {
+    await page.evaluate((mode) => {
       document.documentElement.dataset.theme = mode;
+    }, theme);
+    await page.locator(`.nucleus[data-mode="${theme}"]`).waitFor();
+    const colors = await page.evaluate(() => {
       const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
       return {
         workspace: style("body").color,
@@ -98,10 +101,10 @@ test("Nucleus centers live agents, isolates their drafts and sends to the select
         inspector: style(".nu-panel").color,
         stage: style(".nu-stage").colorScheme,
       };
-    }, theme);
+    });
     assert.equal(colors.draft, colors.workspace, `${theme} composer follows workspace ink`);
     assert.equal(colors.inspector, colors.workspace, `${theme} inspector follows workspace ink`);
-    assert.equal(colors.stage, "dark");
+    assert.equal(colors.stage, theme);
   }
   await page.evaluate(() => delete document.documentElement.dataset.theme);
   await page.keyboard.press("Escape");
@@ -128,6 +131,20 @@ test("Nucleus centers live agents, isolates their drafts and sends to the select
   await button("Replay activity").click();
   const replay = page.getByRole("dialog", { name: "Historical replay" });
   await replay.locator("canvas").waitFor();
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.locator(`.nucleus[data-mode="${colorScheme}"]`).waitFor();
+    assert.equal(await replay.evaluate((el) => getComputedStyle(el).colorScheme), colorScheme);
+    // A paused replay must redraw the actual figure, not just its CSS backdrop.
+    await until(
+      () =>
+        replay.locator("canvas").evaluate((el: HTMLCanvasElement, mode) => {
+          const [red] = el.getContext("2d")!.getImageData(el.width / 2, el.height / 2, 1, 1).data;
+          return mode === "light" ? red! > 150 : red! < 100;
+        }, colorScheme),
+      `paused ${colorScheme} replay painted`,
+    );
+  }
   await button("Play replay").click();
   await button("Pause replay").waitFor();
   await replay.getByRole("slider").press("End");

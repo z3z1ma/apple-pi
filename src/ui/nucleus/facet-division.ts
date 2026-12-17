@@ -1,5 +1,5 @@
+import type { Ink } from "./stage-ink.ts";
 import { light } from "./core-mesh.ts";
-import { tint } from "./gems.ts";
 import { unit, type Body } from "./orbital.ts";
 
 type Pen = CanvasRenderingContext2D;
@@ -53,7 +53,7 @@ function membrane(ctx: Pen, a: number, b: number, distance: number, waist: numbe
   return mid;
 }
 
-function divide(ctx: Pen, parent: Body, child: Body, t: number) {
+function divide(ctx: Pen, parent: Body, child: Body, t: number, ink: Ink) {
   const dx = child.x - parent.x,
     dy = child.y - parent.y;
   const d = Math.hypot(dx, dy),
@@ -62,8 +62,8 @@ function divide(ctx: Pen, parent: Body, child: Body, t: number) {
   const gap = d - 0.6 * (a + b);
   if (gap <= 0 || b <= 0 || t >= 0.91) return;
   const alpha = parent.alpha * unit(gap / b) * unit((0.91 - t) / 0.16);
-  const base = tint(parent.agent),
-    bud = tint(child.agent);
+  const base = ink.status[parent.agent.status],
+    bud = ink.status[child.agent.status];
   ctx.save();
   ctx.translate(parent.x, parent.y);
   ctx.rotate(Math.atan2(dy, dx));
@@ -84,10 +84,10 @@ function divide(ctx: Pen, parent: Body, child: Body, t: number) {
   ctx.restore();
 }
 
-export function mitosis(ctx: Pen, poses: Poses) {
+export function mitosis(ctx: Pen, poses: Poses, ink: Ink) {
   for (const child of poses.values()) {
     if (child.division === undefined || !child.agent.parent) continue;
     const parent = poses.get(child.agent.parent);
-    if (parent) divide(ctx, parent, child, child.division);
+    if (parent) divide(ctx, parent, child, child.division, ink);
   }
 }

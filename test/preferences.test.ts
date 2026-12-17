@@ -109,8 +109,17 @@ test("palette previews match the workspace and keep text legible in both modes",
   assert.ok(await dialog.getByRole("radio", { name: "Apple Pi" }).isChecked());
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
+    const nucleus = page.locator(`section.nucleus[data-mode="${colorScheme}"]`);
+    const sceneColors = () =>
+      nucleus.evaluate((node) => [
+        getComputedStyle(node).backgroundImage,
+        getComputedStyle(node.querySelector(".nu-stage")!).color,
+        getComputedStyle(node.querySelector(".nu-top")!).color,
+      ]);
+    const expected = await sceneColors();
     for (const choice of await dialog.locator(".theme-choice").all()) {
       await choice.click();
+      assert.deepEqual(await sceneColors(), expected, "Changing palette leaves Nucleus in its own colors");
       const issues = await choice.evaluate((el) => {
         const probe = document.body.appendChild(document.createElement("span"));
         function luminance(role: string) {

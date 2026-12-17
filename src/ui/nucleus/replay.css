@@ -6,12 +6,12 @@
   padding: 0;
   border-radius: 18px;
   border-color: var(--line-2);
-  background: #060910;
+  background: var(--nu-chart, #060910);
   color: var(--fg);
   font: inherit;
 }
 .nu-replay::backdrop {
-  background: #02040ad9;
+  background: light-dark(#21496b70, #02040ad9);
 }
 .nu-replay > header,
 .nu-replay-info,
@@ -25,7 +25,7 @@
   border-bottom: 1px solid var(--line);
 }
 .nu-replay > header span {
-  color: #f8cd95;
+  color: light-dark(#824600, #f8cd95);
   font-size: 12px;
 }
 .nu-replay > header button,
@@ -56,11 +56,11 @@
 .nu-transport input {
   flex: 1;
   width: 0;
-  accent-color: #a1e1ff;
+  accent-color: var(--nu-focus);
   cursor: pointer;
 }
 .nu-transport time {
-  color: #a1e1ff;
+  color: var(--nu-focus);
   font-family: var(--f-mono);
   font-variant-numeric: tabular-nums;
 }

@@ -214,7 +214,9 @@ Trust:
 
 ### Nucleus
 
-The workspace opens in **Nucleus**. To see the desks, search for **Floor** in the palette or **Split right**, or visit `/floor`.
+The workspace opens in **Nucleus**. Light mode shows a glass moon on an astronomical chart. Dark mode shows a luminous lattice against a star field. Nucleus follows your light or dark setting, including system changes when you choose **System**. Changing the workspace palette doesn’t change the scene.
+
+To see the desks, search for **Floor** in the palette or **Split right**, or visit `/floor`.
 
 Double-click an agent in the rail to center it in **Nucleus**, or choose **Open in Nucleus** from its menu. A single click opens the agent’s record. The address `/nucleus` remembers your last center and lens for this workspace. If that agent is gone, it chooses a new group. `/nucleus/<agent>` always requests that agent. Use the name at the upper left to search by agent, task or purpose. The picker omits forks that haven’t received a human message of their own. They still appear on the canvas. The figure in the middle warms as it works. Small lights represent running or queued commands, and a gold ring marks a request for you.
 

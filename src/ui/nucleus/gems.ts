@@ -1,22 +1,7 @@
+import type { Ink } from "./stage-ink.ts";
 import { light } from "./core-mesh.ts";
 import type { Agent } from "./model.ts";
 import { turn, unit } from "./orbital.ts";
-
-const colors = {
-  running: "#63f4cf",
-  thinking: "#bc9dff",
-  tool: "#ffab73",
-  waiting: "#85caff",
-  needs: "#ffd065",
-  held: "#d99fe9",
-  idle: "#92a7c9",
-  error: "#ff738d",
-  done: "#86dbb6",
-};
-
-export function tint(agent: Agent): string {
-  return colors[agent.status];
-}
 
 type Context = CanvasRenderingContext2D;
 type Point = { x: number; y: number; z: number };
@@ -60,13 +45,13 @@ function spin(points: Point[], time: number, r: number) {
   }
 }
 
-function facets(ctx: Context, body: Cut, r: number, color: string, alpha: number) {
-  ctx.fillStyle = color;
+function facets(ctx: Context, body: Cut, r: number, color: string, alpha: number, ink: Ink) {
   for (const [a, b, c] of body.faces) {
     const front = unit((a.z + b.z + c.z) * 1.4);
     if (!front) continue;
     const key = unit(0.45 - (a.x + b.x + c.x + a.y + b.y + c.y) / (5 * r));
-    ctx.globalAlpha = alpha * front * (0.06 + 0.28 * key ** 3);
+    ctx.fillStyle = ink.lightMode && key > 0.5 ? "#ffffff" : color;
+    ctx.globalAlpha = alpha * front * (ink.lightMode ? 0.12 + 0.56 * key ** 2 : 0.06 + 0.28 * key ** 3);
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
@@ -75,9 +60,9 @@ function facets(ctx: Context, body: Cut, r: number, color: string, alpha: number
   }
 }
 
-function wires(ctx: Context, body: Cut, r: number, color: string, alpha: number) {
+function wires(ctx: Context, body: Cut, r: number, color: string, alpha: number, ink: Ink) {
   const stroke = ctx.createLinearGradient(-r * 0.35, -r, r * 0.35, r);
-  stroke.addColorStop(0, "#ffffff");
+  stroke.addColorStop(0, ink.lightMode ? "#4da4cd" : "#ffffff");
   stroke.addColorStop(0.49, color);
   stroke.addColorStop(1, color + "af");
   ctx.strokeStyle = stroke;
@@ -95,8 +80,8 @@ function wires(ctx: Context, body: Cut, r: number, color: string, alpha: number)
     const amount = alpha * unit(0.62 + p.z * 1.6);
     if (!amount) continue;
     const size = 0.61 + 0.034 * r;
-    light(ctx, p.x, p.y, size * 4, color, 0.78 * amount);
-    ctx.fillStyle = "#ffffff";
+    light(ctx, p.x, p.y, size * 4, ink.lightMode ? "#ffffff" : color, 0.78 * amount);
+    ctx.fillStyle = ink.lightMode ? color : "#ffffff";
     ctx.globalAlpha = amount;
     ctx.beginPath();
     ctx.arc(p.x, p.y, size, 0, turn);
@@ -132,9 +117,10 @@ export function gem(
   radius: number,
   time: number,
   highlight: number,
+  ink: Ink,
 ): void {
   if (radius <= 0) return;
-  const color = tint(agent);
+  const color = ink.status[agent.status];
   const body = agent.fork ? fork : ["off", "minimal", "low"].includes(agent.t.effort ?? "") ? simple : complex;
   const alpha = ctx.globalAlpha;
   const pulse = 0.5 + 0.5 * Math.sin(time * 2.7);
@@ -142,10 +128,10 @@ export function gem(
   ctx.save();
   ctx.translate(x, y);
   light(ctx, 0, 0, radius * 2.15, color, alpha * power);
-  light(ctx, 0, 0, radius * 0.76, color, alpha * (power + 0.08));
+  light(ctx, 0, 0, radius * 0.76, ink.lightMode ? "#69d6ff" : color, alpha * (power + 0.08));
   spin(body.points, time, radius);
-  facets(ctx, body, radius, color, alpha);
-  wires(ctx, body, radius, color, alpha);
+  facets(ctx, body, radius, color, alpha, ink);
+  wires(ctx, body, radius, color, alpha, ink);
   companions(ctx, agent.commands.length, radius, time, color, alpha);
   ctx.restore();
 }

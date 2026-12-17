@@ -1,4 +1,4 @@
-import { tint } from "./gems.ts";
+import type { Ink } from "./stage-ink.ts";
 import type { AgentGroup } from "./model.ts";
 import type { Body, Field, Point } from "./orbital.ts";
 
@@ -44,9 +44,9 @@ function visible(tag: Tag, boxes: Box[]) {
   tag.h = 9;
   return clear();
 }
-function paint(ctx: CanvasRenderingContext2D, tag: Tag, alpha: number) {
+function paint(ctx: CanvasRenderingContext2D, tag: Tag, alpha: number, ink: Ink) {
   const { x, y, body, main, active, status, name } = tag;
-  const color = "group" in body ? "#b4c9ff" : tint(body.agent);
+  const color = "group" in body ? ink.group : ink.status[body.agent.status];
   const ty = status ? y - 8 : y;
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -55,9 +55,9 @@ function paint(ctx: CanvasRenderingContext2D, tag: Tag, alpha: number) {
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";
   ctx.lineWidth = 4;
-  ctx.strokeStyle = "#060910c9";
+  ctx.strokeStyle = ink.outline;
   ctx.strokeText(name, x + 5, ty);
-  ctx.fillStyle = main || active ? "#f3f7ff" : "#d7e3f1";
+  ctx.fillStyle = main || active ? ink.active : ink.name;
   ctx.fillText(name, x + 5, ty);
   ctx.fillStyle = color;
   ctx.beginPath();
@@ -113,6 +113,7 @@ export class Labels {
     dt: number,
     groups: ReadonlyMap<string, Cluster>,
     activeGroup: string | null,
+    ink: Ink,
   ) {
     const all = [...poses.values(), ...groups.values()];
     const boxes: Box[] = all.map((b) => ({ x: b.x, y: b.y, w: b.radius + 2, h: b.radius + 2 }));
@@ -122,9 +123,9 @@ export class Labels {
       if (enabled || lit) tags.push(nameplate(ctx, f, body, body === all[0], lit));
     }
     tags.sort((a, b) => priority(b) - priority(a));
-    this.place(ctx, tags, boxes, dt);
+    this.place(ctx, tags, boxes, dt, ink);
   }
-  private place(ctx: CanvasRenderingContext2D, tags: Tag[], boxes: Box[], dt: number) {
+  private place(ctx: CanvasRenderingContext2D, tags: Tag[], boxes: Box[], dt: number, ink: Ink) {
     this.tags = [];
     const alpha = new Map<string, number>();
     for (const tag of tags) {
@@ -138,7 +139,7 @@ export class Labels {
         boxes.push(tag);
         this.tags.push(tag);
       }
-      if (value > 0.03) paint(ctx, tag, value * opacity(tag));
+      if (value > 0.03) paint(ctx, tag, value * opacity(tag), ink);
     }
     this.opacity = alpha;
   }

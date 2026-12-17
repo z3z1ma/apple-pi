@@ -1,3 +1,5 @@
+import { graticule } from "./graticule.ts";
+import type { Ink } from "./stage-ink.ts";
 import type { Edge, Lens, SceneEvent } from "./model.ts";
 import { project, turn, unit, type Body, type Field, type Point } from "./orbital.ts";
 
@@ -24,10 +26,11 @@ function stars() {
 }
 const dust = stars();
 
-export function sky(ctx: Pen, f: Point, time: number, drift: Point, depth = 0) {
+export function sky(ctx: Pen, f: Point, time: number, drift: Point, depth: number, field: Field, ink: Ink) {
   ctx.save();
   const w = 2 * f.x,
     h = 2 * f.y;
+  if (ink.lightMode) graticule(ctx, field, w, h);
   const count = Math.min(dust.length, Math.round(55 + (w * h) / 2520));
   for (let i = 0; i < count; i++) {
     const s = dust[i]!;
@@ -35,8 +38,14 @@ export function sky(ctx: Pen, f: Point, time: number, drift: Point, depth = 0) {
     const x = f.x + w * (s.x - 0.5) * scale + drift.x * s.size,
       y = f.y + h * (s.y - 0.5) * scale + drift.y * s.size;
     ctx.globalAlpha = (0.2 + 0.19 * s.size) * (0.78 + 0.22 * Math.sin(time * 0.72 + s.phase));
-    const color = i % 9 === 0 ? "#ffd7b4" : "#b8d6ff";
-    if (s.size > 1.6) light(ctx, { x, y }, s.size * 3.7, "#548ac5");
+    const color = ink.lightMode ? "#326695" : i % 9 === 0 ? "#ffd7b4" : "#b8d6ff";
+    if (s.size > 1.6) {
+      if (ink.lightMode) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x - 2, y, 6, 1);
+        ctx.fillRect(x + 0.5, y - 2.5, 1, 6);
+      } else light(ctx, { x, y }, s.size * 3.7, "#548ac5");
+    }
     ctx.fillStyle = color;
     ctx.fillRect(x, y, s.size, s.size);
   }
@@ -45,11 +54,11 @@ export function sky(ctx: Pen, f: Point, time: number, drift: Point, depth = 0) {
 
 // A field of nested contours replaces orbit tracks in Gravity. Waits
 // remain directional even in reduced motion thanks to the end chevrons.
-function contours(ctx: Pen, f: Field, opacity: number) {
+function contours(ctx: Pen, f: Field, opacity: number, ink: Ink) {
   const outer = f.planes[0]!;
   ctx.save();
   ctx.lineWidth = 0.85;
-  ctx.strokeStyle = "#bb9bff";
+  ctx.strokeStyle = ink.contour;
   for (let i = 0; i < 7; i++) {
     const fraction = 0.39 + i * 0.102;
     ctx.globalAlpha = opacity * (0.05 + 0.16 * Math.exp(-i * 0.5));
@@ -59,23 +68,23 @@ function contours(ctx: Pen, f: Field, opacity: number) {
   }
   ctx.restore();
 }
-export function paths(ctx: Pen, f: Field, lens: Lens, clock: number, opacity: number) {
+export function paths(ctx: Pen, f: Field, lens: Lens, clock: number, opacity: number, ink: Ink) {
   if (lens === "constellation") return;
-  if (lens === "gravity") return contours(ctx, f, opacity);
+  if (lens === "gravity") return contours(ctx, f, opacity, ink);
   ctx.save();
   ctx.globalAlpha = opacity;
   for (const [i, p] of f.planes.entries()) {
     const wash = ctx.createLinearGradient(f.x, f.y - p.ry, f.x, f.y + p.ry);
-    wash.addColorStop(0, "#8ba5dc24");
-    wash.addColorStop(0.5, "#77bef634");
-    wash.addColorStop(1, "#84ceff5a");
+    wash.addColorStop(0, ink.track[0]!);
+    wash.addColorStop(0.5, ink.track[1]!);
+    wash.addColorStop(1, ink.track[2]!);
     ctx.strokeStyle = wash;
     ctx.lineWidth = 0.9;
 
     ctx.beginPath();
     ctx.ellipse(f.x, f.y, p.rx, p.ry, p.tilt, 0, turn);
     ctx.stroke();
-    ctx.fillStyle = "#ade1ff80";
+    ctx.fillStyle = ink.tick;
     for (let tick = 0; tick < 36; tick++) {
       const pos = project(f, p, (tick * turn) / 36 + clock * (i === 0 ? 0.021 : -0.03));
       const r = tick % 9 === 0 ? 1.6 : 0.57;
@@ -101,7 +110,7 @@ function arc(a: Body, b: Body, bend: number) {
   };
 }
 
-function tether(ctx: Pen, edge: Edge, a: Body, b: Body, time: number, emphasize: boolean) {
+function tether(ctx: Pen, edge: Edge, a: Body, b: Body, time: number, emphasize: boolean, ink: Ink) {
   const wait = edge.kind === "wait";
   const sample = arc(a, b, wait ? 0.39 : 0.22);
   const start = sample(0),
@@ -109,7 +118,7 @@ function tether(ctx: Pen, edge: Edge, a: Body, b: Body, time: number, emphasize:
     middle = sample(0.5);
   ctx.save();
   ctx.globalAlpha = Math.min(a.alpha, b.alpha) * (emphasize ? 0.75 : wait ? 0.6 : 0.27);
-  ctx.strokeStyle = wait ? "#c1a6ff" : "#80c8ed";
+  ctx.strokeStyle = wait ? ink.wait : ink.link;
   ctx.lineWidth = emphasize ? 1.35 : 0.9;
   if (wait) {
     ctx.setLineDash([3, 5]);
@@ -141,19 +150,20 @@ export function links(
   lens: Lens,
   time: number,
   active: string | null,
+  ink: Ink,
 ) {
   for (const e of edges) {
     const a = poses.get(e.from),
       b = poses.get(e.to);
     if (!a || !b || a === b) continue;
     const lit = active === e.from || active === e.to;
-    if (lit || e.kind === "wait" || lens === "constellation") tether(ctx, e, a, b, time, lit);
+    if (lit || e.kind === "wait" || lens === "constellation") tether(ctx, e, a, b, time, lit, ink);
   }
 }
 
-export function packet(ctx: Pen, a: Body, b: Body, event: SceneEvent, t: number) {
+export function packet(ctx: Pen, a: Body, b: Body, event: SceneEvent, t: number, ink: Ink) {
   const home = event.kind === "done";
-  const color = home ? "#8fffd5" : "#94deff";
+  const color = home ? ink.arrival : ink.message;
   const sample = arc(a, b, home ? 0.99 : 0.56);
   const tip = sample(t);
   ctx.save();

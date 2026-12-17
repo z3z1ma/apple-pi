@@ -1,3 +1,4 @@
+import { useTheme } from "../views/host.tsx";
 import type { Need } from "../attention.ts";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -25,8 +26,9 @@ type Props = {
 };
 
 function Empty({ state, name }: Pick<Props, "state" | "name">) {
+  const mode = useTheme();
   return (
-    <section className="nucleus nu-empty">
+    <section className="nucleus nu-empty" data-mode={mode}>
       <Icon name="nucleus" />
       <h2>Nucleus</h2>
       {name ? (
@@ -269,6 +271,7 @@ function System({
   needs,
   onRecipient,
 }: { scene: Scene; lens: Lens; expand: (id: string | null) => void; change: (lens: Lens) => void } & Props) {
+  const mode = useTheme();
   const { target, selected, center, inspect, preview, onHover, dismiss } = useSelection(scene, onRecipient);
   const { listening, replay, showReplay, paused, immersive, labels, tools, ambient } = usePlayback(
     scene,
@@ -282,7 +285,13 @@ function System({
     expand(id);
   }
   return (
-    <section className="nucleus" data-immersive={immersive} data-ambient={ambient} aria-label="Nucleus">
+    <section
+      className="nucleus"
+      data-mode={mode}
+      data-immersive={immersive}
+      data-ambient={ambient}
+      aria-label="Nucleus"
+    >
       <header className="nu-top">
         <Navigation expand={group} scene={scene} state={state} center={center} inspect={inspect} />
         <Lenses lens={lens} change={change} />

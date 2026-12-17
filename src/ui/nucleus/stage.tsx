@@ -1,3 +1,5 @@
+import { useTheme } from "../views/host.tsx";
+import { chart, space, type Ink } from "./stage-ink.ts";
 import { useLayoutEffect, useRef } from "react";
 import { contextOf } from "../facts.ts";
 import { NucleusCore } from "./core.ts";
@@ -5,13 +7,14 @@ import { cluster } from "./facet-cluster.ts";
 import { mitosis, pinch } from "./facet-division.ts";
 import { Sling } from "./flight-drag.ts";
 import { gestures, position } from "./flight-input.ts";
-import { companions, gem, tint } from "./gems.ts";
+import { companions, gem } from "./gems.ts";
 import type { Lens, Scene, SceneEvent } from "./model.ts";
 import { field, Formation, unit, type Body, type Field, type Point } from "./orbital.ts";
 import { Labels } from "./stage-labels.ts";
 import { halo, links, packet, paths, sky } from "./stage-sky.ts";
 
 type Props = {
+  ink: Ink;
   scene: Scene;
   lens: Lens;
   selected: string | null;
@@ -96,13 +99,22 @@ class Signals {
     }
     return glance ?? null;
   }
-  draw(ctx: Pen, scene: Scene, core: NucleusCore, poses: Map<string, Body>, dt: number, still: boolean, f: Field) {
+  draw(
+    ctx: Pen,
+    scene: Scene,
+    core: NucleusCore,
+    poses: Map<string, Body>,
+    dt: number,
+    still: boolean,
+    f: Field,
+    ink: Ink,
+  ) {
     let glance: Point | null = this.ingest(scene, core, poses, still);
     this.decay(dt, still);
     for (const p of this.packets) {
       const a = poses.get(p.event.from),
         b = poses.get(p.event.to);
-      if (a && b) this.emit(ctx, a, b, p.event, p.age, f);
+      if (a && b) this.emit(ctx, a, b, p.event, p.age, f, ink);
       p.age += dt * (p.event.kind === "done" ? 0.84 : 1.25);
       const arrival = this.arrival(p.event, p.age, core, scene.focus.name, f, a);
       if (arrival) glance = arrival;
@@ -123,10 +135,10 @@ class Signals {
     else if (age > 0.48) return human ? { x: f.x, y: 2 * f.y } : from;
     return null;
   }
-  private emit(ctx: Pen, from: Body, to: Body, event: SceneEvent, age: number, f: Field) {
-    if (from !== to) packet(ctx, from, to, event, age);
+  private emit(ctx: Pen, from: Body, to: Body, event: SceneEvent, age: number, f: Field, ink: Ink) {
+    if (from !== to) packet(ctx, from, to, event, age, ink);
     else if (event.kind === "message" && event.label === "human message")
-      packet(ctx, { ...from, x: f.x, y: 2 * f.y, radius: 0 }, to, event, age);
+      packet(ctx, { ...from, x: f.x, y: 2 * f.y, radius: 0 }, to, event, age, ink);
   }
   flash(name: string) {
     return this.flashes.get(name) ?? 0;
@@ -166,15 +178,15 @@ class StagePainter {
     this.drift.x += ((cursor ? cursor.x / f.x - 1 : 0) * 3 - this.drift.x) * pull;
     this.drift.y += ((cursor ? cursor.y / f.y - 1 : 0) * 3 - this.drift.y) * pull;
   }
-  private satellite(ctx: Pen, b: Body, active: string | null) {
+  private satellite(ctx: Pen, b: Body, active: string | null, ink: Ink) {
     const a = b.agent;
     const lit = a.name === active;
     ctx.save();
     pinch(ctx, b, this.poses);
     ctx.globalAlpha = b.alpha;
     const phase = a.id.charCodeAt(0) + a.name.charCodeAt(0) * 0.17;
-    gem(ctx, a, b.x, b.y, b.radius, this.time + phase, lit ? 1 : this.signals.flash(a.name));
-    halo(ctx, b, tint(a), this.time, lit);
+    gem(ctx, a, b.x, b.y, b.radius, this.time + phase, lit ? 1 : this.signals.flash(a.name), ink);
+    halo(ctx, b, ink.status[a.status], this.time, lit);
     ctx.restore();
   }
   private focal(ctx: Pen, b: Body, p: Props, dt: number, still: boolean, glance: Point | null) {
@@ -194,15 +206,17 @@ class StagePainter {
       pointer: this.pointer,
       glance,
       reduced: still,
+      lightMode: p.ink.lightMode,
       context: size?.window ? unit(size.used / size.window) : 0.36,
     });
     ctx.translate(b.x, b.y);
-    if (a.commands.length) companions(ctx, Math.min(6, a.commands.length), b.radius, this.time, tint(a), b.alpha);
+    if (a.commands.length)
+      companions(ctx, Math.min(6, a.commands.length), b.radius, this.time, p.ink.status[a.status], b.alpha);
     ctx.restore();
   }
-  private clusters(ctx: Pen) {
+  private clusters(ctx: Pen, ink: Ink) {
     for (const b of this.formation.groups.values())
-      cluster(ctx, b.group, b, this.time, b.group.id === this.activeGroup);
+      cluster(ctx, b.group, b, this.time, b.group.id === this.activeGroup, ink);
   }
   private available = 0;
   private layout(available: number, dt: number, still: boolean) {
@@ -213,7 +227,7 @@ class StagePainter {
     return this.available;
   }
   draw(ctx: Pen, p: Props, w: number, h: number, dt: number, still: boolean, available: number) {
-    const { lens, scene } = p;
+    const { lens, scene, ink } = p;
     const count = (scene.groups ?? []).filter((g) => g.id !== scene.expanded).length;
     const f = field(this.layout(available, dt, still), h, scene.agents.length - 1 + count, lens);
     if (!still) this.advance(f, p, dt);
@@ -228,16 +242,16 @@ class StagePainter {
     });
     this.sling.apply(crew, f, dt, still);
     ctx.clearRect(0, 0, w, h);
-    sky(ctx, { x: w / 2, y: h / 2 }, this.time, this.drift, this.formation.camera.sky);
-    paths(ctx, f, lens, this.clock, fade * (crew.length + count ? 1 : 0.5));
-    links(ctx, poses, scene.edges, lens, this.time, active);
-    const glance = this.signals.draw(ctx, scene, this.core, poses, dt, still, f);
-    mitosis(ctx, poses);
-    this.clusters(ctx);
-    for (const b of crew) if (b.z < 0) this.satellite(ctx, b, active);
+    sky(ctx, { x: w / 2, y: h / 2 }, this.time, this.drift, this.formation.camera.sky, f, ink);
+    paths(ctx, f, lens, this.clock, fade * (crew.length + count ? 1 : 0.5), ink);
+    links(ctx, poses, scene.edges, lens, this.time, active, ink);
+    const glance = this.signals.draw(ctx, scene, this.core, poses, dt, still, f, ink);
+    mitosis(ctx, poses, ink);
+    this.clusters(ctx, ink);
+    for (const b of crew) if (b.z < 0) this.satellite(ctx, b, active, ink);
     this.focal(ctx, focus, p, dt, still, glance);
-    for (const b of crew) if (b.z >= 0) this.satellite(ctx, b, active);
-    this.labels.draw(ctx, f, poses, active, p.labels, still ? 1 : dt, this.formation.groups, this.activeGroup);
+    for (const b of crew) if (b.z >= 0) this.satellite(ctx, b, active, ink);
+    this.labels.draw(ctx, f, poses, active, p.labels, still ? 1 : dt, this.formation.groups, this.activeGroup, ink);
   }
 }
 
@@ -376,7 +390,8 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
   };
 }
 
-export function Stage(props: Props) {
+export function Stage(input: Omit<Props, "ink">) {
+  const props = { ...input, ink: useTheme() === "light" ? chart : space };
   const canvas = useRef<HTMLCanvasElement>(null);
   const current = useRef(props);
   const loop = useRef<ReturnType<typeof stage> | null>(null);

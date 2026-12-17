@@ -1,5 +1,6 @@
 import { Gestures, type Cue } from "./core-gestures.ts";
 import { light, mesh, shell, type Tint } from "./core-mesh.ts";
+import { lunar } from "./lunar-core.ts";
 import type { Status } from "./model.ts";
 
 type Point = { x: number; y: number };
@@ -14,6 +15,7 @@ type Frame = Point & {
   pointer?: Point | null;
   glance?: Point | null;
   reduced?: boolean;
+  lightMode: boolean;
 };
 export { releaseDelay } from "./core-gestures.ts";
 type Context = CanvasRenderingContext2D;
@@ -136,16 +138,16 @@ function palette(heat: number, listen: number, alarm: number): Tint {
   };
 }
 
-function face(ctx: Context, tint: Tint, open: number, tilt: number, smile: number, alpha: number) {
+function face(ctx: Context, tint: Tint, open: number, tilt: number, smile: number, alpha: number, day: boolean) {
   ctx.rotate(tilt);
   ctx.save();
   ctx.scale(1, 0.82);
   // A feathered well lets the face float in the lattice without a visible
   // circular cut-out or wires crossing the eyes as the shell turns.
   const well = ctx.createRadialGradient(0, 0, 19, 0, 0, 63);
-  well.addColorStop(0, "#06111afa");
-  well.addColorStop(0.42, "#06111ae8");
-  well.addColorStop(1, "#06111a00");
+  well.addColorStop(0, day ? "#f4fcffad" : "#06111afa");
+  well.addColorStop(0.42, day ? "#edfaff7a" : "#06111ae8");
+  well.addColorStop(1, day ? "#edfaff00" : "#06111a00");
   ctx.globalAlpha = alpha;
   ctx.fillStyle = well;
   ctx.fillRect(-64, -64, 128, 128);
@@ -157,20 +159,20 @@ function face(ctx: Context, tint: Tint, open: number, tilt: number, smile: numbe
     const arch = clamp(smile * 2 - 1);
     const w = 0.02 + arch * 8 + 4 * clamp(1 - open / 0.15);
     const width = lerp(3.5, 11, open) * (1 - 0.38 * smile);
-    light(ctx, x, 0, 32, tint.rim, alpha * (0.21 + 0.31 * open));
+    light(ctx, x, 0, 32, day ? "#ffffff" : tint.rim, alpha * (0.21 + 0.31 * open));
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(x - w, h + arch * 2);
     ctx.quadraticCurveTo(x, -arch * 12, x + w, -h + arch * 2);
-    ctx.strokeStyle = tint.rim;
+    ctx.strokeStyle = day ? "#ffffff" : tint.rim;
     ctx.globalAlpha = alpha * 0.22;
     ctx.lineWidth = width + 6;
     ctx.stroke();
     ctx.globalAlpha = alpha;
-    ctx.strokeStyle = tint.light;
+    ctx.strokeStyle = day ? "#0a2949" : tint.light;
     ctx.lineWidth = width;
     ctx.stroke();
-    ctx.strokeStyle = "#ffffff";
+    ctx.strokeStyle = day ? "#123c62" : "#ffffff";
     ctx.lineWidth = width * 0.74;
     ctx.stroke();
   }
@@ -236,6 +238,7 @@ export class NucleusCore {
     ctx.translate(f.x, f.y);
     ctx.scale(r, r);
     ctx.translate(0, Math.sin(t * 1.44) * 1.9 + listen * 3 - pose.lift);
+    if (f.lightMode) light(ctx, 4, 34, 136, "#346999", alpha * 0.54);
     light(ctx, 0, 0, 219, tint.base, alpha * (0.28 + spark * 0.14));
     light(ctx, 0, 0, 143, tint.rim, alpha * (0.28 + 0.08 * wave + heat * 0.06));
     if (beacon > 0.01) {
@@ -247,26 +250,22 @@ export class NucleusCore {
     const size = (1 + 0.013 * Math.sin(t * 2) + 0.04 * spark + 0.06 * pose.focus) * (1 - 0.97 * fold);
     ctx.scale(size * (1 - pose.stretch * 0.58), size * (1 + pose.stretch));
     ctx.rotate(0.21 + 0.055 * Math.sin(t * 0.47) + tumble * 0.45 + 0.08 * x + pose.sideways * 0.012);
-    shell(
-      ctx,
-      this.body,
-      tint,
-      {
-        yaw: this.yaw + 0.125 * x + tumble * 0.54,
-        pitch: 0.27 + 0.32 * Math.sin(t * 0.31) + 0.16 * y + tumble * 0.74,
-        detail: clamp(detail + smile * 0.49),
-        waiting,
-        sweep: 142 - 284 * ((t * 0.29) % 1),
-        spark,
-        alpha,
-      },
-      f.radius,
-    );
+    const surface = {
+      yaw: this.yaw + 0.125 * x + tumble * 0.54,
+      pitch: 0.27 + 0.32 * Math.sin(t * 0.31) + 0.16 * y + tumble * 0.74,
+      detail: clamp(detail + smile * 0.49),
+      waiting,
+      sweep: 142 - 284 * ((t * 0.29) % 1),
+      spark,
+      alpha,
+    };
+    if (f.lightMode) lunar(ctx, tint, surface);
+    else shell(ctx, this.body, tint, surface, f.radius);
     ctx.restore();
     ctx.translate(x * 20 + pose.sideways, y * 15 - 2 + pose.nod);
     const tilt = -0.19 * concern + 0.048 * x + pose.tilt;
     const aperture = 1 + listen * 0.12 + beacon * 0.1 + spark * 0.07 - concern * 0.18 - fold * 0.46 - pose.squint;
-    face(ctx, tint, open * Math.max(0, aperture), tilt, smile, alpha);
+    face(ctx, tint, open * Math.max(0, aperture), tilt, smile, alpha, f.lightMode);
     ctx.restore();
   }
 }

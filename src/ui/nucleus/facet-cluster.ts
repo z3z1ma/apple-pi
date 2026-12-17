@@ -1,5 +1,5 @@
+import type { Ink } from "./stage-ink.ts";
 import { light } from "./core-mesh.ts";
-import { tint } from "./gems.ts";
 import type { AgentGroup } from "./model.ts";
 import { turn, type Point } from "./orbital.ts";
 
@@ -8,13 +8,17 @@ type Pose = Point & { radius: number; alpha: number };
 
 // The pinpricks form a tiny rotating star chart, not another solid gem.
 // Cap its detail by apparent size, never by the cost of the underlying tree.
-function chart(group: AgentGroup, r: number, time: number) {
+function chart(group: AgentGroup, r: number, time: number, ink: Ink) {
   const count = Math.min(group.members.length, Math.max(4, Math.min(14, Math.floor(r * 0.65))));
   const phase = time * (group.active ? 0.23 : 0.08) + group.label.length;
   return Array.from({ length: count }, (_, i) => {
     const angle = phase + i * 2.399963;
     const distance = r * 0.83 * Math.sqrt((i + 0.42) / count);
-    return { x: distance * Math.cos(angle), y: distance * Math.sin(angle), color: tint(group.members[i]!) };
+    return {
+      x: distance * Math.cos(angle),
+      y: distance * Math.sin(angle),
+      color: ink.status[group.members[i]!.status],
+    };
   });
 }
 
@@ -38,8 +42,8 @@ function filaments(ctx: Pen, stars: Point[]) {
   ctx.stroke();
 }
 
-function envelope(ctx: Pen, group: AgentGroup, r: number, alpha: number, time: number, lit: boolean) {
-  const wash = group.kind === "consultation" ? "#bca3ff" : "#78caff";
+function envelope(ctx: Pen, group: AgentGroup, r: number, alpha: number, time: number, lit: boolean, ink: Ink) {
+  const wash = group.kind === "consultation" ? ink.consultation : ink.cluster;
   light(ctx, 0, 0, r * 2.2, wash, alpha * (lit ? 0.56 : 0.26));
   ctx.globalAlpha = alpha;
   const shell = ctx.createLinearGradient(-r, -r, r, r);
@@ -50,11 +54,11 @@ function envelope(ctx: Pen, group: AgentGroup, r: number, alpha: number, time: n
   ctx.lineWidth = lit ? 1.7 : 1;
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, turn);
-  ctx.fillStyle = "#0e16388f";
+  ctx.fillStyle = ink.shell;
   ctx.fill();
   ctx.stroke();
   ctx.lineCap = "round";
-  ctx.strokeStyle = lit ? "#ffffff" : wash;
+  ctx.strokeStyle = lit ? ink.active : wash;
   const phase = -time * 0.18;
   for (let i = 0; i < 3; i++) {
     const start = phase + (i * turn) / 3;
@@ -64,14 +68,14 @@ function envelope(ctx: Pen, group: AgentGroup, r: number, alpha: number, time: n
   }
 }
 
-export function cluster(ctx: Pen, group: AgentGroup, body: Pose, time: number, lit: boolean) {
+export function cluster(ctx: Pen, group: AgentGroup, body: Pose, time: number, lit: boolean, ink: Ink) {
   const { radius: r, alpha } = body;
   if (!alpha || r <= 0) return;
   ctx.save();
   ctx.translate(body.x, body.y);
-  envelope(ctx, group, r, alpha, time, lit);
-  const stars = chart(group, r, time);
-  ctx.strokeStyle = "#bce1ff";
+  envelope(ctx, group, r, alpha, time, lit, ink);
+  const stars = chart(group, r, time, ink);
+  ctx.strokeStyle = ink.filament;
   ctx.lineWidth = 0.96;
   ctx.globalAlpha = alpha * 0.63;
   filaments(ctx, stars);

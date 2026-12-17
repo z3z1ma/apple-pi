@@ -57,7 +57,7 @@ export function mesh() {
 
 type Mesh = ReturnType<typeof mesh>;
 
-type Pose = {
+export type Pose = {
   yaw: number;
   pitch: number;
   detail: number;
