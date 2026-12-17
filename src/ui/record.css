@@ -1692,3 +1692,15 @@
     min-width: 44px;
   }
 }
+.record-preview {
+  margin: var(--s5);
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+.record-preview strong {
+  display: block;
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  color: var(--fg);
+}

@@ -2200,6 +2200,7 @@ export async function createHost({
     watchers.add(made.reconcile);
     watchers.add(reportBrokenDebts);
     watchers.add(checkSelects);
+    watchers.add(() => network.connection?.mail.publisher.changed());
     watchers.add(checkDeferredRuns);
     watchers.add(consultations.check);
     watchers.add(idleAttention.check);

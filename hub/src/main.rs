@@ -1,4 +1,6 @@
 mod config;
+mod metrics;
+mod queue;
 mod relay;
 
 use axum::{
@@ -16,14 +18,14 @@ use std::{
     env, fs,
     io::Read,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::Duration,
 };
 use tokio::{net::TcpListener, signal, time::timeout};
 
 #[derive(Clone)]
 struct Hub {
-    relay: Arc<Mutex<Relay>>,
+    relay: Arc<Relay>,
 }
 impl Hub {
     async fn upgrade(self, request: Request<Incoming>) -> Response {
@@ -42,10 +44,27 @@ impl Hub {
         let Some(session) = session else {
             return StatusCode::UNAUTHORIZED.into_response();
         };
+        let mux = session.mux;
+        let parent = session.parent.clone();
+        let limit = if parent.is_some() {
+            relay::MAX_BINARY
+        } else {
+            MAX_PAYLOAD
+        };
         let mut response = ws
-            .max_message_size(MAX_PAYLOAD)
-            .max_frame_size(MAX_PAYLOAD)
+            .max_message_size(limit)
+            .max_frame_size(limit)
             .on_upgrade(move |socket| session.run(socket));
+        if mux {
+            response
+                .headers_mut()
+                .insert(relay::MUX, axum::http::HeaderValue::from_static("2"));
+        }
+        if let Some(parent) = parent {
+            response
+                .headers_mut()
+                .insert(relay::BULK, parent.parse().unwrap());
+        }
         if incremental {
             response
                 .headers_mut()
@@ -105,7 +124,7 @@ fn load(
 
 // Read atomically replaced files by path, off the socket executor. Invalid
 // intermediate edits never change authority. Don't log credentials or paths.
-async fn watch(path: PathBuf, relay: Arc<Mutex<Relay>>, mut current: Revision) {
+async fn watch(path: PathBuf, relay: Arc<Relay>, mut current: Revision) {
     let mut failed = false;
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -113,7 +132,7 @@ async fn watch(path: PathBuf, relay: Arc<Mutex<Relay>>, mut current: Revision) {
         match tokio::task::spawn_blocking(move || load(&file, Some(current))).await {
             Ok(Ok(new)) => {
                 if let Some((revision, registry)) = new {
-                    relay.lock().unwrap().reload(registry);
+                    relay.reload(registry);
                     current = revision;
                     eprintln!("Hub roster reloaded.");
                 } else if failed {
@@ -150,7 +169,7 @@ async fn start() -> Result<(), &'static str> {
         .local_addr()
         .map_err(|_| "Cannot read listener address.")?;
     let hub = Hub {
-        relay: Arc::new(Mutex::new(Relay::new(registry))),
+        relay: Arc::new(Relay::new(registry)),
     };
     #[cfg(unix)]
     let mut term = signal::unix::signal(signal::unix::SignalKind::terminate())
@@ -159,6 +178,7 @@ async fn start() -> Result<(), &'static str> {
     let shutdown = term.recv();
     #[cfg(not(unix))]
     let shutdown = std::future::pending::<()>();
+    metrics::start();
     tokio::spawn(watch(path, hub.relay.clone(), revision));
     println!("Apple Pi network relay: ws://{address}");
     tokio::select! {
@@ -168,7 +188,7 @@ async fn start() -> Result<(), &'static str> {
     }
 }
 
-#[tokio::main(flavor = "current_thread")]
+#[tokio::main]
 async fn main() -> std::process::ExitCode {
     if let Err(message) = start().await {
         eprintln!("{message}");
@@ -176,3 +196,6 @@ async fn main() -> std::process::ExitCode {
     }
     std::process::ExitCode::SUCCESS
 }
+
+#[cfg(test)]
+mod tests;

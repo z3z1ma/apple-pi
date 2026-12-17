@@ -1,5 +1,5 @@
 import { Type } from "typebox";
-import type { Peer } from "./core/network.ts";
+import type { ApplicationHealth, Peer } from "./core/network.ts";
 import { publicPeer } from "./network-link.ts";
 import type { Network } from "./network-rpc.ts";
 import { defineOperation } from "./operations.ts";
@@ -8,8 +8,47 @@ import type { Store } from "./store.ts";
 
 // Peer objects belong to one authenticated channel, not just a host ID. A
 // late result cannot revive stale health after a reconnect or identity change.
-const directories = new WeakMap<Peer, { available: boolean; at: string; elapsedMs: number }>();
-export async function observeDirectory<T>(session: Peer, action: () => Promise<T>): Promise<T> {
+type Sample = { source: "projection" | "rpc"; available: boolean; at: string; elapsedMs: number };
+const directories = new WeakMap<Peer, Sample>();
+const rpcReads = new WeakMap<Peer, Sample>();
+type Progress = "syncing" | "live" | "degraded" | "idle";
+type Projection = { status: Progress; since: string; lastLive: string | null };
+function projection() {
+  const states = new WeakMap<Peer, Projection>();
+  function observe(session: Peer, status: Progress) {
+    const previous = states.get(session);
+    if (status === previous?.status) return;
+    const since = new Date().toISOString();
+    const lastLive = status === "live" ? since : (previous?.lastLive ?? null);
+    states.set(session, { status, since, lastLive });
+  }
+  return { observe, read: (session: Peer) => states.get(session) ?? null };
+}
+const owners = projection();
+const listings = projection();
+export const observeOwner = owners.observe;
+export const observeListing = listings.observe;
+
+// A live projection can legitimately be quiet. One-shot observations expire
+// instead of treating a single old success or timeout as current evidence.
+function recentDirectory(last: Sample | undefined): ApplicationHealth {
+  if (!last || Date.now() - Date.parse(last.at) > 30000) return "connected";
+  return last.available && last.elapsedMs < 2000 ? "healthy" : "degraded";
+}
+export function applicationHealth(session: Peer): ApplicationHealth {
+  const streams = [owners.read(session), listings.read(session)];
+  const recent = recentDirectory(directories.get(session));
+  if (recentDirectory(rpcReads.get(session)) === "degraded") return "degraded";
+  if (recent === "degraded" || streams.some((s) => s?.status === "degraded")) return "degraded";
+  if (streams.some((s) => s?.status === "syncing")) return "syncing";
+  return streams.some((s) => s?.status === "live") ? "healthy" : recent;
+}
+
+export async function observeDirectory<T>(
+  session: Peer,
+  action: () => Promise<T>,
+  source: Sample["source"] = "rpc",
+): Promise<T> {
   const start = performance.now();
   let available = false;
   try {
@@ -17,11 +56,14 @@ export async function observeDirectory<T>(session: Peer, action: () => Promise<T
     available = true;
     return result;
   } finally {
-    directories.set(session, {
+    const sample = {
+      source,
       available,
       at: new Date().toISOString(),
       elapsedMs: Math.round(performance.now() - start),
-    });
+    };
+    directories.set(session, sample);
+    if (source === "rpc") rpcReads.set(session, sample);
   }
 }
 
@@ -50,7 +92,12 @@ function snapshot(net?: Network) {
   const peers = net.peers().map((peer) => ({
     ...identity(peer),
     ...diagnostics?.sessions.get(peer.id),
+    connected: true,
+    application: applicationHealth(peer),
+    ownerStream: owners.read(peer),
+    directoryStream: listings.read(peer),
     directory: directories.get(peer) ?? null,
+    directoryRpc: rpcReads.get(peer) ?? null,
   }));
   return { self, relay, peers };
 }

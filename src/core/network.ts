@@ -29,7 +29,12 @@ export interface NetworkAgent {
   pinned?: boolean;
   parent?: string;
 }
+export type ApplicationHealth = "connected" | "syncing" | "healthy" | "degraded";
 export interface NetworkPeer extends Peer {
+  /** Directory and application health are distinct from authenticated presence. */
+  available?: boolean;
+  application?: ApplicationHealth;
+  projection?: { revision: number; at: string };
   online: boolean;
   agents: NetworkAgent[];
 }
@@ -49,3 +54,21 @@ export interface NetworkDecision {
   description?: string | undefined;
   questions: string[];
 }
+
+function counters() {
+  return {
+    sentBytes: 0,
+    receivedBytes: 0,
+    sentFrames: 0,
+    receivedFrames: 0,
+    lastRttMs: null as number | null,
+    maxRttMs: 0,
+    maxDispatchMs: 0,
+    bufferedBytes: 0,
+    overflows: 0,
+  };
+}
+export function muxStats() {
+  return { binary: false, bulk: false, bulkReconnects: 0, reconnects: 0, primary: counters(), secondary: counters() };
+}
+export type MuxStats = ReturnType<typeof muxStats>;

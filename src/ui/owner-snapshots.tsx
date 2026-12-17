@@ -8,6 +8,7 @@ import { useRailOrder } from "./rail-drag.ts";
 import { useRemoteTiers } from "./remote-attention.ts";
 import { useDirectory } from "./remote-directory.tsx";
 import { pane } from "./pane.ts";
+import type { StreamIssue } from "./machine-health.ts";
 import { networkPeer } from "./network-scope.ts";
 
 export interface OwnerSnapshot {
@@ -18,19 +19,29 @@ export interface OwnerSnapshot {
   order: ReturnType<typeof useRailOrder>;
   live: boolean;
 }
+const Issues = createContext<ReadonlyMap<string, StreamIssue>>(new Map());
+export const useOwnerIssues = () => useContext(Issues);
 const Owners = createContext<ReadonlyMap<string, OwnerSnapshot>>(new Map());
 export const useOwners = () => useContext(Owners);
 type Machine = Pick<OwnerSnapshot, "state" | "live">;
 type Update = (id: string, snapshot?: OwnerSnapshot) => void;
 
 function useOwnerStates(query: string) {
+  const [issues, setIssues] = useState(new Map<string, StreamIssue>());
   const [machines, setMachines] = useState(new Map<string, Machine>());
   useEffect(() => {
     const controller = new AbortController();
     if (!query) return;
     void watchOwners(
       query,
-      (id, state) => {
+      (id, state, issue) => {
+        setIssues((before) => {
+          if (before.get(id) === issue) return before;
+          const next = new Map(before);
+          if (issue) next.set(id, issue);
+          else next.delete(id);
+          return next;
+        });
         setMachines((previous) => {
           const latest = state ?? previous.get(id)?.state;
           return latest ? new Map(previous).set(id, { state: latest, live: !!state }) : previous;
@@ -41,9 +52,10 @@ function useOwnerStates(query: string) {
     return () => {
       controller.abort();
       setMachines(new Map());
+      setIssues(new Map());
     };
   }, [query]);
-  return machines;
+  return { machines, issues };
 }
 
 // Do not start a fresh filesystem scan per state event. Coalesce changes while
@@ -98,16 +110,16 @@ function Observer({ id, machine, report }: { id: string; machine: Machine; repor
 }
 
 export function OwnerSnapshots({ children }: { children: ReactNode }) {
-  const { data, error } = useDirectory();
+  const { data, enabled } = useDirectory();
   const ids =
-    !networkPeer && !pane && data?.online && !error
+    !networkPeer && !pane && data?.online && enabled
       ? data.peers
           .filter((p) => p.owner === data.self.owner && p.online)
           .map((p) => p.id)
           .sort()
       : [];
   const query = new URLSearchParams(ids.map((id) => ["peer", id])).toString();
-  const machines = useOwnerStates(query);
+  const { machines, issues } = useOwnerStates(query);
   const [snapshots, setSnapshots] = useState(new Map<string, OwnerSnapshot>());
   const report = useMemo<Update>(
     () => (id, snapshot) =>
@@ -120,18 +132,20 @@ export function OwnerSnapshots({ children }: { children: ReactNode }) {
     [],
   );
   return (
-    <Owners.Provider value={snapshots}>
-      {ids.map((id) => {
-        const machine = machines.get(id);
-        return (
-          machine && (
-            <Live.Provider key={id} value={machine.live}>
-              <Observer id={id} machine={machine} report={report} />
-            </Live.Provider>
-          )
-        );
-      })}
-      {children}
-    </Owners.Provider>
+    <Issues.Provider value={issues}>
+      <Owners.Provider value={snapshots}>
+        {ids.map((id) => {
+          const machine = machines.get(id);
+          return (
+            machine && (
+              <Live.Provider key={id} value={machine.live}>
+                <Observer id={id} machine={machine} report={report} />
+              </Live.Provider>
+            )
+          );
+        })}
+        {children}
+      </Owners.Provider>
+    </Issues.Provider>
   );
 }

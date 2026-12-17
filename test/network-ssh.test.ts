@@ -104,15 +104,28 @@ socket.on("close", () => process.exit());`,
     ssh.host,
   ]);
   assert.ok(!first.keys.some((k) => ["APPLE_PI_TOKEN", "UNRELATED"].includes(k)));
+  await t.waitFor(() => assert.ok(direct.diagnostics!().sessions.get("a")?.bulk), timeout);
+  const secondary = calls()[1]!;
+  assert.deepEqual(secondary.args, first.args);
+  assert.notEqual(secondary.pid, first.pid);
+  const connectedAt = client.diagnostics!().relay!.connectedAt;
   const body = "hello".repeat(100000);
   assert.deepEqual(await Array.fromAsync(direct.request("a", body)), [JSON.stringify(body)]);
+  assert.ok(client.diagnostics!().relay!.mux!.secondary.sentBytes > 0);
+  process.kill(secondary.pid, "SIGKILL");
+  await t.waitFor(() => assert.equal(direct.diagnostics!().sessions.get("a")?.bulk, false), timeout);
+  assert.deepEqual(await Array.fromAsync(direct.request("a", "interactive")), ['"interactive"']);
+  await t.waitFor(() => assert.ok(direct.diagnostics!().sessions.get("a")?.bulk), timeout);
+  assert.equal(client.diagnostics!().relay!.connectedAt, connectedAt);
+  assert.equal(client.diagnostics!().relay!.mux!.bulkReconnects, 1);
   process.kill(first.pid, "SIGKILL");
   await t.waitFor(() => assert.ok(!client.online()), timeout);
   await t.waitFor(() => assert.deepEqual(client.peers(), [publicPeer(b)]), timeout);
   assert.deepEqual(await Array.fromAsync(client.request("b", 42)), ["42"]);
-  assert.equal(calls().length, 2);
+  await t.waitFor(() => assert.ok(direct.diagnostics!().sessions.get("a")?.bulk), timeout);
+  assert.equal(calls().length, 5);
   await client.close();
-  assert.throws(() => process.kill(calls()[1]!.pid, 0), { code: "ESRCH" });
+  for (const { pid } of calls()) assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 });
 
 test("failed SSH never falls back to direct TCP, and shutdown reaps a stuck handshake", async (t) => {

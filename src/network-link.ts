@@ -83,28 +83,17 @@ const roster = z.array(z.strictObject({ ...peerIdentity, session: z.uuid() })).m
 export const presence = z.union([roster, z.strictObject({ joined: roster, left: z.array(z.uuid()).max(1024) })]);
 export type Member = z.infer<typeof roster>[number];
 
-// Bulk writes may fail the individual call under pressure; keep headroom for
-// short requests, acknowledgements, cancellations and refusals. If even these
-// cannot get through, tear down the link rather than lose a control frame.
-export function write(socket: WebSocket, text: string) {
-  if (socket.readyState !== WebSocket.OPEN) return;
-  const bytes = Buffer.byteLength(text);
-  const queued = socket.bufferedAmount + bytes;
-  if (bytes > 64 * 1024 && queued > 1.5 * maxPayload) throw new Error("Network peer busy.");
-  if (queued > 2 * maxPayload) return socket.terminate();
-  socket.send(text, (err) => {
-    if (err) socket.terminate();
-  });
-}
-
-export function watch(socket: WebSocket) {
+export function watch(socket: WebSocket, report: (rtt: number) => void) {
+  let sent = 0;
   let alive = true;
   const timer = setInterval(() => {
     if (!alive) return socket.terminate();
     alive = false;
+    sent = performance.now();
     if (socket.readyState === WebSocket.OPEN) socket.ping();
   }, 15000);
   socket.on("pong", () => {
+    if (!alive) report(performance.now() - sent);
     alive = true;
   });
   socket.on("error", () => socket.terminate());

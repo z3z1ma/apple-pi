@@ -73,6 +73,7 @@ else if (command === "hub") await import("../../src/network-hub.ts");
 else if (command === "check-view") await import("../../src/instruments/check.ts");
 else if (command === "preview-view") await import("../../src/instruments/preview.ts");
 else if (command === "__browser") await import("../../src/browser-agent-cli.ts");
+else if (command === "__network") (await import("../../src/network-engine.ts")).runNetworkEngine();
 else if (command === "__writer") (await import("../../src/writer.ts")).runWriter(process.argv[3], process.argv[4]);
 else if (command === "__checkpoint") (await import("../../src/checkpoint.ts")).runCheckpoint();
 else if (command === "__reader") (await import("../../src/reader.ts")).runReader(process.argv[3]);

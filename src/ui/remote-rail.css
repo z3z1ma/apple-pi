@@ -269,3 +269,33 @@
     min-height: 44px;
   }
 }
+.rail-machine button.machine-status {
+  display: inline-flex;
+  justify-self: start;
+  min-height: var(--s5);
+}
+.machine-status:is([data-status="Degraded"], [data-status="Syncing"])::before {
+  background: var(--attn-mark);
+}
+.rail-strip .rail-machine button.machine-status {
+  display: none;
+}
+.network-readings > div {
+  display: grid;
+  gap: var(--s2);
+  grid-template-columns: 1fr 2fr;
+  padding-block: var(--s1);
+  border-bottom: 1px solid var(--line);
+}
+.network-readings dt {
+  color: var(--fg-2);
+}
+.network-readings dd {
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.network-diagnostics pre {
+  max-height: 34vh;
+  overflow: auto;
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+}

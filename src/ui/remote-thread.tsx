@@ -330,7 +330,7 @@ export function RemoteThread({ address }: { address: string }) {
   if (!live || error || !target)
     return (
       <div className="empty remote-unavailable" role="alert">
-        {error || "The host is offline or this agent is no longer shared with you."}{" "}
+        {error || "The directory is unavailable or this agent is no longer shared with you."}{" "}
         <button className="btn small" onClick={refresh}>
           Retry
         </button>

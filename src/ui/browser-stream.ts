@@ -5,8 +5,7 @@ export type { BrowserStreamEvent } from "./browser-records.ts";
 
 export async function browserStream(path: string, receive: (event: BrowserStreamEvent) => void, signal: AbortSignal) {
   const response = await request(path, { signal, headers: { accept: browserMediaType } });
-  // The owner tunnel deliberately forwards only JSON vs generic Accept. Keep
-  // its NDJSON frame coalescing, and interoperate with hosts before negotiation.
+  // Older hosts and relays still return NDJSON even when we request packed records.
   if (response.headers.get("content-type") !== browserMediaType) {
     return readEvents<BrowserEvent>(
       response,

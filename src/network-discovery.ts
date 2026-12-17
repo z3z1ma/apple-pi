@@ -73,7 +73,7 @@ function matches(a: NetworkAgent, { cwd, focus, claim, state, topLevel: root }: 
   return root === undefined || root === topLevel(a);
 }
 // Exact names follow the same ASCII case folding as the store's unique index.
-function fold(name: string) {
+export function fold(name: string) {
   return name.replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 export function filterDirectory(rows: NetworkAgent[], mine: boolean, filters: Filters) {

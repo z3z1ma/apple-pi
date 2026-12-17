@@ -93,3 +93,24 @@ test("a disappearing peer keeps inert last-known rows, not live actions or an un
   await frame.locator(".log").getByText("Follow-up received").waitFor();
   assert.equal(await draft.inputValue(), "Remember this on retry");
 });
+
+test("directory stalls leave a live owned workspace intact and expose local diagnostics", async (t) => {
+  const { page, frame, row } = await network(t);
+  await page.locator(row).click();
+  await frame.locator(".log").getByText("Devbox record").waitFor();
+  const draft = frame.locator("form.composer textarea");
+  await draft.fill("Keep the workspace open");
+  await page.route("**/api/network", (route) => route.fulfill({ status: 503 }));
+  const status = page.getByRole("button", { name: "Network diagnostics for devbox · Degraded" });
+  await status.click();
+  const report = page.getByRole("dialog", { name: "Network diagnostics" });
+  await report.getByText(/Connected since/).waitFor();
+  await report.getByText("Host performance", { exact: true }).click();
+  await report.getByRole("button", { name: "Update performance" }).waitFor();
+  await report.getByRole("button", { name: "Close" }).click();
+  assert.equal(await draft.inputValue(), "Keep the workspace open");
+  assert.ok(await page.locator(row).isVisible());
+  await page.unroute("**/api/network");
+  await page.getByRole("button", { name: "Directory unavailable · Retry" }).click();
+  await page.getByRole("button", { name: "Network diagnostics for devbox · Healthy" }).waitFor();
+});

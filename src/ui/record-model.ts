@@ -1,3 +1,4 @@
+import { networkPeer } from "./network-scope.ts";
 import { useMarkRoster } from "./facts.ts";
 import { commandActivity, recordTail } from "./record-tail.ts";
 import { personalKey, myMessage } from "./identity.ts";
@@ -51,17 +52,39 @@ function useRecordWindow(
   liveRecord: boolean,
 ) {
   const [entries, setEntries] = useState<StoredEntry[]>([]);
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof api.entriesPreview>>>();
   const reading = useRef(false);
   const whole = useRef(true);
   const opened = from === undefined ? undefined : JSON.stringify(from);
   useEffect(() => {
     if (from === undefined) return;
-    let current = true;
-    api.entriesWindow(key, from ?? {}).then(
-      (list) => current && (setEntries(list), (whole.current = from !== null)),
-      () => {},
-    );
-    return () => void (current = false);
+    const controller = new AbortController();
+    const { signal } = controller;
+    // A preview is a display hint only. Never merge it into the record,
+    // advance a cursor, or use it to mark any entries read.
+    setPreview(undefined);
+    if (networkPeer)
+      void api.entriesPreview(key, from ?? {}, signal).then(
+        (value) => {
+          if (!signal.aborted) setPreview(value);
+        },
+        () => {},
+      );
+    void api
+      .entriesWindow(key, from ?? {})
+      .then(
+        (list) => {
+          if (signal.aborted) return;
+          setEntries(list);
+          whole.current = from !== null;
+        },
+        () => {},
+      )
+      .finally(() => {
+        if (!signal.aborted) setPreview(undefined);
+        controller.abort();
+      });
+    return () => controller.abort();
   }, [key, opened]);
   const merge = (list: StoredEntry[]) =>
     setEntries((was) => [...new Map([...was, ...list].map((e) => [e.seq, e])).values()].sort((a, b) => a.seq - b.seq));
@@ -110,6 +133,7 @@ function useRecordWindow(
   }, [last, end]);
   return {
     entries,
+    preview,
     older: older ? () => read({ before: entries[0]!.seq }) : null,
     newer: newer ? () => read({ after: end }) : null,
   };
@@ -200,8 +224,9 @@ export function useRecordData(
   const [since, setSince] = useState<number | null | undefined>(retired ? null : undefined);
   // Open at a linked entry or a saved reading position, otherwise at the latest entries.
   const opening = useMemo(() => recordOpening(key, highlight, since, info), [highlight, since === undefined, !retired]);
-  const { entries, older, newer } = useRecordWindow(
-    key,
+  const windowKey = networkPeer && info ? info.id : key;
+  const { entries, older, newer, preview } = useRecordWindow(
+    windowKey,
     name,
     opening,
     retired ? null : (info?.last_seq ?? null),
@@ -224,7 +249,18 @@ export function useRecordData(
   useEffect(() => {
     if (info && since === undefined) setSince(info.id in seen ? (seen[info.id] ?? null) : null);
   }, [info, since, seen]);
-  return { entries, older, newer, since, inferences, calls, records, stackEdits, refresh };
+  return {
+    entries,
+    older,
+    newer,
+    preview: preview?.id === windowKey ? preview : undefined,
+    since,
+    inferences,
+    calls,
+    records,
+    stackEdits,
+    refresh,
+  };
 }
 export function useRecordFolds(
   name: string,

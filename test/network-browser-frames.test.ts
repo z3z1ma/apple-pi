@@ -3,18 +3,24 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import { browserFrames } from "../src/network-browser-frames.ts";
+import { browserFrames, workspaceChunks } from "../src/network-browser-frames.ts";
 import { ownerApi } from "../src/network-browser.ts";
 
 const frame = (n: number, data = "") => JSON.stringify({ type: "frame", n, data }) + "\n";
 const status = JSON.stringify({ type: "status", title: "🌏", control: false }) + "\n";
 const closed = '{"type":"closed"}\n';
 const error = '{"type":"error","error":"oops"}\n';
-const decode = (chunks: string[]) => Buffer.concat(chunks.map((chunk) => Buffer.from(chunk, "base64"))).toString();
+const decode = (chunks: (string | Buffer)[]) =>
+  Buffer.concat(
+    chunks.map((chunk) => {
+      assert.ok(typeof chunk === "string");
+      return Buffer.from(chunk, "base64");
+    }),
+  ).toString();
 
 test("paused browser tunnel finishes the in-flight frame, skips stale frames and retains ordered controls", async () => {
   const source = new PassThrough();
-  const stream = browserFrames(source);
+  const stream = workspaceChunks(browserFrames(source), false);
   const first = frame(1, "a".repeat(180000));
   source.write(first);
   const start = await stream.next();
@@ -27,14 +33,14 @@ test("paused browser tunnel finishes the in-flight frame, skips stale frames and
   // The producer must continue draining even while RPC isn't pulling.
   await end;
   const chunks = [start.value, ...(await Array.fromAsync(stream))];
-  assert.ok(chunks.every((chunk) => Buffer.from(chunk, "base64").length <= 65536));
+  assert.ok(chunks.every((chunk) => typeof chunk === "string" && Buffer.from(chunk, "base64").length <= 65536));
   assert.equal(decode(chunks), first + status + error + frame(4) + closed);
 });
 
 test("browser control floods backpressure rather than dropping events", async () => {
   const source = new PassThrough();
   source.end(status.repeat(100) + closed);
-  assert.equal(decode(await Array.fromAsync(browserFrames(source))), status.repeat(100) + closed);
+  assert.equal(Buffer.concat(await Array.fromAsync(browserFrames(source))).toString(), status.repeat(100) + closed);
 });
 
 test("only successful browser GET streams use frame coalescing", async (t) => {

@@ -1,3 +1,4 @@
+import { RecordPreview } from "./record-preview.tsx";
 import { humanAuthor, myMessage } from "./identity.ts";
 import { DecisionCard } from "./decision-card.tsx";
 import { DecisionHistory } from "./decision-history.tsx";
@@ -3015,7 +3016,7 @@ export function TrajectoryView({
   const info = retired ? undefined : state?.trajectories.find((t) => t.name === name);
   const selectionLive = selectionContextAvailable(info, live);
   const key = retired?.id ?? name;
-  const { entries, older, newer, since, inferences, calls, records, stackEdits, refresh } = useRecordData(
+  const { entries, older, newer, preview, since, inferences, calls, records, stackEdits, refresh } = useRecordData(
     name,
     key,
     highlight,
@@ -3881,6 +3882,7 @@ export function TrajectoryView({
   function drawLog() {
     return (
       <div className="log-in" ref={innerRef}>
+        <RecordPreview preview={preview} empty={!entries.length} live={live} />
         {drawSetup()}
         {!full && older && (
           <button className="load-earlier-record" onClick={older}>

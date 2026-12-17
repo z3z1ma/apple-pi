@@ -108,6 +108,35 @@ test("only owner browsers can open their own workspaces; no nested or session ex
   await assert.rejects(reader.read());
 });
 
+test("recent owner pages are preview-only, local, and fenced to one authenticated session", async (t) => {
+  const { mac, box, guest, open } = await network(t);
+  const id = box.host.store.requireTrajectory("Mira").id;
+  const base = `owner/box/api/trajectories/${id}/entries?count=50`;
+  const preview = (path = base, viewer = mac) =>
+    fetch(viewer.server.url + "api/network/" + path, {
+      headers: { authorization: `Bearer ${viewer.token}`, "x-apple-pi-preview": "1" },
+    });
+  assert.equal((await preview()).status, 204);
+  const authoritative = await (await mac.request(base)).json();
+  const calls = t.mock.method(mac.link as Required<typeof mac.link>, "requestBytes");
+  const hit = await preview();
+  assert.ok(Date.parse(hit.headers.get("x-apple-pi-as-of")!));
+  assert.deepEqual(await hit.json(), authoritative);
+  assert.equal((await preview(base + "&before=23")).status, 204);
+  assert.equal((await preview(base.replace(id, "Mira"))).status, 400);
+  assert.equal((await preview("owner/box/api/session")).status, 400);
+  assert.equal((await preview(base, guest)).status, 403);
+  assert.equal(calls.mock.callCount(), 0);
+  assert.equal((await mac.request(base)).status, 200);
+  assert.equal(calls.mock.callCount(), 1);
+  await box.link.close();
+  await until(() => !mac.link.peer?.("box"), "old session gone");
+  assert.equal((await preview()).status, 503);
+  await open(1);
+  await until(() => mac.link.peer?.("box"), "replacement connected");
+  assert.equal((await preview()).status, 204);
+});
+
 test("owner writes and binary reads terminate on the destination; outage never falls back to local data", async (t) => {
   const { mac, box, hub } = await network(t);
   const bytes = Buffer.from([255, 0, 7, 8, 1, 10, 123]);
@@ -139,7 +168,7 @@ test("only the local owner can subscribe to remote owner states, never via a tun
   assert.equal((await fetch(mac.server.url + "api/network/owners?peer=box")).status, 401);
   assert.equal((await mac.request("owners?peer=box&peer=guest")).status, 403);
   assert.equal((await mac.request("owner/box/api/network/owners?peer=mac")).status, 502);
-  const calls = t.mock.method(mac.link, "request");
+  const calls = t.mock.method(mac.link as Required<typeof mac.link>, "requestBytes");
   const all = readEvents(await mac.request("owners?mine=1"));
   assert.equal((await all.next()).peer, "box");
   assert.deepEqual(
@@ -184,7 +213,7 @@ test(
     const { mac, box, open } = await network(t);
     const lab = await open(3);
     await until(() => mac.link.peers().length === 3, "lab connected");
-    const calls = t.mock.method(mac.link, "request");
+    const calls = t.mock.method(mac.link as Required<typeof mac.link>, "requestBytes");
     const stream = await mac.request("owners?peer=box&peer=lab&peer=box");
     assert.equal(stream.status, 200);
     assert.equal(stream.headers.get("content-type"), "application/x-ndjson");
@@ -237,11 +266,11 @@ test("owner stream preserves split UTF-8, strips other events and waits for brow
   };
   const done = streamOwners(network, ["box"], response);
   await until(() => lines.length === 1, "socket stalled");
-  assert.deepEqual(lines, [{ peer: "box", state }]);
+  assert.partialDeepStrictEqual(lines, [{ peer: "box", state, revision: 1 }]);
   assert.equal(resumed, false);
   response.emit("drain");
   await until(() => lines.length === 2, "socket resumed");
-  assert.deepEqual(lines[1], { peer: "box", changes: { fields: {}, lists: {} } });
+  assert.partialDeepStrictEqual(lines[1], { peer: "box", revision: 2, changes: { fields: {}, lists: {} } });
   response.emit("close");
   await done;
   assert.equal(response.listenerCount("drain"), 0);

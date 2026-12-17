@@ -6,9 +6,11 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { WebSocket } from "ws";
+import { WebSocket, WebSocketServer } from "ws";
 import { networkHealth, observeDirectory, offlineHint } from "../src/network-health.ts";
-import { authorization, publicPeer, write } from "../src/network-link.ts";
+import { muxStats } from "../src/core/network.ts";
+import { engine } from "../src/network-engine.ts";
+import { authorization, publicPeer } from "../src/network-link.ts";
 import { connectNetwork, readNetworkConfig, type HubConfig } from "../src/network-transport.ts";
 import { serveHub } from "./relay.ts";
 
@@ -240,14 +242,63 @@ test("network reports authenticated sessions, failures and retries without opera
   assert.equal((await inspect()).peers[0].protocol, null);
 });
 
-test("bulk pressure leaves capacity for small calls and control traffic", () => {
-  const sent: string[] = [];
-  const socket = {
-    readyState: WebSocket.OPEN,
-    bufferedAmount: 48 * 1024 * 1024,
-    send: (text: string) => sent.push(text),
-  } as unknown as WebSocket;
-  assert.throws(() => write(socket, "x".repeat(65537)), /busy/);
-  write(socket, "control");
-  assert.deepEqual(sent, ["control"]);
+test("bulk IPC pressure leaves capacity for small calls and control traffic", async (t) => {
+  const { hub } = await setup(t);
+  const stats = muxStats().primary;
+  const opened = Promise.withResolvers<void>();
+  const socket = engine({ peer: { ...a, kind: "peer", url: hub.url }, primary: null }, stats, {
+    upgrade() {},
+    message() {
+      opened.resolve();
+    },
+    lost() {},
+  });
+  t.after(() => socket.close());
+  await opened.promise;
+  // Don't yield: the IPC receipt for these writes cannot have arrived yet.
+  const block = "x".repeat(16 * 1024 * 1024);
+  for (let i = 0; i < 3; i++) socket.write(block);
+  assert.throws(() => socket.write("x".repeat(65537)), /busy/);
+  assert.throws(() => socket.write(Buffer.alloc(1024), 4), /busy/);
+  socket.write("control", 0);
+  assert.equal(stats.sentFrames, 4);
+  assert.equal(stats.overflows, 2);
+});
+
+test("a snapshot-only relay never receives binary traffic or a second connection", async (t) => {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const session = randomUUID();
+  let connections = 0;
+  server.on("connection", (socket) => {
+    connections++;
+    socket.send(
+      "!" +
+        JSON.stringify([
+          { ...publicPeer(a), session: randomUUID() },
+          { ...publicPeer(b), session },
+        ]),
+    );
+    socket.on("message", (bytes, binary) => {
+      assert.equal(binary, false);
+      const text = bytes.toString();
+      assert.ok(text.startsWith(session));
+      const { type, id } = JSON.parse(text.slice(session.length));
+      if (type !== "open") return;
+      socket.send(session + JSON.stringify({ id, type: "data", text: "legacy" }));
+      socket.send(session + JSON.stringify({ id, type: "end" }));
+    });
+  });
+  const net = connectNetwork({ ...a, kind: "peer", url: `ws://127.0.0.1:${address.port}` }, echo);
+  t.after(async () => {
+    await net.close();
+    server.close();
+  });
+  await t.waitFor(() => assert.ok(net.online()), wait);
+  assert.deepEqual(await Array.fromAsync(net.requestBytes!("b", {})), ["legacy"]);
+  assert.equal(net.diagnostics!().relay?.presence, "snapshot");
+  assert.equal(net.diagnostics!().relay?.mux?.binary, false);
+  assert.equal(connections, 1);
 });

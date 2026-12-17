@@ -8,6 +8,7 @@ version = "0.2.0"
 dependencies = [
  "axum",
  "base64",
+ "futures-util",
  "hyper",
  "hyper-util",
  "serde",
@@ -15,6 +16,7 @@ dependencies = [
  "sha2",
  "subtle",
  "tokio",
+ "tokio-tungstenite",
  "uuid",
 ]
 

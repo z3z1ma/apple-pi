@@ -1,13 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { multiplex } from "./network-mux.ts";
+import { Scheduler } from "./network-schedule.ts";
 import type { Peer } from "./core/network.ts";
 
 // Distinguish an explicit peer response from a lost connection or receipt.
 export class RemoteRefusal extends Error {}
 
-export type Receive = (from: Peer, request: unknown, signal: AbortSignal) => AsyncIterable<string>;
+export type Receive = (
+  from: Peer,
+  request: unknown,
+  signal: AbortSignal,
+  binary?: boolean,
+) => AsyncIterable<string | Buffer>;
 
 export interface RelayStatus {
+  mux?: import("./core/network.ts").MuxStats;
   state: "connecting" | "online" | "offline" | "closed";
   transport: "ssh" | "tls" | "loopback";
   presence: "incremental" | "snapshot" | null;
@@ -27,25 +35,34 @@ export interface Network {
     sessions: Map<string, ReturnType<ReturnType<typeof channel>["status"]>>;
   };
   request(to: string, request: unknown, signal?: AbortSignal): AsyncIterable<string>;
+  requestBytes?(to: string, request: unknown, signal?: AbortSignal): AsyncIterable<string | Buffer>;
   close(): Promise<void>;
 }
 
-// Transport boundary: one authenticated, ordered, duplex text stream per peer
+// Transport boundary: one authenticated, ordered, duplex stream per peer
 // session. The adapter supplies identity (never taken from a frame), delivers
 // frames to accept, and calls disconnect on loss, overload or shutdown. A new
 // session always gets a fresh stream; the old one can never resume or replay.
-interface PeerStream {
+export interface PeerStream {
+  writeBinary?(frame: Buffer, priority: number, bulk: boolean): void;
+  bufferedBytes?(bulk: boolean): number;
   peer: Peer;
   maxFrameBytes: number;
   write(frame: string): void;
 }
-export type Attach = (stream: PeerStream) => { accept(frame: string): void; disconnect(): void };
+export type Attach = (stream: PeerStream) => {
+  accept(frame: string): void;
+  disconnect(): void;
+  acceptBinary(frame: Buffer, bulk: boolean): void;
+  capabilities(binary: boolean, bulk: boolean): void;
+};
 
 export function peerNetwork(
   self: Peer,
   receive: Receive,
   connect: (attach: Attach) => Pick<Network, "online" | "close"> & { status?(): RelayStatus },
 ): Network {
+  const scheduler = new Scheduler();
   const sessions = new Map<string, ReturnType<typeof channel>>();
   const link = connect((stream) => {
     const { id } = stream.peer;
@@ -53,10 +70,12 @@ export function peerNetwork(
     // A bounded error reply must fit even with JSON escaping.
     if (!Number.isSafeInteger(stream.maxFrameBytes) || stream.maxFrameBytes < 4096)
       throw new Error("Invalid frame limit.");
-    const session = channel(stream, receive);
+    const session = channel(stream, receive, scheduler);
     sessions.set(id, session);
     return {
       accept: session.accept,
+      acceptBinary: session.acceptBinary,
+      capabilities: session.capabilities,
       disconnect() {
         if (sessions.get(id) !== session) return;
         sessions.delete(id);
@@ -74,6 +93,11 @@ export function peerNetwork(
     close: () => link.close(),
     peer: (id) => sessions.get(id)?.peer,
     peers: () => Array.from(sessions.values(), (r) => r.peer),
+    async *requestBytes(to, body, signal) {
+      const remote = sessions.get(to);
+      if (!remote) throw new Error(`Network peer ${to} is offline.`);
+      yield* remote.requestBytes(body, signal);
+    },
     async *request(to, body, signal) {
       const remote = sessions.get(to);
       if (!remote) throw new Error(`Network peer ${to} is offline.`);
@@ -113,10 +137,10 @@ class Producer {
     this.controller.abort();
     this.wake?.();
   }
-  async stream(source: AsyncIterable<string>, write: (text: string) => number) {
+  async stream(source: AsyncIterable<string | Buffer>, write: (text: string) => number) {
     for await (const text of source) {
       if (this.controller.signal.aborted) break;
-      await this.sent(write(text));
+      await this.sent(write(typeof text === "string" ? text : text.toString("base64")));
       if (this.controller.signal.aborted) break;
     }
   }
@@ -160,7 +184,7 @@ class Consumer {
 
 // Each side has its own request namespace, scoped to one authenticated remote
 // session. No peer can acknowledge, satisfy or cancel another peer's request.
-function channel(stream: PeerStream, receive: Receive) {
+function channel(stream: PeerStream, receive: Receive, scheduler: Scheduler) {
   const { peer, maxFrameBytes } = stream;
   const outgoing = new Map<string, Consumer>();
   const incoming = new Map<string, Producer>();
@@ -174,15 +198,21 @@ function channel(stream: PeerStream, receive: Receive) {
     protocol = value ?? "legacy";
     return value === undefined || value === version;
   }
+  const mux = multiplex(stream, receive, scheduler, RemoteRefusal, (success) => {
+    protocol = version;
+    if (success) lastSuccessfulRequest = new Date().toISOString();
+  });
   function status() {
+    const stats = mux.status();
     return {
       connectedAt,
       lastSuccessfulRequest,
       protocol,
       compatible: protocol === null ? null : protocol === version || protocol === "legacy",
-      incoming: incoming.size,
-      outgoing: outgoing.size,
-      queuedBytes,
+      ...stats,
+      incoming: incoming.size + stats.incoming,
+      outgoing: outgoing.size + stats.outgoing,
+      queuedBytes: queuedBytes + stats.queuedBytes,
     };
   }
 
@@ -229,7 +259,7 @@ function channel(stream: PeerStream, receive: Receive) {
     consumer.finish(error);
   }
 
-  async function* request(body: unknown, signal?: AbortSignal) {
+  async function* legacy(body: unknown, signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (!connected) throw new Error("Network peer disconnected.");
     if (outgoing.size >= maxCalls) throw new Error("Too many network requests.");
@@ -296,10 +326,31 @@ function channel(stream: PeerStream, receive: Receive) {
   }
   function disconnect() {
     connected = false;
+    mux.disconnect();
     for (const producer of incoming.values()) producer.cancel();
     for (const [call, consumer] of outgoing) {
       if (!consumer.ended) stop(call, consumer, new Error("Network peer disconnected."));
     }
   }
-  return { peer, request, accept, disconnect, status };
+  async function* request(body: unknown, signal?: AbortSignal) {
+    if (!mux.enabled()) return yield* legacy(body, signal);
+    for await (const chunk of mux.request(body, false, signal)) {
+      if (typeof chunk !== "string") throw new Error("Unexpected binary response.");
+      yield chunk;
+    }
+  }
+  async function* requestBytes(body: unknown, signal?: AbortSignal) {
+    if (!mux.enabled()) return yield* legacy(body, signal);
+    yield* mux.request(body, true, signal);
+  }
+  return {
+    peer,
+    request,
+    requestBytes,
+    accept,
+    disconnect,
+    status,
+    acceptBinary: mux.accept,
+    capabilities: mux.capabilities,
+  };
 }

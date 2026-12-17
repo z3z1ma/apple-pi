@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { HostState } from "./api.ts";
 import { networkPeer } from "./network-scope.ts";
+import { machineHealth } from "./machine-health.ts";
+import { useOwnerIssues } from "./owner-snapshots.tsx";
 import { machineName, useDirectory } from "./remote-directory.tsx";
 import { go, paths } from "./route.ts";
 import "./remote-start.css";
@@ -18,7 +20,7 @@ function PickerStatus({ empty }: { empty: boolean }) {
   const { data, error, refresh } = useDirectory();
   return error || data?.online === false ? (
     <p role="alert">
-      Network unavailable.{" "}
+      {error && data?.online ? "Directory unavailable." : "Network unavailable."}{" "}
       <button className="link" onClick={refresh}>
         Retry
       </button>
@@ -33,7 +35,8 @@ function PickerStatus({ empty }: { empty: boolean }) {
 export function MachineDialog({ state }: { state: HostState | undefined }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [local, choose] = useState<() => void>();
-  const { data, error } = useDirectory();
+  const { data, error, enabled } = useDirectory();
+  const issues = useOwnerIssues();
   useEffect(() => {
     const open = (e: Event) => choose(() => (e as CustomEvent<() => void>).detail);
     addEventListener(OPEN, open);
@@ -65,11 +68,11 @@ export function MachineDialog({ state }: { state: HostState | undefined }) {
             <span>Local</span>
           </button>
           {mine?.map((peer) => {
-            const online = !error && data?.online && peer.online;
+            const health = machineHealth(peer, !!data?.online, !!error, undefined, issues.get(peer.id));
             return (
               <button
                 key={peer.id}
-                disabled={!online}
+                disabled={!enabled || !health.connected}
                 onClick={() => {
                   close();
                   startRemote(peer.id);
@@ -77,7 +80,7 @@ export function MachineDialog({ state }: { state: HostState | undefined }) {
               >
                 <strong>{machineName(peer)}</strong>
                 <span>{peer.id}</span>
-                <span>{online ? "Online" : "Offline"}</span>
+                <span>{health.status}</span>
               </button>
             );
           })}

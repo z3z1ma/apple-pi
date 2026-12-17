@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import type { Peer } from "../core/network.ts";
 import { leaveNetworkArea } from "./area-focus.ts";
 import { startAgentIn } from "./composer.tsx";
+import { useOwnerIssues } from "./owner-snapshots.tsx";
 import { networkPeer } from "./network-scope.ts";
 import { networkAddress, networkTarget, stillSelected } from "./network-routes.ts";
 import { buffers } from "./workspace-buffers.ts";
@@ -93,11 +94,12 @@ function PeerWindow({ peer, target, split }: { peer: Peer; target: string | null
 }
 
 function useDestination(place: Place) {
-  const { data, error } = useDirectory();
+  const { data, enabled } = useDirectory();
+  const issues = useOwnerIssues();
   const [id, agent] = place.view === "network" ? place.address.split("/") : [];
-  const peer = data?.peers.find((p) => p.id === id);
-  const owned = peer && peer.owner === data?.self.owner;
-  const active = owned && !error && data?.online && peer.online ? peer : null;
+  const peer = data && data.peers.find((p) => p.id === id);
+  const owned = peer && peer.owner === data.self.owner;
+  const active = owned && enabled && data.online && peer.online && issues.get(peer.id) !== "offline" ? peer : null;
   return { id, agent, peer, owned, active };
 }
 

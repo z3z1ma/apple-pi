@@ -8,7 +8,9 @@ import { activity, dollars, indexOf, primaryAgents, useNow } from "./facts.ts";
 import { personalKey } from "./identity.ts";
 import { Mark, PinGlyph } from "./marks.tsx";
 import { networkDrop } from "./network-drop.ts";
-import { useOwners, type OwnerSnapshot } from "./owner-snapshots.tsx";
+import { machineHealth, type StreamIssue } from "./machine-health.ts";
+import { MachineStatus } from "./network-diagnostics.tsx";
+import { useOwnerIssues, useOwners, type OwnerSnapshot } from "./owner-snapshots.tsx";
 import { useRailFolds } from "./rail-folds.ts";
 import { decodePreference, numberMap } from "./preferences.ts";
 import { AgentIdentity, BranchFacts, Unread, rowStatus } from "./rail-facts.tsx";
@@ -77,15 +79,11 @@ function machineListing(peer: NetworkPeer, owned: boolean, snapshot: OwnerSnapsh
   return owned ? withUnread(peer.id, peer.agents) : peer.agents;
 }
 
-function connection(data: NetworkDirectory, peer: NetworkPeer, stale: boolean, snapshot: OwnerSnapshot | undefined) {
-  const live = !stale && data.online && peer.online && snapshot?.live !== false;
-  return { live, status: stale ? "Unknown" : live ? "Online" : "Offline" };
-}
-
 export function machines(
   data: NetworkDirectory | undefined,
   stale: boolean,
   owners?: ReadonlyMap<string, OwnerSnapshot>,
+  issues?: ReadonlyMap<string, StreamIssue>,
 ) {
   if (!data) return [];
   return data.peers.map((peer) => {
@@ -99,7 +97,7 @@ export function machines(
       owner: owned ? null : peer.owner,
       label: owned ? "Mine" : `Shared by ${peer.owner}`,
       owned,
-      ...connection(data, peer, stale, snapshot),
+      ...machineHealth(peer, data.online, stale, snapshot?.live, owned ? issues?.get(peer.id) : undefined),
       state: snapshot?.state,
       agents: machineListing(peer, owned, snapshot),
     };
@@ -317,13 +315,13 @@ function useMachineLabel(host: Machine | undefined, count: number, open: boolean
     name,
     id,
     status,
-    live,
+    connected,
   } = host ?? {
     name: data ? machineName(data.self) : "This machine",
     id: data?.self.id,
     label: "Mine",
     status: "This machine",
-    live: true,
+    connected: true,
   };
   const activity = !open && host?.live ? foldedFacts(host.agents) : "";
   const label = [
@@ -336,7 +334,7 @@ function useMachineLabel(host: Machine | undefined, count: number, open: boolean
   ]
     .filter(Boolean)
     .join(" · ");
-  return { name, label, status, activity, live };
+  return { name, label, status, activity, connected };
 }
 
 function MachineHeading({
@@ -352,7 +350,7 @@ function MachineHeading({
   here: boolean;
   workspace?: boolean;
 }) {
-  const { name, label, status, activity, live } = useMachineLabel(host, count, fold.open);
+  const { name, label, status, activity, connected } = useMachineLabel(host, count, fold.open);
   const ref = useReveal(!!workspace);
   return (
     <div className="rail-machine" data-here={here && !fold.open}>
@@ -373,9 +371,7 @@ function MachineHeading({
         </span>
         <span className="machine-count rail-label">{count}</span>
       </button>
-      <span className="machine-status" data-online={live}>
-        <span className="rail-label">{status}</span>
-      </span>
+      <MachineStatus id={host?.id} status={status} connected={connected} />
       {activity && <span className="machine-activity rail-label">{activity}</span>}
       {host?.owned && (
         <div className="machine-actions">
@@ -384,7 +380,7 @@ function MachineHeading({
             title={`Open ${host.id} workspace · Shift-click for split`}
             aria-label={`Open ${host.id}`}
             aria-current={workspace}
-            disabled={!host.live}
+            disabled={!host.connected}
             onClick={visit(host.id)}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -395,7 +391,7 @@ function MachineHeading({
           <button
             title={`New agent on ${host.id}`}
             aria-label={`New agent on ${host.id}`}
-            disabled={!host.live}
+            disabled={!host.connected}
             onClick={() => startRemote(host.id)}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -651,17 +647,26 @@ function useScope(hosts: Machine[], place: Place) {
   return { scope, selector };
 }
 
-function useMachines(state: HostState, place: Place) {
+function DirectoryRetry() {
   const { data, error, refresh } = useDirectory();
-  const owners = useOwners();
-  const hosts = useMemo(() => machines(data, Boolean(error), owners), [data, error, owners]);
-  const { scope, selector } = useScope(hosts, place);
-  const retry = state.network && (error || data?.online === false) && (
-    <button className="link remote-retry" title={error ?? data?.relayIssue} onClick={refresh}>
-      <span className="rail-label">Network unavailable · Retry</span>
+  if (!error && data?.online !== false) return null;
+  return (
+    <button className="link remote-retry" title={error || data?.relayIssue} onClick={refresh}>
+      <span className="rail-label">
+        {error && data?.online ? "Directory unavailable" : "Network unavailable"} · Retry
+      </span>
       <span className="rail-symbol">↻</span>
     </button>
   );
+}
+
+function useMachines(state: HostState, place: Place) {
+  const { data, error } = useDirectory();
+  const owners = useOwners();
+  const issues = useOwnerIssues();
+  const hosts = useMemo(() => machines(data, Boolean(error), owners, issues), [data, error, owners, issues]);
+  const { scope, selector } = useScope(hosts, place);
+  const retry = state.network && <DirectoryRetry />;
   const localGroup = state.network ? (data ? machineName(data.self) : state.host.hostname) : undefined;
   return { hosts, localGroup, scope, selector, retry, current: place.view === "network" ? place.address : undefined };
 }

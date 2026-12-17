@@ -8,6 +8,7 @@ export interface Recipient {
   target: string;
   request: boolean;
   binding?: string;
+  match?: string;
 }
 interface Batch {
   store: Store;
@@ -17,7 +18,7 @@ interface Batch {
   id: string;
   recipients: Recipient[];
   payload: unknown;
-  resolve: (recipient: Recipient) => Promise<{ target: string; binding: string }>;
+  resolve: (recipient: Recipient) => Promise<{ target: string; binding: string; match?: string }>;
   deliver: (recipient: Recipient, key: string) => Promise<Result>;
   signal: AbortSignal | undefined;
 }
@@ -44,7 +45,7 @@ async function pin(batch: Batch, key: string, slot: number, recipient: Recipient
         recipient.peer === self ? { target: localTarget(store, recipient.target) } : await resolve(recipient),
       ),
     )!;
-  return JSON.parse(pinned) as Pick<Recipient, "target" | "binding">;
+  return JSON.parse(pinned) as Pick<Recipient, "target" | "binding" | "match">;
 }
 function failure(error: unknown): Result {
   return { status: "failed", text: error instanceof Error ? error.message : String(error) };

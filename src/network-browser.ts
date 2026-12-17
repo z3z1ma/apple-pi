@@ -4,12 +4,14 @@
 import { once } from "node:events";
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { z } from "zod";
+import { browserMediaType } from "./browser-contract.ts";
 import { visibilityModes } from "./core/network.ts";
 import { peerIdentity } from "./network-link.ts";
 import { offlineHint } from "./network-health.ts";
 import type { HostNetwork } from "./host-network.ts";
 import { hostPattern } from "./peer-address.ts";
-import { browserFrames } from "./network-browser-frames.ts";
+import { browserFrames, workspaceChunks } from "./network-browser-frames.ts";
+import { ownerPage } from "./network-owner-pages.ts";
 import { streamOwners } from "./network-owner-stream.ts";
 import { acceptsJson, readBody, readJson, refuse, send } from "./server-http.ts";
 
@@ -48,7 +50,11 @@ function localPath(origin: string, path: string, method: string) {
   return url;
 }
 
-function loopback(url: URL, input: z.infer<typeof workspace>, token: string, signal: AbortSignal) {
+function browserStream(method: string, path: string) {
+  return method === "GET" && /^\/api\/browsers\/[^/]+\/stream$/.test(path.split("?", 1)[0]!);
+}
+
+function loopback(url: URL, input: z.infer<typeof workspace>, token: string, signal: AbortSignal, packed: boolean) {
   return new Promise<IncomingMessage>((resolve, reject) => {
     const request = httpRequest(
       url,
@@ -58,7 +64,7 @@ function loopback(url: URL, input: z.infer<typeof workspace>, token: string, sig
         signal,
         headers: {
           authorization: `Bearer ${token}`,
-          accept: input.json ? "application/json" : "*/*",
+          accept: packed ? browserMediaType : input.json ? "application/json" : "*/*",
           "content-type": "application/json",
         },
       },
@@ -70,12 +76,13 @@ function loopback(url: URL, input: z.infer<typeof workspace>, token: string, sig
 }
 
 export function ownerApi(origin: string, token: string) {
-  return async function* serve(input: unknown, signal: AbortSignal) {
+  return async function* serve(input: unknown, signal: AbortSignal, binary = false) {
     const parsed = workspace.safeParse(input);
     if (!parsed.success) throw new Error("Invalid workspace request.");
     const url = localPath(origin, parsed.data.path, parsed.data.method);
     if (url.pathname === "/api/network") url.searchParams.set("local", "1");
-    const response = await loopback(url, parsed.data, token, signal);
+    const media = browserStream(parsed.data.method, url.pathname);
+    const response = await loopback(url, parsed.data, token, signal, media && binary);
     try {
       const headers = Object.fromEntries(
         responseFields.flatMap((key) =>
@@ -83,28 +90,30 @@ export function ownerApi(origin: string, token: string) {
         ),
       );
       yield JSON.stringify({ status: response.statusCode, headers });
-      if (
-        response.statusCode === 200 &&
-        parsed.data.method === "GET" &&
-        /^\/api\/browsers\/[^/]+\/stream$/.test(url.pathname)
-      ) {
-        yield* browserFrames(response);
-        return;
-      }
-      for await (const bytes of response) yield Buffer.from(bytes).toString("base64");
+      const body: AsyncIterable<Buffer> =
+        media && response.statusCode === 200
+          ? browserFrames(response, headers["content-type"] === browserMediaType)
+          : response;
+      yield* workspaceChunks(body, binary);
     } finally {
       response.destroy();
     }
   };
 }
 
-function writeHead(response: ServerResponse, chunk: string) {
+function writeHead(response: ServerResponse, chunk: string | Buffer) {
+  if (typeof chunk !== "string") throw new Error("Expected a workspace response header.");
   const { status, headers } = head.parse(JSON.parse(chunk));
   for (const key of responseFields) if (headers[key]) response.setHeader(key, headers[key]);
   response.setHeader("x-content-type-options", "nosniff");
   response.setHeader("content-security-policy", "sandbox; default-src 'none'");
   response.writeHead(status === 401 ? 502 : status);
   response.flushHeaders();
+}
+
+function readPreview(page: ReturnType<typeof ownerPage>, response: ServerResponse) {
+  if (!page) return refuse(400, "Expected a record window.");
+  return page.preview(response);
 }
 
 async function tunnel(
@@ -123,21 +132,45 @@ async function tunnel(
   const remote = network.peers().find((p) => p.id === peer);
   if (!remote) return refuse(503, "The remote workspace is offline.");
   if (remote.owner !== network.self.owner) return refuse(403, "Only the owner can open this workspace.");
+  const page = ownerPage(network, remote, method, path);
+  if (request.headers["x-apple-pi-preview"] === "1") return readPreview(page, response);
   const call = {
     kind: "owner",
     body: { method, path, json: acceptsJson(request), body },
   };
-  return pipeWorkspace(network.request(peer, call, controller.signal), response, controller.signal);
+  // The legacy request shape is strict: convey packed-media opt-in through the
+  // negotiated RPC mode, not a new field that would break mixed versions.
+  const binary = request.headers.accept === browserMediaType || !browserStream(method, path);
+  const stream =
+    binary && network.requestBytes
+      ? network.requestBytes(peer, call, controller.signal)
+      : network.request(peer, call, controller.signal);
+  return pipeWorkspace(stream, response, controller.signal, page);
 }
-async function pipeWorkspace(stream: AsyncIterable<string>, response: ServerResponse, signal: AbortSignal) {
+function writeChunk(response: ServerResponse, chunk: string | Buffer, page: ReturnType<typeof ownerPage>) {
+  const bytes = typeof chunk === "string" ? Buffer.from(chunk, "base64") : chunk;
+  page?.append(bytes);
+  return response.write(bytes);
+}
+function completePage(response: ServerResponse, signal: AbortSignal) {
+  return response.statusCode === 200 && !signal.aborted && response.getHeader("content-type") === "application/json";
+}
+async function pipeWorkspace(
+  stream: AsyncIterable<string | Buffer>,
+  response: ServerResponse,
+  signal: AbortSignal,
+  page: ReturnType<typeof ownerPage>,
+) {
   try {
     for await (const chunk of stream) {
       if (!response.headersSent) writeHead(response, chunk);
-      else if (!response.write(Buffer.from(chunk, "base64"))) await once(response, "drain", { signal });
+      else if (!writeChunk(response, chunk, page)) await once(response, "drain", { signal });
     }
     if (!response.headersSent) throw new Error("Missing workspace response.");
+    page?.finish(completePage(response, signal));
     response.end();
   } catch {
+    page?.finish(false);
     if (response.headersSent) {
       response.destroy();
       return;

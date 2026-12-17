@@ -933,3 +933,120 @@ test("peers bounds discovery fanout, cancellation and compact preview size", asy
   await assert.rejects(Promise.resolve(pending), { name: "AbortError" });
   assert.equal(opened, 33);
 });
+
+// Exercise the real authorization, encoder, subscriber and durable outbox,
+// controlling the exact turn when a remote mutation becomes visible locally.
+function followDirectory(t: TestContext) {
+  const { a, b, architect } = fixture(t);
+  const requests: string[] = [];
+  const packets: string[] = [];
+  let session = ria;
+  a.network.peers = () => [session];
+  a.network.peer = (id) => (id === session.id ? session : undefined);
+  const fetch = a.network.request.bind(a.network);
+  a.network.request = async function* (to, payload, signal) {
+    const { kind, body } = JSON.parse(JSON.stringify(payload));
+    requests.push(kind === "mail" ? body.kind : kind);
+    if (kind === "mail") return yield* fetch(to, payload, signal);
+    let line = "";
+    for await (const chunk of b.mail.publisher.receive({ ...alex }, body, signal!)) {
+      line += chunk;
+      if (line.endsWith("\n")) {
+        packets.push(line);
+        line = "";
+      }
+      yield chunk;
+    }
+  };
+  const sub = a.mail.subscriber;
+  t.after(() => sub.close());
+  const tick = () => new Promise<void>((done) => setImmediate(done));
+  function reconnect() {
+    session = { ...ria };
+    sub.reconcile();
+  }
+  return { a, b, architect, requests, packets, sub, tick, reconnect };
+}
+
+test("session directory sends only changed authorized rows, forgets revocations and never crosses reconnect", async (t) => {
+  const { a, b, architect, requests, packets, sub, tick, reconnect } = followDirectory(t);
+  const hidden = insert(b.store, "Hidden");
+  const visible = insert(b.store, "Public", hidden);
+  b.mail.share(visible, "read");
+  sub.reconcile();
+  await tick();
+  const read = () => a.run("Zeno", "peers", { host: ria.id });
+  assert.match((await read()).text, /Public/);
+  assert.doesNotMatch(packets[0]!, /cwd|written|Hidden|Architect|parent/);
+  b.mail.publisher.flush();
+  await tick();
+  assert.equal(packets.length, 1);
+  b.mail.share(architect, "write");
+  await tick();
+  assert.equal(JSON.parse(packets[1]!).put.length, 1);
+  assert.deepEqual(
+    (await a.mail.directory(false, ria.id)).peers[0]!.agents.map((a) => a.id),
+    [architect, visible],
+  );
+  b.mail.share(architect, "private", { peer: alex });
+  await tick();
+  assert.deepEqual(JSON.parse(packets[2]!).remove, [architect]);
+  assert.doesNotMatch((await read()).text, /Architect/);
+  assert.deepEqual(requests, ["directory-stream"]);
+  reconnect();
+  assert.equal(sub.get(ria), undefined);
+  await tick();
+  assert.equal((await a.mail.directory(false, ria.id)).peers[0]!.projection?.revision, 1);
+  assert.deepEqual(requests, ["directory-stream", "directory-stream"]);
+});
+
+test("warm names need one round trip, not a resolve; stale names cannot grant access or redirect a retry", async (t) => {
+  const { a, b, architect, requests, sub, tick } = followDirectory(t);
+  b.mail.share(architect, "write");
+  sub.reconcile();
+  await tick();
+  const send = (id: string) => a.run("Zeno", "send", { to: ["desktop/@ARCHITECT"], message: "hello", id });
+  const receipt = await send("first");
+  assert.equal(receipt.status, "accepted");
+  assert.equal((await send("first")).id, receipt.id);
+  await a.run("Zeno", "transcript", { agent: "desktop/Architect" });
+  assert.deepEqual(requests, ["directory-stream", "send", "transcript"]);
+  b.store.retire([architect]);
+  const replacement = insert(b.store, "Architect");
+  await assert.rejects(send("second"), /unavailable/);
+  b.mail.share(replacement, "write");
+  await tick();
+  await assert.rejects(send("second"), /unavailable/);
+  assert.equal(b.store.pendingDeliveries(replacement).length, 0);
+  const third = await send("third");
+  assert.equal(third.to, `desktop/${replacement}`);
+  b.mail.share(replacement, "private");
+  await assert.rejects(send("fourth"), /unavailable|Expected one visible/);
+  assert.equal(b.store.pendingDeliveries(replacement).length, 1);
+});
+
+test("directory revision gaps drop the entire projection and fall back to a fresh authorized read", async (t) => {
+  const { a, architect } = fixture(t);
+  const gap = Promise.withResolvers<void>();
+  const rpc = a.network.request.bind(a.network);
+  a.network.peer = (id) => (id === ria.id ? ria : undefined);
+  a.network.peers = () => [ria];
+  a.network.request = async function* (to, payload, signal) {
+    if ((payload as { kind: string }).kind === "mail") return yield* rpc(to, payload, signal);
+    const put = [{ id: architect, name: "Old", visibility: "contact", state: "idle" }];
+    yield JSON.stringify({ revision: 1, put, remove: [] }) + "\n";
+    await gap.promise;
+    yield JSON.stringify({ revision: 3, put: [], remove: [] }) + "\n";
+  };
+  const sub = a.mail.subscriber;
+  t.after(() => sub.close());
+  sub.reconcile();
+  await new Promise<void>((done) => setImmediate(done));
+  assert.equal(sub.get(ria)?.projection.revision, 1);
+  gap.resolve();
+  await new Promise<void>((done) => setImmediate(done));
+  assert.equal(sub.get(ria), undefined);
+  const row = (await a.mail.directory(false, ria.id)).peers[0]!;
+  assert.equal(row.online, true);
+  assert.deepEqual(row.agents, []);
+});

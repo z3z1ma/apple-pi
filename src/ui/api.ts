@@ -290,10 +290,15 @@ type OwnerChange = { peer: string } & (
   | { state: HostState }
   | { changes: import("../changes.ts").StateChanges }
   | { offline: true }
+  | { degraded: true }
 );
 // A single subscription regardless of the machine count. Never publish these
 // events to the local record listeners: agent names and sequences can collide.
-export function watchOwners(query: string, update: (id: string, state?: HostState) => void, signal: AbortSignal) {
+export function watchOwners(
+  query: string,
+  update: (id: string, state: HostState | undefined, issue?: import("./machine-health.ts").StreamIssue) => void,
+  signal: AbortSignal,
+) {
   return subscribe(signal, async () => {
     const states = new Map<string, HostState>();
     try {
@@ -301,9 +306,9 @@ export function watchOwners(query: string, update: (id: string, state?: HostStat
         `/api/network/owners?${new URLSearchParams(query).size > 64 ? "mine=1" : query}`,
         (event) => {
           const id = event.peer;
-          if ("offline" in event) {
+          if ("offline" in event || "degraded" in event) {
             states.delete(id);
-            update(id);
+            update(id, undefined, "offline" in event ? "offline" : "degraded");
             return;
           }
           const state = "state" in event ? event.state : applyChanges(states.get(id)!, event.changes);
@@ -313,7 +318,8 @@ export function watchOwners(query: string, update: (id: string, state?: HostStat
         signal,
       );
     } finally {
-      if (!signal.aborted) for (const id of states.keys()) update(id);
+      if (!signal.aborted)
+        for (const id of new URLSearchParams(query).getAll("peer")) update(id, undefined, "degraded");
     }
   });
 }
@@ -469,13 +475,17 @@ export const entries = (name: string) => get<StoredEntry[]>(`/api/trajectories/$
 export const mentionEntries = (name: string, query: string, signal: AbortSignal) =>
   get<EntryMention[]>(`/api/trajectories/${enc(name)}/entry-mentions?q=${enc(query)}`, { signal });
 // A window of a record: the entries after a seq, or a page of them before a seq, around an entry or at the end.
-export const entriesWindow = (
-  name: string,
-  at: { after?: number; before?: number; around?: string; at?: number } = {},
-) =>
-  get<StoredEntry[]>(
-    `/api/trajectories/${enc(name)}/entries?${new URLSearchParams({ count: String(PAGE), ...Object.fromEntries(Object.entries(at).map(([k, v]) => [k, String(v)])) })}`,
-  );
+type WindowAt = { after?: number; before?: number; around?: string; at?: number };
+const entriesPath = (name: string, at: WindowAt) =>
+  `/api/trajectories/${enc(name)}/entries?${new URLSearchParams({ count: String(PAGE), ...Object.fromEntries(Object.entries(at).map(([k, v]) => [k, String(v)])) })}`;
+export const entriesWindow = (name: string, at: WindowAt = {}) => get<StoredEntry[]>(entriesPath(name, at));
+export async function entriesPreview(id: string, at: WindowAt, signal: AbortSignal) {
+  if (!networkPeer) return;
+  const response = await request(entriesPath(id, at), { signal, headers: { "x-apple-pi-preview": "1" } });
+  const stamp = response.headers.get("x-apple-pi-as-of");
+  if (response.status !== 200 || !stamp) return;
+  return { id, stamp, rows: (await response.json()) as StoredEntry[] };
+}
 export const stackEdits = (name: string) => get<StackEdit[]>(`/api/trajectories/${enc(name)}/edits`);
 // The score of a span, reduced by the host to `buckets` columns, its marks merged within `pitch` of them.
 export const score = (span: { from?: number; to?: number }, buckets: number, pitch: number) =>

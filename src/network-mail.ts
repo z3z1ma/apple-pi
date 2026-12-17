@@ -19,8 +19,9 @@ import { networkScope } from "./network-mail-store.ts";
 import { readTranscript } from "./network-mail-transcript.ts";
 import type { Store, StoredEntry, Trajectory } from "./store.ts";
 import { defineOperation, type Operation } from "./operations.ts";
-import { observeDirectory } from "./network-health.ts";
-import { peerDiscovery, directoryQuery, filterDirectory, type Directory } from "./network-discovery.ts";
+import { directoryPublisher, directorySubscriber } from "./network-directory-stream.ts";
+import { applicationHealth, observeDirectory } from "./network-health.ts";
+import { peerDiscovery, directoryQuery, filterDirectory, fold, type Directory } from "./network-discovery.ts";
 import { splitAddress, hostPattern, peerRoutes, type PeerRoutes } from "./peer-address.ts";
 import { peerSend, type RemoteSend } from "./peer-send.ts";
 
@@ -50,6 +51,7 @@ const request = z.strictObject({
   kind: z.literal("send"),
   id: z.uuidv4(),
   target: z.uuid(),
+  match: name.refine(isNameWord).optional(),
   actor: actor.nullable(),
   message: text,
   request: z.boolean(),
@@ -199,6 +201,12 @@ function checkDisposition({ actor, request, answers }: Mail) {
   if ((request && answers) || (!actor && (request || answers))) throw new Refused("Invalid network request or answer.");
 }
 
+function recipient(store: Store, { target, match }: Mail) {
+  const t = active(store, target);
+  if (!t || (match && fold(t.name) !== fold(match))) throw new Refused(unavailable);
+  return t;
+}
+
 function ingress(host: Host, scope: string, access: ReturnType<typeof policy>) {
   const { store } = host;
   return (from: Peer, mail: Mail) => {
@@ -211,8 +219,7 @@ function ingress(host: Host, scope: string, access: ReturnType<typeof policy>) {
       if (prior !== hash) throw new Refused("Network message ID already used.");
       return { id };
     }
-    const t = active(store, target);
-    if (!t) throw new Refused(unavailable);
+    const t = recipient(store, mail);
     if (!answers && !access.canWrite(from, target)) {
       if (access.canRead(from, target))
         throw new Refused(`Delivery unavailable: ${host.config.id}/${t.name} is readable but not writable.`);
@@ -294,10 +301,30 @@ export async function resolve(network: Network, peer: string, target: string, si
 }
 
 function connected(net: Network, peer: Peer) {
-  const current = net.peer ? net.peer(peer.id) : net.peers().find((p) => p.id === peer.id);
+  if (net.peer) return net.peer(peer.id) === peer;
+  const current = net.peers().find((p) => p.id === peer.id);
   return !!current && binding(current) === binding(peer);
 }
-async function scanPeers(net: Network, peers: Peer[], filters?: z.infer<typeof directoryQuery>, signal?: AbortSignal) {
+type Subscriber = ReturnType<typeof directorySubscriber>;
+function projected(
+  snapshot: NonNullable<ReturnType<Subscriber["get"]>>,
+  mine: boolean,
+  filters?: z.infer<typeof directoryQuery>,
+) {
+  if (!filters) return snapshot;
+  const page = filterDirectory(snapshot.agents, mine, filters);
+  const agents = filters.compact
+    ? page.agents.map(({ written: _written, needs: _needs, pinned: _pinned, ...rest }) => rest)
+    : page.agents;
+  return { ...page, agents, projection: snapshot.projection };
+}
+async function scanPeers(
+  net: Network,
+  peers: Peer[],
+  subscriber: Subscriber,
+  filters?: z.infer<typeof directoryQuery>,
+  signal?: AbortSignal,
+) {
   const deadline = AbortSignal.timeout(3000);
   const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
   async function scan(p: Peer) {
@@ -305,11 +332,22 @@ async function scanPeers(net: Network, peers: Peer[], filters?: z.infer<typeof d
     try {
       stop.throwIfAborted();
       if (!connected(net, p)) throw new Error("Peer changed during discovery.");
-      return { ...peer, online: true, ...(await remoteAgents(net, p, filters, stop)) };
+      const snapshot = subscriber.get(p);
+      const rows = snapshot
+        ? await observeDirectory(p, async () => projected(snapshot, p.owner === net.self.owner, filters), "projection")
+        : await remoteAgents(net, p, filters, stop);
+      if (!connected(net, p)) throw new Error("Peer changed during discovery.");
+      return { ...peer, online: true, ...(!filters && { application: applicationHealth(p) }), ...rows };
     } catch {
       signal?.throwIfAborted();
-      const online = !!filters && connected(net, p);
-      return { ...peer, online, available: false, agents: [] };
+      const online = connected(net, p);
+      return {
+        ...peer,
+        online,
+        available: false,
+        ...(!filters && online && { application: applicationHealth(p) }),
+        agents: [],
+      };
     }
   }
   const rows: Awaited<ReturnType<typeof scan>>[] = [];
@@ -321,10 +359,44 @@ async function scanPeers(net: Network, peers: Peer[], filters?: z.infer<typeof d
     }
   }
   await Promise.all(Array.from({ length: Math.min(8, peers.length) }, worker));
-  return rows;
+  // Slow peers must not hold an old session's result open across a reconnect
+  // or revocation. Never label a replacement connection offline.
+  return rows.flatMap((row, i) => {
+    const peer = peers[i]!;
+    if (!connected(net, peer)) {
+      const current = net.peer?.(peer.id);
+      return current ? [{ ...identity(current), online: true, available: false as const, agents: [] }] : [];
+    }
+    const latest = subscriber.get(peer);
+    if (latest && (!("projection" in row) || row.projection !== latest.projection))
+      return [
+        {
+          ...identity(peer),
+          online: true,
+          ...(!filters && { application: applicationHealth(peer) }),
+          ...projected(latest, peer.owner === net.self.owner, filters),
+        },
+      ];
+    if (!latest && "projection" in row)
+      return [{ ...identity(peer), online: true, available: false as const, agents: [] }];
+    return [row];
+  });
 }
 
-function outgoing({ store, network, config, changed }: Host, scope: string) {
+// A projected name is only a routing hint. The receiver must still find this
+// active UUID under this name and authorize the action at acceptance time.
+function hint(subscriber: Subscriber, peer: Peer, target: string) {
+  const match = bareName(target);
+  if (!isNameWord(match) || z.regexes.uuid().test(match)) return;
+  const snapshot = subscriber.get(peer);
+  if (!snapshot) return;
+  const key = fold(match);
+  const found = snapshot.agents.filter((a) => fold(a.name) === key);
+  if (found.length === 1) return { target: found[0]!.id, match };
+  return;
+}
+
+function outgoing({ store, network, config, changed }: Host, scope: string, subscriber: Subscriber) {
   const { dispatch, ...lifecycle } = outbox({ store, network, binding, rpc, changed }, scope);
   const queue = store.network.delivery;
   async function resolveTarget(host: string, name: string, signal?: AbortSignal) {
@@ -335,22 +407,31 @@ function outgoing({ store, network, config, changed }: Host, scope: string) {
     if (!peer) throw new Error(`Peer ${host} is not connected or known. Check peers.`);
     if (!live && !z.uuid().safeParse(bareName(name)).success)
       throw new Error(`Peer ${host} is offline. Use an exact agent UUID to queue mail.`);
+    const cached = live && hint(subscriber, live, name);
+    if (cached) return { binding: peer, ...cached };
     const target = await resolve(network(), host, name, signal);
     return { binding: peer, target };
   }
-  async function route(input: RemoteSend, actor: string, signal?: AbortSignal) {
+  async function route(
+    input: RemoteSend,
+    actor: string,
+    signal?: AbortSignal,
+  ): Promise<{ target: string; peer: string; match?: string | undefined }> {
     if (input.answers) return queue.reply(scope, actor, input.answers, input.peer);
-    if (input.binding) return { peer: input.binding, target: input.target! };
-    const { binding: peer, target } = await resolveTarget(input.peer, input.target!, signal);
-    return { peer, target };
+    if (input.binding) return { peer: input.binding, target: input.target!, match: input.match };
+    const { binding: peer, ...resolved } = await resolveTarget(input.peer, input.target!, signal);
+    return { peer, ...resolved };
   }
-  function enqueue(input: RemoteSend, id: string, target: string, peer: string) {
+  function enqueue(input: RemoteSend, id: string, target: string, peer: string, match?: string) {
     const status = queue.receipt(scope, id)?.status;
     if (status && status !== "refused") return;
     const mail = request.parse({
       kind: "send",
       id,
       target,
+      // A refused payload may be rebuilt on explicit retry. Keep the name
+      // precondition with the immutable reservation, not only in queued bytes.
+      match: match || status ? queue.pin(`match:${id}`, 0, match) : undefined,
       actor: input.actor,
       message: input.message,
       request: input.request,
@@ -366,7 +447,8 @@ function outgoing({ store, network, config, changed }: Host, scope: string) {
     const actor = input.actor?.id ?? "human";
     const hash = digest(input);
     const prior = () => store.network.reservation(scope, actor, input.key);
-    const { peer, target } = prior() ?? (await route(input, actor, signal));
+    const resolved = prior() ?? (await route(input, actor, signal));
+    const { peer, target } = resolved;
     signal?.throwIfAborted();
     const id = store.transaction(() => {
       // Pin once, including concurrent retries that resolved the same name.
@@ -374,7 +456,7 @@ function outgoing({ store, network, config, changed }: Host, scope: string) {
       if (old && old.digest !== hash) throw new Error("Retry key already used. Retry unchanged or choose another id.");
       const row = old ?? { peer, target, id: randomUUID(), digest: hash };
       if (!old) store.network.reserve({ ...row, scope, actor, request: input.request }, input.key);
-      enqueue(input, row.id, row.target, row.peer);
+      enqueue(input, row.id, row.target, row.peer, !old && "match" in resolved ? resolved.match : undefined);
       return row.id;
     });
     queue.sweep(scope);
@@ -394,7 +476,9 @@ export function createNetworkMail(host: Host) {
   store.network.activate(scope);
   const access = policy(host, scope);
   const accept = ingress(host, scope, access);
-  const { send, post, lifecycle, resolveTarget } = outgoing(host, scope);
+  const subscriber = directorySubscriber(network, (rows) => agentsSchema.parse(rows) as NetworkAgent[]);
+  const publisher = directoryPublisher((from) => listing(store, scope, access.owns(from), from));
+  const { send, post, lifecycle, resolveTarget } = outgoing(host, scope, subscriber);
   function visibleId(from: Peer, name: string) {
     const agent = store.trajectory(name);
     if (!agent || (!access.owns(from) && store.network.access(scope, agent.id, from) === "private")) return null;
@@ -445,7 +529,7 @@ export function createNetworkMail(host: Host) {
     signal?.throwIfAborted();
     const net = network();
     const targets = localOnly ? [] : net.peers().filter((p) => !hostId || p.id === hostId);
-    const peers = await scanPeers(net, targets, filters, signal);
+    const peers = await scanPeers(net, targets, subscriber, filters, signal);
     signal?.throwIfAborted();
     if (filters && !localOnly && net.online()) includeOffline(peers, hostId);
     const agents = hostId && hostId !== config.id ? [] : listing(store, scope, true, undefined, filters);
@@ -465,7 +549,12 @@ export function createNetworkMail(host: Host) {
   }
   const routes = peerRoutes(network, (user, machine) => store.network.delivery.aliases(scope, user, machine));
   store.setLocalPeer(config.id, routes.agent);
-  const extra = tools(host, directory, transcript, scope, routes);
+  const extra = tools(host, directory, transcript, scope, routes, (peer, name, signal) => {
+    const net = network();
+    const session = net.peer?.(peer);
+    const cached = session && hint(subscriber, session, name);
+    return cached ? Promise.resolve(cached.target) : resolve(net, peer, name, signal);
+  });
   return {
     ...lifecycle,
     routes,
@@ -473,7 +562,12 @@ export function createNetworkMail(host: Host) {
     extra,
     receive,
     directory,
-    share: access.share,
+    subscriber,
+    publisher,
+    share(...args: Parameters<typeof access.share>) {
+      access.share(...args);
+      publisher.flush();
+    },
     sharing: () => ({
       peers: network()
         .peers()
@@ -522,6 +616,7 @@ function tools(
   transcript: Transcript,
   scope: string,
   routes: PeerRoutes,
+  remoteId: (host: string, name: string, signal?: AbortSignal) => Promise<string>,
 ) {
   const host = Type.String({ pattern: hostPattern });
   const agent = Type.String({ minLength: 1 });
@@ -530,7 +625,7 @@ function tools(
       store,
       config.id,
       ref,
-      (peer, name) => resolve(network(), peer, name, signal),
+      (peer, name) => remoteId(peer, name, signal),
       async (peer, body) => {
         if (peer === config.id) return serveEvidence(store, config, scope, null, body.ref);
         return rpc(network(), peer, body, signal);
@@ -572,7 +667,7 @@ function tools(
         value = routes.agent(value);
         const { host: peer, agent } = splitAddress(value, via === undefined ? undefined : routes.host(via));
         const host = peer ?? config.id;
-        const id = host === config.id ? store.record(value)?.id : await resolve(network(), host, agent, signal);
+        const id = host === config.id ? store.record(value)?.id : await remoteId(host, agent, signal);
         if (!id) throw new Refused(unavailable);
         const entries = await transcript(host, id, after, before, signal);
         return {
@@ -602,5 +697,5 @@ export function standaloneTools(store: Store, config: Peer, changed: () => void,
     if (after !== undefined && before !== undefined) throw new Error("Choose after or before, not both.");
     return readTranscript(store, id, scope, true, after, before);
   };
-  return tools({ network, config, store, changed }, directory, transcript, scope, routes);
+  return tools({ network, config, store, changed }, directory, transcript, scope, routes, network);
 }

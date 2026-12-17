@@ -32,10 +32,15 @@ export interface RemoteSend {
   refs?: string[];
   attachments?: string[];
   binding?: string;
+  match?: string;
 }
 interface NetworkMail {
   send: (input: RemoteSend, signal?: AbortSignal) => Promise<Result>;
-  resolve: (peer: string, target: string, signal?: AbortSignal) => Promise<{ binding: string; target: string }>;
+  resolve: (
+    peer: string,
+    target: string,
+    signal?: AbortSignal,
+  ) => Promise<{ binding: string; target: string; match?: string }>;
 }
 function recipientsOf({ request, to = [] }: Input, routes: PeerRoutes, self: string, host?: string) {
   function address(value: string, request: boolean) {
@@ -128,7 +133,7 @@ export function peerSend(
       const wake = remoteWake(input);
       const data = payload(input, routes);
       const id = retryKey(caller, input.id);
-      const send = (recipient: Pick<RemoteSend, "peer" | "target" | "request" | "binding">, key: string) =>
+      const send = (recipient: Pick<RemoteSend, "peer" | "target" | "request" | "binding" | "match">, key: string) =>
         network.send(
           {
             peer: recipient.peer,
@@ -141,6 +146,7 @@ export function peerSend(
             wake,
             ...(data.refs && { refs: data.refs }),
             ...(data.attachments && { attachments: data.attachments }),
+            ...(recipient.match && { match: recipient.match }),
             ...(recipient.binding && { binding: recipient.binding }),
           },
           signal,

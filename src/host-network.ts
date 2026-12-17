@@ -31,11 +31,16 @@ interface Hooks {
   insert: Parameters<typeof networkSpawn>[4]["insert"];
 }
 
-type OwnerRequest = (input: unknown, signal: AbortSignal) => AsyncIterable<string>;
+type OwnerRequest = (input: unknown, signal: AbortSignal, binary?: boolean) => AsyncIterable<string | Buffer>;
 const envelope = z.strictObject({
-  kind: z.enum(["mail", "spawn", "decisions", "owner", "runs", "operations"]),
+  kind: z.enum(["mail", "directory-stream", "spawn", "decisions", "owner", "runs", "operations"]),
   body: z.unknown(),
 });
+function parseEnvelope(request: unknown) {
+  const input = envelope.safeParse(request);
+  if (!input.success) throw new Error("Expected an Apple Pi network request.");
+  return input.data;
+}
 const summaries = z.array(
   z.object({
     type: z.enum(["consultation", "elicitation"]),
@@ -106,15 +111,18 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     added,
     deliver,
     routes: mail.routes,
+    spawned: mail.subscriber.spawned,
   });
   function decisions(from: Peer, id: unknown) {
     if (typeof id !== "string" || !mail.canRead(from, id)) throw new Error("This conversation is not available.");
     return pending(hooks.state(), id);
   }
-  async function* receive(from: Peer, request: unknown, signal: AbortSignal) {
-    const input = envelope.safeParse(request);
-    if (!input.success) throw new Error("Expected an Apple Pi network request.");
-    const { kind, body } = input.data;
+  async function* receive(from: Peer, request: unknown, signal: AbortSignal, binary?: boolean) {
+    const { kind, body } = parseEnvelope(request);
+    if (kind === "directory-stream") {
+      yield* mail.publisher.receive(from, body, signal);
+      return;
+    }
     if (kind === "runs") {
       yield* watches.receive(from, body, signal);
       return;
@@ -122,7 +130,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     if (kind === "owner") {
       if (!ownerApi || from.owner !== network().self.owner)
         throw new Error("This workspace belongs to a different human.");
-      yield* ownerApi(body, signal);
+      yield* ownerApi(body, signal, binary);
       return;
     }
     const result =
@@ -154,6 +162,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
       if (link) throw new Error("Network already started.");
       ownerApi = api;
       link = connectNetwork(config, receive, () => {
+        mail.subscriber.reconcile();
         mail.startOutbox();
         changed();
       });
@@ -162,6 +171,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     },
     async close() {
       ownerApi = undefined;
+      mail.subscriber.close();
       watches.close();
       await mail.stopOutbox();
       await link?.close();

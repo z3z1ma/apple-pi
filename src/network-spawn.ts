@@ -42,6 +42,7 @@ interface Hooks {
   installation: string;
   insert: (args: Pick<Request, "name" | "cwd" | "model" | "effort" | "budget" | "deadline">) => Trajectory;
   added: (name: string) => void;
+  spawned: (peer: Peer, id: string) => void;
   deliver: (t: Trajectory) => Promise<void>;
 }
 
@@ -141,7 +142,9 @@ export function networkSpawn(config: PeerConfig, network: () => Network, store: 
       const target = destination(link, body);
       store.networkSpawn(scope, id, body.id, digest(target, body)).reserve();
       try {
-        return await start(link, body, signal);
+        const result = await start(link, body, signal);
+        hooks.spawned(target, result.id);
+        return result;
       } catch (error) {
         throw new Error(
           `${(error as Error).message} If uncertain, retry unchanged with id=${JSON.stringify(body.id)}.`,
