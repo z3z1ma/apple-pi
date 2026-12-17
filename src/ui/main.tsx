@@ -35,7 +35,7 @@ import { revealCodebaseComposer } from "./codebase-compose-events.ts";
 import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live, primaryAgents } from "./facts.ts";
 import { CatchUpSummary, useCatchUpSummary } from "./catch-up-mark.ts";
-import { CatchUp } from "./catch-up.tsx";
+import { CatchUp, OpenReply, resultId, useResult, NotificationBell } from "./catch-up.tsx";
 import { useDesktopDriver } from "./desktop-driver.ts";
 import { useQuickPanel } from "./quick-panel.ts";
 import { Nucleus } from "./nucleus/index.tsx";
@@ -341,6 +341,19 @@ function addressee(
   current: string,
   task: PlaceViewProps["task"],
   retired: PlaceViewProps["retired"],
+  nucleusId: string | null,
+  reply: ReturnType<typeof useResult>,
+) {
+  if (place.view === "nucleus") return agentAddressee(state, nucleusId);
+  if (place.view === "catchUp" && resultId()) return agentAddressee(state, reply?.row?.trajectory_id ?? null);
+  return defaultAddressee(place, state, current, task, retired);
+}
+function defaultAddressee(
+  place: Place,
+  state: HostState | undefined,
+  current: string,
+  task: PlaceViewProps["task"],
+  retired: PlaceViewProps["retired"],
 ) {
   // An agent's own view writes to the owner; Codebase can select a collaborating agent.
   const owner = placeOwner(place, state, current);
@@ -446,6 +459,7 @@ type AppRenderProps = {
   state: HostState | undefined;
   lastEvent: string;
   needs: PlaceViewProps["needs"];
+  bell: React.ReactNode;
   waiting: number;
   setPalette: (open: boolean) => void;
   stopped: Stopped | null;
@@ -584,6 +598,7 @@ function renderMain({
   );
 }
 function renderHeader({
+  bell,
   state,
   connected,
   lastEvent,
@@ -598,6 +613,7 @@ function renderHeader({
   return (
     <>
       <HostBar
+        bell={bell}
         {...stateProps(state)}
         connected={connected}
         lastEvent={lastEvent}
@@ -773,14 +789,20 @@ function useNucleusRecipient(stateRef: RefObject<HostState | undefined>) {
   );
   return { id, onRecipient };
 }
-function nucleusAddressee(state: HostState | undefined, id: string | null) {
+function agentAddressee(state: HostState | undefined, id: string | null) {
   const owner = state?.trajectories.find((t) => t.id === id)?.name ?? null;
   const to: Addressee | null = owner ? { kind: "trajectory", name: owner } : null;
   return { owner, to };
 }
 function composerRoot(place: Place, owner: string | null, state: HostState | undefined) {
   // Resolve files in the selected agent's project, just as in their record.
-  return rootFor(place.view === "nucleus" && owner ? { view: "trajectory", name: owner } : place, state);
+  return rootFor(
+    (place.view === "nucleus" || place.view === "catchUp") && owner ? { view: "trajectory", name: owner } : place,
+    state,
+  );
+}
+function useOpenReply(place: Place, host: HostSnapshot) {
+  return useResult(host.signedIn && host.state && place.view === "catchUp" ? resultId() : 0);
 }
 function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const { signedIn, state, connected, lastEvent, partials, choices, setSignedIn } = host;
@@ -804,6 +826,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   // A record link can stay immutable, while the existing live record uses its current name.
   const place = resolvePlace(address, state);
   const current = place.view === "trajectory" ? place.name : "";
+  const reply = useOpenReply(place, host);
   const { record, retired } = useRetired(current, state);
   api.onRefusal(setRefusal);
   api.onSignedOut(() => setSignedIn(false));
@@ -884,8 +907,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   if (missingAgent(state, address, retired))
     return <p className="empty">This agent is not in the current roster on this machine.</p>;
 
-  const { owner, to } =
-    place.view === "nucleus" ? nucleusAddressee(state, nucleus.id) : addressee(place, state, current, task, retired);
+  const { owner, to } = addressee(place, state, current, task, retired, nucleus.id, reply);
   const view = renderPlace({
     place,
     state,
@@ -913,6 +935,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
         lastEvent,
         needs,
         waiting: allNeeds.length,
+        bell: state && <NotificationBell state={state} needs={allNeeds} />,
         setPalette: (open) => setPalette(open ? "main" : null),
         split: palette === "split",
         stopped,
@@ -940,7 +963,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   return (
     <>
       <MachineDialog state={state} />
-      {shell}
+      <OpenReply.Provider value={reply}>{shell}</OpenReply.Provider>
     </>
   );
 }

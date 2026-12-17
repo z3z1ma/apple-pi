@@ -1,50 +1,43 @@
-import { createContext, useState, useSyncExternalStore, useEffect, useMemo } from "react";
+import { useContext, type RefObject, createContext, useState, useEffect, useMemo } from "react";
 import * as api from "./api.ts";
 import { z } from "zod";
 import { personalKey } from "./identity.ts";
-import { decodePreference, savePreference } from "./preferences.ts";
-import { offerUndo } from "./presentation-undo.tsx";
-type Row = Pick<api.WorkPage["rows"][number], "ended_at" | "run_id">;
-const key = "apple-pi-catch-up";
-const position = z.tuple([z.int().nonnegative().max(8640000000000000), z.int().nonnegative()]);
-export type Position = z.infer<typeof position>;
-const snapshot = () => localStorage.getItem(personalKey(key));
-const current = () => decodePreference<Position>(snapshot(), position, [0, 0]);
-export const after = (row: Row, [at, id]: Position) =>
-  Date.parse(row.ended_at) > at || (Date.parse(row.ended_at) === at && row.run_id > id);
-function listen(update: () => void) {
-  const scoped = personalKey(key);
-  addEventListener(scoped, update);
-  addEventListener("storage", update);
-  return () => {
-    removeEventListener(scoped, update);
-    removeEventListener("storage", update);
-  };
-}
-function write(value: Position) {
-  savePreference(key, value);
-  dispatchEvent(new Event(personalKey(key)));
-}
-export function bookmark(row: Row) {
-  const previous = current();
-  if (!after(row, previous)) return;
-  const next: Position = [Date.parse(row.ended_at), row.run_id];
-  write(next);
-  offerUndo("Reading mark saved", () => {
-    if (current().join() === next.join()) write(previous);
-  });
-}
+import { decodePreference } from "./preferences.ts";
 
-export function useReadingMark() {
-  const raw = useSyncExternalStore(listen, snapshot);
-  return useMemo(() => decodePreference<Position>(raw, position, [0, 0]), [raw]);
+// Older clients kept a local cutoff. Honor it without writing any new device-local receipts.
+const position = z.tuple([z.int().nonnegative().max(8640000000000000), z.int().nonnegative()]);
+export const legacyCutoff = () =>
+  decodePreference<z.infer<typeof position>>(localStorage.getItem(personalKey("apple-pi-catch-up")), position, [0, 0]);
+const changed = "return-receipts";
+export async function markRead(id: number, all = false) {
+  await api.readReturns({ runId: id, all });
+  announce();
+}
+function announce() {
+  dispatchEvent(new Event(changed));
+  const channel = new BroadcastChannel(personalKey(changed));
+  channel.postMessage(null);
+  channel.close();
 }
 const completionSignal = (state: api.HostState) =>
   state.trajectories.map((t) => t.last_completion?.runId ?? "").join(",");
 type Summary = Awaited<ReturnType<typeof api.catchUpSummary>>;
 export const CatchUpSummary = createContext<Summary | undefined>(undefined);
 export function useCatchUpSummary(state: api.HostState | undefined) {
-  const [at, id] = useReadingMark();
+  const [at, id] = legacyCutoff();
+  const [revision, refresh] = useState(0);
+  useEffect(() => {
+    const update = () => refresh((n) => n + 1);
+    const channel = new BroadcastChannel(personalKey(changed));
+    channel.onmessage = update;
+    addEventListener(changed, update);
+    addEventListener("focus", update);
+    return () => {
+      channel.close();
+      removeEventListener(changed, update);
+      removeEventListener("focus", update);
+    };
+  }, []);
   const [summary, setSummary] = useState<Summary>();
   const signal = useMemo(() => state && completionSignal(state), [state]);
   useEffect(() => {
@@ -60,6 +53,63 @@ export function useCatchUpSummary(state: api.HostState | undefined) {
         if (!request.signal.aborted) setSummary(undefined);
       });
     return () => request.abort();
-  }, [signal, at, id]);
+  }, [signal, at, id, revision]);
   return summary;
+}
+
+// The conversation's scroll cursor counts tool activity too. A bell receipt
+// requires the actual reply to stay on screen in a foreground conversation.
+export function useVisibleReplies(
+  log: RefObject<HTMLDivElement | null>,
+  info: api.TrajectoryInfo | undefined,
+  items: readonly unknown[],
+  detail: string,
+  folds: Record<string, boolean>,
+) {
+  const summary = useContext(CatchUpSummary);
+  const trajectory = info?.id;
+  useEffect(() => {
+    const root = log.current;
+    if (!root || !trajectory || !summary?.count) return;
+    const owner = trajectory;
+    const visible = new Set<string>();
+    let timer = 0;
+    function schedule() {
+      clearTimeout(timer);
+      if (visible.size && document.visibilityState === "visible")
+        timer = window.setTimeout(() => {
+          if (!document.hasFocus() || document.querySelector(":popover-open,dialog[open]")) return;
+          const entries = Array.from(visible).slice(-32);
+          void api
+            .readReturns({ trajectory: owner, entries })
+            .then((r) => {
+              if (r.changed) announce();
+            })
+            .catch(() => {});
+        }, 700);
+    }
+    const observer = new IntersectionObserver(
+      (changes) => {
+        for (const change of changes) {
+          const id = (change.target as HTMLElement).dataset.entry!;
+          if (change.isIntersecting && change.intersectionRect.height >= Math.min(24, change.boundingClientRect.height))
+            visible.add(id);
+          else visible.delete(id);
+        }
+        schedule();
+      },
+      { root, threshold: [0, 0.1, 0.5, 1] },
+    );
+    root
+      .querySelectorAll(".item:not(.ancestral) > article[data-entry]:has(.prose)")
+      .forEach((el) => observer.observe(el));
+    addEventListener("focus", schedule);
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+      removeEventListener("focus", schedule);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [log, trajectory, summary, items, detail, folds]);
 }

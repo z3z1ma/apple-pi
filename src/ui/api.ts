@@ -515,7 +515,14 @@ export type WorkPage = ReturnType<Store["workReturns"]>;
 export type WorkResult = NonNullable<ReturnType<Store["workReturn"]>>;
 export const catchUpSummary = (at: number, id: number, signal: AbortSignal) =>
   get<ReturnType<Store["catchUpSummary"]>>(`/api/returns/summary?at=${at}&id=${id}`, { signal });
-export const workReturns = (before?: number) => get<WorkPage>(`/api/returns${before ? `?before=${before}` : ""}`);
+export const workReturns = (before?: number, at = 0, id = 0, unreadOnly = false) =>
+  get<WorkPage>(`/api/returns?at=${at}&id=${id}${before ? `&before=${before}` : ""}${unreadOnly ? "&unread=1" : ""}`);
+export const readReturns = (receipt: { runId: number; all: boolean } | { trajectory: string; entries: string[] }) =>
+  get<{ changed?: boolean }>("/api/returns/read", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(receipt),
+  });
 export const workReturn = (id: number) => get<WorkResult>(`/api/returns/${id}`);
 export const timeline = () => get<Timeline>("/api/timeline");
 export const exchange = (value: string, signal: AbortSignal) =>

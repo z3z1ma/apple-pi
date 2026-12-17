@@ -49,7 +49,7 @@ const sharedReads = [
   /^\/api\/trajectories\/[^/]+(?:\/(entry-mentions|entries|decision-anchors|edits|inferences|commands|script-calls))?$/,
   /^\/api\/tasks\/\d+(?:\/(messages|links))?$/,
   /^\/api\/decisions(?:\/(elicitation|consultation)\/\d+)?$/,
-  /^\/api\/returns(?:\/\d+)?$/,
+  /^\/api\/returns(?:\/(?:summary|\d+))?$/,
   /^\/api\/observations(?:\/\d+)?$/,
   /^\/api\/messages\/\d+(?:\/work)?$/,
   /^\/api\/entries\/[^/]+$/,
@@ -70,7 +70,7 @@ export function checkMemberAccess(method: string, url: URL) {
   const path = url.pathname;
   if (method === "GET" && sharedReads.some((pattern) => pattern.test(path))) return;
   if (method === "POST") {
-    if (["/api/presence", "/api/attachments", "/api/needs/dismiss"].includes(path)) return;
+    if (["/api/presence", "/api/attachments", "/api/needs/dismiss", "/api/returns/read"].includes(path)) return;
     // No proposals: those also issue an implicit link operation as the committing human.
     if (sharedCalls.has(path) && !url.searchParams.has("proposed_by")) return;
   }

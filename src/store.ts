@@ -28,7 +28,14 @@ import type { UsageGroup, UsagePeriod } from "./core/usage-history.ts";
 import { decodeAttachment, type AttachmentInput } from "./attachments.ts";
 import { validateAttachmentSelection, type Attachment } from "./core/attachments.ts";
 import { migrateClaims } from "./claims.ts";
-import { catchUpSummary, workReturns, workReturn, workReturnsSchema } from "./work-returns.ts";
+import {
+  catchUpSummary,
+  readChatReplies,
+  readReturns,
+  workReturns,
+  workReturn,
+  workReturnsSchema,
+} from "./work-returns.ts";
 import { coordinationProjectionsSchema } from "./coordination-projections.ts";
 import { baseDirectories, baseDirectorySchema } from "./base-directory.ts";
 import { taskWorkspaceSchema } from "./task-namespace.ts";
@@ -1779,9 +1786,13 @@ export function openStore(path: string, writer?: DatabaseSync) {
     coordination: diagnostics,
     accounting,
     usageHistory: (period: UsagePeriod, group: UsageGroup, now?: Date) => usageHistory(db, period, group, now),
-    catchUpSummary: (at: number, id: number) => catchUpSummary(db, at, id),
-    workReturns: (before?: number) => workReturns(db, before),
-    workReturn: (id: number) => workReturn(db, id),
+    catchUpSummary: (at: number, id: number, person?: string) => catchUpSummary(db, at, id, person),
+    workReturns: (before?: number, at?: number, id?: number, unreadOnly?: boolean, person?: string) =>
+      workReturns(db, before, at, id, unreadOnly, person),
+    readReturns: (runId: number, all: boolean, person?: string) => readReturns(db, runId, all, person),
+    workReturn: (id: number, person?: string) => workReturn(db, id, person),
+    readChatReplies: (trajectory: string, entries: string[], person: string) =>
+      readChatReplies(db, trajectory, entries, person),
     runCompletions: diagnostics.runCompletions,
     ...selectStore(db),
     ...networkMail,

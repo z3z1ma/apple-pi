@@ -235,17 +235,19 @@ Press `i` for immersive mode. After a few seconds of inactivity the controls, la
 
 ### Catch up
 
-Click the bell, press `b` outside an editor or choose **Catch up** in the rail or palette. The bell and rail count results since your reading mark, not pending questions. The top of the page shows pending questions, including those on connected machines you own. Deferred questions stay visible after the others.
+Click the bell to see **Needs you**, unread replies and recent history without leaving your work. Choose a question to answer it. Choose a reply to read it, including its charts and interactive choices, right in the popover. Type a reply there (Enter to send, Shift+Enter for a new line), **Expand** for a wider view, or **Open chat** to see the surrounding conversation. An unsent quick reply stays with that notification until you reload or close the workspace.
 
-Results are for this host, newest finish first. A run appears if a local human message helped start it. A later run triggered only by another agent, a service or a monitor stays out, even in the same conversation. **Refresh activity** brings in new results without moving the list while you read. **Exceptions** filters the loaded pages to failed or interrupted runs and commands whose outcomes differed from their predictions. An unexpected success counts too.
+![A notification with a comparison chart, a follow-up choice and a reply field](screenshots/notification-reader.png)
 
-![Catch up with a pending question and four example results](screenshots/catch-up.png)
+Press `b` outside an editor or choose **Catch up** for the full list. Replies are for your messages on this host, newest first within each section. An agent pausing to wait doesn't notify you; the answer when it resumes can. Internal agent messages, side threads and routine host status changes stay out. A failure on your request can still appear. Questions include connected machines you own, with deferred questions last.
 
-Open a result to see the reply, recorded cost, command outcomes, references and any structured result. A reply is not a claim that the task is finished. **Inspect work** opens the underlying record beside it. If the agent designed a result with a fenced `view` in its final reply, **Show view** expands the presentation right in the list. Opening the result shows it too. Drafts and choices use the original reply, not a copy. An `exit` or `yield` message and a retired agent’s views are read-only here. Safe mode shows source instead. **Follow work** on a human wake message opens the trail of deliveries and receipts. To hand off several findings, choose **Select**, check the results and attach their entries to a draft. Choose a recipient and review before sending.
+![Catch up with a pending question and four example replies](screenshots/catch-up.png)
+
+The bell and rail count unread replies, not outstanding decisions. Opening a reply marks it read. Seeing the reply in a focused chat also clears its notification. **Mark all as read** covers older pages too, without answering a question, waking anyone or changing your place in a conversation. Read status is stored per person in the workspace. Read replies stay available under **Earlier**.
+
+In the full reader, the composer addresses the original agent if still active. **Details** holds timings, costs, command outcomes, references and structured results. **Follow work** opens the trail for the triggering message. Shift-click a reply to open it beside the list. To share several replies, use **Select replies** and attach them to a draft. Choices use the original reply; views from `exit`, `yield` or retired agents are read-only. Safe mode shows source instead.
 
 ![An expanded reply in Catch up with a comparison chart and a follow-up choice, using example measurements](screenshots/catch-up-view.png)
-
-**Caught up** sets a personal reading mark at the newest result in the list, including everything older, even unloaded pages. It doesn't mark conversations read, answer questions or wake anyone. Undo the move or use **History** to see earlier results. This is a browser preference, mirrored for the local desktop workspace, not a shared receipt.
 
 ### Work across machines
 

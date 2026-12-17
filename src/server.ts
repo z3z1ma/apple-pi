@@ -479,24 +479,47 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ],
     [
       "GET",
-      /^\/api\/returns\/summary$/,
+      /^\/api\/returns(?:\/summary)?$/,
       ({ response, url }) => {
         const at = Number(url.searchParams.get("at"));
         const id = Number(url.searchParams.get("id"));
         if (!Number.isSafeInteger(at) || at < 0 || at > 8640000000000000 || !Number.isSafeInteger(id) || id < 0)
           return refuse(400, "Invalid reading mark.");
-        return jsonReport(response, "catchUpSummary", at, id);
+        const person = currentPerson()?.id ?? refuse(403, "A browser session is required.");
+        if (url.pathname.endsWith("/summary")) return jsonReport(response, "catchUpSummary", at, id, person);
+        return jsonReport(
+          response,
+          "workReturns",
+          Number(url.searchParams.get("before")) || undefined,
+          at,
+          id,
+          url.searchParams.get("unread") === "1",
+          person,
+        );
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/returns\/read$/,
+      ({ body }) => {
+        if (
+          typeof body?.trajectory === "string" &&
+          Array.isArray(body.entries) &&
+          body.entries.every((id: unknown) => typeof id === "string")
+        )
+          return host.store.readChatReplies(body.trajectory, body.entries, currentPerson()!.id);
+        if (!Number.isSafeInteger(body?.runId) || body.runId < 1 || typeof body.all !== "boolean")
+          return refuse(400, "Invalid reading receipt.");
+        if (!host.store.readReturns(body.runId, body.all, currentPerson()!.id))
+          return refuse(404, "No matching result.");
+        return { ok: true };
       },
     ],
     [
       "GET",
-      /^\/api\/returns$/,
-      ({ response, url }) => jsonReport(response, "workReturns", Number(url.searchParams.get("before")) || undefined),
-    ],
-    [
-      "GET",
       /^\/api\/returns\/(\d+)$/,
-      ({ params: [id] }) => host.store.workReturn(Number(id)) ?? refuse(404, `No result for run ${id}.`),
+      ({ params: [id] }) =>
+        host.store.workReturn(Number(id), currentPerson()?.id) ?? refuse(404, `No result for run ${id}.`),
     ],
     ["GET", /^\/api\/timeline$/, ({ response }) => jsonReport(response, "timeline")],
     [
@@ -941,7 +964,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     if (path.startsWith("/api/local-browser/"))
       return path.endsWith("/reply") ? 12 * 1024 * 1024 : path.endsWith("/update") ? 128 * 1024 : 4096;
     if (path.startsWith("/api/browser")) return 512 * 1024;
-    if (path === "/api/presence") return 2048;
+    if (["/api/presence", "/api/returns/read"].includes(path)) return 2048;
     if (path === "/api/desktop-preferences") return maxPreferenceBytes;
     if (path === "/api/attachments") return Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4096;
     if (path === "/api/workspace/git/mutate") return 128 * 1024;

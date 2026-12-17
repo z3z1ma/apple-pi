@@ -1,3 +1,4 @@
+import { useVisibleReplies } from "./catch-up-mark.ts";
 import { visibleReading } from "../core/maintenance.ts";
 import { RecordPreview } from "./record-preview.tsx";
 import { humanAuthor, myMessage } from "./identity.ts";
@@ -3420,6 +3421,7 @@ export function TrajectoryView({
       resize.disconnect();
     };
   }, []);
+  useVisibleReplies(logRef, info, items, detail, folds);
   // Seeing an entry moves the point forward, only while the page is visible.
   useEffect(() => {
     const log = logRef.current;

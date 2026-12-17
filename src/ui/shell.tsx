@@ -2,9 +2,8 @@ import { session } from "./identity.ts";
 import { Presence } from "./presence.tsx";
 // Host chrome: the top bar, confirmations, the lost-connection banner and the signed-out screen. Nothing an agent
 // wrote is drawn here, so these stay usable whatever a view shows.
-import { useContext, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CatchUpSummary } from "./catch-up-mark.ts";
 import { Inbox } from "./inbox.tsx";
 import * as api from "./api.ts";
 import { openNeeds } from "./attention.ts";
@@ -395,33 +394,11 @@ export function StopReceipt({ stopped: { agents, commands, at } }: { stopped: St
   );
 }
 
-function NotificationBell() {
-  const count = useContext(CatchUpSummary)?.count;
-  const label =
-    count === undefined ? "Notifications" : `Notifications · ${count} new ${count === 1 ? "result" : "results"}`;
-  return (
-    <button
-      className="btn notification-bell"
-      aria-label={label}
-      title={`${label} · Catch up`}
-      onClick={() => {
-        dispatchEvent(new Event("catch-up-latest"));
-        go(paths.catchUp);
-      }}
-    >
-      <svg viewBox="0 0 20 20" aria-hidden="true">
-        <path d="M5 8a5 5 0 0 1 10 0c0 4 2 4 2 6H3c0-2 2-2 2-6ZM8 16.5a2.4 2.4 0 0 0 4 0M10 1.5V3" />
-      </svg>
-      {!!count && <b>{count > 99 ? "99+" : count}</b>}
-    </button>
-  );
-}
-
-function HostActions({ state, lost }: { state: HostState; lost: boolean }) {
+function HostActions({ state, lost, bell }: { state: HostState; lost: boolean; bell: ReactNode }) {
   const owner = session()?.person.role !== "member";
   return (
     <span className="group acts">
-      <NotificationBell />
+      {bell}
       <button className="btn theme" title="Switch theme" aria-label="Light or dark" onClick={toggleTheme}>
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="8" cy="8" r="5.5" />
@@ -440,6 +417,7 @@ function activeHost(state: HostState | undefined) {
   );
 }
 export function HostBar({
+  bell,
   state,
   connected,
   lastEvent,
@@ -451,6 +429,7 @@ export function HostBar({
   lastEvent: string;
   waiting: number;
   onPalette: () => void;
+  bell: ReactNode;
 }) {
   const { place } = useRoute();
   const lost = Boolean(state) && !connected;
@@ -514,7 +493,7 @@ export function HostBar({
             <BashMeter bash={state.bash} lost={lost} />
             <UsageInspector spend={spend} lost={lost} state={state} />
           </span>
-          <HostActions state={state} lost={lost} />
+          <HostActions bell={bell} state={state} lost={lost} />
         </>
       )}
     </header>

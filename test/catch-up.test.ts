@@ -3,7 +3,18 @@ import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { openStore, queryReadOnly } from "../src/store.ts";
-import { call, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
+import {
+  call,
+  launchBrowser,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  tempDir,
+  until,
+} from "./harness.ts";
 
 test("work_returns follows completion order across ties and old dispatches, skips silent waits, bounds previews", () => {
   const path = join(tempDir("return-db-"), "workspace.db");
@@ -19,9 +30,9 @@ test("work_returns follows completion order across ties and old dispatches, skip
       db.prepare(
         `INSERT INTO coordination_runs(id,trajectory_id,host_id,start_seq,wake_ids,started_at,ended_at) VALUES (?,'a','host',0,'[1,2]','2026-01-01',?)`,
       ).run(id, new Date(id === 1 ? "2026-01-03" : "2026-01-02").toISOString());
-      db.prepare(`INSERT INTO run_completions VALUES (?,'suspended','null',?,'{}')`).run(
+      db.prepare(`INSERT INTO run_completions VALUES (?,'suspended','null',null,?)`).run(
         id,
-        id === 28 ? null : "x".repeat(500),
+        JSON.stringify(id === 28 ? {} : { message: "x".repeat(500) }),
       );
     }
     assert.equal(store.catchUpSummary(0, 0).count, 27);
@@ -52,7 +63,7 @@ test("work_returns follows completion order across ties and old dispatches, skip
   }
 });
 
-test("Catch up keeps an independent mark, collects exact entries and opens a command surprise", async () => {
+test("Bell opens replies in place, shares read state with Catch up, and keeps evidence and exact entry links", async () => {
   const { faux } = scriptedProvider({
     Mira: [
       call("bash", { command: "true", expect: "failure" }),
@@ -77,44 +88,51 @@ test("Catch up keeps an independent mark, collects exact entries and opens a com
     page.setDefaultTimeout(7000);
     await page.goto(server.launch());
     await page.locator(".catch-count", { hasText: "2" }).waitFor();
-    await page.getByRole("button", { name: "Notifications · 2 new results" }).click();
-    const brief = page.locator(".catch-up");
-    await brief.getByText("Measured startup").click();
+    const bell = page.locator(".notification-bell");
+    const url = page.url();
+    const box = page.locator("#notification-inbox");
+    await bell.click();
+    await box.getByText("Measured startup").click();
+    await box.getByRole("textbox", { name: "Reply to Ada" }).waitFor();
+    assert.equal(page.url(), url);
+    await bell.locator("b", { hasText: "1" }).waitFor();
+    await box.getByText("Expand").click();
+    await box.waitFor({ state: "hidden" });
+    const brief = page.locator(".view .catch-up");
+    await brief.getByText("Details", { exact: true }).click();
     await brief.getByText("Structured result").click();
     await brief.getByText(/310/).waitFor();
     await brief.getByText("← Catch up").click();
-    await brief.getByText("Select", { exact: true }).click();
+    await brief.getByRole("button", { name: "Select replies" }).click();
     await brief.getByRole("checkbox").first().check();
     await brief.getByRole("checkbox").last().check();
-    await brief.getByText("Attach 2 entries to draft").click();
+    await brief.getByText("Attach 2 to draft").click();
     for (const row of [ada, mira])
       await page.locator(`form.composer [data-ref="entry:${row.trajectory_id}/${row.entry_id}"]`).first().waitFor();
-    await brief.getByText("Exceptions").click();
-    assert.equal(await brief.locator(".catch-row").count(), 1);
-    await brief.locator(".catch-open").click();
-    await brief.getByText(/expected failure · exit 0/).waitFor();
+    await bell.click();
+    await box.getByText("Mark all as read").click();
+    await box.getByText("You’re all caught up").waitFor();
+    await page.keyboard.press("Escape");
+    await brief.getByText("You’re all caught up").waitFor();
     await page.reload();
+    await brief.getByText("You’re all caught up").waitFor();
+    await brief.getByText(/The reproducer passed/).click();
+    await brief.getByText("Details", { exact: true }).click();
     await brief.getByText(/expected failure · exit 0/).waitFor();
     await brief.getByText("← Catch up").click();
-    await brief.getByText("Caught up").click();
-    await brief.getByText("Nothing new since your mark.").waitFor();
-    await page.getByRole("button", { name: "Notifications · 0 new results" }).waitFor();
     await host.call("Ada", "send", { to: ["Mira"], wake: true, message: "Check internally" });
     await settled(host);
     assert.equal(host.store.workReturns().rows.length, 2);
-    assert.deepEqual(host.store.catchUpSummary(Date.parse(ada.ended_at), ada.run_id), { count: 0, latest: null });
+    assert.deepEqual(host.store.catchUpSummary(Date.parse(ada.ended_at), ada.run_id), { count: 0, latest: ada.run_id });
     await send(host, "Mira", "Continue");
     await settled(host);
     await page.locator(".catch-count", { hasText: "1" }).waitFor();
-    await brief.getByText("Refresh activity").waitFor();
-    await page.getByRole("button", { name: "Notifications · 1 new result" }).click();
     await brief.getByText("One more result").waitFor();
-    assert.equal(await brief.locator(".catch-row").count(), 1);
-    await brief.getByText("History", { exact: true }).click();
     assert.equal(await brief.locator(".catch-row").count(), 3);
     await brief.getByText("One more result").click();
+    await brief.getByText("Details", { exact: true }).click();
     await brief.getByRole("region", { name: "Human wake messages" }).getByText("Continue").waitFor();
-    await brief.getByText("Open record").click();
+    await brief.getByText("Open chat", { exact: false }).click();
     await page.waitForURL(new RegExp(`/agent/${mira.trajectory_id}`));
     await page.locator(".prose").getByText("One more result", { exact: true }).first().waitFor();
   } finally {
@@ -171,20 +189,34 @@ test("Catch up shows an agent-designed result with the original reply's interact
   page.setDefaultTimeout(12000);
   await page.goto(server.launch());
   await page.getByRole("button", { name: "Catch up", exact: true }).click();
-  const brief = page.locator(".catch-up");
-  const row = brief.locator(".catch-row", { hasText: "Mira" });
-  await row.getByText("Show view").click();
-  await row.locator("figure").waitFor();
+  const brief = page.locator(".view .catch-up");
+  const inbox = page.locator("#notification-inbox");
+  await page.locator(".notification-bell").click();
+  await inbox.locator(".catch-row", { hasText: "Mira" }).click();
+  await inbox.locator("figure").waitFor();
+  await inbox.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((a) => a.finished));
+  });
+  if (process.env.APPLE_PI_SHOTS) await inbox.screenshot({ path: join(process.env.APPLE_PI_SHOTS, "bell-view.png") });
+  await page.setViewportSize({ width: 390, height: 670 });
+  assert.ok(
+    await inbox.evaluate(
+      (el) =>
+        el.getBoundingClientRect().right <= innerWidth &&
+        el.getBoundingClientRect().bottom <= innerHeight &&
+        el.scrollWidth <= el.clientWidth,
+    ),
+  );
+  await page.setViewportSize({ width: 1250, height: 880 });
+  await inbox.getByText("Expand").click();
+  await brief.locator("figure").waitFor();
   if (process.env.APPLE_PI_SHOTS) {
     await page.evaluate(() => document.fonts.ready);
-    await row.screenshot({ path: join(process.env.APPLE_PI_SHOTS, "catch-up-view.png") });
+    await brief.screenshot({ path: join(process.env.APPLE_PI_SHOTS, "catch-up-view.png") });
   }
-  await row.locator(".tile-press", { hasText: "Warm start" }).click();
-  await row.getByText("You chose warm").waitFor();
-  await row.getByText("Collapse").click();
-  await row.locator(".catch-open").click();
+  await brief.locator(".tile-press", { hasText: "Warm start" }).click();
   await brief.getByText("You chose warm").waitFor();
-  await brief.getByText("Open record").click();
+  await brief.getByText("Open chat", { exact: false }).click();
   await page.locator(".log .inline-view .seal", { hasText: "You chose warm" }).waitFor();
   await page.getByRole("button", { name: "Catch up", exact: true }).click();
   await brief.getByText("Timing receipt").click();
@@ -227,10 +259,23 @@ test("Catch up lists long questions and replies without native button chrome, ra
   const url = new URL(server.launch());
   url.pathname = "/catch-up";
   await page.goto(url.href);
-  const brief = page.locator(".catch-up");
+  const brief = page.locator(".view .catch-up");
   await brief.getByText(/The import now preserves all custom fields/).waitFor();
   await brief.getByText(/The release checklist still/).waitFor();
   await page.evaluate(() => document.fonts.ready);
+  const inbox = page.locator("#notification-inbox");
+  await page.locator(".notification-bell").click();
+  await inbox.getByText(/The release checklist still/).waitFor();
+  if (process.env.APPLE_PI_SHOTS) {
+    await inbox.evaluate(async (el) => {
+      await Promise.all(el.getAnimations().map((a) => a.finished));
+    });
+    await inbox.screenshot({ path: join(process.env.APPLE_PI_SHOTS, "bell.png") });
+  }
+  await inbox.getByText(/The release checklist still/).click();
+  await page.locator("dialog.sheet[open]").waitFor();
+  await inbox.waitFor({ state: "hidden" });
+  await page.keyboard.press("Escape");
   assert.doesNotMatch(await brief.innerText(), /https:|\*\*|```/);
   for (const width of [1200, 390]) {
     await brief.evaluate((el, width) => {
@@ -262,4 +307,56 @@ test("Catch up lists long questions and replies without native button chrome, ra
     if (process.env.APPLE_PI_SHOTS)
       await brief.screenshot({ path: join(process.env.APPLE_PI_SHOTS, `catch-list-${width}.png`) });
   }
+});
+
+test("Bell lets me respond to the original agent without leaving my work", async () => {
+  const { faux } = scriptedProvider({ Mira: [say("The draft is ready"), say("Updated as requested")] });
+  const host = await startHost(tempDir("bell-state-"), tempDir("bell-work-"), faux);
+  await send(host, "Mira", "Draft an example");
+  await settled(host);
+  const server = await serve(host, 0, () => {});
+  const page = await (await launchBrowser()).newPage({ viewport: { width: 1150, height: 780 } });
+  page.setDefaultTimeout(7000);
+  await page.goto(server.launch());
+  const bell = page.locator(".notification-bell");
+  const box = page.locator("#notification-inbox");
+  await bell.click();
+  await box.getByText("The draft is ready").click();
+  const reply = box.getByRole("textbox");
+  await reply.fill("Please update it");
+  await page.keyboard.press("Escape");
+  await box.waitFor({ state: "hidden" });
+  await bell.click();
+  await box.getByText("The draft is ready").click();
+  assert.equal(await reply.inputValue(), "Please update it");
+  await reply.press("Enter");
+  await box.getByText("Sent", { exact: true }).waitFor();
+  await settled(host);
+  await box.getByText("← Notifications").click();
+  await box.getByText("Updated as requested").click();
+  await box.getByText("Open chat", { exact: false }).click();
+  await page.locator(".log").getByText("Please update it", { exact: false }).first().waitFor();
+});
+
+test("A wait is silent, its resumed answer notifies once and reading the chat clears it", async () => {
+  const { faux } = scriptedProvider({
+    Mira: [call("select", { timeout_ms: 100 }), call("select", { timeout_ms: 100 }), say("Here is the answer")],
+  });
+  const host = await startHost(tempDir("bell-resume-"), tempDir("bell-project-"), faux);
+  await send(host, "Mira", "Please wait and answer");
+  await until(() => host.store.workReturn(3), "resumed reply", 4000);
+  await settled(host);
+  assert.deepEqual(
+    host.store.workReturns().rows.map((r) => r.body),
+    ["Here is the answer"],
+  );
+  const server = await serve(host, 0, () => {});
+  const page = await (await launchBrowser()).newPage();
+  page.setDefaultTimeout(5000);
+  const url = new URL(server.launch());
+  url.pathname = "/agent/Mira";
+  await page.goto(url.href);
+  await page.locator(".log .prose").getByText("Here is the answer").first().waitFor();
+  await page.locator(".catch-count", { hasText: "0" }).waitFor();
+  assert.equal(host.store.catchUpSummary(0, 0).count, 0);
 });
