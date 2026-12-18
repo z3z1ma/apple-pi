@@ -74,6 +74,7 @@ test("assembly requires nine nonempty artifacts and pins all six Homebrew downlo
   );
   assert.ok(cask.includes('binary "#{appdir}/Apple Pi.app/Contents/MacOS/apple-pi"'));
   const formula = readFileSync(join(output, "apple-pi-cli.rb"), "utf8");
+  assert.ok(formula.startsWith("class ApplePi < Formula\n"));
   assert.ok(formula.includes(`version "${version}"`));
   for (const os of ["macos", "linux"]) {
     for (const arch of ["arm64", "x64"]) {

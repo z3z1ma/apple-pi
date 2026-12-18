@@ -42,7 +42,11 @@ if [[ -d $repo/$vendor ]]; then ditto "$repo/$vendor" "$prefix/$vendor"; fi
 brew=$prefix/bin/brew
 [[ $("$brew" --prefix) == "$prefix" && $("$brew" --repository) == "$prefix" ]]
 tap=$prefix/Library/Taps/apple-pi/homebrew-smoke
-mkdir -p "$tap/Casks"
+# Keep the namesake formula in the tap to exercise --cask resolution.
+mkdir -p "$tap/Casks" "$tap/Formula"
+for file in "$release"/apple-pi-{macos,linux}-{arm64,x64}.tar.gz; do echo unused > "$file"; done
+node "$script" formula apple-pi/smoke
+cp "$release/apple-pi-cli.rb" "$tap/Formula/apple-pi.rb"
 git init -q "$tap"
 cask=$tap/Casks/apple-pi.rb
 name=apple-pi/smoke/apple-pi

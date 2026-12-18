@@ -133,8 +133,9 @@ jobs:
         working-directory: tap
         run: |
           version=${GITHUB_REF_NAME#v}
-          for file in Casks/apple-pi.rb Formula/apple-pi-cli.rb; do
-            source=../${file##*/}
+          for file in Casks/apple-pi.rb Formula/apple-pi.rb; do
+            source=../apple-pi.rb
+            if [[ $file == Formula/* ]]; then source=../apple-pi-cli.rb; fi
             if [[ -f $file ]]; then
               current=$(awk -F'"' '/^  version / {print $2}' "$file")
               [[ $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]

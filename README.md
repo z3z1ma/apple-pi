@@ -19,7 +19,7 @@ brew install --cask z3z1ma/tap/apple-pi
 **Homebrew · CLI + browser workspace** (macOS or Linux, ARM64 or x86-64). On WSL2, run this inside your Linux distribution.
 
 ```sh runnable
-brew install z3z1ma/tap/apple-pi-cli
+brew install z3z1ma/tap/apple-pi
 ```
 
 Both Homebrew packages follow [GitHub prereleases](https://github.com/z3z1ma/apple-pi/releases). On macOS, [check signing status](docs/releases.md#homebrew) before installing: Gatekeeper may block unsigned builds.

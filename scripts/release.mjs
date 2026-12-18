@@ -127,7 +127,7 @@ async function writeFormula(repository) {
   }
   writeFileSync(
     join(output, "apple-pi-cli.rb"),
-    `class ApplePiCli < Formula
+    `class ApplePi < Formula
   desc "Local browser workspace for coding agents"
   homepage "${home}"
   version "${version}"

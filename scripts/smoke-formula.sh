@@ -44,19 +44,24 @@ mkdir -p "$HOME" "$HOMEBREW_TEMP"
 tap=$prefix/Library/Taps/apple-pi/homebrew-smoke
 mkdir -p "$tap/Formula"
 git init -q "$tap"
-formula=$tap/Formula/apple-pi-cli.rb
-name=apple-pi/smoke/apple-pi-cli
+formula=$tap/Formula/apple-pi.rb
+name=apple-pi/smoke/apple-pi
 if "$brew" help trust >/dev/null 2>&1; then "$brew" trust --tap apple-pi/smoke; fi
 sed "s|https://github.com/apple-pi/smoke/releases/download/v#{version}/|file://$release/|" "$release/apple-pi-cli.rb" > current.rb
 grep -Fq "file://$release/$archive" current.rb
 sed 's/^  version .*/  version "0.0.0"/' current.rb > "$formula"
 cli=$prefix/bin/apple-pi
-"$brew" install --formula "$name"
-[[ -x $cli && $cli -ef $prefix/Cellar/apple-pi-cli/0.0.0/bin/apple-pi ]]
+# The public tap has both definitions. An unqualified install must select the CLI.
+mkdir -p "$tap/Casks"
+for file in "$release"/apple-pi-desktop-macos-{arm64,x64}.zip; do echo unused > "$file"; done
+node "$script" cask apple-pi/smoke
+cp "$release/apple-pi.rb" "$tap/Casks/apple-pi.rb"
+"$brew" install "$name"
+[[ -x $cli && $cli -ef $prefix/Cellar/apple-pi/0.0.0/bin/apple-pi ]]
 cp current.rb "$formula"
 "$brew" upgrade --formula "$name"
-[[ -x $cli && $cli -ef $prefix/Cellar/apple-pi-cli/$version/bin/apple-pi ]]
+[[ -x $cli && $cli -ef $prefix/Cellar/apple-pi/$version/bin/apple-pi ]]
 "$brew" test "$name"
 "$brew" uninstall --force --formula "$name"
-[[ ! -e $cli && ! -L $cli && ! -d $prefix/Cellar/apple-pi-cli ]]
+[[ ! -e $cli && ! -L $cli && ! -d $prefix/Cellar/apple-pi ]]
 echo "Verified $archive: install, upgrade to $version, test and uninstall"

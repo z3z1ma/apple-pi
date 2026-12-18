@@ -72,13 +72,15 @@ The [third-party tap](https://github.com/z3z1ma/homebrew-tap) tracks GitHub rele
 ```sh runnable
 brew tap z3z1ma/tap
 # If Homebrew requires explicit trust: brew trust --tap z3z1ma/tap
-brew install z3z1ma/tap/apple-pi-cli
+brew install z3z1ma/tap/apple-pi
 # Or, on macOS, instead of the formula:
 # brew install --cask z3z1ma/tap/apple-pi
 ```
 
-Use `brew upgrade z3z1ma/tap/apple-pi-cli` or `brew uninstall z3z1ma/tap/apple-pi-cli` for the formula. Quit the app before `brew upgrade --cask z3z1ma/tap/apple-pi` or `brew uninstall --cask z3z1ma/tap/apple-pi`. Uninstall leaves workspace data alone.
+Both packages are named `apple-pi`. A “Treating … as a formula” warning is expected for the CLI; add `--formula` to silence it.
+
+Use `brew upgrade --formula z3z1ma/tap/apple-pi` or `brew uninstall --formula z3z1ma/tap/apple-pi` for the formula. Quit the app before `brew upgrade --cask z3z1ma/tap/apple-pi` or `brew uninstall --cask z3z1ma/tap/apple-pi`. Uninstall leaves workspace data alone.
 
 Each Mac and Linux job uses `bash scripts/smoke-formula.sh` to install, upgrade, test and remove the host CLI archive in an isolated prefix. Each macOS desktop job runs `bash scripts/smoke-cask.sh` in an isolated Homebrew prefix. It installs the packaged ZIP under a synthetic predecessor version, upgrades to the generated cask, checks the app and CLI link, then verifies removal. It does not launch unsigned code.
 
-After publication, the `homebrew` job verifies both Homebrew definitions and all six downloads against the build checksums and pushes `Formula/apple-pi-cli.rb` and `Casks/apple-pi.rb` to the tap. It skips older versions and requires identical bytes for the same version. For transient failures rerun only failed jobs, not publication. To configure or rotate credentials, register a dedicated write-enabled SSH deploy key **only on the tap**. Store the private key as `HOMEBREW_TAP_KEY` in the source repository's `homebrew` environment restricted to `v*` tags. Keep the tag protection ruleset in place.
+After publication, the `homebrew` job verifies both Homebrew definitions and all six downloads against the build checksums and pushes `Formula/apple-pi.rb` and `Casks/apple-pi.rb` to the tap. It skips older versions and requires identical bytes for the same version. For transient failures rerun only failed jobs, not publication. To configure or rotate credentials, register a dedicated write-enabled SSH deploy key **only on the tap**. Store the private key as `HOMEBREW_TAP_KEY` in the source repository's `homebrew` environment restricted to `v*` tags. Keep the tag protection ruleset in place.
