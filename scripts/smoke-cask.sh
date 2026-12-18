@@ -1,16 +1,23 @@
 #!/bin/bash
-# Run from the checkout root after release.mjs package on Apple silicon.
+# Run from the checkout root after release.mjs package on macOS.
 set -euo pipefail
-[[ $(uname -sm) == 'Darwin arm64' ]] || { echo 'Requires Apple silicon macOS' >&2; exit 1; }
+case $(uname -sm) in
+  'Darwin arm64') arch=arm64; other=x64 ;;
+  'Darwin x86_64') arch=x64; other=arm64 ;;
+  *) echo 'Requires Apple silicon or Intel macOS' >&2; exit 1 ;;
+esac
 work=$(mktemp -d /private/tmp/apple-pi-cask.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 
 # Generate exactly the release cask, without touching other staged assets.
-zip=apple-pi-desktop-macos-arm64.zip
+zip=apple-pi-desktop-macos-$arch.zip
 release=$work/dist/release
 mkdir -p "$release" "$work/hub" "$work/src-tauri"
 cp "${1:-dist/release/$zip}" "$release/$zip"
+# Only the host ZIP exists in this job. A distinct digest for the other
+# architecture makes an incorrect Homebrew selection fail verification.
+printf 'not this architecture' > "$release/apple-pi-desktop-macos-$other.zip"
 cp package{,-lock}.json "$work"
 cp hub/Cargo.{toml,lock} "$work/hub"
 cp src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json} "$work/src-tauri"
@@ -43,8 +50,8 @@ if "$brew" help trust >/dev/null 2>&1; then "$brew" trust --tap apple-pi/smoke; 
 
 # Exercise Homebrew's version transition using one real payload for both
 # revisions. Only the download location and predecessor version are synthetic.
-sed "s|^  url .*|  url \"file://$release/$zip\"|" "$release/apple-pi.rb" > current.rb
-grep -Fqx "  url \"file://$release/$zip\"" current.rb
+sed "s|https://github.com/apple-pi/smoke/releases/download/v#{version}/|file://$release/|" "$release/apple-pi.rb" > current.rb
+grep -Fqx "  url \"file://$release/apple-pi-desktop-macos-#{arch}.zip\"" current.rb
 sed 's/^  version .*/  version "0.0.0"/' current.rb > "$cask"
 app=$apps/Apple\ Pi.app
 cli=$prefix/bin/apple-pi
@@ -53,6 +60,8 @@ check_install() {
   [[ -d $room/$1 && -x $app/Contents/MacOS/apple-pi-desktop ]]
   [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist") == "$version" ]]
   [[ -L $cli && -x $cli && $cli -ef $app/Contents/MacOS/apple-pi ]]
+  lipo -verify_arch "$(uname -m)" "$cli"
+  lipo -verify_arch "$(uname -m)" "$app/Contents/MacOS/apple-pi-desktop"
   cmp "$cli" 'reference/Apple Pi.app/Contents/MacOS/apple-pi'
   # Keep quarantine intact. Don't execute unnotarized downloads.
   if [[ ${APPLE_PI_SIGN_MACOS:-} == true ]]; then [[ $("$cli" --version) == "$version" ]]; fi

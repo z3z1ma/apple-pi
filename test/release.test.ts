@@ -36,12 +36,15 @@ test("release tags must match the npm, Tauri and locked Rust versions", (t) => {
   assert.notEqual(run("check", tag).status, 0);
 });
 
-test("assembly requires six nonempty artifacts and pins the app ZIP in a checksummed cask", (t) => {
+test("assembly requires eight nonempty artifacts and pins both Mac ZIPs in a checksummed cask", (t) => {
   const { output, version, run } = fixture(t);
   const assemble = () => run("assemble", "owner/project");
   const zip = "apple-pi-desktop-macos-arm64.zip";
+  const intel = "apple-pi-desktop-macos-x64.zip";
   const names = [
     zip,
+    intel,
+    "apple-pi-macos-x64.tar.gz",
     "apple-pi-macos-arm64.tar.gz",
     "apple-pi-linux-x64.tar.gz",
     "apple-pi-desktop-linux-amd64.deb",
@@ -61,8 +64,13 @@ test("assembly requires six nonempty artifacts and pins the app ZIP in a checksu
   assert.equal(result.status, 0, result.stderr);
   const cask = readFileSync(join(output, "apple-pi.rb"), "utf8");
   assert.ok(cask.includes(`version "${version}"`));
-  assert.ok(cask.includes(`sha256 "${digest(zip)}"`));
-  assert.ok(cask.includes(`https://github.com/owner/project/releases/download/v#{version}/${zip}`));
+  assert.ok(cask.includes('arch arm: "arm64", intel: "x64"'));
+  assert.ok(cask.includes(`sha256 arm:   "${digest(zip)}",`));
+  assert.ok(cask.includes(`intel: "${digest(intel)}"`));
+  assert.ok(!cask.includes("depends_on arch:"));
+  assert.ok(
+    cask.includes(`https://github.com/owner/project/releases/download/v#{version}/apple-pi-desktop-macos-#{arch}.zip`),
+  );
   assert.ok(cask.includes('binary "#{appdir}/Apple Pi.app/Contents/MacOS/apple-pi"'));
   const sums = readFileSync(join(output, "SHA256SUMS"), "utf8").trim().split("\n");
   assert.deepEqual(sums.sort(), [...names, "apple-pi.rb"].map((name) => `${digest(name)}  ${name}`).sort());

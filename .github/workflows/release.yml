@@ -107,13 +107,13 @@ jobs:
         env:
           CHECKSUMS: ${{ needs.publish.outputs.checksums }}
         run: |
-          zip=apple-pi-desktop-macos-arm64.zip
-          for asset in SHA256SUMS apple-pi.rb "$zip"; do
+          zips=(apple-pi-desktop-macos-{arm64,x64}.zip)
+          for asset in SHA256SUMS apple-pi.rb "${zips[@]}"; do
             curl -fsSL --retry 5 --retry-all-errors -o "$asset" \
               "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$asset"
           done
           echo "$CHECKSUMS  SHA256SUMS" | sha256sum -c -
-          for asset in apple-pi.rb "$zip"; do
+          for asset in apple-pi.rb "${zips[@]}"; do
             awk -v asset="$asset" '$2 == asset' SHA256SUMS | sha256sum -c -
           done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

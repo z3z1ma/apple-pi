@@ -13,7 +13,7 @@ On pull requests and pushes to `main`, [CI](../.github/workflows/ci.yml) and [De
 | Fast tests | Browser-free tests for SQLite, context, network, UI models, releases and other core contracts. No UI build or Rust compilation. | `npm run test:fast` |
 | Static checks | The source quality gate used by pre-commit, plus ShellCheck, workflow linting and release version consistency. | `npm run quality`, `npm run check:shell`, `actionlint`, `node scripts/release.mjs check` |
 | Integration and browser | Every other `test/*.test.ts` file, including Chrome journeys, scale and network tests, across three parallel runners. | `npm run test:integration` or e.g. `npm run test:integration -- --test-shard=1/3 --test-concurrency=2` |
-| Desktop | Apple silicon, Linux and Windows builds, Rust tests, rustfmt and Clippy, standalone smoke tests and platform-specific checks. | `npm run build:desktop`, `npm run check:rust`, `npm run test:rust`, `node scripts/smoke-native.mjs` |
+| Desktop | Apple silicon and Intel Macs, Linux and Windows builds, Rust tests, rustfmt and Clippy, standalone smoke tests and platform-specific checks. | `npm run build:desktop`, `npm run check:rust`, `npm run test:rust`, `node scripts/smoke-native.mjs` |
 
 The [suite selector](../scripts/test-suite.mjs) assigns new test files to integration by default. Promote small, deterministic files to the fast list; removing a listed file without updating the list fails CI. `npm test` still runs both groups together. Tests with extra prerequisites such as real model credentials, optional verification engines or WebKit can skip; CI does not provide provider secrets. Dependency audits remain separate from these gates.
 

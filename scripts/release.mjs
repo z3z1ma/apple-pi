@@ -11,6 +11,7 @@ const tag = `v${version}`;
 const output = "dist/release";
 const assets = {
   "darwin-arm64": ["apple-pi-macos-arm64.tar.gz", "apple-pi-desktop-macos-arm64.zip"],
+  "darwin-x64": ["apple-pi-macos-x64.tar.gz", "apple-pi-desktop-macos-x64.zip"],
   "linux-x64": ["apple-pi-linux-x64.tar.gz", "apple-pi-desktop-linux-amd64.deb"],
   "win32-x64": ["apple-pi-windows-x64.exe", "apple-pi-desktop-windows-x64-setup.exe"],
 };
@@ -74,23 +75,25 @@ async function sha256(name) {
   return hash.digest("hex");
 }
 
-const macZip = assets["darwin-arm64"][1];
+const armZip = assets["darwin-arm64"][1];
+const intelZip = assets["darwin-x64"][1];
 
-function writeCask(repository, digest) {
+function writeCask(repository, armDigest, intelDigest) {
   assert.match(repository, /^[\w.-]+\/[\w.-]+$/);
   const home = `https://github.com/${repository}`;
   writeFileSync(
     join(output, "apple-pi.rb"),
     `cask "apple-pi" do
-  version "${version}"
-  sha256 "${digest}"
+  arch arm: "arm64", intel: "x64"
 
-  url "${home}/releases/download/v#{version}/${macZip}"
+  version "${version}"
+  sha256 arm:   "${armDigest}",
+         intel: "${intelDigest}"
+
+  url "${home}/releases/download/v#{version}/apple-pi-desktop-macos-#{arch}.zip"
   name "Apple Pi"
   desc "Local workspace for coding agents"
   homepage "${home}"
-
-  depends_on arch: :arm64
 
   app "Apple Pi.app"
   binary "#{appdir}/Apple Pi.app/Contents/MacOS/apple-pi"
@@ -108,7 +111,7 @@ async function assemble(repository) {
   assert.deepEqual(readdirSync(output).sort(), names, "Unexpected or missing release assets");
   const sums = new Map();
   for (const name of names) sums.set(name, await sha256(name));
-  writeCask(repository, sums.get(macZip));
+  writeCask(repository, sums.get(armZip), sums.get(intelZip));
   sums.set("apple-pi.rb", await sha256("apple-pi.rb"));
   writeFileSync(join(output, "SHA256SUMS"), Array.from(sums, ([name, digest]) => `${digest}  ${name}\n`).join(""));
 }
@@ -116,7 +119,7 @@ async function assemble(repository) {
 const [, , command, arg] = process.argv;
 check(command === "check" ? arg : undefined);
 if (command === "package") packageBuild();
-else if (command === "cask") writeCask(arg, await sha256(macZip));
+else if (command === "cask") writeCask(arg, await sha256(armZip), await sha256(intelZip));
 else if (command === "assemble") await assemble(arg);
 else if (command !== "check")
   throw new Error("Usage: node scripts/release.mjs check [vX.Y.Z] | package | cask owner/repo | assemble owner/repo");

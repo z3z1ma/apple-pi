@@ -21,15 +21,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025, ubuntu-24.04]
+        os: [macos-15, macos-15-intel, windows-2025, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     # Ordinary builds have no access to the tag-restricted signing environment.
     environment:
-      name: ${{ inputs.release && matrix.os == 'macos-15' && github.event_name == 'push' && github.ref_type == 'tag' && vars.APPLE_PI_SIGN_MACOS == 'true' && 'macos-signing' || 'desktop-build' }}
+      name: ${{ inputs.release && startsWith(matrix.os, 'macos-') && github.event_name == 'push' && github.ref_type == 'tag' && vars.APPLE_PI_SIGN_MACOS == 'true' && 'macos-signing' || 'desktop-build' }}
       deployment: false
     env:
-      APPLE_PI_SIGN_MACOS: ${{ inputs.release && matrix.os == 'macos-15' && github.event_name == 'push' && github.ref_type == 'tag' && vars.APPLE_PI_SIGN_MACOS == 'true' }}
+      APPLE_PI_SIGN_MACOS: ${{ inputs.release && startsWith(matrix.os, 'macos-') && github.event_name == 'push' && github.ref_type == 'tag' && vars.APPLE_PI_SIGN_MACOS == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,7 +78,9 @@ jobs:
           APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: bash scripts/sign-macos.sh 'src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Apple Pi.app' dist/native/apple-pi
+        run: |
+          triple=$(rustc -vV | awk '/^host:/ {print $2}')
+          bash scripts/sign-macos.sh "src-tauri/target/$triple/release/bundle/macos/Apple Pi.app" dist/native/apple-pi
       - name: Rust formatting and Clippy
         if: runner.os == 'macOS'
         run: npm run check:rust

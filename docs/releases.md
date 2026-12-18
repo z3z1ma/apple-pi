@@ -7,10 +7,11 @@
 | Platform | Desktop | Standalone CLI |
 | --- | --- | --- |
 | macOS, Apple silicon | `apple-pi-desktop-macos-arm64.zip` | `apple-pi-macos-arm64.tar.gz` |
+| macOS, Intel x86-64 | `apple-pi-desktop-macos-x64.zip` | `apple-pi-macos-x64.tar.gz` |
 | Linux x86-64, built on Ubuntu 24.04 | `apple-pi-desktop-linux-amd64.deb` | `apple-pi-linux-x64.tar.gz` |
 | Windows x64 | `apple-pi-desktop-windows-x64-setup.exe` | `apple-pi-windows-x64.exe` |
 
-Download `SHA256SUMS` alongside the asset. For example, on macOS:
+Download `SHA256SUMS` alongside the asset. For example, on Apple silicon (replace `arm64` with `x64` on Intel):
 
 ```sh runnable
 grep '  apple-pi-desktop-macos-arm64.zip$' SHA256SUMS | shasum -a 256 -c -
@@ -24,15 +25,15 @@ Extract the ZIP and move `Apple Pi.app` to Applications, or install the `.deb` o
 
 1. Restrict `v*` tag creation, updates and deletions with a GitHub ruleset. Release tags should point to reviewed commits on `main`. Configure signing below before stable macOS distribution.
 2. Choose `X.Y.Z` (no suffix). Use `npm version X.Y.Z --no-git-tag-version` and set the same version in `src-tauri/tauri.conf.json` and both `Cargo.toml` files. Refresh each Rust lockfile with `cargo metadata --format-version 1 --manifest-path <path-to-Cargo.toml> > /dev/null`. Review and commit the manifests and locks together. Validate with `node scripts/release.mjs check vX.Y.Z`.
-3. Run **Actions → Release → Run workflow** on the intended commit's branch. This rehearses all three builds, tests, cask generation and checksum verification. Download the `release` artifact within five days. Manual runs never sign or publish; the cask URL will not work until publication.
+3. Run **Actions → Release → Run workflow** on the intended commit's branch. This rehearses all four builds, tests, cask generation and checksum verification. Download the `release` artifact within five days. Manual runs never sign or publish; the cask URL will not work until publication.
 4. From that reviewed commit, push just the matching tag. Example for the existing version, **only if not already released**:
 
    ```sh runnable
-   git tag -a v0.2.0 -m 'Apple Pi v0.2.0'
-   git push origin refs/tags/v0.2.0
+   git tag -a v0.2.1 -m 'Apple Pi v0.2.1'
+   git push origin refs/tags/v0.2.1
    ```
 
-The [release workflow](../.github/workflows/release.yml) calls the same [CI and desktop jobs](code-quality.md#github-actions) used for pull requests. Only a tag push can reach the write-enabled job. It checks the remote commit again and creates a GitHub prerelease with generated notes, six binaries/installers, `apple-pi.rb` and `SHA256SUMS`. A failed upload can leave a draft: inspect and remove an incomplete draft before retrying. Never replace published assets; fix forward with a new version. Only promote to stable after testing installed builds on actual target machines.
+The [release workflow](../.github/workflows/release.yml) calls the same [CI and desktop jobs](code-quality.md#github-actions) used for pull requests. Only a tag push can reach the write-enabled job. It checks the remote commit again and creates a GitHub prerelease with generated notes, eight binaries/installers, `apple-pi.rb` and `SHA256SUMS`. A failed upload can leave a draft: inspect and remove an incomplete draft before retrying. Never replace published assets; fix forward with a new version. Only promote to stable after testing installed builds on actual target machines.
 
 ## macOS signing
 
@@ -59,7 +60,9 @@ Confirm all six names, then run `gh variable set APPLE_PI_SIGN_MACOS --body true
 
 The [signing script](../scripts/sign-macos.sh) signs the relay before embedding, signs the CLI with Bun's JIT entitlement and copies it into the app, then signs the app. It submits all three to Apple, staples the app and verifies Gatekeeper acceptance before packaging. The standalone CLI may need network access for the first ticket check. With signing enabled, unprotected tags, missing credentials or failed notarization stop publication rather than silently falling back.
 
-## Homebrew (Apple silicon)
+## Homebrew (Apple silicon and Intel)
+
+The same cask selects the native app and matching SHA-256 for each Mac. Intel support starts with v0.2.1.
 
 The [third-party tap](https://github.com/z3z1ma/homebrew-tap) tracks GitHub releases, **including unsigned builds**. Read the release notes before installing. Gatekeeper can block launch. The cask installs `Apple Pi.app` and links its bundled `apple-pi` CLI; remove conflicting CLI installations first. Only trust the tap after reviewing it.
 
@@ -71,6 +74,6 @@ brew install --cask z3z1ma/tap/apple-pi
 
 Quit the app before `brew upgrade --cask z3z1ma/tap/apple-pi` or `brew uninstall --cask z3z1ma/tap/apple-pi`. Uninstall leaves workspace data alone.
 
-The macOS desktop job runs `bash scripts/smoke-cask.sh` in an isolated Homebrew prefix. It installs the packaged ZIP under a synthetic predecessor version, upgrades to the generated cask, checks the app and CLI link, then verifies removal. It does not launch unsigned code.
+Each macOS desktop job runs `bash scripts/smoke-cask.sh` in an isolated Homebrew prefix. It installs the packaged ZIP under a synthetic predecessor version, upgrades to the generated cask, checks the app and CLI link, then verifies removal. It does not launch unsigned code.
 
-After publication, the `homebrew` job verifies the public cask and ZIP against the build checksums and pushes `Casks/apple-pi.rb` to the tap. It skips older versions and requires identical bytes for the same version. For transient failures rerun only failed jobs, not publication. To configure or rotate credentials, register a dedicated write-enabled SSH deploy key **only on the tap**. Store the private key as `HOMEBREW_TAP_KEY` in the source repository's `homebrew` environment restricted to `v*` tags. Keep the tag protection ruleset in place.
+After publication, the `homebrew` job verifies the public cask and both Mac ZIPs against the build checksums and pushes `Casks/apple-pi.rb` to the tap. It skips older versions and requires identical bytes for the same version. For transient failures rerun only failed jobs, not publication. To configure or rotate credentials, register a dedicated write-enabled SSH deploy key **only on the tap**. Store the private key as `HOMEBREW_TAP_KEY` in the source repository's `homebrew` environment restricted to `v*` tags. Keep the tag protection ruleset in place.
