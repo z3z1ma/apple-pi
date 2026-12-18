@@ -1,4 +1,4 @@
-# Native Pi extension (experimental): operator guide and reference
+# Native Pi extension: operator guide and reference
 
 The native extension runs **inside ordinary Pi**, without the Apple Pi browser host, SQLite, HTTP server or a second inference loop. Pi owns models, credentials, basic file/shell tools, session history and TUI/RPC. This is different from the [compiled native browser-host CLI](native-cli.md) and the [desktop shell](desktop.md). The [browser host](host-reference.md) remains the primary product; similar capabilities here have different lifecycles and storage.
 

@@ -1,4 +1,4 @@
-# Experimental Apple Pi desktop shell
+# Apple Pi desktop shell
 
 The desktop app uses Tauri 2 and a system webview: WKWebView on macOS, WebView2 on Windows and WebKitGTK on Linux. It runs the same React host UI and the same workspace runtime as the CLI, in a child executable compiled with Bun. It does not expose Tauri shell, filesystem, or other privileged JavaScript commands.
 
@@ -15,8 +15,8 @@ The build runs locally on each target OS. It compiles the Bun sidecar and stages
 | Platform | Requirements and status | Output |
 | --- | --- | --- |
 | macOS | Xcode tools. Tested on Apple silicon. Local development build, not notarized. | `macos/Apple Pi.app` |
-| Windows | MSVC, Windows SDK, Evergreen WebView2 and Git for Windows Bash. Experimental; native runtime verification pending. | `nsis/` |
-| Linux | GTK 3, WebKitGTK 4.1 (2.40+), Tauri build packages and a graphical session. Experimental; native runtime verification pending. | `deb/` |
+| Windows | MSVC, Windows SDK, Evergreen WebView2 and Git for Windows Bash. | `nsis/` |
+| Linux | GTK 3, WebKitGTK 4.1 (2.40+), Tauri build packages and a graphical session. | `deb/` |
 
 The [desktop workflow](../.github/workflows/desktop.yml) builds for Apple silicon, Linux and Windows. See [releases](releases.md) for downloads, signing and Homebrew packaging. The workflow lists the Linux packages and runs separate installer, sidecar and native-browser checks on Linux and Windows. Use local NTFS storage on Windows. Windows does not support attaching a second launch to a running profile, and interactive terminals and descendant-process cleanup do not have Unix parity.
 

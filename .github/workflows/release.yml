@@ -36,13 +36,6 @@ jobs:
     uses: ./.github/workflows/desktop.yml
     with:
       release: true
-    secrets:
-      MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
-      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
-      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
 
   assemble:
     needs: [ci, desktop]
@@ -85,7 +78,7 @@ jobs:
         with:
           name: release
           path: release
-      - name: Publish experimental binaries with generated changelog
+      - name: Publish binaries with generated changelog
         id: publish
         working-directory: release
         env:
@@ -99,7 +92,7 @@ jobs:
           if [[ "$SIGNED" == true ]]; then mac='macOS builds are Developer ID signed and notarized.'; fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --generate-notes \
             --title "Apple Pi $GITHUB_REF_NAME" \
-            --notes "Experimental binaries. $mac Windows binaries are unsigned. [Installation and checksums](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/releases.md)." \
+            --notes "$mac Windows binaries are unsigned. [Installation and checksums](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/releases.md)." \
             ./*
           echo "checksums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 

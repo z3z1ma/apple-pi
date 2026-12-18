@@ -1,6 +1,6 @@
 # Apple Pi binary releases
 
-[GitHub Releases](https://github.com/z3z1ma/apple-pi/releases) is the download location. These are **experimental prereleases**. Both products use Bun. Its [SQLite compatibility issue](native-cli.md) concerns standalone read-only access after the last writer closes, not queries against a running workspace. The native builds do not support the Claude Code provider.
+[GitHub Releases](https://github.com/z3z1ma/apple-pi/releases) is the download location. Both products use Bun. Its [SQLite compatibility issue](native-cli.md) concerns standalone read-only access after the last writer closes, not queries against a running workspace. The native builds do not support the Claude Code provider.
 
 ## Pick a download
 
@@ -36,16 +36,32 @@ The [release workflow](../.github/workflows/release.yml) calls the same [CI and 
 
 ## macOS signing
 
-Set the repository Actions variable `APPLE_PI_SIGN_MACOS` to `true` to require signing on protected release tags. Leave it unset for unsigned experimental builds. Configure these Actions secrets, never repository files:
+Signing runs on GitHub-hosted macOS runners, not the developer's Mac. Switching computers does not require reconfiguring release signing. You need an [Apple Developer Program](https://developer.apple.com/programs/) membership and access to the team's certificates and App Store Connect keys. Keep encrypted backups of the signing identity and key in a secure vault: GitHub secrets cannot be downloaded.
+
+Create a `macos-signing` GitHub environment restricted to **tags** matching `v*`, with protected tags as described above. Store these **environment secrets** there, never in repository files:
 
 - `MACOS_CERTIFICATE_BASE64`: base64 of a password-protected `.p12` containing the Developer ID Application certificate and private key. Set `MACOS_CERTIFICATE_PASSWORD` and `APPLE_TEAM_ID` for that identity.
 - `APPLE_API_KEY_BASE64`: base64 of an App Store Connect team API key (`.p8`) with notarization access. Also set `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`.
+
+From a trusted Mac, export the Developer ID Application identity **with its private key** from Keychain Access as a password-protected `.p12`. Download the App Store Connect team API key once and store it securely. With `gh` authenticated to the repository, run these commands from the checkout, substituting paths outside it. The four commands without a pipe prompt for the value privately.
+
+```sh runnable
+base64 < /secure/path/DeveloperID.p12 | gh secret set MACOS_CERTIFICATE_BASE64 --env macos-signing
+gh secret set MACOS_CERTIFICATE_PASSWORD --env macos-signing
+gh secret set APPLE_TEAM_ID --env macos-signing
+base64 < /secure/path/AuthKey.p8 | gh secret set APPLE_API_KEY_BASE64 --env macos-signing
+gh secret set APPLE_API_KEY_ID --env macos-signing
+gh secret set APPLE_API_ISSUER --env macos-signing
+gh secret list --env macos-signing
+```
+
+Confirm all six names, then run `gh variable set APPLE_PI_SIGN_MACOS --body true` to require signing on future releases. Leave the variable unset for unsigned builds. Test a new release to verify signing and notarization; manual workflow runs intentionally cannot access this environment.
 
 The [signing script](../scripts/sign-macos.sh) signs the relay before embedding, signs the CLI with Bun's JIT entitlement and copies it into the app, then signs the app. It submits all three to Apple, staples the app and verifies Gatekeeper acceptance before packaging. The standalone CLI may need network access for the first ticket check. With signing enabled, unprotected tags, missing credentials or failed notarization stop publication rather than silently falling back.
 
 ## Homebrew (Apple silicon)
 
-The [third-party tap](https://github.com/z3z1ma/homebrew-tap) tracks experimental prereleases, **including unsigned builds**. Read the release notes before installing. Gatekeeper can block launch. The cask installs `Apple Pi.app` and links its bundled `apple-pi` CLI; remove conflicting CLI installations first. Only trust the tap after reviewing it.
+The [third-party tap](https://github.com/z3z1ma/homebrew-tap) tracks GitHub releases, **including unsigned builds**. Read the release notes before installing. Gatekeeper can block launch. The cask installs `Apple Pi.app` and links its bundled `apple-pi` CLI; remove conflicting CLI installations first. Only trust the tap after reviewing it.
 
 ```sh runnable
 brew tap z3z1ma/tap

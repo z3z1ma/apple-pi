@@ -1,6 +1,6 @@
 # Browser host CLI reference
 
-The primary supported runtime is Node 26+. Bun >= 1.4.5 (including the [compiled standalone executable](native-cli.md) and [desktop shell](desktop.md)) is experimental because of known SQLite compatibility gaps. This CLI starts the browser host, not the [Pi extension](plugin-capabilities.md).
+The primary supported runtime is Node 26+. The [standalone executable](native-cli.md) and [desktop shell](desktop.md) use Bun >= 1.4.5. This CLI starts the browser host, not the [Pi extension](plugin-capabilities.md).
 
 ## Commands
 
@@ -15,7 +15,7 @@ The primary supported runtime is Node 26+. Bun >= 1.4.5 (including the [compiled
 
 The installed and standalone executables accept these public commands. From a checkout, `npm run start` builds the UI and starts `src/main.ts`; direct startup is `node /absolute/path/to/repo/src/main.ts` from the desired workspace (build the UI first). For the Rust relay use `node src/network-hub.ts hub <config-path>` (Cargo required from source) or [run it directly](network.md#start-a-private-network). The main source entry takes no subcommand; it does not implement package `--help`, `--version`, `check-view` or `preview-view` dispatch. Use `node src/instruments/check.ts [--inline] <file>` for the source checker. The checker exits 2 with no path, 1 on validation failure, 0 on success; warnings may still be emitted on success. With host environment credentials it also resolves written-out view opens against that host. Passing the checker is not an assurance of safe execution.
 
-The installed launcher reports an error if the built runtime is missing (reinstall with lifecycle scripts enabled), Node is older than 26, or explicitly requested Bun is missing or too old. `APPLE_PI_RUNTIME=bun` selects experimental Bun execution of the installed CLI, not the precompiled standalone binary. `npm run demo` uses the scripted test host and requires no model credentials.
+The installed launcher reports an error if the built runtime is missing (reinstall with lifecycle scripts enabled), Node is older than 26, or explicitly requested Bun is missing or too old. `APPLE_PI_RUNTIME=bun` selects Bun execution of the installed CLI, not the precompiled standalone binary. `npm run demo` uses the scripted test host and requires no model credentials.
 
 ## Startup configuration
 
@@ -27,7 +27,7 @@ The installed launcher reports an error if the built runtime is missing (reinsta
 | `APPLE_PI_MODEL` | Pi's `defaultProvider/defaultModel` (from `~/.pi/agent/settings.json`), else `fireworks/accounts/fireworks/models/kimi-k3p1-pro`. Override with canonical `provider/id` or a unique model ID suffix. |
 | `PORT` | `4740`; decimal integer 0–65535, with 0 selecting an ephemeral port. The listener binds loopback only. |
 | `APPLE_PI_PUBLIC_ORIGIN` | Unset; optional canonical HTTPS origin, no path or trailing slash, e.g. `https://host.example`. Used for explicitly configured reverse-proxy access, not inferred from forwarded headers. |
-| `APPLE_PI_RUNTIME` | Installed CLI defaults to Node; `bun` explicitly selects experimental Bun. |
+| `APPLE_PI_RUNTIME` | Installed CLI defaults to Node; `bun` explicitly selects Bun. |
 
 The host uses Pi's catalog and custom `~/.pi/agent/models.json`, and authentication from `~/.pi/agent/auth.json` and the provider environment. It refuses an unknown or ambiguous model or a model whose provider credentials are unavailable, printing a reason and suggesting `APPLE_PI_MODEL`. Pi's supported `defaultThinkingLevel` supplies the host effort default. See [model file choice](context-lifecycle.md#model-choice-file) for per-trajectory model edits. A launch authentication check does not guarantee a successful or free provider request. The Node distribution also supports the Claude Code bridge; see [Claude subscription models](workspace-guide.md#claude-subscription-models) for setup and billing caveats.
 

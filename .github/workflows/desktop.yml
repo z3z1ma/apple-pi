@@ -9,19 +9,6 @@ on:
       release:
         type: boolean
         default: false
-    secrets:
-      MACOS_CERTIFICATE_BASE64:
-        required: false
-      MACOS_CERTIFICATE_PASSWORD:
-        required: false
-      APPLE_TEAM_ID:
-        required: false
-      APPLE_API_KEY_BASE64:
-        required: false
-      APPLE_API_KEY_ID:
-        required: false
-      APPLE_API_ISSUER:
-        required: false
 
 permissions:
   contents: read
@@ -37,6 +24,10 @@ jobs:
         os: [macos-15, windows-2025, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    # Ordinary builds have no access to the tag-restricted signing environment.
+    environment:
+      name: ${{ inputs.release && matrix.os == 'macos-15' && github.event_name == 'push' && github.ref_type == 'tag' && vars.APPLE_PI_SIGN_MACOS == 'true' && 'macos-signing' || 'desktop-build' }}
+      deployment: false
     env:
       APPLE_PI_SIGN_MACOS: ${{ inputs.release && matrix.os == 'macos-15' && github.event_name == 'push' && github.ref_type == 'tag' && vars.APPLE_PI_SIGN_MACOS == 'true' }}
     steps:

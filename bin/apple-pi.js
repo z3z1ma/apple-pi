@@ -28,11 +28,11 @@ if (args[0] === "--help" || args[0] === "-h") {
     console.error("Apple Pi runtime is missing; reinstall with package lifecycle scripts enabled.");
     process.exitCode = 1;
   } else if (process.env.APPLE_PI_RUNTIME === "bun" && !process.versions.bun) {
-    // Explicit experimental Bun runtime; preserve cwd, argv, stdin/stdout and signals.
+    // Explicit Bun runtime; preserve cwd, argv, stdin/stdout and signals.
     const probe = spawnSync("bun", ["--version"], { encoding: "utf8" });
     const [major, minor, patch] = (probe.stdout ?? "").trim().split(".").map(Number);
     if (probe.status !== 0 || !(major > 1 || (major === 1 && (minor > 4 || (minor === 4 && patch >= 5))))) {
-      console.error("Experimental Bun runtime requires Bun 1.4.5 or newer.");
+      console.error("Apple Pi requires Bun 1.4.5 or newer when APPLE_PI_RUNTIME=bun.");
       process.exitCode = 1;
     } else {
       const result = spawnSync("bun", [fileURLToPath(runtime), ...args], { stdio: "inherit" });

@@ -2,7 +2,7 @@
 
 **What does the minimum low-level operating system for reasoning look like?**
 
-Apple Pi is an experimental coding harness built on [Pi](https://github.com/earendil-works/pi). It gives language models a computer, control over their own context, and a few ways to create and communicate with other reasoning processes. You work alongside them in a local browser workspace.
+Apple Pi is a coding harness built on [Pi](https://github.com/earendil-works/pi). It gives language models a computer, control over their own context, and a few ways to create and communicate with other reasoning processes. You work alongside them in a local browser workspace.
 
 The experiment is to see how much of the harness can be left unwritten. If a model discovers a better way to work, can it put that idea into practice without waiting for us to ship a new version?
 
@@ -239,9 +239,9 @@ The bet is that the best way for people and models to work together is still wai
 
 ## Get started
 
-Looking for the desktop app or a standalone CLI? See [experimental binaries and checksums](docs/releases.md).
+Looking for the desktop app or a standalone CLI? See [downloads, Homebrew and checksums](docs/releases.md).
 
-Use Node.js 26+, npm, Bash and a browser. Tested on macOS; Linux and Windows desktop ports are experimental and not yet verified on-device. If you already have a default Pi model and credentials, run this in a project you trust:
+Use Node.js 26+, npm, Bash and a browser. Tested on macOS; Linux and Windows desktop ports have not yet been verified on-device. If you already have a default Pi model and credentials, run this in a project you trust:
 
 ```sh runnable
 npm install -g --allow-scripts=apple-pi,esbuild,node-pty,protobufjs \

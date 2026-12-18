@@ -37,7 +37,7 @@ A few distinctions help when moving between these views:
 
 **Choose where people work.** [Named access](team-access.md) shares one host's record with trusted people. [Networking](network.md) connects separate hosts through a relay. These are alternative startup modes. For a concrete two-machine job, try [Field Lab](../examples/field-lab/README.md).
 
-**Pick the right edition.** These guides target the Node browser host. The [compiled CLI](native-cli.md) and [macOS desktop shell](desktop.md) are experimental. The [native Pi extension](native-reference.md) runs inside Pi's terminal UI, with [different tools and persistence](plugin-capabilities.md). It doesn't attach to the browser host.
+**Pick the right edition.** These guides target the Node browser host. The [compiled CLI](native-cli.md) and [desktop shell](desktop.md) use Bun instead of Node. The [native Pi extension](native-reference.md) runs inside Pi's terminal UI, with [different tools and persistence](plugin-capabilities.md). It doesn't attach to the browser host.
 
 ## Write an integration
 
