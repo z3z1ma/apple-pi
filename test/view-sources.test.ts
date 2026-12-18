@@ -324,13 +324,23 @@ test("a run on every second for a minute evaluates no other source and fires no 
     data: {
       tick: { run: "echo tick >> ticks.log; wc -l < ticks.log", every: 1 },
       once: { run: "echo run >> once.log; echo once" },
-      r: { sql: "SELECT abs(random() % 1000000000) AS r" },
+      r: { sql: "SELECT abs(random() % 1000000000) AS r, count(*) AS tasks FROM tasks" },
       f: { file: "data/a.json" },
-      d: { sql: "SELECT abs(random() % 1000000000) AS r, count(*) AS n FROM f", from: ["f"] },
+      d: {
+        sql: "SELECT abs(random() % 1000000000) AS r, count(*) AS n, (SELECT count(*) FROM tasks) AS tasks FROM f",
+        from: ["f"],
+      },
     },
     root: "t",
     elements: {
-      t: { type: "Text", props: { text: { $template: "r ${/data/r/0/r} d ${/data/d/0/r} n ${/data/d/0/n}" } } },
+      t: {
+        type: "Text",
+        props: {
+          text: {
+            $template: "r ${/data/r/0/r} d ${/data/d/0/r} n ${/data/d/0/n} tasks ${/data/r/0/tasks} ${/data/d/0/tasks}",
+          },
+        },
+      },
     },
   };
   writeFileSync(join(dir, "instruments", "ticks.json"), JSON.stringify(view));
@@ -350,35 +360,31 @@ test("a run on every second for a minute evaluates no other source and fires no 
       await viewPage(browser, server, "Ticks", "ticks"),
     ] as const;
     const loop = await viewPage(browser, server, "Ticks", "loop");
-    const shown = (page: Page) =>
-      page
-        .locator(".instrument .authored .canvas")
-        .getByText(/^r \d+ d \d+ n \d+$/)
-        .innerText();
-    const [first, second] = await Promise.all(pages.map(shown));
-    assert.ok(first !== undefined && second !== undefined);
-    assert.equal(first, second, "two pages show one evaluation");
+    // SQL sources publish independently. Wait for both to reflect the same host change on
+    // each page before comparing the random markers that identify shared evaluations.
+    const shared = async (n: number, tasks: number) => {
+      const pattern = new RegExp(`^r \\d+ d \\d+ n ${n} tasks ${tasks} ${tasks}$`);
+      const shown = (page: Page) => page.locator(".instrument .authored .canvas").getByText(pattern).innerText();
+      const [first, second] = await Promise.all(pages.map(shown));
+      assert.ok(first !== undefined && second !== undefined);
+      assert.equal(first, second, "two pages show one evaluation");
+      return first;
+    };
+    const first = await shared(2, 1);
     assert.equal(readFileSync(join(dir, "once.log"), "utf8"), "run\n", "two pages ran the command once");
 
     const start = ticks();
     await new Promise((resolve) => setTimeout(resolve, 60_000));
     t.diagnostic(`${ticks() - start} runs in a minute`);
     assert.ok(ticks() - start >= 50, "the run ran every second");
-    assert.equal(await shown(pages[0]), first, "no sql, file or derived source was evaluated again");
+    assert.equal(await shared(2, 1), first, "no sql, file or derived source was evaluated again");
     assert.equal(await loop.frameLocator(".instrument iframe").locator("#n").innerText(), "0", "no onChange fired");
 
     const [, r] = /^r (\d+) d (\d+)/.exec(first)!;
     writeFileSync(join(dir, "data", "a.json"), "[1, 2, 3]");
-    await pages[0]
-      .locator(".instrument .authored .canvas")
-      .getByText(new RegExp(`^r ${r} d \\d+ n 3$`))
-      .waitFor();
+    assert.match(await shared(3, 1), new RegExp(`^r ${r} `), "the file change did not reevaluate r");
     await host.call(null, "task_create", { title: "A record" });
-    await pages[1]
-      .locator(".instrument .authored .canvas")
-      .getByText(new RegExp(`^r (?!${r} )\\d+ d \\d+ n 3$`))
-      .waitFor();
-    assert.equal(await shown(pages[0]), await shown(pages[1]));
+    assert.doesNotMatch(await shared(3, 2), new RegExp(`^r ${r} `), "the host change reevaluated r");
   } finally {
     await browser.close();
     await host.stop();

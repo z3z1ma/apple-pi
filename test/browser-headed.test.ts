@@ -36,7 +36,11 @@ async function liveFrames(page: ChromePage) {
   try {
     await page.send("Page.startScreencast", { format: "jpeg", maxWidth: 300, maxHeight: 200 });
     for (let i = 0; i < 80 && seen.size < 2; i++) {
-      await page.send("Runtime.evaluate", { expression: `document.body.style.background='${i % 2 ? "red" : "blue"}'` });
+      // Chrome can coalesce paints and sample every other update. Move a hard
+      // edge across the page so no two sampled positions look the same.
+      await page.send("Runtime.evaluate", {
+        expression: `document.body.style.background='linear-gradient(to right, red ${i}%, blue ${i}%)'`,
+      });
       await delay(50);
     }
     assert.ok(seen.size >= 2, "background page must keep painting, not just deliver a stale first frame");

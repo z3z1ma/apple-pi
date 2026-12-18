@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { DEFAULT_MAX_BYTES } from "@earendil-works/pi-coding-agent";
@@ -479,6 +479,7 @@ test("a command's output reaches its result whole when many large outputs end at
         onStderr: () => {},
       });
       assert.deepEqual(end, { state: "exited", exitCode: 0 });
+      assert.equal(statSync(join(dir, `${i}.out`)).size, printed, "the file is complete at return");
       return length;
     }),
   );

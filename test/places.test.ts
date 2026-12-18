@@ -51,7 +51,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
             `mkdir -p ${views} && cp ${fixtures}/board.json ${fixtures}/review-queue.json ${views}/`,
             `echo '${JSON.stringify(notes)}' > ${views}/notes.json`,
             `echo '${JSON.stringify(broken)}' > ${views}/broken.json`,
-            `cat > ${views}/ask.html <<'EOF'\n<button id=b onclick='applePi.draft("From the page", { to: ["Sol"] })'>Ask Sol</button>\nEOF`,
+            `cat > ${views}/ask.html <<'EOF'\n<button id=ask disabled onclick='applePi.draft("From the page", { to: ["Sol"] })'>Ask Sol</button>\n<script>applePi.state().then(() => document.getElementById("ask").disabled = false)</script>\nEOF`,
           ].join("\n"),
         };
       }),
@@ -164,8 +164,11 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
     await page.goto(`${server.url}view/Mira/ask`);
     await page.locator(".composer textarea").focus();
     await page.locator(".composer .send", { hasText: "Send to Mira" }).waitFor();
-    const ask = page.frameLocator(".authored iframe").locator("#b");
-    await ask.click();
+    // Wait for the bridge round trip and the focus the parent requires for a draft.
+    const ask = page.frameLocator(".authored iframe").locator("#ask:enabled");
+    await ask.focus();
+    await page.waitForFunction(() => document.activeElement?.matches(".authored iframe"));
+    await ask.press("Enter");
     await page.locator(".composer .drafting", { hasText: /draft from Ask/ }).waitFor();
     assert.deepEqual(await names(), ["Sol"]);
     await page.locator(".composer .drafting button", { hasText: "Discard" }).click();
@@ -246,6 +249,15 @@ test("the host finds views in agents' directories with one watch: 2,000 agents, 
       found.list().map((v) => v.trajectory),
       ids.slice(0, 5),
     );
+    // Recursive watchers can still deliver setup events. Observe a real revision
+    // through the watcher before measuring unrelated writes, not just its initial scan.
+    const board = found.list()[0]!;
+    writeFileSync(board.path, "{}");
+    await until(
+      () => found.list().some((v) => v.path === board.path && v.revision !== board.revision),
+      "the watcher to see the board edit",
+    );
+    changes = 0;
     for (const id of ids) writeFileSync(join(root, id, "context.json"), "[{}]");
     await new Promise((resolve) => setTimeout(resolve, 500));
     assert.equal(changes, 0, "a change outside instruments/ is not a view change");

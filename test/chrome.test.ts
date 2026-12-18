@@ -501,6 +501,8 @@ test("at narrow widths the page is the current view, the rail is a drawer and st
     assert.equal(await page.locator(".rail").isVisible(), false, "the rail is closed");
     assert.equal(await page.locator(".needs").first().isVisible(), false, "Needs You does not stack above the floor");
     assert.ok((await page.locator(".desk").first().boundingBox())!.y < 300, "the first desk starts near the top");
+    // Unread replies arrive separately from the waiting request. Check the settled bar, not the gap before the bell loads.
+    await page.getByRole("button", { name: "Notifications · 2 unread replies" }).waitFor();
     for (const control of [
       ".hostbar .drawer-open",
       ".hostbar .needs-tile",
@@ -514,11 +516,8 @@ test("at narrow widths the page is the current view, the rail is a drawer and st
       );
     }
     const opener = page.locator(".hostbar .drawer-open");
-    assert.equal(
-      (await page.locator(".hostbar").innerText()).match(/\d+/g)?.join(" "),
-      "1",
-      "the bar counts what waits once",
-    );
+    assert.equal(await page.locator(".hostbar .needs-tile b").innerText(), "1");
+    assert.deepEqual((await page.locator(".hostbar").innerText()).match(/\d+/g), ["1", "2"], "each count appears once");
     assert.equal(await page.locator(".hostbar .host-plate .hn").isVisible(), false, "the host is its state dot");
     for (const child of await page.locator(".hostbar > *").all()) {
       const box = await child.boundingBox();

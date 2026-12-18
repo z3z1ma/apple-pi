@@ -104,8 +104,17 @@ export type RunEnd =
   | { state: "cancelled" | "timed_out"; exitCode: null }
   | { state: "failed"; exitCode: null; error: string };
 
+// A background job can keep either pipe open after the shell exits. In that case
+// queue a barrier behind the writes already received, without waiting for EOF.
+function flushOutput(file: WriteStream) {
+  if (file.writableEnded || file.destroyed) return finished(file);
+  return new Promise<void>((resolve, reject) => {
+    file.write("", (error) => (error ? reject(error) : resolve()));
+  });
+}
+
 async function outputError(files: WriteStream[]): Promise<Error | undefined> {
-  const results = await Promise.allSettled(files.map((file) => finished(file)));
+  const results = await Promise.allSettled(files.map(flushOutput));
   let error: Error | undefined;
   for (const result of results) if (result.status === "rejected") error ??= result.reason;
   return error;
@@ -141,7 +150,6 @@ export async function runCommand(command: string, options: RunOptions): Promise<
     return { state: "failed", exitCode: null, error: `could not start: ${(error as Error).message}` };
   }
   let writeError: Error | undefined;
-  let closed = false;
   const end = await new Promise<RunEnd>((resolve) => {
     const pgid = child.pid;
     if (pgid === undefined) {
@@ -195,12 +203,10 @@ export async function runCommand(command: string, options: RunOptions): Promise<
       child.stderr.resume();
       setImmediate(() => setImmediate(finish));
     });
-    child.once("close", () => ((closed = true), finish()));
+    child.once("close", finish);
   });
-  if (closed || child.pid === undefined) {
-    const fileError = await outputError(files);
-    writeError ??= fileError;
-  }
+  const fileError = await outputError(files);
+  writeError ??= fileError;
   return writeError
     ? { state: "failed", exitCode: null, error: `failed writing its output: ${writeError.message}` }
     : end;

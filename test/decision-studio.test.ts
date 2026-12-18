@@ -80,12 +80,14 @@ test("only the selected presentation receives a human-sent answer snapshot and i
   await studio.getByRole("button", { name: "Send draft to view" }).click();
   await view.getByText('{"hours":4}', { exact: true }).waitFor();
   await hours.fill("8");
-  await view.getByRole("button", { name: "Invalid" }).click();
+  // Editing Hours scrolls the sandbox offscreen. Activate its buttons by keyboard so
+  // proposal delivery doesn't depend on pointer targeting across the scrolling iframe.
+  await view.getByRole("button", { name: "Invalid" }).press("Enter");
   await studio.getByText(/Invalid proposal/).waitFor();
   assert.equal(await output.textContent(), '{"hours":4}');
   const compare = studio.getByRole("button", { name: "Compare proposal" });
   assert.equal(await compare.count(), 0);
-  await view.getByRole("button", { name: "Suggest 24" }).click();
+  await view.getByRole("button", { name: "Suggest 24" }).press("Enter");
   await compare.waitFor();
   assert.equal(await hours.inputValue(), "8");
   await studio.getByRole("button", { name: "Hide & reset view" }).click();
@@ -96,7 +98,7 @@ test("only the selected presentation receives a human-sent answer snapshot and i
   assert.equal(await hours.inputValue(), "8");
   await studio.getByRole("button", { name: "Send draft to view" }).click();
   await view.getByText('{"hours":8}', { exact: true }).waitFor();
-  await view.getByRole("button", { name: "Suggest 24" }).click();
+  await view.getByRole("button", { name: "Suggest 24" }).press("Enter");
   await compare.waitFor();
   await timeline.click();
   await studio.locator('iframe[title="Timeline"]').contentFrame().getByText("Not shared").waitFor();
