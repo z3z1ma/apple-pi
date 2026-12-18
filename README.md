@@ -10,11 +10,19 @@ The experiment is to see how much of the harness can be left unwritten. If a mod
 
 Pick one way to install `apple-pi`. You’ll need Bash and a browser. Apple Pi uses [Pi’s model catalog, custom models and provider credentials](docs/cli-reference.md#startup-configuration).
 
-**Homebrew** · macOS or Linux, ARM64 or x86-64. On WSL2, run this inside your Linux distribution. For the Mac app instead, use the [desktop cask](#more-ways-to-run-apple-pi). [Check signing status](docs/releases.md#homebrew) before installing on macOS.
+**Homebrew · Mac desktop app + CLI** (Apple silicon or Intel). Choose the cask if you want Apple Pi.app. It includes `apple-pi`, so skip the other installs.
+
+```sh runnable
+brew install --cask z3z1ma/tap/apple-pi
+```
+
+**Homebrew · CLI + browser workspace** (macOS or Linux, ARM64 or x86-64). On WSL2, run this inside your Linux distribution.
 
 ```sh runnable
 brew install z3z1ma/tap/apple-pi-cli
 ```
+
+Both Homebrew packages follow [GitHub prereleases](https://github.com/z3z1ma/apple-pi/releases). On macOS, [check signing status](docs/releases.md#homebrew) before installing: Gatekeeper may block unsigned builds.
 
 **npm** · Install from `main` with Node.js 26+.
 
@@ -262,12 +270,6 @@ That’s the part of Unix we’d most like to borrow. You can spend years using 
 The bet is that the best way for people and models to work together is still waiting to be invented. We’d like it to be possible to invent it from inside Apple Pi.
 
 ## More ways to run Apple Pi
-
-The Mac cask installs **Apple Pi.app and the CLI**. Use it instead of the formula, npm or Bun. Both Homebrew packages follow [GitHub prereleases](https://github.com/z3z1ma/apple-pi/releases). Check signing status before installing: Gatekeeper may block unsigned builds.
-
-```sh runnable
-brew install --cask z3z1ma/tap/apple-pi
-```
 
 | If you want to… | Use |
 | --- | --- |
