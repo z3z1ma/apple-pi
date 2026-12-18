@@ -1,0 +1,112 @@
+// No npm install needed to validate a tag or assemble downloaded artifacts.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { copyFileSync, createReadStream, mkdirSync, readFileSync, readdirSync, writeFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+const read = (file) => readFileSync(file, "utf8");
+const version = JSON.parse(read("package.json")).version;
+const tag = `v${version}`;
+const output = "dist/release";
+const assets = {
+  "darwin-arm64": ["apple-pi-macos-arm64.tar.gz", "apple-pi-desktop-macos-arm64.zip"],
+  "linux-x64": ["apple-pi-linux-x64.tar.gz", "apple-pi-desktop-linux-amd64.deb"],
+  "win32-x64": ["apple-pi-windows-x64.exe", "apple-pi-desktop-windows-x64-setup.exe"],
+};
+
+function check(requested) {
+  assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+  if (requested !== undefined) assert.equal(requested, tag, "Tag must match package.json");
+  const lock = JSON.parse(read("package-lock.json"));
+  assert.equal(lock.version, version);
+  assert.equal(lock.packages[""].version, version);
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, version);
+  for (const dir of ["hub", "src-tauri"]) {
+    const manifest = read(`${dir}/Cargo.toml`);
+    assert.equal(manifest.match(/^version = "(.+)"/m)?.[1], version, `${dir}/Cargo.toml version`);
+    const name = manifest.match(/^name = "(.+)"/m)[1];
+    assert.ok(
+      read(`${dir}/Cargo.lock`).replaceAll("\r", "").includes(`name = "${name}"\nversion = "${version}"`),
+      `${dir}/Cargo.lock version`,
+    );
+  }
+  console.log(`Apple Pi ${tag}`);
+}
+
+function installer(bundle, dir, suffix, dest) {
+  const path = join(bundle, dir);
+  const matches = readdirSync(path).filter((name) => name.endsWith(suffix));
+  assert.equal(matches.length, 1, `Expected one ${suffix} installer in ${path}`);
+  copyFileSync(join(path, matches[0]), dest);
+}
+
+function packageBuild() {
+  const [cli, desktop] = assets[`${process.platform}-${process.arch}`].map((name) => join(output, name));
+  const triple = execFileSync("rustc", ["-vV"], { encoding: "utf8" }).match(/^host: ([\w.-]+)$/m)[1];
+  const bundle = join("src-tauri/target", triple, "release/bundle");
+  const windows = process.platform === "win32";
+  const binary = windows ? "apple-pi.exe" : "apple-pi";
+  const native = join("dist/native", binary);
+  assert.equal(execFileSync(native, ["--version"], { encoding: "utf8" }).trim(), version);
+  mkdirSync(output, { recursive: true });
+  if (windows) {
+    copyFileSync(native, cli);
+    installer(bundle, "nsis", "-setup.exe", desktop);
+    return;
+  }
+  execFileSync("tar", ["-czf", cli, "-C", "dist/native", binary]);
+  if (process.platform === "linux") installer(bundle, "deb", ".deb", desktop);
+  else {
+    const app = join(bundle, "macos/Apple Pi.app");
+    const mac = join(app, "Contents/MacOS");
+    assert.ok(statSync(join(mac, "apple-pi-desktop")).size);
+    assert.equal(execFileSync(join(mac, binary), ["--version"], { encoding: "utf8" }).trim(), version);
+    execFileSync("ditto", ["-c", "-k", "--keepParent", app, desktop]);
+  }
+}
+
+async function sha256(name) {
+  const hash = createHash("sha256");
+  const file = join(output, name);
+  assert.ok(statSync(file).size, `Empty asset: ${name}`);
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+async function assemble(repository) {
+  assert.match(repository, /^[\w.-]+\/[\w.-]+$/);
+  const names = Object.values(assets).flat().sort();
+  assert.deepEqual(readdirSync(output).sort(), names, "Unexpected or missing release assets");
+  const sums = new Map();
+  for (const name of names) sums.set(name, await sha256(name));
+  const zip = assets["darwin-arm64"][1];
+  const home = `https://github.com/${repository}`;
+  writeFileSync(
+    join(output, "apple-pi.rb"),
+    `cask "apple-pi" do
+  version "${version}"
+  sha256 "${sums.get(zip)}"
+
+  url "${home}/releases/download/v#{version}/${zip}"
+  name "Apple Pi"
+  desc "Local workspace for coding agents"
+  homepage "${home}"
+
+  depends_on arch: :arm64
+
+  app "Apple Pi.app"
+  binary "#{appdir}/Apple Pi.app/Contents/MacOS/apple-pi"
+end
+`,
+  );
+  sums.set("apple-pi.rb", await sha256("apple-pi.rb"));
+  writeFileSync(join(output, "SHA256SUMS"), Array.from(sums, ([name, digest]) => `${digest}  ${name}\n`).join(""));
+}
+
+const [, , command, arg] = process.argv;
+check(command === "check" ? arg : undefined);
+if (command === "package") packageBuild();
+else if (command === "assemble") await assemble(arg);
+else if (command !== "check")
+  throw new Error("Usage: node scripts/release.mjs check [vX.Y.Z] | package | assemble owner/repo");

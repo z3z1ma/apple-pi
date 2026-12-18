@@ -239,6 +239,8 @@ The bet is that the best way for people and models to work together is still wai
 
 ## Get started
 
+Looking for the desktop app or a standalone CLI? See [experimental binaries and checksums](docs/releases.md). Use the Node installation below for important workspaces.
+
 Use Node.js 26+, npm, Bash and a browser. Tested on macOS; Linux and Windows desktop ports are experimental and not yet verified on-device. If you already have a default Pi model and credentials, run this in a project you trust:
 
 ```sh runnable

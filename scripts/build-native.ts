@@ -32,7 +32,7 @@ try {
       else if (entry.isFile()) file(key, join(path, entry.name));
     }
   }
-  file(relayAsset, buildRelay());
+  file(relayAsset, process.env.APPLE_PI_SIGNED_RELAY || buildRelay());
   file("names.txt", join(root, "src/names.txt"));
   file("ui/index.html", join(root, "src/ui/index.html"));
   for (const name of ["example.json", "live.json"]) file(`instruments/${name}`, join(root, "src/instruments", name));

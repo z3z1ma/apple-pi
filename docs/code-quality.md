@@ -4,6 +4,21 @@ The source quality gate is `npm run quality`. It is intended to run on a develop
 
 For the full gate, including native tooling, dependency advisories and tests, run `npm run quality:all`. It requires ShellCheck, Rust with `rustfmt` and `clippy`, `cargo-audit`, Chrome, and the Tauri build prerequisites described in [desktop build instructions](desktop.md). Before the first native check, build the desktop sidecar using the desktop instructions (Tauri validates the presence of its target-specific external binary). The optional formal verification engines are described in the [host reference](host-reference.md#formal-verification-shared-with-the-pi-extension).
 
+## GitHub Actions
+
+On pull requests and pushes to `main`, [CI](../.github/workflows/ci.yml) and [Desktop](../.github/workflows/desktop.yml) run independently. Each can also be run manually. New commits cancel obsolete branch and PR runs.
+
+| Job | Coverage | Local command |
+| --- | --- | --- |
+| Fast tests | Browser-free tests for SQLite, context, network, UI models, releases and other core contracts. No UI build or Rust compilation. | `npm run test:fast` |
+| Static checks | The source quality gate used by pre-commit, plus ShellCheck, workflow linting and release version consistency. | `npm run quality`, `npm run check:shell`, `actionlint`, `node scripts/release.mjs check` |
+| Integration and browser | Every other `test/*.test.ts` file, including Chrome journeys, scale and network tests, across three parallel runners. | `npm run test:integration` or e.g. `npm run test:integration -- --test-shard=1/3 --test-concurrency=2` |
+| Desktop | Apple silicon, Linux and Windows builds, Rust tests, rustfmt and Clippy, standalone smoke tests and platform-specific checks. | `npm run build:desktop`, `npm run check:rust`, `npm run test:rust`, `node scripts/smoke-native.mjs` |
+
+The [suite selector](../scripts/test-suite.mjs) assigns new test files to integration by default. Promote small, deterministic files to the fast list; removing a listed file without updating the list fails CI. `npm test` still runs both groups together. Tests with extra prerequisites such as real model credentials, optional verification engines or WebKit can skip; CI does not provide provider secrets. Dependency audits remain separate from these gates.
+
+Use [Release](../.github/workflows/release.yml) for an on-demand packaging rehearsal. It reuses both workflows, then verifies the complete artifact set and generates checksums and a Homebrew cask. Only a matching tag push publishes a [prerelease](releases.md).
+
 ## Tool choices
 
 | Command | Tool | Purpose |

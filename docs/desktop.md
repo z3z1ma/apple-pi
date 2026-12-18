@@ -18,7 +18,7 @@ The build runs locally on each target OS. It compiles the Bun sidecar and stages
 | Windows | MSVC, Windows SDK, Evergreen WebView2 and Git for Windows Bash. Experimental; native runtime verification pending. | `nsis/` |
 | Linux | GTK 3, WebKitGTK 4.1 (2.40+), Tauri build packages and a graphical session. Experimental; native runtime verification pending. | `deb/` |
 
-The [desktop workflow](../.github/workflows/desktop.yml) lists the Linux packages and runs separate installer, sidecar and native-browser checks on Linux and Windows. Use local NTFS storage on Windows. Windows does not support attaching a second launch to a running profile, and interactive terminals and descendant-process cleanup do not have Unix parity.
+The [desktop workflow](../.github/workflows/desktop.yml) builds for Apple silicon, Linux and Windows. See [releases](releases.md) for downloads, signing and Homebrew packaging. The workflow lists the Linux packages and runs separate installer, sidecar and native-browser checks on Linux and Windows. Use local NTFS storage on Windows. Windows does not support attaching a second launch to a running profile, and interactive terminals and descendant-process cleanup do not have Unix parity.
 
 Launch the app and select a workspace directory. On macOS you can also run directly from a shell:
 
