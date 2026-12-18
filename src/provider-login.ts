@@ -81,21 +81,23 @@ export function providerLogin(runtime: ModelRuntime, getDeviceId: () => string, 
   async function list(): Promise<ProviderOption[]> {
     try {
       const saved = new Map((await runtime.listCredentials()).map((c) => [c.providerId, c.type]));
-      const providers: ProviderOption[] = [];
+      const providers: Promise<ProviderOption>[] = [];
       for (const provider of runtime.getProviders()) {
         const choices = methods(provider);
         if (!choices.length) continue;
         const { id, name } = provider;
         const stored = saved.get(id);
-        providers.push({
-          id,
-          name,
-          methods: choices,
-          configured: runtime.getProviderAuthStatus(id).configured,
-          ...(stored && { stored }),
-        });
+        providers.push(
+          runtime.checkAuth(id).then((auth) => ({
+            id,
+            name,
+            methods: choices,
+            configured: auth !== undefined,
+            ...(stored && { stored }),
+          })),
+        );
       }
-      return providers.sort((a, b) => a.name.localeCompare(b.name));
+      return (await Promise.all(providers)).sort((a, b) => a.name.localeCompare(b.name));
     } catch {
       return refuse(500, "Could not read Pi provider settings.");
     }

@@ -98,8 +98,10 @@ export async function initializeStore(stateDir: string) {
 export async function initializeModels(stateDir: string, modelRuntime: ModelRuntime) {
   // The models this host can use: those in Pi's catalog whose provider has a credential, with prices in USD per million tokens.
   const modelsFile = join(stateDir, "models.tsv");
-  // The all-provider query also populates Pi’s auth status snapshot for Settings.
-  const usable = await modelRuntime.getAvailable();
+  // The aggregate snapshot can be stale immediately after native provider registration.
+  const usable = (
+    await Promise.all(modelRuntime.getProviders().map((provider) => modelRuntime.getAvailable(provider.id)))
+  ).flat();
   const models = usable.map((m) => ({
     model: `${m.provider}/${m.id}`,
     context_window: m.contextWindow,

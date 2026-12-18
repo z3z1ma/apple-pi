@@ -168,8 +168,9 @@ export function createTerminals({
     const t = {
       id,
       cwd,
-      foreground: pty.process,
-      commandLine: pty.process,
+      // Before exec on Linux, pty.process can still identify the parent Node binary.
+      foreground: "bash",
+      commandLine: "bash",
       openedAt: new Date().toISOString(),
       process: pty.process,
       pty,

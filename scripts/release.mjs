@@ -97,7 +97,6 @@ function writeCask(repository, digest) {
 
   caveats <<~EOS
     Experimental build. Check the release notes for signing status; Gatekeeper may block launch.
-    Use the Node CLI for important workspaces due to a known Bun SQLite issue.
   EOS
 end
 `,

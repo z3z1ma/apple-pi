@@ -1,6 +1,6 @@
 import { currentSession } from "../people.ts";
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import { glob, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Host } from "../host.ts";
@@ -177,8 +177,50 @@ export function homeFiles(dir: string, known: HomeFile[] = []) {
   });
 }
 
-// The files of agents' own directories (<root>/<trajectory id>/<folder>/), read once at start and then kept by one
-// recursive watch of the root, so a change costs the same however many agents there are.
+// Linux emulates recursive watch by tracking every file. Replacing a directory with a file
+// (e.g. a rejected context.json edit) or creating a cyclic link can throw ENOTDIR or ELOOP
+// inside Node before our error listener runs. Watch directories only, never descending through
+// links. Rebind a renamed subtree before reporting it: inotify follows the old inode, and
+// the replacement may already contain files when we see its parent's event.
+export function watchTree(root: string, changed: (name: string | null) => void, failed = () => {}) {
+  if (process.platform !== "linux" || !statSync(root).isDirectory())
+    return watch(root, { recursive: true }, (_, name) => changed(name)).on("error", failed);
+
+  function observe(dir: string) {
+    const children = new Map<string, () => void>();
+    function bind(name: string) {
+      children.get(name)?.();
+      children.delete(name);
+      const path = join(dir, name);
+      try {
+        if (lstatSync(path).isDirectory()) children.set(name, observe(path));
+      } catch {
+        // The entry disappeared or became inaccessible before we could watch it.
+      }
+    }
+    const watcher = watch(dir, (type, name) => {
+      if (name && type === "rename") bind(name);
+      changed(name && relative(root, join(dir, name)));
+    }).on("error", failed);
+    const close = () => {
+      watcher.close();
+      children.forEach((stop) => stop());
+      children.clear();
+    };
+    try {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) bind(entry.name);
+      }
+    } catch (error) {
+      close();
+      throw error;
+    }
+    return close;
+  }
+  return { close: observe(root) };
+}
+
+// Read once at start, then update just the affected agent or file.
 export function agentViews(root: string, changed: () => void, observeHome?: (id: string, file?: string) => void) {
   const files = new Map<string, HomeFile & { trajectory: string }>();
   const read = (trajectory: string, folder: Folder, name: string) => {
@@ -191,11 +233,7 @@ export function agentViews(root: string, changed: () => void, observeHome?: (id:
     for (const file of known) files.delete(file.path);
     for (const file of homeFiles(join(root, trajectory), known)) files.set(file.path, { ...file, trajectory });
   };
-  readdirSync(root).forEach((id) => {
-    observeHome?.(id);
-    scan(id);
-  });
-  const watcher = watch(root, { recursive: true }, (_, file) => {
+  const watcher = watchTree(root, (file) => {
     const [trajectory, folder, name, ...deeper] = (file ?? "").split(sep);
     if (!trajectory) return;
     if (name === undefined) observeHome?.(trajectory, folder);
@@ -203,7 +241,11 @@ export function agentViews(root: string, changed: () => void, observeHome?: (id:
     if (!isFolder(folder) || name === undefined) scan(trajectory);
     else if (!deeper.length) read(trajectory, folder, name);
     changed();
-  }).on("error", () => {});
+  });
+  readdirSync(root).forEach((id) => {
+    observeHome?.(id);
+    scan(id);
+  });
   const all = () => [...files.values()].sort((a, b) => a.path.localeCompare(b.path));
   return {
     list: () => all().flatMap(({ folder, ...view }) => (folder === "instruments" ? [view] : [])),
@@ -216,10 +258,7 @@ export function agentViews(root: string, changed: () => void, observeHome?: (id:
 export function homeViews(dir: string, changed: () => void) {
   mkdirSync(dir, { recursive: true });
   let files = homeFiles(dir);
-  const watcher = watch(dir, { recursive: true }, () => ((files = homeFiles(dir, files)), changed())).on(
-    "error",
-    () => {},
-  );
+  const watcher = watchTree(dir, () => ((files = homeFiles(dir, files)), changed()));
   return { all: () => files, close: () => watcher.close() };
 }
 
@@ -513,17 +552,14 @@ export async function watchPaths(
 ) {
   const roots = await rootsOf(host);
   if (project) roots.push(await realpath(project));
-  const watchers: FSWatcher[] = [];
+  const watchers: Pick<FSWatcher, "close">[] = [];
   const close = () => watchers.forEach((watcher) => watcher.close());
   try {
     for (const { path, deep } of paths) {
       const at = await nearest(path);
-      watchers.push(
-        watch(await served(host, at, roots), { recursive: deep || at !== path }, () => changed(path)).on(
-          "error",
-          () => {},
-        ),
-      );
+      const real = await served(host, at, roots);
+      const notify = () => changed(path);
+      watchers.push(deep || at !== path ? watchTree(real, notify) : watch(real, notify).on("error", () => {}));
     }
   } catch (error) {
     close();

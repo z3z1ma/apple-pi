@@ -103,10 +103,10 @@ APPLE_PI_NATIVE_BROWSER=1 node --test test/browser-workspace.test.ts
 
 On arm64 macOS, `cargo check`, the loopback launch URL parser unit test, and Tauri's debug `.app` bundling passed. The final debug bundle was approximately 171 MiB. A GUI smoke test used a fresh temporary HOME/workspace and a stub model key: WKWebView loaded the authenticated React Floor, displayed the live host and correct workspace path, and closing the native window caused the host to log its graceful stop. Both processes exited, with the shell returning status 0. No provider inference was performed.
 
-These checks do not establish production SQLite/PTY compatibility, full feature parity, or signing/notarization. In particular, Bun's SQLite compatibility still has an outstanding closed-WAL regression; see [native CLI verification](native-cli.md). Do not rely on the desktop build for important workspace data until runtime validation is complete.
+The [native CLI smoke test](native-cli.md) separately checks workspace persistence across two restarts of the sidecar. These checks do not establish full feature parity, PTY compatibility, or signing/notarization.
 
 ## Troubleshooting and fallback
 
 The initial status page is only a waiting indication, not a working session. Startup errors or failure to receive the sidecar's readiness within 60 seconds cause the shell to report failure and exit. If it cannot start, launch from the terminal using the command above: the child inherits stderr, so model/auth or workspace errors can be seen there. Check the [shared CLI configuration](cli-reference.md) and confirm your selected folder is available and the profile is writable and local. Finder/Dock launch imports only PATH, not credentials; terminal launch preserves your shell environment.
 
-If Bun/runtime behavior is suspect, stop the desktop app and run the normal Node browser-host CLI from the same workspace with [CLI reference](cli-reference.md) settings (use a separate `APPLE_PI_STATE_DIR` if investigating runtime compatibility). Prefer Node for important data; the desktop packaging smoke does not validate provider inference or all SQLite behavior.
+If Bun/runtime behavior is suspect, stop the desktop app and run the normal Node browser-host CLI from the same workspace with [CLI reference](cli-reference.md) settings (use a separate `APPLE_PI_STATE_DIR` if investigating runtime compatibility). The desktop packaging smoke does not validate provider inference or every SQLite operation.

@@ -276,7 +276,9 @@ test("writing to an agent from the Needs You card or the palette opens its recor
 
 test("a long draft from a view rests folded with its references as chips, Send keeps its size, and Discard takes back only what the draft brought", async () => {
   const stateDir = tempDir("apple-pi-state-");
-  const work = tempDir("apple-pi-work-");
+  // Ensure the path exceeds the three components a chip can display, even under /tmp.
+  const work = join(tempDir("apple-pi-work-"), "project", "workspace");
+  mkdirSync(work, { recursive: true });
   const dir = join(work, "task");
   const view = join(dir, "instruments", "board.html");
   const notes = join(work, "notes.txt");

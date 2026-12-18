@@ -15,7 +15,7 @@ import { elicitationAnswerOperation, elicitationOperations } from "./elicitation
 import { taskBudgetText } from "./task-accounting.ts";
 import { taskWorkspace } from "./task-namespace.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import { Type, type Static } from "typebox";
@@ -47,7 +47,7 @@ import { createCommands, DEFAULT_LOAD } from "./bash.ts";
 import { interruptions } from "./host-recovery.ts";
 import { createContexts, DEFAULT_EFFORT, EFFORTS, type Effort } from "./context.ts";
 import { createExtensions } from "./extensions.ts";
-import { agentViews, homeViews } from "./instruments/files.ts";
+import { agentViews, homeViews, watchTree } from "./instruments/files.ts";
 import { shellToolNames } from "./core/operation-names.ts";
 import { defineOperation, toTool, validate, type Caller, type Operation } from "./operations.ts";
 import { LISTED, listedPosition, nameAt } from "./names.ts";
@@ -300,7 +300,7 @@ export async function createHost({
   // state change, so a view or the data it reads, rewritten by a script, reaches the interface without other host
   // activity. The watch covers the whole task directory: a watch started when a folder appears can go live after the
   // folder's first files are written, and then misses it.
-  const instrumentWatches = new Map<number, FSWatcher>();
+  const instrumentWatches = new Map<number, ReturnType<typeof watchTree>>();
   const unwatch = (id: number) => {
     instrumentWatches.get(id)?.close();
     instrumentWatches.delete(id);
@@ -310,18 +310,19 @@ export async function createHost({
       if (status === "closed") unwatch(id);
       if (status === "closed" || instrumentWatches.has(id)) continue;
       try {
-        const watcher = watch(dir, { recursive: true }, (_, name) => {
-          const [first, ...deeper] = (name ?? "").split(sep);
-          if (first === "task.md" && !deeper.length) tasks.refresh(id);
-          if (first === "instruments" || (["operations", "services"].includes(first ?? "") && deeper.length <= 1)) {
-            made?.taskChanged(id);
-            emitState();
-          }
-        });
-        instrumentWatches.set(
-          id,
-          watcher.on("error", () => unwatch(id)),
+        const watcher = watchTree(
+          dir,
+          (name) => {
+            const [first, ...deeper] = (name ?? "").split(sep);
+            if (first === "task.md" && !deeper.length) tasks.refresh(id);
+            if (first === "instruments" || (["operations", "services"].includes(first ?? "") && deeper.length <= 1)) {
+              made?.taskChanged(id);
+              emitState();
+            }
+          },
+          () => unwatch(id),
         );
+        instrumentWatches.set(id, watcher);
       } catch {
         // No directory yet.
       }

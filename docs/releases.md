@@ -1,6 +1,6 @@
 # Apple Pi binary releases
 
-[GitHub Releases](https://github.com/z3z1ma/apple-pi/releases) is the download location. These are **experimental prereleases**. Both products use Bun; a known [SQLite issue](native-cli.md) affects reopening a closed WAL database read-only. Use the [Node CLI](../README.md#get-started) for important workspaces. The native builds do not support the Claude Code provider.
+[GitHub Releases](https://github.com/z3z1ma/apple-pi/releases) is the download location. These are **experimental prereleases**. Both products use Bun. Its [SQLite compatibility issue](native-cli.md) concerns standalone read-only access after the last writer closes, not queries against a running workspace. The native builds do not support the Claude Code provider.
 
 ## Pick a download
 
@@ -32,7 +32,7 @@ Extract the ZIP and move `Apple Pi.app` to Applications, or install the `.deb` o
    git push origin refs/tags/v0.2.0
    ```
 
-The [release workflow](../.github/workflows/release.yml) calls the same [CI and desktop jobs](code-quality.md#github-actions) used for pull requests. Only a tag push can reach the write-enabled job. It checks the remote commit again and creates a GitHub prerelease with generated notes, six binaries/installers, `apple-pi.rb` and `SHA256SUMS`. A failed upload can leave a draft: inspect and remove an incomplete draft before retrying. Never replace published assets; fix forward with a new version. Only promote to stable after resolving the SQLite limitation and testing installed builds on actual target machines.
+The [release workflow](../.github/workflows/release.yml) calls the same [CI and desktop jobs](code-quality.md#github-actions) used for pull requests. Only a tag push can reach the write-enabled job. It checks the remote commit again and creates a GitHub prerelease with generated notes, six binaries/installers, `apple-pi.rb` and `SHA256SUMS`. A failed upload can leave a draft: inspect and remove an incomplete draft before retrying. Never replace published assets; fix forward with a new version. Only promote to stable after testing installed builds on actual target machines.
 
 ## macOS signing
 
