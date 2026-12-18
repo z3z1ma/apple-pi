@@ -28,12 +28,13 @@ async function checkBackground(page: ChromePage, popupProfile?: string) {
 }
 
 async function liveFrames(...pages: ChromePage[]) {
-  // A cold compositor can spend the entire paint check starting up. Wait for
-  // a real surface before measuring live updates. This pixel isn't a cast
-  // frame: Chrome must still deliver two distinct JPEGs after we subscribe.
-  await Promise.all(
-    pages.map((page) => page.send("Page.captureScreenshot", { clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 } })),
-  );
+  // Cold Xvfb startup can consume the paint check before the first frame.
+  // Only probe our virtual display: a minimized native window need not
+  // service a screenshot request. Neither probe counts as a cast frame.
+  if (process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
+    const clip = { x: 0, y: 0, width: 1, height: 1, scale: 1 };
+    await Promise.all(pages.map((page) => page.send("Page.captureScreenshot", { clip })));
+  }
   await Promise.all(pages.map(checkCast));
 }
 
