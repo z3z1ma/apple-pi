@@ -12,6 +12,7 @@ const output = "dist/release";
 const assets = {
   "darwin-arm64": ["apple-pi-macos-arm64.tar.gz", "apple-pi-desktop-macos-arm64.zip"],
   "darwin-x64": ["apple-pi-macos-x64.tar.gz", "apple-pi-desktop-macos-x64.zip"],
+  "linux-arm64": ["apple-pi-linux-arm64.tar.gz"],
   "linux-x64": ["apple-pi-linux-x64.tar.gz", "apple-pi-desktop-linux-amd64.deb"],
   "win32-x64": ["apple-pi-windows-x64.exe", "apple-pi-desktop-windows-x64-setup.exe"],
 };
@@ -57,6 +58,7 @@ function packageBuild() {
     return;
   }
   execFileSync("tar", ["-czf", cli, "-C", "dist/native", binary]);
+  if (!desktop) return;
   if (process.platform === "linux") installer(bundle, "deb", ".deb", desktop);
   else {
     const app = join(bundle, "macos/Apple Pi.app");
@@ -106,12 +108,52 @@ end
   );
 }
 
+const cliTargets = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"];
+
+async function writeFormula(repository) {
+  assert.match(repository, /^[\w.-]+\/[\w.-]+$/);
+  const home = `https://github.com/${repository}`;
+  const blocks = [];
+  for (const target of cliTargets) {
+    const [file] = assets[target];
+    const os = target.startsWith("darwin") ? "macos" : "linux";
+    const arch = target.endsWith("arm64") ? "arm" : "intel";
+    blocks.push(`  on_${os} do
+    on_${arch} do
+      url "${home}/releases/download/v#{version}/${file}"
+      sha256 "${await sha256(file)}"
+    end
+  end`);
+  }
+  writeFileSync(
+    join(output, "apple-pi-cli.rb"),
+    `class ApplePiCli < Formula
+  desc "Local browser workspace for coding agents"
+  homepage "${home}"
+  version "${version}"
+
+${blocks.join("\n\n")}
+
+  def install
+    bin.install "apple-pi"
+  end
+
+  test do
+    assert_equal version.to_s, shell_output("#{bin}/apple-pi --version").strip
+  end
+end
+`,
+  );
+}
+
 async function assemble(repository) {
   const names = Object.values(assets).flat().sort();
   assert.deepEqual(readdirSync(output).sort(), names, "Unexpected or missing release assets");
   const sums = new Map();
   for (const name of names) sums.set(name, await sha256(name));
   writeCask(repository, sums.get(armZip), sums.get(intelZip));
+  await writeFormula(repository);
+  sums.set("apple-pi-cli.rb", await sha256("apple-pi-cli.rb"));
   sums.set("apple-pi.rb", await sha256("apple-pi.rb"));
   writeFileSync(join(output, "SHA256SUMS"), Array.from(sums, ([name, digest]) => `${digest}  ${name}\n`).join(""));
 }
@@ -119,7 +161,10 @@ async function assemble(repository) {
 const [, , command, arg] = process.argv;
 check(command === "check" ? arg : undefined);
 if (command === "package") packageBuild();
+else if (command === "formula") await writeFormula(arg);
 else if (command === "cask") writeCask(arg, await sha256(armZip), await sha256(intelZip));
 else if (command === "assemble") await assemble(arg);
 else if (command !== "check")
-  throw new Error("Usage: node scripts/release.mjs check [vX.Y.Z] | package | cask owner/repo | assemble owner/repo");
+  throw new Error(
+    "Usage: node scripts/release.mjs check [vX.Y.Z] | package | formula owner/repo | cask owner/repo | assemble owner/repo",
+  );

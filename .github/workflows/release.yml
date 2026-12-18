@@ -37,8 +37,14 @@ jobs:
     with:
       release: true
 
+  linux-arm:
+    needs: version
+    uses: ./.github/workflows/linux-arm.yml
+    with:
+      release: true
+
   assemble:
-    needs: [ci, desktop]
+    needs: [ci, desktop, linux-arm]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -54,6 +60,7 @@ jobs:
       - working-directory: dist/release
         run: |
           ruby -c apple-pi.rb
+          ruby -c apple-pi-cli.rb
           sha256sum --check SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -107,13 +114,13 @@ jobs:
         env:
           CHECKSUMS: ${{ needs.publish.outputs.checksums }}
         run: |
-          zips=(apple-pi-desktop-macos-{arm64,x64}.zip)
-          for asset in SHA256SUMS apple-pi.rb "${zips[@]}"; do
+          assets=(apple-pi.rb apple-pi-cli.rb apple-pi-desktop-macos-{arm64,x64}.zip apple-pi-{macos,linux}-{arm64,x64}.tar.gz)
+          for asset in SHA256SUMS "${assets[@]}"; do
             curl -fsSL --retry 5 --retry-all-errors -o "$asset" \
               "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$asset"
           done
           echo "$CHECKSUMS  SHA256SUMS" | sha256sum -c -
-          for asset in apple-pi.rb "${zips[@]}"; do
+          for asset in "${assets[@]}"; do
             awk -v asset="$asset" '$2 == asset' SHA256SUMS | sha256sum -c -
           done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -122,22 +129,25 @@ jobs:
           ref: main
           path: tap
           ssh-key: ${{ secrets.HOMEBREW_TAP_KEY }}
-      - name: Advance the cask without replacing or downgrading a version
+      - name: Advance both packages without replacing or downgrading a version
         working-directory: tap
         run: |
           version=${GITHUB_REF_NAME#v}
-          file=Casks/apple-pi.rb
-          if [[ -f $file ]]; then
-            current=$(awk -F'"' '/^  version / {print $2}' "$file")
-            [[ $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-            if [[ $current == "$version" ]]; then cmp "$file" ../apple-pi.rb; exit 0; fi
-            if [[ $(printf '%s\n' "$current" "$version" | sort -V | tail -1) != "$version" ]]; then
-              echo "Tap already at $current; skipping $version"
-              exit 0
+          for file in Casks/apple-pi.rb Formula/apple-pi-cli.rb; do
+            source=../${file##*/}
+            if [[ -f $file ]]; then
+              current=$(awk -F'"' '/^  version / {print $2}' "$file")
+              [[ $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+              if [[ $current == "$version" ]]; then cmp "$file" "$source"; continue; fi
+              if [[ $(printf '%s\n' "$current" "$version" | sort -V | tail -1) != "$version" ]]; then
+                echo "Tap already at $current; skipping $version"
+                exit 0
+              fi
             fi
-          fi
-          install -Dm644 ../apple-pi.rb "$file"
-          git add -- "$file"
+            install -Dm644 "$source" "$file"
+            git add -- "$file"
+          done
+          if git diff --cached --quiet; then exit 0; fi
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -m "Update Apple Pi to $version"
           git push origin HEAD:main

@@ -60,8 +60,8 @@ check_install() {
   [[ -d $room/$1 && -x $app/Contents/MacOS/apple-pi-desktop ]]
   [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist") == "$version" ]]
   [[ -L $cli && -x $cli && $cli -ef $app/Contents/MacOS/apple-pi ]]
-  lipo -verify_arch "$(uname -m)" "$cli"
-  lipo -verify_arch "$(uname -m)" "$app/Contents/MacOS/apple-pi-desktop"
+  lipo "$cli" -verify_arch "$(uname -m)"
+  lipo "$app/Contents/MacOS/apple-pi-desktop" -verify_arch "$(uname -m)"
   cmp "$cli" 'reference/Apple Pi.app/Contents/MacOS/apple-pi'
   # Keep quarantine intact. Don't execute unnotarized downloads.
   if [[ ${APPLE_PI_SIGN_MACOS:-} == true ]]; then [[ $("$cli" --version) == "$version" ]]; fi
