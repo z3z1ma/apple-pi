@@ -6,7 +6,7 @@ For the full gate, including native tooling, dependency advisories and tests, ru
 
 ## GitHub Actions
 
-On pull requests and pushes to `main`, [CI](../.github/workflows/ci.yml) and [Desktop](../.github/workflows/desktop.yml) run independently. Each can also be run manually. New commits cancel obsolete branch and PR runs.
+On pull requests and pushes to `main`, [CI](../.github/workflows/ci.yml), [Desktop](../.github/workflows/desktop.yml) and [Linux ARM64 CLI](../.github/workflows/linux-arm.yml) run independently. CI and Desktop can also be run manually. New commits cancel obsolete branch and PR runs.
 
 | Job | Coverage | Local command |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ On pull requests and pushes to `main`, [CI](../.github/workflows/ci.yml) and [De
 
 The [suite selector](../scripts/test-suite.mjs) assigns new test files to integration by default. Promote small, deterministic files to the fast list; removing a listed file without updating the list fails CI. `npm test` still runs both groups together. Tests with extra prerequisites such as real model credentials, optional verification engines or WebKit can skip; CI does not provide provider secrets. Dependency audits remain separate from these gates.
 
-Use [Release](../.github/workflows/release.yml) for an on-demand packaging rehearsal. It reuses both workflows, then verifies the complete artifact set and generates checksums and a Homebrew cask. Only a matching tag push publishes a [prerelease](releases.md).
+Use [Release](../.github/workflows/release.yml) for an on-demand packaging rehearsal. It reuses all three workflows, then verifies the complete artifact set and generates checksums and both Homebrew packages. Only a matching tag push publishes a [prerelease](releases.md).
 
 ## Tool choices
 

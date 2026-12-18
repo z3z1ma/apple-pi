@@ -6,7 +6,31 @@ Apple Pi is a coding harness built on [Pi](https://github.com/earendil-works/pi)
 
 The experiment is to see how much of the harness can be left unwritten. If a model discovers a better way to work, can it put that idea into practice without waiting for us to ship a new version?
 
-[Get started](#get-started) · [Documentation](docs/README.md) · [The process model](docs/process-substrate.md)
+## Get started
+
+Pick one way to install `apple-pi`. You’ll need Bash and a browser. Apple Pi uses [Pi’s model catalog, custom models and provider credentials](docs/cli-reference.md#startup-configuration).
+
+**Homebrew** · macOS or Linux, ARM64 or x86-64. On WSL2, run this inside your Linux distribution. For the Mac app instead, use the [desktop cask](#more-ways-to-run-apple-pi). [Check signing status](docs/releases.md#homebrew) before installing on macOS.
+
+```sh runnable
+brew install z3z1ma/tap/apple-pi-cli
+```
+
+**npm** · Install from `main` with Node.js 26+.
+
+```sh runnable
+pkg=https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
+npm install -g --allow-scripts="$pkg" --allow-scripts=esbuild \
+  --allow-scripts=node-pty --allow-scripts=protobufjs "$pkg"
+```
+
+**Bun** · Same source, installed with Bun. The build and CLI use Node.js 26+ by default.
+
+```sh runnable
+bun add -g --trust https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
+```
+
+Already using Pi? Run `apple-pi` in a project you trust. Otherwise, [choose a model and provider](docs/workspace-guide.md#choose-a-model-and-start) first. Open the private sign-in link and choose **Start an agent**. Agents run with your OS permissions, and model requests may cost money. [First session](docs/workspace-guide.md) · [More install options](#more-ways-to-run-apple-pi) · [Documentation](docs/README.md)
 
 <!-- markdownlint-disable MD033 -->
 <p align="center">
@@ -237,22 +261,23 @@ That’s the part of Unix we’d most like to borrow. You can spend years using 
 
 The bet is that the best way for people and models to work together is still waiting to be invented. We’d like it to be possible to invent it from inside Apple Pi.
 
-## Get started
+## More ways to run Apple Pi
 
-Looking for the desktop app or a standalone CLI? See [downloads, Homebrew and checksums](docs/releases.md).
-
-Use Node.js 26+, npm, Bash and a browser. Tested on macOS; Linux and Windows desktop ports have not yet been verified on-device. If you already have a default Pi model and credentials, run this in a project you trust:
+The Mac cask installs **Apple Pi.app and the CLI**. Use it instead of the formula, npm or Bun. Both Homebrew packages follow [GitHub prereleases](https://github.com/z3z1ma/apple-pi/releases). Check signing status before installing: Gatekeeper may block unsigned builds.
 
 ```sh runnable
-npm install -g --allow-scripts=apple-pi,esbuild,node-pty,protobufjs \
-  https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
-apple-pi
+brew install --cask z3z1ma/tap/apple-pi
 ```
 
-New to Pi? [Choose a provider and start with an API key](docs/workspace-guide.md#choose-a-model-and-start). You don’t need a separate Pi installation.
+| If you want to… | Use |
+| --- | --- |
+| Install without a package manager | [Standalone CLI archives and checksums](docs/releases.md#pick-a-download) for macOS and Linux, or the Windows x64 executable. |
+| Run a desktop app without Brew | [Mac ZIP, Linux amd64 `.deb` or Windows x64 installer](docs/releases.md#pick-a-download). |
+| Work in WSL2 | [Linux CLI inside WSL2](docs/releases.md#homebrew), with the workspace open in your Windows browser. |
+| Edit the host or UI | [Run the Node host from a checkout](docs/workspace-guide.md#source-checkout). |
+| Compile a single executable | [Build the CLI with Bun and Rust](docs/native-cli.md). |
+| Build a desktop installer | [Build the Tauri shell](docs/desktop.md#build-from-a-checkout). |
+| Stay inside Pi’s terminal UI | [Load the Pi extension](docs/native-reference.md#install-and-activate). It uses Pi’s sessions, not the browser host. |
+| Work with other people or machines | [Share a host with named users](docs/team-access.md) or [connect independent hosts](docs/network.md). |
 
-The host opens a private sign-in link in your browser. Choose **Start an agent**. Running `apple-pi` from another directory opens another view of the same host. Closing a tab leaves the host running; Ctrl-C in the owning terminal stops it.
-
-**This is your computer.** Agents and executable extensions run with your OS user’s permissions. A working directory is not a sandbox. Model requests go to your configured provider and may cost money. Read [trust and limits](docs/workspace-reference.md#trust-and-limits) before sharing access.
-
-[First session and model setup](docs/workspace-guide.md) · [Claude Code](docs/workspace-guide.md#claude-subscription-models) · [From source](docs/workspace-guide.md#source-checkout) · [CLI reference](docs/cli-reference.md) · [All documentation](docs/README.md)
+Running `apple-pi` from another directory opens another view of the same host. Closing a tab leaves it running; Ctrl-C in the owning terminal stops it. [CLI reference](docs/cli-reference.md) · [Trust and limits](docs/workspace-reference.md#trust-and-limits) · [The process model](docs/process-substrate.md)

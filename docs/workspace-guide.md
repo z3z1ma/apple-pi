@@ -8,13 +8,23 @@ Does a passing `npm run check` mean the links in a guide work? Ask an agent to i
 
 ## Install the CLI
 
-Use Node 26 or newer, npm, Bash and a browser. Apple Pi is tested on macOS. Linux is unverified and Windows is unsupported. The installer runs build scripts for Apple Pi and its dependencies.
+Choose [Homebrew or a standalone download](releases.md#homebrew), or use npm or Bun with Node 26 or newer, Bash and a browser. The commands below allow build scripts to run for Apple Pi and its dependencies. Choose one installer.
 
 ```sh runnable
 node --version
-npm install -g --allow-scripts=apple-pi,esbuild,node-pty,protobufjs https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
-apple-pi --version
+# npm
+pkg=https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
+npm install -g --allow-scripts="$pkg" --allow-scripts=esbuild \
+  --allow-scripts=node-pty --allow-scripts=protobufjs "$pkg"
 ```
+
+Or with Bun:
+
+```sh runnable
+bun add -g --trust https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
+```
+
+Run `apple-pi --version` to check the installation.
 
 Get a fresh checkout for the investigation, or use an existing copy:
 
