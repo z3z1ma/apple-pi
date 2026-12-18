@@ -40,7 +40,7 @@
     "build:desktop": "node scripts/build-desktop.mjs",
     "pack:build": "npm run build && npm run build:runtime && node scripts/package-hub.mjs && npm pack",
     "check:types": "tsc",
-    "check:shell": "shellcheck scripts/install-engines.sh scripts/sign-macos.sh src-tauri/build-desktop.sh src-tauri/icons/generate.sh",
+    "check:shell": "shellcheck scripts/install-engines.sh scripts/sign-macos.sh scripts/smoke-cask.sh src-tauri/build-desktop.sh src-tauri/icons/generate.sh",
     "check:rust": "cargo fmt --manifest-path hub/Cargo.toml -- --check && cargo clippy --manifest-path hub/Cargo.toml --locked --all-targets -- -D warnings && cargo fmt --manifest-path src-tauri/Cargo.toml -- --check && cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --all-features -- -D warnings",
     "test:rust": "cargo test --manifest-path hub/Cargo.toml --locked && cargo test --manifest-path src-tauri/Cargo.toml --locked",
     "check:audit": "npm audit --audit-level=moderate",

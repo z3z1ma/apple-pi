@@ -74,21 +74,18 @@ async function sha256(name) {
   return hash.digest("hex");
 }
 
-async function assemble(repository) {
+const macZip = assets["darwin-arm64"][1];
+
+function writeCask(repository, digest) {
   assert.match(repository, /^[\w.-]+\/[\w.-]+$/);
-  const names = Object.values(assets).flat().sort();
-  assert.deepEqual(readdirSync(output).sort(), names, "Unexpected or missing release assets");
-  const sums = new Map();
-  for (const name of names) sums.set(name, await sha256(name));
-  const zip = assets["darwin-arm64"][1];
   const home = `https://github.com/${repository}`;
   writeFileSync(
     join(output, "apple-pi.rb"),
     `cask "apple-pi" do
   version "${version}"
-  sha256 "${sums.get(zip)}"
+  sha256 "${digest}"
 
-  url "${home}/releases/download/v#{version}/${zip}"
+  url "${home}/releases/download/v#{version}/${macZip}"
   name "Apple Pi"
   desc "Local workspace for coding agents"
   homepage "${home}"
@@ -97,9 +94,22 @@ async function assemble(repository) {
 
   app "Apple Pi.app"
   binary "#{appdir}/Apple Pi.app/Contents/MacOS/apple-pi"
+
+  caveats <<~EOS
+    Experimental build. Check the release notes for signing status; Gatekeeper may block launch.
+    Use the Node CLI for important workspaces due to a known Bun SQLite issue.
+  EOS
 end
 `,
   );
+}
+
+async function assemble(repository) {
+  const names = Object.values(assets).flat().sort();
+  assert.deepEqual(readdirSync(output).sort(), names, "Unexpected or missing release assets");
+  const sums = new Map();
+  for (const name of names) sums.set(name, await sha256(name));
+  writeCask(repository, sums.get(macZip));
   sums.set("apple-pi.rb", await sha256("apple-pi.rb"));
   writeFileSync(join(output, "SHA256SUMS"), Array.from(sums, ([name, digest]) => `${digest}  ${name}\n`).join(""));
 }
@@ -107,6 +117,7 @@ end
 const [, , command, arg] = process.argv;
 check(command === "check" ? arg : undefined);
 if (command === "package") packageBuild();
+else if (command === "cask") writeCask(arg, await sha256(macZip));
 else if (command === "assemble") await assemble(arg);
 else if (command !== "check")
-  throw new Error("Usage: node scripts/release.mjs check [vX.Y.Z] | package | assemble owner/repo");
+  throw new Error("Usage: node scripts/release.mjs check [vX.Y.Z] | package | cask owner/repo | assemble owner/repo");

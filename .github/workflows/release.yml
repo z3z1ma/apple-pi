@@ -74,6 +74,8 @@ jobs:
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
     needs: assemble
+    outputs:
+      checksums: ${{ steps.publish.outputs.checksums }}
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -84,6 +86,7 @@ jobs:
           name: release
           path: release
       - name: Publish experimental binaries with generated changelog
+        id: publish
         working-directory: release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -98,3 +101,50 @@ jobs:
             --title "Apple Pi $GITHUB_REF_NAME" \
             --notes "Experimental binaries: use the Node CLI for important data due to a known Bun SQLite read-only reopening issue. $mac Windows binaries are unsigned. [Installation and checksums](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/releases.md)." \
             ./*
+          echo "checksums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  homebrew:
+    needs: publish
+    if: github.repository == 'z3z1ma/apple-pi' && github.ref_protected
+    environment: homebrew
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify public downloads against the published build
+        env:
+          CHECKSUMS: ${{ needs.publish.outputs.checksums }}
+        run: |
+          zip=apple-pi-desktop-macos-arm64.zip
+          for asset in SHA256SUMS apple-pi.rb "$zip"; do
+            curl -fsSL --retry 5 --retry-all-errors -o "$asset" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$asset"
+          done
+          echo "$CHECKSUMS  SHA256SUMS" | sha256sum -c -
+          for asset in apple-pi.rb "$zip"; do
+            awk -v asset="$asset" '$2 == asset' SHA256SUMS | sha256sum -c -
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: z3z1ma/homebrew-tap
+          ref: main
+          path: tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_KEY }}
+      - name: Advance the cask without replacing or downgrading a version
+        working-directory: tap
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          file=Casks/apple-pi.rb
+          if [[ -f $file ]]; then
+            current=$(awk -F'"' '/^  version / {print $2}' "$file")
+            [[ $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            if [[ $current == "$version" ]]; then cmp "$file" ../apple-pi.rb; exit 0; fi
+            if [[ $(printf '%s\n' "$current" "$version" | sort -V | tail -1) != "$version" ]]; then
+              echo "Tap already at $current; skipping $version"
+              exit 0
+            fi
+          fi
+          install -Dm644 ../apple-pi.rb "$file"
+          git add -- "$file"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Update Apple Pi to $version"
+          git push origin HEAD:main

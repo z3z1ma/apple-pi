@@ -22,7 +22,7 @@ Extract the ZIP and move `Apple Pi.app` to Applications, or install the `.deb` o
 
 ## Cut a release
 
-1. Restrict `v*` tag creation, updates and deletions with a GitHub ruleset. Release tags should point to reviewed commits on `main`. Configure signing below before public macOS distribution.
+1. Restrict `v*` tag creation, updates and deletions with a GitHub ruleset. Release tags should point to reviewed commits on `main`. Configure signing below before stable macOS distribution.
 2. Choose `X.Y.Z` (no suffix). Use `npm version X.Y.Z --no-git-tag-version` and set the same version in `src-tauri/tauri.conf.json` and both `Cargo.toml` files. Refresh each Rust lockfile with `cargo metadata --format-version 1 --manifest-path <path-to-Cargo.toml> > /dev/null`. Review and commit the manifests and locks together. Validate with `node scripts/release.mjs check vX.Y.Z`.
 3. Run **Actions → Release → Run workflow** on the intended commit's branch. This rehearses all three builds, tests, cask generation and checksum verification. Download the `release` artifact within five days. Manual runs never sign or publish; the cask URL will not work until publication.
 4. From that reviewed commit, push just the matching tag. Example for the existing version, **only if not already released**:
@@ -43,18 +43,18 @@ Set the repository Actions variable `APPLE_PI_SIGN_MACOS` to `true` to require s
 
 The [signing script](../scripts/sign-macos.sh) signs the relay before embedding, signs the CLI with Bun's JIT entitlement and copies it into the app, then signs the app. It submits all three to Apple, staples the app and verifies Gatekeeper acceptance before packaging. The standalone CLI may need network access for the first ticket check. With signing enabled, unprotected tags, missing credentials or failed notarization stop publication rather than silently falling back.
 
-## Homebrew handoff
+## Homebrew (Apple silicon)
 
-Start with a third-party tap, not an assumption of acceptance into `Homebrew/homebrew-cask`. Each release generates a cask for Apple silicon using the **final ZIP's SHA-256** and versioned public URL. It installs the app and links its sidecar as `apple-pi`; remove any conflicting CLI installation first. It deliberately leaves workspace data alone on uninstall.
-
-For a **signed, notarized, published** release, review `apple-pi.rb` and verify its checksum and URL. Add it as `Casks/apple-pi.rb` in a public `z3z1ma/homebrew-tap` repository (create separately if needed). The workflow does not write to another repository. After merging, test on a clean Apple silicon Mac:
+The [third-party tap](https://github.com/z3z1ma/homebrew-tap) tracks experimental prereleases, **including unsigned builds**. Read the release notes before installing. Gatekeeper can block launch. The cask installs `Apple Pi.app` and links its bundled `apple-pi` CLI; remove conflicting CLI installations first. Only trust the tap after reviewing it.
 
 ```sh runnable
 brew tap z3z1ma/tap
-brew audit --cask --strict --online z3z1ma/tap/apple-pi
+# If Homebrew requires explicit trust: brew trust --tap z3z1ma/tap
 brew install --cask z3z1ma/tap/apple-pi
-apple-pi --version
-open -a 'Apple Pi'
 ```
 
-Quit the app, then test `brew uninstall --cask z3z1ma/tap/apple-pi`. For subsequent versions update the cask from the new release and test `brew upgrade --cask z3z1ma/tap/apple-pi`. Before proposing an upstream cask, check the current [Homebrew acceptance criteria](https://docs.brew.sh/Acceptable-Casks) including stability, notability and signing, and follow the [cask contribution guide](https://docs.brew.sh/Adding-Software-to-Homebrew#casks). Do not submit an experimental or unsigned release.
+Quit the app before `brew upgrade --cask z3z1ma/tap/apple-pi` or `brew uninstall --cask z3z1ma/tap/apple-pi`. Uninstall leaves workspace data alone.
+
+The macOS desktop job runs `bash scripts/smoke-cask.sh` in an isolated Homebrew prefix. It installs the packaged ZIP under a synthetic predecessor version, upgrades to the generated cask, checks the app and CLI link, then verifies removal. It does not launch unsigned code.
+
+After publication, the `homebrew` job verifies the public cask and ZIP against the build checksums and pushes `Casks/apple-pi.rb` to the tap. It skips older versions and requires identical bytes for the same version. For transient failures rerun only failed jobs, not publication. To configure or rotate credentials, register a dedicated write-enabled SSH deploy key **only on the tap**. Store the private key as `HOMEBREW_TAP_KEY` in the source repository's `homebrew` environment restricted to `v*` tags. Keep the tag protection ruleset in place.
