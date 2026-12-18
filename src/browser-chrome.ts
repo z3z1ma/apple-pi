@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 import { chromeDisplay, ChromePipe } from "./browser-chrome-pipe.ts";
 
 export type ChromePage = {
@@ -130,10 +131,20 @@ class Browser {
   private async park(targetId: string) {
     // Chrome can restore its window for a site-created popup. Keep its opener
     // relationship and stream the real popup, rather than rewriting links.
-    await this.pipe.hideOnMac();
-    const { windowId, bounds } = await this.pipe.send("Browser.getWindowForTarget", { targetId });
-    if (bounds.windowState === "normal")
-      await this.pipe.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
+    // On macOS the popup can still be restoring its window when CDP
+    // acknowledges minimization. Recheck after the transition and retry
+    // before hiding the app: AppKit may ignore changes to a hidden window.
+    try {
+      for (const wait of process.platform === "darwin" ? [0, 100, 250, 500] : [0]) {
+        if (wait) await delay(wait);
+        const { windowId, bounds } = await this.pipe.send("Browser.getWindowForTarget", { targetId });
+        if (bounds.windowState === "minimized" && wait) break;
+        if (bounds.windowState === "normal")
+          await this.pipe.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
+      }
+    } finally {
+      await this.pipe.hideOnMac();
+    }
   }
   // Simultaneous opens must not each create a first window. All further tabs
   // join the same minimized window without focusing or selecting them.
