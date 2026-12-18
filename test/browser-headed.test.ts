@@ -27,7 +27,17 @@ async function checkBackground(page: ChromePage, popupProfile?: string) {
   assert.equal(hidden.trim(), "true", "Popup was neither minimized nor hidden by AppKit");
 }
 
-async function liveFrames(page: ChromePage) {
+async function liveFrames(...pages: ChromePage[]) {
+  // A cold compositor can spend the entire paint check starting up. Wait for
+  // a real surface before measuring live updates. This pixel isn't a cast
+  // frame: Chrome must still deliver two distinct JPEGs after we subscribe.
+  await Promise.all(
+    pages.map((page) => page.send("Page.captureScreenshot", { clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 } })),
+  );
+  await Promise.all(pages.map(checkCast));
+}
+
+async function checkCast(page: ChromePage) {
   const seen = new Set<string>();
   const off = page.on("Page.screencastFrame", ({ data, sessionId }) => {
     seen.add(data);
@@ -43,7 +53,7 @@ async function liveFrames(page: ChromePage) {
       });
       await delay(50);
     }
-    assert.ok(seen.size >= 2, "background page must keep painting, not just deliver a stale first frame");
+    assert.ok(seen.size >= 2, `expected live background painting, got ${seen.size} distinct screencast frames`);
   } finally {
     off();
     await page.send("Page.stopScreencast");
@@ -72,7 +82,7 @@ test(
     const window = await first.send("Browser.getWindowForTarget");
     assert.equal((await second.send("Browser.getWindowForTarget")).windowId, window.windowId);
     await checkBackground(first);
-    await Promise.all([liveFrames(first), liveFrames(second)]);
+    await liveFrames(first, second);
     const opened = await first.send("Runtime.evaluate", {
       expression: `!!window.open('about:blank')`,
       userGesture: true,
