@@ -4,6 +4,7 @@ import { bindViewer, session } from "./identity.ts";
 // The page's one connection to its host: the human's token, every request, the event streams, and the shapes
 // of what the host sends.
 import { connectPreferences } from "./preferences.ts";
+import type { LoginAction, LoginState, ProviderOption } from "../core/provider-login.ts";
 import type { DesktopPreferences } from "../core/desktop-preferences.ts";
 import type { UsageGroup, UsageHistory, UsagePeriod } from "../core/usage-history.ts";
 import type { Message } from "@earendil-works/pi-ai";
@@ -564,6 +565,20 @@ export const prompts = (root: string) => get<PromptTemplate[]>(`/api/prompts?roo
 export const prompt = (id: string, root: string) => get<PromptContent>(`/api/prompts/${enc(id)}?root=${enc(root)}`);
 export const directories = (path: string, signal: AbortSignal) =>
   get<{ path: string; parent: string | null; directories: string[] }>(`/api/directories?path=${enc(path)}`, { signal });
+export const providers = () => get<ProviderOption[]>("/api/providers");
+export async function providerLogin(action: LoginAction): Promise<LoginState> {
+  const response = await request("/api/provider-login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(action),
+    keepalive: action.action === "cancel",
+  });
+  // A browser callback may have resolved the prompt before the manual answer arrived.
+  if (response.status === 409 && action.action === "answer") return providerLogin({ action: "poll", id: action.id });
+  if (!response.ok)
+    throw new Error((await response.json().catch(() => ({}))).error ?? "Sign-in unavailable. Try again.");
+  return response.json();
+}
 export const models = () => get<Host["models"]>("/api/models");
 export type PerformanceSnapshot = ReturnType<
   ReturnType<typeof import("../host-performance.ts").hostPerformance>["snapshot"]

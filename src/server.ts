@@ -222,6 +222,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       },
     ],
     ["GET", /^\/api\/models$/, () => host.models],
+    ["GET", /^\/api\/providers$/, () => host.login.list()],
+    ["POST", /^\/api\/provider-login$/, ({ body }) => host.login.request(currentSession()!.sessionId, body)],
     [
       "GET",
       /^\/api\/workspace\/history$/,
@@ -948,10 +950,18 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       return;
     }
     const path = url.pathname;
-    if (["/api/session", "/api/presence"].includes(path)) refuse(403, "A browser session is required.");
+    if (["/api/session", "/api/presence", "/api/providers"].includes(path))
+      refuse(403, "A browser session is required.");
     if (method !== "GET" && !/^\/api\/(?:(?:tools|ops)\/|browser-agent$)/.test(path))
       refuse(403, "Only the human can do this.");
     if (path.startsWith("/api/codebase/")) refuse(403, "Only the human can use Codebase.");
+  }
+
+  function routeBody(request: IncomingMessage, path: string) {
+    // JSON parser diagnostics may quote submitted credentials.
+    if (path === "/api/provider-login")
+      return readJson(request, 32 * 1024).catch(() => refuse(400, "Invalid login request."));
+    return readJson(request, bodyLimit(path));
   }
 
   function bodyLimit(path: string) {
@@ -979,7 +989,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       const match = request.method === method && pattern.exec(path);
       if (!match) continue;
       checkRouteAccess(session, method, url);
-      const body = method === "POST" ? await readJson(request, bodyLimit(path)) : undefined;
+      const body = method === "POST" ? await routeBody(request, path) : undefined;
       const value = await withSession(session, () =>
         handle({
           request,

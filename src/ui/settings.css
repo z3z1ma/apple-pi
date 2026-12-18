@@ -158,3 +158,44 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.provider-settings,
+.provider-flow {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.provider-settings p {
+  font: var(--sans)/1.45 var(--f-sans);
+  white-space: pre-line;
+}
+.provider-settings [role="alert"] {
+  color: var(--fail);
+}
+.provider-settings strong {
+  font: 600 var(--mono)/1.5 var(--f-mono);
+  color: var(--fg);
+  user-select: all;
+}
+.provider-flow {
+  display: grid;
+  gap: var(--s2);
+}
+.provider-flow input[type="password"] {
+  height: var(--s6);
+  padding: 0 var(--s2);
+  border: 1px solid var(--line-2);
+  border-radius: 0;
+  background: var(--bg);
+}
+.provider-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.provider-actions .btn {
+  min-height: var(--s6);
+  height: auto;
+  white-space: normal;
+  line-height: 1.3;
+  padding-block: var(--s1);
+}

@@ -1,3 +1,5 @@
+import { providerLogin } from "./provider-login.ts";
+import { installationId } from "./installation.ts";
 import { maintenanceReminders } from "./core/maintenance.ts";
 import { createBriefings, briefingBytes, readBriefing } from "./briefing.ts";
 import { hostRoster } from "./host-roster.ts";
@@ -172,7 +174,7 @@ export function findModel(models: readonly Model<Api>[], name: string) {
 
 // A model change can activate a virtual router mid-session. It reads its state
 // and previous turns from Pi's native branch, not the editable provider stack.
-function needsFullBranch(models: Model<Api>[], extension?: ExtensionFactory, needsHistory = !!extension) {
+function needsFullBranch(models: readonly Model<Api>[], extension?: ExtensionFactory, needsHistory = !!extension) {
   return needsHistory || models.some((candidate) => candidate.api === "pi-virtual");
 }
 
@@ -192,8 +194,16 @@ export async function createHost({
   process.env.PI_CODING_AGENT_DIR = agentDir;
 
   const { store, identity } = await initializeStore(stateDir);
-  const { modelsFile, usable, models } = await initializeModels(stateDir, modelRuntime);
-  const fullBranch = needsFullBranch(usable, providerExtension, providerNeedsHistory);
+  let catalog = await initializeModels(stateDir, modelRuntime);
+  const { modelsFile } = catalog;
+  const login = providerLogin(
+    modelRuntime,
+    () => installationId(stateDir),
+    async () => {
+      catalog = await initializeModels(stateDir, modelRuntime);
+    },
+  );
+  const fullBranch = needsFullBranch(modelRuntime.getModels(), providerExtension, providerNeedsHistory);
   const seeds = sessionSeeds(store, fullBranch);
   const { viewsFile, hostFile, decisionsFile } = writeReferences(stateDir, networkConfig?.id);
   store.interruptForeignCommands(identity.id);
@@ -1483,12 +1493,12 @@ export async function createHost({
   }
 
   function resolveModel(name: string) {
-    const found = findModel(usable, name);
+    const found = findModel(catalog.usable, name);
     if (!found)
       throw new Error(
         `Unknown model ${name}; ${nearestOf(
           name.trim(),
-          models.map((m) => m.model),
+          catalog.models.map((m) => m.model),
         )}; ${modelsFile} lists the models this host can use.`,
       );
     return found;
@@ -2117,6 +2127,7 @@ export async function createHost({
   function stop({ startupFailed = false }: { startupFailed?: boolean } = {}) {
     stopping ??= (async () => {
       closed = true;
+      login.cancel();
       selectShutdown.abort();
       await network.connection?.close();
       consultations.close();
@@ -2268,7 +2279,10 @@ export async function createHost({
     browsers,
     stopTrajectory: (name: string) => stopAgents(null, [name]),
     stopAll,
-    models,
+    get models() {
+      return catalog.models;
+    },
+    login,
     stop,
     partials: streams.partials,
     onStreamFailure: streams.onFailure,

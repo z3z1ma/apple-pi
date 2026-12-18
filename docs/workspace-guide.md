@@ -41,6 +41,8 @@ No project dependencies are needed for the investigation. For a [source install]
 
 Repeat the block on each launch. For another provider, change both the key variable and the `provider/id`. A key alone doesn’t select a model. See [startup configuration](cli-reference.md#startup-configuration) or [Claude subscription models](#claude-subscription-models).
 
+**Adding or renewing a provider?** Once the host is running, open **Settings → Model providers** as a host owner. Choose a provider, then follow Pi’s sign-in prompts or enter an API key. Pi saves the credential in `~/.pi/agent/auth.json`, replacing any saved credential for that provider. This affects other apps using the same Pi profile. Reopen the model picker to select a newly available model. Signing in doesn’t switch existing agents or change the startup model.
+
 **Browser sign-in is separate.** Check the model and state directory printed in the terminal. Leave that terminal running. The host opens a private, single-use sign-in link. Press Enter in the terminal for a fresh link if needed.
 
 ## Your first assignment

@@ -1,3 +1,4 @@
+import { ProviderSettings } from "./provider-settings.tsx";
 import { personalKey } from "./identity.ts";
 import { paletteId } from "../core/desktop-preferences.ts";
 import { palettes, type PaletteId } from "./palettes.ts";
@@ -133,6 +134,7 @@ function QuickPanelSettings() {
 
 export function Settings() {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
   const [appearance, setAppearance] = useState(theme);
   const [selected, setSelected] = useState(palette);
   useEffect(() => {
@@ -155,6 +157,7 @@ export function Settings() {
       id="settings"
       aria-labelledby="settings-title"
       onToggle={(event) => {
+        setOpen(event.currentTarget.open);
         if (event.currentTarget.open) {
           setAppearance(theme());
           setSelected(palette());
@@ -250,6 +253,7 @@ export function Settings() {
           </div>
         </section>
         {quickKey && <QuickPanelSettings />}
+        {open && <ProviderSettings />}
       </div>
       <footer className="settings-foot">
         <button type="button" className="btn primary" onClick={() => dialog.current?.close()}>
