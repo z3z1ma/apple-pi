@@ -61,9 +61,8 @@ cp "$release/apple-pi.rb" "$tap/Casks/apple-pi.rb"
 cp current.rb "$formula"
 "$brew" upgrade --formula "$name"
 [[ -x $cli && $cli -ef $prefix/Cellar/apple-pi/$version/bin/apple-pi ]]
-if [[ $os == macos && $arch == arm64 ]]; then
-  # Bun already ad-hoc signs Apple silicon builds. Verify the installed image
-  # without re-signing it (which would replace a future Developer ID signature).
+if [[ $os == macos ]]; then
+  # Verify the installed image without re-signing it or removing quarantine.
   installed=$prefix/Cellar/apple-pi/$version/bin/apple-pi
   codesign --verify --strict "$installed"
   if xattr -p com.apple.quarantine "$installed" >/dev/null 2>&1; then

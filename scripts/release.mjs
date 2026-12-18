@@ -101,7 +101,7 @@ function writeCask(repository, armDigest, intelDigest) {
   binary "#{appdir}/Apple Pi.app/Contents/MacOS/apple-pi"
 
   caveats <<~EOS
-    Check the release notes for signing status. Gatekeeper may block unsigned builds.
+    Check the release notes for signing status. Gatekeeper may block unnotarized builds.
   EOS
 end
 `,

@@ -69,6 +69,18 @@ jobs:
           echo "APPLE_PI_SIGNED_RELAY=$RUNNER_TEMP/apple-pi-hub-signed" >> "$GITHUB_ENV"
       - name: Build native sidecar and installer
         run: npm run build:desktop
+      - name: Ad-hoc sign the macOS app without Developer ID
+        if: runner.os == 'macOS' && env.APPLE_PI_SIGN_MACOS != 'true'
+        run: |
+          triple=$(rustc -vV | awk '/^host:/ {print $2}')
+          app="src-tauri/target/$triple/release/bundle/macos/Apple Pi.app"
+          # Bun can leave a stale signature on Intel after embedding the host.
+          # Sign inside out, using the same CLI in the formula and cask.
+          codesign --force --sign - --identifier com.apple-pi.cli dist/native/apple-pi
+          codesign --verify --strict dist/native/apple-pi
+          cp dist/native/apple-pi "$app/Contents/MacOS/apple-pi"
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
       - name: Sign and notarize macOS binaries
         if: env.APPLE_PI_SIGN_MACOS == 'true'
         env:

@@ -67,6 +67,7 @@ check_install() {
   lipo "$cli" -verify_arch "$(uname -m)"
   lipo "$app/Contents/MacOS/apple-pi-desktop" -verify_arch "$(uname -m)"
   cmp "$cli" 'reference/Apple Pi.app/Contents/MacOS/apple-pi'
+  codesign --verify --deep --strict "$app"
   # Keep quarantine intact. Don't execute unnotarized downloads.
   if [[ ${APPLE_PI_SIGN_MACOS:-} == true ]]; then [[ $("$cli" --version) == "$version" ]]; fi
   echo "Verified cask $1: desktop and CLI payload $version"
