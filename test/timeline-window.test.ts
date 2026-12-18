@@ -87,6 +87,9 @@ test("Time windows names, labels and drawing together; navigation and picking ke
     const nameBox = (await lane(505).boundingBox())!,
       markBox = (await mark.boundingBox())!;
     assert.ok(Math.abs(nameBox.y + nameBox.height / 2 - markBox.y - markBox.height / 2) < 1);
+    // Let the virtualized viewport settle and verify the pointer resolves the intended lane before pressing.
+    await mark.hover();
+    await time.locator('.time-tip[data-entry="e505"]').waitFor();
     await mark.click();
     await page.waitForURL((u) => u.searchParams.get("at") === "Lane505/e505");
   } finally {

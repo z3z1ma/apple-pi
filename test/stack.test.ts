@@ -406,7 +406,11 @@ test("a link or directory put at context.json, model.json or their directory is 
         () => host.entries("Mira").find(({ entry }) => entry.type === "custom" && entry.customType === "host_error"),
         "the failed turn's reason",
       );
-      assert.match(JSON.stringify(failure.entry), /ENOTEMPTY, Directory not empty: .*model\.json/);
+      // Recursive removal can report either the locked child or its still-nonempty parent.
+      assert.match(
+        JSON.stringify(failure.entry),
+        /(?:ENOTEMPTY, Directory not empty|EACCES, Permission denied): .*model\.json/,
+      );
       assert.equal(host.state().trajectories[0]!.state, "idle");
     } finally {
       chmodSync(join(model!, "locked"), 0o755);
