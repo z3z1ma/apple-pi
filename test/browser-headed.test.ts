@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -7,13 +8,23 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Chrome, type ChromePage } from "../src/browser-chrome.ts";
 
 // Chrome acknowledges a bounds change before AppKit finishes its animation.
-async function checkMinimized(page: ChromePage) {
+async function checkBackground(page: ChromePage, popupProfile?: string) {
   if (process.platform !== "darwin") return;
   for (let i = 0; i < 40; i++) {
     if ((await page.send("Browser.getWindowForTarget")).bounds.windowState === "minimized") return;
     await delay(50);
   }
-  assert.fail("Chrome window was not minimized");
+  if (!popupProfile) assert.fail("Chrome window was not minimized");
+  // AppKit can hide the entire app while CDP still reports a normal popup.
+  // Query only this test profile's Chrome, identified by its host-pid lock.
+  const pid = Number(readlinkSync(join(popupProfile, "SingletonLock")).split("-").at(-1));
+  assert.ok(Number.isSafeInteger(pid) && pid > 0);
+  const script = `ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier(${pid}).hidden`;
+  const hidden = execFileSync("/usr/bin/osascript", ["-l", "JavaScript", "-e", script], {
+    encoding: "utf8",
+    timeout: 3000,
+  });
+  assert.equal(hidden.trim(), "true", "Popup was neither minimized nor hidden by AppKit");
 }
 
 async function liveFrames(page: ChromePage) {
@@ -56,7 +67,7 @@ test(
     assert.doesNotMatch(version.userAgent, /HeadlessChrome/);
     const window = await first.send("Browser.getWindowForTarget");
     assert.equal((await second.send("Browser.getWindowForTarget")).windowId, window.windowId);
-    await checkMinimized(first);
+    await checkBackground(first);
     await Promise.all([liveFrames(first), liveFrames(second)]);
     const opened = await first.send("Runtime.evaluate", {
       expression: `!!window.open('about:blank')`,
@@ -64,7 +75,7 @@ test(
     });
     assert.equal(opened.result.value, true);
     const child = await popup.promise;
-    await checkMinimized(child);
+    await checkBackground(child, dir);
     const opener = await child.send("Runtime.evaluate", { expression: "!!window.opener" });
     assert.equal(opener.result.value, true);
     await liveFrames(child);
