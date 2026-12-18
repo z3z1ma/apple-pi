@@ -276,6 +276,7 @@ The bet is that the best way for people and models to work together is still wai
 | Install without a package manager | [Standalone CLI archives and checksums](docs/releases.md#pick-a-download) for macOS and Linux, or the Windows x64 executable. |
 | Run a desktop app without Brew | [Mac ZIP, Linux amd64 `.deb` or Windows x64 installer](docs/releases.md#pick-a-download). |
 | Work in WSL2 | [Linux CLI inside WSL2](docs/releases.md#homebrew), with the workspace open in your Windows browser. |
+| Run with Nix | `nix run github:z3z1ma/apple-pi` on Apple silicon or Linux (ARM64 or x86-64). [Build or pin the flake](docs/nix.md). |
 | Edit the host or UI | [Run the Node host from a checkout](docs/workspace-guide.md#source-checkout). |
 | Compile a single executable | [Build the CLI with Bun and Rust](docs/native-cli.md). |
 | Build a desktop installer | [Build the Tauri shell](docs/desktop.md#build-from-a-checkout). |
