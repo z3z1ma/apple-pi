@@ -38,7 +38,7 @@ The [release workflow](../.github/workflows/release.yml) calls the same [CI and 
 
 ## macOS signing
 
-Signing runs on GitHub-hosted macOS runners, not the developer's Mac. Switching computers does not require reconfiguring release signing. You need an [Apple Developer Program](https://developer.apple.com/programs/) membership and access to the team's certificates and App Store Connect keys. Keep encrypted backups of the signing identity and key in a secure vault: GitHub secrets cannot be downloaded.
+Developer ID signing and notarization run on GitHub-hosted macOS runners, not the developer's Mac. Switching computers does not require reconfiguring release signing. You need an [Apple Developer Program](https://developer.apple.com/programs/) membership and access to the team's certificates and App Store Connect keys. Keep encrypted backups of the signing identity and key in a secure vault: GitHub secrets cannot be downloaded.
 
 Create a `macos-signing` GitHub environment restricted to **tags** matching `v*`, with protected tags as described above. Store these **environment secrets** there, never in repository files:
 
@@ -57,7 +57,7 @@ gh secret set APPLE_API_ISSUER --env macos-signing
 gh secret list --env macos-signing
 ```
 
-Confirm all six names, then run `gh variable set APPLE_PI_SIGN_MACOS --body true` to require signing on future releases. Leave the variable unset for unsigned builds. Test a new release to verify signing and notarization; manual workflow runs intentionally cannot access this environment.
+Confirm all six names, then run `gh variable set APPLE_PI_SIGN_MACOS --body true` to require signing on future releases. Leave the variable unset to build without Developer ID or notarization. Test a new release to verify signing and notarization; manual workflow runs intentionally cannot access this environment.
 
 The [signing script](../scripts/sign-macos.sh) signs the relay before embedding, signs the CLI with Bun's JIT entitlement and copies it into the app, then signs the app. It submits all three to Apple, staples the app and verifies Gatekeeper acceptance before packaging. The standalone CLI may need network access for the first ticket check. With signing enabled, unprotected tags, missing credentials or failed notarization stop publication rather than silently falling back.
 
@@ -67,7 +67,9 @@ Starting with v0.2.1, the **formula** installs the standalone `apple-pi` command
 
 **WSL2:** use [Homebrew for Linux](https://docs.brew.sh/Homebrew-on-Linux) inside your distribution, not PowerShell. A recent Ubuntu distribution matching the release build is a good starting point. Run `apple-pi` in a project under your Linux home directory. If a browser doesn’t open, paste the private sign-in URL from the terminal into your Windows browser with localhost forwarding enabled. Keep the URL private. The host, credentials, tools and agents run inside Linux; the Windows browser only displays the workspace. CI tests native Ubuntu, not WSL2 integration or WSL1.
 
-The [third-party tap](https://github.com/z3z1ma/homebrew-tap) tracks GitHub releases, **including unsigned builds**. Read the release notes before installing. Gatekeeper can block launch. The cask installs `Apple Pi.app` and links its bundled `apple-pi` CLI; remove conflicting CLI installations first. Only trust the tap after reviewing it.
+The [third-party tap](https://github.com/z3z1ma/homebrew-tap) tracks GitHub releases. **The CLI formula does not require a paid Apple developer account.** On Apple silicon, Bun already produces an ad-hoc signature. A normal Homebrew formula install does not quarantine the command. CI verifies the installed signature and checks for quarantine on Apple silicon before running the CLI. Ad-hoc signing does not identify the publisher or provide notarization.
+
+The desktop cask and browser downloads are different: Gatekeeper may block a quarantined build without Developer ID signing and notarization. Read the release notes before installing. The cask installs `Apple Pi.app` and links its bundled `apple-pi` CLI; remove conflicting CLI installations first. Only trust the tap after reviewing it.
 
 ```sh runnable
 brew tap z3z1ma/tap

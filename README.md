@@ -22,7 +22,7 @@ brew install --cask z3z1ma/tap/apple-pi
 brew install z3z1ma/tap/apple-pi
 ```
 
-Both Homebrew packages follow [GitHub prereleases](https://github.com/z3z1ma/apple-pi/releases). On macOS, [check signing status](docs/releases.md#homebrew) before installing: Gatekeeper may block unsigned builds.
+Both Homebrew packages follow [GitHub prereleases](https://github.com/z3z1ma/apple-pi/releases). On macOS, the [CLI formula](docs/releases.md#homebrew) works without Developer ID signing. Gatekeeper may block the desktop cask if the app isn’t notarized.
 
 **npm** · Install from `main` with Node.js 26+.
 

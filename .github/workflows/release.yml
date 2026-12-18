@@ -95,7 +95,7 @@ jobs:
         run: |
           sha256sum --check SHA256SUMS
           test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
-          mac='macOS builds are not Developer ID signed or notarized; Gatekeeper may block them.'
+          mac='macOS builds lack Developer ID signing and notarization. Gatekeeper may block the desktop app or browser downloads. For the CLI, use the Homebrew formula.'
           if [[ "$SIGNED" == true ]]; then mac='macOS builds are Developer ID signed and notarized.'; fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --generate-notes \
             --title "Apple Pi $GITHUB_REF_NAME" \

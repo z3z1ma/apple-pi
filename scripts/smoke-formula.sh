@@ -61,6 +61,16 @@ cp "$release/apple-pi.rb" "$tap/Casks/apple-pi.rb"
 cp current.rb "$formula"
 "$brew" upgrade --formula "$name"
 [[ -x $cli && $cli -ef $prefix/Cellar/apple-pi/$version/bin/apple-pi ]]
+if [[ $os == macos && $arch == arm64 ]]; then
+  # Bun already ad-hoc signs Apple silicon builds. Verify the installed image
+  # without re-signing it (which would replace a future Developer ID signature).
+  installed=$prefix/Cellar/apple-pi/$version/bin/apple-pi
+  codesign --verify --strict "$installed"
+  if xattr -p com.apple.quarantine "$installed" >/dev/null 2>&1; then
+    echo 'Unexpected quarantine attribute on the Homebrew formula CLI' >&2
+    exit 1
+  fi
+fi
 "$brew" test "$name"
 "$brew" uninstall --force --formula "$name"
 [[ ! -e $cli && ! -L $cli && ! -d $prefix/Cellar/apple-pi ]]
