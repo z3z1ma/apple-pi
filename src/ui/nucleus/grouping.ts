@@ -95,8 +95,9 @@ function disclosures(
   ranked: Agent[],
   dependencies: Set<string>,
   expanded: string | null,
+  lens: Lens,
 ) {
-  const nearby = new Set([focus.id, ...ranked.map((a) => a.id)]);
+  const nearby = new Set(lens === "orbit" ? [focus.id] : [focus.id, ...ranked.map((a) => a.id)]);
   const rounds = seats(consultations(records, all, nearby), expanded);
   const reserved = new Set(dependencies);
   for (const group of rounds) for (const member of group.members) reserved.add(member.name);
@@ -116,7 +117,7 @@ export function population(
   expanded: string | null,
 ) {
   const limit = lens === "constellation" ? 36 : 12;
-  const { groups, candidates } = disclosures(records, all, focus, ranked, dependencies, expanded);
+  const { groups, candidates } = disclosures(records, all, focus, ranked, dependencies, expanded, lens);
   // Derive disclosures *before* expansion: opening a cluster must not destroy
   // its own identity, or make the next tick promote a different set of agents.
   if (candidates.length > limit)

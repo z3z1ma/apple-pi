@@ -243,6 +243,7 @@ export function Inspector({
         <p className="nu-doing">
           <i className="nu-dot" data-status={agent.status} />
           {agent.activity}
+          {scene.ties?.get(agent.id) && <small> · {scene.ties.get(agent.id)?.reason}</small>}
         </p>
         <Exchange agent={agent} partial={partial} state={state} />
         {task && (
@@ -286,13 +287,22 @@ export function Inspector({
 
 // Let brief cursor passes go by without mounting a live preview. Render plain
 // text here: a preview should never mount rich message widgets under the pointer.
-export function Peek({ agent, partial }: { agent: Agent; partial: AgentSessionEvent | null | undefined }) {
+export function Peek({
+  agent,
+  partial,
+  scene,
+}: {
+  scene: Scene;
+  agent: Agent;
+  partial: AgentSessionEvent | null | undefined;
+}) {
   const [shown, set] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => set(true), 330);
     return () => clearTimeout(timer);
   }, []);
   if (!shown) return null;
+  const reason = scene.ties?.get(agent.id)?.reason;
   const tail = previewText(partial, agent);
   return (
     <div className="nu-peek" aria-hidden="true">
@@ -301,6 +311,7 @@ export function Peek({ agent, partial }: { agent: Agent; partial: AgentSessionEv
         <small>{dollars(agent.t.cost)}</small>
       </div>
       <small>{agent.activity}</small>
+      {reason && <p>{reason}</p>}
       {tail && <p>{tail.slice(0, 180)}</p>}
     </div>
   );

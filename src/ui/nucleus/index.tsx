@@ -220,7 +220,11 @@ function Caption({ scene, agent, inspect }: { scene: Scene; agent: Agent; inspec
           Needs you
         </button>
       ) : (
-        <span className="nu-tip">Drag to fling · Double-click to center</span>
+        <span className="nu-tip">
+          {scene.ties && scene.agents.length === 1 && !scene.groups?.length
+            ? "No current collaborators"
+            : "Drag to fling · Double-click to center"}
+        </span>
       )}
     </footer>
   );
@@ -320,7 +324,9 @@ function System({
             onHover={onHover}
           />
           <Expanded scene={scene} expand={group} />
-          {preview && !selected && <Peek key={preview.id} agent={preview} partial={partials[preview.name]} />}
+          {preview && !selected && (
+            <Peek scene={scene} key={preview.id} agent={preview} partial={partials[preview.name]} />
+          )}
         </div>
         {selected && (
           <Inspector

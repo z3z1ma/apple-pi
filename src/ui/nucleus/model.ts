@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import { onHostEvent, type HostState, type TaskInfo, type TrajectoryInfo } from "../api.ts";
+import type { Contact } from "./orbit.ts";
+import { introspect, onHostEvent, type HostState, type TaskInfo, type TrajectoryInfo } from "../api.ts";
 import { activity, elapsed, indexOf, useNow } from "../facts.ts";
 import type { Need } from "../attention.ts";
 import {
@@ -86,6 +87,49 @@ function roster(state: HostState, now: number, needs: Need[]) {
   return { agents, asks };
 }
 
+// Read just the endpoints of recent direct mail, including before the view
+// opened. Bound the scan before filtering out host notices and broadcasts.
+const routes = `WITH recent AS MATERIALIZED (
+  SELECT message_id, trajectory_id, reason FROM deliveries ORDER BY message_id DESC LIMIT 512
+) SELECT m.sender_id, d.trajectory_id, m.created_at FROM recent d JOIN messages m ON m.id=d.message_id
+WHERE m.kind='message' AND m.sender_id IS NOT NULL AND d.reason IN ('to','responder')
+ORDER BY m.id DESC LIMIT 128`;
+function useContacts(enabled: boolean) {
+  const [contacts, set] = useState<Contact[]>([]);
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    let timer = 0;
+    let version = 0;
+    function load() {
+      const current = ++version;
+      timer = 0;
+      void introspect(routes, controller.signal)
+        .then((result) => {
+          if ("rows" in result && current === version && !controller.signal.aborted)
+            set(
+              result.rows.map(([sender, recipient, at]) => ({
+                sender: String(sender),
+                recipient: String(recipient),
+                at: Date.parse(String(at)),
+              })),
+            );
+        })
+        .catch(() => {});
+    }
+    const stop = onHostEvent((event) => {
+      if (event.type === "entry" && event.entry.source === "peer" && !timer) timer = window.setTimeout(load, 200);
+    });
+    load();
+    return () => {
+      stop();
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [enabled]);
+  return contacts;
+}
+
 function useSignals() {
   const [signals, setSignals] = useState<SceneEvent[]>([]);
   const [pulses, setPulses] = useState(() => new Map<string, number>());
@@ -148,6 +192,7 @@ export function useScene(
   const now = useNow();
   const { agents, asks } = useMemo(() => roster(state, now, needs), [state, now, needs]);
   const { signals, pulses } = useSignals();
+  const contacts = useContacts(lens === "orbit");
   const phases = phaseKey(partials);
   const all = useMemo(() => streamed(agents, phases, pulses), [agents, phases, pulses]);
   const [initial, setInitial] = useState(() => defaultFocus(agents)?.id);
@@ -156,7 +201,14 @@ export function useScene(
     if (focus && !focusName) setInitial(focus.id);
   }, [focus, focusName]);
   return useMemo(
-    () => (focus ? project(all, focus, lens, [...signals, ...asks], state.consultations, expanded) : null),
-    [all, focus, lens, signals, asks, state.consultations, expanded],
+    () =>
+      focus
+        ? project(all, focus, lens, [...signals, ...asks], state.consultations, expanded, {
+            now,
+            tasks: state.tasks,
+            contacts,
+          })
+        : null,
+    [all, focus, lens, signals, asks, state.consultations, expanded, now, state.tasks, contacts],
   );
 }

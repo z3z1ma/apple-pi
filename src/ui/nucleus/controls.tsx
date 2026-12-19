@@ -67,7 +67,7 @@ export function Tool({
   );
 }
 const lenses: [Lens, string, string][] = [
-  ["orbit", "Orbit", "Explore the agents around this one"],
+  ["orbit", "Orbit", "See who’s involved in this agent’s work"],
   ["gravity", "Gravity", "Follow waits and active work across the workspace"],
   ["constellation", "Constellation", "See families of agents across the workspace"],
 ];

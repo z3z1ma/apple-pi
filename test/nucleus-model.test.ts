@@ -1,10 +1,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultFocus, entrySignal, project, recession, type Agent } from "../src/ui/nucleus/model-data.ts";
+import {
+  defaultFocus,
+  entrySignal,
+  project as projectAt,
+  recession,
+  type Agent,
+} from "../src/ui/nucleus/model-data.ts";
 import type { Consultation } from "../src/core/consultation.ts";
-import type { TrajectoryInfo } from "../src/browser-contract.ts";
+import type { TaskInfo, TrajectoryInfo } from "../src/browser-contract.ts";
 
 const timestamp = "2026-03-04T10:20:00Z";
+const now = Date.parse(timestamp);
+function project(
+  all: Agent[],
+  focus: Agent,
+  lens: Parameters<typeof projectAt>[2],
+  live: Parameters<typeof projectAt>[3],
+  records: Consultation[] = [],
+  expanded: string | null = null,
+) {
+  return projectAt(all, focus, lens, live, records, expanded, { now });
+}
 function agent(name: string, parent: string | null = null, state: TrajectoryInfo["state"] = "idle"): Agent {
   const t = { name, id: `id-${name}`, state, created_at: timestamp } as TrajectoryInfo;
   return {
@@ -42,11 +59,12 @@ test("Nucleus centers a working family; re-rooting preserves true fork and wait 
   const scene = project(all, child, "orbit", []);
   assert.deepEqual(
     scene.agents.map((a) => a.name),
-    ["Child", "Fork", "Root"],
+    ["Child", "Other", "Fork", "Root"],
   );
   assert.deepEqual(scene.edges, [
     { from: "Root", to: "Child", kind: "spawn" },
     { from: "Child", to: "Fork", kind: "wait" },
+    { from: "Child", to: "Other", kind: "wait" },
     { from: "Child", to: "Fork", kind: "fork" },
   ]);
   assert.equal(scene.all.length, 4);
@@ -62,7 +80,7 @@ test("Nucleus bounds crowded lenses but keeps dependencies and active agents in 
   root.t.select_wait = { mode: "all", conditions: 1, deadline_ms: null, agents: [target.name] };
   const orbit = project(all, root, "orbit", []);
   assert.equal(orbit.agents.length, 13);
-  assert.equal(orbit.agents[1], working);
+  assert.deepEqual(orbit.agents.slice(1, 3), [target, working]);
   const gravity = project(all, root, "gravity", []);
   assert.equal(gravity.agents.length, 13);
   assert.equal(gravity.agents[1], target);
@@ -125,23 +143,68 @@ test("Nucleus uses delivery metadata only, distinguishes direction and suppresse
   });
 });
 
-test("Orbit promotes deep work, requests and fresh completions past stale immediate relatives", () => {
-  const focus = agent("Root");
-  const old = Array.from({ length: 24 }, (_, i) => agent(`Older${i}`, focus.name));
-  const busy = agent("Busy", "Older0", "running");
-  const fresh = agent("Fresh", "Older1");
-  fresh.t.last_completion = { runId: "2", completedAt: "2026-03-04T10:25:00Z", outcome: "success" };
-  const asks = agent("Asks", "Older2");
-  asks.needs = 1;
-  const agents = [focus, ...old, busy, fresh, asks];
-  const scene = project(agents, focus, "orbit", []);
-  assert.deepEqual(scene.agents.slice(0, 4), [focus, asks, busy, fresh]);
-  const more = scene.groups![0]!;
+test("Orbit excludes old branches, unrelated requests and busy siblings, even when that leaves the center alone", () => {
+  const root = agent("Root"),
+    focus = agent("Focus", root.name),
+    old = agent("Old", focus.name),
+    peer = agent("Peer", root.name, "running");
+  peer.needs = 1;
+  const all = [root, focus, old, peer, agent("Busy", old.name, "running")];
+  const later = now + 3600000;
+  const scene = () => projectAt(all, focus, "orbit", [], [], null, { now: later });
+  assert.deepEqual(scene().agents, [focus]);
+  assert.deepEqual(scene().groups, []);
+  assert.deepEqual(project([root, agent("Stranger", null, "running")], root, "orbit", []).agents, [root]);
+  old.t.last_completion = { runId: "2", completedAt: new Date(later - 1000).toISOString(), outcome: "success" };
+  assert.deepEqual(
+    scene().agents.map((a) => a.name),
+    ["Focus", "Busy", "Old"],
+  );
+  assert.deepEqual(projectAt([focus, peer], focus, "orbit", [], [], null, { now: later }).agents, [focus]);
+});
+
+test("Orbit crosses families for named waits, focused shared work and recent direct mail, not namesakes", () => {
+  const focus = agent("Center"),
+    reviewer = agent("Reviewer"),
+    sender = agent("Sender"),
+    waiting = agent("Waiting"),
+    other = agent("Other");
+  waiting.t.select_wait = { mode: "any", conditions: 2, deadline_ms: null, agents: [focus.name] };
+  const all = [focus, other, sender, reviewer, waiting];
+  const task = {
+    id: 42,
+    title: "Release",
+    status: "ready",
+    participants: [
+      { id: focus.id, focused: 0 },
+      { id: reviewer.id, focused: 1 },
+    ],
+  } as TaskInfo;
+  const contacts = [
+    { sender: sender.id, recipient: focus.id, at: now },
+    { sender: "retired-id", recipient: focus.id, at: now },
+  ];
+  const scene = (at: number) => projectAt(all, focus, "orbit", [], [], null, { now: at, tasks: [task], contacts });
+  const current = scene(now);
+  assert.deepEqual(current.agents, [focus, waiting, reviewer, sender]);
+  assert.equal(current.ties?.get(waiting.id)?.reason, "Wait includes Center");
+  assert.match(current.ties!.get(reviewer.id)!.reason, /Release/);
+  assert.ok(!current.agents.includes(other));
+  assert.equal(scene(now + 450000).ties?.get(sender.id)?.fade, 0.5);
+  task.status = "closed";
+  assert.deepEqual(scene(now + 600000).agents, [focus, waiting]);
+});
+
+test("Orbit keeps the wait visible while inspecting overflow", () => {
+  const focus = agent("Root"),
+    target = agent("Target");
+  const all = [focus, target, ...Array.from({ length: 24 }, (_, i) => agent(`Delegate${i}`, focus.name, "running"))];
+  focus.t.select_wait = { mode: "any", conditions: 1, deadline_ms: null, agents: [target.name] };
+  const more = project(all, focus, "orbit", []).groups![0]!;
   assert.equal(more.kind, "overflow");
-  const open = project(agents, focus, "orbit", [], [], more.id);
-  assert.equal(open.agents[1], asks);
+  const open = project(all, focus, "orbit", [], [], more.id);
+  assert.equal(open.agents[1], target);
   assert.deepEqual(open.agents.slice(2), more.members.slice(0, 11));
-  assert.equal(open.groups![0]!.members.length, agents.length - scene.agents.length);
 });
 
 test("Recession starts after a grace period, grows smoothly and clears when work resumes", () => {

@@ -1,4 +1,5 @@
 import type { Consultation } from "../../core/consultation.ts";
+import { orbit, type OrbitContext, type Tie } from "./orbit.ts";
 import { population, working } from "./grouping.ts";
 import type { Command, DeliveryDetails, HostEvent, TaskInfo, TrajectoryInfo } from "../api.ts";
 
@@ -37,6 +38,7 @@ export type AgentGroup = {
   progress?: string;
 };
 export type Scene = {
+  ties?: Map<string, Tie>;
   groups?: AgentGroup[];
   expanded?: string | null;
   focus: Agent;
@@ -124,12 +126,10 @@ function distances(all: Agent[], focus: Agent) {
 
 function ranked(all: Agent[], focus: Agent, lens: Lens) {
   const distance = distances(all, focus);
-  const others = all.filter((a) => a !== focus);
-  const family = lens === "orbit" && distance.size > 1;
-  const candidates = family ? others.filter((a) => distance.has(a.name)) : others;
+  const candidates = all.filter((a) => a !== focus);
   const dependencies = new Set(lens === "gravity" ? focus.t.select_wait?.agents : []);
   if (lens === "gravity")
-    for (const a of others) if (a.t.select_wait?.agents?.includes(focus.name)) dependencies.add(a.name);
+    for (const a of candidates) if (a.t.select_wait?.agents?.includes(focus.name)) dependencies.add(a.name);
   const proximity = (a: Agent) => distance.get(a.name) ?? Infinity;
   candidates.sort(
     (a, b) =>
@@ -137,7 +137,7 @@ function ranked(all: Agent[], focus: Agent, lens: Lens) {
       priority(a, b) ||
       proximity(a) - proximity(b),
   );
-  return { candidates, dependencies };
+  return { candidates, dependencies, ties: undefined };
 }
 
 function lineage(a: Agent, edges: Edge[], events: SceneEvent[]) {
@@ -197,6 +197,11 @@ function appendLive(live: SceneEvent[], joined: Map<string, number>, events: Sce
   }
 }
 
+function explainGroups(groups: AgentGroup[], focus: Agent, ties: NonNullable<Scene["ties"]>) {
+  for (const g of groups)
+    for (const a of g.members) if (a !== focus && !ties.has(a.id)) ties.set(a.id, { rank: 2, reason: g.label });
+}
+
 export function project(
   all: Agent[],
   focus: Agent,
@@ -204,13 +209,15 @@ export function project(
   live: SceneEvent[],
   records: Consultation[] = [],
   expanded: string | null = null,
+  context: OrbitContext = { now: Date.now() },
 ): Scene {
-  const { candidates, dependencies } = ranked(all, focus, lens);
+  const { candidates, dependencies, ties } = lens === "orbit" ? orbit(all, focus, context) : ranked(all, focus, lens);
   const {
     agents,
     groups,
     expanded: opened,
   } = population(all, focus, lens, candidates, dependencies, records, expanded);
+  if (ties) explainGroups(groups, focus, ties);
   const joined = new Map(agents.map((a) => [a.name, Date.parse(a.t.created_at)]));
   const edges: Edge[] = [];
   const events: SceneEvent[] = [];
@@ -223,6 +230,7 @@ export function project(
   const connected = ({ from, to }: Edge) => joined.has(from) && joined.has(to);
   return {
     focus,
+    ...(ties && { ties }),
     groups,
     expanded: opened,
     agents,

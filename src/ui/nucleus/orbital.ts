@@ -47,7 +47,10 @@ function ordered(scene: Scene, lens: Lens, previous: Map<string, Body>) {
   const current = new Map(scene.agents.map((a) => [a.name, a]));
   current.delete(scene.focus.name);
   const names = [...new Set([...previous.keys(), ...current.keys()])].filter((n) => current.has(n));
-  if (lens === "orbit") return names;
+  if (lens === "orbit") {
+    const tier = (name: string) => scene.ties?.get(current.get(name)!.id)?.rank ?? 0;
+    return names.sort((a, b) => tier(a) - tier(b));
+  }
   const parents = new Map<string, string>();
   if (lens === "gravity") {
     for (const edge of scene.edges) if (edge.kind === "wait") parents.set(edge.from, edge.to);
@@ -80,14 +83,18 @@ function star(site: { distance: number; bearing: number }, f: Field, clock: numb
   return { ...p, radius: f.gem * (1 + 0.12 * p.z), alpha: 0.91 + 0.09 * p.z };
 }
 
-function seat(i: number, n: number, f: Field, lens: Lens, clock: number): Pose {
-  const inner = f.planes.length > 1 && (i % 5) % 2 === 1;
+function seatIndex(i: number, n: number, f: Field, lens: Lens) {
   const share = f.planes.length === 1 ? 0 : 0.4;
   const totalInner = Math.round(n * share);
-  const before = Math.round(i * share);
+  const inner = lens === "orbit" ? i < totalInner : f.planes.length > 1 && (i % 5) % 2 === 1;
+  const before = lens === "orbit" ? Math.min(i, totalInner) : Math.round(i * share);
   const index = inner ? before : i - before;
   const count = inner ? totalInner : n - totalInner;
 
+  return { inner, index, count };
+}
+function seat(i: number, n: number, f: Field, lens: Lens, clock: number): Pose {
+  const { inner, index, count } = seatIndex(i, n, f, lens);
   const phase = inner ? 0.53 : -0.41;
   const position = project(
     f,
@@ -108,6 +115,12 @@ function glide(a: Pose, b: Pose, t: number, bend: number): Pose {
     alpha: mix(a.alpha, b.alpha, t),
     radius: mix(a.radius, b.radius, t),
   };
+}
+
+function coldness(scene: Scene, agent: Agent) {
+  const tie = scene.ties?.get(agent.id);
+  if (tie?.rank === 0) return 0;
+  return tie?.fade ?? agent.recession ?? 0;
 }
 
 type Travel = { start: Pose; born: boolean; delay: number };
@@ -217,7 +230,7 @@ export class Formation {
     const crew = this.names.map((n, i) => {
       const agent = roster.get(n)!;
       const target = place(i);
-      const cold = agent.recession ?? 0;
+      const cold = coldness(scene, agent);
       target.alpha *= 1 - cold * 0.56;
       target.radius *= 1 - cold * 0.29;
       return this.move(agent, target);

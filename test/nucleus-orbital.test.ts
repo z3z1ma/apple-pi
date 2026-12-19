@@ -126,3 +126,22 @@ test("Clusters own separate seats and open into real agents, never synthetic rec
     assert.equal(b.division, undefined);
   }
 });
+
+test("Orbit moves a newly named wait to the inner ring and keeps it legible", () => {
+  const scene = roster(12),
+    formation = new Formation(),
+    f = field(960, 580, 12, "orbit");
+  for (const a of scene.all) a.id = a.name;
+  const last = scene.all.at(-1)!;
+  last.recession = 1;
+  const ties = new Map(scene.all.map((a) => [a.id, { rank: 4, reason: "Message" }]));
+  formation.frame({ ...scene, ties }, "orbit", f, 0, 0, true);
+  const prior = formation.poses.get(last.name)!;
+  ties.set(last.id, { rank: 0, reason: "Named in wait" });
+  formation.frame({ ...scene, ties }, "orbit", f, 0, 0, true);
+  const next = formation.poses.get(last.name)!;
+  const radius = ({ x, y }: { x: number; y: number }) =>
+    Math.hypot((x - f.x) / f.planes[0]!.rx, (y - f.y) / f.planes[0]!.ry);
+  assert.ok(radius(prior) > 0.8 && radius(next) < 0.8);
+  assert.ok(next.alpha > prior.alpha);
+});

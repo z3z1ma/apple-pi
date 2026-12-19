@@ -390,3 +390,28 @@ test("Nucleus keeps the latest exchange above the live brief, with questions, ta
   await panel.getByText("Original instructions").click();
   assert.match(await panel.innerText(), /Long instructions/);
 });
+
+test("Orbit explains a cross-family handoff before and after reopening the desk", async () => {
+  const { faux } = scriptedProvider({ Mira: [say("Ready."), say("Received.")], Vega: [say("Ready.")] });
+  const host = await startHost(tempDir("nu-contact-"), tempDir("nu-work-"), faux);
+  await send(host, "Mira", "Begin.");
+  await host.call(null, "spawn", { name: "Vega", message: "Check." });
+  await settled(host);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage();
+  const url = new URL(server.launch());
+  url.pathname = "/nucleus/Mira";
+  await page.goto(url.href);
+  const { button, view } = nucleus(page);
+  await view.getByText("No current collaborators").waitFor();
+  await host.call("Vega", "send", { to: ["Mira"], message: "Checks passed.", wake: true });
+  await settled(host);
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await view.locator('canvas[aria-label*="1 orbiting agent"]').waitFor({ timeout: 5000 });
+    await button("Find agent").click();
+    await button("Inspect Vega").click();
+    await view.getByText(/Recently messaged Mira/).waitFor();
+  }
+});
