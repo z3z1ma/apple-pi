@@ -321,6 +321,11 @@ test("a verify call by a script ends its engine and releases its budget when the
   try {
     await send(host, "Mira", "Verify from a script.");
     engine = await until(() => Number(existsSync(enginePid) && readFileSync(enginePid, "utf8")), "the engine to start");
+    // The background client can start the engine before its launching shell releases its own slot.
+    await until(
+      () => rows(stateDir, "SELECT 1 FROM commands WHERE state = 'exited'").length === 1,
+      "the launching shell to exit",
+    );
     assert.equal(host.state().bash.reserved, 1);
     const [pgid] = rows(stateDir, "SELECT pgid FROM commands")[0]!;
     process.kill(-Number(pgid), "SIGKILL");
