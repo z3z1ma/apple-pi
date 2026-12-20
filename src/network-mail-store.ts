@@ -4,7 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { accessSchema, accessStore, audiences, effectiveRule } from "./network-access.ts";
 import type { Peer, Visibility } from "./core/network.ts";
 import { deliverySchema, deliveryStore } from "./network-delivery-store.ts";
-import { publicActivity } from "./network-mail-transcript.ts";
+import { publicActivity, publicSequence } from "./network-mail-transcript.ts";
 import type { PeerConfig } from "./network-transport.ts";
 
 // A database copied elsewhere, or a different network, must not opt
@@ -101,6 +101,7 @@ export function networkMailStore(db: DatabaseSync) {
         return { text, at };
       },
       publicActivity: publicActivity(db),
+      publicSequence: publicSequence(db),
       agents(scope: string, owned: boolean, peer?: Peer, compact = false, ids?: string[]) {
         return db
           .prepare(`SELECT t.id,t.name,t.state,t.parent_id,t.started_by,t.cwd,t.held,

@@ -10,6 +10,16 @@ const pageBytes = 16 * 1024 * 1024;
 
 const publicCandidate = `(role IN ('assistant','toolResult') OR (type = 'custom_message' AND source IN ('human','peer')))`;
 
+// A shared viewport cannot reveal even the sequence of an inherited entry:
+// two members of a fork may have different grants on its ancestors.
+export function publicSequence(db: DatabaseSync) {
+  const row = db.prepare(`SELECT entry FROM entries WHERE trajectory_id=? AND seq=? AND ${publicCandidate}`);
+  return (id: string, seq: number) => {
+    const value = row.get(id, seq);
+    return !!value && !!publicEntry(JSON.parse(String(value.entry)));
+  };
+}
+
 // Only publish activity a reader could see. Never use an inherited entry,
 // hidden host event or reasoning-only turn as evidence about a shared agent.
 export function publicActivity(db: DatabaseSync) {

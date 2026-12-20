@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { z } from "zod";
 import { browserMediaType } from "./browser-contract.ts";
+import { liveRequest } from "./core/collaboration.ts";
 import { visibilityModes } from "./core/network.ts";
 import { peerIdentity } from "./network-link.ts";
 import { offlineHint } from "./network-health.ts";
@@ -44,7 +45,10 @@ function localPath(origin: string, path: string, method: string) {
   if (url.origin !== origin || !url.pathname.startsWith("/api/") || url.pathname + url.search !== path)
     throw new Error("Invalid workspace path.");
   // The owner tunnel terminates here. No session exchanges or further tunnels.
-  if (url.pathname.startsWith("/api/network") && !["/api/network", "/api/network/share"].includes(url.pathname))
+  if (
+    url.pathname.startsWith("/api/network") &&
+    !["/api/network", "/api/network/share", "/api/network/live-local"].includes(url.pathname)
+  )
     throw new Error("Nested network routing is disabled.");
   if (url.pathname.startsWith("/api/supervisor")) throw new Error("Supervisor is local only.");
   if (["/api/providers", "/api/provider-login"].includes(url.pathname))
@@ -188,6 +192,15 @@ function cursor(url: URL, key: string) {
   if (!/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value))) return refuse(400, "Invalid transcript cursor.");
   return Number(value);
 }
+async function live(connection: HostNetwork, request: IncomingMessage, local: boolean) {
+  const schema = z.strictObject({ peer: local ? z.null() : z.strictObject(peerIdentity), body: liveRequest });
+  const { peer, body } = schema.parse(await readJson(request, 128 * 1024));
+  try {
+    return await connection.mail.collaborate(peer, body);
+  } catch {
+    return refuse(409, "Shared conversation unavailable or changed.");
+  }
+}
 async function resource(connection: HostNetwork | undefined, url: URL, request: IncomingMessage) {
   const route = `${request.method} ${url.pathname}`;
   if (route === "GET /api/network")
@@ -199,6 +212,8 @@ async function resource(connection: HostNetwork | undefined, url: URL, request: 
         }
       : null;
   if (!connection) return refuse(404, "Standalone Apple Pi.");
+  if (route === "POST /api/network/live-local") return live(connection, request, true);
+  if (route === "POST /api/network/live") return live(connection, request, false);
   if (route === "POST /api/network/share") {
     const { id, visibility: access, audience } = visibility.parse(await readJson(request, 8192));
     connection.mail.share(id, access, audience);

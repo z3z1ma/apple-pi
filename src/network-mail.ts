@@ -1,3 +1,5 @@
+import { liveRequest, liveSnapshot, type LiveRequest } from "./core/collaboration.ts";
+import { collaboration } from "./network-collaboration.ts";
 import { readable, writable, visibilityModes, type Audience } from "./core/network.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { Type } from "typebox";
@@ -70,6 +72,7 @@ const windowSchema = z.strictObject({
 const incoming = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("directory"), filters: directoryQuery.optional() }),
   z.strictObject({ kind: z.literal("resolve"), name: name.refine(isNameWord) }),
+  liveRequest,
   windowSchema,
   evidenceQuery,
   request,
@@ -189,9 +192,9 @@ function policy({ store, changed, config }: Host, scope: string) {
   return { owns, canRead, canWrite, share };
 }
 
-function attributed(from: Peer, mail: Mail, sender: string) {
+function attributed(from: Peer, mail: Mail, sender: string, shared: boolean) {
   const role = mail.actor ? `network agent ${JSON.stringify(mail.actor.name)}` : "network collaborator";
-  const header = `From: ${sender} (${role}, owner ${JSON.stringify(from.owner)}) · not local human authority · network message ${mail.id}`;
+  const header = `From: ${sender} (${role}${shared ? " · jointly edited draft, submitted by this collaborator" : ""}, owner ${JSON.stringify(from.owner)}) · not local human authority · network message ${mail.id}`;
   const reply = mail.request ? `\nOne reply via send with answers=${JSON.stringify(mail.id)}, no to.` : "";
   const answer = mail.answers ? `\nAnswers network message ${mail.answers}` : "";
   return `${header}${reply}${answer}\n\n${mail.message}`;
@@ -209,7 +212,7 @@ function recipient(store: Store, { target, match }: Mail) {
 
 function ingress(host: Host, scope: string, access: ReturnType<typeof policy>) {
   const { store } = host;
-  return (from: Peer, mail: Mail) => {
+  return (from: Peer, mail: Mail, shared = false) => {
     const { id, target, actor, request, wake, answers } = mail;
     checkDisposition(mail);
     const peer = binding(from),
@@ -228,7 +231,7 @@ function ingress(host: Host, scope: string, access: ReturnType<typeof policy>) {
     const source = actor?.id ?? "human";
     const sender = `${from.id}/${source}`;
     store.transaction(() => {
-      const fact = recordNetworkMessage(store, attributed(from, mail, sender), mail);
+      const fact = recordNetworkMessage(store, attributed(from, mail, sender, shared), mail);
       if (answers && !store.network.answer(scope, peer, answers, source, target, fact.id))
         throw new Refused(unavailable);
       store.networkAttribute(fact.id, sender, answers);
@@ -477,6 +480,17 @@ export function createNetworkMail(host: Host) {
   store.network.activate(scope);
   const access = policy(host, scope);
   const accept = ingress(host, scope, access);
+  const live = collaboration({
+    ...access,
+    visible: store.network.publicSequence,
+    send(from, target, message) {
+      accept(
+        from,
+        request.parse({ kind: "send", id: randomUUID(), target, actor: null, message, request: false, wake: true }),
+        true,
+      );
+    },
+  });
   const subscriber = directorySubscriber(network, (rows) => agentsSchema.parse(rows) as NetworkAgent[]);
   const publisher = directoryPublisher((from) => listing(store, scope, access.owns(from), from));
   const { send, post, lifecycle, resolveTarget } = outgoing(host, scope, subscriber);
@@ -493,6 +507,8 @@ export function createNetworkMail(host: Host) {
   function handle(from: Peer, body: unknown) {
     const query = incoming.parse(body);
     switch (query.kind) {
+      case "live":
+        return live.exchange(from, query);
       case "directory": {
         const owned = access.owns(from);
         const agents = listing(store, scope, owned, from, query.filters);
@@ -553,6 +569,15 @@ export function createNetworkMail(host: Host) {
     const result = peer === config.id ? await receive(config, body) : await rpc(network(), peer, body, signal);
     return entriesSchema.parse(result) as unknown as StoredEntry[];
   }
+  async function collaborate(peer: Peer | null, body: LiveRequest) {
+    if (!peer) return receive(config, body);
+    const net = network();
+    const session = net.peer?.(peer.id);
+    if (!session || binding(session) !== binding(peer)) throw new Refused(unavailable);
+    const result = await rpc(net, peer.id, body, AbortSignal.timeout(5000));
+    if (!connected(net, session)) throw new Refused(unavailable);
+    return liveSnapshot.nullable().parse(result);
+  }
   const routes = peerRoutes(network, (user, machine) => store.network.delivery.aliases(scope, user, machine));
   store.setLocalPeer(config.id, routes.agent);
   const extra = tools(host, directory, transcript, scope, routes, (peer, name, signal) => {
@@ -563,6 +588,8 @@ export function createNetworkMail(host: Host) {
   });
   return {
     ...lifecycle,
+    collaborate,
+    closeCollaboration: live.close,
     routes,
     send: peerSend(host.localSend, { send, resolve: resolveTarget }, config.id, routes, store, scope),
     extra,
@@ -572,6 +599,7 @@ export function createNetworkMail(host: Host) {
     publisher,
     share(...args: Parameters<typeof access.share>) {
       access.share(...args);
+      live.reset(args[0]);
       publisher.flush();
     },
     sharing: () => ({

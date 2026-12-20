@@ -171,6 +171,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     },
     async close() {
       ownerApi = undefined;
+      mail.closeCollaboration();
       mail.subscriber.close();
       watches.close();
       await mail.stopOutbox();
