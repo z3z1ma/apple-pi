@@ -1,0 +1,62 @@
+.live-chat {
+  flex: none;
+  max-height: 46%;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--line-2);
+  font: 400 var(--sans-s)/1.45 var(--f-sans);
+  color: var(--fg-2);
+  background: var(--bg);
+}
+.live-chat-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s1) var(--s4);
+  overflow-wrap: anywhere;
+}
+.live-chat-row > span {
+  flex: 1;
+}
+.live-chat-row strong {
+  color: var(--fg);
+}
+.live-chat-row > button {
+  max-width: 50%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.live-chat[data-editing="true"] {
+  border-top-color: var(--ink);
+}
+.live-chat[data-editing="true"] > .live-chat-row {
+  background: var(--bg-2);
+}
+/* Keep the tab's existing form (including files and delivery state) mounted.
+   Neither its text nor its recipient controls ever enter a shared request. */
+.live-chat[data-editing="true"] ~ form.composer,
+.live-chat[data-editing="true"] ~ .remote-decisions {
+  display: none;
+}
+.live-chat-row > .chat-sight {
+  flex: 1;
+}
+.live-chat-row > .chat-sight[hidden] {
+  display: block;
+}
+.live-invite {
+  width: 10.5em;
+  max-width: 42%;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.live-state::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: var(--s1);
+  background: var(--ok);
+}

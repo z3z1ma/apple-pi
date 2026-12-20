@@ -226,6 +226,14 @@ Forks start read-only for current readers, private for others. Private ancestor 
 
 Use **Find** in a shared conversation to search the loaded entries. Load earlier messages to extend the search. If delivery is uncertain, retry the unchanged draft to reuse its delivery ID. Editing the text makes a new message. Shared conversations do not grant the rail actions or workspace access described above.
 
+### Live readers and shared prompts
+
+When you open a shared transcript, **Live** shows other readers by name and marks the messages in their viewport. Point at a message to show your pointer and focus. Select a reader to jump there if the message is loaded. **Pause presence** hides you in this tab. Presence does not share your screen, private composer or inherited messages from a fork’s ancestors. Message-only contacts cannot join.
+
+Writers still send their own messages independently. To draft together, choose a present writer under **Invite to co-write**. This starts a separate, empty prompt. Only invited writers who choose **Join prompt** can see or edit it. **My message** switches back to your own composer without leaving. Any participant can review and send the current shared text. The agent receives it as a jointly edited collaborator message attributed to whoever sent it, never as an owner instruction. If the text changes during review, review again.
+
+**Leave prompt** before pausing. Shared text is temporary: it clears after sending, when the last participant leaves, when sharing rules change or when the host restarts. A disconnected tab expires after 12 seconds. Copy important text before navigating away. If a send is unconfirmed, check the transcript before retrying.
+
 ## Agent operations
 
 Agent scripts use the same operation names as models. Use Bash and the host's authenticated loopback URL; neither addresses nor commands go to the relay directly. For example:

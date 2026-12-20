@@ -4,8 +4,9 @@ import type { Peer } from "./core/network.ts";
 import { SharedEdit } from "./shared-edit.ts";
 import { RemoteRefusal } from "./network-rpc.ts";
 
-type Member = Collaborator & { expires: number; joined: number };
-type Room = { clock: number; generation: string; editor: SharedEdit; members: Map<string, Member> };
+type Prompt = { generation: string; editor: SharedEdit; author: string; invited: Set<string> };
+type Member = Collaborator & { expires: number; joined: number; prompt: Prompt | null; position: string };
+type Room = { visible: Set<number>; clock: number; generation: string; members: Map<string, Member> };
 type Policy = {
   canRead: (peer: Peer, id: string) => boolean;
   canWrite: (peer: Peer, id: string) => boolean;
@@ -19,60 +20,131 @@ function color(room: Room) {
 }
 function drop(room: Room, token: string) {
   const member = room.members.get(token);
-  if (member) room.editor.remove(member.key);
+  if (member) stop(room, member);
   room.members.delete(token);
-  if (member?.writable && !Array.from(room.members.values()).some((m) => m.writable)) rotate(room);
 }
-function filtered(policy: Policy, id: string, sight: Sight | null) {
+function filtered(policy: Policy, id: string, room: Room, sight: Sight | null) {
+  // Only cache positive hits on immutable committed entries, never a future sequence.
+  function visible(seq: number) {
+    if (room.visible.has(seq)) return true;
+    if (!policy.visible(id, seq)) return false;
+    if (room.visible.size >= 256) room.visible.clear();
+    room.visible.add(seq);
+    return true;
+  }
   if (!sight) return null;
-  const { first, last, focus } = sight;
-  const rows = [...new Set([first, last])].filter((seq) => policy.visible(id, seq));
+  const { first, last, focus, pointer } = sight;
+  const rows = [...new Set([first, last])].filter(visible);
   if (!rows.length) return null;
-  return { first: rows[0]!, last: rows.at(-1)!, focus: focus !== null && policy.visible(id, focus) ? focus : null };
+  return {
+    first: rows[0]!,
+    last: rows.at(-1)!,
+    pointer: pointer && visible(pointer.seq) ? pointer : null,
+    focus: focus !== null && visible(focus) ? focus : null,
+  };
 }
-function rotate(room: Room) {
-  room.generation = randomUUID();
-  room.editor = new SharedEdit();
-  for (const member of room.members.values()) member.joined = 0;
+function stop(room: Room, member: Member) {
+  const prompt = member.prompt;
+  member.prompt = null;
+  member.joined = 0;
+  prompt?.editor.remove(member.key);
+  for (const peer of room.members.values()) peer.prompt?.invited.delete(member.key);
+  if (prompt?.author !== member.key) return;
+  prompt.invited.clear();
+  const next = Array.from(room.members.values()).find((peer) => peer.prompt === prompt);
+  if (next) prompt.author = next.key;
+}
+function invite(room: Room, member: Member, key: string, generation: string) {
+  const peer = Array.from(room.members.values()).find((m) => m.key === key);
+  if (!peer?.writable || peer === member || peer.prompt) throw new RemoteRefusal("Writer unavailable.");
+  if (generation !== (member.prompt?.generation ?? room.generation)) throw new RemoteRefusal("Invitation expired.");
+  member.prompt ??= { generation: randomUUID(), author: member.key, editor: new SharedEdit(), invited: new Set() };
+  if (member.prompt.author !== member.key) throw new RemoteRefusal("Only the initiator can invite.");
+  member.prompt.invited.add(key);
+}
+function respond(room: Room, member: Member, generation: string, accept: boolean) {
+  const prompt = Array.from(room.members.values()).find((m) => m.prompt?.generation === generation)?.prompt;
+  if (member.prompt || !prompt?.invited.delete(member.key)) throw new RemoteRefusal("Invitation expired.");
+  if (!accept) return;
+  member.prompt = prompt;
+  member.joined = prompt.editor.revision;
+}
+function rotate(room: Room, prompt: Prompt) {
+  prompt.generation = randomUUID();
+  prompt.editor = new SharedEdit();
+  prompt.invited.clear();
+  for (const peer of room.members.values()) if (peer.prompt === prompt) peer.joined = 0;
 }
 function publish(
   policy: Policy,
   room: Room,
+  prompt: Prompt,
   from: Peer,
   id: string,
   action: Extract<LiveRequest["action"], { type: "send" }>,
 ) {
   // Synchronous acceptance followed by a new generation: even a lost response
   // cannot cause a second delivery or clear text composed after this click.
-  if (room.editor.revision !== action.revision || room.editor.text !== action.text || !action.text.trim())
+  if (prompt.editor.revision !== action.revision || prompt.editor.text !== action.text || !action.text.trim())
     throw new RemoteRefusal("Review the changed shared message.");
   policy.send(from, id, action.text);
-  rotate(room);
+  rotate(room, prompt);
 }
 function apply(policy: Policy, room: Room, from: Peer, member: Member, { id, action }: LiveRequest) {
   member.expires = performance.now() + 12000;
-  if (action.type === "watch") member.sight = filtered(policy, id, action.sight);
-  if (action.type !== "edit" && action.type !== "send") return;
-  if (!member.writable || room.generation !== action.generation) throw new RemoteRefusal("Draft unavailable.");
+  if (action.type === "watch") {
+    const position = JSON.stringify(action.sight);
+    if (position !== member.position) member.sight = filtered(policy, id, room, action.sight);
+    member.position = position;
+    return;
+  }
+  if (action.type === "join" || action.type === "leave") return;
+  if (!member.writable) throw new RemoteRefusal("Read only.");
+  if (action.type === "invite") return invite(room, member, action.key, action.generation);
+  if (action.type === "respond") return respond(room, member, action.generation, action.accept);
+  return updatePrompt(policy, room, from, member, id, action);
+}
+function updatePrompt(
+  policy: Policy,
+  room: Room,
+  from: Peer,
+  member: Member,
+  id: string,
+  action: Extract<LiveRequest["action"], { type: "stop" | "edit" | "send" }>,
+) {
+  const prompt = member.prompt;
+  if (!prompt || prompt.generation !== action.generation) throw new RemoteRefusal("Draft unavailable.");
+  if (action.type === "stop") return stop(room, member);
   if (action.type === "edit") {
     if (action.update.revision < member.joined) throw new RemoteRefusal("Invalid revision.");
-    room.editor.apply(member.key, action.update);
-  } else publish(policy, room, from, id, action);
+    prompt.editor.apply(member.key, action.update);
+  } else publish(policy, room, prompt, from, id, action);
 }
-function snapshot(room: Room, member: Member, action: LiveRequest["action"]): LiveSnapshot {
-  const peers = Array.from(room.members.values())
-    .filter((p) => p !== member)
-    .map(({ expires: _expires, joined: _joined, ...peer }) => peer);
-  let since = room.editor.revision;
-  if (action.type === "watch" && action.generation === room.generation)
+function draftFor(member: Member, action: LiveRequest["action"]) {
+  const prompt = member.prompt;
+  if (!prompt || !member.writable) return null;
+  let since = prompt.editor.revision;
+  if (action.type === "watch" && action.generation === prompt.generation)
     since = Math.max(member.joined, action.revision);
   if (action.type === "edit") since = action.update.revision;
+  return prompt.editor.snapshot(since);
+}
+function snapshot(room: Room, member: Member, action: LiveRequest["action"]): LiveSnapshot {
+  const { prompt, key } = member;
+  const others = Array.from(room.members.values()).filter((m) => m !== member);
+  const invitations = others.flatMap(({ prompt: p, key: by }) =>
+    p?.author === by && p.invited.has(key) ? [{ generation: p.generation, by }] : [],
+  );
   return {
-    key: member.key,
+    key,
     clock: ++room.clock,
-    generation: room.generation,
-    peers,
-    draft: member.writable ? room.editor.snapshot(since) : null,
+    generation: prompt?.generation ?? room.generation,
+    peers: others.map(({ key, name, color, sight, writable }) => ({ key, name, color, sight, writable })),
+    draft: draftFor(member, action),
+    invitations,
+    canInvite: member.writable && (!prompt || prompt.author === key),
+    editing: prompt ? others.filter((p) => p.prompt === prompt).map((p) => p.key) : [],
+    invited: prompt ? [...prompt.invited] : [],
   };
 }
 
@@ -91,7 +163,7 @@ export function collaboration(policy: Policy) {
     let room = rooms.get(id);
     if (!room) {
       if (rooms.size >= 128) throw new RemoteRefusal("Too many active conversations.");
-      room = { clock: 0, generation: randomUUID(), editor: new SharedEdit(), members: new Map() };
+      room = { visible: new Set(), clock: 0, generation: randomUUID(), members: new Map() };
       rooms.set(id, room);
     }
     if (room.members.has(token)) return;
@@ -103,7 +175,9 @@ export function collaboration(policy: Policy) {
       sight: null,
       writable: policy.canWrite(peer, id),
       expires: 0,
-      joined: room.editor.revision,
+      joined: 0,
+      prompt: null,
+      position: "",
     });
   }
   function exchange(from: Peer, request: LiveRequest) {

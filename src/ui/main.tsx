@@ -33,6 +33,7 @@ import { installSoundUnlock, playNotificationSound } from "./notification-sounds
 import { AgentCard } from "./card.tsx";
 import { CodebaseComposerFloat } from "./codebase-composer-float.tsx";
 import { revealCodebaseComposer } from "./codebase-compose-events.ts";
+import { OwnerLiveChat } from "./live-chat.tsx";
 import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live, primaryAgents } from "./facts.ts";
 import { CatchUpSummary, useCatchUpSummary } from "./catch-up-mark.ts";
@@ -551,6 +552,9 @@ function advanceInCodebase(state: HostState, name: string, input: RefObject<HTML
   requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
 }
 
+function liveConversation(place: Place, owner: string | null, open: HumanRequest | null, state: HostState | undefined) {
+  return place.view === "trajectory" && owner && !open && state?.network ? <OwnerLiveChat name={owner} /> : null;
+}
 function renderMain({
   state,
   lost,
@@ -589,6 +593,7 @@ function renderMain({
 >) {
   const composeDock = (
     <>
+      {liveConversation(place, owner, open, state)}
       {hasComposer(place, open) && state && (
         <Composer
           state={state}

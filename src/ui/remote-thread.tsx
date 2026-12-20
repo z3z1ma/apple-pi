@@ -6,6 +6,7 @@ import { TranscriptControls } from "./remote-transcript-controls.tsx";
 import { Copy } from "./controls.tsx";
 import { agentStyle, HumanMark, Mark } from "./marks.tsx";
 import { wordsOf } from "./record-facts.ts";
+import { LiveChat } from "./live-chat.tsx";
 import { RemoteCompose } from "./remote-compose.tsx";
 import { machineName, useDirectory } from "./remote-directory.tsx";
 import { useTranscript } from "./remote-transcript.ts";
@@ -264,6 +265,7 @@ function Conversation({ target, self, refresh }: { target: Target; self: string;
       ) : (
         <Log log={log} address={address} name={agent.name} />
       )}
+      {log.entries && <LiveChat key={agent.visibility} peer={host} name={agent.name} id={agent.id} refresh={reload} />}
       {log.entries && (
         <RemoteCompose
           to={to}

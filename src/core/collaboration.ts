@@ -2,7 +2,13 @@ import { z } from "zod";
 import { editSnapshot, editUpdate } from "./shared-edit.ts";
 
 const seq = z.int().nonnegative();
-const sight = z.strictObject({ first: seq, last: seq, focus: seq.nullable() });
+const unit = z.number().min(0).max(1);
+const sight = z.strictObject({
+  first: seq,
+  last: seq,
+  focus: seq.nullable(),
+  pointer: z.strictObject({ seq, x: unit, y: unit }).nullable(),
+});
 export type Sight = z.infer<typeof sight>;
 const collaborator = z.strictObject({
   key: z.uuid(),
@@ -22,6 +28,9 @@ export const liveRequest = z.strictObject({
     z.strictObject({ type: z.literal("join") }),
     z.strictObject({ type: z.literal("leave") }),
     z.strictObject({ type: z.literal("watch"), sight: sight.nullable(), generation: z.uuid(), revision: seq }),
+    z.strictObject({ type: z.literal("invite"), generation: z.uuid(), key: z.uuid() }),
+    z.strictObject({ type: z.literal("respond"), generation: z.uuid(), accept: z.boolean() }),
+    z.strictObject({ type: z.literal("stop"), generation: z.uuid() }),
     z.strictObject({ type: z.literal("edit"), generation: z.uuid(), update: editUpdate }),
     z.strictObject({
       type: z.literal("send"),
@@ -38,5 +47,9 @@ export const liveSnapshot = z.strictObject({
   peers: z.array(collaborator).max(32),
   generation: z.uuid(),
   draft: editSnapshot.nullable(),
+  invitations: z.array(z.strictObject({ generation: z.uuid(), by: z.uuid() })).max(32),
+  invited: z.array(z.uuid()).max(32),
+  editing: z.array(z.uuid()).max(32),
+  canInvite: z.boolean(),
 });
 export type LiveSnapshot = z.infer<typeof liveSnapshot>;
