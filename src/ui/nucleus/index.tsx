@@ -20,6 +20,8 @@ import { Navigation, Expanded } from "./navigation.tsx";
 import { useAmbient, useRemember, useView } from "./view.ts";
 import { useNucleusSound } from "./sound.ts";
 import { Replay } from "./replay.tsx";
+import { usePublishOrbit } from "../orbit-room.tsx";
+import { MapKey } from "./map-key.tsx";
 import { Stage } from "./stage.tsx";
 
 type Props = {
@@ -425,6 +427,7 @@ function System({
       </header>
       <div className="nu-field">
         <div className="nu-stage" onPointerMove={move}>
+          <MapKey scene={scene} lens={lens} />
           <Stage
             live={!replay}
             scene={scene}
@@ -487,6 +490,7 @@ export function Nucleus(props: Props) {
   const current = useScene(state, focus, lens, partials, props.needs, expanded);
   const scene = name && current?.focus.name !== name ? null : current;
   const id = scene?.focus.id;
+  usePublishOrbit(lens === "orbit" ? (id ?? null) : null);
   useRemember(workspace, id, lens);
   useEffect(() => expand(null), [id, lens]);
   useLayoutEffect(() => {
