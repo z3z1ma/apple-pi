@@ -16,7 +16,8 @@
   anchor-name: --record-head;
 }
 /* Put the state with the agent, not in the row of model and accounting facts. */
-.record-head > .mark.lg {
+.record-head > .mark.lg,
+.record-nucleus > .mark.lg {
   width: var(--s6);
   height: var(--s6);
 }
@@ -38,15 +39,34 @@
   grid-column: 3;
   flex-wrap: nowrap;
 }
+.record-nucleus,
 .record-head .manage-agent {
-  gap: 0;
-  white-space: nowrap;
-  border-color: transparent;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
 }
-.record-head .manage-agent span {
-  white-space: pre;
+.record-nucleus {
+  display: flex;
+  border-radius: var(--s1);
 }
-.record-head:has(.manage-agent-menu:popover-open) .manage-agent,
+.record-nucleus:hover {
+  outline: 1px solid var(--fg-2);
+  outline-offset: 2px;
+}
+.record-head .manage-agent {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: inherit;
+  outline-offset: -2px;
+}
+.record-head .manage-agent:hover,
+.record-head:has(.manage-agent-menu:popover-open) .manage-agent {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.12em;
+}
 .record-head:has(.head-facts:popover-open) .head-more {
   background: var(--bg-3);
   border-color: var(--line-2);
@@ -165,8 +185,7 @@
     padding: 0;
     font-size: var(--sans-l);
   }
-  .record-head .stop .kbd,
-  .record-head .manage-agent span {
+  .record-head .stop .kbd {
     display: none;
   }
   /* Shared fact-line layout would otherwise override the browser’s hidden popover style. */
@@ -1651,7 +1670,7 @@ details[open] > .fold-summary::before {
 }
 
 .manage-agent-menu {
-  position-area: bottom span-left;
+  position-area: bottom span-right;
   width: min(24rem, calc(100vw - var(--s5)));
   padding: var(--s1);
 }

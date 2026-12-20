@@ -2756,9 +2756,16 @@ function ManageAgent({ state, info, needs }: { state: HostState; info: Trajector
   const close = () => document.getElementById(id)?.hidePopover();
   return (
     <>
-      <button className="btn manage-agent" popoverTarget={id} aria-label="Manage agent">
-        Manage<span> agent</span>
-      </button>
+      <h1 aria-label={info.name}>
+        <button
+          className="manage-agent"
+          popoverTarget={id}
+          aria-label={`Manage agent ${info.name}`}
+          title={`Manage agent · ${info.name}`}
+        >
+          {info.name}
+        </button>
+      </h1>
       <div popover="auto" className="manage-agent-menu" id={id}>
         {archived ? (
           <button onClick={() => (close(), notDone(info.id))}>Restore</button>
@@ -2788,13 +2795,11 @@ function RecordHeaderActions({
   state,
   info,
   name,
-  needs,
   facts,
 }: {
   state: HostState | undefined;
   info: TrajectoryInfo | undefined;
   name: string;
-  needs: Need[];
   facts: string;
 }) {
   const live = useContext(Live);
@@ -2814,7 +2819,6 @@ function RecordHeaderActions({
           <Kbd of={KEYS.anywhere.stop} />
         </button>
       )}
-      {state && info && <ManageAgent state={state} info={info} needs={needs} />}
       <button className="btn head-more" popoverTarget={facts} aria-label="Record details" title="Record details">
         ⋯
       </button>
@@ -2824,6 +2828,29 @@ function RecordHeaderActions({
 function recordStatus(state: HostState | undefined, info: TrajectoryInfo | undefined, connected: boolean) {
   if (connected && state && info) return activity(state, info, Date.now());
   return { word: connected ? "retired" : "last known", ring: null, needs: false, failed: false };
+}
+function RecordMark({
+  state,
+  info,
+  name,
+  retired,
+  status,
+}: {
+  state: HostState | undefined;
+  info: TrajectoryInfo | undefined;
+  name: string;
+  retired: Retired | undefined;
+  status: ReturnType<typeof recordStatus>;
+}) {
+  if (!state) return null;
+  const mark = <Mark state={state} name={name} id={retired?.id} size="lg" ring={status.ring} needs={status.needs} />;
+  if (!info || info.sideThread || info.id === "workspace") return mark;
+  const label = `Center ${name} in Nucleus`;
+  return (
+    <button className="record-nucleus" aria-label={label} title={label} onClick={() => go(paths.nucleus(info.id))}>
+      {mark}
+    </button>
+  );
 }
 function RecordHeader({
   state,
@@ -2846,26 +2873,16 @@ function RecordHeader({
   const facts = useId();
   return (
     <header className="viewhead record-head">
-      {state && <Mark state={state} name={name} id={retired?.id} size="lg" ring={status.ring} needs={status.needs} />}
+      <RecordMark state={state} info={info} name={name} retired={retired} status={status} />
       <div className="titles">
-        <h1 title={name}>{name}</h1>
+        {state && info ? <ManageAgent state={state} info={info} needs={needs} /> : <h1 title={name}>{name}</h1>}
         {hasFacts && (
           <span className="head-state" data-failed={status.failed} data-needs={status.needs}>
             {status.word}
           </span>
         )}
-        {info && !info.sideThread && info.id !== "workspace" && (
-          <button
-            type="button"
-            className="link"
-            aria-label={`Show latest reply from ${name} in Nucleus`}
-            onClick={() => go(`${paths.nucleus()}?filter=${encodeURIComponent(info.id)}`)}
-          >
-            Latest reply
-          </button>
-        )}
       </div>
-      {hasFacts && <RecordHeaderActions state={state} info={info} name={name} needs={needs} facts={facts} />}
+      {hasFacts && <RecordHeaderActions state={state} info={info} name={name} facts={facts} />}
       {hasFacts && (
         <RecordHeaderFacts state={state} info={info} name={name} entryCount={entryCount} retired={retired} id={facts} />
       )}
