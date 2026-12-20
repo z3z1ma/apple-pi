@@ -34,6 +34,7 @@ async function fixture(t: TestContext, setup?: (root: string) => void) {
   function endpoint(self: Peer, other: Peer) {
     const store = openStore(":memory:");
     let connected: Peer | undefined = other;
+    const sent: string[] = [];
     const net: Network = {
       self,
       peers: () => (connected ? [connected] : []),
@@ -44,6 +45,7 @@ async function fixture(t: TestContext, setup?: (root: string) => void) {
         assert.equal(to, other.id);
         const { kind, body } = JSON.parse(JSON.stringify(request));
         assert.equal(kind, "code-room");
+        sent.push(body.type);
         yield JSON.stringify(routes.get(to)!.receive(self, body));
       },
     };
@@ -55,6 +57,7 @@ async function fixture(t: TestContext, setup?: (root: string) => void) {
     });
     return {
       ...rooms,
+      sent,
       store,
       link: (online: boolean) => {
         connected = online ? { ...other } : undefined;
@@ -372,3 +375,22 @@ test("an agent searching the catalog keeps its last file and selection", async (
   assert.deepEqual(search.draft.selections, edited.draft.selections);
   assert.deepEqual(search.catalog?.paths, ["src/file-45"]);
 });
+
+for (const open of [false, true])
+  test(`reconnect confirms a missed ${open ? "open" : "private"} session ending without sending edits`, async (t) => {
+    const { owner, guest, id, scope } = await fixture(t);
+    if (open) await owner.browser({ type: "visibility", id, open: true });
+    const sync = { ...scope, type: "sync" };
+    await guest.browser(sync);
+    owner.link(false);
+    guest.link(false);
+    await assert.rejects(guest.browser(sync), { status: 409 });
+    assert.deepEqual(guest.list(), []);
+    await owner.browser({ type: "end", id });
+    guest.sent.length = 0;
+    guest.link(true);
+    owner.link(true);
+    await assert.rejects(guest.browser({ ...sync, update: change(0, "pending", 4) }), { status: 410 });
+    assert.deepEqual(guest.list(), []);
+    assert.deepEqual(guest.sent, ["check"]);
+  });

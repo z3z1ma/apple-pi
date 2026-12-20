@@ -32,6 +32,7 @@ const incoming = z.discriminatedUnion("type", [
   browse,
   z.strictObject({ type: z.literal("offer"), id, access: id, title: path, repository, open: z.boolean().optional() }),
   z.strictObject({ type: z.literal("withdraw"), id, access: id }),
+  z.strictObject({ type: z.literal("check"), id, access: id }),
 ]);
 const scope = { host: peer, id, tab: id, access: id.optional() };
 const peers = z
@@ -75,7 +76,13 @@ async function rpc(net: Network, to: Peer, body: z.infer<typeof incoming>) {
 
 export function codeRooms(network: () => Network, store: Store, stateDir: string) {
   const rooms = new Map<string, CodeSession>();
-  const offers = new Map<string, { entry: RoomEntry; received: number }>();
+  type Offer = {
+    entry: RoomEntry & { access: string };
+    received: number;
+    connection: Peer | undefined;
+    checking?: Promise<void>;
+  };
+  const offers = new Map<string, Offer>();
   // A positive withdrawal is final for this ticket. A disappearing transport
   // is not: leave the browser free to retry with its unsent edits intact.
   const withdrawn = new Map<string, string>();
@@ -89,26 +96,37 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
     }
     return true;
   }
+  function validTicket(from: Peer, id: string, access: string) {
+    try {
+      owned(id).authorize(from, access);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function acceptOffer(key: string, from: Peer, body: Extract<z.infer<typeof incoming>, { type: "offer" }>) {
+    if (offers.size >= 128 && !offers.has(key)) throw new Error("Inbox full.");
+    offers.set(key, {
+      received: Date.now(),
+      connection: network().peer?.(from.id),
+      entry: {
+        host: publicPeer(from),
+        id: body.id,
+        title: body.title,
+        access: body.access,
+        invited: [],
+        ...(body.open && { open: true }),
+        ...(body.repository && { repository: true }),
+      },
+    });
+    return true;
+  }
   function receive(from: Peer, data: unknown) {
     try {
       const body = incoming.parse(data);
       const key = address(from, body.id);
-      if (body.type === "offer") {
-        if (offers.size >= 128 && !offers.has(key)) throw new Error("Inbox full.");
-        offers.set(key, {
-          received: Date.now(),
-          entry: {
-            host: publicPeer(from),
-            id: body.id,
-            title: body.title,
-            access: body.access,
-            invited: [],
-            ...(body.open && { open: true }),
-            ...(body.repository && { repository: true }),
-          },
-        });
-        return true;
-      }
+      if (body.type === "offer") return acceptOffer(key, from, body);
+      if (body.type === "check") return validTicket(from, body.id, body.access);
       if (body.type === "withdraw") return withdraw(key, from, body.access);
       const room = owned(body.id);
       if (body.type === "sync") return room.sync(from, body);
@@ -120,20 +138,44 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
       throw new RemoteRefusal("Code session unavailable or draft changed.");
     }
   }
-  function checkOffer(host: Peer, body: { id: string; access?: string | undefined }) {
-    const offer = offers.get(address(host, body.id))?.entry;
-    if (!offer || !samePeer(offer.host, host) || offer.access !== body.access) throw new Error("Invitation expired.");
+  // The host may have ended a room or revoked a grant while disconnected.
+  // Check just the ticket on a new channel before sending any pending edits.
+  function revalidate(key: string, offer: Offer) {
+    const { host, id, access } = offer.entry;
+    const net = network();
+    const live = net.peer?.(host.id);
+    if (!live || !samePeer(host, live) || live === offer.connection) return;
+    offer.checking ??= rpc(net, host, { type: "check", id, access })
+      .then((result) => {
+        if (offers.get(key) !== offer) return;
+        if (result === false) withdraw(key, host, access);
+        else if (result === true) offer.connection = live;
+      })
+      .catch(() => {})
+      .finally(() => {
+        delete offer.checking;
+      });
+    return offer.checking;
+  }
+  async function checkOffer(host: Peer, body: { id: string; access?: string | undefined }) {
+    const key = address(host, body.id);
+    const previous = offers.get(key);
+    if (previous) await revalidate(key, previous);
+    const offer = offers.get(key);
+    if (!offer || !samePeer(offer.entry.host, host) || offer.entry.access !== body.access)
+      throw new Error("Invitation expired.");
+    if (!offer.connection || offer.connection !== network().peer?.(host.id)) throw new Error("Peer offline.");
   }
   async function catalog(host: Peer, body: z.infer<typeof browse>) {
     const net = network();
     if (samePeer(net.self, host)) return owned(body.id).browse(body);
-    checkOffer(host, body);
+    await checkOffer(host, body);
     return roomCatalog.parse(await rpc(net, host, body));
   }
   async function exchange(host: Peer, body: RoomSync) {
     const net = network();
     if (samePeer(net.self, host)) return owned(body.id).sync(net.self, body);
-    checkOffer(host, body);
+    await checkOffer(host, body);
     const result = roomView.parse(await rpc(net, host, body));
     if (body.path && result.path !== body.path) throw new Error("Wrong shared file.");
     return result;
@@ -197,7 +239,7 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
   }
   function reconcile() {
     const net = network();
-    for (const [key, { entry }] of offers) if (entry.open && !net.peer?.(entry.host.id)) offers.delete(key);
+    for (const [key, offer] of offers) void revalidate(key, offer);
     for (const room of rooms.values()) {
       for (const peer of net.peers()) advertise(room, peer, room.announced);
     }
@@ -307,8 +349,8 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
   function sweep() {
     for (const room of rooms.values()) if (Date.now() - room.touched >= hour) end(room);
     for (const [key, offer] of offers)
-      if (!offer.entry.open && Date.now() - offer.received >= 24 * hour) offers.delete(key);
-    if (rooms.size) reconcile();
+      if (Date.now() - offer.received >= 24 * hour && !network().peer?.(offer.entry.host.id)) offers.delete(key);
+    if (rooms.size || offers.size) reconcile();
   }
   const timer = setInterval(sweep, 30000).unref();
   return {
@@ -316,7 +358,12 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
     receive,
     reconcile,
     operation: agents.operation,
-    list: () => [...Array.from(rooms.values(), (room) => room.entry()), ...Array.from(offers.values(), (o) => o.entry)],
+    list: () => [
+      ...Array.from(rooms.values(), (room) => room.entry()),
+      ...Array.from(offers.values())
+        .filter((o) => o.connection && network().peer?.(o.entry.host.id) === o.connection)
+        .map((o) => o.entry),
+    ],
     close() {
       clearInterval(timer);
       agents.close();
