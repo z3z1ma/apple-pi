@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { fauxAssistantMessage, type Message } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { publicSight } from "../src/ui/chat-sight.ts";
 import { readTranscript } from "../src/network-mail-transcript.ts";
 import { openStore, type StoredEntry } from "../src/store.ts";
 
@@ -71,6 +72,13 @@ test("network transcript rebuilds only public conversation and tool activity; ow
   });
   const visible = readTranscript(store, "a", scope, false);
   assert.deepEqual(sequence(visible), [5, 6, 7, 8]);
+  assert.deepEqual(
+    store
+      .entries("a")
+      .map(publicSight)
+      .filter((seq) => seq !== undefined),
+    sequence(visible),
+  );
   assert.deepEqual(
     visible.map((row) => row.source),
     ["human", "peer", "self", "tool"],

@@ -1,3 +1,4 @@
+import { publicSight } from "./chat-sight.ts";
 import { useVisibleReplies } from "./catch-up-mark.ts";
 import { visibleReading } from "../core/maintenance.ts";
 import { RecordPreview } from "./record-preview.tsx";
@@ -2129,6 +2130,7 @@ const ItemView = memo(function ItemView(props: ItemProps) {
         className={`entry ${first.source}${turn !== null ? " turn-head" : ""}${highlighted ? " arrived highlight" : ""}${chosen ? " chosen" : ""}${picked ? " has-lines" : ""}`}
         data-entry={first.entry.id}
         data-owner={owner}
+        data-sight={ancestral ? undefined : publicSight(first)}
         data-discarded={props.discarded !== null || undefined}
         data-seq={first.seq}
         data-last={last.seq}

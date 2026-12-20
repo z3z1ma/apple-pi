@@ -1,0 +1,70 @@
+.chat-sight:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  overflow-x: auto;
+  min-width: 0;
+  flex: none;
+  padding: 2px;
+}
+.chat-sight > :is(button, span) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  flex: none;
+  white-space: nowrap;
+  font: 500 var(--sans-s)/1.4 var(--f-sans);
+  color: var(--fg);
+  border-radius: 1rem;
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.chat-sight bdi {
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-sight i {
+  width: 8px;
+  height: 8px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.chat-sight button span {
+  color: var(--fg-2);
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
+}
+.chat-sight button:enabled:is(:hover, :focus-visible) {
+  border-color: var(--line-2);
+  background: var(--bg-3);
+}
+.sight-marks {
+  position: absolute;
+  inset-block: 2px;
+  inset-inline-end: -10px;
+  display: flex;
+  gap: 1px;
+  width: 8px;
+  justify-content: end;
+  pointer-events: none;
+  user-select: none;
+}
+.sight-marks i {
+  width: 3px;
+  background: currentColor;
+  border-radius: 3px;
+  opacity: 0.35;
+  transition: opacity var(--fade);
+}
+.sight-marks i[data-focus="true"] {
+  opacity: 1;
+}
+.sight-marks i[data-focus="true"]::before {
+  content: "";
+  display: block;
+  margin-inline-start: -4px;
+  border: 4px solid transparent;
+  border-top-color: currentColor;
+  border-right-color: currentColor;
+}
