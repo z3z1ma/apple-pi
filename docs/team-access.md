@@ -43,9 +43,14 @@ Agents and shell commands run with the executing OS account's permissions. A mes
 
 ## Share a tab or follow a teammate
 
-In a named session, open **Live collaborators** (the circle and count in the top bar). **Share this tab** is off until you enable it. Each sharing tab appears separately, even if two tabs use the same sign-in. Only people on the same browser server can see one another here. The hub does not relay presence to other servers.
+In a named session, open **Live collaborators** (the circle and count in the top bar). **Share this tab** is off until you enable it. Each sharing tab appears separately, even if two tabs use the same sign-in. Only people on the same browser server can see one another here. Named presence never crosses to another browser server.
 
 - Sharing shows your name, person ID, a short tab label and, when applicable, the active agent or local task. Only the primary pane shares a location. Other places, including terminals, expose no navigation target. Drafts, side panels, terminal input, scroll positions and arbitrary URL parameters are not sent.
 - Choose **Follow** beside a tab on a shared record. The primary view follows that tab between shared records, pausing on other surfaces. A follower does not relay the leader's location. Use **Stop following**, navigate or start typing to leave. Following grants no additional access and does not copy inputs, run commands or change the target of an in-flight save.
+- In **Nucleus**, a ◎ badge marks the agent a person has centered or selected. Their pointer follows a hovered agent even if your orbits differ. Free-space positions are approximate and shown only with the same center and lens. **Follow** centers their active agent without copying the camera, opening a reader or moving your own pointer. Replay does not share a location.
 - Two owners can independently open the same Codebase file and point to lines with the mouse. A pointer includes a line and a digest of directory identity, path and saved revision, not file contents. A different revision, a different directory, a dirty buffer, a save in progress or a diff hides the pointer. File pointers never navigate another tab.
 - Uncheck **Share this tab** to disappear. Reloading starts private again. A tab that stops responding expires after 10 seconds; following does not silently switch to another tab or resume after expiry. Presence is transient, separate from agent activity and cleared on server restart.
+
+## Nucleus on an owned machine
+
+On a [network](network.md), **Live collaborators** in Nucleus connects only tabs looking at the same machine’s workspace, locally or through the same-owner tunnel. Sharing is opt-in for each visit and stops when you leave Nucleus. These tabs use that machine’s solo identity; the short tab labels distinguish them. A conversation grant to a different owner does **not** grant a Nucleus view, show their pointer on your stage, or send them your focus, pointer or other agents.

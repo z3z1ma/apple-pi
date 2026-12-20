@@ -426,6 +426,7 @@ function System({
       <div className="nu-field">
         <div className="nu-stage" onPointerMove={move}>
           <Stage
+            live={!replay}
             scene={scene}
             lens={lens}
             paused={paused}

@@ -10,11 +10,13 @@ import { gestures, position } from "./flight-input.ts";
 import { companions, gem } from "./gems.ts";
 import type { Lens, Scene, SceneEvent } from "./model.ts";
 import { field, Formation, unit, type Body, type Field, type Point } from "./orbital.ts";
+import { anchor, drawPointers, registerStage } from "./pointers.ts";
 import { Labels } from "./stage-labels.ts";
 import { halo, links, packet, paths, sky } from "./stage-sky.ts";
 
 type Props = {
   ink: Ink;
+  live?: boolean;
   scene: Scene;
   lens: Lens;
   selected: string | null;
@@ -253,6 +255,7 @@ class StagePainter {
     this.focal(ctx, focus, p, dt, still, glance);
     for (const b of crew) if (b.z >= 0) this.satellite(ctx, b, active, ink);
     this.labels.draw(ctx, f, poses, active, p.labels, still ? 1 : dt, this.formation.groups, this.activeGroup, ink);
+    drawPointers(ctx, p, poses, available);
   }
 }
 
@@ -393,6 +396,7 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
   motion.addEventListener("change", schedule);
   return {
     schedule,
+    read: () => (available ? anchor(read(), painter.pointer, painter.hover, available) : null),
     dispose() {
       cancelAnimationFrame(raf);
       size.disconnect();
@@ -427,6 +431,9 @@ export function Stage(input: Omit<Props, "ink">) {
       loop.current = null;
     };
   }, []);
+  useLayoutEffect(() => {
+    return input.live && loop.current ? registerStage(loop.current) : undefined;
+  }, [input.live]);
   return (
     <canvas
       ref={canvas}

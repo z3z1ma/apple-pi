@@ -144,3 +144,27 @@ test("Codebase shows pointer lines only on clean, matching saved content", async
   await marker.waitFor();
   assert.equal(requests.Mira!.length, 1);
 });
+
+test("a Nucleus pointer follows the moving agent, even on a paused stage; follow uses its immutable ID", async () => {
+  const { open } = await participants();
+  const alex = await open("alex", "/nucleus/Mira", 1550);
+  const jo = await open("jo", "/", 1300);
+  await jo.getByRole("button", { name: "Pause motion" }).click();
+  await jo.locator(".nu-stage canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const ctx = canvas.getContext("2d")!;
+    const draw = ctx.fillText.bind(ctx);
+    ctx.fillText = (text, x, y, width) => {
+      if (text === "◎ Alex") canvas.dataset.focus = text;
+      if (text === "Alex") canvas.dataset.pointer = text;
+      draw(text, x, y, width);
+    };
+  });
+  await shareTab(alex);
+  await jo.locator(".nu-stage canvas[data-focus]").waitFor();
+  assert.equal(await jo.locator(".nu-stage canvas[data-pointer]").count(), 0);
+  await alex.locator(".nu-stage").hover();
+  await jo.locator(".nu-stage canvas[data-pointer]").waitFor();
+  await jo.getByRole("button", { name: "Live collaborators" }).click();
+  await jo.locator(".live-person", { hasText: "Nucleus · Mira" }).getByRole("button", { name: "Follow" }).click();
+  await jo.waitForURL(/\/nucleus\/[a-f0-9-]{36}$/);
+});

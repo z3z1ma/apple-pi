@@ -3,11 +3,15 @@ import { useEffect, useRef, useState } from "react";
 import type { Anchor, Heartbeat, Viewer } from "../core/presence.ts";
 import { request, type HostState } from "./api.ts";
 import { codePointer, showPointers } from "./presence-cursor.ts";
+import { networkSplit } from "./pane.ts";
+import { nucleusPointer, showNucleusPointers } from "./nucleus/pointers.ts";
 import { go, paths, place } from "./route.ts";
 import "./presence.css";
 
 function here(state: HostState): Anchor {
   const at = place();
+  if (at.view === "nucleus") return nucleusPointer();
+  if (!namedViewer()) return null;
   if (at.view === "trajectory") {
     const agent = state.trajectories.find((t) => t.name === at.name || (t.sideThread && t.id === at.name));
     if (agent) return { kind: "agent", id: agent.id };
@@ -19,6 +23,10 @@ function here(state: HostState): Anchor {
 
 function destination(state: HostState, anchor: Anchor) {
   if (!anchor) return { path: null, label: "No shared location" };
+  if (anchor.kind === "nucleus") {
+    const agent = state.trajectories.find((t) => t.id === anchor.id);
+    if (agent) return { path: paths.nucleus(agent.id), label: `Nucleus · ${agent.name}` };
+  }
   if (anchor.kind === "agent") {
     const agent = state.trajectories.find((t) => t.id === anchor.id);
     if (agent) return { path: paths.trajectory(agent.sideThread ? agent.id : agent.name), label: agent.name };
@@ -62,6 +70,7 @@ function usePresence(state: HostState, connected: boolean) {
     function track(others: Viewer[] | null) {
       display(others);
       showPointers(others ?? []);
+      showNucleusPointers(others ?? []);
       if (!leader.current) return;
       const target = others?.find((peer) => peer.key === leader.current?.key);
       // The leader can cross the Floor, task index or private surfaces between shared records.
@@ -87,7 +96,9 @@ function usePresence(state: HostState, connected: boolean) {
       const others = await refresh(beat(sharing)).catch(() => null);
       if (closed) return;
       track(others);
-      timer = window.setTimeout(tick, others ? 600 : 2200);
+      const pointing = sharing || others?.some((peer) => peer.anchor?.kind === "nucleus");
+      const delay = pointing && place().view === "nucleus" ? 200 : 600;
+      timer = window.setTimeout(tick, others ? delay : 2200);
     }
     const leave = () => {
       if (sharing) void refresh(beat(false), true).catch(() => {});
@@ -102,6 +113,7 @@ function usePresence(state: HostState, connected: boolean) {
       closed = true;
       clearTimeout(timer);
       showPointers([]);
+      showNucleusPointers([]);
       removeEventListener("pagehide", leave);
       removeEventListener("popstate", interrupt);
       removeEventListener("route", interrupt);
@@ -114,7 +126,14 @@ function usePresence(state: HostState, connected: boolean) {
 
 type Props = { state: HostState; connected: boolean };
 export function Presence(props: Props) {
-  return namedViewer() ? <LivePeople {...props} /> : null;
+  const ownerStage = props.state.network && !networkSplit && place().view === "nucleus";
+  return namedViewer() || ownerStage ? <LivePeople {...props} /> : null;
+}
+
+function audience() {
+  return namedViewer()
+    ? "Everyone on this host can see your name, current agent or task and Nucleus pointer. Only owners see pointers on matching saved files."
+    : "Other owner tabs viewing this machine’s Nucleus can see your focus and pointer. Sharing stops when you leave Nucleus. Other network owners cannot see this view.";
 }
 
 function LivePeople({ state, connected }: Props) {
@@ -140,10 +159,7 @@ function LivePeople({ state, connected }: Props) {
         <label>
           <input type="checkbox" checked={sharing} onChange={(e) => share(e.target.checked)} /> Share this tab
         </label>
-        <p>
-          Everyone on this host can see your name and current agent or task. Only owners see pointers on matching saved
-          files. Split panes stay private. Following pauses location sharing.
-        </p>
+        <p>{audience()} Split panes stay private. Following pauses location sharing.</p>
         {!peers?.length && <p>{peers ? "No other tabs sharing on this host." : "Presence unavailable."}</p>}
         {peers?.map((viewer) => {
           const { label, path } = destination(state, viewer.anchor);
