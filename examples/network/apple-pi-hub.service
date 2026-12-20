@@ -1,10 +1,16 @@
 [Unit]
 Description=Apple Pi loopback relay
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
+WorkingDirectory=%h
+Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+Environment=PORT=5740
 ExecStart=/usr/local/bin/apple-pi hub %h/relay/hub.json
+KillMode=mixed
 Restart=on-failure
-RestartSec=5
+RestartSec=10
 UMask=0077
 
 [Install]

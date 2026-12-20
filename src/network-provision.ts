@@ -35,13 +35,13 @@ function pairs(owners: string[]) {
   };
 }
 
-function load(mode: Mode, args: string[]): Team {
+export function loadTeam(mode: Mode, args: string[]): Team {
   if (mode === "team") return pairs(args);
   const [file, option] = args;
   if (!file || (args.length !== 1 && !(args.length === 2 && mode === "apply" && option === "--prune")))
     throw new NetworkProblem("Expected DIR TEAM.json; only apply accepts --prune.");
   try {
-    return manifest.parse(JSON.parse(readFileSync(file, "utf8")));
+    return manifest.parse(JSON.parse(readFileSync(file === "-" ? 0 : file, "utf8")));
   } catch {
     throw new NetworkProblem(
       "Expected readable team JSON with url and peers [{id, owner, host, user, optional url}]. Use wss:// or ws://127.0.0.1. No tokens or SSH settings.",
@@ -131,7 +131,7 @@ export function provision(mode: Mode, [directory, ...args]: string[]) {
   const dir = resolve(directory);
   const hub = join(dir, "hub.json");
   const invites = join(dir, "invites");
-  const team = load(mode, args);
+  const team = loadTeam(mode, args);
   const reconcile = () => {
     const before = current(hub, invites);
     const { next, outputs, summary } = changes(team, before, invites, mode === "team");

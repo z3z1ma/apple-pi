@@ -1,10 +1,17 @@
 import { installPeer } from "./network-install.ts";
 import { NetworkProblem } from "./network-files.ts";
+import { provisionUsers } from "./network-systemd.ts";
 import { provision } from "./network-provision.ts";
 import { networkFile, readStateDir } from "./startup-config.ts";
 import { roster } from "./network-roster.ts";
 
 const usage = `Usage: apple-pi network <command>
+
+Shared Linux server: existing accounts, lingering systemd user services (root to install)
+  provision-users USER... | --manifest TEAM.json
+    [--plan] [--relay-user NAME] [--bin PATH] [--defer-start]
+  Default dedicated account: apple-pi-relay; binary: /usr/local/bin/apple-pi.
+  Only manifest peers with host devbox are installed locally. See docs/network.md.
 
 Operator: create a private directory with hub.json and invites/ID.json
   team DIR OWNER...             Add laptop + devbox accounts per owner (loopback/SSH)
@@ -52,6 +59,7 @@ function checkStartup() {
 function run([command, ...args]: string[]) {
   if (!command || ["--help", "help", "-h"].includes(command)) return usage;
   if (command === "check" && !args.length) return checkStartup();
+  if (command === "provision-users") return provisionUsers(args);
   if (command === "join") return installPeer(args);
   if (command === "team" || command === "plan" || command === "apply") return provision(command, args);
   return roster(command, args);

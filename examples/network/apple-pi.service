@@ -1,11 +1,16 @@
 [Unit]
 Description=Apple Pi host for this user
-ConditionPathExists=%h/.config/apple-pi/network.json
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 WorkingDirectory=%h
-ExecStart=/usr/local/bin/apple-pi --headless
+Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+Environment=PORT=0
 Environment=APPLE_PI_NETWORK_FILE=%h/.config/apple-pi/network.json
+EnvironmentFile=-%h/.config/apple-pi/service.env
+ExecStart=/usr/local/bin/apple-pi --headless
+KillMode=mixed
 Restart=on-failure
 RestartSec=10
 UMask=0077

@@ -36,6 +36,8 @@ jobs:
       - run: npm run build:native
       - name: Standalone host and shutdown
         run: node scripts/smoke-native.mjs
+      - name: Lingering user services without interactive login
+        run: bash scripts/smoke-systemd.sh
       - name: Package tested CLI
         run: node scripts/release.mjs package
       - name: Homebrew formula smoke test

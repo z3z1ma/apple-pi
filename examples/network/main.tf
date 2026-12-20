@@ -1,5 +1,9 @@
 # No providers, remote commands or credentials. Combine this with your own
 # account provisioning or use as a standalone manifest generator.
+# On a prepared systemd server, pipe `terraform output -json team` into
+# `sudo -n /usr/local/bin/apple-pi network provision-users --manifest -`.
+# Local devbox peers use the Linux login (box_user) and loopback even when
+# laptops go through a public TLS proxy.
 terraform {
   required_version = ">= 1.3"
 }
@@ -18,7 +22,7 @@ variable "owners" {
 }
 
 variable "relay_url" {
-  description = "Use loopback for a colocated hub plus SSH, or a trusted wss:// origin."
+  description = "Laptop endpoint: use loopback for SSH, or a trusted wss:// origin."
   type        = string
   default     = "ws://127.0.0.1:5740"
 }
@@ -28,7 +32,7 @@ output "team" {
     url = var.relay_url
     peers = flatten([for owner, accounts in var.owners : [
       { id = "${owner}-laptop", owner = owner, host = "${owner}-laptop", user = coalesce(accounts.laptop_user, owner) },
-      { id = "${owner}-box", owner = owner, host = "devbox", user = coalesce(accounts.box_user, owner) }
+      { id = "${owner}-box", owner = owner, host = "devbox", user = coalesce(accounts.box_user, owner), url = "ws://127.0.0.1:5740" }
     ]])
   }
 }
