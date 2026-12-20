@@ -1,0 +1,70 @@
+.shared-editor {
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+}
+.shared-editor.shared-editor > :is(textarea, .shared-mirror) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: var(--s5) var(--s4) var(--s2);
+  border: 0;
+  margin: 0;
+  font: 400 var(--sans-l)/1.55 var(--f-sans);
+  text-rendering: optimizeLegibility;
+  letter-spacing: normal;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.shared-editor.shared-editor > textarea {
+  background: transparent;
+  color: var(--fg);
+  field-sizing: content;
+  min-height: 82px;
+  max-height: min(24dvh, 260px);
+  resize: none;
+}
+.shared-editor > textarea:focus-visible {
+  outline: none;
+  box-shadow: inset 2px 0 var(--ink);
+}
+.shared-overlay,
+.shared-mirror {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+}
+.shared-mirror {
+  visibility: hidden;
+}
+.shared-selection,
+.shared-caret {
+  position: absolute;
+}
+.shared-selection {
+  opacity: 0.22;
+}
+.shared-caret b {
+  position: absolute;
+  bottom: 100%;
+  height: 15px;
+  max-width: min(120px, 40vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 11px/15px var(--f-sans);
+  padding: 0 4px;
+  color: white;
+  background-color: inherit;
+}
+.shared-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  padding: var(--s2) var(--s4);
+  color: var(--fail);
+}
