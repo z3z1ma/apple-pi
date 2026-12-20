@@ -105,10 +105,16 @@ test("agent conversation stays human-first amid peer traffic; the full record an
 
 test("human steering and the relevant final reply stay visible in a peer-started turn", async () => {
   const work = tempDir("apple-pi-work-");
+  // Exercise the live steering transition separately from the final reply. The faux
+  // provider can otherwise finish before the browser observes the steered turn.
+  const steeringVisible = Promise.withResolvers<void>();
   const { faux } = scriptedProvider({
     Mira: [
       call("bash", { command: "while [ ! -f proceed ]; do sleep 0.05; done" }),
-      say("I am keeping the draft unpublished."),
+      async (messages) => {
+        await steeringVisible.promise;
+        return say("I am keeping the draft unpublished.")(messages);
+      },
     ],
     Sol: [],
   });
@@ -134,12 +140,15 @@ test("human steering and the relevant final reply stay visible in a peer-started
       "the human steer to queue within the peer-started run",
     );
     writeFileSync(join(work, "proceed"), "");
+    await log.getByText("Do not publish until I approve.", { exact: true }).waitFor();
+    steeringVisible.resolve();
     await settled(host);
     await log.getByText("Do not publish until I approve.", { exact: true }).waitFor();
     await log.getByText("I am keeping the draft unpublished.", { exact: true }).waitFor();
     assert.doesNotMatch(await log.innerText(), /Peer-only preparation/);
     assert.equal((await log.locator("button.activity-fold[aria-expanded=false]").count()) > 0, true);
   } finally {
+    steeringVisible.resolve();
     await browser.close();
     await host.stop();
     await server.close();
