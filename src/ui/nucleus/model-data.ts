@@ -6,6 +6,7 @@ import type { Command, DeliveryDetails, HostEvent, TaskInfo, TrajectoryInfo } fr
 export type Lens = "orbit" | "gravity" | "constellation";
 export type Status = "running" | "thinking" | "tool" | "waiting" | "needs" | "held" | "idle" | "error" | "done";
 export type Agent = {
+  network?: { host: string; label: string; name: string; address: string };
   name: string;
   id: string;
   t: TrajectoryInfo;
