@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
+import { parseOrbit } from "../src/core/network-orbit.ts";
 import type { Peer } from "../src/core/network.ts";
 import { createNetworkMail } from "../src/network-mail.ts";
 import type { Network, PeerConfig } from "../src/network-transport.ts";
@@ -1114,4 +1115,74 @@ test("directory revision gaps drop the entire projection and fall back to a fres
   const row = (await a.mail.directory(false, ria.id)).peers[0]!;
   assert.equal(row.online, true);
   assert.deepEqual(row.agents, []);
+});
+
+test("shared Orbit serializes readable endpoints only, even with a private task and hidden intermediate", async (t) => {
+  const { a, b, c, architect } = fixture(t);
+  const { store, mail } = b;
+  const reviewer = insert(store, "Reviewer");
+  const hidden = insert(store, "Hidden", architect);
+  const nested = insert(store, "Descendant", hidden);
+  const contact = insert(store, "Contact", architect);
+  const { id } = store.addTask({ title: "Secret work", dir: null, parent_id: null, created_by: null }, process.cwd());
+  store.setTaskStatus(id, "ready", null, null);
+  for (const agent of [architect, reviewer, hidden, contact]) store.joinTask(id, agent, -1, false);
+  mail.share(architect, "read");
+  mail.share(reviewer, "write");
+  mail.share(nested, "read");
+  mail.share(contact, "contact");
+  const center = { id: architect, name: "Architect", visibility: "read", state: "idle" };
+  const satellite = {
+    id: reviewer,
+    name: "Reviewer",
+    visibility: "write",
+    state: "idle",
+    rank: 2,
+    reason: "Working together",
+  };
+  const raw = () => mail.receive(alex, { kind: "orbit", id: architect });
+  const projected = () => a.mail.orbit(ria.id, architect);
+  const initial = { center, satellites: [satellite] };
+  assert.deepEqual(await raw(), initial);
+  assert.deepEqual(await projected(), initial);
+  await assert.rejects(a.mail.orbit(ria.id, contact), /unavailable/);
+  mail.share(reviewer, "private", { peer: alex });
+  assert.deepEqual(await raw(), { center, satellites: [] });
+  assert.deepEqual(await projected(), { center, satellites: [] });
+  assert.deepEqual(await c.mail.orbit(ria.id, architect), initial);
+  mail.share(architect, "contact", { owner: alex.owner });
+  await assert.rejects(projected(), /unavailable/);
+});
+
+test("shared Orbit rejects unexpected metadata, wrong centers and ambiguous endpoints", async (t) => {
+  const { a, b, architect } = fixture(t);
+  b.mail.share(architect, "read");
+  const child = insert(b.store, "Child", architect);
+  const view = await a.mail.orbit(ria.id, architect);
+  const [sat] = view.satellites;
+  assert.equal(sat!.id, child);
+  assert.throws(() => parseOrbit(view, child));
+  for (const override of [{ name: "ARCHITECT" }, { id: architect }, { reason: "Secret work" }, { task: 1 }])
+    assert.throws(() => parseOrbit({ ...view, satellites: [{ ...sat, ...override }] }, architect));
+});
+
+test("directory projects spawn and fork links only between readable endpoints", async (t) => {
+  const { b, architect } = fixture(t);
+  const { mail, store } = b;
+  const child = randomUUID();
+  store.addTrajectory(
+    { id: child, name: "Junior", started_by: architect, cwd: process.cwd() },
+    { base_seq: -1, messages: [], origin: "start", note: null },
+  );
+  const fork = insert(store, "Branch", architect);
+  for (const id of [architect, child, fork]) mail.share(id, "read");
+  const list = async () => JSON.stringify(await mail.receive(alex, { kind: "directory" }));
+  assert.match(await list(), new RegExp(`"startedBy":"${architect}"`));
+  assert.match(await list(), new RegExp(`"parent":"${architect}"`));
+  mail.share(architect, "contact", { peer: alex });
+  assert.doesNotMatch(await list(), /startedBy|parent/);
+  mail.share(architect, "default", { peer: alex });
+  mail.share(child, "contact");
+  mail.share(fork, "contact");
+  assert.doesNotMatch(await list(), /startedBy|parent/);
 });

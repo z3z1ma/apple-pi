@@ -230,6 +230,7 @@ async function resource(connection: HostNetwork | undefined, url: URL, request: 
 function readRemote(connection: HostNetwork, url: URL, route: string) {
   const peer = connection.mail.routes.host(target.parse(url.searchParams.get("peer")));
   const id = z.uuid().parse(url.searchParams.get("id"));
+  if (route === "GET /api/network/orbit") return connection.mail.orbit(peer, id);
   if (route === "GET /api/network/decisions") return connection.decisions(peer, id);
   if (route === "GET /api/network/transcript")
     return connection.mail.transcript(peer, id, cursor(url, "after"), cursor(url, "before"));

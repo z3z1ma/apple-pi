@@ -1,3 +1,4 @@
+import { parseOrbit } from "../core/network-orbit.ts";
 import { z } from "zod";
 import type { Audience, NetworkDecision, Visibility } from "../core/network.ts";
 import { request } from "./api.ts";
@@ -85,6 +86,10 @@ const row = z.object({
 });
 export type RemoteEntry = z.infer<typeof row>;
 const entries = z.array(row).max(50);
+
+export async function orbit(to: Destination, signal: AbortSignal) {
+  return parseOrbit(await network(`orbit?${new URLSearchParams(to)}`, { signal }), to.id);
+}
 
 export async function transcript(to: Destination, signal: AbortSignal, page: { before?: number; after?: number }) {
   const query = new URLSearchParams(to);

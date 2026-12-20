@@ -1,3 +1,4 @@
+import { recentRoutes } from "./core/orbit.ts";
 import { operationGrantSchema, operationGrants } from "./network-operation-store.ts";
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
@@ -91,6 +92,22 @@ export function networkMailStore(db: DatabaseSync) {
         ).run(agent, activeScope, parent);
       },
       ...accessStore(db),
+      orbitContacts() {
+        return db
+          .prepare(recentRoutes)
+          .all()
+          .map((row) => ({
+            sender: String(row.sender_id),
+            recipient: String(row.trajectory_id),
+            at: Date.parse(String(row.created_at)),
+          }));
+      },
+      commandOwners() {
+        return db.prepare("SELECT id, trajectory_id FROM commands WHERE state IN ('queued','running')").all() as {
+          id: number;
+          trajectory_id: string;
+        }[];
+      },
       describe(scope: string, agent: string, text: string) {
         if (!text) {
           db.prepare("DELETE FROM network_claims WHERE scope=? AND agent=?").run(scope, agent);

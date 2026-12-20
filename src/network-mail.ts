@@ -1,3 +1,5 @@
+import { parseOrbit } from "./core/network-orbit.ts";
+import { networkOrbit } from "./network-orbit.ts";
 import { liveRequest, liveSnapshot, type LiveRequest } from "./core/collaboration.ts";
 import { collaboration } from "./network-collaboration.ts";
 import { readable, writable, visibilityModes, type Audience } from "./core/network.ts";
@@ -72,6 +74,7 @@ const windowSchema = z.strictObject({
 const incoming = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("directory"), filters: directoryQuery.optional() }),
   z.strictObject({ kind: z.literal("resolve"), name: name.refine(isNameWord) }),
+  z.strictObject({ kind: z.literal("orbit"), id: z.uuid() }),
   liveRequest,
   windowSchema,
   evidenceQuery,
@@ -138,6 +141,7 @@ function listing(
   const records = store.network.agents(scope, owned, peer, compact, shortlist(store, filters));
   const detailed = owned && !compact;
   const visible = new Set(records.map((t) => t.id));
+  const endpoints = owned ? visible : new Set(records.filter((t) => readable(t.visibility)).map((t) => t.id));
   const pins = detailed ? store.agentPins([...visible]) : new Map<string, boolean>();
   const lifts = store.agentLifts([...visible]);
   const needs = new Set(
@@ -146,7 +150,8 @@ function listing(
       : [],
   );
   return records.map(({ id, name, state, visibility, parent_id, ...record }) => {
-    const parent = visibleOrigin(parent_id, visible, lifts.get(id));
+    const origin = visibleOrigin(parent_id ?? record.started_by, endpoints, lifts.get(id));
+    const lineage = origin && endpoints.has(id) ? (parent_id ? { parent: origin } : { startedBy: origin }) : {};
     const agent = {
       id,
       name,
@@ -154,11 +159,10 @@ function listing(
       visibility,
       ...activity(store, id, visibility, owned, record.activeAt),
       ...description(record),
-      ...(parent && { parent }),
+      ...lineage,
     };
     if (!owned) return agent;
-    const { cwd, written, started_by, focus, held } = record;
-    const startedBy = parent_id ? undefined : visibleOrigin(started_by, visible, lifts.get(id));
+    const { cwd, written, focus, held } = record;
     return {
       ...agent,
       cwd,
@@ -166,7 +170,6 @@ function listing(
       ...(focus && { focus }),
       ...(held && { held: true }),
       ...(lifts.get(id) && { lifted: true }),
-      ...(startedBy && { startedBy }),
     };
   });
 }
@@ -480,7 +483,9 @@ export function createNetworkMail(host: Host) {
   store.network.activate(scope);
   const access = policy(host, scope);
   const accept = ingress(host, scope, access);
+  const views = networkOrbit(store, scope, access);
   const live = collaboration({
+    orbitVisible: views.visible,
     ...access,
     visible: store.network.publicSequence,
     send(from, target, message) {
@@ -504,9 +509,20 @@ export function createNetworkMail(host: Host) {
       return null;
     return agent.id;
   }
+  function readOrbit(from: Peer, id: string) {
+    const result = views.read(from, id);
+    if (!result) throw new Refused(unavailable);
+    return result;
+  }
+  function readWindow(from: Peer, query: z.infer<typeof windowSchema>) {
+    if (!access.canRead(from, query.id)) throw new Refused(unavailable);
+    return readTranscript(store, query.id, scope, access.owns(from), query.after, query.before, from);
+  }
   function handle(from: Peer, body: unknown) {
     const query = incoming.parse(body);
     switch (query.kind) {
+      case "orbit":
+        return readOrbit(from, query.id);
       case "live":
         return live.exchange(from, query);
       case "directory": {
@@ -524,10 +540,8 @@ export function createNetworkMail(host: Host) {
         } catch {
           throw new Refused("Evidence unavailable. Check its revision and sharing, or ask for a snapshot.");
         }
-      case "transcript": {
-        if (!access.canRead(from, query.id)) throw new Refused(unavailable);
-        return readTranscript(store, query.id, scope, access.owns(from), query.after, query.before, from);
-      }
+      case "transcript":
+        return readWindow(from, query);
     }
   }
   async function receive(from: Peer, body: unknown) {
@@ -569,6 +583,16 @@ export function createNetworkMail(host: Host) {
     const result = peer === config.id ? await receive(config, body) : await rpc(network(), peer, body, signal);
     return entriesSchema.parse(result) as unknown as StoredEntry[];
   }
+  async function orbit(peer: string, id: string) {
+    const body = { kind: "orbit", id };
+    if (peer === config.id) return parseOrbit(await receive(config, body), id);
+    const net = network();
+    const session = net.peers().find((p) => p.id === peer);
+    if (!session) throw new Refused(unavailable);
+    const result = await rpc(net, peer, body, AbortSignal.timeout(5000));
+    if (!connected(net, session)) throw new Refused(unavailable);
+    return parseOrbit(result, id);
+  }
   async function collaborate(peer: Peer | null, body: LiveRequest) {
     if (!peer) return receive(config, body);
     const net = network();
@@ -588,6 +612,7 @@ export function createNetworkMail(host: Host) {
   });
   return {
     ...lifecycle,
+    orbit,
     collaborate,
     closeCollaboration: live.close,
     routes,
@@ -599,6 +624,7 @@ export function createNetworkMail(host: Host) {
     publisher,
     share(...args: Parameters<typeof access.share>) {
       access.share(...args);
+      views.reset();
       live.reset(args[0]);
       publisher.flush();
     },
