@@ -136,6 +136,26 @@ test("directory and canonical reads follow ownership, visibility, fork and curre
   assert.equal(start(ria, "restored").mail.canRead(alex, fork), false);
 });
 
+test("only the registered Supervisor defaults to waking workers across local and remote direct sends", async (t) => {
+  const { a, c, privateId } = fixture(t, true);
+  a.store.registerSupervisor(privateId);
+  const worker = insert(a.store, "Worker");
+  insert(a.store, "Supervisor");
+  const to = ["Worker", "server/Dev"];
+  await a.run("Supervisor", "send", { to, message: "Ordinary peer" });
+  await a.run("Zeno", "send", { to, message: "Check the migration" });
+  await a.run("Zeno", "send", { to, message: "FYI", wake: false });
+  for (const deliveries of [
+    a.store.pendingDeliveries(worker),
+    c.store.pendingDeliveries(c.store.requireTrajectory("Dev").id),
+  ]) {
+    assert.deepEqual(
+      deliveries.map((m) => m.wake),
+      [0, 1, 0],
+    );
+  }
+});
+
 test("network request from private actor grants only one authentic answer, across restart and atomic failure", async (t) => {
   const { a, b, c, privateId, architect, start } = fixture(t);
   b.mail.share(architect, "write");

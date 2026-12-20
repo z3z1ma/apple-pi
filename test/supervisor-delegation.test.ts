@@ -153,13 +153,13 @@ test("settlements keep the triggering replies through a busy Supervisor, a secon
   assert.equal(next.store.supervisorProgress().settled, 0);
 });
 
-test("steering is attributed to the review that sent it, independently of the report's prose", async () => {
+test("steering wakes an idle worker by default and stays attributed to the sending review", async () => {
   const tip = "Check the migration on an empty database.";
   const report =
     '## Migration\n\n```view\n{"root":"r","elements":{"r":{"type":"Markdown","props":{"text":"Ready"}}}}\n```';
   const { faux, requests } = scriptedProvider({
     Mira: [say("Verified.")],
-    Supervisor: [call("send", { to: ["Mira"], message: tip, wake: true }), say(report), say(tip)],
+    Supervisor: [call("send", { to: ["Mira"], message: tip }), say(report), say(tip)],
   });
   const host = await startHost(tempDir("state-"), tempDir("project-"), faux, undefined, true);
   const mira = host.store.requireTrajectory("Mira").id;

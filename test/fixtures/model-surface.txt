@@ -479,7 +479,7 @@ Atomically acquire advisory claims on exact workspace-global resource names (res
 }
 
 # tool send
-Send to any mix of names, UUIDs, host/agent addresses, "human" or "person:<id>". Mail is passive; wake:true for handoffs. request names one responder; reply with answers=<message ID> alone. Both wake by default. refs cite evidence; attachments copy it. Task and broadcast are local. Check individual receipts; retry unchanged with the same id. To publish advice (not a human decision), use only to:["decision:42"], revision, message and optional refs, answer (field values), path (local HTML) or replyTo (contribution ID).
+Send to any mix of names, UUIDs, host/agent addresses, "human" or "person:<id>". Ordinary peer mail is passive; wake:true for handoffs. Direct sends from Supervisor wake by default. request names one responder; reply with answers=<message ID> alone. Both wake by default. refs cite evidence; attachments copy it. Task and broadcast are local. Check individual receipts; retry unchanged with the same id. To publish advice (not a human decision), use only to:["decision:42"], revision, message and optional refs, answer (field values), path (local HTML) or replyTo (contribution ID).
 {
   "type": "object",
   "required": [

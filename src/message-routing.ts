@@ -37,7 +37,7 @@ function replyTo(store: Store, actor: Trajectory | null, address: Address) {
   return !to.length && task === undefined ? answered : undefined;
 }
 
-export function explicitWake(address: Pick<Address, "quiet" | "wake">) {
+function explicitWake(address: Pick<Address, "quiet" | "wake">) {
   if (address.wake !== undefined && address.quiet !== undefined && address.wake === address.quiet)
     throw new Error("wake and quiet conflict; specify only one.");
   return address.wake ?? (address.quiet === undefined ? undefined : !address.quiet);
@@ -95,13 +95,27 @@ function responderAddress(store: Store, request?: string) {
   return { responder, responderId, responderPersonId };
 }
 
-function directWake(actor: Trajectory | null, address: Address) {
-  return explicitWake(address) ?? (!actor || address.request !== undefined || address.answers !== undefined);
+// Steering is actionable even after a worker settles. Check the registered root,
+// never the sender's display name or membership in its family of helpers.
+export function directWake(
+  store: Store,
+  actor: { id: string } | null,
+  address: {
+    quiet?: boolean | undefined;
+    wake?: boolean | undefined;
+    request?: string | undefined;
+    answers?: number | string | undefined;
+  },
+) {
+  return (
+    explicitWake({ quiet: address.quiet, wake: address.wake }) ??
+    (!actor || address.request !== undefined || address.answers !== undefined || actor.id === store.supervisorId())
+  );
 }
 
 function directAudience(store: Store, actor: Trajectory | null, address: Address, reply: ReturnType<typeof replyTo>) {
   const { request, to } = address;
-  const wake = directWake(actor, address);
+  const wake = directWake(store, actor, address);
   const humans = new Set<string>();
   const audience: Audience[] = [];
   const { responder, responderId, responderPersonId } = responderAddress(store, request);

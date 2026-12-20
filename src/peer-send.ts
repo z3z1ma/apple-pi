@@ -1,5 +1,5 @@
 import { Type, type Static } from "typebox";
-import { explicitWake } from "./message-routing.ts";
+import { directWake } from "./message-routing.ts";
 import { defineOperation, validate, type Operation, type Result, type Caller } from "./operations.ts";
 import { decisionMailHelp, decisionTarget, sendParameters } from "./decision-mail.ts";
 import { retryKey, splitAddress, hostPattern, type PeerRoutes } from "./peer-address.ts";
@@ -51,12 +51,6 @@ function recipientsOf({ request, to = [] }: Input, routes: PeerRoutes, self: str
   const recipients = to.map((value) => address(value, false));
   if (request !== undefined) recipients.unshift(address(request, true));
   return recipients;
-}
-function remoteWake(input: Input) {
-  return (
-    explicitWake({ quiet: input.quiet, wake: input.wake }) ??
-    (input.request !== undefined || input.answers !== undefined)
-  );
 }
 // Local human recipients get attention by default, even for ordinary mail.
 function localWake(input: Input, wake: boolean) {
@@ -121,7 +115,7 @@ export function peerSend(
     name: "send",
     parameters: schema,
     description:
-      'Send to any mix of names, UUIDs, host/agent addresses, "human" or "person:<id>". Mail is passive; wake:true for handoffs. request names one responder; reply with answers=<message ID> alone. Both wake by default. refs cite evidence; attachments copy it. Task and broadcast are local. Check individual receipts; retry unchanged with the same id.' +
+      'Send to any mix of names, UUIDs, host/agent addresses, "human" or "person:<id>". Ordinary peer mail is passive; wake:true for handoffs. Direct sends from Supervisor wake by default. request names one responder; reply with answers=<message ID> alone. Both wake by default. refs cite evidence; attachments copy it. Task and broadcast are local. Check individual receipts; retry unchanged with the same id.' +
       decisionMailHelp,
     prepareArguments(input) {
       if (input && typeof input === "object" && "host" in input && typeof input.host !== "string")
@@ -135,7 +129,7 @@ export function peerSend(
       const { host, recipients } = route;
       if (localOnly(route, caller)) return runLocal(localOptions(input, recipients, caller));
       const actor = agent(caller);
-      const wake = remoteWake(input);
+      const wake = directWake(store, actor, input);
       const data = payload(input, routes);
       const id = retryKey(caller, input.id);
       const send = (recipient: Pick<RemoteSend, "peer" | "target" | "request" | "binding" | "match">, key: string) =>
