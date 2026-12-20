@@ -63,7 +63,29 @@ test("a shared agent connects Chat to Orbit, paints both cursors, and keeps focu
   await thread.getByRole("button", { name: "Retry", exact: true }).click();
   await thread.locator("article.entry", { hasText: "Devbox record" }).waitFor();
   assert.equal(await shared.inputValue(), "Across views");
+  const own = owner.getByLabel("Shared message", { exact: true });
+  await owner.getByRole("button", { name: "Inspect Mira" }).click();
+  await owner.getByRole("button", { name: "Open conversation", exact: true }).click();
+  await guest.locator(".chat-sight", { hasText: "alex · Chat" }).waitFor();
+  assert.equal(await own.inputValue(), "Across views");
+  await owner.getByRole("button", { name: "Center Mira in Nucleus" }).click();
+  await guest.locator(".chat-sight", { hasText: "alex · Orbit" }).waitFor();
+  assert.equal(await own.inputValue(), "Across views");
   await owner.getByRole("button", { name: "Gravity", exact: true }).click();
   await guest.locator(".chat-sight").getByText("alex").waitFor({ state: "detached" });
   assert.equal(await owner.locator(".live-chat").count(), 0);
+});
+
+test("an empty workspace can reach a shared Orbit through Constellation", async (t) => {
+  const { remote, join, id } = await network(t);
+  remote.host.network!.mail.share(id, "read");
+  const workspace = await join(other, {});
+  workspace.host.store.retire([workspace.host.store.requireTrajectory("Mira").id]);
+  const guest = await workspace.open();
+  await guest.goto(`${new URL(guest.url()).origin}/nucleus`);
+  await guest.getByRole("button", { name: "Explore Constellation" }).click();
+  await guest.locator(".nu-map-key", { hasText: "1 network workspace" }).waitFor();
+  await guest.locator(".nu-current").click();
+  await guest.locator(".remote-thread .nu-stage canvas").waitFor();
+  assert.equal(new URL(guest.url()).search, "?lens=orbit");
 });
