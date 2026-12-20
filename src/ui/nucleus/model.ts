@@ -1,3 +1,6 @@
+import { recentRoutes as routes } from "../../core/orbit.ts";
+import { useDirectory } from "../remote-directory.tsx";
+import { networkNodes } from "./constellation.ts";
 import { useEffect, useMemo, useState } from "react";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { Contact } from "./orbit.ts";
@@ -87,17 +90,9 @@ function roster(state: HostState, now: number, needs: Need[]) {
   return { agents, asks };
 }
 
-// Read just the endpoints of recent direct mail, including before the view
-// opened. Bound the scan before filtering out host notices and broadcasts.
-const routes = `WITH recent AS MATERIALIZED (
-  SELECT message_id, trajectory_id, reason FROM deliveries ORDER BY message_id DESC LIMIT 512
-) SELECT m.sender_id, d.trajectory_id, m.created_at FROM recent d JOIN messages m ON m.id=d.message_id
-WHERE m.kind='message' AND m.sender_id IS NOT NULL AND d.reason IN ('to','responder')
-ORDER BY m.id DESC LIMIT 128`;
-function useContacts(enabled: boolean) {
+function useContacts() {
   const [contacts, set] = useState<Contact[]>([]);
   useEffect(() => {
-    if (!enabled) return;
     const controller = new AbortController();
     let timer = 0;
     let version = 0;
@@ -126,7 +121,7 @@ function useContacts(enabled: boolean) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [enabled]);
+  }, []);
   return contacts;
 }
 
@@ -192,23 +187,35 @@ export function useScene(
   const now = useNow();
   const { agents, asks } = useMemo(() => roster(state, now, needs), [state, now, needs]);
   const { signals, pulses } = useSignals();
-  const contacts = useContacts(lens === "orbit");
+  const contacts = useContacts();
+  const { data, error } = useDirectory();
+  const directory = lens === "constellation" && !error ? data : undefined;
+  const network = useMemo(() => networkNodes(directory), [directory]);
   const phases = phaseKey(partials);
   const all = useMemo(() => streamed(agents, phases, pulses), [agents, phases, pulses]);
   const [initial, setInitial] = useState(() => defaultFocus(agents)?.id);
-  const focus = all.find((a) => a.name === focusName) ?? all.find((a) => a.id === initial) ?? defaultFocus(all);
+  const focus =
+    all.find((a) => a.name === focusName) ?? all.find((a) => a.id === initial) ?? defaultFocus(all) ?? network[0];
   useEffect(() => {
-    if (focus && !focusName) setInitial(focus.id);
+    if (focus && !focus.network && !focusName) setInitial(focus.id);
   }, [focus, focusName]);
   return useMemo(
     () =>
       focus
-        ? project(all, focus, lens, [...signals, ...asks], state.consultations, expanded, {
-            now,
-            tasks: state.tasks,
-            contacts,
-          })
+        ? project(
+            network.length ? all.concat(network) : all,
+            focus,
+            lens,
+            [...signals, ...asks],
+            state.consultations,
+            expanded,
+            {
+              now,
+              tasks: state.tasks,
+              contacts: directory?.contacts ? contacts.concat(directory.contacts) : contacts,
+            },
+          )
         : null,
-    [all, focus, lens, signals, asks, state.consultations, expanded, now, state.tasks, contacts],
+    [all, network, directory, focus, lens, signals, asks, state.consultations, expanded, now, state.tasks, contacts],
   );
 }

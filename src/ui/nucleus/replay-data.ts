@@ -1,3 +1,4 @@
+import { systems } from "./workspace-map.ts";
 import type { Score } from "../api.ts";
 import type { Agent, Scene } from "./model.ts";
 
@@ -57,10 +58,19 @@ function historical(a: Agent, frame: Frame): Agent {
 }
 
 export function replayScene(scene: Scene, frame: Frame): Scene {
-  const agents = scene.agents.filter((a) => Date.parse(a.t.created_at) <= frame.at).map((a) => historical(a, frame));
+  const agents = scene.agents
+    .filter((a) => !a.network && Date.parse(a.t.created_at) <= frame.at)
+    .map((a) => historical(a, frame));
   const present = new Set(agents.map((a) => a.name));
   const edges = scene.edges.filter(
     (e) => (e.kind === "spawn" || e.kind === "fork") && present.has(e.from) && present.has(e.to),
   );
-  return { focus: agents[0]!, agents, all: agents, edges, events: [] };
+  return {
+    focus: agents[0]!,
+    agents,
+    all: agents,
+    edges,
+    events: [],
+    ...(scene.systems && { systems: systems(agents, [], null) }),
+  };
 }

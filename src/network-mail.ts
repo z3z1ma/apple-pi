@@ -6,7 +6,7 @@ import { readable, writable, visibilityModes, type Audience } from "./core/netwo
 import { createHash, randomUUID } from "node:crypto";
 import { Type } from "typebox";
 import { z } from "zod";
-import type { NetworkAgent, Peer, Visibility } from "./core/network.ts";
+import type { NetworkAgent, NetworkDirectory, Peer, Visibility } from "./core/network.ts";
 import { bareName, isNameWord } from "./core/trajectory-name.ts";
 import type { Network, PeerConfig } from "./network-transport.ts";
 import { RemoteRefusal } from "./network-rpc.ts";
@@ -477,6 +477,25 @@ function outgoing({ store, network, config, changed }: Host, scope: string, subs
   return { send, post, lifecycle, resolveTarget };
 }
 
+// Never publish local receipts to peers. Match the entire authenticated peer
+// binding, then recheck both ends against this exact browser directory.
+function browserContacts(data: NetworkDirectory, store: Store, scope: string) {
+  const local = new Set(data.agents.map((a) => a.id));
+  const remote = new Map<string, Map<string, string>>();
+  for (const p of data.peers) {
+    if (!p.online || p.available === false) continue;
+    const allowed = p.agents.filter((a) => p.owner === data.self.owner || readable(a.visibility));
+    remote.set(binding(p), new Map(allowed.map((a) => [a.id, `${p.id}/${a.id}`])));
+  }
+  if (!data.online || !remote.size || !local.size) return [];
+  const since = Date.now() - 600_000;
+  return store.network.delivery.recent(scope).flatMap(({ peer, actor, target, at, inbound }) => {
+    const address = remote.get(peer)?.get(inbound ? actor : target);
+    if (!address || at < since || !local.has(inbound ? target : actor)) return [];
+    return [{ sender: inbound ? address : actor, recipient: inbound ? target : address, at }];
+  });
+}
+
 export function createNetworkMail(host: Host) {
   const { store, network, config, installation } = host;
   const scope = networkScope(config, installation);
@@ -620,6 +639,11 @@ export function createNetworkMail(host: Host) {
     extra,
     receive,
     directory,
+    async browserDirectory(localOnly = false) {
+      const data = await directory(localOnly);
+      const contacts = browserContacts(data, store, scope);
+      return contacts.length ? { ...data, contacts } : data;
+    },
     subscriber,
     publisher,
     share(...args: Parameters<typeof access.share>) {

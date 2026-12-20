@@ -104,6 +104,21 @@ export function deliveryStore(db: DatabaseSync) {
       db.prepare(`UPDATE network_delivery SET attempts=attempts+1,retry=?+min(60000,1000 << min(attempts,6))
         WHERE id=? AND status='queued'`).run(Date.now(), id);
     },
+    // Bound work by the newest receipts *before* checking the active installation.
+    // Outgoing deliveries store an expiry, not an acceptance timestamp. Count
+    // from enqueue time, so a late acknowledgement can't revive an old link.
+    recent(scope: string) {
+      return db
+        .prepare(`WITH sent AS MATERIALIZED (
+        SELECT id,expires,status FROM network_delivery ORDER BY rowid DESC LIMIT 128
+      ), received AS MATERIALIZED (
+        SELECT scope,peer,actor,target,message_id FROM network_inbox ORDER BY rowid DESC LIMIT 128
+      ) SELECT peer,actor,target,expires-?2 AS at,0 AS inbound FROM sent JOIN network_outbox USING(id)
+        WHERE scope=?1 AND status='accepted'
+      UNION ALL SELECT peer,actor,target,unixepoch(m.created_at,'subsec')*1000,1
+        FROM received JOIN messages m ON m.id=message_id WHERE scope=?1`)
+        .all(scope, week) as { peer: string; actor: string; target: string; at: number; inbound: number }[];
+    },
     summary(scope: string, actor: string) {
       return db
         .prepare(`SELECT count(*) FILTER (WHERE status='queued') AS queued,

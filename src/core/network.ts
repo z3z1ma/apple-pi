@@ -39,6 +39,8 @@ export interface NetworkPeer extends Peer {
   agents: NetworkAgent[];
 }
 export interface NetworkDirectory {
+  /** Local browser only: recent accepted agent mail across this machine's boundary. */
+  contacts?: { sender: string; recipient: string; at: number }[];
   codeRooms?: import("./code-room.ts").RoomEntry[];
   relayIssue?: string;
   self: Peer;

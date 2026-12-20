@@ -206,7 +206,7 @@ async function resource(connection: HostNetwork | undefined, url: URL, request: 
   if (route === "GET /api/network")
     return connection
       ? {
-          ...(await connection.mail.directory(url.searchParams.has("local"))),
+          ...(await connection.mail.browserDirectory(url.searchParams.has("local"))),
           codeRooms: url.searchParams.has("local") ? [] : connection.rooms.list(),
           sharing: connection.mail.sharing(),
           relayIssue: offlineHint(connection.network()),

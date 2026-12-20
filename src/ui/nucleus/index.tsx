@@ -1,3 +1,5 @@
+import { useDirectory } from "../remote-directory.tsx";
+import { centerPath, networkNodes } from "./constellation.ts";
 import { canReadUnderstanding } from "../identity.ts";
 import { WorkspaceDeck, ReadingOrb, returning, forgetReading } from "../workspace-deck.tsx";
 import { SupervisorGlyph } from "../marks.tsx";
@@ -32,7 +34,8 @@ type Props = {
   onRecipient: (name: string | null) => void;
 };
 
-function Empty({ state, name }: Pick<Props, "state" | "name">) {
+function Empty({ state, name, browse }: Pick<Props, "state" | "name"> & { browse: () => void }) {
+  const { data, error } = useDirectory();
   const mode = useTheme();
   return (
     <section className="nucleus nu-empty" data-mode={mode}>
@@ -51,6 +54,11 @@ function Empty({ state, name }: Pick<Props, "state" | "name">) {
           <button type="button" onClick={() => startAgent(state)}>
             Start an agent
           </button>
+          {!error && networkNodes(data).length > 0 && (
+            <button type="button" onClick={browse}>
+              Explore Constellation
+            </button>
+          )}
         </>
       )}
       <SupervisorShortcut state={state} />
@@ -112,7 +120,16 @@ function SupervisorShortcut({ state, agent }: { state: HostState; agent?: Agent 
     </button>
   );
 }
-function useControls(dismiss: (() => void) | undefined, replay: () => void, sound: ReturnType<typeof useNucleusSound>) {
+function ReplayTool({ action }: { action: (() => void) | undefined }) {
+  return action ? (
+    <Tool icon="replay" label="Replay activity" hint="Replay this workspace’s recent activity" action={action} />
+  ) : null;
+}
+function useControls(
+  dismiss: (() => void) | undefined,
+  replay: (() => void) | undefined,
+  sound: ReturnType<typeof useNucleusSound>,
+) {
   const [paused, pause] = useState(false);
   const [immersive, expand] = useState(false);
   const [labels, label] = useState(true);
@@ -145,7 +162,7 @@ function useControls(dismiss: (() => void) | undefined, replay: () => void, soun
           action={sound.toggle}
         />
       )}
-      <Tool icon="replay" label="Replay activity" hint="Replay this group’s recent activity" action={replay} />
+      <ReplayTool action={replay} />
       <Tool
         icon="labels"
         label={labels ? "Hide labels" : "Show labels"}
@@ -280,7 +297,7 @@ function Caption({
           <span className="nu-tip">
             {scene.ties && scene.agents.length === 1 && !scene.groups?.length
               ? "No current collaborators"
-              : "Drag to fling · Double-click to center"}
+              : "Drag to fling · Double-click to focus"}
           </span>
         )}
         {canReadUnderstanding() && <ReadingOrb state={state} resume={reports} />}
@@ -308,12 +325,12 @@ function useSelection(scene: Scene, onRecipient: Props["onRecipient"], scope: st
   const [pin, setPin] = useFilter(scope, scene.focus.id);
   const [hover, onHover] = useState<string | null>(null);
   const subject = pin?.focus === scene.focus.id ? pin : null;
-  const selected = subject ? scene.all.find((a) => a.id === subject.id) : undefined;
+  const selected = subject ? scene.all.find((a) => !a.network && a.id === subject.id) : undefined;
   const reading = !!selected || workspaceReading(subject);
   const target = selected ?? scene.focus;
   useFollowSend(target.name, subject, (sent) => setPin({ focus: scene.focus.id, id: target.id, sent }));
   useLayoutEffect(() => {
-    onRecipient(target.name);
+    onRecipient(target.network ? null : target.name);
   }, [target.name, target.id, onRecipient]);
   useEffect(() => {
     onHover(null);
@@ -332,11 +349,12 @@ function useSelection(scene: Scene, onRecipient: Props["onRecipient"], scope: st
     const agent = scene.all.find((a) => a.name === name);
     if (!agent) return;
     close();
-    go(paths.nucleus(agent.id));
+    go(centerPath(agent));
   }
   function inspect(name: string | null) {
-    const id = scene.all.find((a) => a.name === name)?.id;
-    if (id) setPin({ focus: scene.focus.id, id });
+    const agent = scene.all.find((a) => a.name === name);
+    if (agent?.network) center(agent.name);
+    else if (agent) setPin({ focus: scene.focus.id, id: agent.id });
     else close();
   }
   const preview = reading ? undefined : scene.agents.find((a) => a.name === hover);
@@ -357,7 +375,11 @@ function usePlayback(scene: Scene, lens: Lens, dismiss: (() => void) | undefined
   const [replay, showReplay] = useState<Scene | null>(null);
   const sound = useNucleusSound(scene, lens, !!replay);
   const collapse = scene.expanded ? () => expand(null) : undefined;
-  const { paused, immersive, labels, tools } = useControls(dismiss ?? collapse, () => showReplay(scene), sound);
+  const { paused, immersive, labels, tools } = useControls(
+    dismiss ?? collapse,
+    scene.focus.network ? undefined : () => showReplay(scene),
+    sound,
+  );
   const ambient = useAmbient(immersive && !dismiss && !listening && !replay);
   return {
     listening,
@@ -429,7 +451,7 @@ function System({
         <div className="nu-stage" onPointerMove={move}>
           <MapKey scene={scene} lens={lens} />
           <Stage
-            live={!replay}
+            live={!replay && !scene.focus.network}
             scene={scene}
             lens={lens}
             paused={paused}
@@ -489,7 +511,7 @@ export function Nucleus(props: Props) {
   const [expanded, expand] = useState<string | null>(null);
   const current = useScene(state, focus, lens, partials, props.needs, expanded);
   const scene = name && current?.focus.name !== name ? null : current;
-  const id = scene?.focus.id;
+  const id = scene?.focus.network ? undefined : scene?.focus.id;
   usePublishOrbit(lens === "orbit" ? (id ?? null) : null);
   useRemember(workspace, id, lens);
   useEffect(() => expand(null), [id, lens]);
@@ -500,6 +522,6 @@ export function Nucleus(props: Props) {
     // Keep the workspace home stable, including its query and split history.
     if (!name && id && location.pathname !== paths.home && !location.search) go(paths.nucleus(id), true);
   }, [name, id]);
-  if (!scene) return <Empty {...props} />;
+  if (!scene) return <Empty {...props} browse={() => change("constellation")} />;
   return <System {...props} expand={expand} scene={scene} lens={lens} change={change} />;
 }

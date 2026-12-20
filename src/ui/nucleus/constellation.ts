@@ -1,0 +1,47 @@
+import { readable, type NetworkDirectory, type NetworkPeer } from "../../core/network.ts";
+import { isSideThreadName } from "../../core/trajectory-name.ts";
+import { paths } from "../route.ts";
+import type { Agent } from "./model-data.ts";
+import { projectedAgent } from "./projected-agent.ts";
+
+function projectPeer(peer: NetworkPeer, owned: boolean, label: string) {
+  const listed = peer.agents.filter((a) => (owned || readable(a.visibility)) && !isSideThreadName(a.name));
+  const names = new Map(listed.map((a) => [a.id, `${a.name} · ${label}`]));
+  return listed.map((a) => {
+    const address = `${peer.id}/${a.id}`;
+    const node = projectedAgent({ id: address, name: names.get(a.id)!, state: a.state });
+    node.network = { address, host: peer.id, name: a.name, label, owned };
+    node.t.last_entry_at = a.activeAt ?? null;
+    // Only join readable endpoints on this machine. In particular, public
+    // agents can have a contact-only parent, and IDs can repeat on clones.
+    const origin = a.parent ?? a.startedBy;
+    if (origin && origin !== a.id && !a.lifted) {
+      node.parent = names.get(origin) ?? null;
+      node.fork = !!node.parent && !!a.parent;
+    }
+    return node;
+  });
+}
+
+export function networkNodes(data: NetworkDirectory | undefined): Agent[] {
+  if (!data?.online) return [];
+  const peers = data.peers.filter((p) => p.id !== data.self.id && p.online && p.available !== false);
+  const label = (p: NetworkPeer) => `${p.user}@${p.host}`;
+  const machines = Map.groupBy(peers, label);
+  return peers.flatMap((p) => {
+    const title = label(p);
+    return projectPeer(
+      p,
+      p.owner === data.self.owner,
+      machines.get(title)!.length === 1 ? title : `${title} (${p.id})`,
+    );
+  });
+}
+
+export function centerPath(agent: Agent) {
+  const remote = agent.network;
+  if (!remote) return paths.nucleus(agent.id);
+  if (!remote.owned) return `${paths.remote(remote.address)}?lens=orbit`;
+  const id = remote.address.slice(remote.host.length + 1);
+  return paths.remote(remote.host, `${paths.nucleus(id)}?lens=orbit`);
+}

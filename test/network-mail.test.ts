@@ -1215,3 +1215,25 @@ test("Orbit presence requires a projected satellite for this identity and loses 
   await a.mail.orbit(ria.id, id);
   assert.ok(!(await visible()).includes(child));
 });
+
+test("browser-only Constellation routes require accepted mail, readable endpoints, and the original installation", async (t) => {
+  const { a, b, privateId, architect, start } = fixture(t);
+  b.mail.share(architect, "write");
+  await a.run("Zeno", "send", { host: ria.id, to: ["Architect"], message: "Working together" });
+  assert.equal((await a.mail.directory()).contacts, undefined);
+  assert.equal((await b.mail.browserDirectory()).contacts, undefined);
+  const outbound = (await a.mail.browserDirectory()).contacts!;
+  assert.equal(outbound.length, 1);
+  assert.ok(outbound[0]!.at <= Date.now());
+  assert.deepEqual(outbound[0], { sender: privateId, recipient: `${ria.id}/${architect}`, at: outbound[0]!.at });
+  a.mail.share(privateId, "read");
+  const inbound = (await b.mail.browserDirectory()).contacts!;
+  assert.equal(inbound.length, 1);
+  assert.ok(inbound[0]!.at <= Date.now());
+  assert.deepEqual(inbound[0], { sender: `${alex.id}/${privateId}`, recipient: architect, at: inbound[0]!.at });
+  b.mail.share(architect, "contact");
+  assert.equal((await a.mail.browserDirectory()).contacts, undefined);
+  b.mail.share(architect, "write");
+  a.close();
+  assert.equal((await start(alex, "other").mail.browserDirectory()).contacts, undefined);
+});

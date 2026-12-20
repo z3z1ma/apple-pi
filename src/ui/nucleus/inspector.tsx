@@ -215,7 +215,7 @@ export function Peek({
     <div className="nu-peek" aria-hidden="true">
       <div>
         <strong>{agent.name}</strong>
-        <small>{dollars(agent.t.cost)}</small>
+        <small>{agent.network ? "Open Orbit ↗" : dollars(agent.t.cost)}</small>
       </div>
       <small>{agent.activity}</small>
       {reason && <p>{reason}</p>}
