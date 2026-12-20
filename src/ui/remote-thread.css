@@ -136,3 +136,66 @@
     padding-inline: var(--s3);
   }
 }
+.remote-views {
+  display: flex;
+  padding: 2px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--s1);
+}
+.remote-views button {
+  border: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: var(--s1) var(--s2);
+  color: var(--fg-2);
+  background: transparent;
+  font: 500 var(--sans-s)/1.4 var(--f-sans);
+}
+.remote-views button[aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+.remote-views button:hover {
+  color: var(--ink);
+}
+.remote-thread .remote-orbit {
+  --clearance: 0px;
+  flex: 1;
+  min-height: 17rem;
+  padding: 0;
+}
+.remote-orbit .nu-top {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.remote-orbit .nu-stage canvas {
+  height: 100%;
+}
+.remote-orbit .nu-caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  flex-wrap: wrap;
+  min-height: 44px;
+  translate: none;
+}
+.remote-orbit .nu-caption strong {
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(24ch, 70%);
+}
+@container record (max-width: 30rem) {
+  .remote-thread .record-head:has(.remote-views) .actions {
+    grid-row: 3;
+    grid-column: 1/-1;
+    justify-content: space-between;
+  }
+  .remote-orbit :is(.nu-top, .nu-caption) {
+    padding-inline: var(--s2);
+  }
+}

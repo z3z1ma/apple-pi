@@ -6,24 +6,51 @@ import { TranscriptControls } from "./remote-transcript-controls.tsx";
 import { Copy } from "./controls.tsx";
 import { agentStyle, HumanMark, Mark } from "./marks.tsx";
 import { wordsOf } from "./record-facts.ts";
+import { RemoteOrbit } from "./remote-orbit.tsx";
+import { setParam } from "./route.ts";
+import { Icon } from "./nucleus/controls.tsx";
 import { LiveChat } from "./live-chat.tsx";
 import { RemoteCompose } from "./remote-compose.tsx";
 import { machineName, useDirectory } from "./remote-directory.tsx";
-import { useTranscript } from "./remote-transcript.ts";
+import { useSharedRecord } from "./remote-transcript.ts";
 import { Glyph } from "./shell.tsx";
 import { Live, When } from "./time.tsx";
 import "./remote-thread.css";
 
 type Target = { address: string; agent: NetworkAgent; host: NetworkPeer };
-function Heading({ address, agent, host, refresh }: Target & { refresh: () => void }) {
+function Heading({ address, agent, host, refresh, orbit }: Target & { refresh: () => void; orbit?: boolean }) {
+  const mark = <Mark id={address} name={agent.name} size="lg" ring={agent.state === "running" ? "waiting" : null} />;
   return (
     <header className="viewhead record-head">
-      <Mark id={address} name={agent.name} size="lg" ring={agent.state === "running" ? "waiting" : null} />
+      {orbit === undefined ? (
+        mark
+      ) : (
+        <button
+          type="button"
+          className="record-nucleus"
+          title={orbit ? "Return to chat" : "View in Nucleus"}
+          aria-label={orbit ? "Return to chat" : "View in Nucleus"}
+          onClick={() => setParam("lens", orbit ? null : "orbit")}
+        >
+          {mark}
+        </button>
+      )}
       <div className="titles">
         <h1 title={address}>{agent.name}</h1>
         <span className="head-state">{agent.state}</span>
       </div>
       <div className="actions">
+        {orbit !== undefined && (
+          <div className="remote-views" role="group" aria-label="Shared agent view">
+            <button type="button" aria-pressed={!orbit} onClick={() => orbit && setParam("lens", null)}>
+              Chat
+            </button>
+            <button type="button" aria-pressed={orbit} onClick={() => !orbit && setParam("lens", "orbit")}>
+              <Icon name="orbit" />
+              Orbit
+            </button>
+          </div>
+        )}
         <button className="btn small" onClick={refresh}>
           Refresh
         </button>
@@ -144,7 +171,7 @@ const Entry = memo(function Entry(props: { stored: RemoteEntry; address: string;
 
 // Preserve the old first row's on-screen position across a prepend, even in
 // browsers without scroll anchoring. The reader may keep moving while it loads.
-function useReading(log: ReturnType<typeof useTranscript>) {
+function useReading(log: ReturnType<typeof useSharedRecord>) {
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const anchor = useRef<{ row: HTMLElement; top: number }>(undefined);
@@ -181,7 +208,7 @@ function useReading(log: ReturnType<typeof useTranscript>) {
   return { viewport, content, following, pause, resume, earlier, count };
 }
 
-function Log({ log, address, name }: { log: ReturnType<typeof useTranscript>; address: string; name: string }) {
+function Log({ log, address, name }: { log: ReturnType<typeof useSharedRecord>; address: string; name: string }) {
   const { viewport, content, following, pause, resume, earlier, count } = useReading(log);
   return (
     <>
@@ -214,7 +241,7 @@ function Log({ log, address, name }: { log: ReturnType<typeof useTranscript>; ad
                 {log.loading ? "Loading…" : "Load earlier entries"}
               </button>
             )}
-            {!log.entries?.length && (
+            {log.empty && (
               <p className="empty" role="status">
                 {log.entries ? "No shared entries yet." : "Loading transcript…"}
               </p>
@@ -240,10 +267,20 @@ function Log({ log, address, name }: { log: ReturnType<typeof useTranscript>; ad
   );
 }
 
+function OrbitBody({ log, host }: { log: ReturnType<typeof useSharedRecord>; host: NetworkPeer }) {
+  if (log.system) return <RemoteOrbit system={log.system} host={host} />;
+  return log.error ? null : (
+    <p className="empty" role="status">
+      Loading Orbit…
+    </p>
+  );
+}
+
 function Conversation({ target, self, refresh }: { target: Target; self: string; refresh: () => void }) {
   const { address, agent, host } = target;
   const to = { peer: host.id, id: agent.id };
-  const log = useTranscript(to);
+  const isOrbit = new URLSearchParams(location.search).get("lens") === "orbit";
+  const log = useSharedRecord(to, isOrbit);
   function reload() {
     log.refresh();
     refresh();
@@ -254,26 +291,31 @@ function Conversation({ target, self, refresh }: { target: Target; self: string;
       data-detail="conversation"
       style={agentStyle(undefined, agent.name, address)}
     >
-      <Heading {...target} refresh={reload} />
-      {log.error ? (
+      <Heading {...target} refresh={reload} orbit={isOrbit} />
+      {log.error && (
         <p className="remote-unavailable" role="alert">
-          Transcript unavailable. {log.error}{" "}
+          {isOrbit ? "Orbit" : "Transcript"} unavailable. {log.error}{" "}
           <button className="link" onClick={reload}>
             Retry
           </button>
         </p>
-      ) : (
-        <Log log={log} address={address} name={agent.name} />
       )}
-      {log.entries && <LiveChat key={agent.visibility} peer={host} name={agent.name} id={agent.id} refresh={reload} />}
-      {log.entries && (
+      {isOrbit ? (
+        <OrbitBody log={log} host={host} />
+      ) : (
+        (log.authorized || !log.error) && <Log log={log} address={address} name={agent.name} />
+      )}
+      {log.authorized && (
+        <LiveChat orbit={isOrbit} key={agent.visibility} peer={host} name={agent.name} id={agent.id} refresh={reload} />
+      )}
+      {log.ready && (
         <RemoteCompose
           to={to}
           name={agent.name}
           self={self}
-          writable={agent.visibility === "write"}
+          writable={log.canCompose && agent.visibility === "write"}
           refresh={reload}
-          revision={log.revision}
+          revision={isOrbit ? null : log.revision}
         />
       )}
     </section>
