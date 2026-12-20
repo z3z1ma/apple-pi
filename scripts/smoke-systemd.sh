@@ -37,6 +37,11 @@ connected() {
   echo 'Host not in the authenticated relay snapshot' >&2
   return 1
 }
+diagnose() {
+  sudo journalctl --no-pager -n 30 _SYSTEMD_USER_UNIT=apple-pi.service
+  sudo journalctl --no-pager -n 30 _SYSTEMD_USER_UNIT=apple-pi-hub.service
+}
+trap diagnose ERR
 cd /
 sudo "$cli" network provision-users --defer-start "$peer"
 for user in "$hub" "$peer"; do
@@ -49,15 +54,16 @@ sudo -Hu "$peer" sh -c 'umask 077; cat > "$HOME/.config/apple-pi/service.env"' <
 APPLE_PI_MODEL=openai/gpt-4o
 OPENAI_API_KEY=smoke-not-a-key
 ENV
-# Start a fresh user manager before the relay, as can happen at boot.
+# Queue the enabled dependencies of default.target, host first as can happen at boot.
+# Do not tear down the runner's logind-managed user sessions to exercise the units.
 ctl "$hub" stop apple-pi-hub
-sudo systemctl restart "user@$(id -u "$peer").service"
+ctl "$peer" start default.target
 for _ in {1..20}; do
   if ctl "$peer" is-active --quiet apple-pi; then break; fi
   sleep 1
 done
 ctl "$peer" is-active apple-pi
-sudo systemctl restart "user@$(id -u "$hub").service"
+ctl "$hub" start default.target
 connected
 pid=$(ctl "$peer" show -p MainPID --value apple-pi)
 sudo "$cli" network provision-users "$peer"
