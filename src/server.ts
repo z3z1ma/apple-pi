@@ -184,9 +184,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   const routes: [string, RegExp, (call: Call) => unknown][] = [
     [
       "GET",
-      /^\/api\/supervisor$/,
-      ({ caller, response, url }) => {
+      /^\/api\/supervisor(?:\/reviewed\/(\d+))?$/,
+      ({ caller, response, url, params: [run] }) => {
         if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
+        if (run) return { reviewed: host.store.reviewed(run) };
         const query = url.searchParams;
         return jsonReport(response, "supervision", query.get("agent"), query.get("id"), query.get("before"));
       },

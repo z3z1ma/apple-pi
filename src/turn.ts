@@ -134,8 +134,71 @@ function steps(db: DatabaseSync, id: string, first: number, last: number) {
   return { ...usage, tools, timeline: timeline.reverse() };
 }
 
-// Never project message bodies, arguments, tool output or assistant text. The cached
-// headers and usage share the same immutable sequence boundaries as run accounting.
+// Only a short cue, never raw argument objects, terminal input or message bodies.
+function cue(tool: string, args: Record<string, unknown>) {
+  if (tool === "bash" || tool === "monitor") return args.command;
+  if (tool === "introspect") return args.query;
+  if (tool === "send" && Array.isArray(args.to))
+    return `→ ${args.to.slice(0, 3).join(", ")}${args.to.length > 3 ? "…" : ""}`;
+  if (tool === "select") return waitCue(args);
+  return argumentLabel(args);
+}
+function argumentLabel(args: Record<string, unknown>) {
+  for (const key of [
+    "name",
+    "agent",
+    "request",
+    "search",
+    "path",
+    "resource",
+    "key",
+    "ref",
+    "title",
+    "subject",
+    "status",
+    "task",
+    "id",
+  ]) {
+    const value = args[key];
+    if (typeof value === "string") return value;
+    if (typeof value === "number") return `${key} ${value}`;
+  }
+  return undefined;
+}
+function waitCue(args: Record<string, unknown>) {
+  const group = args.any ?? args.all;
+  if (!Array.isArray(group)) return typeof args.timeout_ms === "number" ? `${args.timeout_ms} ms` : undefined;
+  return group
+    .slice(0, 3)
+    .map((item) => Object.keys(item ?? {})[0])
+    .join(", ");
+}
+function hint(tool: string, args: Record<string, unknown>) {
+  const value = cue(tool, args);
+  if (typeof value !== "string") return undefined;
+  const text = value.trim().replace(/\s+/g, " ");
+  return text.length > 72 ? `${text.slice(0, 71)}…` : text || undefined;
+}
+
+// Results from parallel calls share an assistant entry. Read just the originating
+// step for each recent batch, and match by call ID, not result order or name.
+function actionHints(db: DatabaseSync, id: string, first: number) {
+  const source = db.prepare(`SELECT seq, json_extract(entry,'$.message.content') AS content FROM entries
+    WHERE trajectory_id=? AND role='assistant' AND seq>? AND seq<? ORDER BY seq DESC LIMIT 1`);
+  type Call = { type: string; id: string; name: string; arguments?: Record<string, unknown> };
+  let seq = Infinity;
+  let calls: Call[] = [];
+  return (result: number, tool: string, call: unknown) => {
+    if (result <= seq) {
+      const row = source.get(id, first, result);
+      seq = Number(row?.seq ?? first);
+      calls = JSON.parse(String(row?.content ?? "[]"));
+    }
+    const block = calls.find((b) => b.type === "toolCall" && b.id === call && b.name === tool);
+    return block?.arguments && hint(tool, block.arguments);
+  };
+}
+
 export function readTurn(db: DatabaseSync, id: string) {
   const row = db
     .prepare(`SELECT cast(r.id AS TEXT) AS runId,r.started_at AS startedAt,r.ended_at AS endedAt,
@@ -149,18 +212,20 @@ export function readTurn(db: DatabaseSync, id: string) {
     .get(id) as (Run & { first: number; last: number }) | undefined;
   if (!row) return null;
   const { first, last, ...run } = row;
+  const preview = actionHints(db, id, first);
   const actions = db
-    .prepare(`SELECT id,seq,at,tool,is_error FROM (${entryHeaders})
+    .prepare(`SELECT id,seq,at,tool,is_error,call_id FROM (${entryHeaders})
     WHERE trajectory_id=? AND role='toolResult' AND seq>? AND seq<=? ORDER BY seq DESC LIMIT 12`)
     .all(id, first, last)
-    .reverse()
     .map((r) => ({
       entry: String(r.id),
       seq: Number(r.seq),
       at: String(r.at),
       name: String(r.tool),
       error: !!r.is_error,
-    }));
+      hint: preview(Number(r.seq), String(r.tool), r.call_id),
+    }))
+    .reverse();
   const terminal = actions.at(-1);
   if (run.outcome === "suspended" && terminal?.seq === last && terminal.name === "yield" && !terminal.error)
     run.settled = "yielded";

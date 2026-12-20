@@ -138,6 +138,11 @@ function Actions({ data: d, agent }: { data: Turn; agent: Agent }) {
               {a.error ? "Error" : "✓"}
             </span>
             <code>{a.name}</code>
+            {a.hint && (
+              <span className="turn-hint" title={a.hint}>
+                {a.hint}
+              </span>
+            )}
             <When at={a.at} />
           </button>
         ))}

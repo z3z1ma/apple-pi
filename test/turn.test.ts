@@ -52,6 +52,7 @@ test("turn reports only latest run metadata, isolates pending mail and excludes 
     assert.equal(active.settled, null);
     assert.deepEqual(active.wakes, [{ id: next.id, sender: "human", kind: "message" }]);
     assert.equal(active.tools, 1);
+    assert.equal(active.actions[0]?.hint, "→ human");
     assert.deepEqual(
       active.timeline.map((t) => t.tools),
       [["send"]],
@@ -177,4 +178,19 @@ test("suspended runs distinguish explicit yield, armed select, and a prose reply
     last.wakes.map((m) => m.sender),
     ["Kit", "Host"],
   );
+});
+
+test("recent tools show bounded one-line input cues without output or terminal text", async () => {
+  const { faux } = scriptedProvider({
+    Mira: [call("bash", { command: `echo   checking\n# ${"x".repeat(100)} hidden` }), say("done")],
+  });
+  const host = await startHost(tempDir("turn-cues-"), tempDir("work-"), faux);
+  await send(host, "Mira", "check");
+  await settled(host);
+  const server = await serve(host, 0, () => {});
+  const headers = { authorization: `Bearer ${await humanToken(server)}` };
+  const data: Turn = await (await fetch(`${server.url}api/trajectories/Mira/turn`, { headers })).json();
+  assert.match(data.actions[0]!.hint!, /^echo checking # x+…$/);
+  assert.equal(data.actions[0]!.hint!.length, 72);
+  assert.doesNotMatch(JSON.stringify(data), /hidden/);
 });

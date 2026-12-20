@@ -73,7 +73,7 @@ test("Nucleus opens the actual interactive reply, not a copy in an updates list"
 
 test("Nucleus keeps each agent's review history separate from workspace reports", async () => {
   const { faux, requests } = scriptedProvider({
-    Mira: [say("The server issues a new key.")],
+    Mira: [say("The server issues a new key."), say("I checked again.")],
     Sol: [say("The client retries.")],
     Supervisor: [
       say("Trace the payment key."),
@@ -104,6 +104,8 @@ test("Nucleus keeps each agent's review history separate from workspace reports"
   const body = nucleus.locator(".deck-body");
   await button("Inspect Mira").click();
   await body.getByText("The server issues a new key.").waitFor();
+  const badge = (reviewed: boolean) => button("Supervisor").locator(`.nu-dot[data-reviewed="${reviewed}"]`);
+  await badge(true).waitFor();
   await button("Supervisor").click();
   const newest = body.locator("strong", { hasText: "charge twice" });
   await newest.waitFor();
@@ -156,7 +158,14 @@ test("Nucleus keeps each agent's review history separate from workspace reports"
   await page.reload();
   await orb.waitFor();
   assert.equal(await dot.count(), 0);
+  await button("Inspect Mira").click();
+  await badge(true).waitFor();
+  await send(host, "Mira", "Check again.");
+  await settled(host);
+  await badge(false).waitFor();
   host.review(mira);
+  await badge(true).waitFor();
+  await button("Close reading").click();
   await until(() => requests.Supervisor?.length === 6, "agent review");
   await settled(host);
   assert.equal(await dot.count(), 0);

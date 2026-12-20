@@ -105,6 +105,7 @@
   margin: 8px 0 20px;
 }
 .turn-score-caption span,
+.turn-row .turn-hint,
 .turn-row strong {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -112,7 +113,7 @@
 }
 .turn-columns {
   display: grid;
-  grid-template-columns: 0.8fr 1fr 1.3fr;
+  grid-template-columns: 1.35fr 1fr 1.2fr;
   gap: clamp(18px, 4cqi, 48px);
 }
 .turn-row {
@@ -125,6 +126,9 @@
 }
 .turn-row code {
   color: var(--title);
+}
+.turn-hint {
+  color: light-dark(#66707b, #a3acb6);
 }
 .turn-page time {
   flex: none;
@@ -168,7 +172,7 @@
     grid-template-columns: 1fr 1fr;
   }
   .turn-columns section:first-child {
-    order: 1;
+    grid-column: 1 / -1;
   }
 }
 @container nucleus (width <= 600px) {

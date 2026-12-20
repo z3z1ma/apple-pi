@@ -23,6 +23,8 @@ export function installReviews(db: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS steering_by_sender ON messages(sender_id,created_at) WHERE kind='message';
     CREATE INDEX IF NOT EXISTS supervisor_workspace_reports ON supervisor_reviews(requested,id)
       WHERE agent IS NULL AND status='reported' AND body IS NOT NULL AND body!='';
+    CREATE INDEX IF NOT EXISTS supervisor_reviewed ON supervisor_reviews(subject_run)
+      WHERE status='reported' AND body IS NOT NULL AND body!='';
     CREATE INDEX IF NOT EXISTS supervisor_queue ON supervisor_reviews(trigger,id) WHERE status='queued';
 
     -- The owner view refreshes on review changes and on delivery of steering,
@@ -106,6 +108,8 @@ function instruction(row: Review, periodic: boolean) {
 export function reviews(db: DatabaseSync) {
   const latest = db.prepare(`SELECT 'review-'||id AS id FROM supervisor_reviews
     WHERE agent IS NULL AND status='reported' AND body IS NOT NULL AND body!='' ORDER BY requested DESC,id DESC LIMIT 1`);
+  const reviewed = db.prepare(`SELECT 1 FROM supervisor_reviews
+    WHERE subject_run=? AND status='reported' AND body IS NOT NULL AND body!='' LIMIT 1`);
   const revision = db.prepare(`SELECT json_array(revision,
     (SELECT max(seq) FROM entries WHERE trajectory_id=(SELECT supervisor FROM supervisor_reviews WHERE status='running'))
     ) AS value FROM supervisor_epoch`);
@@ -132,8 +136,14 @@ export function reviews(db: DatabaseSync) {
   return {
     workspaceReport: () => (latest.get()?.id as string | undefined) ?? null,
     supervisorRevision: () => String(revision.get()!.value),
+    reviewed: (run: string) => !!reviewed.get(run),
     enqueueReview(agent?: string) {
-      db.prepare("INSERT INTO supervisor_reviews(trigger,agent) VALUES ('manual',?)").run(agent ?? null);
+      // Freeze the last finished turn at request time. An active investigation
+      // must not turn a later reply green just because the report arrived later.
+      db.prepare(`INSERT INTO supervisor_reviews(trigger,agent,subject_run) VALUES ('manual',:agent,
+        (SELECT id FROM coordination_runs WHERE trajectory_id=:agent AND ended_at IS NOT NULL ORDER BY id DESC LIMIT 1))`).run(
+        { agent: agent ?? null },
+      );
     },
     reviewDue(automatic: boolean) {
       return !active.get() && !!(manual.get() || (automatic && (settled.get() || output.get())));

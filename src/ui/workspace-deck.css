@@ -413,7 +413,7 @@
   }
 }
 /* Keep tab labels still when a turn starts or settles. */
-.nu-reader > header > button[aria-pressed]:first-child {
+.nu-reader > header > button:is([data-tab="Turn"], [data-tab="Supervisor"]) {
   position: relative;
   padding-inline: 12px;
 }
@@ -425,6 +425,9 @@
   height: 5px;
   box-shadow: none;
   color: light-dark(#dc9800, #ffda54);
+}
+.nu-reader > header .nu-dot[data-reviewed="true"] {
+  color: light-dark(#00824a, #61e89c);
 }
 .nu-reader .deck-action,
 .nu-reader .turn-origin {

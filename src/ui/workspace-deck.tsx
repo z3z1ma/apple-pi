@@ -7,7 +7,7 @@ import type { Need } from "./attention.ts";
 import { ReadingPlace, readingPlace } from "./reading-place.ts";
 import { canReadUnderstanding } from "./identity.ts";
 import type { Agent } from "./nucleus/model.ts";
-import { useSupervision } from "./use-supervision.ts";
+import { useReviewed, useSupervision } from "./use-supervision.ts";
 import { useReplies, type Archive } from "./use-replies.ts";
 import { TurnInput } from "./turn-input.tsx";
 import { TurnPage } from "./turn-page.tsx";
@@ -356,20 +356,30 @@ function Pager({ count, index, turn, reports, past }: Book) {
     </div>
   );
 }
-function Header({ book, agent, close }: Props & { book: Book }) {
+function reviewLabel(reviewed: boolean | undefined) {
+  if (reviewed === undefined) return "Supervisor";
+  return reviewed ? "Last turn reviewed" : "Last turn not yet reviewed";
+}
+function Header({ book, agent, state, close }: Props & { book: Book }) {
   const { composerHidden, toggleComposer } = useReadingComposer();
   const live = agent?.t.state === "running";
+  const reviewed = useReviewed(agent?.t.last_completion?.runId, state);
   const label = composerHidden ? "Show composer" : "Hide composer";
   return (
     <header>
       {book.tabs.map((tab) => (
         <button
           key={tab}
+          data-tab={tab}
           aria-pressed={book.tab === tab}
-          title={`${tab === "Turn" && live ? "Working" : tab} · [ ] switch tabs`}
+          aria-description={tab === "Supervisor" ? reviewLabel(reviewed) : undefined}
+          title={`${tab === "Turn" && live ? "Working" : tab === "Supervisor" ? reviewLabel(reviewed) : tab} · [ ] switch tabs`}
           onClick={() => book.show(tab)}
         >
           {tab === "Turn" && live && <i className="nu-dot" aria-hidden="true" />}
+          {tab === "Supervisor" && reviewed !== undefined && (
+            <i className="nu-dot" data-reviewed={reviewed} aria-hidden="true" />
+          )}
           {tab}
         </button>
       ))}

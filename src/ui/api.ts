@@ -862,6 +862,9 @@ export const reviewWork = (id?: string) =>
     body: "{}",
   });
 
+export const reviewStatus = (run: string, signal: AbortSignal) =>
+  get<{ reviewed: boolean }>(`/api/supervisor/reviewed/${enc(run)}`, { signal });
+
 export function supervision(signal?: AbortSignal, agent?: string, id?: string, before?: string) {
   const query = new URLSearchParams();
   if (agent) query.set("agent", agent);

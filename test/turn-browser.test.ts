@@ -43,6 +43,7 @@ test("a working agent opens on Turn, follows the run without taking over Results
     await deck.getByText("1 out", { exact: true }).waitFor();
     assert.equal(await button("Turn").getAttribute("aria-pressed"), "true");
     await button("Turn").locator(".nu-dot").waitFor();
+    await deck.locator(".turn-hint").filter({ hasText: "→ human" }).waitFor();
     await deck.locator(".turn-excerpt").filter({ hasText: "Check again." }).waitFor();
     assert.equal(await steps.textContent(), "2");
     await deck.getByRole("slider").press("ArrowLeft");
