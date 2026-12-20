@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { network, other } from "./network-fixture.ts";
-import { until } from "./harness.ts";
+import { say, until } from "./harness.ts";
 
 test("two owners co-write in a shared conversation while keeping personal drafts and send authority separate", async (t) => {
-  const { remote, page, frame, row, join } = await network(t);
+  const { remote, page, frame, row, join } = await network(t, { remote: [say("Personal reply")] });
   const guest = await (await join(other, {})).open();
   await page.locator(row).click();
   await frame.locator("form.composer textarea").fill("owner only");
@@ -12,6 +12,11 @@ test("two owners co-write in a shared conversation while keeping personal drafts
   await frame.locator(".confirm button[value=yes]").click();
   await guest.locator(row).click();
   await guest.getByLabel("Message Mira", { exact: true }).fill("guest only");
+  await guest.locator(".chat-sight").getByText("alex").waitFor();
+  await guest.locator(".log article.entry", { hasText: "Devbox record" }).hover();
+  await frame.locator(".chat-sight").getByText(/On #/).waitFor();
+  await frame.locator(".sight-pointer[data-name=sam]").waitFor();
+  await frame.locator(".sight-marks [data-focus=true]").first().waitFor();
   const invite = frame.getByLabel("Invite to co-write");
   await invite.selectOption({ index: 1 });
   assert.equal(await guest.getByLabel("Shared message", { exact: true }).count(), 0);
@@ -20,11 +25,6 @@ test("two owners co-write in a shared conversation while keeping personal drafts
   const b = guest.getByLabel("Shared message", { exact: true });
   assert.equal(await a.inputValue(), "");
   assert.equal(await b.inputValue(), "");
-  await guest.locator(".chat-sight").getByText("alex").waitFor();
-  await guest.locator(".log article.entry", { hasText: "Devbox record" }).hover();
-  await frame.locator(".chat-sight").getByText(/On #/).waitFor();
-  await frame.locator(".sight-pointer[data-name=sam]").waitFor();
-  await frame.locator(".sight-marks [data-focus=true]").first().waitFor();
   await guest.getByRole("button", { name: "My message" }).click();
   await frame.locator(".sight-pointer[data-name=sam]").waitFor({ state: "detached" });
   assert.equal(await guest.getByLabel("Message Mira", { exact: true }).inputValue(), "guest only");
@@ -34,6 +34,8 @@ test("two owners co-write in a shared conversation while keeping personal drafts
   await until(async () => (await b.inputValue()) === "Hello", "initial sync");
   await guest.locator(".shared-caret").getByText("alex").waitFor();
   await b.focus();
+  await b.selectText();
+  await frame.locator(".shared-selection").first().waitFor();
   await b.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length));
   await b.pressSequentially(" world");
   await until(async () => (await a.inputValue()) === "Hello world", "second editor");
@@ -56,6 +58,10 @@ test("two owners co-write in a shared conversation while keeping personal drafts
   assert.equal(await frame.locator("form.composer textarea").inputValue(), "owner only");
   assert.equal(await guest.getByLabel("Message Mira", { exact: true }).inputValue(), "guest only");
   assert.equal(remote.requests.Mira?.length, 2);
+  await guest.getByLabel("Message Mira", { exact: true }).press("Enter");
+  const personal = guest.locator(".log article.entry", { hasText: "guest only" });
+  await personal.getByText("Collaborator · other/human").waitFor();
+  assert.doesNotMatch((await personal.textContent()) ?? "", /jointly edited draft/);
   await guest.getByRole("button", { name: "Pause presence" }).click();
   await frame.locator(".chat-sight").getByText("sam").waitFor({ state: "detached" });
   await guest.getByRole("button", { name: "Resume presence" }).click();

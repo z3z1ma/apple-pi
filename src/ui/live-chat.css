@@ -60,3 +60,15 @@
   margin-right: var(--s1);
   background: var(--ok);
 }
+.live-state[data-offline="true"]::before {
+  background: var(--fg-2);
+}
+@container (max-width: 540px) {
+  .live-chat-row {
+    flex-wrap: wrap;
+  }
+  .live-chat-row > .chat-sight:not([hidden]) {
+    flex-basis: 100%;
+    order: 1;
+  }
+}

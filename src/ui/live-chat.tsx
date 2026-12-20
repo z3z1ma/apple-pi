@@ -41,6 +41,9 @@ function merge(before: LiveSnapshot | undefined, next: LiveSnapshot) {
   }
   return next;
 }
+function watch(prev: LiveSnapshot, sight: Sight | null): Action {
+  return { type: "watch", sight, generation: prev.generation, revision: prev.draft?.revision ?? 0 };
+}
 function useRoom(target: Target) {
   const [exchange] = useState(() => channel(target));
   const [snapshot, show] = useState<LiveSnapshot>();
@@ -52,7 +55,9 @@ function useRoom(target: Target) {
     const reply = await exchange(action);
     if (!reply || !active.current) throw new Error("Left live chat.");
     const before = latest.current;
-    if (before && reply.clock <= before.clock) return before;
+    // A host restart or lease expiry creates a new key and resets the room
+    // clock. Only a join may adopt it; ignore late replies for the old key.
+    if (before && (reply.key === before.key ? reply.clock <= before.clock : action.type !== "join")) return before;
     latest.current = merge(before, reply);
     show(latest.current);
     fail(false);
@@ -60,19 +65,20 @@ function useRoom(target: Target) {
   }
   useEffect(() => {
     let timer: number;
+    let rejoin = false;
     async function tick() {
       const prev = latest.current;
       try {
-        const result = await sync(
-          prev
-            ? { type: "watch", sight: sight.current, generation: prev.generation, revision: prev.draft?.revision ?? 0 }
-            : { type: "join" },
-        );
+        const result = await sync(prev && !rejoin ? watch(prev, sight.current) : { type: "join" });
+        rejoin = false;
         if (active.current) timer = window.setTimeout(tick, result.peers.length ? 100 : 1400);
       } catch {
         if (!active.current) return;
         fail(true);
-        if (prev) timer = window.setTimeout(tick, 2400);
+        // Presence can rejoin silently. Never replace an open editor on a
+        // disconnect: users must be able to copy unsynced work first.
+        rejoin = !latest.current?.draft;
+        timer = window.setTimeout(tick, prev ? 2400 : 10000);
       }
     }
     function close() {
@@ -149,7 +155,9 @@ function Draft({
       />
       <div className="live-chat-row">
         <span role="status">
-          {status || (dirty ? "Syncing edits…" : "Sent as a collaborator, not an owner instruction.")}
+          {room.offline
+            ? "Offline. Copy any text you want to keep before disconnecting."
+            : status || (dirty ? "Syncing edits…" : "Sent as a collaborator, not an owner instruction.")}
         </span>
         <button type="button" className="btn primary" disabled={disabled} onClick={() => void send()}>
           Send to {name}
@@ -201,7 +209,8 @@ function Invite({ snapshot, act }: { snapshot: LiveSnapshot; act: Act }) {
       </option>
       {available.map((p) => (
         <option key={p.key} value={p.key}>
-          {p.name} · {p.key.slice(0, 4)}
+          {p.name}
+          {available.some((other) => other !== p && other.name === p.name) && ` · ${p.key.slice(0, 4)}`}
         </option>
       ))}
     </select>
@@ -260,6 +269,7 @@ function Presence({
     <div className="live-chat-row">
       <strong
         className="live-state"
+        data-offline={offline}
         title="Readers here can see your name, pointer, focus and visible messages. Your own composer stays private."
       >
         {offline ? "Presence unavailable" : "Live"}
