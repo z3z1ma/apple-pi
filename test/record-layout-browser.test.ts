@@ -40,6 +40,8 @@ test("record chrome follows the pane width and keeps details, turns and Find rea
   const search = record.getByRole("searchbox", { name: "Find in this record" });
   await facts.waitFor();
   await turns.waitFor();
+  const toolbar = await record.locator(".record-toolbar").boundingBox();
+  assert.ok(toolbar && toolbar.height <= 40, "Find and turn navigation share one compact row on desktop");
   assert.equal(await heading.evaluate((element) => getComputedStyle(element).display), "grid");
   const [wideFacts, wideStop] = await Promise.all([facts.boundingBox(), stop.boundingBox()]);
   assert.ok(wideFacts && wideStop && wideFacts.y >= wideStop.y + wideStop.height);

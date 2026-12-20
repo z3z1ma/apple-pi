@@ -5,7 +5,7 @@
 }
 .turn-heading,
 .turn-page section header,
-.turn-step,
+.turn-score-caption,
 .turn-row,
 .turn-heading > span,
 .turn-bars {
@@ -34,7 +34,7 @@
 }
 .turn-page dt,
 .turn-page section header,
-.turn-step,
+.turn-score-caption,
 .turn-row,
 .turn-page section p {
   font: 450 12px/1.5 var(--f-mono);
@@ -101,10 +101,10 @@
 .turn-track:focus-within {
   outline: 2px solid var(--accent);
 }
-.turn-step {
+.turn-score-caption {
   margin: 8px 0 20px;
 }
-.turn-step span,
+.turn-score-caption span,
 .turn-row strong {
   overflow: hidden;
   text-overflow: ellipsis;

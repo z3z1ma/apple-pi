@@ -488,6 +488,7 @@ export function WorkspaceDeck(props: Props) {
   const enabled = book.count > 1 && book.index >= 0;
   const ref = useFlick(enabled, book.turn);
   useLayoutEffect(() => {
+    if (document.activeElement?.closest(".composer")) return;
     ref.current?.querySelector<HTMLElement>(".nu-pages")?.focus({ preventScroll: true });
   }, [ref, book.tab]);
   useReadingWheel(ref);

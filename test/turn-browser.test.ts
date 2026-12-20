@@ -66,9 +66,16 @@ test("a working agent opens on Turn, follows the run without taking over Results
   assert.equal(await deck.locator(".nu-pages").evaluate((el) => getComputedStyle(el).outlineStyle), "none");
   await steps.filter({ hasText: "3" }).waitFor();
   const run = await deck.locator(".nu-byline").textContent();
+  await button("Show composer").click();
+  const draft = page.locator(".composer textarea");
+  await draft.fill("A follow-up");
   await send(host, "Mira", "Once more.");
   await settled(host);
-  await until(async () => (await steps.textContent()) === "1", "next run starts fresh");
+  await deck.getByText("Third report.").waitFor();
+  assert.equal(await button("Results").getAttribute("aria-pressed"), "true");
+  assert.ok(await draft.evaluate((el) => el === document.activeElement));
+  await button("Turn").click();
+  await steps.filter({ hasText: "1" }).waitFor();
   assert.notEqual(await deck.locator(".nu-byline").textContent(), run);
   await button("Read latest reply").click();
   await deck.getByText("Third report.").waitFor();

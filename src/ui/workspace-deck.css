@@ -411,8 +411,11 @@
 }
 .nu-reader > header .nu-dot {
   position: absolute;
-  top: calc(50% - 3px);
-  left: 2px;
+  top: calc(50% - 0.8em);
+  right: 5px;
+  width: 5px;
+  height: 5px;
+  box-shadow: none;
   color: light-dark(#dc9800, #ffda54);
 }
 .nu-reader .deck-action,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { turn, type Turn } from "./api.ts";
 import { dollars, elapsed, tokens, useNow } from "./facts.ts";
 import type { Need } from "./attention.ts";
@@ -110,7 +110,7 @@ function Score({ data: d }: { data: Turn }) {
           onBlur={() => select(undefined)}
         />
       </div>
-      <div className="turn-step">
+      <div className="turn-score-caption">
         <span title={label}>{label}</span>
         <When at={row.at} />
       </div>
@@ -221,6 +221,17 @@ function Heading({ agent, data }: { agent: Agent; data: Turn | null | undefined 
 }
 export function TurnPage({ agent, need, read }: { agent: Agent; need?: Need | undefined; read: () => void }) {
   const { data, error, retry } = useTurn(agent);
+  // Only follow a new result while this tab is mounted. The reply can arrive
+  // before settlement, or a short run can fit between two roster updates.
+  const { state, last_text_id: entry } = agent.t;
+  const previous = useRef(entry);
+  const latest = useEffectEvent(read);
+  useEffect(() => {
+    if (state === "running") return;
+    const changed = entry !== previous.current;
+    previous.current = entry;
+    if (changed && entry) latest();
+  }, [state, entry]);
 
   return (
     <article className="nu-article">
