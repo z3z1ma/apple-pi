@@ -69,6 +69,11 @@ test("a manual review queues behind a delegated investigation without breaking i
   );
   assert.deepEqual({ ...progress() }, { output: 0, settled: 0 });
   assert.equal(requests.Supervisor!.length, 4);
+  // The same persistent Supervisor gets a fresh brief with each assignment, not on select resume.
+  const wake = (i: number) => textOf(requests.Supervisor![i]!.at(-1)!);
+  assert.match(wake(0), /trajectory:.*settled.*\nBefore adopting the worker's framing/);
+  assert.doesNotMatch(wake(2), /Supervisor review:/);
+  assert.match(wake(3), /workspace · manual.*\nBefore drilling down, survey recent activity/);
 });
 
 test("Stop all persists across restart and resuming uses the same Supervisor and history", async () => {

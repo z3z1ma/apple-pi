@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { reviewBrief } from "./supervisor.ts";
 
 // A plain final reply, select and yield all have outcome=suspended. Only the
 // former ends in a final assistant message (rather than a tool call). Use the
@@ -102,7 +103,7 @@ function instruction(row: Review, periodic: boolean) {
   const run = row.subject_run ? ` · run ${row.subject_run}` : "";
   const target = row.reply ? ` · entry:${row.agent}/${row.reply}` : "";
   const reason = !row.agent && periodic ? "active work check" : row.trigger;
-  return `Supervisor review: ${focus}${run}${target} · ${reason} · review #${row.id}`;
+  return `Supervisor review: ${focus}${run}${target} · ${reason} · review #${row.id}\n${reviewBrief(row.agent ? "trajectory" : "workspace")}`;
 }
 
 export function reviews(db: DatabaseSync) {
