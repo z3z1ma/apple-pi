@@ -39,6 +39,7 @@ export interface NetworkPeer extends Peer {
   agents: NetworkAgent[];
 }
 export interface NetworkDirectory {
+  codeRooms?: import("./code-room.ts").RoomEntry[];
   relayIssue?: string;
   self: Peer;
   /** Only in the human's own workspace, not sent to remote directories. */

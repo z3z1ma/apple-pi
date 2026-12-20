@@ -1,0 +1,83 @@
+.code-room {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.code-room-row,
+.code-room-files,
+.code-room-people {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s2);
+  border-bottom: 1px solid var(--line);
+  padding: var(--s1) var(--s3);
+  font: 500 var(--sans-s)/1.4 var(--f-sans);
+}
+.code-room-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  background: var(--bg-2);
+}
+.code-room-row strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 6rem;
+}
+.code-room-files,
+.code-room-people {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.code-room-files button,
+.code-room-people button {
+  display: flex;
+  align-items: center;
+  flex: none;
+  max-width: 100%;
+  gap: var(--s1);
+  padding: var(--s1) var(--s2);
+  white-space: nowrap;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--fg-2);
+}
+.code-room-files button,
+.code-room-people span {
+  font: 400 var(--mono)/1.4 var(--f-mono);
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.code-room-people i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.code-room-people button:disabled {
+  opacity: 1;
+}
+.code-room-files button:is(:hover, [aria-pressed="true"]),
+.code-room-people button:is(:enabled:hover, [aria-pressed="true"]) {
+  background: var(--select);
+  color: var(--fg);
+}
+.code-room-files button[aria-pressed="true"] {
+  box-shadow: var(--chosen);
+}
+.code-room-recovery {
+  max-height: 40%;
+  overflow: auto;
+  padding: var(--s2);
+  color: var(--fail);
+}
+.code-room-recovery textarea {
+  width: 100%;
+}
+footer.code-room-row {
+  padding-inline-end: 80px;
+}

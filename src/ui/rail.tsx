@@ -1,3 +1,4 @@
+import { useDirectory } from "./remote-directory.tsx";
 import { useDesktopTabs } from "./desktop-driver.ts";
 import { isLocalId } from "./local-browser.tsx";
 import { CatchUpSummary } from "./catch-up-mark.ts";
@@ -1509,6 +1510,7 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
       >
         <CodebaseGlyph />
         <span className="rail-label">Codebase</span>
+        <SessionCount />
       </Destination>
     ),
     changes: (
@@ -1642,4 +1644,14 @@ export function Rail({ state, place, needs }: { state?: HostState | undefined; p
       setOpen={setOpen}
     />
   );
+}
+
+function SessionCount() {
+  const { data } = useDirectory();
+  const count = data?.codeRooms?.filter((room) => room.host.id !== data.self.id).length;
+  return count ? (
+    <span aria-hidden="true" className="count" title="Codebase session invitations">
+      {count}
+    </span>
+  ) : null;
 }

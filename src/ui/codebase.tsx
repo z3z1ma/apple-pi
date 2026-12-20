@@ -1,3 +1,4 @@
+import { useCodeRoom } from "./code-room.tsx";
 import { launchRoot, projectRoot, projectPath, useViewRoot } from "./view-root.ts";
 import {
   useContext,
@@ -691,6 +692,10 @@ export default function Codebase({ state }: { state: HostState }) {
   const locations = [...new Set([root, launchRoot(state), ...state.trajectories.map((agent) => agent.cwd)])];
   const store = workspaceBuffers(root);
   const snapshot = useSyncExternalStore(store.subscribe, store.snapshot);
+  const room = useCodeRoom(state, root, snapshot, (id) => {
+    const agent = primaryAgents(state).find((a) => a.id === id);
+    if (agent) showBeside(`agent:${agent.name}`, id);
+  });
   const [refresh, setRefresh] = useState(0);
   const { page, editor, narrow } = useCodebaseLayout();
   const { filesFolded, setFilesFolded, setNarrowFolded, reveal, revealRequest } = useExplorerPresentation(
@@ -755,6 +760,7 @@ export default function Codebase({ state }: { state: HostState }) {
           </button>
         </div>
         <div className="codebase-toolbar-side" role="group" aria-label="Side panel">
+          {room.controls}
           <Team state={state} />
           <button className="btn small" onClick={() => showBeside(`route:${projectPath(paths.changes, root)}`)}>
             Changes
@@ -781,7 +787,7 @@ export default function Codebase({ state }: { state: HostState }) {
         >
           <section id={explorer} className="codebase-explorer" aria-label="Project files">
             <header className="codebase-explorer-head">
-              <span className="label">Files</span>
+              <span className="label">{room.filesLabel}</span>
               <select
                 className="codebase-directory"
                 aria-label="Codebase directory"
@@ -819,58 +825,63 @@ export default function Codebase({ state }: { state: HostState }) {
             />
           </section>
           <section ref={editor} className="codebase-buffers" aria-label="File buffers" tabIndex={-1}>
-            {snapshot.tabs.length > 0 && (
-              <BufferTabs
-                state={snapshot}
-                store={store}
-                reveal={reveal}
-                askClose={(path) => {
-                  if (store.close(path)) restoreAfterClose();
-                  else {
-                    const tab = store.get(path);
-                    if (tab && dirty(tab)) setClosing(path);
-                  }
-                }}
-              />
-            )}
-            {closing && (
-              <div className="codebase-conflict" role="alert">
-                <span>Discard unsaved changes to {filename(closing)}?</span>
-                <button
-                  className="btn small"
-                  onClick={() => {
-                    store.close(closing, true);
-                    setClosing(null);
-                    restoreAfterClose();
-                  }}
-                >
-                  Discard
-                </button>
-                <button
-                  className="btn small"
-                  onClick={() => {
-                    setClosing(null);
-                    focusBufferTabs(Boolean(snapshot.active), narrow);
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
-            {active ? (
-              <BufferPane
-                key={active.path}
-                root={root}
-                tab={active}
-                store={store}
-                reveal={reveal}
-                {...focus}
-                onFocusRequestHandled={(request) =>
-                  setFocusTarget((target) => (target?.request === request ? undefined : target))
-                }
-              />
-            ) : (
-              <EmptyBuffer root={root} recent={store.recent()} find={setFinder} open={openMatch} />
+            {room.recovery}
+            {room.pane ?? (
+              <>
+                {snapshot.tabs.length > 0 && (
+                  <BufferTabs
+                    state={snapshot}
+                    store={store}
+                    reveal={reveal}
+                    askClose={(path) => {
+                      if (store.close(path)) restoreAfterClose();
+                      else {
+                        const tab = store.get(path);
+                        if (tab && dirty(tab)) setClosing(path);
+                      }
+                    }}
+                  />
+                )}
+                {closing && (
+                  <div className="codebase-conflict" role="alert">
+                    <span>Discard unsaved changes to {filename(closing)}?</span>
+                    <button
+                      className="btn small"
+                      onClick={() => {
+                        store.close(closing, true);
+                        setClosing(null);
+                        restoreAfterClose();
+                      }}
+                    >
+                      Discard
+                    </button>
+                    <button
+                      className="btn small"
+                      onClick={() => {
+                        setClosing(null);
+                        focusBufferTabs(Boolean(snapshot.active), narrow);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+                {active ? (
+                  <BufferPane
+                    key={active.path}
+                    root={root}
+                    tab={active}
+                    store={store}
+                    reveal={reveal}
+                    {...focus}
+                    onFocusRequestHandled={(request) =>
+                      setFocusTarget((target) => (target?.request === request ? undefined : target))
+                    }
+                  />
+                ) : (
+                  <EmptyBuffer root={root} recent={store.recent()} find={setFinder} open={openMatch} />
+                )}
+              </>
             )}
           </section>
         </SplitPanes>

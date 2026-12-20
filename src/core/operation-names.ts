@@ -5,7 +5,7 @@ export const shellToolNames = ["bash", "monitor", "terminal"];
 // This is documentation, never a substitute for checking the caller at dispatch.
 export function callerScope(name: string) {
   if ([...shellToolNames, "checkpoint", "yield", "exit"].includes(name)) return "Model only";
-  if (["task_join", "task_leave", "elicit", "decision_update", "select"].includes(name))
+  if (["code_room", "task_join", "task_leave", "elicit", "decision_update", "select"].includes(name))
     return "Model or trajectory script";
   if (
     [
@@ -28,6 +28,7 @@ export function callerScope(name: string) {
 // model tools with an HTTP lifecycle belong to the tools namespace.
 const httpTools = new Set([
   "attentiveness",
+  "code_room",
   "decision_update",
   "elicit",
   "elicitation_cancel",

@@ -1,5 +1,6 @@
 // Everything about Apple Pi operations and authorization lives on the peers.
 // The hub cannot create agents, store messages, manage tasks or serve a workspace.
+import { codeRooms } from "./code-rooms.ts";
 import { z } from "zod";
 import type { HostState } from "./browser-contract.ts";
 import type { NetworkDecision, Peer } from "./core/network.ts";
@@ -33,7 +34,7 @@ interface Hooks {
 
 type OwnerRequest = (input: unknown, signal: AbortSignal, binary?: boolean) => AsyncIterable<string | Buffer>;
 const envelope = z.strictObject({
-  kind: z.enum(["mail", "directory-stream", "spawn", "decisions", "owner", "runs", "operations"]),
+  kind: z.enum(["code-room", "mail", "directory-stream", "spawn", "decisions", "owner", "runs", "operations"]),
   body: z.unknown(),
 });
 function parseEnvelope(request: unknown) {
@@ -103,6 +104,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     return link;
   }
   const mail = createNetworkMail({ config, installation, store, localSend, network, changed, deliver });
+  const rooms = codeRooms(network, store, hooks.stateDir);
   const watches = networkSelect(store, config, installation, network, changed, mail.routes);
   const published = networkOperations(store, network, hooks.extensions, mail.routes);
   const remote = networkSpawn(config, network, store, spawn, {
@@ -133,19 +135,20 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
       yield* ownerApi(body, signal, binary);
       return;
     }
-    const result =
-      kind === "mail"
-        ? await mail.receive(from, body)
-        : kind === "spawn"
-          ? await remote.receive(from, body)
-          : kind === "operations"
-            ? await published.receive(from, body, signal)
-            : decisions(from, body);
+    const handlers = {
+      "code-room": () => rooms.receive(from, body),
+      mail: () => mail.receive(from, body),
+      spawn: () => remote.receive(from, body),
+      operations: () => published.receive(from, body, signal),
+      decisions: () => decisions(from, body),
+    };
+    const result = await handlers[kind]();
     const text = JSON.stringify(result);
     const chunk = 128 * 1024;
     for (let offset = 0; offset < text.length; offset += chunk) yield text.slice(offset, offset + chunk);
   }
   const connection = {
+    rooms,
     published,
     mail,
     watches,
@@ -171,6 +174,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     },
     async close() {
       ownerApi = undefined;
+      rooms.close();
       mail.closeCollaboration();
       mail.subscriber.close();
       watches.close();
@@ -182,7 +186,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
   return {
     send: mail.send,
     spawn: remote.spawn,
-    extra: mail.extra,
+    extra: [...mail.extra, rooms.operation],
     controls: [
       ...mail.controls,
       ...published.controls,

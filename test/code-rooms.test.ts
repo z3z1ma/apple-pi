@@ -1,0 +1,183 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { directoryIdentity } from "../src/base-directory.ts";
+import { codeRooms } from "../src/code-rooms.ts";
+import { codebaseFile } from "../src/codebase-files.ts";
+import { roomView, type RoomEntry } from "../src/core/code-room.ts";
+import type { Peer } from "../src/core/network.ts";
+import { RemoteRefusal, type Network } from "../src/network-rpc.ts";
+import { openStore } from "../src/store.ts";
+import { tempDir } from "./harness.ts";
+
+const host = { id: "desk", host: "box", user: "dev", owner: "Sam" };
+const peer = { id: "lab", host: "book", user: "dev", owner: "Pat" };
+const path = "main.ts";
+function change(revision: number, ...parts: (string | number)[]) {
+  return { revision, selection: null, change: { id: randomUUID(), parts } };
+}
+
+async function fixture(t: TestContext) {
+  const root = join(tempDir("code-room-work-"), "project");
+  mkdirSync(root);
+  const state = tempDir("code-room-state-");
+  const disk = join(root, path);
+  writeFileSync(disk, "old\r\n");
+  function pin(path: string) {
+    return { root, path, identity: directoryIdentity(root), revision: codebaseFile(root, state, path).revision };
+  }
+  // Keep transport deterministic but cross the JSON and authenticated-sender boundary both ways.
+  const routes = new Map<string, ReturnType<typeof codeRooms>>();
+  function endpoint(self: Peer, other: Peer) {
+    const store = openStore(":memory:");
+    const net: Network = {
+      self,
+      peers: () => [other],
+      peer: (id) => (id === other.id ? other : undefined),
+      online: () => true,
+      close: async () => {},
+      async *request(to, request) {
+        assert.equal(to, other.id);
+        const { kind, body } = JSON.parse(JSON.stringify(request));
+        assert.equal(kind, "code-room");
+        yield JSON.stringify(routes.get(to)!.receive(self, body));
+      },
+    };
+    const rooms = codeRooms(() => net, store, state);
+    routes.set(self.id, rooms);
+    t.after(() => {
+      rooms.close();
+      store.close();
+    });
+    return { ...rooms, store };
+  }
+  const owner = endpoint(host, peer),
+    guest = endpoint(peer, host);
+  await owner.browser({ type: "create", file: pin(path), peer });
+  const offer = guest.list()[0] as RoomEntry;
+  const { id, access } = offer;
+  assert.ok(access);
+  const scope = { host, id, access, tab: randomUUID() };
+  const sync = { type: "sync", id, access, tab: scope.tab };
+  const view = (patch: object = {}) => roomView.parse(owner.receive(peer, { ...sync, ...patch }));
+  return { root, disk, pin, owner, guest, offer, id, scope, sync, view };
+}
+
+test("a room invite pins peer and access; remote sync cannot open another path, save or add", async (t) => {
+  const { root, pin, owner, guest, offer, id, scope, sync, view } = await fixture(t);
+  assert.deepEqual(offer, { host, id, title: path, access: scope.access, invited: [] });
+  const result = await guest.browser({ ...scope, type: "sync" });
+  assert.ok("view" in result);
+  assert.equal(result.view.draft.text, "old\n");
+  assert.ok(!JSON.stringify(result).includes(root));
+  for (const field of ["owner", "user", "host", "id"])
+    assert.throws(() => owner.receive({ ...peer, [field]: "other" }, sync), RemoteRefusal);
+  writeFileSync(join(root, "other.ts"), "private");
+  const file = pin("other.ts");
+  for (const body of [
+    { ...sync, access: undefined },
+    { ...sync, access: randomUUID() },
+    { ...sync, path: file.path },
+    { type: "save", id, path, revision: 0 },
+    { type: "add", id, file },
+    { type: "end", id },
+  ])
+    assert.throws(() => owner.receive(peer, body), RemoteRefusal);
+  await owner.browser({ type: "add", id, file });
+  assert.equal(view({ path: file.path }).draft.text, "private");
+  await owner.browser({ type: "end", id });
+  assert.throws(() => view(), RemoteRefusal);
+});
+
+test("late invitations cannot retrieve deleted source, even by requesting earlier history", async (t) => {
+  const { owner, guest, id, sync } = await fixture(t);
+  await owner.browser({ type: "revoke", id, peer });
+  const local = { type: "sync", host, id, tab: randomUUID() };
+  await owner.browser({ ...local, update: change(0, "removed", 4) });
+  await owner.browser({ ...local, update: change(1, -7, 4) });
+  await owner.browser({ type: "invite", id, peer });
+  const access = (guest.list()[0] as RoomEntry).access;
+  assert.notEqual(access, sync.access);
+  const current = { ...sync, access };
+  assert.throws(() => owner.receive(peer, sync), RemoteRefusal);
+  const view = roomView.parse(owner.receive(peer, current));
+  assert.deepEqual(view.draft.history, []);
+  assert.equal(view.draft.text, "old\n");
+  assert.throws(() => owner.receive(peer, { ...current, update: { revision: 0, selection: null } }), RemoteRefusal);
+  assert.equal(
+    roomView.parse(owner.receive(peer, { ...current, update: change(2, "new", -3, 1) })).draft.text,
+    "new\n",
+  );
+});
+
+test("rejoining after a lost acknowledgement deduplicates the browser edit; stale agent edits are refused", async (t) => {
+  const { owner, view, sync } = await fixture(t);
+  const update = change(0, "prefix ", 4);
+  const first = view({ update });
+  owner.receive(peer, { ...sync, type: "leave" });
+  const retry = view({ update });
+  assert.equal(retry.key, first.key);
+  assert.equal(retry.draft.text, "prefix old\n");
+  assert.equal(retry.draft.revision, 1);
+  assert.throws(() => view({ tab: randomUUID(), agent: "Kit", update: change(0, "stale", 4) }), RemoteRefusal);
+  assert.equal(view().draft.text, retry.draft.text);
+});
+
+test("only explicit host saves write reviewed revisions, preserving line endings and refusing disk conflicts", async (t) => {
+  const { owner, view, disk, id } = await fixture(t);
+  assert.equal(view({ update: change(0, "new", -3, 1) }).files[0]!.saved, false);
+  const save = (revision: number) => owner.browser({ type: "save", id, path, revision });
+  await assert.rejects(save(0), /draft changed/i);
+  assert.equal(readFileSync(disk, "utf8"), "old\r\n");
+  await save(1);
+  assert.equal(readFileSync(disk, "utf8"), "new\r\n");
+  assert.equal(view().files[0]!.saved, true);
+  view({ update: change(1, "draft", -3, 1) });
+  writeFileSync(disk, "external");
+  await assert.rejects(save(2), /disk changed/i);
+  assert.equal(readFileSync(disk, "utf8"), "external");
+  assert.equal(view().draft.text, "draft\n");
+});
+
+test("sharing requires the pinned file revision and saves reject replacement project directories", async (t) => {
+  const { owner, root, pin, disk, id, view } = await fixture(t);
+  const other = join(root, "other.ts");
+  writeFileSync(other, "first");
+  const file = pin("other.ts");
+  writeFileSync(other, "second");
+  await assert.rejects(owner.browser({ type: "add", id, file }), /file changed/i);
+  view({ update: change(0, "new", -3, 1) });
+  renameSync(root, root + "-old");
+  mkdirSync(root);
+  writeFileSync(disk, "old\r\n");
+  await assert.rejects(owner.browser({ type: "save", id, path, revision: 1 }), /directory changed/i);
+  assert.equal(readFileSync(disk, "utf8"), "old\r\n");
+});
+
+test("a guest agent can edit but its old grant cannot follow a revoked and reissued invitation", async (t) => {
+  const { guest, owner, id, scope, view, disk } = await fixture(t);
+  const agent = randomUUID();
+  guest.store.addTrajectory(
+    { id: agent, name: "Mira", cwd: "/private", started_by: null },
+    { base_seq: -1, origin: "start", note: null, messages: [] },
+  );
+  const caller = {
+    trajectory: guest.store.requireTrajectory("Mira"),
+    cwd: "/private",
+    position: () => ({ seq: 0, entryId: null, callId: null }),
+  };
+  const run = async (params: Record<string, unknown>) => guest.operation.run(caller, params);
+  await guest.browser({ ...scope, type: "grant", agent });
+  const grant = JSON.parse((await run({})).text).rooms[0].grant;
+  await run({ grant, path, edit: { revision: 0, find: "old", replace: "new" } });
+  const snapshot = view();
+  assert.equal(snapshot.draft.text, "new\n");
+  assert.ok(snapshot.members.some((m) => m.agent && m.name.includes("Mira")));
+  assert.equal(readFileSync(disk, "utf8"), "old\r\n");
+  await owner.browser({ type: "revoke", id, peer });
+  await assert.rejects(run({ grant }));
+  await owner.browser({ type: "invite", id, peer });
+  await assert.rejects(run({ grant }));
+});

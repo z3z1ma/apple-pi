@@ -1,0 +1,84 @@
+.room-control-trigger .count {
+  background: var(--ink);
+  color: var(--on-ink);
+  padding: 2px var(--s1);
+}
+dialog.room-controls {
+  padding: 0;
+}
+.room-controls[open] {
+  display: flex;
+  flex-direction: column;
+}
+.room-controls > header,
+.room-controls > footer {
+  background: var(--bg-2);
+  padding: var(--s3) var(--dialog-pad);
+}
+.room-controls > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+}
+.room-controls h2 {
+  font: 600 var(--sans-l)/1.3 var(--f-sans);
+}
+.room-control-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.room-controls fieldset {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+.room-controls section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+  padding: var(--s4) var(--dialog-pad);
+}
+.room-controls section + section,
+.room-controls > footer {
+  border-top: 1px solid var(--line);
+}
+.room-controls h3 {
+  font-weight: 600;
+}
+.room-controls p {
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
+.room-controls code,
+.room-controls .room-control-detail {
+  font: 400 var(--mono)/1.4 var(--f-mono);
+  white-space: pre-wrap;
+}
+.room-control-detail {
+  margin-top: var(--s1);
+}
+.room-controls .room-control-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.room-control-item,
+.room-control-row select {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.room-controls > footer {
+  font-size: var(--sans-s);
+}
+.room-controls .room-control-end,
+.room-controls [role="alert"] {
+  color: var(--fail);
+}
+@media (pointer: coarse) {
+  .room-controls :is(button.btn, select) {
+    min-height: 44px;
+  }
+}

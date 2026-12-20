@@ -207,6 +207,7 @@ async function resource(connection: HostNetwork | undefined, url: URL, request: 
     return connection
       ? {
           ...(await connection.mail.directory(url.searchParams.has("local"))),
+          codeRooms: url.searchParams.has("local") ? [] : connection.rooms.list(),
           sharing: connection.mail.sharing(),
           relayIssue: offlineHint(connection.network()),
         }
@@ -214,6 +215,7 @@ async function resource(connection: HostNetwork | undefined, url: URL, request: 
   if (!connection) return refuse(404, "Standalone Apple Pi.");
   if (route === "POST /api/network/live-local") return live(connection, request, true);
   if (route === "POST /api/network/live") return live(connection, request, false);
+  if (route === "POST /api/network/code-room") return connection.rooms.browser(await readJson(request, 1024 * 1024));
   if (route === "POST /api/network/share") {
     const { id, visibility: access, audience } = visibility.parse(await readJson(request, 8192));
     connection.mail.share(id, access, audience);
@@ -223,6 +225,9 @@ async function resource(connection: HostNetwork | undefined, url: URL, request: 
     const input = message.parse(await readJson(request, 128 * 1024));
     return connection.mail.post({ ...input, peer: connection.mail.routes.host(input.peer) });
   }
+  return readRemote(connection, url, route);
+}
+function readRemote(connection: HostNetwork, url: URL, route: string) {
   const peer = connection.mail.routes.host(target.parse(url.searchParams.get("peer")));
   const id = z.uuid().parse(url.searchParams.get("id"));
   if (route === "GET /api/network/decisions") return connection.decisions(peer, id);
