@@ -33,14 +33,14 @@ test("team provisions separate credentials, replays without rewriting, adds incr
   const { dir, home, hub, invite, run } = fixture(t);
   assert.equal(JSON.parse(run("check")).mode, "standalone");
   const names = Array.from({ length: 10 }, (_, i) => `user${i}`);
-  const summary = run("team", dir, ...names);
+  const summary = run("team", dir, "--host", "lab", ...names);
   const saved = readNetworkConfig(hub);
   assert.ok(saved.kind === "hub");
-  assert.equal(saved.peers.length, 20);
+  assert.equal(saved.peers.length, 10);
   assert.equal(statSync(dir).mode & 0o777, 0o700);
   assert.equal(statSync(hub).mode & 0o777, 0o600);
   const ino = statSync(hub).ino;
-  const again = run("team", dir, ...names.reverse());
+  const again = run("team", dir, "--host", "lab", ...names.reverse());
   assert.deepEqual(JSON.parse(again).invitations, []);
   assert.equal(statSync(hub).ino, ino);
   for (const peer of saved.peers) {
@@ -48,13 +48,13 @@ test("team provisions separate credentials, replays without rewriting, adds incr
     assert.deepEqual(readNetworkConfig(invite(peer.id)), { kind: "peer", url: "ws://127.0.0.1:5740", ...peer });
     assert.equal(peer.owner, peer.user);
   }
-  const source = invite("user0-laptop");
+  const source = invite("user0-lab");
   rmSync(source);
   assert.deepEqual(
-    provision("team", [dir, "user0", "new"]).invitations.map((p) => p.id),
-    ["user0-laptop", "new-laptop", "new-box"],
+    provision("team", [dir, "--host", "lab", "user0", "new"]).invitations.map((p) => p.id),
+    ["user0-lab", "new-lab"],
   );
-  assert.equal(provision("team", [dir, "new"]).total, 22);
+  assert.equal(provision("team", [dir, "--host", "lab", "new"]).total, 11);
   const result = run("join", source, "--trust-owner", "user0", "--url", "ws://127.0.0.1:5740", "--ssh", "box");
   assert.ok(!result.includes(saved.peers[0]!.token));
   const checked = run("check");
@@ -69,6 +69,67 @@ test("team provisions separate credentials, replays without rewriting, adds incr
 const alex = { id: "a", owner: "alex", user: "local", host: "mac" };
 const sam = { id: "b", owner: "sam", user: "sam", host: "devbox" };
 const url = "wss://relay.example";
+
+test("compose one owner's fleet, one shared machine and a partial manifest without implicit grants", (t) => {
+  const { dir, hub, path, write, run } = fixture(t);
+  const fleet = [dir, "--owner", "alex", "studio", "lab", "compute", "--user", "ab", "--url", url];
+  const preview = JSON.parse(run("team", ...fleet, "--plan"));
+  assert.equal(preview.mode, "plan");
+  assert.ok(!existsSync(dir));
+  const created = provision("team", fleet);
+  assert.deepEqual(
+    created.add,
+    ["studio", "lab", "compute"].map((host) => ({ id: `ab-${host}`, owner: "alex", host, user: "ab" })),
+  );
+  assert.deepEqual(created.invitations, preview.invitations);
+  assert.ok(created.invitations.every((p) => p.url === url));
+  assert.equal(provision("team", [dir, "--host", "lab", "sam", "dev"]).total, 5);
+  assert.deepEqual(provision("team", [dir, "--owner", "alex", "lab.example", "--id", "custom"]).add, [
+    { id: "custom", owner: "alex", host: "lab.example", user: "alex" },
+  ]);
+  write({ url, peers: [alex] });
+  const prior = readFileSync(hub);
+  const args = [dir, "--manifest", path];
+  assert.deepEqual(provision("team", [...args, "--plan"]).revoke, []);
+  assert.deepEqual(readFileSync(hub), prior);
+  assert.equal(provision("team", args).total, 7);
+  assert.deepEqual(provision("team", args).invitations, []);
+});
+
+test("a repeated login cannot implicitly extend owner access; adding peers preserves existing URLs", (t) => {
+  const { dir, hub } = fixture(t);
+  const east = [dir, "--host", "east", "ubuntu"];
+  provision("team", [...east, "--url", url]);
+  assert.deepEqual(provision("team", east).invitations, []);
+  const prior = readFileSync(hub);
+  const west = [dir, "--host", "west", "ubuntu", "sam"];
+  assert.throws(() => provision("team", [...west, "--plan"]), /full control/);
+  assert.throws(() => provision("team", west), /--owner/);
+  assert.deepEqual(readFileSync(hub), prior);
+  assert.deepEqual(provision("team", [dir, "--owner", "ubuntu", "east", "west"]).invitations, [
+    { id: "ubuntu-west", url: "ws://127.0.0.1:5740" },
+  ]);
+  assert.deepEqual(provision("team", [dir, "--owner", "ubuntu", "west", "--url", url]).invitations, [
+    { id: "ubuntu-west", url },
+  ]);
+});
+
+test("ambiguous or invalid grants fail before creating a directory", (t) => {
+  const { dir } = fixture(t);
+  assert.throws(() => provision("team", [dir, "alex", "sam"]), /--host.*--owner.*--manifest/);
+  for (const args of [
+    ["--host", "lab"],
+    ["--host", "lab", "--owner", "sam", "alex"],
+    ["--host", "lab", "--user", "dev", "alex"],
+    ["--owner", "sam", "--owner", "alex", "lab"],
+    ["--owner", "alex", "lab", "a", "--id", "one"],
+    ["--owner", "alex", "lab", "--url", "ws://relay.example"],
+    ["--manifest", "-", "--host", "lab"],
+    ["--host", "lab", "alex", "--prune"],
+  ])
+    assert.throws(() => provision("team", [dir, ...args]));
+  assert.ok(!existsSync(dir));
+});
 
 test("manifest previews and reconciles a mixed-origin roster; changing URL does not rotate, omissions require prune", (t) => {
   const { dir, hub, invite, write, path } = fixture(t);
@@ -165,9 +226,9 @@ test(
 
 test("individual revocations also guard against replaying a team command with reused logins", (t) => {
   const { dir, hub, run, invite } = fixture(t);
-  run("team", dir, "alex");
-  run("revoke", hub, "alex-laptop");
-  rmSync(invite("alex-laptop"));
-  assert.throws(() => provision("team", [dir, "alex"]), /retired/);
-  assert.throws(() => provision("team", [dir, "new", "new"]), /Repeated/);
+  run("team", dir, "--host", "lab", "alex");
+  run("revoke", hub, "alex-lab");
+  rmSync(invite("alex-lab"));
+  assert.throws(() => provision("team", [dir, "--host", "lab", "alex"]), /retired/);
+  assert.throws(() => provision("team", [dir, "--host", "lab", "new", "new"]), /Repeated/);
 });

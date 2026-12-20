@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { isDeepStrictEqual } from "node:util";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 import { z } from "zod";
 import type { Peer } from "./core/network.ts";
 import {
@@ -21,25 +21,61 @@ const manifest = z.strictObject({
 type Team = z.infer<typeof manifest>;
 type Mode = "team" | "plan" | "apply";
 
-function pairs(owners: string[]) {
-  if (!owners.length || owners.some((owner) => !/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,56}$/.test(owner)))
-    throw new NetworkProblem(
-      "Usage: apple-pi network team DIR OWNER... (1–57 letters, digits, _ or -, no leading -). Use a manifest for custom labels.",
-    );
-  return {
-    url: "ws://127.0.0.1:5740",
-    peers: owners.flatMap((owner) => [
-      { id: `${owner}-laptop`, owner, host: `${owner}-laptop`, user: owner },
-      { id: `${owner}-box`, owner, host: "devbox", user: owner },
-    ]),
-  };
+const teamUsage =
+  "Choose peers explicitly: team DIR --host HOST USER... or team DIR --owner OWNER HOST... [--user USER]. For existing IDs or arbitrary peers use team DIR --manifest FILE|-. See apple-pi network --help.";
+
+function teamOptions(args: string[]) {
+  try {
+    const { values, positionals, tokens } = parseArgs({
+      args,
+      tokens: true,
+      allowPositionals: true,
+      options: {
+        host: { type: "string" },
+        owner: { type: "string" },
+        user: { type: "string" },
+        id: { type: "string" },
+        url: { type: "string" },
+        manifest: { type: "string" },
+        plan: { type: "boolean" },
+      },
+    });
+    const flags = tokens.filter((t) => t.kind === "option").map((t) => t.name);
+    if (new Set(flags).size !== flags.length || Object.values(values).includes("")) throw new NetworkProblem(teamUsage);
+    return { ...values, positionals };
+  } catch {
+    throw new NetworkProblem(teamUsage);
+  }
 }
 
-export function loadTeam(mode: Mode, args: string[]): Team {
-  if (mode === "team") return pairs(args);
-  const [file, option] = args;
-  if (!file || (args.length !== 1 && !(args.length === 2 && mode === "apply" && option === "--prune")))
-    throw new NetworkProblem("Expected DIR TEAM.json; only apply accepts --prune.");
+function additions(args: string[]) {
+  const { plan, manifest: file, positionals, ...opts } = teamOptions(args);
+  if (file) {
+    if (positionals.length || Object.keys(opts).length) throw new NetworkProblem(teamUsage);
+    return { team: readManifest(file), plan };
+  }
+  return { team: generateTeam({ ...opts, positionals }), plan, implicitOwner: !!opts.host, defaultUrl: !opts.url };
+}
+
+export function generateTeam({ positionals, ...opts }: ReturnType<typeof teamOptions>) {
+  if (!positionals.length || !!opts.owner === !!opts.host || (opts.host && opts.user))
+    throw new NetworkProblem(teamUsage);
+  if (opts.id && positionals.length !== 1) throw new NetworkProblem("Use --id with exactly one peer.");
+  const peers = positionals.map((name) => {
+    const host = opts.host ?? name;
+    const owner = opts.owner ?? name;
+    const user = opts.user ?? owner;
+    return { id: opts.id ?? `${user}-${host}`, owner, host, user };
+  });
+  const team = manifest.safeParse({ url: opts.url ?? "ws://127.0.0.1:5740", peers });
+  if (!team.success)
+    throw new NetworkProblem(
+      "Check labels and URL (wss:// or ws://127.0.0.1). USER-HOST must be a valid ID (1–64 letters, digits, _ or -); use --id for one peer or --manifest for many.",
+    );
+  return team.data;
+}
+
+export function readManifest(file: string): Team {
   try {
     return manifest.parse(JSON.parse(readFileSync(file === "-" ? 0 : file, "utf8")));
   } catch {
@@ -47,6 +83,14 @@ export function loadTeam(mode: Mode, args: string[]): Team {
       "Expected readable team JSON with url and peers [{id, owner, host, user, optional url}]. Use wss:// or ws://127.0.0.1. No tokens or SSH settings.",
     );
   }
+}
+
+function request(mode: Mode, args: string[]) {
+  if (mode === "team") return additions(args);
+  const [file, option] = args;
+  if (!file || (args.length !== 1 && !(args.length === 2 && mode === "apply" && option === "--prune")))
+    throw new NetworkProblem("Expected DIR TEAM.json; only apply accepts --prune.");
+  return { team: readManifest(file), plan: mode === "plan" };
 }
 
 function current(hub: string, invites: string): HubConfig | undefined {
@@ -83,7 +127,7 @@ function validate(next: HubConfig) {
 }
 
 // Only replace our own invitation for the same identity; never a peer's installed SSH configuration.
-function invitation(dir: string, peer: PeerConfig) {
+function invitation(dir: string, peer: PeerConfig, defaultUrl?: boolean) {
   const path = join(dir, `${peer.id}.json`);
   const existing = lstatSync(path, { throwIfNoEntry: false }) && readPrivate(path);
   if (
@@ -91,16 +135,25 @@ function invitation(dir: string, peer: PeerConfig) {
     (existing.kind !== "peer" || existing.ssh || !isDeepStrictEqual(publicPeer(existing), publicPeer(peer)))
   )
     throw new NetworkProblem(`Conflicting invitation for ${peer.id}. Check the private invites directory.`);
+  if (defaultUrl && existing) peer.url = existing.url;
   return { path, peer, replace: !!existing, changed: !isDeepStrictEqual(existing, peer) };
 }
 
-function changes(team: Team, before: HubConfig | undefined, dir: string, additive: boolean) {
+type Policy = { additive: boolean; implicitOwner?: boolean; defaultUrl?: boolean };
+
+function changes(team: Team, before: HubConfig | undefined, dir: string, policy: Policy) {
+  const { additive, implicitOwner, defaultUrl } = policy;
   const saved = before?.peers ?? [];
   const known = new Map(saved.map((peer) => [peer.id, peer]));
   const desired = new Set(team.peers.map((peer) => peer.id));
   if (desired.size !== team.peers.length) throw new NetworkProblem("Repeated peer ID in team.");
   const omitted = saved.filter((peer) => !desired.has(peer.id));
   const added = team.peers.filter((peer) => !known.has(peer.id));
+  const owners = new Set(saved.map((peer) => peer.owner));
+  if (implicitOwner && added.some((peer) => owners.has(peer.owner)))
+    throw new NetworkProblem(
+      "A username already owns another peer. Same-owner peers have full control of one another. Choose --owner OWNER HOST --user USER explicitly or use a manifest.",
+    );
   const issued = team.peers.map(({ url, ...identity }) => ({
     kind: "peer" as const,
     url: url ?? team.url,
@@ -116,7 +169,7 @@ function changes(team: Team, before: HubConfig | undefined, dir: string, additiv
     ],
   };
   validate(next);
-  const outputs = issued.map((peer) => invitation(dir, peer)).filter((out) => out.changed);
+  const outputs = issued.map((peer) => invitation(dir, peer, defaultUrl)).filter((out) => out.changed);
   const summary = {
     add: added.map(publicPeer),
     revoke: additive ? [] : omitted.map(publicPeer),
@@ -127,28 +180,29 @@ function changes(team: Team, before: HubConfig | undefined, dir: string, additiv
 }
 
 export function provision(mode: Mode, [directory, ...args]: string[]) {
-  if (!directory) throw new NetworkProblem("Expected a private output directory. See apple-pi network --help.");
+  if (!directory || directory.startsWith("-"))
+    throw new NetworkProblem("Expected a private output directory. See apple-pi network --help.");
   const dir = resolve(directory);
   const hub = join(dir, "hub.json");
   const invites = join(dir, "invites");
-  const team = loadTeam(mode, args);
+  const { team, plan, ...policy } = request(mode, args);
   const reconcile = () => {
     const before = current(hub, invites);
-    const { next, outputs, summary } = changes(team, before, invites, mode === "team");
-    const result = { mode, hub, invites, ...summary };
+    const { next, outputs, summary } = changes(team, before, invites, { additive: mode === "team", ...policy });
+    const result = { mode: plan ? "plan" : mode, hub, invites, ...summary };
 
     if (mode === "apply" && summary.revoke.length && args[1] !== "--prune")
       throw new NetworkProblem(
         "Peers omitted. Review network plan, then explicitly apply with --prune to revoke them.",
       );
-    if (mode !== "plan") ensurePrivateDir(invites);
+    if (!plan) ensurePrivateDir(invites);
     guardRetirements(
       hub,
       summary.add.map((p) => p.id),
       summary.revoke.map((p) => p.id),
-      mode === "plan",
+      plan,
     );
-    if (mode === "plan") return result;
+    if (plan) return result;
     // hub.json is the only authority. Publish it once, then refresh derived invitations.
     // Interrupted copies are repairable by rerunning with the same trusted input.
     if (!isDeepStrictEqual(before, next)) savePrivate(hub, next, !!before);
@@ -161,7 +215,7 @@ export function provision(mode: Mode, [directory, ...args]: string[]) {
     }
     return result;
   };
-  if (mode === "plan") return reconcile();
+  if (plan) return reconcile();
   ensurePrivateDir(dir);
   return withRosterLock(hub, reconcile);
 }

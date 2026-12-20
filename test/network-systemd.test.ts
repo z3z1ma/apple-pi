@@ -37,36 +37,49 @@ function machine(t: TestContext) {
     });
   };
   const deploy = (...args: string[]) => provisionUsers(["--relay-user", "operator", ...args], run);
-  return { calls, home, deploy };
+  return { calls, home, deploy, run };
 }
 
 test("provision-users previews offline; rejects unsafe accounts and ambiguous inputs", () => {
   const never = (): string => assert.fail("preview must not call the OS");
-  const preview = provisionUsers(["alex", "sam", "--plan"], never);
+  const preview = provisionUsers(["--host", "lab", "alex", "sam", "--plan"], never);
+  assert.ok("local" in preview);
   assert.deepEqual(
     preview.local.map((peer) => peer.id),
-    ["alex-box", "sam-box"],
+    ["alex-lab", "sam-lab"],
   );
-  assert.equal(preview.remote.length, 2);
+  assert.equal(preview.remote.length, 0);
   for (const args of [
     [],
-    ["root"],
-    ["apple-pi-relay"],
-    ["sam", "sam"],
-    ["alex", "--manifest", "team"],
-    ["alex", "--bin", "/bin/cli\nExtra=bad"],
-    ["alex", "--plan", "--plan"],
+    ["alex"],
+    ["--relay-only", "alex"],
+    ["--peers-only"],
+    ["--peers-only", "alex", "--relay-only"],
+    ["--peers-only", "alex", "--relay-user", "operator"],
+    ["--peers-only", "alex", "--manifest", "team"],
+    ["--peers-only", "alex", "--host", "lab"],
+    ["--relay-only", "--host", "lab"],
+    ["--host", "lab", "root"],
+    ["--host", "lab", "--", "alex", "--plan"],
+    ["--host", "lab", "apple-pi-relay"],
+    ["--host", "lab", "sam", "sam"],
+    ["--host", "lab", "alex", "--manifest", "team"],
+    ["--host", "lab", "alex", "--bin", "/bin/cli\nExtra=bad"],
+    ["--host", "lab", "alex", "--plan", "--plan"],
   ])
     assert.throws(() => provisionUsers(args, never), /Usage|distinct/);
   assert.throws(
-    () => provisionUsers(["alex"], (cmd) => (cmd === "getent" ? "apple-pi-relay:x:0:0::/root:/bin/sh" : "")),
+    () =>
+      provisionUsers(["--host", "lab", "alex"], (cmd) =>
+        cmd === "getent" ? "apple-pi-relay:x:0:0::/root:/bin/sh" : "",
+      ),
     /privileged/,
   );
 });
 
 test("preflight checks all users before modifying any account", (t) => {
   const { calls, deploy } = machine(t);
-  assert.throws(() => deploy("alex", "missing"), /Missing Linux account missing/);
+  assert.throws(() => deploy("--host", "lab", "alex", "missing"), /Missing Linux account missing/);
   assert.ok(calls.every((line) => line.startsWith("getent ") || line.startsWith("systemctl show")));
 });
 
@@ -76,10 +89,10 @@ test(
   unix,
   (t) => {
     const { calls, home, deploy } = machine(t);
-    const summary = deploy("alex", "sam");
+    const summary = deploy("--host", "lab", "alex", "sam");
     const secret = home("operator", "relay", "hub.json");
     const roster = JSON.parse(readFileSync(secret, "utf8"));
-    assert.equal(roster.peers.length, 4);
+    assert.equal(roster.peers.length, 2);
     const ino = statSync(secret).ino;
     for (const user of ["operator", "alex", "sam"]) {
       const unit = user === "operator" ? "apple-pi-hub.service" : "apple-pi.service";
@@ -96,16 +109,17 @@ test(
       assert.equal(statSync(config).mode & 0o777, 0o600);
       assert.deepEqual(
         JSON.parse(readFileSync(config, "utf8")),
-        JSON.parse(readFileSync(home("operator", `relay/invites/${user}-box.json`), "utf8")),
+        JSON.parse(readFileSync(home("operator", `relay/invites/${user}-lab.json`), "utf8")),
       );
     }
-    deploy("alex");
+    deploy("--host", "lab", "alex");
+    assert.throws(() => deploy("--host", "west", "alex"), /existing owners/);
     assert.equal(statSync(secret).ino, ino);
     assert.ok(!calls.some((line) => line.includes(" restart ")));
     for (const peer of roster.peers) assert.ok(!JSON.stringify({ summary, calls }).includes(peer.token));
     const custom = home("sam", ".config/systemd/user/apple-pi.service");
     writeFileSync(custom, "custom unit");
-    assert.throws(() => deploy("sam"), /conflicting/);
+    assert.throws(() => deploy("--host", "lab", "sam"), /conflicting/);
     assert.equal(readFileSync(custom, "utf8"), "custom unit");
   },
 );
@@ -116,19 +130,88 @@ test(
   (t) => {
     const { calls, home, deploy } = machine(t);
     const file = home("team.json");
-    const peer = { id: "al-box", host: "devbox", user: "alex", owner: "al" };
+    const peer = { id: "al-1", host: "QA node 1", user: "alex", owner: "-al" };
     const url = "ws://127.0.0.1:5740";
     const write = (peers: unknown[]) => writeFileSync(file, JSON.stringify({ url, peers }));
-    const install = () => deploy("--manifest", file, "--defer-start");
-    write([{ ...peer, url: "wss://elsewhere.test" }]);
-    assert.throws(install, /devbox peer/);
-    write([peer, { ...peer, id: "al-laptop", host: "mac", user: "sam" }]);
+    const install = () => deploy("--host", peer.host, "--manifest", file, "--defer-start");
+    write([{ ...peer, url: "ws://127.0.0.1:5741" }]);
+    assert.throws(install, /local peer/);
+    assert.throws(() => deploy("--manifest", file, "--host", "qa node 1"), /matches --host/);
+    assert.equal(calls.length, 0);
+    const secure = { ...peer, url: "wss://elsewhere.test" };
+    write([secure, { ...peer, id: "al-2", host: "render", user: "sam" }]);
     install();
-    assert.equal(JSON.parse(readFileSync(home("alex", ".config/apple-pi/network.json"), "utf8")).owner, "al");
+    const installed = JSON.parse(readFileSync(home("alex", ".config/apple-pi/network.json"), "utf8"));
+    assert.equal(installed.owner, "-al");
+    assert.equal(installed.url, secure.url);
     assert.ok(!existsSync(home("sam", ".config")));
     assert.ok(calls.some((line) => line.endsWith("enable apple-pi.service")));
     assert.ok(calls.some((line) => line.endsWith("enable --now apple-pi-hub.service")));
-    write([peer]);
+    write([secure]);
     assert.throws(install, /never prunes/);
+  },
+);
+
+test("relay-only initializes, reconciles remote peers and reuses an existing roster without pruning", unix, (t) => {
+  const { calls, home, deploy } = machine(t);
+  const hub = home("operator", "relay/hub.json");
+  deploy("--relay-only");
+  assert.deepEqual(JSON.parse(readFileSync(hub, "utf8")).peers, []);
+  const manifest = home("team.json");
+  const peer = { id: "n1", host: "compute", user: "remote", owner: "al" };
+  writeFileSync(manifest, JSON.stringify({ url: "wss://relay.test", peers: [peer] }));
+  deploy("--relay-only", "--manifest", manifest);
+  const saved = readFileSync(hub, "utf8");
+  assert.equal(JSON.parse(saved).peers[0].id, "n1");
+  deploy("--relay-only");
+  assert.equal(readFileSync(hub, "utf8"), saved);
+  assert.ok(!calls.some((line) => line.includes("apple-pi.service") || line.includes("getent passwd remote")));
+  writeFileSync(hub, "broken");
+  assert.throws(() => deploy("--relay-only"), /Roster update failed/);
+  assert.equal(readFileSync(hub, "utf8"), "broken");
+});
+
+test(
+  "peers-only checks joined credentials as each account before installing any services, with no relay",
+  unix,
+  (t) => {
+    const { calls, home, run } = machine(t);
+    const install = (...args: string[]) => provisionUsers(["--peers-only", "alex", "sam", ...args], run);
+    install("--plan");
+    assert.equal(calls.length, 0);
+    const config = (user: string) => home(user, ".config/apple-pi/network.json");
+    const join = (user: string) =>
+      writeFileSync(
+        config(user),
+        JSON.stringify({
+          kind: "peer",
+          id: user,
+          host: "lab",
+          owner: "al",
+          user: "label",
+          token: "a".repeat(43),
+          url: "wss://relay.test",
+        }),
+        { mode: 0o600 },
+      );
+    for (const user of ["alex", "sam"]) mkdirSync(home(user, ".config/apple-pi"), { recursive: true, mode: 0o700 });
+    join("alex");
+    assert.throws(() => install(), /sam's joined peer/);
+    writeFileSync(config("sam"), JSON.stringify({ kind: "hub", peers: [] }), { mode: 0o600 });
+    assert.throws(() => install(), /sam's joined peer/);
+    assert.ok(!existsSync(home("alex", ".config/systemd")));
+    join("sam");
+    const summary = install("--defer-start");
+    for (const user of ["alex", "sam"]) {
+      assert.ok(
+        calls.some((line) => line.startsWith(`runuser -u ${user} `) && line.endsWith(`network check ${config(user)}`)),
+      );
+      assert.ok(calls.includes(`loginctl enable-linger ${user}`));
+      assert.ok(
+        calls.some((line) => line.startsWith(`runuser -u ${user} `) && line.endsWith("enable apple-pi.service")),
+      );
+    }
+    assert.ok(!calls.some((line) => /apple-pi-relay|apple-pi-hub|network (join|apply|team)/.test(line)));
+    assert.ok(!JSON.stringify({ summary, calls }).includes("a".repeat(43)));
   },
 );

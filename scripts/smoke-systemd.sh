@@ -12,10 +12,10 @@ sudo useradd --create-home "$peer"
 ctl() {
   sudo -u "$1" -H env XDG_RUNTIME_DIR="/run/user/$(id -u "$1")" systemctl --user "${@:2}"
 }
-# Probe with the separate laptop invitation; a listening port alone is not enough.
+# Authenticate with a separate invitation; a listening port alone is not enough.
 visible() (
   cd "$repo"
-  sudo -u "$hub" cat "/var/lib/apple-pi-relay/relay/invites/$peer-laptop.json" | node --input-type=module -e '
+  sudo -u "$hub" cat "/var/lib/apple-pi-relay/relay/invites/$peer-probe.json" | node --input-type=module -e '
     import { readFileSync } from "node:fs";
     import { WebSocket } from "ws";
     import { authorization } from "./src/network-link.ts";
@@ -26,7 +26,7 @@ visible() (
     setTimeout(() => process.exit(1), 3000).unref();
     socket.on("error", () => process.exit(1));
     socket.once("message", frame => {
-      process.exit(JSON.parse(String(frame).slice(1)).some(p => p.id === "apple-pi-smoke-box") ? 0 : 1);
+      process.exit(JSON.parse(String(frame).slice(1)).some(p => p.id === "apple-pi-smoke-lab") ? 0 : 1);
     });'
 )
 connected() {
@@ -43,13 +43,14 @@ diagnose() {
 }
 trap diagnose ERR
 cd /
-sudo "$cli" network provision-users --defer-start "$peer"
+sudo "$cli" network provision-users --host lab --defer-start "$peer"
+sudo -Hu "$hub" "$cli" network team /var/lib/apple-pi-relay/relay --owner "$peer" probe
 for user in "$hub" "$peer"; do
   [[ $(loginctl show-user "$user" -p Linger --value) == yes ]]
 done
 ctl "$peer" is-enabled apple-pi.service
 ctl "$hub" is-enabled apple-pi-hub.service
-sudo -Hu "$peer" "$cli" network check | grep -q apple-pi-smoke-box
+sudo -Hu "$peer" "$cli" network check | grep -q apple-pi-smoke-lab
 sudo -Hu "$peer" sh -c 'umask 077; cat > "$HOME/.config/apple-pi/service.env"' <<'ENV'
 APPLE_PI_MODEL=openai/gpt-4o
 OPENAI_API_KEY=smoke-not-a-key
@@ -66,7 +67,7 @@ ctl "$peer" is-active apple-pi
 ctl "$hub" start default.target
 connected
 pid=$(ctl "$peer" show -p MainPID --value apple-pi)
-sudo "$cli" network provision-users "$peer"
+sudo "$cli" network provision-users --host lab "$peer"
 [[ $pid != 0 && $pid == "$(ctl "$peer" show -p MainPID --value apple-pi)" ]]
 ctl "$hub" restart apple-pi-hub
 connected

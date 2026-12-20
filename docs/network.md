@@ -6,9 +6,36 @@ Start Apple Pi on each machine as usual. Add a network file to each host that sh
 
 For example, ask a build host to check a commit while your laptop sleeps. Make sure the build host has the checkout and revision first. Send the assignment and confirm delivery before closing the laptop. The relay doesn’t copy your working tree or run the command. [Field Lab](../examples/field-lab/README.md) shows how to compare evidence from two hosts.
 
+## Choose your peers
+
+One **peer** is one Apple Pi installation, identified by a stable ID and a unique `user@host` pair. A relay can run on its own. Neither the relay nor any machine you name gets a peer unless you explicitly add one. The **owner** is a permission grant: all peers with that owner have **full control of one another**. Give different people different owners.
+
+As the relay operator, build a roster in a private directory outside any repository. These commands compose; run only the ones you need:
+
+```sh
+# Alex owns three machines. IDs: alex-studio, alex-lab, alex-gpu.
+apple-pi network team ~/relay --owner alex studio lab gpu
+
+# Sam and Jo each have a separate account on lab. IDs: sam-lab, jo-lab.
+apple-pi network team ~/relay --host lab sam jo
+
+# Jo uses a different login on a fourth machine and reaches the relay through TLS.
+apple-pi network team ~/relay --owner jo render --user ubuntu --url wss://relay.example
+
+# Start the relay once. It reloads subsequent changes.
+apple-pi hub ~/relay/hub.json
+```
+
+- Add `--plan` after the directory to preview any `team` command without writes. Repeat a command to repair invitations without rotating secrets. Omitted peers are left alone.
+- `--owner` defaults the user to the owner. `--host` assigns each username as its owner **across the network**. It refuses to add a new peer to an existing owner just because the logins match. For a generic login, choose the owner explicitly, e.g. `--owner jo render --user ubuntu`. Use a [manifest](#provision-from-a-manifest) for arbitrary mappings or automation.
+- IDs default to `USER-HOST` (1–64 ASCII letters, digits, `_` or `-`). Use `--id NAME` for a single peer when that doesn't fit or a previous ID was retired. Never reuse an ID for a new installation.
+- Deliver only `~/relay/invites/ID.json` to that peer privately. [Join](#join-an-existing-network) with the verified owner and URL. The default `ws://127.0.0.1:5740` works locally or [through SSH](#private-relay-over-ssh). Re-listing an existing peer without `--url` preserves its invitation URL if the file still exists. `--url` changes invitations, not the listener; `wss://` requires a TLS proxy.
+
+**Upgrading from bare names?** `team DIR alex sam` and `provision-users alex sam` now fail rather than guessing which machines to grant. Existing peers and services keep working. `apple-pi network check ~/relay/hub.json` prints the current identities without secrets. To manage them by manifest, preserve those rows exactly, add the verified relay `url` and any per-peer overrides, then check `network plan` before applying. Do not regenerate IDs from a different naming convention.
+
 ## Run on a shared machine
 
-For a trusted team with one laptop and one server account per developer, use the installed CLI on macOS or Linux. No checkout, public relay port or cloud-specific API required. For other layouts, [use a manifest](#provision-from-a-manifest) or [issue one invitation](#invitations-and-credential-changes).
+Here’s one example: a shared Linux server called `lab` with accounts for Alex and Sam. Alex also wants to connect a laptop. The server can run the relay and both local peers as persistent services, or you can [run them manually](#manual-setup-without-the-installer).
 
 **Trust boundary:** Each owner has full control across their own machines. The relay operator can impersonate any peer. Use distinct owners and separate OS accounts, private local homes and individual model credentials. Trust the server administrators and other users of the loopback network: SSH authenticates the machine, not which process is listening on it. Use an isolated relay and authenticated TLS if you cannot trust the shared machine. Never give a developer the roster.
 
@@ -24,11 +51,11 @@ sudo useradd --system --create-home --home-dir /var/lib/apple-pi-relay \
 Preview the account mapping anywhere (no writes or machine checks), then run on the server as administrator:
 
 ```sh
-apple-pi network provision-users --plan alex sam jordan casey morgan
-sudo /usr/local/bin/apple-pi network provision-users alex sam jordan casey morgan
+apple-pi network provision-users --plan --host lab alex sam
+sudo /usr/local/bin/apple-pi network provision-users --host lab alex sam
 ```
 
-This checks distinct, non-root Linux accounts and writable homes before changing the roster. It runs the relay's `network team` in its home, feeds each box invitation privately to `network join` as that login, and installs **user** units in each account's `~/.config/systemd/user/`. It enables lingering, starts the user managers and enables and starts these services without requiring an interactive login:
+The username shortcut follows the same new-owner rule as `team --host`. To install additional machines for existing owners, [use a full manifest](#provision-from-a-manifest). This checks distinct, non-root Linux accounts and writable homes before changing the roster. It runs the relay's `network team` in its home, feeds each local invitation privately to `network join` as that login, and installs **user** units in each account's `~/.config/systemd/user/`. It enables lingering, starts the user managers and enables and starts these services without requiring an interactive login:
 
 | Linux account | Unit | Runs as that account |
 | --- | --- | --- |
@@ -54,41 +81,46 @@ journalctl --user -u apple-pi -n 30 --no-pager
 apple-pi network check
 ```
 
-The installer reports requested starts, not model readiness or live connectivity. The operator can inspect the relay with `sudo journalctl _SYSTEMD_USER_UNIT=apple-pi-hub.service`. Hosts reconnect if the relay starts later. **Finish on each laptop** with [the laptop step below](#connect-the-laptop). Privately deliver only that owner's laptop invitation from `/var/lib/apple-pi-relay/relay/invites/` (or the reported directory).
+The installer reports requested starts, not model readiness or live connectivity. The operator can inspect the relay with `sudo journalctl _SYSTEMD_USER_UNIT=apple-pi-hub.service`. Hosts reconnect if the relay starts later. No other machines were enrolled. To add Alex's laptop, run the following as administrator and privately deliver just `invites/alex-notebook.json` from the reported directory. Then [join on the laptop](#connect-the-laptop).
+
+```sh
+sudo -H -u apple-pi-relay /usr/local/bin/apple-pi network team /var/lib/apple-pi-relay/relay --owner alex notebook
+```
+
+**Separate machines:** Use `sudo /usr/local/bin/apple-pi network provision-users --relay-only` to run just the relay with its existing roster or a new empty one. On another server, [join](#join-an-existing-network) each account to that relay first, then run `sudo /usr/local/bin/apple-pi network provision-users --peers-only alex sam` to install only the host services. No second relay or new invitations are needed.
 
 **Reruns:** Add people by running the command with just the new names. It doesn't remove omitted users, change SSH, restart active units or replace different unit files or peer settings. To migrate old units, review and back them up first; keep customizations in drop-ins. Installation across accounts isn't atomic: fix failures and rerun with the same inputs. For offboarding, [revoke the credentials](#provision-from-a-manifest), disable the host with `systemctl --user disable --now apple-pi` under its account and remove SSH access separately. Lingering affects **all** a user's services; only `sudo loginctl disable-linger NAME` if none still need it.
 
 ### Manual setup without the installer
 
-**1. Operator, on the server:** Run as a dedicated account, outside a repository. Add as many distinct owner IDs as you need. The labels default to the owner as OS user, `OWNER-laptop` and `devbox` as machines. This creates two different reusable credentials per person, not a shared team password.
+**1. Operator, on the server:** Run as a dedicated account, outside a repository. This example grants exactly three identities:
 
 ```sh
-apple-pi network team "$HOME/relay" alex sam
+apple-pi network team "$HOME/relay" --host lab alex sam
+apple-pi network team "$HOME/relay" --owner alex notebook
 apple-pi hub "$HOME/relay/hub.json"
 ```
 
-Keep the hub running. Rerun `team` with additional owners to add them without disturbing existing peers. It never removes omitted owners. It assumes the default loopback relay, so don't mix it with a different relay configuration.
-
-**2. Deliver invitations privately.** For Alex, deliver `invites/alex-box.json` to Alex's server account and `invites/alex-laptop.json` to Alex's laptop, each under a private directory such as `~/private` (700, files 600). Repeat per owner. Use a trusted channel that doesn't log payloads. If an administrator can run as the target user, they can install the server side without an intermediate copy, for example from the operator account with appropriate sudo rights and no stdin recording:
+**2. Deliver invitations privately.** Give `alex-lab.json` and `sam-lab.json` to the respective server accounts, and `alex-notebook.json` to Alex's laptop. Use a private directory such as `~/private` (700, files 600) and a trusted channel that doesn't log payloads. An administrator with appropriate sudo rights and no stdin recording could instead install a local invitation directly:
 
 ```sh
 sudo -H -u alex /usr/local/bin/apple-pi network join - --trust-owner alex \
-  --url ws://127.0.0.1:5740 < "$HOME/relay/invites/alex-box.json"
+  --url ws://127.0.0.1:5740 < "$HOME/relay/invites/alex-lab.json"
 ```
 
 **3. Alex, on the server:** Run the first command only if the operator didn't already install it. Start the host from the desired working directory with your normal model authentication. `--headless` stays in the foreground, selects a free loopback port unless `PORT` is set, and doesn't launch a browser or print sign-in links. No per-developer port allocation or reverse proxy is needed.
 
 ```sh
-apple-pi network join ~/private/alex-box.json --trust-owner alex --url ws://127.0.0.1:5740
+apple-pi network join ~/private/alex-lab.json --trust-owner alex --url ws://127.0.0.1:5740
 apple-pi --headless
 ```
 
 ### Connect the laptop
 
-**Alex, on the laptop:** Verify your [local SSH alias](#private-relay-over-ssh) `devbox` and host key first. Use the **laptop** invitation. The loopback address below is reached *through* SSH, while the server account connects directly.
+**Alex, on the laptop:** Verify your [local SSH alias](#private-relay-over-ssh) `my-relay` and host key first. Use the **laptop** invitation. The loopback address below is reached *through* SSH, while the server account connects directly.
 
 ```sh
-apple-pi network join ~/private/alex-laptop.json --trust-owner alex --url ws://127.0.0.1:5740 --ssh devbox
+apple-pi network join ~/private/alex-notebook.json --trust-owner alex --url ws://127.0.0.1:5740 --ssh my-relay
 apple-pi
 ```
 
@@ -98,31 +130,34 @@ Look under **Mine** for your server. Start an agent there and confirm its workin
 
 ## Provision from a manifest
 
-For a repeatable fleet, keep a reviewed **credential-free** `team.json`. This file grants authority: protect write access and review owners and relay URLs like code. Each row represents one installation. `host` and `user` are labels, not DNS or SSH configuration. **Only `provision-users` interprets `host: "devbox"` as an instruction to install under the Linux account named by `user`.** Other peers receive invitations only. Override `url` per peer when needed. Example with a TLS proxy for laptops and a local relay for the box:
+For a repeatable fleet, keep a reviewed **credential-free** `team.json`. This file grants authority: protect write access and review owners and relay URLs like code. Each row represents one installation. `host` and `user` are labels, not DNS or SSH configuration. `provision-users --host HOST` selects rows with exactly that host label for local installation under each named Linux `user`. No host label is special. Override `url` per peer when needed. For example:
 
 ```json
 {
   "url": "wss://relay.example",
   "peers": [
-    { "id": "alex-laptop", "owner": "alex", "host": "mac", "user": "ab" },
-    { "id": "alex-box", "owner": "alex", "host": "devbox", "user": "alex", "url": "ws://127.0.0.1:5740" }
+    { "id": "alex_mac", "owner": "alex", "host": "mac", "user": "alex" },
+    { "id": "alex_lab", "owner": "alex", "host": "lab", "user": "abut", "url": "ws://127.0.0.1:5740" },
+    { "id": "sam_lab", "owner": "sam", "host": "lab", "user": "sam", "url": "ws://127.0.0.1:5740" }
   ]
 }
 ```
 
-Alternatively [the Terraform/OpenTofu example](../examples/network/main.tf) generates the same format without a cloud provider. In a copy of `examples/network`, set `owners` in `terraform.tfvars` (e.g. `owners = { alex = { laptop_user = "ab" }, sam = {} }`), run `terraform init`, `terraform apply`, then `terraform output -json team > team.json`. The example defaults to loopback + SSH. It doesn't create VMs or OS accounts; use your existing infrastructure workflow for those. Transfer only the manifest to the trusted operator. Don't read generated credential files back into Terraform state, cloud-init, logs or CI artifacts.
+Alternatively [the Terraform/OpenTofu example](../examples/network/main.tf) generates this format without a cloud provider. In a copy of `examples/network`, put the example `peers` map keyed by ID and optional `relay_url` in `terraform.tfvars`, run `terraform init`, `terraform apply`, then `terraform output -json team > team.json`. It doesn't create VMs or OS accounts. Transfer only the manifest to the trusted operator. Don't read generated credential files back into Terraform state, cloud-init, logs or CI artifacts.
 
-**For the systemd setup above:** `box_user` maps an owner to a different Linux login. After preparing the machine and accounts, use the full manifest from Terraform or a setup script instead of listing names. For example, with a verified administrator SSH alias and noninteractive sudo:
+**For systemd:** Use the full manifest instead of usernames. For example, with a verified administrator SSH alias and noninteractive sudo:
 
 ```sh
-terraform output -json team | apple-pi network provision-users --plan --manifest -
-terraform output -json team | ssh devbox-admin \
-  'sudo -n /usr/local/bin/apple-pi network provision-users --manifest - --defer-start'
+terraform output -json team | apple-pi network provision-users --plan --host lab --manifest -
+terraform output -json team | ssh lab-admin \
+  'sudo -n /usr/local/bin/apple-pi network provision-users --host lab --manifest - --defer-start'
 ```
 
-Or use `sudo /usr/local/bin/apple-pi network provision-users --manifest /etc/apple-pi/team.json` locally. Protect the manifest like an administrator script. These commands require `ws://127.0.0.1:5740` for `devbox` peers; the example sets that even when you specify a TLS endpoint for laptops. Manifest mode refuses omissions, never prunes and never tears down services when Terraform resources disappear. For deliberate removals, run the following lower-level operations as the relay account.
+Or use `sudo /usr/local/bin/apple-pi network provision-users --relay-only --manifest /etc/apple-pi/team.json` to issue invitations without installing peers. Manifest mode refuses omissions, never prunes and never tears down services when Terraform resources disappear. For deliberate removals, run the following lower-level operations as the relay account.
 
-**For other layouts or manual roster management:**
+**For a partial list:** `apple-pi network team ~/relay --manifest team.json` only adds or refreshes the listed peers. Append `--plan` to preview. All manifest commands accept `-` for stdin.
+
+**For the complete roster:**
 
 ```sh
 apple-pi network plan "$HOME/relay" team.json

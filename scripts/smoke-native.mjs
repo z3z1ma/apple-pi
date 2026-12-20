@@ -39,8 +39,8 @@ try {
   assert.match(run("network", "--help"), /Usage: apple-pi network /);
   if (!windows) {
     // Exercise the packaged file/permission APIs without starting a relay or touching the host profile.
-    assert.equal(JSON.parse(run("network", "team", "team", "alex")).total, 2);
-    const invitation = join("team", "invites", "alex-laptop.json");
+    assert.equal(JSON.parse(run("network", "team", "team", "--owner", "alex", "studio", "lab", "gpu")).total, 3);
+    const invitation = join("team", "invites", "alex-studio.json");
     const result = run(
       "network",
       "join",
@@ -53,7 +53,7 @@ try {
       "client/network.json",
     );
     assert.equal(JSON.parse(result).status, "installed");
-    assert.equal(JSON.parse(run("network", "check", "client/network.json")).id, "alex-laptop");
+    assert.equal(JSON.parse(run("network", "check", "client/network.json")).id, "alex-studio");
   }
   assert.match(run("--version"), /^\d+\.\d+\.\d+/);
   assert.match(run("__check-oauth"), /Bundled OAuth loaders OK/);

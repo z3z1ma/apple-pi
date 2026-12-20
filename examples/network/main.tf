@@ -1,38 +1,43 @@
-# No providers, remote commands or credentials. Combine this with your own
-# account provisioning or use as a standalone manifest generator.
-# On a prepared systemd server, pipe `terraform output -json team` into
-# `sudo -n /usr/local/bin/apple-pi network provision-users --manifest -`.
-# Local devbox peers use the Linux login (box_user) and loopback even when
-# laptops go through a public TLS proxy.
+# Credential-free manifest generator. No providers or remote commands.
+# Example terraform.tfvars: two installations for Alex, one for Sam on
+# the shared lab host. Only share an owner across mutually trusted peers.
+#
+# relay_url = "wss://relay.example.org"
+# peers = {
+#   alex_mac = { owner = "alex", host = "mac", user = "alex" }
+#   alex_lab = { owner = "alex", host = "lab", user = "abut", url = "ws://127.0.0.1:5740" }
+#   sam_lab  = { owner = "sam",  host = "lab", user = "sam",  url = "ws://127.0.0.1:5740" }
+# }
+#
+# After apply, export with `terraform output -json team`.
 terraform {
   required_version = ">= 1.3"
 }
 
-variable "owners" {
-  description = "Stable owner IDs keyed to their two OS account labels. Do not recycle IDs."
+variable "peers" {
+  description = "One installation per stable peer ID. Never recycle IDs."
   type = map(object({
-    laptop_user = optional(string)
-    box_user    = optional(string)
+    owner = string
+    host  = string
+    user  = string
+    url   = optional(string)
   }))
-  default = { alex = {}, sam = {} }
-  validation {
-    condition     = alltrue([for owner in keys(var.owners) : can(regex("^[A-Za-z0-9_][A-Za-z0-9_-]{0,56}$", owner))])
-    error_message = "Each owner needs 1–57 ID characters (letters, digits, underscores or non-leading hyphens)."
-  }
+  nullable = false
 }
 
 variable "relay_url" {
-  description = "Laptop endpoint: use loopback for SSH, or a trusted wss:// origin."
+  description = "Default relay endpoint for peers without a URL override."
   type        = string
   default     = "ws://127.0.0.1:5740"
+  nullable    = false
 }
 
 output "team" {
   value = {
     url = var.relay_url
-    peers = flatten([for owner, accounts in var.owners : [
-      { id = "${owner}-laptop", owner = owner, host = "${owner}-laptop", user = coalesce(accounts.laptop_user, owner) },
-      { id = "${owner}-box", owner = owner, host = "devbox", user = coalesce(accounts.box_user, owner), url = "ws://127.0.0.1:5740" }
-    ]])
+    peers = [for id, peer in var.peers : merge(
+      { id = id, owner = peer.owner, host = peer.host, user = peer.user },
+      peer.url == null ? {} : { url = peer.url }
+    )]
   }
 }

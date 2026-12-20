@@ -7,24 +7,33 @@ import { roster } from "./network-roster.ts";
 
 const usage = `Usage: apple-pi network <command>
 
-Shared Linux server: existing accounts, lingering systemd user services (root to install)
-  provision-users USER... | --manifest TEAM.json
-    [--plan] [--relay-user NAME] [--bin PATH] [--defer-start]
-  Default dedicated account: apple-pi-relay; binary: /usr/local/bin/apple-pi.
-  Only manifest peers with host devbox are installed locally. See docs/network.md.
+Operator: create or extend a private roster (hub.json and invites/ID.json)
+  team DIR --host HOST USER...          One peer per user; USER is a new owner
+  team DIR --owner OWNER HOST...        One peer per host [--user USER, default OWNER]
+    To extend an existing owner use --owner or a manifest, not a matching login.
+    Both: [--url URL, new invitations default to ws://127.0.0.1:5740] [--id ID for one peer, default USER-HOST]
+  team DIR --manifest FILE|-            Add any set of peers, leave all others alone
+    Add --plan to any team command to preview without writes.
 
-Operator: create a private directory with hub.json and invites/ID.json
-  team DIR OWNER...             Add laptop + devbox accounts per owner (loopback/SSH)
-  plan DIR TEAM.json            Preview a manifest without writes
-  apply DIR TEAM.json [--prune] Reconcile; only --prune revokes omitted peers
+Full roster, including removals
+  plan DIR TEAM.json|-                  Preview changes without writes
+  apply DIR TEAM.json|- [--prune]       Refuse omitted peers unless --prune revokes them
   Example TEAM.json (repeat entries for more machines):
   {"url":"wss://relay.example","peers":[{"id":"a","owner":"alex","host":"mac","user":"alex"}]}
   Run apple-pi hub DIR/hub.json. Deliver each invitation privately to its account.
 
 Peer: install an invitation from a private file or stdin (-)
   join FILE|- --trust-owner OWNER --url URL [--ssh ALIAS] [--output PATH] [--replace]
-  Example: apple-pi network join - --trust-owner alex --url ws://127.0.0.1:5740 --ssh devbox
+  Example: apple-pi network join - --trust-owner alex --url ws://127.0.0.1:5740 --ssh relay
   Only use a verified relay and local SSH alias. Start or restart apple-pi when safe.
+
+Persistent Linux services (systemd, existing accounts, root to install)
+  provision-users --host HOST USER...   Relay + one local peer per user (new owners)
+  provision-users --host HOST --manifest FILE|-   Full roster, install only matching host here
+  provision-users --relay-only [--manifest FILE|-]   No local peers
+  provision-users --peers-only USER...  Already joined peers, no relay
+    [--plan] [--relay-user NAME (relay modes)] [--bin PATH] [--defer-start]
+    Default relay account: apple-pi-relay; binary: /usr/local/bin/apple-pi.
 
 Individual roster operations
   check [FILE]                  Show saved public details (default: next startup, not live status)
