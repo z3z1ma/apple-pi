@@ -9,13 +9,25 @@ const contains = (row: Row, seq: number | null) => seq !== null && row.first <= 
 
 // Local tool results share a row with their call. Use that span to locate a
 // peer's marker, but publish only the public call's sequence, not private gaps.
-function reading(rows: Row[], focus: Element | null): Sight | null {
+function position(row: Row, event: PointerEvent): Sight["pointer"] {
+  const rect = row.element.getBoundingClientRect();
+  const x = (event.clientX - rect.left) / rect.width;
+  const y = (event.clientY - rect.top) / rect.height;
+  // Captured drags can leave the article. Don't project them onto the edge.
+  if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return null;
+  return { seq: row.first, x, y };
+}
+
+function reading(rows: Row[], hover: PointerEvent | null): Sight | null {
   if (document.hidden || !rows.length) return null;
   const ids = rows.map((row) => row.first);
+  const pointed = hover?.target instanceof Element ? hover.target : null;
+  const row = rows.find((row) => row.element.contains(pointed ?? document.activeElement));
   return {
     first: Math.min(...ids),
     last: Math.max(...ids),
-    focus: rows.find((row) => row.element.contains(focus))?.first ?? null,
+    focus: row?.first ?? null,
+    pointer: row && hover ? position(row, hover) : null,
   };
 }
 
@@ -23,14 +35,16 @@ function watch(log: HTMLElement, report: Report, render: (rows: Row[], visible: 
   const selector = log.closest(".remote-thread") ? "article.entry[data-seq]" : "article.entry[data-sight]";
   const visible = new Set<Element>();
   let rows: Row[] = [];
-  let hover: Element | null = null;
-  let previous = "";
+  let shown: Row[] = [];
+  let hover: PointerEvent | null = null;
+  // Pointer moves update only the sample read by the room's heartbeat. Don't
+  // walk the entire history or render the transcript for every mouse event.
+  function publish() {
+    report(reading(shown, hover));
+  }
   function update() {
-    const shown = rows.filter((row) => visible.has(row.element));
-    const sight = reading(shown, hover ?? document.activeElement);
-    const key = JSON.stringify(sight);
-    if (key !== previous) report(sight);
-    previous = key;
+    shown = rows.filter((row) => visible.has(row.element));
+    publish();
     render(rows, shown);
   }
   const observer = new IntersectionObserver(
@@ -68,24 +82,23 @@ function watch(log: HTMLElement, report: Report, render: (rows: Row[], visible: 
   changes.observe(log, { childList: true, subtree: true, attributeFilter: ["data-last", "data-sight", "data-seq"] });
   const events = new AbortController();
   const { signal } = events;
-  function point(target: EventTarget | null) {
-    const row = target instanceof Element ? target.closest(selector) : null;
-    if (row === hover) return;
-    hover = row;
-    update();
+  function point(event: PointerEvent) {
+    hover = event.pointerType === "touch" ? null : event;
+    publish();
   }
-  log.addEventListener("pointerover", (e) => point(e.target), { signal });
-  log.addEventListener("pointerleave", () => point(null), { signal });
-  log.addEventListener(
-    "focusin",
-    () => {
-      hover = null;
-      update();
-    },
-    { signal },
-  );
-  log.addEventListener("focusout", update, { signal });
-  document.addEventListener("visibilitychange", update, { signal });
+  function clear() {
+    hover = null;
+    publish();
+  }
+  log.addEventListener("pointerover", point, { signal });
+  log.addEventListener("pointermove", point, { signal });
+  log.addEventListener("pointerleave", clear, { signal });
+  log.addEventListener("pointercancel", clear, { signal });
+  log.addEventListener("scroll", clear, { signal });
+  log.addEventListener("focusin", clear, { signal });
+  log.addEventListener("focusout", publish, { signal });
+  window.addEventListener("blur", clear, { signal });
+  document.addEventListener("visibilitychange", clear, { signal });
   collect();
   return () => {
     events.abort();
@@ -95,6 +108,28 @@ function watch(log: HTMLElement, report: Report, render: (rows: Row[], visible: 
   };
 }
 
+// Keep the label out of the transcript's selectable text and search index.
+function cursor(row: Row, { key, name, color, sight }: Collaborator) {
+  const pointer = sight?.pointer;
+  if (!pointer || !contains(row, pointer.seq)) return null;
+  const { x, y } = pointer;
+  return (
+    <span
+      key={key}
+      className="sight-pointer"
+      data-name={name}
+      aria-hidden="true"
+      data-left={x > 0.5}
+      data-above={y > 0.5}
+      style={{ color, left: `${100 * x}%`, top: `${100 * y}%` }}
+    >
+      <svg width="18" height="18" viewBox="0 0 18 18">
+        <path d="M1 1 16 7 9 9 6 16Z" fill="currentColor" stroke="white" strokeWidth="1.5" strokeLinejoin="round" />
+      </svg>
+    </span>
+  );
+}
+
 function markers(row: Row, peers: Collaborator[]) {
   const here = peers.filter(({ sight }) => sight && sight.first <= row.last && row.first <= sight.last);
   if (!here.length) return null;
@@ -102,14 +137,22 @@ function markers(row: Row, peers: Collaborator[]) {
   const priority = (peer: Collaborator) => Number(contains(row, peer.sight!.focus));
   here.sort((a, b) => priority(b) - priority(a));
   return createPortal(
-    <span className="sight-marks" aria-hidden="true">
-      {here.slice(0, 3).map(({ key, color, sight }) => (
-        <i key={key} style={{ color }} data-focus={contains(row, sight!.focus)} />
-      ))}
-    </span>,
+    <>
+      <span className="sight-marks" aria-hidden="true">
+        {here.slice(0, 3).map(({ key, color, sight }) => (
+          <i key={key} style={{ color }} data-focus={contains(row, sight!.focus)} />
+        ))}
+      </span>
+      {here.map((peer) => cursor(row, peer))}
+    </>,
     row.element,
     String(row.first),
   );
+}
+
+function locationLabel(range: string, { first, last, focus }: Sight) {
+  if (focus === null) return range;
+  return first === last ? `On #${focus}` : `${range} · On #${focus}`;
 }
 
 function Reader({ peer, rows }: { peer: Collaborator; rows: Row[] }) {
@@ -135,10 +178,7 @@ function Reader({ peer, rows }: { peer: Collaborator; rows: Row[] }) {
       onClick={() => target?.element.scrollIntoView({ block: "center" })}
     >
       {label}
-      <span>
-        {range}
-        {focus !== null && first !== last && ` · On #${focus}`}
-      </span>
+      <span>{locationLabel(range, sight)}</span>
       {target && <span aria-hidden="true">↗</span>}
     </button>
   );
