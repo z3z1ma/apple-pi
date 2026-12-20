@@ -16,7 +16,7 @@ const laptop = { id: "laptop", owner: "alex", host: "book", user: "alex", token:
 const devbox = { id: "devbox", owner: "alex", host: "work", user: "dev", token: "y".repeat(48) };
 export const other = { id: "other", owner: "sam", host: "work", user: "sam", token: "z".repeat(48) };
 
-export async function network(t: TestContext, extra: { local?: Step[]; remote?: Step[] } = {}) {
+export async function network(t: TestContext, extra: { local?: Step[]; remote?: Step[]; followUp?: Step } = {}) {
   const hub = await serveHub({ kind: "hub", peers: [laptop, devbox, other] }, 0);
   t.after(() => hub.close());
   const browser = await launchBrowser();
@@ -38,7 +38,7 @@ export async function network(t: TestContext, extra: { local?: Step[]; remote?: 
   }
   const local = await join(laptop, { Mira: [say("Laptop record"), ...(extra.local ?? [])] });
   const remote = await join(devbox, {
-    Mira: [say("Devbox record"), say("Follow-up received"), ...(extra.remote ?? [])],
+    Mira: [say("Devbox record"), extra.followUp ?? say("Follow-up received"), ...(extra.remote ?? [])],
     Lyra: [say("Started on devbox")],
   });
   await send(remote.host, "Mira", "Initial question");

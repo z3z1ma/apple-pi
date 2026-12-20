@@ -52,9 +52,10 @@ test("What you saw compares saved definitions across visits without executing pr
     await settled(host);
     const page = await browser.newPage();
     page.setDefaultTimeout(10000);
-    const visit = async (id: string) => {
+    const visit = async (id: string, safe = false) => {
       const url = new URL(server.launch(undefined, id));
       url.pathname = "/view/Mira/status";
+      if (safe) url.searchParams.set("safe", "1");
       await page.goto("about:blank");
       await page.goto(url.href);
     };
@@ -69,8 +70,7 @@ test("What you saw compares saved definitions across visits without executing pr
     await visit("sam");
     await page.getByRole("button", { name: "What you saw" }).click();
     await detail.getByText(/same revision/).waitFor();
-    await visit("alex");
-    await page.goto(`${server.url}view/Mira/status?safe=1`);
+    await visit("alex", true);
     await page.getByLabel("View safe mode").waitFor();
     await changed.click();
     await detail.getByText(/no live data/).waitFor();

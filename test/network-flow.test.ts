@@ -4,7 +4,16 @@ import { say, send, settled } from "./harness.ts";
 import { network } from "./network-fixture.ts";
 
 test("dropping on an owned row attaches only there; send and next crosses machines in both directions", async (t) => {
-  const { local, remote, page, frame, row } = await network(t, { local: [say("Laptop reply"), say("Local sent")] });
+  // A reply that arrives before navigation can legitimately be read in the old frame.
+  const switched = Promise.withResolvers<void>();
+  t.after(() => switched.resolve());
+  const { local, remote, page, frame, row } = await network(t, {
+    local: [say("Laptop reply"), say("Local sent")],
+    followUp: async (messages) => {
+      await switched.promise;
+      return say("Follow-up received")(messages);
+    },
+  });
   await send(local.host, "Mira", "Initial local question");
   const here = page.locator('nav button.trajectory[data-name="Mira"]:not([data-address])');
   await here.click();
@@ -28,6 +37,7 @@ test("dropping on an owned row attaches only there; send and next crosses machin
   await page.locator("form.composer textarea:focus").waitFor();
   assert.equal(await localDraft.inputValue(), "Keep this local");
   assert.equal(await page.locator(".composer-attachment").count(), 0);
+  switched.resolve();
   await settled(remote.host);
   await page.locator(`${row}[data-fresh=true]`).waitFor();
   await localDraft.press("Meta+Enter");
