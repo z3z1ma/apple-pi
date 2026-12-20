@@ -71,7 +71,7 @@ export function readReplies(db: DatabaseSync, id: string, before = Number.MAX_SA
   return {
     items: items.slice(0, size).map((item) => ({
       ...item,
-      ...wakes(id, (owner.get(id, item.seq)?.run as string | undefined) ?? null),
+      ...wakes(id, (owner.get(id, item.seq)?.run as string | undefined) ?? null, item.seq),
     })),
     hasMore: items.length > size,
   };

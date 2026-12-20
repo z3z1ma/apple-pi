@@ -1,3 +1,4 @@
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -50,10 +51,9 @@ test("a working agent opens on Turn, follows the run without taking over Results
     await deck.getByText(/Step 1 · runs/).waitFor();
     await button("Results").click();
     await deck.getByText("First report.").waitFor();
-    await button("Turn input").click();
-    await deck.getByRole("dialog").getByText("Start.").waitFor();
-    await page.keyboard.press("Escape");
-    await deck.getByRole("dialog").waitFor({ state: "hidden" });
+    await deck.locator(".reply-question").filter({ hasText: "Start." }).waitFor();
+    await button("Collapse").click();
+    await button("Show input").click();
   } finally {
     gate.resolve();
   }
@@ -82,10 +82,7 @@ test("a working agent opens on Turn, follows the run without taking over Results
   await deck.getByText("Third report.").waitFor();
   await button("Older reply").click();
   await deck.getByText("Second report.").waitFor();
-  await button("Turn input").click();
-  await deck.getByRole("dialog").getByText("Check again.").waitFor();
-  await page.keyboard.press("ArrowRight");
-  await button("Close input").click();
+  await deck.locator(".reply-question").filter({ hasText: "Check again." }).waitFor();
   await deck.getByText("Second report.").waitFor();
   await page.keyboard.press("ArrowRight");
   await deck.getByText("First report.").waitFor();
@@ -122,6 +119,7 @@ test("reader retries unavailable history and shows the original input separately
   await page.getByRole("button", { name: "Inspect Mira", exact: true }).click();
   await deck.getByText("The blue sample passed.").waitFor();
   await button("Retry history").click();
+  await deck.locator(".reply-question").filter({ hasText: "Which sample passed?" }).waitFor();
   await button("Turn input").click();
   const dialog = deck.getByRole("dialog");
   await dialog.getByText("Original input · Human").waitFor();
@@ -135,4 +133,62 @@ test("reader retries unavailable history and shows the original input separately
   assert.equal(await button("Retry").evaluate((b) => getComputedStyle(b).borderWidth), "0px");
   await button("Retry").click();
   await deck.locator(".turn-excerpt").filter({ hasText: "Which sample passed?" }).waitFor();
+});
+
+test("Results pairs a long ask with delivered follow-ups, not a later turn", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { faux, requests } = scriptedProvider({
+    Mira: [
+      async () => {
+        await gate.promise;
+        return fauxAssistantMessage([fauxText("Checking now."), fauxToolCall("runs", {})], { stopReason: "toolUse" });
+      },
+      say("First answer."),
+      say("Next answer."),
+    ],
+  });
+  const host = await startHost(tempDir("turn-follow-"), tempDir("work-"), faux);
+  await send(host, "Mira", "Check mobile. ".repeat(100));
+  try {
+    await until(() => requests.Mira?.length === 1, "inference underway");
+    await send(host, "Mira", "Check Safari.");
+    await send(host, "Mira", "Keep the composer.");
+  } finally {
+    gate.resolve();
+  }
+  await settled(host);
+  await send(host, "Mira", "New request.");
+  await settled(host);
+  const app = await serve(host, 0, () => {});
+  const page = await (await launchBrowser()).newPage({ viewport: { width: 390, height: 844 } });
+  await page.goto(app.launchAt("/nucleus/Mira"));
+  await page.getByRole("button", { name: "Inspect Mira", exact: true }).click();
+  const deck = page.locator(".workspace-deck");
+  const button = (name: string) => deck.getByRole("button", { name, exact: true });
+  const input = deck.locator(".reply-input");
+  await input.getByText("New request.").waitFor();
+  assert.equal(await input.locator(".reply-question").count(), 1);
+  await button("Older reply").click();
+  await input.getByText("Keep the composer.").waitFor();
+  await input.getByText(/Check mobile/).waitFor();
+  assert.equal(await input.getByText("Check Safari.").count(), 0);
+  const first = input.locator(".reply-question").first();
+  assert.ok(await first.evaluate((el) => el.scrollHeight > el.clientHeight));
+  await button("Show all").click();
+  await input.getByText("Check Safari.").waitFor();
+  assert.ok(await first.evaluate((el) => el.scrollHeight <= el.clientHeight + 1));
+  await button("Show less").click();
+  await button("Older reply").click();
+  await deck.getByText("Checking now.").waitFor();
+  await input.getByText(/Check mobile/).waitFor();
+  assert.equal(await input.locator(".reply-question").count(), 1);
+  await button("Show all").click();
+  await button("Newer reply").click();
+  await input.getByText("Keep the composer.").waitFor();
+  await button("Collapse").click();
+  await button("Newer reply").click();
+  await input.getByText("New request.").waitFor();
+  await button("Older reply").click();
+  await button("Show input").click();
+  await input.getByText("Keep the composer.").waitFor();
 });

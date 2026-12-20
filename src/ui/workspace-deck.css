@@ -551,3 +551,34 @@
     max-width: 100%;
   }
 }
+.reply-input {
+  display: flow-root;
+  background: var(--under);
+  border-radius: 10px;
+  padding: 8px 14px 11px;
+  margin-bottom: 17px;
+  overflow-wrap: anywhere;
+}
+.reply-controls {
+  float: right;
+  margin-right: -8px;
+}
+.reply-label {
+  font: 550 12px/30px var(--f-sans);
+  color: var(--quiet);
+}
+.reply-question {
+  clear: both;
+  white-space: pre-wrap;
+  font: 430 15px/1.45 var(--f-sans);
+  color: var(--text);
+}
+.reply-input[data-mode="compact"] .reply-question {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.reply-input[data-mode="compact"] > div:nth-child(3) .reply-question {
+  -webkit-line-clamp: 2;
+}

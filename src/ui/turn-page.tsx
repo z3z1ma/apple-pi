@@ -6,6 +6,7 @@ import type { Agent } from "./nucleus/model.ts";
 import { go, paths } from "./route.ts";
 import { fullTime, When } from "./time.tsx";
 import { RefChip } from "./words.tsx";
+import type { SentTurn } from "./reading-composer.ts";
 import { TurnInput } from "./turn-input.tsx";
 import "./turn-page.css";
 
@@ -224,12 +225,22 @@ function Heading({ agent, data }: { agent: Agent; data: Turn | null | undefined 
     </>
   );
 }
-export function TurnPage({ agent, need, read }: { agent: Agent; need?: Need | undefined; read: () => void }) {
+export function TurnPage({
+  agent,
+  need,
+  read,
+  follow,
+}: {
+  follow: SentTurn | undefined;
+  agent: Agent;
+  need?: Need | undefined;
+  read: () => void;
+}) {
   const { data, error, retry } = useTurn(agent);
   // Only follow a new result while this tab is mounted. The reply can arrive
   // before settlement, or a short run can fit between two roster updates.
   const { state, last_text_id: entry } = agent.t;
-  const previous = useRef(entry);
+  const previous = useRef(follow ? follow.before : entry);
   const latest = useEffectEvent(read);
   useEffect(() => {
     if (state === "running") return;

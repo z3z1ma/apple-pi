@@ -1,5 +1,5 @@
 import { useReadReport, useUnreadReport } from "./workspace-report.ts";
-import { useReadingComposer } from "./reading-composer.ts";
+import { useReadingComposer, type SentTurn } from "./reading-composer.ts";
 import { useId, useEffect, useEffectEvent, memo, useState, useLayoutEffect, type ReactNode } from "react";
 import type { SupervisorReview } from "../browser-contract.ts";
 import type { HostState } from "./api.ts";
@@ -9,6 +9,7 @@ import { canReadUnderstanding } from "./identity.ts";
 import type { Agent } from "./nucleus/model.ts";
 import { useReviewed, useSupervision } from "./use-supervision.ts";
 import { useReplies, type Archive } from "./use-replies.ts";
+import { ReplyInput, extraWakes } from "./reply-input.tsx";
 import { TurnInput } from "./turn-input.tsx";
 import { TurnPage } from "./turn-page.tsx";
 import { useFlick } from "./flick.ts";
@@ -21,6 +22,7 @@ import "./workspace-deck.css";
 type Props = {
   state: HostState;
   scope: string;
+  sent: SentTurn | undefined;
   agent: Agent | undefined;
   need: Need | undefined;
   close: () => void;
@@ -54,6 +56,7 @@ function report(r: SupervisorReview): Page {
 // Keep one reading in memory. Browser history only receives an opaque token,
 // never the text, subject or inline-view state.
 type Reading = {
+  follow?: SentTurn | undefined;
   reply: Page | undefined;
   report: Page | undefined;
   archive: Archive;
@@ -66,7 +69,7 @@ export function returning(scope: string) {
 export function forgetReading() {
   last = undefined;
 }
-function useReading({ scope, agent }: Props) {
+function useReading({ scope, agent, sent }: Props) {
   const [reading, set] = useState<Reading>(() => {
     const saved = returning(scope);
     if (saved && saved.selected === agent?.id) return saved.reading;
@@ -78,6 +81,9 @@ function useReading({ scope, agent }: Props) {
       tab: !agent ? "Supervisor" : live ? "Turn" : "Results",
     };
   });
+  useLayoutEffect(() => {
+    if (sent) set((old) => ({ ...old, tab: "Turn", follow: sent }));
+  }, [sent]);
   const past = useReplies(
     reading.tab === "Results" ? agent?.id : undefined,
     agent?.t.last_text_id,
@@ -317,7 +323,7 @@ function useBook(props: Props) {
     reports,
     show: (tab: Reading["tab"]) => {
       move(0);
-      set({ ...reading, tab });
+      set({ ...reading, tab, follow: undefined });
     },
     page: reports ? reading.report : reading.reply,
     latest,
@@ -450,14 +456,18 @@ function Sources({ page }: { page: Page }) {
 }
 function Byline({ subject, book }: { subject: string; book: Book }) {
   const { page, reports } = book;
+  const item = reports ? undefined : book.past.data.items[book.index];
   return (
-    <div className="nu-byline">
-      <span className="nu-subject">
-        {subject} / {reports ? "Supervisor" : "Results"}
-      </span>
-      {!reports && <TurnInput data={book.past.data.items[book.index]} />}
-      {page?.at && <When at={page.at} />}
-    </div>
+    <>
+      {item && <ReplyInput data={item} />}
+      <div className="nu-byline">
+        <span className="nu-subject">
+          {subject} / {reports ? "Supervisor" : "Results"}
+        </span>
+        {item && extraWakes(item) && <TurnInput data={item} />}
+        {page?.at && <When at={page.at} />}
+      </div>
+    </>
   );
 }
 function Content({ book, agent }: { book: Book; agent: Agent | undefined }) {
@@ -524,7 +534,7 @@ export function WorkspaceDeck(props: Props) {
             {book.tab === "Details" ? (
               props.inspector
             ) : book.tab === "Turn" && props.agent ? (
-              <TurnPage agent={props.agent} need={props.need} read={book.refresh} />
+              <TurnPage follow={book.follow} agent={props.agent} need={props.need} read={book.refresh} />
             ) : (
               <Article {...props} book={book} key={key} />
             )}

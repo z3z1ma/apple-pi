@@ -13,14 +13,32 @@ export function runWakes(db: DatabaseSync) {
     LEFT JOIN message_people p ON p.message_id=m.id
     WHERE r.trajectory_id=? AND r.id=? LIMIT 12`);
   const origin = db.prepare(`${runOrigin(":run")} SELECT cast(min(id) AS TEXT) AS prior FROM origin WHERE id<:run`);
+  // A delivery, not its send time, determines which replies could see it.
+  // The original run and its explicit select resumes are contiguous on this agent.
+  const inputs = db.prepare(`SELECT d.message_id AS id,coalesce(p.person_name,'human') AS sender,
+    EXISTS (SELECT 1 FROM json_each(r.wake_ids) WHERE value=d.message_id) AS starter
+    FROM coordination_runs r CROSS JOIN entries e INDEXED BY entries_by_role
+    CROSS JOIN deliveries d LEFT JOIN message_people p ON p.message_id=d.message_id
+    WHERE r.id=? AND r.trajectory_id=? AND e.trajectory_id=r.trajectory_id AND e.role IS NULL
+      AND e.seq>r.start_seq AND e.seq<? AND e.source='human' AND e.type='custom_message'
+      AND d.trajectory_id=e.trajectory_id AND d.entry_id=e.id ORDER BY e.seq`);
+  function humanInputs(id: string, start: string | null, before: number) {
+    const rows = inputs.all(start, id, before) as { id: number; sender: string; starter: number }[];
+    return { humanCount: rows.length, humans: rows.length > 12 ? [rows[0]!, ...rows.slice(-11)] : rows };
+  }
   function read(id: string, run: string | null) {
     const rows = query.all(id, run) as { id: number; kind: MessageKind; sender: string; total: number }[];
     return { wakeCount: rows[0]?.total ?? 0, wakes: rows.map(({ id, kind, sender }) => ({ id, kind, sender })) };
   }
-  return (id: string, run: string | null) => {
+  return (id: string, run: string | null, before?: number) => {
     const prior = origin.get({ run })?.prior as string | null;
     const { wakes: originWakes, wakeCount: originWakeCount } = read(id, prior);
-    return { ...read(id, run), originWakes, originWakeCount };
+    return {
+      ...read(id, run),
+      originWakes,
+      originWakeCount,
+      ...(before !== undefined && run ? humanInputs(id, prior ?? run, before) : {}),
+    };
   };
 }
 

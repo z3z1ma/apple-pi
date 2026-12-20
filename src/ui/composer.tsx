@@ -1,4 +1,4 @@
-import { focusDraft } from "./reading-composer.ts";
+import { focusDraft, followSend } from "./reading-composer.ts";
 import { useNetworkAdvance } from "./network-keys.ts";
 import { networkPeer } from "./network-scope.ts";
 import { networkNew } from "./pane.ts";
@@ -886,7 +886,8 @@ export function Composer({
 
   // Commits the pending acts, then sends the words, if any, with the records the acts made; words wait while an act is refused.
   function afterSend(advance: boolean) {
-    if (!advance || message.fresh) return;
+    if (message.fresh) return;
+    if (!advance) return followSend(soleRecipient(state, reached));
     if (prepareAdvance) return prepareAdvance();
     const target = nextName();
     return target ? () => (onAdvance ?? writeTo)(target) : undefined;

@@ -6,6 +6,7 @@ export function readingPlace(tabs = new Map<string, string>()) {
   let top = 0;
   return {
     tabs,
+    input: { mode: "compact" as "compact" | "full" | "hidden", texts: new Map<number, string>() },
     scroll(this: void, body: HTMLElement | null) {
       if (!body) return;
       // Inline views and images can arrive after the scroll box. Retry a

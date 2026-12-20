@@ -9,6 +9,7 @@ import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { HostState } from "../api.ts";
 import { Live } from "../facts.ts";
+import { useFollowSend, type SentTurn } from "../reading-composer.ts";
 import { startAgent } from "../composer.tsx";
 import { go, paths } from "../route.ts";
 import { When } from "../time.tsx";
@@ -287,7 +288,7 @@ function Caption({
 }
 function useFilter(scope: string, focus: string) {
   const filter = new URLSearchParams(location.search).get("filter");
-  function initial() {
+  function initial(): { focus: string; id: string | undefined; sent?: SentTurn } | null {
     const saved = returning(scope);
     if (saved) return { focus, id: saved.selected };
     return filter ? { focus, id: filter } : null;
@@ -308,6 +309,7 @@ function useSelection(scene: Scene, onRecipient: Props["onRecipient"], scope: st
   const selected = subject ? scene.all.find((a) => a.id === subject.id) : undefined;
   const reading = !!selected || workspaceReading(subject);
   const target = selected ?? scene.focus;
+  useFollowSend(target.name, subject, (sent) => setPin({ focus: scene.focus.id, id: target.id, sent }));
   useLayoutEffect(() => {
     onRecipient(target.name);
   }, [target.name, target.id, onRecipient]);
@@ -337,6 +339,7 @@ function useSelection(scene: Scene, onRecipient: Props["onRecipient"], scope: st
   }
   const preview = reading ? undefined : scene.agents.find((a) => a.name === hover);
   return {
+    sent: subject?.sent,
     caption: preview ?? target,
     selected,
     center,
@@ -377,7 +380,7 @@ function System({
 }: { scene: Scene; lens: Lens; expand: (id: string | null) => void; change: (lens: Lens) => void } & Props) {
   const mode = useTheme();
   const scope = `${scene.focus.id}:${lens}`;
-  const { caption, selected, center, inspect, preview, onHover, dismiss, reports } = useSelection(
+  const { caption, selected, center, inspect, preview, onHover, dismiss, reports, sent } = useSelection(
     scene,
     onRecipient,
     scope,
@@ -443,6 +446,7 @@ function System({
             key={`${scope}:${selected?.id}`}
             scope={scope}
             state={state}
+            sent={sent}
             agent={selected}
             close={dismiss}
             need={needs.find((n) => n.who === selected?.name)}

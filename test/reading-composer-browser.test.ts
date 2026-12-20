@@ -40,3 +40,55 @@ test("Nucleus lends the draft's space to reading and restores the same draft for
     await draft.waitFor();
   }
 });
+
+test("ordinary Nucleus sends watch the recipient, but Send and next doesn't open Turn", async () => {
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  const { faux } = scriptedProvider({
+    Mira: [
+      async (m) => {
+        await first.promise;
+        return say("First answer.")(m);
+      },
+      async (m) => {
+        await second.promise;
+        return say("Second answer.")(m);
+      },
+      say("Third answer."),
+    ],
+    Kit: [say("Unread reply.")],
+  });
+  const host = await startHost(tempDir("follow-state-"), tempDir("follow-work-"), faux);
+  await host.call(null, "spawn", { name: "Kit", message: "" });
+  const app = await serve(host, 0, () => {});
+  const page = await (await launchBrowser()).newPage();
+  await page.goto(app.launchAt("/nucleus/Mira"));
+  const draft = page.locator("form.composer textarea");
+  const deck = page.locator(".workspace-deck");
+  const button = (name: string) => deck.getByRole("button", { name, exact: true });
+  const working = () => button("Turn").locator(".nu-dot").waitFor();
+  try {
+    await draft.fill("First question.");
+    await draft.press("Enter");
+    await working();
+    await deck.locator(".turn-excerpt").filter({ hasText: "First question." }).waitFor();
+    first.resolve();
+    await deck.getByText("First answer.").waitFor();
+    if (!(await draft.isVisible())) await button("Show composer").click();
+    await draft.fill("Second question.");
+    await page.locator("form.composer .btn.send").click();
+    await working();
+    await deck.locator(".turn-excerpt").filter({ hasText: "Second question." }).waitFor();
+    second.resolve();
+    await deck.getByText("Second answer.").waitFor();
+    await send(host, "Kit", "Check in.");
+    await settled(host);
+    await draft.fill("Third question.");
+    await page.getByRole("button", { name: "Send and next", exact: true }).click();
+    await page.waitForURL((url) => url.pathname.startsWith("/agent/"));
+    await page.locator('.composer .recipient[data-name="Kit"]').waitFor();
+  } finally {
+    first.resolve();
+    second.resolve();
+  }
+});

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useState } from "react";
 
 const reveal = "reading-composer-reveal";
 
@@ -37,4 +37,27 @@ export function useReadingComposer() {
     else hide(true);
   }
   return { composerHidden: hidden, toggleComposer };
+}
+
+// Capture the pre-send reply: a fast answer can reach the roster before the
+// send acknowledgement. Only follow while the same reading is still present.
+export type SentTurn = { before: string | undefined };
+let reader: { name: string; follow: (turn: SentTurn) => void } | undefined;
+export function useFollowSend(name: string, selection: unknown, follow: (turn: SentTurn) => void) {
+  const sent = useEffectEvent(follow);
+  useLayoutEffect(() => {
+    const current = { name, follow: (turn: SentTurn) => sent(turn) };
+    reader = current;
+    return () => {
+      if (reader === current) reader = undefined;
+    };
+  }, [name, selection]);
+}
+export function followSend(target: { name: string; last_text_id?: string } | undefined) {
+  const current = reader;
+  if (!current || target?.name !== current.name) return;
+  const before = target.last_text_id;
+  return () => {
+    if (reader === current) current.follow({ before });
+  };
 }
