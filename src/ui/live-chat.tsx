@@ -269,6 +269,22 @@ function Participants({ snapshot, act }: { snapshot: LiveSnapshot; act: Act }) {
 function activePeers({ offline, snapshot }: Room) {
   return offline ? [] : (snapshot?.peers ?? []);
 }
+function LiveIndicator({ room }: { room: Room }) {
+  const { offline } = room;
+  return (
+    <strong
+      className="live-state"
+      data-offline={offline}
+      title={
+        room.orbit
+          ? "Readers of this agent can see your name, pointer and focus in this Orbit. Private agents stay hidden."
+          : "Readers here can see your name, pointer, focus and visible messages. Your own composer stays private."
+      }
+    >
+      {offline ? "Presence unavailable" : room.orbit ? `Live · ${room.name}` : "Live"}
+    </strong>
+  );
+}
 function Presence({
   room,
   act,
@@ -286,17 +302,7 @@ function Presence({
   const editing = !!snapshot?.draft;
   return (
     <div className="live-chat-row">
-      <strong
-        className="live-state"
-        data-offline={offline}
-        title={
-          room.orbit
-            ? "Readers of this agent can see your name, pointer and focus in this Orbit. Private agents stay hidden."
-            : "Readers here can see your name, pointer, focus and visible messages. Your own composer stays private."
-        }
-      >
-        {offline ? "Presence unavailable" : room.orbit ? `Live · ${room.name}` : "Live"}
-      </strong>
+      <LiveIndicator room={room} />
       <ChatSight key={String(room.orbit)} orbit={room.orbit} peers={activePeers(room)} report={room.report} />
       {!offline && snapshot && <Invite snapshot={snapshot} act={act} />}
       {editing && (

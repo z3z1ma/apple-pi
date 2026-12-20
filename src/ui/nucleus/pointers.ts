@@ -99,12 +99,14 @@ function focusBadge(ctx: Pen, rows: Map<string, number>, body: Body, who: string
   const point = { x: body.x + body.radius * 0.55, y: body.y - body.radius - 20 - row * 21 };
   label(ctx, `◎ ${who}`, point, size, color);
 }
+function stagePeers(view: View) {
+  if (!view.live) return [];
+  if (view.lens !== "orbit" || !orbitPeers.length) return viewers;
+  return [...viewers, ...orbitPeers.filter((peer) => peer.anchor.center === view.scene.focus.id)];
+}
 export function drawPointers(ctx: Pen, view: View, poses: Map<string, Body>, size: Size) {
-  if (!view.live || !(viewers.length || orbitPeers.length)) return;
-  const peers =
-    view.lens === "orbit"
-      ? [...viewers, ...orbitPeers.filter((peer) => peer.anchor.center === view.scene.focus.id)]
-      : viewers;
+  const peers = stagePeers(view);
+  if (!peers.length) return;
   const bodies = new Map<string, Body>();
   for (const body of poses.values()) if (body.alpha > 0.3) bodies.set(body.agent.id, body);
   const rows = new Map<string, number>();
