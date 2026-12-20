@@ -28,7 +28,7 @@ async function append(page: Page, suffix: string) {
 }
 
 async function invite(page: Page, verb: string) {
-  await dialog(page).getByLabel("Peer to invite").selectOption(other.id);
+  await dialog(page).getByRole("checkbox", { name: /other/ }).check();
   await button(page, verb).click();
 }
 
@@ -47,7 +47,7 @@ test("two owners edit shared files, follow across tabs and revoke an invited mac
   await openFiles(page, ["other.txt", "note.txt"]);
   await openFiles(guest, ["note.txt"]);
   await button(page, "Sessions").click();
-  assert.equal(await dialog(page).getByLabel("Session scope").inputValue(), "files");
+  assert.ok(await dialog(page).getByRole("radio", { name: "Current file" }).isChecked());
   await invite(page, "Start and invite");
   await liveLine(page, "start");
   assert.equal(await button(page, "Browse repository").count(), 0);
@@ -98,7 +98,7 @@ test("two owners edit shared files, follow across tabs and revoke an invited mac
   await button(page, "Sessions").click();
   await button(page, "Revoke invite").click();
   await button(page, "Invite").waitFor();
-  await guest.getByText(/Session unavailable or edit could not merge/).waitFor();
+  await guest.getByText(/Session ended or access removed/).waitFor();
   await assert.rejects(agent({ grant }), /expired|unavailable|grant/i);
   await invite(page, "Invite");
   await button(page, "Revoke invite").waitFor();
@@ -163,7 +163,7 @@ test("repository sessions browse tracked paths on both machines without replacin
   await openFiles(page, ["note.txt"]);
   await openFiles(guest, []);
   await button(page, "Sessions").click();
-  await dialog(page).getByLabel("Session scope").selectOption({ label: "Entire repository" });
+  await dialog(page).getByRole("radio", { name: "Entire repository" }).check();
   await dialog(page)
     .getByText(/uncommitted changes on disk/)
     .waitFor();
@@ -210,4 +210,57 @@ test("repository sessions browse tracked paths on both machines without replacin
   await button(page, "Browse repository").click();
   await page.getByLabel("Unsaved drafts").selectOption("note.txt");
   await liveLine(page, "seed still editable");
+});
+
+test("start from an empty editor, welcome a late arrival and restrict a network session", async (t) => {
+  const { page, local, join: connect } = await network(t);
+  const cwd = local.host.cwd;
+  execFileSync("git", ["init", "-q"], { cwd });
+  writeFileSync(join(cwd, "asset.bin"), "\0");
+  writeFileSync(join(cwd, "plan.md"), "Shared plan");
+  execFileSync("git", ["add", "asset.bin", "plan.md"], { cwd });
+  await openFiles(page, []);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, "Sessions").click();
+  assert.ok(await dialog(page).getByRole("radio", { name: "Entire repository" }).isChecked());
+  assert.ok(await dialog(page).getByRole("radio", { name: "Invite only" }).isChecked());
+  await dialog(page).getByRole("radio", { name: "Everyone on network" }).check();
+  await button(page, "Start open session").click();
+  const picker = page.getByRole("region", { name: "Browse repository" });
+  await picker.getByRole("button", { name: "asset.bin" }).click();
+  await page.getByText(/Could not open asset.bin/).waitFor();
+  await picker.getByLabel("Search paths").fill("plan");
+  await picker.getByText("1–1 of 1").waitFor();
+  await picker.getByLabel("Search paths").press("Enter");
+  await liveLine(page, "Shared plan");
+  const guest = await (await connect(other, {})).open();
+  await openFiles(guest, []);
+  await button(guest, "Sessions").click();
+  await dialog(guest)
+    .getByText(/Open to network · Entire repository/)
+    .waitFor();
+  await button(guest, "Join").click();
+  await button(guest, "Follow alex · plan.md:1").click();
+  await liveLine(guest, "Shared plan");
+  await append(guest, " updated");
+  await liveLine(page, "Shared plan updated");
+  await button(page, "Sessions").click();
+  await button(page, "Make invite-only").click();
+  await button(page, "Restrict access").click();
+  await guest.getByText(/Session ended or access removed/).waitFor();
+  assert.equal(await guest.getByLabel("Last local copy").inputValue(), "Shared plan updated");
+  await button(guest, "Leave session").click();
+  await dialog(page).getByRole("checkbox", { name: /other/ }).check();
+  await dialog(page)
+    .getByRole("checkbox", { name: /devbox/ })
+    .check();
+  await button(page, "Invite").click();
+  await button(page, "Revoke invite").nth(1).waitFor();
+  await button(guest, "Sessions").click();
+  await dialog(guest)
+    .getByText(/Invite only · Entire repository/)
+    .waitFor();
+  await button(guest, "Join").click();
+  await guest.getByRole("region", { name: "Browse repository" }).getByRole("button", { name: "plan.md" }).click();
+  await liveLine(guest, "Shared plan updated");
 });

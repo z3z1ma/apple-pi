@@ -2,6 +2,8 @@ import type { RoomEntry, RoomView } from "../core/code-room.ts";
 import { EditBuffer, type Selection } from "../core/shared-edit.ts";
 import { request } from "./api.ts";
 
+class AccessEnded extends Error {}
+
 export async function postRoom<T>(body: unknown, keepalive = false): Promise<T> {
   const response = await request("/api/network/code-room", {
     method: "POST",
@@ -10,6 +12,7 @@ export async function postRoom<T>(body: unknown, keepalive = false): Promise<T> 
     keepalive,
     signal: AbortSignal.timeout(12000),
   });
+  if (response.status === 410) throw new AccessEnded();
   if (!response.ok)
     throw new Error((await response.json().catch(() => ({}))).error ?? `Session request failed (${response.status}).`);
   return response.json();
@@ -29,6 +32,7 @@ export class RoomClient {
   viewport: { first: number; last: number } | undefined;
   comparison: string | undefined;
   #original = new Map<string, string>();
+  ended = false;
   composing = false;
   error = "";
   notice = "";
@@ -65,7 +69,7 @@ export class RoomClient {
     };
   }
   wake(delay = 0) {
-    if (this.#busy || !this.#changed) return;
+    if (this.ended || this.#busy || !this.#changed) return;
     clearTimeout(this.#timer);
     this.#timer = window.setTimeout(() => void this.#poll(), delay);
   }
@@ -137,7 +141,7 @@ export class RoomClient {
     return this.error ? 1600 : this.switching || this.doc?.buffer.dirty ? 0 : 200;
   }
   #next() {
-    if (this.switching || !this.doc) return {};
+    if (this.switching || !this.doc?.view.path) return {};
     // A read-only tab may have slept through the merge window. Request a fresh
     // base on retry only if no outstanding local operation needs rebasing.
     if (this.error && !this.doc.buffer.dirty) return {};
@@ -168,7 +172,10 @@ export class RoomClient {
   }
   #syncFailed(path: string, reason: unknown) {
     if (path !== this.#path) return;
-    if (this.switching && this.doc) {
+    if (reason instanceof AccessEnded) {
+      this.ended = true;
+      this.agents = [];
+    } else if (this.switching && this.doc) {
       // A tracked name may not be an editable file. Keep the current buffer live.
       this.#path = this.doc.view.path;
       this.follow = null;

@@ -166,6 +166,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
       ownerApi = api;
       link = connectNetwork(config, receive, () => {
         mail.subscriber.reconcile();
+        rooms.reconcile();
         mail.startOutbox();
         changed();
       });

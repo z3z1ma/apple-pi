@@ -22,11 +22,14 @@ export function useCodebaseLayout() {
   return { page, editor, narrow };
 }
 
-export function useExplorerPresentation(narrow: boolean, hasFile: boolean) {
+export function useExplorerPresentation(narrow: boolean, hasFile: boolean, live: boolean) {
   const [wideFolded, setWideFolded] = useState(false);
   const [narrowFolded, setNarrowFolded] = useState<boolean>();
   const [revealRequest, setRevealRequest] = useState<{ path: string; request: number }>();
-  const filesFolded = narrow ? (narrowFolded ?? hasFile) : wideFolded;
+  // On a phone the explorer replaces the editor. Entering a session must
+  // reveal it even if the user explicitly opened Files before joining.
+  useLayoutEffect(() => setNarrowFolded(undefined), [live]);
+  const filesFolded = narrow ? (narrowFolded ?? (live || hasFile)) : wideFolded;
   const setFilesFolded = narrow ? setNarrowFolded : setWideFolded;
   const reveal = (path: string) => {
     setFilesFolded(false);

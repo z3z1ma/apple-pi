@@ -701,6 +701,7 @@ export default function Codebase({ state }: { state: HostState }) {
   const { filesFolded, setFilesFolded, setNarrowFolded, reveal, revealRequest } = useExplorerPresentation(
     narrow,
     Boolean(snapshot.active),
+    Boolean(room.pane),
   );
   const questions = useCodeQuestions(state, root, store, showBeside);
   const explorer = useId();

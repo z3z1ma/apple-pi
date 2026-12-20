@@ -33,10 +33,11 @@ async function fixture(t: TestContext, setup?: (root: string) => void) {
   const routes = new Map<string, ReturnType<typeof codeRooms>>();
   function endpoint(self: Peer, other: Peer) {
     const store = openStore(":memory:");
+    let connected: Peer | undefined = other;
     const net: Network = {
       self,
-      peers: () => [other],
-      peer: (id) => (id === other.id ? other : undefined),
+      peers: () => (connected ? [connected] : []),
+      peer: (id) => (id === other.id ? connected : undefined),
       online: () => true,
       close: async () => {},
       async *request(to, request) {
@@ -52,12 +53,19 @@ async function fixture(t: TestContext, setup?: (root: string) => void) {
       rooms.close();
       store.close();
     });
-    return { ...rooms, store };
+    return {
+      ...rooms,
+      store,
+      link: (online: boolean) => {
+        connected = online ? { ...other } : undefined;
+        rooms.reconcile();
+      },
+    };
   }
   const owner = endpoint(host, peer),
     guest = endpoint(peer, host);
   setup?.(root);
-  await owner.browser({ type: "create", file: pin(path), peer, repository: !!setup });
+  await owner.browser({ type: "create", root, file: pin(path), peers: [peer], open: false, repository: !!setup });
   const offer = guest.list()[0] as RoomEntry;
   const { id, access } = offer;
   assert.ok(access);
@@ -99,7 +107,7 @@ test("late invitations cannot retrieve deleted source, even by requesting earlie
   const local = { type: "sync", host, id, tab: randomUUID() };
   await owner.browser({ ...local, update: change(0, "removed", 4) });
   await owner.browser({ ...local, update: change(1, -10, "now", 1) });
-  await owner.browser({ type: "invite", id, peer });
+  await owner.browser({ type: "invite", id, peers: [peer] });
   const access = (guest.list()[0] as RoomEntry).access;
   assert.notEqual(access, sync.access);
   const current = { ...sync, access };
@@ -184,7 +192,7 @@ test("a guest agent can edit but its old grant cannot follow a revoked and reiss
   assert.equal(readFileSync(disk, "utf8"), "old\r\n");
   await owner.browser({ type: "revoke", id, peer });
   await assert.rejects(run({ grant }));
-  await owner.browser({ type: "invite", id, peer });
+  await owner.browser({ type: "invite", id, peers: [peer] });
   await assert.rejects(run({ grant }));
 });
 
@@ -283,8 +291,84 @@ test("explicit rooms cannot be widened by the caller; non-Git and untracked seed
   const { owner, root, guest, scope, pin, view } = await fixture(t);
   await assert.rejects(guest.browser({ ...scope, type: "browse", query: "", offset: 0 }));
   assert.throws(() => view({ browse: { query: "", offset: 0 } }), RemoteRefusal);
-  const create = { type: "create", peer, repository: true, file: pin(path) };
+  const create = { type: "create", root, peers: [peer], open: false, repository: true, file: pin(path) };
   await assert.rejects(owner.browser(create), /Git working tree/);
   git(root, "init", "-q");
   await assert.rejects(owner.browser(create), /tracked/);
+});
+
+test("an explicit invitation survives restriction while the invitee is offline", async (t) => {
+  const { owner, guest, id, scope } = await fixture(t);
+  await owner.browser({ type: "visibility", id, open: true });
+  assert.equal(guest.list()[0]?.open, true);
+  owner.link(false);
+  guest.link(false);
+  await owner.browser({ type: "visibility", id, open: false });
+  guest.link(true);
+  owner.link(true);
+  const restored = guest.list()[0] as RoomEntry;
+  assert.equal(restored.access, scope.access);
+  assert.ok(!restored.open);
+  const result = await guest.browser({ ...scope, type: "sync" });
+  assert.ok("view" in result && result.view.draft.text === "old\n");
+});
+
+test("open sessions welcome later peers but restriction invalidates their previous tickets and presence", async (t) => {
+  const { owner, guest, id, root } = await fixture(t, repository);
+  await owner.browser({ type: "end", id });
+  owner.link(false);
+  guest.link(false);
+  const created = await owner.browser({ type: "create", root, repository: true, open: true, peers: [] });
+  assert.ok("id" in created && created.open);
+  assert.deepEqual(guest.list(), []);
+  guest.link(true);
+  owner.link(true);
+  const offered = guest.list()[0] as RoomEntry;
+  assert.equal(offered.title, "project");
+  assert.ok(!JSON.stringify(offered).includes(root));
+  assert.deepEqual(owner.list()[0]?.invited, []);
+  const sync = { type: "sync", id: created.id, tab: randomUUID(), access: offered.access };
+  const landing = roomView.parse(owner.receive(peer, sync));
+  assert.equal(landing.path, "");
+  assert.deepEqual(landing.files, []);
+  assert.throws(() => owner.receive(peer, { ...sync, update: change(0, "oops") }), RemoteRefusal);
+  const read = roomView.parse(owner.receive(peer, { ...sync, path }));
+  assert.equal(read.draft.text, "old\n");
+  await owner.browser({ type: "visibility", id: created.id, open: false });
+  assert.throws(() => owner.receive(peer, sync), RemoteRefusal);
+  assert.deepEqual(guest.list(), []);
+  const local = await owner.browser({ ...sync, access: undefined, host });
+  assert.ok("view" in local && local.view.members.length === 1);
+  await owner.browser({ type: "visibility", id: created.id, open: true });
+  assert.notEqual((guest.list()[0] as RoomEntry).access, offered.access);
+  assert.throws(() => owner.receive(peer, sync), RemoteRefusal);
+});
+
+test("partial batch failure keeps successful invitations; complete failure creates no room", async (t) => {
+  const { owner, guest, id, root, pin } = await fixture(t);
+  await owner.browser({ type: "end", id });
+  const offline = { ...peer, id: "offline" };
+  const body = { type: "create", file: pin(path), root, open: false };
+  await assert.rejects(owner.browser({ ...body, peers: [offline] }), /Could not invite/);
+  assert.deepEqual(owner.list(), []);
+  const created = await owner.browser({ ...body, peers: [offline, peer] });
+  assert.ok("id" in created && "failed" in created);
+  assert.deepEqual(created.failed, [offline.id]);
+  assert.deepEqual(created.invited, [peer]);
+  assert.equal(guest.list()[0]?.id, created.id);
+});
+
+test("an agent searching the catalog keeps its last file and selection", async (t) => {
+  const { view } = await fixture(t, repository);
+  const path = "src/file-42",
+    agent = "Kit";
+  const read = view({ path, agent });
+  assert.equal(read.members[0]?.line, 0);
+  const update = { ...change(0, "one\ntwo", -5), selection: { anchor: 4, head: 7 } };
+  const edited = view({ path, agent, update });
+  const search = view({ agent, browse: { query: "45", offset: 0 } });
+  assert.equal(search.path, path);
+  assert.equal(search.members[0]?.line, 2);
+  assert.deepEqual(search.draft.selections, edited.draft.selections);
+  assert.deepEqual(search.catalog?.paths, ["src/file-45"]);
 });

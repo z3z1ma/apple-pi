@@ -8,13 +8,16 @@ export type RoomEntry = {
   id: string;
   title: string;
   repository?: boolean;
+  open?: boolean;
   invited: Peer[];
   root?: string;
   access?: string;
 };
 export type RoomAction =
-  | { type: "create"; repository?: boolean; path: string; peer: Peer }
-  | { type: "invite" | "revoke"; peer: Peer }
+  | { type: "create"; repository: boolean; path?: string; open: boolean; peers: Peer[] }
+  | { type: "invite"; peers: Peer[] }
+  | { type: "visibility"; open: boolean }
+  | { type: "revoke"; peer: Peer }
   | { type: "add"; path: string }
   | { type: "grant" | "remove"; agent: string }
   | { type: "dismiss" | "end"; room: RoomEntry };
@@ -24,6 +27,7 @@ const seq = z.int().nonnegative();
 export const roomBrowse = z.strictObject({ query: z.string().max(4096), offset: seq });
 export const roomPageSize = 100;
 export const roomCatalog = z.strictObject({ paths: z.array(path).max(roomPageSize), total: seq });
+export const roomInviteLimit = 32;
 export const roomCapacity = 128;
 const viewport = z.object({ first: seq, last: seq }).optional();
 export const roomSync = z.strictObject({
@@ -38,25 +42,24 @@ export const roomSync = z.strictObject({
   viewport,
 });
 export type RoomSync = z.infer<typeof roomSync>;
+// A repository can start in the path picker, without any file or draft.
+const location = z.union([path, z.literal("")]);
 const member = z.strictObject({
   key: z.string().regex(/^[a-f0-9]{64}$/),
   name: z.string().max(520),
   peer: z.string().max(64),
   color: z.string().regex(/^#[a-f0-9]{6}$/i),
-  path,
+  path: location,
   agent: z.boolean(),
   line: seq,
   viewport,
 });
 export const roomView = z.strictObject({
   key: z.string().regex(/^[a-f0-9]{64}$/),
-  files: z
-    .array(z.strictObject({ path, revision: seq, saved: z.boolean() }))
-    .min(1)
-    .max(roomCapacity),
+  files: z.array(z.strictObject({ path, revision: seq, saved: z.boolean() })).max(roomCapacity),
   catalog: roomCatalog.optional(),
   members: z.array(member).max(48),
-  path,
+  path: location,
   draft: codeSnapshot,
 });
 export type RoomView = z.infer<typeof roomView>;

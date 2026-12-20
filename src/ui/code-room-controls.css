@@ -106,3 +106,154 @@ dialog.room-controls {
 .room-browser .room-path:is(:hover, [aria-current="true"]) {
   background: var(--select);
 }
+.room-sessions :is(section, .room-invites) > .btn.primary {
+  justify-self: end;
+  justify-content: center;
+  min-height: var(--s6);
+}
+.room-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+.room-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.room-choice label,
+.room-machine-list label {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  min-height: 36px;
+}
+.room-choice label {
+  font-weight: 500;
+  border: 1px solid var(--line-2);
+}
+.room-choice label + label {
+  margin-left: -1px;
+}
+.room-sessions label:has(:disabled) {
+  cursor: default;
+  color: var(--fg-3);
+}
+.room-sessions label:has(input:enabled:not(:checked)):hover {
+  background: var(--bg-2);
+}
+.room-sessions label:has(input:checked) {
+  background: var(--select);
+}
+.room-choice label:has(input:checked) {
+  border-color: var(--ink);
+  z-index: 1;
+}
+.room-sessions label:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.room-sessions label input {
+  flex: none;
+  margin: 0;
+  outline: 0;
+  cursor: inherit;
+}
+.room-machine-list,
+.room-offers:has(> :nth-child(3)) {
+  max-height: clamp(144px, 25dvh, 240px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.room-invites:has(input[type="text"]) .room-machine-list {
+  height: clamp(144px, 25dvh, 240px);
+}
+.room-machine-list {
+  border: 1px solid var(--line-2);
+}
+.room-machine-list p,
+.room-offers > .room-control-row {
+  padding-block: var(--s2);
+}
+.room-machine-list p {
+  padding-inline: var(--s3);
+}
+.room-machine-list label + label,
+.room-offers > .room-control-row + .room-control-row {
+  border-top: 1px solid var(--line);
+}
+.room-machine {
+  display: flex;
+  flex: 1 1 14rem;
+  gap: var(--s1) var(--s2);
+  align-items: baseline;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.room-machine code {
+  color: var(--fg-2);
+}
+.room-machine code:last-child {
+  color: var(--fg-3);
+  margin-left: auto;
+}
+.room-invites,
+.room-disclosure {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+}
+.room-invites > .room-control-row,
+.room-sessions :is(p, summary) {
+  color: var(--fg-2);
+  font-size: var(--sans-s);
+}
+.room-sessions [role="alert"] {
+  color: var(--fail);
+  max-height: 22dvh;
+  overflow: auto;
+}
+.room-invites [role="status"] {
+  margin-right: auto;
+}
+.room-offers .room-machine {
+  margin-top: var(--s1);
+}
+.room-offers .room-machine code:last-child {
+  margin-left: 0;
+}
+.room-sessions details[open] summary {
+  margin-bottom: var(--s1);
+}
+@media (max-width: 520px) {
+  .room-sessions {
+    --dialog-pad: var(--s3);
+  }
+  .room-sessions :is(section, .room-invites) > .btn.primary {
+    width: 100%;
+  }
+  .room-control-row > h3.room-control-item {
+    flex-basis: 7rem;
+  }
+  .room-offers .room-control-item {
+    flex-basis: 100%;
+  }
+  .room-choice {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  .room-choice label,
+  .room-machine-list label {
+    padding-inline: var(--s2);
+    font-size: var(--sans-s);
+  }
+}
+@media (pointer: coarse) {
+  .room-sessions summary {
+    padding-block: var(--s2);
+  }
+  .room-sessions :is(label, .link, input[type="text"], .room-invites > .room-control-row) {
+    min-height: 44px;
+  }
+}

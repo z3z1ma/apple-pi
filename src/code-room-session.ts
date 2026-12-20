@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { basename } from "node:path";
 import { directoryIdentity } from "./base-directory.ts";
 import { codebaseFile, saveCodebaseFile } from "./codebase-files.ts";
 import { roomPageSize, roomCapacity, type RoomSync, type RoomView } from "./core/code-room.ts";
@@ -10,6 +11,8 @@ import { refuse } from "./server-http.ts";
 export const samePeer = (a: Peer, b: Peer) =>
   a.id === b.id && a.owner === b.owner && a.user === b.user && a.host === b.host;
 export type FilePin = { path: string; identity: string; revision: string; root: string };
+type Invitation = { peer: Peer; access: string; since: Map<string, number> };
+type Seed = { root: string; identity: string; path?: string; revision?: string };
 type Document = { editor: SharedEdit; revision: string; base: string; ending: string };
 type Member = {
   viewport?: RoomSync["viewport"];
@@ -29,19 +32,26 @@ const token = (peer: Peer, tab: string) => `${peer.id}:${tab}`;
 export class CodeSession {
   readonly id = randomUUID();
   readonly host: Peer;
-  readonly seed: FilePin;
+  readonly seed: Seed;
+  readonly title: string;
+  publicAccess = false;
+  announced = new WeakSet<Peer>();
+  readonly visitors = new Map<string, Invitation>();
   readonly stateDir: string;
-  readonly invited = new Map<string, { peer: Peer; access: string; since: Map<string, number> }>();
+  readonly invited = new Map<string, Invitation>();
   readonly documents = new Map<string, Document>();
   readonly members = new Map<string, Member>();
   readonly tracked: ReadonlySet<string> | undefined;
   readonly nextRevision = new Map<string, number>();
   touched = Date.now();
-  constructor(host: Peer, seed: FilePin, stateDir: string, tracked?: ReadonlySet<string>) {
+  constructor(host: Peer, seed: Seed, stateDir: string, tracked?: ReadonlySet<string>) {
     this.host = host;
     this.seed = seed;
     this.stateDir = stateDir;
     this.tracked = tracked;
+    this.title = seed.path ?? (basename(seed.root) || "Repository");
+    if (!seed.path && tracked) return;
+    if (!seed.path) throw new Error("Choose a file to share.");
     if (tracked && !tracked.has(seed.path)) refuse(409, "Start repository sharing from a tracked, regular file.");
     this.open(seed.path, seed.revision);
   }
@@ -49,7 +59,8 @@ export class CodeSession {
     return {
       host: this.host,
       id: this.id,
-      title: this.seed.path,
+      title: this.title,
+      ...(this.publicAccess && { open: true }),
       root: this.seed.root,
       ...(this.tracked && { repository: true }),
       invited: Array.from(this.invited.values(), (i) => i.peer),
@@ -79,7 +90,7 @@ export class CodeSession {
   private makeSpace() {
     if (this.documents.size < roomCapacity) return;
     const keep = new Set(Array.from(this.members.values(), (m) => m.path));
-    keep.add(this.seed.path);
+    if (this.seed.path) keep.add(this.seed.path);
     for (const [path, doc] of this.documents) {
       if (keep.has(path) || doc.base !== doc.editor.text) continue;
       this.nextRevision.set(path, doc.editor.revision + 1);
@@ -125,15 +136,26 @@ export class CodeSession {
     this.documents.get(m.path)?.editor.remove(m.key);
     this.members.delete(key);
   }
-  invite(peer: Peer, access: string) {
+  // A retained explicit grant outlives public access. A network visitor gets
+  // a separate ticket pinned to the identity on the authenticated channel.
+  ticket(live: Peer) {
+    const visitor = this.visitors.get(live.id);
+    if (visitor && !samePeer(visitor.peer, live)) this.revoke(visitor.peer, this.visitors);
+    const direct = this.invited.get(live.id);
+    if (direct && samePeer(direct.peer, live)) return direct.access;
+    if (!this.publicAccess) return;
+    if (!this.visitors.has(live.id)) this.invite(live, randomUUID(), this.visitors);
+    return this.visitors.get(live.id)!.access;
+  }
+  invite(peer: Peer, access: string, grants = this.invited) {
     // History may contain deleted source from before this invitation.
     const since = new Map(Array.from(this.documents, ([path, d]) => [path, d.editor.revision] as const));
-    this.invited.set(peer.id, { peer, access, since });
+    grants.set(peer.id, { peer, access, since });
   }
-  revoke(peer: Peer) {
-    const invitation = this.invited.get(peer.id);
+  revoke(peer: Peer, grants = this.invited) {
+    const invitation = grants.get(peer.id);
     if (!invitation || !samePeer(invitation.peer, peer)) return;
-    this.invited.delete(peer.id);
+    grants.delete(peer.id);
     for (const [key, m] of this.members) if (samePeer(m.from, peer)) this.remove(key);
     return invitation.access;
   }
@@ -142,7 +164,7 @@ export class CodeSession {
   }
   authorize(from: Peer, access?: string) {
     if (samePeer(from, this.host)) return;
-    const grant = this.invited.get(from.id);
+    const grant = this.visitors.get(from.id) ?? this.invited.get(from.id);
     if (!grant || grant.access !== access || !samePeer(from, grant.peer)) throw new Error("Session unavailable.");
     return grant;
   }
@@ -169,9 +191,9 @@ export class CodeSession {
   }
   roster() {
     return Array.from(this.members.values(), ({ key, name, color, path, agent, from, viewport }) => {
-      const editor = this.documents.get(path)!.editor;
-      const cursor = editor.snapshot(editor.revision).selections[key];
-      const line = cursor ? editor.text.slice(0, cursor.head).split("\n").length : 0;
+      const editor = this.documents.get(path)?.editor;
+      const cursor = editor?.snapshot(editor.revision).selections[key];
+      const line = cursor && editor ? editor.text.slice(0, cursor.head).split("\n").length : 0;
       return { key, name, peer: from.id, agent, color, path, line, viewport };
     });
   }
@@ -181,9 +203,17 @@ export class CodeSession {
     if (!editor) throw new Error("Unknown shared file.");
     return editor;
   }
+  private location(from: Peer, body: RoomSync) {
+    const current = body.browse ? this.members.get(token(from, body.tab))?.path : undefined;
+    return body.path ?? current ?? this.seed.path ?? "";
+  }
   document(from: Peer, body: RoomSync) {
     const grant = this.authorize(from, body.access);
-    const path = body.path ?? this.seed.path;
+    const path = this.location(from, body);
+    if (!path) {
+      if (body.update) throw new Error("Choose a shared file first.");
+      return { editor: new SharedEdit(), path };
+    }
     if (body.update && body.update.revision < (grant?.since.get(path) ?? 0)) throw new Error("Invalid revision.");
     if (body.browse && !this.tracked) throw new Error("Only selected files are shared.");
     const editor = this.editor(path);

@@ -1,9 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { directoryIdentity } from "./base-directory.ts";
 import { codeRoomAgents } from "./code-room-agents.ts";
 import { CodeSession, samePeer } from "./code-room-session.ts";
 import { trackedCodebaseFiles } from "./codebase-files.ts";
-import { roomBrowse, roomCatalog, roomSync, roomView, type RoomSync, type RoomEntry } from "./core/code-room.ts";
+import {
+  roomInviteLimit,
+  roomBrowse,
+  roomCatalog,
+  roomSync,
+  roomView,
+  type RoomSync,
+  type RoomEntry,
+} from "./core/code-room.ts";
 import type { Peer } from "./core/network.ts";
 import { peerIdentity, publicPeer } from "./network-link.ts";
 import { RemoteRefusal, type Network } from "./network-rpc.ts";
@@ -21,13 +30,26 @@ const incoming = z.discriminatedUnion("type", [
   roomSync,
   leave,
   browse,
-  z.strictObject({ type: z.literal("offer"), id, access: id, title: path, repository }),
+  z.strictObject({ type: z.literal("offer"), id, access: id, title: path, repository, open: z.boolean().optional() }),
   z.strictObject({ type: z.literal("withdraw"), id, access: id }),
 ]);
 const scope = { host: peer, id, tab: id, access: id.optional() };
+const peers = z
+  .array(peer)
+  .max(roomInviteLimit)
+  .refine((rows) => new Set(rows.map((p) => p.id)).size === rows.length);
 const control = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("create"), file, peer, repository }),
-  z.strictObject({ type: z.enum(["invite", "revoke"]), id, peer }),
+  z.strictObject({
+    type: z.literal("create"),
+    file: file.optional(),
+    root: path,
+    peers,
+    repository,
+    open: z.boolean(),
+  }),
+  z.strictObject({ type: z.literal("invite"), id, peers }),
+  z.strictObject({ type: z.literal("visibility"), id, open: z.boolean() }),
+  z.strictObject({ type: z.literal("revoke"), id, peer }),
   z.strictObject({ type: z.literal("add"), id, file }),
   z.strictObject({ type: z.literal("base"), id, path }),
   z.strictObject({ type: z.literal("save"), id, path, revision: z.int().nonnegative() }),
@@ -54,10 +76,17 @@ async function rpc(net: Network, to: Peer, body: z.infer<typeof incoming>) {
 export function codeRooms(network: () => Network, store: Store, stateDir: string) {
   const rooms = new Map<string, CodeSession>();
   const offers = new Map<string, { entry: RoomEntry; received: number }>();
+  // A positive withdrawal is final for this ticket. A disappearing transport
+  // is not: leave the browser free to retry with its unsent edits intact.
+  const withdrawn = new Map<string, string>();
   const owned = (id: string) => rooms.get(id) ?? refuse(409, "Session ended.");
   function withdraw(key: string, from: Peer, access: string) {
     const entry = offers.get(key)?.entry;
-    if (entry && samePeer(from, entry.host) && entry.access === access) offers.delete(key);
+    if (entry && samePeer(from, entry.host) && entry.access === access) {
+      offers.delete(key);
+      withdrawn.set(key, access);
+      if (withdrawn.size > 128) withdrawn.delete(withdrawn.keys().next().value!);
+    }
     return true;
   }
   function receive(from: Peer, data: unknown) {
@@ -74,6 +103,7 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
             title: body.title,
             access: body.access,
             invited: [],
+            ...(body.open && { open: true }),
             ...(body.repository && { repository: true }),
           },
         });
@@ -109,45 +139,108 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
     return result;
   }
   const agents = codeRoomAgents(store, exchange);
-  function revoke(room: CodeSession, peer: Peer) {
-    const access = room.revoke(peer);
+  function revoke(room: CodeSession, peer: Peer, grants = room.invited) {
+    const access = room.revoke(peer, grants);
     if (access) void rpc(network(), peer, { type: "withdraw", id: room.id, access }).catch(() => {});
+  }
+  function restrict(room: CodeSession) {
+    room.publicAccess = false;
+    for (const { peer } of room.visitors.values()) revoke(room, peer, room.visitors);
   }
   function end(room: CodeSession) {
     rooms.delete(room.id);
+    restrict(room);
     for (const { peer } of room.invited.values()) revoke(room, peer);
   }
+  function offer(room: CodeSession, peer: Peer, access: string) {
+    return rpc(network(), peer, {
+      type: "offer",
+      id: room.id,
+      title: room.title,
+      access,
+      ...(room.publicAccess && { open: true }),
+      ...(room.tracked && { repository: true }),
+    });
+  }
   async function invite(room: CodeSession, peer: Peer) {
-    if (room.invited.size >= 32 || room.invited.has(peer.id))
-      return refuse(409, "Peer already invited or session full.");
+    if (room.invited.has(peer.id)) return false;
     const access = randomUUID();
     room.invite(peer, access);
+    const live = network().peer?.(peer.id);
+    if (live && samePeer(live, peer)) room.announced.add(live);
     try {
-      const reply = await rpc(network(), peer, {
-        type: "offer",
-        id: room.id,
-        title: room.seed.path,
-        access,
-        ...(room.tracked && { repository: true }),
-      });
-      if (reply !== true || room.invited.get(peer.id)?.access !== access) throw new Error("Invitation failed.");
+      if ((await offer(room, peer, access)) === true) return room.invited.get(peer.id)?.access === access;
     } catch {
-      if (room.invited.get(peer.id)?.access === access) revoke(room, peer);
-      return refuse(409, "Could not invite this machine. Check connectivity and Apple Pi versions.");
+      /* Roll back this invite only. Other recipients may already be editing. */
+    }
+    if (room.invited.get(peer.id)?.access === access) revoke(room, peer);
+    return false;
+  }
+  async function inviteMany(room: CodeSession, recipients: Peer[]) {
+    if (room.publicAccess || !recipients.length) return refuse(409, "Choose machines for an invite-only session.");
+    if (room.invited.size + recipients.length > roomInviteLimit)
+      return refuse(409, "Choose up to 32 machines per session.");
+    const sent = await Promise.all(recipients.map((peer) => invite(room, peer)));
+    const failed = recipients.filter((_, i) => !sent[i]).map((p) => p.id);
+    if (!sent.some(Boolean))
+      return refuse(409, "Could not invite these machines. Check connectivity and Apple Pi versions.");
+    return { ...room.entry(), failed };
+  }
+  // One advertisement per authenticated connection, not per browser poll. Reuse
+  // its ticket on reconnect so unacknowledged edits still deduplicate.
+  function advertise(room: CodeSession, live: Peer, seen: WeakSet<Peer>) {
+    if (seen.has(live)) return;
+    const access = room.ticket(publicPeer(live));
+    if (!access) return;
+    seen.add(live);
+    void offer(room, live, access).catch(() => seen.delete(live));
+  }
+  function reconcile() {
+    const net = network();
+    for (const [key, { entry }] of offers) if (entry.open && !net.peer?.(entry.host.id)) offers.delete(key);
+    for (const room of rooms.values()) {
+      for (const peer of net.peers()) advertise(room, peer, room.announced);
     }
   }
-  async function create(body: Extract<z.infer<typeof control>, { type: "create" }>) {
-    const tracked = body.repository ? await trackedCodebaseFiles(body.file.root, stateDir) : undefined;
+  function visibility(room: CodeSession, open: boolean) {
+    if (open === room.publicAccess) return;
+    if (open) room.publicAccess = true;
+    else restrict(room);
+    room.announced = new WeakSet();
+    reconcile();
+  }
+  type Creation = Extract<z.infer<typeof control>, { type: "create" }>;
+  async function project({ root, file, repository }: Creation) {
+    if (file && file.root !== root) return refuse(409, "Project directory changed.");
+    const identity = file?.identity ?? directoryIdentity(root);
+    const tracked = repository ? await trackedCodebaseFiles(root, stateDir) : undefined;
+    if (directoryIdentity(root) !== identity) return refuse(409, "Project directory changed.");
+    if (tracked && !tracked.size) return refuse(409, "No regular Git-tracked files under this directory.");
+    return { identity, tracked };
+  }
+  function startingFile({ file, root }: Creation, identity: string, tracked?: Set<string>) {
+    return file && (!tracked || tracked.has(file.path)) ? file : { root, identity };
+  }
+  async function create(body: Creation) {
+    if (!body.repository && !body.file) return refuse(409, "Choose a file to share.");
+    if (body.open && body.peers.length) return refuse(409, "Choose one audience.");
+    const { identity, tracked } = await project(body);
     if (rooms.size >= 16) return refuse(409, "End another session first.");
-    const room = new CodeSession(publicPeer(network().self), body.file, stateDir, tracked);
+    const seed = startingFile(body, identity, tracked);
+    const room = new CodeSession(publicPeer(network().self), seed, stateDir, tracked);
     rooms.set(room.id, room);
     try {
-      await invite(room, body.peer);
+      if (!body.open) return await inviteMany(room, body.peers);
+      visibility(room, true);
       return room.entry();
     } catch (error) {
       end(room);
       throw error;
     }
+  }
+  function revokeInvite(room: CodeSession, peer: Peer) {
+    if (room.publicAccess) return refuse(409, "Make the session invite-only first.");
+    revoke(room, peer);
   }
   async function browser(data: unknown) {
     const body = control.parse(data);
@@ -159,10 +252,12 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
         end(room);
         break;
       case "invite":
-        await invite(room, body.peer);
+        return inviteMany(room, body.peers);
+      case "visibility":
+        visibility(room, body.open);
         break;
       case "revoke":
-        revoke(room, body.peer);
+        revokeInvite(room, body.peer);
         break;
       case "add":
         room.add(body.file);
@@ -175,6 +270,12 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
     }
     return room.entry();
   }
+  function ended(host: Peer, id: string, access?: string) {
+    if (samePeer(host, network().self)) return !rooms.has(id);
+    const key = address(host, id);
+    const offer = offers.get(key)?.entry;
+    return access && (withdrawn.get(key) === access || (offer && offer.access !== access));
+  }
   async function participant(body: Extract<z.infer<typeof control>, { host: Peer }>) {
     const { host, id, tab, access } = body;
     if (body.type === "browse") {
@@ -186,6 +287,10 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
       try {
         return { view: await exchange(host, sync), agents: agents.list(host, id, tab) };
       } catch {
+        if (ended(host, id, access)) {
+          agents.revoke(host, id, tab);
+          return refuse(410, "Session ended or access removed.");
+        }
         return refuse(409, "Session unavailable or edit could not merge. Check access and connection.");
       }
     }
@@ -201,12 +306,15 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
   }
   function sweep() {
     for (const room of rooms.values()) if (Date.now() - room.touched >= hour) end(room);
-    for (const [key, offer] of offers) if (Date.now() - offer.received >= 24 * hour) offers.delete(key);
+    for (const [key, offer] of offers)
+      if (!offer.entry.open && Date.now() - offer.received >= 24 * hour) offers.delete(key);
+    if (rooms.size) reconcile();
   }
   const timer = setInterval(sweep, 30000).unref();
   return {
     browser,
     receive,
+    reconcile,
     operation: agents.operation,
     list: () => [...Array.from(rooms.values(), (room) => room.entry()), ...Array.from(offers.values(), (o) => o.entry)],
     close() {
@@ -214,6 +322,7 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
       agents.close();
       rooms.clear();
       offers.clear();
+      withdrawn.clear();
     },
   };
 }

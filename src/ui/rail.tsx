@@ -1650,7 +1650,7 @@ function SessionCount() {
   const { data } = useDirectory();
   const count = data?.codeRooms?.filter((room) => room.host.id !== data.self.id).length;
   return count ? (
-    <span aria-hidden="true" className="count" title="Codebase session invitations">
+    <span aria-hidden="true" className="count" title="Available code sessions">
       {count}
     </span>
   ) : null;

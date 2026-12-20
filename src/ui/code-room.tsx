@@ -25,11 +25,12 @@ function Presence({ client, view }: { client: RoomClient; view: RoomView }) {
       {view.members.map((m) => {
         const self = m.key === view.key,
           following = m.key === client.follow;
-        const label = `${m.name} · ${m.path}:${focus(m)}`;
+        const position = m.path ? `${m.path}:${focus(m)}` : "Browsing";
+        const label = `${m.name} · ${position}`;
         return (
           <button
             key={m.key}
-            disabled={self || client.blocked}
+            disabled={self || client.blocked || !m.path}
             aria-pressed={following}
             aria-label={`${self ? "You" : following ? "Stop following" : "Follow"} ${label}`}
             title={`${label} · ${m.peer}`}
@@ -40,7 +41,7 @@ function Presence({ client, view }: { client: RoomClient; view: RoomView }) {
             {!self && <bdi>{m.name}</bdi>}
             {m.agent ? " (agent)" : ""}
             <span>
-              <bdi>{m.path}</bdi>:{focus(m)}
+              <bdi>{position}</bdi>
             </span>
           </button>
         );
@@ -54,6 +55,13 @@ function Document({ client }: { client: RoomClient }) {
   useEffect(() => {
     files.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [view.path]);
+  if (!view.path)
+    return (
+      <>
+        <Presence client={client} view={view} />
+        <RepositoryBrowser client={client} />
+      </>
+    );
   const peers = view.members.flatMap((m) => {
     const s = view.draft.selections[m.key];
     return m.key !== view.key && s ? [{ ...m, ...m.viewport, ...buffer.project(s) }] : [];
@@ -131,7 +139,7 @@ function Room({ client, leave, refresh }: { client: RoomClient; leave: () => voi
     let previous = "";
     const stop = client.start(() => {
       render();
-      const meta = JSON.stringify([client.agents, client.doc?.view.files.map((f) => f.path)]);
+      const meta = JSON.stringify([client.ended, client.agents, client.doc?.view.files.map((f) => f.path)]);
       if (meta !== previous) {
         previous = meta;
         refresh();
@@ -155,13 +163,38 @@ function Room({ client, leave, refresh }: { client: RoomClient; leave: () => voi
       return;
     leave();
   }
+  if (client.ended) return <LastCopy client={client} exit={exit} />;
+  return <LiveRoom client={client} exit={exit} />;
+}
+type RoomProps = { client: RoomClient; exit: () => Promise<void> };
+function LastCopy({ client, exit }: RoomProps) {
+  return (
+    <section className="code-room" aria-label="Ended code session">
+      <header className="code-room-row">
+        <strong role="alert">Session ended or access removed.</strong>
+        <button className="btn small" onClick={exit}>
+          Leave session
+        </button>
+      </header>
+      {client.doc?.view.path && (
+        <div className="room-last-copy">
+          <p>Copy any edits you want to keep before leaving. This copy no longer syncs.</p>
+          <bdi>{client.doc.view.path}</bdi>
+          <textarea readOnly aria-label="Last local copy" value={client.doc.buffer.text} />
+        </div>
+      )}
+    </section>
+  );
+}
+function LiveRoom({ client, exit }: RoomProps) {
   return (
     <section className="code-room" aria-label="Live code session">
       <header className="code-room-row">
         <strong>
-          Live · <bdi>{client.entry.host.owner}</bdi> / <bdi>{client.entry.title}</bdi>
+          {client.entry.open ? "Open to network" : "Invite only"} · <bdi>{client.entry.host.owner}</bdi> /{" "}
+          <bdi>{client.entry.title}</bdi>
         </strong>
-        {client.entry.repository && <RepositoryBrowser client={client} />}
+        {client.entry.repository && client.doc?.view.path && <RepositoryBrowser client={client} />}
         <button className="btn small" onClick={exit}>
           Leave session
         </button>
@@ -219,6 +252,9 @@ function savedFiles(root: string, snapshot: Buffers) {
 function directoryFiles(current: RoomEntry | undefined, root: string, snapshot: Buffers) {
   return current?.root && root !== current.root ? [] : savedFiles(root, snapshot);
 }
+function controlsEnabled(client: RoomClient | undefined) {
+  return !networkPeer && !client?.ended;
+}
 function controlsFor(client: RoomClient | undefined) {
   return { agents: client?.agents ?? [], files: client?.doc?.view.files.map((f) => f.path) ?? [] };
 }
@@ -226,26 +262,44 @@ async function manage(
   action: RoomAction,
   client: RoomClient | undefined,
   files: ReturnType<typeof savedFiles>,
+  root: string,
+  active: string | null,
   set: (client?: RoomClient) => void,
 ) {
   const { type } = action;
-  if (type === "create" || type === "add") {
+  if (type === "create") {
+    const { peers, open, repository } = action;
+    const file = files.find((f) => f.path === (repository ? active : action.path));
+    if (!repository && !file) throw new Error("Refresh the file before sharing.");
+    const { failed, ...entry } = await postRoom<RoomEntry & { failed?: string[] }>({
+      type,
+      peers,
+      open,
+      repository,
+      root,
+      file,
+    });
+    set(new RoomClient(entry));
+    return failed;
+  } else if (type === "add") {
     const file = files.find((f) => f.path === action.path);
     if (!file) throw new Error("Refresh the file before sharing.");
-    if (type === "create")
-      set(
-        new RoomClient(await postRoom({ type, file, peer: action.peer, repository: action.repository || undefined })),
-      );
-    else await postRoom({ type, file, id: client?.entry.id });
+    await postRoom({ type, file, id: client?.entry.id });
   } else if (type === "dismiss") await postRoom({ type, ...scope(action.room) });
   else if (type === "end") {
     await postRoom({ type, id: action.room.id });
     set(undefined);
-  } else if (client) await changeAccess(client, action);
+  } else if (client) return changeAccess(client, action);
+  return undefined;
 }
 async function changeAccess(client: RoomClient, action: RoomAction) {
   if ("agent" in action) client.agents = await postRoom({ ...action, ...client.scope });
-  else client.entry = await postRoom({ ...action, id: client.entry.id });
+  else {
+    const { failed, ...entry } = await postRoom<RoomEntry & { failed?: string[] }>({ ...action, id: client.entry.id });
+    client.entry = entry;
+    return failed;
+  }
+  return undefined;
 }
 export function useCodeRoom(state: HostState, root: string, snapshot: Buffers, chat: (id: string) => void) {
   const { data, refresh } = useDirectory();
@@ -256,12 +310,24 @@ export function useCodeRoom(state: HostState, root: string, snapshot: Buffers, c
   const join = (entry: RoomEntry) => set(new RoomClient(entry));
   const files = directoryFiles(current, root, snapshot);
   async function act(action: RoomAction) {
-    await manage(action, client, files, set);
+    const failed = await manage(action, client, files, root, snapshot.active, set);
     client?.wake();
     render();
     refresh();
+    if (failed?.length)
+      throw new Error(`Session active. Could not invite: ${failed.join(", ")}. Check connectivity and try again.`);
   }
-  const controls = data && !networkPeer && (
+  useEffect(() => {
+    if (!client) return;
+    const entry = data?.codeRooms?.find(
+      (r) => r.id === client.entry.id && r.host.id === client.entry.host.id && r.access === client.entry.access,
+    );
+    if (entry && entry !== client.entry) {
+      client.entry = entry;
+      render();
+    }
+  }, [data, client]);
+  const controls = data && controlsEnabled(client) && (
     <RoomControls
       state={state}
       directory={data}

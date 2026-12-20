@@ -81,3 +81,32 @@
 footer.code-room-row {
   padding-inline-end: 80px;
 }
+
+.code-room .room-landing {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  overflow: auto;
+  --dialog-pad: var(--s4);
+}
+.code-room .room-landing .room-control-body {
+  min-height: 6rem;
+}
+.code-room .room-landing > footer {
+  padding-inline-end: 80px;
+}
+.room-last-copy {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3);
+  overflow-wrap: anywhere;
+}
+.room-last-copy textarea {
+  flex: 1;
+  font: 400 var(--mono)/1.5 var(--f-mono);
+}

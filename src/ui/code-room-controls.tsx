@@ -1,10 +1,10 @@
 import { useId, useRef, useState } from "react";
 import type { RoomAction, RoomEntry } from "../core/code-room.ts";
-import type { NetworkDirectory, Peer } from "../core/network.ts";
+import type { NetworkDirectory } from "../core/network.ts";
 import type { HostState } from "./api.ts";
 import { ask } from "./controls.tsx";
 import { primaryAgents } from "./facts.ts";
-import { machineName } from "./remote-directory.tsx";
+import { Start, Machine, HostAccess } from "./code-room-share.tsx";
 import "./code-room-controls.css";
 
 type Props = {
@@ -21,9 +21,6 @@ type Props = {
   chat: (id: string) => void;
   act: (action: RoomAction) => Promise<void>;
 };
-
-const peerLabel = (peer: Peer) => `${machineName(peer)} · ${peer.owner} · ${peer.id}`;
-const identity = ({ id, owner, host, user }: Peer): Peer => ({ id, owner, host, user });
 
 function Choose({
   label,
@@ -78,34 +75,6 @@ function Choose({
   );
 }
 
-function Invite({ directory, current, active, act, repository = false }: Props & { repository?: boolean }) {
-  const peers = directory.peers.filter(
-    (peer) =>
-      directory.online &&
-      peer.online &&
-      peer.available !== false &&
-      peer.id !== directory.self.id &&
-      !current?.invited.some((p) => p.id === peer.id),
-  );
-  return (
-    <Choose
-      label="Peer to invite"
-      verb={current ? "Invite" : "Start and invite"}
-      empty={
-        current
-          ? "No other online machines to invite."
-          : "No peers available. Connect another machine to the network to invite it."
-      }
-      options={peers.map((peer) => ({ id: peer.id, name: peerLabel(peer) }))}
-      apply={async (id) => {
-        const peer = identity(peers.find((item) => item.id === id)!);
-        if (current) await act({ type: "invite", peer });
-        else if (active) await act({ type: "create", path: active, peer, repository });
-      }}
-    />
-  );
-}
-
 function End({ room, act }: { room: RoomEntry; act: Props["act"] }) {
   async function end() {
     if (
@@ -124,99 +93,64 @@ function End({ room, act }: { room: RoomEntry; act: Props["act"] }) {
   );
 }
 
-function Disclosure({ repository }: { repository: boolean }) {
-  return (
-    <p>
-      {repository ? (
-        <>
-          Invited machines and their authorized agents can browse all regular Git-tracked paths under this root and edit
-          shared drafts. Paths are fixed at session start. Files load on demand, including uncommitted changes on disk.
-          Switching branches can share new contents at these paths. Only text files up to 128K UTF-16 units with
-          consistent line endings can open.{" "}
-        </>
-      ) : (
-        <>Invited machines and their authorized agents can read and edit all drafts you share now or later. </>
-      )}
-      Check for secrets. Revoking access won’t erase copies.
-    </p>
-  );
-}
-
-function Start(props: Props) {
-  const [repository, share] = useState(false);
-  return (
-    <>
-      <label className="room-control-row">
-        Share
-        <select
-          aria-label="Session scope"
-          value={repository ? "repository" : "files"}
-          onChange={(e) => share(e.currentTarget.value === "repository")}
-        >
-          <option value="files">Selected files</option>
-          <option value="repository">Entire repository</option>
-        </select>
-      </label>
-      {repository && (
-        <code>
-          Root: <bdi>{props.root}</bdi>
-        </code>
-      )}
-      <Disclosure repository={repository} />
-      <Invite {...props} repository={repository} key={String(repository)} />
-    </>
-  );
-}
-
 function Lobby(props: Props) {
-  const { active, available, rooms, directory, join, act } = props;
+  const { active, rooms, directory, join, act } = props;
   return (
     <>
       {rooms.length > 0 && (
         <section>
-          <h3>Invitations & hosted sessions</h3>
-          <p>Joining shares your presence and edits with participants and their authorized agents.</p>
-          {rooms.map((room) => {
-            const local = room.host.id === directory.self.id;
-            return (
-              <div className="room-control-row" key={`${room.host.id}:${room.id}`} role="group" aria-label={room.title}>
-                <div className="room-control-item">
-                  <strong>
-                    <bdi>{room.title}</bdi>
-                    {room.repository && " · Entire repository"}
-                  </strong>
-                  <p className="room-control-detail">
-                    {local ? ["You host", room.root].filter(Boolean).join(" · ") : peerLabel(room.host)}
-                  </p>
+          <h3>
+            Available sessions <span className="count">{rooms.length}</span>
+          </h3>
+          <div className="room-offers">
+            {rooms.map((room) => {
+              const local = room.host.id === directory.self.id;
+              return (
+                <div
+                  className="room-control-row"
+                  key={`${room.host.id}:${room.id}`}
+                  role="group"
+                  aria-label={room.title}
+                >
+                  <div className="room-control-item">
+                    <strong>
+                      <bdi>{room.title}</bdi>
+                    </strong>
+                    <p>
+                      {local ? "You host · " : ""}
+                      {room.open ? "Open to network" : "Invite only"} ·{" "}
+                      {room.repository ? "Entire repository" : "Shared files"}
+                    </p>
+                    {local ? (
+                      <code>
+                        <bdi>{room.root}</bdi>
+                      </code>
+                    ) : (
+                      <Machine peer={room.host} />
+                    )}
+                  </div>
+                  <div className="room-actions">
+                    <button className="btn primary" onClick={() => join(room)}>
+                      {local ? "Resume" : "Join"}
+                    </button>
+                    {local ? (
+                      <End room={room} act={act} />
+                    ) : (
+                      !room.open && (
+                        <button className="btn small" onClick={() => act({ type: "dismiss", room })}>
+                          Dismiss
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
-                <button className="btn small primary" onClick={() => join(room)}>
-                  {local ? "Resume" : "Join"}
-                </button>
-                {local ? (
-                  <End room={room} act={act} />
-                ) : (
-                  <button className="btn small" onClick={() => act({ type: "dismiss", room })}>
-                    Dismiss
-                  </button>
-                )}
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
+          <p>Joining shares your presence and edits with participants and their authorized agents.</p>
         </section>
       )}
-      <section>
-        <h3>Start a session</h3>
-        {active && <code>{active}</code>}
-        {active && available.includes(active) ? (
-          <Start {...props} key={JSON.stringify([props.root, active])} />
-        ) : (
-          <p>
-            {active
-              ? "Choose a saved, conflict-free file with at most 128K UTF-16 units."
-              : "Open a saved file to share it with a peer."}
-          </p>
-        )}
-      </section>
+      <Start {...props} key={JSON.stringify([props.root, active])} />
     </>
   );
 }
@@ -225,33 +159,14 @@ function HostTools(props: Props & { current: RoomEntry }) {
   const { current, act, available, files } = props;
   return (
     <>
-      <section>
-        <h3>Invited machines</h3>
-        {current.repository && (
-          <code>
-            Root: <bdi>{current.root}</bdi>
-          </code>
-        )}
-        <Disclosure repository={!!current.repository} />
-        {current.invited.map((peer) => (
-          <div key={peer.id} className="room-control-row" role="group" aria-label={machineName(peer)}>
-            <div className="room-control-item">
-              <bdi>{peerLabel(peer)}</bdi>
-            </div>
-            <button className="btn small" onClick={() => act({ type: "revoke", peer: identity(peer) })}>
-              Revoke invite
-            </button>
-          </div>
-        ))}
-        <Invite {...props} />
-      </section>
+      <HostAccess {...props} />
       {!current.repository && (
         <section>
           <h3>Shared files</h3>
           {files.map((path) => (
             <code key={path}>{path}</code>
           ))}
-          <p>Every invited machine and its authorized agents can read and edit each file you add.</p>
+          <p>Every participant and their authorized agents can read and edit each file you add.</p>
           <Choose
             label="Saved file"
             verb="Add file"
@@ -272,9 +187,9 @@ function AgentAccess({ agents, state, act, chat, current }: Props) {
       <h3>Your local agents</h3>
       <p>
         {current?.repository && "Granted agents can browse the entire shared repository. "}
-        Agents can see participants and edit all current and future drafts, but can’t save through the session. Their
-        names are visible in the session. Access ends after an hour, when you leave or when you remove it. Existing
-        shell permissions don’t change.
+        Agents can see participants and edit all current and future drafts, but can’t save through the session.
+        Participants see agent names. Access ends after an hour, on leaving or on removal. Shell permissions don’t
+        change.
       </p>
       {agents.map((agent) => (
         <div key={agent.id} className="room-control-row" role="group" aria-label={agent.name}>
@@ -296,10 +211,13 @@ function AgentAccess({ agents, state, act, chat, current }: Props) {
         empty="No other local agents available."
         apply={(agent) => act({ type: "grant", agent })}
       />
-      <p>
-        Granting access doesn’t send a message. Open chat beside the editor and ask the agent to send{" "}
-        <code>POST /api/ops/code_room</code> with <code>{"{}"}</code> to list its grants.
-      </p>
+      <details>
+        <summary>How to start working with an agent</summary>
+        <p>
+          Granting access doesn’t send a message. Open chat beside the editor and ask the agent to send{" "}
+          <code>POST /api/ops/code_room</code> with <code>{"{}"}</code> to list its grants.
+        </p>
+      </details>
     </section>
   );
 }
@@ -315,12 +233,19 @@ function Manage(props: Props & { current: RoomEntry }) {
             <bdi>{current.title}</bdi>
             {current.repository && " · Entire repository"}
           </h3>
-          <p className="room-control-detail">{local ? "You host" : `Hosted by ${peerLabel(current.host)}`}</p>
+          {local ? (
+            <p>You host</p>
+          ) : (
+            <>
+              <p>{current.open ? "Open to network" : "Invite only"} · Hosted by</p>
+              <Machine peer={current.host} />
+            </>
+          )}
         </div>
         {local && <End room={current} act={act} />}
       </section>
-      <AgentAccess {...props} />
       {local && <HostTools {...props} />}
+      <AgentAccess {...props} />
     </>
   );
 }
@@ -332,7 +257,7 @@ export function RoomControls(props: Props) {
   const [pending, wait] = useState(false);
   const [error, fail] = useState("");
   const { current, directory, rooms } = props;
-  const invitations = rooms.filter((room) => room.host.id !== directory.self.id).length;
+  const availableCount = rooms.filter((room) => room.host.id !== directory.self.id).length;
   function close() {
     dialog.current?.close();
   }
@@ -353,10 +278,10 @@ export function RoomControls(props: Props) {
       <button
         className="btn small room-control-trigger"
         aria-label="Sessions"
-        aria-description={current ? "Manage session" : `${invitations} invitations`}
+        aria-description={current ? "Manage session" : `${availableCount} available sessions`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={current ? "Manage session" : `Code sessions · ${invitations} invitations`}
+        title={current ? "Manage session" : `Code sessions · ${availableCount} available`}
         onClick={() => {
           fail("");
           show(true);
@@ -364,28 +289,31 @@ export function RoomControls(props: Props) {
         }}
       >
         Sessions
-        {!current && invitations > 0 && (
+        {!current && availableCount > 0 && (
           <span className="count" aria-hidden="true">
-            {invitations}
+            {availableCount}
           </span>
         )}
       </button>
       <dialog
-        className="room-controls"
+        className="room-controls room-sessions"
         ref={dialog}
         aria-labelledby={title}
         onClose={() => show(false)}
+        onCancel={(event) => {
+          if (pending) event.preventDefault();
+        }}
         onKeyDown={(event) => event.stopPropagation()}
       >
         <header>
           <h2 id={title}>Code sessions</h2>
-          <button className="btn small" onClick={close}>
+          <button className="btn small" disabled={pending} onClick={close}>
             Close
           </button>
         </header>
         {open && (
           <>
-            <div className="room-control-body">
+            <div className="room-control-body" key={current?.id}>
               <fieldset disabled={pending}>
                 {current ? (
                   <Manage

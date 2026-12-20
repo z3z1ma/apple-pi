@@ -66,6 +66,16 @@ function Results({
             className="room-path"
             aria-current={client.doc?.view.path === path}
             disabled={client.blocked}
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+              e.preventDefault();
+              const row = e.currentTarget;
+              const next =
+                e.key === "ArrowDown"
+                  ? row.nextElementSibling
+                  : (row.previousElementSibling ?? row.closest(".room-browser")?.querySelector("input"));
+              if (next instanceof HTMLElement) next.focus();
+            }}
             onClick={() => {
               client.select(path);
               close();
@@ -93,10 +103,67 @@ function Results({
 export function RepositoryBrowser({ client }: { client: RoomClient }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  function firstPath() {
+    return search.current?.closest(".room-browser")?.querySelector<HTMLButtonElement>(".room-path:enabled");
+  }
   const [open, show] = useState(false);
   const [page, move] = useState<Page>({ query: "", offset: 0 });
   const close = () => dialog.current?.close();
   const unsaved = client.doc?.view.files.filter((f) => !f.saved) ?? [];
+  const inline = !client.doc?.view.path;
+  const picker = (
+    <>
+      <section>
+        <input
+          ref={search}
+          type="search"
+          aria-label="Search paths"
+          placeholder="Search shared paths…"
+          maxLength={4096}
+          value={page.query}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Enter") firstPath()?.click();
+            else if (e.key === "ArrowDown") firstPath()?.focus();
+            else return;
+            e.preventDefault();
+          }}
+          onChange={(e) => move({ query: e.currentTarget.value, offset: 0 })}
+        />
+        {unsaved.length > 0 && (
+          <select
+            aria-label="Unsaved drafts"
+            value=""
+            disabled={client.blocked}
+            onChange={(e) => {
+              client.select(e.currentTarget.value);
+              close();
+            }}
+          >
+            <option value="" disabled>
+              Unsaved drafts ({unsaved.length})…
+            </option>
+            {unsaved.map((f) => (
+              <option key={f.path} value={f.path}>
+                {f.path}
+              </option>
+            ))}
+          </select>
+        )}
+        <p>Search tracked files by name or path. Press Enter to open the first match.</p>
+      </section>
+      {(inline || open) && <Results key={JSON.stringify(page)} client={client} page={page} move={move} close={close} />}
+    </>
+  );
+  if (inline)
+    return (
+      <div className="room-controls room-browser room-landing" role="region" aria-label="Browse repository">
+        <header>
+          <h2>Open a shared file</h2>
+        </header>
+        {picker}
+      </div>
+    );
   return (
     <>
       <button
@@ -124,42 +191,7 @@ export function RepositoryBrowser({ client }: { client: RoomClient }) {
             Close
           </button>
         </header>
-        <section>
-          <input
-            ref={search}
-            type="search"
-            aria-label="Search paths"
-            placeholder="Search paths…"
-            maxLength={4096}
-            value={page.query}
-            onChange={(e) => move({ query: e.currentTarget.value, offset: 0 })}
-          />
-          {unsaved.length > 0 && (
-            <select
-              aria-label="Unsaved drafts"
-              value=""
-              disabled={client.blocked}
-              onChange={(e) => {
-                client.select(e.currentTarget.value);
-                close();
-              }}
-            >
-              <option value="" disabled>
-                Unsaved drafts ({unsaved.length})…
-              </option>
-              {unsaved.map((f) => (
-                <option key={f.path} value={f.path}>
-                  {f.path}
-                </option>
-              ))}
-            </select>
-          )}
-          <p>
-            Tracked paths at session start. Only text files up to 128K UTF-16 units with consistent line endings can
-            open. If all 128 drafts are in use, ask the host to save an inactive one.
-          </p>
-        </section>
-        {open && <Results key={JSON.stringify(page)} client={client} page={page} move={move} close={close} />}
+        {picker}
       </dialog>
     </>
   );
