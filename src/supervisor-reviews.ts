@@ -21,6 +21,8 @@ export function installReviews(db: DatabaseSync) {
     CREATE UNIQUE INDEX IF NOT EXISTS supervisor_active ON supervisor_reviews(status) WHERE status='running';
     CREATE UNIQUE INDEX IF NOT EXISTS supervisor_report ON supervisor_reviews(report_run) WHERE report_run IS NOT NULL;
     CREATE INDEX IF NOT EXISTS steering_by_sender ON messages(sender_id,created_at) WHERE kind='message';
+    CREATE INDEX IF NOT EXISTS supervisor_workspace_reports ON supervisor_reviews(requested,id)
+      WHERE agent IS NULL AND status='reported' AND body IS NOT NULL AND body!='';
     CREATE INDEX IF NOT EXISTS supervisor_queue ON supervisor_reviews(trigger,id) WHERE status='queued';
 
     -- The owner view refreshes on review changes and on delivery of steering,
@@ -102,6 +104,8 @@ function instruction(row: Review, periodic: boolean) {
 }
 
 export function reviews(db: DatabaseSync) {
+  const latest = db.prepare(`SELECT 'review-'||id AS id FROM supervisor_reviews
+    WHERE agent IS NULL AND status='reported' AND body IS NOT NULL AND body!='' ORDER BY requested DESC,id DESC LIMIT 1`);
   const revision = db.prepare(`SELECT json_array(revision,
     (SELECT max(seq) FROM entries WHERE trajectory_id=(SELECT supervisor FROM supervisor_reviews WHERE status='running'))
     ) AS value FROM supervisor_epoch`);
@@ -126,6 +130,7 @@ export function reviews(db: DatabaseSync) {
     return output.get() ? workspace.get("output") : subject;
   }
   return {
+    workspaceReport: () => (latest.get()?.id as string | undefined) ?? null,
     supervisorRevision: () => String(revision.get()!.value),
     enqueueReview(agent?: string) {
       db.prepare("INSERT INTO supervisor_reviews(trigger,agent) VALUES ('manual',?)").run(agent ?? null);

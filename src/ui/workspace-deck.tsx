@@ -1,3 +1,4 @@
+import { useReadReport, useUnreadReport } from "./workspace-report.ts";
 import { useReadingComposer } from "./reading-composer.ts";
 import { useId, useEffect, useEffectEvent, memo, useState, useLayoutEffect, type ReactNode } from "react";
 import type { SupervisorReview } from "../browser-contract.ts";
@@ -116,10 +117,18 @@ function scrollCard(deck: HTMLElement, e: KeyboardEvent) {
   e.preventDefault();
   body.scrollTop += delta;
 }
-export function ReadingOrb({ resume }: { resume: () => void }) {
+export function ReadingOrb({ state, resume }: { state: HostState; resume: () => void }) {
+  const unread = useUnreadReport(state);
   const ice = useId();
   return (
-    <button className="nu-orb" title="Workspace reports" aria-label="Workspace reports" onClick={resume}>
+    <button
+      className="nu-orb"
+      title={unread ? "Unread workspace report" : "Workspace reports"}
+      aria-label="Workspace reports"
+      aria-description={unread ? "Unread workspace report" : undefined}
+      onClick={resume}
+    >
+      {unread && <i className="nu-dot" aria-hidden="true" />}
       <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
         <defs>
           <radialGradient id={ice} cx="33%" cy="24%" r="80%">
@@ -485,6 +494,7 @@ function Article({ book, agent, need }: Props & { book: Book }) {
 }
 export function WorkspaceDeck(props: Props) {
   const book = useBook(props);
+  useReadReport(props.state, book.page?.report);
   const enabled = book.count > 1 && book.index >= 0;
   const ref = useFlick(enabled, book.turn);
   useLayoutEffect(() => {

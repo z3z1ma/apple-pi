@@ -445,6 +445,7 @@ export async function createHost({
       workspaceCreatedAt,
       supervisorPaused: paused,
       supervisorRevision: store.supervisorRevision(),
+      workspaceReport: store.workspaceReport(),
       ...(networkConfig && { network: true }),
       home,
       cwd,

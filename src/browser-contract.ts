@@ -314,6 +314,7 @@ export interface Supervision {
 }
 
 export interface HostState {
+  workspaceReport?: string | null;
   supervisorRevision?: string;
   supervisorPaused?: boolean;
   workspaceCreatedAt?: string;

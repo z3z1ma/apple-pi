@@ -43,6 +43,7 @@ export const desktopPreferences = z
   .strictObject({
     "apple-pi-chat-detail": chatDetailPreference,
     "apple-pi-nucleus": nucleusPreference,
+    "apple-pi-workspace-report": fingerprint,
     "apple-pi-palette": paletteId,
     "apple-pi-theme": z.enum(["system", "light", "dark"]),
     "apple-pi-notification-sound": z.strictObject({ muted: z.boolean(), sound: soundId }),

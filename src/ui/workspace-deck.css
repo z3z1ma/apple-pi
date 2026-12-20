@@ -161,10 +161,18 @@
   box-shadow: inset 0 -3px var(--accent);
 }
 .nu-caption .nu-orb {
+  position: relative;
   width: 52px;
   height: 40px;
   padding: 0;
   color: light-dark(#326b95, #ade0ff);
+}
+.nu-orb .nu-dot {
+  position: absolute;
+  right: 0;
+  top: 1px;
+  color: light-dark(#dc9800, #ffda54);
+  box-shadow: none;
 }
 .nu-caption .nu-orb svg {
   width: 56px;

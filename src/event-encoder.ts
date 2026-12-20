@@ -11,7 +11,7 @@ export function eventEncoder() {
     visible(state: HostState, member: boolean): HostState {
       if (!member) return state;
       return members.getOrInsertComputed(state, () => {
-        const { supervisorRevision: _, supervisorPaused: _paused, ...shared } = state;
+        const { supervisorRevision: _, supervisorPaused: _paused, workspaceReport: _report, ...shared } = state;
         return { ...shared, browsers: [] };
       });
     },

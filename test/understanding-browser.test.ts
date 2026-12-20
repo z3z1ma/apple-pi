@@ -81,6 +81,8 @@ test("Nucleus keeps each agent's review history separate from workspace reports"
       say("Order IDs survive retries."),
       say("**A retry can charge twice.**"),
       say("## Release review\n\nReplay a lost response first."),
+      say("Agent update."),
+      say("Workspace update."),
     ],
   });
   const host = await startHost(tempDir("reports-"), tempDir("work-"), faux);
@@ -131,6 +133,8 @@ test("Nucleus keeps each agent's review history separate from workspace reports"
   await page.keyboard.press("Escape");
   await body.waitFor({ state: "hidden" });
   const orb = button("Workspace reports");
+  const dot = orb.locator(".nu-dot");
+  await dot.waitFor();
   assert.equal(await orb.textContent(), "");
   const corner = (await orb.boundingBox())!;
   const draft = (await page.locator(".composer").boundingBox())!;
@@ -145,6 +149,22 @@ test("Nucleus keeps each agent's review history separate from workspace reports"
   assert.equal(await spinning(), "none");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await orb.click();
+  await body.getByRole("heading", { name: "Release review" }).waitFor();
+  await button("Close reading").click();
+  await orb.waitFor();
+  assert.equal(await dot.count(), 0);
+  await page.reload();
+  await orb.waitFor();
+  assert.equal(await dot.count(), 0);
+  host.review(mira);
+  await until(() => requests.Supervisor?.length === 6, "agent review");
+  await settled(host);
+  assert.equal(await dot.count(), 0);
+  host.review();
+  await dot.waitFor();
+  await orb.click();
+  await body.getByText("Workspace update.").waitFor();
+  await button("Older report").click();
   await body.getByRole("heading", { name: "Release review" }).waitFor();
   await button("Older report").click();
   await body.getByText("Hold the release.").waitFor();

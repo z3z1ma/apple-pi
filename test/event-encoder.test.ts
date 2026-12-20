@@ -50,6 +50,7 @@ test("shared deltas distinguish stalled baselines and keep browser updates owner
   const next = state("new");
   next.supervisorRevision = "private";
   next.supervisorPaused = false;
+  next.workspaceReport = "review-42";
   next.browsers!.push({ id: "b", url: "private", driver: null, opened_by: "owner", title: "tab" });
   let reads = 0;
   Object.defineProperty(next, "model", {
@@ -72,6 +73,7 @@ test("shared deltas distinguish stalled baselines and keep browser updates owner
   assert.deepEqual(member.browsers, []);
   assert.equal(member.supervisorRevision, undefined);
   assert.equal(member.supervisorPaused, undefined);
+  assert.equal(member.workspaceReport, undefined);
   assert.deepEqual(JSON.parse(encoder.delta(encoder.visible(current, true), member)), {
     type: "state",
     changes: { fields: {}, lists: {} },

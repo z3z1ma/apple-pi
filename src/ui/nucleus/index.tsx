@@ -234,6 +234,7 @@ function Signals({ scene, inspect }: { scene: Scene; inspect: Navigate["inspect"
   );
 }
 function Caption({
+  state,
   scene,
   agent,
   inspect,
@@ -241,6 +242,7 @@ function Caption({
   needs,
   reports,
 }: {
+  state: HostState;
   scene: Scene;
   agent: Agent;
   scoped: boolean;
@@ -278,7 +280,7 @@ function Caption({
               : "Drag to fling · Double-click to center"}
           </span>
         )}
-        {canReadUnderstanding() && <ReadingOrb resume={reports} />}
+        {canReadUnderstanding() && <ReadingOrb state={state} resume={reports} />}
       </div>
     </footer>
   );
@@ -460,7 +462,15 @@ function System({
           />
         )}
       </div>
-      <Caption scoped={!!selected} scene={scene} agent={caption} inspect={inspect} needs={needs} reports={reports} />
+      <Caption
+        state={state}
+        scoped={!!selected}
+        scene={scene}
+        agent={caption}
+        inspect={inspect}
+        needs={needs}
+        reports={reports}
+      />
       {replay && <Replay scene={replay} lens={lens} onClose={() => showReplay(null)} />}
     </section>
   );

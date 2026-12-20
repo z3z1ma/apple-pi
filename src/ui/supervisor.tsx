@@ -9,6 +9,7 @@ import { Mark, SupervisorGlyph } from "./marks.tsx";
 import { summary } from "./reply-summary.ts";
 import { go, paths } from "./route.ts";
 import { fullTime } from "./time.tsx";
+import { useReadReport } from "./workspace-report.ts";
 import { useSupervision } from "./use-supervision.ts";
 import { RefChip, Words } from "./words.tsx";
 import "./supervisor.css";
@@ -468,6 +469,7 @@ function Tools({ review: r }: { review: Review }) {
 }
 function Reading({ state, review: r, refresh }: Selected & { refresh: () => void }) {
   const [page, show] = useState("Report");
+  useReadReport(state, page === "Report" && r.body ? r.id : undefined);
   return (
     <article className="sv-reading" aria-label={`${subject(r)} review`}>
       <header>
