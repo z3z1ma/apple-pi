@@ -2,7 +2,7 @@ import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { bracketMatching, indentOnInput, LanguageDescription, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
-import { diff } from "@codemirror/merge";
+import { diff, unifiedMergeView } from "@codemirror/merge";
 import { searchKeymap } from "@codemirror/search";
 import { Compartment, EditorSelection, EditorState, StateEffect, Transaction } from "@codemirror/state";
 import {
@@ -18,14 +18,24 @@ import {
 } from "@codemirror/view";
 import { classHighlighter } from "@lezer/highlight";
 import { useLayoutEffect, useRef } from "react";
+import { codeLimit } from "../core/shared-edit.ts";
 import "./code-room-editor.css";
 
 type Selection = { anchor: number; head: number };
-type Peer = Selection & { key: string; name: string; color: string };
+type Peer = Selection & {
+  key: string;
+  name: string;
+  color: string;
+  first?: number | undefined;
+  last?: number | undefined;
+};
 type Props = {
   text: string;
   path: string;
   peers: Peer[];
+  compare?: string | undefined;
+  onViewport: (first: number, last: number) => void;
+  onLimit: () => void;
   follow: string | null;
   onInput: (text: string, anchor: number, head: number) => void;
   onSelection: (anchor: number, head: number) => void;
@@ -95,6 +105,43 @@ function markers(view: EditorView, peers: Peer[]) {
   return result;
 }
 
+// CM's viewport includes overscan. Read the actual scrollport instead and
+// sample just inside each boundary so a line ending at the top isn't counted.
+function visibleLines(view: EditorView) {
+  const scroll = view.scrollDOM;
+  if (!scroll.clientHeight) return null;
+  const top = scroll.getBoundingClientRect().top - view.documentTop;
+  const line = (height: number) => view.state.doc.lineAt(view.lineBlockAtHeight(height).from).number;
+  return { first: line(top + 0.01), last: line(top + scroll.clientHeight * view.scaleY - 0.01) };
+}
+
+function viewportObserver(report: Props["onViewport"]) {
+  let previous: ReturnType<typeof visibleLines> = null;
+  return {
+    read: visibleLines,
+    write(range: ReturnType<typeof visibleLines>) {
+      if (!range || (previous?.first === range.first && previous.last === range.last)) return;
+      previous = range;
+      report(range.first, range.last);
+    },
+  };
+}
+
+function followPosition(view: EditorView, peer: Peer) {
+  const { doc } = view.state;
+  const head = Math.min(peer.head, doc.length);
+  if (!peer.first || !peer.last) return head;
+  const line = doc.lineAt(head).number;
+  if (line >= peer.first && line <= peer.last) return head;
+  const middle = Math.floor((peer.first + peer.last) / 2);
+  return doc.line(Math.max(1, Math.min(middle, doc.lines))).from;
+}
+
+const comparison = new Compartment();
+function review(original: Props["compare"]) {
+  return original === undefined ? [] : unifiedMergeView({ original, mergeControls: false });
+}
+
 const access = new Compartment();
 function permissions(readOnly: boolean) {
   return [
@@ -108,10 +155,17 @@ function editor(parent: HTMLElement, initial: Props) {
   let props = initial;
   let text = props.text;
   let destroyed = false;
+  const viewport = viewportObserver((first, last) => props.onViewport(first, last));
+  function withinLimit(tr: Transaction) {
+    if (!tr.docChanged || tr.annotation(Transaction.remote) || tr.changes.newLength <= codeLimit) return true;
+    props.onLimit();
+    return false;
+  }
   function unfollow() {
     if (props.follow) props.onUnfollow();
   }
   function changed(update: ViewUpdate) {
+    if (update.docChanged || update.geometryChanged) update.view.requestMeasure(viewport);
     if (update.transactions.some((tr) => tr.annotation(Transaction.remote))) return;
     if (!update.docChanged && !update.selectionSet) return;
     unfollow();
@@ -125,9 +179,16 @@ function editor(parent: HTMLElement, initial: Props) {
     parent,
     doc: text,
     selection: initial.selection,
+    // Undo and redo bypass change filters. A remote insertion since a local
+    // deletion can make the mapped undo too large to send to the room.
+    dispatchTransactions(transactions, view) {
+      if (transactions.every(withinLimit)) view.update(transactions);
+    },
     extensions: [
       EditorView.contentAttributes.of({ "aria-label": `Live editor: ${props.path}` }),
       access.of(permissions(props.readOnly)),
+      comparison.of(review(props.compare)),
+      EditorState.changeFilter.of(withinLimit),
       lineNumbers(),
       highlightActiveLineGutter(),
       highlightActiveLine(),
@@ -157,11 +218,13 @@ function editor(parent: HTMLElement, initial: Props) {
       }),
       EditorView.updateListener.of(changed),
       EditorView.domEventObservers({
+        scroll: (_, view) => view.requestMeasure(viewport),
         compositionstart: () => props.onComposition(true),
         compositionend: () => props.onComposition(false),
       }),
     ],
   });
+  view.requestMeasure(viewport);
   // Only load the parser for this file. The editor remains usable as plain text
   // if the language isn't recognized or its chunk can't be fetched.
   const language = LanguageDescription.matchFilename(languages, props.path.split("/").at(-1)!);
@@ -171,12 +234,13 @@ function editor(parent: HTMLElement, initial: Props) {
     },
     () => {},
   );
-  let lastFollow: Peer | undefined;
+  let lastFollow: number | undefined;
   function sync(next: Props) {
     const previous = props;
     props = next;
     const effects: StateEffect<unknown>[] = [];
     if (view.state.readOnly !== props.readOnly) effects.push(access.reconfigure(permissions(props.readOnly)));
+    if (previous.compare !== props.compare) effects.push(comparison.reconfigure(review(props.compare)));
     const before = text;
     text = props.text;
     // Local echoes must not reset selection or IME. Map undo/redo over remote
@@ -196,12 +260,16 @@ function editor(parent: HTMLElement, initial: Props) {
               })),
             }),
       });
+    follow(previous.follow);
+  }
+  function follow(previous: string | null) {
     // Scroll separately: CodeMirror clips the effect to the pre-update document.
     const target = props.peers.find((peer) => peer.key === props.follow);
-    if (target && (target.key !== lastFollow?.key || target.head !== lastFollow.head)) {
-      view.dispatch({ effects: EditorView.scrollIntoView(target.head, { y: "center" }) });
+    const position = target && followPosition(view, target);
+    if (position !== undefined && (previous !== props.follow || position !== lastFollow)) {
+      view.dispatch({ effects: EditorView.scrollIntoView(position, { y: "center" }) });
     }
-    lastFollow = target;
+    lastFollow = position;
   }
   view.scrollDOM.addEventListener("wheel", unfollow, { passive: true });
   view.scrollDOM.addEventListener("pointerdown", unfollow);

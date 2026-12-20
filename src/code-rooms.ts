@@ -25,6 +25,7 @@ const control = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("create"), file, peer }),
   z.strictObject({ type: z.enum(["invite", "revoke"]), id, peer }),
   z.strictObject({ type: z.literal("add"), id, file }),
+  z.strictObject({ type: z.literal("base"), id, path }),
   z.strictObject({ type: z.literal("save"), id, path, revision: z.int().nonnegative() }),
   z.strictObject({ type: z.literal("end"), id }),
   z.strictObject({ type: z.enum(["leave", "dismiss"]), ...scope }),
@@ -107,20 +108,21 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
       return refuse(409, "Could not invite this machine. Check connectivity and Apple Pi versions.");
     }
   }
+  async function create(body: Extract<z.infer<typeof control>, { type: "create" }>) {
+    if (rooms.size >= 16) return refuse(409, "End another session first.");
+    const room = new CodeSession(publicPeer(network().self), body.file, stateDir);
+    rooms.set(room.id, room);
+    try {
+      await invite(room, body.peer);
+      return room.entry();
+    } catch (error) {
+      end(room);
+      throw error;
+    }
+  }
   async function browser(data: unknown) {
     const body = control.parse(data);
-    if (body.type === "create") {
-      if (rooms.size >= 16) return refuse(409, "End another session first.");
-      const room = new CodeSession(publicPeer(network().self), body.file, stateDir);
-      rooms.set(room.id, room);
-      try {
-        await invite(room, body.peer);
-        return room.entry();
-      } catch (error) {
-        end(room);
-        throw error;
-      }
-    }
+    if (body.type === "create") return create(body);
     if ("host" in body) return participant(body);
     const room = owned(body.id);
     switch (body.type) {
@@ -136,6 +138,8 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
       case "add":
         room.add(body.file);
         break;
+      case "base":
+        return { base: room.baseline(body.path) };
       case "save":
         room.save(body.path, body.revision);
         break;

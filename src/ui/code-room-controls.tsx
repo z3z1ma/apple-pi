@@ -172,7 +172,7 @@ function Lobby(props: Props) {
         ) : (
           <p>
             {active
-              ? "Save this file and resolve any disk changes before sharing."
+              ? "Choose a saved, conflict-free file with at most 128K UTF-16 units."
               : "Open a saved file to share it with a peer."}
           </p>
         )}

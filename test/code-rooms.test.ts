@@ -96,7 +96,7 @@ test("late invitations cannot retrieve deleted source, even by requesting earlie
   await owner.browser({ type: "revoke", id, peer });
   const local = { type: "sync", host, id, tab: randomUUID() };
   await owner.browser({ ...local, update: change(0, "removed", 4) });
-  await owner.browser({ ...local, update: change(1, -7, 4) });
+  await owner.browser({ ...local, update: change(1, -10, "now", 1) });
   await owner.browser({ type: "invite", id, peer });
   const access = (guest.list()[0] as RoomEntry).access;
   assert.notEqual(access, sync.access);
@@ -104,7 +104,10 @@ test("late invitations cannot retrieve deleted source, even by requesting earlie
   assert.throws(() => owner.receive(peer, sync), RemoteRefusal);
   const view = roomView.parse(owner.receive(peer, current));
   assert.deepEqual(view.draft.history, []);
-  assert.equal(view.draft.text, "old\n");
+  assert.equal(view.draft.text, "now\n");
+  assert.doesNotMatch(JSON.stringify(view), /old|removed/);
+  assert.throws(() => owner.receive(peer, { ...current, type: "base", path }), RemoteRefusal);
+  assert.deepEqual(await owner.browser({ type: "base", path, id }), { base: "old\n" });
   assert.throws(() => owner.receive(peer, { ...current, update: { revision: 0, selection: null } }), RemoteRefusal);
   assert.equal(
     roomView.parse(owner.receive(peer, { ...current, update: change(2, "new", -3, 1) })).draft.text,

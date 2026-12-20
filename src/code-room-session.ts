@@ -11,7 +11,16 @@ export const samePeer = (a: Peer, b: Peer) =>
   a.id === b.id && a.owner === b.owner && a.user === b.user && a.host === b.host;
 export type FilePin = { path: string; identity: string; revision: string; root: string };
 type Document = { editor: SharedEdit; revision: string; base: string; ending: string };
-type Member = { key: string; from: Peer; name: string; agent: boolean; path: string; color: string; expires: number };
+type Member = {
+  viewport?: RoomSync["viewport"];
+  key: string;
+  from: Peer;
+  name: string;
+  agent: boolean;
+  path: string;
+  color: string;
+  expires: number;
+};
 const colors = ["#087fa5", "#bc5291", "#248555", "#b26510", "#8356d6", "#c74c4c", "#12877f", "#5476db"];
 const token = (peer: Peer, tab: string) => `${peer.id}:${tab}`;
 
@@ -59,6 +68,9 @@ export class CodeSession {
       ending: [...endings][0] ?? "\n",
     });
   }
+  baseline(path: string) {
+    return this.documents.get(path)?.base ?? refuse(404, "Unknown file.");
+  }
   save(path: string, revision: number) {
     const doc = this.documents.get(path);
     if (!doc || doc.editor.revision !== revision) return refuse(409, "Shared draft changed. Review it before saving.");
@@ -96,7 +108,7 @@ export class CodeSession {
     if (!grant || grant.access !== access || !samePeer(from, grant.peer)) throw new Error("Session unavailable.");
     return grant;
   }
-  join(from: Peer, body: RoomSync, path: string) {
+  join(from: Peer, body: RoomSync, path: string): Member {
     const key = token(from, body.tab);
     const existing = this.members.get(key);
     if (existing) return existing;
@@ -118,11 +130,11 @@ export class CodeSession {
     return member;
   }
   roster() {
-    return Array.from(this.members.values(), ({ key, name, color, path, agent, from }) => {
+    return Array.from(this.members.values(), ({ key, name, color, path, agent, from, viewport }) => {
       const editor = this.documents.get(path)!.editor;
       const cursor = editor.snapshot(editor.revision).selections[key];
       const line = cursor ? editor.text.slice(0, cursor.head).split("\n").length : 0;
-      return { key, name, peer: from.id, agent, color, path, line };
+      return { key, name, peer: from.id, agent, color, path, line, viewport };
     });
   }
   document(from: Peer, body: RoomSync) {
@@ -142,6 +154,7 @@ export class CodeSession {
     if (body.update) editor.apply(member.key, body.update);
     if (member.path !== path) this.documents.get(member.path)?.editor.remove(member.key);
     member.path = path;
+    member.viewport = body.viewport;
     member.expires = now + (body.agent ? 60000 : 20000);
     this.touched = now;
     return this.view(member.key, path, editor, body);

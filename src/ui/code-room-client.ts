@@ -26,6 +26,9 @@ export class RoomClient {
   doc?: { buffer: EditBuffer; view: RoomView };
   selection: Selection = start();
   follow: string | null = null;
+  viewport: { first: number; last: number } | undefined;
+  comparison: string | undefined;
+  #original = new Map<string, string>();
   composing = false;
   error = "";
   notice = "";
@@ -50,12 +53,15 @@ export class RoomClient {
     const guard = (event: BeforeUnloadEvent) => {
       if (this.doc?.buffer.dirty) event.preventDefault();
     };
+    const depart = () => void postRoom({ type: "leave", ...this.scope }, true).catch(() => {});
     window.addEventListener("beforeunload", guard);
+    window.addEventListener("pagehide", depart);
     return () => {
       window.removeEventListener("beforeunload", guard);
       this.#changed = undefined;
       clearTimeout(this.#timer);
-      void postRoom({ type: "leave", ...this.scope }, true).catch(() => {});
+      window.removeEventListener("pagehide", depart);
+      depart();
     };
   }
   wake(delay = 0) {
@@ -71,7 +77,29 @@ export class RoomClient {
     this.#changed?.();
     this.wake();
   }
+  limit() {
+    this.notice = "That edit would exceed the shared file limit (128K UTF-16 units).";
+    this.#changed?.();
+  }
+  async compare() {
+    const doc = this.doc;
+    if (!doc) return;
+    const path = doc.view.path;
+    try {
+      const base =
+        this.comparison !== undefined
+          ? undefined
+          : this.entry.root
+            ? (await postRoom<{ base: string }>({ type: "base", id: this.entry.id, path })).base
+            : this.#original.get(path);
+      if (this.doc === doc) this.comparison = base;
+    } catch (e) {
+      this.notice = String(e);
+    }
+    this.#changed?.();
+  }
   input(anchor: number, head: number, text?: string) {
+    this.follow = null;
     this.selection = { anchor, head };
     if (text !== undefined) {
       this.doc?.buffer.input(text, head);
@@ -84,30 +112,41 @@ export class RoomClient {
     if (!this.doc || this.doc.view.path !== view.path) {
       this.doc = { view, buffer: new EditBuffer(view.draft) };
       this.selection = start();
+      this.viewport = undefined;
+      this.comparison = undefined;
+      if (!this.#original.has(view.path)) this.#original.set(view.path, view.draft.text);
     } else {
       this.selection = this.doc.buffer.receive(view.key, view.draft, this.selection);
+      if (Math.max(this.selection.anchor, this.selection.head) > this.doc.buffer.text.length) this.selection = start();
       this.doc.view = view;
     }
     const target = view.members.find((m) => m.key === this.follow);
     if (!target) this.follow = null;
-    this.#path = target?.path ?? view.path;
+    this.#path = this.blocked ? view.path : (target?.path ?? view.path);
     this.error = "";
     this.#changed?.();
   }
   #delay() {
     return this.error ? 1600 : this.switching || this.doc?.buffer.dirty ? 0 : 200;
   }
+  #next() {
+    if (this.switching || !this.doc) return {};
+    // A read-only tab may have slept through the merge window. Request a fresh
+    // base on retry only if no outstanding local operation needs rebasing.
+    if (this.error && !this.doc.buffer.dirty) return {};
+    return { update: this.doc.buffer.request(this.selection), viewport: this.viewport };
+  }
   async #poll() {
     if (this.composing) return this.wake(100);
     this.#busy = true;
     const path = this.#path;
-    const update = this.switching ? undefined : this.doc?.buffer.request(this.selection);
+
     try {
       const { view, agents } = await postRoom<{ view: RoomView; agents: Agents }>({
         type: "sync",
         ...this.scope,
         path: path || undefined,
-        update,
+        ...this.#next(),
       });
       if (this.#changed && !this.composing && path === this.#path) {
         this.agents = agents;
@@ -121,19 +160,23 @@ export class RoomClient {
       this.wake(this.#delay());
     }
   }
-  async save() {
-    if (!this.entry.root || !this.doc || this.switching) return;
-    if (this.blocked || this.error) {
+  #stale(view: RoomView) {
+    return this.doc?.view.path !== view.path || this.doc.view.draft.revision !== view.draft.revision;
+  }
+  async save(view: RoomView) {
+    if (!this.entry.root || this.switching) return;
+    if (this.blocked || this.error || this.#stale(view)) {
       this.notice = "Wait for edits to sync, then save.";
       this.#changed?.();
       return;
     }
-    const { view, buffer } = this.doc;
+
     this.saving = true;
     this.notice = "";
     this.#changed?.();
     try {
-      await postRoom({ type: "save", id: this.entry.id, path: view.path, revision: buffer.revision });
+      await postRoom({ type: "save", id: this.entry.id, path: view.path, revision: view.draft.revision });
+      this.comparison = undefined;
     } catch (e) {
       this.notice = String(e);
     } finally {

@@ -297,6 +297,19 @@ Writers still send their own messages independently. To draft together, choose a
 
 **Leave prompt** before pausing. Shared text is temporary: it clears after sending, when the last participant leaves, when sharing rules change or when the host restarts. A disconnected tab expires after 12 seconds. Copy important text before navigating away. If a send is unconfirmed, check the transcript before retrying.
 
+## Edit together in Codebase
+
+On two [networked machines](#join-an-existing-network), open each machine’s own **Codebase**. The guest doesn’t need a checkout. For example, to review a proposed API change together:
+
+1. The host opens a saved specification, chooses **Sessions**, checks the peer’s owner and machine, then selects **Start and invite**. The guest opens **Sessions → Join**. Invitations appear next to Codebase in the rail.
+2. Select a participant to follow their file and cursor, or the lines they’re reading when the cursor is offscreen. Click in the editor to stop following. Both of you can type and select text. The host can open another local file and choose **Sessions → Saved file → Add file**. Opening a file alone never shares it.
+3. Either person can choose **Sessions → Local agent → Grant access**, then **Open chat**. Try: “Use `code_room` with `{}` to find your grant. Read the shared specification and edit the draft to add a compatibility example. Don’t edit the checkout.” Granting access doesn’t send a message. An agent edits by matching a unique literal at a specific revision; it must read again if the draft has moved.
+4. The guest can see **Changes since opening**. The host can **Compare with saved** and **Save to disk** one file at a time. Only the host can save through the session. A changed draft or disk revision blocks the save; if the file changed externally, copy the draft and reconcile it in Codebase. This is not a Git commit or a PR approval.
+
+**Share only with trusted peers.** Each invited machine and its authorized agents can read and edit all current and future files in the session, not just the open one. Agent names and presence are visible; chat and the rest of the checkout aren’t shared by joining. Existing shell access is unchanged. **Remove access** stops a local agent’s grant; **Revoke invite** cuts off a machine. Neither erases copies, including agent history. Treat shared code as untrusted before saving or running it.
+
+**Leave session** returns to local buffers; it doesn’t end a hosted session. Agent grants last up to one hour and are revoked on a successful leave. Use **Resume** to return as host. Drafts live in host memory until **End session**, host restart or an hour without activity. If disconnected too long to merge, copy pending edits before rejoining; don’t reload to recover them. Each session accepts up to 16 text files from one project, with uniform line endings and at most 128 Ki UTF-16 code units per normalized file.
+
 ## Agent operations
 
 Agent scripts use the same operation names as models. Use Bash and the host's authenticated loopback URL; neither addresses nor commands go to the relay directly. For example:

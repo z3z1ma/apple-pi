@@ -13,6 +13,7 @@ export type RoomAction =
 
 const path = z.string().min(1).max(4096);
 const seq = z.int().nonnegative();
+const viewport = z.object({ first: seq, last: seq }).optional();
 export const roomSync = z.strictObject({
   type: z.literal("sync"),
   id: z.uuid(),
@@ -21,6 +22,7 @@ export const roomSync = z.strictObject({
   agent: z.string().min(1).max(256).optional(),
   path: path.optional(),
   update: codeUpdate.optional(),
+  viewport,
 });
 export type RoomSync = z.infer<typeof roomSync>;
 const member = z.strictObject({
@@ -31,6 +33,7 @@ const member = z.strictObject({
   path,
   agent: z.boolean(),
   line: seq,
+  viewport,
 });
 export const roomView = z.strictObject({
   key: z.string().regex(/^[a-f0-9]{64}$/),

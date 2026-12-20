@@ -13,13 +13,18 @@ import "./code-room.css";
 const Editor = lazy(async () => ({ default: (await import("./code-room-editor.tsx")).CodeRoomEditor }));
 // Keep unsent work in this page, never in persistent storage or a local file.
 const recovery = new Map<string, { path: string; text: string }>();
+function focus(m: RoomView["members"][number]) {
+  const area = m.viewport;
+  if (area && (m.line < area.first || m.line > area.last)) return `${area.first}–${area.last}`;
+  return m.line || "–";
+}
 function Presence({ client, view }: { client: RoomClient; view: RoomView }) {
   return (
     <div className="code-room-people" aria-label="Participants">
       {view.members.map((m) => {
         const self = m.key === view.key,
           following = m.key === client.follow;
-        const label = `${m.name} · ${m.path}:${m.line || "–"}`;
+        const label = `${m.name} · ${m.path}:${focus(m)}`;
         return (
           <button
             key={m.key}
@@ -34,7 +39,7 @@ function Presence({ client, view }: { client: RoomClient; view: RoomView }) {
             {!self && <bdi>{m.name}</bdi>}
             {m.agent ? " (agent)" : ""}
             <span>
-              <bdi>{m.path}</bdi>:{m.line || "–"}
+              <bdi>{m.path}</bdi>:{focus(m)}
             </span>
           </button>
         );
@@ -46,9 +51,8 @@ function Document({ client }: { client: RoomClient }) {
   const { buffer, view } = client.doc!;
   const peers = view.members.flatMap((m) => {
     const s = view.draft.selections[m.key];
-    return m.key !== view.key && s ? [{ ...m, ...buffer.project(s) }] : [];
+    return m.key !== view.key && s ? [{ ...m, ...m.viewport, ...buffer.project(s) }] : [];
   });
-  const saved = view.files.find((f) => f.path === view.path)?.saved && !buffer.dirty;
   return (
     <>
       <div className="code-room-files">
@@ -74,9 +78,14 @@ function Document({ client }: { client: RoomClient }) {
           follow={client.follow}
           peers={peers}
           readOnly={client.switching}
+          compare={client.comparison}
+          onViewport={(first, last) => {
+            client.viewport = { first, last };
+          }}
+          onLimit={() => client.limit()}
           onInput={(text, a, h) => client.input(a, h, text)}
           onSelection={(a, h) => client.input(a, h)}
-          onSave={() => void client.save()}
+          onSave={() => void client.save(view)}
           onComposition={(active) => {
             client.composing = active;
             if (!active) client.wake();
@@ -84,23 +93,31 @@ function Document({ client }: { client: RoomClient }) {
           onUnfollow={() => client.select(view.path)}
         />
       </Suspense>
-      <footer className="code-room-row">
-        <span>
-          {buffer.dirty ? "Sync pending" : saved ? "Saved on host" : "Shared draft · not saved"} · r{buffer.revision}
-        </span>
-        {client.entry.root ? (
-          <button
-            className="btn small primary"
-            disabled={saved || client.blocked || !!client.error || client.switching}
-            onClick={() => void client.save()}
-          >
-            {client.saving ? "Saving…" : "Save to disk"}
-          </button>
-        ) : (
-          <span>Host saves to disk</span>
-        )}
-      </footer>
+      <RoomFooter client={client} />
     </>
+  );
+}
+function RoomFooter({ client }: { client: RoomClient }) {
+  const { buffer, view } = client.doc!;
+  const saved = view.files.find((f) => f.path === view.path)?.saved && !buffer.dirty;
+  return (
+    <footer className="code-room-row">
+      <span>
+        {buffer.dirty ? "Sync pending" : saved ? "Saved on host" : "Shared draft · not saved"} · r{buffer.revision}
+      </span>
+      <Compare client={client} />{" "}
+      {client.entry.root ? (
+        <button
+          className="btn small primary"
+          disabled={saved || client.blocked || !!client.error || client.switching}
+          onClick={() => void client.save(view)}
+        >
+          {client.saving ? "Saving…" : "Save to disk"}
+        </button>
+      ) : (
+        <span>Host saves to disk</span>
+      )}
+    </footer>
   );
 }
 function Room({ client, leave, refresh }: { client: RoomClient; leave: () => void; refresh: () => void }) {
@@ -154,6 +171,10 @@ function Room({ client, leave, refresh }: { client: RoomClient; leave: () => voi
 }
 function Recovery() {
   const [, render] = useReducer((n) => n + 1, 0);
+  // Room cleanup runs after render and before the new pane's effects.
+  useEffect(() => {
+    if (recovery.size) render();
+  }, []);
   return (
     <>
       {Array.from(recovery, ([id, { path, text }]) => (
@@ -245,4 +266,16 @@ export function useCodeRoom(state: HostState, root: string, snapshot: Buffers, c
   );
   const pane = client ? <Room client={client} leave={() => set(undefined)} refresh={render} /> : null;
   return { filesLabel: pane ? "Local files" : "Files", controls, pane, recovery: !client && <Recovery /> };
+}
+
+function Compare({ client }: { client: RoomClient }) {
+  return (
+    <button className="link" aria-pressed={client.comparison !== undefined} onClick={() => void client.compare()}>
+      {client.comparison !== undefined
+        ? "Hide changes"
+        : client.entry.root
+          ? "Compare with saved"
+          : "Changes since opening"}
+    </button>
+  );
 }
