@@ -6,11 +6,80 @@ Start Apple Pi on each machine as usual. Add a network file to each host that sh
 
 For example, ask a build host to check a commit while your laptop sleeps. Make sure the build host has the checkout and revision first. Send the assignment and confirm delivery before closing the laptop. The relay doesn’t copy your working tree or run the command. [Field Lab](../examples/field-lab/README.md) shows how to compare evidence from two hosts.
 
+## Run on a shared machine
+
+For a trusted team with one laptop and one server account per developer, use the installed CLI on macOS or Linux. No checkout, public relay port or cloud-specific API required. For other layouts, [use a manifest](#provision-from-a-manifest) or [issue one invitation](#invitations-and-credential-changes).
+
+**Trust boundary:** Each owner has full control across their own machines. The relay operator can impersonate any peer. Use distinct owners and separate OS accounts, private local homes and individual model credentials. Trust the server administrators and other users of the loopback network: SSH authenticates the machine, not which process is listening on it. Use an isolated relay and authenticated TLS if you cannot trust the shared machine. Never give a developer the roster.
+
+**1. Operator, on the server:** Run as a dedicated account, outside a repository. Add as many distinct owner IDs as you need. The labels default to the owner as OS user, `OWNER-laptop` and `devbox` as machines. This creates two different reusable credentials per person, not a shared team password.
+
+```sh
+apple-pi network team "$HOME/relay" alex sam
+apple-pi hub "$HOME/relay/hub.json"
+```
+
+Keep the hub running. Rerun `team` with additional owners to add them without disturbing existing peers. It never removes omitted owners. It assumes the default loopback relay, so don't mix it with a different relay configuration.
+
+**2. Deliver invitations privately.** For Alex, deliver `invites/alex-box.json` to Alex's server account and `invites/alex-laptop.json` to Alex's laptop, each under a private directory such as `~/private` (700, files 600). Repeat per owner. Use a trusted channel that doesn't log payloads. If an administrator can run as the target user, they can install the server side without an intermediate copy, for example from the operator account with appropriate sudo rights and no stdin recording:
+
+```sh
+sudo -H -u alex /usr/local/bin/apple-pi network join - --trust-owner alex \
+  --url ws://127.0.0.1:5740 < "$HOME/relay/invites/alex-box.json"
+```
+
+**3. Alex, on the server:** Run the first command only if the operator didn't already install it. Start the host from the desired working directory with your normal model authentication. `--headless` stays in the foreground, selects a free loopback port unless `PORT` is set, and doesn't launch a browser or print sign-in links. No per-developer port allocation or reverse proxy is needed.
+
+```sh
+apple-pi network join ~/private/alex-box.json --trust-owner alex --url ws://127.0.0.1:5740
+apple-pi --headless
+```
+
+**4. Alex, on the laptop:** Verify your [local SSH alias](#private-relay-over-ssh) `devbox` and host key first. Use the **laptop** invitation. The loopback address below is reached *through* SSH, while the server account connects directly.
+
+```sh
+apple-pi network join ~/private/alex-laptop.json --trust-owner alex --url ws://127.0.0.1:5740 --ssh devbox
+apple-pi
+```
+
+Look under **Mine** for your server. Start an agent there and confirm its working directory. Other owners don't automatically see private agents; [share a conversation](#collaborate-in-one-conversation) to test collaboration. If a host was already running, restart it when safe. `join` installs settings for the next startup, not the live process. Remove extra invitation copies after installation.
+
+**Keep it running:** On Linux with systemd, adapt the example user units [apple-pi-hub.service](../examples/network/apple-pi-hub.service) (relay account only) and [apple-pi.service](../examples/network/apple-pi.service) (each developer account). Adjust the absolute binary path and working directory; ensure the user service can find the runtime, provider credentials and tools independently of interactive shell startup. Place the appropriate unit in `~/.config/systemd/user/`, stop the foreground process when safe, then run `systemctl --user daemon-reload` and `systemctl --user enable --now apple-pi.service` (or `apple-pi-hub.service`). Arrange user lingering with your administrator for unattended operation after logout. A second `--headless` refuses to take over a live profile. A normal `apple-pi` on Unix still opens a view on that profile.
+
+## Provision from a manifest
+
+For a repeatable fleet, keep a reviewed **credential-free** `team.json`. This file grants authority: protect write access and review owners and relay URLs like code. Each row represents one installation. `host` and `user` are labels, not DNS or SSH configuration. Override `url` per peer when needed. Example with a TLS proxy for laptops and a local relay for the box:
+
+```json
+{
+  "url": "wss://relay.example",
+  "peers": [
+    { "id": "alex-laptop", "owner": "alex", "host": "mac", "user": "ab" },
+    { "id": "alex-box", "owner": "alex", "host": "devbox", "user": "alex", "url": "ws://127.0.0.1:5740" }
+  ]
+}
+```
+
+Alternatively [the Terraform/OpenTofu example](../examples/network/main.tf) generates the same format without a cloud provider. In a copy of `examples/network`, set `owners` in `terraform.tfvars` (e.g. `owners = { alex = { laptop_user = "ab" }, sam = {} }`), run `terraform init`, `terraform apply`, then `terraform output -json team > team.json`. The example defaults to loopback + SSH. It doesn't create VMs or OS accounts; use your existing infrastructure workflow for those. Transfer only the manifest to the trusted operator. Don't read generated credential files back into Terraform state, cloud-init, logs or CI artifacts.
+
+```sh
+apple-pi network plan "$HOME/relay" team.json
+apple-pi network apply "$HOME/relay" team.json
+apple-pi hub "$HOME/relay/hub.json"
+```
+
+- `plan` previews additions, proposed removals and invitations to write as JSON, without creating files. `apply` recalculates under a roster lock. Run the hub only once; it reloads subsequent changes. Use a dedicated, persistent, owner-only directory and a single writer. If a writer crashes, verify it has exited before removing a stale `hub.json.lock`.
+- Reapplying preserves credentials and skips unchanged files. `hub.json` is published atomically before refreshing derived `invites/ID.json` files; if interrupted, rerun before distributing. Changing the URL updates invitations, not the listener, secrets or installed peers. Reinstall changed settings with `join --replace`. Use a fresh peer ID for a different identity. IDs must be unique even ignoring case; each `(host, user)` must be unique.
+- To offboard, remove **all** that person's peers, check `plan`, then run `apple-pi network apply "$HOME/relay" team.json --prune`. Without `--prune`, omissions fail the whole apply. An empty list with `--prune` revokes everyone. Confirm the reload, then remove stale invitation copies; never distribute by wildcard. Disable OS and SSH access separately. Retire owner IDs too: don't give a later employee the prior owner's permissions.
+- Back up the private directory securely. `hub.json.retired.json` records peer IDs retired by these commands; preserve it alongside the roster. Manual edits and older tools bypass this protection. Never restore a stale roster over a live one: it can reactivate revoked credentials.
+
 ## Join an existing network
 
 1. Get **your machine’s** peer details from the operator. Check the relay address and owner: machines with the same owner have full control of one another. Never install an untrusted configuration.
-2. Save the peer JSON as `~/.config/apple-pi/network.json`, owned by you, in a private directory. Use `chmod 600 ~/.config/apple-pi/network.json`. For a TLS relay use its `wss://` origin. For a relay running on this machine use its loopback URL. For a relay reached over SSH see below.
+2. Run `apple-pi network join ~/private/peer.json --trust-owner alex --url wss://relay.example` with your own verified values. Or manually save the peer JSON as `~/.config/apple-pi/network.json`, owned by you, in a private directory. Use `chmod 600 ~/.config/apple-pi/network.json`. For a TLS relay use its `wss://` origin. For a relay running on this machine use its loopback URL. For a relay reached over SSH see below.
 3. Run **`apple-pi`**. That’s also the command next time. If the host already owns your profile, stop it first when safe: opening another view doesn’t change its settings. Look under **Mine** in the rail.
+
+`apple-pi network check` shows which saved peer the current profile and environment select for the next startup, not live connectivity. Pass a file to inspect a specific peer or roster. Use `join -` to read a private JSON invitation from a pipe (64 KiB maximum). `join` creates private directories and files, rejects SSH settings supplied by others, and won't replace a different identity. An identical install is a no-op. `--replace` updates the same identity, retaining existing local SSH settings unless you specify another alias. To drop SSH, move the old file aside securely first. `--output PATH` selects a custom destination; it does not change startup configuration.
 
 No file means standalone. `APPLE_PI_NETWORK_FILE=off apple-pi` starts without the saved network. Move the file aside for a lasting change. The saved file applies only to normal startup of the default profile, not a custom state directory. To select another file explicitly, use `APPLE_PI_NETWORK_FILE=/private/peer.json apple-pi`. Use solo sign-in, not a [named browser roster](team-access.md).
 
@@ -32,7 +101,7 @@ The alias comes from your local SSH settings, not an invitation. An optional `co
 The hub is a standalone Rust program and a loopback-only WebSocket relay. It needs a roster, not a model, Apple Pi profile, database, browser login or development machine. It authenticates connections, announces live peers and multiplexes streams between them. **Trust the relay and its operator**: this is not end-to-end encryption. The relay can see traffic and vouches for identities. It keeps no conversation history or offline queue.
 
 1. Assign one stable peer ID to each `(host, OS user)` pair. Assign the **same owner** only to machines you trust with full control of one another. Different people must have different owner IDs. The operator sets these values; matching OS usernames grant nothing. Use unique IDs of 1–64 ASCII letters, digits, underscores or hyphens. Never recycle an ID.
-2. Generate a different random secret per peer, e.g. `openssl rand -hex 32`. Replace the placeholders below. Keep the JSON files private (directory mode 700, files 600), outside repositories and workspaces. The relay gets the roster; each peer gets only its own entry plus `kind` and `url`.
+2. [Generate credentials](#invitations-and-credential-changes) or use a different random secret per peer, e.g. `openssl rand -hex 32`, in place of the placeholders below. Keep the JSON files private (directory mode 700, files 600), outside repositories and workspaces. The relay gets the roster; each peer gets only its own entry plus `kind` and `url`.
 3. Start `apple-pi hub /private/hub.json` on the relay machine (from source: `node src/network-hub.ts hub /private/hub.json`). Default port 5740; set `PORT` to change it. Do not run a browser host for this service.
 4. For other machines, use [SSH](#private-relay-over-ssh) or a TLS proxy supporting WebSocket upgrade and long-lived connections, with a canonical `wss://` origin. Plain `ws://` is for `127.0.0.1` only.
 5. [Join each peer](#join-an-existing-network). Each participant runs their own host. All peers initiate outbound connections and reconnect automatically.
@@ -74,30 +143,27 @@ Example peer file on the dev box:
 
 ### Invitations and credential changes
 
-From a checkout with dependencies installed, you can generate these same files without handling tokens in the shell. On the operator's machine, choose a new private directory and a fresh ID for each machine. **`--trust-owner alex` grants full control among all machines owned by `alex`.** Use a different owner for a collaborator.
+Run `apple-pi network --help` for the full command list. On the operator's machine, choose a new private directory and a fresh ID for each machine. **`--trust-owner alex` grants full control among all machines owned by `alex`.** Use a different owner for a collaborator.
 
 ```sh
-mkdir -m 700 "$HOME/relay"
-roster() { node scripts/network-roster.mjs "$@"; }
 hub=$HOME/relay/hub.json
-roster init "$hub"
-roster invite "$hub" box devbox ubuntu wss://relay.example "$HOME/relay/box.json" --trust-owner alex
-roster check "$hub"
+apple-pi network init "$hub"
+apple-pi network invite "$hub" box devbox ubuntu wss://relay.example "$HOME/relay/box.json" --trust-owner alex
+apple-pi network check "$hub"
 apple-pi hub "$hub"
 ```
 
 `invite` takes the roster, ID, machine, OS user, relay origin and new output path. It generates a 256-bit secret. Transfer **only** `box.json` over a trusted private channel. This is a reusable peer credential, not a one-time code. Protect it like a password and delete extra copies. On the destination, check the identity, relay and owner independently, then install it:
 
 ```sh
-mkdir -p -m 700 "$HOME/.config/apple-pi"
-node scripts/network-roster.mjs check "$HOME/private/box.json"
-node scripts/network-roster.mjs join "$HOME/private/box.json" "$HOME/.config/apple-pi/network.json" wss://relay.example --trust-owner alex
+apple-pi network check "$HOME/private/box.json"
+apple-pi network join "$HOME/private/box.json" --url wss://relay.example --trust-owner alex
 ```
 
-The helper expects private directories (700) and files (600) owned by you, refuses to overwrite invitation or join outputs and prints only public details. For SSH, use the relay's loopback URL on both sides and add your trusted SSH settings locally after joining. `join` rejects invitations containing SSH settings.
+These commands expect private directories (700) and files (600) owned by you. `invite` and `rotate` require unused output paths. For SSH, use the loopback URL on both sides and pass `--ssh ALIAS` at join only.
 
-- Rotate: `roster rotate "$hub" box wss://relay.example "$HOME/relay/new-box.json" --trust-owner alex`. This invalidates the previous credential on relay reload. Securely replace the peer file and restart that peer when safe.
-- Revoke: `roster revoke "$hub" box`. Never recycle a removed ID. An empty `peers` list disconnects everyone.
+- Rotate: `apple-pi network rotate "$hub" box wss://relay.example "$HOME/relay/new-box.json" --trust-owner alex`. This invalidates the previous credential on relay reload. Deliver the new file privately, use `join --replace` and restart that peer when safe. If using a manifest, rerun `apply` to refresh derived invitations.
+- Revoke: `apple-pi network revoke "$hub" box`. Never recycle a removed ID. An empty `peers` list disconnects everyone.
 
 The relay checks its roster path about once per second. Replace the file atomically, not in place; avoid concurrent edits. Confirm `Hub roster reloaded.` in relay logs. Invalid, missing or oversized (over 8 MiB) files **leave the previous credentials active** and log a warning. Deleting the file is not revocation. A successful reload drops removed or changed identities and rotated credentials, including pending connections, without interrupting unchanged sessions. It cannot recall data already sent or stop accepted work. The hub sends a full roster on join and incremental changes to compatible peers; older peers continue receiving snapshots.
 

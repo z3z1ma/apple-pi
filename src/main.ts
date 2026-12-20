@@ -15,13 +15,19 @@ import { networkFile, readPort, readPublicOrigin, readStateDir } from "./startup
 import { useInstalledEngines } from "./verify.ts";
 
 const command = process.argv[2];
-if (command) {
+const headless = command === "--headless";
+if (command !== undefined && !headless) {
   console.error(`Unknown command ${command}. Run apple-pi --help for usage.`);
   process.exit(1);
 }
 
 const desktop = process.env.APPLE_PI_DESKTOP === "1";
+if (headless && (desktop || process.argv.length > 3)) {
+  console.error("--headless cannot be combined with desktop mode or other arguments.");
+  process.exit(1);
+}
 const cwd = process.cwd();
+const view = headless ? undefined : { cwd, desktop };
 const stateDir = readStateDir();
 const piAgentDir = join(homedir(), ".pi", "agent");
 const piSettings = existsSync(join(piAgentDir, "settings.json"))
@@ -39,7 +45,7 @@ if (process.env.APPLE_PI_TEAM_FILE || process.env.APPLE_PI_DESKS_FILE)
 const peerFile = networkFile(stateDir, process.env.APPLE_PI_NETWORK_FILE);
 const network = peerFile === undefined ? undefined : readNetworkConfig(peerFile);
 if (network?.kind === "hub") throw new Error("Run apple-pi hub <config-path> for the standalone network relay.");
-const port = readPort();
+const port = headless && process.env.PORT === undefined ? 0 : readPort();
 const publicOrigin = readPublicOrigin();
 const people = readPeople();
 if (network && people[0]?.id !== "solo")
@@ -55,7 +61,7 @@ const refuse = (error: unknown): never => {
 // validation, but never initialize a new profile until the owner has a usable model.
 const existing =
   existsSync(join(stateDir, "profile-owner.db")) && existsSync(join(stateDir, "installation.json"))
-    ? await openProfile(stateDir, { cwd, desktop }).catch(refuse)
+    ? await openProfile(stateDir, view).catch(refuse)
     : undefined;
 const modelRuntime = await ModelRuntime.create({
   authPath: join(piAgentDir, "auth.json"),
@@ -86,7 +92,7 @@ const keyNames = () =>
   findEnvKeys(provider, new Proxy({}, { get: () => "set" }))?.join(" or ") ?? `an API key for ${provider}`;
 if (!(await modelRuntime.checkAuth(provider))) unusable(`${keyNames()} is not set`);
 
-const listen = existing ?? (await openProfile(stateDir, { cwd, desktop }).catch(refuse));
+const listen = existing ?? (await openProfile(stateDir, view).catch(refuse));
 
 useInstalledEngines();
 const effort = EFFORTS.find((effort) => effort === piSettings.defaultThinkingLevel);
@@ -109,11 +115,13 @@ const server = await (async () => {
   }
 })();
 
-const stopAccepting = await listen((view) => issueLinks(server, publicOrigin, view)).catch(async (error: unknown) => {
-  await server.close();
-  await host.stop({ startupFailed: true });
-  throw error;
-});
+const stopAccepting = await listen((request) => issueLinks(server, publicOrigin, request)).catch(
+  async (error: unknown) => {
+    await server.close();
+    await host.stop({ startupFailed: true });
+    throw error;
+  },
+);
 let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return;
@@ -132,18 +140,19 @@ process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 
 const { hostname, pid } = host.state().host;
-console.log(
-  `Apple Pi host ${hostname} pid ${pid}\nState: ${stateDir}\nModel: ${modelName}\nUI: ${server.url}${desktop ? "" : "\nEnter opens another view. Ctrl-C stops the host and its work."}`,
-);
-// Each view opens with a fresh single-use launch code, so a code seen later in ps or browser history is spent.
-function openView() {
-  if (!shuttingDown) showLinks(issueLinks(server, publicOrigin, { cwd, desktop }), desktop);
-}
-openView();
-if (desktop) {
-  // Only the original desktop shell owns this host. Attached sidecars never reach this path.
-  process.stdin.once("end", shutdown);
-  process.stdin.resume();
-} else {
-  process.stdin.on("data", openView);
+console.log(`Apple Pi host ${hostname} pid ${pid}\nState: ${stateDir}\nModel: ${modelName}\nUI: ${server.url}`);
+if (view) {
+  // Each view opens with a fresh single-use launch code, so a code seen later in ps or browser history is spent.
+  const openView = () => {
+    if (!shuttingDown) showLinks(issueLinks(server, publicOrigin, view), desktop);
+  };
+  if (!desktop) console.log("Enter opens another view. Ctrl-C stops the host and its work.");
+  openView();
+  if (desktop) {
+    // Only the original desktop shell owns this host. Attached sidecars never reach this path.
+    process.stdin.once("end", shutdown);
+    process.stdin.resume();
+  } else {
+    process.stdin.on("data", openView);
+  }
 }

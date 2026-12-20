@@ -4,6 +4,7 @@
     "src/browser-agent-cli.ts",
     "src/instruments/check.ts",
     "src/instruments/preview.ts",
+    "src/network-cli.ts",
     "src/network-hub.ts",
     "src/ui/main.tsx",
     "src/ui/preview.tsx",

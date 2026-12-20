@@ -255,6 +255,8 @@ Take the six-line reproducer from earlier. It fails on your laptop. It works on 
 
 There’s a [small experiment in the repository](examples/field-lab/README.md) that asks several runtimes what time it was in Asunción at noon UTC on July 1, 2025. Paraguay changed its daylight saving rules. Two installations with different time zone data can disagree by an hour. Each owner can publish a particular revision of a clock probe to a peer. A script calls the probes and a live view collects the answers. No model is needed until there’s a discrepancy worth explaining.
 
+For a team with laptops and one shared dev box, `apple-pi network team "$HOME/relay" alex sam` creates both identities for each developer. [Install the invitations over SSH or provision from a manifest](docs/network.md#run-on-a-shared-machine).
+
 Underneath all of this is a [small Rust relay](docs/network.md#start-a-private-network). It introduces connected hosts and carries traffic between them. It has no agents, work queue or conversation history of its own. Each host remains responsible for its own processes and records. Once a remote host accepts a request, it can keep working even if the sender disconnects.
 
 The network lets us bring the question to the place where the knowledge, the tools and the history already are.

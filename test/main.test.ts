@@ -251,8 +251,8 @@ test("an occupied loopback port refuses startup, cleans up and preserves the cra
   }
 });
 
-function launch(cwd: string, env: NodeJS.ProcessEnv) {
-  const child = spawn(process.execPath, [MAIN], { cwd, env });
+function launch(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]) {
+  const child = spawn(process.execPath, [MAIN, ...args], { cwd, env });
   let out = "";
   child.stdout.on("data", (chunk) => (out += chunk));
   child.stderr.on("data", (chunk) => (out += chunk));
@@ -273,6 +273,59 @@ function launch(cwd: string, env: NodeJS.ProcessEnv) {
       ),
   };
 }
+
+test("--headless owns a foreground host without launching a view; only a normal second shell gets links", async () => {
+  const cwd = tempDir("apple-pi-work-");
+  const { env, opened } = environment(tempDir("apple-pi-state-"));
+  const config: NodeJS.ProcessEnv = {
+    ...env,
+    FIREWORKS_API_KEY: "fake-key",
+    APPLE_PI_PUBLIC_ORIGIN: "https://workspace.example.test",
+  };
+  delete config.PORT;
+  const owner = launch(cwd, config, "--headless");
+  try {
+    const url = await until(() => /UI: (\S+)/.exec(owner.output())?.[1], "headless UI", 60000);
+    assert.notEqual(new URL(url!).port, "4740");
+    owner.child.stdin.end("\n");
+    const duplicate = spawnSync(process.execPath, [MAIN, "--headless"], { cwd, env, encoding: "utf8", timeout: 60000 });
+    assert.equal(duplicate.status, 1);
+    assert.match(duplicate.stderr, /Another host owns this profile/);
+    assert.doesNotMatch(duplicate.stdout + duplicate.stderr, /#code=|Attached to/);
+    assert.equal(existsSync(opened), false);
+    const second = spawnSync(process.execPath, [MAIN], { cwd, env, encoding: "utf8", timeout: 60000 });
+    assert.equal(second.status, 0, second.stderr);
+    assert.match(second.stdout, new RegExp(`Attached to Apple Pi host pid ${owner.child.pid}`));
+    assert.match(second.stdout, /Remote sign in: https:\/\/workspace\.example\.test\/#code=/);
+    const link = /Sign in: (\S+)/.exec(second.stdout)![1]!;
+    assert.equal(new URL(link).origin, new URL(url!).origin);
+    await exchange(link);
+    owner.child.kill("SIGTERM");
+    assert.equal(await owner.exited, 0);
+    assert.doesNotMatch(owner.output(), /#code=|Sign in|Enter opens/);
+  } finally {
+    if (owner.child.exitCode === null) owner.child.kill("SIGKILL");
+  }
+});
+
+test("--headless rejects desktop mode, extra arguments and invalid explicit ports before opening a profile", () => {
+  const state = tempDir("apple-pi-state-");
+  const { env } = environment(state);
+  for (const [args, override, message] of [
+    [[], { APPLE_PI_DESKTOP: "1" }, /--headless cannot be combined/],
+    [["extra"], {}, /--headless cannot be combined/],
+    [[], { PORT: "" }, /PORT must be an integer/],
+  ] as const) {
+    const result = spawnSync(process.execPath, [MAIN, "--headless", ...args], {
+      env: { ...env, ...override },
+      encoding: "utf8",
+      timeout: 60000,
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, message);
+    assert.deepEqual(readdirSync(state), []);
+  }
+});
 
 test("simultaneous launches share one default home, not the project; desktop companions never own shutdown", async () => {
   const home = tempDir("apple-pi-home-");

@@ -10,10 +10,10 @@ const label = z
   .min(1)
   .max(256)
   .regex(/^[^\p{Cc}]+$/u)
-  .refine((s) => s === s.trim());
+  .refine((s) => s.isWellFormed() && s === s.trim());
 export const peerIdentity = { id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/), owner: label, host: label, user: label };
 const token = z.string().regex(/^[a-zA-Z0-9_+/=.-]{43,256}$/);
-const url = z.string().refine((value) => {
+export const relayOrigin = z.string().refine((value) => {
   if (!URL.canParse(value)) return false;
   const u = new URL(value);
   return (
@@ -35,7 +35,7 @@ const ssh = z.strictObject({
     .optional(),
 });
 const peerSchema = z
-  .strictObject({ kind: z.literal("peer"), ...peerIdentity, token, url, ssh: ssh.optional() })
+  .strictObject({ kind: z.literal("peer"), ...peerIdentity, token, url: relayOrigin, ssh: ssh.optional() })
   .refine((peer) => !peer.ssh || /^ws:\/\/127\.0\.0\.1(?::[1-9]\d*)?\/?$/.test(peer.url));
 export type HubConfig = z.infer<typeof hubSchema>;
 export type PeerConfig = z.infer<typeof peerSchema>;

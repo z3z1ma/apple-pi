@@ -35,7 +35,26 @@ try {
     assert.equal(result.status, 0, result.stderr);
     return result.stdout;
   }
-  assert.match(run("--help"), /Usage: apple-pi/);
+  assert.match(run("--help"), /Usage: apple-pi .*network/);
+  assert.match(run("network", "--help"), /Usage: apple-pi network /);
+  if (!windows) {
+    // Exercise the packaged file/permission APIs without starting a relay or touching the host profile.
+    assert.equal(JSON.parse(run("network", "team", "team", "alex")).total, 2);
+    const invitation = join("team", "invites", "alex-laptop.json");
+    const result = run(
+      "network",
+      "join",
+      invitation,
+      "--trust-owner",
+      "alex",
+      "--url",
+      "ws://127.0.0.1:5740",
+      "--output",
+      "client/network.json",
+    );
+    assert.equal(JSON.parse(result).status, "installed");
+    assert.equal(JSON.parse(run("network", "check", "client/network.json")).id, "alex-laptop");
+  }
   assert.match(run("--version"), /^\d+\.\d+\.\d+/);
   assert.match(run("__check-oauth"), /Bundled OAuth loaders OK/);
   assert.match(run("__check-bedrock"), /Bundled Bedrock loader OK/);

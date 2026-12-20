@@ -57,6 +57,7 @@
             doInstallCheck = true;
             installCheckPhase = ''
               test "$("$out/bin/apple-pi" --version)" = '${version}'
+              "$out/bin/apple-pi" network --help | grep -F 'Usage: apple-pi network '
               echo '{"root":"a","elements":{"a":{"type":"Text","props":{"text":"ok"}}}}' > view.json
               "$out/bin/apple-pi" check-view view.json
               cd "$out/lib/apple-pi"
