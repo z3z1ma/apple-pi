@@ -190,12 +190,16 @@ test("inline SVGs fit the conversation without filling a wide screen or stretchi
     const link = new URL(server.launch());
     link.pathname = "/t/Mira";
     await page.goto(link.href);
-    const images = page.locator('.log .drawing[data-kind="svg"] img');
-    const size = (index: number) =>
-      images.nth(index).evaluate(async (img: HTMLImageElement) => {
+    // Images mount independently as their drawings enter view. Index the stable blocks, not loaded images.
+    const drawings = page.locator('.log .drawing[data-kind="svg"]');
+    const size = async (index: number) => {
+      const image = drawings.nth(index).locator("img");
+      await image.waitFor({ state: "visible" });
+      return image.evaluate(async (img: HTMLImageElement) => {
         await img.decode();
         return [img.width, img.height] as const;
       });
+    };
     const [width, height] = await size(0);
     assert.ok(width >= 600 && width <= 800 && Math.abs(height - (width * 3) / 8) <= 1);
     const [w, h] = await size(1);
