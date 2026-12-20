@@ -2847,7 +2847,12 @@ function RecordMark({
   if (!info || info.sideThread || info.id === "workspace") return mark;
   const label = `Center ${name} in Nucleus`;
   return (
-    <button className="record-nucleus" aria-label={label} title={label} onClick={() => go(paths.nucleus(info.id))}>
+    <button
+      className="record-nucleus"
+      aria-label={label}
+      title={label}
+      onClick={() => go(`${paths.nucleus(info.id)}?lens=orbit`)}
+    >
       {mark}
     </button>
   );

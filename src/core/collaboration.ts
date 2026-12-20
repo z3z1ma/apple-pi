@@ -10,11 +10,16 @@ const sight = z.strictObject({
   pointer: z.strictObject({ seq, x: unit, y: unit }).nullable(),
 });
 export type Sight = z.infer<typeof sight>;
+const orbit = z.strictObject({
+  id: z.uuid(),
+  pointer: z.union([z.strictObject({ agent: z.uuid() }), z.strictObject({ x: unit, y: unit })]).nullable(),
+});
 const collaborator = z.strictObject({
   key: z.uuid(),
   name: z.string().min(1).max(256),
   color: z.string().regex(/^#[a-f0-9]{6}$/i),
   sight: sight.nullable(),
+  orbit: orbit.optional(),
   writable: z.boolean(),
 });
 export type Collaborator = z.infer<typeof collaborator>;
@@ -27,7 +32,13 @@ export const liveRequest = z.strictObject({
   action: z.discriminatedUnion("type", [
     z.strictObject({ type: z.literal("join") }),
     z.strictObject({ type: z.literal("leave") }),
-    z.strictObject({ type: z.literal("watch"), sight: sight.nullable(), generation: z.uuid(), revision: seq }),
+    z.strictObject({
+      type: z.literal("watch"),
+      orbit: orbit.optional(),
+      sight: sight.nullable(),
+      generation: z.uuid(),
+      revision: seq,
+    }),
     z.strictObject({ type: z.literal("invite"), generation: z.uuid(), key: z.uuid() }),
     z.strictObject({ type: z.literal("respond"), generation: z.uuid(), accept: z.boolean() }),
     z.strictObject({ type: z.literal("stop"), generation: z.uuid() }),

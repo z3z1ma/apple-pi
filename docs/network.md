@@ -324,6 +324,12 @@ Forks start read-only for current readers, private for others. Private ancestor 
 
 Use **Find** in a shared conversation to search the loaded entries. Load earlier messages to extend the search. If delivery is uncertain, retry the unchanged draft to reuse its delivery ID. Editing the text makes a new message. Shared conversations do not grant the rail actions or workspace access described above.
 
+### Shared Orbit
+
+Open a readable network agent and choose **Orbit** next to **Chat**. In your own agent’s chat, click the agent emblem to center its Orbit. Both views use the same **Live** bar. Readers appear by name with their current view. When you’re both in Orbit, a ◎ marks the other person’s focus. Point at a satellite to identify it on their map even if it’s moving differently on yours. Positions in open space are approximate.
+
+Each visitor sees only satellites they can also read. A satellite can appear because of an active delegation, wait, shared task or recent exchange. The host sends a general reason, not private task titles or message text. Selecting a satellite doesn’t move the collaboration to another agent; centering it does. **Gravity** and **Constellation** are separate workspace views, not part of the shared room. Message-only contacts can’t open Orbit.
+
 ### Live readers and shared prompts
 
 When you open a shared transcript, **Live** shows other readers by name and marks the messages in their viewport. Point at a message to show your pointer and focus. Select a reader to jump there if the message is loaded. **Pause presence** hides you in this tab. Presence does not share your screen, private composer or inherited messages from a fork’s ancestors. Message-only contacts cannot join.

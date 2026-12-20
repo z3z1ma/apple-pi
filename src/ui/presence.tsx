@@ -133,7 +133,7 @@ export function Presence(props: Props) {
 function audience() {
   return namedViewer()
     ? "Everyone on this host can see your name, current agent or task and Nucleus pointer. Only owners see pointers on matching saved files."
-    : "Other owner tabs viewing this machine’s Nucleus can see your focus and pointer. Sharing stops when you leave Nucleus. Other network owners cannot see this view.";
+    : "Other owner tabs viewing this machine’s Nucleus can see your focus and pointer. Sharing stops when you leave Nucleus. The Live bar for a shared Orbit controls network presence separately.";
 }
 
 function LivePeople({ state, connected }: Props) {

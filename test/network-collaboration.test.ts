@@ -5,9 +5,11 @@ import { liveRequest, liveSnapshot, type LiveRequest } from "../src/core/collabo
 
 function setup(t: TestContext) {
   const sent: string[] = [];
+  const grants = new Set<string>();
   const live = collaboration({
     canRead: (p) => p.owner !== "contact",
     canWrite: (p) => p.owner !== "reader",
+    orbitVisible: (peer, _, agent) => grants.has(`${peer.owner}:${agent}`),
     visible: (_, seq) => seq === 2,
     send: (p, _, text) => sent.push(`${p.owner}:${text}`),
   });
@@ -18,7 +20,7 @@ function setup(t: TestContext) {
     return (action: LiveRequest["action"]) =>
       liveSnapshot.parse(live.exchange(from, liveRequest.parse({ kind: "live", id, tab, action })));
   }
-  return { connect, sent, reset: () => live.reset(id) };
+  return { connect, sent, grants, id, reset: () => live.reset(id) };
 }
 const join = { type: "join" } as const;
 function poll(generation: string) {
@@ -77,4 +79,27 @@ test("presence is not prompt membership; decline, join, stale review, lost send 
   assert.notEqual(fresh.generation, generation);
   b({ type: "stop", generation: fresh.generation });
   assert.equal(b(poll(fresh.generation)).draft, null);
+});
+
+test("Orbit filters focus and hover for both viewers on every snapshot, even without movement", (t) => {
+  const { connect, grants, id } = setup(t);
+  const a = connect("alice"),
+    b = connect("bob");
+  const { generation } = a(join);
+  b(join);
+  const satellite = crypto.randomUUID();
+  const orbit = { id: satellite, pointer: { agent: satellite } };
+  a({ ...poll(generation), orbit });
+  const watch = () => b(poll(generation)).peers[0]!;
+  grants.add(`alice:${satellite}`);
+  assert.deepEqual(watch().orbit, { id, pointer: null });
+  grants.add(`bob:${satellite}`);
+  assert.deepEqual(watch().orbit, orbit);
+  grants.delete(`bob:${satellite}`);
+  assert.ok(!JSON.stringify(watch()).includes(satellite));
+  grants.add(`bob:${satellite}`);
+  grants.delete(`alice:${satellite}`);
+  assert.ok(!JSON.stringify(watch()).includes(satellite));
+  a(poll(generation));
+  assert.equal(watch().orbit, undefined);
 });

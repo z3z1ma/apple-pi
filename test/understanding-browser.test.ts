@@ -76,7 +76,7 @@ test("Nucleus opens the actual interactive reply, not a copy in an updates list"
   assert.ok(box.x >= 0 && box.x + box.width <= 390, JSON.stringify(box));
   await page.keyboard.press("Escape");
   await header.getByRole("button", { name: "Center Mira in Nucleus" }).click();
-  await page.waitForURL(`**/nucleus/${host.store.requireTrajectory("Mira").id}`);
+  await page.waitForURL(`**/nucleus/${host.store.requireTrajectory("Mira").id}?lens=orbit`);
   await button("Inspect Mira").click();
   await face.locator(".seal", { hasText: "You chose retry" }).waitFor();
   assert.equal(await nucleus.locator(".nu-needs").count(), 0);

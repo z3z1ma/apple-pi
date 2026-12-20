@@ -5,11 +5,12 @@ import { SharedEdit } from "./shared-edit.ts";
 import { RemoteRefusal } from "./network-rpc.ts";
 
 type Prompt = { generation: string; editor: SharedEdit; author: string; invited: Set<string> };
-type Member = Collaborator & { expires: number; joined: number; prompt: Prompt | null; position: string };
+type Member = Collaborator & { from: Peer; expires: number; joined: number; prompt: Prompt | null; position: string };
 type Room = { visible: Set<number>; clock: number; generation: string; members: Map<string, Member> };
 type Policy = {
   canRead: (peer: Peer, id: string) => boolean;
   canWrite: (peer: Peer, id: string) => boolean;
+  orbitVisible: (peer: Peer, center: string, agent: string) => boolean;
   visible: (id: string, seq: number) => boolean;
   send: (peer: Peer, id: string, message: string) => void;
 };
@@ -93,6 +94,7 @@ function publish(
 function apply(policy: Policy, room: Room, from: Peer, member: Member, { id, action }: LiveRequest) {
   member.expires = performance.now() + 12000;
   if (action.type === "watch") {
+    member.orbit = action.orbit;
     const position = JSON.stringify(action.sight);
     if (position !== member.position) member.sight = filtered(policy, id, room, action.sight);
     member.position = position;
@@ -129,7 +131,25 @@ function draftFor(member: Member, action: LiveRequest["action"]) {
   if (action.type === "edit") since = action.update.revision;
   return prompt.editor.snapshot(since);
 }
-function snapshot(room: Room, member: Member, action: LiveRequest["action"]): LiveSnapshot {
+// Never cache satellite permissions on a room. Both sides must still see
+// the satellite, even when a stationary peer hasn't moved since a revocation.
+function project(policy: Policy, center: string, to: Peer, peer: Member): Collaborator {
+  const { key, name, color, writable, orbit, from } = peer;
+  const base = { key, name, color, writable };
+  if (!orbit) return { ...base, sight: peer.sight };
+  const allowed = (id: string) =>
+    id === center || (policy.orbitVisible(from, center, id) && policy.orbitVisible(to, center, id));
+  const { id, pointer } = orbit;
+  return {
+    ...base,
+    sight: null,
+    orbit: {
+      id: allowed(id) ? id : center,
+      pointer: pointer && "agent" in pointer && !allowed(pointer.agent) ? null : pointer,
+    },
+  };
+}
+function snapshot(policy: Policy, room: Room, member: Member, { id, action }: LiveRequest): LiveSnapshot {
   const { prompt, key } = member;
   const others = Array.from(room.members.values()).filter((m) => m !== member);
   const invitations = others.flatMap(({ prompt: p, key: by }) =>
@@ -139,7 +159,7 @@ function snapshot(room: Room, member: Member, action: LiveRequest["action"]): Li
     key,
     clock: ++room.clock,
     generation: prompt?.generation ?? room.generation,
-    peers: others.map(({ key, name, color, sight, writable }) => ({ key, name, color, sight, writable })),
+    peers: others.map((peer) => project(policy, id, member.from, peer)),
     draft: draftFor(member, action),
     invitations,
     canInvite: member.writable && (!prompt || prompt.author === key),
@@ -171,6 +191,7 @@ export function collaboration(policy: Policy) {
     room.members.set(token, {
       key: randomUUID(),
       name: peer.owner,
+      from: peer,
       color: color(room),
       sight: null,
       writable: policy.canWrite(peer, id),
@@ -196,7 +217,7 @@ export function collaboration(policy: Policy) {
     }
     member.writable = policy.canWrite(from, id);
     apply(policy, room, from, member, request);
-    return snapshot(room, member, action);
+    return snapshot(policy, room, member, request);
   }
   const timer = setInterval(sweep, 4000).unref();
   return {

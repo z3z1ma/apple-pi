@@ -33,6 +33,7 @@ import { installSoundUnlock, playNotificationSound } from "./notification-sounds
 import { AgentCard } from "./card.tsx";
 import { CodebaseComposerFloat } from "./codebase-composer-float.tsx";
 import { revealCodebaseComposer } from "./codebase-compose-events.ts";
+import { OrbitScope } from "./orbit-room.tsx";
 import { OwnerLiveChat } from "./live-chat.tsx";
 import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live, primaryAgents } from "./facts.ts";
@@ -553,7 +554,8 @@ function advanceInCodebase(state: HostState, name: string, input: RefObject<HTML
 }
 
 function liveConversation(place: Place, owner: string | null, open: HumanRequest | null, state: HostState | undefined) {
-  return place.view === "trajectory" && owner && !open && state?.network ? <OwnerLiveChat name={owner} /> : null;
+  if (open || !state?.network || (place.view !== "trajectory" && place.view !== "nucleus")) return null;
+  return <OwnerLiveChat name={owner} orbit={place.view === "nucleus"} />;
 }
 function renderMain({
   state,
@@ -1006,7 +1008,9 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   return (
     <>
       <MachineDialog state={state} />
-      <OpenReply.Provider value={reply}>{shell}</OpenReply.Provider>
+      <OpenReply.Provider value={reply}>
+        <OrbitScope>{shell}</OrbitScope>
+      </OpenReply.Provider>
     </>
   );
 }

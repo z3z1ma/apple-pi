@@ -72,3 +72,10 @@
     order: 1;
   }
 }
+/* Nucleus floats the personal composer at the foot of its canvas. Keep
+   the shared room above the stage and distinct from the inspector target. */
+.main[data-place="nucleus"] > .live-chat {
+  order: -1;
+  border-top: 0;
+  border-bottom: 1px solid var(--line-2);
+}

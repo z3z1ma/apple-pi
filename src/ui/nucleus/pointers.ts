@@ -1,3 +1,4 @@
+import type { Collaborator } from "../../core/collaboration.ts";
 import type { NucleusAnchor, Viewer } from "../../core/presence.ts";
 import type { Body, Point } from "./orbital.ts";
 import type { Lens, Scene } from "./model.ts";
@@ -6,7 +7,21 @@ import type { Lens, Scene } from "./model.ts";
 // pose on its own clock, and can request a repaint even when motion is paused.
 type Stage = { read: () => NucleusAnchor | null; schedule: () => void };
 let active: Stage | undefined;
-type StageViewer = Viewer & { anchor: NucleusAnchor };
+type StageViewer = Viewer & { anchor: NucleusAnchor; color?: string };
+let orbitPeers: StageViewer[] = [];
+export function orbitPointer(center: string) {
+  const at = nucleusPointer();
+  if (document.hidden || !at || at.lens !== "orbit" || at.center !== center) return { id: center, pointer: null };
+  return { id: at.id, pointer: at.pointer };
+}
+export function showOrbitPeers(center: string, peers: Collaborator[]) {
+  orbitPeers = peers.flatMap(({ key, name, color, orbit }): StageViewer[] =>
+    orbit
+      ? [{ key, name, color, person: "network", anchor: { kind: "nucleus", lens: "orbit", center, ...orbit } }]
+      : [],
+  );
+  active?.schedule();
+}
 let viewers: StageViewer[] = [];
 export const nucleusPointer = () => active?.read() ?? null;
 export function showNucleusPointers(others: Viewer[]) {
@@ -21,6 +36,7 @@ export function registerStage(stage: Stage) {
   return () => {
     active = undefined;
     viewers = [];
+    orbitPeers = [];
   };
 }
 
@@ -36,9 +52,9 @@ function location(point: Point | null, agent: string | undefined, size: Size) {
 export function anchor(view: View, point: Point | null, hover: string | null, size: Size): NucleusAnchor {
   const { scene, selected, lens } = view;
   const center = scene.focus.id;
-  const id = scene.all.find((agent) => agent.name === selected)?.id ?? center;
-  const target = scene.agents.find((agent) => agent.name === hover)?.id;
-  return { kind: "nucleus", center, id, lens, pointer: location(point, target, size) };
+  const id = scene.all.find((agent) => !agent.network && agent.name === selected)?.id ?? center;
+  const hovered = scene.agents.find((agent) => agent.name === hover);
+  return { kind: "nucleus", center, id, lens, pointer: hovered?.network ? null : location(point, hovered?.id, size) };
 }
 
 // The same agent moves independently in every window. Snap a hover to its
@@ -84,7 +100,11 @@ function focusBadge(ctx: Pen, rows: Map<string, number>, body: Body, who: string
   label(ctx, `◎ ${who}`, point, size, color);
 }
 export function drawPointers(ctx: Pen, view: View, poses: Map<string, Body>, size: Size) {
-  if (!view.live || !viewers.length) return;
+  if (!view.live || !(viewers.length || orbitPeers.length)) return;
+  const peers =
+    view.lens === "orbit"
+      ? [...viewers, ...orbitPeers.filter((peer) => peer.anchor.center === view.scene.focus.id)]
+      : viewers;
   const bodies = new Map<string, Body>();
   for (const body of poses.values()) if (body.alpha > 0.3) bodies.set(body.agent.id, body);
   const rows = new Map<string, number>();
@@ -92,9 +112,9 @@ export function drawPointers(ctx: Pen, view: View, poses: Map<string, Body>, siz
   ctx.font = '600 11px "Geist Variable",system-ui,sans-serif';
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  for (const { key, name, person, anchor: peer } of viewers) {
+  for (const { key, name, person, color: ink, anchor: peer } of peers) {
     const who = person === "solo" ? `${name} · ${key.slice(0, 4)}` : name;
-    const color = colors[parseInt(key.slice(0, 4), 16) % colors.length]!;
+    const color = ink ?? colors[parseInt(key.slice(0, 4), 16) % colors.length]!;
     const body = bodies.get(peer.id);
     if (body) focusBadge(ctx, rows, body, who, size, color);
     const point = project(peer, view, bodies, size);

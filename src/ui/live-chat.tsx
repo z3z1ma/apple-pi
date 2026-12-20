@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { liveSnapshot, type LiveRequest, type LiveSnapshot, type Sight } from "../core/collaboration.ts";
 import { readable, type Peer } from "../core/network.ts";
 import type { EditUpdate } from "../core/shared-edit.ts";
 import { request } from "./api.ts";
+import { useOrbitCenter } from "./orbit-room.tsx";
+import { orbitPointer, showOrbitPeers } from "./nucleus/pointers.ts";
 import { ChatSight } from "./chat-sight.tsx";
 import { ask } from "./controls.tsx";
 import { useDirectory } from "./remote-directory.tsx";
 import { SharedEditor } from "./shared-editor.tsx";
 import "./live-chat.css";
 
-type Target = { id: string; name: string; peer: Peer | null };
+type Target = { orbit?: boolean; id: string; name: string; peer: Peer | null };
 type Action = LiveRequest["action"];
 
 function channel({ id, peer }: Target) {
@@ -41,7 +43,15 @@ function merge(before: LiveSnapshot | undefined, next: LiveSnapshot) {
   }
   return next;
 }
-function watch(prev: LiveSnapshot, sight: Sight | null): Action {
+function watch(prev: LiveSnapshot, sight: Sight | null, orbit: string | null): Action {
+  if (orbit)
+    return {
+      type: "watch",
+      orbit: orbitPointer(orbit),
+      sight: null,
+      generation: prev.generation,
+      revision: prev.draft?.revision ?? 0,
+    };
   return { type: "watch", sight, generation: prev.generation, revision: prev.draft?.revision ?? 0 };
 }
 function useRoom(target: Target) {
@@ -51,6 +61,13 @@ function useRoom(target: Target) {
   const latest = useRef<LiveSnapshot>(undefined);
   const sight = useRef<Sight | null>(null);
   const active = useRef(true);
+  const center = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    center.current = target.orbit ? target.id : null;
+    if (!target.orbit) return;
+    showOrbitPeers(target.id, offline ? [] : (snapshot?.peers ?? []));
+    return () => showOrbitPeers(target.id, []);
+  }, [target.id, target.orbit, snapshot, offline]);
   async function sync(action: Action) {
     const reply = await exchange(action);
     if (!reply || !active.current) throw new Error("Left live chat.");
@@ -69,7 +86,7 @@ function useRoom(target: Target) {
     async function tick() {
       const prev = latest.current;
       try {
-        const result = await sync(prev && !rejoin ? watch(prev, sight.current) : { type: "join" });
+        const result = await sync(prev && !rejoin ? watch(prev, sight.current, center.current) : { type: "join" });
         rejoin = false;
         if (active.current) timer = window.setTimeout(tick, result.peers.length ? 100 : 1400);
       } catch {
@@ -95,6 +112,8 @@ function useRoom(target: Target) {
   }, [exchange]);
   return {
     snapshot,
+    orbit: !!target.orbit,
+    name: target.name,
     offline,
     sync,
     report: (value: Sight | null) => {
@@ -270,11 +289,15 @@ function Presence({
       <strong
         className="live-state"
         data-offline={offline}
-        title="Readers here can see your name, pointer, focus and visible messages. Your own composer stays private."
+        title={
+          room.orbit
+            ? "Readers of this agent can see your name, pointer and focus in this Orbit. Private agents stay hidden."
+            : "Readers here can see your name, pointer, focus and visible messages. Your own composer stays private."
+        }
       >
-        {offline ? "Presence unavailable" : "Live"}
+        {offline ? "Presence unavailable" : room.orbit ? `Live · ${room.name}` : "Live"}
       </strong>
-      <ChatSight peers={activePeers(room)} report={room.report} />
+      <ChatSight key={String(room.orbit)} orbit={room.orbit} peers={activePeers(room)} report={room.report} />
       {!offline && snapshot && <Invite snapshot={snapshot} act={act} />}
       {editing && (
         <button type="button" className="btn small" onClick={() => prefer(!personal)}>
@@ -348,9 +371,18 @@ export function LiveChat(target: Props) {
     <Session target={target} pause={toggle} />
   );
 }
-export function OwnerLiveChat({ name }: { name: string }) {
+export function OwnerLiveChat({ name, orbit }: { name: string | null; orbit: boolean }) {
+  const center = useOrbitCenter();
+  // Keep the existing editor mounted through the layout pass in which
+  // the Orbit stage registers. Never join a room off a stale chat name.
+  const previous = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    previous.current = orbit ? null : name;
+  }, [orbit, name]);
   const { data, error } = useDirectory();
-  const agent = data?.agents.find((item) => item.name === name);
+  const agent = data?.agents.find((item) =>
+    orbit ? (center ? item.id === center : item.name === previous.current) : item.name === name,
+  );
   if (error || !data || !agent) return null;
   const rules = data.sharing?.rules.filter((r) => r.agent === agent.id) ?? [];
   if (!readable(agent.visibility) && !rules.some((r) => readable(r.visibility))) return null;
@@ -358,7 +390,8 @@ export function OwnerLiveChat({ name }: { name: string }) {
     <LiveChat
       key={JSON.stringify([data.self, agent.id, agent.visibility, rules])}
       id={agent.id}
-      name={name}
+      name={agent.name}
+      orbit={orbit}
       peer={null}
     />
   );

@@ -53,4 +53,6 @@ In a named session, open **Live collaborators** (the circle and count in the top
 
 ## Nucleus on an owned machine
 
-On a [network](network.md), **Live collaborators** in Nucleus connects only tabs looking at the same machine’s workspace, locally or through the same-owner tunnel. Sharing is opt-in for each visit and stops when you leave Nucleus. These tabs use that machine’s solo identity; the short tab labels distinguish them. A conversation grant to a different owner does **not** grant a Nucleus view, show their pointer on your stage, or send them your focus, pointer or other agents.
+On a [network](network.md), **Live collaborators** in Nucleus connects only tabs looking at the same machine’s workspace, locally or through the same-owner tunnel. Sharing is opt-in for each visit and stops when you leave Nucleus. These tabs use that machine’s solo identity; the short tab labels distinguish them. This control does not share the workspace with another owner.
+
+There is a separate **Live** bar on a [shared agent’s Orbit](network.md#shared-orbit). Readers of that agent can see one another there and in Chat, without access to the workspace. Use **Pause presence** on that bar to hide from the agent’s readers; the workspace checkbox above does not change it.

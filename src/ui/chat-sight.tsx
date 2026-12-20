@@ -155,7 +155,7 @@ function locationLabel(range: string, { first, last, focus }: Sight) {
   return first === last ? `On #${focus}` : `${range} · On #${focus}`;
 }
 
-function Reader({ peer, rows }: { peer: Collaborator; rows: Row[] }) {
+function Reader({ peer, rows, orbit }: { peer: Collaborator; rows: Row[]; orbit: boolean }) {
   const { sight, color, name, writable } = peer;
   const title = `${name} · ${writable ? "Can write" : "Read only"}`;
   const label = (
@@ -164,7 +164,12 @@ function Reader({ peer, rows }: { peer: Collaborator; rows: Row[] }) {
       <bdi>{name}</bdi>
     </>
   );
-  if (!sight) return <span title={title}>{label}</span>;
+  if (peer.orbit || orbit || !sight)
+    return (
+      <span title={title}>
+        {label} · {peer.orbit ? "Orbit" : "Chat"}
+      </span>
+    );
   const { first, last, focus } = sight;
   const range = first === last ? `#${first}` : `#${first}–${last}`;
   const target = rows.find((row) => contains(row, focus ?? first));
@@ -184,12 +189,13 @@ function Reader({ peer, rows }: { peer: Collaborator; rows: Row[] }) {
   );
 }
 
-export function ChatSight({ peers, report }: { peers: Collaborator[]; report: Report }) {
+export function ChatSight({ peers, report, orbit }: { peers: Collaborator[]; report: Report; orbit: boolean }) {
   const strip = useRef<HTMLDivElement>(null);
   const send = useRef(report);
   send.current = report;
   const [{ rows, shown }, display] = useState<{ rows: Row[]; shown: Row[] }>({ rows: [], shown: [] });
   useLayoutEffect(() => {
+    if (orbit) return;
     const scope = strip.current?.closest(".record-view, main");
     const log = scope?.querySelector<HTMLElement>(".log-frame > .log");
     if (log)
@@ -201,9 +207,9 @@ export function ChatSight({ peers, report }: { peers: Collaborator[]; report: Re
     return;
   }, []);
   return (
-    <div className="chat-sight" ref={strip} role="group" aria-label="Others in this chat" hidden={!peers.length}>
+    <div className="chat-sight" ref={strip} role="group" aria-label="Others with this agent" hidden={!peers.length}>
       {peers.map((peer) => (
-        <Reader key={peer.key} peer={peer} rows={rows} />
+        <Reader key={peer.key} peer={peer} rows={rows} orbit={orbit} />
       ))}
       {shown.map((row) => markers(row, peers))}
     </div>
