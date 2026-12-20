@@ -1,3 +1,4 @@
+import { interleave } from "./workspace-map.ts";
 import { consultationTerminal, type Consultation } from "../../core/consultation.ts";
 import type { Agent, AgentGroup, Lens } from "./model-data.ts";
 
@@ -107,6 +108,31 @@ function disclosures(
   return { groups, candidates };
 }
 
+// One very large family still fits on a single track. With several active
+// crews, spend the extra seats on their parents instead of orphaning the
+// busy leaves. Preserve the protected prefix and the normal overflow path.
+function capacity(lens: Lens, agents: Agent[]) {
+  if (lens === "constellation") return 36;
+  if (lens !== "gravity") return 12;
+  const crews = new Set(agents.filter((a) => working(a) && a.parent).map((a) => a.parent));
+  return 12 + Math.min(12, Math.max(0, crews.size - 1) * 3);
+}
+function seatsForCrews(pool: Agent[], dependencies: Set<string>, limit: number) {
+  if (pool.length <= limit) return pool;
+  const byName = new Map(pool.map((a) => [a.name, a]));
+  const seats = new Set(pool.filter((a) => dependencies.has(a.name) || a.needs));
+  for (const agent of pool) {
+    if (seats.size >= limit) break;
+    seats.add(agent);
+    const parent = byName.get(agent.parent ?? "");
+    if (parent && working(agent)) seats.add(parent);
+  }
+  return [...seats, ...pool.filter((a) => !seats.has(a))];
+}
+function order(lens: Lens, pool: Agent[], dependencies: Set<string>, limit: number) {
+  if (lens === "gravity") return seatsForCrews(pool, dependencies, limit);
+  return lens === "constellation" ? interleave(pool, limit) : pool;
+}
 export function population(
   all: Agent[],
   focus: Agent,
@@ -116,8 +142,9 @@ export function population(
   records: Consultation[],
   expanded: string | null,
 ) {
-  const limit = lens === "constellation" ? 36 : 12;
-  const { groups, candidates } = disclosures(records, all, focus, ranked, dependencies, expanded, lens);
+  const { groups, candidates: pool } = disclosures(records, all, focus, ranked, dependencies, expanded, lens);
+  const limit = capacity(lens, pool);
+  const candidates = order(lens, pool, dependencies, limit);
   // Derive disclosures *before* expansion: opening a cluster must not destroy
   // its own identity, or make the next tick promote a different set of agents.
   if (candidates.length > limit)

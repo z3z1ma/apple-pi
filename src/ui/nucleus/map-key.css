@@ -1,0 +1,49 @@
+.nu-map-key {
+  position: absolute;
+  inset: 9px 12px auto;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  pointer-events: none;
+  color: var(--fg-2);
+  font-size: 11px;
+  white-space: nowrap;
+  & strong {
+    color: var(--fg);
+  }
+  & span::before {
+    content: "";
+    display: inline-block;
+    width: 18px;
+    border-top: 1px solid light-dark(#075689, #80c8ed);
+    margin-right: 5px;
+    vertical-align: middle;
+  }
+  & [data-line="task"]::before {
+    border-color: light-dark(#007c62, #8fffd5);
+    border-width: 2px;
+  }
+  & [data-line="message"]::before {
+    border-color: light-dark(#ae4517, #ffab73);
+    border-width: 2px;
+  }
+  & [data-line="wait"]::before {
+    border-color: light-dark(#5822a6, #c1a6ff);
+    border-style: dashed;
+  }
+  & [data-line="near"]::before {
+    border-color: var(--fg-2);
+    border-style: dotted;
+  }
+}
+.nucleus[data-ambient="true"] .nu-map-key,
+.nucleus:has(.nu-reading) .nu-map-key {
+  display: none;
+}
+@container nucleus (width < 600px) {
+  .nu-map-key span {
+    display: none;
+  }
+}

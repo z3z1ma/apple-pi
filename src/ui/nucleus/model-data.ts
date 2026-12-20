@@ -1,3 +1,4 @@
+import { systems, workspaceEdges, type System } from "./workspace-map.ts";
 import type { Consultation } from "../../core/consultation.ts";
 import { orbit, type OrbitContext, type Tie } from "./orbit.ts";
 import { population, working } from "./grouping.ts";
@@ -6,7 +7,7 @@ import type { Command, DeliveryDetails, HostEvent, TaskInfo, TrajectoryInfo } fr
 export type Lens = "orbit" | "gravity" | "constellation";
 export type Status = "running" | "thinking" | "tool" | "waiting" | "needs" | "held" | "idle" | "error" | "done";
 export type Agent = {
-  network?: { host: string; label: string; name: string; address: string };
+  network?: { host: string; label: string; name: string; address: string; owned?: boolean };
   name: string;
   id: string;
   t: TrajectoryInfo;
@@ -22,11 +23,11 @@ export type Agent = {
   pulseAt: number;
   recession?: number;
 };
-export type Edge = { from: string; to: string; kind: "spawn" | "fork" | "wait" | "message" };
+export type Edge = { from: string; to: string; kind: "spawn" | "fork" | "wait" | "message" | "task" };
 export type SceneEvent = Omit<Edge, "kind"> & {
   id: string;
   at: number;
-  kind: Edge["kind"] | "tool" | "done" | "error" | "needs";
+  kind: Exclude<Edge["kind"], "task"> | "tool" | "done" | "error" | "needs";
   label: string;
 };
 export type AgentGroup = {
@@ -39,6 +40,7 @@ export type AgentGroup = {
   progress?: string;
 };
 export type Scene = {
+  systems?: System[];
   ties?: Map<string, Tie>;
   groups?: AgentGroup[];
   expanded?: string | null;
@@ -146,6 +148,7 @@ function lineage(a: Agent, edges: Edge[], events: SceneEvent[]) {
   const kind = a.fork ? "fork" : "spawn";
   const edge = { from: a.parent, to: a.name, kind } as const;
   edges.push(edge);
+  if (a.network) return;
   events.push({ ...edge, at: Date.parse(a.t.created_at), id: `born:${a.id}`, label: a.fork ? "forked" : "spawned" });
 }
 
@@ -228,10 +231,11 @@ export function project(
     localSignals(a, edges, events);
   }
   appendLive(live, joined, events, edges);
+  if (lens !== "orbit") workspaceEdges(agents, edges, context);
   const connected = ({ from, to }: Edge) => joined.has(from) && joined.has(to);
   return {
     focus,
-    ...(ties && { ties }),
+    ...(ties ? { ties } : { systems: systems(agents, groups, opened) }),
     groups,
     expanded: opened,
     agents,

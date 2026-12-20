@@ -11,6 +11,10 @@ const statusFont = '500 10px "Geist Mono Variable",monospace';
 const font = (main: boolean) => `${main ? "580 16" : "510 12"}px "Geist Variable",system-ui,sans-serif`;
 
 function caption(body: Subject, expanded: boolean) {
+  if ("agent" in body && body.agent.network) {
+    const { name, label } = body.agent.network;
+    return { title: name, status: expanded ? `${body.agent.status} · ${label}` : label };
+  }
   if ("agent" in body) return { title: body.agent.name, status: expanded ? body.agent.status : "" };
   const g = body.group;
   const detail = g.progress ?? `${g.active} active`;
@@ -37,7 +41,15 @@ function nameplate(ctx: CanvasRenderingContext2D, f: Field, body: Subject, main:
 function visible(tag: Tag, boxes: Box[]) {
   const clear = () => !boxes.some((box) => overlaps(tag, box));
   if (tag.active || clear()) return true;
-  if (!tag.main) return false;
+  if (!tag.main) {
+    // In dense maps, try the far side before dropping a remote agent's
+    // two-line identity. Hover still takes precedence over nearby labels.
+    if (!("agent" in tag.body && tag.body.agent.network)) return false;
+    const above = tag.body.y - tag.body.radius - 8 - tag.h;
+    if (above < tag.h) return false;
+    tag.y = above;
+    return clear();
+  }
   // Retain the center's name when an inner-ring satellite passes the status line.
   tag.status = "";
   tag.y -= 12;
@@ -118,9 +130,13 @@ export class Labels {
     const all = [...poses.values(), ...groups.values()];
     const boxes: Box[] = all.map((b) => ({ x: b.x, y: b.y, w: b.radius + 2, h: b.radius + 2 }));
     const tags: Tag[] = [];
+    const previous = this.tags.find((t) => "agent" in t.body && t.body.agent.name === active);
     for (const body of all) {
       const lit = "group" in body ? body.group.id === activeGroup : body.agent.name === active;
-      if (enabled || lit) tags.push(nameplate(ctx, f, body, body === all[0], lit));
+      if (!enabled && !lit) continue;
+      const tag = nameplate(ctx, f, body, body === all[0], lit);
+      if (lit && previous && previous.y < previous.body.y) tag.y = body.y - body.radius - 8 - tag.h;
+      tags.push(tag);
     }
     tags.sort((a, b) => priority(b) - priority(a));
     this.place(ctx, tags, boxes, dt, ink);

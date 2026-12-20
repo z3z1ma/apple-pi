@@ -79,8 +79,8 @@ export function Tool({
 }
 const lenses: [Lens, string, string][] = [
   ["orbit", "Orbit", "See who’s involved in this agent’s work"],
-  ["gravity", "Gravity", "Follow waits and active work across the workspace"],
-  ["constellation", "Constellation", "See agent families across the workspace"],
+  ["gravity", "Gravity", "See local orbits, shared tasks, waits and messages"],
+  ["constellation", "Constellation", "Map this workspace alongside visible agents on the network"],
 ];
 export function Lenses({ lens, change }: { lens: Lens; change: (lens: Lens) => void }) {
   return (
@@ -105,7 +105,9 @@ export function Lenses({ lens, change }: { lens: Lens; change: (lens: Lens) => v
 export type Navigate = { center: (name: string) => void; inspect: (name: string | null) => void };
 function results(scene: Scene, search: string) {
   const byId = new Map(scene.all.map((agent) => [agent.id, agent]));
-  const candidates = scene.all.map(({ t, task }) => (task ? { ...t, purpose: `${task.title} ${t.purpose ?? ""}` } : t));
+  const candidates = scene.all.map(({ t, task, network }) =>
+    network ? { ...t, name: network.name } : task ? { ...t, purpose: `${task.title} ${t.purpose ?? ""}` } : t,
+  );
   return searchAgents(candidates, search).map(({ agent, positions }) => ({ ...byId.get(agent.id)!, positions }));
 }
 export function Finder({ scene, state, center, inspect }: { scene: Scene; state: HostState } & Navigate) {
@@ -185,7 +187,7 @@ export function Finder({ scene, state, center, inspect }: { scene: Scene; state:
                 title={`Center ${a.name}`}
                 onClick={() => choose(a, center)}
               >
-                <Mark state={state} name={a.name} size="xs" />
+                {a.network ? <Icon name="constellation" /> : <Mark state={state} name={a.name} size="xs" />}
                 <span>
                   <strong>
                     <AgentName name={a.name} positions={a.positions} />

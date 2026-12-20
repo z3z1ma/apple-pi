@@ -52,25 +52,7 @@ export function sky(ctx: Pen, f: Point, time: number, drift: Point, depth: numbe
   ctx.restore();
 }
 
-// A field of nested contours replaces orbit tracks in Gravity. Waits
-// remain directional even in reduced motion thanks to the end chevrons.
-function contours(ctx: Pen, f: Field, opacity: number, ink: Ink) {
-  const outer = f.planes[0]!;
-  ctx.save();
-  ctx.lineWidth = 0.85;
-  ctx.strokeStyle = ink.contour;
-  for (let i = 0; i < 7; i++) {
-    const fraction = 0.39 + i * 0.102;
-    ctx.globalAlpha = opacity * (0.05 + 0.16 * Math.exp(-i * 0.5));
-    ctx.beginPath();
-    ctx.ellipse(f.x, f.y, outer.rx * fraction, outer.ry * fraction, 0, 0, turn);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-export function paths(ctx: Pen, f: Field, lens: Lens, clock: number, opacity: number, ink: Ink) {
-  if (lens === "constellation") return;
-  if (lens === "gravity") return contours(ctx, f, opacity, ink);
+export function paths(ctx: Pen, f: Field, clock: number, opacity: number, ink: Ink) {
   ctx.save();
   ctx.globalAlpha = opacity;
   for (const [i, p] of f.planes.entries()) {
@@ -110,16 +92,24 @@ function arc(a: Body, b: Body, bend: number) {
   };
 }
 
+function routeInk(edge: Edge, ink: Ink) {
+  if (edge.kind === "wait") return ink.wait;
+  if (edge.kind === "task") return ink.arrival;
+  if (edge.kind === "message") return ink.status.tool;
+  return ink.link;
+}
+const curvature = { wait: 0.39, task: -0.34, message: -0.13, spawn: 0.15, fork: 0.15 };
 function tether(ctx: Pen, edge: Edge, a: Body, b: Body, time: number, emphasize: boolean, ink: Ink) {
   const wait = edge.kind === "wait";
-  const sample = arc(a, b, wait ? 0.39 : 0.22);
+  const accent = ["task", "message"].includes(edge.kind);
+  const sample = arc(a, b, curvature[edge.kind]);
   const start = sample(0),
     end = sample(1),
     middle = sample(0.5);
   ctx.save();
-  ctx.globalAlpha = Math.min(a.alpha, b.alpha) * (emphasize ? 0.75 : wait ? 0.6 : 0.27);
-  ctx.strokeStyle = wait ? ink.wait : ink.link;
-  ctx.lineWidth = emphasize ? 1.35 : 0.9;
+  ctx.globalAlpha = Math.min(a.alpha, b.alpha) * (emphasize ? 0.75 : wait || accent ? 0.64 : 0.34);
+  ctx.strokeStyle = routeInk(edge, ink);
+  ctx.lineWidth = emphasize ? 2.1 : accent ? 1.5 : 0.9;
   if (wait) {
     ctx.setLineDash([3, 5]);
     ctx.lineDashOffset = -time * 7;
@@ -157,7 +147,7 @@ export function links(
       b = poses.get(e.to);
     if (!a || !b || a === b) continue;
     const lit = active === e.from || active === e.to;
-    if (lit || e.kind === "wait" || lens === "constellation") tether(ctx, e, a, b, time, lit, ink);
+    if (lit || e.kind === "wait" || lens !== "orbit") tether(ctx, e, a, b, time, lit, ink);
   }
 }
 

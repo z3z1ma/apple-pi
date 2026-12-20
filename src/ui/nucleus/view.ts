@@ -1,3 +1,4 @@
+import { go } from "../route.ts";
 import { useEffect, useMemo, useState } from "react";
 import { nucleusPreference } from "../../core/desktop-preferences.ts";
 import type { HostState } from "../api.ts";
@@ -22,7 +23,19 @@ export function useView(state: HostState, name?: string) {
   const [workspace] = useState(() =>
     preferenceId(JSON.stringify([state.host.hostname, state.host.state_dir, state.workspaceCreatedAt])),
   );
-  const [lens, change] = useState<Lens>(() => restore(workspace)?.lens ?? "orbit");
+  const explicit = new URLSearchParams(location.search).get("lens") === "orbit";
+  const [saved, setLens] = useState<Lens>(() => restore(workspace)?.lens ?? "orbit");
+  const lens = explicit ? "orbit" : saved;
+  useEffect(() => {
+    if (explicit) setLens("orbit");
+  }, [explicit]);
+  function change(next: Lens) {
+    setLens(next);
+    if (!explicit) return;
+    const url = new URL(location.href);
+    url.searchParams.delete("lens");
+    go(url.pathname + url.search, true);
+  }
   const savedId = useMemo(() => (name ? undefined : restore(workspace)?.focus), [workspace, name]);
   const focus = name ?? state.trajectories.find((t) => t.id === savedId)?.name ?? null;
   return { workspace, lens, change, focus };

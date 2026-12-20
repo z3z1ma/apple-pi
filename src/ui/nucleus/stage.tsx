@@ -1,3 +1,4 @@
+import { orbits } from "./stage-atlas.ts";
 import { useTheme } from "../views/host.tsx";
 import { chart, space, type Ink } from "./stage-ink.ts";
 import { useLayoutEffect, useRef } from "react";
@@ -246,7 +247,8 @@ class StagePainter {
     this.sling.apply(crew, f, dt, still);
     ctx.clearRect(0, 0, w, h);
     sky(ctx, { x: w / 2, y: h / 2 }, this.time, this.drift, this.formation.camera.sky, f, ink);
-    paths(ctx, f, lens, this.clock, fade * (crew.length + count ? 1 : 0.5), ink);
+    if (lens === "orbit") paths(ctx, f, this.clock, fade * Math.min(1, 0.5 + crew.length + count), ink);
+    else orbits(ctx, this.formation.tracks, lens === "constellation", fade, ink);
     links(ctx, poses, scene.edges, lens, this.time, active, ink);
     const glance = this.signals.draw(ctx, scene, this.core, poses, dt, still, f, ink);
     mitosis(ctx, poses, ink);
@@ -438,7 +440,11 @@ export function Stage(input: Omit<Props, "ink">) {
     <canvas
       ref={canvas}
       role="img"
-      aria-label={`${props.scene.focus.name}, ${props.scene.focus.status}, ${props.scene.agents.length - 1} orbiting agents. Use Find agent to inspect or center one.`}
+      aria-label={
+        props.scene.systems
+          ? `${props.scene.agents.length} agents in ${props.scene.systems.length} orbits. Use Find agent to inspect one.`
+          : `${props.scene.focus.name}, ${props.scene.focus.status}, ${props.scene.agents.length - 1} orbiting agents. Use Find agent to inspect or center one.`
+      }
     />
   );
 }

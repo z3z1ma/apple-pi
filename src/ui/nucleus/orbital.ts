@@ -1,3 +1,4 @@
+import { atlas, type Track } from "./atlas.ts";
 import { releaseDelay } from "./core.ts";
 import { Camera } from "./flight.ts";
 import type { Agent, AgentGroup, Lens, Scene } from "./model.ts";
@@ -42,7 +43,7 @@ export function project(field: Point, plane: Plane, angle: number) {
   return { x: field.x + u * c - v * s, y: field.y + u * s + v * c, z: Math.sin(angle) };
 }
 
-// Angular neighbors share an ancestor in Constellation, or a wait target in Gravity.
+// Preserve seats when only activity changes.
 function ordered(scene: Scene, lens: Lens, previous: Map<string, Body>) {
   const current = new Map(scene.agents.map((a) => [a.name, a]));
   current.delete(scene.focus.name);
@@ -51,36 +52,7 @@ function ordered(scene: Scene, lens: Lens, previous: Map<string, Body>) {
     const tier = (name: string) => scene.ties?.get(current.get(name)!.id)?.rank ?? 0;
     return names.sort((a, b) => tier(a) - tier(b));
   }
-  const parents = new Map<string, string>();
-  if (lens === "gravity") {
-    for (const edge of scene.edges) if (edge.kind === "wait") parents.set(edge.from, edge.to);
-  } else {
-    for (const a of current.values()) if (a.parent) parents.set(a.name, a.parent);
-  }
-  const root = (name: string) => {
-    const seen = new Set<string>();
-    while (parents.has(name) && !seen.has(name)) {
-      seen.add(name);
-      name = parents.get(name)!;
-    }
-    return name;
-  };
-  return names.sort((a, b) => root(a).localeCompare(root(b)));
-}
-
-// Equal-area sunflower points leave a central opening. Sort their bearings
-// so related agents occupy adjacent sectors rather than arbitrary spokes.
-function starChart(count: number) {
-  return Array.from({ length: count }, (_, i) => ({
-    distance: Math.sqrt(0.27 + (0.73 * (i + 0.68)) / count),
-    bearing: (i * Math.PI * (3 - Math.sqrt(5))) % turn,
-  })).sort((a, b) => a.bearing - b.bearing);
-}
-function star(site: { distance: number; bearing: number }, f: Field, clock: number): Pose {
-  const plane = f.planes[0]!;
-  const angle = site.bearing - 0.61 + clock * 0.029;
-  const p = project(f, { rx: plane.rx * site.distance, ry: plane.ry * site.distance, tilt: 0 }, angle);
-  return { ...p, radius: f.gem * (1 + 0.12 * p.z), alpha: 0.91 + 0.09 * p.z };
+  return names;
 }
 
 function seatIndex(i: number, n: number, f: Field, lens: Lens) {
@@ -138,7 +110,7 @@ export class Formation {
   private focus = "";
   private from = new Map<string, Travel>();
   private leaving: Body[] = [];
-  private chart: ReturnType<typeof starChart> = [];
+  tracks: Track[] = [];
   private elapsed = 0;
   private source: Scene | null = null;
   private matches(names: string[]) {
@@ -159,7 +131,6 @@ export class Formation {
       (b) => !names.includes(b.agent.name) && b.agent.name !== scene.focus.name,
     );
     this.plan(scene, f, names, sameFocus ? previous : null);
-    this.chart = lens === "constellation" ? starChart(names.length + groups.length) : [];
     this.names = names;
     this.focus = scene.focus.name;
     this.lens = lens;
@@ -224,18 +195,24 @@ export class Formation {
     this.elapsed = still ? 2 : this.elapsed + dt;
     this.camera.advance(this.elapsed);
     const roster = new Map(scene.agents.map((a) => [a.name, a]));
-    const focus = this.move(scene.focus, { x: f.x, y: f.y, radius: f.radius, z: 0, alpha: 1 });
-    const place = (i: number) =>
-      this.chart[i] ? star(this.chart[i], f, clock) : seat(i, this.names.length + this.clusters.length, f, lens, clock);
+    const map = scene.systems && atlas(scene.systems, f, clock, scene.focus.name);
+    this.tracks = map ? map.tracks : [];
+    const focus = this.move(
+      scene.focus,
+      map?.poses.get(scene.focus.name) ?? { x: f.x, y: f.y, radius: f.radius, z: 0, alpha: 1 },
+    );
+    const place = (i: number) => seat(i, this.names.length + this.clusters.length, f, lens, clock);
     const crew = this.names.map((n, i) => {
       const agent = roster.get(n)!;
-      const target = place(i);
+      const target = map?.poses.get(n) ?? place(i);
       const cold = coldness(scene, agent);
       target.alpha *= 1 - cold * 0.56;
       target.radius *= 1 - cold * 0.29;
       return this.move(agent, target);
     });
-    this.groups = new Map(this.clusters.map((g, i) => [g.id, this.cluster(g, place(this.names.length + i))]));
+    this.groups = new Map(
+      this.clusters.map((g, i) => [g.id, this.cluster(g, map?.groups.get(g.id) ?? place(this.names.length + i))]),
+    );
     this.poses = new Map([focus, ...crew].map((b) => [b.agent.name, b]));
     if (this.elapsed < 0.8)
       for (const b of this.leaving) {
