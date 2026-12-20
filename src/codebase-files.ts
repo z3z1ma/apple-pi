@@ -136,6 +136,21 @@ function searchPathspecs(paths: ProjectPaths) {
   return specs;
 }
 
+// Repository invitations grant these exact working-tree names, never a pathspec
+// supplied by a guest. Exclude gitlinks, symlinks and unresolved merge stages.
+export async function trackedCodebaseFiles(cwd: string, stateDir: string) {
+  const paths = project(cwd, stateDir);
+  const rows = await gitPaths(() => git(paths.root, ["ls-files", "--stage", "-z"], MAX_GIT_LIST_BYTES));
+  if (!rows) return refuse(409, "Repository sharing requires a Git working tree.");
+  const tracked = new Set<string>();
+  for (const row of rows) {
+    const tab = row.indexOf("\t");
+    const path = row.slice(tab + 1);
+    if (/^100(?:644|755) [a-f0-9]+ 0$/.test(row.slice(0, tab)) && paths.allowed(path)) tracked.add(path);
+  }
+  return tracked;
+}
+
 async function directoryEntries(paths: ProjectPaths, path: string) {
   const at = paths.resolve(path);
   const names = await readdir(at, { withFileTypes: true });

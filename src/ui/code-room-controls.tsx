@@ -10,6 +10,7 @@ import "./code-room-controls.css";
 type Props = {
   state: HostState;
   directory: NetworkDirectory;
+  root: string;
   active: string | null;
   available: string[];
   rooms: RoomEntry[];
@@ -77,7 +78,7 @@ function Choose({
   );
 }
 
-function Invite({ directory, current, active, act }: Props) {
+function Invite({ directory, current, active, act, repository = false }: Props & { repository?: boolean }) {
   const peers = directory.peers.filter(
     (peer) =>
       directory.online &&
@@ -99,7 +100,7 @@ function Invite({ directory, current, active, act }: Props) {
       apply={async (id) => {
         const peer = identity(peers.find((item) => item.id === id)!);
         if (current) await act({ type: "invite", peer });
-        else if (active) await act({ type: "create", path: active, peer });
+        else if (active) await act({ type: "create", path: active, peer, repository });
       }}
     />
   );
@@ -123,6 +124,50 @@ function End({ room, act }: { room: RoomEntry; act: Props["act"] }) {
   );
 }
 
+function Disclosure({ repository }: { repository: boolean }) {
+  return (
+    <p>
+      {repository ? (
+        <>
+          Invited machines and their authorized agents can browse all regular Git-tracked paths under this root and edit
+          shared drafts. Paths are fixed at session start. Files load on demand, including uncommitted changes on disk.
+          Switching branches can share new contents at these paths. Only text files up to 128K UTF-16 units with
+          consistent line endings can open.{" "}
+        </>
+      ) : (
+        <>Invited machines and their authorized agents can read and edit all drafts you share now or later. </>
+      )}
+      Check for secrets. Revoking access won’t erase copies.
+    </p>
+  );
+}
+
+function Start(props: Props) {
+  const [repository, share] = useState(false);
+  return (
+    <>
+      <label className="room-control-row">
+        Share
+        <select
+          aria-label="Session scope"
+          value={repository ? "repository" : "files"}
+          onChange={(e) => share(e.currentTarget.value === "repository")}
+        >
+          <option value="files">Selected files</option>
+          <option value="repository">Entire repository</option>
+        </select>
+      </label>
+      {repository && (
+        <code>
+          Root: <bdi>{props.root}</bdi>
+        </code>
+      )}
+      <Disclosure repository={repository} />
+      <Invite {...props} repository={repository} key={String(repository)} />
+    </>
+  );
+}
+
 function Lobby(props: Props) {
   const { active, available, rooms, directory, join, act } = props;
   return (
@@ -138,6 +183,7 @@ function Lobby(props: Props) {
                 <div className="room-control-item">
                   <strong>
                     <bdi>{room.title}</bdi>
+                    {room.repository && " · Entire repository"}
                   </strong>
                   <p className="room-control-detail">
                     {local ? ["You host", room.root].filter(Boolean).join(" · ") : peerLabel(room.host)}
@@ -162,13 +208,7 @@ function Lobby(props: Props) {
         <h3>Start a session</h3>
         {active && <code>{active}</code>}
         {active && available.includes(active) ? (
-          <>
-            <p>
-              Invited machines and their authorized agents can read and edit this draft and any files you add later.
-              Check for secrets. Revoking access won’t erase copies.
-            </p>
-            <Invite {...props} key={active} />
-          </>
+          <Start {...props} key={JSON.stringify([props.root, active])} />
         ) : (
           <p>
             {active
@@ -187,10 +227,12 @@ function HostTools(props: Props & { current: RoomEntry }) {
     <>
       <section>
         <h3>Invited machines</h3>
-        <p>
-          Each machine and its authorized agents can read and edit all current and future drafts. Revoking access won’t
-          erase copies.
-        </p>
+        {current.repository && (
+          <code>
+            Root: <bdi>{current.root}</bdi>
+          </code>
+        )}
+        <Disclosure repository={!!current.repository} />
         {current.invited.map((peer) => (
           <div key={peer.id} className="room-control-row" role="group" aria-label={machineName(peer)}>
             <div className="room-control-item">
@@ -203,33 +245,36 @@ function HostTools(props: Props & { current: RoomEntry }) {
         ))}
         <Invite {...props} />
       </section>
-      <section>
-        <h3>Shared files</h3>
-        {files.map((path) => (
-          <code key={path}>{path}</code>
-        ))}
-        <p>Every invited machine and its authorized agents can read and edit each file you add.</p>
-        <Choose
-          label="Saved file"
-          verb="Add file"
-          empty="No other saved tabs available."
-          options={available.filter((path) => !files.includes(path)).map((path) => ({ id: path, name: path }))}
-          apply={(path) => act({ type: "add", path })}
-        />
-      </section>
+      {!current.repository && (
+        <section>
+          <h3>Shared files</h3>
+          {files.map((path) => (
+            <code key={path}>{path}</code>
+          ))}
+          <p>Every invited machine and its authorized agents can read and edit each file you add.</p>
+          <Choose
+            label="Saved file"
+            verb="Add file"
+            empty="No other saved tabs available."
+            options={available.filter((path) => !files.includes(path)).map((path) => ({ id: path, name: path }))}
+            apply={(path) => act({ type: "add", path })}
+          />
+        </section>
+      )}
     </>
   );
 }
 
-function AgentAccess({ agents, state, act, chat }: Props) {
+function AgentAccess({ agents, state, act, chat, current }: Props) {
   const choices = primaryAgents(state).filter((agent) => !agents.some((item) => item.id === agent.id));
   return (
     <section>
       <h3>Your local agents</h3>
       <p>
-        Granted agents can see participants and edit all current and future drafts, but can’t save through{" "}
-        <code>code_room</code>. Their names are visible in the session. Access ends after an hour, when you leave or
-        when you remove it. Existing shell permissions don’t change.
+        {current?.repository && "Granted agents can browse the entire shared repository. "}
+        Agents can see participants and edit all current and future drafts, but can’t save through the session. Their
+        names are visible in the session. Access ends after an hour, when you leave or when you remove it. Existing
+        shell permissions don’t change.
       </p>
       {agents.map((agent) => (
         <div key={agent.id} className="room-control-row" role="group" aria-label={agent.name}>
@@ -252,8 +297,8 @@ function AgentAccess({ agents, state, act, chat }: Props) {
         apply={(agent) => act({ type: "grant", agent })}
       />
       <p>
-        Granting access doesn’t send a message. Open chat beside the editor and ask the agent to call{" "}
-        <code>code_room</code> with <code>{"{}"}</code> to list its grants.
+        Granting access doesn’t send a message. Open chat beside the editor and ask the agent to send{" "}
+        <code>POST /api/ops/code_room</code> with <code>{"{}"}</code> to list its grants.
       </p>
     </section>
   );
@@ -268,6 +313,7 @@ function Manage(props: Props & { current: RoomEntry }) {
         <div className="room-control-item">
           <h3>
             <bdi>{current.title}</bdi>
+            {current.repository && " · Entire repository"}
           </h3>
           <p className="room-control-detail">{local ? "You host" : `Hosted by ${peerLabel(current.host)}`}</p>
         </div>

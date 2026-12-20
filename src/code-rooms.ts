@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { codeRoomAgents } from "./code-room-agents.ts";
 import { CodeSession, samePeer } from "./code-room-session.ts";
-import { roomSync, roomView, type RoomSync, type RoomEntry } from "./core/code-room.ts";
+import { trackedCodebaseFiles } from "./codebase-files.ts";
+import { roomBrowse, roomCatalog, roomSync, roomView, type RoomSync, type RoomEntry } from "./core/code-room.ts";
 import type { Peer } from "./core/network.ts";
 import { peerIdentity, publicPeer } from "./network-link.ts";
 import { RemoteRefusal, type Network } from "./network-rpc.ts";
@@ -14,15 +15,18 @@ const path = z.string().min(1).max(4096);
 const id = z.uuid();
 const file = z.strictObject({ root: path, path, revision: z.string().max(100), identity: z.string().max(256) });
 const leave = z.strictObject({ type: z.literal("leave"), id, tab: id, access: id.optional() });
+const browse = leave.extend({ type: z.literal("browse"), ...roomBrowse.shape });
+const repository = z.boolean().optional();
 const incoming = z.discriminatedUnion("type", [
   roomSync,
   leave,
-  z.strictObject({ type: z.literal("offer"), id, access: id, title: path }),
+  browse,
+  z.strictObject({ type: z.literal("offer"), id, access: id, title: path, repository }),
   z.strictObject({ type: z.literal("withdraw"), id, access: id }),
 ]);
 const scope = { host: peer, id, tab: id, access: id.optional() };
 const control = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("create"), file, peer }),
+  z.strictObject({ type: z.literal("create"), file, peer, repository }),
   z.strictObject({ type: z.enum(["invite", "revoke"]), id, peer }),
   z.strictObject({ type: z.literal("add"), id, file }),
   z.strictObject({ type: z.literal("base"), id, path }),
@@ -30,7 +34,8 @@ const control = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("end"), id }),
   z.strictObject({ type: z.enum(["leave", "dismiss"]), ...scope }),
   z.strictObject({ type: z.enum(["grant", "remove"]), ...scope, agent: id }),
-  roomSync.omit({ agent: true }).extend({ host: peer }),
+  browse.extend({ host: peer }),
+  roomSync.omit({ agent: true, browse: true }).extend({ host: peer }),
 ]);
 const address = (host: Peer, id: string) => `${host.id}/${id}`;
 const hour = 3600000;
@@ -63,7 +68,14 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
         if (offers.size >= 128 && !offers.has(key)) throw new Error("Inbox full.");
         offers.set(key, {
           received: Date.now(),
-          entry: { host: publicPeer(from), id: body.id, title: body.title, access: body.access, invited: [] },
+          entry: {
+            host: publicPeer(from),
+            id: body.id,
+            title: body.title,
+            access: body.access,
+            invited: [],
+            ...(body.repository && { repository: true }),
+          },
         });
         return true;
       }
@@ -71,17 +83,27 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
       const room = owned(body.id);
       if (body.type === "sync") return room.sync(from, body);
       room.authorize(from, body.access);
+      if (body.type === "browse") return room.browse(body);
       room.leave(from, body.tab);
       return true;
     } catch {
       throw new RemoteRefusal("Code session unavailable or draft changed.");
     }
   }
+  function checkOffer(host: Peer, body: { id: string; access?: string | undefined }) {
+    const offer = offers.get(address(host, body.id))?.entry;
+    if (!offer || !samePeer(offer.host, host) || offer.access !== body.access) throw new Error("Invitation expired.");
+  }
+  async function catalog(host: Peer, body: z.infer<typeof browse>) {
+    const net = network();
+    if (samePeer(net.self, host)) return owned(body.id).browse(body);
+    checkOffer(host, body);
+    return roomCatalog.parse(await rpc(net, host, body));
+  }
   async function exchange(host: Peer, body: RoomSync) {
     const net = network();
     if (samePeer(net.self, host)) return owned(body.id).sync(net.self, body);
-    const offer = offers.get(address(host, body.id))?.entry;
-    if (!offer || !samePeer(offer.host, host) || offer.access !== body.access) throw new Error("Invitation expired.");
+    checkOffer(host, body);
     const result = roomView.parse(await rpc(net, host, body));
     if (body.path && result.path !== body.path) throw new Error("Wrong shared file.");
     return result;
@@ -101,7 +123,13 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
     const access = randomUUID();
     room.invite(peer, access);
     try {
-      const reply = await rpc(network(), peer, { type: "offer", id: room.id, title: room.seed.path, access });
+      const reply = await rpc(network(), peer, {
+        type: "offer",
+        id: room.id,
+        title: room.seed.path,
+        access,
+        ...(room.tracked && { repository: true }),
+      });
       if (reply !== true || room.invited.get(peer.id)?.access !== access) throw new Error("Invitation failed.");
     } catch {
       if (room.invited.get(peer.id)?.access === access) revoke(room, peer);
@@ -109,8 +137,9 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
     }
   }
   async function create(body: Extract<z.infer<typeof control>, { type: "create" }>) {
+    const tracked = body.repository ? await trackedCodebaseFiles(body.file.root, stateDir) : undefined;
     if (rooms.size >= 16) return refuse(409, "End another session first.");
-    const room = new CodeSession(publicPeer(network().self), body.file, stateDir);
+    const room = new CodeSession(publicPeer(network().self), body.file, stateDir, tracked);
     rooms.set(room.id, room);
     try {
       await invite(room, body.peer);
@@ -148,6 +177,10 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
   }
   async function participant(body: Extract<z.infer<typeof control>, { host: Peer }>) {
     const { host, id, tab, access } = body;
+    if (body.type === "browse") {
+      const { host: _host, ...request } = body;
+      return catalog(host, request).catch(() => refuse(409, "Shared repository unavailable."));
+    }
     if (body.type === "sync") {
       const { host: _host, ...sync } = body;
       try {

@@ -186,8 +186,9 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
   return {
     send: mail.send,
     spawn: remote.spawn,
-    extra: [...mail.extra, rooms.operation],
+    extra: mail.extra,
     controls: [
+      rooms.operation,
       ...mail.controls,
       ...published.controls,
       networkHealth(network, store, networkScope(config, installation)),

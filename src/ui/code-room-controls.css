@@ -82,3 +82,27 @@ dialog.room-controls {
     min-height: 44px;
   }
 }
+.room-browser {
+  height: min(680px, 85dvh);
+}
+.room-browser > footer {
+  margin-top: auto;
+}
+.room-browser input {
+  min-width: 0;
+}
+.room-browser .room-path {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: var(--s2) var(--dialog-pad);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 400 var(--mono)/1.4 var(--f-mono);
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+}
+.room-browser .room-path:is(:hover, [aria-current="true"]) {
+  background: var(--select);
+}

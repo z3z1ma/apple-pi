@@ -310,7 +310,7 @@ Codebase starts in the current view’s directory: the selected agent’s base f
 - Right-click or use `Shift+F10` on an editor line, file tab, or tree row to see actions for that target. Tabs offer keeping a preview, revealing the file in the tree and closing the tab; files and folders offer path actions. **File actions** next to Save can reload the disk revision or copy a saved reference. On narrow workbenches, **Files** switches between the tree and editor instead of putting the tree above the code.
 - From a file citation beside the work, **Open live in Codebase** opens the current workspace copy. The original citation stays in its side tab. On a narrow screen, **Return to code** switches back without closing side tabs or losing the draft; the Codebase composer remains available on both screens.
 
-On a network, use **Sessions** to [edit a shared draft with other people and their agents](network.md#edit-together-in-codebase). The live editor has its own file list. Your local explorer, search and chat stay local.
+On a network, use **Sessions** to [edit a shared draft with other people and their agents](network.md#edit-together-in-codebase). Share selected files or choose **Entire repository** for on-demand access to tracked files under the displayed root. Use **Browse repository** in the live editor. Your local explorer, search and chat stay local.
 
 ### Compose and inspect
 

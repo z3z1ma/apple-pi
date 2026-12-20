@@ -22,8 +22,9 @@ export class SharedEdit {
   #history: EditSnapshot["history"] = [];
   #selections = new Map<string, Selection>();
   #limit: number;
-  constructor(text = "", limit = draftLimit) {
+  constructor(text = "", limit = draftLimit, initialRevision = 0) {
     if (limit !== draftLimit && limit !== codeLimit) throw new Error("Invalid editor limit");
+    this.#revision = initialRevision;
     this.#limit = limit;
     this.#text = valid(text, limit);
   }

@@ -55,50 +55,7 @@ Discover HTTP-callable model tools with `GET /api/tools` and HTTP-only controls 
 
 ## Network tools
 
-On a [networked host](network.md), these additions and expanded schemas are subject to the usual caller rules. `delivery` is HTTP-only; `publish_operation` is human HTTP only. No operations run on the relay.
-
-### Peer code_room
-
-```json schema
-{
-  "type": "object",
-  "properties": {
-    "grant": {
-      "type": "string",
-      "minLength": 1
-    },
-    "path": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 4096
-    },
-    "edit": {
-      "type": "object",
-      "required": [
-        "revision",
-        "find",
-        "replace"
-      ],
-      "properties": {
-        "revision": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "find": {
-          "type": "string",
-          "maxLength": 131072
-        },
-        "replace": {
-          "type": "string",
-          "maxLength": 131072
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "additionalProperties": false
-}
-```
+On a [networked host](network.md), these additions and expanded schemas are subject to the usual caller rules. Only trajectory scripts can call `POST /api/ops/code_room`; `delivery` is HTTP-only; `publish_operation` is human HTTP only. No operations run on the relay.
 
 ### Peer spawn
 
@@ -179,6 +136,58 @@ On a [networked host](network.md), these additions and expanded schemas are subj
       "minLength": 1,
       "maxLength": 128,
       "pattern": "^\\S+$"
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### Peer code_room
+
+```json schema
+{
+  "type": "object",
+  "properties": {
+    "grant": {
+      "type": "string",
+      "minLength": 1
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "query": {
+      "type": "string",
+      "maxLength": 4096
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "edit": {
+      "type": "object",
+      "required": [
+        "revision",
+        "find",
+        "replace"
+      ],
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "find": {
+          "type": "string",
+          "maxLength": 131072
+        },
+        "replace": {
+          "type": "string",
+          "maxLength": 131072
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

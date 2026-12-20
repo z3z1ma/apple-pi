@@ -108,13 +108,20 @@ export class RoomClient {
     }
     this.wake(16);
   }
+  #remember(view: RoomView) {
+    if (this.entry.root) return;
+    // Don't accumulate comparison bases for every file ever opened in a repository.
+    const resident = new Set(view.files.map((f) => f.path));
+    for (const path of this.#original.keys()) if (!resident.has(path)) this.#original.delete(path);
+    if (!this.#original.has(view.path)) this.#original.set(view.path, view.draft.text);
+  }
   #receive(view: RoomView) {
     if (!this.doc || this.doc.view.path !== view.path) {
       this.doc = { view, buffer: new EditBuffer(view.draft) };
       this.selection = start();
       this.viewport = undefined;
       this.comparison = undefined;
-      if (!this.#original.has(view.path)) this.#original.set(view.path, view.draft.text);
+      this.#remember(view);
     } else {
       this.selection = this.doc.buffer.receive(view.key, view.draft, this.selection);
       if (Math.max(this.selection.anchor, this.selection.head) > this.doc.buffer.text.length) this.selection = start();
@@ -153,12 +160,21 @@ export class RoomClient {
         this.#receive(view);
       }
     } catch (e) {
-      this.error = String(e);
-      this.#changed?.();
+      this.#syncFailed(path, e);
     } finally {
       this.#busy = false;
       this.wake(this.#delay());
     }
+  }
+  #syncFailed(path: string, reason: unknown) {
+    if (path !== this.#path) return;
+    if (this.switching && this.doc) {
+      // A tracked name may not be an editable file. Keep the current buffer live.
+      this.#path = this.doc.view.path;
+      this.follow = null;
+      this.notice = `Could not open ${path}. Check that it’s available and is a supported text file. If the session is full, the host can save an inactive draft to free space.`;
+    } else this.error = String(reason);
+    this.#changed?.();
   }
   #stale(view: RoomView) {
     return this.doc?.view.path !== view.path || this.doc.view.draft.revision !== view.draft.revision;

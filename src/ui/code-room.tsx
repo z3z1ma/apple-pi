@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useReducer, useState } from "react";
+import { lazy, Suspense, useEffect, useReducer, useRef, useState } from "react";
 import type { RoomAction, RoomEntry, RoomView } from "../core/code-room.ts";
 import { codeLimit } from "../core/shared-edit.ts";
 import type { HostState } from "./api.ts";
 import { dirty, type Buffers } from "./codebase-buffers.ts";
 import { RoomClient, postRoom, scope } from "./code-room-client.ts";
+import { RepositoryBrowser } from "./code-room-browser.tsx";
 import { RoomControls } from "./code-room-controls.tsx";
 import { ask } from "./controls.tsx";
 import { networkPeer } from "./network-scope.ts";
@@ -49,13 +50,17 @@ function Presence({ client, view }: { client: RoomClient; view: RoomView }) {
 }
 function Document({ client }: { client: RoomClient }) {
   const { buffer, view } = client.doc!;
+  const files = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    files.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [view.path]);
   const peers = view.members.flatMap((m) => {
     const s = view.draft.selections[m.key];
     return m.key !== view.key && s ? [{ ...m, ...m.viewport, ...buffer.project(s) }] : [];
   });
   return (
     <>
-      <div className="code-room-files">
+      <div className="code-room-files" ref={files}>
         {view.files.map((f) => (
           <button
             key={f.path}
@@ -156,13 +161,16 @@ function Room({ client, leave, refresh }: { client: RoomClient; leave: () => voi
         <strong>
           Live · <bdi>{client.entry.host.owner}</bdi> / <bdi>{client.entry.title}</bdi>
         </strong>
+        {client.entry.repository && <RepositoryBrowser client={client} />}
         <button className="btn small" onClick={exit}>
           Leave session
         </button>
       </header>
       {(client.error || client.notice) && (
         <div className="codebase-error" role="alert">
-          {client.error || client.notice} {client.error && "Retrying. Copy any edits before leaving."}
+          <span>
+            {client.error || client.notice} {client.error && "Retrying. Copy any edits before leaving."}
+          </span>
         </div>
       )}
       {client.doc ? <Document client={client} /> : <p className="empty">Connecting…</p>}
@@ -224,7 +232,10 @@ async function manage(
   if (type === "create" || type === "add") {
     const file = files.find((f) => f.path === action.path);
     if (!file) throw new Error("Refresh the file before sharing.");
-    if (type === "create") set(new RoomClient(await postRoom({ type, file, peer: action.peer })));
+    if (type === "create")
+      set(
+        new RoomClient(await postRoom({ type, file, peer: action.peer, repository: action.repository || undefined })),
+      );
     else await postRoom({ type, file, id: client?.entry.id });
   } else if (type === "dismiss") await postRoom({ type, ...scope(action.room) });
   else if (type === "end") {
@@ -254,6 +265,7 @@ export function useCodeRoom(state: HostState, root: string, snapshot: Buffers, c
     <RoomControls
       state={state}
       directory={data}
+      root={root}
       active={snapshot.active}
       available={files.map((f) => f.path)}
       rooms={rooms}

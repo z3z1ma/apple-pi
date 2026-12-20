@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { codeRoomAgents } from "../src/code-room-agents.ts";
 import { roomSync, type RoomSync } from "../src/core/code-room.ts";
@@ -7,7 +9,7 @@ import { codeLimit } from "../src/core/shared-edit.ts";
 import { validate } from "../src/operations.ts";
 import { SharedEdit } from "../src/shared-edit.ts";
 import { openStore, type Trajectory } from "../src/store.ts";
-import { tempDir } from "./harness.ts";
+import { call, humanToken, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
 
 const host = { id: "desk", owner: "sam", host: "book", user: "dev" };
 const id = randomUUID(),
@@ -40,6 +42,7 @@ function fixture(t: TestContext, initial = "aaa 👋 test") {
       path,
       members: [member],
       files: [{ path, revision: draft.revision, saved: false }],
+      ...(body.browse && { catalog: { paths: [path], total: 12 } }),
       draft: draft.snapshot(),
     };
   });
@@ -53,6 +56,46 @@ function fixture(t: TestContext, initial = "aaa 👋 test") {
   }
   return { rooms, mira, kit, run, calls, grant, draft };
 }
+
+test("code_room is a network peer HTTP control for trajectory scripts, not a model tool", async () => {
+  const cwd = tempDir("code-room-work-");
+  const command = `curl -fsS -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '{}' "$APPLE_PI_URL/api/ops/code_room" > rooms.json`;
+  const { faux } = scriptedProvider({ Mira: [call("bash", { command }), say("Ready.")] });
+  const peer = await startHost(tempDir("code-room-state-"), cwd, faux, {
+    ...host,
+    kind: "peer",
+    token: "x".repeat(48),
+    url: "ws://127.0.0.1:1",
+  });
+  const server = await serve(peer, 0, () => {});
+  assert.ok(!peer.operations.some((op) => op.name === "code_room"));
+  const headers = { authorization: `Bearer ${await humanToken(server)}`, accept: "application/json" };
+  const discovery = await fetch(`${server.url}api/ops?q=code_room`, { headers });
+  assert.equal((await discovery.json()).operations[0].callerScope, "Trajectory HTTP only");
+  const post = (route: string) => fetch(`${server.url}api/${route}/code_room`, { headers, method: "POST", body: "{}" });
+  assert.equal((await post("tools")).status, 404);
+  assert.match((await (await post("ops")).json()).error, /trajectory/);
+  await send(peer, "Mira", "List grants.");
+  await settled(peer);
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, "rooms.json"), "utf8")), { rooms: [] });
+});
+
+test("code_room browses only on request and returns catalog pages to scripts", async (t) => {
+  const { run, calls, grant: add } = fixture(t);
+  const grant = await add();
+  for (const params of [{ query: "" }, { offset: 0 }]) await assert.rejects(run(params), /Specify a grant/);
+  for (const offset of [-1, Number.MAX_SAFE_INTEGER + 1]) await assert.rejects(run({ grant, offset }));
+  assert.equal(calls.length, 0);
+  assert.equal((await run({ grant })).catalog, undefined);
+  const page = await run({ grant, query: "lib", offset: 11 });
+  assert.deepEqual(calls.at(-1)?.browse, { query: "lib", offset: 11 });
+  assert.deepEqual(page.catalog, { paths: [path], total: 12 });
+  assert.deepEqual(JSON.parse(page.text).catalog, page.catalog);
+  await run({ grant, query: "" });
+  assert.deepEqual(calls.at(-1)?.browse, { query: "", offset: 0 });
+  await run({ grant, offset: 3 });
+  assert.deepEqual(calls.at(-1)?.browse, { query: "", offset: 3 });
+});
 
 test("code_room scopes grants to caller UUID, room, host and browser; only the display name crosses the wire", async (t) => {
   const { rooms, mira, kit, run, calls, grant: add } = fixture(t);

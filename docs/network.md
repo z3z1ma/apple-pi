@@ -301,18 +301,24 @@ Writers still send their own messages independently. To draft together, choose a
 
 On two [networked machines](#join-an-existing-network), open each machine’s own **Codebase**. The guest doesn’t need a checkout. For example, to review a proposed API change together:
 
-1. The host opens a saved specification, chooses **Sessions**, checks the peer’s owner and machine, then selects **Start and invite**. The guest opens **Sessions → Join**. Invitations appear next to Codebase in the rail.
-2. Select a participant to follow their file and cursor, or the lines they’re reading when the cursor is offscreen. Click in the editor to stop following. Both of you can type and select text. The host can open another local file and choose **Sessions → Saved file → Add file**. Opening a file alone never shares it.
-3. Either person can choose **Sessions → Local agent → Grant access**, then **Open chat**. Try: “Use `code_room` with `{}` to find your grant. Read the shared specification and edit the draft to add a compatibility example. Don’t edit the checkout.” Granting access doesn’t send a message. An agent edits by matching a unique literal at a specific revision; it must read again if the draft has moved.
+1. The host opens a saved file, chooses **Sessions**, selects what to share, checks the peer’s owner and machine, then selects **Start and invite**. The guest opens **Sessions → Join**. Invitations appear next to Codebase in the rail.
+2. Select a participant to follow their file and cursor, or the lines they’re reading when the cursor is offscreen. Click in the editor to stop following. Both of you can type and select text.
+3. Either person can choose **Sessions → Local agent → Grant access**, then **Open chat**. Try: “Use Bash to POST `{}` to `/api/ops/code_room` for your grant. Read the shared specification and edit the draft to add a compatibility example. Don’t edit the checkout.” Granting access doesn’t send a message.
 4. The guest can see **Changes since opening**. The host can **Compare with saved** and **Save to disk** one file at a time. Only the host can save through the session. A changed draft or disk revision blocks the save; if the file changed externally, copy the draft and reconcile it in Codebase. This is not a Git commit or a PR approval.
 
-**Share only with trusted peers.** Each invited machine and its authorized agents can read and edit all current and future files in the session, not just the open one. Agent names and presence are visible; chat and the rest of the checkout aren’t shared by joining. Existing shell access is unchanged. **Remove access** stops a local agent’s grant; **Revoke invite** cuts off a machine. Neither erases copies, including agent history. Treat shared code as untrusted before saving or running it.
+**Selected files** (default) starts with one file. The host can open another local file and choose **Sessions → Saved file → Add file**. Opening a local tab alone never shares it. Up to 16 files can be shared this way.
 
-**Leave session** returns to local buffers; it doesn’t end a hosted session. Agent grants last up to one hour and are revoked on a successful leave. Use **Resume** to return as host. Drafts live in host memory until **End session**, host restart or an hour without activity. If disconnected too long to merge, copy pending edits before rejoining; don’t reload to recover them. Each session accepts up to 16 text files from one project, with uniform line endings and at most 128 Ki UTF-16 code units per normalized file.
+**Entire repository** starts from a tracked file. Everyone can use **Browse repository** to search paths and open shared drafts without asking the host to add each file. This searches file names, not content or a PR’s changed-file list. The host indexes regular Git-tracked paths under the displayed Codebase root at session start (up to 100,000 index entries and 8 MiB of Git listing). Untracked files, symlinks, submodules, unresolved merge entries and Codebase exclusions aren’t included. Names of binary or oversized files can appear even though they cannot open.
+
+For a PR, use a dedicated worktree. **The list of paths is fixed, not the contents.** Opening a new draft reads the host’s current file on disk, including uncommitted edits. At 128 resident files the session can drop inactive, saved drafts and read them again later. Unsaved drafts, active files and the starting file stay in memory. Use **Browse repository → Unsaved drafts** to jump to pending edits. If there’s no room, save a draft and switch away from it before opening another. End and recreate the session when changing branches, rebasing or adding tracked paths: otherwise guests could see new contents under old names while other drafts still show earlier versions.
+
+**Share only with trusted peers.** Each invited machine and its authorized agents can read and edit all current and future files in the session, not just the open one. Agent names and presence are visible; chat and files outside the chosen scope aren’t shared by joining. Existing shell access is unchanged. **Remove access** stops a local agent’s grant; **Revoke invite** cuts off a machine. Neither erases copies, including agent history. Treat shared code as untrusted before saving or running it.
+
+**Leave session** returns to local buffers; it doesn’t end a hosted session. Agent grants last up to one hour and are revoked on a successful leave. Use **Resume** to return as host. Drafts live in host memory until **End session**, host restart or an hour without activity. If disconnected too long to merge, copy pending edits before rejoining; don’t reload to recover them. Both scopes support UTF-8 text with uniform line endings and at most 128 Ki UTF-16 code units per normalized file.
 
 ## Agent operations
 
-Agent scripts use the same operation names as models. Use Bash and the host's authenticated loopback URL; neither addresses nor commands go to the relay directly. For example:
+Agent scripts can call HTTP-only operations as well as most model tools. Use Bash and the host's authenticated loopback URL; neither addresses nor commands go to the relay directly. For example:
 
 ```bash
 tool() {
@@ -321,6 +327,20 @@ tool() {
 }
 tool peers '{"search":"Architect","exact":true}' | jq -r '.hosts[].agents[].address'
 ```
+
+Live session access is an HTTP-only operation, not a model tool. For example, in a granted agent’s shell:
+
+```bash
+room() {
+  curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" \
+    --data-binary "$1" "$APPLE_PI_URL/api/ops/code_room"
+}
+room '{}' | jq '.rooms'  # choose the intended grant
+room "$(jq -nc --arg grant "$grant" '{grant:$grant,query:"parser",offset:0}')" | jq '.catalog'
+room "$(jq -nc --arg grant "$grant" '{grant:$grant,path:"src/parser.ts"}')" | jq -r '.content'
+```
+
+Set `grant` to the chosen handle before the last two commands. Repository queries return up to 100 matching paths per page. To edit in either scope, send `grant`, `path` and `edit: {revision, find, replace}`. The literal must match once; read again if the revision changes. This edits the live draft, not a file in the agent’s checkout.
 
 | Host | Current name | Stable identity |
 |---|---|---|

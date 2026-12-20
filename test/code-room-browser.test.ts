@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
@@ -46,8 +47,10 @@ test("two owners edit shared files, follow across tabs and revoke an invited mac
   await openFiles(page, ["other.txt", "note.txt"]);
   await openFiles(guest, ["note.txt"]);
   await button(page, "Sessions").click();
+  assert.equal(await dialog(page).getByLabel("Session scope").inputValue(), "files");
   await invite(page, "Start and invite");
   await liveLine(page, "start");
+  assert.equal(await button(page, "Browse repository").count(), 0);
   await button(guest, "Sessions").click();
   await button(guest, "Join").waitFor();
   assert.equal(await editor(guest).count(), 0);
@@ -144,3 +147,67 @@ async function concurrentEdits(page: Page, guest: Page, shared: string) {
   await guest.keyboard.press("Shift+ArrowLeft");
   await page.locator(".room-peer-range").first().waitFor();
 }
+
+test("repository sessions browse tracked paths on both machines without replacing local files", async (t) => {
+  const { page, local, join: connect } = await network(t);
+  const visitor = await connect(other, {});
+  const guest = await visitor.open();
+  const cwd = local.host.cwd;
+  execFileSync("git", ["init", "-q"], { cwd });
+  writeFileSync(join(cwd, "note.txt"), "seed");
+  writeFileSync(join(cwd, "asset.bin"), "\0binary");
+  mkdirSync(join(cwd, "src"));
+  for (let i = 0; i < 100; i++) writeFileSync(join(cwd, `src/file-${i}.txt`), "original");
+  execFileSync("git", ["add", "--", "note.txt", "asset.bin", "src"], { cwd });
+  writeFileSync(join(cwd, "private.txt"), "untracked");
+  await openFiles(page, ["note.txt"]);
+  await openFiles(guest, []);
+  await button(page, "Sessions").click();
+  await dialog(page).getByLabel("Session scope").selectOption({ label: "Entire repository" });
+  await dialog(page)
+    .getByText(/uncommitted changes on disk/)
+    .waitFor();
+  await invite(page, "Start and invite");
+  await liveLine(page, "seed");
+  await button(page, "Sessions").click();
+  assert.equal(await dialog(page).getByLabel("Saved file").count(), 0);
+  await dialog(page).getByRole("button", { name: "Close" }).click();
+  await button(guest, "Sessions").click();
+  await dialog(guest)
+    .getByRole("group", { name: "note.txt" })
+    .getByText(/Entire repository/)
+    .waitFor();
+  await button(guest, "Join").click();
+  await liveLine(guest, "seed");
+  await button(guest, "Browse repository").click();
+  const browser = guest.getByRole("dialog", { name: "Browse repository" });
+  await browser.getByText("1–100 of 102").waitFor();
+  await browser.getByRole("button", { name: "Next" }).click();
+  await browser.getByText("101–102 of 102").waitFor();
+  await browser.getByLabel("Search paths").fill("private");
+  await browser.getByText("No matching paths").waitFor();
+  await browser.getByLabel("Search paths").fill("ASSET");
+  await browser.getByRole("button", { name: "asset.bin" }).click();
+  await guest.getByText(/Could not open asset.bin/).waitFor();
+  await append(guest, " still editable");
+  await liveLine(page, "seed still editable");
+  const file = join(cwd, "src/file-42.txt");
+  writeFileSync(file, "on demand");
+  await button(guest, "Browse repository").click();
+  await browser.getByLabel("Search paths").fill("SRC/FILE-42");
+  await browser.getByRole("button", { name: "src/file-42.txt" }).click();
+  await liveLine(guest, "on demand");
+  await append(guest, " edited");
+  await button(page, "Browse repository").click();
+  await page
+    .getByRole("dialog", { name: "Browse repository" })
+    .getByRole("button", { name: "src/file-42.txt" })
+    .click();
+  await liveLine(page, "on demand edited");
+  assert.equal(readFileSync(file, "utf8"), "on demand");
+  await button(page, "Save to disk").click();
+  await until(() => readFileSync(file, "utf8") === "on demand edited", "host saves repository file");
+  await button(page, "Browse repository").click();
+  await page.getByLabel("Unsaved drafts").selectOption("note.txt");
+  await liveLine(page, "seed still editable");
+});

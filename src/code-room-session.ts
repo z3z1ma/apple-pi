@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { directoryIdentity } from "./base-directory.ts";
 import { codebaseFile, saveCodebaseFile } from "./codebase-files.ts";
-import type { RoomSync, RoomView } from "./core/code-room.ts";
+import { roomPageSize, roomCapacity, type RoomSync, type RoomView } from "./core/code-room.ts";
 import type { Peer } from "./core/network.ts";
 import { codeLimit } from "./core/shared-edit.ts";
 import { SharedEdit } from "./shared-edit.ts";
@@ -24,8 +24,8 @@ type Member = {
 const colors = ["#087fa5", "#bc5291", "#248555", "#b26510", "#8356d6", "#c74c4c", "#12877f", "#5476db"];
 const token = (peer: Peer, tab: string) => `${peer.id}:${tab}`;
 
-// Only a local owner can introduce a disk path. RPCs select existing in-memory
-// documents by exact key and cannot open files, update bases or save to disk.
+// Only the owner selects scope: explicit pins or an immutable set of Git names.
+// Guests may open those names, but never update bases or save to disk.
 export class CodeSession {
   readonly id = randomUUID();
   readonly host: Peer;
@@ -34,12 +34,16 @@ export class CodeSession {
   readonly invited = new Map<string, { peer: Peer; access: string; since: Map<string, number> }>();
   readonly documents = new Map<string, Document>();
   readonly members = new Map<string, Member>();
+  readonly tracked: ReadonlySet<string> | undefined;
+  readonly nextRevision = new Map<string, number>();
   touched = Date.now();
-  constructor(host: Peer, seed: FilePin, stateDir: string) {
+  constructor(host: Peer, seed: FilePin, stateDir: string, tracked?: ReadonlySet<string>) {
     this.host = host;
     this.seed = seed;
     this.stateDir = stateDir;
-    this.add(seed);
+    this.tracked = tracked;
+    if (tracked && !tracked.has(seed.path)) refuse(409, "Start repository sharing from a tracked, regular file.");
+    this.open(seed.path, seed.revision);
   }
   entry() {
     return {
@@ -47,23 +51,57 @@ export class CodeSession {
       id: this.id,
       title: this.seed.path,
       root: this.seed.root,
+      ...(this.tracked && { repository: true }),
       invited: Array.from(this.invited.values(), (i) => i.peer),
     };
   }
   add({ path, root, identity, revision }: FilePin) {
+    if (this.tracked) return refuse(409, "Repository scope is fixed at session start.");
     if (this.documents.size >= 16 || this.documents.has(path))
       return refuse(409, "Already shared or session full (16 files).");
-    if (this.seed.root !== root || this.seed.identity !== identity || directoryIdentity(root) !== identity)
-      return refuse(409, "Project directory changed.");
+    if (this.seed.root !== root || this.seed.identity !== identity) return refuse(409, "Project directory changed.");
+    this.open(path, revision);
+  }
+  browse({ query, offset }: NonNullable<RoomSync["browse"]>) {
+    if (!this.tracked) return refuse(409, "Only selected files are shared.");
+    const needle = query.toLowerCase();
+    let total = 0;
+    const paths: string[] = [];
+    for (const path of this.tracked) {
+      if (needle && !path.toLowerCase().includes(needle)) continue;
+      if (total >= offset && paths.length < roomPageSize) paths.push(path);
+      total++;
+    }
+    return { paths, total };
+  }
+  // Browsing shouldn't exhaust the room. Never evict a dirty or active draft,
+  // and never reuse revision numbers: a sleeping client may retry an old edit.
+  private makeSpace() {
+    if (this.documents.size < roomCapacity) return;
+    const keep = new Set(Array.from(this.members.values(), (m) => m.path));
+    keep.add(this.seed.path);
+    for (const [path, doc] of this.documents) {
+      if (keep.has(path) || doc.base !== doc.editor.text) continue;
+      this.nextRevision.set(path, doc.editor.revision + 1);
+      this.documents.delete(path);
+      return;
+    }
+    return refuse(409, "Session full. Save a draft before opening another file.");
+  }
+  private open(path: string, revision?: string) {
+    const { root, identity } = this.seed;
+    if (directoryIdentity(root) !== identity) return refuse(409, "Project directory changed.");
     const file = codebaseFile(root, this.stateDir, path);
-    if (file.revision !== revision) return refuse(409, "File changed. Refresh it before sharing.");
+    if (revision !== undefined && file.revision !== revision)
+      return refuse(409, "File changed. Refresh it before sharing.");
     const endings = new Set(file.text.match(/\r\n|\r|\n/g));
     if (endings.size > 1) return refuse(409, "Convert mixed line endings before sharing.");
     const base = file.text.replace(/\r\n?/g, "\n");
     if (base.length > codeLimit) return refuse(413, "Shared files are limited to 128K UTF-16 units.");
+    this.makeSpace();
     this.documents.set(path, {
-      editor: new SharedEdit(base, codeLimit),
-      revision,
+      editor: new SharedEdit(base, codeLimit, this.nextRevision.get(path)),
+      revision: file.revision,
       base,
       ending: [...endings][0] ?? "\n",
     });
@@ -137,19 +175,25 @@ export class CodeSession {
       return { key, name, peer: from.id, agent, color, path, line, viewport };
     });
   }
+  private editor(path: string) {
+    if (!this.documents.has(path) && this.tracked?.has(path)) this.open(path);
+    const editor = this.documents.get(path)?.editor;
+    if (!editor) throw new Error("Unknown shared file.");
+    return editor;
+  }
   document(from: Peer, body: RoomSync) {
     const grant = this.authorize(from, body.access);
     const path = body.path ?? this.seed.path;
     if (body.update && body.update.revision < (grant?.since.get(path) ?? 0)) throw new Error("Invalid revision.");
-    const editor = this.documents.get(path)?.editor;
-    if (!editor) throw new Error("Unknown shared file.");
+    if (body.browse && !this.tracked) throw new Error("Only selected files are shared.");
+    const editor = this.editor(path);
     checkAgent(body, editor);
     return { editor, path };
   }
   sync(from: Peer, body: RoomSync): RoomView {
-    const { editor, path } = this.document(from, body);
     const now = Date.now();
     for (const [key, m] of this.members) if (m.expires <= now) this.remove(key);
+    const { editor, path } = this.document(from, body);
     const member = this.join(from, body, path);
     if (body.update) editor.apply(member.key, body.update);
     if (member.path !== path) this.documents.get(member.path)?.editor.remove(member.key);
@@ -168,7 +212,14 @@ export class CodeSession {
     const draft = editor.snapshot(body.update?.revision ?? editor.revision);
     // On an unchanged poll the browser already owns the base. No source bytes on idle ticks.
     if (body.update?.revision === editor.revision && !body.agent) draft.text = "";
-    return { key, members: this.roster(), files, path, draft };
+    return {
+      key,
+      members: this.roster(),
+      files,
+      path,
+      draft,
+      ...(body.browse && { catalog: this.browse(body.browse) }),
+    };
   }
 }
 

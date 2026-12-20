@@ -84,7 +84,7 @@ export function renderReference({ browser, model, native, commands, peer }) {
     "",
     "## Network tools",
     "",
-    "On a [networked host](network.md), these additions and expanded schemas are subject to the usual caller rules. `delivery` is HTTP-only; `publish_operation` is human HTTP only. No operations run on the relay.",
+    "On a [networked host](network.md), these additions and expanded schemas are subject to the usual caller rules. Only trajectory scripts can call `POST /api/ops/code_room`; `delivery` is HTTP-only; `publish_operation` is human HTTP only. No operations run on the relay.",
     "",
     ...peer.map((tool) => schemaSection(tool, "Peer")),
     "## Native inventory",

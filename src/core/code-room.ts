@@ -3,9 +3,17 @@ import type { Peer } from "./network.ts";
 import { codeSnapshot, codeUpdate } from "./shared-edit.ts";
 
 // An entry is local UI metadata, never an assertion of authority by an RPC caller.
-export type RoomEntry = { host: Peer; id: string; title: string; invited: Peer[]; root?: string; access?: string };
+export type RoomEntry = {
+  host: Peer;
+  id: string;
+  title: string;
+  repository?: boolean;
+  invited: Peer[];
+  root?: string;
+  access?: string;
+};
 export type RoomAction =
-  | { type: "create"; path: string; peer: Peer }
+  | { type: "create"; repository?: boolean; path: string; peer: Peer }
   | { type: "invite" | "revoke"; peer: Peer }
   | { type: "add"; path: string }
   | { type: "grant" | "remove"; agent: string }
@@ -13,6 +21,10 @@ export type RoomAction =
 
 const path = z.string().min(1).max(4096);
 const seq = z.int().nonnegative();
+export const roomBrowse = z.strictObject({ query: z.string().max(4096), offset: seq });
+export const roomPageSize = 100;
+export const roomCatalog = z.strictObject({ paths: z.array(path).max(roomPageSize), total: seq });
+export const roomCapacity = 128;
 const viewport = z.object({ first: seq, last: seq }).optional();
 export const roomSync = z.strictObject({
   type: z.literal("sync"),
@@ -21,6 +33,7 @@ export const roomSync = z.strictObject({
   access: z.uuid().optional(),
   agent: z.string().min(1).max(256).optional(),
   path: path.optional(),
+  browse: roomBrowse.optional(),
   update: codeUpdate.optional(),
   viewport,
 });
@@ -40,7 +53,8 @@ export const roomView = z.strictObject({
   files: z
     .array(z.strictObject({ path, revision: seq, saved: z.boolean() }))
     .min(1)
-    .max(16),
+    .max(roomCapacity),
+  catalog: roomCatalog.optional(),
   members: z.array(member).max(48),
   path,
   draft: codeSnapshot,

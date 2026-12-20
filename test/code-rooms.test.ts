@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { directoryIdentity } from "../src/base-directory.ts";
 import { codeRooms } from "../src/code-rooms.ts";
 import { codebaseFile } from "../src/codebase-files.ts";
-import { roomView, type RoomEntry } from "../src/core/code-room.ts";
+import { roomCatalog, roomCapacity, roomView, type RoomEntry } from "../src/core/code-room.ts";
 import type { Peer } from "../src/core/network.ts";
 import { RemoteRefusal, type Network } from "../src/network-rpc.ts";
 import { openStore } from "../src/store.ts";
@@ -19,7 +20,7 @@ function change(revision: number, ...parts: (string | number)[]) {
   return { revision, selection: null, change: { id: randomUUID(), parts } };
 }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, setup?: (root: string) => void) {
   const root = join(tempDir("code-room-work-"), "project");
   mkdirSync(root);
   const state = tempDir("code-room-state-");
@@ -55,7 +56,8 @@ async function fixture(t: TestContext) {
   }
   const owner = endpoint(host, peer),
     guest = endpoint(peer, host);
-  await owner.browser({ type: "create", file: pin(path), peer });
+  setup?.(root);
+  await owner.browser({ type: "create", file: pin(path), peer, repository: !!setup });
   const offer = guest.list()[0] as RoomEntry;
   const { id, access } = offer;
   assert.ok(access);
@@ -184,4 +186,105 @@ test("a guest agent can edit but its old grant cannot follow a revoked and reiss
   await assert.rejects(run({ grant }));
   await owner.browser({ type: "invite", id, peer });
   await assert.rejects(run({ grant }));
+});
+
+function git(root: string, ...args: string[]) {
+  execFileSync("git", args, { cwd: root });
+}
+function repository(root: string) {
+  git(root, "init", "-q");
+  mkdirSync(join(root, "src"));
+  for (let i = 0; i < roomCapacity + 10; i++) writeFileSync(join(root, `src/file-${i}`), "start");
+  writeFileSync(join(root, "binary"), "a\0b");
+  writeFileSync(join(root, ".gitignore"), "ignored\n");
+  writeFileSync(join(root, "ignored"), "secret");
+  symlinkSync("main.ts", join(root, "link"));
+  git(root, "add", ".");
+  writeFileSync(join(root, "private"), "not tracked");
+}
+
+test("repository guests page and search tracked names, opening working drafts lazily through the same session", async (t) => {
+  const { guest, owner, offer, root, scope, view, id } = await fixture(t, repository);
+  assert.equal(offer.repository, true);
+  assert.equal(owner.list()[0]?.repository, true);
+  const browse = { ...scope, type: "browse", query: "", offset: 0 };
+  const first = roomCatalog.parse(await guest.browser(browse));
+  assert.equal(first.paths.length, 100);
+  const second = roomCatalog.parse(await guest.browser({ ...browse, offset: 100 }));
+  assert.equal(first.total, roomCapacity + 13);
+  assert.equal(new Set([...first.paths, ...second.paths]).size, first.total);
+  const other = "src/file-45";
+  assert.deepEqual(await guest.browser({ ...browse, query: "FILE-45" }), { paths: [other], total: 1 });
+  assert.deepEqual(await owner.browser({ ...browse, host, query: "FILE-45" }), { paths: [other], total: 1 });
+  assert.equal(view().files.length, 1);
+  const disk = join(root, other);
+  writeFileSync(disk, "now");
+  const file = view({ path: other, agent: "Kit", browse: { query: "FILE-45", offset: 0 } });
+  assert.deepEqual(file.catalog, { paths: [other], total: 1 });
+  assert.equal(file.draft.text, "now");
+  view({ path: other, update: change(0, "then", -3) });
+  assert.equal(readFileSync(disk, "utf8"), "now");
+  await owner.browser({ type: "save", id, path: other, revision: 1 });
+  assert.equal(readFileSync(disk, "utf8"), "then");
+  await owner.browser({ type: "revoke", id, peer });
+  await assert.rejects(guest.browser(browse));
+  assert.throws(() => view({ path: other }), RemoteRefusal);
+});
+
+test("repository sharing grants exact starting names, not arbitrary paths or links, even after disk replacements", async (t) => {
+  const { root, view, owner, pin, id, sync } = await fixture(t, repository);
+  git(root, "add", "private");
+  await assert.rejects(owner.browser({ type: "add", file: pin("private"), id }));
+  assert.throws(
+    () => owner.receive(peer, { ...sync, type: "browse", query: "", offset: 0, access: randomUUID() }),
+    RemoteRefusal,
+  );
+  unlinkSync(join(root, "src/file-1"));
+  symlinkSync("../private", join(root, "src/file-1"));
+  for (const path of [
+    "private",
+    "ignored",
+    "link",
+    "binary",
+    ".git/config",
+    "src/../private",
+    "src/file-1",
+    "/etc/hosts",
+  ])
+    assert.throws(() => view({ path }), RemoteRefusal);
+  renameSync(root, root + "-old");
+  mkdirSync(join(root, "src"), { recursive: true });
+  writeFileSync(join(root, "src/file-2"), "private");
+  assert.throws(() => view({ path: "src/file-2" }), RemoteRefusal);
+});
+
+test("browsing beyond cache capacity preserves dirty and active drafts and rejects stale operations on reopened disk files", async (t) => {
+  const { root, view } = await fixture(t, repository);
+  const active = "src/file-0",
+    dirty = "src/file-1",
+    clean = "src/file-2";
+  view({ tab: randomUUID(), path: active });
+  view({ path: dirty, update: change(0, "edit", -5) });
+  const before = view({ path: clean });
+  for (let i = 3; i < roomCapacity + 10; i++) view({ path: `src/file-${i}` });
+  const files = view().files;
+  assert.equal(files.length, roomCapacity);
+  assert.ok(files.some((f) => f.path === active));
+  assert.ok(!files.some((f) => f.path === clean));
+  assert.equal(view({ path: dirty }).draft.text, "edit");
+  writeFileSync(join(root, clean), "fresh");
+  assert.throws(() => view({ path: clean, update: change(before.draft.revision, "stale", -5) }), RemoteRefusal);
+  const reopened = view({ path: clean });
+  assert.equal(reopened.draft.text, "fresh");
+  assert.ok(reopened.draft.revision > before.draft.revision);
+});
+
+test("explicit rooms cannot be widened by the caller; non-Git and untracked seeds cannot start repository sessions", async (t) => {
+  const { owner, root, guest, scope, pin, view } = await fixture(t);
+  await assert.rejects(guest.browser({ ...scope, type: "browse", query: "", offset: 0 }));
+  assert.throws(() => view({ browse: { query: "", offset: 0 } }), RemoteRefusal);
+  const create = { type: "create", peer, repository: true, file: pin(path) };
+  await assert.rejects(owner.browser(create), /Git working tree/);
+  git(root, "init", "-q");
+  await assert.rejects(owner.browser(create), /tracked/);
 });
