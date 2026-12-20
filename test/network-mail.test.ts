@@ -1186,3 +1186,32 @@ test("directory projects spawn and fork links only between readable endpoints", 
   mail.share(fork, "contact");
   assert.doesNotMatch(await list(), /startedBy|parent/);
 });
+
+test("Orbit presence requires a projected satellite for this identity and loses it without another mouse move", async (t) => {
+  const { a, b, architect: id } = fixture(t);
+  const { store, mail } = b;
+  mail.share(id, "read");
+  const child = insert(store, "Satellite", id);
+  const other = insert(store, "Other");
+  mail.share(other, "read");
+  const owner = { kind: "live", id, tab: randomUUID() };
+  const viewer = { ...owner, tab: randomUUID() };
+  const watch = { type: "watch", sight: null, generation: randomUUID(), revision: 0 };
+  await mail.receive(ria, { ...owner, action: { type: "join" } });
+  await mail.receive(alex, { ...viewer, action: { type: "join" } });
+  const hover = (agent: string) =>
+    mail.receive(ria, { ...owner, action: { ...watch, orbit: { id: agent, pointer: { agent } } } });
+  const visible = async () => JSON.stringify(await mail.receive(alex, { ...viewer, action: watch }));
+  await hover(child);
+  await mail.receive(server, { kind: "orbit", id }); // Same owner but a different authenticated peer.
+  assert.ok(!(await visible()).includes(child));
+  await a.mail.orbit(ria.id, id);
+  assert.ok((await visible()).includes(child));
+  await hover(other);
+  assert.ok(!(await visible()).includes(other));
+  await hover(child);
+  mail.share(child, "contact", { peer: alex });
+  assert.ok(!(await visible()).includes(child));
+  await a.mail.orbit(ria.id, id);
+  assert.ok(!(await visible()).includes(child));
+});
