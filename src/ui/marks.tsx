@@ -182,6 +182,15 @@ export function DecisionsGlyph() {
   );
 }
 
+export function SupervisorGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M1 8Q8 -2 15 8Q8 18 1 8Z" />
+      <circle cx="8" cy="8" r="2.25" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export function ObservationsGlyph() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">

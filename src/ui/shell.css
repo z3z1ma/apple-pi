@@ -1104,7 +1104,7 @@ dialog.key-sheet[open] {
   .viewhead .titles {
     flex-basis: 100%;
   }
-  .record-head > :is(.mark, .brief-avatar) {
+  .record-head > .mark {
     display: none;
   }
   .viewhead {

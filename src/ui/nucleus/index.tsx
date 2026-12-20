@@ -1,3 +1,8 @@
+import { canReadUnderstanding } from "../identity.ts";
+import { WorkspaceDeck, ReadingOrb, returning, forgetReading } from "../workspace-deck.tsx";
+import { SupervisorGlyph } from "../marks.tsx";
+import { ask } from "../controls.tsx";
+import { reviewWork } from "../api.ts";
 import { useTheme } from "../views/host.tsx";
 import type { Need } from "../attention.ts";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
@@ -5,10 +10,9 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { HostState } from "../api.ts";
 import { Live } from "../facts.ts";
 import { startAgent } from "../composer.tsx";
-import { typing } from "../keys.tsx";
 import { go, paths } from "../route.ts";
 import { When } from "../time.tsx";
-import { Icon, Lenses, Tool, type Navigate } from "./controls.tsx";
+import { outside, Icon, Lenses, Tool, type Navigate } from "./controls.tsx";
 import { Inspector, Peek } from "./inspector.tsx";
 import { useScene, type Agent, type Lens, type Scene } from "./model.ts";
 import { Navigation, Expanded } from "./navigation.tsx";
@@ -46,8 +50,32 @@ function Empty({ state, name }: Pick<Props, "state" | "name">) {
           </button>
         </>
       )}
+      <SupervisorShortcut state={state} />
     </section>
   );
+}
+// Only lift corners that would overlap the floating draft.
+function useDock() {
+  const caption = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const footer = caption.current!;
+    const chart = footer.closest<HTMLElement>(".nucleus")!;
+    const dock = chart.closest(".main")?.querySelector<HTMLElement>(":scope > .composer");
+    if (!dock) return;
+    const left = footer.querySelector(".nu-live")!;
+    const right = footer.querySelector(".nu-corner")!;
+    const observer = new ResizeObserver(() => {
+      const draft = dock.getBoundingClientRect();
+      left.toggleAttribute("data-bottom", left.getBoundingClientRect().right + 8 <= draft.left);
+      right.toggleAttribute("data-bottom", right.getBoundingClientRect().left >= draft.right + 8);
+      chart.style.setProperty("--draft-height", `${draft.height}px`);
+    });
+    for (const node of [dock, chart, left, right, chart.querySelector(".nu-stage")!]) {
+      observer.observe(node, { box: "border-box" });
+    }
+    return () => observer.disconnect();
+  }, []);
+  return caption;
 }
 function useListening() {
   const [listening, set] = useState(false);
@@ -63,15 +91,22 @@ function useListening() {
   }, []);
   return listening;
 }
-function outside(event: KeyboardEvent) {
+function SupervisorShortcut({ state, agent }: { state: HostState; agent?: Agent | undefined }) {
+  if (!canReadUnderstanding()) return null;
+  const resume = state.supervisorPaused;
+  const title = resume ? "Resume Supervisor" : `Review ${agent?.name ?? "workspace"}`;
+  async function request() {
+    if (!(await ask(`${title}?`, "Supervisor can run commands, wake agents and start billable work.", title))) return;
+    try {
+      await reviewWork(resume ? undefined : agent?.id);
+    } catch (error) {
+      window.alert(String(error));
+    }
+  }
   return (
-    event.defaultPrevented ||
-    event.altKey ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.repeat ||
-    typing(event.target) ||
-    document.querySelector("dialog[open], :popover-open")
+    <button type="button" className="nu-tool" onClick={request} title={title} aria-label={title}>
+      <SupervisorGlyph />
+    </button>
   );
 }
 function useControls(dismiss: (() => void) | undefined, replay: () => void, sound: ReturnType<typeof useNucleusSound>) {
@@ -80,7 +115,7 @@ function useControls(dismiss: (() => void) | undefined, replay: () => void, soun
   const [labels, label] = useState(true);
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (outside(e)) return;
+      if (e.repeat || outside(e)) return;
       if (e.key === " " && (e.target as Element).closest('button,a,summary,[role="button"]')) return;
       const actions: Record<string, (() => void) | undefined> = {
         " ": () => pause((p) => !p),
@@ -98,7 +133,7 @@ function useControls(dismiss: (() => void) | undefined, replay: () => void, soun
     return () => window.removeEventListener("keydown", key);
   }, [dismiss, immersive]);
   const tools = (
-    <div className="nu-tools">
+    <>
       {sound.available && (
         <Tool
           icon={sound.enabled ? "sound" : "muted"}
@@ -126,7 +161,7 @@ function useControls(dismiss: (() => void) | undefined, replay: () => void, soun
         hint={immersive ? "Exit immersive mode" : "Immersive mode · Controls fade when idle"}
         action={() => expand(!immersive)}
       />
-    </div>
+    </>
   );
   return { paused, immersive, labels, tools };
 }
@@ -198,10 +233,25 @@ function Signals({ scene, inspect }: { scene: Scene; inspect: Navigate["inspect"
     </>
   );
 }
-function Caption({ scene, agent, inspect }: { scene: Scene; agent: Agent; inspect: Navigate["inspect"] }) {
-  const need = scene.agents.find((a) => a.needs);
+function Caption({
+  scene,
+  agent,
+  inspect,
+  scoped,
+  needs,
+  reports,
+}: {
+  scene: Scene;
+  agent: Agent;
+  scoped: boolean;
+  needs: Need[];
+  reports: () => void;
+  inspect: Navigate["inspect"];
+}) {
+  const need = needs.find((n) => scene.agents.some((a) => a.name === n.who));
+  const caption = useDock();
   return (
-    <footer className="nu-caption">
+    <footer className="nu-caption" ref={caption}>
       <Signals scene={scene} inspect={inspect} />
       <button
         className="nu-current"
@@ -211,50 +261,89 @@ function Caption({ scene, agent, inspect }: { scene: Scene; agent: Agent; inspec
         onClick={() => inspect(agent.name)}
       >
         <i className="nu-dot" data-status={agent.status} />
+        {scoped && <span>Writing to</span>}
         <strong>{agent.name}</strong>
         <span>{agent.activity}</span>
         <Icon name="inspect" />
       </button>
-      {need ? (
-        <button type="button" className="nu-needs" onClick={() => inspect(need.name)}>
-          Needs you
-        </button>
-      ) : (
-        <span className="nu-tip">
-          {scene.ties && scene.agents.length === 1 && !scene.groups?.length
-            ? "No current collaborators"
-            : "Drag to fling · Double-click to center"}
-        </span>
-      )}
+      <div className="nu-corner">
+        {need ? (
+          <button type="button" className="nu-needs" title={need.what} onClick={need.act}>
+            Needs you
+          </button>
+        ) : (
+          <span className="nu-tip">
+            {scene.ties && scene.agents.length === 1 && !scene.groups?.length
+              ? "No current collaborators"
+              : "Drag to fling · Double-click to center"}
+          </span>
+        )}
+        {canReadUnderstanding() && <ReadingOrb resume={reports} />}
+      </div>
     </footer>
   );
 }
-function useSelection(scene: Scene, onRecipient: Props["onRecipient"]) {
-  const [pin, setPin] = useState<{ focus: string; id: string } | null>(null);
+function useFilter(scope: string, focus: string) {
+  const filter = new URLSearchParams(location.search).get("filter");
+  function initial() {
+    const saved = returning(scope);
+    if (saved) return { focus, id: saved.selected };
+    return filter ? { focus, id: filter } : null;
+  }
+  const [pin, setPin] = useState(initial);
+  useEffect(() => {
+    setPin(initial());
+  }, [focus, filter]);
+  return [pin, setPin] as const;
+}
+function workspaceReading(subject: { id: string | undefined } | null) {
+  return !!subject && !subject.id && canReadUnderstanding();
+}
+function useSelection(scene: Scene, onRecipient: Props["onRecipient"], scope: string) {
+  const [pin, setPin] = useFilter(scope, scene.focus.id);
   const [hover, onHover] = useState<string | null>(null);
-
-  const selected = pin?.focus === scene.focus.id ? scene.all.find((a) => a.id === pin.id) : undefined;
+  const subject = pin?.focus === scene.focus.id ? pin : null;
+  const selected = subject ? scene.all.find((a) => a.id === subject.id) : undefined;
+  const reading = !!selected || workspaceReading(subject);
   const target = selected ?? scene.focus;
   useLayoutEffect(() => {
     onRecipient(target.name);
   }, [target.name, target.id, onRecipient]);
   useEffect(() => {
+    onHover(null);
+  }, [scope]);
+  function close() {
+    forgetReading();
     setPin(null);
     onHover(null);
-  }, [scene.focus.id]);
+    const url = new URL(location.href);
+    if (url.searchParams.has("filter")) {
+      url.searchParams.delete("filter");
+      go(url.pathname + url.search, true);
+    }
+  }
   function center(name: string) {
     const agent = scene.all.find((a) => a.name === name);
     if (!agent) return;
-    setPin(null);
-    onHover(null);
+    close();
     go(paths.nucleus(agent.id));
   }
   function inspect(name: string | null) {
     const id = scene.all.find((a) => a.name === name)?.id;
-    setPin(id ? { focus: scene.focus.id, id } : null);
+    if (id) setPin({ focus: scene.focus.id, id });
+    else close();
   }
-  const preview = scene.agents.find((a) => a.name === hover);
-  return { target, selected, center, inspect, preview, onHover, dismiss: selected ? () => setPin(null) : undefined };
+  const preview = reading ? undefined : scene.agents.find((a) => a.name === hover);
+  return {
+    caption: preview ?? target,
+    selected,
+    center,
+    inspect,
+    preview,
+    onHover,
+    reports: () => setPin({ focus: scene.focus.id, id: undefined }),
+    dismiss: reading ? close : undefined,
+  };
 }
 function usePlayback(scene: Scene, lens: Lens, dismiss: (() => void) | undefined, expand: (id: string | null) => void) {
   const listening = useListening();
@@ -263,7 +352,16 @@ function usePlayback(scene: Scene, lens: Lens, dismiss: (() => void) | undefined
   const collapse = scene.expanded ? () => expand(null) : undefined;
   const { paused, immersive, labels, tools } = useControls(dismiss ?? collapse, () => showReplay(scene), sound);
   const ambient = useAmbient(immersive && !dismiss && !listening && !replay);
-  return { listening, replay, showReplay, paused, immersive, labels, tools, ambient };
+  return {
+    listening,
+    replay,
+    showReplay,
+    paused: paused || !!replay,
+    immersive,
+    labels: labels && !ambient && !dismiss,
+    tools,
+    ambient,
+  };
 }
 function System({
   scene,
@@ -276,13 +374,23 @@ function System({
   onRecipient,
 }: { scene: Scene; lens: Lens; expand: (id: string | null) => void; change: (lens: Lens) => void } & Props) {
   const mode = useTheme();
-  const { target, selected, center, inspect, preview, onHover, dismiss } = useSelection(scene, onRecipient);
+  const scope = `${scene.focus.id}:${lens}`;
+  const { caption, selected, center, inspect, preview, onHover, dismiss, reports } = useSelection(
+    scene,
+    onRecipient,
+    scope,
+  );
   const { listening, replay, showReplay, paused, immersive, labels, tools, ambient } = usePlayback(
     scene,
     lens,
     dismiss,
     expand,
   );
+
+  function move(e: React.PointerEvent<HTMLDivElement>) {
+    const node = e.currentTarget;
+    node.classList.toggle("nu-right", e.nativeEvent.offsetX < node.clientWidth / 2);
+  }
   function group(id: string | null) {
     dismiss?.();
     onHover(null);
@@ -298,24 +406,26 @@ function System({
     >
       <header className="nu-top">
         <Navigation expand={group} scene={scene} state={state} center={center} inspect={inspect} />
-        <Lenses lens={lens} change={change} />
-        {tools}
+        <Lenses
+          lens={lens}
+          change={(next) => {
+            dismiss?.();
+            change(next);
+          }}
+        />
+        <div className="nu-tools">
+          <SupervisorShortcut state={state} agent={selected} />
+          {tools}
+        </div>
       </header>
       <div className="nu-field">
-        <div
-          className="nu-stage"
-          onPointerMove={(e) => {
-            const node = e.currentTarget;
-            const right = e.nativeEvent.offsetX < node.clientWidth / 2;
-            if (node.classList.contains("nu-right") !== right) node.classList.toggle("nu-right", right);
-          }}
-        >
+        <div className="nu-stage" onPointerMove={move}>
           <Stage
             scene={scene}
             lens={lens}
-            paused={paused || !!replay}
+            paused={paused}
             listening={listening}
-            labels={labels && !ambient}
+            labels={labels}
             ambient={ambient}
             onGroup={group}
             selected={selected?.name ?? null}
@@ -323,25 +433,34 @@ function System({
             onSelect={inspect}
             onHover={onHover}
           />
-          <Expanded scene={scene} expand={group} />
-          {preview && !selected && (
-            <Peek scene={scene} key={preview.id} agent={preview} partial={partials[preview.name]} />
-          )}
+          {!dismiss && <Expanded scene={scene} expand={group} />}
+          {preview && <Peek scene={scene} key={preview.id} agent={preview} partial={partials[preview.name]} />}
         </div>
-        {selected && (
-          <Inspector
-            key={selected.id}
+        {dismiss && (
+          <WorkspaceDeck
+            key={`${scope}:${selected?.id}`}
+            scope={scope}
             state={state}
-            needs={needs.filter((n) => n.who === selected.name)}
             agent={selected}
-            scene={scene}
-            partial={partials[selected.name]}
-            center={center}
-            inspect={inspect}
+            close={dismiss}
+            need={needs.find((n) => n.who === selected?.name)}
+            inspector={
+              selected && (
+                <Inspector
+                  state={state}
+                  needs={needs.filter((n) => n.who === selected.name)}
+                  agent={selected}
+                  scene={scene}
+                  partial={partials[selected.name]}
+                  center={center}
+                  inspect={inspect}
+                />
+              )
+            }
           />
         )}
       </div>
-      <Caption scene={scene} agent={preview ?? target} inspect={inspect} />
+      <Caption scoped={!!selected} scene={scene} agent={caption} inspect={inspect} needs={needs} reports={reports} />
       {replay && <Replay scene={replay} lens={lens} onClose={() => showReplay(null)} />}
     </section>
   );
@@ -360,7 +479,7 @@ export function Nucleus(props: Props) {
   }, [id, onRecipient]);
   useEffect(() => {
     // Keep the workspace home stable, including its query and split history.
-    if (!name && id && location.pathname !== paths.home) go(paths.nucleus(id), true);
+    if (!name && id && location.pathname !== paths.home && !location.search) go(paths.nucleus(id), true);
   }, [name, id]);
   if (!scene) return <Empty {...props} />;
   return <System {...props} expand={expand} scene={scene} lens={lens} change={change} />;

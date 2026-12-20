@@ -1,0 +1,174 @@
+import type { DatabaseSync } from "node:sqlite";
+import { entryHeaders } from "./record-headers.ts";
+import { runOrigin } from "./work-returns.ts";
+import type { MessageKind } from "./store.ts";
+
+// Dispatch records every eligible wake, not necessarily the only input a reply
+// addressed. Keep bodies behind the authenticated message detail route.
+export function runWakes(db: DatabaseSync) {
+  const query = db.prepare(`SELECT m.id,m.kind,json_array_length(r.wake_ids) AS total,
+    coalesce(n.sender,t.name,p.person_name,CASE WHEN m.kind IN ('message','notice') THEN 'human' ELSE 'Host' END) AS sender
+    FROM coordination_runs r CROSS JOIN json_each(r.wake_ids) w CROSS JOIN messages m ON m.id=w.value
+    LEFT JOIN trajectories t ON t.id=m.sender_id LEFT JOIN network_attribution n ON n.message_id=m.id
+    LEFT JOIN message_people p ON p.message_id=m.id
+    WHERE r.trajectory_id=? AND r.id=? LIMIT 12`);
+  const origin = db.prepare(`${runOrigin(":run")} SELECT cast(min(id) AS TEXT) AS prior FROM origin WHERE id<:run`);
+  function read(id: string, run: string | null) {
+    const rows = query.all(id, run) as { id: number; kind: MessageKind; sender: string; total: number }[];
+    return { wakeCount: rows[0]?.total ?? 0, wakes: rows.map(({ id, kind, sender }) => ({ id, kind, sender })) };
+  }
+  return (id: string, run: string | null) => {
+    const prior = origin.get({ run })?.prior as string | null;
+    const { wakes: originWakes, wakeCount: originWakeCount } = read(id, prior);
+    return { ...read(id, run), originWakes, originWakeCount };
+  };
+}
+
+interface Edge {
+  id: number;
+  at: string;
+  direction: "in" | "out";
+  peer: string;
+  request: boolean;
+  pending: boolean;
+}
+interface Run {
+  runId: string;
+  startedAt: string;
+  endedAt: string | null;
+  outcome: string | null;
+  settled: "replied" | "waiting" | "yielded" | null;
+}
+interface Step {
+  at: string;
+  seq: number;
+  output: number;
+  cost: number;
+  tools: string[];
+}
+
+// Local mail edges, not sends: a broadcast may reach multiple peers. Count arrivals at
+// delivery (including the wake message), not at send time. Pending is a live inbox gauge.
+function mail(db: DatabaseSync, id: string, run: Run, from: number, through: number) {
+  const inbox = db.prepare(`WITH incoming AS (
+      SELECT id FROM entries WHERE trajectory_id=? AND role IS NULL
+        AND seq>? AND seq<=? AND type='custom_message'
+      UNION ALL SELECT NULL)
+    SELECT m.id,m.created_at AS at,coalesce(t.name,n.sender,'human') AS peer,
+      m.is_request AS request,d.entry_id IS NULL AS pending
+    FROM incoming i CROSS JOIN deliveries d ON d.trajectory_id=? AND d.entry_id IS i.id
+    JOIN messages m ON m.id=d.message_id
+    LEFT JOIN trajectories t ON t.id=m.sender_id LEFT JOIN network_attribution n ON n.message_id=m.id
+    WHERE m.kind='message'`);
+  const peers = new Map<string, { name: string; sent: number; received: number }>();
+  const recent: Record<Edge["direction"], Edge[]> = { in: [], out: [] };
+  let sent = 0,
+    received = 0,
+    pending = 0;
+  function add(row: Record<string, unknown>, direction: Edge["direction"]) {
+    const peer = String(row.peer);
+    const counts = peers.get(peer) ?? { name: peer, sent: 0, received: 0 };
+    if (row.pending && direction === "in") pending++;
+    else if (direction === "in") {
+      received++;
+      counts.received++;
+    } else {
+      sent++;
+      counts.sent++;
+    }
+    if (counts.sent || counts.received) peers.set(peer, counts);
+    const messages = recent[direction];
+    messages.push({
+      id: Number(row.id),
+      at: String(row.at),
+      peer,
+      direction,
+      request: !!row.request,
+      pending: !!row.pending,
+    });
+    messages.sort((a, b) => a.id - b.id);
+    if (messages.length > 12) messages.shift();
+  }
+  for (const row of inbox.iterate(id, from, through, id)) add(row, "in");
+  const outgoing = db.prepare(`WITH sent AS MATERIALIZED (
+      SELECT id,created_at AS at,is_request AS request FROM messages
+      WHERE sender_id=? AND kind='message' AND created_at>=? AND created_at<=?)
+    SELECT s.*,t.name AS peer,d.entry_id IS NULL AS pending FROM sent s
+    CROSS JOIN deliveries d ON d.message_id=s.id JOIN trajectories t ON t.id=d.trajectory_id
+    UNION ALL SELECT s.*,'human',0 FROM sent s CROSS JOIN human_mail_addresses h
+      ON h.message_id=s.id AND h.direction='to'`);
+  for (const row of outgoing.iterate(id, run.startedAt, run.endedAt ?? "9999")) add(row, "out");
+  return {
+    sent,
+    received,
+    pending,
+    messages: [...recent.in, ...recent.out].sort((a, b) => a.id - b.id),
+    peers: [...peers.values()].sort((a, b) => b.sent + b.received - a.sent - a.received).slice(0, 24),
+  };
+}
+
+function steps(db: DatabaseSync, id: string, first: number, last: number) {
+  const usage = db
+    .prepare(`SELECT count(*) AS steps,total(input_tokens) AS input,total(output_tokens) AS output,
+    total(cache_read_tokens) AS cacheRead,total(cache_write_tokens) AS cacheWrite,total(cost) AS cost
+    FROM entry_usage WHERE trajectory_id=? AND seq>? AND seq<=?`)
+    .get(id, first, last) as Record<"steps" | "input" | "output" | "cacheRead" | "cacheWrite" | "cost", number>;
+  const timeline: Step[] = [];
+  let tools = 0;
+  const responses = db.prepare(`SELECT seq,at,calls FROM (${entryHeaders})
+    WHERE trajectory_id=? AND role='assistant' AND seq>? AND seq<=? ORDER BY seq DESC`);
+  const detail = db.prepare("SELECT output_tokens,cost FROM entry_usage WHERE trajectory_id=? AND seq=?");
+  for (const step of responses.iterate(id, first, last)) {
+    const names = step.calls ? String(step.calls).split(" ") : [];
+    tools += names.length;
+    if (timeline.length >= 96) continue;
+    const u = detail.get(id, step.seq!);
+    timeline.push({
+      seq: Number(step.seq),
+      at: String(step.at),
+      tools: names,
+      output: Number(u?.output_tokens ?? 0),
+      cost: Number(u?.cost ?? 0),
+    });
+  }
+  return { ...usage, tools, timeline: timeline.reverse() };
+}
+
+// Never project message bodies, arguments, tool output or assistant text. The cached
+// headers and usage share the same immutable sequence boundaries as run accounting.
+export function readTurn(db: DatabaseSync, id: string) {
+  const row = db
+    .prepare(`SELECT cast(r.id AS TEXT) AS runId,r.started_at AS startedAt,r.ended_at AS endedAt,
+    c.outcome,CASE WHEN c.outcome='suspended' THEN CASE
+      WHEN e.role='assistant' AND json_type(c.metadata,'$.message')='text' THEN 'replied'
+      WHEN c.detail='Select armed.' AND json_type(c.metadata,'$.message') IS NULL THEN 'waiting'
+    END END AS settled,r.start_seq AS first,coalesce(r.end_seq,9007199254740991) AS last
+    FROM coordination_runs r LEFT JOIN run_completions c ON c.run_id=r.id
+    LEFT JOIN entries e ON e.trajectory_id=r.trajectory_id AND e.seq=r.end_seq AND e.seq>r.start_seq
+    WHERE r.trajectory_id=? ORDER BY r.id DESC LIMIT 1`)
+    .get(id) as (Run & { first: number; last: number }) | undefined;
+  if (!row) return null;
+  const { first, last, ...run } = row;
+  const actions = db
+    .prepare(`SELECT id,seq,at,tool,is_error FROM (${entryHeaders})
+    WHERE trajectory_id=? AND role='toolResult' AND seq>? AND seq<=? ORDER BY seq DESC LIMIT 12`)
+    .all(id, first, last)
+    .reverse()
+    .map((r) => ({
+      entry: String(r.id),
+      seq: Number(r.seq),
+      at: String(r.at),
+      name: String(r.tool),
+      error: !!r.is_error,
+    }));
+  const terminal = actions.at(-1);
+  if (run.outcome === "suspended" && terminal?.seq === last && terminal.name === "yield" && !terminal.error)
+    run.settled = "yielded";
+  return {
+    ...run,
+    ...runWakes(db)(id, run.runId),
+    ...steps(db, id, first, last),
+    actions,
+    ...mail(db, id, run, first, last),
+  };
+}

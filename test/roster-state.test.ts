@@ -20,9 +20,11 @@ test("roster facts follow committed entries, including blank replies and reuse o
       message: fauxAssistantMessage(text),
     });
   }
-  function check(seq: number, text: string) {
+  function check(seq: number, text: string, replySeq = seq) {
     const row = store.trajectorySummaries()[0]!;
     assert.equal(row.last_text, text);
+    assert.equal(row.last_text_id, `entry-${replySeq}`);
+    assert.equal(row.last_text_at, new Date(replySeq).toISOString());
     assert.equal(row.written, seq + 1);
     assert.equal(row.last_entry_at, new Date(seq).toISOString());
   }
@@ -39,8 +41,7 @@ test("roster facts follow committed entries, including blank replies and reuse o
   );
   check(0, "first");
   append(1, " \n ");
-  check(1, "first");
-  assert.equal(store.trajectorySummaries()[0]!.last_text_at, new Date(0).toISOString());
+  check(1, "first", 0);
   append(2, "second");
   check(2, "second");
   check(2, "second");

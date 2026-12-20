@@ -221,7 +221,7 @@ export function watchTree(root: string, changed: (name: string | null) => void, 
 }
 
 // Read once at start, then update just the affected agent or file.
-export function agentViews(root: string, changed: () => void, observeHome?: (id: string, file?: string) => void) {
+export function agentViews(root: string, changed: () => void) {
   const files = new Map<string, HomeFile & { trajectory: string }>();
   const read = (trajectory: string, folder: Folder, name: string) => {
     const file = homeFile(join(root, trajectory), folder, name);
@@ -236,16 +236,12 @@ export function agentViews(root: string, changed: () => void, observeHome?: (id:
   const watcher = watchTree(root, (file) => {
     const [trajectory, folder, name, ...deeper] = (file ?? "").split(sep);
     if (!trajectory) return;
-    if (name === undefined) observeHome?.(trajectory, folder);
     if (folder !== undefined && !isFolder(folder)) return;
     if (!isFolder(folder) || name === undefined) scan(trajectory);
     else if (!deeper.length) read(trajectory, folder, name);
     changed();
   });
-  readdirSync(root).forEach((id) => {
-    observeHome?.(id);
-    scan(id);
-  });
+  readdirSync(root).forEach(scan);
   const all = () => [...files.values()].sort((a, b) => a.path.localeCompare(b.path));
   return {
     list: () => all().flatMap(({ folder, ...view }) => (folder === "instruments" ? [view] : [])),

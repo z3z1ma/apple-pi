@@ -8,6 +8,7 @@ import * as api from "./api.ts";
 import { validateInstrument, viewBlocks } from "../instruments/validate.ts";
 import { RefChip, WebLink, isRef, Saying } from "./ref-chip.tsx";
 export { RefChip, RefName } from "./ref-chip.tsx";
+import { InlineViewNumber } from "./reading-place.ts";
 import { InlineRenderer, type Said } from "./render-context.ts";
 import { Output, type Selecting } from "./output.tsx";
 import { Diagram, InlineMath, MathBlock, Plot, Svg } from "./views/drawing.tsx";
@@ -220,7 +221,12 @@ function ViewBlock({
     if (checked && !checked.ok && at) api.reportViewError({ path, revision: "", message: checked.errors.join("; ") });
   }, [path, checked]);
   if (!checked) return fallback;
-  if (checked.ok) return <InlineView text={source} said={at} n={n} />;
+  if (checked.ok)
+    return (
+      <InlineViewNumber value={n}>
+        <InlineView text={source} said={at} n={n} />
+      </InlineViewNumber>
+    );
   return (
     <>
       {fallback}

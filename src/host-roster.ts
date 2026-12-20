@@ -1,4 +1,3 @@
-import type { createBriefings } from "./briefing.ts";
 import type { HostState, TrajectoryInfo } from "./browser-contract.ts";
 import { isSideThreadName } from "./core/trajectory-name.ts";
 import type { Store } from "./store.ts";
@@ -13,7 +12,6 @@ export function hostRoster(
   startedAt: string,
   inFlight: ReadonlySet<string>,
   directoryErrors: ReadonlyMap<string, string>,
-  briefings?: ReturnType<typeof createBriefings>,
 ) {
   // It had work open when an earlier host stopped: its interruption or host change fact has not reached it yet, or its
   // latest inference, made before this host started, did not finish its run and no human Stop ended that run.
@@ -27,8 +25,13 @@ export function hostRoster(
     return Boolean(cut) || pending_interruption === 1;
   }
 
-  function exchange({ last_text, last_text_at, lastSent }: Summary) {
-    return { last_text, ...(last_text_at && { last_text_at }), ...(lastSent && { lastSent }) };
+  function exchange({ last_text, last_text_id, last_text_at, lastSent }: Summary) {
+    return {
+      last_text,
+      ...(last_text_id && { last_text_id }),
+      ...(last_text_at && { last_text_at }),
+      ...(lastSent && { lastSent }),
+    };
   }
 
   let previous: Summary[] = [];
@@ -36,17 +39,11 @@ export function hostRoster(
   let dynamic = new Set<string>();
   let priorNames = new Map<string, string>();
   let hadExtras = false;
-  const generation = () => briefings?.generation;
-  let briefingGeneration = generation();
 
   // These inputs can change independently of this trajectory's durable revision.
   function needsRefresh(id: string, prior: TrajectoryInfo, budgets: ReturnType<Store["rosterBudgets"]>) {
     return (
-      dynamic.has(id) ||
-      budgets.has(id) ||
-      prior.budgets.length > 0 ||
-      directoryErrors.get(id) !== prior.directoryError ||
-      briefings?.get(id) !== prior.briefing
+      dynamic.has(id) || budgets.has(id) || prior.budgets.length > 0 || directoryErrors.get(id) !== prior.directoryError
     );
   }
 
@@ -55,7 +52,7 @@ export function hostRoster(
     const budgets = store.rosterBudgets(inFlight);
     // With no external inputs, the hot scan compares only references in two dense arrays.
     const extras = budgets.size > 0 || directoryErrors.size > 0;
-    const checkExternal = extras || hadExtras || dynamic.size > 0 || briefingGeneration !== generation();
+    const checkExternal = extras || hadExtras || dynamic.size > 0;
     const dirty: number[] = [];
     const pending: Wait[] = [];
     let membership = rows.length !== previous.length;
@@ -80,10 +77,8 @@ export function hostRoster(
       trajectories[i] = project(trajectory);
     }
     function project(trajectory: Summary): TrajectoryInfo {
-      const briefing = briefings?.get(trajectory.id);
       return {
         id: trajectory.id,
-        ...(briefing && { briefing }),
         name: trajectory.name,
         ...(isSideThreadName(trajectory.name) ? { sideThread: true as const } : {}),
         pinned: trajectory.pinned,
@@ -128,7 +123,6 @@ export function hostRoster(
         last_completion: trajectory.last_completion,
       };
     }
-    briefingGeneration = generation();
     previous = rows;
     priorNames = names;
     hadExtras = extras;

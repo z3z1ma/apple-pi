@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { Supervision } from "../src/browser-contract.ts";
 import { operationPath } from "../src/core/operation-names.ts";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
 import { seedConsultation } from "./legacy-consultation.ts";
@@ -76,6 +77,26 @@ async function setup(work = tempDir("named-work-"), state = tempDir("named-state
     else process.env.APPLE_PI_USERS_FILE = before;
   }
 }
+
+test("only the owner can request and inspect Supervisor reviews", async () => {
+  const { host, owner, member } = await setup();
+  const agent = host.store.requireTrajectory("Mira").id;
+  assert.equal((await member.request("supervisor")).status, 403);
+  assert.equal((await member.request("supervisor", {})).status, 403);
+  assert.equal((await member.request(`supervisor/${agent}`, {})).status, 403);
+  assert.deepEqual((await owner.read<Supervision>("supervisor")).reviews, []);
+  assert.equal((await owner.request(`supervisor/${agent}`, {})).status, 200);
+  const report = await until(async () => {
+    const { reviews } = await owner.read<Supervision>(`supervisor?agent=${agent}`);
+    return reviews.find((r) => r.status === "reported");
+  }, "owner reads scoped report");
+  assert.equal(report.agent, agent);
+  assert.equal(report.trigger, "manual");
+  assert.match(report.body!, /recommendation/);
+  const path = `supervisor?id=${encodeURIComponent(report.id)}`;
+  assert.deepEqual((await owner.read<Supervision>(path)).reviews, [report]);
+  assert.equal((await member.request(path)).status, 403);
+});
 
 test("directed forms bind the session on every action and preserve author through restart and label changes", async () => {
   const { host, server, work, state, owner, member, evidence } = await setup();

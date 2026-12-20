@@ -22,6 +22,7 @@ export type Place =
   | { view: "changes" }
   | { view: "codebase" }
   | { view: "decisions"; decision?: { type: "elicitation" | "consultation"; id: number; revision?: number } }
+  | { view: "supervisor"; id?: string }
   | { view: "observations"; id?: number }
   | { view: "place"; agent: string; name: string };
 
@@ -71,6 +72,7 @@ export const paths = {
   decisions: "/decisions",
   decision: (type: "elicitation" | "consultation", id: number, revision?: number) =>
     `/decisions/${type === "consultation" ? "consultation/" : ""}${id}${revision ? `@${revision}` : ""}`,
+  supervisor: (id?: string) => (id ? `/supervisor/${enc(id)}` : "/supervisor"),
   observations: (id?: number) => `/observations${id === undefined ? "" : `/${id}`}`,
   trajectory: (name: string, entry?: string, line?: string) =>
     `/agent/${enc(name)}${entry ? `?entry=${enc(entry)}${line ? `&line=${enc(line)}` : ""}` : ""}`,
@@ -123,12 +125,21 @@ function decisionPlace(path: string): Place | undefined {
   return undefined;
 }
 
-function sharedPlace(path: string): Place {
-  if (path === paths.catchUp) return { view: "catchUp" };
-  if (path === "/timeline") return { view: "timeline" };
+function recordPlace(path: string): Place | undefined {
+  if (path === paths.supervisor()) return { view: "supervisor" };
+  const report = /^\/supervisor\/([^/]+)$/.exec(path)?.[1];
+  if (report) return { view: "supervisor", id: decodeURIComponent(report) };
   const observation = /^\/observations(?:\/(\d+))?$/.exec(path);
   if (observation)
     return observation[1] ? { view: "observations", id: Number(observation[1]) } : { view: "observations" };
+  return undefined;
+}
+
+function sharedPlace(path: string): Place {
+  const record = recordPlace(path);
+  if (record) return record;
+  if (path === paths.catchUp) return { view: "catchUp" };
+  if (path === "/timeline") return { view: "timeline" };
   const remote = /^\/network\/([^/]+)$/.exec(path)?.[1];
   if (remote) return { view: "network", address: decodeURIComponent(remote) };
   if (path === "/tasks") return { view: "tasks" };

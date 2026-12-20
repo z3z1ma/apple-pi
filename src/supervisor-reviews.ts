@@ -1,0 +1,148 @@
+import type { DatabaseSync } from "node:sqlite";
+
+// A plain final reply, select and yield all have outcome=suspended. Only the
+// former ends in a final assistant message (rather than a tool call). Use the
+// run's own inference, transcript interval and host-captured text throughout.
+const final = `(SELECT stop_reason FROM inferences WHERE id=(SELECT max(inference_id)
+  FROM inference_run_owners WHERE run_id=NEW.run_id)) IN ('stop','length')`;
+const reply = `(SELECT id FROM entries WHERE trajectory_id=r.trajectory_id
+  AND seq>r.start_seq AND seq<=r.end_seq AND role='assistant' ORDER BY seq DESC LIMIT 1)`;
+const now = `strftime('%Y-%m-%dT%H:%M:%fZ','now')`;
+
+export function installReviews(db: DatabaseSync) {
+  db.exec(`CREATE TABLE IF NOT EXISTS supervisor_reviews (
+      id INTEGER PRIMARY KEY, agent TEXT REFERENCES trajectories(id),
+      trigger TEXT NOT NULL CHECK(trigger IN ('manual','output','periodic','settled')),
+      requested TEXT NOT NULL DEFAULT (${now}), started TEXT, ended TEXT,
+      status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','reported','failed','interrupted','finished')),
+      supervisor TEXT REFERENCES supervisors(trajectory_id), entry TEXT, body TEXT,
+      reply TEXT, subject_run INTEGER REFERENCES coordination_runs(id), report_run INTEGER REFERENCES coordination_runs(id)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS supervisor_active ON supervisor_reviews(status) WHERE status='running';
+    CREATE UNIQUE INDEX IF NOT EXISTS supervisor_report ON supervisor_reviews(report_run) WHERE report_run IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS steering_by_sender ON messages(sender_id,created_at) WHERE kind='message';
+    CREATE INDEX IF NOT EXISTS supervisor_queue ON supervisor_reviews(trigger,id) WHERE status='queued';
+
+    -- The owner view refreshes on review changes and on delivery of steering,
+    -- which can happen well after the investigation finished (quiet mail).
+    CREATE TABLE IF NOT EXISTS supervisor_epoch (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL);
+    INSERT OR IGNORE INTO supervisor_epoch VALUES (1,0);
+    CREATE TRIGGER IF NOT EXISTS supervisor_queued AFTER INSERT ON supervisor_reviews BEGIN
+      UPDATE supervisor_epoch SET revision=revision+1;
+    END;
+    CREATE TRIGGER IF NOT EXISTS supervisor_changed AFTER UPDATE OF status ON supervisor_reviews BEGIN
+      UPDATE supervisor_epoch SET revision=revision+1;
+    END;
+    CREATE TRIGGER IF NOT EXISTS supervisor_delivered AFTER UPDATE OF entry_id ON deliveries
+    WHEN NEW.entry_id IS NOT NULL AND EXISTS (
+      SELECT 1 FROM messages m JOIN supervisors s ON s.trajectory_id=m.sender_id
+      WHERE m.id=NEW.message_id AND m.kind='message' AND s.root=1) BEGIN
+      UPDATE supervisor_epoch SET revision=revision+1;
+    END;
+
+    CREATE TABLE IF NOT EXISTS supervisor_review_runs (
+      run_id INTEGER PRIMARY KEY REFERENCES coordination_runs(id), review_id INTEGER NOT NULL REFERENCES supervisor_reviews(id)
+    );
+    CREATE INDEX IF NOT EXISTS runs_by_review ON supervisor_review_runs(review_id);
+    CREATE TRIGGER IF NOT EXISTS supervisor_run AFTER INSERT ON coordination_runs BEGIN
+      INSERT INTO supervisor_review_runs SELECT NEW.id,id FROM supervisor_reviews
+        WHERE status='running' AND supervisor=NEW.trajectory_id;
+    END;
+
+    -- The previous aggregate has no recoverable subject. Preserve its single
+    -- pending workspace check rather than guessing agents or replaying history.
+    UPDATE supervisor_progress SET output=max(output,16000), settled=0 WHERE settled>0;
+
+    CREATE TRIGGER IF NOT EXISTS supervisor_request AFTER INSERT ON run_completions
+    WHEN NEW.outcome!='interrupted' AND (NEW.outcome!='suspended' OR ${final}) BEGIN
+      INSERT INTO supervisor_reviews(agent,trigger,requested,subject_run,reply)
+        SELECT r.trajectory_id,'settled',r.ended_at,r.id,
+          CASE WHEN NEW.outcome='suspended' AND json_extract(NEW.metadata,'$.message') IS NOT NULL THEN ${reply} END
+        FROM coordination_runs r JOIN supervisor_pending p USING(trajectory_id) WHERE r.id=NEW.run_id;
+      DELETE FROM supervisor_pending WHERE trajectory_id=(SELECT trajectory_id FROM coordination_runs WHERE id=NEW.run_id);
+    END;
+
+    -- Selection deliberately spans runs. A yield or exit ends this review
+    -- without a report; a later unsolicited wake can't inherit its scope.
+    CREATE TRIGGER IF NOT EXISTS supervisor_result AFTER INSERT ON run_completions
+    WHEN EXISTS (SELECT 1 FROM supervisor_review_runs WHERE run_id=NEW.run_id) BEGIN
+      UPDATE supervisor_reviews SET ended=r.ended_at, report_run=r.id,
+        status=CASE WHEN NEW.outcome IN ('interrupted','cancelled') THEN 'interrupted'
+          WHEN NEW.outcome='failure' THEN 'failed'
+          WHEN NEW.outcome='suspended' AND ${final} AND json_extract(NEW.metadata,'$.message') IS NOT NULL THEN 'reported'
+          ELSE 'finished' END
+        FROM coordination_runs r WHERE r.id=NEW.run_id AND status='running'
+          AND supervisor_reviews.id=(SELECT review_id FROM supervisor_review_runs WHERE run_id=NEW.run_id)
+          AND (NEW.outcome!='suspended' OR NOT EXISTS (SELECT 1 FROM select_waits WHERE trajectory_id=r.trajectory_id))
+          -- Shutdown before consuming the wake: the same scope will resume with that delivery.
+          AND (NEW.outcome NOT IN ('interrupted','cancelled') OR NOT EXISTS (
+            SELECT 1 FROM json_each(r.wake_ids) w JOIN deliveries d ON d.message_id=w.value
+              WHERE d.trajectory_id=r.trajectory_id AND d.entry_id IS NULL));
+      UPDATE supervisor_reviews SET body=json_extract(NEW.metadata,'$.message'), entry=${reply}
+        FROM coordination_runs r WHERE r.id=NEW.run_id AND report_run=r.id AND status='reported';
+    END;
+
+    -- A stop during select cancels the wait with no subsequent completion.
+    -- A not-yet-delivered wake, by contrast, is still durable across a hold.
+    CREATE TRIGGER IF NOT EXISTS supervisor_stop AFTER UPDATE OF held,retired_at ON trajectories
+    WHEN NEW.retired_at IS NOT NULL OR (NEW.held AND NEW.state='idle' AND NOT EXISTS (
+      SELECT 1 FROM deliveries WHERE trajectory_id=NEW.id AND entry_id IS NULL AND wake)) BEGIN
+      UPDATE supervisor_reviews SET ended=${now}, status='interrupted' WHERE supervisor=NEW.id AND status='running';
+    END;`);
+}
+
+type Review = { id: number; agent: string | null; trigger: string; subject_run: number | null; reply: string | null };
+
+function instruction(row: Review, periodic: boolean) {
+  const focus = row.agent ? `trajectory:${row.agent}` : "workspace";
+  const run = row.subject_run ? ` · run ${row.subject_run}` : "";
+  const target = row.reply ? ` · entry:${row.agent}/${row.reply}` : "";
+  const reason = !row.agent && periodic ? "active work check" : row.trigger;
+  return `Supervisor review: ${focus}${run}${target} · ${reason} · review #${row.id}`;
+}
+
+export function reviews(db: DatabaseSync) {
+  const revision = db.prepare(`SELECT json_array(revision,
+    (SELECT max(seq) FROM entries WHERE trajectory_id=(SELECT supervisor FROM supervisor_reviews WHERE status='running'))
+    ) AS value FROM supervisor_epoch`);
+  const manual = db.prepare(
+    `SELECT * FROM supervisor_reviews WHERE status='queued' AND trigger='manual' ORDER BY id LIMIT 1`,
+  );
+  const settled = db.prepare(
+    `SELECT * FROM supervisor_reviews WHERE status='queued' AND trigger='settled' ORDER BY id LIMIT 1`,
+  );
+  const output = db.prepare("SELECT 1 FROM supervisor_progress WHERE output>=16000");
+  const active = db.prepare("SELECT 1 FROM supervisor_reviews WHERE status='running'");
+  const previous = db.prepare(`SELECT agent FROM supervisor_review_runs r JOIN supervisor_reviews q ON q.id=r.review_id
+    ORDER BY run_id DESC LIMIT 1`);
+  const workspace = db.prepare("INSERT INTO supervisor_reviews(trigger) VALUES (?) RETURNING *");
+  const start = db.prepare(`UPDATE supervisor_reviews SET status='running', started=${now}, supervisor=? WHERE id=?`);
+  // One queue can stay busy indefinitely. Alternate scopes when both are due;
+  // one workspace investigation can handle both active work and output.
+  function automaticReview(periodic: boolean) {
+    const subject = settled.get();
+    if (subject && !previous.get()?.agent) return subject;
+    if (periodic) return workspace.get("periodic");
+    return output.get() ? workspace.get("output") : subject;
+  }
+  return {
+    supervisorRevision: () => String(revision.get()!.value),
+    enqueueReview(agent?: string) {
+      db.prepare("INSERT INTO supervisor_reviews(trigger,agent) VALUES ('manual',?)").run(agent ?? null);
+    },
+    reviewDue(automatic: boolean) {
+      return !active.get() && !!(manual.get() || (automatic && (settled.get() || output.get())));
+    },
+    // Call in the transaction recording the waking host fact. Only one review
+    // may own the Supervisor's next answer, even when a manual request arrives.
+    dispatchReview(supervisor: string, automatic: boolean, periodic = false) {
+      if (active.get()) return;
+      const next = manual.get() ?? (automatic ? automaticReview(periodic) : undefined);
+      if (!next) return;
+      start.run(supervisor, next.id!);
+      if (!next.agent && (next.trigger !== "periodic" || output.get()))
+        db.exec("UPDATE supervisor_progress SET output=0");
+      return { fact: instruction(next as Review, periodic), workspace: !next.agent };
+    },
+  };
+}

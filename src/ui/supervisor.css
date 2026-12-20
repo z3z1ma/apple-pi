@@ -1,0 +1,585 @@
+/* One reading desk. The activity strip and the index are two scales of the
+   same record; the authored report gets the remaining width, without a card. */
+.supervisor-page {
+  --sv-ink: light-dark(#244eb0, #94b7ff);
+  --sv-sent: light-dark(#087667, #67d5bb);
+  --sv-wash: color-mix(in srgb, var(--sv-ink) 7%, var(--bg));
+  --sv-number: 400 var(--mono-s)/1.45 var(--f-mono);
+  --sv-index: clamp(250px, 28%, 340px);
+  container: supervisor / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sv-head,
+.sv-access,
+.sv-subject,
+.sv-tag,
+.sv-scale,
+.sv-dateline,
+.sv-filters > div,
+.sv-sources,
+.sv-facts,
+.sv-reading > header h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.sv-head {
+  padding: var(--s4) var(--s5);
+  border-bottom: 1px solid var(--line);
+  color: var(--fg-3);
+  font: var(--sv-number);
+  flex-wrap: wrap;
+}
+.sv-head h1,
+.sv-reading > header h2 {
+  color: var(--fg);
+  font: 600 var(--display)/1.25 var(--f-sans);
+  letter-spacing: -0.035em;
+}
+.sv-head h1 {
+  margin-right: var(--s3);
+}
+.sv-head > svg,
+.sv-subject > svg {
+  flex: none;
+  width: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  color: var(--sv-ink);
+}
+.sv-subject > svg {
+  width: 16px;
+}
+.sv-head > .btn {
+  margin-left: auto;
+  height: var(--s6);
+}
+.sv-head > .link {
+  min-width: 0;
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  line-height: 2;
+}
+.sv-head > .link .dot {
+  background: var(--sv-ink);
+}
+.sv-head .agent-picker-trigger {
+  height: var(--s6);
+}
+.sv-notice {
+  padding: var(--s3) var(--s5);
+  font: var(--sv-number);
+}
+.sv-desk {
+  display: grid;
+  grid-template-columns: var(--sv-index) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.sv-access {
+  grid-area: 1/1;
+  align-self: end;
+  z-index: 1;
+  margin: 0 var(--s5) var(--s3);
+  font: var(--sv-number);
+  color: var(--sv-ink);
+}
+.sv-access .link[aria-current="true"],
+.sv-toggle {
+  display: none;
+}
+.sv-access:has(.link[aria-current="false"]) + .sv-strip .sv-totals {
+  padding-bottom: var(--s6);
+}
+.sv-strip {
+  grid-area: 1/1/auto/-1;
+  display: grid;
+  grid-template-columns: subgrid;
+  border-bottom: 1px solid var(--line-2);
+  background: linear-gradient(to right, var(--sv-wash), var(--bg-2));
+  font: var(--sv-number);
+  color: var(--fg-2);
+}
+.sv-totals {
+  display: grid;
+  align-content: center;
+  gap: var(--s1);
+  padding: var(--s3) var(--s5);
+}
+.sv-totals h2,
+.sv-filters h2 {
+  font: 600 var(--sans)/1.4 var(--f-sans);
+  color: var(--fg);
+}
+.sv-totals b {
+  font-weight: 600;
+  color: var(--fg);
+}
+.sv-plot {
+  padding: var(--s3) var(--s5) var(--s2);
+  display: grid;
+  align-content: center;
+  min-width: 0;
+}
+.sv-bars {
+  display: grid;
+  grid-template-columns: repeat(32, minmax(0, 1fr));
+  height: 52px;
+  border-bottom: 1px solid var(--line-2);
+  background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 12.5%);
+}
+.sv-bars button {
+  border: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: end;
+  gap: var(--s1);
+  background: none;
+  min-width: 0;
+  color: color-mix(in srgb, var(--sv-ink) 55%, var(--bg));
+}
+.sv-bars button span {
+  width: 62%;
+  max-width: 18px;
+  min-height: 2px;
+  background: currentColor;
+}
+.sv-bars button[data-status="failed"],
+.sv-row[data-status="failed"] .sv-tag {
+  color: var(--fail);
+}
+.sv-bars button[data-status="interrupted"],
+.sv-row[data-status="interrupted"] .sv-tag {
+  color: var(--attn);
+}
+.sv-bars button:is(:hover, :focus-visible, [aria-current="true"]) {
+  color: var(--sv-ink);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  box-shadow: 0 2px currentColor;
+}
+.sv-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sv-sent);
+  white-space: nowrap;
+}
+.sv-bars i,
+.sv-key::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  background: var(--sv-sent);
+}
+.sv-scale {
+  justify-content: space-between;
+  padding-top: var(--s2);
+  color: var(--fg-3);
+  white-space: nowrap;
+  min-width: 0;
+}
+.sv-scale strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--sv-ink);
+}
+.sv-history {
+  grid-area: 2/1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+  background: var(--bg-2);
+}
+.sv-filters {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s4);
+  border-bottom: 1px solid var(--line);
+}
+.sv-filters > div {
+  justify-content: space-between;
+}
+.sv-filters select {
+  max-width: 60%;
+  font-size: var(--sans-s);
+}
+.sv-filters input {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  height: var(--s6);
+  border-radius: 0;
+  padding: 0 var(--s2);
+  appearance: none;
+}
+.sv-list,
+.sv-reading {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  min-width: 0;
+}
+.sv-list {
+  scroll-padding-top: 30px;
+}
+.sv-list .empty,
+.sv-list > .btn {
+  margin: var(--s4);
+}
+.sv-list h3 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-2);
+  padding: var(--s2) var(--s4);
+  border-bottom: 1px solid var(--line);
+}
+.sv-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  padding: var(--s3) var(--s4);
+  text-align: left;
+  white-space: normal;
+}
+.sv-subject b {
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sv-row:hover,
+.sv-recipients button:hover {
+  background: var(--select);
+}
+.sv-row[aria-current="true"] {
+  background: var(--sv-wash);
+  box-shadow: inset 3px 0 var(--sv-ink);
+}
+.sv-subject time,
+.sv-tag,
+.sv-dateline,
+.sv-sources,
+.sv-facts {
+  font: var(--sv-number);
+  color: var(--fg-3);
+  flex-wrap: wrap;
+}
+.sv-subject time,
+.sv-tag .sv-key,
+.sv-dateline .copy {
+  margin-left: auto;
+}
+.sv-excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--fg-2);
+  line-height: 1.4;
+}
+.sv-reading {
+  grid-area: 2/2;
+  padding: var(--s5) max(clamp(24px, 4cqi, 56px), calc((100% - 860px) / 2)) 80px;
+}
+.sv-reading > header {
+  margin-bottom: var(--s5);
+}
+.sv-dateline {
+  gap: var(--s1) var(--s4);
+}
+.sv-reading > header h2 {
+  margin-block: var(--s2);
+  flex-wrap: wrap;
+}
+.sv-reading > header h2 .link {
+  font: var(--sv-number);
+  color: var(--fg-2);
+  letter-spacing: 0;
+  margin-left: auto;
+}
+.sv-reading > header nav {
+  display: flex;
+  gap: var(--s5);
+  border-bottom: 1px solid var(--line-2);
+}
+.sv-reading > header nav button {
+  background: none;
+  border: 0;
+  padding: var(--s2) 0 var(--s3);
+  color: var(--fg-3);
+  font-weight: 500;
+}
+.sv-reading > header nav button:hover {
+  color: var(--fg);
+}
+.sv-reading > header nav [aria-pressed="true"] {
+  color: var(--sv-ink);
+  box-shadow: 0 2px var(--sv-ink);
+}
+.sv-document > .md {
+  gap: var(--s4);
+  line-height: 1.68;
+  --prose: 80ch;
+}
+.sv-document > .md > :is(h1, h2) {
+  font-size: calc(var(--sans-l) + 3px);
+  letter-spacing: -0.025em;
+}
+.sv-document > .md > p:first-child > strong:only-child {
+  font-size: calc(var(--sans-l) + 2px);
+  line-height: 1.45;
+  letter-spacing: -0.018em;
+}
+.sv-document > .sv-sources {
+  border-top: 1px solid var(--line);
+  margin-top: var(--s5);
+  padding-top: var(--s4);
+}
+.sv-note {
+  color: var(--fg-2);
+  font-size: var(--sans);
+}
+.sv-message {
+  padding-block: var(--s5);
+  border-bottom: 1px solid var(--line);
+}
+.sv-message .sv-sources {
+  margin-bottom: var(--s3);
+}
+.sv-recipients {
+  display: flex;
+  gap: var(--s2);
+  flex-wrap: wrap;
+  margin-top: var(--s4);
+}
+.sv-recipients button {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  white-space: normal;
+  max-width: 100%;
+  text-align: left;
+  border: 1px solid var(--line-2);
+  background: none;
+  padding: var(--s2);
+}
+.sv-recipients b {
+  font-weight: 550;
+}
+.sv-recipients span:last-child {
+  font: var(--sv-number);
+  color: var(--fg-2);
+}
+.sv-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s5);
+}
+.sv-record .sv-sources:empty {
+  display: none;
+}
+.sv-facts {
+  font-size: var(--mono);
+  gap: var(--s2) var(--s4);
+  color: var(--fg-2);
+}
+.sv-facts b {
+  color: var(--fg);
+}
+.sv-record ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.sv-record li {
+  display: grid;
+  position: relative;
+  grid-template-columns: 10ch 1fr;
+  gap: var(--s3);
+  align-items: baseline;
+  padding-left: var(--s5);
+}
+.sv-record li:not(:last-child) {
+  padding-bottom: var(--s3);
+}
+.sv-record li::before,
+.sv-record li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 0.7em;
+  left: 3px;
+  width: 1px;
+  height: 100%;
+  background: var(--line-2);
+}
+.sv-record li::before {
+  width: 7px;
+  height: 7px;
+  transform: translate(-3px, -3px);
+  background: var(--sv-ink);
+  z-index: 1;
+}
+.sv-record time {
+  font: var(--sv-number);
+  color: var(--fg-3);
+}
+.sv-record h3 {
+  margin-bottom: var(--s3);
+}
+.sv-tools > div {
+  display: grid;
+  grid-template-columns: minmax(8ch, 30%) 1fr 4ch;
+  gap: var(--s2);
+  align-items: center;
+  font: 400 var(--mono)/1.8 var(--f-mono);
+}
+.sv-tools i {
+  height: 6px;
+  background: var(--bg-3);
+}
+.sv-tools i span {
+  display: block;
+  height: 100%;
+  background: var(--sv-ink);
+}
+.sv-tools b {
+  text-align: right;
+  font-weight: 500;
+}
+.sv-commands details {
+  border-top: 1px solid var(--line);
+  font: 400 var(--mono)/1.55 var(--f-mono);
+}
+.sv-commands summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: var(--s2) 0;
+}
+.sv-commands pre {
+  margin: 0 0 var(--s3);
+  white-space: pre-wrap;
+  padding: var(--s3);
+  background: var(--bg-2);
+}
+@container supervisor (max-width:750px) {
+  .sv-head {
+    padding: var(--s3) var(--s4);
+  }
+  .sv-head h1 {
+    font-size: 20px;
+    margin-right: 0;
+  }
+  .sv-head > .link {
+    order: 1;
+    max-width: 100%;
+    line-height: 1.45;
+  }
+  .sv-desk {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .sv-access {
+    margin: 0;
+    grid-area: 1/1;
+    justify-content: space-between;
+    padding: var(--s2) var(--s4);
+    border-bottom: 1px solid var(--line);
+    align-self: stretch;
+  }
+  .sv-toggle {
+    display: inline-flex;
+  }
+  .sv-strip {
+    grid-area: 2/1;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sv-desk[data-history="false"] :is(.sv-strip, .sv-history),
+  .sv-desk[data-history="true"] .sv-reading {
+    display: none;
+  }
+  .sv-history,
+  .sv-reading {
+    grid-area: 3/1;
+    border: 0;
+  }
+  .sv-reading {
+    padding: var(--s4) var(--s4) 48px;
+  }
+  .sv-reading > header nav {
+    gap: var(--s4);
+  }
+  .sv-desk .sv-strip .sv-totals,
+  .sv-desk .sv-access + .sv-strip .sv-totals {
+    display: flex;
+    gap: var(--s1) var(--s3);
+    flex-wrap: wrap;
+    padding: var(--s2) var(--s4) 0;
+  }
+  .sv-plot {
+    padding: var(--s1) var(--s4) var(--s2);
+  }
+  .sv-bars {
+    height: 48px;
+  }
+  .sv-scale {
+    padding-top: var(--s1);
+  }
+  .sv-scale span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sv-filters {
+    padding-block: var(--s2);
+  }
+}
+@container supervisor (max-width:375px) {
+  .sv-head > svg {
+    display: none;
+  }
+  .sv-head h1,
+  .sv-reading > header h2 {
+    font-size: 18px;
+  }
+  .sv-dateline {
+    gap: var(--s2);
+  }
+  .sv-reading > header nav {
+    gap: var(--s3);
+    font-size: var(--sans-s);
+  }
+  .sv-access .link {
+    white-space: normal;
+    text-align: right;
+  }
+  .sv-scale span:first-child {
+    display: none;
+  }
+}
+@media (max-height: 560px) {
+  .sv-strip {
+    display: none;
+  }
+  .sv-head {
+    padding-block: var(--s2);
+  }
+}

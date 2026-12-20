@@ -4,7 +4,18 @@ import { searchAgents } from "../agent-search.ts";
 import { AgentName } from "../agent-picker.tsx";
 import { Mark } from "../marks.tsx";
 import type { HostState } from "../api.ts";
+import { typing } from "../keys.tsx";
 
+export function outside(event: KeyboardEvent) {
+  return (
+    event.defaultPrevented ||
+    event.altKey ||
+    event.metaKey ||
+    event.ctrlKey ||
+    typing(event.target) ||
+    document.querySelector("dialog[open], :popover-open:not([role=tooltip])")
+  );
+}
 const paths = {
   nucleus: "M12 2 21 7v10l-9 5-9-5V7z M3 7l9 4 9-4M12 11v11 M3 17l5-8 4-7 9 15z",
   orbit: "M14 12a2 2 0 1 0-4 0 2 2 0 1 0 4 0M21 6C17-1-3 13 3 18S25 12 21 6Z",
@@ -27,7 +38,7 @@ const paths = {
   labels: "M3 4h10l9 9-9 9-10-10zM9 9a1 1 0 1 0-2 0 1 1 0 1 0 2 0",
   signal: "M2 12h5l3-8 4 16 3-8h5",
   search: "M16 16l5 5M18 10.5A7.5 7.5 0 1 0 3 10.5a7.5 7.5 0 0 0 15 0",
-  inspect: "M3 5h18v14H3zM14 6v12",
+  inspect: "M4 5h16v11H9l-5 4zM8 9h8M8 12h5",
   up: "M5 12l7-7 7 7M12 5v15",
 };
 export function Icon({ name }: { name: keyof typeof paths }) {
@@ -69,7 +80,7 @@ export function Tool({
 const lenses: [Lens, string, string][] = [
   ["orbit", "Orbit", "See who’s involved in this agent’s work"],
   ["gravity", "Gravity", "Follow waits and active work across the workspace"],
-  ["constellation", "Constellation", "See families of agents across the workspace"],
+  ["constellation", "Constellation", "See agent families across the workspace"],
 ];
 export function Lenses({ lens, change }: { lens: Lens; change: (lens: Lens) => void }) {
   return (
@@ -123,7 +134,10 @@ export function Finder({ scene, state, center, inspect }: { scene: Scene; state:
         }}
       >
         <Icon name="nucleus" />
-        <span>{scene.focus.name}</span>
+        <span>
+          <span className="nu-viewing">Map · </span>
+          {scene.focus.name}
+        </span>
         <Icon name="down" />
       </button>
       <dialog

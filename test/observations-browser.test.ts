@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { call, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
 
-test("the observation rail page reads older pages and opens exact record references", async () => {
+test("the observation page reads older pages and opens exact record references", async () => {
   const { faux } = scriptedProvider({
     Mira: [call("observe", { body: "First observation", subject: "task:1" }), say("See observation:1.")],
   });
@@ -18,7 +18,12 @@ test("the observation rail page reads older pages and opens exact record referen
       await host.call(null, "observe", { body: `Finding ${i}`, ...(i === 52 ? { refs: ["observation:1"] } : {}) });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());
-    await page.getByRole("button", { name: "Observations", exact: true }).click();
+    await page.getByRole("button", { name: "Go to or do anything" }).click();
+    await page.getByRole("combobox", { name: "Go to or do" }).fill("Observations");
+    await page
+      .getByRole("option", { name: /Observations/ })
+      .first()
+      .click();
     await page.waitForURL(/\/observations$/);
     const list = page.locator(".observations-list article");
     await list.first().getByText("Finding 52", { exact: true }).waitFor();

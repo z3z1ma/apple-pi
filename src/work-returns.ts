@@ -55,8 +55,8 @@ const humanAsk = `m.kind='message' AND m.sender_id IS NULL AND NOT EXISTS
 // A select splits one answer across runs. Only cross an explicit host resume
 // paired with the immediately preceding armed wait, never ordinary peer wakes.
 // A new human interruption establishes its own audience.
-const origin = `WITH RECURSIVE origin(id,trajectory_id,wake_ids) AS (
-  SELECT id,trajectory_id,wake_ids FROM coordination_runs WHERE id=work_returns.run_id
+export const runOrigin = (run: "work_returns.run_id" | ":run") => `WITH RECURSIVE origin(id,trajectory_id,wake_ids) AS (
+  SELECT id,trajectory_id,wake_ids FROM coordination_runs WHERE id=${run}
   UNION ALL
   SELECT prev.id,prev.trajectory_id,prev.wake_ids FROM origin cur
   JOIN coordination_runs prev ON prev.id=(SELECT max(id) FROM coordination_runs
@@ -71,7 +71,7 @@ const origin = `WITH RECURSIVE origin(id,trajectory_id,wake_ids) AS (
 // Host lifecycle details (e.g. a select) are not replies. Keep actionable errors.
 const catchUpFilter = `agent NOT GLOB 'Side-????????-????-????-????-????????????'
   AND (authored OR outcome='failure') AND trim(body,char(9,10,11,12,13,32))!=''
-  AND EXISTS (${origin} SELECT 1 FROM origin r, json_each(r.wake_ids) w JOIN messages m ON m.id=w.value
+  AND EXISTS (${runOrigin("work_returns.run_id")} SELECT 1 FROM origin r, json_each(r.wake_ids) w JOIN messages m ON m.id=w.value
     LEFT JOIN message_people p ON p.message_id=m.id
     WHERE ${humanAsk} AND coalesce(p.person_id,'solo')=:person)`;
 const unread = `(ended_at,run_id)>(:since,:id) AND NOT EXISTS

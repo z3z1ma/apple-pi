@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { StoredEntry } from "./browser-contract.ts";
+import { runWakes } from "./turn.ts";
 
 export type WindowAt = { after?: number; before?: number; around?: string; at?: number };
 
@@ -41,6 +42,39 @@ function* scan(
 
 export function readEntries(db: DatabaseSync, id: string, after = -1, through = Number.MAX_SAFE_INTEGER) {
   return Array.from(scan(db, id, after, through, false, -1));
+}
+
+// Roster and reply history use the same projection. Only this trajectory's own
+// assistant entries qualify, not text inherited from an ancestor at a fork.
+export function replyQuery(db: DatabaseSync) {
+  return db.prepare(`SELECT a.seq, a.id AS entry, json_extract(a.entry, '$.timestamp') AS at,
+    (SELECT group_concat(json_extract(b.value, '$.text'), char(10, 10)) FROM json_each(a.entry, '$.message.content') b
+      WHERE json_extract(b.value, '$.type') = 'text' AND trim(json_extract(b.value, '$.text'), char(32, 9, 10, 13)) != '') AS body
+    FROM entries a INDEXED BY entries_by_role
+    WHERE a.trajectory_id = ? AND a.role = 'assistant' AND a.seq > ? AND a.seq < ? AND body IS NOT NULL
+    ORDER BY a.seq DESC LIMIT ?`);
+}
+
+export function readReplies(db: DatabaseSync, id: string, before = Number.MAX_SAFE_INTEGER) {
+  const size = 20;
+  const items = replyQuery(db).all(id, -1, before, size + 1) as {
+    entry: string;
+    at: string;
+    body: string;
+    seq: number;
+  }[];
+  // Older/imported entries can lack a recorded owner. Never guess from a
+  // neighboring message or from the trajectory's current run.
+  const owner = db.prepare(`SELECT cast(run_id AS TEXT) AS run FROM assistant_entry_run_owners
+    WHERE trajectory_id=? AND seq=?`);
+  const wakes = runWakes(db);
+  return {
+    items: items.slice(0, size).map((item) => ({
+      ...item,
+      ...wakes(id, (owner.get(id, item.seq)?.run as string | undefined) ?? null),
+    })),
+    hasMore: items.length > size,
+  };
 }
 
 // Use entries_by_role to find the start of the current tool batch without reading entry bodies.

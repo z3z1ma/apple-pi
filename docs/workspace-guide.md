@@ -55,6 +55,12 @@ Repeat the block on each launch. For another provider, change both the key varia
 
 **Browser sign-in is separate.** Check the model and state directory printed in the terminal. Leave that terminal running. The host opens a private, single-use sign-in link. Press Enter in the terminal for a fresh link if needed.
 
+You land in Nucleus. Click an agent’s shape. **Turn** opens while they’re working; otherwise you’ll see **Results**. Use `[` and `]` to switch tabs, ← and → to page through answers, and **Input** to see what started the turn. Choose **Details** for their task, team and lifetime usage or **Open conversation** for the exchange. Press `/` or choose **Show composer** to write. Press **Esc** to return to the map. **Needs you** takes you to a request you can act on.
+
+Local owners can choose **Supervisor** in the reader for an independent investigation of that agent. The crystal at the bottom right opens workspace reports. Open [Supervisor](workspace-reference.md#understanding) in the rail to see what it checked, what it told agents and what it cost, or to request a review. Reading a report doesn’t request another one.
+
+Supervisor is one background agent for this installation. It reviews work automatically, even with the browser closed. It can read conversations, run **real Bash commands as your OS user**, wake agents and start billable work. It isn’t sandboxed. Use a trusted environment. **Stop all** pauses Supervisor as well as stopping agents across the host.
+
 ## Your first assignment
 
 In an empty workspace, choose **Start an agent**. If you already have agents, type `@` in the composer and select **A new agent**. Check the directory beside the new agent, paste this question and choose **Start a new agent**:

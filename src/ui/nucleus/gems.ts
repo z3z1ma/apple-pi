@@ -46,12 +46,23 @@ function spin(points: Point[], time: number, r: number) {
 }
 
 function facets(ctx: Context, body: Cut, r: number, color: string, alpha: number, ink: Ink) {
+  // One stationary wash across the whole crystal. As a face rotates through
+  // the highlight, its pixels sample the same light as its neighbours.
+  if (ink.lightMode) {
+    const ice = ctx.createLinearGradient(-0.65 * r, -r, 0.65 * r, r);
+    ice.addColorStop(0, "#ffffffed");
+    ice.addColorStop(0.46, "#dff8ff80");
+    ice.addColorStop(1, "#63b9e04f");
+    ctx.fillStyle = ice;
+  } else ctx.fillStyle = color;
   for (const [a, b, c] of body.faces) {
     const front = unit((a.z + b.z + c.z) * 1.4);
     if (!front) continue;
-    const key = unit(0.45 - (a.x + b.x + c.x + a.y + b.y + c.y) / (5 * r));
-    ctx.fillStyle = ink.lightMode && key > 0.5 ? "#ffffff" : color;
-    ctx.globalAlpha = alpha * front * (ink.lightMode ? 0.12 + 0.56 * key ** 2 : 0.06 + 0.28 * key ** 3);
+    if (ink.lightMode) ctx.globalAlpha = alpha * front;
+    else {
+      const key = unit(0.45 - (a.x + b.x + c.x + a.y + b.y + c.y) / (5 * r));
+      ctx.globalAlpha = alpha * front * (0.06 + 0.28 * key ** 3);
+    }
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
@@ -127,7 +138,7 @@ export function gem(
   const power = 0.13 + 0.12 * agent.heat + 0.24 * highlight + (agent.needs ? 0.21 : 0.04) * pulse;
   ctx.save();
   ctx.translate(x, y);
-  light(ctx, 0, 0, radius * 2.15, color, alpha * power);
+  light(ctx, 0, 0, radius * (ink.lightMode ? 2.55 : 2.15), color, alpha * power);
   light(ctx, 0, 0, radius * 0.76, ink.lightMode ? "#69d6ff" : color, alpha * (power + 0.08));
   spin(body.points, time, radius);
   facets(ctx, body, radius, color, alpha, ink);

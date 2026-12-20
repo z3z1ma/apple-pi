@@ -1,8 +1,10 @@
 import { installTaskSummaries, taskSummaryReader } from "./task-summary-read.ts";
 import { installSystemStates, systemStates } from "./session-system.ts";
 import { installRecordHeaders, recordHeaders } from "./record-headers.ts";
+import { installProgress, progress } from "./supervisor-progress.ts";
 import { installRoster, rosterReader } from "./roster-read.ts";
 import {
+  replyQuery,
   readEntries,
   readWindow,
   entryById,
@@ -1079,6 +1081,7 @@ function openDatabase(path: string) {
     installDecisionHistory(db);
     installDecisionRoom(db);
     installRoster(db);
+    installProgress(db);
     // Preserve the link's endpoints and legacy null trajectory author. Anonymous links stay anonymous.
     db.exec(`CREATE TABLE IF NOT EXISTS link_people (
       link_id INTEGER PRIMARY KEY REFERENCES links(id), person_id TEXT NOT NULL, person_name TEXT NOT NULL
@@ -1110,6 +1113,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
   const replayReadings = db.prepare(retainedReadingsSql);
   const mail = personMail(db, people);
   const networkMail = networkMailStore(db);
+  const supervisor = progress(db);
 
   // The host appends entries, and accepts messages with their entire audience atomically.
   // Revisit only the tail since the last snapshot, never publishing an uncommitted cursor.
@@ -1119,20 +1123,26 @@ export function openStore(path: string, writer?: DatabaseSync) {
   const countAdded = db.prepare(
     `SELECT count(*) AS n FROM entries e WHERE e.trajectory_id = ? AND e.seq > ? AND ${written}`,
   );
-  const latestText = db.prepare(`SELECT x.text, x.at FROM (
-    SELECT json_extract(a.entry, '$.timestamp') AS at, (SELECT group_concat(json_extract(b.value, '$.text'), char(10, 10)) FROM json_each(a.entry, '$.message.content') b
-      WHERE json_extract(b.value, '$.type') = 'text' AND trim(json_extract(b.value, '$.text'), char(32, 9, 10, 13)) != '') AS text
-    FROM entries a WHERE a.trajectory_id = ? AND a.seq > ? AND a.role = 'assistant' ORDER BY a.seq DESC) x
-    WHERE x.text IS NOT NULL LIMIT 1`);
-  type EntryFacts = { last_text: string | null; last_text_at: string | null; written: number };
+  const latestText = replyQuery(db);
+  type EntryFacts = {
+    last_text: string | null;
+    last_text_id: string | null;
+    last_text_at: string | null;
+    written: number;
+  };
   const recorded = new Map<string, { seq: number; facts: EntryFacts }>();
   function lastReply(id: string, prior: { seq: number; facts: EntryFacts } | undefined) {
-    const latest = latestText.get(id, prior?.seq ?? -1);
-    if (latest) return { last_text: String(latest.text), last_text_at: String(latest.at) };
-    return { last_text: prior?.facts.last_text ?? null, last_text_at: prior?.facts.last_text_at ?? null };
+    const latest = latestText.get(id, prior?.seq ?? -1, Number.MAX_SAFE_INTEGER, 1);
+    if (latest)
+      return { last_text: String(latest.body), last_text_id: String(latest.entry), last_text_at: String(latest.at) };
+    return {
+      last_text: prior?.facts.last_text ?? null,
+      last_text_id: prior?.facts.last_text_id ?? null,
+      last_text_at: prior?.facts.last_text_at ?? null,
+    };
   }
   function transcriptFacts(id: string, seq: number | null) {
-    if (seq === null) return { last_text: null, last_text_at: null, written: 0 };
+    if (seq === null) return { last_text: null, last_text_id: null, last_text_at: null, written: 0 };
     const prior = recorded.get(id);
     if (prior?.seq === seq) return prior.facts;
     const facts = {
@@ -1194,6 +1204,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
     deadline: string | null;
     inference: Inference | null;
     last_text: string | null;
+    last_text_id: string | null;
     last_text_at: string | null;
     pending: number;
     written: number;
@@ -1212,7 +1223,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
     (filter) => `WITH latest AS (
                SELECT t.*, t.rowid AS insertion_order, (SELECT max(i.id) FROM inferences i WHERE i.trajectory_id = t.id) AS inference_id,
                  (SELECT max(e.seq) FROM entries e WHERE e.trajectory_id = t.id) AS last_seq
-               FROM trajectories t WHERE t.retired_at IS NULL AND t.id != 'workspace' ${filter})
+               FROM trajectories t WHERE t.retired_at IS NULL AND t.id != 'workspace' AND t.id NOT IN (SELECT trajectory_id FROM supervisors) ${filter})
              SELECT l.id, l.name, l.parent_seq, l.created_at, l.state, l.idle_wake_ms, l.idle_since, l.idle_last_wake_at, l.model, l.effort, l.cwd, l.held, l.purpose,
                IIF(s.retired_at IS NULL, s.name, NULL) AS started_by, s.retired_at IS NOT NULL AS starter_retired,
                IIF(p.retired_at IS NULL, p.name, NULL) AS parent, l.last_seq,
@@ -1574,17 +1585,24 @@ export function openStore(path: string, writer?: DatabaseSync) {
     for (const { trajectory_id } of audience) setPurpose.run(purpose, trajectory_id, message.sender_id);
   }
 
+  // The Supervisor family delegates internally, but observes ordinary work via transcripts.
+  function canMessage(sender: string | null, target: string | null) {
+    return !target || !supervisor.isSupervisor(target) || (!!sender && supervisor.isSupervisor(sender));
+  }
+
   function settleMessageDebts(message: NewMessage, audience: Audience[]) {
     // An agent's message pays its debts to its audience. A waking one opens each recipient's debt to it, unless it
     // answers a request or, other than a request, pays that recipient's debt.
     if (message.kind !== "message" || !message.sender_id || message.sender_id === WORKSPACE) return;
     const payDebt = db.prepare("DELETE FROM debts WHERE debtor_id = ? AND creditor_id = ?");
     const openDebt = db.prepare(
-      "INSERT OR IGNORE INTO debts SELECT id, ? FROM trajectories WHERE id = ? AND retired_at IS NULL AND id != 'workspace'",
+      "INSERT OR IGNORE INTO debts SELECT id, ?1 FROM trajectories WHERE id = ?2 AND id != ?1 AND retired_at IS NULL AND id != 'workspace'",
     );
     for (const { trajectory_id, wake } of audience) {
+      // A waking handoff only expects a response if the reverse route exists.
+      if (!canMessage(trajectory_id, message.sender_id)) continue;
       const paid = payDebt.run(message.sender_id, trajectory_id).changes;
-      if (wake && message.answers === null && (!paid || message.is_request) && trajectory_id !== message.sender_id)
+      if (wake && message.answers === null && (!paid || message.is_request))
         openDebt.run(message.sender_id, trajectory_id);
     }
   }
@@ -1608,6 +1626,14 @@ export function openStore(path: string, writer?: DatabaseSync) {
 
   function requestDismissed(id: number) {
     return !!db.prepare("SELECT 1 FROM request_dismissals WHERE message_id = ?").get(id);
+  }
+
+  function validateAudience(message: NewMessage, audience: Audience[]) {
+    if (message.kind !== "message") return;
+    if (audience.some(({ trajectory_id }) => !canMessage(message.sender_id, trajectory_id)))
+      throw new Error("Supervisor works in the background. Leave updates in your transcript instead of sending mail.");
+    if (message.is_request && !canMessage(message.responder_id, message.sender_id))
+      throw new Error("Supervisor cannot receive replies. Send a handoff instead or use elicit for a human decision.");
   }
 
   function validateMessage(message: NewMessage) {
@@ -1638,6 +1664,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
         ? (db.prepare("SELECT id FROM messages WHERE send_id = ?").get(message.send_id) as { id: number } | undefined)
         : undefined;
       if (existing) return { id: existing.id, accepted: false };
+      validateAudience(message, audience);
       validateMessage(message);
       const id = Number(
         db
@@ -1765,6 +1792,8 @@ export function openStore(path: string, writer?: DatabaseSync) {
   const bases = baseDirectories(db);
   return {
     path,
+    ...supervisor,
+    canMessage,
     people,
     humanMail: mail.inbox,
     bases,

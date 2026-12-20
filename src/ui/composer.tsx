@@ -1,3 +1,4 @@
+import { focusDraft } from "./reading-composer.ts";
 import { useNetworkAdvance } from "./network-keys.ts";
 import { networkPeer } from "./network-scope.ts";
 import { networkNew } from "./pane.ts";
@@ -745,7 +746,7 @@ export function Composer({
       insert: (text) => {
         if (sending) return;
         setMessage((m) => ({ ...m, text: text + m.text }));
-        input.current?.focus();
+        focusDraft(input.current);
       },
       quote: (words, ref) => {
         if (sending) return;
@@ -754,7 +755,7 @@ export function Composer({
           text: `${words.trim().replace(/^/gm, "> ")}\n\n${m.text}`,
           refs: [...new Set([...m.refs, ref])],
         }));
-        input.current?.focus();
+        focusDraft(input.current);
       },
       annotate: (text, ref) => {
         if (!live || sending || input.current?.form?.hasAttribute("aria-busy")) return false;
@@ -763,13 +764,13 @@ export function Composer({
           text: m.text ? `${m.text}\n\n${text}` : text,
           refs: [...new Set([...m.refs, ref])],
         }));
-        input.current?.focus();
+        focusDraft(input.current);
         return true;
       },
       toParticipants: (next) => {
         if (sending || task !== next) return;
         update({ broadcast: taskInfo?.participants.length ? true : null });
-        input.current?.focus();
+        focusDraft(input.current);
       },
     };
     newAgent = ({ cwd, suggested }) => {
@@ -781,7 +782,7 @@ export function Composer({
           cwd: cwd ?? m.fresh?.cwd ?? suggested ?? viewRoot,
         },
       }));
-      if (!codebase || !revealCodebaseComposer(true)) input.current?.focus();
+      if (!codebase || !revealCodebaseComposer(true)) focusDraft(input.current);
     };
     if (newAgentPending) {
       newAgent(newAgentPending);
@@ -790,14 +791,14 @@ export function Composer({
     focusNow = () => {
       if (focusFor !== shownFor || sending) return;
       focusFor = null;
-      input.current?.focus();
+      focusDraft(input.current);
     };
     focusNow();
     insertPrompt = (id, root) => {
       if (root !== project) return;
       const area = input.current;
       if (!area || !live || sending) return;
-      area.focus();
+      focusDraft(area);
       const start = area.selectionStart;
       const end = area.selectionEnd;
       expandPrompt(id, start, end);

@@ -1,6 +1,6 @@
 import { useDesktopTabs } from "./desktop-driver.ts";
 import { localBrowser } from "./local-browser.tsx";
-import { session } from "./identity.ts";
+import { session, canReadUnderstanding } from "./identity.ts";
 import { useOwners } from "./owner-snapshots.tsx";
 import { machines } from "./remote-rail.tsx";
 import { useDirectory } from "./remote-directory.tsx";
@@ -24,6 +24,7 @@ import {
   NucleusGlyph,
   DecisionsGlyph,
   ObservationsGlyph,
+  SupervisorGlyph,
   CodebaseGlyph,
   GitGlyph,
   SideGlyph,
@@ -446,6 +447,23 @@ function placeLines(state: HostState | undefined, views: TaskView[], split: bool
     })) ?? []),
   ];
 }
+function recordLines(navigate: (path: string) => void): Line[] {
+  return [
+    ...(canReadUnderstanding()
+      ? [
+          {
+            id: "supervisor",
+            group: "Go" as const,
+            label: "Supervisor",
+            hint: "Reports and activity",
+            run: () => navigate(paths.supervisor()),
+          },
+        ]
+      : []),
+    { id: "observations", group: "Go", label: "Observations", run: () => navigate(paths.observations()) },
+  ];
+}
+
 function goLines(
   state: HostState | undefined,
   order: Order,
@@ -499,7 +517,7 @@ function goLines(
       run: () => navigate(paths.tasks),
     },
     { id: "decisions", group: "Go", label: "Decisions", run: () => navigate(paths.decisions) },
-    { id: "observations", group: "Go", label: "Observations", run: () => navigate(paths.observations()) },
+    ...recordLines(navigate),
     ...(!split && waiting
       ? [
           {
@@ -802,6 +820,7 @@ const placeGlyphs = new Map([
   ["tasks", TasksGlyph],
   ["decisions", DecisionsGlyph],
   ["observations", ObservationsGlyph],
+  ["supervisor", SupervisorGlyph],
   ["codebase", CodebaseGlyph],
   ["git-changes", GitGlyph],
   ["side-views", SideGlyph],

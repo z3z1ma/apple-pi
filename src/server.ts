@@ -175,7 +175,31 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     const bytes = await report(response, name, ...args);
     if (!response.destroyed) send(response, 200, "application/json", bytes);
   }
+  function readingAgent(key: string) {
+    const person = currentPerson() ?? refuse(403, "A browser session is required.");
+    const agent = host.store.record(key) ?? refuse(404, `No agent ${key}.`);
+    if (person.role !== "owner" && host.store.isSupervisor(agent.id)) refuse(403, "Owner required.");
+    return agent.id;
+  }
   const routes: [string, RegExp, (call: Call) => unknown][] = [
+    [
+      "GET",
+      /^\/api\/supervisor$/,
+      ({ caller, response, url }) => {
+        if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
+        const query = url.searchParams;
+        return jsonReport(response, "supervision", query.get("agent"), query.get("id"), query.get("before"));
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/supervisor(?:\/([a-f0-9-]{36}))?$/,
+      ({ params: [agent] }) => {
+        if (currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
+        host.review(agent);
+        return { ok: true };
+      },
+    ],
     ["POST", /^\/api\/presence$/, ({ body }) => presence(currentSession(), body)],
     [
       "GET",
@@ -386,6 +410,13 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ],
     [
       "GET",
+      /^\/api\/trajectories\/([^/]+)\/(turn|profile)$/,
+      ({ response, params: [key, report] }) => {
+        return jsonReport(response, report === "profile" ? "profile" : "turn", readingAgent(key!));
+      },
+    ],
+    [
+      "GET",
       /^\/api\/trajectories\/([^/]+)\/entry-mentions$/,
       ({ params: [key], url, response }) =>
         mentionEntries(
@@ -410,6 +441,15 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         const around = url.searchParams.get("around");
         if (around !== null) window.around = around;
         return jsonReport(response, "window", id, window, Number(count));
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/trajectories\/([^/]+)\/replies$/,
+      ({ response, params: [key], url }) => {
+        const before = url.searchParams.get("before");
+        const id = readingAgent(key!);
+        return jsonReport(response, "replies", id, before === null ? undefined : decisionInteger("before", before, 0));
       },
     ],
     [
@@ -995,7 +1035,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
           request,
           response,
           url,
-          params: match.slice(1).map(decodeURIComponent),
+          params: match.slice(1).map((part) => (part === undefined ? part : decodeURIComponent(part))),
           body,
           caller,
         }),

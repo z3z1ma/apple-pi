@@ -35,6 +35,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     `${toolCall("introspect")} '{"query":"SELECT t.name, p.name AS started_by FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by WHERE t.id != ? ORDER BY t.created_at","params":["workspace"]}' > out/introspect`,
     `${toolCall("send")} '{"to":["Sol"]}' > out/invalid; echo $? > out/invalid-exit`,
     `curl -sS -H "Authorization: Bearer $APPLE_PI_TOKEN" $APPLE_PI_URL/api/tools > out/help`,
+    `curl -sS -H "Authorization: Bearer $APPLE_PI_TOKEN" -o /dev/null -w '%{http_code}' $APPLE_PI_URL/api/supervisor > out/reports`,
     `curl -sS -H "Authorization: Bearer $APPLE_PI_TOKEN" -G --data-urlencode q=retire $APPLE_PI_URL/api/ops > out/help-retire`,
     `${toolCall("introspect")} '{"query":"SELECT outcome FROM tasks"}' > out/bad-column`,
   ].join("\n");
@@ -152,6 +153,8 @@ test("a script launched by an agent's Bash acts as that agent through the same o
       "no such column: outcome. Columns: tasks(id, title, dir, parent_id, status, created_by, created_at, source_entry_id, source_task_id, description_revision, description_changed_at, description_lines, meta, quiescent_since, quiescence_last_wake_at, quiescence_last_recipient, blocked_reason, blocked_refs).",
       "an unknown name gets the columns of the tables the query names",
     );
+
+    assert.equal(out("reports"), "403", "a trajectory token cannot open the owner's Supervisor reports");
 
     // A script discovers tools and operations separately.
     assert.match(

@@ -12,6 +12,7 @@ import type { Attachment } from "../core/attachments.ts";
 import type { WorkspaceAttribution } from "../core/workspace-attribution.ts";
 import type { BashDetails } from "../bash.ts";
 import { applyChanges } from "../changes.ts";
+import type { readReplies } from "../transcript-read.ts";
 import type { panelReads } from "../panel-read.ts";
 import type { Host } from "../host.ts";
 import type {
@@ -27,6 +28,7 @@ import type {
   Inference,
   PromptTemplate,
   PromptContent,
+  Supervision,
   StoredEntry,
   ViewerEvent,
 } from "../browser-contract.ts";
@@ -42,6 +44,7 @@ export type {
   HostState,
   HumanRequest,
   Inference,
+  Supervision,
   StoredEntry,
   TaskInfo,
   TerminalInfo,
@@ -175,6 +178,8 @@ export async function peerOperation(peer: string, name: string, params: Record<s
 
 async function get<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await request(path, init);
+  if (response.status === 404 && path.startsWith("/api/supervisor"))
+    throw new Error("Restart the host to use Supervisor reports.");
   if (networkPeer && response.status === 404 && path.startsWith("/api/timeline/"))
     throw new Error(`Update ${networkPeer} to view this panel.`);
   if (!response.ok)
@@ -466,9 +471,19 @@ export function showView(view: string, listener: (event: SourceEvent) => void) {
   };
 }
 
+export type AgentProfile = ReturnType<typeof import("../agent-profile.ts").agentProfile>;
+export const agentProfile = (id: string, signal: AbortSignal) =>
+  get<AgentProfile>(`/api/trajectories/${enc(id)}/profile`, { signal });
+export type Turn = NonNullable<ReturnType<typeof import("../turn.ts").readTurn>>;
+export const turn = (id: string, signal?: AbortSignal) =>
+  get<Turn | null>(`/api/trajectories/${enc(id)}/turn`, { signal: signal ?? null });
 export const entries = (name: string) => get<StoredEntry[]>(`/api/trajectories/${enc(name)}/entries`);
 export const mentionEntries = (name: string, query: string, signal: AbortSignal) =>
   get<EntryMention[]>(`/api/trajectories/${enc(name)}/entry-mentions?q=${enc(query)}`, { signal });
+export const replies = (id: string, before?: number) =>
+  get<ReturnType<typeof readReplies>>(
+    `/api/trajectories/${enc(id)}/replies${before === undefined ? "" : `?before=${before}`}`,
+  );
 // A window of a record: the entries after a seq, or a page of them before a seq, around an entry or at the end.
 type WindowAt = { after?: number; before?: number; around?: string; at?: number };
 const entriesPath = (name: string, at: WindowAt) =>
@@ -838,4 +853,19 @@ export function bytes(size: number) {
 
 export function clock(iso: string) {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+}
+
+export const reviewWork = (id?: string) =>
+  get(`/api/supervisor${id ? `/${enc(id)}` : ""}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+
+export function supervision(signal?: AbortSignal, agent?: string, id?: string, before?: string) {
+  const query = new URLSearchParams();
+  if (agent) query.set("agent", agent);
+  if (id) query.set("id", id);
+  if (before) query.set("before", before);
+  return get<Supervision>(`/api/supervisor${query.size ? `?${query}` : ""}`, signal ? { signal } : undefined);
 }

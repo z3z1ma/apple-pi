@@ -1,6 +1,9 @@
+import { agentProfile } from "./agent-profile.ts";
+import { readTurn } from "./turn.ts";
+import { readSupervision } from "./supervision.ts";
 import { entryHeaders, stackHeaders } from "./record-headers.ts";
 import { panelReads } from "./panel-read.ts";
-import { readEntries, readWindow } from "./transcript-read.ts";
+import { readEntries, readReplies, readWindow } from "./transcript-read.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { readScore } from "./score.ts";
 import { decisionAnchors } from "./decision-anchors.ts";
@@ -278,10 +281,14 @@ function json<A extends unknown[]>(read: (db: DatabaseSync, ...args: A) => unkno
 }
 
 export const inspectionReports = {
+  profile: json(agentProfile),
+  turn: json(readTurn),
+  supervision: json(readSupervision),
   stackEdits: json(inspection.stackEdits),
   exchange: json(panelReads.exchange),
   compare: json(panelReads.compare),
   entries: json(readEntries),
+  replies: json(readReplies),
   window: json(readWindow),
   timeline: json(inspection.timeline),
   score: json(inspection.score),

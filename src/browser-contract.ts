@@ -70,7 +70,6 @@ export type CompletionSummary = { runId: string; outcome: RunOutcome; completedA
 
 export interface TrajectoryInfo {
   id: string;
-  briefing?: { text: string; updatedAt: string };
   /** Presentation only: an ordinary fork shown in a side panel rather than the agent rail. */
   sideThread?: true;
   // null means no durable pin decision yet (for importing legacy browser pins).
@@ -86,6 +85,7 @@ export interface TrajectoryInfo {
   parent_seq: number | null;
   inference: Inference | null;
   last_text: string | null;
+  last_text_id?: string;
   last_text_at?: string;
   last_entry_at: string | null;
   last_seq: number | null;
@@ -282,7 +282,40 @@ export type BrowserEvent =
   | { type: "disconnected" }
   | { type: "closed" };
 
+export interface SupervisorReview {
+  id: string;
+  agent?: string;
+  agentName?: string;
+  task?: number;
+  trigger: "manual" | "settled" | "periodic" | "output" | "legacy";
+  requested: string;
+  started?: string;
+  ended?: string;
+  status: "queued" | "running" | "reported" | "interrupted" | "failed" | "finished";
+  supervisor?: string;
+  entry?: string;
+  body?: string;
+  refs?: string[];
+  reply?: string;
+  publication?: number;
+  subjects?: string[];
+  usd: number;
+  inferences: number;
+  commands: number;
+  tools: { name: string; count: number }[];
+  shell: { id: number; command: string }[];
+  steering: { id: number; at: string; body: string; recipients: { id: string; name: string; entry?: string }[] }[];
+}
+
+export interface Supervision {
+  reviews: SupervisorReview[];
+  hasMore: boolean;
+  cursor?: string;
+}
+
 export interface HostState {
+  supervisorRevision?: string;
+  supervisorPaused?: boolean;
   workspaceCreatedAt?: string;
   network?: boolean;
   host: HostIdentity;

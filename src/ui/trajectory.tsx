@@ -1,4 +1,3 @@
-import { openBrief } from "./briefing.tsx";
 import { useVisibleReplies } from "./catch-up-mark.ts";
 import { visibleReading } from "../core/maintenance.ts";
 import { RecordPreview } from "./record-preview.tsx";
@@ -38,6 +37,7 @@ import {
 } from "./chat-focus.ts";
 import {
   ChatFullscreen,
+  FoldAction,
   ChatMode,
   preferredChatDetail,
   CoordinationFold,
@@ -814,7 +814,7 @@ function OtherBlock({ block, reference }: { block: any; reference: string }) {
   if (block.type === "thinking")
     return (
       <details className="thinking">
-        <summary>thinking</summary>
+        <summary className="fold-summary">thinking</summary>
         <p className="prose">{block.thinking}</p>
       </details>
     );
@@ -1054,7 +1054,7 @@ function NetworkDelivery({ sender, value }: { sender: string; value: string }) {
       </p>
       {head && (
         <details className="network-attribution">
-          <summary>Message details</summary>
+          <summary className="fold-summary">Message details</summary>
           {head}
         </details>
       )}
@@ -1131,7 +1131,7 @@ function ItemBody({ item, ctx }: { item: Item; ctx: Context }) {
   if (entry.type !== "message")
     return (
       <details className="raw">
-        <summary>{entry.type.replaceAll("_", " ")}</summary>
+        <summary className="fold-summary">{entry.type.replaceAll("_", " ")}</summary>
         <Output value={text({ ...entry, id: undefined, parentId: undefined, timestamp: undefined })} head />
       </details>
     );
@@ -1182,7 +1182,7 @@ function Setup({ entries }: { entries: StoredEntry[] }) {
         <When at={first.entry.timestamp} />
       </div>
       <details className="bd raw">
-        <summary>{parts.join(" · ")}</summary>
+        <summary className="fold-summary">{parts.join(" · ")}</summary>
         {entries.map(({ seq, entry }) => {
           const e = entry as any;
           return e.type === "message" ? <MessageView key={seq} message={e.message} /> : null;
@@ -1723,7 +1723,7 @@ function Group({
           <When at={first.entry.timestamp} />
         </div>
         <button className="group-fold" aria-expanded={open} onClick={onToggle}>
-          <span className="sq" aria-hidden="true" />
+          <FoldAction open={open} />
           <b>
             {facts.calls} {commands ? "commands" : "tool calls"}
           </b>
@@ -2713,7 +2713,7 @@ function TurnFold({
   return (
     <div className="turn-line">
       <button className="turn-fold" aria-expanded={open} onClick={() => onToggle()}>
-        <span className="sq" aria-hidden="true" />
+        <FoldAction open={open} />
         {inProgress && <b>working</b>}
         <span>
           {facts.calls} tool {facts.calls === 1 ? "call" : "calls"}
@@ -2823,10 +2823,6 @@ function recordStatus(state: HostState | undefined, info: TrajectoryInfo | undef
   if (connected && state && info) return activity(state, info, Date.now());
   return { word: connected ? "retired" : "last known", ring: null, needs: false, failed: false };
 }
-function briefAction(info: TrajectoryInfo | undefined) {
-  if (!info?.briefing) return;
-  return { title: `Read ${info.name}’s brief`, "aria-haspopup": "dialog" as const, onClick: () => openBrief(info) };
-}
 function RecordHeader({
   state,
   info,
@@ -2846,33 +2842,25 @@ function RecordHeader({
   const status = recordStatus(state, info, connected);
   const hasFacts = info ?? retired;
   const facts = useId();
-  const mark = state && (
-    <Mark state={state} name={name} id={retired?.id} size="lg" ring={status.ring} needs={status.needs} />
-  );
-  const brief = briefAction(info);
   return (
     <header className="viewhead record-head">
-      {brief && mark ? (
-        <button className="brief-avatar" {...brief} aria-label={brief.title} tabIndex={-1}>
-          {mark}
-        </button>
-      ) : (
-        mark
-      )}
+      {state && <Mark state={state} name={name} id={retired?.id} size="lg" ring={status.ring} needs={status.needs} />}
       <div className="titles">
-        <h1 title={name}>
-          {brief ? (
-            <button className="brief-name" {...brief}>
-              {name}
-            </button>
-          ) : (
-            name
-          )}
-        </h1>
+        <h1 title={name}>{name}</h1>
         {hasFacts && (
           <span className="head-state" data-failed={status.failed} data-needs={status.needs}>
             {status.word}
           </span>
+        )}
+        {info && !info.sideThread && info.id !== "workspace" && (
+          <button
+            type="button"
+            className="link"
+            aria-label={`Show latest reply from ${name} in Nucleus`}
+            onClick={() => go(`${paths.nucleus()}?filter=${encodeURIComponent(info.id)}`)}
+          >
+            Latest reply
+          </button>
         )}
       </div>
       {hasFacts && <RecordHeaderActions state={state} info={info} name={name} needs={needs} facts={facts} />}

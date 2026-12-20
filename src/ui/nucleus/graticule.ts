@@ -7,8 +7,8 @@ type Pen = CanvasRenderingContext2D;
 function scale(ctx: Pen, r: number) {
   const fine = r > 180;
   const divisions = fine ? 240 : 120;
-  ctx.strokeStyle = "#2e608e80";
-  ctx.fillStyle = "#2e608eae";
+  ctx.strokeStyle = "#45576980";
+  ctx.fillStyle = "#455769ae";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.font = '500 9px "Geist Mono Variable", monospace';
@@ -32,10 +32,10 @@ export function graticule(ctx: Pen, f: Field, w: number, h: number) {
   ctx.translate(f.x, f.y);
   ctx.lineWidth = 0.8;
   const grid = ctx.createLinearGradient(0, -f.y, 0, h - f.y);
-  grid.addColorStop(0, "#4677a600");
-  grid.addColorStop(0.16, "#4677a625");
-  grid.addColorStop(0.84, "#4677a625");
-  grid.addColorStop(1, "#4677a600");
+  grid.addColorStop(0, "#53616e00");
+  grid.addColorStop(0.16, "#53616e20");
+  grid.addColorStop(0.84, "#53616e20");
+  grid.addColorStop(1, "#53616e00");
   ctx.strokeStyle = grid;
   ctx.beginPath();
   const reach = Math.hypot(w - f.x, h - f.y);
@@ -52,7 +52,7 @@ export function graticule(ctx: Pen, f: Field, w: number, h: number) {
     ctx.arc(0, 0, d, 0, turn);
   }
   ctx.stroke();
-  ctx.strokeStyle = "#3872a550";
+  ctx.strokeStyle = "#495b6d50";
   ctx.beginPath();
   ctx.arc(0, 0, r - 3, 0, turn);
   ctx.stroke();

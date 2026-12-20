@@ -178,7 +178,7 @@ function policy({ store, changed, config }: Host, scope: string) {
     return !!active(store, id) && (owns(p) || readable(store.network.access(scope, id, p)));
   }
   function canWrite(p: Peer, id: string) {
-    return !!active(store, id) && (owns(p) || writable(store.network.access(scope, id, p)));
+    return !!active(store, id) && !store.isSupervisor(id) && (owns(p) || writable(store.network.access(scope, id, p)));
   }
   function share(id: string, mode: Visibility | "default", audience?: Audience) {
     if (!active(store, z.uuid().parse(id))) throw new Refused(unavailable);
@@ -203,7 +203,7 @@ function checkDisposition({ actor, request, answers }: Mail) {
 
 function recipient(store: Store, { target, match }: Mail) {
   const t = active(store, target);
-  if (!t || (match && fold(t.name) !== fold(match))) throw new Refused(unavailable);
+  if (!t || store.isSupervisor(target) || (match && fold(t.name) !== fold(match))) throw new Refused(unavailable);
   return t;
 }
 
@@ -445,6 +445,7 @@ function outgoing({ store, network, config, changed }: Host, scope: string, subs
     key.parse(input.key);
     text.parse(input.message);
     const actor = input.actor?.id ?? "human";
+    if (input.request && store.isSupervisor(actor)) throw new Error("Supervisor cannot receive network replies.");
     const hash = digest(input);
     const prior = () => store.network.reservation(scope, actor, input.key);
     const resolved = prior() ?? (await route(input, actor, signal));
@@ -481,7 +482,12 @@ export function createNetworkMail(host: Host) {
   const { send, post, lifecycle, resolveTarget } = outgoing(host, scope, subscriber);
   function visibleId(from: Peer, name: string) {
     const agent = store.trajectory(name);
-    if (!agent || (!access.owns(from) && store.network.access(scope, agent.id, from) === "private")) return null;
+    if (
+      !agent ||
+      store.isSupervisor(agent.id) ||
+      (!access.owns(from) && store.network.access(scope, agent.id, from) === "private")
+    )
+      return null;
     return agent.id;
   }
   function handle(from: Peer, body: unknown) {

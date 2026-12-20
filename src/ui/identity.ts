@@ -9,6 +9,8 @@ export const session = () => viewer;
 export function bindViewer({ person, people, sessionId, cwd }: BrowserSession) {
   viewer = { person, people, sessionId, cwd };
 }
+// The workspace reading may include local changes. Even an owned peer has its own private reading.
+export const canReadUnderstanding = () => !networkPeer && session()?.person.role === "owner";
 export const forMe = (id: string | null | undefined) => !id || id === viewer?.person.id;
 export const personAddress = (id: string) => `person:${id}`;
 export const namedViewer = () => Boolean(viewer && viewer.person.id !== "solo");

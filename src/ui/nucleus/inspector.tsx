@@ -1,39 +1,20 @@
-import { BriefPreview } from "../briefing.tsx";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import { useState, useEffect } from "react";
-import { message, type MessageRecord, type BashDetails, type HostState } from "../api.ts";
-import { contextOf, dollars, tokens } from "../facts.ts";
+import { Workspace } from "../views/host.tsx";
+import { useState, useEffect, useContext } from "react";
+import { type BashDetails, type HostState } from "../api.ts";
+import { dollars } from "../facts.ts";
 import type { Need } from "../attention.ts";
-import { personAddress, session } from "../identity.ts";
+import { Profile } from "./profile.tsx";
 import { summary } from "../reply-summary.ts";
-import { When } from "../time.tsx";
+import { fullTime } from "../time.tsx";
 import { working } from "./grouping.ts";
 import { streamingText } from "../record-facts.ts";
 import { Mark } from "../marks.tsx";
 import { go, paths } from "../route.ts";
 import { Icon, type Navigate } from "./controls.tsx";
 import type { Agent, Scene } from "./model.ts";
+import "./inspector.css";
 
-function Stats({ agent }: { agent: Agent }) {
-  const { t } = agent;
-  const context = contextOf(t.inference?.readings ?? "");
-  return (
-    <dl className="factgrid">
-      <div>
-        <dt>Cost</dt>
-        <dd>{dollars(t.cost)}</dd>
-      </div>
-      {context && (
-        <div>
-          <dt>Context</dt>
-          <dd>
-            {tokens(context.used)} / {tokens(context.window)}
-          </dd>
-        </div>
-      )}
-    </dl>
-  );
-}
 function Connections({ agent, scene, center }: { agent: Agent; scene: Scene; center: Navigate["center"] }) {
   const parent = scene.all.find((a) => a.name === agent.parent);
   const waits = new Set(agent.t.select_wait?.agents);
@@ -81,7 +62,7 @@ function Crew({ agent, scene, inspect }: { agent: Agent; scene: Scene; inspect: 
           <i className="nu-dot" data-status={a.status} />
           <span>
             <strong>{a.name}</strong>
-            <small>{previewText(null, a)}</small>
+            <small>{a.task?.title || a.t.model || ""}</small>
           </span>
           <small>{a.needs ? "Needs you" : a.activity.split(" · ")[0]}</small>
         </button>
@@ -120,91 +101,6 @@ function Commands({ agent, partial }: { agent: Agent; partial: PartialEvent }) {
   );
 }
 
-function latestMail(state: HostState, agent: Agent) {
-  const me = session()?.person.id;
-  const note = state.humanMail?.find(
-    (m) =>
-      m.sender === agent.name &&
-      !m.is_request &&
-      m.created_at >= agent.t.created_at &&
-      (m.recipients.includes("human") || (me && m.recipients.includes(personAddress(me)))),
-  );
-  const sent = agent.t.lastSent?.[me ?? "solo"];
-  return { note, sent: typeof sent === "number" ? sent : undefined };
-}
-function Excerpt({ text }: { text: string }) {
-  return <p className="nu-excerpt">{summary(text) || "Open Record for the full text."}</p>;
-}
-function YourMessage({ id }: { id: number }) {
-  const [sent, setSent] = useState<MessageRecord>();
-  useEffect(() => {
-    let active = true;
-    message(id).then(
-      (row) => active && setSent(row),
-      () => {},
-    );
-    return () => {
-      active = false;
-    };
-  }, [id]);
-  if (sent?.id !== id) return null;
-  return (
-    <section>
-      <h3>
-        Your last message <When at={sent.created_at} />
-      </h3>
-      <Excerpt text={sent.body} />
-    </section>
-  );
-}
-
-function LastReply({ live, t }: { live: ReturnType<typeof streamingText>; t: Agent["t"] }) {
-  const reply = live || t.last_text;
-  if (!reply) return null;
-  return (
-    <section>
-      <h3>
-        {live ? "Writing now" : "Last reply"}
-        {!live && t.last_text_at && <When at={t.last_text_at} />}
-      </h3>
-      <Excerpt text={reply} />
-    </section>
-  );
-}
-
-function Assignment({ agent }: { agent: Agent }) {
-  const { task, t } = agent;
-  if (task || t.briefing || !t.purpose) return null;
-  return (
-    <section>
-      <h3>Assignment</h3>
-      <Excerpt text={t.purpose} />
-    </section>
-  );
-}
-
-function Exchange({ agent, partial, state }: { agent: Agent; partial: PartialEvent; state: HostState }) {
-  const { t } = agent;
-  const live = streamingText(partial);
-  const reply = live || t.last_text;
-  const { sent, note } = latestMail(state, agent);
-  if (!reply && !sent && !note) return <Assignment agent={agent} />;
-  return (
-    <>
-      <LastReply live={live} t={t} />
-      {sent && <YourMessage id={sent} />}
-      {note && note.body !== reply && (
-        <section>
-          <h3>
-            Message to you <When at={note.created_at} />
-          </h3>
-          <Excerpt text={note.body} />
-        </section>
-      )}
-    </>
-  );
-}
-
 export function Inspector({
   agent,
   needs,
@@ -213,24 +109,36 @@ export function Inspector({
   partial,
   center,
   inspect,
-}: { agent: Agent; scene: Scene; state: HostState; needs: Need[]; partial: PartialEvent } & Navigate) {
+}: {
+  agent: Agent;
+  scene: Scene;
+  state: HostState;
+  needs: Need[];
+  partial: PartialEvent;
+} & Navigate) {
+  const { focusComposer } = useContext(Workspace);
   const { t, task } = agent;
   return (
-    <aside className="nu-panel" aria-label={`Inspecting ${agent.name}`}>
-      <header className="panel-h">
-        <Mark state={state} name={agent.name} size="xs" />
-        <h2 className="panel-title">{agent.name}</h2>
-        <button
-          type="button"
-          className="btn nu-tool"
-          aria-label="Close inspector"
-          title="Close inspector · Esc"
-          onClick={() => inspect(null)}
-        >
-          <Icon name="close" />
-        </button>
-      </header>
-      <div className="nu-panel-content">
+    <aside className="nu-panel nu-article" aria-label={`Inspecting ${agent.name}`}>
+      <div className="nu-panel-content nu-pages" tabIndex={0}>
+        <div className="nu-byline">
+          <span className="nu-subject">Agent lifetime</span>
+          <time dateTime={t.created_at} title={fullTime(t.created_at)}>
+            Started {new Date(t.created_at).toLocaleDateString()}
+          </time>
+        </div>
+        <header>
+          <Mark state={state} name={agent.name} size="md" />
+          <div>
+            <h2>{agent.name}</h2>
+            <p className="nu-doing">
+              <i className="nu-dot" data-status={agent.status} />
+              {agent.activity}
+              {scene.ties?.get(agent.id) && ` · ${scene.ties.get(agent.id)?.reason}`}
+            </p>
+          </div>
+          <p className="nu-model">{[t.model || state.model, t.effort].filter(Boolean).join(" · ")}</p>
+        </header>
         {needs.map((need) => (
           <button type="button" className="nu-link nu-request" key={need.key} onClick={need.act}>
             <span>
@@ -240,44 +148,43 @@ export function Inspector({
             <Icon name="record" />
           </button>
         ))}
-        <p className="nu-doing">
-          <i className="nu-dot" data-status={agent.status} />
-          {agent.activity}
-          {scene.ties?.get(agent.id) && <small> · {scene.ties.get(agent.id)?.reason}</small>}
-        </p>
-        <Exchange agent={agent} partial={partial} state={state} />
+
         {task && (
           <button type="button" className="nu-link nu-task" onClick={() => go(paths.task(task.id))}>
             <span>
-              <small>Task {task.id}</small>
+              <small>
+                Focused task · #{task.id} · {task.status}
+              </small>
               <strong>{task.title}</strong>
               {task.blocked_reason && <span className="nu-blocked">Blocked · {task.blocked_reason}</span>}
             </span>
             <Icon name="record" />
           </button>
         )}
-        <BriefPreview agent={t} />
         <Connections agent={agent} scene={scene} center={center} />
-        <Crew agent={agent} scene={scene} inspect={inspect} />
+        <Profile t={t}>
+          <Crew agent={agent} scene={scene} inspect={inspect} />
+        </Profile>
         <Commands agent={agent} partial={partial} />
-        {t.purpose && (
+        {t.started_by && t.purpose && (
           <details>
             <summary>Original instructions</summary>
             <p>{t.purpose}</p>
           </details>
         )}
-        <Stats agent={agent} />
-        <p className="nu-model">{[t.model || state.model, t.effort].filter(Boolean).join(" · ")}</p>
       </div>
       <footer>
+        <button type="button" aria-label={`Write to ${agent.name}`} onClick={focusComposer}>
+          Write ↓
+        </button>
         {scene.focus.id !== agent.id && (
-          <button type="button" className="btn" onClick={() => center(agent.name)}>
+          <button type="button" aria-label={`Center ${agent.name}`} onClick={() => center(agent.name)}>
             <Icon name="orbit" />
             Center
           </button>
         )}
-        <button type="button" className="btn primary" onClick={() => go(paths.trajectory(agent.id))}>
-          Record
+        <button type="button" className="deck-open" onClick={() => go(paths.trajectory(agent.id))}>
+          Open conversation
           <Icon name="record" />
         </button>
       </footer>
@@ -319,8 +226,7 @@ export function Peek({
 
 function previewText(partial: AgentSessionEvent | null | undefined, agent: Agent) {
   return summary(
-    agent.t.briefing?.text ||
-      agent.task?.blocked_reason ||
+    agent.task?.blocked_reason ||
       agent.task?.title ||
       streamingText(partial) ||
       agent.t.last_text ||

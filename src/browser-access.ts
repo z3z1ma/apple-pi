@@ -46,7 +46,7 @@ export function browserAccess(people: Person[]) {
 const sharedReads = [
   /^\/api\/(session|state|events|mentions|models|usage|score|timeline)$/,
   /^\/api\/timeline\/(exchange|compare\/\d+\/\d+)$/,
-  /^\/api\/trajectories\/[^/]+(?:\/(entry-mentions|entries|decision-anchors|edits|inferences|commands|script-calls))?$/,
+  /^\/api\/trajectories\/[^/]+(?:\/(profile|turn|entry-mentions|entries|decision-anchors|replies|edits|inferences|commands|script-calls))?$/,
   /^\/api\/tasks\/\d+(?:\/(messages|links))?$/,
   /^\/api\/decisions(?:\/(elicitation|consultation)\/\d+)?$/,
   /^\/api\/returns(?:\/(?:summary|\d+))?$/,

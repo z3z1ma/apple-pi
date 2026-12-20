@@ -52,7 +52,7 @@ function broadcastAudience(
   if (task === undefined || !address.broadcast) return [];
   return store
     .participants(task)
-    .filter((p) => p.id !== actor?.id)
+    .filter((p) => p.id !== actor?.id && store.canMessage(actor?.id ?? null, p.id))
     .map((p) => ({ trajectory_id: p.id, reason: "participant", wake: explicitWake(address) ?? !actor }));
 }
 
@@ -64,7 +64,9 @@ function closerAudience(
 ): Audience[] {
   if (record?.status !== "closed" || request === undefined) return [];
   const closer = store.lastCloser(record.id);
-  return closer && closer !== actor?.id ? [{ trajectory_id: closer, reason: "closer", wake: false }] : [];
+  return closer && closer !== actor?.id && store.canMessage(actor?.id ?? null, closer)
+    ? [{ trajectory_id: closer, reason: "closer", wake: false }]
+    : [];
 }
 
 function resolveAddress(store: Store, actor: Trajectory | null, address: Address) {

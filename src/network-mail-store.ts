@@ -113,6 +113,7 @@ export function networkMailStore(db: DatabaseSync) {
           FROM trajectories t LEFT JOIN network_access a ON a.rowid=(${effectiveRule("t.id")})
           LEFT JOIN network_claims c ON c.agent=t.id AND c.scope=?1
           WHERE t.retired_at IS NULL AND t.id!='workspace' AND (?2 OR a.visibility != 'private')
+            AND t.id NOT IN (SELECT trajectory_id FROM supervisors)
           ${ids ? "AND t.id IN (SELECT value FROM json_each(?6))" : ""} ORDER BY t.created_at,t.rowid`)
           .all(
             scope,

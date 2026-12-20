@@ -10,7 +10,10 @@ export function eventEncoder() {
   return {
     visible(state: HostState, member: boolean): HostState {
       if (!member) return state;
-      return members.getOrInsertComputed(state, () => ({ ...state, browsers: [] }));
+      return members.getOrInsertComputed(state, () => {
+        const { supervisorRevision: _, supervisorPaused: _paused, ...shared } = state;
+        return { ...shared, browsers: [] };
+      });
     },
     delta(before: HostState, after: HostState): string {
       const byBaseline = deltas.getOrInsertComputed(after, () => new WeakMap<HostState, string>());

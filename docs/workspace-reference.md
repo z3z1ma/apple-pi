@@ -42,8 +42,6 @@ By default `~/.apple-pi/` for your OS user holds the durable record (`workspace.
 
 **Every request is built from the record.** Before each inference the host materializes the working stack. The interface's “What the model saw” inspector reconstructs the recorded stack and injected context with revision/hash checks; it is not a saved provider wire request.
 
-**Agent briefing.** For substantial work, the agent writes a short `briefing.md` next to `context.json`. Nucleus shows the latest version with its file modification time. This is a human-facing snapshot, not private memory, a verified host fact or a replacement for a question in **Needs you**. The host watches the file even while the agent is idle; it does not add its contents to model requests. See [briefings and reminders](context-lifecycle.md#briefings-and-reminders).
-
 **Working context.** `context.json` is the editable working context; the durable history stays intact. The `transcript` tool and SQL view include inherited history through each fork cut. Use `introspect` for [full-text search](context-lifecycle.md#search-history). The host validates edits before the next inference, reporting adoption or rejection as a host fact. If a provider rejects the edited stack, the host can roll back to the last known-good version. `model.json` controls model and effort at the next turn, while `models.tsv` lists available models. An agent's `checkpoint` tool records durable memory and optionally replaces older context. See [context lifecycle](context-lifecycle.md) for file syntax, rejection and recovery.
 
 ### Directories on one host
@@ -155,6 +153,38 @@ Use the [current tool vocabulary](tool-vocabulary.md) in scripts and views. Hist
 
 The host-supplied model declarations are authoritative for parameters and defaults; consult the [operation schemas](reference-schemas.md) for the current browser and native schema inventories. See [host reference](host-reference.md) for operation availability and script integration. See [the process substrate](process-substrate.md) for event waiting and coordination examples, [coordination projections](coordination-projections.md) for stable SQL views, and [task workspaces](task-workspaces.md) for optional cwd selection.
 
+## Understanding
+
+**Read a reply.** Click an agent in Nucleus. A working agent opens on **Turn**; otherwise you start on **Results**. A yellow dot beside Turn means the agent is working. Switch tabs with `[` and `]`. In Results, use → for older answers and ← for newer ones, or swipe. Press Shift+← to jump to the latest reply or report. Page 1 is newest. A `+` means there’s more history to load. A new answer won’t take over the page you’re reading. **Open conversation** goes to the displayed answer. Reading in Nucleus doesn’t mark replies read in Catch up.
+
+**See the input.** Turn previews the message that started the run. In Results, choose **Input** beside the timestamp to read the recorded inputs for that answer. After a linked wait, **Original input** shows what started the work and **Resumed by** shows what woke the agent again. A run can start with several messages; use the arrows to inspect them. The preview includes up to 12 messages from each batch. If no input is recorded, the control stays hidden.
+
+**Inspect pictures.** Pictures in inline views start compact. **Larger image** and **Compact image** change the preview size across a set of tabs. Click a picture or choose **Expand image** to inspect it in a full-window viewer. Use `f`, `1` or `2` to fit or zoom to 100% or 200%. **Esc** returns to your place. Drag on the inline picture to mark a region for a comment.
+
+**Write while reading.** The draft and map controls start folded. Choose **Show composer** or press `/` to resume writing. **Hide composer** folds them away without losing your draft. **Esc** closes the reader and restores the map. You can scroll with the wheel over the surrounding map or tabs as well as over the reply.
+
+**Watch a turn.** **Turn** follows the current or latest run. Counts and elapsed time start over on a new run, including a resume after a wait. Hover over the chart or focus it and use the arrow keys to inspect the last 96 steps. Select a tool result to open its place in the conversation. Traffic counts local deliveries per recipient, so a single send to three agents counts as three. Inbox shows recent arrivals and marks pending messages separately. Choose **Results** to return to your reading place.
+
+**Inspect an agent.** **Details** shows the focused task and team alongside the agent’s own lifetime runs, model steps, token usage, cost and most used tools. Context shows the latest request against the model window. Cache hits are the share of all input tokens read from cache, including uncached input and cache writes in the denominator. The charts show up to 64 recent requests or steps, newest on the right. Hover a bar for its value.
+
+**Read a report.** Local owners can choose **Supervisor** in the agent reader for investigations of that agent. The crystal at the lower right of the map opens workspace reports, regardless of which agent is in the center. Use ← and → to move between reports. Supervisor’s final answer is the report. The host keeps the scope and history; nothing needs to be tagged or published. Earlier publications remain available as historical records. Reports aren’t requests. Use **Needs you** for questions and decisions that require action.
+
+**Watch Supervisor.** Open **Supervisor** in the rail or at `/supervisor`. Start with the latest workspace report or select an investigation from history. Inspect what triggered it, how long it took, usage and steering messages to workers. Delivery isn’t proof the worker acted on the message. A review’s subject tells you what Supervisor was asked to investigate, not every agent it examined. Choose **New review** to request a workspace or agent investigation. To browse the separate observation log, search for **Observations** in the command palette or visit `/observations`.
+
+**Who reviews the work?** Each installation (machine and OS user) has one persistent background agent, Supervisor, shared across working directories. It traces intent through tool calls, results, changes of direction and handoffs across the agent tree. It can read transcripts, check artifacts and delegate work. Supervisor and its descendants don’t appear in the agent list or peer discovery and can’t receive direct mail from humans or outside agents. Workers explain decisions in their own transcripts; no separate handoff is needed.
+
+**When reviews run.**
+
+- When a worker finishes a run addressing human input, the host queues a review of that agent. Waiting or interruption doesn’t count as finishing. The queue preserves the triggering run and reply, when there is one, even if another agent finishes or the same worker replies again while Supervisor is busy.
+- **16,000 output tokens combined** across workers trigger a workspace review. A separate ten-minute clock checks active work, including a worker inside a synchronous Bash call. If Supervisor is busy, repeated ticks count as one outstanding check while workers remain active. The clock stops when workers are idle. A `select` wait, an open terminal or a detached monitor alone doesn’t keep it running. Supervisor and its descendants don’t count toward these triggers.
+- Reviews run one at a time. Manual requests take priority. When both kinds of automatic review are due, agent and workspace checks take turns. A wait for a delegate is part of the investigation. An interruption or a run ending without a final answer can leave a record without a report.
+
+**How this can change the work.** Supervisor can use ordinary `send` to question a choice before handoff. Quiet mail normally waits for the worker’s next turn, but can satisfy a matching `select`. Waking mail can start work. Neither is human authorization. Supervisor is asked to revisit interventions, learn from corrections and report what changed. It can also delegate or ask you for a decision. To unblock work, it can use Bash to terminate a stuck process and check that the worker resumed. The timer itself never kills anything.
+
+**Access and cost.** Supervisor runs automatically, even when the browser is closed. It starts with the host’s default model. It has ordinary tools, including **unsandboxed Bash as your OS user**. Conversations, files and command output can reach the model provider. One investigation can involve many billable calls. **Stop all** pauses automatic reviews across restarts until an owner chooses **Resume Supervisor** on the Supervisor page. It doesn’t retract mail or reports.
+
+The reports and review controls are for local owners, not members or network peers. This is not a privacy boundary for agents: `introspect` can read `supervisor_reviews`, transcripts and legacy `supervisor_publications` in `workspace.db`.
+
 ## Prompt library
 
 Prompts are reusable instructions you deliberately choose to send, not skills selected automatically by the model. They are ordinary Markdown files, discovered in the bundled library, Pi's two conventional prompt directories and Apple Pi's host state directory:
@@ -215,7 +245,7 @@ Trust:
 
 ### Nucleus
 
-The workspace opens in **Nucleus**. Light mode shows a glass moon on an astronomical chart. Dark mode shows a luminous lattice against a star field. Nucleus follows your light or dark setting, including system changes when you choose **System**. Changing the workspace palette doesn’t change the scene.
+Open **Nucleus** in the rail or at `/nucleus`. It is also the starting view at `/`. Local owners can open [Supervisor reports](#understanding) here. Light mode shows a glass moon on a white, ink-lined astronomical chart. Dark mode shows a luminous lattice against a star field. Nucleus follows your light or dark setting, including system changes when you choose **System**. Changing the workspace palette doesn’t change the scene.
 
 To see the desks, search for **Floor** in the palette or **Split right**, or visit `/floor`.
 
@@ -227,7 +257,7 @@ Double-click an agent in the rail to center it in **Nucleus**, or choose **Open 
 
 Click a miniature constellation or use **Agent groups** to expand a crew, a group of forks or the remaining agents. The group button now lists all members, including those beyond the visible limit. Click the group name above the orbit to collapse it.
 
-Hover for a preview. Drag and release a satellite to send it swinging back into orbit. Select an agent to inspect its work and address the composer to it. The inspector keeps questions in **Needs you** actionable and shows the agent’s latest reply or live writing, followed by your last message if you sent one. Below the exchange, find the focused task and blocker, a short **Briefing** you can open in full, and direct teammates. Select a teammate to inspect them without moving the center. Expand **Commands** or **Original instructions** for the raw details, or open **Record** for the full conversation. Close the inspector to return to the center’s draft. Double-click an agent or choose **Center** in its inspector to move it to the middle. Use the up arrow beside the name to zoom out to the parent, or the ellipsis to jump to an earlier ancestor. Press `l` for labels, Space to pause motion without pausing work, or `/` to write. Escape closes the inspector, collapses the expanded group or leaves immersive mode.
+Hover for a preview. Drag and release a satellite to send it swinging back into orbit. Select an agent to [read their reply](#understanding) and address the composer to them. Choose **Details** to inspect the agent. The inspector keeps questions in **Needs you** actionable and shows the agent’s latest reply or live writing, followed by your last message if you sent one. Below the exchange, find the focused task, blocker and direct teammates. Select a teammate without moving the center. Expand **Commands** or **Original instructions** for the raw details, or choose **Open conversation** for the full record. Double-click an agent or choose **Center** in its inspector to move it to the middle. Use the up arrow beside the name to zoom out to the parent, or the ellipsis to jump to an earlier ancestor. Press `l` for labels, Space to pause motion without pausing work, or `/` to write. Escape closes the inspector, collapses the expanded group or leaves immersive mode.
 
 Press `i` for immersive mode. After a few seconds of inactivity the controls, labels and pointer disappear. Move the pointer, tap or press a key to bring them back. The speaker button enables quiet tones for births, returns, messages and requests while Nucleus is open. Sound starts off and is separate from workspace notifications.
 

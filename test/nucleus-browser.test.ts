@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import {
@@ -85,9 +83,16 @@ test("Nucleus centers live agents, isolates their drafts and sends to the select
   await page.keyboard.press("i");
   await button("Immersive mode").waitFor();
   await center("Mira");
-  await canvas.click();
-  const close = button("Close inspector");
+  const field = (await page.locator(".nu-field").boundingBox())!;
+  const stage = (await page.locator(".nu-field .nu-stage").boundingBox())!;
+  assert.ok(Math.abs(stage.x + stage.width / 2 - field.x - field.width / 2) < 1, "no room reserved for a side panel");
+  assert.equal(await page.locator(".nu-reading, .workspace-deck").count(), 0);
+  await canvas.click({ position: { x: stage.width / 2, y: stage.height / 2 } });
+  await page.locator(".deck-body").getByText("Review complete.").waitFor();
+  const close = button("Close reading");
   await close.waitFor();
+  await button("Show composer").click();
+  await button("Details").focus();
   for (const theme of ["light", "dark"]) {
     await page.evaluate((mode) => {
       document.documentElement.dataset.theme = mode;
@@ -98,7 +103,7 @@ test("Nucleus centers live agents, isolates their drafts and sends to the select
       return {
         workspace: style("body").color,
         draft: style(".composer textarea").color,
-        inspector: style(".nu-panel").color,
+        inspector: style(".workspace-deck").color,
         stage: style(".nu-stage").colorScheme,
       };
     });
@@ -123,7 +128,7 @@ test("Nucleus centers live agents, isolates their drafts and sends to the select
   await search.fill("Vega");
   await button("Inspect Vega").click();
   await close.waitFor();
-  await composer.locator('.recipient[data-name="Vega"]').waitFor();
+  await composer.locator('.recipient[data-name="Vega"]').waitFor({ state: "attached" });
   assert.equal(await draft.inputValue(), "");
   await close.click();
   await composer.locator('.recipient[data-name="Mira"]').waitFor();
@@ -189,7 +194,9 @@ test("Nucleus deep link fits a narrow touch screen with reduced motion", async (
     assert.equal(await button(lens).getAttribute("aria-pressed"), "true");
   }
   await button(`Inspect ${name}`).tap();
-  await button("Close inspector").tap();
+  await view.locator(".deck-body").getByText("Reviewed.").waitFor();
+  assert.ok(await view.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "reader fits the pane");
+  await button("Close reading").tap();
   await button("Immersive mode").tap();
   await button("Exit immersive mode").tap();
 });
@@ -252,7 +259,7 @@ test("Nucleus restores the camera, not the inspector, and respects explicit link
   await button("Gravity").click();
   await button("Find agent").click();
   await button("Inspect Mira").click();
-  await composer.locator('.recipient[data-name="Mira"]').waitFor();
+  await composer.locator('.recipient[data-name="Mira"]').waitFor({ state: "attached" });
   await page.goto(`${url.origin}/nucleus`);
   await composer.locator('.recipient[data-name="Lyra"]').waitFor();
   assert.equal(await button("Gravity").getAttribute("aria-pressed"), "true");
@@ -298,19 +305,19 @@ test("Nucleus expands a crew and can inspect and dismiss a member without retarg
     .getByRole("dialog")
     .getByRole("button", { name: /Scout3/ })
     .click();
-  await composer.locator('.recipient[data-name="Scout3"]').waitFor();
-  await button("Close inspector").click();
+  await composer.locator('.recipient[data-name="Scout3"]').waitFor({ state: "attached" });
+  await button("Close reading").click();
   await button("Collapse Lead’s crew").click();
   await composer.locator('.recipient[data-name="Mira"]').waitFor();
   assert.match((await canvas.getAttribute("aria-label"))!, /1 orbiting agent/);
 });
 
-test("Nucleus keeps the latest exchange above the live brief, with questions, task and team accessible", async () => {
+test("Nucleus shows lifetime usage, questions, task and team without repeating messages", async () => {
   const { faux } = scriptedProvider({
     Mira: [say("Coordinating."), say("Holding publication.")],
     Vega: [call("monitor", { command: "sleep 60" }), say("**All 12 checks passed.**\n\n```view\n{}\n```")],
   });
-  const host = await startHost(tempDir("nu-brief-"), tempDir("nu-work-"), faux);
+  const host = await startHost(tempDir("nu-exchange-"), tempDir("nu-work-"), faux);
   await send(host, "Mira", "Coordinate the release.");
   await settled(host);
   await host.call("Mira", "spawn", {
@@ -331,56 +338,28 @@ test("Nucleus keeps the latest exchange above the live brief, with questions, ta
   const { button, composer, center } = nucleus(page);
   await center("Mira");
   await button("Inspect Mira").click();
-  const lead = join(host.agentsRoot, host.store.trajectory("Mira")!.id, "briefing.md");
-  writeFileSync(
-    lead,
-    "**Release checks passed.** Vega verified all 12 checks on staging. The release notes are ready.\n\n- **Waiting on you:** choose a release window and approve publication.\n- **Next:** Vega will publish the report. I’ll confirm the rollout and monitor errors.",
-  );
+  await button("Details").click();
   const mira = page.getByLabel("Inspecting Mira");
-  const preview = mira.locator(".brief-excerpt");
-  await preview.waitFor();
-  await mira.locator(".nu-excerpt", { hasText: "Coordinate the release." }).waitFor();
-  assert.match(
-    await mira.innerText(),
-    /Last reply.*Coordinating\..*Your last message.*Coordinate the release\..*Briefing/s,
-  );
-  assert.ok(await preview.evaluate((el) => el.scrollHeight > el.clientHeight));
-  await preview.click();
-  await page
-    .getByRole("dialog", { name: "Mira · Briefing" })
-    .getByText(/monitor errors/)
-    .waitFor();
-  await page.keyboard.press("Escape");
+  await mira.getByText("Cache hits", { exact: false }).waitFor();
+  const steps = mira.locator(".profile-totals div", { hasText: "Steps" }).locator("dd");
+  assert.equal(await steps.textContent(), "1");
   await send(host, "Mira", "Wait for my approval.");
   await settled(host);
-  await mira.getByText("Wait for my approval.").waitFor();
-  await mira.getByText("Holding publication.").waitFor();
-  assert.doesNotMatch(await mira.innerText(), /Coordinate the release\./);
+  await steps.filter({ hasText: "2" }).waitFor();
+  assert.doesNotMatch(
+    await mira.innerText(),
+    /Last reply|Your last message|Holding publication|Coordinate the release|Wait for my approval/,
+  );
   await page.locator(".nu-crew button", { hasText: "Vega" }).click();
-  await composer.locator('.recipient[data-name="Vega"]').waitFor();
+  await composer.locator('.recipient[data-name="Vega"]').waitFor({ state: "attached" });
+  await button("Details").click();
   const panel = page.getByLabel("Inspecting Vega");
   const visible = await panel.innerText();
   assert.match(visible, /Release checks/);
   assert.match(visible, /Blocked · Waiting for a release window/);
-  assert.match(visible, /All 12 checks passed\./);
-  assert.match(visible, /The release notes are ready/);
+  assert.doesNotMatch(visible, /All 12 checks passed|The release notes are ready/);
   assert.doesNotMatch(visible, /Long instructions|```view|sleep 60/);
-  const path = join(host.agentsRoot, host.store.trajectory("Vega")!.id, "briefing.md");
-  writeFileSync(
-    path,
-    "**Staging verified.** Awaiting approval.\n\n- ![No image](https://example.org/image)\n- [Notes](https://example.org)",
-  );
-  const brief = panel.locator(".brief-preview");
-  await brief.getByText("Staging verified.").waitFor();
-  assert.ok(await brief.locator("time").getAttribute("datetime"));
-  assert.equal(await brief.locator("img,a").count(), 0);
-  assert.doesNotMatch(await panel.innerText(), /Your last message|Recent messages/);
-  assert.match(await panel.innerText(), /All 12 checks passed/);
-  writeFileSync(path, "Ready for production.");
-  await brief.getByText("Ready for production.").waitFor();
-  unlinkSync(path);
-  await brief.waitFor({ state: "detached" });
-  assert.match(await panel.innerText(), /All 12 checks passed/);
+  assert.doesNotMatch(visible, /Your last message|Recent messages/);
   await panel.getByText(/^Commands/).click();
   assert.match(await panel.innerText(), /sleep 60/);
   await panel.getByRole("button", { name: /Schedule the release/ }).click();
@@ -412,6 +391,7 @@ test("Orbit explains a cross-family handoff before and after reopening the desk"
     await view.locator('canvas[aria-label*="1 orbiting agent"]').waitFor({ timeout: 5000 });
     await button("Find agent").click();
     await button("Inspect Vega").click();
+    await button("Details").click();
     await view.getByText(/Recently messaged Mira/).waitFor();
   }
 });

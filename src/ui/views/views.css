@@ -1885,7 +1885,7 @@ button.d-ln:focus-visible {
   text-decoration-color: currentColor;
 }
 
-/* an image in a fixed frame: fit or zoomed, scrolled inside; a dragged region is selected, a draft is hatched, a
+/* an image in a review frame: fit or zoomed, scrolled inside; a dragged region is selected, a draft is hatched, a
    sent one is solid ink with its message */
 .rv-stage {
   display: grid;
@@ -1893,6 +1893,77 @@ button.d-ln:focus-visible {
   overflow: auto;
   overscroll-behavior: contain;
   background: var(--bg-2);
+}
+.rv-resize {
+  display: none;
+}
+.inline-view .rv-resize {
+  display: flex;
+}
+.inline-view .rv-stage {
+  width: 100%;
+  aspect-ratio: var(--picture-aspect, 1.6);
+  /* Bound wide panoramas too, keeping the whole frame available for scrolling at pixel zoom. */
+  max-height: min(32dvh, 320px, clamp(300px, 82cqw, 560px) / var(--picture-aspect, 1.6));
+}
+.inline-view .rv-stage[data-large] {
+  max-height: 70dvh;
+}
+.rv-image .rv-bar {
+  gap: var(--s1) var(--s2);
+  min-height: 34px;
+  padding: var(--s1) var(--s2);
+}
+.rv-image .rv-src {
+  flex: 1 1 7ch;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.rv-image .rv-tools {
+  margin-left: auto;
+  gap: var(--s1);
+}
+.rv-picture-button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line-2);
+  color: var(--fg-2);
+  background: var(--bg);
+}
+.rv-picture-button:hover {
+  color: var(--fg);
+  background: var(--bg-3);
+}
+.rv-expanded {
+  padding: 0;
+  width: calc(100vw - var(--s5));
+  height: calc(100dvh - var(--s5));
+  max-height: none;
+  container-type: inline-size;
+}
+.rv-expanded[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+.rv-inspect {
+  display: flex;
+  background: var(--bg-2);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.rv-inspect img {
+  margin: auto;
+  flex: none;
+  max-width: none;
+}
+@container (width < 26rem) {
+  .rv-image .rv-fact {
+    display: none;
+  }
 }
 .rv-layer {
   position: relative;

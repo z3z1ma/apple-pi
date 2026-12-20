@@ -1,0 +1,539 @@
+.workspace-deck {
+  --edge: light-dark(#b9d3e9, #2c425a);
+  --accent: light-dark(#056394, #92d7ff);
+  --quiet: light-dark(#435e75, #9db4cc);
+  --under: light-dark(#e5f2ff, #172a40);
+}
+.workspace-deck {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  pointer-events: auto;
+  touch-action: pan-y pinch-zoom;
+  overscroll-behavior-x: contain;
+  color: var(--fg);
+  font: 500 14px/1.5 var(--f-sans);
+}
+
+.deck-pager,
+.nu-byline,
+.nu-article > footer,
+.nu-article > footer button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.nu-journal > header button,
+.nu-article > footer button {
+  border: 0;
+  background: none;
+  color: var(--accent);
+  min-height: 34px;
+  padding: 0 8px;
+  font: 540 13px/1.4 var(--f-sans);
+  white-space: nowrap;
+}
+.nu-journal > header button:hover,
+.nu-article > footer button:hover {
+  background: light-dark(#fff6, #8bccff10);
+}
+.nu-journal > header > button[aria-pressed] {
+  font-weight: 600;
+}
+.nu-journal > header > button[aria-pressed]:first-child {
+  margin-left: -8px;
+}
+.deck-pager {
+  margin-right: auto;
+  white-space: nowrap;
+  font: 500 12px/1.4 var(--f-mono);
+  color: var(--quiet);
+}
+.nu-reader > header .deck-pager button {
+  font-size: 18px;
+}
+.nu-reader .deck-pager button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.workspace-deck[data-side="-1"] .deck-pager button:first-child,
+.workspace-deck[data-side="1"] .deck-pager button:last-child {
+  background: var(--under);
+}
+.nu-article > .nu-pages:focus {
+  outline: none;
+}
+.nu-article > .nu-pages {
+  mask-image: linear-gradient(#000 calc(100% - 14px), transparent);
+}
+.nu-article {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  transform: translateX(var(--pull, 0px));
+}
+.nu-byline {
+  margin: 0 0 15px;
+  color: var(--quiet);
+  font: 450 12px/1.5 var(--f-sans);
+}
+.nu-byline time {
+  white-space: nowrap;
+}
+.deck-body > .refs .ref {
+  background: none;
+  color: var(--accent);
+  border: 0;
+  padding: 3px 4px;
+}
+.deck-body > .refs .ref:hover {
+  text-decoration: underline;
+}
+.deck-body > .refs {
+  margin-top: 22px;
+}
+.deck-body > .refs .nu-subject {
+  margin-right: 6px;
+}
+.nu-article > footer {
+  padding: 6px 0 0;
+  border-top: 1px solid var(--edge);
+  gap: 0 4px;
+  flex: none;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
+}
+.nu-article > footer:empty {
+  display: none;
+}
+.nu-article > footer button {
+  flex: none;
+  max-width: 14em;
+}
+.nu-article > footer .deck-open {
+  margin-left: auto;
+}
+.nu-article > footer .deck-open + .deck-open {
+  margin-left: 0;
+}
+.nu-article > footer button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-deck:not([data-pulling]) .nu-article {
+    transition: transform 0.2s ease-out;
+  }
+  .nu-article {
+    animation: nu-read 0.21s ease-out;
+  }
+  .workspace-deck[data-direction="-1"] {
+    --from: -16px;
+  }
+  .workspace-deck[data-direction="1"] {
+    --from: 16px;
+  }
+  @keyframes nu-read {
+    from {
+      opacity: 0;
+      transform: translate(var(--from, 0px), 4px);
+    }
+  }
+}
+.deck-hand {
+  outline: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: 14px;
+  transform-origin: bottom right;
+}
+.nu-reader > header .nu-tool {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+}
+.nu-reader > header button[aria-pressed="true"] {
+  color: var(--title);
+  background: light-dark(#ffffff80, #89ccff1c);
+  box-shadow: inset 0 -3px var(--accent);
+}
+.nu-caption .nu-orb {
+  width: 52px;
+  height: 40px;
+  padding: 0;
+  color: light-dark(#326b95, #ade0ff);
+}
+.nu-caption .nu-orb svg {
+  width: 56px;
+  height: 56px;
+}
+.nu-orb svg {
+  display: block;
+  filter: drop-shadow(0 0 7px light-dark(#3e86c65c, #46afff8c));
+}
+.nu-orb:is(:hover, :focus-visible) svg {
+  transform: scale(1.14);
+}
+.nu-crystal {
+  stroke: light-dark(#467798, #d5ebff);
+  transform-origin: center;
+}
+.nu-reading {
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+  position: absolute;
+  /* Only the reading yields space to a growing draft. The map stays put. */
+  inset: 0 0 max(0px, calc(var(--draft-height, 0px) - var(--clearance)));
+  margin: clamp(6px, 1.5cqi, 18px) auto var(--s2);
+  width: min(1160px, calc(100% - 24px));
+  max-height: none;
+  z-index: 2;
+}
+
+/* Widen the measure; let the map recede without drawing another surface. */
+.nu-field:has(.nu-reading) .nu-stage canvas {
+  opacity: 0.14;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nu-stage canvas {
+    transition: opacity 0.32s;
+  }
+}
+.nu-reader {
+  --headline: clamp(24px, 3cqi, 34px);
+}
+.nu-reader .deck-body {
+  --prose: 90ch;
+  font-size: clamp(16px, 1.7cqi, 19px);
+  line-height: 1.55;
+}
+.workspace-deck[data-pulling] .nu-article {
+  cursor: grabbing;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nu-orb svg {
+    transition: transform 0.24s ease-out;
+    animation: nu-float 4.6s ease-in-out infinite;
+  }
+  .nu-crystal {
+    animation: nu-turn 42s linear infinite;
+  }
+  .nu-spark {
+    animation: nu-orbit 7s linear infinite;
+  }
+  @keyframes nu-turn {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes nu-orbit {
+    to {
+      stroke-dashoffset: -146;
+    }
+  }
+  @keyframes nu-float {
+    50% {
+      translate: 0 -4px;
+    }
+  }
+}
+
+.nu-journal {
+  --text: light-dark(#314862, #b6cbe1);
+  --title: light-dark(#122b46, #e7f2fc);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-inline: 16px;
+}
+.nu-journal > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.nu-reader > header .deck-pager {
+  margin-left: auto;
+  margin-right: 0;
+}
+.nu-article > footer .nu-needs {
+  color: light-dark(#824600, #ffcf86);
+}
+.nu-pages {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
+  padding: 2px 4px 18px 0;
+
+  font: 400 15px/1.55 var(--f-sans);
+  overflow-wrap: anywhere;
+}
+.nu-subject {
+  font: 550 11px/1.5 var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.115em;
+  color: light-dark(#335877, #86c6f5);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin: 0 auto 0 0;
+}
+.deck-body > .md {
+  font: inherit;
+  color: inherit;
+  gap: 15px;
+}
+.nu-article[data-lead="true"] .deck-body > .md > p:first-child > strong:first-child,
+.deck-body > .md > :is(h1, h2, h3):first-child {
+  display: block;
+  text-wrap: balance;
+  font: 620 var(--headline, 23px)/1.25 var(--f-sans);
+  letter-spacing: -0.03em;
+  color: var(--title);
+}
+.nu-article[data-lead="true"] .deck-body > .md > p:first-child > strong:first-child {
+  margin-bottom: 4px;
+}
+.deck-body > .md > :is(ul, p, ol) strong {
+  color: var(--title);
+}
+.deck-body > .md > hr {
+  border: 0;
+  border-top: 1px solid var(--edge);
+  margin: 4px 0;
+}
+@container nucleus (width <= 950px) {
+  .nu-journal {
+    padding-inline: 6px;
+  }
+  .nu-journal > header button,
+  .nu-article > footer button {
+    padding-inline: 4px;
+  }
+}
+@container nucleus (width <= 570px) {
+  .nu-journal > header {
+    gap: 0 4px;
+  }
+  .nu-reader > header .deck-pager {
+    order: 1;
+    justify-content: center;
+    width: 100%;
+  }
+  .nu-article > footer {
+    flex-wrap: wrap;
+  }
+  .nu-article > footer button {
+    font-size: 12px;
+  }
+}
+/* Inline controls remain distinct from authored prose and retain the host seal. */
+.nu-journal .inline-view > .decision-frame .choice {
+  border: 0;
+  padding: var(--s4) 0 0;
+  background: transparent;
+}
+.nu-journal .choice legend {
+  font-size: 20px;
+  color: var(--title);
+}
+.nu-journal .choice .tiles {
+  gap: var(--s2);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+.nu-journal .choice .tile:not([data-state="chosen"]) {
+  background: light-dark(#ffffff5e, #94cdff08);
+  border-color: var(--edge);
+}
+.nu-journal .choice .tile-press {
+  min-height: 46px;
+}
+.nu-journal .choice .tile:has(.tile-press:enabled:hover) {
+  border-color: var(--accent);
+}
+
+/* Let a touch pan start in the margins without synthesizing a swipe or losing inertia. */
+@media (pointer: coarse) {
+  .nu-pages {
+    --bleed: calc(50cqi - 50%);
+    margin-inline: calc(-1 * var(--bleed));
+    padding-inline: var(--bleed);
+  }
+}
+.nu-reader > header .deck-fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.nu-reader > header .deck-fold + .nu-tool,
+.nu-reader > header .deck-pager + .deck-fold {
+  margin-left: 0;
+}
+@container nucleus (width <= 700px) {
+  .deck-fold span {
+    display: none;
+  }
+}
+@container nucleus (width <= 570px) {
+  .nu-reader > header .deck-pager + .deck-fold {
+    margin-left: auto;
+  }
+  .nu-reader > header button {
+    font-size: 12px;
+  }
+}
+/* Fold the map controls with the composer; the reading keeps its own exit. */
+.main:has(> .composer[hidden]) .nucleus:has(.nu-reading) {
+  & > :is(.nu-top, .nu-caption) {
+    display: none;
+  }
+  & .nu-reading {
+    margin-block: 6px 0;
+  }
+  & .deck-hand {
+    padding-bottom: 4px;
+  }
+}
+/* Keep tab labels still when a turn starts or settles. */
+.nu-reader > header > button[aria-pressed]:first-child {
+  position: relative;
+  padding-inline: 12px;
+}
+.nu-reader > header .nu-dot {
+  position: absolute;
+  top: calc(50% - 3px);
+  left: 2px;
+  color: light-dark(#dc9800, #ffda54);
+}
+.nu-reader .deck-action,
+.nu-reader .turn-origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  padding: 4px 8px;
+  min-height: 30px;
+  white-space: nowrap;
+  font: 540 13px/1.4 var(--f-sans);
+}
+.nu-reader :is(.deck-action, .turn-origin):enabled:is(:hover, :focus-visible),
+.nu-reader .deck-action:has(+ :popover-open) {
+  background: var(--under);
+}
+.nu-reader .deck-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.nu-byline > .deck-action {
+  margin-block: -6px;
+}
+.deck-action > span,
+.turn-origin > span:first-child,
+.deck-origin-head,
+.deck-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.deck-notice {
+  padding-block: 12px;
+  margin-top: 20px;
+  border-top: 1px solid var(--edge);
+  color: var(--quiet);
+  font: 450 14px/1.5 var(--f-sans);
+  flex-wrap: wrap;
+}
+.deck-notice .deck-action {
+  margin-left: auto;
+}
+.nu-reader .turn-origin {
+  margin-top: 12px;
+  max-width: 100%;
+  text-align: left;
+  white-space: normal;
+  border-left: 2px solid var(--edge);
+  padding-inline: 12px;
+  gap: 12px;
+}
+.turn-origin > span:first-child {
+  flex: none;
+  max-width: min(36cqi, 380px);
+}
+.turn-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font: 430 15px/1.5 var(--f-sans);
+  color: var(--text);
+}
+.deck-origin[popover] {
+  width: min(580px, calc(100vw - 26px));
+  color: var(--text);
+  padding: 12px 18px 18px;
+  border-color: var(--edge);
+  overflow: auto;
+  max-height: 55dvh;
+}
+.turn-page .deck-origin {
+  position-area: bottom span-right;
+}
+.deck-origin-head strong {
+  color: var(--title);
+  margin-right: auto;
+  font: 610 14px/1.4 var(--f-sans);
+}
+.deck-origin-head > span,
+.deck-origin :is(time, small) {
+  color: var(--quiet);
+  font: 450 12px/1.5 var(--f-mono);
+  white-space: nowrap;
+}
+.deck-origin small {
+  display: block;
+  white-space: normal;
+}
+.deck-message {
+  white-space: pre-wrap;
+  margin-top: 10px;
+  max-height: 36dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font: 420 16px/1.5 var(--f-sans);
+}
+@supports not (position-area: bottom span-left) {
+  .deck-origin[popover] {
+    inset: 0;
+    margin: auto;
+  }
+}
+@media (width <= 700px) {
+  .deck-origin[popover] {
+    position-area: none;
+    inset: 0;
+    margin: auto;
+    padding-inline: 12px;
+  }
+}
+@container nucleus (width <= 600px) {
+  .nu-reader .turn-origin {
+    flex-direction: column;
+    align-items: start;
+    gap: 4px;
+  }
+  .turn-origin > span:first-child {
+    max-width: 100%;
+  }
+}

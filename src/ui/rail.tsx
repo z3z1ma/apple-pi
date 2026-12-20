@@ -1,7 +1,7 @@
 import { useDesktopTabs } from "./desktop-driver.ts";
 import { isLocalId } from "./local-browser.tsx";
 import { CatchUpSummary } from "./catch-up-mark.ts";
-import { session as viewer } from "./identity.ts";
+import { canReadUnderstanding, session as viewer } from "./identity.ts";
 import { projectPath, useViewRoot } from "./view-root.ts";
 // The left rail: the workspace's places, what waits for the human, the agents as a tree by origin, and the machine's
 // live commands, terminals and browsers. Default order is creation order, each agent under the one that forked or started it; nothing
@@ -55,7 +55,7 @@ import {
   TasksGlyph,
   NucleusGlyph,
   DecisionsGlyph,
-  ObservationsGlyph,
+  SupervisorGlyph,
   CodebaseGlyph,
   GitGlyph,
   HumanMark,
@@ -1415,7 +1415,7 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
   }, []);
   const nav = useRailList(
     "navigation",
-    ["nucleus", "catchUp", "time", "tasks", "decisions", "observations", "codebase", "changes", "split"] as const,
+    ["nucleus", "catchUp", "time", "tasks", "decisions", "supervisor", "codebase", "changes", "split"] as const,
     (id) => id,
   );
   const links = {
@@ -1488,15 +1488,15 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
         {needs.some((n) => "elicitation" in n || "consultation" in n) && <i className="need-dot" />}
       </Destination>
     ),
-    observations: (
+    supervisor: canReadUnderstanding() && (
       <Destination
-        drag={nav.drag("observations", paths.observations())}
-        title="Observations"
-        path={paths.observations()}
-        current={place.view === "observations"}
+        drag={nav.drag("supervisor", paths.supervisor())}
+        title="Supervisor"
+        path={paths.supervisor()}
+        current={place.view === "supervisor"}
       >
-        <ObservationsGlyph />
-        <span className="rail-label">Observations</span>
+        <SupervisorGlyph />
+        <span className="rail-label">Supervisor</span>
       </Destination>
     ),
     codebase: (

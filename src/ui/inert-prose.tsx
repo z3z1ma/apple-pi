@@ -2,7 +2,7 @@ import { Component, memo } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-// Markdown for remote replies and agent briefings. Never resolve pointers, views, images or links in the local workspace.
+// Markdown for remote replies. Never resolve pointers, views, images or links in the local workspace.
 class ProseBoundary extends Component<{ text: string; children: React.ReactNode }> {
   override state = { plain: false };
   static getDerivedStateFromError() {

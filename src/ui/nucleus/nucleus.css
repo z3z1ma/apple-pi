@@ -1,15 +1,16 @@
-/* Only the surround behind the composer follows the chart, not the composer itself. */
 .main[data-place="nucleus"] {
   background: #060910;
   container: nucleus / inline-size;
 }
 .main[data-place="nucleus"]:has(.nucleus[data-mode="light"]) {
-  background: #dcecf9;
+  background: #fff;
 }
 .main[data-place="nucleus"] > .view {
   overflow: hidden;
 }
 .main[data-place="nucleus"] > .composer {
+  position: absolute;
+  inset: auto 0 0;
   width: min(760px, calc(100% - var(--s6)));
   margin: 0 auto var(--s4);
   border-inline: 1px solid var(--line-2);
@@ -28,9 +29,26 @@
   background: radial-gradient(ellipse 58% 52% at 50% 50%, #10273b 0%, #0b1727 44%, #060910 100%);
   overflow: hidden;
 }
+.nucleus:not(.nu-empty) {
+  /* Reserve only the resting composer. A growing draft overlays the scene. */
+  --clearance: 152px;
+  padding-bottom: var(--clearance);
+}
+.nucleus:has(.nu-reading) {
+  --clearance: 104px;
+}
+.main[data-place="nucleus"] > .composer[hidden] {
+  display: none;
+}
+.main:has(> .composer[hidden]) .nucleus {
+  --clearance: 0px;
+  & .nu-caption {
+    --lift: 0px;
+  }
+}
 .nucleus[data-mode="light"] {
   --nu-scheme: light;
-  --nu-chart: radial-gradient(ellipse 66% 50% at center, #fff 0%, #f5fbff 36%, #e8f5ff 70%, #dcecf9 100%);
+  --nu-chart: radial-gradient(ellipse 50% 44% at 50% 44%, #e7ebef, #f6f7f8 50%, #fff 100%);
   background: var(--nu-chart);
 }
 .nucleus svg {
@@ -48,9 +66,9 @@
   --bg-3: light-dark(#cce4f7, #1b2738);
   --line: light-dark(#bfd7ea, #202c3c);
   --line-2: light-dark(#9abed9, #344257);
-  --fg: light-dark(#103654, #e6edf8);
-  --fg-2: light-dark(#2c506e, #b1bfd2);
-  --fg-3: light-dark(#405f7a, #91a2ba);
+  --fg: light-dark(#26313c, #e6edf8);
+  --fg-2: light-dark(#404b56, #b1bfd2);
+  --fg-3: light-dark(#515c67, #91a2ba);
   --ink: light-dark(#005e96, #cff1ff);
   --on-ink: light-dark(#ffffff, #081421);
   color: var(--fg);
@@ -68,7 +86,6 @@
     justify-content: center;
     gap: 7px;
     min-height: 32px;
-    border-radius: 9px;
     padding: 0 9px;
     transition:
       color var(--fade),
@@ -89,16 +106,7 @@
     font-weight: 570;
   }
 }
-.nucleus
-  :is(
-    .nu-find span,
-    .nu-current span,
-    .nu-current strong,
-    .panel-title,
-    .nu-event span,
-    .nu-result strong,
-    .nu-result small
-  ) {
+.nucleus :is(.nu-find span, .nu-current span, .nu-current strong, .nu-event span, .nu-result strong, .nu-result small) {
   min-width: 0;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -150,7 +158,6 @@
   font-size: 12px;
   background: light-dark(#ffffffe6, #122235eb);
   border: 1px solid light-dark(#538bbf50, #93ccff26);
-  border-radius: 16px;
 }
 .nu-stage .nu-expanded:hover {
   background: light-dark(#e7f5ff, #203754);
@@ -180,9 +187,8 @@
   gap: 3px;
 }
 .nu-lenses {
-  border: 1px solid light-dark(#6290ba48, #a5c6fd1a);
-  border-radius: 13px;
-  background: light-dark(#f8fcff85, #101725ad);
+  border: 1px solid light-dark(#66748148, #a5c6fd1a);
+  background: light-dark(#f5f6f7, #101725ad);
   padding: 3px;
   font-size: 12px;
 }
@@ -197,7 +203,7 @@
 }
 .nu-lenses button[aria-pressed="true"] {
   background: light-dark(#ffffff, #243044);
-  color: light-dark(#103654, #f2f7ff);
+  color: light-dark(#26313c, #f2f7ff);
   box-shadow:
     0 1px 5px light-dark(#184a7530, #0003),
     inset 0 1px light-dark(#ffffff, #d5edff0c);
@@ -207,8 +213,8 @@
   color: var(--nu-accent);
 }
 .nucleus[data-mode="light"] .nu-tools button[aria-pressed="true"]:not(:hover) {
-  background: #ffffff87;
-  box-shadow: inset 0 0 0 1px #538bbf38;
+  background: #f3f6f8;
+  box-shadow: inset 0 0 0 1px #60768838;
 }
 .nu-tools {
   justify-self: end;
@@ -217,6 +223,11 @@
   width: 32px;
   padding: 0;
   flex: none;
+}
+.nu-tool svg:not([width]) {
+  width: 18px;
+  fill: none;
+  stroke: currentColor;
 }
 .nu-field {
   position: relative;
@@ -228,7 +239,6 @@
   flex: 1;
   position: relative;
   min-width: 0;
-  overflow: hidden;
 }
 .nu-field > .nu-stage {
   position: static;
@@ -241,10 +251,25 @@
   height: 100%;
   display: block;
 }
+.nu-field > .nu-stage canvas {
+  height: calc(100% + var(--clearance) + 48px);
+}
 .nu-caption {
+  /* The pages extend into the empty area of this grid. */
+  pointer-events: none;
   padding: 0 18px 12px;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr);
   font-size: 12px;
+}
+.nucleus[data-ambient="false"] .nu-caption :is(button, dialog) {
+  pointer-events: auto;
+}
+.nu-caption {
+  --lift: max(0px, calc(var(--draft-height, 0px) + var(--s4) - var(--clearance)));
+  translate: 0 calc(-1 * var(--lift));
+}
+.nu-caption > [data-bottom] {
+  translate: 0 calc(var(--clearance) + var(--lift));
 }
 .nu-caption .nu-live {
   justify-self: start;
@@ -272,9 +297,15 @@
   color: var(--fg-3);
   width: 14px;
 }
-.nu-caption .nu-tip,
-.nu-caption .nu-needs {
+.nu-corner {
+  display: flex;
+  align-items: center;
   justify-self: end;
+  gap: 6px;
+  white-space: nowrap;
+}
+.nucleus:has(.nu-reading) .nu-corner {
+  visibility: hidden;
 }
 .nu-caption .nu-tip {
   padding-right: 9px;
@@ -320,23 +351,8 @@
 .nu-picker {
   background: light-dark(#fbfdff, #0d1420);
   border: 1px solid var(--line);
-  border-radius: 18px;
   color: var(--fg);
   box-shadow: 0 22px 60px light-dark(#174e7836, #0004);
-}
-.nu-panel {
-  position: relative;
-  margin: var(--s3) var(--s4) var(--s3) 0;
-  background: var(--bg-float);
-  color: var(--fg);
-  border: 1px solid var(--line);
-  box-shadow: var(--shadow);
-  font: 400 var(--sans)/1.45 var(--f-sans);
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  width: min(364px, 36%);
-  animation: appear var(--fade) ease-out;
 }
 @keyframes nu-enter {
   from {
@@ -351,184 +367,9 @@
   padding: 12px 14px;
   border-bottom: 1px solid var(--line);
 }
-.nu-panel .panel-title {
-  flex: 1;
-}
 .nu-query h2 {
   font-size: 15px;
   flex: 1;
-}
-.nu-panel-content {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: var(--s4);
-  overflow-wrap: anywhere;
-  color: var(--fg-2);
-}
-.nu-panel-content > * + * {
-  margin-top: var(--s3);
-}
-.nu-panel .factgrid > :only-child {
-  grid-column: 1 / -1;
-}
-.nu-panel-content .nu-model,
-.nu-panel details code {
-  font: 400 var(--mono-s)/1.6 var(--f-mono);
-  color: var(--fg-3);
-}
-.nu-panel details code {
-  display: block;
-  white-space: pre-wrap;
-}
-.nu-panel .nu-dot {
-  color: var(--fg-3);
-  box-shadow: none;
-}
-.nu-panel .nu-dot:is([data-status="running"], [data-status="thinking"], [data-status="tool"]) {
-  color: var(--ok);
-}
-.nu-panel .nu-dot[data-status="needs"] {
-  color: var(--attn-mark);
-}
-.nu-panel .nu-dot[data-status="error"] {
-  color: var(--fail);
-}
-.nu-doing .nu-dot {
-  vertical-align: middle;
-  margin: 0 var(--s2) 2px 0;
-}
-.nu-panel section > h3 {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--s2);
-  font: 600 var(--sans-s)/1.5 var(--f-sans);
-  color: var(--fg-3);
-  margin: 0 0 var(--s1);
-}
-.nu-panel h3 span,
-.nu-panel small {
-  font: 400 var(--mono-s)/1.5 var(--f-mono);
-  color: var(--fg-3);
-}
-.nu-excerpt {
-  display: -webkit-box;
-  -webkit-line-clamp: 6;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.nu-panel p.nu-excerpt {
-  color: var(--fg);
-  line-height: 1.55;
-}
-.nu-panel .brief-preview {
-  width: 100%;
-  padding: var(--s3) 0 0;
-  color: var(--fg-2);
-}
-.nu-panel .brief-byline {
-  flex-wrap: wrap;
-}
-.nu-panel details {
-  border-top: 1px solid var(--line);
-  padding-top: var(--s3);
-}
-.nu-panel summary {
-  cursor: pointer;
-  font-size: var(--sans-s);
-}
-.nu-panel summary:hover {
-  color: var(--fg);
-}
-.nu-panel details :is(p, code) {
-  margin-top: var(--s2);
-  white-space: pre-wrap;
-}
-.nu-panel details code {
-  background: var(--bg-2);
-  padding: var(--s2);
-}
-.nu-panel .nu-crew {
-  border-block-start: 1px solid var(--line);
-  padding-top: var(--s3);
-}
-.nu-panel .nu-crew button,
-.nu-panel .nu-link {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  width: 100%;
-  min-height: var(--s6);
-  padding: var(--s2);
-  text-align: left;
-  border: 0;
-  background: transparent;
-  font-size: var(--sans-s);
-}
-.nu-panel .nu-crew strong {
-  color: var(--fg);
-  font-weight: 600;
-}
-.nu-crew button span {
-  flex: 1;
-  min-width: 0;
-}
-.nu-crew button :is(strong, small) {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.nu-crew button > small {
-  max-width: 42%;
-}
-.nu-panel .nu-task strong {
-  display: block;
-  color: var(--fg);
-  font-size: var(--sans-l);
-}
-.nu-panel .nu-blocked {
-  display: block;
-  color: var(--fg-2);
-  margin-top: var(--s1);
-}
-.nu-panel .nu-request strong {
-  display: block;
-  color: var(--attn);
-  margin-bottom: var(--s1);
-}
-.nu-panel .nu-request .nu-excerpt {
-  -webkit-line-clamp: 3;
-}
-.nu-panel .nu-link {
-  white-space: normal;
-  justify-content: space-between;
-  background: var(--bg-2);
-  border: 1px solid var(--line);
-}
-.nu-panel .nu-link:hover,
-.nu-panel .nu-crew button:hover {
-  background: var(--select);
-  color: var(--fg);
-}
-.nu-panel .nu-tool {
-  height: var(--s6);
-  justify-content: center;
-  border-color: transparent;
-  color: var(--fg-2);
-}
-.nu-panel footer {
-  display: flex;
-  gap: var(--s2);
-  padding: var(--s3) var(--s4);
-  border-top: 1px solid var(--line);
-}
-.nu-panel footer .btn {
-  flex: 1;
-  justify-content: center;
 }
 .nu-empty button {
   background: var(--bg-3);
@@ -545,7 +386,6 @@
 .nu-query input {
   flex: 1;
   min-height: 34px;
-  border-radius: 6px;
   padding: 0 8px;
   font-size: 15px;
 }
@@ -623,9 +463,14 @@
   z-index: 9;
 }
 .main[data-place="nucleus"]:has(.nucleus[data-immersive="true"]) > .composer:not(:focus-within) {
-  position: absolute;
-  bottom: 0;
   transform: translateY(calc(100% + 100px));
+}
+.main:has(> .composer:not(:focus-within)) .nucleus[data-immersive="true"] {
+  --clearance: 0px;
+  & .nu-caption,
+  & .nu-caption > * {
+    translate: none;
+  }
 }
 .nucleus[data-immersive="true"] :is(.nu-top, .nu-caption) {
   opacity: 1;
@@ -666,13 +511,6 @@
   .nu-top,
   .nu-caption {
     padding-inline: 8px;
-  }
-  .nu-panel {
-    position: absolute;
-    right: 0;
-    inset-block: 0;
-    width: min(340px, calc(100% - 24px));
-    margin: 6px 12px;
   }
 }
 @container nucleus (max-width:570px) {
@@ -740,9 +578,6 @@
   .nucleus[data-immersive="true"] :is(.nu-top, .nu-caption) {
     transition: none;
   }
-  .nu-panel {
-    animation: none;
-  }
 }
 
 .nu-peek {
@@ -751,7 +586,6 @@
   left: 18px;
   width: min(32%, 300px);
   pointer-events: none;
-  border-radius: 14px;
   padding: 14px;
   background: light-dark(#ffffffe8, #0d1420ed);
   border: 1px solid var(--line);
@@ -792,5 +626,44 @@
 @media (prefers-reduced-motion: reduce) {
   .nu-peek {
     animation: none;
+  }
+}
+.nu-reading .authored {
+  background: transparent;
+}
+@container nucleus (width > 950px) {
+  .main[data-place="nucleus"]:has(.nu-reading) > .composer {
+    width: min(680px, 66%);
+    border-color: light-dark(#bed9ef, #26394f);
+    box-shadow: 0 8px 30px light-dark(#24557d21, #0006);
+  }
+}
+
+.nu-viewing {
+  font-weight: 400;
+  color: var(--fg-3);
+}
+@container nucleus (width < 950px) {
+  .nu-viewing {
+    display: none;
+  }
+}
+
+.main[data-place="nucleus"]:has(.nu-reading) > .composer[data-empty]:not(:focus-within, [data-expanded="true"]) {
+  & .composer-toolbar {
+    display: none;
+  }
+  & textarea {
+    min-height: 44px;
+    padding-block: 10px;
+  }
+}
+.nu-path {
+  container: map-name / inline-size;
+  justify-self: stretch;
+}
+@container map-name (width < 130px) {
+  .nu-viewing {
+    display: none;
   }
 }

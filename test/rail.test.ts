@@ -219,9 +219,9 @@ test("rail destinations split without navigating the current page, including on 
     await palette.waitFor({ state: "hidden" });
     await nav.getByRole("button", { name: "Time", exact: true }).click({ modifiers: ["Shift"] });
     await assertSplit(".timeline-view");
-    await nav.getByRole("button", { name: "Observations", exact: true }).click({ button: "right" });
+    await nav.getByRole("button", { name: "Supervisor", exact: true }).click({ button: "right" });
     await nav.getByRole("menuitem", { name: "Open in split" }).click();
-    await assertSplit(".observations-page");
+    await assertSplit(".supervisor-page");
   } finally {
     await browser.close();
     await host.stop();
@@ -244,7 +244,7 @@ test("the compact sidebar keeps navigation and live machine actions without wide
     await page.goto(server.launch());
     const rail = page.getByRole("navigation", { name: "Places", exact: true });
     const nav = rail.getByRole("region", { name: "Go to" });
-    const baseDestinations = ["Nucleus", "Time", "Tasks", "Observations", "Git changes"];
+    const baseDestinations = ["Nucleus", "Time", "Tasks", "Supervisor", "Git changes"];
     const command = rail.locator('.proc.command[title="sleep 60"]');
     await command.waitFor();
     const destinations = await nav

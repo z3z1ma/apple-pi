@@ -157,6 +157,7 @@ class StagePainter {
   sling = new Sling();
   private poses = new Map<string, Body>();
   activeGroup: string | null = null;
+  gaze: Point | null = null;
   pointer: Point | null = null;
   hover: string | null = null;
   body(p: Point) {
@@ -203,7 +204,7 @@ class StagePainter {
       heat: a.heat,
       mood: a.status,
       listening: p.listening,
-      pointer: this.pointer,
+      pointer: this.gaze ?? this.pointer,
       glance,
       reduced: still,
       lightMode: p.ink.lightMode,
@@ -226,10 +227,10 @@ class StagePainter {
     this.available += (available - this.available) * ease;
     return this.available;
   }
-  draw(ctx: Pen, p: Props, w: number, h: number, dt: number, still: boolean, available: number) {
+  draw(ctx: Pen, p: Props, w: number, h: number, dt: number, still: boolean, available: DOMRectReadOnly) {
     const { lens, scene, ink } = p;
     const count = (scene.groups ?? []).filter((g) => g.id !== scene.expanded).length;
-    const f = field(this.layout(available, dt, still), h, scene.agents.length - 1 + count, lens);
+    const f = field(this.layout(available.width, dt, still), available.height, scene.agents.length - 1 + count, lens);
     if (!still) this.advance(f, p, dt);
     const { focus, crew: raw, fade } = this.formation.frame(scene, lens, f, this.clock, dt, still);
     const poses = (this.poses = new Map([[focus.agent.name, focus]]));
@@ -317,7 +318,7 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let raf = 0,
     last = 0,
-    available = 0,
+    available: DOMRectReadOnly | undefined,
     width = 0,
     height = 0;
   function schedule() {
@@ -325,7 +326,7 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
   }
   function tick(now: number) {
     raf = 0;
-    if (!width || !height) return;
+    if (!width || !height || !available) return;
     const props = read();
     const still = motion.matches || props.paused;
     if (!still) schedule();
@@ -340,7 +341,7 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
     }
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     if (props.ambient) hover(null);
-    painter.draw(ctx, props, width, height, dt, still, available || width);
+    painter.draw(ctx, props, width, height, dt, still, available);
     hover(painter.pointer);
   }
   function hover(point: Point | null) {
@@ -359,13 +360,27 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
     if (!read().ambient && e.pointerType !== "touch") hover(position(e));
   };
   const leave = () => hover(null);
+  // Let the eyes see through the reader without hover, picking or orbital drag.
+  const field = canvas.closest(".nu-field");
+  function follow(e: Event) {
+    painter.gaze = null;
+    if (!(e instanceof PointerEvent) || e.pointerType === "touch" || !(e.target as Element).closest(".nu-reading"))
+      return;
+    const box = canvas.getBoundingClientRect();
+    painter.gaze = { x: e.clientX - box.left, y: e.clientY - box.top };
+  }
+  const clear = () => {
+    painter.gaze = null;
+  };
+  field?.addEventListener("pointermove", follow, true);
+  field?.addEventListener("pointerleave", clear);
   const clicks = interactions(canvas, read, painter, schedule);
   const size = new ResizeObserver((entries) => {
     for (const entry of entries) {
       if (entry.target === canvas) {
         width = entry.contentRect.width;
         height = entry.contentRect.height;
-      } else available = entry.contentRect.width;
+      } else available = entry.contentRect;
     }
     schedule();
   });
@@ -383,6 +398,8 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
       size.disconnect();
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerleave", leave);
+      field?.removeEventListener("pointermove", follow, true);
+      field?.removeEventListener("pointerleave", clear);
       clicks();
       document.removeEventListener("visibilitychange", schedule);
       motion.removeEventListener("change", schedule);

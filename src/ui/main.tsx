@@ -1,8 +1,9 @@
+import { focusDraft, revealReadingComposer } from "./reading-composer.ts";
 import { useNetworkDrop } from "./network-drop.ts";
 import { OwnerSnapshots, useOwners } from "./owner-snapshots.tsx";
 import { useNetworkKeys, mainWorkspace, useArrival } from "./network-keys.ts";
 import { useAllNeeds, useNeedRouting } from "./network-needs.ts";
-import { session } from "./identity.ts";
+import { canReadUnderstanding, session } from "./identity.ts";
 import { ViewRoot, rootFor } from "./view-root.ts";
 import { namesView } from "../instruments/validate.ts";
 import "@fontsource-variable/geist/wght.css";
@@ -73,6 +74,7 @@ import { MachineDialog } from "./remote-start.tsx";
 import { BrowserView } from "./browser.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { DecisionsPage } from "./decision-history.tsx";
+import { Supervisor } from "./supervisor.tsx";
 import { Observations } from "./observations.tsx";
 import { Score, TimelineView } from "./timeline.tsx";
 import { TrajectoryView, type ChosenEntry } from "./trajectory.tsx";
@@ -164,7 +166,7 @@ function focusWriting(input: RefObject<HTMLTextAreaElement | null>) {
   const field =
     input.current ??
     (visible?.contentDocument ?? document).querySelector<HTMLTextAreaElement>("form.composer textarea");
-  field?.focus({ preventScroll: true });
+  focusDraft(field, { preventScroll: true });
 }
 
 function useShortcuts(
@@ -302,6 +304,12 @@ function renderWorkspaceRecords(
   partials: PlaceViewProps["partials"],
 ) {
   if (place.view === "decisions") return <DecisionsPage state={state} decision={place.decision} />;
+  if (place.view === "supervisor")
+    return canReadUnderstanding() ? (
+      <Supervisor state={state} id={place.id} />
+    ) : (
+      <p className="empty">Supervisor is available to local workspace owners.</p>
+    );
   if (place.view === "timeline") return <TimelineView state={state} />;
   if (place.view === "tasks") return <TasksPage state={state} needs={needs} />;
   if (place.view === "place") return <AgentPlace state={state} agent={place.agent} name={place.name} />;
@@ -508,14 +516,16 @@ function renderStatus(
     <>
       {" "}
       {stopped && <StopReceipt stopped={stopped} />}
-      {state && place.view !== "decisions" && (
+      {state && place.view !== "decisions" && place.view !== "supervisor" && (
         <Score state={state} focus={current || null} entry={entry} here={place.view === "timeline"} />
       )}
     </>
   );
 }
 const hasComposer = (place: Place, open?: HumanRequest | null) =>
-  place.view === "decisions" ? !!open : !["terminal", "browser", "network"].includes(place.view);
+  place.view === "decisions" || place.view === "supervisor"
+    ? !!open
+    : !["terminal", "browser", "network"].includes(place.view);
 
 function codebaseDraftAgent(owner: string | null) {
   const selected = codebaseAgent();
@@ -895,17 +905,22 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
     open: openRef,
     pick: (ref: string) => {
       if (!handle.current?.pick(ref)) return false;
+      revealReadingComposer(composer.current);
       revealCodebaseComposer();
       return true;
     },
     focusComposer: () => focusWriting(composer),
     draft: (draft: Draft) => {
       handle.current?.draft(draft);
+      revealReadingComposer(composer.current);
       revealCodebaseComposer();
     },
     propose: (act: Proposal) => {
       const id = handle.current?.propose(act);
-      if (id) revealCodebaseComposer();
+      if (id) {
+        revealReadingComposer(composer.current);
+        revealCodebaseComposer();
+      }
       return id;
     },
     withdraw: (id: string) => handle.current?.withdraw(id),

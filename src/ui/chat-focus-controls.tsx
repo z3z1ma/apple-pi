@@ -209,6 +209,10 @@ export function ToolActivityFold(props: ActivityFoldProps & { mixed?: boolean })
   );
 }
 
+export function FoldAction({ open }: { open: boolean }) {
+  return <span className="fold-action">{open ? "Hide" : "Show"}</span>;
+}
+
 function ActivityFold({
   items,
   turns,
@@ -250,7 +254,7 @@ function ActivityFold({
           onClick={onToggle}
         >
           <span className="activity-label">
-            <span className="sq" aria-hidden="true" />
+            <FoldAction open={open} />
             <b>{label}</b>
           </span>
           <span className="activity-facts">

@@ -59,10 +59,20 @@ export const KEYS = {
   },
   nucleus: {
     title: "Nucleus",
-    motion: { keys: [["Space"]], does: "pause or resume motion while the data stays live" },
+    tabs: { keys: [["[", "]"]], does: "previous or next reader tab" },
+    latest: { keys: [["⇧←"]], does: "latest reply or report" },
+    deck: { keys: [["←", "→"]], does: "newer or older reply or report" },
+    scroll: {
+      keys: [
+        ["↑", "↓"],
+        ["Space", "⇧Space"],
+      ],
+      does: "scroll a reply or report by line or page",
+    },
+    motion: { keys: [["Space"]], does: "pause or resume motion when the text fits" },
     labels: { keys: [["l"]], does: "show or hide labels" },
     immerse: { keys: [["i"]], does: "toggle immersive mode" },
-    close: { keys: [["Esc"]], does: "close the inspector or leave immersive mode" },
+    close: { keys: [["Esc"]], does: "close the reader or inspector, or leave immersive mode" },
   },
   floor: {
     title: "The floor",

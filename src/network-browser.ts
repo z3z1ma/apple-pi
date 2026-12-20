@@ -46,6 +46,7 @@ function localPath(origin: string, path: string, method: string) {
   // The owner tunnel terminates here. No session exchanges or further tunnels.
   if (url.pathname.startsWith("/api/network") && !["/api/network", "/api/network/share"].includes(url.pathname))
     throw new Error("Nested network routing is disabled.");
+  if (url.pathname.startsWith("/api/supervisor")) throw new Error("Supervisor is local only.");
   if (["/api/providers", "/api/provider-login"].includes(url.pathname))
     throw new Error("Provider login is local only.");
   if (method !== "GET" && url.pathname === "/api/session") throw new Error("Session exchange is local only.");

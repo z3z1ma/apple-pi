@@ -482,6 +482,7 @@ function routeTab(path: string, state?: HostState, directory?: NetworkDirectory)
         tasks: "Tasks",
         decisions: "Decisions",
         observations: "Observations",
+        supervisor: "Supervisor",
         changes: "Git changes",
         codebase: "Codebase",
       }[target.view];

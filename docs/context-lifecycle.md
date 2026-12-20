@@ -44,23 +44,13 @@ FROM commands WHERE command REGEXP '^git\s+' ORDER BY id DESC LIMIT 20
 
 All three return `NULL` for `NULL` arguments. Patterns are limited to 4,096 UTF-16 code units. Bind patterns with `?` to avoid SQL quoting. Regex scans candidate rows; narrow large searches first with indexed filters or FTS5.
 
-## Briefings and reminders
+## Independent review and context reminders
 
-`briefing.md` in the trajectory directory answers a different question from `context.json`: **what does a human catching up need to know?** For substantial work, agents are asked to replace the briefing when the situation changes, including before waiting or finishing. Aim for about 100 words: the goal, what changed and how you know, the next step and anything blocked. A coordinator can summarize its team. For example:
+[Supervisor](workspace-reference.md#understanding) is a persistent background agent with its own working stack, transcript and checkpoints. It can read an agent’s transcript even after that agent trims its context. Explain consequential decisions in the normal conversation rather than sending Supervisor a status report. Its final answer becomes the report for the assigned agent or workspace. The report isn’t copied into the worker’s context. Supervisor can send ordinary peer mail, not human direction or authorization. See **What the model saw** for the exact request. Legacy `briefing.md` files are left on disk but are no longer watched, displayed or requested.
 
-> **Release checks passed.** Vega verified all 12 checks on staging. The release notes are ready.
->
-> - **Waiting on you:** choose a release window and approve publication.
-> - **Next:** Vega will publish the report. I’ll confirm the rollout and monitor errors.
+At an existing model request, the host may append a context reminder to the agent's `[host]` reading. It suggests pruning or checkpointing at each 64,000-token boundary and at 50%, 75% and 90% of the model window. Crossing several boundaries at once gives one prompt. A drop of more than 25% from the last nudge re-arms lower thresholds.
 
-Use a real request for a decision; writing a briefing doesn't notify anyone. Keep secrets and private reasoning out. This is an ordinary shared file, not an authenticated statement or a versioned log. It survives a local restart but isn't part of a portable database checkpoint. Nucleus renders Markdown as prose without loading images or running views. Use a regular UTF-8 file of at most 8192 bytes; missing, empty, invalid, oversized or symlinked files yield no briefing. Atomic replacement avoids showing partial edits.
-
-At an existing model request, the host may append a maintenance reminder to the agent's `[host]` reading:
-
-- **Briefing:** check for meaningful changes after 10 minutes or 16,000 tokens of estimated context growth since the first sample, last observed valid update or last reminder. A trim lowers the growth baseline.
-- **Context:** consider pruning or checkpointing at each 64,000-token boundary and at 50%, 75% and 90% of the model window. Crossing several boundaries at once gives one prompt. A drop of more than 25% from the last nudge re-arms lower thresholds.
-
-The host tracks these thresholds per agent until restart. Reminders don't wake idle agents, create transcript entries, send notifications or automatically rewrite either file. They’re hidden from the normal conversation but preserved in **What the model saw** for accurate reconstruction.
+The host tracks these thresholds per agent until restart. Reminders don't wake idle agents, create transcript entries, send notifications or automatically trim context. They’re hidden from the normal conversation but preserved in **What the model saw** for accurate reconstruction.
 
 ## Make a checkpoint you can resume from
 

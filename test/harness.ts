@@ -129,6 +129,7 @@ export async function startHost(
   cwd: string,
   from: ReturnType<typeof fauxProvider> | string,
   network?: Parameters<typeof createHost>[0]["network"],
+  automaticSupervisor = false,
 ) {
   const modelRuntime = await ModelRuntime.create({
     authPath: join(stateDir, "auth.json"),
@@ -138,7 +139,15 @@ export async function startHost(
   if (typeof from !== "string") modelRuntime.registerNativeProvider(from.provider);
   const model = typeof from === "string" ? findModel(modelRuntime.getModels(), from) : from.getModel();
   if (!model) throw new Error(`${from} is not in Pi's model catalog`);
-  const host = await createHost({ stateDir, cwd, model, modelRuntime, ...(network && { network }) });
+  const host = await createHost({
+    stateDir,
+    cwd,
+    model,
+    modelRuntime,
+    ...(network && { network }),
+    // Keep unrelated scripted tests deterministic. Production schedules reads by default.
+    automaticSupervisor,
+  });
   hosts.add(host);
   return host;
 }

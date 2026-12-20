@@ -1,32 +1,23 @@
 import assert from "node:assert/strict";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { maintenanceReminders, visibleReading } from "../src/core/maintenance.ts";
 import { say, scriptedProvider, send, settled, startHost, tempDir } from "./harness.ts";
 
-test("briefing checks are per trajectory and reset on a new revision, reminder or retirement", () => {
+test("context reminders are per trajectory and reset on retirement", () => {
   const reminders = maintenanceReminders();
-  const check = (tokens: number, now: number, revision?: string, agent = "Mira") =>
-    reminders.reading(agent, { tokens, now, revision, window: 1_000_000 });
-  assert.equal(check(16_000, 0), "");
-  assert.equal(check(31_999, 599_999), "");
-  assert.match(check(32_000, 599_999), /briefing.md.*missing/);
-  assert.equal(check(32_001, 600_000), "");
-  assert.equal(check(49_000, 1_200_000, "v1"), "");
-  assert.equal(check(50_000, 1_799_999, "v1"), "");
-  assert.match(check(50_000, 1_800_000, "v1"), /possibly stale/);
-  assert.equal(check(50_000, 1_800_000, undefined, "Kid"), "");
-  assert.equal(check(10_000, 1_800_001, "v1"), "");
-  assert.match(check(26_000, 1_800_002, "v1"), /possibly stale/);
+  const sample = { tokens: 64_000, window: 1_000_000 };
+  assert.match(reminders.reading("Mira", sample), /context.json/);
+  assert.match(reminders.reading("Kid", sample), /context.json/);
   reminders.forget("Mira");
-  assert.equal(check(50_000, 2_800_000), "");
+  assert.match(reminders.reading("Mira", sample), /context.json/);
+  assert.equal(reminders.reading("Kid", sample), "");
 });
 
 test("grooming nudges coalesce crossed bands and rearm after a substantial trim", () => {
   const reminders = maintenanceReminders();
-  const check = (tokens: number, window = 1_000_000) =>
-    reminders.reading("A", { tokens, window, now: 0, revision: undefined });
+  const check = (tokens: number, window = 1_000_000) => reminders.reading("A", { tokens, window });
   assert.equal(check(63_999), "");
   assert.match(check(64_000), /context.json/);
   assert.equal(check(63_500), "");
@@ -50,7 +41,7 @@ test("maintenance travels in replayable readings without deliveries, transcript 
   const briefing = join(root, "briefing.md");
   await send(host, "Mira", "hello");
   await settled(host);
-  assert.ok(JSON.stringify(fullRequests.Mira![0]).includes(briefing));
+  assert.doesNotMatch(JSON.stringify(fullRequests.Mira![0]), /briefing\.md/);
   await send(host, "Mira", "a".repeat(210_000));
   await settled(host);
   assert.equal(existsSync(briefing), false);
@@ -60,10 +51,13 @@ test("maintenance travels in replayable readings without deliveries, transcript 
   const [first, second, third] = readings.Mira!;
   assert.equal(readings.Mira!.length, 3);
   assert.doesNotMatch(first!, /maintenance/);
-  assert.match(second!, /\[maintenance\].*briefing.md.*context.json/);
+  assert.match(second!, /\[maintenance\].*context.json/);
+  assert.doesNotMatch(second!, /briefing/);
   assert.doesNotMatch(visibleReading(second!), /maintenance/);
   assert.match(visibleReading(second!), /\[host\] inference 2/);
   assert.doesNotMatch(third!, /maintenance/);
+  assert.equal(readFileSync(briefing, "utf8"), "private test sentinel");
+  assert.doesNotMatch(JSON.stringify(host.state().trajectories), /private test sentinel/);
   assert.ok(!JSON.stringify(fullRequests.Mira).includes("private test sentinel"));
   assert.doesNotMatch(JSON.stringify(host.entries("Mira")), /\[maintenance\]/);
   for (const inference of host.store.inferences("Mira")) {

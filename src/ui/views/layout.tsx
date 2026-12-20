@@ -1,5 +1,7 @@
 import {
   Children,
+  createContext,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -14,6 +16,7 @@ import { useBoundProp } from "@json-render/react";
 import { createPortal } from "react-dom";
 import type { layout as schemas } from "../../instruments/components/layout.ts";
 import { Kbd as Keys } from "../keys.tsx";
+import { InlineViewNumber, ReadingPlace } from "../reading-place.ts";
 import { Words } from "../words.tsx";
 import { SplitPanes } from "../split-panes.tsx";
 import "./layout.css";
@@ -24,6 +27,25 @@ export function useHeld<T>(value: T, path: string | undefined): [T, (next: T) =>
   const [local, setLocal] = useState(value);
   const [, setBound] = useBoundProp<T>(value, path);
   return path ? [value, setBound] : [local, setLocal];
+}
+
+// Compare alternatives at the same frame size without sharing their zoom or selection.
+export const TabPictureSize = createContext<[boolean, (large: boolean) => void] | null>(null);
+
+// A bound selection belongs to the authored view, never to the reader.
+function useTab(element: UIElement, initial: string, path: string | undefined) {
+  const place = useContext(ReadingPlace);
+  const view = useContext(InlineViewNumber);
+  const tabs = path ? undefined : place?.tabs;
+  const key = tabs ? JSON.stringify([view, element.children]) : "";
+  const [selected, select] = useHeld(tabs?.get(key) ?? initial, path);
+  return [
+    selected,
+    (next: string) => {
+      tabs?.set(key, next);
+      select(next);
+    },
+  ] as const;
 }
 
 const notes = { warning: "warning", failed: "failed", ok: "ok" };
@@ -135,8 +157,9 @@ export const layout: Renderers<typeof schemas> = {
       </SplitPanes>
     );
   },
-  Tabs: ({ props, bindings, children }) => {
-    const [selected, select] = useHeld(props.selected ?? props.tabs[0]!, bindings?.selected);
+  Tabs: ({ props, bindings, children, element }) => {
+    const [selected, select] = useTab(element, props.selected ?? props.tabs[0]!, bindings?.selected);
+    const pictureSize = useState(false);
     const at = Math.max(0, props.tabs.indexOf(selected));
     const id = useId();
     const list = useRef<HTMLDivElement>(null);
@@ -165,18 +188,20 @@ export const layout: Renderers<typeof schemas> = {
             </button>
           ))}
         </div>
-        {Children.toArray(children).map((child, i) => (
-          <div
-            key={i}
-            id={`${id}-p${i}`}
-            role="tabpanel"
-            aria-labelledby={`${id}-${i}`}
-            hidden={i !== at}
-            className="tab-panel"
-          >
-            {child}
-          </div>
-        ))}
+        <TabPictureSize value={pictureSize}>
+          {Children.toArray(children).map((child, i) => (
+            <div
+              key={i}
+              id={`${id}-p${i}`}
+              role="tabpanel"
+              aria-labelledby={`${id}-${i}`}
+              hidden={i !== at}
+              className="tab-panel"
+            >
+              {child}
+            </div>
+          ))}
+        </TabPictureSize>
       </div>
     );
   },

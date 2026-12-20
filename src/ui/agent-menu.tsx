@@ -1,4 +1,3 @@
-import { openBrief } from "./briefing.tsx";
 import { useContext, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { clearMenuPoint, onMenuKeys, showMenu, type MenuPoint } from "./context-menu.ts";
@@ -237,11 +236,6 @@ function LocalAgentViews({ t, close }: { t: TrajectoryInfo; close: () => void })
       <button role="menuitem" onClick={() => (close(), go(paths.nucleus(t.id)))}>
         <span>Open in Nucleus</span>
       </button>
-      {t.briefing && (
-        <button role="menuitem" aria-haspopup="dialog" onClick={() => (close(), openBrief(t))}>
-          <span>Read brief</span>
-        </button>
-      )}
     </>
   );
 }

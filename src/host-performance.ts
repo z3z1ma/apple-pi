@@ -31,7 +31,7 @@ const categories = [
     /^(?:\/api\/network\/owner\/[^/]+)?\/api\/(?:events|watch|views\/data|(?:terminals|browsers)\/[^/]+\/stream|local-browser\/(?:desktop|[^/]+\/commands)|network\/owners)$/,
   ],
   ["state", /^\/api\/state$/],
-  ["transcript", /^\/api\/trajectories\/[^/]+\/(?:entries|entry-mentions|decision-anchors)$/],
+  ["transcript", /^\/api\/trajectories\/[^/]+\/(?:entries|entry-mentions|decision-anchors|replies)$/],
   ["inspection", /^\/api\/(?:trajectories|inferences|timeline|usage|score|returns|mentions)(?:\/|$)/],
   ["tools", /^\/api\/(?:tools|ops)(?:\/|$)/],
   ["files", /^\/api\/(?:workspace|codebase|attachments|file|path)(?:\/|$)/],

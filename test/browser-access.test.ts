@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fauxAssistantMessage, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
 import type { BrowserSession } from "../src/browser-contract.ts";
 import { readPeople } from "../src/people.ts";
 import { call, say, scriptedProvider, serve, settled, startHost, tempDir } from "./harness.ts";
@@ -256,4 +257,48 @@ test("even knowing an owner's live terminal and view IDs grants a member no cont
   }
   assert.equal((await api(server, admin, terminal)).status, 200);
   assert.equal((await api(server, admin, `${terminal}/hangup`, { view })).status, 200);
+});
+
+test("members page assistant replies by exclusive sequence, matching the roster without tool or thinking blocks", async () => {
+  const { host, server, work } = await start(usersFile(owner, member));
+  const { token } = await login(server, member.id);
+  host.store.addTrajectory(
+    { id: "a", name: "Ada", started_by: null, cwd: work },
+    { base_seq: -1, messages: [], origin: "start", note: null },
+  );
+  const path = "trajectories/Ada/replies";
+  const page = async (suffix = "") => {
+    const response = await api(server, token, path + suffix);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  assert.deepEqual(await page(), { items: [], hasMore: false });
+  for (let seq = 0; seq < 23; seq++) {
+    const blocks = seq < 21 ? [fauxText(String(seq)), fauxThinking("hidden"), fauxText(" \n"), fauxText("end")] : [];
+    host.store.addEntry("a", seq, {
+      type: "message",
+      id: `entry-${seq}`,
+      parentId: null,
+      timestamp: new Date(seq).toISOString(),
+      message: fauxAssistantMessage([...blocks, fauxToolCall("yield", {})]),
+    });
+  }
+  const first = await page();
+  const row = host.store.trajectorySummaries().find((r) => r.id === "a")!;
+  const unattributed = { wakes: [], wakeCount: 0, originWakes: [], originWakeCount: 0 };
+  assert.deepEqual(first.items[0], {
+    ...unattributed,
+    entry: row.last_text_id,
+    at: row.last_text_at,
+    body: row.last_text,
+    seq: 20,
+  });
+  assert.equal(first.items.length, 20);
+  assert.equal(first.hasMore, true);
+  assert.deepEqual(await page(`?before=${first.items.at(-1).seq}`), {
+    items: [{ ...unattributed, entry: "entry-0", at: new Date(0).toISOString(), body: "0\n\nend", seq: 0 }],
+    hasMore: false,
+  });
+  assert.deepEqual(await page("?before=0"), { items: [], hasMore: false });
+  assert.equal((await api(server, token, path + "?before=-1")).status, 400);
 });

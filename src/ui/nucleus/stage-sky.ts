@@ -38,7 +38,7 @@ export function sky(ctx: Pen, f: Point, time: number, drift: Point, depth: numbe
     const x = f.x + w * (s.x - 0.5) * scale + drift.x * s.size,
       y = f.y + h * (s.y - 0.5) * scale + drift.y * s.size;
     ctx.globalAlpha = (0.2 + 0.19 * s.size) * (0.78 + 0.22 * Math.sin(time * 0.72 + s.phase));
-    const color = ink.lightMode ? "#326695" : i % 9 === 0 ? "#ffd7b4" : "#b8d6ff";
+    const color = ink.lightMode ? "#556778" : i % 9 === 0 ? "#ffd7b4" : "#b8d6ff";
     if (s.size > 1.6) {
       if (ink.lightMode) {
         ctx.fillStyle = color;
