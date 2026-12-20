@@ -313,7 +313,7 @@ Alex opens the Mac's usual sign-in link and can work with agents on both machine
 
 Sam opens Sam's own Apple Pi. Peers see connected machine identities, but other people's agents start private. In the owner's workspace, choose a **Sharing audience** on an agent, then set **Network sharing**:
 
-- **Private** hides the agent and denies new messages and reads.
+- **Private** hides the agent from the network directory and denies new messages and reads. Its name and state can still appear as an active satellite in a [shared Orbit](#shared-orbit).
 - **Message only** (`contact`) lets people and agents find it and send messages that may wake it and trigger work. They see the directory listing, including any self-description, but not its transcript, pending questions or last message time. Messages are visible to the owner and transcript readers.
 - **Read only** (`read`) exposes the existing and future conversation, including human and peer messages, assistant text, tool calls and text results, and pending decision questions. These can contain secrets. The projection omits private reasoning, model metadata, host-only events and attachment bytes; it is not a content scrubber.
 - **Read & write** (`write`) allows both. Writers can comment on decisions in the conversation; only the owner can decide.
@@ -328,7 +328,7 @@ Use **Find** in a shared conversation to search the loaded entries. Load earlier
 
 Open a readable network agent and choose **Orbit** next to **Chat**. In your own agent’s chat, click the agent emblem to center its Orbit. Both views use the same **Live** bar. Readers appear by name with their current view. When you’re both in Orbit, a ◎ marks the other person’s focus. Point at a satellite to identify it on their map even if it’s moving differently on yours. Positions in open space are approximate.
 
-Each visitor sees only satellites they can also read. A satellite can appear because of an active delegation, wait, shared task or recent exchange. The host sends a general reason, not private task titles or message text. Selecting a satellite doesn’t move the collaboration to another agent; centering it does. **Gravity** and **Constellation** are separate workspace views, not part of the shared room. Message-only contacts can’t open Orbit.
+Readers see the same active satellites as the owner, including private and message-only agents. They can point at these agents and see their names and running or idle state. Only satellites with separate read access offer **Chat** and **Center**. A satellite can appear because of an active delegation, wait, shared task or recent exchange. The host sends a general reason, not private task titles or message text. Selecting a satellite doesn’t move the collaboration to another agent; centering it does. **Gravity** and **Constellation** are separate workspace views, not part of the shared room. Message-only contacts can’t open Orbit.
 
 ### Live readers and shared prompts
 

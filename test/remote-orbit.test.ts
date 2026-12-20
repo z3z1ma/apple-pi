@@ -38,10 +38,12 @@ test("shared Orbit preserves owner IDs, excludes unrelated directory entries, an
   assert.deepEqual(next.ties?.get(picked.id), { rank: 2, reason: "Working together" });
 });
 
-test("a directory downgrade drops the pinned body, group membership and reason even while Orbit is stale", () => {
+test("directory downgrades disable navigation without disturbing active satellites", () => {
   const removed = satellites[0]!;
   const agents = host.agents.map((a) => (a.id === removed.id ? { ...a, visibility: "contact" as const } : a));
   const next = sharedScene({ ...host, agents }, system, removed.id);
-  assert.ok(!next.ties?.has(removed.id));
-  assert.ok(!JSON.stringify(next).includes(removed.id));
+  assert.ok(next.agents.some((a) => a.id === removed.id));
+  assert.ok(!next.openable.has(removed.id));
+  const restricted = { center, satellites: [{ ...removed, visibility: "private" as const }] };
+  assert.ok(!sharedScene(host, restricted, null).openable.has(removed.id));
 });

@@ -102,6 +102,17 @@ export function networkMailStore(db: DatabaseSync) {
             at: Date.parse(String(row.created_at)),
           }));
       },
+      // Pending work can keep an idle delegate in Orbit. No decision or
+      // request content is needed to establish that relationship.
+      orbitNeeds() {
+        const rows = db
+          .prepare(`SELECT sender_id AS id FROM open_requests WHERE responder_id IS NULL
+          UNION SELECT requester_id FROM elicitations WHERE status='pending'
+          UNION SELECT requester_id FROM consultations WHERE json_extract(record,'$.phase')='awaiting_decision'
+            AND json_extract(record,'$.elicitationId') IS NULL`)
+          .all();
+        return new Set(rows.map(({ id }) => id));
+      },
       commandOwners() {
         return db.prepare("SELECT id, trajectory_id FROM commands WHERE state IN ('queued','running')").all() as {
           id: number;

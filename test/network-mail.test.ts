@@ -1117,7 +1117,7 @@ test("directory revision gaps drop the entire projection and fall back to a fres
   assert.deepEqual(row.agents, []);
 });
 
-test("shared Orbit serializes readable endpoints only, even with a private task and hidden intermediate", async (t) => {
+test("shared Orbit includes private and message-only satellites, not their internals or unrelated agents", async (t) => {
   const { a, b, c, architect } = fixture(t);
   const { store, mail } = b;
   const reviewer = insert(store, "Reviewer");
@@ -1142,13 +1142,21 @@ test("shared Orbit serializes readable endpoints only, even with a private task 
   };
   const raw = () => mail.receive(alex, { kind: "orbit", id: architect });
   const projected = () => a.mail.orbit(ria.id, architect);
-  const initial = { center, satellites: [satellite] };
+  const peers = [
+    { ...satellite, name: "Hidden", id: hidden, visibility: "private" },
+    { ...satellite, name: "Contact", id: contact, visibility: "private" },
+    { ...satellite, name: "Descendant", id: nested, visibility: "read", rank: 5, reason: "Recent handoff" },
+  ];
+  const initial = { center, satellites: [satellite, ...peers] };
   assert.deepEqual(await raw(), initial);
   assert.deepEqual(await projected(), initial);
   await assert.rejects(a.mail.orbit(ria.id, contact), /unavailable/);
   mail.share(reviewer, "private", { peer: alex });
-  assert.deepEqual(await raw(), { center, satellites: [] });
-  assert.deepEqual(await projected(), { center, satellites: [] });
+  const limited = { center, satellites: [{ ...satellite, visibility: "private" }, ...peers] };
+  assert.deepEqual(await raw(), limited);
+  assert.deepEqual(await projected(), limited);
+  await assert.rejects(a.mail.transcript(ria.id, reviewer), /unavailable/);
+  await assert.rejects(a.mail.orbit(ria.id, reviewer), /unavailable/);
   assert.deepEqual(await c.mail.orbit(ria.id, architect), initial);
   mail.share(architect, "contact", { owner: alex.owner });
   await assert.rejects(projected(), /unavailable/);
@@ -1187,7 +1195,7 @@ test("directory projects spawn and fork links only between readable endpoints", 
   assert.doesNotMatch(await list(), /startedBy|parent/);
 });
 
-test("Orbit presence requires a projected satellite for this identity and loses it without another mouse move", async (t) => {
+test("Orbit presence follows projected satellites for this identity, independently of transcript access", async (t) => {
   const { a, b, architect: id } = fixture(t);
   const { store, mail } = b;
   mail.share(id, "read");
@@ -1210,8 +1218,11 @@ test("Orbit presence requires a projected satellite for this identity and loses 
   await hover(other);
   assert.ok(!(await visible()).includes(other));
   await hover(child);
-  mail.share(child, "contact", { peer: alex });
-  assert.ok(!(await visible()).includes(child));
+  mail.share(child, "private", { peer: alex });
+  assert.ok((await visible()).includes(child));
+  await a.mail.orbit(ria.id, id);
+  assert.ok((await visible()).includes(child));
+  store.retire([child]);
   await a.mail.orbit(ria.id, id);
   assert.ok(!(await visible()).includes(child));
 });

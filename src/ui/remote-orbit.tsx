@@ -18,8 +18,8 @@ function SharedAgents({ scene, choose }: { scene: Scene; choose: (id: string) =>
         <input
           type="search"
           autoFocus
-          aria-label="Find shared agent"
-          placeholder="Find shared agent"
+          aria-label="Find agent in Orbit"
+          placeholder="Find agent in Orbit"
           value={query}
           onChange={(e) => search(e.target.value)}
           onKeyDown={(e) => {
@@ -54,12 +54,12 @@ function SharedAgents({ scene, choose }: { scene: Scene; choose: (id: string) =>
 
 function count(scene: Scene) {
   const n = scene.all.length - 1;
-  return `${n} shared ${n === 1 ? "satellite" : "satellites"}`;
+  return `${n} ${n === 1 ? "satellite" : "satellites"}`;
 }
 
 function caption(scene: Scene, agent: Agent | undefined) {
   if (agent) return scene.ties?.get(agent.id)?.reason ?? "Center";
-  return scene.all.length > 1 ? "Select a satellite to inspect it" : "No shared satellites in this orbit";
+  return scene.all.length > 1 ? "Select a satellite to inspect it" : "No active satellites in this orbit";
 }
 
 export function RemoteOrbit({ host, system }: { host: NetworkPeer; system: NetworkOrbit }) {
@@ -74,7 +74,7 @@ export function RemoteOrbit({ host, system }: { host: NetworkPeer; system: Netwo
   const agent = selected ?? scene.agents.find((a) => a.name === hover);
   const find = (name: string | null) => scene.all.find((a) => a.name === name);
   function visit(target: Agent | undefined, orbit: boolean) {
-    if (!target) return;
+    if (!target || !scene.openable.has(target.id)) return;
     go(paths.remote(`${host.id}/${target.id}`) + (orbit ? "?lens=orbit" : ""));
   }
   const open = () => picker.current?.showModal();
@@ -94,7 +94,7 @@ export function RemoteOrbit({ host, system }: { host: NetworkPeer; system: Netwo
           <span>{count(scene)}</span>
           <Icon name="down" />
         </button>
-        <dialog className="nu-picker" aria-label="Shared agents" ref={picker}>
+        <dialog className="nu-picker" aria-label="Orbit agents" ref={picker}>
           <SharedAgents
             scene={scene}
             choose={(id) => {
@@ -150,22 +150,42 @@ export function RemoteOrbit({ host, system }: { host: NetworkPeer; system: Netwo
           </>
         )}
         <span>{caption(scene, agent)}</span>
-        {selected && (
-          <div className="nu-tools">
-            {selected !== scene.focus && (
-              <button type="button" aria-label={`Center ${selected.name}`} onClick={() => visit(selected, true)}>
-                <Icon name="orbit" />
-                Center
-              </button>
-            )}
-            <button type="button" aria-label={`Open chat with ${selected.name}`} onClick={() => visit(selected, false)}>
-              <Icon name="inspect" />
-              Chat
-            </button>
-            <Tool icon="close" label="Clear selection" action={() => select(null)} />
-          </div>
-        )}
+        {selected && <Navigation scene={scene} selected={selected} visit={visit} clear={() => select(null)} />}
       </footer>
     </section>
+  );
+}
+
+function Navigation({
+  scene,
+  selected,
+  visit,
+  clear,
+}: {
+  scene: ReturnType<typeof sharedScene>;
+  selected: Agent;
+  visit: (target: Agent, orbit: boolean) => void;
+  clear: () => void;
+}) {
+  return (
+    <div className="nu-tools">
+      {scene.openable.has(selected.id) ? (
+        <>
+          {selected !== scene.focus && (
+            <button type="button" aria-label={`Center ${selected.name}`} onClick={() => visit(selected, true)}>
+              <Icon name="orbit" />
+              Center
+            </button>
+          )}
+          <button type="button" aria-label={`Open chat with ${selected.name}`} onClick={() => visit(selected, false)}>
+            <Icon name="inspect" />
+            Chat
+          </button>
+        </>
+      ) : (
+        <span>Map only</span>
+      )}
+      <Tool icon="close" label="Clear selection" action={clear} />
+    </div>
   );
 }

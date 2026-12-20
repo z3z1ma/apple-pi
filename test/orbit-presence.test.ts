@@ -24,7 +24,7 @@ test("a shared agent connects Chat to Orbit, paints both cursors, and keeps focu
   const lyra = remote.host.state().trajectories.find((a) => a.name === "Lyra")!.id;
   const mail = remote.host.network!.mail;
   mail.share(id, "write");
-  mail.share(lyra, "read");
+  mail.share(lyra, "private");
   const owner = await remote.open();
   await owner.goto(`${new URL(owner.url()).origin}/nucleus/${id}`);
   const guest = await (await join(other, {})).open();
@@ -48,6 +48,7 @@ test("a shared agent connects Chat to Orbit, paints both cursors, and keeps focu
   const center = await focused.getAttribute("data-focus");
   await thread.getByRole("button", { name: "Find agent" }).click();
   await thread.getByRole("button", { name: "Inspect Lyra" }).click();
+  await thread.getByText("Map only").waitFor();
   await owner.locator(`canvas[data-focus^="◎ sam:"]:not([data-focus="${center}"])`).waitFor();
   await owner.getByLabel("Invite to co-write").selectOption({ index: 1 });
   await guest.getByRole("button", { name: "Join prompt" }).click();
@@ -66,7 +67,8 @@ test("a shared agent connects Chat to Orbit, paints both cursors, and keeps focu
   const own = owner.getByLabel("Shared message", { exact: true });
   await owner.getByRole("button", { name: "Inspect Mira" }).click();
   await owner.getByRole("button", { name: "Open conversation", exact: true }).click();
-  await guest.locator(".chat-sight", { hasText: "alex · Chat" }).waitFor();
+  // A loaded chat can report its reading range before the first heartbeat.
+  await guest.locator(".chat-sight", { hasText: /alex( · Chat|(?:On )?#)/ }).waitFor();
   assert.equal(await own.inputValue(), "Across views");
   await owner.getByRole("button", { name: "Center Mira in Nucleus" }).click();
   await guest.locator(".chat-sight", { hasText: "alex · Orbit" }).waitFor();

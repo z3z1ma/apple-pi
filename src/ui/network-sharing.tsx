@@ -44,7 +44,7 @@ function confirmSharing(name: string, next: Mode, target?: Audience) {
         ? "Remove this override and follow the broader rule, now and when it changes. This may allow both reading and messaging."
         : "The rule applies to people and agents. A machine rule overrides its owner’s rule, which overrides the network default.",
       read
-        ? "Readers see past and future messages, pending decision questions, tool calls and command output. Live readers also see each other’s names, pointers and reading positions unless paused. Changing access ends live prompts. Check for secrets before sharing. New forks start read-only for readers."
+        ? "Readers see past and future messages, pending decision questions, tool calls and command output. Orbit shows active satellites’ names, states and general connections, even for private agents. Live readers also see each other’s names, pointers and reading positions unless paused. Changing access ends live prompts. Check for secrets before sharing. New forks start read-only for readers."
         : "They can find this agent and send messages, but cannot read history or pending decisions.",
       next === "read"
         ? "Read only does not allow sending messages."

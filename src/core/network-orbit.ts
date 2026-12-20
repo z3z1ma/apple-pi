@@ -20,6 +20,8 @@ export const reasons = [
   "Recent handoff",
 ] as const;
 const satellite = node.extend({
+  // A body on the map isn't a read grant. Only the center must be readable.
+  visibility: z.enum(["private", "read", "write"]),
   rank: z
     .int()
     .min(0)

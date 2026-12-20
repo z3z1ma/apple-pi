@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { settled } from "./harness.ts";
 import { network, other } from "./network-fixture.ts";
 
-test("a shared Orbit link loads no transcript, follows readable satellites by ID, and clears revoked selections", async (t) => {
+test("a shared Orbit link loads no transcript, follows readable satellites by ID, and keeps private satellites on the map without navigation", async (t) => {
   const { remote, join, id } = await network(t);
   await remote.host.call("Mira", "spawn", { name: "Lyra", message: "Begin work" });
   await settled(remote.host);
@@ -40,9 +40,11 @@ test("a shared Orbit link loads no transcript, follows readable satellites by ID
   await inspect();
   await button("Center Lyra").waitFor();
   assert.ok(await thread.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
-  mail.share(child, "contact");
+  mail.share(child, "private");
   await button("Refresh").click();
-  await thread.getByText("No shared satellites in this orbit").waitFor();
+  await thread.getByText("Map only").waitFor();
+  await thread.locator(".nu-caption strong", { hasText: "Lyra · Idle" }).waitFor();
+  assert.equal(await button("Open chat with Lyra").count(), 0);
   assert.equal(await button("Center Lyra").count(), 0);
   mail.share(id, "contact");
   await thread.getByText(/Transcript and pending decisions are private/).waitFor();

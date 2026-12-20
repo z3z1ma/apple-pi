@@ -648,7 +648,7 @@ export function createNetworkMail(host: Host) {
     publisher,
     share(...args: Parameters<typeof access.share>) {
       access.share(...args);
-      views.reset();
+      views.reset(args[0]);
       live.reset(args[0]);
       publisher.flush();
     },
