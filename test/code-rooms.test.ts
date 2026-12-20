@@ -161,14 +161,15 @@ test("sharing requires the pinned file revision and saves reject replacement pro
 
 test("a guest agent can edit but its old grant cannot follow a revoked and reissued invitation", async (t) => {
   const { guest, owner, id, scope, view, disk } = await fixture(t);
+  const cwd = tempDir("code-room-guest-");
   const agent = randomUUID();
   guest.store.addTrajectory(
-    { id: agent, name: "Mira", cwd: "/private", started_by: null },
+    { id: agent, name: "Mira", cwd, started_by: null },
     { base_seq: -1, origin: "start", note: null, messages: [] },
   );
   const caller = {
     trajectory: guest.store.requireTrajectory("Mira"),
-    cwd: "/private",
+    cwd,
     position: () => ({ seq: 0, entryId: null, callId: null }),
   };
   const run = async (params: Record<string, unknown>) => guest.operation.run(caller, params);

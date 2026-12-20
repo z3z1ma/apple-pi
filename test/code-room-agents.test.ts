@@ -7,6 +7,7 @@ import { codeLimit } from "../src/core/shared-edit.ts";
 import { validate } from "../src/operations.ts";
 import { SharedEdit } from "../src/shared-edit.ts";
 import { openStore, type Trajectory } from "../src/store.ts";
+import { tempDir } from "./harness.ts";
 
 const host = { id: "desk", owner: "sam", host: "book", user: "dev" };
 const id = randomUUID(),
@@ -14,11 +15,12 @@ const id = randomUUID(),
   access = randomUUID();
 const path = "lib/main.ts";
 function fixture(t: TestContext, initial = "aaa 👋 test") {
+  const cwd = tempDir("code-room-agent-");
   const store = openStore(":memory:");
   t.after(() => store.close());
   function agent(name: string) {
     store.addTrajectory(
-      { id: randomUUID(), name, started_by: null, cwd: "/private" },
+      { id: randomUUID(), name, started_by: null, cwd },
       { base_seq: -1, origin: "start", note: null, messages: [] },
     );
     return store.requireTrajectory(name);
@@ -43,10 +45,7 @@ function fixture(t: TestContext, initial = "aaa 👋 test") {
   });
   const op = rooms.operation;
   async function run(params: object, trajectory: Trajectory | null = mira) {
-    return op.run(
-      { trajectory, cwd: "/private", position: () => ({ seq: 0, entryId: null, callId: null }) },
-      validate(op, params),
-    );
+    return op.run({ trajectory, cwd, position: () => ({ seq: 0, entryId: null, callId: null }) }, validate(op, params));
   }
   async function grant() {
     rooms.grant(host, id, tab, mira.id, access);
