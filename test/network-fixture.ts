@@ -32,6 +32,9 @@ export async function network(t: TestContext, extra: { local?: Step[]; remote?: 
       const page = await browser.newPage();
       page.setDefaultTimeout(15000);
       await page.goto(server.launch());
+      // The launch fragment is cleared before the async session exchange.
+      // Don't let an immediate deep link abort it and open a signed-out tab.
+      await page.waitForFunction(() => !!sessionStorage.getItem("apple-pi-token"));
       return page;
     }
     return { host, open, requests };
