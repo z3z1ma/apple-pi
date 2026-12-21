@@ -6,8 +6,12 @@ import { launchBrowser, say, scriptedProvider, send, serve, settled, startHost, 
 const name = "Writer";
 
 test("the chat caret tracks live text and stays still with reduced motion", async () => {
+  // Keep streaming the same line after the matching prefix so a slow frame cannot skip the code caret.
+  const code = "const count = readings.filter((reading) => reading.value > 0).length;";
   const answer =
-    "A short opening paragraph.\n\n- A first item\n- This final item keeps growing for a while.\n\n```js\nconst count = 123456789;\n```";
+    "A short opening paragraph.\n\n- A first item\n- This final item keeps growing for a while.\n\n```js\n" +
+    code +
+    "\n```";
   const response = Promise.withResolvers<void>();
   const provider = scriptedProvider(
     {
@@ -68,6 +72,6 @@ test("the chat caret tracks live text and stays still with reduced motion", asyn
   await caret.waitFor({ state: "detached" });
   assert.ok(await live.isVisible(), "the text preview can remain while the provider is no longer typing text");
   await settled(host);
-  await chat.getByText("const count = 123456789;", { exact: true }).waitFor();
+  await chat.getByText(code, { exact: true }).waitFor();
   assert.equal(await caret.count(), 0, "the finalized answer has no caret");
 });
