@@ -1,5 +1,6 @@
 import { useCodeRoom } from "./code-room.tsx";
-import { launchRoot, projectRoot, projectPath, useViewRoot } from "./view-root.ts";
+import { ProjectFolder } from "./project-folder.tsx";
+import { projectRoot, projectPath, useViewRoot } from "./view-root.ts";
 import {
   useContext,
   useEffect,
@@ -32,7 +33,6 @@ import { Live, primaryAgents } from "./facts.ts";
 import { Workspace } from "./views/host.tsx";
 import { Kbd, KEYS } from "./keys.tsx";
 import {
-  go,
   clearCodebaseAgent,
   codebaseAgent,
   codebaseFilePath,
@@ -689,7 +689,6 @@ const workspaceBuffers = pane?.buffers ?? buffers;
 
 export default function Codebase({ state }: { state: HostState }) {
   const root = useViewRoot();
-  const locations = [...new Set([root, launchRoot(state), ...state.trajectories.map((agent) => agent.cwd)])];
   const store = workspaceBuffers(root);
   const snapshot = useSyncExternalStore(store.subscribe, store.snapshot);
   const room = useCodeRoom(state, root, snapshot, (id) => {
@@ -738,6 +737,7 @@ export default function Codebase({ state }: { state: HostState }) {
     <section ref={page} className="codebase-page" aria-label="Codebase">
       <header className="codebase-bar">
         <h1 className="codebase-heading label">Codebase</h1>
+        <ProjectFolder state={state} />
         <button
           type="button"
           className="codebase-files-toggle"
@@ -789,19 +789,6 @@ export default function Codebase({ state }: { state: HostState }) {
           <section id={explorer} className="codebase-explorer" aria-label="Project files">
             <header className="codebase-explorer-head">
               <span className="label">{room.filesLabel}</span>
-              <select
-                className="codebase-directory"
-                aria-label="Codebase directory"
-                title={root}
-                value={root}
-                onChange={(event) => go(projectPath(paths.codebase, event.target.value))}
-              >
-                {locations.map((path) => (
-                  <option key={path} value={path}>
-                    {path}
-                  </option>
-                ))}
-              </select>
               <button
                 type="button"
                 className="codebase-tree-refresh"

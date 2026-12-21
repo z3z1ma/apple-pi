@@ -1,0 +1,186 @@
+.project-folder,
+.project-picker :where(nav, aside, [role="group"]) button {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  padding: var(--s1) var(--s2);
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  text-align: start;
+}
+.project-folder {
+  max-width: 100%;
+  min-height: 28px;
+  font: inherit;
+  font-weight: 600;
+}
+.codebase-bar .project-folder {
+  max-width: min(25ch, 44%);
+}
+.project-folder svg,
+.project-picker svg {
+  flex: none;
+  color: var(--fg-2);
+}
+.project-folder bdi,
+.project-picker :is(bdi, small) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.project-folder:hover,
+.project-picker :is(nav, aside, [role="group"]) button:hover {
+  background: var(--select);
+}
+dialog.project-picker {
+  width: min(716px, calc(100vw - var(--s4)));
+  padding: 0;
+  letter-spacing: normal;
+}
+.project-picker[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(140px, 43dvh) auto;
+}
+.project-picker :is(header, nav, footer) {
+  grid-column: 1/-1;
+}
+.project-picker header {
+  padding: var(--s4) var(--s4) var(--s2);
+  color: var(--fg-2);
+}
+.project-picker h2 {
+  font: 600 var(--sans-l)/1.4 var(--f-sans);
+  color: var(--fg);
+}
+.project-picker nav {
+  display: flex;
+  overflow: auto;
+  padding: 0 var(--s2) var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.project-picker nav button {
+  max-width: 80%;
+  flex: none;
+}
+.project-picker nav button + button::before,
+.project-picker [role="group"] button::after {
+  content: "›";
+  color: var(--fg-3);
+}
+.project-picker nav button:last-child {
+  font-weight: 600;
+  background: var(--bg-3);
+}
+.project-picker aside {
+  background: var(--bg-2);
+  border-right: 1px solid var(--line);
+}
+.project-picker aside,
+.project-picker [role="group"] {
+  padding: var(--s2);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.project-picker aside button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.project-picker aside small {
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  color: var(--fg-2);
+  text-align: left;
+}
+.project-picker aside .label {
+  display: block;
+  margin: var(--s3) var(--s2) var(--s1);
+}
+.project-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.project-filter,
+.project-picker footer {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+}
+.project-filter {
+  padding-bottom: 0;
+}
+.project-filter input[type="search"] {
+  height: 30px;
+  padding: 0 var(--s2);
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  border-radius: 0;
+  min-width: 0;
+  flex: 1;
+}
+.project-filter label {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  color: var(--fg-2);
+}
+.project-picker [role="group"] button {
+  width: 100%;
+  min-height: 34px;
+}
+.project-picker [role="group"] button::after {
+  margin-inline-start: auto;
+}
+.project-picker [role="group"] p {
+  padding: var(--s2);
+  color: var(--fg-2);
+}
+.project-picker [role="group"] [role="alert"] {
+  color: var(--fail);
+}
+.project-picker footer {
+  border-top: 1px solid var(--line);
+  background: var(--bg-2);
+}
+.project-picker footer bdi {
+  flex: 1;
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.project-picker footer button {
+  flex: none;
+}
+@media (width < 550px) {
+  .project-picker[open] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(120px, 36dvh) auto;
+  }
+  .project-picker aside {
+    display: flex;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .project-picker aside button {
+    width: auto;
+    max-width: 75%;
+    flex: none;
+  }
+  .project-picker aside :is(small, .label) {
+    display: none;
+  }
+  .project-picker footer {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--s2);
+  }
+  .project-picker footer bdi {
+    flex-basis: 100%;
+  }
+}

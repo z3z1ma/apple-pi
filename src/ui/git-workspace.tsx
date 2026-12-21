@@ -7,7 +7,8 @@ import {
   type WorkspaceChange,
   type WorkspaceChangesList,
 } from "../core/workspace-changes.ts";
-import { workspaceHistory } from "./api.ts";
+import { ProjectFolder } from "./project-folder.tsx";
+import { workspaceHistory, type HostState } from "./api.ts";
 import { useViewRoot } from "./view-root.ts";
 import { GitHistory, GIT_WORKING_COPY_ID } from "./git-history.tsx";
 import { buildPathTree } from "./git-path-tree.ts";
@@ -492,25 +493,33 @@ function branchName(data: WorkspaceHistory) {
 }
 
 function RepoBar({
+  state,
   history,
   selection,
   showDetails,
 }: {
   history: ReturnType<typeof useHistory>;
   selection: Selection;
+  state: HostState;
   showDetails: () => void;
 }) {
   const { data } = history;
   const { selected, select, compare, refresh } = selection;
-  const root = data?.root ?? "";
+  const folder = useViewRoot();
+
   return (
     <header className="git-repo-bar">
       <div className="git-repo-identity">
         <GitGlyph />
         <div className="git-repo-name">
-          <h1 className="git-ellipsis" title={root}>
-            {root.split("/").at(-1) || "Git changes"}
+          <h1>
+            <ProjectFolder state={state} />
           </h1>
+          {data && data.root !== folder && (
+            <span className="git-ellipsis" title={data.root}>
+              Whole repo: {data.root.split("/").at(-1) || "/"}
+            </span>
+          )}
           {data && (
             <span className="git-branch-label" title={[branchName(data), data.head].filter(Boolean).join(" · ")}>
               <span className="git-ellipsis">{branchName(data)}</span>
@@ -578,7 +587,7 @@ function RepoFooter({ history }: { history: ReturnType<typeof useHistory> }) {
 const currentPatchOf = (changes: Changes) =>
   changes.patch && "value" in changes.patch ? changes.patch.value : undefined;
 
-export function GitWorkspace() {
+export function GitWorkspace({ state }: { state: HostState }) {
   const context = useChangeContext(null);
   const history = useHistory();
   const changes = useChangeReadings();
@@ -634,7 +643,7 @@ export function GitWorkspace() {
   return (
     <ViewContext.Provider value={context}>
       <section className="git-workspace" aria-label="Workspace Git changes">
-        <RepoBar history={history} selection={selection} showDetails={() => showPane("Details")} />
+        <RepoBar state={state} history={history} selection={selection} showDetails={() => showPane("Details")} />
         <ChangeReview dir={context.dir} task={null} currentPatch={currentPatchOf(changes)} />
         <div className="git-pane-nav" ref={paneNav} role="group" aria-label="Git panes">
           {gitPanes.map((name) => (

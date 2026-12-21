@@ -19,6 +19,7 @@ type Pane = {
   viewer: import("../browser-contract.ts").BrowserSession | undefined;
   path: string;
   host: HostSnapshot;
+  switchProject: (root: string) => void;
   navigate: (path: string, replace: boolean) => void;
   open: (tab: string) => void;
   focusTabs: () => void;

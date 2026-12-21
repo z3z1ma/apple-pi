@@ -4,7 +4,7 @@ import { retireBatch } from "./batch-retirement.ts";
 import { browserWriter } from "./browser-stream.ts";
 import { networkBrowser, ownerApi } from "./network-browser.ts";
 import { presenceRoom } from "./presence.ts";
-import { viewRoot } from "./view-root.ts";
+import { checkProject, viewRoot } from "./view-root.ts";
 import { browserAccess, checkMemberAccess } from "./browser-access.ts";
 import { currentPerson, currentSession, withSession } from "./people.ts";
 import type { BrowserSession, Person } from "./browser-contract.ts";
@@ -241,9 +241,11 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "GET",
       /^\/api\/directories$/,
-      ({ caller, url }) => {
+      async ({ caller, url }) => {
         if (caller !== null) refuse(403, "Only the human can browse directories.");
-        return browseDirectories(url.searchParams.get("path") ?? "~");
+        const listing = await browseDirectories(url.searchParams.get("path") ?? "~");
+        if (url.searchParams.has("project")) checkProject(host, listing.path, true);
+        return listing;
       },
     ],
     ["GET", /^\/api\/models$/, () => host.models],

@@ -5,7 +5,7 @@ import { useOwners } from "./owner-snapshots.tsx";
 import { machines } from "./remote-rail.tsx";
 import { useDirectory } from "./remote-directory.tsx";
 import { chooseMachine } from "./remote-start.tsx";
-import { projectPath, useViewRoot } from "./view-root.ts";
+import { projectDestination, projectPath, useViewRoot } from "./view-root.ts";
 import { personalKey } from "./identity.ts";
 // One field that reaches every place and every operation the human has. It only calls existing operations and
 // routes; a control that lives elsewhere is opened in its place through the URL (?open=<popover id>).
@@ -498,14 +498,14 @@ function goLines(
       group: "Go",
       label: "Codebase",
       sub: "Explore and edit files",
-      run: () => navigate(projectPath(paths.codebase, root)),
+      run: () => navigate(projectPath(paths.codebase, projectDestination(root))),
     },
     {
       id: "git-changes",
       group: "Go",
       label: "Git changes",
       sub: "Workspace changes",
-      run: () => navigate(projectPath(paths.changes, root)),
+      run: () => navigate(projectPath(paths.changes, projectDestination(root))),
     },
     ...splitLines(split, state?.home ?? root),
     { id: "time", group: "Go", label: "Time", run: () => navigate(paths.timeline()) },

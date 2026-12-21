@@ -578,8 +578,11 @@ export const messageWork = (id: number, signal: AbortSignal) =>
 export const message = (id: number) => get<MessageRecord>(`/api/messages/${id}`);
 export const prompts = (root: string) => get<PromptTemplate[]>(`/api/prompts?root=${enc(root)}`);
 export const prompt = (id: string, root: string) => get<PromptContent>(`/api/prompts/${enc(id)}?root=${enc(root)}`);
-export const directories = (path: string, signal: AbortSignal) =>
-  get<{ path: string; parent: string | null; directories: string[] }>(`/api/directories?path=${enc(path)}`, { signal });
+export const directories = (path: string, signal: AbortSignal, project = false) =>
+  get<{ path: string; parent: string | null; directories: string[] }>(
+    `/api/directories?path=${enc(path)}${project ? "&project=1" : ""}`,
+    { signal },
+  );
 export const providers = () => get<ProviderOption[]>("/api/providers");
 export async function providerLogin(action: LoginAction): Promise<LoginState> {
   const response = await request("/api/provider-login", {

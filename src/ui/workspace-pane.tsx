@@ -6,7 +6,7 @@ import { openSettings } from "./settings.tsx";
 import { buffers } from "./workspace-buffers.ts";
 import * as api from "./api.ts";
 import { Workspace } from "./instruments.tsx";
-import { navigateSplit, openSide, codebaseAgent, paths, place } from "./route.ts";
+import { switchProject, navigateSplit, openSide, codebaseAgent, paths, place } from "./route.ts";
 import type { HostSnapshot, PaneFrame } from "./pane.ts";
 
 export const SharedHost = createContext<HostSnapshot | null>(null);
@@ -44,6 +44,7 @@ function SharedPane({ path, title }: WorkspaceProps) {
       buffers: (root: string) => buffers(root, true),
       attachToCodebase: (ref: string) => Boolean(workspace.pick(ref)),
       open: openSide,
+      switchProject,
       navigate: navigateSplit,
       settings: openSettings,
       focusTabs: () => document.querySelector<HTMLButtonElement>(".side-tabs [aria-selected=true]")?.focus(),

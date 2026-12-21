@@ -13,15 +13,15 @@ export function viewRoot(host: Host, url: URL, required = false): string {
   const path = roots[0] ?? (required ? "" : seed);
   if (roots.length > 1 || !isAbsolute(path)) return refuse(400, "Specify one absolute project directory.");
   const root = workingDirectory(seed, path);
-  checkProject(host, url, root);
+  checkProject(host, root, url.pathname.startsWith("/api/codebase/"));
   return root;
 }
 
-function checkProject(host: Host, url: URL, root: string) {
+export function checkProject(host: Host, root: string, codebase: boolean) {
   const actual = realpathSync(root);
   const state = realpathSync(host.stateDir);
   if (actual === state || actual.startsWith(state + sep)) {
-    if (actual === state || url.pathname.startsWith("/api/codebase/") || !taskWorkspace(host, root))
+    if (actual === state || codebase || !taskWorkspace(host, root))
       return refuse(400, "Host state is not a project directory.");
   }
 }

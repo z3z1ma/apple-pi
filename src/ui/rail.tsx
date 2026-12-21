@@ -3,7 +3,7 @@ import { useDesktopTabs } from "./desktop-driver.ts";
 import { isLocalId } from "./local-browser.tsx";
 import { CatchUpSummary } from "./catch-up-mark.ts";
 import { canReadUnderstanding, session as viewer } from "./identity.ts";
-import { projectPath, useViewRoot } from "./view-root.ts";
+import { projectDestination, projectPath, useViewRoot } from "./view-root.ts";
 // The left rail: the workspace's places, what waits for the human, the agents as a tree by origin, and the machine's
 // live commands, terminals and browsers. Default order is creation order, each agent under the one that forked or started it; nothing
 // re-sorts on activity. Large and quiet subtrees fold to one line that counts their descendants; archived agents leave
@@ -1394,7 +1394,7 @@ function Destination({
 // The workspace's places: Nucleus, time and the tasks, then the views agents made for the whole workspace.
 function Navigation({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
   const count = useContext(CatchUpSummary)?.count;
-  const root = useViewRoot();
+  const root = projectDestination(useViewRoot());
   const open = state?.tasks.filter((task) => task.status !== "closed") ?? [];
   const asks = needs.some((need) => need.task !== null && open.some((task) => task.id === need.task));
   useEffect(() => {

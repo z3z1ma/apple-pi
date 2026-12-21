@@ -111,19 +111,8 @@
   padding: 0 var(--s3);
   border-bottom: 1px solid var(--line);
 }
-.codebase-directory {
-  direction: rtl;
-  background: var(--bg-2);
-  border: 0;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: 550 var(--mono) var(--f-mono);
-  color: var(--fg);
-}
 .codebase-tree-refresh {
+  margin-inline-start: auto;
   display: grid;
   place-items: center;
   flex: none;

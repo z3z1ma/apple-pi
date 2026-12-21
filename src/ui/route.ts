@@ -313,6 +313,38 @@ export function navigateSplit(path: string, replace: boolean) {
   setSideTabs([...new Set(tabs)], next, undefined, false, replace);
 }
 
+// Change project views in one shell history entry, including inactive side
+// tabs. Never carry a relative file or a paired recipient into another tree.
+function retarget(url: URL, root: string) {
+  if (url.pathname !== paths.codebase && url.pathname !== paths.changes) return;
+  if (url.searchParams.get("root") === root) return;
+  url.searchParams.set("root", root);
+  url.searchParams.delete("file");
+  url.searchParams.delete("agent");
+}
+function projectTab(tab: string, root: string) {
+  if (tab === "changes:") tab = `route:${paths.changes}`;
+  if (!/^route:\/(files|changes)(?:\?|$)/.test(tab)) return tab;
+  const url = new URL(tab.slice(6), location.origin);
+  retarget(url, root);
+  return `route:${url.pathname}${url.search}`;
+}
+export function switchProject(root: string): void {
+  if (pane) return pane.switchProject(root);
+  const url = new URL(location.href);
+  retarget(url, root);
+  const active = url.searchParams.get("panel");
+  if (active) {
+    const tabs = new Set(sideTabs().map((tab) => projectTab(tab, root)));
+    url.searchParams.set("panel", projectTab(active, root));
+    url.searchParams.delete("tab");
+    if (tabs.size > 1) for (const tab of tabs) url.searchParams.append("tab", tab);
+  }
+  if (url.search === location.search) return;
+  writeRoute(url);
+  changed();
+}
+
 export function openSide(tab: string, codebaseAgent?: string) {
   if (pane) {
     if (codebaseAgent !== undefined) setParam("agent", codebaseAgent || null);

@@ -23,12 +23,14 @@ test("launch sessions seed independent operations and browse the target host", a
   const server = await serve(host, 0, () => {});
   const first = await humanToken(server),
     second = await humanToken({ url: server.url, launch: () => server.launch(other) });
-  const get = (path: string) =>
-    fetch(`${server.url}api/directories?path=${encodeURIComponent(path)}`, {
+  const get = (path: string, project = false) =>
+    fetch(`${server.url}api/directories?path=${encodeURIComponent(path)}${project ? "&project=1" : ""}`, {
       headers: { Authorization: `Bearer ${first}` },
     });
   assert.deepEqual(await (await get(root)).json(), { path: root, parent: join(root, ".."), directories: [other] });
   assert.equal((await get("../other")).status, 400);
+  assert.equal((await get(other, true)).status, 200);
+  assert.equal((await get(state, true)).status, 400);
   const spawn = (name: string, token: string) =>
     fetch(`${server.url}api/tools/spawn`, {
       method: "POST",

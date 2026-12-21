@@ -5,7 +5,7 @@ import "./directory-picker.css";
 
 // Browsing never changes the addressed draft. Only a successful reply to the
 // current input can be committed, and the host checks again at creation.
-function useDirectory(path: string) {
+export function useDirectory(path: string, project = false) {
   const [reply, setReply] = useState<{
     query: string;
     listing?: Awaited<ReturnType<typeof directories>>;
@@ -14,21 +14,24 @@ function useDirectory(path: string) {
   useEffect(() => {
     setReply(undefined);
     const controller = new AbortController();
-    const timer = setTimeout(() => {
-      directories(path, controller.signal).then(
-        (listing) => {
-          if (!controller.signal.aborted) setReply({ query: path, listing });
-        },
-        (error: unknown) => {
-          if (!controller.signal.aborted) setReply({ query: path, error: String(error) });
-        },
-      );
-    }, 150);
+    const timer = setTimeout(
+      () => {
+        directories(path, controller.signal, project).then(
+          (listing) => {
+            if (!controller.signal.aborted) setReply({ query: path, listing });
+          },
+          (error: unknown) => {
+            if (!controller.signal.aborted) setReply({ query: path, error: String(error) });
+          },
+        );
+      },
+      project ? 0 : 150,
+    );
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [path]);
+  }, [path, project]);
   return reply?.query === path ? reply : undefined;
 }
 
