@@ -100,8 +100,17 @@ try {
       assert.match(views, /apple-pi(?:\.exe)?'? preview-view <file> <new-directory>/);
       assert.equal(url.hostname, "127.0.0.1");
       assert.match(url.hash, /^#code=\S+$/);
-      const request = (path, options = {}) =>
-        fetch(new URL(path, url), { ...options, signal: AbortSignal.timeout(5000) });
+      // On Intel macOS runners the native SQLite writer can still be starting after
+      // the URL is announced. Keep the 30s launch watchdog and never replay a POST.
+      const request = async (path, options = {}) => {
+        try {
+          return await fetch(new URL(path, url), { ...options, signal: AbortSignal.timeout(15000) });
+        } catch (cause) {
+          throw new Error(`Native smoke: ${options.method ?? "GET"} ${path} failed on launch ${previous.length + 1}`, {
+            cause,
+          });
+        }
+      };
       for (const path of ["/", "/app.js", "/app.css", "/frame.js", "/frame.css"]) {
         const response = await request(path);
         assert.equal(response.status, 200, path);
