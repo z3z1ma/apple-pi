@@ -83,10 +83,10 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
     await host.call(null, "task_status", { task: 1, status: "ready" });
 
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await page.goto(server.launch());
 
     // A page at its own address that survives a reload: its plain name, and its owner's mark at the end of the host line.
-    await page.goto(`${server.url}view/Mira/board`);
+    await page.goto(server.launchAt("/view/Mira/board"));
+    await page.locator(".view-page .view-line .place-name").waitFor();
     await page.reload();
     const title = page.locator(".view-page .view-line .place-name");
     assert.equal(await title.innerText(), "Board");

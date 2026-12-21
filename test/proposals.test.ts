@@ -444,6 +444,10 @@ test("the checker reads a proposal's parameters against the host's own operation
     errors({ operation: "link", params: { from: "human", relation: "approves", to: "task:3", notes: "x" } }),
     ["b/on/press/params/params/notes: link takes from, relation, to, note"],
   );
+  for (const field of [{ request: "Ada" }, { answers: 1 }]) {
+    const params = { message: "Check this", to: ["Ada"], ...field };
+    assert.match(errors({ operation: "send", params }).join(), /params\/(request|answers): send takes/);
+  }
   for (const operation of [
     "introspect",
     "retry_directory",
@@ -554,13 +558,12 @@ test("the checker reads a proposal's parameters against the host's own operation
       const { host: route, ...local } = schema.properties;
       assert.ok(route);
       if (name === "send") {
-        // Decision advice is agent-authored, not proposable by a view.
-        ["revision", "answer", "replyTo", "path"].forEach((key) => {
+        // Only agents can request or answer peer mail and publish decision advice.
+        assert.ok(Type.IsUnion(local.answers));
+        ["revision", "answer", "replyTo", "path", "request", "answers"].forEach((key) => {
           assert.ok(local[key]);
           delete local[key];
         });
-        assert.ok(Type.IsUnion(local.answers));
-        local.answers = local.answers.anyOf[0]!;
       }
       assert.deepEqual(local, parameters[name].properties);
       assert.deepEqual(schema.required, parameters[name].required);

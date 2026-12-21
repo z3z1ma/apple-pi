@@ -159,7 +159,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     // A script discovers tools and operations separately.
     assert.match(
       out("help"),
-      /^send \{message: string, attachments\?: string\[\], refs\?: string\[\], to\?: string\[\], .*\}\n {2}Send to any mix of names/m,
+      /^send \{message: string, attachments\?: string\[\], refs\?: string\[\], to\?: string\[\], .*\}\n {2}Send to agents by name/m,
     );
     assert.match(
       out("help"),

@@ -59,11 +59,11 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
     );
     await page.locator('.rollup[data-name="Ada"] .fold').click();
     await row(page, "Bea").waitFor();
-    assert.equal(await page.locator("nav .need").count(), 2, "Needs You is one line per item");
+    assert.equal(await page.locator("nav .need").count(), 2, "Needs You has one row per item");
     assert.match(
       await page.locator('nav .need[data-kind="Answer"]').first().innerText(),
-      /^Bea\s+answer\s+\d+[smh]/,
-      "who · kind · age, and no question text",
+      /^Bea\s+May I rotate the deploy token\?\s+\d+[smh]/,
+      "who · decision title · age, without the description",
     );
 
     // Expand Mira to inspect the per-agent read state below when needed.

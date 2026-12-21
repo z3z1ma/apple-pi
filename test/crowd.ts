@@ -118,7 +118,8 @@ export async function crowd() {
     ],
     Bea: [
       call("elicit", {
-        title: "Staging still uses the old token scope. May I rotate the deploy token?",
+        title: "May I rotate the deploy token?",
+        description: "Staging still uses the old token scope.",
       }),
       say("Asked the human."),
     ],

@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launchBrowser, say, scriptedProvider, serve, settled, startHost, tempDir } from "./harness.ts";
 
-test("named viewers share attributed records and addressed requests, not drafts or read state", async () => {
+test("named viewers share attributed records and direct notes, not drafts or read state", async () => {
   const home = tempDir("apple-pi-named-ui-");
   const roster = join(home, "people.json");
   writeFileSync(
@@ -63,13 +63,17 @@ test("named viewers share attributed records and addressed requests, not drafts 
   await alex.getByRole("option", { name: "Sam (person:sam)", exact: true }).click();
   assert.equal(await alex.getByLabel("Direct message").inputValue(), "");
   await alex.getByLabel("Direct message").fill("Can you check this?");
-  await alex.getByLabel("Request an answer").check();
+  assert.equal(await alex.getByLabel("Request an answer").count(), 0);
   await alex.locator("#inbox button.primary").click();
-  await sam.locator(".needs-tile[data-waiting=true]").click();
-  await alex.locator(".needs-tile[data-waiting=false]").waitFor();
-  await sam.locator("textarea[name=answer]").fill("Checked by Sam.");
-  await sam.locator("textarea[name=answer]").press("Enter");
+  await sam.click(".inbox-button");
+  await sam.locator("#inbox article", { hasText: "Can you check this?" }).waitFor();
+  for (const page of [alex, sam]) await page.locator(".needs-tile[data-waiting=false]").waitFor();
+  await sam.getByRole("button", { name: "Direct recipient" }).click();
+  await sam.getByRole("option", { name: "Alex (person:alex)", exact: true }).click();
+  await sam.getByLabel("Direct message").fill("Checked by Sam.");
+  await sam.locator("#inbox button.primary").click();
   await alex.locator("#inbox article", { hasText: "Checked by Sam." }).waitFor();
+  await sam.keyboard.press("Escape");
   await enter(alex, "sam");
   assert.equal(await draft(alex).inputValue(), "");
   await draft(alex).fill("Only Sam.");
