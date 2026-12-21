@@ -1,3 +1,4 @@
+import { automaticLeave } from "./core/leave.ts";
 import { isSideThreadName } from "./core/trajectory-name.ts";
 import type { Peer } from "./core/network.ts";
 import { reasons, satelliteLimit, type NetworkOrbit, type OrbitNode } from "./core/network-orbit.ts";
@@ -31,7 +32,14 @@ function eligible(store: Store, scope: string, peer: Peer, owned: boolean) {
     id: row.id,
     name: row.name,
     node: { id: row.id, name: row.name, state: row.state, visibility: visible.get(row.id) ?? ("private" as const) },
-    t: { ...row, addressed: !!row.addressed, select_wait: summaries.get(row.id) ?? null },
+    t: {
+      ...row,
+      started_by: row.detached ? null : row.started_by,
+      addressed: !!row.addressed,
+      interrupted: !!row.pending_interruption,
+      held: !!row.held,
+      select_wait: summaries.get(row.id) ?? null,
+    },
     commands: byOwner.get(row.id) ?? [],
     parent: row.detached ? null : (row.parent ?? row.started_by),
     fork: !!row.parent,
@@ -43,8 +51,16 @@ function project(store: Store, scope: string, from: Peer, id: string, owned: boo
   const all = eligible(store, scope, from, owned);
   const focus = all.find((a) => a.id === id);
   if (!focus || focus.node.visibility === "private") return;
-  const { candidates, ties } = orbit(all, focus, {
-    now: Date.now(),
+  // Manual marks, snoozes and read receipts belong to individual browsers.
+  // Apply automatic Leave here, without publishing any of those preferences.
+  const now = Date.now();
+  const terminals = store.network.orbitTerminalOwners();
+  const available = all.filter(
+    (a) =>
+      a === focus || a.t.pinned || a.commands.length || a.needs || terminals.has(a.id) || !automaticLeave(a.t, 0, now),
+  );
+  const { candidates, ties } = orbit(available, focus, {
+    now,
     tasks: store.taskSummaries(),
     contacts: store.network.orbitContacts(),
   });

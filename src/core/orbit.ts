@@ -7,7 +7,7 @@ type Agent = {
   fork: boolean;
   commands: readonly unknown[];
   needs: number;
-  t: Pick<TrajectoryInfo, "created_at" | "addressed" | "state" | "pending" | "select_wait" | "last_completion">;
+  t: Pick<TrajectoryInfo, "created_at" | "state" | "pending" | "select_wait" | "last_completion">;
 };
 
 // Read just the endpoints of recent direct mail, including before the view
@@ -28,15 +28,15 @@ function working(child: Agent) {
   return child.commands.length > 0 || child.t.state === "running";
 }
 
-// Infer delegation from the child's work, never the parent's later runs.
-// Once an older child has its own human audience, require independent evidence.
+// Both callers supply the working set after applying Leave. A completed
+// assignment stays connected; only a child without a result needs a grace period.
 function assignment(child: Agent, now: number) {
   const t = child.t;
-  const fresh = now - Date.parse(t.created_at) < linger;
-  if (!fresh && t.addressed) return;
   if (working(child) || t.pending || t.select_wait || child.needs) return "open";
-  const ended = t.last_completion?.completedAt ?? t.created_at;
-  return now - Date.parse(ended) < linger ? "recent" : undefined;
+  // A normal final reply can suspend a run. It still establishes membership,
+  // without implying that the delegate declared success.
+  if (t.last_completion) return "settled";
+  return now - Date.parse(t.created_at) < linger ? "recent" : undefined;
 }
 
 // Follow a chain only while every link still has evidence. Never walk back
@@ -53,7 +53,7 @@ function assignments(all: Agent[], focus: Agent, now: number, add: Add) {
       const origin = child.fork ? "Forked from" : "Started by";
       add(
         child.id,
-        state === "recent" ? 5 : direct ? 1 : 3,
+        state === "open" ? (direct ? 1 : 3) : 5,
         `${origin} ${parent.name}${direct ? "" : ` · ${focus.name}’s crew`}`,
       );
     }
@@ -62,7 +62,7 @@ function assignments(all: Agent[], focus: Agent, now: number, add: Add) {
 function origin(all: Agent[], focus: Agent, now: number, add: Add) {
   const parent = all.find((a) => a.name === focus.parent);
   const state = assignment(focus, now);
-  if (parent && state) add(parent.id, state === "recent" ? 5 : 1, `${focus.fork ? "Forked" : "Started"} ${focus.name}`);
+  if (parent && state) add(parent.id, state === "open" ? 1 : 5, `${focus.fork ? "Forked" : "Started"} ${focus.name}`);
 }
 
 type Add = (id: string, rank: number, reason: string, fade?: number) => void;
@@ -101,7 +101,13 @@ export function orbit<T extends Agent>(all: T[], focus: T, { now, tasks = [], co
   sharedTasks(tasks, focus, add);
   exchanges(contacts, focus, now, add);
   const candidates = all.filter((a) => ties.has(a.id));
-  // Preserve roster order within a tier. Tool and token traffic never move seats.
-  candidates.sort((a, b) => ties.get(a.id)!.rank - ties.get(b.id)!.rank || Number(!!b.needs) - Number(!!a.needs));
+  // New handoffs get the remaining seats before older ones. Token traffic never moves seats.
+  const ended = (a: Agent) => Date.parse(a.t.last_completion?.completedAt ?? a.t.created_at);
+  candidates.sort((a, b) => {
+    const rank = ties.get(a.id)!.rank;
+    return (
+      rank - ties.get(b.id)!.rank || Number(!!b.needs) - Number(!!a.needs) || (rank === 5 ? ended(b) - ended(a) : 0)
+    );
+  });
   return { candidates, dependencies, ties };
 }

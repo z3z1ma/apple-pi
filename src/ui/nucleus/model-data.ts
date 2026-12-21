@@ -21,6 +21,7 @@ export type Agent = {
   needs: number;
   task: TaskInfo | null;
   pulseAt: number;
+  onLeave?: boolean;
   recession?: number;
 };
 export type Edge = { from: string; to: string; kind: "spawn" | "fork" | "wait" | "message" | "task" };
@@ -103,7 +104,8 @@ function priority(a: Agent, b: Agent) {
 }
 
 // Prefer a working agent's root so opening Nucleus starts with its crew in view.
-export function defaultFocus(all: Agent[]) {
+export function defaultFocus(roster: Agent[]) {
+  const all = roster.filter((a) => !a.onLeave);
   const working = all.filter((a) => a.t.state === "running");
   const candidate =
     working.find((a) => !a.parent) ?? working[0] ?? all.find((a) => a.needs) ?? [...all].sort(priority)[0];
@@ -215,12 +217,16 @@ export function project(
   expanded: string | null = null,
   context: OrbitContext = { now: Date.now() },
 ): Scene {
-  const { candidates, dependencies, ties } = lens === "orbit" ? orbit(all, focus, context) : ranked(all, focus, lens);
+  // Keep an explicitly opened record and the full search index. Leave removes
+  // satellites before ranking or grouping, even if mail or a task still ties them.
+  const available = all.filter((a) => !a.onLeave || a === focus);
+  const { candidates, dependencies, ties } =
+    lens === "orbit" ? orbit(available, focus, context) : ranked(available, focus, lens);
   const {
     agents,
     groups,
     expanded: opened,
-  } = population(all, focus, lens, candidates, dependencies, records, expanded);
+  } = population(available, focus, lens, candidates, dependencies, records, expanded);
   if (ties) explainGroups(groups, focus, ties);
   const joined = new Map(agents.map((a) => [a.name, Date.parse(a.t.created_at)]));
   const edges: Edge[] = [];

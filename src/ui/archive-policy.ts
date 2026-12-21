@@ -1,16 +1,7 @@
+import { activityBlockReason, automaticLeave } from "../core/leave.ts";
 import { forMe } from "./identity.ts";
 // Automatic archiving is a presentation choice, not a read receipt or a host operation.
 import type { HostState, TrajectoryInfo } from "./api.ts";
-
-const hour = 60 * 60 * 1000;
-
-function oldEnough(t: TrajectoryInfo, unread: number, now: number) {
-  const delegated = t.started_by !== null && !t.addressed;
-  const age = delegated ? hour : unread > 0 ? 8 * hour : 4 * hour;
-  // A never-used agent ages from creation. A newly created fork may have old entries; malformed times do not hide it.
-  const last = Math.max(Date.parse(t.created_at), Date.parse(t.last_entry_at ?? t.created_at));
-  return now - last >= age;
-}
 
 export function archiveCandidates(
   state: HostState,
@@ -19,38 +10,21 @@ export function archiveCandidates(
   marked: Readonly<Record<string, number | null>>,
   now: number,
 ) {
-  const protectedNames = archiveProtections(state, pins, "auto");
+  const protectedNames = new Map<string, string>();
+  addResourceProtections(state, protectedNames);
   const eligible = new Set<string>();
   for (const t of state.trajectories) {
-    if (t.sideThread || protectedNames.has(t.name) || marked[t.id] === null || !autoSettled(t)) continue;
-    if (oldEnough(t, unseen.get(t.name) ?? 0, now)) eligible.add(t.name);
+    if (t.sideThread || pins.has(t.name) || protectedNames.has(t.name) || marked[t.id] === null) continue;
+    if (automaticLeave(t, unseen.get(t.name) ?? 0, now)) eligible.add(t.name);
   }
   return eligible;
 }
 
-function autoSettled(t: TrajectoryInfo) {
-  return (
-    !t.interrupted &&
-    t.inference?.stop_reason !== "error" &&
-    !["failure", "interrupted", "cancelled"].includes(t.last_completion?.outcome ?? "")
-  );
-}
-
-type ArchiveMode = "auto" | "manual";
-
-function activityBlockReason(t: TrajectoryInfo, mode: ArchiveMode): string | undefined {
-  if (t.state !== "idle") return "Agent is still running.";
-  if (t.select_wait) return "Agent is waiting on selected events.";
-  if (t.pending > 0 && (mode === "auto" || !t.held)) return "Agent has queued messages.";
-  if (mode === "auto" && t.held) return "Agent is held.";
-  return undefined;
-}
-
-function archiveProtections(state: HostState, pins: ReadonlySet<string>, mode: ArchiveMode) {
+function archiveProtections(state: HostState, pins: ReadonlySet<string>) {
   const reasons = new Map<string, string>();
   for (const name of pins) reasons.set(name, "Unpin this agent before putting it on leave.");
   for (const t of state.trajectories) {
-    const reason = activityBlockReason(t, mode);
+    const reason = activityBlockReason(t, "manual");
     if (reason) reasons.set(t.name, reason);
   }
   addResourceProtections(state, reasons);
@@ -79,7 +53,7 @@ function addResourceProtections(state: HostState, reasons: Map<string, string>) 
 // Explicit archive can dismiss a failed, interrupted, or held idle agent, even with
 // queued messages on hold. It does not change execution or hide live resources or unanswered questions.
 export function manualArchiveBlockReasons(state: HostState, pins: ReadonlySet<string>): ReadonlyMap<string, string> {
-  return archiveProtections(state, pins, "manual");
+  return archiveProtections(state, pins);
 }
 
 export function manualArchiveBlockReason(

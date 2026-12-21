@@ -223,6 +223,8 @@ test("Nucleus finder hides untouched children until deliberate lookup without ch
   const page = await browser.newPage();
   const url = new URL(server.launch());
   url.pathname = "/nucleus/Mira";
+  // Open well after both the old delegation grace period and direct-mail expiry.
+  await page.clock.setFixedTime(Date.now() + 20 * 60_000);
   await page.goto(url.href);
   const { button, canvas, search } = nucleus(page);
   await button("Find agent").click();
@@ -235,6 +237,19 @@ test("Nucleus finder hides untouched children until deliberate lookup without ch
   await search.fill("Scou");
   await button("Center Scout").waitFor();
   await search.fill("");
+  const helper = host.state().trajectories.find((t) => t.name === "Helper")!;
+  await page.evaluate(
+    ({ id, seq }) => {
+      const key = "apple-pi-done";
+      localStorage.setItem(key, JSON.stringify({ [id]: seq }));
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+    },
+    { id: helper.id, seq: helper.last_seq },
+  );
+  await until(
+    async () => (await canvas.getAttribute("aria-label"))?.includes("1 orbiting") ?? false,
+    "manual Leave removes a satellite",
+  );
   await send(host, "Scout", "What did you find?");
   await button("Center Scout").waitFor();
 });

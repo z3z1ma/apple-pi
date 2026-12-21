@@ -163,6 +163,42 @@ test("Orbit excludes old branches, unrelated requests and busy siblings, even wh
   assert.deepEqual(projectAt([focus, peer], focus, "orbit", [], [], null, { now: later }).agents, [focus]);
 });
 
+test("Nucleus keeps completed delegates until Leave, including across expired mail and nested work", () => {
+  const root = agent("Root"),
+    child = agent("Child", root.name),
+    fork = agent("Fork", child.name);
+  child.t.addressed = true;
+  fork.fork = true;
+  child.t.last_completion = { runId: "1", completedAt: timestamp, outcome: "success" };
+  fork.t.last_completion = { runId: "2", completedAt: timestamp, outcome: "suspended" };
+  const all = [root, child, fork];
+  const context = { now: now + 20 * 60_000, contacts: [{ sender: child.id, recipient: root.id, at: now }] };
+  const scene = () => projectAt(all, root, "orbit", [], [], null, context);
+  assert.deepEqual(scene().agents, all);
+  fork.onLeave = true;
+  context.contacts.push({ sender: fork.id, recipient: root.id, at: context.now });
+  for (const lens of ["orbit", "gravity", "constellation"] as const) {
+    const view = projectAt(all, root, lens, [], [], null, context);
+    assert.deepEqual(view.agents, [root, child]);
+    assert.ok(view.all.includes(fork), "Leave does not remove the searchable record");
+  }
+  fork.onLeave = false;
+  assert.ok(scene().agents.includes(fork));
+});
+
+test("new completions take the remaining Orbit seats ahead of older results", () => {
+  const root = agent("Root"),
+    active = agent("Active", root.name, "running");
+  const done = Array.from({ length: 15 }, (_, i) => {
+    const a = agent(`Child${i}`, root.name);
+    a.t.last_completion = { runId: String(i), completedAt: new Date(now + i * 1000).toISOString(), outcome: "success" };
+    return a;
+  });
+  const view = projectAt([root, ...done, active], root, "orbit", [], [], null, { now: now + 900_000 });
+  assert.deepEqual(view.agents, [root, active, ...done.toReversed().slice(0, 11)]);
+  assert.deepEqual(view.groups![0]!.members, done.slice(0, 4).reverse());
+});
+
 test("Orbit crosses families for named waits, focused shared work and recent direct mail, not namesakes", () => {
   const focus = agent("Center"),
     reviewer = agent("Reviewer"),

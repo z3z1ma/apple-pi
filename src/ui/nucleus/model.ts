@@ -6,7 +6,7 @@ import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { Contact } from "./orbit.ts";
 import { introspect, onHostEvent, type HostState, type TaskInfo, type TrajectoryInfo } from "../api.ts";
 import { activity, elapsed, indexOf, useNow } from "../facts.ts";
-import type { Need } from "../attention.ts";
+import { useTiers, isArchived, type Tiers, type Need } from "../attention.ts";
 import {
   defaultFocus,
   entrySignal,
@@ -54,7 +54,7 @@ function headline(t: TrajectoryInfo, doing: Doing, now: number) {
   return doing.words[0]!.toUpperCase() + doing.words.slice(1);
 }
 
-function roster(state: HostState, now: number, needs: Need[]) {
+function roster(state: HostState, now: number, needs: Need[], tiers: Tiers) {
   const { commandsOf, roster } = indexOf(state);
   const tasks = new Map<string, TaskInfo>();
   for (const task of state.tasks) for (const p of task.participants) if (p.focused) tasks.set(p.id, task);
@@ -71,6 +71,7 @@ function roster(state: HostState, now: number, needs: Need[]) {
     const status = counts.has(t.name) && !t.held ? "needs" : mood(t, doing);
     const agent: Agent = {
       name: t.name,
+      onLeave: isArchived(tiers, t),
       id: t.id,
       t,
       status,
@@ -185,7 +186,8 @@ export function useScene(
   expanded: string | null = null,
 ): Scene | null {
   const now = useNow();
-  const { agents, asks } = useMemo(() => roster(state, now, needs), [state, now, needs]);
+  const tiers = useTiers(state, needs)!;
+  const { agents, asks } = useMemo(() => roster(state, now, needs, tiers), [state, now, needs, tiers]);
   const { signals, pulses } = useSignals();
   const contacts = useContacts();
   const { data, error } = useDirectory();

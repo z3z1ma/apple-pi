@@ -1182,6 +1182,36 @@ test("shared Orbit includes private and message-only satellites, not their inter
   await assert.rejects(projected(), /unavailable/);
 });
 
+test("shared Orbit retains a completed private delegate until automatic Leave without granting access", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const { a, b, architect } = fixture(t);
+  const { store, mail } = b;
+  store.claimHost({ id: "test", hostname: "test", pid: process.pid, state_dir: "." }, () => false);
+  const id = randomUUID();
+  store.addTrajectory(
+    { id, name: "Finished", started_by: architect, cwd: process.cwd() },
+    { base_seq: -1, messages: [], origin: "start", note: null },
+  );
+  store.coordination.end(store.coordination.start("test", id, []), { outcome: "success" });
+  mail.share(architect, "read");
+  const view = () => a.mail.orbit(ria.id, architect);
+  t.mock.timers.tick(59 * 60_000);
+  assert.deepEqual((await view()).satellites, [
+    { id, name: "Finished", state: "idle", visibility: "private", rank: 5, reason: "Recent handoff" },
+  ]);
+  await assert.rejects(a.mail.transcript(ria.id, id), /unavailable/);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual((await view()).satellites, []);
+  store.coordination.end(store.coordination.start("test", id, []), { outcome: "failure" });
+  t.mock.timers.tick(24 * 3600_000);
+  assert.deepEqual(
+    (await view()).satellites.map((a) => a.id),
+    [id],
+    "failed delegates do not age out",
+  );
+  await assert.rejects(a.mail.transcript(ria.id, id), /unavailable/);
+});
+
 test("shared Orbit rejects unexpected metadata, wrong centers and ambiguous endpoints", async (t) => {
   const { a, b, architect } = fixture(t);
   b.mail.share(architect, "read");
