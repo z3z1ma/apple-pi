@@ -31,6 +31,7 @@ test("Supervisor opens on the workspace, links investigations to steering and ca
   const history = page.locator(".sv-history");
   const search = history.getByRole("searchbox", { name: "Search reviews" });
   await search.fill("Mira replay");
+  await history.locator(".count").filter({ hasText: /^1$/ }).waitFor();
   await history.locator(".sv-row").click();
   await page.waitForURL(/\/supervisor\/[^/]+$/);
   await reading.getByText("Mira checked orders but not payments.").waitFor();
@@ -66,4 +67,11 @@ test("Supervisor opens on the workspace, links investigations to steering and ca
   await page.setViewportSize({ width: 390, height: 844 });
   await reading.waitFor();
   assert.ok(await page.locator(".supervisor-page").evaluate((el) => el.scrollWidth <= el.clientWidth));
+  // A previously started host accepts the URL but ignores the new view parameter.
+  await page.route("**/api/supervisor?*", (route) => route.fulfill({ json: { reviews: [], hasMore: false } }));
+  await page.reload();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: /Restart the host and reload/ })
+    .waitFor();
 });

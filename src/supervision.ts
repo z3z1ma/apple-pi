@@ -1,45 +1,16 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Supervision, SupervisorReview } from "./browser-contract.ts";
+import type { Supervision, SupervisorReview, SupervisorInbox, SupervisorSummary } from "./browser-contract.ts";
+import { historyReader, type Key, type Search } from "./supervision-page.ts";
 
-// Page on stable request identity, not finish time. A queued review can finish
-// between page reads. Select only keys here, never sort the Markdown or tool payloads.
-const index = `SELECT 'review-'||id AS id, requested, agent, status, id AS ordinal, ended FROM supervisor_reviews
- WHERE :scope IS NULL OR coalesce(agent,'workspace')=:scope
- UNION ALL SELECT 'publication-'||id, at, NULL, 'reported',id,NULL FROM supervisor_publications
- WHERE :scope IS NULL OR :scope='workspace' OR EXISTS(SELECT 1 FROM json_each(agents) WHERE value=:scope)
- UNION ALL SELECT 'run-'||r.id,r.started_at,NULL,'reported',r.id,NULL FROM supervisors s
- JOIN coordination_runs r ON r.trajectory_id=s.trajectory_id JOIN run_completions c ON c.run_id=r.id
- WHERE s.root=1 AND (:scope IS NULL OR :scope='workspace')
- AND r.id<coalesce((SELECT min(run_id) FROM supervisor_review_runs),9223372036854775807)
- AND c.outcome='suspended' AND json_type(c.metadata,'$.message')='text'
- AND (SELECT stop_reason FROM inferences WHERE id=(SELECT max(inference_id) FROM inference_run_owners WHERE run_id=r.id)) IN ('stop','length')
- ORDER BY requested DESC,ordinal DESC,id DESC`;
-
-type Key = Pick<SupervisorReview, "id" | "requested" | "agent" | "status" | "ended">;
-function pageKeys(keys: Key[], agent: string | null, selected: string | null, before: string | null) {
-  const start = before ? keys.findIndex((key) => key.id === before) + 1 : 0;
-  const page = keys.slice(start, start + 100);
-  const cursor = start + page.length < keys.length ? page.at(-1)?.id : undefined;
-  if (!before) {
-    for (const extra of [
-      keys.find((k) => k.id === selected),
-      keys.find((k) => k.status === "reported" && (agent || !k.agent)),
-      keys.find((k) => k.status === "running"),
-      // A long-running review can age off page one before its final state arrives.
-      keys.reduce<Key | undefined>((last, k) => (k.ended && k.ended > (last?.ended ?? "") ? k : last), undefined),
-    ]) {
-      if (extra && !page.includes(extra)) page.push(extra);
-    }
-    page.sort((a, b) => keys.indexOf(a) - keys.indexOf(b));
-  }
-  return { page, cursor };
-}
-
-function activityReader(db: DatabaseSync) {
+function totalsReader(db: DatabaseSync) {
   const totals =
     db.prepare(`SELECT (SELECT count(*) FROM inference_run_owners WHERE run_id IN (SELECT value FROM json_each(:runs))) AS inferences,
     (SELECT coalesce(sum(u.cost),0) FROM assistant_entry_run_owners a JOIN entry_usage u USING(trajectory_id,seq)
       WHERE a.run_id IN (SELECT value FROM json_each(:runs))) AS usd`);
+  return (runs: string) => totals.get({ runs }) as { usd: number; inferences: number };
+}
+function activityReader(db: DatabaseSync) {
+  const totals = totalsReader(db);
   const tools =
     db.prepare(`SELECT json_extract(b.value,'$.name') AS name,count(*) AS count FROM assistant_entry_run_owners a
     JOIN entries e USING(trajectory_id,seq),json_each(e.entry,'$.message.content') b
@@ -62,7 +33,7 @@ function activityReader(db: DatabaseSync) {
       return recipients.length ? [{ id: Number(m.id), at: String(m.at), body: String(m.body), recipients }] : [];
     });
     return {
-      ...(totals.get({ runs }) as { usd: number; inferences: number }),
+      ...totals(runs),
       tools: tools.all(runs) as SupervisorReview["tools"],
       shell: commands,
       commands: commands.length,
@@ -71,23 +42,31 @@ function activityReader(db: DatabaseSync) {
   };
 }
 
-function reviewReader(db: DatabaseSync) {
-  const activity = activityReader(db);
+function rowReader(db: DatabaseSync, brief: boolean) {
+  const body = (column: string) => (brief ? `substr(${column},1,481) AS excerpt` : `${column} AS body`);
   const review =
     db.prepare(`SELECT q.agent,t.name AS agentName,o.task_id AS task,q.trigger,q.requested,q.started,q.ended,q.status,
-    q.supervisor,q.entry,q.body,q.reply,(SELECT json_group_array(run_id) FROM supervisor_review_runs WHERE review_id=q.id) AS runs
+    q.supervisor,${body("q.body")},${brief ? "" : "q.entry,q.reply,"}(SELECT json_group_array(run_id) FROM supervisor_review_runs WHERE review_id=q.id) AS runs
     FROM supervisor_reviews q LEFT JOIN trajectories t ON t.id=q.agent LEFT JOIN run_task_owners o ON o.run_id=q.subject_run WHERE q.id=?`);
   const publication =
     db.prepare(`SELECT id AS publication,at AS requested,at AS ended,'legacy' AS trigger,'reported' AS status,
-    author_id AS supervisor,entry_id AS entry,body,refs,agents AS subjects FROM supervisor_publications WHERE id=?`);
+    ${body("body")} ${brief ? "" : ",author_id AS supervisor,entry_id AS entry,refs,agents AS subjects"} FROM supervisor_publications WHERE id=?`);
   const legacy =
     db.prepare(`SELECT started_at AS requested, started_at AS started, ended_at AS ended,'legacy' AS trigger,'reported' AS status,
-    r.trajectory_id AS supervisor,e.id AS entry,json_extract(c.metadata,'$.message') AS body,json_array(r.id) AS runs
+    r.trajectory_id AS supervisor,${brief ? "" : "e.id AS entry,"}${body("json_extract(c.metadata,'$.message')")},json_array(r.id) AS runs
     FROM coordination_runs r JOIN run_completions c ON c.run_id=r.id LEFT JOIN entries e ON e.trajectory_id=r.trajectory_id AND e.seq=r.end_seq WHERE r.id=?`);
-  return ({ id }: Key): SupervisorReview => {
+  return ({ id }: Key) => {
     const [source, n] = id.split("-");
     const statement = source === "review" ? review : source === "publication" ? publication : legacy;
-    const { runs, refs, subjects, ...row } = statement.get(Number(n))!;
+    return statement.get(Number(n))!;
+  };
+}
+function reviewReader(db: DatabaseSync) {
+  const activity = activityReader(db);
+  const read = rowReader(db, false);
+  return (key: Key): SupervisorReview => {
+    const { id } = key;
+    const { runs, refs, subjects, ...row } = read(key);
     const details = Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null));
     const evidence = row.started
       ? activity(String(runs), String(row.supervisor), String(row.started), row.ended as string | null)
@@ -107,7 +86,61 @@ export function readSupervision(
   id: string | null = null,
   before: string | null = null,
 ): Supervision {
-  const keys = db.prepare(index).all({ scope: agent }) as Key[];
-  const { page, cursor } = pageKeys(keys, agent, id, before);
-  return { reviews: page.map(reviewReader(db)), hasMore: !!cursor, ...(cursor && { cursor }) };
+  const history = historyReader(db, agent);
+  const { keys, ...paging } = history.page(before);
+  const rows = before ? keys : history.withExtras(keys, id);
+  return { reviews: rows.map(reviewReader(db)), ...paging };
+}
+
+export function readReview(db: DatabaseSync, id: string | null) {
+  const key = historyReader(db).byId(id);
+  return key ? reviewReader(db)(key) : null;
+}
+
+function summaryReader(db: DatabaseSync) {
+  const read = rowReader(db, true);
+  const totals = totalsReader(db);
+  const count = db.prepare(`SELECT count(*) AS sent FROM messages m WHERE sender_id=? AND kind='message'
+    AND created_at>=? AND created_at<=coalesce(?,'9999') AND EXISTS(SELECT 1 FROM deliveries d WHERE d.message_id=m.id
+      AND d.trajectory_id NOT IN (SELECT trajectory_id FROM supervisors))`);
+  const cache = new Map<string, SupervisorSummary>();
+  return (key: Key) => {
+    const cached = cache.get(key.id);
+    if (cached) return cached;
+    const { runs, supervisor, ...row } = read(key);
+    const details = Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null));
+    const sent = row.started ? Number(count.get(supervisor!, row.started, row.ended!)!.sent) : 0;
+    const summary = {
+      id: key.id,
+      ...details,
+      hasReport: !!row.excerpt,
+      sent,
+      ...(row.started ? totals(String(runs)) : { usd: 0, inferences: 0 }),
+    } as SupervisorSummary;
+    cache.set(key.id, summary);
+    return summary;
+  };
+}
+
+export function readInbox(db: DatabaseSync, before: string | null, search: Search): SupervisorInbox {
+  const history = historyReader(db);
+  const { keys, ...paging } = history.page(before, search);
+  const summary = summaryReader(db);
+  const reviews = keys.map(summary);
+  if (before) return { reviews, ...paging, activity: [] };
+  const active = history.active();
+  const latest = history.latest();
+  return {
+    reviews,
+    ...paging,
+    activity: history
+      .activity()
+      .map(summary)
+      .map((item) => {
+        const { excerpt: _, ...row } = item;
+        return row;
+      }),
+    ...(latest && { latest: summary(latest) }),
+    ...(active && { active: summary(active) }),
+  };
 }

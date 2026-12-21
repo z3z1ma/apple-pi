@@ -307,6 +307,23 @@ export interface SupervisorReview {
   steering: { id: number; at: string; body: string; recipients: { id: string; name: string; entry?: string }[] }[];
 }
 
+export type SupervisorSummary = Omit<
+  SupervisorReview,
+  "body" | "refs" | "subjects" | "tools" | "shell" | "steering" | "commands" | "supervisor" | "entry" | "reply"
+> & {
+  excerpt?: string;
+  hasReport: boolean;
+  sent: number;
+};
+export interface SupervisorInbox {
+  reviews: SupervisorSummary[];
+  activity: SupervisorSummary[];
+  latest?: SupervisorSummary;
+  active?: SupervisorSummary;
+  hasMore: boolean;
+  cursor?: string;
+}
+
 export interface Supervision {
   reviews: SupervisorReview[];
   hasMore: boolean;

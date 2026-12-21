@@ -240,6 +240,14 @@
 .sv-list > .btn {
   margin: var(--s4);
 }
+.sv-window {
+  position: relative;
+}
+.sv-day,
+.sv-row {
+  position: absolute;
+  inset-inline: 0;
+}
 .sv-list h3 {
   position: sticky;
   top: 0;
@@ -260,11 +268,14 @@
   text-align: left;
   white-space: normal;
 }
+.sv-tag > span:first-child,
 .sv-subject b {
-  font-weight: 600;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.sv-subject b {
+  font-weight: 600;
 }
 .sv-row:hover,
 .sv-recipients button:hover {
@@ -283,12 +294,17 @@
   color: var(--fg-3);
   flex-wrap: wrap;
 }
+.sv-tag {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
 .sv-subject time,
 .sv-tag .sv-key,
 .sv-dateline .copy {
   margin-left: auto;
 }
 .sv-excerpt {
+  height: 2.8em;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;

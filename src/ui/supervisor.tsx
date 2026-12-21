@@ -1,21 +1,21 @@
-import { Fragment, memo, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { SupervisorReview as Review, Supervision } from "../browser-contract.ts";
+import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { SupervisorReview as Review, SupervisorSummary, SupervisorInbox } from "../browser-contract.ts";
 import { AgentPicker } from "./agent-picker.tsx";
 import { clock, reviewWork, type HostState } from "./api.ts";
 import { Copy } from "./controls.tsx";
 import { dollars, elapsed, indexOf, Live, primaryAgents } from "./facts.ts";
 import { canReadUnderstanding } from "./identity.ts";
 import { Mark, SupervisorGlyph } from "./marks.tsx";
-import { summary } from "./reply-summary.ts";
 import { go, paths } from "./route.ts";
 import { fullTime } from "./time.tsx";
 import { useReadReport } from "./workspace-report.ts";
-import { useSupervision } from "./use-supervision.ts";
+import { useReviewInbox, useReviewDetail } from "./use-review-inbox.ts";
+import { summary } from "./reply-summary.ts";
 import { RefChip, Words } from "./words.tsx";
 import "./supervisor.css";
 
 type Selected = { state: HostState; review: Review };
-type Browse = { reviews: Review[]; current: string | undefined; open: (row: Review) => void };
+type Browse = { reviews: SupervisorSummary[]; current: string | undefined; open: (row: SupervisorSummary) => void };
 const trigger = {
   manual: "By request",
   settled: "Agent settled",
@@ -33,8 +33,8 @@ const status = {
 };
 const day = new Intl.DateTimeFormat([], { year: "numeric", month: "short", day: "numeric" });
 const minute = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit", hour12: false });
-const at = (r: Review) => new Date(r.requested);
-const subject = (r: Review) =>
+const at = (r: Pick<Review, "requested">) => new Date(r.requested);
+const subject = (r: Pick<Review, "agentName" | "agent" | "publication">) =>
   r.agentName ?? (r.agent ? `Agent ${r.agent.slice(0, 8)}` : r.publication ? "Past publication" : "Workspace");
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -132,7 +132,7 @@ function Activity({ reviews, current, open }: Browse) {
   const peak = Math.max(1, ...rows.map((r) => r.inferences));
   const cost = rows.reduce((sum, r) => sum + r.usd, 0);
   const total = rows.reduce((sum, r) => sum + r.inferences, 0);
-  const sent = rows.reduce((sum, r) => sum + r.steering.length, 0);
+  const sent = rows.reduce((sum, r) => sum + r.sent, 0);
   return (
     <section className="sv-strip" aria-label="Recent review activity">
       <div className="sv-totals">
@@ -145,7 +145,7 @@ function Activity({ reviews, current, open }: Browse) {
       <div className="sv-plot">
         <div className="sv-bars" onPointerLeave={() => inspect(undefined)}>
           {rows.map((r, i) => {
-            const title = `${subject(r)} · ${fullTime(r.requested)} · ${status[r.status]} · ${count(r.inferences, "inference")} · ${count(r.steering.length, "steering message")} · ${dollars(r.usd)}`;
+            const title = `${subject(r)} · ${fullTime(r.requested)} · ${status[r.status]} · ${count(r.inferences, "inference")} · ${count(r.sent, "steering message")} · ${dollars(r.usd)}`;
             return (
               <button
                 key={r.id}
@@ -158,7 +158,7 @@ function Activity({ reviews, current, open }: Browse) {
                 onPointerEnter={() => inspect(r.id)}
                 onClick={() => open(r)}
               >
-                {r.steering.length > 0 && <i />}
+                {r.sent > 0 && <i />}
                 <span style={{ height: `${(36 * r.inferences) / peak}px` }} />
               </button>
             );
@@ -194,43 +194,63 @@ const filters = {
   gaps: "No report",
   past: "Past publications",
 };
-function inScope(r: Review, scope: string) {
-  switch (scope) {
-    case "workspace":
-      return !r.agent && !r.publication;
-    case "agents":
-      return !!r.agent;
-    case "steered":
-      return r.steering.length > 0;
-    case "active":
-      return r.status === "queued" || r.status === "running";
-    case "gaps":
-      return ["failed", "interrupted", "finished"].includes(r.status);
-    case "past":
-      return !!r.publication;
-    default:
-      return true;
+// Stable slots keep the scrollbar and day headings in place while a row is
+// unmounted. Reports reserve two excerpt lines, even for a one-line reply.
+const heading = 28;
+const overscan = 300;
+function historyLayout(reviews: Browse["reviews"]) {
+  let group = { date: "", top: 0, height: 0 };
+  const positions = new Map<string, number>();
+  const rows = reviews.map((review, i) => {
+    const date = day.format(at(review));
+    if (date !== group.date) group = { date, top: group.top + group.height, height: heading };
+    const top = group.top + group.height;
+    const height = review.hasReport ? 112 : 68;
+    group.height += height;
+    positions.set(review.id, i);
+    return { review, group, top, height };
+  });
+  return { rows, positions, height: group.top + group.height };
+}
+type Layout = ReturnType<typeof historyLayout>;
+type Slot = Layout["rows"][number];
+function visibleDays({ rows, positions }: Layout, top: number, bottom: number, current?: string, focus?: string) {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (rows[mid]!.top < top - overscan) lo = mid + 1;
+    else hi = mid;
   }
+  // Keep both tab entry points, the selection and the focused button's tab
+  // neighbors mounted, even if a wheel scroll leaves focus far off screen.
+  const indices = new Set([0, rows.length - 1]);
+  for (let i = lo; i < rows.length && rows[i]!.top < bottom + overscan; i++) indices.add(i);
+  if (current) indices.add(positions.get(current) ?? -1);
+  const active = focus && positions.get(focus);
+  if (typeof active === "number") for (let i = active - 1; i <= active + 1; i++) indices.add(i);
+  const slots = [...indices]
+    .sort((a, b) => a - b)
+    .map((i) => rows[i])
+    .filter((slot) => slot !== undefined);
+  return Map.groupBy(slots, (slot) => slot.group);
 }
-function matches(r: Review, terms: string[]) {
-  if (!terms.length) return true;
-  const text = [
-    subject(r),
-    r.requested,
-    day.format(at(r)),
-    r.task && `task:${r.task} #${r.task}`,
-    trigger[r.trigger],
-    status[r.status],
-    r.body,
-    ...r.steering.flatMap((m) => [m.body, ...m.recipients.map((a) => a.name)]),
-  ]
-    .join(" ")
-    .toLowerCase();
-  return terms.every((t) => text.includes(t));
-}
-function HistoryRow({ state, review: r, current, open }: Selected & Pick<Browse, "open" | "current">) {
+function HistoryRow({
+  state,
+  slot,
+  current,
+  open,
+}: { state: HostState; slot: Slot } & Pick<Browse, "open" | "current">) {
+  const { review: r, top, height, group } = slot;
   return (
-    <button className="sv-row" aria-current={current === r.id} data-status={r.status} onClick={() => open(r)}>
+    <button
+      className="sv-row"
+      style={{ top: top - group.top, height }}
+      data-review={r.id}
+      aria-current={current === r.id}
+      data-status={r.status}
+      onClick={() => open(r)}
+    >
       <span className="sv-subject">
         {r.agent ? <Mark id={r.agent} state={state} name={subject(r)} size="xs" /> : <SupervisorGlyph />}
         <b>{subject(r)}</b>
@@ -238,45 +258,111 @@ function HistoryRow({ state, review: r, current, open }: Selected & Pick<Browse,
           {minute.format(at(r))}
         </time>
       </span>
-      {r.body && <span className="sv-excerpt">{summary(r.body) || "Open report"}</span>}
+      {r.hasReport && <span className="sv-excerpt">{summary(r.excerpt ?? "") || "Open report"}</span>}
       <span className="sv-tag">
-        {r.body ? trigger[r.trigger] : status[r.status]}
-        {r.task && ` · #${r.task}`}
-        {r.steering.length > 0 && <span className="sv-key">{r.steering.length} sent</span>}
+        <span>
+          {r.hasReport ? trigger[r.trigger] : status[r.status]}
+          {r.task && ` · #${r.task}`}
+        </span>
+        {r.sent > 0 && <span className="sv-key">{r.sent} sent</span>}
       </span>
     </button>
   );
 }
-function History({
+function HistoryList({
   state,
   reviews,
   hasMore,
   more,
+  pending,
+  query,
+  scope,
   ...browse
-}: Browse & { state: HostState; hasMore: boolean; more: () => void }) {
-  const [query, search] = useState("");
-  const [scope, filter] = useState("all");
+}: Omit<HistoryProps, "search" | "filter">) {
   const list = useRef<HTMLDivElement>(null);
-  const rows = useMemo(() => {
-    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return reviews.filter((r) => inScope(r, scope) && matches(r, terms));
-  }, [query, scope, reviews]);
+  const [focus, setFocus] = useState<string>();
+  const [view, setView] = useState({ top: 0, bottom: 0 });
+  const layout = useMemo(() => historyLayout(reviews), [reviews]);
+  const days = visibleDays(layout, view.top, view.bottom, browse.current, focus);
   useLayoutEffect(() => {
-    list.current?.scrollTo(0, 0);
+    list.current!.scrollTop = 0;
   }, [query, scope]);
   useLayoutEffect(() => {
-    list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+    const node = list.current!;
+    function measure() {
+      const top = Math.floor(node.scrollTop / overscan) * overscan;
+      const bottom = top + overscan + node.clientHeight;
+      setView((old) => (old.top === top && old.bottom === bottom ? old : { top, bottom }));
+    }
+    // A narrow screen may be showing only the reader when selection changes.
+    let hidden = true;
+    function resize() {
+      if (hidden && node.clientHeight)
+        node.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+      hidden = !node.clientHeight;
+      measure();
+    }
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(node);
+    node.addEventListener("scroll", measure);
+    return () => {
+      observer.disconnect();
+      node.removeEventListener("scroll", measure);
+    };
   }, [browse.current]);
+  return (
+    <div
+      className="sv-list"
+      ref={list}
+      inert={pending}
+      aria-busy={pending}
+      onFocus={(e) => setFocus(e.target.dataset.review)}
+      onBlur={(e) => {
+        // Blur precedes focus. Unpinning here during Tab would remove its
+        // destination if the user scrolled the focused row out of view.
+        if (!e.currentTarget.contains(e.relatedTarget)) setFocus(undefined);
+      }}
+    >
+      {!reviews.length && !pending && <p className="empty">No matching reviews.</p>}
+      <div className="sv-window" style={{ height: layout.height }}>
+        {Array.from(days, ([group, slots]) => (
+          <div key={group.date} className="sv-day" style={{ top: group.top, height: group.height }}>
+            <h3 className="label" style={{ height: heading }}>
+              {group.date}
+            </h3>
+            {slots.map((slot) => (
+              <HistoryRow key={slot.review.id} state={state} slot={slot} {...browse} />
+            ))}
+          </div>
+        ))}
+      </div>
+      {hasMore && (
+        <button className="btn" onClick={more}>
+          Load older reviews
+        </button>
+      )}
+    </div>
+  );
+}
+type HistoryProps = Browse & {
+  state: HostState;
+  hasMore: boolean;
+  more: () => void;
+  pending: boolean;
+  query: string;
+  scope: string;
+  search: (s: string) => void;
+  filter: (s: string) => void;
+};
+function History({ search, filter, ...props }: HistoryProps) {
+  const { reviews, query, scope, hasMore, pending, open } = props;
   return (
     <section className="sv-history" aria-label="Review history">
       <div className="sv-filters">
         <div>
           <h2>
-            History{" "}
-            <span className="count">
-              {rows.length}
-              {hasMore && "+"}
-            </span>
+            History <span className="count">{pending ? "Searching…" : `${reviews.length}${hasMore ? "+" : ""}`}</span>
           </h2>
           <select aria-label="Filter reviews" value={scope} onChange={(e) => filter(e.target.value)}>
             {Object.entries(filters).map(([value, label]) => (
@@ -293,26 +379,11 @@ function History({
           value={query}
           onChange={(e) => search(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && rows[0] && !e.nativeEvent.isComposing) browse.open(rows[0]);
+            if (e.key === "Enter" && !pending && reviews[0] && !e.nativeEvent.isComposing) open(reviews[0]);
           }}
         />
       </div>
-      <div className="sv-list" ref={list}>
-        {!rows.length && <p className="empty">No matching reviews{hasMore ? " loaded" : ""}.</p>}
-        {rows.map((r, i) => (
-          <Fragment key={r.id}>
-            {(!i || day.format(at(r)) !== day.format(at(rows[i - 1]!))) && (
-              <h3 className="label">{day.format(at(r))}</h3>
-            )}
-            <HistoryRow state={state} review={r} {...browse} />
-          </Fragment>
-        ))}
-        {hasMore && (
-          <button className="btn" onClick={more}>
-            Load older reviews
-          </button>
-        )}
-      </div>
+      <HistoryList {...props} />
     </section>
   );
 }
@@ -507,32 +578,58 @@ function Reading({ state, review: r, refresh }: Selected & { refresh: () => void
   );
 }
 
+function ReviewPanel({
+  state,
+  current,
+  inbox,
+}: {
+  state: HostState;
+  current: string | undefined;
+  inbox: ReturnType<typeof useReviewInbox>;
+}) {
+  const { review: selected, error } = useReviewDetail(state, current, inbox.attempt);
+  return error ? (
+    <p className="sv-reading sv-note" role="alert">
+      {error}{" "}
+      <button className="link" onClick={inbox.refresh}>
+        Retry
+      </button>
+    </p>
+  ) : selected ? (
+    <Reading key={selected.id} state={state} review={selected} refresh={inbox.refresh} />
+  ) : (
+    <p className="sv-reading sv-note" role="status">
+      {current
+        ? selected === null
+          ? "This review is not available."
+          : "Loading review…"
+        : "No reviews yet. Request a workspace review or choose an agent to investigate."}
+    </p>
+  );
+}
+
 function ReviewDesk({
   state,
   data,
   id,
-  more,
-  refresh,
+  inbox,
 }: {
   state: HostState;
-  data: Supervision;
+  data: SupervisorInbox;
   id: string | undefined;
-  more: () => void;
-  refresh: () => void;
+  inbox: ReturnType<typeof useReviewInbox>;
 }) {
-  const { reviews, hasMore } = data;
-  const latest = reviews.find((r) => !r.agent && !r.publication && r.body);
+  const { reviews, hasMore, latest } = data;
   // Don't displace a report mid-read when the host announces another one.
-  const [first] = useState(latest?.id);
+  const initial = latest?.id ?? reviews[0]?.id;
+  const [first] = useState(initial);
   const [history, browse] = useState(false);
-  const initial = reviews.find((r) => r.id === first) ?? latest ?? reviews[0];
-  const selected = id ? reviews.find((r) => r.id === id) : initial;
-  const current = selected?.id;
-  function open(row: Review) {
+  const current = id ?? first ?? initial;
+  function open(row: SupervisorSummary) {
     browse(false);
     go(paths.supervisor(row.id));
   }
-  const props = { reviews, current, open };
+  const props = { current, open };
   return (
     <div className="sv-desk" data-history={history}>
       <div className="sv-access">
@@ -545,24 +642,17 @@ function ReviewDesk({
           </button>
         )}
       </div>
-      <Activity {...props} />
-      <History {...props} state={state} hasMore={hasMore} more={more} />
-      {selected ? (
-        <Reading key={selected.id} state={state} review={selected} refresh={refresh} />
-      ) : (
-        <p className="sv-reading sv-note" role="status">
-          {id
-            ? "This review is not available."
-            : "No reviews yet. Request a workspace review or choose an agent to investigate."}
-        </p>
-      )}
+      <Activity {...props} reviews={data.activity} />
+      <History {...props} {...inbox.controls} reviews={reviews} state={state} hasMore={hasMore} />
+      <ReviewPanel state={state} current={current} inbox={inbox} />
     </div>
   );
 }
 export function Supervisor({ state, id }: { state: HostState; id?: string | undefined }) {
-  const { data, error, more, refresh } = useSupervision(state, true, undefined, id);
+  const inbox = useReviewInbox(state);
+  const { data, error, refresh } = inbox;
   if (!canReadUnderstanding()) return <p className="empty">Supervisor reports are private to the workspace owner.</p>;
-  const active = data?.reviews.find((r) => r.status === "running" || r.status === "queued");
+  const active = data?.active;
   return (
     <section className="supervisor-page">
       <header className="sv-head">
@@ -588,7 +678,7 @@ export function Supervisor({ state, id }: { state: HostState; id?: string | unde
         </p>
       )}
       {data ? (
-        <ReviewDesk state={state} id={id} data={data} more={more} refresh={refresh} />
+        <ReviewDesk state={state} id={id} data={data} inbox={inbox} />
       ) : (
         !error && (
           <p className="sv-notice" role="status">

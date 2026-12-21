@@ -94,6 +94,15 @@ function decisionInteger(name: string, value: string, minimum: number) {
   return n;
 }
 
+function reviewSearch(query: URLSearchParams) {
+  return {
+    query: query.get("q") ?? "",
+    scope: query.get("scope") ?? "all",
+    locale: query.get("locale") ?? "",
+    zone: query.get("zone") ?? "",
+  };
+}
+
 function decisionScope(params: URLSearchParams): DecisionHistoryFilter {
   const requesterId = params.get("requesterId");
   const task = params.get("task");
@@ -189,6 +198,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
         if (run) return { reviewed: host.store.reviewed(run) };
         const query = url.searchParams;
+        if (query.get("view") === "review") return jsonReport(response, "supervisorDetail", query.get("id"));
+        if (query.get("view") === "inbox") {
+          return jsonReport(response, "supervisorInbox", query.get("before"), reviewSearch(query));
+        }
         return jsonReport(response, "supervision", query.get("agent"), query.get("id"), query.get("before"));
       },
     ],

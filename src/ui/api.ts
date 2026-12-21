@@ -29,6 +29,8 @@ import type {
   PromptTemplate,
   PromptContent,
   Supervision,
+  SupervisorInbox,
+  SupervisorReview,
   StoredEntry,
   ViewerEvent,
 } from "../browser-contract.ts";
@@ -874,4 +876,20 @@ export function supervision(signal?: AbortSignal, agent?: string, id?: string, b
   if (id) query.set("id", id);
   if (before) query.set("before", before);
   return get<Supervision>(`/api/supervisor${query.size ? `?${query}` : ""}`, signal ? { signal } : undefined);
+}
+
+const restartSupervisor = "Restart the host and reload to use the updated Supervisor history.";
+export async function reviewInbox(signal: AbortSignal, q: string, scope: string, before?: string) {
+  const { locale, timeZone: zone } = Intl.DateTimeFormat().resolvedOptions();
+  const query = new URLSearchParams({ view: "inbox", q, scope, locale, zone });
+  if (before) query.set("before", before);
+  const inbox = await get<SupervisorInbox>(`/api/supervisor?${query}`, { signal });
+  // Older hosts ignore view and return the full-record archive instead.
+  if (!Array.isArray(inbox.activity)) throw new Error(restartSupervisor);
+  return inbox;
+}
+export async function reviewDetail(signal: AbortSignal, id: string) {
+  const row = await get<SupervisorReview | null>(`/api/supervisor?view=review&id=${enc(id)}`, { signal });
+  if (row && row.id !== id) throw new Error(restartSupervisor);
+  return row;
 }

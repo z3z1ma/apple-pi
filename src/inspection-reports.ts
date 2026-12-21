@@ -1,6 +1,6 @@
 import { agentProfile } from "./agent-profile.ts";
 import { readTurn } from "./turn.ts";
-import { readSupervision } from "./supervision.ts";
+import { readInbox, readReview, readSupervision } from "./supervision.ts";
 import { entryHeaders, stackHeaders } from "./record-headers.ts";
 import { panelReads } from "./panel-read.ts";
 import { readEntries, readReplies, readWindow } from "./transcript-read.ts";
@@ -284,6 +284,8 @@ export const inspectionReports = {
   profile: json(agentProfile),
   turn: json(readTurn),
   supervision: json(readSupervision),
+  supervisorInbox: json(readInbox),
+  supervisorDetail: json(readReview),
   stackEdits: json(inspection.stackEdits),
   exchange: json(panelReads.exchange),
   compare: json(panelReads.compare),

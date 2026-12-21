@@ -19,6 +19,11 @@ export function installReviews(db: DatabaseSync) {
       supervisor TEXT REFERENCES supervisors(trajectory_id), entry TEXT, body TEXT,
       reply TEXT, subject_run INTEGER REFERENCES coordination_runs(id), report_run INTEGER REFERENCES coordination_runs(id)
     );
+    CREATE INDEX IF NOT EXISTS supervisor_past_history ON supervisor_publications(at,id);
+    CREATE INDEX IF NOT EXISTS supervisor_history ON supervisor_reviews(requested,id);
+    CREATE INDEX IF NOT EXISTS supervisor_subject_history ON supervisor_reviews(agent,requested,id);
+    CREATE INDEX IF NOT EXISTS supervisor_last_ended ON supervisor_reviews(ended,id) WHERE ended IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS supervisor_pending_history ON supervisor_reviews(requested,id) WHERE status IN ('running','queued');
     CREATE UNIQUE INDEX IF NOT EXISTS supervisor_active ON supervisor_reviews(status) WHERE status='running';
     CREATE UNIQUE INDEX IF NOT EXISTS supervisor_report ON supervisor_reviews(report_run) WHERE report_run IS NOT NULL;
     CREATE INDEX IF NOT EXISTS steering_by_sender ON messages(sender_id,created_at) WHERE kind='message';
