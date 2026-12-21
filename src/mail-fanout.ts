@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { bareName, isHumanName } from "./core/trajectory-name.ts";
 import type { Result } from "./operations.ts";
 import type { Store } from "./store.ts";
 
@@ -26,12 +25,6 @@ const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(va
 
 // One effect per canonical recipient, with the responder taking precedence over a copy.
 // Save each lookup independently so a retry need not resolve an already pinned name again.
-function localTarget(store: Store, name: string) {
-  const address = bareName(name);
-  if (isHumanName(address)) return "human";
-  if (address.startsWith("person:")) return address;
-  return store.requireTrajectory(name).id;
-}
 async function pin(batch: Batch, key: string, slot: number, recipient: Recipient) {
   const { store, self, resolve } = batch;
   const pins = store.network.delivery;
@@ -42,7 +35,7 @@ async function pin(batch: Batch, key: string, slot: number, recipient: Recipient
       key,
       slot,
       JSON.stringify(
-        recipient.peer === self ? { target: localTarget(store, recipient.target) } : await resolve(recipient),
+        recipient.peer === self ? { target: store.requireTrajectory(recipient.target).id } : await resolve(recipient),
       ),
     )!;
   return JSON.parse(pinned) as Pick<Recipient, "target" | "binding" | "match">;

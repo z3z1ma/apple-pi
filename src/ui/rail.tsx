@@ -14,7 +14,6 @@ import { clearMenuPoint, onMenuKeys, showMenu } from "./context-menu.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
 import {
   archiveAgent,
-  choicesOf,
   isArchived as archived,
   notDone,
   togglePin,
@@ -46,7 +45,7 @@ import { MachineContents, useRemoteRail } from "./remote-rail.tsx";
 import { chooseMachine } from "./remote-start.tsx";
 import { useRailDrag, useRailOrder } from "./rail-drag.ts";
 import { agentFileDrop } from "./rail-drop.ts";
-import { Path, viewName } from "./instruments.tsx";
+import { Path } from "./instruments.tsx";
 import { Kbd, KEYS, openKeySheet, typing } from "./keys.tsx";
 import { RailToggle, useCompactRail } from "./layout.tsx";
 import {
@@ -138,10 +137,7 @@ function NeedsYou({ state, needs: local }: { state: HostState; needs: Need[] }) 
               title={need.who ? `${need.who} · ${need.what}` : need.what}
             >
               {need.who ? <Mark state={state} name={need.who} size="xs" needs /> : <i className="need-dot" />}
-              <span className="who">
-                {need.who ??
-                  ("choice" in need ? viewName(need.choice.path) : need.task !== null ? `task ${need.task}` : "")}
-              </span>
+              <span className="who">{need.who ?? (need.task !== null ? `task ${need.task}` : "")}</span>
               <span className="kind">{needSummary(need, twice.has(need.who), deferred.has(need.key))}</span>
               <When at={need.at} />
               {i === 0 && <Kbd of={KEYS.anywhere.needs} />}
@@ -303,9 +299,7 @@ function rollupCounts(below: TrajectoryInfo[], tiers: Tiers, needs: Need[]) {
   const quiet = below.filter((x) => tiers.quiet.has(x.name)).length;
   const idle = below.length - working - quiet;
   const names = new Set(below.map((x) => x.name));
-  const asks = needs.filter((need) =>
-    names.has(need.who ?? ("choice" in need ? need.choice.agent : null) ?? ""),
-  ).length;
+  const asks = needs.filter((need) => names.has(need.who ?? "")).length;
   const unread = below.reduce((sum, x) => sum + (tiers.unseen.get(x.name) ?? 0), 0);
   const spend = below.reduce((sum, x) => sum + x.cost, 0);
   const summary = `${below.length} agents, ${working} working, ${idle} active idle, ${quiet} quiet, ${unread} new, ${asks} asks`;
@@ -369,7 +363,7 @@ function RollUp({
           </span>
         </button>
       )}
-      <DescendantActions menu state={state} lead={t} tiers={tiers} needs={needs} />
+      <DescendantActions menu state={state} lead={t} tiers={tiers} />
     </div>
   );
 }
@@ -590,7 +584,6 @@ function useAgentKeys(
   isOpen: (t: TrajectoryInfo) => boolean,
   setOpen: (id: string, open: boolean) => void,
   askFilter: () => void,
-  needs: Need[],
   next: ReturnType<typeof nextUnread>,
   foldRemote: (address: string, expand: boolean) => void,
 ) {
@@ -619,7 +612,7 @@ function useAgentKeys(
     event.preventDefault();
     if (event.key === "p") void togglePin(t);
     else if (archived(tiers, t)) notDone(t.id);
-    else void archiveAgent(state, t.name, needs);
+    else void archiveAgent(state, t.name);
   }
   useEffect(() => {
     function modifiedKey(event: KeyboardEvent) {
@@ -845,7 +838,7 @@ function Agents({
   }
   const owners = useOwners();
   const drag = useRailDrag(state, filtering, tree.order, owners);
-  const archiveReasons = manualArchiveBlockReasons(state, new Set(), choicesOf(needs));
+  const archiveReasons = manualArchiveBlockReasons(state, new Set());
   function askFilter() {
     if (!expanded) {
       setExpanded(true);
@@ -860,7 +853,7 @@ function Agents({
     field.current?.focus();
   }
   const next = nextUnread(state, tiers, place, owners);
-  useAgentKeys(state, place, tiers, current, below, isOpen, setOpen, askFilter, needs, next, remote.foldAgent);
+  useAgentKeys(state, place, tiers, current, below, isOpen, setOpen, askFilter, next, remote.foldAgent);
 
   function renderItem(item: RosterItem | DirectoryRow) {
     if (item.kind === "directory")

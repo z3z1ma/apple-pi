@@ -26,7 +26,7 @@ export function remoteAttention(peer: string) {
     markSeen: (t: TrajectoryInfo, seq: number, written: number) => markSeen(t, seq, written, peer),
     togglePin: (t: TrajectoryInfo) => togglePin(t, peer),
     snoozeAgent: (id: string, name: string, until: number | null) => snoozeAgent(id, name, until, peer),
-    archiveAgent: (state: HostState, name: string, needs: Need[]) => archiveAgent(state, name, needs, peer),
+    archiveAgent: (state: HostState, name: string) => archiveAgent(state, name, peer),
     notDone: (id: string) => notDone(id, peer),
   };
 }

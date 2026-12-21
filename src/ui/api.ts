@@ -44,7 +44,6 @@ export type {
   Command,
   HostEvent,
   HostState,
-  HumanRequest,
   Inference,
   Supervision,
   StoredEntry,
@@ -73,7 +72,6 @@ export type TaskLinks = ReturnType<Store["taskLinks"]>;
 export type ScriptCall = ReturnType<Store["scriptCalls"]>[number];
 export type Mentions = ReturnType<Store["mentions"]>;
 export type CommandRecord = ReturnType<Store["commands"]>[number];
-export type OpenChoice = Awaited<ReturnType<typeof import("../instruments/files.ts").openChoices>>[number];
 export type Instrument = { name: string; path: string; revision: string };
 export type TaskSummary = ReturnType<typeof import("../instruments/files.ts").taskSummary>;
 export type TaskFiles = Awaited<ReturnType<typeof import("../instruments/files.ts").taskFiles>>;
@@ -163,7 +161,7 @@ export async function request(path: string, init: RequestInit = {}) {
 
 // Explicit host-scoped actions are only issued from the owner shell. A bad
 // destination must never be interpreted as a local operation or a second hop.
-export async function requestPeer(peer: string, path: string, init: RequestInit = {}) {
+async function requestPeer(peer: string, path: string, init: RequestInit = {}) {
   if (networkPeer) throw new Error("Cannot forward through another workspace.");
   return request(scopedPath(peer, path), init);
 }
@@ -511,14 +509,8 @@ export const commandTail = (name: string, after: number, pending: number[]) =>
   get<{ rows: CommandRecord[]; views: number[] } | CommandRecord[]>(
     `/api/trajectories/${enc(name)}/commands?after=${after}${pending.length ? `&pending=${pending.join(",")}` : ""}`,
   );
-export const dismissNeed = (need: { key: string; elicitation?: { revision?: number } } | { choice: OpenChoice }) =>
-  post<{ text: string }>(
-    "/api/needs/dismiss",
-    "choice" in need
-      ? { kind: "choice", path: need.choice.path, revision: need.choice.revision }
-      : { key: need.key, revision: need.elicitation?.revision },
-  );
-export const openChoices = () => get<OpenChoice[]>("/api/choices/open");
+export const dismissNeed = (need: { key: string; elicitation?: { revision?: number } }) =>
+  post<{ text: string }>("/api/needs/dismiss", { key: need.key, revision: need.elicitation?.revision });
 export const viewChoices = (view: string) =>
   get<ReturnType<typeof import("../instruments/files.ts").viewChoices>>(
     `/api/choices?${new URLSearchParams({ view })}`,

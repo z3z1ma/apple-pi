@@ -1,4 +1,4 @@
-import { personalKey, forMe, humanAuthor, namedViewer, session } from "./identity.ts";
+import { personalKey, forMe, namedViewer, session } from "./identity.ts";
 // How the page reaches the human: what waits for them, what each agent added since they last looked (kept in this
 // browser, or in workspace preferences on desktop), which agents are quiet, the tab title and icon, and a notification when the
 // page is not visible.
@@ -8,8 +8,8 @@ import type { Consultation } from "../core/consultation.ts";
 import type { ZodType } from "zod";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { operation, peerOperation, showRefusal } from "./api.ts";
-import type { HostState, HumanRequest, OpenChoice, StoredEntry, TrajectoryInfo } from "./api.ts";
-import { below, indexOf, Live, needOf, primaryAgents, quiet, topOf } from "./facts.ts";
+import type { HostState, StoredEntry, TrajectoryInfo } from "./api.ts";
+import { below, Live, needOf, primaryAgents, quiet } from "./facts.ts";
 import {
   preferenceId,
   decodePreference,
@@ -25,27 +25,21 @@ import {
   manualArchiveBlockReasons,
   markedDone,
 } from "./archive-policy.ts";
-import { viewTitle } from "./marks.tsx";
 import { paths } from "./route.ts";
 import { offerUndo } from "./presentation-undo.tsx";
 
-export type Need = {
+type PendingNeed = {
   key: string;
-  kind: "Answer" | "Choose" | "Start" | "Decide" | "Weigh in";
+  kind: "Answer" | "Start" | "Decide" | "Weigh in";
   at: string;
   who: string | null;
   task: number | null;
   what: string;
   detail: string;
-  act: () => void;
   peerDeferred?: boolean;
-} & (
-  | { request: HumanRequest }
-  | { choice: OpenChoice }
-  | { services: string[] }
-  | { elicitation: Elicitation }
-  | { consultation: Consultation }
-);
+} & ({ services: string[] } | { elicitation: Elicitation } | { consultation: Consultation });
+
+export type Need = PendingNeed & { act: () => void };
 
 // The Needs You sheet opens at the item with this key, or the oldest active item before deferred ones.
 export const openNeeds = (key?: string) =>
@@ -71,25 +65,8 @@ function decisionNeed(e: Elicitation) {
   ];
 }
 
-export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
-  const under = (name: string | null) => {
-    const t = indexOf(state).byName.get(name ?? "");
-    const top = t && topOf(state, t);
-    return top ? ` · under ${top.name}` : "";
-  };
-  const needs = [
-    ...state.requests
-      .filter((r) => forMe(r.responder_person_id))
-      .map((r) => ({
-        key: `request:${r.id}`,
-        kind: "Answer" as const,
-        at: r.created_at,
-        who: r.sender,
-        task: r.task_id,
-        what: r.body,
-        detail: `${r.sender ?? humanAuthor(r)}${under(r.sender)} · request ${r.id}${r.task_id !== null ? ` · task ${r.task_id}` : ""}`,
-        request: r,
-      })),
+export function needsOf(state: HostState): Need[] {
+  const needs: PendingNeed[] = [
     ...(state.elicitations ?? []).flatMap(decisionNeed),
     ...(state.consultations ?? [])
       .filter((c) => forMe(c.targetPerson?.id) && c.phase === "awaiting_decision" && c.elicitationId === null)
@@ -103,17 +80,6 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
         detail: `consultation ${c.id} · task ${c.task}`,
         consultation: c,
       })),
-    ...choices.map((c) => ({
-      key: `choice:${c.path}@${c.revision}`,
-      kind: "Choose" as const,
-      at: c.created_at,
-      // A view written in a message is its author's question.
-      who: c.text === null ? null : c.agent,
-      task: c.task,
-      what: c.questions.join(" · "),
-      detail: `${c.task !== null ? `task ${c.task}` : c.agent} · ${viewTitle(c.path, c.text)} · waits for your choice`,
-      choice: c,
-    })),
   ];
   // Services that did not start after an interrupted shutdown wait for the human as one item.
   const waiting = state.extensions.filter((e) => e.kind === "service" && e.state === "waiting");
@@ -127,10 +93,8 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
       what: `${waiting.length} service${waiting.length === 1 ? "" : "s"}`,
       detail: waiting.map((e) => `${e.owner} · ${e.name}`).join(" · "),
       services: waiting.map((e) => e.path),
-    } as never);
-  return needs
-    .map((need) => ({ ...need, act: () => openNeeds(need.key) }) as Need)
-    .sort((a, b) => a.at.localeCompare(b.at));
+    });
+  return needs.map((need) => ({ ...need, act: () => openNeeds(need.key) })).sort((a, b) => a.at.localeCompare(b.at));
 }
 
 const SEEN = "apple-pi-seen";
@@ -169,12 +133,9 @@ function save(key: typeof DONE | typeof SNOOZE, value: Record<string, number | n
   dispatchEvent(new Event(personalKey(key, peer)));
 }
 
-// Never mirror service or file paths to desktop preferences. This fingerprint is
-// only for presentation; the original key/revision still owns every host action.
+// Never mirror service paths to desktop preferences.
 function deferralKey(need: Need) {
-  if (!("services" in need || "choice" in need)) return need.key;
-  const source = "services" in need ? JSON.stringify(need.services) : need.key;
-  return `${"services" in need ? "services" : "choice"}:${preferenceId(source)}`;
+  return "services" in need ? `services:${preferenceId(JSON.stringify(need.services))}` : need.key;
 }
 
 export function useDeferredNeeds(needs: Need[], peer?: string) {
@@ -298,29 +259,21 @@ async function markDone(all: TrajectoryInfo[], name: string, reasons: ReadonlyMa
   }
 }
 
-export const choicesOf = (needs: Need[]) => needs.flatMap((need) => ("choice" in need ? [need.choice] : []));
-
-export async function archiveAgent(state: HostState, name: string, needs: Need[], peer?: string) {
+export async function archiveAgent(state: HostState, name: string, peer?: string) {
   const t = state.trajectories.find((t) => t.name === name);
   if (!t) return;
-  const reasons = leaveReasons(state, needs);
+  const reasons = leaveReasons(state);
   const reason = reasons.get(name);
   if (reason) return showRefusal(label(`Cannot put ${name} on leave: ${reason}`, peer));
   await markDone([t, ...below(state, t.name)], name, reasons, peer);
 }
 
-function leaveReasons(state: HostState, needs: Need[]) {
-  return manualArchiveBlockReasons(state, namedViewer() ? pinsOf(state) : new Set(), choicesOf(needs));
+function leaveReasons(state: HostState) {
+  return manualArchiveBlockReasons(state, namedViewer() ? pinsOf(state) : new Set());
 }
 
-export function descendantLeave(
-  state: HostState,
-  lead: TrajectoryInfo,
-  active: TrajectoryInfo[],
-  needs: Need[],
-  peer?: string,
-) {
-  const reasons = leaveReasons(state, needs);
+export function descendantLeave(state: HostState, lead: TrajectoryInfo, active: TrajectoryInfo[], peer?: string) {
+  const reasons = leaveReasons(state);
   const count = active.filter((t) => !reasons.has(t.name)).length;
   const reason = active.length
     ? "All remaining descendants need attention or are protected."
@@ -383,15 +336,7 @@ export function snoozeAgent(id: string, name: string, until: number | null, peer
 }
 
 export function snoozeBlocked(state: HostState, t: TrajectoryInfo, needs: Need[]) {
-  return needOf(state, t) <= 2 || needs.some((need) => needForAgent(state, t, need));
-}
-
-function needForAgent(state: HostState, t: TrajectoryInfo, need: Need) {
-  if (need.who === t.name) return true;
-  if (!("choice" in need)) return false;
-  if (need.choice.agent !== null) return need.choice.agent === t.name;
-  const task = state.tasks.find((task) => task.id === need.task);
-  return Boolean(task?.participants.some((p) => p.name === t.name));
+  return needOf(state, t) <= 2 || needs.some((need) => need.who === t.name);
 }
 
 function useSnooze(state: HostState | undefined, needs: Need[], clock: number, peer?: string) {
@@ -457,18 +402,17 @@ export function useTiers(state: HostState | undefined, needs: Need[] = noNeeds, 
     const { unseen, now } = attentionCounts(state, read);
     const previous = held.current?.at === at ? held.current : null;
     const kept = heldCandidates(held.current?.quietAt === quietAt ? held.current.quiet : undefined, now);
-    const choices = choicesOf(needs);
     const snapshot = previous?.clock === clock ? previous.auto : undefined;
     const auto = holdArchive(
       state,
-      archiveCandidates(state, unseen, new Set([...pins, ...snoozed.keys()]), marked, choices, Date.now()),
+      archiveCandidates(state, unseen, new Set([...pins, ...snoozed.keys()]), marked, Date.now()),
       snapshot,
     );
     held.current = { at, clock, quietAt, quiet: kept, auto };
 
     // Viewing an archived record exposes it in the rail without permanently undoing its archive status.
     const current = state.trajectories.find((t) => isCurrent(at, t, peer))?.name;
-    const manual = markedDone(state, pins, marked, choices);
+    const manual = markedDone(state, pins, marked);
     const autoArchived = new Set([...auto.keys()].filter((name) => !manual.has(name)));
     return {
       snoozed,

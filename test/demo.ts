@@ -292,11 +292,10 @@ const scripts: Record<string, Step[]> = {
     act("Opening a shared terminal for the deploy CLI.", "terminal", {
       input: "echo 'deploy-cli login --host staging'; read -r -s -p 'deploy token: ' token; echo; echo signed in\n",
     }),
-    act("The CLI wants a token. That step is yours, not mine.", "send", (messages) => {
+    act("The CLI wants a token. That step is yours, not mine.", "elicit", (messages) => {
       terminal = /Terminal (\S+) on host/.exec(lastResult(messages))![1]!;
       return {
-        request: "human",
-        message: `Take terminal ${terminal} and enter the staging token at the 'deploy token:' prompt, then give it back.`,
+        title: `Take terminal ${terminal} and enter the staging token at the 'deploy token:' prompt, then give it back.`,
       };
     }),
     say("I asked you to sign in to the deploy CLI in the terminal."),

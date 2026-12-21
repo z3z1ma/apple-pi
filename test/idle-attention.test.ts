@@ -169,9 +169,9 @@ test("actual descendant work and unanswered human dependencies suppress parent q
     "child monitor active",
   );
   assert.equal(host.state().tasks[0]!.quiescent_since, null);
-  await host.call("Kit", "send", { task: 2, message: "Need human input", request: "human" });
+  await host.call("Kit", "elicit", { task: 2, title: "Need human input" });
   await until(() => host.state().commands.length === 0 && current(host, "Kit").state === "idle", "monitor done");
-  assert.equal(host.state().requests.length, 1);
+  assert.equal(host.state().elicitations?.length, 1);
   host.store.setTaskQuiescent(1, ago(QUIESCENCE_DELAY_MS + 100));
   await host.call(null, "task_rename", { task: 1, title: "Parent waiting" });
   await until(() => host.state().tasks[0]!.quiescent_since === null, "dependency suppresses parent quiescence");

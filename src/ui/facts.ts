@@ -63,8 +63,7 @@ export type Ring = "inferring" | "waiting" | "settled" | null;
 // What a trajectory is doing, in host facts: one short word, the words that follow it, the ring around its mark and
 // whether it waits for the human. Every place that names a trajectory's state takes its word from here.
 export function activity(state: HostState, t: TrajectoryInfo, now: number) {
-  const { requests, commandsOf, elicitations, decisions } = indexOf(state);
-  const request = requests.get(t.name);
+  const { commandsOf, elicitations, decisions } = indexOf(state);
   const elicitation = elicitations.find((e) => e.requesterId === t.id);
   const decision = decisions.find((c) => c.requesterId === t.id);
   const commands = commandsOf.get(t.name) ?? [];
@@ -73,8 +72,8 @@ export function activity(state: HostState, t: TrajectoryInfo, now: number) {
   const background = commands.find((c) => c.background && c.state === "running");
   const inference = t.inference?.stop_reason === null ? t.inference : null;
   const failed = t.state !== "running" && t.inference?.stop_reason === "error";
-  const ask = asked(request, elicitation, decision);
-  const details = { request, ask, foreground, watcher, background, inference, failed };
+  const ask = asked(elicitation, decision);
+  const details = { ask, foreground, watcher, background, inference, failed };
   const { word, detail, ring } =
     t.state === "running" ? runningActivity(state, details, now) : settledActivity(t, details, now);
   const words = `${word}${detail ? ` · ${detail}` : ""}`;
@@ -90,11 +89,9 @@ export function activity(state: HostState, t: TrajectoryInfo, now: number) {
 }
 
 function asked(
-  request: HostState["requests"][number] | undefined,
   elicitation: NonNullable<HostState["elicitations"]>[number] | undefined,
   decision: NonNullable<HostState["consultations"]>[number] | undefined,
 ) {
-  if (request) return { kind: "request", id: request.id, at: request.created_at };
   if (elicitation) return { kind: "elicitation", id: elicitation.id, at: elicitation.createdAt };
   if (decision) return { kind: "consultation", id: decision.id, at: decision.createdAt };
   return undefined;
@@ -103,7 +100,6 @@ function asked(
 const runFailed = (t: TrajectoryInfo) => t.state === "idle" && t.last_completion?.outcome === "failure";
 
 type ActivityDetails = {
-  request: HostState["requests"][number] | undefined;
   ask: ReturnType<typeof asked>;
   foreground: HostState["commands"][number] | undefined;
   watcher: HostState["commands"][number] | undefined;
@@ -201,9 +197,6 @@ function buildIndex(state: HostState) {
   const walk = (parent: string | null, depth: number) =>
     primaryKids.get(parent)?.forEach((t) => (roster.push({ t, depth }), walk(t.name, depth + 1)));
   walk(null, 0);
-  const requests = new Map<string | null, HostState["requests"][number]>();
-  for (const r of state.requests)
-    if (forMe(r.responder_person_id) && !requests.has(r.sender)) requests.set(r.sender, r);
   const commandsOf = new Map<string, HostState["commands"]>();
   for (const c of state.commands) appendTo(commandsOf, c.trajectory, c);
   return {
@@ -215,7 +208,6 @@ function buildIndex(state: HostState) {
     primaryKids,
     roster,
     order: new Map(roster.map(({ t }, i) => [t.name, i])),
-    requests,
     elicitations: (state.elicitations ?? []).filter((e) => forMe(e.targetPerson?.id) && e.status === "pending"),
     decisions: (state.consultations ?? []).filter(
       (c) => forMe(c.targetPerson?.id) && c.phase === "awaiting_decision" && c.elicitationId === null,

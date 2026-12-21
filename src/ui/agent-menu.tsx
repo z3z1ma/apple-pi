@@ -205,7 +205,7 @@ export function AgentMenuItems({
           role="menuitem"
           aria-keyshortcuts="d"
           aria-disabled={Boolean(archiveReason)}
-          onClick={() => (close(), actions.archiveAgent(state, t.name, needs))}
+          onClick={() => (close(), actions.archiveAgent(state, t.name))}
         >
           <span>Leave {archiveReason && <small>{archiveReason}</small>}</span> <Kbd of={KEYS.floor.done} />
         </button>

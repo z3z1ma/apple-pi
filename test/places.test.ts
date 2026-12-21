@@ -85,9 +85,6 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());
 
-    // Its open choice waits in Needs You like a task view's.
-    await page.locator('nav .need[data-kind="Choose"]', { hasText: "Review Queue" }).waitFor();
-
     // A page at its own address that survives a reload: its plain name, and its owner's mark at the end of the host line.
     await page.goto(`${server.url}view/Mira/board`);
     await page.reload();
@@ -98,11 +95,14 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
     // The places navigation, where the shell mounts it.
     const nav = page.locator('nav.places a.place[href="/view/Mira/board"]');
     await nav.first().waitFor({ state: "attached" });
+    assert.equal(await page.locator("nav .need").count(), 0, "a review queue is not a request");
     assert.ok(
       (await nav.evaluateAll((links) => links.map((link) => link.getAttribute("aria-current")))).every(
         (current) => current === "page",
       ),
     );
+    // Wait for the board to replace its loading header before opening that header’s popover.
+    await page.locator('.board .card[data-card="1"]').waitFor();
     await page.locator(".view-line .view-info").click();
     await page.locator(".view-info-layer dd", { hasText: /^Mira$/ }).waitFor();
     await page.keyboard.press("Escape");
@@ -173,7 +173,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
     assert.deepEqual(await names(), ["Sol"]);
     await page.locator(".composer .drafting button", { hasText: "Discard" }).click();
 
-    // Found by the one search; a choice in it records a quiet message to the owner and leaves Needs You.
+    // Found by the one search; a choice in it records a quiet message to the owner.
     await page.click(".hostbar .do-anything");
     await page.keyboard.type("review queue");
     await page.locator("dialog.palette li[aria-selected=true]", { hasText: "Review Queue" }).waitFor();
@@ -192,7 +192,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
       ),
     );
     assert.deepEqual([chose[0], chose[2], chose[3]], [null, "to", 0]);
-    await page.locator('nav .need[data-kind="Choose"]').waitFor({ state: "detached" });
+    assert.equal(await page.locator("nav .need").count(), 0);
 
     // An invalid view shows the checker's errors on its page, and its failure wakes the owner with a host fact.
     const checked = spawnSync(process.execPath, [check, join(views, "broken.json")], { encoding: "utf8" });

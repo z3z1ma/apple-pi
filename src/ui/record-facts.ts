@@ -1,4 +1,4 @@
-import { forMe, personAddress, session } from "./identity.ts";
+import { forMe } from "./identity.ts";
 import { splitRefs } from "../references.ts";
 import type { CommandRecord, DecisionAnchor, DeliveryDetails, Inference, StackEdit, StoredEntry } from "./api.ts";
 import type { End } from "./output.tsx";
@@ -207,12 +207,7 @@ export const asksHuman = (item: Item) =>
         d.status === "pending" &&
         (d.type === "elicitation" || d.phase === "awaiting_decision"),
     ),
-  ) ||
-  callsOf(assistantOf(item)).some((call) => {
-    const viewer = session()?.person;
-    const request = call.arguments?.request;
-    return call.name === "send" && (request === "human" || (viewer && request === personAddress(viewer.id)));
-  });
+  );
 // A call made without words, whose item holds nothing but the call and its results.
 const quiet = (item: Item) => {
   const message = assistantOf(item);

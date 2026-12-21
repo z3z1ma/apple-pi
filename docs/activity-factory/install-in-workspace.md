@@ -52,7 +52,7 @@ node "$TASK/recipe/install.ts" "$TASK/activity.json" "$TRIAGE_HOME" "$TASK_ID"
 
 The installer initializes SQLite, writes the workspace `instruments/activity.json`, and publishes one executable per configured source plus `services/inbox-retention`. Apple Pi starts discovered executable services automatically while their owner is active and not held. After a crash, services may be waiting in Needs You for the human to start them. The startup guard also applies to never-run workspace-owned revisions; installing a new executable in a running host can start it immediately. The GitHub wrapper, for example, just runs `node <recipe>/collect.ts <config> github`. Services start in the owner's home, not your terminal. If Atlassian credentials live only in Fish, run that wrapper's existing `exec …` command under the approved Fish login environment rather than copying secrets. Review the wrapper before making it executable.
 
-Triage's local commands are `node <recipe>/review-queue.ts <inbox> list 100` and `node <recipe>/review-queue.ts <inbox> record '<JSON>'`. The record takes `source_key`, `event_id`, `revision`, `disposition` (`pass`, `consider` or `ask`), and `note`. Drain until empty; send handoffs/questions **before** recording them. No additional queue service is required.
+Triage's local commands are `node <recipe>/review-queue.ts <inbox> list 100` and `node <recipe>/review-queue.ts <inbox> record '<JSON>'`. The record takes `source_key`, `event_id`, `revision`, `disposition` (`pass`, `consider` or `ask`), and `note`. Drain until empty; use `send` for peer handoffs and `elicit` for human questions **before** recording them. Follow the recipe’s distinct retry rules. No additional queue service is required.
 
 ## 4. Check it, stop it, keep the inbox
 

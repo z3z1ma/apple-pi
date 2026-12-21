@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { openStore } from "../src/store.ts";
+import { tempDir } from "./harness.ts";
 
-test("a pass on a legacy request survives reopen without an answer, delivery, or outstanding request", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "apple-pi-pass-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+test("a freeform question has one timeline interval and a silent pass survives reopen", () => {
+  const root = tempDir("apple-pi-pass-");
   const path = join(root, "workspace.db");
   const original = openStore(path);
   original.addTrajectory(
@@ -16,60 +13,29 @@ test("a pass on a legacy request survives reopen without an answer, delivery, or
     { base_seq: -1, messages: [], origin: "start", note: null },
   );
   const task = original.addTask({ title: "pass", dir: null, parent_id: null, created_by: null }, root).id;
-  const request = {
-    send_id: null,
-    sender_id: "a",
-    task_id: task,
-    kind: "message" as const,
-    body: "Approve?",
-    is_request: true,
-    responder_id: null,
-    answers: null,
-  };
-  const id = original.acceptMessage(request, []).id;
+  const { id } = original.elicitations.create("a", task, {
+    title: "Approve?",
+    fields: [{ id: "answer", kind: "text", label: "Your answer" }],
+  });
+  const waits = (store: typeof original) =>
+    store.score({ from: Date.now() - 60_000 }, 100, 1).marks.filter((m) => m.kind === "wait");
+  assert.equal(waits(original)[0]?.open, true);
+  original.elicitations.dismiss(id);
+  assert.throws(() => original.elicitations.dismiss(id), /not pending/);
   original.close();
-  const legacy = new DatabaseSync(path);
-  legacy.exec(`DROP VIEW open_requests; DROP TABLE request_dismissals; DROP TABLE choice_dismissals;
-    PRAGMA user_version=833866407;`);
-  legacy.close();
-  const store = openStore(path);
-  try {
-    assert.equal(store.humanRequests()[0]?.id, id);
-    assert.equal(store.openRequests(task).length, 1);
-    assert.equal(store.coordination.report().tasks[0]?.unanswered_requests, 1);
-    assert.equal(store.dismissRequest(id), true);
-    assert.equal(store.dismissRequest(id), false);
-    assert.equal(store.dismissChoice("review", "v1"), true);
-  } finally {
-    store.close();
-  }
   const reopened = openStore(path);
   try {
-    assert.ok(reopened.requestDismissed(id));
-    assert.ok(reopened.choiceDismissed("review", "v1"));
-    assert.equal(reopened.choiceDismissed("review", "v2"), false);
-    assert.deepEqual(reopened.humanRequests(), []);
+    assert.ok(reopened.elicitations.get(id).dismissed);
+    assert.deepEqual(reopened.elicitations.pending(), []);
     assert.deepEqual(reopened.openRequests(task), []);
     assert.equal(reopened.coordination.report().tasks[0]?.unanswered_requests, 0);
     assert.deepEqual(reopened.pendingDeliveries("a"), []);
-    const messages = reopened.taskMessages(task);
-    assert.equal(messages.length, 1);
-    assert.equal(messages[0]?.answered_by, null);
-    assert.ok(messages[0]?.dismissed_at);
-    assert.equal(reopened.mentions(request.body).messages[0]?.dismissed_at, messages[0].dismissed_at);
-    const wait = reopened.score({ from: Date.now() - 60_000 }, 100, 1).marks.find((m) => m.kind === "wait");
+    assert.deepEqual(reopened.taskMessages(task), []);
+    const [wait] = waits(reopened);
     assert.equal(wait?.open, false);
+    assert.equal(wait.count, 1);
     assert.match(wait.fact, /dismissed/);
-    const reply = { ...request, sender_id: null, is_request: false, answers: id };
-    assert.throws(() => reopened.acceptMessage(reply, []), /dismissed/);
-    const peer = reopened.acceptMessage({ ...request, responder_id: "a" }, []).id;
-    const answered = reopened.acceptMessage(request, []).id;
-    const answer = reopened.acceptMessage({ ...reply, answers: answered }, []).id;
-    for (const other of [peer, answered, answer, -1]) assert.equal(reopened.dismissRequest(other), false);
-    assert.deepEqual(
-      reopened.openRequests(task).map((m) => m.id),
-      [peer],
-    );
+    assert.throws(() => reopened.elicitations.answer(id, { answer: "Yes" }), /cancelled/);
   } finally {
     reopened.close();
   }

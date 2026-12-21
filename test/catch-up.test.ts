@@ -230,14 +230,14 @@ test("Catch up shows an agent-designed result with the original reply's interact
 });
 
 test("Catch up lists long questions and replies without native button chrome, raw links or clipping", async () => {
-  const request =
-    "Can we ship on Thursday? The [release checklist](https://example.org/review/very-long-id) still shows two outstanding items. The last build is ready to review, but the mobile screenshots need another pass.";
+  const title =
+    "Can we ship on Thursday? The release checklist still shows two outstanding items. The last build is ready to review, but the mobile screenshots need another pass.";
   const long =
     "The import now preserves **all custom fields**. Existing contacts are matched by address rather than display name, so importing the same file twice no longer creates duplicate accounts. The [migration report](https://example.org/report) includes the record counts and a list of skipped rows.";
   const { faux } = scriptedProvider({
     Mira: [say(long)],
     Lin: [
-      call("send", { request: "human", message: request }),
+      call("elicit", { title }),
       say("The release notes are ready. I left two questions in the [checklist](https://example.org/review)."),
     ],
     Eve: [
@@ -264,7 +264,7 @@ test("Catch up lists long questions and replies without native button chrome, ra
   await page.goto(url.href);
   const brief = page.locator(".view .catch-up");
   await brief.getByText("all custom fields", { exact: true }).waitFor();
-  await brief.locator(".feed-need-body").getByRole("link", { name: "release checklist" }).waitFor();
+  await brief.locator(".feed-need-body").getByRole("heading", { name: title }).waitFor();
   await page.evaluate(() => document.fonts.ready);
   const inbox = page.locator("#notification-inbox");
   await page.locator(".notification-bell").click();

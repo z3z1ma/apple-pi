@@ -20,10 +20,7 @@ test("Studio follows team replies and task dispositions; a follow-up is an unsen
   const state = tempDir("studio-state-");
   const { faux } = scriptedProvider({
     Mira: [call("spawn", { name: "Kai", message: "Check the parser." }), say("Handed off.")],
-    Kai: [
-      call("send", { request: "human", message: "Accept a trailing comma?" }),
-      say("One failing case: <img src=x>."),
-    ],
+    Kai: [call("elicit", { title: "Accept a trailing comma?" }), say("One failing case: <img src=x>.")],
   });
   const host = await startHost(state, tempDir("studio-work-"), faux);
   const web = await serve(host, 0, () => {});

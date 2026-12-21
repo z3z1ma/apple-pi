@@ -162,6 +162,9 @@ test("shared claims only produce actor-relative conflicts; expired holdings disa
 
 test("record predicates retain exact reference filters, scalar command targets and timeout-only waits", (t) => {
   const { db, query } = fixture(t);
+  db.exec(
+    `INSERT INTO elicitations(id,requester_id,spec,created_at,target_person) VALUES(6,'a','{}','2026-01-01','{"id":"sam","name":"Sam"}')`,
+  );
   const events = [
     { task_control: { task: 1, state: "idle" } },
     { task_budget: { task: 2, dimension: "usd", threshold: 1 } },
@@ -171,7 +174,7 @@ test("record predicates retain exact reference filters, scalar command targets a
     { message: { from: "human", answers: 5 } },
     { observation: { subject: "task:2", task: 2 } },
     { link: { from: "file:/a@123", to: "task:1", relation: "evidence" } },
-    { human_answer: { request: 6 } },
+    { elicitation: { id: 6 } },
     { artifact_revision: { path: "/a", after: 10 } },
   ];
   db.prepare("INSERT INTO select_waits VALUES ('a','all',?,NULL,'2026-01-01')").run(JSON.stringify(events));
@@ -195,8 +198,8 @@ test("record predicates retain exact reference filters, scalar command targets a
       ["observation", "task", "2"],
       ["link", "reference", "file:/a@123"],
       ["link", "reference", "task:1"],
-      ["human_answer", "human", "human"],
-      ["human_answer", "message", "6"],
+      ["elicitation", "elicitation", "6"],
+      ["elicitation", "human", "person:sam"],
       ["artifact_revision", "file", "/a"],
     ],
   );

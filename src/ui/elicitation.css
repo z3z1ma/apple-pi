@@ -431,3 +431,14 @@
 .elicit-draft-heading h3 {
   font: 600 var(--sans-l)/1.4 var(--f-sans);
 }
+
+/* Give a prose reply room to start writing without a separate field heading. */
+.elicit-reply .elicit-field textarea {
+  min-height: 5lh;
+  padding: var(--s3);
+  font: 400 var(--sans-l)/1.5 var(--f-sans);
+}
+.reply-description {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

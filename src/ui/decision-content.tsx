@@ -6,7 +6,7 @@ import { consultationTerminal, consultationAwaitingHuman } from "../core/consult
 import { operation, showRefusal, type DecisionDetail, type HostState } from "./api.ts";
 import { forMe, session } from "./identity.ts";
 import { Live } from "./facts.ts";
-import { ElicitationForm } from "./elicitation.tsx";
+import { ElicitationForm, freeform, ReplyDescription } from "./elicitation.tsx";
 import { DecisionStudio } from "./decision-studio.tsx";
 import { DecisionVoices } from "./decision-voices.tsx";
 import { ExactAnswer } from "./decision-review.tsx";
@@ -329,7 +329,12 @@ export function DecisionContent({
       : (detail.record.elicitation?.description ?? detail.record.description);
   return (
     <>
-      {description && <p className="elicit-description">{description}</p>}
+      {description &&
+        (detail.type === "elicitation" && freeform(detail.record) ? (
+          <ReplyDescription record={detail.record} />
+        ) : (
+          <p className="elicit-description">{description}</p>
+        ))}
       {evidence}
       {detail.type === "elicitation" ? (
         <PlainDecision record={detail.record} {...props} />

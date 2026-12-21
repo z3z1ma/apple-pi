@@ -16,7 +16,12 @@ const advice = {
   path: Type.Optional(Type.String({ minLength: 1 })),
   replyTo: Type.Optional(Type.Integer({ minimum: 1 })),
 };
-export const sendParameters = Type.Object({ ...parameters.send.properties, ...advice });
+export const sendParameters = Type.Object({
+  ...parameters.send.properties,
+  request: Type.Optional(Type.String({ description: "One agent whose reply is needed." })),
+  answers: Type.Optional(Type.Integer()),
+  ...advice,
+});
 export const decisionMailHelp =
   ' To publish advice (not a human decision), use only to:["decision:42"], revision, message and optional refs, answer (field values), path (local HTML) or replyTo (contribution ID).';
 

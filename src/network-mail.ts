@@ -149,11 +149,7 @@ function listing(
   const endpoints = owned ? visible : new Set(records.filter((t) => readable(t.visibility)).map((t) => t.id));
   const pins = detailed ? store.agentPins([...visible]) : new Map<string, boolean>();
   const detachments = store.agentDetachments([...visible]);
-  const needs = new Set(
-    detailed
-      ? [...store.humanRequests().map((r) => r.sender), ...store.elicitations.pending().map((e) => e.requester)]
-      : [],
-  );
+  const needs = new Set(detailed ? store.elicitations.pending().map((e) => e.requester) : []);
   return records.map(({ id, name, state, visibility, parent_id, ...record }) => {
     const origin = visibleOrigin(parent_id ?? record.started_by, endpoints, detachments.get(id));
     const lineage = origin && endpoints.has(id) ? (parent_id ? { parent: origin } : { startedBy: origin }) : {};

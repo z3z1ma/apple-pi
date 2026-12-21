@@ -20,7 +20,7 @@ import {
 import { isNameWord, isHumanName } from "../core/trajectory-name.ts";
 import { withReferences } from "../references.ts";
 import * as api from "./api.ts";
-import { operation, type HostState, type HumanRequest } from "./api.ts";
+import { operation, type HostState } from "./api.ts";
 import { searchAgents } from "./agent-search.ts";
 import { AgentName } from "./agent-picker.tsx";
 import { DirectoryPicker } from "./directory-picker.tsx";
@@ -523,8 +523,6 @@ type ComposerProps = {
   state?: HostState | undefined;
   to: Addressee | null;
   context: string;
-  answering: HumanRequest | null;
-  onAnswered: () => void;
   input: RefObject<HTMLTextAreaElement | null>;
   handle: RefObject<ComposerHandle | null>;
   live: boolean;
@@ -533,19 +531,7 @@ type ComposerProps = {
   codebase?: boolean;
 };
 
-export function Composer({
-  state,
-  to,
-  context,
-  answering,
-  onAnswered,
-  input,
-  handle,
-  live,
-  onActs,
-  onAdvance,
-  codebase,
-}: ComposerProps) {
+export function Composer({ state, to, context, input, handle, live, onActs, onAdvance, codebase }: ComposerProps) {
   const viewRoot = useViewRoot();
   const [message, setMessage] = useState<Message>(() => readDraft(context));
   const [shownFor, setShownFor] = useState(context);
@@ -1064,13 +1050,11 @@ export function Composer({
   }
 
   async function sendExisting(body: string, sent: Message) {
-    const answers = answering ? { answers: answering.id } : {};
     const result = await operation("send", {
       message: body,
       ...attachmentParams(sent),
       to: agents,
       ...(task !== null && { task, broadcast }),
-      ...answers,
     });
     if (!result) return false;
     remember(sent);
@@ -1078,7 +1062,6 @@ export function Composer({
     if (currentContext.current === shownFor) {
       setRecorded(result.text);
       setLaunches([]);
-      if (answering) onAnswered();
     }
     return true;
   }
@@ -1184,7 +1167,7 @@ export function Composer({
   }
 
   function stashBlocked() {
-    return sending || attachments.busy() || loadingPrompt || answering || message.acts.length || offered;
+    return sending || attachments.busy() || loadingPrompt || message.acts.length || offered;
   }
 
   function stashAction() {
@@ -1582,21 +1565,6 @@ export function Composer({
           )}
           {!codebase && <DraftSize expanded={expanded} toggle={toggleSize} />}
         </div>
-      </>
-    );
-  }
-  function renderAnswer() {
-    return (
-      <>
-        {answering && (
-          <div className="answering">
-            <span className="seal">answers request {answering.id}</span>
-            <span className="q">{answering.body}</span>
-            <button type="button" className="link" onClick={onAnswered}>
-              not an answer
-            </button>
-          </div>
-        )}
       </>
     );
   }
@@ -2005,7 +1973,7 @@ export function Composer({
         className="composer"
         {...composerSurface(codebase)}
         data-expanded={expanded}
-        data-empty={emptyDraft(message, answering, offered) || undefined}
+        data-empty={emptyDraft(message, offered) || undefined}
         onSubmit={(event) => (event.preventDefault(), void send())}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes("Files")) return;
@@ -2028,7 +1996,6 @@ export function Composer({
         aria-disabled={!live}
       >
         {renderRecipients()}
-        {renderAnswer()}
         {renderPendingActs()}
         {renderReferences()}
         <ComposerAttachments
@@ -2283,8 +2250,8 @@ function attachmentParams(message: Message) {
   return message.attachments.length ? { attachments: message.attachments.map((file) => file.id) } : {};
 }
 
-function emptyDraft(message: Message, answering: HumanRequest | null, offered: Placed | null) {
-  return !hasWords(message) && !message.acts.length && !answering && !offered;
+function emptyDraft(message: Message, offered: Placed | null) {
+  return !hasWords(message) && !message.acts.length && !offered;
 }
 
 function hasWords(message: Message) {

@@ -50,15 +50,9 @@ test("Nucleus opens the actual interactive reply, not a copy in an updates list"
       "The text stays on the sky",
     );
   }
-  await nucleus.locator(".nu-needs").click();
+  await button("Inspect Mira").waitFor();
+  assert.equal(await nucleus.locator(".nu-needs").count(), 0, "an interactive reply is not a request");
   assert.equal(await face.count(), 0);
-  const sheet = page.getByRole("dialog", { name: "Needs you" });
-  await sheet
-    .getByRole("group", { name: "What next?" })
-    .getByRole("button", { name: /Test a retry/ })
-    .waitFor();
-  await page.keyboard.press("Escape");
-  await sheet.waitFor({ state: "hidden" });
   await button("Inspect Mira").click();
   await face.getByText("The server makes a new payment key.").waitFor();
   await onSky();

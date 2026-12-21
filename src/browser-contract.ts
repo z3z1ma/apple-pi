@@ -124,13 +124,10 @@ export type TaskInfo = Task & {
   participants: { id: string; name: string; focused: number }[];
 };
 
-export interface HumanMail extends HumanRequest {
+export interface HumanMail {
   recipients: string[];
   answers: number | null;
   is_request: 0 | 1;
-}
-
-export interface HumanRequest {
   person_id?: string | null;
   person_name?: string | null;
   responder_person_id?: string | null;
@@ -341,7 +338,6 @@ export interface HostState {
   cwd: string;
   model: string;
   trajectories: TrajectoryInfo[];
-  requests: HumanRequest[];
   humanMail?: HumanMail[];
   /** Open forms and live consultations; settled records are retrieved from decision history. */
   elicitations?: Elicitation[];

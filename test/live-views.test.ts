@@ -51,7 +51,7 @@ test("a lead's control room shows its fleet live from host facts, filters and se
     ],
     Ada: [
       call("task_join", { task: 1 }),
-      call("send", { request: "human", message: "Should a file without a final newline parse cleanly?" }),
+      call("elicit", { title: "Should a file without a final newline parse cleanly?" }),
       say("Asked."),
     ],
     Kit: [

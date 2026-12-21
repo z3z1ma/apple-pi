@@ -9,17 +9,7 @@ import { activity, contextOf, dollars, focusOf, Live, origin, stops, tokens, use
 import { writeTo } from "./composer.tsx";
 import { Mark } from "./marks.tsx";
 import { AgentMenuItems, retryAgent } from "./agent-menu.tsx";
-import {
-  archiveAgent,
-  choicesOf,
-  isArchived,
-  notDone,
-  openNeeds,
-  pinsOf,
-  useTiers,
-  type Need,
-  type Tiers,
-} from "./attention.ts";
+import { archiveAgent, isArchived, notDone, openNeeds, pinsOf, useTiers, type Need, type Tiers } from "./attention.ts";
 import { manualArchiveBlockReason } from "./archive-policy.ts";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 
@@ -112,7 +102,7 @@ function AgentContextMenu({
         archived={isArchived(tiers, t)}
         snoozed={tiers.snoozed.get(t.name)}
         needs={needs}
-        archiveReason={manualArchiveBlockReason(state, t, new Set(), choicesOf(needs))}
+        archiveReason={manualArchiveBlockReason(state, t, new Set())}
         close={close}
       />
     </div>,
@@ -131,19 +121,17 @@ function doingTone(doing: ReturnType<typeof activity>, state: string) {
 function CardActions({
   state,
   t,
-  needs,
   tiers,
   onDone,
 }: {
   state: HostState;
   t: api.TrajectoryInfo;
-  needs: Need[];
   tiers: Tiers;
   onDone: () => void;
 }) {
   const { name } = t;
   const onLeave = isArchived(tiers, t);
-  const reason = onLeave ? undefined : manualArchiveBlockReason(state, t, new Set(), choicesOf(needs));
+  const reason = onLeave ? undefined : manualArchiveBlockReason(state, t, new Set());
   return (
     <div className="row">
       <button
@@ -153,7 +141,7 @@ function CardActions({
         onClick={() => {
           onDone();
           if (onLeave) notDone(t.id);
-          else void archiveAgent(state, name, needs);
+          else void archiveAgent(state, name);
         }}
       >
         {onLeave ? "Restore" : "Leave"}
@@ -165,19 +153,7 @@ function CardActions({
   );
 }
 
-function Body({
-  state,
-  name,
-  needs,
-  tiers,
-  onDone,
-}: {
-  state: HostState;
-  name: string;
-  needs: Need[];
-  tiers: Tiers;
-  onDone: () => void;
-}) {
+function Body({ state, name, tiers, onDone }: { state: HostState; name: string; tiers: Tiers; onDone: () => void }) {
   const now = useNow();
   const t = state.trajectories.find((x) => x.name === name);
   if (!t) return <p className="empty">No agent named {name}.</p>;
@@ -224,7 +200,7 @@ function Body({
         <dt>focus</dt>
         <dd>{focus ? `task ${focus.id} · ${focus.title}` : "—"}</dd>
       </dl>
-      <CardActions state={state} t={t} needs={needs} tiers={tiers} onDone={onDone} />
+      <CardActions state={state} t={t} tiers={tiers} onDone={onDone} />
     </>
   );
 }
@@ -296,7 +272,7 @@ export function AgentCard({ state, needs }: { state?: HostState | undefined; nee
           aria-label={name ? `${name}, agent` : "Agent"}
         >
           {state && tiers && name && (
-            <Body state={state} needs={needs} tiers={tiers} name={name} onDone={() => card.current!.hidePopover()} />
+            <Body state={state} tiers={tiers} name={name} onDone={() => card.current!.hidePopover()} />
           )}
         </div>,
         shown?.anchor.closest("dialog") ?? document.body,

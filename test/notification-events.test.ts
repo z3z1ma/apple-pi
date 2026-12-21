@@ -33,14 +33,12 @@ test("sound event cursor ignores initial history, duplicates and restarted host 
   assert.deepEqual(heard, [3, 4, 5, 2]);
 });
 
-test("message sound events come only from final replies of addressed agents and nonquiet explicit human sends", async () => {
+test("sound events distinguish addressed replies, notices and decisions from ordinary peer mail", async () => {
   const scripts: Record<string, Step[]> = {
     Mira: [call("spawn", { name: "Sol", message: "Work." }), say("Done."), say("Another reply.")],
     Sol: [
-      call("send", { to: ["human"], message: "Attention.", id: "once" }),
-      call("send", { to: ["human"], message: "Attention.", id: "once" }),
-      call("send", { to: ["human"], message: "Quiet.", quiet: true }),
-      call("send", { request: "human", message: "Choose?" }),
+      call("elicit", { notice: "Attention." }),
+      call("elicit", { title: "Choose?" }),
       call("send", { to: ["Mira"], quiet: true, message: "Ordinary peer message." }),
       say("Undirected final reply."),
     ],
@@ -56,7 +54,7 @@ test("message sound events come only from final replies of addressed agents and 
     assert.equal(events.length, 3);
     assert.deepEqual(
       events.filter((e) => e.agent === "Sol").map((e) => e.kind),
-      ["send", "send"],
+      ["send", "need"],
     );
     assert.deepEqual(
       events.filter((e) => e.agent === "Mira").map((e) => e.kind),
@@ -66,13 +64,10 @@ test("message sound events come only from final replies of addressed agents and 
       events.map((e) => e.id),
       [1, 2, 3],
     );
-    assert.equal(host.state().requests.length, 1);
-    const record = rows(stateDir, "SELECT id, body, is_request FROM messages WHERE send_id = 'once'");
-    assert.equal(record.length, 1);
-    assert.deepEqual(record[0]?.slice(1), ["Attention.", 0]);
-    const log = JSON.stringify(host.entries("Sol"));
-    assert.match(log, /Accepted message \d+ for the human/);
-    assert.match(log, /"to":\["human"\]/);
+    assert.equal(host.state().elicitations?.length, 1);
+    assert.deepEqual(rows(stateDir, "SELECT body, is_request FROM messages WHERE body = 'Attention.'"), [
+      ["Attention.", 0],
+    ]);
     await send(host, "Mira", "Again.");
     await settled(host);
     assert.deepEqual(host.state().attention.at(-1), { id: 4, agent: "Mira", kind: "reply" });
@@ -140,7 +135,7 @@ test("the live browser plays new reply sounds, but not history or muted messages
 
 test("macOS notifications opt in, send only opaque tokens and open the matching fresh need", async () => {
   const host = await startHost(tempDir("notice-state-"), tempDir("notice-work-"), scriptedProvider({ Mira: [] }).faux);
-  const ask = (message: string) => host.call("Mira", "send", { request: "human", message });
+  const ask = (title: string) => host.call("Mira", "elicit", { title });
   await ask("Old question");
   const server = await serve(host, 0, () => {});
   const page = await (await launchBrowser()).newPage();

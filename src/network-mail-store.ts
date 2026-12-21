@@ -106,8 +106,7 @@ export function networkMailStore(db: DatabaseSync) {
       // request content is needed to establish that relationship.
       orbitNeeds() {
         const rows = db
-          .prepare(`SELECT sender_id AS id FROM open_requests WHERE responder_id IS NULL
-          UNION SELECT requester_id FROM elicitations WHERE status='pending'
+          .prepare(`SELECT requester_id AS id FROM elicitations WHERE status='pending'
           UNION SELECT requester_id FROM consultations WHERE json_extract(record,'$.phase')='awaiting_decision'
             AND json_extract(record,'$.elicitationId') IS NULL`)
           .all();

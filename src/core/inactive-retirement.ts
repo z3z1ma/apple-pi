@@ -34,8 +34,7 @@ function ageExclusion(t: TrajectoryInfo, cutoff: number) {
   return undefined;
 }
 
-type Options = { choices?: readonly Choice[]; snoozed?: ReadonlyMap<string, number>; legacy?: boolean };
-type Choice = { agent: string | null; task: number | null };
+type Options = { snoozed?: ReadonlyMap<string, number>; legacy?: boolean };
 
 // Leave is viewer-local. The browser supplies only IDs on leave; the host independently
 // checks work and dependencies for every person, not just the viewer's Needs You list.
@@ -48,7 +47,7 @@ export function inactiveBatch(
 ) {
   if (!validHours(hours) || !Number.isFinite(now)) return { eligible: [], skipped: new Map<string, string[]>() };
   const cutoff = now - hours * 3600000;
-  const blocked = protections(state, options.choices ?? []);
+  const blocked = protections(state);
   for (const t of state.trajectories) {
     const reason = selectionExclusion(t, included, options) ?? exclusion(t, cutoff, !!options.legacy);
     if (reason) blocked.set(t.name, reason);
@@ -89,7 +88,7 @@ function preview(state: HostState, included: ReadonlySet<string>, blocked: Map<s
   return { eligible, skipped };
 }
 
-function protections(state: HostState, choices: readonly Choice[]) {
+function protections(state: HostState) {
   const blocked = new Map<string, string>();
   function protect(reason: string, names: (string | null | undefined)[]) {
     for (const name of names) if (name) blocked.set(name, reason);
@@ -111,12 +110,8 @@ function protections(state: HostState, choices: readonly Choice[]) {
     state.extensions.map((e) => e.owner),
   );
   protect("Open question or decision", [
-    ...state.requests.map((r) => r.sender),
     ...(state.elicitations ?? []).map((e) => e.requester),
     ...(state.consultations ?? []).map((c) => c.requester),
-    ...choices.flatMap(
-      (c) => c.agent ?? state.tasks.find((t) => t.id === c.task)?.participants.map((p) => p.name) ?? [],
-    ),
   ]);
   return blocked;
 }

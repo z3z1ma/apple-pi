@@ -83,9 +83,8 @@ test("a human shares a host PTY in the browser; what they do while they hold it 
     Mira: [
       pty(() => ({ id, input: `echo ${publicCanary}\n` })),
       pty(() => ({ id, input: `read -r -p 'token: ' line; echo "you typed: $line"\n` })),
-      call("send", () => ({
-        request: "human",
-        message: `Enter the test token at the token prompt in terminal ${id}.`,
+      call("elicit", () => ({
+        title: `Enter the test token at the token prompt in terminal ${id}.`,
       })),
       say("waiting for the human"),
       pty(() => ({ id, input: "echo quoted-$((1 + 1))\n" })),

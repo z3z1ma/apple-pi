@@ -34,7 +34,7 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
       say("Here is **bold** and ![chart](https://example.invalid/chart.png)."),
     ],
     Sol: [say("Waiting.")],
-    Ada: [call("send", { request: "human", message: "Should I keep the old fixture paths?" }), say("Asked.")],
+    Ada: [call("elicit", { title: "Should I keep the old fixture paths?" }), say("Asked.")],
     Rex: [],
   };
   const { faux } = scriptedProvider(scripts);

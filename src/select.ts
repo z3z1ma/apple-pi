@@ -500,9 +500,6 @@ function impossibleAfterDismissal(store: Store, mode: Wait["mode"], events: Even
   function impossible(event: Event): boolean {
     if ("any" in event) return impossibleAfterDismissal(store, "any", event.any);
     if ("all" in event) return impossibleAfterDismissal(store, "all", event.all);
-    if ("human_answer" in event) return store.requestDismissed(event.human_answer.request);
-    if ("message" in event && typeof event.message.answers === "number")
-      return store.requestDismissed(event.message.answers);
     if ("elicitation" in event) return !!store.elicitations.get(event.elicitation.id).dismissed;
     if ("consultation" in event) return !!store.consultations.get(event.consultation.id).dismissed;
     return false;

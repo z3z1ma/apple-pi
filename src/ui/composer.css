@@ -139,7 +139,6 @@
   gap: var(--s3);
 }
 
-.composer .answering,
 .composer .drafting {
   display: flex;
   gap: var(--s2);
@@ -148,7 +147,6 @@
   padding: 6px var(--s3);
   border-bottom: 1px solid var(--line);
 }
-.composer .answering .q,
 .composer .drafting .q {
   font: 400 var(--sans)/1.3 var(--f-sans);
   color: var(--fg-2);
@@ -966,8 +964,7 @@
 .composer .composer-tools .composer-attach {
   gap: var(--s2);
 }
-.composer:not([data-codebase])
-  > :is(.answering, .refs-row, .composer-attachments, .acts, .drafting, .prompt-stash, .paste-offer) {
+.composer:not([data-codebase]) > :is(.refs-row, .composer-attachments, .acts, .drafting, .prompt-stash, .paste-offer) {
   padding-inline: var(--draft-inset);
 }
 .composer[data-expanded="true"] {

@@ -83,7 +83,6 @@ import {
 } from "./api.ts";
 import {
   archiveAgent,
-  choicesOf,
   isArchived,
   markSeen,
   notDone,
@@ -646,7 +645,9 @@ function OperationMessage({
 }) {
   if (typeof message !== "string" || !message) return null;
   const sent =
-    block.name === "send" && !outcome?.message.isError ? /message (\d+)/.exec(outcome?.value ?? "")?.[1] : undefined;
+    ["send", "elicit"].includes(block.name) && !outcome?.message.isError
+      ? /message (\d+)/.exec(outcome?.value ?? "")?.[1]
+      : undefined;
   return <Words className="said" text={message} said={sent ? { ref: `message:${sent}`, agent: name } : null} />;
 }
 
@@ -692,8 +693,14 @@ function OperationOutput({
   );
 }
 
-function OperationCall({ name, block, outcome, live, scripts, selecting }: OperationProps) {
+function operationParts(block: OperationProps["block"]) {
   const { message, ...rest } = block.arguments ?? {};
+  const notice = block.name === "elicit" ? rest.notice : undefined;
+  if (notice) delete rest.notice;
+  return { message: notice ?? message, rest };
+}
+function OperationCall({ name, block, outcome, live, scripts, selecting }: OperationProps) {
+  const { message, rest } = operationParts(block);
   const [open, toggle] = useOpen(outcome?.entry.entry.id, selecting);
   const target = operationTarget(block, rest);
   if (target) delete rest.name;
@@ -850,11 +857,20 @@ function ExitPreview({ block, outcome, name }: { block: any; outcome?: Outcome |
     </>
   );
 }
+function ElicitPreview({ block, outcome }: { block: any; outcome?: Outcome | undefined }) {
+  // Successful questions have their own anchored decision card.
+  if (outcome?.message.isError) return <p className="host-note fail-fact">Question was not sent.</p>;
+  return outcome ? null : (
+    <p className="attn-fact">{typeof block.arguments?.title === "string" ? block.arguments.title : "Asking…"}</p>
+  );
+}
 function HumanCallPreview({ block, outcome, name }: { block: any; outcome?: Outcome | undefined; name: string }) {
   if (block.name === "exit") return <ExitPreview block={block} outcome={outcome} name={name} />;
+  const { message } = operationParts(block);
+  if (block.name === "elicit" && message === undefined) return <ElicitPreview block={block} outcome={outcome} />;
   return (
     <>
-      <OperationMessage name={name} block={block} message={block.arguments?.message} outcome={outcome} />
+      <OperationMessage name={name} block={block} message={message} outcome={outcome} />
       {outcome?.message.isError && <p className="host-note fail-fact">Message was not sent.</p>}
       {!outcome && <span className="attn-fact">Sending…</span>}
     </>
@@ -2281,10 +2297,7 @@ function AskedEndState({
 }) {
   const { kind, id } = ask;
   const linked = kind === "elicitation" ? state.consultations?.find((c) => c.elicitationId === id) : undefined;
-  if (
-    kind !== "request" &&
-    anchors.some((a) => (linked ? a.type === "consultation" && a.id === linked.id : a.type === kind && a.id === id))
-  )
+  if (anchors.some((a) => (linked ? a.type === "consultation" && a.id === linked.id : a.type === kind && a.id === id)))
     return null;
   return (
     <div className="end-state needs" role="status">
@@ -2750,8 +2763,7 @@ function ManageAgent({ state, info, needs }: { state: HostState; info: Trajector
   const live = useContext(Live);
   const tiers = useTiers(state, needs);
   const archived = tiers && isArchived(tiers, info);
-  const choices = choicesOf(needs);
-  const archiveReason = manualArchiveBlockReason(state, info, new Set(), choices);
+  const archiveReason = manualArchiveBlockReason(state, info, new Set());
   const retireReason = !live ? "The host is disconnected." : retireBlockReason(state, info);
   const close = () => document.getElementById(id)?.hidePopover();
   return (
@@ -2770,10 +2782,7 @@ function ManageAgent({ state, info, needs }: { state: HostState; info: Trajector
         {archived ? (
           <button onClick={() => (close(), notDone(info.id))}>Restore</button>
         ) : (
-          <button
-            aria-disabled={Boolean(archiveReason)}
-            onClick={() => (close(), archiveAgent(state, info.name, needs))}
-          >
+          <button aria-disabled={Boolean(archiveReason)} onClick={() => (close(), archiveAgent(state, info.name))}>
             Leave {archiveReason && <small>{archiveReason}</small>}
           </button>
         )}

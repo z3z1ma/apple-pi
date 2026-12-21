@@ -89,7 +89,7 @@ The default Web preset `standard` (`packages/bundle/web-app/presets/standard.pat
 | `create_goal` / `update_goal` + `goal-round-driver` (`packages/goal`) | Keep the same session going in rounds while idle, until complete/blocked, with a round cap. Disarmed after resume or fork until a human resumes. | **Composition while the host runs:** a background `agent watch` on the agent's own idle state that `send`s "continue" and counts rounds. **Gap across restarts:** the watcher dies with the host. |
 | `schedule_*` (`packages/schedule`) | Durable timed prompts to an existing, reused or new session, seven timing kinds, survives restart. | **Gap.** In-process `sleep` works only while the host lives. Nothing in the record is a time trigger. |
 | `plugin_manager`, `plugin_market` (`packages/boot/plugin-manager`) | Install, enable, disable bundles in the live profile (with approval). | **Partial gap.** An agent can write any script, but cannot make it an attributed, discoverable, human-callable operation. |
-| `ask_user_question`, `exit_plan_mode`, `todo_write`, `present` | Structured question; plan approval; checklist; deliver a file. | **Composition.** `send` with `request: "human"`; a view with `Choice`; files in the task directory; `open`. |
+| `ask_user_question`, `exit_plan_mode`, `todo_write`, `present` | Structured question; plan approval; checklist; deliver a file. | **Composition.** `elicit` with a question title; a view with `Choice`; files in the task directory; `open`. |
 | `web_search`, `web_fetch`, `lsp`, `read_image`, MCP | Capabilities. | **Composition** through `bash` (an MCP CLI, `curl`); images by an image block in `context.json`. |
 | `session_search`, `session_event_*`, `list_session` | Read other sessions. | **Apple Pi is stronger:** one SQL over everything. |
 
@@ -270,7 +270,7 @@ The second smallest: a **standing command** — a background command the host re
 
 12. **Agent-side `propose`.**
     - dsh: `ctx.approval` one-shot (`docs/subsystems/approval.md`), action cards (`packages/interaction/action-cards`).
-    - Apple Pi: `send` with `request: "human"` and `propose: {operation, params}` puts the exact act in Needs You; the human commits it; the record links `proposed-by` the message. It is already expressible today with a one-file view plus a request.
+    - Apple Pi: a proposed `elicit` extension with `propose: {operation, params}` puts the exact act in Needs You; the human commits it; the record links `proposed-by` the decision. It is already expressible today with a one-file view plus a request.
     - Cost: 1 optional field.
     - Reason not to: it is a second path to something views already do.
 

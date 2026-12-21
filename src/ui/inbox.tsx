@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { AgentPicker } from "./agent-picker.tsx";
 import { operation, type HostState } from "./api.ts";
-import { openNeeds } from "./attention.ts";
-import { forMe, humanAuthor, namedViewer, personalKey, personAddress, recipientLabel, session } from "./identity.ts";
+import { humanAuthor, namedViewer, personalKey, personAddress, recipientLabel, session } from "./identity.ts";
 import "./inbox.css";
 
 // This is an address book and recent mail, not private chat. One exact target
@@ -26,7 +25,7 @@ function DirectNote({ state }: { state: HostState }) {
     setPending(true);
     setReceipt("");
     try {
-      const result = await operation("send", { to: [to], message, ...(fields.has("request") && { request: to }) });
+      const result = await operation("send", { to: [to], message });
       if (!result) return setReceipt("Not sent. Check the host refusal.");
       sessionStorage.removeItem(key);
       form.reset();
@@ -60,9 +59,6 @@ function DirectNote({ state }: { state: HostState }) {
             defaultValue={sessionStorage.getItem(key) ?? ""}
             onChange={(e) => sessionStorage.setItem(key, e.currentTarget.value)}
           />
-          <label>
-            <input type="checkbox" name="request" /> Request an answer
-          </label>
           <button className="btn primary" type="submit">
             Send
           </button>
@@ -81,11 +77,7 @@ export function Inbox({ state }: { state: HostState }) {
   );
   const key = personalKey("apple-pi-inbox-read");
   const [read, setRead] = useState(() => Number(localStorage.getItem(key)) || 0);
-  // Needs You already counts requests for this viewer. Keep them in the
-  // history, but don't badge the same work twice in the host bar.
-  const waiting = new Set(state.requests.filter((r) => forMe(r.responder_person_id)).map((r) => r.id));
-  const unread = mail.filter((m) => m.id > read && m.person_id !== me.id && !waiting.has(m.id)).length;
-  const panel = useRef<HTMLDivElement>(null);
+  const unread = mail.filter((m) => m.id > read && m.person_id !== me.id).length;
   useEffect(() => {
     const refresh = () => setRead(Number(localStorage.getItem(key)) || 0);
     addEventListener("storage", refresh);
@@ -107,7 +99,6 @@ export function Inbox({ state }: { state: HostState }) {
       <div
         id="inbox"
         popover="auto"
-        ref={panel}
         onToggle={(e) => {
           if (e.newState !== "open" || !mail.length) return;
           const latest = Math.max(Number(localStorage.getItem(key)) || 0, mail[0]!.id);
@@ -135,17 +126,6 @@ export function Inbox({ state }: { state: HostState }) {
               {m.is_request ? " · request" : ""}
             </small>
             <p>{m.body}</p>
-            {waiting.has(m.id) && (
-              <button
-                className="link"
-                onClick={() => {
-                  panel.current?.hidePopover();
-                  openNeeds(`request:${m.id}`);
-                }}
-              >
-                Answer request
-              </button>
-            )}
           </article>
         ))}
       </div>

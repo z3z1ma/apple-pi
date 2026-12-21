@@ -31,8 +31,6 @@ type MessageRow = {
   is_request: number;
   created_at: string;
   line: string;
-  answered_at: string | null;
-  dismissed_at: string | null;
   entry_id: string | null;
   to_id: string | null;
 };
@@ -278,7 +276,7 @@ export function readScore(
   }
   function messageFact(m: MessageRow) {
     const target = m.to_id ? name.get(m.to_id) : m.task_id !== null ? `task ${m.task_id}` : "nobody";
-    return `${m.is_request ? "request" : "message"} ${m.id} · ${who(m.sender_id)}${m.is_request ? " asks you" : ` → ${target}`} · ${clock(m.created_at)} · “${m.line}”`;
+    return `${m.is_request ? "request" : "message"} ${m.id} · ${who(m.sender_id)} → ${target} · ${clock(m.created_at)} · “${m.line}”`;
   }
   function deliveredEntry(m: MessageRow, at: number) {
     const lane = m.to_id ? name.get(m.to_id) : undefined;
@@ -286,45 +284,58 @@ export function readScore(
   }
   function collectMessages() {
     const messages = all<MessageRow>(
-      `WITH visible AS (
-        SELECT id FROM messages WHERE kind='message' AND (sender_id IS NULL OR (is_request AND responder_id IS NULL))
-          AND created_at BETWEEN ? AND ?
-        UNION ALL SELECT id FROM messages WHERE kind='message' AND is_request AND responder_id IS NULL AND created_at < ?
-      )
-      SELECT m.id, m.sender_id, m.task_id, m.is_request, m.responder_id, m.created_at, x.dismissed_at, substr(m.body, 1, instr(m.body || char(10), char(10)) - 1) AS line,
-     (SELECT min(a.created_at) FROM messages a WHERE a.answers = m.id) AS answered_at,
-     (SELECT d.entry_id FROM deliveries d WHERE d.message_id = m.id AND d.entry_id IS NOT NULL LIMIT 1) AS entry_id,
-     (SELECT d.trajectory_id FROM deliveries d WHERE d.message_id = m.id AND d.entry_id IS NOT NULL LIMIT 1) AS to_id
-   FROM visible v JOIN messages m ON m.id=v.id LEFT JOIN request_dismissals x ON x.message_id = m.id
-   WHERE m.created_at >= ? OR ((x.dismissed_at IS NULL OR x.dismissed_at >= ?)
-     AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id AND a.created_at < ?)) ORDER BY m.id`,
+      `SELECT m.id, m.sender_id, m.task_id, m.is_request, m.created_at, substr(m.body, 1, instr(m.body || char(10), char(10)) - 1) AS line,
+       (SELECT d.entry_id FROM deliveries d WHERE d.message_id = m.id AND d.entry_id IS NOT NULL LIMIT 1) AS entry_id,
+       (SELECT d.trajectory_id FROM deliveries d WHERE d.message_id = m.id AND d.entry_id IS NOT NULL LIMIT 1) AS to_id
+       FROM messages m WHERE kind='message' AND sender_id IS NULL AND created_at BETWEEN ? AND ? ORDER BY m.id`,
+      lo,
+      hi,
+    );
+    for (const m of messages) {
+      const at = ms(m.created_at);
+      mark({ lane: "human", kind: "said", at, entry: deliveredEntry(m, at), label: "you wrote", fact: messageFact(m) });
+    }
+  }
+  function collectQuestions() {
+    // Only decisions can still be open. Keep old settled mail on the historical timeline,
+    // without also drawing a second interval for any migrated question.
+    const questions = all<{
+      ref: string;
+      author: string;
+      title: string;
+      start: string;
+      end: string | null;
+      status: string;
+    }>(
+      `SELECT 'decision:' || id AS ref, requester_id AS author, json_extract(spec,'$.title') AS title,
+        created_at AS start,resolved_at AS end,CASE WHEN dismissed THEN 'dismissed' ELSE status END AS status
+       FROM elicitations WHERE requester_id IS NOT NULL AND created_at<=? AND (resolved_at IS NULL OR resolved_at>=?)
+       UNION ALL
+       SELECT 'message:' || m.id,m.sender_id,substr(m.body,1,instr(m.body || char(10),char(10))-1),m.created_at,
+         coalesce(x.dismissed_at,a.created_at),CASE WHEN x.dismissed_at IS NOT NULL THEN 'dismissed' ELSE 'answered' END
+       FROM messages m LEFT JOIN request_dismissals x ON x.message_id=m.id
+       LEFT JOIN messages a ON a.id=(SELECT min(id) FROM messages WHERE answers=m.id)
+       WHERE m.is_request AND m.responder_id IS NULL AND m.sender_id IS NOT NULL AND m.created_at<=?
+         AND coalesce(x.dismissed_at,a.created_at)>=?
+         AND NOT EXISTS (SELECT 1 FROM legacy_request_decisions WHERE message_id=m.id) ORDER BY start`,
+      hi,
       lo,
       hi,
       lo,
-      lo,
-      lo,
-      lo,
     );
-    for (const m of messages) {
-      const t = ms(m.created_at);
-      const fact = messageFact(m);
-      if (m.sender_id === null) {
-        const entry = deliveredEntry(m, t);
-        mark({ lane: "human", kind: "said", at: t, entry, label: "you wrote", fact });
-      } else {
-        const lane = name.get(m.sender_id)!;
-        const ended = m.dismissed_at ?? m.answered_at;
-        mark({
-          lane,
-          kind: "wait",
-          at: t,
-          open: !ended,
-          until: ended ? ms(ended) : Infinity,
-          entry: nearest(lane, t),
-          label: ended ? `${lane} asked you` : `${lane} asks you`,
-          fact: `${fact} · ${ended ? `${m.dismissed_at ? "dismissed" : "answered"} ${clock(ended)}` : "open"}`,
-        });
-      }
+    for (const q of questions) {
+      const lane = name.get(q.author)!;
+      const at = ms(q.start);
+      mark({
+        lane,
+        kind: "wait",
+        at,
+        open: !q.end,
+        until: ms(q.end),
+        entry: nearest(lane, at),
+        label: q.end ? `${lane} asked you` : `${lane} asks you`,
+        fact: `${q.ref} · ${lane} asks you · ${clock(q.start)} · “${q.title}” · ${q.end ? `${q.status} ${clock(q.end)}` : "open"}`,
+      });
     }
   }
   function collectHolds() {
@@ -389,6 +400,7 @@ export function readScore(
   collectScriptFailures();
   collectEdits();
   collectMessages();
+  collectQuestions();
   collectHolds();
   const edges = collectEdges();
   collectHosts();

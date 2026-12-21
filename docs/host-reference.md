@@ -32,7 +32,7 @@ curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" \
 
 Tool discovery is local. For tools that accept `host`, pass it in the JSON body, not the query string. For custom operations only, `GET /api/ops?host=<peer>&q=word` searches one host by ID or `user@machine` alias. It lists local custom operations if the address identifies this host, otherwise only the peer's published grants for this caller's host. `POST /api/ops/<host>/<name>?revision=sha256:<hex>` invokes the discovered revision with the usual JSON body. A pin is required remotely and optional locally, including on `POST /api/ops/<name>`. A qualified path never invokes a built-in or accepts `proposed_by`. An unavailable peer is not an empty result or a fallback to a local command.
 
-Use JSON fields, not display prose: `observe` and `link` return `id` and `ref`; `task_join` returns `task` and `joined` (false if already participating); `task_status` returns `task`, `status`, `ref`, plus `reason` and `refs` when blocked, or `completion`, `openRequests` and `openChildren` on closure. `stop` and `retire` return `agents` with `name`, `host`, `id`, `address` for the full affected lineage. A disconnected request cancels work still listening for cancellation, not effects already recorded.
+Use JSON fields, not display prose: `observe` and `link` return `id` and `ref`; `task_join` returns `task` and `joined` (false if already participating); `task_status` returns `task`, `status`, `ref`, plus `reason` and `refs` when blocked, or `completion`, `openRequests`, `cancelledDecisions` and `openChildren` on closure. `openRequests` lists peer requests; `cancelledDecisions` lists the pending human questions cancelled by closing the task. `stop` and `retire` return `agents` with `name`, `host`, `id`, `address` for the full affected lineage. A disconnected request cancels work still listening for cancellation, not effects already recorded.
 
 | Availability | Operations |
 |---|---|
@@ -43,7 +43,7 @@ Use JSON fields, not display prose: `observe` and `link` return `id` and `ref`; 
 
 Discovery is not permission. Model-only tools have no HTTP route and do not appear in HTTP discovery. `select`, `task_join`, `task_leave` and `elicit` require a trajectory caller; a human calling `runs` must specify a trajectory. Held agent callers are refused before invocation. `stop` and `retire` are restricted to descendants for agent callers, and `deadline` can target any task, the calling trajectory or its descendants.
 
-For `peers`, `transcript`, HTTP-only `delivery`, and cross-host `send`, `spawn`, `runs` and `select`, see [network operations](network.md#agent-operations). For named local mail, use `person:<id>` for one person or `human` for shared attention. See [named access](team-access.md) for browser roles and authority.
+For `peers`, `transcript`, HTTP-only `delivery`, and cross-host `send`, `spawn`, `runs` and `select`, see [network operations](network.md#agent-operations). For human-authored local notes, `person:<id>` addresses one person and `human` addresses people collectively. Agents contact people with `elicit`, not `send`. See [named access](team-access.md) for browser roles and authority.
 
 ### Results and refusals
 
@@ -59,7 +59,7 @@ For `peers`, `transcript`, HTTP-only `delivery`, and cross-host `send`, `spawn`,
 
 ## Structured questions and deliberation
 
-Use [decisions](elicitation.md) for typed human answers and attributed advice. `elicit` creates a question or revises your own pending question. An agent contributes with `send` addressed only to `decision:<id>`, including the current `revision`. Use ordinary mail to invite a person or agent. For [authored presentations](decision-visuals.md), see the installed `reference/decisions.md`.
+Use [decisions](elicitation.md) for free-text or structured human answers and attributed advice. `elicit` creates a question, revises your own pending question or delivers a one-way `notice` without creating a question. An agent contributes with `send` addressed only to `decision:<id>`, including the current `revision`. Use peer mail to invite an agent or a notice to point a person to the discussion. For [authored presentations](decision-visuals.md), see the installed `reference/decisions.md`.
 
 Human controls include `decision_contribute` (`id`, `revision`, `body`; optional `answer`, `refs`, `replyTo`) and `decision_invite` (`id`, `revision`, `to`, `body`). Neither submits an answer. Pass the revision you reviewed when answering or cancelling. `elicitation_get` reads the current revision and its history; a stale revision is not permission to act on a newer question.
 

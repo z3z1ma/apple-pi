@@ -42,7 +42,7 @@ function withUnread(id: string, agents: Agent[]): RosterAgent[] {
 // relationships and activity. Never join records across hosts by agent name.
 function ownerAgents({ state, tiers, needs, order }: OwnerSnapshot, listing: Agent[]): RosterAgent[] {
   const visibility = new Map(listing.map((a) => [a.id, a.visibility]));
-  const asks = Map.groupBy(needs, (n) => n.who ?? ("choice" in n ? n.choice.agent : null));
+  const asks = Map.groupBy(needs, (n) => n.who);
   const { primaryKids, byName } = indexOf(state);
   const origins = new Map<string, string>();
   for (const [name, children] of primaryKids) {

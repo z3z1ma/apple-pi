@@ -23,7 +23,7 @@ test("rail sections move with their contents and remember independent folds", as
   const dir = join(host.sharedRoot, "instruments");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "report.html"), "<p>Report</p>");
-  await host.call("Mira", "send", { request: "human", message: "Publish the report?" });
+  await host.call("Mira", "elicit", { title: "Publish the report?" });
   const server = await serve(host, 0, () => {});
   const page = await (await launchBrowser()).newPage({ viewport: { width: 1440, height: 1000 } });
   await page.goto(server.launch());
@@ -108,8 +108,8 @@ test("navigation, instruments and the Needs you queue follow independent manual 
   const dir = join(host.sharedRoot, "instruments");
   mkdirSync(dir, { recursive: true });
   for (const name of ["report", "notes"]) writeFileSync(join(dir, `${name}.html`), "<p>Report</p>");
-  await host.call("Mira", "send", { request: "human", message: "Publish the report?" });
-  await host.call("Mira", "send", { request: "human", message: "Update the notes?" });
+  await host.call("Mira", "elicit", { title: "Publish the report?" });
+  await host.call("Mira", "elicit", { title: "Update the notes?" });
   const server = await serve(host, 0, () => {});
   const page = await (await launchBrowser()).newPage({ viewport: { width: 1440, height: 1000 } });
   await page.goto(server.launch());

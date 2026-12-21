@@ -40,7 +40,7 @@ GET $APPLE_PI_URL/api/tools lists HTTP-callable model tools. GET $APPLE_PI_URL/a
 
 HTTP built-ins use the same parameter validation as model tools; custom operations receive the caller's JSON without host schema validation. Agent script calls are recorded except introspect; human built-in calls are not script_calls, but human custom operation calls are. Held callers are refused before invocation.
 
-Local send addresses a specific person as person:<id> or shared attention as human. A request to a person can be answered only by that person.
+Use send for peer mail. To contact people, POST /api/tools/elicit with {"title":"…"} for a prose answer or {"notice":"…"} for a one-way update. Add "to":"person:<id>" for one person or omit it for shared attention. Wait only for questions, using select with {"any":[{"elicitation":{"id":42}}]} and the returned elicitation.id.
 
 ## Browser access
 

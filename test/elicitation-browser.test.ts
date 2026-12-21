@@ -152,9 +152,13 @@ test("a pending rich elicitation survives reload; native inputs record only expl
 });
 
 test("Needs you advances from the top of each item without dropping an unanswered draft", async () => {
-  const host = await startHost(tempDir("needs-state-"), tempDir("needs-work-"), scriptedProvider({ Mira: [] }).faux);
-  await host.call("Mira", "send", { request: "human", message: `First question\n${"Evidence to read.\n".repeat(55)}` });
-  await host.call("Mira", "send", { request: "human", message: "Second question" });
+  const host = await startHost(
+    tempDir("needs-state-"),
+    tempDir("needs-work-"),
+    scriptedProvider({ Mira: [say("Received.")] }).faux,
+  );
+  await host.call("Mira", "elicit", { title: "First question", description: "Evidence to read.\n".repeat(55) });
+  await host.call("Mira", "elicit", { title: "Second question" });
   const browser = await launchBrowser();
   const server = await serve(host, 0, () => {});
   const page = await browser.newPage({ viewport: { width: 320, height: 640 } });
@@ -165,7 +169,7 @@ test("Needs you advances from the top of each item without dropping an unanswere
   const sheet = page.getByRole("dialog", { name: "Needs you" });
   await sheet.getByRole("heading", { name: /First question/ }).waitFor();
   assert.equal(await sheet.evaluate((element) => element.scrollTop), 0, "show evidence before the response field");
-  const answer = sheet.getByRole("textbox", { name: "Answer Mira" });
+  const answer = sheet.getByRole("textbox", { name: "Your answer", exact: true });
   await answer.fill("Unsent answer");
   await page.keyboard.press("Alt+n");
   await sheet.getByRole("heading", { name: "Second question" }).waitFor();
@@ -177,10 +181,17 @@ test("Needs you advances from the top of each item without dropping an unanswere
   assert.ok(await sheet.evaluate((element) => element.scrollWidth <= element.clientWidth));
   for (const key of ["Control+Enter", "Meta+Enter", "Control+Alt+n"]) await answer.press(key);
   await answer.dispatchEvent("keydown", { key: "Enter", repeat: true });
-  assert.equal(host.state().requests.length, 2);
+  assert.equal(host.store.elicitations.pending().length, 2);
+  await answer.evaluate((field: HTMLTextAreaElement) =>
+    field.setSelectionRange(field.value.length, field.value.length),
+  );
+  await answer.press("Shift+Enter");
+  await answer.pressSequentially("Second line");
+  assert.equal(await answer.inputValue(), "Unsent answer\nSecond line");
   await answer.press("Enter");
   await sheet.getByRole("heading", { name: "Second question" }).waitFor();
-  await sheet.getByRole("status").filter({ hasText: "answers request" }).waitFor();
+  await sheet.getByRole("status").filter({ hasText: "answer recorded" }).waitFor();
+  assert.deepEqual(host.store.elicitations.get(1).answer, { answer: "Unsent answer\nSecond line" });
   assert.equal(await sheet.evaluate((element) => element.scrollTop), 0);
 });
 
@@ -194,7 +205,7 @@ test("deferral is per item, reversible and never submits draft answers or discus
   const browser = await launchBrowser();
   try {
     await host.call("Mira", "elicit", spec);
-    await host.call("Mira", "send", { request: "human", message: "Second question" });
+    await host.call("Mira", "elicit", { title: "Second question" });
     const page = await browser.newPage();
     page.setDefaultTimeout(7000);
     await page.goto(server.launch());
@@ -209,7 +220,7 @@ test("deferral is per item, reversible and never submits draft answers or discus
     await sheet.getByRole("button", { name: "Defer", exact: true }).click();
     await sheet.getByRole("heading", { name: "Second question" }).waitFor();
     assert.equal(host.store.inferences("Mira").length, 0);
-    assert.equal(host.state().requests.length, 1);
+    assert.equal(host.store.elicitations.pending().length, 2);
     assert.match(await row.innerText(), /Deferred/);
     assert.equal(await page.locator("nav .need").count(), 2);
     await sheet.getByRole("combobox", { name: "Revisit deferred" }).selectOption("elicitation:1");
@@ -249,7 +260,7 @@ test("Needs you permanently dismisses individual items without answering or waki
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    await host.call("Mira", "send", { request: "human", message: "Old question" });
+    await host.call("Mira", "elicit", { title: "Old question" });
     await host.call("Mira", "elicit", spec);
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
@@ -257,7 +268,7 @@ test("Needs you permanently dismisses individual items without answering or waki
     await page.locator("nav .need", { hasText: "Old question" }).click();
     const sheet = page.getByRole("dialog", { name: "Needs you" });
     const dismiss = sheet.getByRole("button", { name: "Dismiss", exact: true });
-    await sheet.getByRole("textbox", { name: "Answer Mira" }).fill("Not sent");
+    await sheet.getByRole("textbox", { name: "Your answer", exact: true }).fill("Not sent");
     await dismiss.click();
     await sheet.getByRole("heading", { name: spec.title }).waitFor();
     await dismiss.click();
@@ -267,13 +278,15 @@ test("Needs you permanently dismisses individual items without answering or waki
     await page.evaluate(() => localStorage.clear());
     await page.reload();
     await page.locator(".needs-tile[data-waiting=false]").waitFor();
-    assert.equal(host.state().requests.length, 0);
     assert.equal(host.state().elicitations?.length, 0);
-    assert.equal(host.store.elicitations.get(1).dismissed, true);
-    await host.call("Mira", "send", { request: "human", message: "New question" });
+    for (const id of [1, 2]) {
+      assert.equal(host.store.elicitations.get(id).dismissed, true);
+      assert.equal(host.store.elicitations.get(id).answer, null);
+    }
+    await host.call("Mira", "elicit", { title: "New question" });
     await page.locator('nav .need[title*="New question"]').waitFor();
     assert.equal(await page.locator("nav .need").count(), 1);
-    assert.equal(host.state().requests.length, 1);
+    assert.equal(host.store.elicitations.pending().length, 1);
     assert.equal(host.store.inferences("Mira").length, 0);
   } finally {
     await browser.close();

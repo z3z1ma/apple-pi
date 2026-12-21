@@ -152,8 +152,8 @@ const moves = (state: HostState) =>
     ...state.trajectories.flatMap((t) => (t.inference?.stop_reason === null ? [t.inference.id] : [])),
     "c",
     ...state.commands.map((c) => c.id),
-    "r",
-    ...state.requests.map((r) => r.id),
+    "e",
+    ...(state.elicitations ?? []).map((e) => e.id),
   ].join();
 
 // What the record prints for an entry, as one line of host facts.

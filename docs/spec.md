@@ -32,8 +32,8 @@ Historical reconciliation notes (not a rolling list). For current script availab
 - Stop on an agent and Stop all act at once, with no confirmation. They end the agent's inference, commands and marked processes, but not processes inside terminals. A terminal ends at hangup, at `kill <pid>` or when the host stops. Stop host and a terminal hangup ask to confirm.
 - After a crash, a deliberate stop or a restore, pending deliveries do not start agents. Interruption and host-change facts wait for the agent's next waking message, so nothing runs again by itself.
 - Historical sign-in note (4cca505): single-use launch code in the URL fragment, bearer held in memory, no cookie, no code expiry, and restart invalidates all identities. **Current clarification:** the browser also retains its bearer in tab/origin-scoped session storage across reloads; the host authority remains process-local. See the [current identity contract](architecture-governance/map.md#current-browser-identity-contract).
-- A human choice in a view is a quiet task message from the human. It reaches participants at their next inference and wakes no agent.
-- The private step is the human's hold: a terminal is private whenever the human controls it, with no agent parameter, request or Share; the agent asks with `send` and sees only what follows the hand-back on a cleared screen. There is no foreground guard, wait or load on `terminal`; `kill <pid>` ends a terminal, and its public output is appended to a file in its agent's directory.
+- Publishing a view with a choice or a queue of choices does not notify anyone or add to Needs you. A selection in a task view is a quiet task message from the human. It reaches participants at their next inference and wakes no agent.
+- The private step is the human's hold: a terminal is private whenever the human controls it, with no agent parameter, request or Share; the agent asks with `elicit` and sees only what follows the hand-back on a cleared screen. There is no foreground guard, wait or load on `terminal`; `kill <pid>` ends a terminal, and its public output is appended to a file in its agent's directory.
 - The interface says "agent". The code and all model-facing text say "trajectory" (7023451).
 - The system prompt follows Freehand's: besides facts and operations, it says nothing else is decided for the agent, that its aim is to do what is asked efficiently and accurately, and that good context management keeps it focused ([research/freehand.md](research/freehand.md)).
 - There are no working groups. One host's database is one workspace: `introspect` reads the whole database, and any agent can address any other.
@@ -55,7 +55,8 @@ The following was the design-time inventory of named agent-facing operations. It
 
 - `spawn`: start a fresh named trajectory.
 - `fork`: create a named trajectory from an exact point.
-- `send`: record a message to named recipients or a task, with explicit delivery choices; optionally create or explicitly dispose of a one-responder needs-response request.
+- `send`: record mail to peers or a task, optionally requesting or answering a peer reply.
+- `elicit`: ask a person a free-text or structured question, or send a one-way notice.
 
 **Workspace observation**
 
@@ -304,7 +305,7 @@ This is an optional composition, not a default connector, activity/triage tool o
 
 Commit fresh source items idempotently and advance the acquisition cursor in the same durable transaction, or use an equivalent replay-safe order. Keep that cursor distinct from the triager's handled position and dispositions. Ordinary task-local SQLite or ordinary files suffice; there is no second authoritative harness database or mandated schema. After commit, a Bash collector in opt-in stdout line-steering mode may emit a short, nonsecret line ending in a newline: it is a doorbell, not the payload. It may coalesce multiple arrivals into one wake. The agent drains the stored inbox on wake and on explicit startup or resume, so a crash after commit but before the line leaves recoverable work. Repeated source events or nudges do not create duplicate accepted items.
 
-Triage is a separate, optional decision: do nothing, link a duplicate signal to an existing task, ask with `send`, create a draft task, or choose another action. Record dispositions separately from the provider acquisition cursor. Stable source IDs do not guarantee exactly-once external effects; record and reconcile uncertain effects before retry. A deliberate host quit stops the poller; checkpoint the task-local inbox and cursors, using a consistent SQLite snapshot if live, but never its credentials or processes. Relaunch only deliberately and catch up within source retention; make gaps visible rather than inventing missing data. Push-only services may require a separately authorized receiver: no automatic endpoint or autonomous daemon is implied. See the [illustrative walkthrough](composable-workspace.md#scene-a-replay-safe-reactive-inbox).
+Triage is a separate, optional decision: do nothing, link a duplicate signal to an existing task, ask a peer with `send` or a person with `elicit`, create a draft task, or choose another action. Record dispositions separately from the provider acquisition cursor. Stable source IDs do not guarantee exactly-once external effects; record and reconcile uncertain effects before retry. A deliberate host quit stops the poller; checkpoint the task-local inbox and cursors, using a consistent SQLite snapshot if live, but never its credentials or processes. Relaunch only deliberately and catch up within source retention; make gaps visible rather than inventing missing data. Push-only services may require a separately authorized receiver: no automatic endpoint or autonomous daemon is implied. See the [illustrative walkthrough](composable-workspace.md#scene-a-replay-safe-reactive-inbox).
 
 ### Shared host-owned live terminals
 

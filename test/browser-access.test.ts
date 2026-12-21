@@ -151,7 +151,7 @@ const deniedReads = [
   "workspace/changes",
   "prompts",
   "view",
-  "choices/open",
+  "choices?view=private",
   "tasks/1/files",
   "tasks/1/instruments",
   "inferences/1/stack",
@@ -183,7 +183,6 @@ const deniedWrites = [
   "views/read",
   "views/data",
   "choices",
-  "needs/dismiss",
   "tools/send?proposed_by=message:1",
   ...["spawn", "%73pawn", "fork", "link", "task_control", "introspect"].map((name) => `tools/${name}`),
   ...["stop", "retire", "budget", "agent_installed_script"].map((name) => `ops/${name}`),
@@ -213,8 +212,7 @@ test("a member can watch and write, not operate the host, launch arbitrary work 
   assert.equal((await api(server, agent, "host/stop", {})).status, 403);
   assert.equal((await api(server, admin, "ops/stop", { names: ["Mira"] })).status, 200);
   for (const path of deniedReads) assert.equal((await api(server, token, path)).status, 403, path);
-  for (const path of deniedWrites)
-    assert.equal((await api(server, token, path, { kind: "choice", ...command })).status, 403, path);
+  for (const path of deniedWrites) assert.equal((await api(server, token, path, command)).status, 403, path);
   assert.equal((await api(server, token, "trajectories/Mira/entries")).status, 200);
   assert.equal((await api(server, token, "tools/send", { ...command, message: "I am Alex" })).status, 200);
   const snapshot = await (await api(server, token, "state")).json();

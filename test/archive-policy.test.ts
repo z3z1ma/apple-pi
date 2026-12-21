@@ -1,7 +1,7 @@
 import { inactiveBatch } from "../src/core/inactive-retirement.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { HostState, OpenChoice, TrajectoryInfo } from "../src/ui/api.ts";
+import type { HostState, TrajectoryInfo } from "../src/ui/api.ts";
 import {
   archiveCandidates,
   holdArchive,
@@ -44,6 +44,19 @@ function agent(name: string, age: number, extra: Partial<TrajectoryInfo> = {}): 
     ...extra,
   };
 }
+function pendingDecision(requester: string): NonNullable<HostState["elicitations"]>[number] {
+  return {
+    id: 1,
+    requester,
+    requesterId: requester,
+    task: null,
+    status: "pending",
+    spec: { title: "Publish?", fields: [{ id: "ok", kind: "boolean", label: "Publish" }] },
+    createdAt: ago(hour),
+    resolvedAt: null,
+    answer: null,
+  };
+}
 function state(trajectories: TrajectoryInfo[], extra: Partial<HostState> = {}): HostState {
   return {
     host: {
@@ -56,7 +69,6 @@ function state(trajectories: TrajectoryInfo[], extra: Partial<HostState> = {}): 
     cwd: "/",
     model: "model",
     trajectories,
-    requests: [],
     attention: [],
     bash: { total: 1, reserved: 0 } as HostState["bash"],
     commands: [],
@@ -67,13 +79,8 @@ function state(trajectories: TrajectoryInfo[], extra: Partial<HostState> = {}): 
     ...extra,
   };
 }
-const candidates = (
-  s: HostState,
-  unread = new Map<string, number>(),
-  pins = new Set<string>(),
-  marked = {},
-  choices: OpenChoice[] = [],
-) => archiveCandidates(s, unread, pins, marked, choices, now);
+const candidates = (s: HostState, unread = new Map<string, number>(), pins = new Set<string>(), marked = {}) =>
+  archiveCandidates(s, unread, pins, marked, now);
 
 test("automatic archive uses inclusive inactivity thresholds independent of quiet", () => {
   const s = state([
@@ -101,9 +108,7 @@ test("automatic archive protects pins, explicit restore, pending/running/interru
   const old = 9 * 24 * hour;
   const s = state(
     [
-      ...["pin", "restored", "request", "command", "opener", "controller", "return", "choice", "free"].map((n) =>
-        agent(n, old),
-      ),
+      ...["pin", "restored", "request", "command", "opener", "controller", "return", "free"].map((n) => agent(n, old)),
       agent("pending", old, { pending: 1 }),
       agent("running", old, { state: "running" }),
       agent("interrupted", old, { interrupted: true }),
@@ -145,16 +150,7 @@ test("automatic archive protects pins, explicit restore, pending/running/interru
       }),
     ],
     {
-      requests: [
-        {
-          id: 1,
-          sender: "request",
-          task_id: null,
-          body: "?",
-          refs: null,
-          created_at: ago(old),
-        },
-      ],
+      elicitations: [pendingDecision("request")],
       commands: [
         {
           id: 1,
@@ -189,22 +185,11 @@ test("automatic archive protects pins, explicit restore, pending/running/interru
       ],
     },
   );
-  const choice: OpenChoice = {
-    task: null,
-    agent: "choice",
-    title: null,
-    name: "question",
-    path: "question.json",
-    revision: "",
-    text: null,
-    questions: ["?"],
-    created_at: ago(old),
-  };
   const pins = new Set(["pin"]);
-  assert.deepEqual([...candidates(s, new Map(), pins, { restored: null }, [choice])], ["free"]);
-  const reasons = manualArchiveBlockReasons(s, pins, [choice]);
+  assert.deepEqual([...candidates(s, new Map(), pins, { restored: null })], ["free"]);
+  const reasons = manualArchiveBlockReasons(s, pins);
   for (const t of s.trajectories) {
-    assert.equal(reasons.get(t.name), manualArchiveBlockReason(s, t, pins, [choice]));
+    assert.equal(reasons.get(t.name), manualArchiveBlockReason(s, t, pins));
     const allowed = [
       "free",
       "interrupted",
@@ -216,21 +201,21 @@ test("automatic archive protects pins, explicit restore, pending/running/interru
       "failure",
       "restored",
     ].includes(t.name);
-    assert.equal(manualArchiveBlockReason(s, t, pins, [choice]) === undefined, allowed, t.name);
+    assert.equal(manualArchiveBlockReason(s, t, pins) === undefined, allowed, t.name);
   }
-  const resourceNames = ["pin", "request", "command", "opener", "controller", "return", "choice"];
+  const resourceNames = ["pin", "request", "command", "opener", "controller", "return"];
   const heldResources = state(
     s.trajectories.filter((t) => resourceNames.includes(t.name)).map((t) => ({ ...t, held: true, pending: 1 })),
-    { requests: s.requests, commands: s.commands, terminals: s.terminals },
+    { elicitations: s.elicitations!, commands: s.commands, terminals: s.terminals },
   );
-  for (const t of heldResources.trajectories) assert.ok(manualArchiveBlockReason(heldResources, t, pins, [choice]));
+  for (const t of heldResources.trajectories) assert.ok(manualArchiveBlockReason(heldResources, t, pins));
   const marks = Object.fromEntries(s.trajectories.map((t) => [t.name, t.last_seq]));
   assert.deepEqual(
-    [...markedDone(s, pins, { ...marks, restored: null }, [choice])],
+    [...markedDone(s, pins, { ...marks, restored: null })],
     ["free", "interrupted", "held", "held-queued", "declared-failure", "cancelled", "declared-interrupted", "failure"],
   );
   assert.deepEqual(
-    [...markedDone(s, pins, { ...marks, restored: null, free: 3 }, [choice])],
+    [...markedDone(s, pins, { ...marks, restored: null, free: 3 })],
     ["interrupted", "held", "held-queued", "declared-failure", "cancelled", "declared-interrupted", "failure"],
   );
 });
@@ -249,9 +234,9 @@ test("manual archive of a held idle agent with queued messages restores on resum
   const held = agent("held", hour, { held: true, pending: 2 });
   const marks = { held: 4 };
   const s = state([held]);
-  assert.deepEqual([...markedDone(s, new Set(), marks, [])], ["held"]);
+  assert.deepEqual([...markedDone(s, new Set(), marks)], ["held"]);
   for (const extra of [{ held: false }, { last_seq: 5 }, { state: "running" as const }]) {
-    assert.deepEqual([...markedDone(state([{ ...held, ...extra }]), new Set(), marks, [])], []);
+    assert.deepEqual([...markedDone(state([{ ...held, ...extra }]), new Set(), marks)], []);
   }
   assert.deepEqual([...candidates(s)], []);
 });
@@ -259,8 +244,8 @@ test("manual archive of a held idle agent with queued messages restores on resum
 test("manual archive and restore marks belong to the agent id, not a reusable name", () => {
   const t = agent("reused", hour, { id: "new-id" });
   const s = state([t]);
-  assert.deepEqual([...markedDone(s, new Set(), { reused: 9 }, [])], []);
-  assert.deepEqual([...markedDone(s, new Set(), { "new-id": 4 }, [])], ["reused"]);
+  assert.deepEqual([...markedDone(s, new Set(), { reused: 9 })], []);
+  assert.deepEqual([...markedDone(s, new Set(), { "new-id": 4 })], ["reused"]);
   assert.deepEqual([...candidates(s, new Map(), new Set(), { reused: null })], ["reused"]);
   assert.deepEqual([...candidates(s, new Map(), new Set(), { "new-id": null })], []);
 });
@@ -284,15 +269,13 @@ test("inactive retirement requires a full eligible branch and protects newer wor
       agent("NewFork", hour, { created_at: ago(hour - 1) }),
       agent("Invalid", hour, { last_entry_at: "bad" }),
       agent("Ask", hour),
-      agent("Choice", hour),
       agent("Empty", hour, { last_entry_at: null }),
     ],
-    { requests: [{ sender: "Ask", responder_person_id: "other" }] as HostState["requests"] },
+    { elicitations: [{ ...pendingDecision("Ask"), targetPerson: { id: "other", name: "Other" } }] },
   );
   const included = new Set(s.trajectories.map((t) => t.id));
   included.delete("Restored");
-  const eligible = (hours: number) =>
-    inactiveBatch(s, included, hours, now, { choices: [{ agent: "Choice", task: null }] }).eligible.map((t) => t.name);
+  const eligible = (hours: number) => inactiveBatch(s, included, hours, now).eligible.map((t) => t.name);
   assert.deepEqual(eligible(1), [
     "Sibling",
     "DetachParent",

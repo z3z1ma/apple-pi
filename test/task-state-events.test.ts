@@ -167,36 +167,36 @@ test("record predicates wake on observations, links and explicit artifact revisi
   assert.match(JSON.stringify(requests.Mira![1]), /artifact_revision/);
 });
 
-test("human answer predicates match durable responses without recipient mail", (t) => {
-  const { store, path } = fixture(t);
-  const db = new DatabaseSync(path);
-  db.exec(
-    `INSERT INTO messages(id,sender_id,kind,body,is_request,responder_id,created_at) VALUES (1,'a','message','Approve?',1,NULL,'2026-01-01');`,
-  );
-  armSelect(store, "b", { any: [{ human_answer: { request: 1 } }] });
+function questionForAda(store: ReturnType<typeof openStore>) {
+  const { id } = store.elicitations.create("a", null, {
+    title: "Approve?",
+    fields: [{ id: "ok", label: "Approve", kind: "boolean" }],
+  });
+  return { elicitation: { id } };
+}
+
+test("decision predicates match durable answers without recipient mail", (t) => {
+  const { store } = fixture(t);
+  const question = questionForAda(store);
+  armSelect(store, "b", { any: [question] });
   assert.equal(resolveSelect(store, "b"), false);
-  db.exec(
-    `INSERT INTO messages(id,sender_id,kind,body,answers,created_at) VALUES (2,NULL,'message','Approved',1,'2026-01-01');`,
-  );
-  db.close();
+  store.elicitations.answer(question.elicitation.id, { ok: true });
+  assert.equal(store.pendingDeliveries("b").length, 0);
   assert.equal(resolveSelect(store, "b"), true);
-  assert.equal(store.selectHumanAnswer({ request: 1 })?.id, 2);
-  assert.equal(store.selectHumanAnswer({ request: 1, after: 2 }), undefined);
-  assert.throws(() => armSelect(store, "b", { any: [{ human_answer: { request: 2 } }] }), /No such request/);
 });
 
 test("a pass silently retires impossible waits, not unrelated alternatives", (t) => {
-  const { store, path } = fixture(t);
-  const db = new DatabaseSync(path);
-  db.exec(
-    `INSERT INTO messages(id,sender_id,kind,body,is_request,responder_id,created_at) VALUES (1,'a','message','Approve?',1,NULL,'2026-01-01');`,
-  );
-  db.close();
-  const question = { any: [{ human_answer: { request: 1 } }, { message: { answers: 1 } }] };
+  const { store } = fixture(t);
+  const first = questionForAda(store);
+  const second = questionForAda(store);
+  const question = { any: [first, second] };
   const other = { message: { from: "Kit" } };
   armSelect(store, "a", { all: [question, other], timeout_ms: 1000 });
   armSelect(store, "b", { any: [question, other] });
-  assert.ok(store.dismissRequest(1));
+  store.elicitations.dismiss(first.elicitation.id);
+  clearDismissedWaits(store);
+  assert.ok(store.selectWait("a"), "the second decision is still possible");
+  store.elicitations.dismiss(second.elicitation.id);
   clearDismissedWaits(store);
   assert.equal(store.selectWait("a"), undefined);
   assert.equal(armSelect(store, "a", question), false, "a late wait yields rather than hanging");

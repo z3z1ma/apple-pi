@@ -184,8 +184,11 @@ test("a generated Choice keeps the original human reference and a separate durab
   const path = join(work, "instruments", "pick.json");
   mkdirSync(join(work, "instruments"));
   copyFileSync(join(import.meta.dirname, "../src/instruments/example.json"), path);
-  const [open] = await owner.read<{ revision: string }[]>("choices/open");
-  const choice = { path, option: "A", revision: open!.revision };
+  const file = await owner.request(`file?path=${encodeURIComponent(path)}`);
+  assert.equal(file.status, 200);
+  const revision = file.headers.get("x-revision");
+  assert.ok(revision);
+  const choice = { path, option: "A", revision };
   assert.equal((await member.request("choices", choice)).status, 403);
   assert.equal((await owner.request("choices", choice)).status, 200);
   assert.equal((await owner.request("choices", choice)).status, 200);

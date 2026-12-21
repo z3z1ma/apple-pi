@@ -37,8 +37,8 @@ test("agent conversation stays human-first amid peer traffic; the full record an
     for (let n = 1; n <= 30; n++) await peerTraffic(n);
     await peerTraffic(
       31,
-      call("send", { to: ["human"], message: "The report is ready for your review." }),
-      call("send", { request: "human", message: "Should I publish the report?" }),
+      call("elicit", { notice: "The report is ready for your review." }),
+      call("elicit", { title: "Should I publish the report?" }),
     );
     for (let n = 32; n <= 34; n++) await peerTraffic(n);
     assert.ok(host.entries("Mira").length > 50, "the storm crosses the record page boundary");
@@ -52,8 +52,11 @@ test("agent conversation stays human-first amid peer traffic; the full record an
     await log.getByText("Please review the report.", { exact: true }).waitFor();
     await log.getByText("Your review is underway.", { exact: true }).waitFor();
     await log.getByText("The report is ready for your review.", { exact: true }).waitFor();
-    await log.getByText("Should I publish the report?", { exact: true }).waitFor();
-    await log.locator(".end-state", { hasText: "Mira asked you" }).waitFor();
+    await log
+      .locator("[data-decision-anchor]")
+      .getByRole("heading", { name: "Should I publish the report?" })
+      .waitFor();
+    assert.equal(await log.locator(".end-state.needs").count(), 0, "the inline decision replaces the answer strip");
     assert.doesNotMatch(await log.innerText(), /Internal handoff 1\.|Internal acknowledgment 1\./);
     const summaries = log.locator("button.activity-fold", { hasText: "Agent coordination" });
     await summaries.first().waitFor();
@@ -322,7 +325,7 @@ exit 7`,
     await mixed.click();
     await internal.waitFor({ state: "hidden" });
 
-    await pulse(7, call("send", { to: ["human"], message: "Sensor needs your attention." }), say("Alert sent."));
+    await pulse(7, call("elicit", { notice: "Sensor needs your attention." }), say("Alert sent."));
     await log.getByText("Sensor needs your attention.", { exact: true }).waitFor();
     scripts.Mira!.push(say("Sensor monitoring has ended."));
     writeFileSync(join(work, "finish"), "");
@@ -358,8 +361,8 @@ test("conversation folds routine tools locally; Tools shows the calls and Full r
       say("Internal-only acknowledgment."),
       call("bash", { command: "printf 'routine-output-one\\n'" }),
       call("bash", { command: "printf 'routine-output-two\\n'" }),
-      call("send", { to: ["human"], message: "The checks are complete." }),
-      call("send", { request: "human", message: "Do you want the details?" }),
+      call("elicit", { notice: "The checks are complete." }),
+      call("elicit", { title: "Do you want the details?" }),
       call("bash", { command: "printf 'critical-output\\n' >&2; exit 3" }),
       say("The report is complete."),
     ],
@@ -457,7 +460,7 @@ test("a mixed assistant item keeps human words and messages in Conversation, wit
       () =>
         fauxAssistantMessage([
           fauxText("A little more checking."),
-          fauxToolCall("send", { to: ["human"], message: "The main result looks good." }),
+          fauxToolCall("elicit", { notice: "The main result looks good." }),
           fauxToolCall("bash", { command: "printf 'mixed-check\\n'" }),
         ]),
       say("All done."),
@@ -475,7 +478,7 @@ test("a mixed assistant item keeps human words and messages in Conversation, wit
     const log = page.locator(".log");
     const detail = detailButton(page);
     const item = log.locator("article.entry", { hasText: "A little more checking." });
-    const raw = item.locator(".tool-call[data-tool=send], .tool-line[data-tool=bash]");
+    const raw = item.locator(".tool-call[data-tool=elicit], .tool-line[data-tool=bash]");
     const show = item.getByRole("button", { name: "Tool details · 2 calls", exact: true });
     const hide = item.getByRole("button", { name: "Hide tool details · 2 calls", exact: true });
     await item.getByText("The main result looks good.", { exact: true }).waitFor();

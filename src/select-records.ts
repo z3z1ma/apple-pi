@@ -26,7 +26,6 @@ const taskState = Type.Object(
 const host = Type.Optional(Type.String({ pattern: hostPattern }));
 const observation = Type.Object({ host, after: cursor, subject: text, task: Type.Optional(Type.Integer()) }, strict);
 const link = Type.Object({ host, after: cursor, from: text, relation: text, to: text }, strict);
-const humanAnswer = Type.Object({ request: Type.Integer(), after: cursor }, strict);
 const artifactRevision = Type.Object({ host, path: Type.String(), after: cursor, revision: text }, strict);
 export const taskResultLeaf = Type.Object(
   { task_result: Type.Object({ ...taskCompletionFilter.properties, host }, strict) },
@@ -51,7 +50,6 @@ export function originFilter(event: object) {
 export const recordLeaves = [
   Type.Object({ state: taskState }, strict),
   ...durableLeaves,
-  Type.Object({ human_answer: humanAnswer }, strict),
   Type.Object({ consultation: Type.Object({ id: Type.Integer() }, strict) }, strict),
   Type.Object({ elicitation: Type.Object({ id: Type.Integer(), after: cursor }, strict) }, strict),
 ] as const;
@@ -62,7 +60,6 @@ export function isRecordLeaf(event: object): event is RecordLeaf {
     "state" in event ||
     "observation" in event ||
     "link" in event ||
-    "human_answer" in event ||
     "elicitation" in event ||
     "consultation" in event ||
     "artifact_revision" in event
@@ -113,17 +110,6 @@ export function recordSelectStore(db: DatabaseSync) {
         )
         .get(after, ...refFilter(from), relation ?? null, relation ?? null, ...refFilter(to));
     },
-    selectHumanRequest: (id: number) =>
-      db
-        .prepare("SELECT id FROM messages WHERE id=? AND kind='message' AND is_request=1 AND responder_id IS NULL")
-        .get(id),
-    selectHumanAnswer({ request, after = 0 }: Static<typeof humanAnswer>) {
-      return db
-        .prepare(
-          "SELECT id,answers AS request FROM messages WHERE id>? AND answers=? AND sender_id IS NULL AND kind='message' ORDER BY id LIMIT 1",
-        )
-        .get(after, request);
-    },
     selectArtifactRevision({ path, after = 0, revision }: Static<typeof artifactRevision>) {
       return db
         .prepare(`SELECT id, revision FROM (
@@ -148,8 +134,6 @@ function validateStateLeaf(store: Store, filter: Static<typeof taskState>) {
 export function validateRecordLeaf(store: Store, event: RecordLeaf) {
   if ("state" in event) validateStateLeaf(store, event.state);
   if ("observation" in event && event.observation.task !== undefined) store.task(event.observation.task);
-  if ("human_answer" in event && !store.selectHumanRequest(event.human_answer.request))
-    throw new Error("No such request to the human.");
   if ("elicitation" in event) store.elicitations.get(event.elicitation.id);
   if ("consultation" in event) store.consultations.get(event.consultation.id);
   if ("artifact_revision" in event && !isAbsolute(event.artifact_revision.path))
@@ -212,10 +196,6 @@ function matchRecordEvent(store: Store, event: Exclude<RecordLeaf, { state: unkn
   if ("link" in event) {
     const row = store.selectLink(event.link);
     return row ? { link: row } : undefined;
-  }
-  if ("human_answer" in event) {
-    const row = store.selectHumanAnswer(event.human_answer);
-    return row ? { human_answer: row } : undefined;
   }
   const row = store.selectArtifactRevision(event.artifact_revision);
   return row ? { artifact_revision: { path: event.artifact_revision.path, ...row } } : undefined;

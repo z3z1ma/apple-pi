@@ -122,8 +122,6 @@ export const parameters = {
           "Wake the recipient for an actionable handoff; ordinary peer messages default to passive delivery.",
       }),
     ),
-    request: Type.Optional(Type.String()),
-    answers: Type.Optional(Type.Integer()),
     id: Type.Optional(Type.String()),
   }),
   observe: Type.Object({

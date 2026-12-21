@@ -229,7 +229,7 @@ test("a draft from a view opened beside an agent's record lands in that record's
 test("writing to an agent from the Needs You card or the palette opens its record with the composer focused and its draft kept", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const { faux } = scriptedProvider({
-    Mira: [call("send", { request: "human", message: "May I go on?" }), say("Asked.")],
+    Mira: [call("elicit", { title: "May I go on?" }), say("Asked.")],
     Sol: [say("Here.")],
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
@@ -620,6 +620,7 @@ test("explicit multi-model start and continue creates independent agents and ret
     await until(() => host.state().trajectories.length === 3, "two accepted launches");
     await page.locator(".recorded", { hasText: "started" }).waitFor();
     await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.value === "");
+    await settled(host); // Launch acceptance precedes the first recorded input.
     const pair = host.state().trajectories.filter((t) => t.name !== "Mira");
     assert.deepEqual(
       pair.map((t) => t.model ?? "").sort((a, b) => a.localeCompare(b)),

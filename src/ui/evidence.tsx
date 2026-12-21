@@ -560,9 +560,13 @@ function MessageFacts({ found, state }: { found: MessageRecord; state?: HostStat
       <b>m{found.id}</b> ·{" "}
       {found.sender_id ? name(found.sender_id) : found.kind === "message" ? humanAuthor(found) : "host"} · {found.kind}
       {found.task_id !== null && ` · task ${found.task_id}`} · <When at={found.created_at} />
-      {found.is_request
-        ? ` · request to ${name(found.responder_id) ?? recipientLabel(found.responder_person_id ? personAddress(found.responder_person_id) : "human")}`
-        : ""}
+      {found.decision_id ? (
+        <RefChip value={`decision:${found.decision_id}`} />
+      ) : found.is_request ? (
+        ` · request to ${name(found.responder_id) ?? recipientLabel(found.responder_person_id ? personAddress(found.responder_person_id) : "human")}`
+      ) : (
+        ""
+      )}
       {found.answers !== null && ` · answers m${found.answers}`}
     </p>
   );

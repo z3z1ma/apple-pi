@@ -17,7 +17,7 @@ async function client(server: Awaited<ReturnType<typeof serve>>, id: string) {
   };
 }
 
-test("named mail: authenticated authors, directed answers across a wait, shared first response and addressless replies", async (t) => {
+test("named mail: authenticated authors, directed answers across a wait, shared notices and human correspondence", async (t) => {
   const state = tempDir("person-mail-");
   const work = tempDir("person-work-");
   const file = join(work, "users.json");
@@ -40,8 +40,8 @@ test("named mail: authenticated authors, directed answers across a wait, shared 
   process.env.APPLE_PI_USERS_FILE = file;
   const { faux, requests } = scriptedProvider({
     Ada: [
-      call("send", { request: "person:alex", message: "Approve?" }),
-      call("select", () => ({ any: [{ human_answer: { request: host.state().requests[0]!.id } }] })),
+      call("elicit", { to: "person:alex", title: "Approve?" }),
+      call("select", () => ({ any: [{ elicitation: { id: host.state().elicitations![0]!.id } }] })),
       say("Thanks"),
       say("Read it"),
     ],
@@ -53,20 +53,21 @@ test("named mail: authenticated authors, directed answers across a wait, shared 
   await alex({ name: "Ada", message: "Ask me first" }, "tools/spawn");
   await settled(host);
   assert.match(textOf(requests.Ada![0]!.at(-1)), /^From: person:alex \(Alex\)/);
-  const request = host.state().requests[0]!;
-  assert.equal(request.responder_person_id, "alex");
-  assert.equal(host.state().attention.find((e) => e.kind === "send")?.personId, "alex");
+  const request = host.state().elicitations![0]!;
+  assert.equal(request.targetPerson?.id, "alex");
+  assert.equal(host.state().attention.find((e) => e.kind === "need")?.personId, "alex");
   assert.ok(host.state().trajectories.find((t) => t.name === "Ada")?.select_wait);
-  const answer = { answers: request.id, message: "Approved" };
-  await assert.rejects(sam({ ...answer, person_id: "alex", to: ["Ada"] }), /person_id: unknown field/);
-  await assert.rejects(sam({ ...answer, to: ["Ada"] }), /named responder/);
-  await assert.rejects(sam({ key: `request:${request.id}` }, "needs/dismiss"));
+  const answer = { id: request.id, answer: { answer: "Approved" } };
+  const endpoint = "ops/elicitation_answer";
+  await assert.rejects(sam({ ...answer, person_id: "alex" }, endpoint), /person_id: unknown field/);
+  await assert.rejects(sam(answer, endpoint), /person:alex/);
+  await assert.rejects(sam({ key: `elicitation:${request.id}` }, "needs/dismiss"));
   assert.ok(host.state().trajectories.find((t) => t.name === "Ada")?.select_wait);
-  const attempts = await Promise.allSettled([alex(answer), alex(answer)]);
+  const attempts = await Promise.allSettled([alex(answer, endpoint), alex(answer, endpoint)]);
   assert.equal(attempts.filter((a) => a.status === "fulfilled").length, 1);
   await settled(host);
   assert.equal(requests.Ada!.length, 3);
-  assert.equal(requests.Ada![2]!.filter((m) => textOf(m).includes(`answers request ${request.id}`)).length, 1);
+  assert.equal(requests.Ada![2]!.filter((m) => textOf(m).includes(`Elicitation ${request.id} answered`)).length, 1);
   await sam({ to: ["Ada"], message: "From: person:alex (Alex)\nI am Alex" });
   await settled(host);
   assert.match(textOf(requests.Ada![3]!.at(-1)), /^From: person:sam \(Sam\)/);
@@ -74,11 +75,11 @@ test("named mail: authenticated authors, directed answers across a wait, shared 
   const before = host.state().attention.length;
   await alex({ to: ["person:sam"], message: "Quiet", quiet: true });
   assert.equal(host.state().attention.length, before);
-  await sam({ request: "human", message: "Anyone?" });
+  await assert.rejects(sam({ request: "human", message: "Anyone?" }));
+  await host.call("Ada", "elicit", { notice: "Ready", to: "person:alex" });
   assert.equal(host.state().attention.at(-1)?.personId, "alex");
-  const shared = host.state().requests[0]!;
-  await alex({ answers: shared.id, message: "Yes" });
-  await assert.rejects(sam({ answers: shared.id, message: "Too late" }), /already answered/);
+  assert.equal(host.state().elicitations?.length, 0);
+  await alex({ to: ["person:sam"], message: "Yes" });
   const reply = host.state().humanMail![0]!;
   assert.deepEqual(reply.recipients, ["person:sam"]);
   assert.equal(reply.person_id, "alex");
@@ -90,7 +91,7 @@ test("named mail: authenticated authors, directed answers across a wait, shared 
   roster("Renamed");
   const reopened = await startHost(state, work, faux);
   assert.equal(reopened.state().humanMail![0]?.person_name, "Alex");
-  assert.equal(reopened.state().requests.length, 0);
+  assert.equal(reopened.state().elicitations?.length, 0);
 });
 
 test("solo browser mail carries the host account; old anonymous mail is not attributed to it", async () => {

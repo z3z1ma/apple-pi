@@ -82,11 +82,10 @@ test("a task instrument written with Bash renders, records one attributed choice
     const page = await browser.newPage();
     page.on("dialog", (dialog) => dialog.accept());
     await page.goto(server.launch());
-    const need = page.locator('nav .need[data-kind="Choose"]', { hasText: "Design" });
-    await need.waitFor();
     await openInstrument(page, "design.json");
     const instrument = page.locator(".instrument");
     await instrument.getByText("Two layouts for the task board.").waitFor();
+    assert.equal(await page.locator("nav .need").count(), 0, "a task instrument is not a request");
     const preview = instrument.locator("fieldset .tile", { hasText: "Layout A" }).locator(".preview-frame");
     await preview
       .frameLocator("iframe")
@@ -120,7 +119,7 @@ test("a task instrument written with Bash renders, records one attributed choice
       1,
       "the other tile goes quiet",
     );
-    await need.waitFor({ state: "detached" });
+    assert.equal(await page.locator("nav .need").count(), 0);
     const choices = () => rows(stateDir, "SELECT id, sender_id, task_id, body FROM messages WHERE body LIKE 'Chose %'");
     assert.equal(choices().length, 1);
     const [choiceId, sender, task, body] = choices()[0]!;

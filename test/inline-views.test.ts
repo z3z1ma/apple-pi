@@ -126,7 +126,7 @@ test("the checker refuses data and live components in a view written in a messag
   assert.ok(validateInstrument(JSON.stringify(question), true).ok);
 });
 
-test("a view block in an agent's answer is drawn in place on the floor and in the record; a choice is the human's link to the entry with the option, its author gets it, and Needs you shows it only until then", () =>
+test("a view block in an agent's answer is drawn in place on the floor and in the record; a choice is the human's link to the entry with the option, delivered quietly to the author without asking through Needs you", () =>
   workspace(
     {
       Mira: [
@@ -139,9 +139,9 @@ test("a view block in an agent's answer is drawn in place on the floor and in th
       const entry = host.entries("Mira").findLast(({ entry }) => (entry as any).message?.role === "assistant")!
         .entry.id;
 
-      await page.locator('nav .need[data-kind="Choose"]').waitFor();
       await page.locator('.desk[data-name="Mira"] .inline-view .tile-press', { hasText: "Rewrite it" }).waitFor();
 
+      assert.equal(await page.locator("nav .need").count(), 0, "an inline choice is not a request");
       await page.goto(`${origin}/agent/Mira`);
       const log = page.locator(".log");
       await log.locator(".inline-view .tile-press", { hasText: "Patch it" }).waitFor();
@@ -172,33 +172,36 @@ test("a view block in an agent's answer is drawn in place on the floor and in th
       )[0]!;
       assert.equal(body, `Chose Patch it (option patch): entry:Mira/${entry}#view=1&option=patch`);
       assert.equal(wake, 0, "the author gets it without being woken");
-      await page.locator('nav .need[data-kind="Choose"]').waitFor({ state: "detached" });
+      assert.equal(await page.locator("nav .need").count(), 0);
     },
   ));
 
-test("a request to the human whose body holds a Form shows it in Needs you with real inputs; submitting drafts the answer to the sender", () =>
+test("a Form and Choice in a question draft a single answer in Needs you; only Submit answer records it", () =>
   workspace(
-    { Mira: [call("send", { request: "human", message: `I need a brief.\n\n${fence(brief)}` }), say("Asked.")] },
-    async ({ page, db, host }) => {
+    {
+      Mira: [
+        call("elicit", { title: "I need a brief.", description: `${fence(brief)}\n\n${fence(question)}` }),
+        say("Asked."),
+        say("Received."),
+      ],
+    },
+    async ({ page, host, db }) => {
       await send(host, "Mira", "Ask me.");
       await settled(host);
-      const [request] = db("SELECT id FROM messages WHERE is_request")[0]!;
       await page.locator('nav .need[data-kind="Answer"]').click();
       const sheet = page.locator("dialog.sheet[open]");
       await sheet.locator(".inline-view form.view-form").waitFor();
       await sheet.getByLabel("Goal").fill("A parser that never throws");
       await sheet.getByRole("button", { name: "Put it in my answer" }).click();
-      await sheet.waitFor({ state: "detached" });
-      await page.locator(".composer .answering", { hasText: "answers request" }).waitFor();
-      const field = page.locator(".composer textarea");
-      assert.match(await field.inputValue(), /Brief\n\n- Goal: A parser that never throws/);
-      await page.locator(".composer .send").click();
-      await until(() => db(`SELECT count(*) FROM messages WHERE answers = ${request}`)[0]![0] === 1, "the answer");
-      const [answer, to] = db(
-        `SELECT m.body, t.name FROM messages m JOIN deliveries d ON d.message_id = m.id JOIN trajectories t ON t.id = d.trajectory_id WHERE m.answers = ${request}`,
-      )[0]!;
-      assert.match(answer, /- Goal: A parser that never throws/);
-      assert.equal(to, "Mira");
+      await sheet.locator(".inline-view .tile-press", { hasText: "Patch it" }).click();
+      const draft = await sheet.getByRole("textbox", { name: "Your answer", exact: true }).inputValue();
+      assert.match(draft, /Brief\n\n- Goal: A parser that never throws/);
+      assert.match(draft, /\npatch$/);
+      assert.deepEqual(db("SELECT id FROM links WHERE relation = 'chose'"), []);
+      assert.equal(host.store.elicitations.get(1).answer, null);
+      await sheet.getByRole("button", { name: "Submit answer" }).click();
+      await until(() => host.store.elicitations.get(1).status === "answered", "the answer");
+      assert.deepEqual(host.store.elicitations.get(1).answer, { answer: draft });
     },
   ));
 

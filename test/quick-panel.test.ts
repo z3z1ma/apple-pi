@@ -36,7 +36,7 @@ test("desktop shortcut reuses Needs you, preserves drafts, and only returns focu
     const bridge = { postMessage: (window as Window & { quickCommand?: unknown }).quickCommand };
     Object.defineProperty(window, "webkit", { value: { messageHandlers: { applePiQuickPanel: bridge } } });
   });
-  await host.call("Mira", "send", { request: "human", message: "Where next?" });
+  await host.call("Mira", "elicit", { title: "Where next?" });
   await page.goto(server.launch());
   const settings = page.getByRole("dialog", { name: "Settings" });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -51,19 +51,20 @@ test("desktop shortcut reuses Needs you, preserves drafts, and only returns focu
 
   assert.equal(await shortcut(page), true);
   const sheet = page.getByRole("dialog", { name: "Needs you" });
-  const answer = sheet.getByRole("textbox", { name: "Answer Mira" });
+  const answer = sheet.getByRole("textbox", { name: "Your answer", exact: true });
   await answer.fill("Not submitted");
   assert.equal(await shortcut(page), false, "another press never steps through the queue");
   await page.keyboard.press("Escape");
   await sheet.waitFor({ state: "hidden" });
-  await page.waitForFunction(() => !document.querySelector(".sheet .words"));
-  assert.equal(host.state().requests.length, 1);
+  await answer.waitFor({ state: "detached" });
+  assert.equal(host.store.elicitations.pending().length, 1);
   assert.equal(await shortcut(page), true);
   assert.equal(await answer.inputValue(), "Not submitted");
-  await sheet.getByRole("button", { name: "Answer in the composer" }).click();
+  await sheet.getByText("Ask Mira to investigate").click();
+  await sheet.getByRole("button", { name: "Open Mira’s conversation" }).click();
   await sheet.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await toggle.uncheck();
   assert.deepEqual(commands, ["status", "enable", "enable", "return", "stay", "disable"]);
-  assert.equal(host.state().requests.length, 1);
+  assert.equal(host.store.elicitations.pending().length, 1);
 });

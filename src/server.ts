@@ -21,9 +21,7 @@ import { usageGroups, usagePeriods, type UsageGroup, type UsagePeriod } from "./
 import { discoverOperations, invokeOperation } from "./server-operations.ts";
 import {
   choose,
-  dismissChoice,
   listInstruments,
-  openChoices,
   pathFacts,
   readTaskFile,
   readViewSource,
@@ -737,7 +735,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         return retireBatch(host, body);
       },
     ],
-    ["GET", /^\/api\/choices\/open$/, () => openChoices(host)],
+
     // A view reference as read where it was written; an agent's own reference is read from its own directory.
     [
       "GET",
@@ -866,18 +864,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "POST",
       /^\/api\/needs\/dismiss$/,
-      async ({ body }) => {
-        if (body.kind === "choice") {
-          if (currentPerson()?.role !== "owner") refuse(403, "Only a host owner can dismiss a view choice.");
-          if (typeof body.path !== "string" || typeof body.revision !== "string")
-            refuse(400, "Expected a choice path and revision.");
-          await dismissChoice(host, body.path, body.revision);
-          host.choicesChanged();
-          return { text: "Dismissed choice." };
-        }
-        const match = typeof body.key === "string" && /^(request|elicitation|consultation):([1-9]\d*)$/.exec(body.key);
+      ({ body }) => {
+        const match = typeof body.key === "string" && /^(elicitation|consultation):([1-9]\d*)$/.exec(body.key);
         if (!match || !Number.isSafeInteger(Number(match[2]))) return refuse(400, "Expected a pending question.");
-        const kind = match[1] as "request" | "elicitation" | "consultation";
+        const kind = match[1] as "elicitation" | "consultation";
         if (!validRevision(body.revision)) refuse(400, "Expected a decision revision.");
         host.dismissNeed(kind, Number(match[2]), body.revision);
         return { text: `Dismissed ${kind} ${match[2]}.` };

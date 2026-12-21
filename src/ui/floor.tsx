@@ -1003,7 +1003,7 @@ function FloorHeader({
           <button className="link all" onClick={() => go(paths.floor)}>
             All agents
           </button>
-          {tiers && <DescendantActions state={state} lead={lead} tiers={tiers} needs={needs} />}
+          {tiers && <DescendantActions state={state} lead={lead} tiers={tiers} />}
         </>
       )}
       <span className="density" role="group" aria-label="Density">

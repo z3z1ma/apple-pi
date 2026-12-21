@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { Host } from "./host.ts";
 import { inactiveBatch, validHours } from "./core/inactive-retirement.ts";
-import { openChoices } from "./instruments/files.ts";
 import { refuse } from "./server-http.ts";
 import type { HostState } from "./browser-contract.ts";
 
@@ -27,14 +26,13 @@ export async function retireBatch(host: Host, input: unknown) {
   if (!parsed.success)
     return refuse(400, "Specify agent IDs and either a team lead or an inactivity threshold in hours.");
   const data = parsed.data;
-  const choices = "hours" in data ? await openChoices(host) : [];
   // No await between this fresh snapshot and the ordinary atomic retirement checks.
   const state = host.state();
   const expected = new Set(data.ids);
   const batch =
     "lead" in data
       ? team(state, data.lead)
-      : inactiveBatch(state, expected, data.hours, Date.now(), { choices, legacy: !data.includeIdleStates }).eligible;
+      : inactiveBatch(state, expected, data.hours, Date.now(), { legacy: !data.includeIdleStates }).eligible;
   if (batch.length !== data.ids.length || !batch.every((t) => expected.has(t.id))) {
     const why = "lead" in data ? "The team changed or is unavailable." : "The inactive agents changed.";
     return refuse(409, `${why} Nothing was retired. Review and confirm again.`);

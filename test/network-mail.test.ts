@@ -256,7 +256,7 @@ test("network collaborator posts only to write agents as a peer fact; cannot ove
 
 test("send preserves local schema; remote routing rejects conflicting or implicit destinations", async (t) => {
   const { a } = fixture(t);
-  const local = { to: ["human"], id: "t", answers: 3, message: "local" };
+  const local = { to: ["Architect"], id: "t", answers: 3, message: "local" };
   assert.deepEqual((await a.run("Zeno", "send", local)).args, local);
   const addr = { host: ria.id, id: "t", message: "data", to: ["Architect"] };
   for (const fields of [
@@ -341,7 +341,7 @@ test("reject decision routes before any local or remote mail fanout", async (t) 
     { to: ["decision:0"] },
     { to: ["decision:9007199254740993"] },
     { to, host: server.id },
-    { to, request: "human" },
+    { to, request: "Local" },
     { to, id: "retry" },
     { to, wake: true },
     { to, task: 1 },

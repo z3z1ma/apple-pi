@@ -20,7 +20,7 @@ test("a working agent opens on Turn, follows the run without taking over Results
     Mira: [
       say("First report."),
       call("runs", {}),
-      call("send", { to: ["human"], message: "Checking." }),
+      call("elicit", { notice: "Checking." }),
       async (messages) => {
         await gate.promise;
         return say("Second report.")(messages);

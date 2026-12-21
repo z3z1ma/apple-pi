@@ -206,7 +206,7 @@ test("the view shows what the host recorded, not what output or message text cla
 test("a request to the human waits under Needs you until answered; the view is the URL; a lost host disables the controls", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const scripts: Record<string, Step[]> = {
-    Mira: [call("send", { request: "human", message: "May I delete the build cache?" }), say("Asked."), say("Thanks.")],
+    Mira: [call("elicit", { title: "May I delete the build cache?" }), say("Asked."), say("Thanks.")],
   };
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
@@ -219,16 +219,17 @@ test("a request to the human waits under Needs you until answered; the view is t
     await page.goto(server.launch());
     const need = page.locator('nav .need[data-kind="Answer"]', { hasText: "Mira" });
     await need.click();
-    await page.locator("dialog.sheet[open] .question", { hasText: "May I delete the build cache?" }).waitFor();
-    await page.locator("dialog.sheet .aside .link").click();
-    await page.waitForURL(/\/agent\/Mira$/);
-    await page.locator(".composer .answering", { hasText: "answers request" }).waitFor();
-    await compose(page, "Yes, delete it.");
+    const sheet = page.getByRole("dialog", { name: "Needs you" });
+    await sheet.getByRole("heading", { name: "May I delete the build cache?" }).waitFor();
+    await sheet.getByRole("textbox", { name: "Your answer", exact: true }).fill("Yes, delete it.");
+    await sheet.getByRole("button", { name: "Submit answer" }).click();
     await page.locator("nav .need").waitFor({ state: "detached" });
     await settled(host);
-    const request = rows(stateDir, "SELECT id FROM messages WHERE is_request")[0]![0];
-    assert.deepEqual(rows(stateDir, "SELECT body FROM messages WHERE answers IS NOT NULL"), [["Yes, delete it."]]);
-    assert.ok(request);
+    assert.deepEqual(host.store.elicitations.get(1).answer, { answer: "Yes, delete it." });
+    await page.keyboard.press("Escape");
+    await nav(page, "Mira").click();
+    await page.waitForURL(/\/agent\/Mira$/);
+    await log(page).getByText("Thanks.", { exact: true }).waitFor();
 
     const inference = rows(stateDir, "SELECT max(id) FROM inferences")[0]![0];
     await page.goto(`${server.url}t/Mira?panel=stack:${inference}`);

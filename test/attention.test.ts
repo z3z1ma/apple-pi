@@ -1,7 +1,6 @@
 import { showDetail } from "./record-detail.ts";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { type Page } from "playwright-core";
@@ -98,8 +97,8 @@ test("a call and its result are one item, and picked output lines travel as an e
 test("the tab title counts what needs the human, one key walks it oldest first, and unread entries clear once seen", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const scripts: Record<string, Step[]> = {
-    Mira: [call("send", { request: "human", message: "First question?" }), say("Asked first."), say("Thanks.")],
-    Sol: [call("send", { request: "human", message: "Second question?" }), say("Asked second."), say("Thanks.")],
+    Mira: [call("elicit", { title: "First question?" }), say("Asked first."), say("Thanks.")],
+    Sol: [call("elicit", { title: "Second question?" }), say("Asked second."), say("Thanks.")],
   };
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
@@ -131,9 +130,9 @@ test("the tab title counts what needs the human, one key walks it oldest first, 
     await page.locator("nav .need .kbd", { hasText: "n" }).waitFor();
     const sheet = page.locator("dialog.sheet[open]");
     await page.keyboard.press("n");
-    await sheet.locator(".question", { hasText: "First question?" }).waitFor();
+    await sheet.getByRole("heading", { name: "First question?" }).waitFor();
     await page.keyboard.press("Alt+KeyN");
-    await sheet.locator(".question", { hasText: "Second question?" }).waitFor();
+    await sheet.getByRole("heading", { name: "Second question?" }).waitFor();
     assert.equal(await page.title(), "(2) Apple Pi", "later records nothing and hides nothing");
     await page.keyboard.press("Escape");
     await sheet.waitFor({ state: "detached" });
@@ -144,21 +143,17 @@ test("the tab title counts what needs the human, one key walks it oldest first, 
     assert.equal(await row(page, "Mira").locator(".unread").count(), 0, "opening the record clears what was new");
 
     await page.keyboard.press("n");
-    await sheet.locator(".question", { hasText: "First question?" }).waitFor();
+    await sheet.getByRole("heading", { name: "First question?" }).waitFor();
     await page.keyboard.press("Enter");
-    await sheet.locator(".refused", { hasText: "Nothing to send" }).waitFor();
+    await sheet.locator("textarea:focus:invalid").waitFor();
+    assert.equal(host.store.elicitations.get(1).status, "pending");
     await page.keyboard.type("Answered.");
     await page.keyboard.press("Enter");
-    await sheet.locator(".receipt", { hasText: /recorded\s*message \d+ · answers request \d+/ }).waitFor();
-    await sheet.locator(".question", { hasText: "Second question?" }).waitFor();
+    await sheet.locator(".receipt", { hasText: "answer recorded" }).waitFor();
+    await sheet.getByRole("heading", { name: "Second question?" }).waitFor();
     await page.waitForFunction(() => document.title === "(1) Apple Pi");
-    const [request] = rows(stateDir, "SELECT id FROM messages WHERE is_request AND body = 'First question?'")[0]!;
-    assert.deepEqual(
-      rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE answers IS NOT NULL"),
-      [[null, null, "Answered."]],
-      "the sheet records the human's answer as the composer does",
-    );
-    assert.equal(rows(stateDir, "SELECT answers FROM messages WHERE answers IS NOT NULL")[0]![0], request);
+    assert.deepEqual(host.store.elicitations.get(1).answer, { answer: "Answered." });
+    assert.equal(host.store.elicitations.get(2).status, "pending");
     await page.keyboard.press("Escape");
     await row(page, "Sol").click();
 
@@ -310,9 +305,9 @@ test("a desk's Stop stays where it is when its trajectory settles", async () => 
   }
 });
 
-test("a choice made in the sheet records the same message as on the task page: the question once, options on number keys, Enter on the focused one", async () => {
+test("only an explicit question appears in Needs you; answering it does not choose in a task instrument", async () => {
   const stateDir = tempDir("apple-pi-state-");
-  const { faux } = scriptedProvider({});
+  const { faux } = scriptedProvider({ Mira: [say("Received.")] });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
@@ -321,47 +316,22 @@ test("a choice made in the sheet records the same message as on the task page: t
     const design = join(stateDir, "tasks", "1", "instruments", "design.json");
     mkdirSync(dirname(design), { recursive: true });
     copyFileSync(join(import.meta.dirname, "..", "src", "instruments", "example.json"), design);
-    const revision = `sha256:${createHash("sha256").update(readFileSync(design)).digest("hex")}`;
+    await host.call("Mira", "elicit", { title: "Which layout?", options: ["Layout A", "Layout B"] });
     const page = await browser.newPage();
     await page.goto(server.launch());
-    await page.locator('nav .need[data-kind="Choose"]').click();
-    const sheet = page.locator("dialog.sheet[open]");
-    await sheet.locator(".option").first().waitFor();
-    await sheet.locator(".evidence-view .tile").first().waitFor();
-    assert.deepEqual(
-      await sheet.locator(".question:visible, legend:visible").allInnerTexts(),
-      ["Which layout?"],
-      "the question is printed once",
-    );
-    const [options, view] = [
-      await sheet.locator(".options").boundingBox(),
-      await sheet.locator(".evidence-view").boundingBox(),
-    ];
-    assert.ok(options!.y + options!.height <= view!.y, "the options come before the evidence");
-    assert.deepEqual(await sheet.locator(".option").allTextContents(), ["1Layout A", "2Layout B"]);
-
-    await page.keyboard.press("2");
-    assert.equal(
-      await page.evaluate(() => document.activeElement?.textContent),
-      "2Layout B",
-      "2 focuses the second option",
-    );
-    await sheet.locator(".decide .note").fill("Narrow first.");
-    await page.keyboard.press("Enter");
-    await page.waitForTimeout(300);
-    assert.equal(await sheet.locator(".decide .note").inputValue(), "Narrow first.", "Enter in the note adds no line");
-    assert.deepEqual(
-      rows(stateDir, "SELECT count(*) FROM messages WHERE body LIKE 'Chose %'"),
-      [[0]],
-      "and chooses nothing",
-    );
-    await page.keyboard.press("Shift+Tab");
-    await page.keyboard.press("Enter");
-    await sheet.locator(".receipt", { hasText: "recorded" }).waitFor();
-    await sheet.locator(".clear", { hasText: "Nothing waits" }).waitFor();
-    assert.deepEqual(rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE body LIKE 'Chose %'"), [
-      [null, 1, `Chose Layout B (option B): file:${design}@${revision}#option=B\n\nNarrow first.`],
-    ]);
+    const need = page.locator("nav .need");
+    await need.filter({ hasText: "Which layout?" }).click();
+    assert.equal(await need.count(), 1);
+    const sheet = page.getByRole("dialog", { name: "Needs you" });
+    const option = sheet.getByRole("radio", { name: "Layout B" });
+    await option.press("Space");
+    assert.ok(await option.isChecked());
+    assert.equal(host.store.elicitations.get(1).status, "pending");
+    await sheet.getByRole("button", { name: "Submit answer" }).press("Enter");
+    await sheet.locator(".receipt", { hasText: "answer recorded" }).waitFor();
+    await need.waitFor({ state: "detached" });
+    assert.deepEqual(host.store.elicitations.get(1).answer, { choice: "Layout B" });
+    assert.deepEqual(rows(stateDir, "SELECT count(*) FROM links WHERE relation = 'chose'"), [[0]]);
   } finally {
     await browser.close();
     await host.stop();

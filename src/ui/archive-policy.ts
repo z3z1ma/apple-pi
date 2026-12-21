@@ -1,6 +1,6 @@
 import { forMe } from "./identity.ts";
 // Automatic archiving is a presentation choice, not a read receipt or a host operation.
-import type { HostState, OpenChoice, TrajectoryInfo } from "./api.ts";
+import type { HostState, TrajectoryInfo } from "./api.ts";
 
 const hour = 60 * 60 * 1000;
 
@@ -17,10 +17,9 @@ export function archiveCandidates(
   unseen: ReadonlyMap<string, number>,
   pins: ReadonlySet<string>,
   marked: Readonly<Record<string, number | null>>,
-  choices: readonly OpenChoice[],
   now: number,
 ) {
-  const protectedNames = archiveProtections(state, pins, choices, "auto");
+  const protectedNames = archiveProtections(state, pins, "auto");
   const eligible = new Set<string>();
   for (const t of state.trajectories) {
     if (t.sideThread || protectedNames.has(t.name) || marked[t.id] === null || !autoSettled(t)) continue;
@@ -47,12 +46,7 @@ function activityBlockReason(t: TrajectoryInfo, mode: ArchiveMode): string | und
   return undefined;
 }
 
-function archiveProtections(
-  state: HostState,
-  pins: ReadonlySet<string>,
-  choices: readonly OpenChoice[],
-  mode: ArchiveMode,
-) {
+function archiveProtections(state: HostState, pins: ReadonlySet<string>, mode: ArchiveMode) {
   const reasons = new Map<string, string>();
   for (const name of pins) reasons.set(name, "Unpin this agent before putting it on leave.");
   for (const t of state.trajectories) {
@@ -60,9 +54,6 @@ function archiveProtections(
     if (reason) reasons.set(t.name, reason);
   }
   addResourceProtections(state, reasons);
-  for (const c of choices) {
-    for (const name of choiceOwners(state, c)) reasons.set(name, "Agent has an unanswered choice.");
-  }
   return reasons;
 }
 
@@ -76,8 +67,6 @@ function addDecisionProtections(state: HostState, reasons: Map<string, string>) 
 }
 
 function addResourceProtections(state: HostState, reasons: Map<string, string>) {
-  for (const r of state.requests)
-    if (forMe(r.responder_person_id) && r.sender !== null) reasons.set(r.sender, "Agent has an unanswered request.");
   addDecisionProtections(state, reasons);
   for (const c of state.commands) reasons.set(c.trajectory, "Agent has a live or queued command.");
   for (const t of state.terminals) {
@@ -89,30 +78,24 @@ function addResourceProtections(state: HostState, reasons: Map<string, string>) 
 
 // Explicit archive can dismiss a failed, interrupted, or held idle agent, even with
 // queued messages on hold. It does not change execution or hide live resources or unanswered questions.
-export function manualArchiveBlockReasons(
-  state: HostState,
-  pins: ReadonlySet<string>,
-  choices: readonly OpenChoice[],
-): ReadonlyMap<string, string> {
-  return archiveProtections(state, pins, choices, "manual");
+export function manualArchiveBlockReasons(state: HostState, pins: ReadonlySet<string>): ReadonlyMap<string, string> {
+  return archiveProtections(state, pins, "manual");
 }
 
 export function manualArchiveBlockReason(
   state: HostState,
   t: TrajectoryInfo,
   pins: ReadonlySet<string>,
-  choices: readonly OpenChoice[],
 ): string | undefined {
-  return manualArchiveBlockReasons(state, pins, choices).get(t.name);
+  return manualArchiveBlockReasons(state, pins).get(t.name);
 }
 
 export function markedDone(
   state: HostState,
   pins: ReadonlySet<string>,
   marked: Readonly<Record<string, number | null>>,
-  choices: readonly OpenChoice[],
 ) {
-  const protectedNames = manualArchiveBlockReasons(state, pins, choices);
+  const protectedNames = manualArchiveBlockReasons(state, pins);
   const done = new Set<string>();
   for (const t of state.trajectories) {
     const mark = marked[t.id];
@@ -120,11 +103,6 @@ export function markedDone(
       done.add(t.name);
   }
   return done;
-}
-
-function choiceOwners(state: HostState, choice: OpenChoice) {
-  if (choice.agent !== null) return [choice.agent];
-  return state.tasks.find((t) => t.id === choice.task)?.participants.map((p) => p.name) ?? [];
 }
 
 // Quiet additions wait for navigation. Restored agents return immediately.

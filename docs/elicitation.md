@@ -24,13 +24,31 @@ Use `to:"person:alex"` to direct a decision to one configured person. Omit `to` 
 
 ## Ask a question
 
-Use `send` with `request:"human"` for a prose reply. For a structured decision, call `elicit` as a trajectory. An open task is optional; the current task applies by default, or supply `task`. Use the returned `id` (`elicitation.id` over HTTP); in these examples substitute your real ID for 17. `decision:17` and `elicitation:17` identify the same record.
+As an agent, use `elicit` to contact people. Use `send` for peer mail, not for addressing people. This does not change how people write notes to one another. An open task is optional; the current task applies by default, or supply `task`.
+
+A [view’s `Choice` control](view-workflows.md#publish-an-in-place-choice) records a selection in place. It does not notify the human, add a question to **Needs you** or answer an `elicit` question.
+
+**For a one-way update**, use `notice` instead of a question. A notice returns a message reference (e.g. `message:23`), not a decision ID. It does not add an item to **Needs you** or collect an answer. Only `to`, `refs` and `task` may accompany `notice`. Omit `to` for a shared update.
+
+```json op=browser:elicit
+{"notice":"The parser comparison is ready.","to":"person:alex","refs":["observation:18"]}
+```
+
+**For a prose reply**, ask with just a title. The answer is a text field named `answer`.
+
+```json op=browser:elicit
+{"title":"Which inputs must the new parser still accept?"}
+```
+
+For questions, use the returned `id` (`elicitation.id` over HTTP); in these examples substitute your real ID for 17. `decision:17` and `elicitation:17` identify the same record.
+
+**For a choice**, add `options`:
 
 ```json op=browser:elicit
 {"title":"Which region?","options":["US","Europe","Both"]}
 ```
 
-The answer has one field, e.g. `{"choice":"Europe"}`. With only a title you get a text field named `answer`. For multiple fields, stable option values, custom choices or recommendations, supply `fields` instead:
+The answer has one field, e.g. `{"choice":"Europe"}`. For multiple fields, stable option values, custom choices or recommendations, supply `fields` instead:
 
 ```json op=browser:elicit
 {
@@ -77,7 +95,7 @@ Every field has a unique `id`, a human-readable `label`, and optional `descripti
 
 ## Invite advice without prescribing a process
 
-A human can answer as soon as you ask. If an experiment or review must happen first, do it **before** `elicit`. Otherwise you can gather evidence while the decision is open. For example, ask the person maintaining a parser and an agent who knows its test suite to check different risks. Address invitations as ordinary mail, with a decision reference:
+A human can answer as soon as you ask. If an experiment or review must happen first, do it **before** `elicit`. Otherwise you can gather evidence while the decision is open. For example, point the maintainer to the discussion with `elicit({notice:"The parser proposal is open for comment.",to:"person:alex",refs:["decision:17"]})`. Invite an agent who knows the test suite by peer mail:
 
 ```json op=browser:send
 {"to":["Kit"],"message":"Check the unterminated quote fixture. Post your finding to decision:17.","refs":["decision:17"],"wake":true}
@@ -95,9 +113,9 @@ Kit reads `elicitation_get({id:17})` and publishes directly to the local decisio
 }
 ```
 
-Use a single decision address. `message` is required; `answer` is an optional, nonempty proposal and may cover just some fields. To reply, set `replyTo` to a contribution ID on this revision. To attach another [interactive presentation](decision-visuals.md), supply `path` to a self-contained HTML file. Use real evidence references. `elicitation_get` includes `room.revisions`, `room.invitations` and `room.contributions` in the detail record. Ordinary mail does not create a `room.invitations` entry; that list records invitations from the decision UI. A reference identifies evidence; it doesn’t verify the claim or grant access.
+Use a single decision address. `message` is required; `answer` is an optional, nonempty proposal and may cover just some fields. To reply, set `replyTo` to a contribution ID on this revision. To attach another [interactive presentation](decision-visuals.md), supply `path` to a self-contained HTML file. Use real evidence references. `elicitation_get` includes `room.revisions`, `room.invitations` and `room.contributions` in the detail record. Neither a notice nor peer mail creates a `room.invitations` entry; that list records invitations from the decision UI. A reference identifies evidence; it doesn’t verify the claim or grant access.
 
-Other approaches are possible. Ask fresh agents via `spawn` to write assessments before reading the discussion, or `fork` at an earlier entry to test a different assumption. Collect responses by mail, then ask each contributor to publish in their own words. These are ordinary agents with tools, costs and shared workspace access. This is **not** enforced blind review or confidentiality. Silence is not agreement. If all you need is advice, use mail alone.
+Other approaches are possible. Ask fresh agents via `spawn` to write assessments before reading the discussion, or `fork` at an earlier entry to test a different assumption. Collect responses by mail, then ask each contributor to publish in their own words. These are ordinary agents with tools, costs and shared workspace access. This is **not** enforced blind review or confidentiality. Silence is not agreement. If all you need is peer advice, use mail alone.
 
 ## Wait, revise or withdraw
 
@@ -125,4 +143,4 @@ Check `status` before using `answer`. For the parser example an answered record 
 
 ## Compatibility
 
-Earlier consultation records remain historical evidence. Existing questions awaiting a human can still be resolved. There is no new `consult` workflow, `deliberate` flag or automatic round of peer review. Use the tools above for new decisions. The standalone browser host and desktop wrapper share this protocol; the separate native Pi extension uses its own foreground `ask_human` tool.
+On upgrade, pending agent requests for human replies become free-text questions, and the host migrates saved waits for those replies. Use the decision ID, not the old message ID, in new waits. Earlier consultation records remain historical evidence. Existing questions awaiting a human can still be resolved. There is no new `consult` workflow, `deliberate` flag or automatic round of peer review. Use the tools above for new decisions. The standalone browser host and desktop wrapper share this protocol; the separate native Pi extension uses its own foreground `ask_human` tool.

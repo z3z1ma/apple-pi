@@ -2,7 +2,12 @@ import { omitDecisionSource } from "./decision-room.ts";
 import { Type, type Static } from "typebox";
 import { currentPerson } from "./people.ts";
 import { consultationAwaitingHuman } from "./core/consultation.ts";
-import { decisionFeedbackSchema, validateElicitationSpec, type Elicitation } from "./core/elicitation.ts";
+import {
+  decisionFeedbackSchema,
+  elicitationSpecSchema,
+  validateElicitationSpec,
+  type Elicitation,
+} from "./core/elicitation.ts";
 import { defineOperation } from "./operations.ts";
 import { decisionActor, decisionTarget } from "./decision-people.ts";
 import { loadDecisionSpec } from "./decision-artifacts.ts";
@@ -13,8 +18,8 @@ const number = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
 const text = Type.Optional(Type.String());
 const revision = Type.Optional(number);
 const inline = Type.Object({
-  title: text,
-  description: text,
+  title: Type.Optional(elicitationSpecSchema.properties.title),
+  description: elicitationSpecSchema.properties.description,
   options: Type.Optional(Type.Array(Type.String())),
   path: text,
   refs: Type.Optional(Type.Array(Type.String())),
@@ -29,6 +34,7 @@ const inline = Type.Object({
 const request = Type.Object(
   {
     ...inline.properties,
+    notice: text,
     to: text,
     task: Type.Optional(number),
     revise: Type.Optional(number),
@@ -73,21 +79,36 @@ function result(record: Elicitation) {
   return { ref, text: JSON.stringify({ ...record, ref }, omitDecisionSource), elicitation: record };
 }
 
+function questionTask(store: Store, owner: Trajectory, task?: number) {
+  return task ?? store.focusedTask(owner.id)?.id ?? null;
+}
+
+function noticeOptions({ task, to, refs, notice, ...extra }: Static<typeof request>) {
+  if (notice === undefined || Object.keys(extra).length)
+    throw new Error("A notice accepts only notice, to, task and refs. Use title to ask a question instead.");
+  return { notice, ...(task !== undefined && { task }), ...(to !== undefined && { to }), ...(refs && { refs }) };
+}
+
 export function elicitationOperations(
   store: Store,
   changed: () => void,
   humanNeed: (requester: string, personId?: string) => void,
+  sendNotice: (
+    owner: Trajectory,
+    options: { notice: string; task?: number; refs?: string[]; to?: string },
+  ) => Promise<{ text: string; ref: string }>,
 ) {
   return [
     defineOperation({
       name: "elicit",
       description:
-        "Request a durable human decision: title (text answer), title + options (choice), or path to a decision.json artifact. See reference/decisions.md for fields, interactive presentations and revisions. Use to: person:<id> for one decider (default shared). To replace your open question supply revise: ID, revision and reason. Wait with select {elicitation:{id}}.",
+        "Contact people: a short title alone asks for freeform text. Put context in description. Add options for a choice or use path to a decision.json artifact. For a one-way notification instead, use notice with optional to, task, refs (no question or wait). See reference/decisions.md for fields, interactive presentations and revisions. Use to: person:<id> for one decider (default shared). To replace your open question supply revise: ID, revision and reason. Wait with select {elicitation:{id}}.",
       parameters: request,
       run(caller, input) {
         const owner = caller.trajectory;
         if (!owner) throw new Error("Only a trajectory can request a human elicitation.");
-        const { task, to, revise, revision, reason, ...spec } = input;
+        const { task, to, notice, revise, revision, reason, ...spec } = input;
+        if (notice !== undefined) return sendNotice(owner, noticeOptions(input));
         if (revise === undefined && (revision !== undefined || reason !== undefined))
           throw new Error("Only revisions accept revision and reason.");
         const record =
@@ -95,7 +116,7 @@ export function elicitationOperations(
             ? reviseQuestion(store, owner, caller.cwd, input)
             : store.elicitations.create(
                 owner.id,
-                task ?? store.focusedTask(owner.id)?.id ?? null,
+                questionTask(store, owner, task),
                 question(caller.cwd, spec),
                 caller.position(),
                 decisionTarget(store.people, to),

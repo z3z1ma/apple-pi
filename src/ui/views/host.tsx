@@ -62,7 +62,6 @@ export const Workspace = createContext<{
   open: (ref: string, from?: string) => void;
   pick: (ref: string) => boolean | void;
   focusComposer?: () => void;
-  answer?: (request: api.HumanRequest, here?: boolean) => void;
   draft: (draft: Draft) => void;
   propose: (act: Proposal) => string | undefined;
   withdraw: (id: string) => void;
@@ -88,7 +87,6 @@ export const reads = {
   timeline: api.timeline,
   taskMessages: api.taskMessages,
   mentions: api.mentions,
-  openChoices: api.openChoices,
   instruments: api.instruments,
   sql: api.introspect,
 };

@@ -30,6 +30,7 @@ import { usageHistory } from "./usage-history.ts";
 import type { UsageGroup, UsagePeriod } from "./core/usage-history.ts";
 import { decodeAttachment, type AttachmentInput } from "./attachments.ts";
 import { validateAttachmentSelection, type Attachment } from "./core/attachments.ts";
+import { migrateHumanRequests } from "./migrate-human-requests.ts";
 import { migrateClaims } from "./claims.ts";
 import {
   catchUpSummary,
@@ -64,7 +65,6 @@ import { canonicalReference, type Reference } from "./references.ts";
 import type {
   Command,
   CompletionSummary,
-  HumanRequest,
   Inference,
   Source,
   StoredEntry,
@@ -135,6 +135,7 @@ export interface Audience {
 }
 
 interface TaskMessage extends MailPeople {
+  decision_id: number | null;
   dismissed_by_person_id?: string | null;
   dismissed_by_person_name?: string | null;
   id: number;
@@ -443,15 +444,15 @@ CREATE TABLE IF NOT EXISTS request_dismissals (
   message_id INTEGER PRIMARY KEY REFERENCES messages(id),
   dismissed_at TEXT NOT NULL
 );
+-- Historical mail and its disposition remain immutable evidence. These decisions now own the response.
+CREATE TABLE IF NOT EXISTS legacy_request_decisions (
+  message_id INTEGER PRIMARY KEY REFERENCES messages(id),
+  decision_id INTEGER NOT NULL UNIQUE REFERENCES elicitations(id)
+);
 CREATE VIEW IF NOT EXISTS open_requests AS
-  SELECT m.* FROM messages m WHERE m.is_request
+  SELECT m.* FROM messages m WHERE m.is_request AND m.responder_id IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM request_dismissals d WHERE d.message_id = m.id)
     AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id);
-CREATE TABLE IF NOT EXISTS choice_dismissals (
-  path TEXT NOT NULL,
-  revision TEXT NOT NULL,
-  PRIMARY KEY (path, revision)
-);
 CREATE TABLE IF NOT EXISTS attachments (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -627,8 +628,7 @@ CREATE INDEX IF NOT EXISTS commands_by_state ON commands (state);
 CREATE INDEX IF NOT EXISTS human_requests ON messages (id) WHERE is_request AND responder_id IS NULL;
 CREATE INDEX IF NOT EXISTS inferences_by_trajectory ON inferences (trajectory_id);
 CREATE INDEX IF NOT EXISTS messages_by_answers ON messages (answers);
-CREATE INDEX IF NOT EXISTS entries_with_views ON entries (trajectory_id) WHERE role = 'assistant' AND instr(entry, char(96, 96, 96) || 'view') > 0;
-CREATE INDEX IF NOT EXISTS messages_with_views ON messages (id) WHERE kind = 'message' AND instr(body, char(96, 96, 96) || 'view') > 0;
+
 CREATE INDEX IF NOT EXISTS participation_by_task ON participation (task_id);
 CREATE INDEX IF NOT EXISTS participation_active_by_trajectory ON participation (trajectory_id, task_id) WHERE left_at IS NULL;
 CREATE INDEX IF NOT EXISTS focus_by_trajectory ON focus (trajectory_id);
@@ -833,6 +833,7 @@ const beforePeerDelivery = 1013296779;
 const beforeScopedSharing = 489828055;
 const beforeCanonicalWaits = 990866695;
 const beforeDetach = -1072624592;
+const beforeDecisionRequests = -1206185588;
 // Used by startup migration and the generated operator reference.
 export const recordSchemaVersions = {
   current: schemaId,
@@ -858,6 +859,7 @@ export const recordSchemaVersions = {
     beforeScopedSharing,
     beforeCanonicalWaits,
     beforeDetach,
+    beforeDecisionRequests,
   ],
 };
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
@@ -934,6 +936,7 @@ function migrateBlockedStatus(db: DatabaseSync) {
 // Upgrade pending waits once, never reinterpret an incoming call or rewrite
 // immutable evidence. Only group children are events; filter payloads are opaque.
 function upgradeWaits(db: DatabaseSync) {
+  const upgradeRequest = migrateHumanRequests(db);
   const keys = new Map([
     ["agent_completion", "run_completion"],
     ["task_completion", "task_result"],
@@ -949,6 +952,7 @@ function upgradeWaits(db: DatabaseSync) {
         visit(group);
         continue;
       }
+      upgradeRequest(event);
       for (const [old, name] of keys)
         if (Object.hasOwn(event, old)) {
           event[name] = event[old];
@@ -967,8 +971,12 @@ function upgradeWaits(db: DatabaseSync) {
 function upgradeProjections(db: DatabaseSync) {
   db.exec(`DROP VIEW IF EXISTS dependency_edges;
     DROP VIEW IF EXISTS claim_wait_blockers;
-    DROP VIEW IF EXISTS claim_wait_resources;`);
+    DROP VIEW IF EXISTS claim_wait_resources;
+    DROP VIEW IF EXISTS open_requests;
+    DROP INDEX IF EXISTS entries_with_views;
+    DROP INDEX IF EXISTS messages_with_views;`);
   db.exec(schema.slice(schema.indexOf("CREATE TABLE")));
+  installDecisionHistory(db);
   upgradeWaits(db);
 }
 
@@ -1039,6 +1047,7 @@ function openDatabase(path: string) {
         beforeScopedSharing,
         beforeCanonicalWaits,
         beforeDetach,
+        beforeDecisionRequests,
       ].includes(version)
     )
       migrateAdditive(db);
@@ -1632,10 +1641,6 @@ export function openStore(path: string, writer?: DatabaseSync) {
     return row && { ...row };
   }
 
-  function requestDismissed(id: number) {
-    return !!db.prepare("SELECT 1 FROM request_dismissals WHERE message_id = ?").get(id);
-  }
-
   function validateAudience(message: NewMessage, audience: Audience[]) {
     if (message.kind !== "message") return;
     if (audience.some(({ trajectory_id }) => !canMessage(message.sender_id, trajectory_id)))
@@ -1645,8 +1650,8 @@ export function openStore(path: string, writer?: DatabaseSync) {
   }
 
   function validateMessage(message: NewMessage) {
-    if (message.answers !== null && requestDismissed(message.answers))
-      throw new Error(`Request ${message.answers} was dismissed.`);
+    if (message.is_request && (!message.sender_id || !message.responder_id))
+      throw new Error("Mail requests are between agents. Use elicit for human input.");
     if (message.answers !== null) mail.validateAnswer(message.answers, message.sender_id);
     if (message.attachments != null) validateAttachmentSelection(JSON.parse(message.attachments), attachmentMetadata);
   }
@@ -1655,7 +1660,6 @@ export function openStore(path: string, writer?: DatabaseSync) {
     mail.record(
       id,
       message.sender_id === null && (message.kind === "message" || message.kind === "notice"),
-      message.responder_person_id ?? null,
       message.humanRecipients ?? [],
     );
   }
@@ -2204,10 +2208,11 @@ export function openStore(path: string, writer?: DatabaseSync) {
     message: (id: number) =>
       db
         .prepare(`SELECT m.*,p.person_id,p.person_name,p.responder_person_id,
+        (SELECT decision_id FROM legacy_request_decisions WHERE message_id=m.id) AS decision_id,
         (SELECT json_group_array(address) FROM human_mail_addresses WHERE message_id=m.id AND direction='to') AS recipients,
         d.person_id AS dismissed_by_person_id,d.person_name AS dismissed_by_person_name
         FROM messages m LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN request_passes d ON d.message_id=m.id WHERE m.id=?`)
-        .get(id) as unknown as MessageRow | undefined,
+        .get(id) as unknown as (MessageRow & { decision_id: number | null }) | undefined,
 
     pendingDeliveries: (trajectoryId: string) =>
       db
@@ -2226,6 +2231,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
           `SELECT m.id, m.kind, m.body, m.refs, m.attachments, m.answers, m.created_at, s.name AS sender, IIF(m.is_request, coalesce(r.name, 'person:' || p.responder_person_id, 'human'), NULL) AS responder,
              p.person_id,p.person_name,p.responder_person_id,pass.person_id AS dismissed_by_person_id,pass.person_name AS dismissed_by_person_name,
              (SELECT d.dismissed_at FROM request_dismissals d WHERE d.message_id = m.id) AS dismissed_at,
+             (SELECT decision_id FROM legacy_request_decisions WHERE message_id=m.id) AS decision_id,
              (SELECT min(a.id) FROM messages a WHERE a.answers = m.id) AS answered_by,
              (SELECT json_group_array(json_object('name', name, 'reason', reason, 'delivered', delivered)) FROM (
                SELECT t.name AS name, d.reason AS reason, d.entry_id IS NOT NULL AS delivered
@@ -2382,10 +2388,16 @@ export function openStore(path: string, writer?: DatabaseSync) {
       }),
 
     // The task's requests that have no disposition.
+    openDecisions: (taskId: number) =>
+      db
+        .prepare(`SELECT id, coalesce('person:' || json_extract(target_person,'$.id'),'human') AS responder
+        FROM elicitations WHERE task_id=? AND status='pending' ORDER BY id`)
+        .all(taskId) as { id: number; responder: string }[],
+
     openRequests: (taskId: number) =>
       db
         .prepare(
-          `SELECT m.id, coalesce(r.name, 'person:' || p.responder_person_id, 'human') AS responder FROM open_requests m LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN trajectories r ON r.id = m.responder_id
+          `SELECT m.id, r.name AS responder FROM open_requests m JOIN trajectories r ON r.id = m.responder_id
            WHERE m.task_id = ? ORDER BY m.id`,
         )
         .all(taskId) as { id: number; responder: string }[],
@@ -2571,13 +2583,6 @@ export function openStore(path: string, writer?: DatabaseSync) {
     agentPins: (ids: string[]) => agentMarks(ids, "pinned", "unpinned"),
     agentDetachments,
 
-    choiceDismissed: (path: string, revision: string) =>
-      !!db.prepare("SELECT 1 FROM choice_dismissals WHERE path = ? AND revision = ?").get(path, revision),
-
-    dismissChoice: (path: string, revision: string) =>
-      db.prepare("INSERT OR IGNORE INTO choice_dismissals (path, revision) VALUES (?, ?)").run(path, revision)
-        .changes === 1,
-
     // The human's choices on any revision of a view, by the kind and key of its reference, oldest first.
     choices: (kind: string, key: string) =>
       db
@@ -2595,18 +2600,6 @@ export function openStore(path: string, writer?: DatabaseSync) {
         note: string | null;
         created_at: string;
       }[],
-
-    // The entries and messages of agents not retired that hold a view block, as their references, authors and text.
-    viewRecords: () =>
-      db
-        .prepare(
-          `SELECT 'entry:' || t.name || '/' || e.id AS ref, t.name AS author, e.entry AS text, json_extract(e.entry, '$.timestamp') AS created_at
-           FROM entries e JOIN trajectories t ON t.id = e.trajectory_id AND t.retired_at IS NULL WHERE e.role = 'assistant' AND instr(e.entry, char(96, 96, 96) || 'view') > 0
-           UNION ALL
-           SELECT 'message:' || m.id, t.name, m.body, m.created_at FROM messages m JOIN trajectories t ON t.id = m.sender_id AND t.retired_at IS NULL
-           WHERE m.kind = 'message' AND instr(m.body, char(96, 96, 96) || 'view') > 0 AND NOT m.is_request`,
-        )
-        .all() as { ref: string; author: string; text: string; created_at: string }[],
 
     addScriptCall: (trajectoryId: string | null, name: string, args: unknown, seq: number) =>
       Number(
@@ -2746,18 +2739,6 @@ export function openStore(path: string, writer?: DatabaseSync) {
     trajectorySummaries,
 
     taskSummaries: taskSummaryReader(db),
-
-    requestDismissed,
-    dismissRequest: (id: number) => transaction(() => mail.dismiss(id, now())),
-
-    // Requests whose responder is the human, that have no disposition, and whose sender is not retired.
-    humanRequests: () =>
-      db
-        .prepare(
-          `SELECT m.id, s.name AS sender, m.task_id, m.body, m.refs, m.created_at, p.person_id,p.person_name,p.responder_person_id FROM open_requests m LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN message_people p ON p.message_id=m.id
-           WHERE m.responder_id IS NULL AND s.retired_at IS NULL ORDER BY m.id`,
-        )
-        .all() as unknown as HumanRequest[],
 
     // Terminal actors are given and read as trajectory names, or "human".
     addTerminal(terminal: { id: string; host_id: string; cwd: string; opened_by: string }) {

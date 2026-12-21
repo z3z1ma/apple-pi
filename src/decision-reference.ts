@@ -1,14 +1,14 @@
 // Installed alongside host.md and views.md. Examples are local to the reader's workspace.
 export const decisionReference = `# Decisions
 
-Use send({request:"human",message:"…"}) for a prose reply. Use elicit for a durable human answer with a known shape. No meeting, task or review is required. The host never starts a panel for you.
+Use elicit to contact people. Ask with a title for a prose reply, or add options or fields for a structured answer. For a one-way update use elicit({notice:"The build is ready.",to:"person:alex"}). A notice accepts only notice, to, refs and task. It returns a message reference, not a decision to wait for. A view’s Choice control records in-place feedback only; it does not notify people, enter Needs you or answer a decision. No meeting, task or review is required. The host never starts a panel for you.
 
 ## Ask, read, wait
 
 - elicit({title:"What should we call this release?"}) → text field answer.
 - elicit({title:"Which region?",options:["US","Europe","Both"],to:"person:alex"}) → choice field choice, e.g. {"choice":"Europe"}.
 - elicit({title:"Try the pilot?",fields:[{id:"pilot",kind:"boolean",label:"Enable for staff"}]}) → {"pilot":true} or {"pilot":false}.
-- Omit to for shared attention. A named target controls who can decide, not who can read or advise. Use task to associate an open task; otherwise the current task applies if any.
+- Omit to for shared attention. A named target controls who can decide, not who can read or advise. Use task to associate an open task; otherwise the current task applies if any. Closing the task cancels its pending questions.
 - Substitute the returned id (elicitation.id in the structured HTTP response) for 42 below. decision:42 and elicitation:42 reference the same question. elicitation_get({id:42}) reads its status, spec, revision and room (revisions, contributions, invitations).
 - select({any:[{elicitation:{id:42}}]}) waits for answer or cancellation. Silent dismissal does not wake this wait. Check status and the current revision before relying on the result. Only an answered record's top-level answer is the human choice. Feedback is separate. Neither a draft, a contribution's answer, a recommendation nor silence counts. Execution is separate; stay within the human's authorization.
 
@@ -16,7 +16,7 @@ To also wake on contributions use select({any:[{elicitation:{id:42,after:0}}],ti
 
 ## Add perspectives when useful
 
-Invite via ordinary mail. Example: send({to:["Kit"],message:"Check the peak load estimate in decision:42. Publish any objection there with evidence.",refs:["decision:42"],wake:true}). For a person, use their person:<id> address. Ordinary mail neither publishes a contribution nor populates room.invitations, which records invitations sent from the decision UI.
+Invite agents via peer mail. Example: send({to:["Kit"],message:"Check the peak load estimate in decision:42. Publish any objection there with evidence.",refs:["decision:42"],wake:true}). To point a person to the discussion without requiring a reply, use elicit({notice:"The rollout discussion is open.",to:"person:alex",refs:["decision:42"]}). Neither peer mail nor a notice publishes a contribution or populates room.invitations, which records invitations sent from the decision UI.
 
 Read the question first. To publish as yourself on the rollout example below:
 

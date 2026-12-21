@@ -158,8 +158,12 @@ function cue(tool: string, args: Record<string, unknown>) {
   if (tool === "introspect") return args.query;
   if (tool === "send" && Array.isArray(args.to))
     return `→ ${args.to.slice(0, 3).join(", ")}${args.to.length > 3 ? "…" : ""}`;
+  if (tool === "elicit" && typeof args.notice === "string") return noticeCue(args.to);
   if (tool === "select") return waitCue(args);
   return argumentLabel(args);
+}
+function noticeCue(to: unknown) {
+  return `→ ${to ?? "human"}`;
 }
 function argumentLabel(args: Record<string, unknown>) {
   for (const key of [

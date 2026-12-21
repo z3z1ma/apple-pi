@@ -307,7 +307,7 @@ Apple Pi extension tools only (not Pi's built-in tools); live profile and peer-g
 
 ## Record schema compatibility
 
-Current browser record schema ID: `-1206185588`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`, `694417728`, `-590142963`, `-282950918`, `364188529`, `1862499682`, `-1728100590`, `833866407`, `1863730039`, `1871948986`, `1013296779`, `489828055`, `990866695`, `-1072624592`. Unknown IDs are refused; native Pi sessions use a different record format.
+Current browser record schema ID: `-665897202`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`, `694417728`, `-590142963`, `-282950918`, `364188529`, `1862499682`, `-1728100590`, `833866407`, `1863730039`, `1871948986`, `1013296779`, `489828055`, `990866695`, `-1072624592`, `-1206185588`. Unknown IDs are refused; native Pi sessions use a different record format.
 
 ## Browser parameter declarations
 
@@ -837,8 +837,12 @@ Current browser record schema ID: `-1206185588`. Supported legacy IDs: `-7840362
       "type": "boolean",
       "description": "Wake the recipient for an actionable handoff; ordinary peer messages default to passive delivery."
     },
-    "request": {
+    "id": {
       "type": "string"
+    },
+    "request": {
+      "type": "string",
+      "description": "One agent whose reply is needed."
     },
     "answers": {
       "anyOf": [
@@ -850,9 +854,6 @@ Current browser record schema ID: `-1206185588`. Supported legacy IDs: `-7840362
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         }
       ]
-    },
-    "id": {
-      "type": "string"
     },
     "revision": {
       "type": "integer",
@@ -1178,10 +1179,13 @@ Current browser record schema ID: `-1206185588`. Supported legacy IDs: `-7840362
   "type": "object",
   "properties": {
     "title": {
-      "type": "string"
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
     },
     "description": {
-      "type": "string"
+      "type": "string",
+      "maxLength": 12000
     },
     "options": {
       "type": "array",
@@ -1222,6 +1226,9 @@ Current browser record schema ID: `-1206185588`. Supported legacy IDs: `-7840362
       },
       "additionalProperties": false,
       "description": "Preview only. Use path for interactive proposals."
+    },
+    "notice": {
+      "type": "string"
     },
     "to": {
       "type": "string"
@@ -1695,32 +1702,6 @@ Current browser record schema ID: `-1206185588`. Supported legacy IDs: `-7840362
                   },
                   "revision": {
                     "type": "string"
-                  }
-                },
-                "additionalProperties": false
-              }
-            },
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "required": [
-              "human_answer"
-            ],
-            "properties": {
-              "human_answer": {
-                "type": "object",
-                "required": [
-                  "request"
-                ],
-                "properties": {
-                  "request": {
-                    "type": "integer"
-                  },
-                  "after": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
                   }
                 },
                 "additionalProperties": false
@@ -2358,32 +2339,6 @@ Current browser record schema ID: `-1206185588`. Supported legacy IDs: `-7840362
                   },
                   "revision": {
                     "type": "string"
-                  }
-                },
-                "additionalProperties": false
-              }
-            },
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "required": [
-              "human_answer"
-            ],
-            "properties": {
-              "human_answer": {
-                "type": "object",
-                "required": [
-                  "request"
-                ],
-                "properties": {
-                  "request": {
-                    "type": "integer"
-                  },
-                  "after": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
                   }
                 },
                 "additionalProperties": false

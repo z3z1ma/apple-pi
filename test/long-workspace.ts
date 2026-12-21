@@ -526,12 +526,8 @@ export async function longWorkspace(stateDir: string) {
     task: number | undefined,
     broadcast: boolean,
     quiet: boolean,
-    request: Agent | "human" | undefined,
-    sender: string | null | undefined,
   ) {
     const audience: Audience[] = [];
-    if (request && request !== "human") audience.push({ trajectory_id: request.id, reason: "responder", wake: !quiet });
-    if (sender) audience.push({ trajectory_id: sender, reason: "to", wake: !quiet });
     for (const t of to) audience.push({ trajectory_id: t.id, reason: "to", wake: !quiet });
     audience.push(...taskAudience(task, actor, broadcast, quiet));
     return audience.filter((a, i) => audience.findIndex((b) => b.trajectory_id === a.trajectory_id) === i);
@@ -543,28 +539,6 @@ export async function longWorkspace(stateDir: string) {
       if (r.wake) wake(target);
     }
   }
-  function messageRow(
-    actor: Agent | null,
-    body: string,
-    task: number | undefined,
-    request: Agent | "human" | undefined,
-    answers: number | undefined,
-  ) {
-    return {
-      send_id: null,
-      sender_id: actor?.id ?? null,
-      task_id: task ?? null,
-      kind: "message" as const,
-      body,
-      is_request: request !== undefined,
-      responder_id: request && request !== "human" ? request.id : null,
-      answers: answers ?? null,
-    };
-  }
-  function replyTarget(answers: number | undefined, to: Agent[], task: number | undefined) {
-    const answered = answers === undefined ? undefined : store.message(answers);
-    return answered && !to.length && task === undefined ? answered : undefined;
-  }
   function message(
     actor: Agent | null,
     body: string,
@@ -573,21 +547,22 @@ export async function longWorkspace(stateDir: string) {
       task,
       broadcast = false,
       quiet = false,
-      request,
-      answers,
-    }: {
-      to?: Agent[];
-      task?: number;
-      broadcast?: boolean;
-      quiet?: boolean;
-      request?: Agent | "human";
-      answers?: number;
-    } = {},
+    }: { to?: Agent[]; task?: number; broadcast?: boolean; quiet?: boolean } = {},
   ) {
-    const reply = replyTarget(answers, to, task);
-    if (reply?.task_id != null) task = reply.task_id;
-    const recipients = messageAudience(actor, to, task, broadcast, quiet, request, reply?.sender_id);
-    const { id } = store.acceptMessage(messageRow(actor, body, task, request, answers), recipients);
+    const recipients = messageAudience(actor, to, task, broadcast, quiet);
+    const { id } = store.acceptMessage(
+      {
+        send_id: null,
+        sender_id: actor?.id ?? null,
+        task_id: task ?? null,
+        kind: "message",
+        body,
+        is_request: false,
+        responder_id: null,
+        answers: null,
+      },
+      recipients,
+    );
     wakeRecipients(actor, recipients);
     return { id, recipients };
   }
@@ -961,25 +936,41 @@ export async function longWorkspace(stateDir: string) {
     });
   }
 
+  function* askHuman(a: Agent) {
+    const title = pick(REQUESTS);
+    return yield* act(a, null, toolCall("elicit", { title }), function* () {
+      const elicitation = store.elicitations.create(a.id, null, {
+        title,
+        fields: [{ id: "answer", kind: "text", label: "Your answer" }],
+      });
+      if (a.fate !== "ask")
+        schedule(atDesk(clock() + int(2, 180) * MIN), () => {
+          store.elicitations.answer(elicitation.id, { answer: pick(ANSWERS) });
+          wake(a);
+        });
+      const ref = `decision:${elicitation.id}`;
+      const text = JSON.stringify({ ...elicitation, ref });
+      yield 0;
+      return { text, details: { text, ref, elicitation } };
+    });
+  }
+
   function* sendTo(
     a: Agent,
     to: Agent[],
     body: string,
-    options: { request?: Agent | "human"; quiet?: boolean; task?: number; broadcast?: boolean } = {},
+    options: { quiet?: boolean; task?: number; broadcast?: boolean } = {},
   ) {
     const c = toolCall("send", {
       message: body,
       ...(to.length ? { to: to.map((t) => t.name) } : {}),
-      ...(options.request ? { request: options.request === "human" ? "human" : options.request.name } : {}),
       ...(options.quiet ? { quiet: true } : {}),
       ...(options.task ? { task: options.task, broadcast: options.broadcast } : {}),
     });
     return yield* act(a, null, c, function* () {
       const { id, recipients } = message(a, body, { to, ...options });
-      if (options.request === "human" && a.fate !== "ask")
-        schedule(atDesk(clock() + int(2, 180) * MIN), () => message(null, pick(ANSWERS), { answers: id }));
       const names = recipients.map((r) => `${byId.get(r.trajectory_id)!.name} (${r.wake ? "wakes" : "at next turn"})`);
-      const text = `Accepted message ${id} for ${[...names, ...(options.request === "human" ? ["the human"] : [])].join(", ") || "nobody"}.`;
+      const text = `Accepted message ${id} for ${names.join(", ") || "nobody"}.`;
       yield 0;
       return { text, details: { text } };
     });
@@ -1249,7 +1240,7 @@ export async function longWorkspace(stateDir: string) {
 
   function interactionStep(a: Agent) {
     if (chance(a.kind === "long" ? 0.02 : 0.008)) return terminal(a);
-    if (a.kind !== "helper" && chance(0.006)) return sendTo(a, [], pick(REQUESTS), { request: "human" });
+    if (a.kind !== "helper" && chance(0.006)) return askHuman(a);
     return undefined;
   }
 
@@ -1353,7 +1344,7 @@ export async function longWorkspace(stateDir: string) {
       return;
     }
     // The run ends with words, after a request the human has not answered yet, or with a provider error.
-    if (a.fate === "ask") yield* sendTo(a, [], pick(REQUESTS), { request: "human" });
+    if (a.fate === "ask") yield* askHuman(a);
     const id = inference(a);
     yield int(2, 30) * SEC;
     if (a.fate === "fail") {
@@ -1586,7 +1577,7 @@ export async function longWorkspace(stateDir: string) {
   }
   markRead();
 
-  const asked = new Set(store.humanRequests().map((r) => r.sender));
+  const asked = new Set(store.elicitations.pending().map((r) => r.requester));
   const fit = agents
     .filter(
       (a) =>
@@ -1646,9 +1637,8 @@ export async function longWorkspace(stateDir: string) {
             textOf(messages.filter((m) => m.role === "toolResult").at(-1)),
           )![1];
           return fauxAssistantMessage(
-            fauxToolCall("send", {
-              request: "human",
-              message: `${pick(["Sign in", "Enter the token", "Approve the login"])} at the prompt in terminal ${terminal}${i % 3 === 0 ? `; the ${pick(["staging", "prod-eu", "billing"])} account, not the personal one` : ""}.`,
+            fauxToolCall("elicit", {
+              title: `${pick(["Sign in", "Enter the token", "Approve the login"])} at the prompt in terminal ${terminal}${i % 3 === 0 ? `; the ${pick(["staging", "prod-eu", "billing"])} account, not the personal one` : ""}.`,
             }),
             { stopReason: "toolUse" },
           );
@@ -1674,7 +1664,8 @@ export async function longWorkspace(stateDir: string) {
   for (const name of [...signIns, ...consoles]) await ask(name, "Open a terminal for the login.");
   await until(
     () =>
-      host.state().requests.filter((r) => r.sender !== null && signIns.includes(r.sender)).length === signIns.length,
+      host.state().elicitations?.filter((r) => r.requester !== null && signIns.includes(r.requester)).length ===
+      signIns.length,
     "the sign-in requests",
     120_000,
   );

@@ -111,28 +111,6 @@ dialog.sheet {
   font: 400 var(--mono-s)/1.5 var(--f-mono);
   color: var(--fg-2);
 }
-.sheet .words {
-  display: grid;
-  gap: var(--s2);
-  margin-top: var(--s2);
-}
-.sheet .words textarea {
-  width: 100%;
-  min-height: calc(var(--s6) * 3);
-  padding: var(--s3);
-  resize: vertical;
-  border: 1px solid var(--line-2);
-  border-radius: 0;
-  background: var(--bg);
-  font: 400 var(--sans-l)/1.5 var(--f-sans);
-  color: var(--fg);
-}
-.sheet .words textarea:hover {
-  border-color: var(--fg-3);
-}
-.sheet .words textarea:focus-visible {
-  outline-offset: 1px;
-}
 .sheet .refused {
   font: 400 var(--mono-s)/1.4 var(--f-mono);
   color: var(--fail);
@@ -159,64 +137,6 @@ dialog.sheet {
   white-space: normal;
   height: auto;
   min-height: calc(var(--s6) + var(--s2));
-}
-.sheet .send .kbd {
-  background: transparent;
-  color: var(--on-ink);
-  border-color: color-mix(in srgb, var(--on-ink) 35%, transparent);
-}
-.sheet .after {
-  margin-top: var(--s3);
-  padding-top: var(--s4);
-  border-top: 1px solid var(--line);
-}
-.sheet .after + .words {
-  margin-top: 0;
-}
-.sheet .aside {
-  font: 400 var(--mono-s)/1.5 var(--f-mono);
-  color: var(--fg-3);
-}
-.sheet .view {
-  min-width: 0;
-}
-
-/* a view's choice: the question once, the options on numbered keys, the view below as evidence */
-.sheet .decide {
-  display: grid;
-  gap: var(--s3);
-}
-.sheet .options {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
-  gap: var(--s2);
-}
-.sheet .option {
-  min-height: calc(var(--s6) + var(--s2));
-  height: auto;
-  white-space: normal;
-  text-align: left;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  padding: var(--s2) var(--s4) var(--s2) var(--s2);
-  gap: var(--s3);
-  font: 500 var(--sans-l)/1.3 var(--f-sans);
-}
-.sheet .decide .note {
-  width: 100%;
-  height: calc(var(--s6) + var(--s1));
-}
-.sheet .evidence-view {
-  padding-top: var(--s4);
-  border-top: 1px solid var(--line);
-}
-.sheet .evidence-view[data-asked] :is(.choice legend, .choice-note, .choose-says) {
-  display: none;
-}
-.sheet .evidence-view[data-asked] .choice {
-  padding: 0;
-  border: 0;
-  background: none;
 }
 .sheet .clear {
   padding: var(--s6);
@@ -263,8 +183,7 @@ dialog.sheet:focus-visible {
   .sheet-h .btn,
   .sheet-origin .btn,
   .sheet-h .deferred-picker,
-  .sheet .act .btn,
-  .sheet .option {
+  .sheet .act .btn {
     min-height: 44px;
   }
 }

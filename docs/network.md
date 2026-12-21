@@ -416,7 +416,7 @@ Start with `peers({})`. Each host lists visible top-level agents first, then chi
 
 ### Sending to several agents
 
-`send` accepts a mix of names, UUIDs, `peer/name`, `peer/UUID`, `user@machine/name`, `user@machine/UUID` and local people (`human` or `person:<id>`). A peer ID or alias for this host also works. A separate `host` qualifies all addresses and must not conflict with any of them. Tasks and broadcasts stay local; they never expand across peers.
+`send` accepts a mix of names, UUIDs, `peer/name`, `peer/UUID`, `user@machine/name`, and `user@machine/UUID`. Agents use [elicit](elicitation.md#ask-a-question) for local human questions and notices. A peer ID or alias for this host also works. A separate `host` qualifies all addresses and must not conflict with any of them. Tasks and broadcasts stay local; they never expand across peers.
 
 ```bash
 curl -sS --fail-with-body \

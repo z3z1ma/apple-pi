@@ -71,6 +71,7 @@ function audience(message: TaskMessage) {
 }
 
 function RequestStatus({ message }: { message: TaskMessage }) {
+  if (message.decision_id) return <RefChip value={`decision:${message.decision_id}`} />;
   const status = message.dismissed_at
     ? message.dismissed_by_person_id
       ? `dismissed by ${humanAuthor({ person_id: message.dismissed_by_person_id, person_name: message.dismissed_by_person_name ?? null })}`
@@ -95,7 +96,7 @@ function MessageAuthor({ message, state }: { message: TaskMessage; state?: HostS
       )}
       <b>{message.sender ?? (message.kind === "message" ? humanAuthor(message) : "host")}</b>
       <span>→ {audience(message)}</span>
-      {message.responder && <RequestStatus message={message} />}
+      {(message.decision_id || message.responder) && <RequestStatus message={message} />}
       {message.answers !== null && <span>answers request m{message.answers}</span>}
     </p>
   );

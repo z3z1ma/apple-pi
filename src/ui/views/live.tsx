@@ -1,4 +1,3 @@
-import { forMe, namedViewer, humanAuthor, personAddress, recipientLabel } from "../identity.ts";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useBoundProp } from "@json-render/react";
 import type { live as schemas } from "../../instruments/components/live.ts";
@@ -12,7 +11,8 @@ import {
   type StoredEntry,
   type TrajectoryInfo,
 } from "../api.ts";
-import { needsOf, openNeeds, type Need } from "../attention.ts";
+import { namedViewer, humanAuthor } from "../identity.ts";
+import { needsOf, type Need } from "../attention.ts";
 import { activity, contextOf, dollars, elapsed, focusOf, origin, tokens, topOf, useNow } from "../facts.ts";
 import { streamingText, Tail } from "../floor.tsx";
 import { agentStyle, HumanMark, Mark, viewTitle } from "../marks.tsx";
@@ -68,10 +68,9 @@ function standing(state: HostState, t: TrajectoryInfo, now: number): Standing {
   return doing.word === "interrupted" ? "interrupted" : "settled";
 }
 
-// Spend changes only with an entry. A human pass can also close a request without an entry or delivery.
+// Spend changes only with an entry.
 const written = (state: HostState) => state.trajectories.map((t) => t.last_seq).join();
-const messaged = (state: HostState) =>
-  `${written(state)} ${state.trajectories.map((t) => t.pending).join()} ${state.requests.map((r) => r.id).join()}`;
+const messaged = (state: HostState) => `${written(state)} ${state.trajectories.map((t) => t.pending).join()}`;
 
 // A read made when key or version changes, and at no other host change; the last value stays while the next is read.
 function useReadAt<T>(read: (() => Promise<T>) | null, key: string, version: unknown): T | undefined {
@@ -452,9 +451,9 @@ function Screen({ id }: { id: string }) {
   );
 }
 
-const OPEN_REQUESTS = `SELECT m.id, s.name, r.name, m.body, m.created_at, p.person_id, p.person_name, p.responder_person_id FROM open_requests m
+const OPEN_REQUESTS = `SELECT m.id, s.name, r.name, m.body, m.created_at, p.person_id, p.person_name FROM open_requests m
   LEFT JOIN message_people p ON p.message_id=m.id
-  LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
+  LEFT JOIN trajectories s ON s.id = m.sender_id JOIN trajectories r ON r.id = m.responder_id
   ORDER BY m.id`;
 
 const USAGE = `SELECT t.name, json_extract(e.entry, '$.timestamp') AS at, json_extract(e.entry, '$.message.model') AS model,
@@ -618,7 +617,7 @@ function UsageView({ names }: { names?: string[] | undefined }) {
 }
 
 function structuredNeeds(state: HostState) {
-  return needsOf(state, []).filter((need) => "elicitation" in need || "consultation" in need);
+  return needsOf(state).filter((need) => "elicitation" in need || "consultation" in need);
 }
 
 function TaskDecisions({ state, task }: { state: HostState; task: number }) {
@@ -662,9 +661,6 @@ function TaskCard({ state, task }: { state: HostState; task: TaskInfo }) {
   const { live, open } = useView();
   const now = useNow();
   const views = useLive(() => live.read.instruments(task.id).catch(() => []), `views ${task.id}`);
-  const choices = useLive(() => live.read.openChoices().catch(() => []), "choices");
-  const asks = state.requests.filter((r) => forMe(r.responder_person_id) && r.task_id === task.id);
-  const choose = choices?.filter((c) => c.task === task.id) ?? [];
   return (
     <article className="live-task" data-status={task.status}>
       <button className="live-task-h" onClick={() => open(`task:${task.id}`)}>
@@ -689,20 +685,7 @@ function TaskCard({ state, task }: { state: HostState; task: TaskInfo }) {
         {!task.participants.length && <li>no one</li>}
       </ul>
       <p className="live-task-f">
-        {asks.length > 0 && (
-          <button className="link asks-you" onClick={() => openNeeds(`request:${asks[0]!.id}`)}>
-            {plural(asks.length, "request")} to you
-          </button>
-        )}
         <TaskDecisions state={state} task={task.id} />
-        {choose.length > 0 && (
-          <button
-            className="link asks-you"
-            onClick={() => openNeeds(`choice:${choose[0]!.path}@${choose[0]!.revision}`)}
-          >
-            {plural(choose.length, "choice")} open
-          </button>
-        )}
         {views?.map((v) => (
           <button key={v.path} className="link live-task-view" onClick={() => open(`view:${v.path}`)}>
             {viewTitle(v.path)}
@@ -999,19 +982,17 @@ export const live: Renderers<typeof schemas> = {
     if ("error" in found) return <p className="view-error">Requests: {found.error}</p>;
     const named = among(state, dir, props.names);
     const asked = found.rows
-      .map(([id, from, to, body, at, author, name, responder]) => ({
+      .map(([id, from, to, body, at, author, name]) => ({
         asker: namedViewer()
           ? humanAuthor({ person_id: author as string | null, person_name: name as string | null })
           : "you",
-        recipient: responder ? recipientLabel(personAddress(String(responder))) : namedViewer() ? "Anyone" : "you",
-        mine: to === null && forMe(responder as string | null),
         id: Number(id),
         from: from as string | null,
-        to: to as string | null,
+        to: String(to),
         body: String(body),
         at: String(at),
       }))
-      .filter(({ from, to }) => (from !== null && named(from)) || (to !== null && named(to)));
+      .filter(({ from, to }) => (from !== null && named(from)) || named(to));
     const decisions = namedDecisions(state, dir, props.names);
     if (!asked.length && !decisions.length) return <None>No open requests.</None>;
     // The entry in which the asker sent it; the record of whom it reached when the human asked.
@@ -1030,19 +1011,14 @@ export const live: Renderers<typeof schemas> = {
         {decisions.map((need) => (
           <StructuredRequestRow key={need.key} state={state} need={need} />
         ))}
-        {asked.map(({ id, from, to, body, at, asker, recipient, mine }) => (
+        {asked.map(({ id, from, to, body, at, asker }) => (
           <li key={id}>
-            <button
-              className="live-request"
-              data-to={to ?? "human"}
-              title={body}
-              onClick={() => (mine ? openNeeds(`request:${id}`) : sent(id, from, to ?? from!))}
-            >
+            <button className="live-request" data-to={to} title={body} onClick={() => sent(id, from, to)}>
               <span className="who">
                 {from ? <Mark state={state} name={from} size="xs" /> : <HumanMark size="xs" />}
                 <b>{from ?? asker}</b>
                 <span>asks</span>
-                <b className={mine ? "attn-fact" : ""}>{to ?? recipient}</b>
+                <b>{to}</b>
                 <span className="when">
                   <When at={at} /> · request {id}
                 </span>

@@ -11,7 +11,7 @@ test("turn reports only latest run metadata, isolates pending mail and excludes 
   const { faux } = scriptedProvider({
     Mira: [
       say("private previous reply"),
-      call("send", { to: ["human"], message: "private message" }),
+      call("elicit", { notice: "private message" }),
       async (messages) => {
         waiting = true;
         await gate.promise;
@@ -55,11 +55,11 @@ test("turn reports only latest run metadata, isolates pending mail and excludes 
     assert.equal(active.actions[0]?.hint, "→ human");
     assert.deepEqual(
       active.timeline.map((t) => t.tools),
-      [["send"]],
+      [["elicit"]],
     );
     assert.deepEqual(
       active.actions.map((t) => [t.name, t.error]),
-      [["send", false]],
+      [["elicit", false]],
     );
     assert.deepEqual(active.peers, [{ name: "human", sent: 1, received: 1 }]);
     assert.deepEqual(
@@ -95,7 +95,7 @@ test("turn reports only latest run metadata, isolates pending mail and excludes 
   assert.equal(profile.written, first.cacheWrite + last.cacheWrite);
   assert.equal(profile.context.length, 3);
   assert.equal(profile.cache.length, 3);
-  assert.deepEqual(profile.tools, [{ name: "send", uses: 1, errors: 0 }]);
+  assert.deepEqual(profile.tools, [{ name: "elicit", uses: 1, errors: 0 }]);
   const history: Awaited<ReturnType<typeof replies>> = await (
     await fetch(`${server.url}api/trajectories/${id}/replies`, { headers })
   ).json();

@@ -115,15 +115,15 @@ test("consecutive peer-only turns compress, preserving order and original object
   assert.equal(parts[0]?.kind === "turn" && parts[0].turn, turns[0]);
 });
 
-test("human-origin turn keeps prose, mixed-call work and explicit human sends around coordination runs", () => {
+test("human-origin turn keeps prose, mixed-call work and human notices and decisions around coordination runs", () => {
   const items = [
     inbound(0, "human"),
     inbound(1, "peer"),
     call(2, "send", { to: ["Ada"] }, "Accepted message 2 for Ada (wakes)."),
     call(4, "send", { task: 1, broadcast: true }),
     call(5, "bash", { command: "pwd" }),
-    call(6, "send", { to: ["Ada", " @HuMaN "] }),
-    call(7, "send", { request: "human", task: 1 }),
+    call(6, "elicit", { notice: "Progress" }),
+    call(7, "elicit", { title: "Continue?", task: 1 }),
     prose(8),
   ];
   const parts = conversationItems(items);
@@ -148,7 +148,7 @@ test("a conversation gap merges alternating tool work and coordination until the
     inbound(5, "watcher"),
     call(6, "bash", { command: "true" }),
   ];
-  const progress = call(7, "send", { to: ["human"], message: "Progress" });
+  const progress = call(7, "elicit", { notice: "Progress" });
   const failure = call(8, "bash", { command: "false" }, "failed", true);
   const final = prose(10);
   const turn = turnsOf([human, ...mixed, progress, failure, final])[0]!;
@@ -184,17 +184,17 @@ test("human steering and critical host notes delimit gaps without splitting them
 
 test("a peer-started turn containing human traffic is not hidden as a peer-only turn", () => {
   const peer = inbound(0, "peer");
-  const send = call(1, "send", { request: "human" });
+  const question = call(1, "elicit", { title: "Continue?" });
   const final = prose(2);
   const later = [inbound(3, "peer"), call(4, "send", { to: ["Mira"] }), inbound(5, "human"), prose(6)];
-  const turns = turnsOf([peer, send, final, ...later]);
+  const turns = turnsOf([peer, question, final, ...later]);
   assert.deepEqual(
     conversationTurns(turns),
     turns.map((turn) => ({ kind: "turn", turn })),
   );
-  assert.deepEqual(conversationItems([peer, send, final], true), [
+  assert.deepEqual(conversationItems([peer, question, final], true), [
     { kind: "coordination", key: 0, items: [peer] },
-    { kind: "item", item: send },
+    { kind: "item", item: question },
     { kind: "coordination", key: 2, items: [final] },
   ]);
   assert.equal(humanFacing(later[2]!), true);
@@ -344,10 +344,10 @@ test("monitor deliveries within human work compact with peer traffic, not the wo
   assert.equal(backgroundKind([items[5]!], "monitor"), "monitor");
 });
 
-test("monitor-driven human sends, failures and stops stay visible", () => {
+test("monitor-driven questions, failures and stops stay visible", () => {
   const items = [
     inbound(0, "watcher"),
-    call(1, "send", { request: "human" }),
+    call(1, "elicit", { title: "Continue?" }),
     inbound(2, "watcher"),
     note(3, "note", "Process 11 exited with code 2."),
     prose(4, "aborted"),

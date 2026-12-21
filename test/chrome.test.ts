@@ -34,7 +34,7 @@ test("the Needs You tile and the palette's verbs do what they say; a Stop leaves
   const work = tempDir("apple-pi-work-");
   const scripts: Record<string, Step[]> = {
     Mira: [
-      call("send", { request: "human", message: "May I go on?" }),
+      call("elicit", { title: "May I go on?" }),
       say("Asked."),
       call("bash", { command: "until [ -f go ]; do sleep 0.05; done" }),
       say("Done."),
@@ -316,7 +316,7 @@ test("Escape closes the topmost layer and nothing else, and focus returns to wha
   const scripts: Record<string, Step[]> = {
     Mira: [
       call("bash", { command: "printf 'one\\ntwo\\nthree\\n'" }),
-      call("send", { request: "human", message: "May I go on?" }),
+      call("elicit", { title: "May I go on?" }),
       say("Asked."),
     ],
     Sol: [say("Here.")],
@@ -484,7 +484,7 @@ test("at narrow widths the page is the current view, the rail is a drawer and st
     stateDir,
     work,
     scriptedProvider({
-      Mira: [call("send", { request: "human", message: "May I go on?" }), say("Asked.")],
+      Mira: [call("elicit", { title: "May I go on?" }), say("Asked.")],
       Sol: [say("Here.")],
     }).faux,
   );

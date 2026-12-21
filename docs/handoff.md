@@ -14,7 +14,7 @@ Make a task with `task_create` and join it with `task_join`. Put the durable agr
 
 Use an existing peer with the right access, or `spawn` a fresh one for an independent check. Use `fork` instead when the exact reasoning context through an entry is part of the assignment. Neither gives you an independent copy of the filesystem. Check the actual working directories and use [task workspaces](task-workspaces.md) or separate paths when needed. A spawn assignment, task membership and ownership of an already-running command are [different relationships](task-execution.md).
 
-## Publish a candidate, then ask one person
+## Publish a candidate, then ask one peer
 
 The JSON blocks are arguments to the named model tools. Substitute actual IDs, paths and revisions. Here the task is 42, Sol already exists and both agents can read the task directory.
 
@@ -139,7 +139,7 @@ When taking over a longer job, leave the next agent a short note: **decision pen
 }
 ```
 
-Check the returned unanswered requests and open children. Release claims explicitly. Closure ends participation, focus and assignments on that task, not active work. An agent's `exit` ends one run; `task_results` preserves closures even after reopening. For a new closure, capture the task result cursor **before** requesting work. Don't substitute the state cursor, a message ID or the last successful run. See [process and task outcomes](process-substrate.md).
+Closing the task cancels pending human decisions. Check the returned cancellations, unanswered peer requests and open children. Release claims explicitly. Closure ends participation, focus and assignments on that task, not active work. An agent's `exit` ends one run; `task_results` preserves closures even after reopening. For a new closure, capture the task result cursor **before** requesting work. Don't substitute the state cursor, a message ID or the last successful run. See [process and task outcomes](process-substrate.md).
 
 ## Try to break the handoff
 

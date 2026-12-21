@@ -71,7 +71,7 @@ const said: Record<string, string> = {
   Kai: "Three inferences failed, all with provider overload.",
   Lev: "The transcripts are between 2 and 9 MB.",
   Bo: "Ten long outputs sampled; the longest is 4 112 lines from a fixture run.",
-  Cy: "Five messages have no reply; three are requests to the human that were answered in the terminal.",
+  Cy: "Five messages have no reply; three are follow-ups to decisions that were answered in the terminal.",
   Max: "Entries per day: 1 204 on Monday, 2 311 on Tuesday.",
   Noa: "Most entries are tool results (61%), then the agents' own prose (27%).",
   Oli: "The cold start takes 1.9 s; most of it is the font files.",
@@ -104,9 +104,8 @@ export async function crowd() {
     Kit: [...starts(helpers.Kit), ...report("Kit", "Quin and Rho split the fixtures between them."), work("kit")],
     Quin: [...report("Quin", "Fixtures 1 to 120 pass."), work("quin")],
     Inez: [
-      call("send", {
-        request: "human",
-        message: "At 320 px the filter row wraps to three lines. Is a horizontal scroll acceptable there?",
+      call("elicit", {
+        title: "At 320 px the filter row wraps to three lines. Is a horizontal scroll acceptable there?",
       }),
       say("Asked the human."),
     ],
@@ -118,9 +117,8 @@ export async function crowd() {
       say("The bundle comparison failed. It can retry once the provider answers."),
     ],
     Bea: [
-      call("send", {
-        request: "human",
-        message: "Staging still uses the old token scope. May I rotate the deploy token?",
+      call("elicit", {
+        title: "Staging still uses the old token scope. May I rotate the deploy token?",
       }),
       say("Asked the human."),
     ],

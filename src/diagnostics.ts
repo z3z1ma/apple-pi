@@ -205,7 +205,8 @@ export function coordinationReport(db: DatabaseSync, name?: string) {
     (SELECT max(e.created_at) FROM task_state_events e WHERE e.task_id = t.id) AS last_state_revision,
     (SELECT count(*) FROM tasks c WHERE c.parent_id = t.id) AS children,
     (SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.status = 'closed') AS children_closed,
-    (SELECT count(*) FROM open_requests m WHERE m.task_id = t.id) AS unanswered_requests
+    (SELECT count(*) FROM open_requests m WHERE m.task_id = t.id) AS unanswered_requests,
+    (SELECT count(*) FROM elicitations e WHERE e.task_id = t.id AND e.status='pending') AS pending_decisions
     FROM tasks t ORDER BY t.id`)
     .all();
   return { trajectories, tasks };

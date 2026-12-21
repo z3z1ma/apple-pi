@@ -3,7 +3,7 @@ import { useNetworkDrop } from "./network-drop.ts";
 import { OwnerSnapshots, useOwners } from "./owner-snapshots.tsx";
 import { useNetworkKeys, mainWorkspace, useArrival } from "./network-keys.ts";
 import { useAllNeeds, useNeedRouting } from "./network-needs.ts";
-import { canReadUnderstanding, session } from "./identity.ts";
+import { canReadUnderstanding } from "./identity.ts";
 import { ViewRoot, rootFor } from "./view-root.ts";
 import { namesView } from "../instruments/validate.ts";
 import "@fontsource-variable/geist/wght.css";
@@ -24,7 +24,7 @@ import { createRoot } from "react-dom/client";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { isSideThreadName } from "../core/trajectory-name.ts";
 import * as api from "./api.ts";
-import type { HostState, HumanRequest, OpenChoice } from "./api.ts";
+import type { HostState } from "./api.ts";
 import { importLegacyPins, needsOf, openNeeds, useNotifications, useTabSignals } from "./attention.ts";
 import { PresentationUndo } from "./presentation-undo.tsx";
 import { SnoozeDialog } from "./snooze-dialog.tsx";
@@ -401,7 +401,6 @@ function useHost() {
   const [connected, setConnected] = useState(false);
   const [lastEvent, setLastEvent] = useState("");
   const [partials, setPartials] = useState<Record<string, AgentSessionEvent | null>>({});
-  const [choices, setChoices] = useState<OpenChoice[]>([]);
   useEffect(installSoundUnlock, []);
   useEffect(() => {
     const signIn = () =>
@@ -448,11 +447,7 @@ function useHost() {
     return () => abort.abort();
   }, [signedIn]);
 
-  useEffect(() => {
-    if (state && connected && session()?.person.role !== "member") api.openChoices().then(setChoices, () => {});
-  }, [state, connected]);
-
-  return { signedIn, state, connected, lastEvent, partials, choices, setSignedIn };
+  return { signedIn, state, connected, lastEvent, partials, setSignedIn };
 }
 
 function stateProps(state: HostState | undefined) {
@@ -497,12 +492,9 @@ type AppRenderProps = {
   to: Addressee | null;
   task: PlaceViewProps["task"];
   owner: string | null;
-  open: HumanRequest | null;
-  setAnswering: (request: HumanRequest | null) => void;
   composer: RefObject<HTMLTextAreaElement | null>;
   handle: RefObject<ComposerHandle | null>;
   setActs: (acts: Act[]) => void;
-  answer: (request: HumanRequest, here?: boolean) => void;
   chosen: ChosenEntry | null;
   palette: boolean;
   split: boolean;
@@ -524,10 +516,8 @@ function renderStatus(
     </>
   );
 }
-const hasComposer = (place: Place, open?: HumanRequest | null) =>
-  place.view === "decisions" || place.view === "supervisor"
-    ? !!open
-    : !["terminal", "browser", "network"].includes(place.view);
+const hasComposer = (place: Place) =>
+  !["decisions", "supervisor", "terminal", "browser", "network"].includes(place.view);
 
 function codebaseDraftAgent(owner: string | null) {
   const selected = codebaseAgent();
@@ -553,8 +543,8 @@ function advanceInCodebase(state: HostState, name: string, input: RefObject<HTML
   requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
 }
 
-function liveConversation(place: Place, owner: string | null, open: HumanRequest | null, state: HostState | undefined) {
-  if (open || !state?.network || (place.view !== "trajectory" && place.view !== "nucleus")) return null;
+function liveConversation(place: Place, owner: string | null, state: HostState | undefined) {
+  if (!state?.network || (place.view !== "trajectory" && place.view !== "nucleus")) return null;
   return <OwnerLiveChat name={owner} orbit={place.view === "nucleus"} />;
 }
 function renderMain({
@@ -568,8 +558,6 @@ function renderMain({
   to,
   task,
   owner,
-  open,
-  setAnswering,
   composer,
   handle,
   connected,
@@ -586,8 +574,6 @@ function renderMain({
   | "to"
   | "task"
   | "owner"
-  | "open"
-  | "setAnswering"
   | "composer"
   | "handle"
   | "connected"
@@ -595,14 +581,12 @@ function renderMain({
 >) {
   const composeDock = (
     <>
-      {liveConversation(place, owner, open, state)}
-      {hasComposer(place, open) && state && (
+      {liveConversation(place, owner, state)}
+      {hasComposer(place) && state && (
         <Composer
           state={state}
           to={to}
           context={draftContext(place, task, owner, state)}
-          answering={open}
-          onAnswered={() => setAnswering(null)}
           input={composer}
           handle={handle}
           live={connected}
@@ -689,12 +673,9 @@ function renderApp(props: AppRenderProps) {
     to,
     task,
     owner,
-    open,
-    setAnswering,
     composer,
     handle,
     setActs,
-    answer,
     chosen,
     palette,
     split,
@@ -706,7 +687,7 @@ function renderApp(props: AppRenderProps) {
           <Workspace.Provider value={workspace}>
             <AnnotationProvider
               context={draftContext(place, task, owner, state)}
-              live={connected && Boolean(state) && hasComposer(place, open)}
+              live={connected && Boolean(state) && hasComposer(place)}
               onSave={(text, ref) => {
                 const accepted = handle.current?.annotate(text, ref);
                 if (accepted) revealCodebaseComposer(true);
@@ -735,8 +716,6 @@ function renderApp(props: AppRenderProps) {
                     to,
                     task,
                     owner,
-                    open,
-                    setAnswering,
                     composer,
                     handle,
                     connected,
@@ -753,7 +732,7 @@ function renderApp(props: AppRenderProps) {
                       }}
                     />
                   )}
-                  {state && <NeedsSheet state={state} needs={needs} onCompose={answer} />}
+                  {state && <NeedsSheet state={state} needs={needs} />}
                   <Palette
                     {...stateProps(state)}
                     place={place}
@@ -779,11 +758,6 @@ function renderApp(props: AppRenderProps) {
   );
 }
 
-function placeContext(place: Place, state: HostState | undefined, answering: HumanRequest | null) {
-  const task = place.view === "task" ? state?.tasks.find((t) => t.id === place.id) : undefined;
-  const open = answering && state?.requests.some((r) => r.id === answering.id) ? answering : null;
-  return { task, open };
-}
 function resolvePlace(address: Place, state: HostState | undefined): Place {
   if (address.view !== "trajectory" && address.view !== "nucleus") return address;
   const byId = state?.trajectories.find((t) => t.id === address.name);
@@ -843,9 +817,11 @@ function composerRoot(place: Place, owner: string | null, state: HostState | und
 function useOpenReply(place: Place, host: HostSnapshot) {
   return useResult(host.signedIn && host.state && place.view === "catchUp" ? resultId() : 0);
 }
+function placeTask(place: Place, state: HostState | undefined) {
+  return place.view === "task" ? state?.tasks.find((t) => t.id === place.id) : undefined;
+}
 function WorkspaceApp({ host }: { host: HostSnapshot }) {
-  const { signedIn, state, connected, lastEvent, partials, choices, setSignedIn } = host;
-  const [answering, setAnswering] = useState<HumanRequest | null>(null);
+  const { signedIn, state, connected, lastEvent, partials, setSignedIn } = host;
   const [refusal, setRefusal] = useState("");
   const [chosen, setChosen] = useState<ChosenEntry | null>(null);
   const [palette, setPalette] = useState<"main" | "split" | null>(null);
@@ -893,14 +869,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   }, []);
 
   const lost = Boolean(state) && !connected;
-  const { task, open } = placeContext(place, state, answering);
-
-  function answer(request: HumanRequest, here = false) {
-    setAnswering(request);
-    if (!here && request.sender) go(paths.trajectory(request.sender));
-    else if (!here && request.task_id !== null) go(paths.task(request.task_id));
-    requestAnimationFrame(() => focusWriting(composer));
-  }
+  const task = placeTask(place, state);
 
   const openRef = (ref: string, from?: string) => openReference(place, setRefusal, ref, from);
   function writeTo(task: number) {
@@ -908,7 +877,6 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
     requestAnimationFrame(() => handle.current?.toParticipants(task));
   }
   const workspace = {
-    answer,
     open: openRef,
     pick: (ref: string) => {
       if (!handle.current?.pick(ref)) return false;
@@ -937,7 +905,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
     partials,
   };
 
-  const needs = useMemo(() => (state ? needsOf(state, choices) : []), [state, choices]);
+  const needs = useMemo(() => (state ? needsOf(state) : []), [state]);
   const allNeeds = useAllNeeds(needs);
   useNeedRouting(allNeeds, needs);
   useDesktopDriver(connected && Boolean(state));
@@ -994,12 +962,9 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
         to,
         task,
         owner,
-        open,
-        setAnswering,
         composer,
         handle,
         setActs,
-        answer,
         chosen,
         palette: palette !== null,
       })}

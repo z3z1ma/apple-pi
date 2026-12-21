@@ -31,7 +31,7 @@ test("background agents are not recipients, even as responders or task participa
   await assert.rejects(tasks.send(null, { to: [root.name], message }), /Supervisor/);
   await assert.rejects(tasks.send(worker, { to: [child.id], message, quiet: true }), /Supervisor/);
   await assert.rejects(tasks.send(worker, { request: root.id, message }), /Supervisor/);
-  await assert.rejects(tasks.send(child, { request: "human", message }), /Supervisor/);
+  await assert.rejects(tasks.send(child, { request: worker.id, message }), /Supervisor/);
   await assert.rejects(tasks.send(root, { request: worker.name, message }), /Supervisor/);
   const { id: task } = store.addTask({ title: "Shared", dir: null, parent_id: null, created_by: null }, root.cwd);
   for (const agent of [root, child, worker]) store.joinTask(task, agent.id, 0, false);

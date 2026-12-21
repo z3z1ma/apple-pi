@@ -69,37 +69,3 @@
   text-align: start;
   white-space: normal;
 }
-.feed-need-body .option .kbd {
-  display: none;
-}
-.feed-need-body > .prose {
-  font: 400 var(--sans-l)/1.6 var(--f-sans);
-}
-.feed-need-body.sheet > .words {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  margin: 0;
-}
-.feed-need-body.sheet > .words textarea {
-  min-height: 40px;
-  max-height: 25dvh;
-  padding: var(--s2);
-  field-sizing: content;
-  resize: none;
-}
-.feed-need-body.sheet > .words .act {
-  grid-area: 1 / 2;
-  max-width: 36cqw;
-}
-.feed-need-body.sheet > .words .refused {
-  grid-column: 1/-1;
-}
-.feed-need-body.sheet > .words .send {
-  font-size: var(--sans);
-  overflow-wrap: anywhere;
-}
-@container needs-sheet (width < 520px) {
-  .feed-need-body > .words .kbd {
-    display: none;
-  }
-}

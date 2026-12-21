@@ -1,5 +1,5 @@
 import { Type, type Static } from "typebox";
-import { directWake } from "./message-routing.ts";
+import { checkMailAudience, directWake } from "./message-routing.ts";
 import { defineOperation, validate, type Operation, type Result, type Caller } from "./operations.ts";
 import { decisionMailHelp, decisionTarget, sendParameters } from "./decision-mail.ts";
 import { retryKey, splitAddress, hostPattern, type PeerRoutes } from "./peer-address.ts";
@@ -45,14 +45,14 @@ interface NetworkMail {
 function recipientsOf({ request, to = [] }: Input, routes: PeerRoutes, self: string, host?: string) {
   function address(value: string, request: boolean) {
     const { host: peer = self, agent: target } = splitAddress(routes.agent(value), host);
-    if (!target.trim()) throw new Error("A recipient must name an agent or person.");
+    if (!target.trim()) throw new Error("A recipient must name an agent.");
     return { peer, target, request };
   }
   const recipients = to.map((value) => address(value, false));
   if (request !== undefined) recipients.unshift(address(request, true));
   return recipients;
 }
-// Local human recipients get attention by default, even for ordinary mail.
+// Keep the payload stable for retries of existing fanout batches.
 function localWake(input: Input, wake: boolean) {
   return input.request !== undefined || input.wake !== undefined || input.quiet !== undefined ? { wake } : {};
 }
@@ -115,7 +115,7 @@ export function peerSend(
     name: "send",
     parameters: schema,
     description:
-      'Send to any mix of names, UUIDs, host/agent addresses, "human" or "person:<id>". Ordinary peer mail is passive; wake:true for handoffs. Direct sends from Supervisor wake by default. request names one responder; reply with answers=<message ID> alone. Both wake by default. refs cite evidence; attachments copy it. Task and broadcast are local. Check individual receipts; retry unchanged with the same id.' +
+      "Send to agents by name, UUID or host/agent address. For human questions or notices use elicit. Ordinary peer mail is passive; wake:true for handoffs. Direct sends from Supervisor wake by default. request names one responder; reply with answers=<message ID> alone. Both wake by default. refs cite evidence; attachments copy it. Task and broadcast are local. Check individual receipts; retry unchanged with the same id." +
       decisionMailHelp,
     prepareArguments(input) {
       if (input && typeof input === "object" && "host" in input && typeof input.host !== "string")
@@ -127,6 +127,11 @@ export function peerSend(
       if (decisionTarget(input) !== undefined) return runLocal(input);
       const route = destinations(input, routes, self);
       const { host, recipients } = route;
+      checkMailAudience(
+        caller.trajectory,
+        recipients.map((r) => r.target),
+        input.request !== undefined || input.answers !== undefined,
+      );
       if (localOnly(route, caller)) return runLocal(localOptions(input, recipients, caller));
       const actor = agent(caller);
       const wake = directWake(store, actor, input);

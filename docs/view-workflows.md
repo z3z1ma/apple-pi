@@ -1,6 +1,6 @@
 # Build a view for a task
 
-Give a task a page of its own by saving a file beside its work. Start with a two-button decision. Then give the reviewer live evidence and a way to ask for another measurement. Neither page needs a server of its own, a build step or a shell command to display data.
+Give a task a page of its own by saving a file beside its work. Start with a two-button choice. Then give the reviewer live evidence and a way to ask for another measurement. Neither page needs a server of its own, a build step or a shell command to display data.
 
 For a one-off review, first try the [built-in diff and commenting tools](composable-workspace.md). To build your own page, use a running **browser host**, an open disposable task and a trusted local shell. You can also ask an agent to do the file work:
 
@@ -8,7 +8,7 @@ For a one-off review, first try the [built-in diff and commenting tools](composa
 
 **Review code before publishing it.** The host discovers files automatically. JSON `run` sources and HTML `applePi.run` can execute OS commands as the view owner just by showing the page. They don't need a click, a composer commit or an **Act directly** grant. The [optional extensions](#optional-run-a-local-service-and-operation) below also run trusted code.
 
-## Publish a decision
+## Publish an in-place choice
 
 Write `first-decision.json` outside `instruments/` for now:
 
@@ -42,10 +42,12 @@ Write `first-decision.json` outside `instruments/` for now:
 
 1. **Check the file.** Use the command from `<state>/reference/views.md`, generated at startup for the installed build. From a source checkout, run `node src/instruments/check.ts /absolute/path/to/first-decision.json`; the standalone native CLI uses `apple-pi check-view <file>`. Look for `can be shown`. The installed Node build has its own script path.
 2. **Publish.** Create `instruments/` in the directory returned for your task. Move the checked file into it, directly under `instruments/`. No registration call is needed.
-3. **Try it.** Open the task and select **First Decision** (look under **+N** if the tabs overflow). The question also appears in **Needs You**. Press **Yes**. Look for the host's mark with your choice and the revision, then reload. The mark should still be there.
+3. **Try it.** Open the task and select **First Decision** (look under **+N** if the tabs overflow). Press **Yes**. Look for the host's mark with your choice and the revision, then reload. The mark should still be there.
 4. **Revise.** Change the question in the file and save. The host identifies a revision by file contents. Your first answer still belongs to the earlier revision; it doesn't answer the new question. Use **i** to inspect the records.
 
 `root` names an element, and `children` names the elements to draw beneath it. `Choice` defines stable option IDs and human labels. Its `select` event calls `choose`: the host records a `chose` link to the exact option and a message from the human. Task participants receive it at their next inference. **It wakes nobody.** If you want work to start now, send an instruction separately.
+
+A `Choice` stays in the view, even with an `items` queue. Publishing it neither notifies anyone nor adds a question to **Needs You**. If an agent needs an answer, it should [ask with `elicit`](elicitation.md#ask-a-question) instead.
 
 ## Preview before publishing
 
@@ -69,7 +71,7 @@ This is a source comparison, not a replay. Live readings, linked files and inter
 
 If a page hangs, open its URL with `?safe=1` (or append `&safe=1` to an existing query). You can also choose **i** → **Pause all views in this tab and reload**. The tab, including splits, now shows inert source in place of authored views and HTML previews, even after navigating or reloading. Repair the file or move it out of `instruments/`, then choose **Enable all views and reload**. This does not change any file, revoke permissions, stop other tabs or undo work already started.
 
-The browser keeps up to 32 baselines per viewer and workspace in local IndexedDB, scoped by origin and network peer. A source longer than 524,288 UTF-16 units keeps only its revision and time; a large line comparison may show the two texts without a diff. Browser storage is not a private archive: others with access to the browser profile can read it, and clearing site data or changing origins loses access. Inline message views and the Needs You sheet do not set baselines.
+The browser keeps up to 32 baselines per viewer and workspace in local IndexedDB, scoped by origin and network peer. A source longer than 524,288 UTF-16 units keeps only its revision and time; a large line comparison may show the two texts without a diff. Browser storage is not a private archive: others with access to the browser profile can read it, and clearing site data or changing origins loses access. Inline message views do not set baselines.
 
 ## Give the reviewer live evidence
 

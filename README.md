@@ -201,7 +201,7 @@ Imagine deciding whether to change a file format. Three agents recommend the cha
 
 A summary that says “most reviewers agree” has managed to discard the most valuable piece of information in the room.
 
-An agent can open a [decision](docs/elicitation.md). You can answer right away or invite the fourth agent to attach the failing fixture. The importer’s maintainer can weigh in too. If the question changes from “Should we switch?” to “How long should we support both formats?”, you can still see which question each person or agent was answering.
+An agent can send a one-way notice or open a [decision](docs/elicitation.md). Only the question goes into **Needs you**. You can answer right away or invite the fourth agent to attach the failing fixture. The importer’s maintainer can weigh in too. If the question changes from “Should we switch?” to “How long should we support both formats?”, you can still see which question each person or agent was answering.
 
 Sometimes the best way to choose is to try it. An agent can build a [simulator](docs/decision-visuals.md), and another can offer a different model alongside it. Either can suggest values for your answer. You compare those values in Apple Pi, edit them if you like, and decide whether to submit.
 

@@ -4,14 +4,13 @@ import { networkPeer } from "./network-scope.ts";
 // The capability lives on our own same-origin frame, never in a URL or postMessage.
 import type { BufferStore } from "./codebase-buffers.ts";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import type { HostEvent, HostState, OpenChoice } from "./api.ts";
+import type { HostEvent, HostState } from "./api.ts";
 
 export type HostSnapshot = {
   state: HostState | undefined;
   connected: boolean;
   lastEvent: string;
   partials: Record<string, AgentSessionEvent | null>;
-  choices: OpenChoice[];
   signedIn: boolean | undefined;
   setSignedIn: (value: boolean) => void;
 };

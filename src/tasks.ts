@@ -1,4 +1,5 @@
 import { contributeMail, decisionMailHelp, decisionTarget, sendParameters } from "./decision-mail.ts";
+import { decisionTarget as noticeTarget } from "./decision-people.ts";
 import { decisionUpdateOperation } from "./decision-updates.ts";
 import { currentPerson } from "./people.ts";
 import { validateTaskBudget } from "./task-accounting.ts";
@@ -186,6 +187,16 @@ export function createTasks({
   }
 
   // The task's facts as a few lines of text, from its row brought up to date.
+  function pendingResponses(task: number) {
+    const openRequests = store.openRequests(task);
+    const openDecisions = store.openDecisions(task);
+    const pending = [
+      ...openRequests.map((r) => `message:${r.id} (response needed from ${r.responder})`),
+      ...openDecisions.map((r) => `decision:${r.id} (response needed from ${r.responder})`),
+    ];
+    return { openRequests, pending };
+  }
+
   function brief(taskId: number, actor: Trajectory) {
     const error = refresh(taskId);
     const task = store.task(taskId);
@@ -204,7 +215,7 @@ export function createTasks({
         (p) =>
           `${p.name === actor.name ? "you" : p.name} (${[p.held ? "stopped" : p.state, p.focused && "focused here"].filter(Boolean).join(", ")})`,
       );
-    const requests = store.openRequests(taskId).map((r) => `message:${r.id} (response needed from ${r.responder})`);
+    const { pending: requests } = pendingResponses(taskId);
     const links = store.linkCounts(taskId);
     const parent = task.parent_id === null ? null : store.task(task.parent_id);
     const children = store.children(taskId).map((c) => `${c.id} “${c.title}” (${c.status})`);
@@ -393,25 +404,40 @@ export function createTasks({
   }
 
   // Returns the accepted message with its agent and human audiences.
-  async function send(
+  async function send(actor: Actor, options: SendOptions) {
+    const { to = [], task, broadcast = false, quiet, wake, request, answers } = options;
+    const address = routeMessage(store, actor, { to, task, broadcast, quiet, wake, request, answers });
+    return recordMail(actor, options, address);
+  }
+
+  // Internal one-way delivery for elicit. Never accept send options from its caller.
+  async function sendNotice(
+    actor: Trajectory,
+    { notice, to, refs = [], task }: { notice: string; to?: string; refs?: string[]; task?: number },
+  ) {
+    if (!notice.trim()) throw new Error("A notice needs nonempty text.");
+    const person = noticeTarget(store.people, to);
+    const target = person ? `person:${person.id}` : "human";
+    const { id } = await recordMail(
+      actor,
+      { message: notice, refs },
+      {
+        recipients: [],
+        taskId: task === undefined ? (store.focusedTask(actor.id)?.id ?? null) : store.task(task).id,
+        responderId: null,
+        humanRecipients: [target],
+        notifyHuman: true,
+      },
+    );
+    return { id, ref: `message:${id}`, text: `Notice sent to ${target} (message:${id}). No answer pending.` };
+  }
+
+  async function recordMail(
     actor: Actor,
-    {
-      message,
-      attachments = [],
-      refs = [],
-      to = [],
-      task,
-      broadcast = false,
-      quiet,
-      wake,
-      request,
-      answers,
-      id,
-    }: SendOptions,
+    { message, attachments = [], refs = [], request, answers, id }: SendOptions,
+    { recipients, taskId, responderId, humanRecipients, notifyHuman }: ReturnType<typeof routeMessage>,
   ) {
     const attachmentIds = selectedAttachmentIds(attachments);
-    const address = routeMessage(store, actor, { to, task, broadcast, quiet, wake, request, answers });
-    const { recipients, taskId, responderId, humanRecipients, responderPersonId, notifyHuman } = address;
     // Explicit references are validated as written, never guessed or silently discarded. Automatic citations are
     // still best-effort and deduplicated against the explicit ones by their parsed identity.
     refs = refs.map(store.canonicalReference);
@@ -428,7 +454,6 @@ export function createTasks({
         body: message,
         is_request: request !== undefined,
         responder_id: responderId,
-        responder_person_id: responderPersonId,
         humanRecipients,
         answers: answers ?? null,
       },
@@ -463,8 +488,8 @@ export function createTasks({
     defineOperation({
       name: "send",
       description:
-        'Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers, and human-originated messages wake by default. Use "person:<id>" in `to` or `request` for a specific person, or "human" for everyone (first eligible response wins). Unless explicitly quiet this notifies them. `task` files it on a task; `broadcast` also delivers it to the task\'s participants. ' +
-        '`request` names the one responder, a trajectory, person or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request\'s sender. ' +
+        "Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers, and human-originated messages wake by default. Agents may address only peers; use `elicit` for human questions or notices. `task` files it on a task; `broadcast` also delivers it to the task's participants. " +
+        "`request` names the one agent whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request's sender. " +
         "`attachments` includes uploaded files or images by ID. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes." +
         decisionMailHelp,
       parameters: sendParameters,
@@ -642,10 +667,11 @@ export function createTasks({
     defineOperation({
       name: "task_status",
       description:
-        "Set a task to draft, ready, blocked or closed. Blocked requires a nonblank reason and optional refs; update a blocker by setting blocked again with changed metadata. Blocked describes work, not execution admission, and suppresses quiescence reminders. Closing needs legacy `outcome` text or explicit `completion` (success/failure/cancelled), may include a structured `result`, and returns unanswered requests and non-closed children. Closure ends all participation, focus on that task, and its spawn assignments, with quiet notices; active execution is unchanged. Any non-closed status reopens a closed task without restoring assignments. Participants get a notice at their next inference.",
+        "Set a task to draft, ready, blocked or closed. Blocked requires a nonblank reason and optional refs; update a blocker by setting blocked again with changed metadata. Blocked describes work, not execution admission, and suppresses quiescence reminders. Closing needs legacy `outcome` text or explicit `completion` (success/failure/cancelled), may include a structured `result`, and returns unanswered peer requests, cancelled human decisions and non-closed children. Closure ends all participation, focus on that task, and its spawn assignments, with quiet notices; active execution is unchanged. Any non-closed status reopens a closed task without restoring assignments. Participants get a notice at their next inference.",
       parameters: parameters.task_status,
       run: (caller, { task, status, outcome, completion, result, reason, refs }) => {
         const blocker = blockerFor(status, reason, refs);
+        const cancelledDecisions = status === "closed" ? store.openDecisions(task) : [];
         const { notice } = setTaskStatus(
           caller.trajectory,
           task,
@@ -663,14 +689,16 @@ export function createTasks({
             ...blocker,
           };
         if (status !== "closed") return { text: `Task ${task} is ${status}.`, ...change };
-        const openRequests = store.openRequests(task);
-        const open = openRequests.map((r) => `message:${r.id} (response needed from ${r.responder})`).join(", ");
+        const { openRequests, pending } = pendingResponses(task);
+        const open = pending.join(", ");
+        const cancelled = cancelledDecisions.map((d) => `decision:${d.id}`);
         const openChildren = store.children(task).filter((c) => c.status !== "closed");
         const children = openChildren.map((c) => `${c.id} (${c.status})`);
         return {
-          text: `Task ${task} is closed. All participants and task assignments released. Requests without disposition: ${open || "none"}.${children.length ? ` Tasks in it not closed: ${children.join(", ")}.` : ""}`,
+          text: `Task ${task} is closed. All participants and task assignments released. Requests without disposition: ${open || "none"}.${cancelled.length ? ` Cancelled: ${cancelled.join(", ")}.` : ""}${children.length ? ` Tasks in it not closed: ${children.join(", ")}.` : ""}`,
           ...change,
           openRequests,
+          cancelledDecisions,
           openChildren,
           completion: store.taskCompletions(task)[0],
         };
@@ -678,5 +706,5 @@ export function createTasks({
     }),
   ];
 
-  return { send, operations, refresh, retired, validateRefs: (refs: string[]) => refs.forEach(parse) };
+  return { send, sendNotice, operations, refresh, retired, validateRefs: (refs: string[]) => refs.forEach(parse) };
 }

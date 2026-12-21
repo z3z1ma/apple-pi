@@ -35,7 +35,7 @@ test("a name matches without regard to case or a leading @, results print the st
     );
     await settled(host);
     assert.equal(
-      (await host.call(null, "send", { message: "ask", request: "@KIT" })).text,
+      (await host.call("Mira", "send", { message: "ask", request: "@KIT" })).text,
       "Accepted message 3 for Kit (wakes).",
     );
     await settled(host);

@@ -343,48 +343,24 @@ test("tasks, sends with attention and links are host records that SQL observes",
   }
 });
 
-test("the human can be a request's responder; the request stays open in host state until the human answers it", async () => {
+test("a text decision stays pending until the human answers it, without creating a mail request", async () => {
   const stateDir = tempDir("apple-pi-state-");
-  const pending = () => rows(stateDir, "SELECT id FROM messages WHERE is_request")[0]![0] as number;
-  const { faux, requests } = scriptedProvider({
-    Mira: [
-      call("send", { request: "human", message: "May I delete build/?" }),
-      call("send", () => ({ answers: pending(), message: "Yes." })),
-      say("Asked."),
-      say("Deleting."),
-    ],
-  });
+  const title = "May I delete build/?";
+  const { faux, requests } = scriptedProvider({ Mira: [call("elicit", { title }), say("Asked."), say("Deleting.")] });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
     await send(host, "Mira", "Ask before deleting.");
     await settled(host);
-    const request = pending();
-    assert.equal(textOf(requests.Mira![1]!.at(-1)), `Accepted message ${request} for the human.`);
-    assert.deepEqual(
-      host.state().requests.map((r) => [r.sender, r.body]),
-      [["Mira", "May I delete build/?"]],
-    );
-    assert.deepEqual(
-      rows(
-        stateDir,
-        `SELECT is_request, responder_id, (SELECT count(*) FROM deliveries WHERE message_id = m.id) FROM messages m WHERE id = ${request}`,
-      ),
-      [[1, null, 0]],
-    );
-    assert.match(
-      textOf(requests.Mira![2]!.at(-1)),
-      new RegExp(`^Only the named responder can answer request ${request}\\.`),
-      "the sender cannot answer its own request to the human",
-    );
-
-    const answer = await host.call(null, "send", { answers: request, message: "Yes, delete it." });
-    assert.match(answer.text, /^Accepted message \d+ for Mira \(wakes\)\.$/, "the answer goes to the request's sender");
+    const [pending] = host.state().elicitations!;
+    assert.equal(pending!.requester, "Mira");
+    assert.equal(pending!.spec.title, title);
+    assert.deepEqual(rows(stateDir, "SELECT id FROM messages WHERE is_request"), []);
+    const answer = { id: pending!.id, answer: { answer: "Yes, delete it." } };
+    await assert.rejects(host.call("Mira", "elicitation_answer", answer));
+    await host.call(null, "elicitation_answer", answer);
     await settled(host);
-    assert.match(
-      textOf(requests.Mira![3]!.at(-1)),
-      new RegExp(`^From: human · message \\d+ · answers request ${request}\n\nYes, delete it\\.$`),
-    );
-    assert.deepEqual(host.state().requests, [], "an answered request leaves host state");
+    assert.match(textOf(requests.Mira![2]!.at(-1)), /Yes, delete it\./);
+    assert.deepEqual(host.state().elicitations, []);
     await assert.rejects(
       host.call(null, "send", { broadcast: true, message: "To all?" }),
       /^Error: A broadcast needs a task\.$/,
@@ -402,7 +378,7 @@ test("the web view lists tasks from host state and writes through the same host 
     Mira: [
       call("task_join", { task: 1 }),
       say("On it."),
-      call("send", () => ({ answers: requestId(), message: "Yes, it is fixed." })),
+      call("send", () => ({ answers: requestId(), message: "Yes, it is fixed.", quiet: true })),
       say("Answered."),
     ],
   };
@@ -442,7 +418,8 @@ test("the web view lists tasks from host state and writes through the same host 
     await page.locator(".participants .participant", { hasText: "Mira" }).locator(".focus").waitFor();
 
     // A request prints whom it asks and, once answered, the message that answered it.
-    await host.call(null, "send", { task: 1, request: "Mira", message: "Is the marker fixed?" });
+    await host.call(null, "spawn", { name: "Kit", message: "" });
+    await host.call("Kit", "send", { task: 1, request: "Mira", message: "Is the marker fixed?" });
     await settled(host);
     const answer = rows(stateDir, "SELECT id FROM messages WHERE answers IS NOT NULL")[0]![0];
     await page
@@ -702,7 +679,7 @@ test("task_join with when: of two agents racing one rule, one joins; a condition
     await host.call(null, "link", { from: "task:2", relation: "rhymes-with", to: "task:4" });
     await host.call(null, "link", { from: "task:3", relation: "echoes", to: "task:2" });
     await host.call(null, "spawn", { name: "Sol", message: "" });
-    await host.call(null, "send", { task: 2, request: "Sol", message: "Which grammar?", quiet: true });
+    await host.call("Mira", "send", { task: 2, request: "Sol", message: "Which grammar?", quiet: true });
 
     await Promise.all([send(host, "Mira", "Take task 2."), send(host, "Sol", "Take task 2.")]);
     await settled(host);

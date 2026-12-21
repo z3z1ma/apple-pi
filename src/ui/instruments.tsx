@@ -18,9 +18,8 @@ import { clock, type HostState, type Instrument, type Mentions, type TaskFile, t
 import { focusOf, Live } from "./facts.ts";
 import { agentStyle, Mark, viewTitle } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
-import { fileName, HtmlFrame, Preview, short } from "./views/evidence.tsx";
+import { fileName, HtmlFrame, short } from "./views/evidence.tsx";
 import {
-  within,
   Contained,
   reads,
   useData,
@@ -36,7 +35,7 @@ import {
   type Emitting,
 } from "./views/host.tsx";
 import { typing } from "./keys.tsx";
-import { DecisionKey, Loaded, type Recorded, type Sent } from "./views/decision-context.ts";
+import { ReplyDraft, DecisionKey, Loaded, type Recorded, type Sent } from "./views/decision-context.ts";
 import { ViewRegistry, type Said } from "./render-context.ts";
 import { Path } from "./path.tsx";
 export { Path } from "./path.tsx";
@@ -46,7 +45,7 @@ import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import { ViewComparison } from "./view-comparison.tsx";
 import "./instruments.css";
 
-export { Linked, RefChip, refPattern };
+export { Linked, RefChip };
 export { isImage, short } from "./views/evidence.tsx";
 export { viewRef, Workspace, type Act, type Draft, type Proposal } from "./views/host.tsx";
 
@@ -138,6 +137,10 @@ function linkEvidence(l: Mentions["links"][number], fromCites: boolean) {
   ];
 }
 
+function messageEvidence(m: Mentions["messages"][number], human: boolean) {
+  if (m.decision_id) return [`message:${m.id}`, `decision:${m.decision_id}`];
+  return human ? [`message:${m.id}`] : [];
+}
 function recordsOf(path: string, mentions: Mentions) {
   const prefix = `file:${path}@`;
   const cite = (text: string, exact?: string[]) => {
@@ -161,7 +164,7 @@ function recordsOf(path: string, mentions: Mentions) {
     const c = cite(m.body, messageRefs(m));
     if (!c) return;
     if (tellingOfChoice(m, telling)) return;
-    if (m.responder) {
+    if (m.responder && !m.decision_id) {
       asked.push({
         key: `r${m.id}`,
         revision: c.revision,
@@ -187,7 +190,7 @@ function recordsOf(path: string, mentions: Mentions) {
       at: m.created_at,
       // The human's own message is named and opened, not repeated.
       text: human ? "" : m.body,
-      evidence: human ? [`message:${m.id}`] : [],
+      evidence: messageEvidence(m, human),
       choice: false,
     });
   }
@@ -324,13 +327,11 @@ function Positions({
   );
 }
 
-export { viewTitle as viewName };
-
 // Where a view lives: a task's instruments/ folder, or the own directory of the agent that owns it. A path the view names
 // is relative to dir.
 export type Home = { task: TaskInfo | null; agent: string | null; dir: string };
 export const taskHome = (task: TaskInfo): Home => ({ task, agent: null, dir: task.dir });
-export const agentHome = (agent: string, path: string): Home => ({
+const agentHome = (agent: string, path: string): Home => ({
   task: null,
   agent,
   dir: path.slice(0, path.lastIndexOf("/instruments/")),
@@ -379,10 +380,8 @@ type Framing = {
   sent?: Sent | null;
   messages?: SentMessage[];
   finished: boolean;
-  // The host's line above the view: the task's tabs, if any, and the info control. The Needs You sheet has none.
+  // The host's line above the view: the task's tabs, if any, and the info control.
   line?: { tabs?: ReactNode; info: ReactNode };
-  // The Needs You sheet asks each single choice above the view with its note; the host then draws only queues below.
-  asked?: boolean;
   onRefused: (message: string) => void;
   onChosen?: ((result: api.Result | null) => void) | undefined;
   // The human lets this revision act directly: its acts are done at once.
@@ -447,7 +446,6 @@ function Authored({
   sent = null,
   messages = [],
   finished,
-  asked,
   onRefused,
   onChosen,
   direct,
@@ -461,6 +459,7 @@ function Authored({
   frame: (content: ReactNode) => ReactNode;
   report: (message: string) => void;
 }) {
+  const reply = useContext(ReplyDraft);
   const registry = useContext(ViewRegistry);
   const workspace = useContext(Workspace);
   const named = Object.keys(events ?? {}).join(" ");
@@ -502,16 +501,18 @@ function Authored({
     theme,
     attach: workspace.pick,
     // A view written in a message drafts to its author unless it names others.
-    draft: (text, refs) =>
-      workspace.draft({
-        task: home.task?.id ?? null,
-        ...optional("to", spec.to ?? (!file.revision && home.agent ? [home.agent] : undefined)),
-        path,
-        revision: file.revision,
-        text,
-        ...optional("refs", refs),
-        ...optional("source", file.revision ? undefined : file.text),
-      }),
+    draft:
+      reply ??
+      ((text, refs) =>
+        workspace.draft({
+          task: home.task?.id ?? null,
+          ...optional("to", spec.to ?? (!file.revision && home.agent ? [home.agent] : undefined)),
+          path,
+          revision: file.revision,
+          text,
+          ...optional("refs", refs),
+          ...optional("source", file.revision ? undefined : file.text),
+        })),
     open: (ref) => workspace.open(absolute(ref, home.dir), path),
     report,
     sent: messages,
@@ -532,6 +533,7 @@ function Authored({
           `The view's binding names option ${parsed.data.option}, not the ${clicked.current} you clicked; nothing was recorded.`,
         );
       onRefused("");
+      if (reply) return reply([clicked.current, parsed.data.note].filter(Boolean).join(" · "));
       const result = await api.choose({
         ...optional("task", home.task?.id),
         path,
@@ -549,6 +551,7 @@ function Authored({
     propose: (params: Record<string, unknown>) => {
       const by = emitting.current;
       emitting.current = null;
+      if (reply) return onRefused("This view can draft an answer, not propose an operation.");
       const parsed = actions.propose.params.safeParse(params);
       if (!parsed.success)
         return onRefused(
@@ -613,8 +616,6 @@ function Authored({
                 {decisions.map((key) =>
                   spec.elements[key]!.props.items !== undefined ? (
                     <Queue key={key} id={key} {...choosing} />
-                  ) : asked ? (
-                    <OptionPreviews key={key} options={spec.elements[key]!.props.options as Option[]} dir={home.dir} />
                   ) : (
                     <DecisionKey.Provider key={key} value={key}>
                       <Renderer spec={{ ...spec, root: key }} registry={registry} />
@@ -627,26 +628,6 @@ function Authored({
         </JSONUIProvider>
       </Loaded.Provider>
     </ViewContext.Provider>
-  );
-}
-
-// The previews of a choice asked elsewhere, as evidence: each option's file with its label, nothing to press.
-function OptionPreviews({ options, dir }: { options: (Option & { preview?: string })[]; dir: string }) {
-  const shown = options.filter((o) => o.preview);
-  if (!shown.length) return null;
-  return (
-    <div className="tiles">
-      {shown.map((o) => (
-        <div key={o.id} className="tile">
-          <div className="tile-preview">
-            <Preview path={within(dir, o.preview!)} />
-          </div>
-          <p className="tile-press tile-label">
-            {o.label} <span className="tile-id">{o.id}</span>
-          </p>
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -729,6 +710,7 @@ function Sourced({
 // control whose select is not bound to choose records nothing.
 function useRecord({ spec, path, revision, home, onRefused }: Choosing, id: string) {
   const store = useStateStore();
+  const reply = useContext(ReplyDraft);
   const el = spec.elements[id]!;
   const binding = [el.on?.select ?? []].flat()[0];
   const bound = binding?.action === "choose";
@@ -739,6 +721,10 @@ function useRecord({ spec, path, revision, home, onRefused }: Choosing, id: stri
       if (typeof selected === "string") store.set(selected, option);
       const params = resolvePropValue(binding?.params ?? {}, { stateModel: store.getSnapshot() }) as { note?: unknown };
       onRefused("");
+      if (reply) {
+        reply([item, option, typeof params.note === "string" ? params.note : ""].filter(Boolean).join(" · "));
+        return null;
+      }
       return api.choose({
         ...optional("task", home.task?.id),
         path,
@@ -980,36 +966,6 @@ function DirectControl({ to, allowed }: { to: string; allowed: boolean }) {
   );
 }
 
-// A view in the Needs You sheet, which asks its single choices above it; a queue is drawn below it.
-export function AgentView({
-  path,
-  file,
-  home,
-  onChosen,
-}: {
-  path: string;
-  file: TaskFile;
-  home: Home;
-  onChosen: (result: api.Result | null) => void;
-}) {
-  const [refused, setRefused] = useState("");
-  return (
-    <>
-      <Framed
-        path={path}
-        file={file}
-        home={home}
-        recorded={null}
-        finished={false}
-        asked
-        onRefused={setRefused}
-        onChosen={onChosen}
-      />
-      {refused && <p className="fail-fact fact-line">{refused}</p>}
-    </>
-  );
-}
-
 // Where words that hold a view were written: the agent's entry or message, and its author. before counts the view blocks
 // of the record's earlier parts when its words are drawn in parts.
 
@@ -1032,7 +988,8 @@ export function InlineView({ text, said, n }: { text: string; said: Said | null;
   const [refused, setRefused] = useState("");
   const [chose, setChose] = useState(0);
   const path = said ? `${said.ref}#view=${n}` : "";
-  const asks = said !== null && /"Choice"/.test(text);
+  const reply = useContext(ReplyDraft);
+  const asks = said !== null && !reply && /"Choice"/.test(text);
   const chosen = useLive(asks ? () => api.viewChoices(path) : null, path, String(chose), unwatched);
   const recorded = inlineRecord(chosen);
   return (

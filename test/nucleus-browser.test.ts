@@ -328,9 +328,10 @@ test("Nucleus shows lifetime usage, questions, task and team without repeating m
   await host.call(null, "task_create", { title: "Release checks" });
   await host.call("Vega", "task_join", { task: 1 });
   await host.call("Vega", "task_status", { task: 1, status: "blocked", reason: "Waiting for a release window" });
-  await host.call("Vega", "send", { to: ["human"], message: "The release notes are ready." });
-  await host.call("Vega", "send", { request: "human", message: "Publish the report?" });
-  await host.call("Vega", "send", { request: "human", message: "Schedule the release?" });
+  await host.call("Vega", "elicit", { notice: "The release notes are ready." });
+  assert.equal(host.store.elicitations.pending().length, 0, "a notice never asks for a decision");
+  await host.call("Vega", "elicit", { title: "Publish the report?" });
+  await host.call("Vega", "elicit", { title: "Schedule the release?" });
   const server = await serve(host, 0, () => {});
   const page = await (await launchBrowser()).newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(7000);

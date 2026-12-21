@@ -80,9 +80,9 @@ test("automatic leave on a peer keeps unread entries and a manual restore surviv
   await unread.waitFor();
 });
 
-test("native notification ignores existing peer requests and opens a fresh request on its machine", async (t) => {
+test("native notification ignores existing peer decisions and opens a fresh decision on its machine", async (t) => {
   const { page, frame, remote } = await network(t);
-  const ask = (message: string) => remote.host.call("Mira", "send", { request: "human", message });
+  const ask = (title: string) => remote.host.call("Mira", "elicit", { title });
   await ask("Previous remote question");
   await page.addInitScript(() => {
     Object.defineProperty(document, "hasFocus", { value: () => false });

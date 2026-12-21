@@ -1,4 +1,5 @@
 // The host owns the schema and final validation. Inputs hold typed values locally, never infer an answer from prose.
+import { viewBlocks } from "../instruments/validate.ts";
 import { DecisionStudio } from "./decision-studio.tsx";
 import { DecisionVoices } from "./decision-voices.tsx";
 import { DecisionReview, type Review } from "./decision-review.tsx";
@@ -14,7 +15,8 @@ import { useDecisionDraft, decisionFeedback, type DecisionDraft } from "./decisi
 import { displayElicitationValue } from "./elicitation-value.ts";
 import { operation, showRefusal } from "./api.ts";
 import { Live } from "./facts.ts";
-import { RefChip } from "./instruments.tsx";
+import { ReplyDraft } from "./views/decision-context.ts";
+import { RefChip, Linked } from "./instruments.tsx";
 import "./elicitation.css";
 
 type Value = string | string[] | number | boolean;
@@ -646,8 +648,93 @@ function RevisionForm(props: ElicitationFormProps) {
           accept={form.accept}
         />
       )}
-      <NativeEditor form={form} {...props} />
+      {!consultation && form.authority && !form.needsReview && freeform(elicitation) ? (
+        <ReplyEditor form={form} elicitation={elicitation} />
+      ) : (
+        <NativeEditor form={form} {...props} />
+      )}
     </>
+  );
+}
+
+// The title shorthand has one unadorned, required text field. Explicit custom
+// fields and proposals keep the full editor, including its review safeguards.
+export function freeform(record: Elicitation) {
+  const { fields, visual, presentations } = record.spec;
+  const field = fields[0];
+  return (
+    !record.consultationId &&
+    !visual &&
+    !presentations?.length &&
+    fields.length === 1 &&
+    field?.id === "answer" &&
+    field.kind === "text" &&
+    field.label === "Your answer" &&
+    Object.keys(field).length === 3
+  );
+}
+
+export function ReplyDescription({ record }: { record: Elicitation }) {
+  const { draft, update } = useDecisionDraft(`elicitation:${record.id}:${record.revision ?? 1}`, record.spec);
+  const description = useRef<HTMLDivElement>(null);
+  const enabled = record.status === "pending" && forMe(record.targetPerson?.id);
+  const ref = `decision:${record.id}@${record.revision ?? 1}`;
+  return (
+    <div ref={description} key={ref} className="reply-description">
+      {enabled && viewBlocks(record.spec.description!).length > 0 && (
+        <small className="elicit-help">Forms and choices here only draft your answer.</small>
+      )}
+      <ReplyDraft.Provider
+        value={(text) => {
+          if (!enabled || !text.trim()) return;
+          const existing = draft.answer.answer;
+          update({ answer: { answer: existing ? `${existing}\n${text}` : text } });
+          description.current?.parentElement
+            ?.querySelector<HTMLTextAreaElement>(".elicit-form textarea[aria-label='Your answer']")
+            ?.focus();
+        }}
+      >
+        <Linked
+          text={record.spec.description!}
+          said={enabled && record.requester ? { ref, agent: record.requester } : null}
+        />
+      </ReplyDraft.Provider>
+    </div>
+  );
+}
+
+function ReplyEditor({ form, elicitation }: { form: FormState; elicitation: Elicitation }) {
+  const value = form.draft.answer.answer;
+  return (
+    <form
+      className="elicit-form elicit-reply"
+      aria-busy={form.sending}
+      onSubmit={(event) => {
+        event.preventDefault();
+        form.submit();
+      }}
+    >
+      <div className="elicit-field">
+        <textarea
+          aria-label="Your answer"
+          rows={3}
+          required
+          maxLength={12000}
+          placeholder="Your answer…"
+          disabled={form.disabled}
+          value={typeof value === "string" ? value : ""}
+          onChange={(event) => form.set("answer", event.target.value || undefined)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            if (!event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey)
+              event.currentTarget.form?.requestSubmit();
+          }}
+        />
+        <small>Enter to submit · Shift+Enter for a new line</small>
+      </div>
+      <FormActions form={form} spec={elicitation.spec} />
+    </form>
   );
 }
 

@@ -1,5 +1,9 @@
 import { createContext } from "react";
 
+// A view embedded in a question can only edit the visible answer draft.
+// It never submits a second, independent choice to the host.
+export const ReplyDraft = createContext<((text: string) => void) | null>(null);
+
 type Note = { path: string; label: string };
 // The revision the host loaded, the option the human last clicked in it, the note each choice's binding reads, the
 // option the host recorded on this revision, whether the task is finished, and the human's latest message citing it.

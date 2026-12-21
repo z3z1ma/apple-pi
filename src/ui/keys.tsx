@@ -130,8 +130,7 @@ export const KEYS = {
   needs: {
     title: "Needs you",
     later: { keys: [["n"], ["⌥N"]], does: "next item, nothing recorded" },
-    option: { keys: [["1"], ["2"], ["3"]], does: "focus an option" },
-    answer: { keys: [["Enter"]], does: "answer, or choose the focused option" },
+    answer: { keys: [["Enter"]], does: "submit a freeform answer" },
     close: { keys: [["Esc"]], does: "close" },
   },
   score: {

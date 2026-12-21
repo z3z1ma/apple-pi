@@ -2,7 +2,7 @@ import type { NetworkAgent } from "../core/network.ts";
 import { AgentMenuItems, AgentMenuTrigger } from "./agent-menu.tsx";
 import { showRefusal } from "./api.ts";
 import { manualArchiveBlockReason } from "./archive-policy.ts";
-import { choicesOf, isArchived, pinsOf } from "./attention.ts";
+import { isArchived, pinsOf } from "./attention.ts";
 import { DescendantActions } from "./descendant-actions.tsx";
 import { copyEvidence } from "./evidence-menu.tsx";
 import { indexOf } from "./facts.ts";
@@ -27,11 +27,11 @@ export function useRemoteAction() {
   return (peer: string, id: string, action: "pin" | "leave") => {
     const target = ownedAgent(owners.get(peer), id);
     if (!target) return showRefusal(`This action requires a live agent on a machine you own (${peer}).`);
-    const { state, needs, tiers, t } = target;
+    const { state, tiers, t } = target;
     const actions = remoteAttention(peer);
     if (action === "pin") void actions.togglePin(t);
     else if (isArchived(tiers, t)) actions.notDone(id);
-    else void actions.archiveAgent(state, t.name, needs);
+    else void actions.archiveAgent(state, t.name);
   };
 }
 
@@ -57,7 +57,6 @@ function RemoteItems({ peer, agent, live, close }: Row & { close: () => void }) 
             target.state,
             target.t,
             namedViewer() ? pinsOf(target.state) : new Set(),
-            choicesOf(target.needs),
           )}
           close={close}
         />
@@ -89,14 +88,5 @@ export function RemoteDescendantMenu({ peer, agent, live }: Row) {
   const owners = useOwners();
   const target = live && ownedAgent(owners.get(peer), agent.id);
   if (!target) return null;
-  return (
-    <DescendantActions
-      menu
-      peer={peer}
-      state={target.state}
-      lead={target.t}
-      needs={target.needs}
-      tiers={target.tiers}
-    />
-  );
+  return <DescendantActions menu peer={peer} state={target.state} lead={target.t} tiers={target.tiers} />;
 }

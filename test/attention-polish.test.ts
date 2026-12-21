@@ -17,7 +17,7 @@ const viewport = { width: 1440, height: 900 };
 
 test("snooze defers unread navigation without marking read, and a request overrides it", async () => {
   const scripts = {
-    Mira: [say("Report ready"), call("send", { request: "human", message: "Need your answer" }), say("Asked")],
+    Mira: [say("Report ready"), call("elicit", { title: "Need your answer" }), say("Asked")],
     Sol: [say("Another report")],
   };
   const host = await startHost(tempDir("snooze-state-"), tempDir("snooze-work-"), scriptedProvider(scripts).faux);

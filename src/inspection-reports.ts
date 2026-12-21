@@ -134,6 +134,7 @@ export const inspection = {
         `SELECT m.id, m.task_id, m.kind, m.body, m.refs, m.created_at, s.name AS author, IIF(m.is_request, coalesce(r.name, 'person:' || p.responder_person_id, 'human'), NULL) AS responder,
              p.person_id,p.person_name,p.responder_person_id,pass.person_id AS dismissed_by_person_id,pass.person_name AS dismissed_by_person_name,
              (SELECT d.dismissed_at FROM request_dismissals d WHERE d.message_id = m.id) AS dismissed_at,
+             (SELECT decision_id FROM legacy_request_decisions WHERE message_id=m.id) AS decision_id,
              (SELECT min(a.id) FROM messages a WHERE a.answers = m.id) AS answered_by
            FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
            LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN request_passes pass ON pass.message_id=m.id
@@ -151,6 +152,7 @@ export const inspection = {
       person_name: string | null;
       responder_person_id: string | null;
       responder: string | null;
+      decision_id: number | null;
       answered_by: number | null;
       dismissed_at: string | null;
     }[],

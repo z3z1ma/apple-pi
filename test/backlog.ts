@@ -1,5 +1,5 @@
 // A workspace after weeks of use: six agents on twenty tasks, sixty open tasks in all (some nested three deep), a
-// request to the human on one of them, twenty-five task views over open and closed tasks, and history that piles up:
+// decision for the human on one of them, twenty-five task views over open and closed tasks, and history that piles up:
 // 340 closed tasks, ended terminals and finished commands. It starts with four tasks; `grow` adds the other 396 and
 // `pile` the history, so a test can look at each stage.
 import { copyFileSync, mkdirSync } from "node:fs";
@@ -75,7 +75,7 @@ export async function backlog() {
   const scripts: Record<string, Step[]> = Object.fromEntries(
     AGENTS.map((name) => [name, [...onTasks(name, 1, 4), say("On it.")]]),
   );
-  scripts.Bea!.splice(-1, 0, call("send", { task: 2, request: "human", message: "May I rotate the deploy token?" }));
+  scripts.Bea!.splice(-1, 0, call("elicit", { task: 2, title: "May I rotate the deploy token?" }));
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, dir, faux);
   try {

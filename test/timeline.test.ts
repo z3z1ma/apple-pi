@@ -353,7 +353,7 @@ async function scriptedTime<T>(ago: () => number, work: () => Promise<T>) {
 async function idleSession() {
   const { faux } = scriptedProvider({
     Mira: [call("bash", { command: "echo one" }), say("Done."), say("Again.")],
-    Ada: [call("send", { request: "human", message: "May I rotate the token?" }), say("Asked."), say("Thanks.")],
+    Ada: [call("elicit", { title: "May I rotate the token?" }), say("Asked."), say("Thanks.")],
   });
   const host = await scriptedTime(
     () => 185 * 60_000,
@@ -422,7 +422,7 @@ test("the score draws worked time: an idle stretch is one break with its length,
       ["Ada", "human"],
     );
 
-    await host.call(null, "send", { answers: host.state().requests[0]!.id, message: "Yes." });
+    await host.call(null, "elicitation_answer", { id: host.state().elicitations![0]!.id, answer: { answer: "Yes." } });
     await settled(host);
     await page.goto(`${origin}/`);
     await score.locator(".time-svg").waitFor();

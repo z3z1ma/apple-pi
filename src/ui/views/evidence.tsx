@@ -47,7 +47,7 @@ export function TaskImage({
 type FrameView = SourceView & { revision: string; owner: string | null; direct: boolean };
 
 const readable =
-  /^\/api\/(state|events|timeline|choices\/open|file|path|mentions|watch|entries\/[^/]+|messages\/\d+|tasks\/\d+(\/messages|\/instruments)?|trajectories\/[^/]+(\/(entries|inferences|commands|script-calls))?)$/;
+  /^\/api\/(state|events|timeline|file|path|mentions|watch|entries\/[^/]+|messages\/\d+|tasks\/\d+(\/messages|\/instruments)?|trajectories\/[^/]+(\/(entries|inferences|commands|script-calls))?)$/;
 const writable = ["/api/tools/introspect", "/api/views/errors"];
 
 type Tell = (message: unknown, transfer?: Transferable[]) => void;

@@ -61,41 +61,21 @@ export function personMail(db: DatabaseSync, people: Person[]) {
   }
 
   return {
-    // Called in the acceptance transaction. Idempotent retries have already returned;
-    // two viewers cannot both win an open human question, even with distinct send IDs.
     validateAnswer(request: number, sender: string | null) {
-      const row = db
-        .prepare(`SELECT m.responder_id, p.responder_person_id FROM messages m
-        LEFT JOIN message_people p ON p.message_id=m.id WHERE m.id=? AND m.is_request`)
-        .get(request);
+      const row = db.prepare("SELECT responder_id FROM messages WHERE id=? AND is_request").get(request);
       if (!row) throw new Error(`Message ${request} is not a request.`);
-      if (row.responder_id !== sender || (row.responder_person_id && row.responder_person_id !== currentPerson()?.id))
-        throw new Error(`Only the named responder can answer request ${request}.`);
-      if (sender === null && db.prepare("SELECT 1 FROM messages WHERE answers=?").get(request))
-        throw new Error(`Request ${request} was already answered.`);
+      if (!sender || row.responder_id !== sender)
+        throw new Error(`Only the named agent can answer request ${request}.`);
     },
-    record(id: number, authoredByHuman: boolean, responder: string | null, recipients: string[]) {
+    record(id: number, authoredByHuman: boolean, recipients: string[]) {
       const person = authoredByHuman ? currentPerson() : undefined;
-      if (!person && !responder && !recipients.length) return;
-      db.prepare(
-        "INSERT INTO message_people (message_id,person_id,person_name,responder_person_id) VALUES (?,?,?,?)",
-      ).run(id, person?.id ?? null, person?.name ?? null, responder);
+      if (!person && !recipients.length) return;
+      db.prepare("INSERT INTO message_people (message_id,person_id,person_name) VALUES (?,?,?)").run(
+        id,
+        person?.id ?? null,
+        person?.name ?? null,
+      );
       recordAddresses(id, recipients, person);
-    },
-    dismiss(id: number, at: string) {
-      const person = currentPerson();
-      const changed = db
-        .prepare(`INSERT INTO request_dismissals (message_id, dismissed_at)
-        SELECT m.id, ? FROM open_requests m LEFT JOIN message_people p ON p.message_id=m.id
-        WHERE m.id=? AND m.responder_id IS NULL AND (p.responder_person_id IS NULL OR p.responder_person_id=?)`)
-        .run(at, id, person?.id ?? null).changes;
-      if (changed && person)
-        db.prepare("INSERT INTO request_passes (message_id,person_id,person_name) VALUES (?,?,?)").run(
-          id,
-          person.id,
-          person.name,
-        );
-      return changed === 1;
     },
     inbox: () =>
       db

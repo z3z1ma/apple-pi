@@ -1,21 +1,15 @@
 import { useContext, useState } from "react";
 import type * as api from "./api.ts";
 import { type Need, useDeferredNeeds } from "./attention.ts";
-import { humanAuthor } from "./identity.ts";
-import { agentStyle, Mark, viewTitle } from "./marks.tsx";
+import { agentStyle, Mark } from "./marks.tsx";
 import { summary } from "./reply-summary.ts";
 import { NeedResponse } from "./sheet.tsx";
 import { When } from "./time.tsx";
 import { Workspace } from "./views/host.tsx";
 import "./feed-needs.css";
 
-// Keep an unfinished answer when the reader opens the chat for context and returns.
-const drafts = new Map<string, string>();
-
 function author(need: Need) {
   if (need.who) return need.who;
-  if ("request" in need) return humanAuthor(need.request);
-  if ("choice" in need) return viewTitle(need.choice.path);
   return "Workspace";
 }
 
@@ -39,7 +33,7 @@ function NeedByline({ state, need, later, expanded }: Item & { expanded: boolean
 }
 
 function FeedNeed({ state, need, later, initial }: Item & { initial: boolean }) {
-  const { answer, open } = useContext(Workspace);
+  const { open } = useContext(Workspace);
   const [expanded, setExpanded] = useState(initial);
   const remote = need.peerDeferred !== undefined;
   const localAgent = !remote && need.who;
@@ -61,14 +55,7 @@ function FeedNeed({ state, need, later, initial }: Item & { initial: boolean }) 
       </button>
       {expanded && !remote && (
         <div className="feed-need-body sheet">
-          <NeedResponse
-            feed
-            state={state}
-            need={need}
-            drafts={drafts}
-            onDone={setReceipt}
-            onCompose={answer ?? need.act}
-          />
+          <NeedResponse state={state} need={need} onDone={setReceipt} />
           {localAgent && (
             <button className="link feed-need-chat" onClick={() => open(`agent:${localAgent}`)}>
               Open chat with {localAgent} ↗

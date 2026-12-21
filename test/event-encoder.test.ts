@@ -22,7 +22,6 @@ const state = (model: string): HostState => ({
   humanMail: [mail(1), mail(2)],
   browsers: [],
   trajectories: [],
-  requests: [],
   attention: [],
   bash: { total: 1, reserved: 0, queued: 0 },
   commands: [],

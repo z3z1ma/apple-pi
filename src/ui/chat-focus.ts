@@ -64,7 +64,9 @@ export function conversationalHuman(item: Item) {
 
 // True for direct human messages, human-directed sends/requests, and ambiguously routed sends.
 export const humanVisibleCalls = (item: Item) =>
-  callsOf(assistantOf(item)).filter((call) => call.name === "exit" || (call.name === "send" && humanSend(item, call)));
+  callsOf(assistantOf(item)).filter(
+    (call) => call.name === "exit" || call.name === "elicit" || (call.name === "send" && humanSend(item, call)),
+  );
 export const humanFacing = (item: Item) =>
   conversationalHuman(item) || Boolean(item.decisions?.length) || humanVisibleCalls(item).length > 0;
 

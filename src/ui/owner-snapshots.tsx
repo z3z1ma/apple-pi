@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
-import { requestPeer, watchOwners, type HostState, type OpenChoice } from "./api.ts";
+import { watchOwners, type HostState } from "./api.ts";
 import { needsOf, useDeferredNeeds, type Need, type Tiers } from "./attention.ts";
 import { Live } from "./facts.ts";
 import { trackAttention } from "./notification-events.ts";
@@ -58,45 +58,9 @@ function useOwnerStates(query: string) {
   return { machines, issues };
 }
 
-// Do not start a fresh filesystem scan per state event. Coalesce changes while
-// the previous read is outstanding, without starving a constantly active host.
-function useChoices(id: string, { state, live }: Machine) {
-  const [choices, setChoices] = useState<OpenChoice[]>([]);
-  const scan = useMemo(() => {
-    let pending = false;
-    let dirty = false;
-    return async (signal: AbortSignal) => {
-      dirty = true;
-      if (pending) return;
-      pending = true;
-      try {
-        while (dirty && !signal.aborted) {
-          dirty = false;
-          const response = await requestPeer(id, "/api/choices/open", {
-            signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-          });
-          if (!response.ok) return;
-          const items: OpenChoice[] = await response.json();
-          if (!signal.aborted)
-            setChoices((previous) => (JSON.stringify(previous) === JSON.stringify(items) ? previous : items));
-        }
-      } finally {
-        pending = false;
-      }
-    };
-  }, [id, live]);
-  const controller = useMemo(() => new AbortController(), [scan]);
-  useEffect(() => () => controller.abort(), [controller]);
-  useEffect(() => {
-    if (live) void scan(controller.signal).catch(() => {});
-  }, [state, live, scan, controller]);
-  return choices;
-}
-
 function Observer({ id, machine, report }: { id: string; machine: Machine; report: Update }) {
   const { state, live } = machine;
-  const choices = useChoices(id, machine);
-  const needs = useMemo(() => needsOf(state, choices), [state, choices]);
+  const needs = useMemo(() => needsOf(state), [state]);
   const deferred = useDeferredNeeds(needs, id);
   const order = useRailOrder(id);
   const tiers = useRemoteTiers(id, state, needs);
