@@ -6,6 +6,10 @@ Apple Pi is a coding harness built on [Pi](https://github.com/earendil-works/pi)
 
 The experiment is to see how much of the harness can be left unwritten. If a model discovers a better way to work, can it put that idea into practice without waiting for us to ship a new version?
 
+![Apple Pi in dark mode: trace Kit’s failing test in Time, open Mira’s notification, compare usage by agent and review the Git diff.](docs/screenshots/coding-harness.gif)
+
+*Scripted demo: Kit reproduces a $5 shipping charge on a $50 order. Follow the failed test in Time, see Mira’s fix pass all three tests, then compare token usage and review the diff.*
+
 ## Get started
 
 Pick one way to install `apple-pi`. You’ll need Bash and a browser. Apple Pi uses [Pi’s model catalog, custom models and provider credentials](docs/cli-reference.md#startup-configuration).
