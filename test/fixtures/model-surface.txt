@@ -223,6 +223,10 @@ Spawn a fresh reasoning process whose first message is `message` from you, with 
       "maxItems": 8,
       "description": "IDs of uploaded attachments to include with the message."
     },
+    "detach": {
+      "type": "boolean",
+      "description": "Start detached: top-level and outside the starter’s Stop, Leave and Retire cascades. Keeps provenance, budgets and permissions."
+    },
     "model": {
       "type": "string",
       "description": "provider/id, or a unique ending of it; default: the host's model."
@@ -307,6 +311,10 @@ Create a trajectory sharing the history and working stack of trajectory `from` t
         "type": "string"
       },
       "description": "Exact references to include with the fork's first message."
+    },
+    "detach": {
+      "type": "boolean",
+      "description": "Start detached: top-level and outside the starter’s Stop, Leave and Retire cascades. Keeps provenance, budgets and permissions."
     },
     "sideThread": {
       "type": "boolean",
@@ -2632,4 +2640,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-12279
+12365
