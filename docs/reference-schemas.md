@@ -80,6 +80,10 @@ On a [networked host](network.md), these additions and expanded schemas are subj
       "maxItems": 8,
       "description": "IDs of uploaded attachments to include with the message."
     },
+    "detach": {
+      "type": "boolean",
+      "description": "Start permanently lifted: top-level and outside the starter’s Stop, Leave and Retire cascades. Keeps provenance, budgets and permissions."
+    },
     "model": {
       "type": "string",
       "description": "provider/id, or a unique ending of it; default: the host's model."
@@ -303,7 +307,7 @@ Apple Pi extension tools only (not Pi's built-in tools); live profile and peer-g
 
 ## Record schema compatibility
 
-Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`, `694417728`, `-590142963`, `-282950918`, `364188529`, `1862499682`, `-1728100590`, `833866407`, `1863730039`, `1871948986`, `1013296779`, `489828055`, `990866695`. Unknown IDs are refused; native Pi sessions use a different record format.
+Current browser record schema ID: `-1206185588`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`, `694417728`, `-590142963`, `-282950918`, `364188529`, `1862499682`, `-1728100590`, `833866407`, `1863730039`, `1871948986`, `1013296779`, `489828055`, `990866695`, `-1072624592`. Unknown IDs are refused; native Pi sessions use a different record format.
 
 ## Browser parameter declarations
 
@@ -516,6 +520,10 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
       "maxItems": 8,
       "description": "IDs of uploaded attachments to include with the message."
     },
+    "detach": {
+      "type": "boolean",
+      "description": "Start permanently lifted: top-level and outside the starter’s Stop, Leave and Retire cascades. Keeps provenance, budgets and permissions."
+    },
     "model": {
       "type": "string",
       "description": "provider/id, or a unique ending of it; default: the host's model."
@@ -602,6 +610,10 @@ Current browser record schema ID: `-1072624592`. Supported legacy IDs: `-7840362
         "type": "string"
       },
       "description": "Exact references to include with the fork's first message."
+    },
+    "detach": {
+      "type": "boolean",
+      "description": "Start permanently lifted: top-level and outside the starter’s Stop, Leave and Retire cascades. Keeps provenance, budgets and permissions."
     },
     "sideThread": {
       "type": "boolean",

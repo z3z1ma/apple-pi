@@ -128,12 +128,14 @@ export function networkSpawn(config: PeerConfig, network: () => Network, store: 
       if (destinationId === config.id) return local.run(caller, localArguments(params), signal);
       if (!caller.trajectory) throw new Error("Only an agent can spawn via the network.");
       const { id, name } = caller.trajectory;
+      // Remote starts are already top-level. Keep the wire format compatible with older peers.
       const body = {
-        ...input,
+        ...params,
         host: destinationId,
         id: retryKey(caller, input.id as string | undefined),
         sender: { id, name },
       };
+      delete body.detach;
       check(body);
       const actor = store.trajectoryById(id);
       if (!actor || actor.retired_at || actor.held) throw new Error("A held or inactive agent cannot spawn remotely.");

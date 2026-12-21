@@ -855,7 +855,10 @@ export async function createHost({
     description:
       "Spawn a fresh reasoning process whose first message is `message` from you, with any uploaded `attachments`. It runs concurrently. Delegate only an independently useful result.",
     parameters: parameters.spawn,
-    run: async (caller, { name, message, attachments, model, effort, budget, deadline, task, namespace, cwd: dir }) => {
+    run: async (
+      caller,
+      { name, message, attachments, detach, model, effort, budget, deadline, task, namespace, cwd: dir },
+    ) => {
       store.accounting.assignment(task, caller.trajectory?.id ?? null);
       if (caller.trajectory) store.bases.checkedPath(caller.trajectory);
       dir = taskWorkspace(store, task, dir, namespace);
@@ -870,6 +873,7 @@ export async function createHost({
         caller.position(),
         task,
         attachments,
+        detach,
       );
       return {
         text:
@@ -915,6 +919,7 @@ export async function createHost({
           entry,
           message,
           refs = [],
+          detach,
           sideThread = false,
           model,
           effort,
@@ -942,6 +947,7 @@ export async function createHost({
           task,
           sideThread,
           refs,
+          detach,
         );
         return forkResult(fork, sideThread);
       },
@@ -1680,6 +1686,7 @@ export async function createHost({
     choice: ModelChoice = {},
     budget?: BudgetTarget,
     task?: number,
+    detach?: boolean,
   ) {
     const given = name === undefined ? freeName() : newName(name);
     name = given.name;
@@ -1689,6 +1696,7 @@ export async function createHost({
         name,
         name_index: given.position,
         started_by: startedBy?.id ?? null,
+        detach: detach === true,
         cwd: dir,
         ...heldBy(startedBy),
         ...modelChoice(choice),
@@ -1711,10 +1719,11 @@ export async function createHost({
     position?: ReturnType<Caller["position"]>,
     task?: number,
     attachments: string[] = [],
+    detach?: boolean,
   ) {
     validateAttachmentSelection(attachments, store.attachmentMetadata);
     const target = deadline === undefined ? null : normalizeDeadline(deadline);
-    name = insertFresh(name, dir, startedBy, choice, budget, task).name;
+    name = insertFresh(name, dir, startedBy, choice, budget, task, detach).name;
     setInitialDeadline(name, target, startedBy, position);
     added(name);
     await sendInitialMessage(startedBy, name, message, attachments);
@@ -1790,6 +1799,7 @@ export async function createHost({
     task?: number,
     sideThread = false,
     refs: string[] = [],
+    detach?: boolean,
   ) {
     const target = deadline === undefined ? null : normalizeDeadline(deadline);
     const given = forkName(name, sideThread);
@@ -1803,6 +1813,7 @@ export async function createHost({
         name: given.name,
         name_index: given.position,
         started_by: forkedBy?.id ?? null,
+        detach: detach === true,
         cwd: dir ?? store.bases.checkedPath(source),
         ...heldBy(forkedBy),
         parent_id: source.id,

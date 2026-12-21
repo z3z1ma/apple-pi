@@ -50,7 +50,7 @@ test("remote spawn commits an attributed first message and recovers the same age
   failed.mock.restore();
   assert.equal(store.trajectory("Worker"), undefined);
   assert.equal(target.requests.Worker, undefined);
-  const [first, retry] = await Promise.all([send(), send({ ...args, budget: { responses: 2, usd: 1 } })]);
+  const [first, retry] = await Promise.all([send(), send({ ...args, detach: true, budget: { responses: 2, usd: 1 } })]);
   assert.deepEqual(first, retry);
   const agent = store.requireTrajectory("Worker");
   assert.equal(first.address, `box/${agent.id}`);

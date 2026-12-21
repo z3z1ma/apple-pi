@@ -43,10 +43,17 @@ const attachments = Type.Optional(
     description: "IDs of uploaded attachments to include with the message.",
   }),
 );
+const detach = Type.Optional(
+  Type.Boolean({
+    description:
+      "Start permanently lifted: top-level and outside the starter’s Stop, Leave and Retire cascades. Keeps provenance, budgets and permissions.",
+  }),
+);
 const spawn = Type.Object({
   name: Type.Optional(Type.String()),
   message: Type.String(),
   attachments,
+  detach,
   ...model,
   budget: Type.Optional(budgetTarget),
   task: Type.Optional(
@@ -76,6 +83,7 @@ export const parameters = {
     refs: Type.Optional(
       Type.Array(Type.String(), { description: "Exact references to include with the fork's first message." }),
     ),
+    detach,
     sideThread: Type.Optional(
       Type.Boolean({
         description: "Human only: generate an internal name and present this normal fork as a Side-Thread.",

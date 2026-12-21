@@ -37,6 +37,41 @@ function seed(host: Host, tree: [name: string, startedBy: string | null][]) {
     );
 }
 
+test("detach starts a lifted spawn or fork without losing its starter or inherited history", async () => {
+  const state = tempDir("apple-pi-state-");
+  const cwd = tempDir("apple-pi-work-");
+  const start = () => startHost(state, cwd, scriptedProvider({ Kit: [say("Ready.")] }).faux);
+  let host = await start();
+  try {
+    await host.call("Mira", "spawn", { name: "Kit", message: "Prepare." });
+    await settled(host);
+    const kit = host.store.requireTrajectory("Kit");
+    const entry = host.entries("Kit").at(-1)!.entry.id;
+    await host.call("Kit", "spawn", { name: "Rex", message: "", detach: true });
+    await host.call("Kit", "fork", { name: "Ada", from: "Kit", entry, message: "", detach: true });
+    await host.call("Kit", "spawn", { name: "Sol", message: "", detach: false });
+    await host.call("Rex", "spawn", { name: "Leo", message: "" });
+    const info = (name: string) => host.state().trajectories.find((t) => t.name === name)!;
+    assert.equal(info("Ada").parent, null);
+    assert.equal(info("Rex").started_by, null);
+    await host.stop();
+    host = await start();
+    await host.stopTrajectory("Kit");
+    assert.ok(info("Sol").held);
+    for (const name of ["Rex", "Ada"]) {
+      assert.ok(info(name).lifted && !info(name).held);
+      assert.equal(host.store.requireTrajectory(name).started_by, kit.id);
+    }
+    await retire(host, "Kit");
+    assert.equal(host.store.trajectory("Sol"), undefined);
+    assert.equal(info("Leo").started_by, "Rex");
+    assert.equal(host.store.requireTrajectory("Ada").parent_id, kit.id);
+    assert.ok(host.entries("Ada").some((e) => e.entry.id === entry));
+  } finally {
+    await host.stop();
+  }
+});
+
 test("a human lift survives restart, cuts guarded retirement and Stop, and never follows a reused name", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");

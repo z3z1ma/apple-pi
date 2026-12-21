@@ -50,7 +50,7 @@ import type { ExplicitTaskOutcome } from "./core/task-outcome.ts";
 import { selectSchema, selectStore, type Wait } from "./select.ts";
 import { taskCoordinationSchema, taskCoordinationStore } from "./task-coordination.ts";
 import { bareName, isAgentId } from "./core/trajectory-name.ts";
-import { humanMark, inspection, readMarks } from "./inspection-reports.ts";
+import { humanMark, inspection, readLifts, readMarks } from "./inspection-reports.ts";
 import type { AmbientSnapshot } from "./ambient.ts";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -252,6 +252,10 @@ CREATE TABLE IF NOT EXISTS trajectories (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS trajectories_name ON trajectories (name) WHERE retired_at IS NULL;
 CREATE INDEX IF NOT EXISTS trajectories_name_index ON trajectories (name_index);
+-- A creation-time lift is not a human-authored link. Keep the original execution and fork lineage.
+CREATE TABLE IF NOT EXISTS detached_trajectories (
+  trajectory_id TEXT PRIMARY KEY REFERENCES trajectories(id)
+);
 CREATE TABLE IF NOT EXISTS budgets (
   trajectory_id TEXT PRIMARY KEY REFERENCES trajectories(id),
   usd REAL CHECK (usd >= 0),
@@ -828,6 +832,7 @@ const beforeNetworkMail = 1871948986;
 const beforePeerDelivery = 1013296779;
 const beforeScopedSharing = 489828055;
 const beforeCanonicalWaits = 990866695;
+const beforeDetach = -1072624592;
 // Used by startup migration and the generated operator reference.
 export const recordSchemaVersions = {
   current: schemaId,
@@ -852,6 +857,7 @@ export const recordSchemaVersions = {
     beforePeerDelivery,
     beforeScopedSharing,
     beforeCanonicalWaits,
+    beforeDetach,
   ],
 };
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
@@ -1032,6 +1038,7 @@ function openDatabase(path: string) {
         beforePeerDelivery,
         beforeScopedSharing,
         beforeCanonicalWaits,
+        beforeDetach,
       ].includes(version)
     )
       migrateAdditive(db);
@@ -1229,7 +1236,8 @@ export function openStore(path: string, writer?: DatabaseSync) {
                IIF(p.retired_at IS NULL, p.name, NULL) AS parent, l.last_seq,
                e.at AS last_entry_at,
                (SELECT relation FROM links WHERE ${humanMark} AND to_agent=l.id AND relation IN ('pinned','unpinned') ORDER BY id DESC LIMIT 1) AS pin,
-               (SELECT relation FROM links WHERE ${humanMark} AND to_agent=l.id AND relation IN ('lifted','nested') ORDER BY id DESC LIMIT 1) AS lift,
+               IIF(l.id IN (SELECT trajectory_id FROM detached_trajectories), 'lifted',
+                 (SELECT relation FROM links WHERE ${humanMark} AND to_agent=l.id AND relation IN ('lifted','nested') ORDER BY id DESC LIMIT 1)) AS lift,
                w.mode, w.events, w.deadline_ms, w.armed_at,
                (SELECT deadline FROM deadline_events WHERE trajectory_id=l.id ORDER BY id DESC LIMIT 1) AS deadline,
                IIF(i.id IS NULL, NULL, json_object('id', i.id, 'leaf_entry_id', i.leaf_entry_id, 'model', i.model, 'effort', i.effort, 'readings', i.readings,
@@ -1366,7 +1374,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
   }
 
   const agentMarks = (ids: string[], on: string, off: string) => readMarks(db, ids, on, off);
-  const agentLifts = (ids: string[]) => agentMarks(ids, "lifted", "nested");
+  const agentLifts = (ids: string[]) => readLifts(db, ids);
 
   // Resolve inherited browser links under a lifted record's own name without
   // changing authorship for evidence or permissions.
@@ -1541,7 +1549,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
       );
   }
 
-  type NewTrajectory = Pick<Trajectory, "id" | "name" | "started_by" | "cwd"> &
+  type NewTrajectory = { detach?: boolean } & Pick<Trajectory, "id" | "name" | "started_by" | "cwd"> &
     Partial<Pick<Trajectory, "parent_id" | "parent_seq" | "model" | "effort" | "held" | "held_by" | "name_index">>;
 
   function insertTrajectory(trajectory: NewTrajectory) {
@@ -1934,6 +1942,8 @@ export function openStore(path: string, writer?: DatabaseSync) {
     ) {
       transaction(() => {
         insertTrajectory(trajectory);
+        if (trajectory.detach)
+          db.prepare("INSERT INTO detached_trajectories (trajectory_id) VALUES (?)").run(trajectory.id);
         networkMail.network.inherit(trajectory.id, trajectory.parent_id);
         bases.accept(trajectory);
         accounting.captureSpawn(trajectory.id, trajectory.started_by ?? null, task);

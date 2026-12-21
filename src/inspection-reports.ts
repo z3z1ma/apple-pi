@@ -36,6 +36,15 @@ export function readMarks(db: DatabaseSync, ids: string[], on: string, off: stri
   return new Map(links.map(({ id, relation }) => [id, relation === on]));
 }
 
+export function readLifts(db: DatabaseSync, ids: string[]) {
+  const lifts = readMarks(db, ids, "lifted", "nested");
+  const detached = db
+    .prepare("SELECT trajectory_id FROM detached_trajectories WHERE trajectory_id IN (SELECT value FROM json_each(?))")
+    .all(JSON.stringify(ids));
+  for (const row of detached) lifts.set(String(row.trajectory_id), true);
+  return lifts;
+}
+
 // A trajectory's Bash launches with what the host recorded about each.
 function readCommands(db: DatabaseSync, trajectory: string | null, after = 0, revisit: number[] = []) {
   const columns = `id, call_id, command, background, steer_lines, load, expect, state, pgid, exit_code, mismatch, fork_entry_id, queued_at, started_at, ended_at`;
@@ -168,7 +177,7 @@ export const inspection = {
   }),
 
   score(this: void, db: DatabaseSync, span: { from?: number; to?: number }, buckets: number, pitch: number) {
-    return readScore(db, span, buckets, pitch, (ids) => readMarks(db, ids, "lifted", "nested"));
+    return readScore(db, span, buckets, pitch, (ids) => readLifts(db, ids));
   },
 
   // Every timed record of the workspace, each trajectory's own entries only, for drawing them on one time axis.
