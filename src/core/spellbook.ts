@@ -26,6 +26,7 @@ const memory = shelf("When something is worth keeping");
 
 export const spellbook: Readonly<Record<string, { shelf: string; names: Record<SpellLanguage, string> }>> = {
   aspire: ambition("aspire", "think-bigger", "moonshot", "ascend"),
+  deepen: ambition("deepen", "what-would-an-expert-do", "professional-rigor", "mastery"),
   transcend: ambition("transcend", "what-if-we-could", "post-scarcity", "unshackle"),
   uproot: ambition("uproot", "why-do-we-need-it", "root-problem", "banish"),
   pursue: ambition("pursue", "go-further", "frontier", "everflame"),
@@ -49,11 +50,14 @@ export const spellbook: Readonly<Record<string, { shelf: string; names: Record<S
   formalize: discovery("formalize", "prove-it", "formal-verification", "seal"),
   sieve: discovery("sift", "what-stands-out", "outliers", "dowsing"),
   calibrate: discovery("calibrate", "can-we-trust-it", "goodharts-law", "true-sight"),
+  unmask: discovery("unmask", "would-we-catch-it", "fault-injection", "trickster"),
 
   reimagine: invention("reimagine", "start-over", "first-principles", "rebirth"),
+  borrow: invention("borrow", "who-else-solved-this", "analogical-transfer", "portal"),
   "design-it-twice": invention("diverge", "what-else", "design-space", "prism"),
   prototype: invention("prototype", "let-me-try", "proof-of-concept", "conjure"),
   explore: invention("explore", "fan-out", "parallel-discovery", "scatter"),
+  graft: invention("graft", "keep-the-best-bits", "synthesis", "fusion"),
   relay: invention("relay", "pass-it-on", "clean-room", "phoenix"),
   escape: invention("escape", "are-we-stuck", "local-optimum", "break-the-spell"),
 
@@ -79,6 +83,7 @@ export const spellbook: Readonly<Record<string, { shelf: string; names: Record<S
 
   "to-spec": building("specify", "write-it-down", "specification", "inscribe"),
   "to-tasks": building("divide", "break-it-down", "vertical-slices", "cleave"),
+  untangle: building("untangle", "why-must-we-coordinate", "decoupling", "free-the-threads"),
   tdd: building("test", "show-me-red", "test-first", "red-to-green"),
   review: building("review", "check-my-work", "code-review", "rune-sight"),
   "review-loop": building("refine", "make-it-hold-up", "independent-review", "temper"),
@@ -90,6 +95,7 @@ export const spellbook: Readonly<Record<string, { shelf: string; names: Record<S
   "architecture-convergence": friction("unify", "bring-it-together", "conceptual-integrity", "transmute"),
   "context-ablation": friction("ablate", "do-we-need-this", "ablation-study", "silence"),
   preserve: friction("preserve", "what-must-stay", "invariants", "bind"),
+  interrupt: friction("interrupt", "what-if-we-stop", "recoverability", "resurrection"),
 
   "resume-work": continuity("resume", "catch-me-up", "situational-awareness", "reawaken"),
   compact: continuity("condense", "clear-your-head", "working-memory", "lighten"),
