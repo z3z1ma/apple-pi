@@ -7,7 +7,7 @@ import type { HostState, TrajectoryInfo } from "./api.ts";
 import * as local from "./attention.ts";
 import { remoteAttention } from "./remote-attention.ts";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
-import { liftAgent } from "./rail-drag.ts";
+import { detachAgent } from "./rail-drag.ts";
 import { Live } from "./facts.ts";
 import { Kbd, KEYS } from "./keys.tsx";
 import { go, openSplit, paths } from "./route.ts";
@@ -115,15 +115,12 @@ export function AgentMenuTrigger({
   );
 }
 
-function LiftAction({ t, close, peer }: { t: TrajectoryInfo; close: () => void; peer: string | undefined }) {
+function DetachAction({ t, close, peer }: { t: TrajectoryInfo; close: () => void; peer: string | undefined }) {
   const live = useContext(Live);
-  if (t.lifted || (t.parent_seq === null && !t.started_by)) return null;
+  if (t.detached || (t.parent_seq === null && !t.started_by)) return null;
   return (
-    <button role="menuitem" disabled={!live} onClick={() => (close(), void liftAgent(t, peer))}>
-      <span>
-        Lift to top level
-        <small>Permanent{t.started_by && ` · Keep when retiring ${t.started_by}`}</small>
-      </span>
+    <button role="menuitem" disabled={!live} onClick={() => (close(), void detachAgent(t, peer))}>
+      Detach
     </button>
   );
 }
@@ -169,7 +166,7 @@ export function AgentMenuItems({
       <button role="menuitem" aria-keyshortcuts="p" onClick={() => (void actions.togglePin(t), close())}>
         <span>{pinned ? "Unpin" : "Pin"}</span> <Kbd of={KEYS.floor.pin} />
       </button>
-      <LiftAction peer={peer} t={t} close={close} />
+      <DetachAction peer={peer} t={t} close={close} />
       {!archived &&
         (snoozed !== undefined ? (
           <button role="menuitem" onClick={() => snooze(null)}>

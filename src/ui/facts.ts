@@ -257,7 +257,7 @@ export function needOf(state: HostState, t: TrajectoryInfo) {
 }
 
 // The agent a trajectory sits under: the one it was forked from, else the one that started it.
-export const originOf = (t: TrajectoryInfo) => (t.lifted ? null : (t.parent ?? t.started_by));
+export const originOf = (t: TrajectoryInfo) => (t.detached ? null : (t.parent ?? t.started_by));
 
 // The top-level agent above a trajectory, or null when it is top level itself.
 export function topOf(state: HostState, t: TrajectoryInfo) {
@@ -273,7 +273,7 @@ export function origin(state: HostState, t: TrajectoryInfo) {
   if (t.parent_seq !== null) return `forked from a retired agent at #${t.parent_seq}`;
   if (t.started_by) return `started by ${t.started_by}`;
   if (t.starterRetired) return "started by a retired agent";
-  const host = state.trajectories.find((x) => !x.lifted && !x.started_by && !x.starterRetired && !x.parent);
+  const host = state.trajectories.find((x) => !x.detached && !x.started_by && !x.starterRetired && !x.parent);
   return host?.id === t.id ? "started by the host" : "started by you";
 }
 

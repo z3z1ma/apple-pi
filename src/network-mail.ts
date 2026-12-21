@@ -81,23 +81,28 @@ const incoming = z.discriminatedUnion("kind", [
   request,
 ]);
 const agentsSchema = z.array(
-  z.object({
-    id: z.uuid(),
-    name,
-    state: z.enum(["running", "idle"]),
-    visibility,
-    cwd: z.string().optional(),
-    activeAt: z.iso.datetime().optional(),
-    startedBy: z.uuid().optional(),
-    lifted: z.boolean().optional(),
-    held: z.boolean().optional(),
-    focus: z.string().max(320).optional(),
-    claim: z.object({ text: z.string().max(560), at: z.iso.datetime() }).optional(),
-    written: z.int().optional(),
-    needs: z.boolean().optional(),
-    pinned: z.boolean().optional(),
-    parent: z.uuid().optional(),
-  }),
+  z
+    .object({
+      id: z.uuid(),
+      name,
+      state: z.enum(["running", "idle"]),
+      visibility,
+      cwd: z.string().optional(),
+      activeAt: z.iso.datetime().optional(),
+      startedBy: z.uuid().optional(),
+      detached: z.boolean().optional(),
+      lifted: z.boolean().optional(), // Older directory responses.
+      held: z.boolean().optional(),
+      focus: z.string().max(320).optional(),
+      claim: z.object({ text: z.string().max(560), at: z.iso.datetime() }).optional(),
+      written: z.int().optional(),
+      needs: z.boolean().optional(),
+      pinned: z.boolean().optional(),
+      parent: z.uuid().optional(),
+    })
+    .transform(({ lifted, ...agent }) =>
+      lifted && agent.detached === undefined ? { ...agent, detached: true } : agent,
+    ),
 );
 const entriesSchema = z
   .array(z.object({ seq: z.int(), entry: z.object({ type: z.string() }).passthrough() }).passthrough())
@@ -108,8 +113,8 @@ const binding = (p: Peer) => JSON.stringify(identity(p));
 class Refused extends RemoteRefusal {}
 const unavailable = "Agent unavailable or not shared for this action.";
 
-function visibleOrigin(id: string | null, visible: Set<string>, lifted?: boolean) {
-  return !lifted && id && visible.has(id) ? id : undefined;
+function visibleOrigin(id: string | null, visible: Set<string>, detached?: boolean) {
+  return !detached && id && visible.has(id) ? id : undefined;
 }
 
 function description({ claim: text, claimedAt: at }: { claim: string | null; claimedAt: string | null }) {
@@ -143,14 +148,14 @@ function listing(
   const visible = new Set(records.map((t) => t.id));
   const endpoints = owned ? visible : new Set(records.filter((t) => readable(t.visibility)).map((t) => t.id));
   const pins = detailed ? store.agentPins([...visible]) : new Map<string, boolean>();
-  const lifts = store.agentLifts([...visible]);
+  const detachments = store.agentDetachments([...visible]);
   const needs = new Set(
     detailed
       ? [...store.humanRequests().map((r) => r.sender), ...store.elicitations.pending().map((e) => e.requester)]
       : [],
   );
   return records.map(({ id, name, state, visibility, parent_id, ...record }) => {
-    const origin = visibleOrigin(parent_id ?? record.started_by, endpoints, lifts.get(id));
+    const origin = visibleOrigin(parent_id ?? record.started_by, endpoints, detachments.get(id));
     const lineage = origin && endpoints.has(id) ? (parent_id ? { parent: origin } : { startedBy: origin }) : {};
     const agent = {
       id,
@@ -169,7 +174,7 @@ function listing(
       ...(detailed && { written, needs: needs.has(name), pinned: Boolean(pins.get(id)) }),
       ...(focus && { focus }),
       ...(held && { held: true }),
-      ...(lifts.get(id) && { lifted: true }),
+      ...(detachments.get(id) && { detached: true }),
     };
   });
 }

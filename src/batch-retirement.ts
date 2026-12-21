@@ -11,12 +11,12 @@ const request = z.union([
   z.strictObject({ ids, lead: z.string().min(1) }),
 ]);
 
-// A newly lifted direct child would still be a valid named retirement root.
+// A newly detached direct child would still be a valid named retirement root.
 // Recompute the roster under the immutable lead, including named human forks.
 function team(state: HostState, lead: string) {
   const root = state.trajectories.find((t) => t.id === lead);
   if (!root) return [];
-  const children = Map.groupBy(state.trajectories, (t) => (t.lifted ? null : (t.parent ?? t.started_by)));
+  const children = Map.groupBy(state.trajectories, (t) => (t.detached ? null : (t.parent ?? t.started_by)));
   const reach = [root];
   for (const t of reach) reach.push(...(children.get(t.name) ?? []));
   return reach.slice(1).filter((t) => !t.sideThread);

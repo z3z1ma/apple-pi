@@ -1139,7 +1139,7 @@ button.proc:active {
   outline-offset: -4px;
 }
 :root[data-agent-drag="nested"] .roster-tools::after {
-  content: "Lift permanently";
+  content: "Detach";
   background: var(--bg-2);
 }
 :root[data-agent-drag="nested"] .rail-strip .roster-tools::after {

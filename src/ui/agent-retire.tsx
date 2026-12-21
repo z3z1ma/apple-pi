@@ -12,7 +12,7 @@ function startedBy(state: HostState) {
   if (cached) return cached;
   const index = new Map<string | null, TrajectoryInfo[]>();
   for (const t of state.trajectories) {
-    if (t.lifted) continue;
+    if (t.detached) continue;
     const children = index.get(t.started_by);
     if (children) children.push(t);
     else index.set(t.started_by, [t]);

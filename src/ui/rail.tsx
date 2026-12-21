@@ -244,7 +244,7 @@ function AgentRow({
   );
 }
 
-// A different base is not a lift. Keep the actual origin navigable without
+// A different base is not a detachment. Keep the actual origin navigable without
 // putting a second copy of either trajectory in the roster.
 function OtherBase({ state, t }: { state: HostState; t: TrajectoryInfo }) {
   const parent = indexOf(state).byName.get(t.parent ?? t.started_by ?? "");

@@ -37,7 +37,7 @@ function seed(host: Host, tree: [name: string, startedBy: string | null][]) {
     );
 }
 
-test("detach starts a lifted spawn or fork without losing its starter or inherited history", async () => {
+test("detached spawns and forks survive retirement without losing their starter or inherited history", async () => {
   const state = tempDir("apple-pi-state-");
   const cwd = tempDir("apple-pi-work-");
   const start = () => startHost(state, cwd, scriptedProvider({ Kit: [say("Ready.")] }).faux);
@@ -59,7 +59,7 @@ test("detach starts a lifted spawn or fork without losing its starter or inherit
     await host.stopTrajectory("Kit");
     assert.ok(info("Sol").held);
     for (const name of ["Rex", "Ada"]) {
-      assert.ok(info(name).lifted && !info(name).held);
+      assert.ok(info(name).detached && !info(name).held);
       assert.equal(host.store.requireTrajectory(name).started_by, kit.id);
     }
     await retire(host, "Kit");
@@ -72,7 +72,7 @@ test("detach starts a lifted spawn or fork without losing its starter or inherit
   }
 });
 
-test("a human lift survives restart, cuts guarded retirement and Stop, and never follows a reused name", async () => {
+test("a human detachment survives restart, cuts guarded retirement and Stop, and never follows a reused name", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const start = () => startHost(stateDir, work, scriptedProvider({}).faux);
@@ -88,16 +88,15 @@ test("a human lift survives restart, cuts guarded retirement and Stop, and never
     const mark = (actor: string | null, relation: string) =>
       host.call(actor, "link", { from: "human", relation, to: `trajectory:${rex.id}` });
     const guarded = (expected_ids: string[]) => host.call(null, "retire", { names: ["Kit"], expected_ids });
-    await mark("Rex", "lifted");
-    assert.equal(info("Rex").lifted, false);
-    await mark(null, "lifted");
+    await mark("Rex", "detached");
+    assert.equal(info("Rex").detached, false);
+    await mark(null, "lifted"); // Legacy human decision.
     await mark("Rex", "nested");
     assert.match(await refusal(guarded([kit.id, rex.id, ada.id])), /agents to retire changed/);
     assert.match(await refusal(mark(null, "nested")), /permanent/);
-    await mark(null, "lifted");
     await host.stop();
     host = await start();
-    assert.equal(info("Rex").lifted, true);
+    assert.equal(info("Rex").detached, true);
     assert.equal(info("Rex").started_by, null);
     await host.stopTrajectory("Kit");
     assert.ok(info("Kit").held);
@@ -117,13 +116,13 @@ test("a human lift survives restart, cuts guarded retirement and Stop, and never
     assert.deepEqual(noteBodies(stateDir), notes, "no notice to the retired starter or its replacement");
     assert.equal(host.store.trajectory("Ada"), undefined);
     seed(host, [["Rex", "Kit"]]);
-    assert.equal(info("Rex").lifted, false);
+    assert.equal(info("Rex").detached, false);
   } finally {
     await host.stop();
   }
 });
 
-test("explicit retirement roots inside lifted branches remain in reach even alongside an ancestor", async () => {
+test("explicit retirement roots inside detached branches remain in reach even alongside an ancestor", async () => {
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   try {
     seed(host, [
@@ -133,7 +132,7 @@ test("explicit retirement roots inside lifted branches remain in reach even alon
       ["Sol", "Kit"],
     ]);
     for (const name of ["Rex", "Sol"])
-      await host.call(null, "link", { from: "human", relation: "lifted", to: `trajectory:${name}` });
+      await host.call(null, "link", { from: "human", relation: "detached", to: `trajectory:${name}` });
     await host.call("Mira", "stop", { names: ["Kit", "Ada"] });
     assert.ok(host.store.trajectory("Ada")!.held);
     assert.ok(!host.store.trajectory("Rex")!.held && !host.store.trajectory("Sol")!.held);

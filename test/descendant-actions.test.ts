@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { launchBrowser, say, scriptedProvider, send, serve, settled, startHost, tempDir, until } from "./harness.ts";
 import { network } from "./network-fixture.ts";
 
-test("team and rail act on descendants, keeping the lead, protected leave exceptions and lifted branches", async () => {
+test("team and rail act on descendants, keeping the lead, protected leave exceptions and detached branches", async () => {
   const scripts = Object.fromEntries(
-    ["Mira", "Kit", "Ash", "Pal", "Lift", "Leaf", "Side-*"].map((name) => [name, [say("done")]]),
+    ["Mira", "Kit", "Ash", "Pal", "Detach", "Leaf", "Side-*"].map((name) => [name, [say("done")]]),
   );
   const host = await startHost(tempDir("team-state-"), tempDir("team-work-"), scriptedProvider(scripts).faux);
   const server = await serve(host, 0, () => {});
@@ -15,8 +15,8 @@ test("team and rail act on descendants, keeping the lead, protected leave except
   for (const [by, name] of [
     ["Mira", "Kit"],
     ["Kit", "Ash"],
-    ["Mira", "Lift"],
-    ["Lift", "Leaf"],
+    ["Mira", "Detach"],
+    ["Detach", "Leaf"],
   ] as const)
     await host.call(by, "spawn", { name, message: "Start" });
   await settled(host);
@@ -38,12 +38,12 @@ test("team and rail act on descendants, keeping the lead, protected leave except
   const fold = page.locator('.rollup[data-name="Mira"] .fold');
   await fold.click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Actions for descendants of Mira" });
-  // A direct root lifted during review would still match expected_ids if explicitly named.
+  // A direct root detached during review would still match expected_ids if explicitly named.
   await menu.getByRole("menuitem", { name: "Retire descendants (5)" }).click();
   const stale = page.getByRole("dialog", { name: "Retire 5 agents?" });
   await stale.waitFor();
-  await host.call(null, "link", { from: "human", relation: "lifted", to: `trajectory:${id("Lift")}` });
-  await page.locator('.agents [data-walk="Lift"][data-depth="0"]').waitFor({ state: "attached" });
+  await host.call(null, "link", { from: "human", relation: "detached", to: `trajectory:${id("Detach")}` });
+  await page.locator('.agents [data-walk="Detach"][data-depth="0"]').waitFor({ state: "attached" });
   await stale.getByRole("button", { name: "Retire", exact: true }).click();
   await page.getByText(/The team changed or is unavailable/).waitFor();
   await fold.click({ button: "right" });
@@ -63,7 +63,7 @@ test("team and rail act on descendants, keeping the lead, protected leave except
   await menu.getByRole("menuitem", { name: "Retire descendants (3)" }).click();
   const dialog = page.getByRole("dialog", { name: "Retire 3 agents?" });
   assert.match(await dialog.innerText(), /Mira stays.*Kit, Ash, Pal/);
-  assert.doesNotMatch(await dialog.innerText(), /Lift|Leaf|Side-/);
+  assert.doesNotMatch(await dialog.innerText(), /Detach|Leaf|Side-/);
   await dialog.getByRole("button", { name: "Cancel" }).click();
   const ids = [id("Kit"), id("Ash"), id("Pal")];
   await page.getByRole("button", { name: "Retire descendants (3)" }).click();
@@ -73,7 +73,7 @@ test("team and rail act on descendants, keeping the lead, protected leave except
   await until(() => host.state().trajectories.length === 4, "descendant retirement");
   assert.deepEqual(
     host.state().trajectories.map((t) => t.name),
-    ["Mira", "Lift", "Leaf", side.name],
+    ["Mira", "Detach", "Leaf", side.name],
   );
   assert.equal(new URL(page.url()).searchParams.get("team"), "Mira");
 });

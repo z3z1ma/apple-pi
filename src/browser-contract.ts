@@ -74,7 +74,7 @@ export interface TrajectoryInfo {
   sideThread?: true;
   // null means no durable pin decision yet (for importing legacy browser pins).
   pinned?: boolean | null;
-  lifted?: boolean;
+  detached?: boolean;
   /** Inherited history is read-only even when no fork is displayed. */
   inheritedThrough?: number;
   starterRetired?: true;

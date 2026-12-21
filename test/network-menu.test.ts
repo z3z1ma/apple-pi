@@ -51,7 +51,7 @@ test("remote More, secondary click and the keyboard share one scoped menu", asyn
   assert.equal(await page.evaluate(() => localStorage.getItem("apple-pi-snooze")), null);
 });
 
-test("remote lift and retirement use the confirmed peer's exact reach", async (t) => {
+test("remote detach and retirement use the confirmed peer's exact reach", async (t) => {
   const { remote, local, page, row, id } = await network(t);
   await send(local.host, "Mira", "Local homonym");
   await remote.host.call("Mira", "spawn", { name: "Lyra", message: "Start" });
@@ -60,17 +60,17 @@ test("remote lift and retirement use the confirmed peer's exact reach", async (t
   const lyra = page.locator(`[data-address="devbox/${child()!.id}"]`);
   const menu = page.locator(".row-menu:popover-open");
   await lyra.click({ button: "right" });
-  await menu.getByRole("menuitem", { name: /Lift to top level/ }).click();
-  await until(() => child()?.lifted, "remote lift");
+  await menu.getByRole("menuitem", { name: "Detach", exact: true }).click();
+  await until(() => child()?.detached, "remote detach");
   await lyra.and(page.locator('[data-depth="0"]')).waitFor();
   await lyra.click({ button: "right" });
   await menu.waitFor();
-  assert.equal(await menu.getByRole("menuitem", { name: /Nest under|Lift to/ }).count(), 0);
+  assert.equal(await menu.getByRole("menuitem", { name: /Nest under|Detach/ }).count(), 0);
   await page.keyboard.press("Escape");
   await page.locator(row).click({ button: "right" });
   await menu.getByRole("menuitem", { name: /Retire/ }).click();
   const confirm = page.getByRole("dialog", { name: "Retire Mira on devbox?" });
-  assert.doesNotMatch(await confirm.innerText(), /Lyra|lifted/i);
+  assert.doesNotMatch(await confirm.innerText(), /Lyra|detached/i);
   const retire = page.waitForRequest("**/api/network/owner/devbox/api/ops/retire");
   await confirm.getByRole("button", { name: "Retire" }).click();
   assert.deepEqual((await retire).postDataJSON(), { names: ["Mira"], expected_ids: [id] });

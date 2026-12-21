@@ -97,7 +97,7 @@ test("New keeps an explicit directory per draft and per tab; the chosen base sup
   }
 });
 
-test("directory groups distinguish duplicate basenames, retain attention and link a cross-base fork without lifting it", async () => {
+test("directory groups distinguish duplicate basenames, retain attention and link a cross-base fork without detaching it", async () => {
   const { a, b } = fixture();
   const { faux } = scriptedProvider({ Mira: [say("Here")], Kid: [say("There")] });
   const host = await startHost(tempDir("group-state-"), a, faux);
@@ -139,9 +139,9 @@ test("directory groups distinguish duplicate basenames, retain attention and lin
     await kid.dragTo(page.locator("main.main"));
     await page.frameLocator("iframe.workspace-pane").locator(".log").waitFor();
     assert.equal(new URL(page.url()).searchParams.get("panel"), "agent:Kid");
-    assert.ok(!host.state().trajectories.find((t) => t.name === "Kid")!.lifted);
+    assert.ok(!host.state().trajectories.find((t) => t.name === "Kid")!.detached);
     await kid.dragTo(page.locator(".roster-tools"));
-    await until(() => host.state().trajectories.some((t) => t.name === "Kid" && t.lifted), "explicit lift");
+    await until(() => host.state().trajectories.some((t) => t.name === "Kid" && t.detached), "explicit detach");
     await page.locator(".other-base", { hasText: "Forked from Mira" }).waitFor({ state: "detached" });
   } finally {
     await browser.close();

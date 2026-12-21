@@ -82,7 +82,7 @@ On a [networked host](network.md), these additions and expanded schemas are subj
     },
     "detach": {
       "type": "boolean",
-      "description": "Start permanently lifted: top-level and outside the starter’s Stop, Leave and Retire cascades. Keeps provenance, budgets and permissions."
+      "description": "Start detached: top-level and outside the starter’s Stop, Leave and Retire cascades. Keeps provenance, budgets and permissions."
     },
     "model": {
       "type": "string",
@@ -522,7 +522,7 @@ Current browser record schema ID: `-1206185588`. Supported legacy IDs: `-7840362
     },
     "detach": {
       "type": "boolean",
-      "description": "Start permanently lifted: top-level and outside the starter’s Stop, Leave and Retire cascades. Keeps provenance, budgets and permissions."
+      "description": "Start detached: top-level and outside the starter’s Stop, Leave and Retire cascades. Keeps provenance, budgets and permissions."
     },
     "model": {
       "type": "string",
@@ -613,7 +613,7 @@ Current browser record schema ID: `-1206185588`. Supported legacy IDs: `-7840362
     },
     "detach": {
       "type": "boolean",
-      "description": "Start permanently lifted: top-level and outside the starter’s Stop, Leave and Retire cascades. Keeps provenance, budgets and permissions."
+      "description": "Start detached: top-level and outside the starter’s Stop, Leave and Retire cascades. Keeps provenance, budgets and permissions."
     },
     "sideThread": {
       "type": "boolean",

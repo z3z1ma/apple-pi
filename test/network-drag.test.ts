@@ -5,7 +5,7 @@ import { send, settled } from "./harness.ts";
 
 const before = { targetPosition: { x: 30, y: 5 } };
 
-test("dragging owned rows reorders siblings, opens a split over an embedded record and lifts only on the source host", async (t) => {
+test("dragging owned rows reorders siblings, opens a split over an embedded record and detaches only on the source host", async (t) => {
   const { remote, local, page, row, frame, id } = await network(t);
   await page.setViewportSize({ width: 1540, height: 980 });
   await send(local.host, "Mira", "This is the laptop");
@@ -25,7 +25,7 @@ test("dragging owned rows reorders siblings, opens a split over an embedded reco
   await page.locator(`${button("Oak")}[data-depth="1"]`).waitFor();
   await child.dragTo(localMira, before);
   await localMira.dragTo(mira, before);
-  assert.ok(!agent("Lyra").lifted);
+  assert.ok(!agent("Lyra").detached);
   assert.equal(await page.evaluate(() => localStorage.getItem("apple-pi-rail-order")), null);
   await oak.dragTo(child, before);
   await page.reload();
@@ -39,17 +39,17 @@ test("dragging owned rows reorders siblings, opens a split over an embedded reco
   assert.equal(new URL(page.url()).pathname, path);
   await child.dragTo(page.locator(".roster-tools"));
   await page.locator(`${button("Lyra")}[data-depth="0"]`).waitFor();
-  assert.ok(agent("Lyra").lifted);
+  assert.ok(agent("Lyra").detached);
   await oak.dragTo(mira, before);
   await page.locator(`${button("Oak")}[data-depth="0"]`).waitFor();
   await page.reload();
   await page.locator(`${button("Oak")}[data-depth="0"]`).waitFor();
   assert.deepEqual(await order(), [oakId, id, lyraId]);
   assert.equal(await page.evaluate(() => localStorage.getItem("apple-pi-rail-order")), null);
-  assert.ok(!local.host.state().trajectories[0]!.lifted);
+  assert.ok(!local.host.state().trajectories[0]!.detached);
 });
 
-test("a shared agent can be dragged to a split but not lifted or moved to another machine", async (t) => {
+test("a shared agent can be dragged to a split but not detached or moved to another machine", async (t) => {
   const { remote, join, id, row } = await network(t);
   remote.host.network!.mail.share(id, "read");
   const guest = await (await join(other, {})).open();

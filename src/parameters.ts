@@ -46,7 +46,7 @@ const attachments = Type.Optional(
 const detach = Type.Optional(
   Type.Boolean({
     description:
-      "Start permanently lifted: top-level and outside the starter’s Stop, Leave and Retire cascades. Keeps provenance, budgets and permissions.",
+      "Start detached: top-level and outside the starter’s Stop, Leave and Retire cascades. Keeps provenance, budgets and permissions.",
   }),
 );
 const spawn = Type.Object({

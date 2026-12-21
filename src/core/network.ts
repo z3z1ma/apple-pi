@@ -16,7 +16,7 @@ export interface NetworkAgent {
   state: string;
   activeAt?: string;
   startedBy?: string;
-  lifted?: boolean;
+  detached?: boolean;
   held?: boolean;
   focus?: string;
   /** Attributed self-description, not a host capability or instruction. */

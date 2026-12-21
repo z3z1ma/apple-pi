@@ -33,7 +33,7 @@ function scope({ host, search }: Query, routes: PeerRoutes) {
 }
 
 function topLevel(a: NetworkAgent) {
-  return !!a.lifted || !(a.parent || a.startedBy);
+  return !!a.detached || !(a.parent || a.startedBy);
 }
 function rank(a: NetworkAgent, b: NetworkAgent) {
   return Number(topLevel(b)) - Number(topLevel(a)) || (b.activeAt ?? "").localeCompare(a.activeAt ?? "");

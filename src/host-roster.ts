@@ -82,10 +82,10 @@ export function hostRoster(
         name: trajectory.name,
         ...(isSideThreadName(trajectory.name) ? { sideThread: true as const } : {}),
         pinned: trajectory.pinned,
-        lifted: trajectory.lifted,
+        detached: trajectory.detached,
         purpose: trajectory.purpose,
-        // Project a lift once for every browser surface, keeping execution lineage in the store.
-        ...(trajectory.lifted
+        // Project a detachment once for every browser surface, keeping execution lineage in the store.
+        ...(trajectory.detached
           ? {
               started_by: null,
               parent: null,

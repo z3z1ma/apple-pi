@@ -81,7 +81,7 @@ export function readScore(
   span: { from?: number; to?: number },
   buckets: number,
   pitch: number,
-  agentLifts: (ids: string[]) => Map<string, boolean>,
+  agentDetachments: (ids: string[]) => Map<string, boolean>,
 ) {
   const all = <Row>(query: string, ...params: (string | number)[]) => db.prepare(query).all(...params) as Row[];
   const bounds = db
@@ -101,9 +101,9 @@ export function readScore(
   const agents = all<Agent>(
     "SELECT id, name, parent_id, started_by, created_at FROM trajectories WHERE id != 'workspace' ORDER BY created_at",
   );
-  const lifts = agentLifts(agents.map((t) => t.id));
+  const detachments = agentDetachments(agents.map((t) => t.id));
   agents.forEach((t) => {
-    if (lifts.get(t.id)) t.parent_id = t.started_by = null;
+    if (detachments.get(t.id)) t.parent_id = t.started_by = null;
   });
   const name = new Map(agents.map((t) => [t.id, t.name]));
   const who = (id: string | null) => (id ? name.get(id)! : "you");

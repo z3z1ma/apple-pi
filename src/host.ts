@@ -2056,7 +2056,7 @@ export async function createHost({
     return null;
   }
 
-  // Retires the named agents with their non-lifted branches, as a whole or not at all: each must be at rest. Each other
+  // Retires the named agents with their non-detached branches, as a whole or not at all: each must be at rest. Each other
   // agent that started one of them, or waits on one for a response, gets one fact without being woken.
   async function retire(actor: Trajectory | null, names: string[], expectedIds?: string[]) {
     const { lineage, what } = lineageOf(store, actor, names, { verb: "retire", done: "retired" });
@@ -2178,14 +2178,14 @@ export async function createHost({
     defineOperation({
       name: "stop",
       description:
-        "Stop the named agents and their descendants, skipping lifted branches unless explicitly named: end their runs, commands and processes, and hold them until you or the human write to them. An agent stops only agents it started directly or indirectly.",
+        "Stop the named agents and their descendants, skipping detached branches unless explicitly named: end their runs, commands and processes, and hold them until you or the human write to them. An agent stops only agents it started directly or indirectly.",
       parameters: Type.Object({ names: Type.Array(Type.String()) }),
       run: (caller, { names }) => stopAgents(caller.trajectory, names),
     }),
     defineOperation({
       name: "retire",
       description:
-        "Retire the named agents and their descendants, skipping lifted branches unless explicitly named, if all of them are at rest: none runs again, their names are free, their directories are removed and their records stay. An agent retires only agents it started directly or indirectly. If expected_ids is provided, retire only if it equals the set of immutable ids in reach.",
+        "Retire the named agents and their descendants, skipping detached branches unless explicitly named, if all of them are at rest: none runs again, their names are free, their directories are removed and their records stay. An agent retires only agents it started directly or indirectly. If expected_ids is provided, retire only if it equals the set of immutable ids in reach.",
       parameters: Type.Object({
         names: Type.Array(Type.String()),
         expected_ids: Type.Optional(Type.Array(Type.String())),

@@ -33,7 +33,7 @@ function eligible(store: Store, scope: string, peer: Peer, owned: boolean) {
     node: { id: row.id, name: row.name, state: row.state, visibility: visible.get(row.id) ?? ("private" as const) },
     t: { ...row, addressed: !!row.addressed, select_wait: summaries.get(row.id) ?? null },
     commands: byOwner.get(row.id) ?? [],
-    parent: row.lifted ? null : (row.parent ?? row.started_by),
+    parent: row.detached ? null : (row.parent ?? row.started_by),
     fork: !!row.parent,
     needs: Number(needs.has(row.id)),
   }));

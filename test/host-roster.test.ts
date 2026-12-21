@@ -50,7 +50,7 @@ test("host roster reuses unchanged rows without mutating published snapshots; ma
   mark("unpinned", "b");
   assert.equal(row().pinned, true);
   mark("unpinned");
-  mark("lifted");
+  mark("detached");
   assert.equal(row().pinned, false);
   assert.equal(row().started_by, null);
   errors.set("b", "offline");

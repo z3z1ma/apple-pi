@@ -272,8 +272,8 @@ test("inactive retirement requires a full eligible branch and protects newer wor
       agent("Parent", hour),
       agent("Fresh", hour, { started_by: "Parent", idle_since: ago(hour - 1) }),
       agent("Sibling", hour),
-      agent("LiftParent", hour),
-      agent("Lift", hour - 1, { started_by: "LiftParent", lifted: true }),
+      agent("DetachParent", hour),
+      agent("Detach", hour - 1, { started_by: "DetachParent", detached: true }),
       agent("Restored", hour),
       agent("Held", hour, { held: true }),
       agent("Queued", hour, { held: true, pending: 1 }),
@@ -293,7 +293,16 @@ test("inactive retirement requires a full eligible branch and protects newer wor
   included.delete("Restored");
   const eligible = (hours: number) =>
     inactiveBatch(s, included, hours, now, { choices: [{ agent: "Choice", task: null }] }).eligible.map((t) => t.name);
-  assert.deepEqual(eligible(1), ["Sibling", "LiftParent", "Held", "Queued", "Interrupted", "Waiting", "Wake", "Empty"]);
+  assert.deepEqual(eligible(1), [
+    "Sibling",
+    "DetachParent",
+    "Held",
+    "Queued",
+    "Interrupted",
+    "Waiting",
+    "Wake",
+    "Empty",
+  ]);
   for (const hours of [0, -1, 0.5, Infinity, NaN, 87601]) assert.deepEqual(eligible(hours), []);
 });
 

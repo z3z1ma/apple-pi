@@ -26,23 +26,23 @@ export const humanMark = `to_kind = 'trajectory' AND from_kind = 'human' AND aut
   AND to_revision IS NULL AND to_fragment IS NULL`;
 
 // Last human decision per immutable trajectory id, including explicit removals.
-export function readMarks(db: DatabaseSync, ids: string[], on: string, off: string) {
+export function readMarks(db: DatabaseSync, ids: string[], on: string, off: string, legacyOn = on) {
   const links = db
     .prepare(
       `SELECT to_agent AS id, relation FROM links WHERE ${humanMark}
-         AND to_agent IN (SELECT value FROM json_each(?)) AND relation IN (?, ?) ORDER BY links.id`,
+         AND to_agent IN (SELECT value FROM json_each(?)) AND relation IN (?, ?, ?) ORDER BY links.id`,
     )
-    .all(JSON.stringify(ids), on, off) as { id: string; relation: string }[];
-  return new Map(links.map(({ id, relation }) => [id, relation === on]));
+    .all(JSON.stringify(ids), on, legacyOn, off) as { id: string; relation: string }[];
+  return new Map(links.map(({ id, relation }) => [id, relation !== off]));
 }
 
-export function readLifts(db: DatabaseSync, ids: string[]) {
-  const lifts = readMarks(db, ids, "lifted", "nested");
+export function readDetachments(db: DatabaseSync, ids: string[]) {
+  const detachments = readMarks(db, ids, "detached", "nested", "lifted");
   const detached = db
     .prepare("SELECT trajectory_id FROM detached_trajectories WHERE trajectory_id IN (SELECT value FROM json_each(?))")
     .all(JSON.stringify(ids));
-  for (const row of detached) lifts.set(String(row.trajectory_id), true);
-  return lifts;
+  for (const row of detached) detachments.set(String(row.trajectory_id), true);
+  return detachments;
 }
 
 // A trajectory's Bash launches with what the host recorded about each.
@@ -177,7 +177,7 @@ export const inspection = {
   }),
 
   score(this: void, db: DatabaseSync, span: { from?: number; to?: number }, buckets: number, pitch: number) {
-    return readScore(db, span, buckets, pitch, (ids) => readLifts(db, ids));
+    return readScore(db, span, buckets, pitch, (ids) => readDetachments(db, ids));
   },
 
   // Every timed record of the workspace, each trajectory's own entries only, for drawing them on one time axis.

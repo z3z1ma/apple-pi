@@ -15,12 +15,14 @@ import { openSplit, paths } from "./route.ts";
 const ORDER = "apple-pi-rail-order";
 const TYPE = "application/x-apple-pi-rail-agent";
 
-export async function liftAgent(t: TrajectoryInfo, peer?: string) {
+export async function detachAgent(t: TrajectoryInfo, peer?: string) {
   try {
-    const params = { from: "human", relation: "lifted", to: `trajectory:${t.id}` };
+    // Older owners accept arbitrary links but only act on the old relation.
+    const relation = t.detached === undefined && "lifted" in t ? "lifted" : "detached";
+    const params = { from: "human", relation, to: `trajectory:${t.id}` };
     return Boolean(peer === undefined ? await operation("link", params) : await peerOperation(peer, "link", params));
   } catch (error) {
-    showRefusal(`Could not move ${t.name}${peer ? ` on ${peer}` : ""}: ${String(error)}`);
+    showRefusal(`Could not detach ${t.name}${peer ? ` on ${peer}` : ""}: ${String(error)}`);
     return false;
   }
 }
@@ -106,14 +108,14 @@ function railTarget(record: RecordDrag, drag: HTMLElement, event: DragEvent): De
   if (!sibling) return;
   const { row, target } = sibling;
   const { source, state, order, peer } = record;
-  const lift = originOf(source) !== null && originOf(target) === null;
-  if (!lift && !sameGroup(source, target, drag, row)) return;
+  const detach = originOf(source) !== null && originOf(target) === null;
+  if (!detach && !sameGroup(source, target, drag, row)) return;
   const after = insertion(event, row);
   return {
     element: row,
     cue: after ? "after" : "before",
     apply: async () => {
-      if (!lift || (await liftAgent(source, peer))) order.move(state, source, target, after);
+      if (!detach || (await detachAgent(source, peer))) order.move(state, source, target, after);
     },
   };
 }
@@ -136,7 +138,7 @@ function dropTarget(
   if (!record) return;
   const heading = element.closest<HTMLElement>(".roster-tools");
   if (heading && originOf(record.source))
-    return { element: heading, cue: "lift", apply: () => void liftAgent(record.source, record.peer) };
+    return { element: heading, cue: "detach", apply: () => void detachAgent(record.source, record.peer) };
   return filtering ? undefined : railTarget(record, drag, event);
 }
 

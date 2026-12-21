@@ -65,8 +65,8 @@ function selectionExclusion(t: TrajectoryInfo, included: ReadonlySet<string>, op
 
 function protectAncestors(state: HostState, blocked: Map<string, string>) {
   // A protected child vetoes its ancestors, not eligible siblings or grandchildren.
-  // Retirement follows started_by (cut at lifts), never just the filtered Leave list.
-  const parent = new Map(state.trajectories.map((t) => [t.name, t.lifted ? null : t.started_by]));
+  // Retirement follows started_by (cut at detachments), never just the filtered Leave list.
+  const parent = new Map(state.trajectories.map((t) => [t.name, t.detached ? null : t.started_by]));
   for (const name of blocked.keys()) {
     const starter = parent.get(name);
     if (starter && !blocked.has(starter)) blocked.set(starter, "Ineligible descendant");

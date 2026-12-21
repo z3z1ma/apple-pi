@@ -56,7 +56,7 @@ test("large, quiet, pinned and cyclic listings stay bounded; matching works with
   assert.ok(!matchesAgent(agent("Ash", { state: "running" }), "box", false, ["working"]));
 });
 
-test("owned rows show native facts, track starter and lift, and open a filtered child through a persisted fold", async (t) => {
+test("owned rows show native facts, track starter and detach, and open a filtered child through a persisted fold", async (t) => {
   const { page, remote, id } = await network(t);
   const host = remote.host;
   await host.call("Mira", "spawn", { name: "Lyra", message: "Compare orchard samples" });
@@ -85,7 +85,7 @@ test("owned rows show native facts, track starter and lift, and open a filtered 
   await roster.locator(".rollup[data-here=true]").waitFor();
   await fold.click();
   await child.waitFor();
-  await host.call(null, "link", { from: "human", relation: "lifted", to: `trajectory:${lyra.id}` });
+  await host.call(null, "link", { from: "human", relation: "detached", to: `trajectory:${lyra.id}` });
   await child.and(page.locator('[data-depth="0"]')).waitFor();
   assert.equal(await child.locator(".from").count(), 0);
   assert.equal(await child.getAttribute("data-depth"), "0");

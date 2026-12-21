@@ -15,7 +15,7 @@ function projectPeer(peer: NetworkPeer, owned: boolean, label: string) {
     // Only join readable endpoints on this machine. In particular, public
     // agents can have a contact-only parent, and IDs can repeat on clones.
     const origin = a.parent ?? a.startedBy;
-    if (origin && origin !== a.id && !a.lifted) {
+    if (origin && origin !== a.id && !a.detached) {
       node.parent = names.get(origin) ?? null;
       node.fork = !!node.parent && !!a.parent;
     }

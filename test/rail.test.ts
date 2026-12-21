@@ -320,7 +320,7 @@ test("the compact sidebar keeps navigation and live machine actions without wide
   }
 });
 
-test("rail drags open a split, persist sibling order, and spare a lifted fork from retirement", async () => {
+test("rail drags open a split, persist sibling order, and spare a detached fork from retirement", async () => {
   const provider = scriptedProvider({
     Mira: [
       call("fork", () => ({ name: "Kid", from: "Mira", entry: host.entries("Mira").at(-1)!.entry.id, message: "go" })),
@@ -359,7 +359,7 @@ test("rail drags open a split, persist sibling order, and spare a lifted fork fr
     await page.locator('.agents [data-walk="Kid"][data-depth="0"]').waitFor();
     await kid.click({ button: "right" });
     await page.getByRole("menuitem", { name: /Retire/ }).waitFor();
-    assert.equal(await page.getByRole("menuitem", { name: /Nest under|Lift to/ }).count(), 0);
+    assert.equal(await page.getByRole("menuitem", { name: /Nest under|Detach/ }).count(), 0);
     await page.keyboard.press("Escape");
     assert.equal(await kid.locator(".from").count(), 0);
     assert.equal(await kid.getAttribute("data-fork"), "false");
@@ -373,9 +373,9 @@ test("rail drags open a split, persist sibling order, and spare a lifted fork fr
     await mira.click({ button: "right" });
     await page.getByRole("menuitem", { name: /Retire/ }).click();
     const confirm = page.locator("dialog.confirm");
-    assert.doesNotMatch(await confirm.innerText(), /Kid|lifted/i);
+    assert.doesNotMatch(await confirm.innerText(), /Kid|detached/i);
     await confirm.getByRole("button", { name: "Retire", exact: true }).click();
-    await until(() => host.state().trajectories.length === 1, "only lifted agent left");
+    await until(() => host.state().trajectories.length === 1, "only detached agent left");
     assert.equal(host.state().trajectories[0]?.name, "Kid");
     await mira.waitFor({ state: "detached" });
     assert.equal(await kid.locator(".from").count(), 0);

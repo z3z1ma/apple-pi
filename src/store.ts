@@ -50,7 +50,7 @@ import type { ExplicitTaskOutcome } from "./core/task-outcome.ts";
 import { selectSchema, selectStore, type Wait } from "./select.ts";
 import { taskCoordinationSchema, taskCoordinationStore } from "./task-coordination.ts";
 import { bareName, isAgentId } from "./core/trajectory-name.ts";
-import { humanMark, inspection, readLifts, readMarks } from "./inspection-reports.ts";
+import { humanMark, inspection, readDetachments, readMarks } from "./inspection-reports.ts";
 import type { AmbientSnapshot } from "./ambient.ts";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -1221,7 +1221,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
     human_stop_at: string | null;
     pending_interruption: 0 | 1;
     pinned: boolean | null;
-    lifted: boolean;
+    detached: boolean;
     wait: Wait | null;
     last_completion: CompletionSummary | null;
   };
@@ -1236,8 +1236,8 @@ export function openStore(path: string, writer?: DatabaseSync) {
                IIF(p.retired_at IS NULL, p.name, NULL) AS parent, l.last_seq,
                e.at AS last_entry_at,
                (SELECT relation FROM links WHERE ${humanMark} AND to_agent=l.id AND relation IN ('pinned','unpinned') ORDER BY id DESC LIMIT 1) AS pin,
-               IIF(l.id IN (SELECT trajectory_id FROM detached_trajectories), 'lifted',
-                 (SELECT relation FROM links WHERE ${humanMark} AND to_agent=l.id AND relation IN ('lifted','nested') ORDER BY id DESC LIMIT 1)) AS lift,
+               IIF(l.id IN (SELECT trajectory_id FROM detached_trajectories), 'detached',
+                 (SELECT relation FROM links WHERE ${humanMark} AND to_agent=l.id AND relation IN ('detached','lifted','nested') ORDER BY id DESC LIMIT 1)) AS detachment,
                w.mode, w.events, w.deadline_ms, w.armed_at,
                (SELECT deadline FROM deadline_events WHERE trajectory_id=l.id ORDER BY id DESC LIMIT 1) AS deadline,
                IIF(i.id IS NULL, NULL, json_object('id', i.id, 'leaf_entry_id', i.leaf_entry_id, 'model', i.model, 'effort', i.effort, 'readings', i.readings,
@@ -1253,13 +1253,13 @@ export function openStore(path: string, writer?: DatabaseSync) {
              LEFT JOIN select_waits w ON w.trajectory_id=l.id
              LEFT JOIN inferences i ON i.id = l.inference_id LEFT JOIN entry_times e ON e.trajectory_id = l.id AND e.seq = l.last_seq
              ORDER BY l.created_at, l.insertion_order`,
-    ({ last_message, pin, lift, mode, events, deadline_ms, armed_at, ...row }) => {
+    ({ last_message, pin, detachment, mode, events, deadline_ms, armed_at, ...row }) => {
       const { addressed, human_stop_at, lastSent } = humanFacts(row.id, last_message);
       const inference = row.inference === null ? null : (JSON.parse(row.inference) as Inference);
       return {
         ...row,
         pinned: pin === null ? null : pin === "pinned",
-        lifted: lift === "lifted",
+        detached: detachment === "detached" || detachment === "lifted",
         wait: mode === null ? null : { trajectory_id: row.id, mode, events, deadline_ms, armed_at },
         ...transcriptFacts(row.id, row.last_seq),
         addressed,
@@ -1374,13 +1374,13 @@ export function openStore(path: string, writer?: DatabaseSync) {
   }
 
   const agentMarks = (ids: string[], on: string, off: string) => readMarks(db, ids, on, off);
-  const agentLifts = (ids: string[]) => readLifts(db, ids);
+  const agentDetachments = (ids: string[]) => readDetachments(db, ids);
 
-  // Resolve inherited browser links under a lifted record's own name without
+  // Resolve inherited browser links under a detached record's own name without
   // changing authorship for evidence or permissions.
-  function liftedEntry(trajectory: string, id: string) {
+  function detachedEntry(trajectory: string, id: string) {
     const t = record(trajectory);
-    if (!t?.parent_id || !agentLifts([t.id]).get(t.id)) return;
+    if (!t?.parent_id || !agentDetachments([t.id]).get(t.id)) return;
     const row = db.prepare("SELECT seq FROM transcript WHERE trajectory_id = ? AND entry_id = ?").get(t.id, id.trim());
     if (row) return { trajectory: t.name, id: t.id, retired_at: t.retired_at, seq: Number(row.seq) };
     return;
@@ -1466,7 +1466,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
     script_call_id: number | null;
   }) {
     const { from, to } = link;
-    // Keep historical nested decisions readable, but never let an old client undo a lift.
+    // Keep historical nested decisions readable, but never let an old client undo a detachment.
     if (
       link.author_id === null &&
       from.kind === "human" &&
@@ -1475,7 +1475,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
       to.revision === null &&
       to.fragment === null
     )
-      throw new Error("Lifting an agent to top level is permanent.");
+      throw new Error("Detaching an agent is permanent.");
     return Number(
       db
         .prepare(
@@ -2569,7 +2569,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
     },
 
     agentPins: (ids: string[]) => agentMarks(ids, "pinned", "unpinned"),
-    agentLifts,
+    agentDetachments,
 
     choiceDismissed: (path: string, revision: string) =>
       !!db.prepare("SELECT 1 FROM choice_dismissals WHERE path = ? AND revision = ?").get(path, revision),
@@ -2721,7 +2721,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
     entryOwner(reference: string, forDisplay = false) {
       const [, trajectory, id] = /^(?:entry:)?(.+)\/([^/]+)$/.exec(reference) ?? [];
       if (forDisplay && trajectory && id) {
-        const owner = liftedEntry(trajectory, id);
+        const owner = detachedEntry(trajectory, id);
         if (owner) return owner;
       }
       return db
