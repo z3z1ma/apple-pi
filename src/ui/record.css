@@ -1195,6 +1195,7 @@
 .turn-fold,
 .group-fold {
   display: flex;
+  min-height: 38px;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--s1) var(--s3);
@@ -1213,24 +1214,22 @@
   color: var(--fg);
   font-weight: 600;
 }
-/* A stable verb keeps the facts in place as the full-width row opens. */
-.fold-action,
-.fold-summary::before {
-  display: inline-grid;
-  place-items: center;
+/* The row is the control; the chevron only indicates its state. */
+:is(.turn-fold, .group-fold, .activity-label, .fold-summary)::before {
+  content: "";
   flex: none;
-  width: 3.75rem;
-  min-height: 30px;
-  background: var(--bg-2);
-  border: 1px solid var(--line);
-  color: var(--fg-2);
-  font: 550 var(--sans-s)/1.4 var(--f-sans);
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  margin-inline: 3px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
 }
-:is(.turn-fold, .group-fold, .activity-fold):is(:hover, :focus-visible) .fold-action,
-.fold-summary:is(:hover, :focus-visible)::before {
-  background: var(--bg-3);
-  border-color: var(--line-2);
-  color: var(--fg);
+:is(.turn-fold, .group-fold)[aria-expanded="true"]::before,
+.activity-fold[aria-expanded="true"] .activity-label::before,
+details[open] > .fold-summary::before {
+  transform: rotate(45deg);
 }
 .fold-summary {
   display: flex;
@@ -1242,12 +1241,6 @@
 }
 .fold-summary::-webkit-details-marker {
   display: none;
-}
-.fold-summary::before {
-  content: "Show";
-}
-details[open] > .fold-summary::before {
-  content: "Hide";
 }
 .turn-fold:hover,
 .group-fold:hover {

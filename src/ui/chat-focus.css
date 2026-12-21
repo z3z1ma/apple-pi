@@ -110,7 +110,7 @@
     display: none;
   }
   .activity-facts {
-    padding-inline-start: calc(3.75rem + var(--s3));
+    padding-inline-start: calc(13px + var(--s3));
   }
 }
 

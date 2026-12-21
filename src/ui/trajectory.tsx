@@ -38,7 +38,6 @@ import {
 } from "./chat-focus.ts";
 import {
   ChatFullscreen,
-  FoldAction,
   ChatMode,
   preferredChatDetail,
   CoordinationFold,
@@ -1740,7 +1739,6 @@ function Group({
           <When at={first.entry.timestamp} />
         </div>
         <button className="group-fold" aria-expanded={open} onClick={onToggle}>
-          <FoldAction open={open} />
           <b>
             {facts.calls} {commands ? "commands" : "tool calls"}
           </b>
@@ -2728,7 +2726,6 @@ function TurnFold({
   return (
     <div className="turn-line">
       <button className="turn-fold" aria-expanded={open} onClick={() => onToggle()}>
-        <FoldAction open={open} />
         {inProgress && <b>working</b>}
         <span>
           {facts.calls} tool {facts.calls === 1 ? "call" : "calls"}
