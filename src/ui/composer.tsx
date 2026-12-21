@@ -51,7 +51,7 @@ import { revealCodebaseComposer } from "./codebase-compose-events.ts";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
 import { Path } from "./path.tsx";
-import { matchingPrompts, slashAt, usePrompts, usePublishPromptRoot } from "./prompts.ts";
+import { type Spell, matchingPrompts, slashAt, usePrompts, usePublishPromptRoot } from "./prompts.ts";
 import { offerUndo } from "./presentation-undo.tsx";
 import { go, paths, openSide, codebaseAgent, setParam } from "./route.ts";
 import { EFFORTS, FEW } from "./trajectory.tsx";
@@ -337,12 +337,69 @@ export function startAgentIn(location: AgentLocation) {
   go(paths.floor);
 }
 
+// Preview never touches the draft. On insertion the composer reads the file afresh.
+function SpellPreview({ item, root }: { item: Spell; root: string }) {
+  const [body, setBody] = useState("Loading…");
+  useEffect(() => {
+    let current = true;
+    api.prompt(item.id, root).then(
+      ({ text }) => current && setBody(text),
+      () => current && setBody("Could not read spell"),
+    );
+    return () => void (current = false);
+  }, [item.id, root]);
+  return (
+    <div className="spell-preview">
+      <p role="status">{body}</p>
+      {item.names.length > 1 && (
+        <p className="count">
+          Also{" "}
+          {item.names
+            .slice(1)
+            .map((name) => `/${name}`)
+            .join(" · ")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function SpellRow({ item, root, insert }: { item: Spell; root: string; insert: () => void }) {
+  const [reading, setReading] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (reading) row.current?.scrollIntoView({ block: "start" });
+  }, [reading]);
+  return (
+    <div className="spell-row" ref={row}>
+      <button className="spell-insert" type="button" title="Insert in draft" onClick={insert}>
+        <strong>/{item.name}</strong>
+        <span className="count">{item.source}</span>
+        {item.description && <span className="description">{item.description}</span>}
+      </button>
+      <button
+        className="spell-read"
+        type="button"
+        aria-expanded={reading}
+        aria-label={`Preview /${item.name}`}
+        onClick={() => setReading(!reading)}
+      >
+        Preview
+      </button>
+      {reading && <SpellPreview item={item} root={root} />}
+    </div>
+  );
+}
+
 // Browsing the library is not typing a slash: leave both the words and the selection alone until a choice.
 function PromptLibrary({ disabled, root }: { disabled: boolean; root: string }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const catalog = usePrompts(open, root);
-  const templates = catalog && matchingPrompts(catalog, filter.toLowerCase().trim());
+  const [shelf, setShelf] = useState("");
+  const shelves = new Set(catalog?.map((item) => item.shelf));
+  const templates = catalog && matchingPrompts(catalog, filter).filter((item) => !shelf || item.shelf === shelf);
+  const groups = Map.groupBy(templates ?? [], (item) => item.shelf);
   const layer = useRef<HTMLDivElement>(null);
   return (
     <>
@@ -351,8 +408,8 @@ function PromptLibrary({ disabled, root }: { disabled: boolean; root: string }) 
         className="composer-attach"
         popoverTarget="prompt-library"
         disabled={disabled}
-        aria-label="Insert saved prompt"
-        title="Insert saved prompt (/)"
+        aria-label="Open spellbook"
+        title="Open spellbook (/)"
       >
         <svg
           viewBox="0 0 20 20"
@@ -363,9 +420,9 @@ function PromptLibrary({ disabled, root }: { disabled: boolean; root: string }) 
           strokeWidth="1.5"
           aria-hidden="true"
         >
-          <path d="M6 3H3v14h3m8-14h3v14h-3M12 4 8 16" />
+          <path d="M10 6Q6 3 1.5 4v12Q6 15 10 18q4-3 8.5-2V4Q14 3 10 6v12M7 7l-2 6" />
         </svg>
-        <span className="composer-tool-label">Prompts</span>
+        <span className="composer-tool-label">Spells</span>
       </button>
       <div
         popover="auto"
@@ -375,15 +432,19 @@ function PromptLibrary({ disabled, root }: { disabled: boolean; root: string }) 
         onToggle={(event) => {
           const visible = event.newState === "open";
           setOpen(visible);
-          if (!visible) setFilter("");
+          if (!visible) {
+            setFilter("");
+            setShelf("");
+          }
           if (visible && matchMedia("(pointer: fine)").matches) layer.current?.querySelector("input")?.focus();
         }}
       >
         <div className="prompt-filter">
+          <h2>Spellbook</h2>
           <input
             type="search"
-            placeholder="Filter saved prompts"
-            aria-label="Filter saved prompts"
+            placeholder="Find a spell"
+            aria-label="Find a spell"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => {
@@ -394,26 +455,39 @@ function PromptLibrary({ disabled, root }: { disabled: boolean; root: string }) 
               else first?.focus();
             }}
           />
+          <select aria-label="Browse by situation" value={shelf} onChange={(event) => setShelf(event.target.value)}>
+            <option value="">All spells · Browse by situation</option>
+            {[...shelves].map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
         </div>
-        {templates?.map((template) => (
-          <button
-            key={template.id}
-            type="button"
-            onClick={() => {
-              layer.current?.hidePopover();
-              choosePrompt(template.id, root);
-            }}
-          >
-            <strong>/{template.name}</strong>
-            <span className="count">{template.source}</span>
-            {template.description && <span className="description">{template.description}</span>}
-          </button>
-        ))}
-        {!templates?.length && (
-          <p className="empty" role="status">
-            {catalog?.length ? "No matching prompts" : templates ? "No saved prompts" : "Loading…"}
-          </p>
-        )}
+        <div className="spell-shelves" key={JSON.stringify([root, filter, shelf])}>
+          {[...groups].map(([name, items]) => (
+            <section key={name}>
+              <h3>
+                {name}
+                <span className="count">{items.length}</span>
+              </h3>
+              {items.map((item) => (
+                <SpellRow
+                  key={item.id}
+                  item={item}
+                  root={root}
+                  insert={() => {
+                    layer.current?.hidePopover();
+                    choosePrompt(item.id, root);
+                  }}
+                />
+              ))}
+            </section>
+          ))}
+          {!templates?.length && (
+            <p className="empty" role="status">
+              {catalog?.length ? "No matching spells" : templates ? "No spells" : "Loading…"}
+            </p>
+          )}
+        </div>
       </div>
     </>
   );
@@ -613,7 +687,7 @@ export function Composer({
       (error: unknown) => {
         if (request !== promptRequest.current) return;
         setLoadingPrompt(false);
-        setPromptError(error instanceof Error ? error.message : "Could not read prompt");
+        setPromptError(error instanceof Error ? error.message : "Could not read spell");
       },
     );
   }
@@ -1785,7 +1859,7 @@ export function Composer({
           id="mention-list"
           className="mentions"
           role="listbox"
-          aria-label={promptOpen ? "Prompts" : "Mention"}
+          aria-label={promptOpen ? "Spells" : "Mention"}
           onPointerDown={(e) => e.preventDefault()}
         >
           <ul role="presentation">
@@ -1969,7 +2043,7 @@ export function Composer({
         {renderPasteOffer()}
         {renderStorageWarnings()}
         {promptError && <p role="alert">{promptError}</p>}
-        {loadingPrompt && <p role="status">Reading prompt…</p>}
+        {loadingPrompt && <p role="status">Reading spell…</p>}
         {renderWriting()}
       </form>
       {renderMentions()}
@@ -2009,11 +2083,10 @@ function pickerRows(
   if (!promptOpen || token?.kind !== "prompt") return mentions();
   return matchingPrompts(prompts ?? [], query).map((prompt) => ({
     key: `prompt:${prompt.id}`,
-    group: "Prompts",
+    group: "Spells",
     label: `/${prompt.name}`,
     purpose: prompt.description,
     hint: prompt.source,
-    lead: "/",
     pick: () => expand(prompt.id, token.start, token.end),
   }));
 }

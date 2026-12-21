@@ -83,12 +83,6 @@
   }
 }
 
-@media (pointer: coarse) {
-  #settings :is(.btn, select, .sound-toggle) {
-    min-height: 44px;
-  }
-}
-
 #settings .theme-mode {
   grid-template-columns: 1fr minmax(7rem, 32%);
   align-items: center;
@@ -156,6 +150,43 @@
 @media (max-width: 390px) {
   .theme-gallery {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.spell-language p {
+  font: var(--sans)/1.4 var(--f-sans);
+}
+#settings .spell-language label {
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--s6);
+  padding: var(--s1) var(--s2);
+  cursor: pointer;
+}
+#settings .spell-language input {
+  width: var(--s4);
+  height: var(--s4);
+  margin: 0;
+  cursor: pointer;
+}
+.spell-language code {
+  font: var(--mono-s)/1.4 var(--f-mono);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.spell-language label:hover {
+  background: var(--bg-2);
+}
+#settings .spell-language label:has(:checked) {
+  color: var(--ink);
+  background: var(--select);
+  box-shadow: var(--chosen);
+}
+
+@media (pointer: coarse) {
+  #settings :is(.btn, select, .sound-toggle, .spell-language label) {
+    min-height: 44px;
   }
 }
 

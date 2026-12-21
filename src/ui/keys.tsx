@@ -120,7 +120,7 @@ export const KEYS = {
     stash: { keys: [[`${mod}S`]], does: "park or restore a prompt" },
     line: { keys: [["⇧Enter"]], does: "new line" },
     mention: { keys: [["@"]], does: "mention" },
-    prompt: { keys: [["/"]], does: "insert a saved prompt" },
+    prompt: { keys: [["/"]], does: "insert a spell" },
     choose: { keys: [["↑", "↓"]], does: "move in the list" },
     pick: { keys: [["Enter"], ["Tab"]], does: "pick from it" },
     close: { keys: [["Esc"]], does: "close it" },

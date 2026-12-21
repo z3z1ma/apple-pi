@@ -18,7 +18,7 @@ export const namedViewer = () => Boolean(viewer && viewer.person.id !== "solo");
 export function personalKey(key: string, peer = networkPeer) {
   const local = namedViewer() ? `apple-pi-person:${encodeURIComponent(viewer!.person.id)}:${key}` : key;
   // Appearance belongs to the whole window, including embedded workspaces.
-  return peer && key !== "apple-pi-theme" && key !== "apple-pi-palette"
+  return peer && key !== "apple-pi-theme" && key !== "apple-pi-palette" && key !== "apple-pi-spell-language"
     ? `apple-pi-network:${encodeURIComponent(peer)}:${local}`
     : local;
 }

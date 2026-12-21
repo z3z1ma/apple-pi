@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { PromptTemplate } from "../browser-contract.ts";
+import { spellbook, type SpellLanguage } from "../core/spellbook.ts";
+import { useSpellLanguage } from "./preferences.ts";
 import * as api from "./api.ts";
 
 // The palette is a sibling of the composer. Each pane has its own document and composer;
@@ -24,6 +26,18 @@ export function usePromptRoot() {
   return useSyncExternalStore(subscribe, () => currentRoot);
 }
 
+// Names belong to the reader, not the file. A custom spell may even share a core filename.
+const order = new Map(Object.keys(spellbook).map((name, i) => [name, i]));
+function spell(template: PromptTemplate, language: SpellLanguage) {
+  const position = template.source === "core" ? order.get(template.name) : undefined;
+  const entry = position === undefined ? undefined : spellbook[template.name];
+  const name = entry?.names[language] ?? template.name;
+  const names = [...new Set([name, template.name, ...Object.values(entry ? entry.names : {})])];
+  const shelf = entry?.shelf ?? (template.source === "core" ? "Other spells" : "Custom spells");
+  return { ...template, name, names, shelf, order: position ?? order.size };
+}
+export type Spell = ReturnType<typeof spell>;
+
 // Hide a previous directory's list during render, even before the old effect is cleaned up.
 export function usePrompts(open: boolean, root: string) {
   const [catalog, setCatalog] = useState<{ root: string; list: PromptTemplate[] } | null>(null);
@@ -37,7 +51,14 @@ export function usePrompts(open: boolean, root: string) {
     );
     return () => void (current = false);
   }, [open, root]);
-  return catalog?.root === root ? catalog.list : null;
+  const language = useSpellLanguage();
+  return useMemo(
+    () =>
+      open && catalog?.root === root
+        ? catalog.list.map((item) => spell(item, language)).sort((a, b) => a.order - b.order)
+        : null,
+    [open, catalog, root, language],
+  );
 }
 
 export function slashAt(text: string, caret: number) {
@@ -51,8 +72,30 @@ export function slashAt(text: string, caret: number) {
   };
 }
 
-export function matchingPrompts(list: PromptTemplate[], query: string) {
+// Readers remember “fresh eyes” and “I’m thinking too small”, not the punctuation.
+function searchText(text: string) {
+  return text
+    .toLowerCase()
+    .replaceAll("’", "'")
+    .replace(/[-\s]+/g, " ");
+}
+
+export function matchingPrompts(list: Spell[], query: string) {
+  const literal = query.trim().replace(/^\//, "").toLowerCase();
+  const text = searchText(literal);
+  if (!text) return list;
+  function rank(item: Spell) {
+    if (item.names.some((name) => name.toLowerCase() === literal)) return 0;
+    const names = item.names.map(searchText);
+    if (names.includes(text)) return 1;
+    if (names.some((name) => name.startsWith(text))) return 2;
+    if (names.some((name) => name.includes(text))) return 3;
+    if (searchText(`${item.description} ${item.shelf}`).includes(text)) return 4;
+    return -1;
+  }
   return list
-    .filter((prompt) => `${prompt.name} ${prompt.description}`.toLowerCase().includes(query))
-    .sort((a, b) => Number(!a.name.toLowerCase().startsWith(query)) - Number(!b.name.toLowerCase().startsWith(query)));
+    .map((item) => ({ item, rank: rank(item) }))
+    .filter((match) => match.rank >= 0)
+    .sort((a, b) => a.rank - b.rank)
+    .map((match) => match.item);
 }

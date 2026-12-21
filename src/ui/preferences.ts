@@ -3,7 +3,9 @@ import { personalKey } from "./identity.ts";
 // repairing storage on read; a later explicit preference write may replace it.
 // Never use this decoder for credentials, unsent drafts or host records.
 import { z } from "zod";
-import { desktopPreferences, type DesktopPreferences } from "../core/desktop-preferences.ts";
+import { useSyncExternalStore } from "react";
+import type { SpellLanguage } from "../core/spellbook.ts";
+import { desktopPreferences, spellLanguageId, type DesktopPreferences } from "../core/desktop-preferences.ts";
 export { layoutPreference } from "../core/desktop-preferences.ts";
 
 export function decodePreference<T>(raw: string | null, schema: z.ZodType<T>, fallback: T): T {
@@ -76,4 +78,28 @@ export function preferenceId(source: string) {
   for (let i = 0; i < source.length; i++)
     hash = BigInt.asUintN(64, (hash ^ BigInt(source.charCodeAt(i))) * 0x100000001b3n);
   return hash.toString(16).padStart(16, "0");
+}
+
+const SPELL_LANGUAGE = "apple-pi-spell-language";
+
+function readSpellLanguage(): SpellLanguage {
+  return decodePreference(localStorage.getItem(personalKey(SPELL_LANGUAGE)), spellLanguageId, "verbs");
+}
+
+function subscribeSpellLanguage(update: () => void) {
+  window.addEventListener(SPELL_LANGUAGE, update);
+  window.addEventListener("storage", update);
+  return () => {
+    window.removeEventListener(SPELL_LANGUAGE, update);
+    window.removeEventListener("storage", update);
+  };
+}
+
+export function useSpellLanguage(): SpellLanguage {
+  return useSyncExternalStore(subscribeSpellLanguage, readSpellLanguage);
+}
+
+export function setSpellLanguage(language: SpellLanguage) {
+  savePreference(SPELL_LANGUAGE, language);
+  window.dispatchEvent(new Event(SPELL_LANGUAGE));
 }

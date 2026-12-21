@@ -994,28 +994,51 @@
   color: var(--fg);
   font: 600 var(--sans-l)/1.4 var(--f-sans);
 }
+.mentions [data-group="Spells"] .lead {
+  display: none;
+}
+.mentions [data-group="Spells"] .purpose {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .prompt-library {
   position-area: top span-right;
   margin: 0 0 var(--s1);
-  width: min(400px, 100vw - var(--s4));
-  max-height: min(360px, var(--app-height, 100dvh) * 0.55);
-  padding: var(--s1);
-  overflow-y: auto;
-  scroll-padding-top: calc(var(--s6) + var(--s3));
+  width: min(460px, 100vw - var(--s4));
+  height: min(540px, var(--app-height, 100dvh) * 0.66);
+  padding: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+.prompt-library:popover-open {
+  display: grid;
 }
 .prompt-filter {
-  position: sticky;
-  top: 0;
-  padding: var(--s1) var(--s1) var(--s2);
-  background: var(--bg-float);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  padding: var(--s3);
+  border-bottom: 1px solid var(--line);
 }
-.prompt-filter input {
+.prompt-filter h2 {
+  font: 600 var(--sans-l)/1.4 var(--f-sans);
+}
+.prompt-filter :is(input, select) {
   width: 100%;
   height: var(--s6);
-  padding: 0 var(--s2);
-  background: var(--bg);
+  background-color: var(--bg);
   border: 1px solid var(--line-2);
   border-radius: 0;
+}
+.prompt-filter input {
+  padding-inline: var(--s2);
+  min-width: 0;
+}
+.prompt-filter select {
+  grid-column: 1 / -1;
 }
 @media (max-width: 760px) {
   .prompt-library {
@@ -1023,33 +1046,74 @@
     inset: auto 0 calc(var(--s6) * 2);
     margin-inline: auto;
   }
-  .prompt-filter input {
+  .prompt-filter :is(input, select) {
     font-size: 16px;
   }
 }
-.prompt-library button {
+.spell-shelves {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: calc(var(--s6) + var(--s3));
+}
+.spell-shelves h3 {
+  position: sticky;
+  top: 0;
+  padding: var(--s2) var(--s3);
+  background: var(--bg-2);
+  font-weight: 600;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.spell-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  border-top: 1px solid var(--line);
+}
+.spell-row button {
+  background: none;
+  border: 0;
+  padding: var(--s3);
+}
+.spell-insert {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--s1) var(--s2);
   align-items: baseline;
-  width: 100%;
   text-align: left;
-  padding: var(--s2);
-  background: none;
-  border: 0;
-  border-top: 1px solid var(--line);
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.prompt-library strong {
+.spell-insert strong {
   font: 500 var(--mono-l)/1.4 var(--f-mono);
 }
-.prompt-library button:hover {
-  background: var(--bg-3);
-}
-.prompt-library .description {
+.spell-insert .description {
   grid-column: 1 / -1;
   color: var(--fg-2);
+}
+.spell-row .spell-read {
+  font: 500 var(--sans-s)/1.4 var(--f-sans);
+  color: var(--fg-2);
+  border-inline-start: 1px solid var(--line);
+}
+.spell-row button:hover,
+.spell-read[aria-expanded="true"] {
+  background: var(--bg-3);
+  color: var(--fg);
+}
+.spell-preview {
+  grid-column: 1 / -1;
+  padding: var(--s3);
+  background: var(--bg-2);
+  border-inline-start: 2px solid var(--ink);
+  white-space: pre-wrap;
+  font: 400 var(--sans-l)/1.55 var(--f-sans);
+  cursor: text;
+}
+.spell-preview .count {
+  margin-top: var(--s2);
+  line-height: 1.6;
 }
 @container composer (max-width: 34rem) {
   .composer .to {

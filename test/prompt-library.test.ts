@@ -2,15 +2,30 @@ import assert from "node:assert/strict";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { spellbook } from "../src/core/spellbook.ts";
 import { getPrompt, listPrompts } from "../src/prompt-library.ts";
 import { humanToken, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
+
+test("each core spell has one unambiguous slash name per language, including across legacy names", () => {
+  const owner = new Map(Object.keys(spellbook).map((name) => [name, name]));
+  for (const [id, { shelf, names }] of Object.entries(spellbook)) {
+    assert.ok(shelf.trim(), id);
+    assert.deepEqual(Object.keys(names).sort(), ["concepts", "conversation", "magic", "verbs"]);
+    assert.equal(new Set(Object.values(names)).size, 4, id);
+    for (const name of Object.values(names)) {
+      assert.match(name, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, id);
+      assert.equal(owner.get(name) ?? id, id, `/${name} must identify just one spell`);
+      owner.set(name, id);
+    }
+  }
+});
 
 test("prompt discovery uses direct Markdown children in all four scopes, retains scope and reads current literal bodies", () => {
   const home = tempDir("apple-pi-home-");
   const workspace = tempDir("apple-pi-workspace-");
   const stateDir = tempDir("apple-pi-state-");
   const core = listPrompts(workspace, stateDir, home);
-  assert.equal(core.length, 33);
+  assert.deepEqual(core.map((entry) => entry.name).sort(), Object.keys(spellbook).sort());
   assert.ok(core.some((entry) => entry.name === "context-ablation"));
   assert.ok(core.some((entry) => entry.name === "architecture-convergence"));
   assert.ok(core.some((entry) => entry.name === "agent-proof"));
@@ -91,10 +106,13 @@ test("prompt API is an explicit authenticated human read, with no ambient or aut
       fetch(`${server.url}api/prompts${path}`, { headers: { authorization: `Bearer ${token}` } });
     assert.equal((await fetch(`${server.url}api/prompts`)).status, 401);
     const list = await (await get("")).json();
-    assert.equal((list as ReturnType<typeof listPrompts>).filter((entry) => entry.source === "core").length, 33);
+    assert.deepEqual(
+      (list as ReturnType<typeof listPrompts>).filter((entry) => entry.source === "core"),
+      listPrompts(workspace, stateDir).filter((entry) => entry.source === "core"),
+    );
     const coreEntry = await get(`/${encodeURIComponent("core:review.md")}`);
     assert.equal(coreEntry.status, 200);
-    assert.match(((await coreEntry.json()) as { text: string }).text, /Return findings in severity order/);
+    assert.deepEqual(await coreEntry.json(), getPrompt(workspace, "core:review.md", stateDir));
     assert.deepEqual(
       (list as ReturnType<typeof listPrompts>).filter((entry) => entry.source === "workspace"),
       [{ id: "workspace:review #1.md", name: "review #1", description: "Example", source: "workspace" }],

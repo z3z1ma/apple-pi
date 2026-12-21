@@ -1,8 +1,4 @@
 ---
-description: Audit or improve documentation for reader journeys, authoritative facts, accurate examples and complete public reference coverage.
+description: Follow readers from their first question to a working result.
 ---
-Establish the public surface and intended audiences from the actual implementation, existing docs and supported modes of use. Evaluate the documentation as a reader would encounter it, not as a list of pages. Distinguish four purposes: a quick start that reaches a working result, conceptual learning in prerequisite order, task-oriented guides, and reference material for exact public contracts. Preserve a project's existing structure where it serves these purposes well.
-
-Map concepts and their prerequisites; flag cycles, unexplained forward references and missing foundations. Give each fact one authoritative home, with concise cross-links elsewhere instead of competing explanations. Inventory the public interfaces and check that reference coverage matches them, including errors and lifecycle constraints. Verify examples against current source using appropriate build, type or execution checks. Check internal links and anchors, and preserve access to moved material through redirects or aliases where applicable.
-
-Identify which gaps can be caught by deterministic checks in CI and which need editorial judgment. Prioritize the smallest changes that make the documentation materially more useful and maintainable; avoid reorganizing purely for aesthetics. Report findings with exact references, evidence and coverage gaps. If asked to implement, make the approved changes and run the relevant checks; otherwise present the recommendations without modifying the docs.
+Read the documentation as someone who doesn’t already know where the answer is. Where would a newcomer get stranded, or an experienced user be confidently misled? Check the promises and examples against the real thing. Aim for a short path to first success and a dependable place to look up every public detail. Show me the gaps; make changes only where requested.

@@ -59,6 +59,7 @@ type Line = {
   label: string;
   sub?: string | undefined;
   alias?: string;
+  spellNames?: string[];
   hint?: string | undefined;
   key?: Binding | undefined;
   ended?: boolean;
@@ -167,7 +168,7 @@ SELECT agent, task, entry, at, field, role,
   substr(text, max(1, p - 160), 320 + ${text.length}) AS text, p - max(1, p - 160) AS offset, (SELECT count(*) FROM entry_text WHERE entry_text MATCH ${words}) + sum(task IS NOT NULL) OVER () AS total, address
 FROM placed ORDER BY at DESC LIMIT ${limit}`;
 }
-const GROUPS = ["Go", "Machines", "Drafts", "Prompts", "Do"];
+const GROUPS = ["Go", "Machines", "Drafts", "Spells", "Do"];
 const words = ({ label, sub, alias }: Line) => (sub || alias ? `${label} ${sub ?? alias}` : label);
 
 // The matched line out of the text around a hit, cut so the match is in view, and where the match sits in it.
@@ -731,13 +732,25 @@ function searchLines(hits: Hit[], path: string, groups: string[], older: number,
       : []),
   ];
 }
+function lineFit(line: Line, query: string) {
+  if (line.id === "search") return 3;
+  const score = Math.min(fit(line.label, query), fit(words(line), query) + 1);
+  if (!line.spellNames) return score;
+  const exact = query.toLowerCase().trim().replace(/^\//, "");
+  if (line.spellNames.some((name) => name.toLowerCase() === `/${exact}`)) return 0;
+  return Math.min(score, ...line.spellNames.map((name) => fit(name, query)));
+}
+
 function rankedLines(lines: Line[], query: string, path: string, used: Record<string, number>): Line[] {
   return lines
-    .filter((line) => line.id === "search" || matches(words(line), query))
+    .filter(
+      (line) =>
+        line.id === "search" || matches(words(line), query) || line.spellNames?.some((name) => matches(name, query)),
+    )
     .map((line, i) => ({
       line,
       i,
-      fit: line.id === "search" ? 3 : Math.min(fit(line.label, query), fit(words(line), query) + 1),
+      fit: lineFit(line, query),
       group: GROUPS.indexOf(line.group),
     }))
     .sort(
@@ -1087,9 +1100,10 @@ function usePromptLines(open: boolean, mode: Mode, place: Place): Line[] {
   const prompts = usePrompts(open && mode === "go" && place.view !== "terminal" && place.view !== "browser", root);
   return (prompts ?? []).map((prompt) => ({
     id: `prompt:${prompt.id}`,
-    group: "Prompts",
+    group: "Spells",
     label: `/${prompt.name}`,
     sub: prompt.description,
+    spellNames: prompt.names.map((name) => `/${name}`),
     hint: `${prompt.source} · insert in draft`,
     run: () => choosePrompt(prompt.id, root),
   }));

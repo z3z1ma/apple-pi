@@ -1,9 +1,4 @@
 ---
-description: Compare two competing proposals through independent advocacy and adjudication.
+description: Put two serious rivals up against the same decision.
 ---
-
-Set up a bounded, evidence-driven comparison of two credible approaches to the current problem. First define the decision, hard constraints and evaluation criteria; don't move the goalposts later. If only one proposal is given, identify a credible rival.
-
-Start two peers, each tasked with making the best feasible case for one approach. Give both the same question, evidence and constraints. Ask for a concrete design, trade-offs, likely failure modes and a direct handoff; require no edits to the project. Once both answers arrive, exchange their key arguments and ask each peer for one substantive rebuttal and any concession. Avoid an endless debate.
-
-Adjudicate against the original criteria using cited evidence, not persuasiveness or a vote. Report the strongest case for each, decisive differences, what would flip your recommendation and the cheapest useful next step. If the evidence is insufficient to choose, say what is missing.
+Give each alternative its strongest advocate and a fair encounter with the other’s best objection. Hold both to the same standard, even if our favorite loses. Where does choosing one over the other actually change the outcome? Leave the decision open if the evidence can’t settle it. Keep the work itself unchanged.

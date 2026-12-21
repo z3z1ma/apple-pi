@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { type Page } from "playwright-core";
+import { getPrompt } from "../src/prompt-library.ts";
 import { pathFacts } from "../src/instruments/files.ts";
 import {
   call,
@@ -438,8 +439,8 @@ test("prompt slash and palette choices insert literal editable text without send
 
     await field.fill("@Sol replace this please");
     await field.evaluate((area: HTMLTextAreaElement) => area.setSelectionRange(5, 17));
-    await page.getByRole("button", { name: "Insert saved prompt" }).click();
-    const filter = page.getByRole("searchbox", { name: "Filter saved prompts" });
+    await page.getByRole("button", { name: "Open spellbook" }).click();
+    const filter = page.getByRole("searchbox", { name: "Find a spell" });
     await filter.fill("Unique fixture description");
     await page.locator(".prompt-library button", { hasText: "Unique fixture description" }).waitFor();
     assert.equal(await field.inputValue(), "@Sol replace this please");
@@ -461,6 +462,80 @@ test("prompt slash and palette choices insert literal editable text without send
     await host.stop();
     await server.close();
   }
+});
+
+test("the spellbook changes names, not bodies, and every alias still works in slash and palette search", async () => {
+  const state = tempDir("spellbook-state-");
+  const work = tempDir("spellbook-work-");
+  const dir = join(work, ".pi", "prompts");
+  mkdirSync(dir, { recursive: true });
+  const custom = "Custom review of $ARGUMENTS";
+  writeFileSync(join(dir, "review.md"), custom);
+  writeFileSync(join(dir, "fresh--eyes.md"), "Literal workspace name");
+  const body = getPrompt(work, "core:second-opinion.md", state)!.text;
+  const host = await startHost(state, work, scriptedProvider({ Mira: [] }).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(server.launchAt("/agent/Mira"));
+  const field = page.locator("form.composer textarea");
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  const languages = page.getByRole("radiogroup", { name: "Spellbook language" });
+  const open = page.getByRole("button", { name: "Open spellbook" });
+  const filter = page.getByRole("searchbox", { name: "Find a spell" });
+  const book = page.locator(".prompt-library");
+  const before = rows(state, "SELECT body FROM messages");
+  const aliases = { Verbs: "consult", Conversation: "fresh-eyes", Concepts: "independent-judgment", Magic: "summon" };
+  await field.fill("Keep this draft");
+  for (const [name, alias] of Object.entries(aliases)) {
+    await settings.click();
+    const option = languages.getByRole("radio", { name, exact: true });
+    if (name === "Verbs") assert.ok(await option.isChecked());
+    else await option.check();
+    await page.keyboard.press("Escape");
+    await open.click();
+    await filter.fill("second-opinion");
+    await book.getByRole("heading", { level: 3 }).first().waitFor();
+    await book.getByText(`/${alias}`, { exact: true }).waitFor();
+    await book.getByRole("button", { name: `Preview /${alias}`, exact: true }).click();
+    await book.getByText(body, { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    assert.equal(await field.inputValue(), "Keep this draft");
+  }
+  await page.reload();
+  await field.fill("");
+  await open.click();
+  await filter.fill("fresh eyes");
+  await book.getByText("/summon", { exact: true }).waitFor();
+  await filter.fill("");
+  await book.getByRole("combobox", { name: "Browse by situation" }).selectOption({ label: "Custom spells" });
+  assert.equal(await book.getByText("/summon", { exact: true }).count(), 0);
+  await book.locator("button", { hasText: custom }).getByText("/review", { exact: true }).click();
+  await until(async () => (await field.inputValue()) === custom, "unchanged custom prompt");
+
+  await field.fill("");
+  await mention(page, "/fresh--eyes", "workspace");
+  await until(async () => (await field.inputValue()) === "Literal workspace name", "literal before fuzzy alias");
+
+  // A workspace /review must not take over the core shortcut when the display name changes.
+  await field.fill("");
+  await mention(page, "/review", "core");
+  const review = getPrompt(work, "core:review.md", state)!.text;
+  await until(async () => (await field.inputValue()) === review, "legacy shortcut despite custom name collision");
+
+  for (const alias of [...Object.values(aliases), "second-opinion"]) {
+    await field.fill("");
+    await mention(page, `/${alias}`, "/summon");
+    await until(async () => (await field.inputValue()) === body, `slash /${alias}`);
+    await field.fill("");
+    await page.click(".hostbar .do-anything");
+    await page.fill("dialog.palette input", alias);
+    const line = page.locator('dialog.palette [data-line="prompt:core:second-opinion.md"]');
+    assert.match(await line.innerText(), /\/summon/);
+    await line.click();
+    await until(async () => (await field.inputValue()) === body, `palette ${alias}`);
+  }
+  assert.deepEqual(rows(state, "SELECT body FROM messages"), before);
 });
 
 test("parked words and large pastes stay drafts until a human explicitly sends", async () => {
@@ -673,7 +748,7 @@ test("two tabs and a switched agent use the originating project for prompts and 
     await a.page.locator("button.agent-directory").click();
     await a.page.getByLabel("Directory on this host").fill(roots.Mira);
     await a.page.getByRole("button", { name: "Use directory" }).click();
-    await a.page.getByRole("button", { name: "Insert saved prompt" }).click();
+    await a.page.getByRole("button", { name: "Open spellbook" }).click();
     await a.page.locator(".prompt-library button", { hasText: "marker-Mira" }).click();
     await until(async () => (await field.inputValue()) === "marker-Mira", "new agent directory overrides view");
   } finally {

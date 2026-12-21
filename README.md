@@ -71,6 +71,16 @@ An agent with a shell could build a mailbox, invent an addressing scheme, or wri
 
 That’s the design test for Apple Pi: **does a new primitive let the participants express many things we didn’t anticipate, or does it make them better at following a procedure we already had in mind?**
 
+## What would you whisper to the machine?
+
+An agent is halfway through an explanation when you realize you’d rather work it out yourself. There’s a spell for that. Type `/let-me-guess` in the composer:
+
+> Give me a small, surprising case that turns on the idea I’m trying to understand. Let me commit to a prediction before you reveal what actually happens. Use the difference between the two to help me repair my mental model.
+
+A spell is a little piece of language worth keeping. Sometimes it asks for a great deal of work. Sometimes, as here, it asks the machine to leave the most interesting part to you.
+
+Open **Spells** and browse [the Spellbook](docs/spellbook.md) by the situation you’re in. Selecting a spell puts the words in your draft. Change them, combine them, add the thing you’re working on. Only the message you send goes to the agent. The book can grow indefinitely without taking up another word of the model’s working context.
+
 ## A model can write its next prompt
 
 Here’s a peculiar thing you can do in Apple Pi. Ask an agent to look at an image it just produced. It can write a little program that inserts the image into `context.json`. On the next inference, a vision-capable model can see it.

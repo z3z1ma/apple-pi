@@ -71,7 +71,7 @@ test("a shared task across linked worktrees keeps the editor, split conversation
   await one.keyboard.insertText("edited in A");
   await one.locator('.agents [data-walk="Sol"]').click({ modifiers: ["Shift"] });
   const split = one.frameLocator("iframe.workspace-pane");
-  await split.getByRole("button", { name: "Insert saved prompt" }).click();
+  await split.getByRole("button", { name: "Open spellbook" }).click();
   await split.locator(".prompt-library button", { hasText: "Report from Beta" }).click();
   await until(
     async () => (await split.locator("form.composer textarea").inputValue()) === "Report from Beta",

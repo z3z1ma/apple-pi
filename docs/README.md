@@ -18,6 +18,7 @@ A few distinctions help when moving between these views:
 
 | If you're asking… | Go to… |
 | --- | --- |
+| What else could I ask an agent to do? | Open [The Spellbook](spellbook.md). |
 | What came back while I was away? | [Catch up on results](workspace-reference.md#catch-up), then follow a request through the work. |
 | Could one agent coordinate my team? | Try [Studio](../examples/studio/README.md) without installing a manager. |
 | Can I demonstrate a bug to an agent? | [Share a persistent browser tab](browser-tabs.md) with [an agent in Bash](browser-agent.md), or try the [disposable browser example](../examples/shared-browser/README.md). |
@@ -31,7 +32,7 @@ A few distinctions help when moving between these views:
 
 ## Operating the host
 
-**Setup.** [CLI and environment](cli-reference.md) · [Directories and workspace rules](workspace-reference.md#directories-on-one-host) · [Prompt library](workspace-reference.md#prompt-library)
+**Setup.** [CLI and environment](cli-reference.md) · [Directories and workspace rules](workspace-reference.md#directories-on-one-host) · [Spellbook settings and files](workspace-reference.md#spellbook)
 
 **Bound the work.** [Pause, cancel or close](task-execution.md) · [Usage, advisory spend targets and hard concurrency caps](task-accounting.md) · [Task working directories](task-workspaces.md) · [What Stop can reach](workspace-reference.md#trust-and-limits)
 

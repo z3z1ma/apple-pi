@@ -1,8 +1,9 @@
 import { ProviderSettings } from "./provider-settings.tsx";
 import { personalKey } from "./identity.ts";
-import { paletteId } from "../core/desktop-preferences.ts";
+import { spellbook, type SpellLanguage } from "../core/spellbook.ts";
+import { paletteId, spellLanguageId } from "../core/desktop-preferences.ts";
 import { palettes, type PaletteId } from "./palettes.ts";
-import { decodePreference, savePreference } from "./preferences.ts";
+import { decodePreference, savePreference, setSpellLanguage, useSpellLanguage } from "./preferences.ts";
 import { Kbd, quickBinding } from "./keys.tsx";
 import { panelCommand, quickKey } from "./quick-key.ts";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
@@ -91,6 +92,43 @@ function PalettePicker({ selected, choose }: { selected: PaletteId; choose: (id:
         );
       })}
     </div>
+  );
+}
+
+const languageLabels: Record<SpellLanguage, string> = {
+  verbs: "Verbs",
+  conversation: "Conversation",
+  concepts: "Concepts",
+  magic: "Magic",
+};
+
+function SpellLanguagePicker() {
+  const selected = useSpellLanguage();
+  const example = spellbook["second-opinion"]!;
+  return (
+    <section className="spell-language">
+      <h3 className="label" id="spell-language-label">
+        Spellbook language
+      </h3>
+      <p id="spell-language-hint">Same spells, different names. For a second opinion:</p>
+      <div role="radiogroup" aria-labelledby="spell-language-label" aria-describedby="spell-language-hint">
+        {spellLanguageId.options.map((id) => (
+          <label key={id}>
+            <input
+              type="radio"
+              name="spell-language"
+              value={id}
+              checked={selected === id}
+              onChange={() => setSpellLanguage(id)}
+              aria-label={languageLabels[id]}
+              aria-describedby={`spell-example-${id}`}
+            />
+            {languageLabels[id]}
+            <code id={`spell-example-${id}`}>/{example.names[id]}</code>
+          </label>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -197,6 +235,7 @@ export function Settings() {
             }}
           />
         </section>
+        <SpellLanguagePicker />
         <section>
           <h3 className="label">Notification sounds</h3>
           <label className="sound-toggle">

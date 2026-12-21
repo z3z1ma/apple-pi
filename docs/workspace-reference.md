@@ -7,7 +7,7 @@ For installation and a first session, see the [workspace guide](workspace-guide.
 | What does the host keep? | [State and compatibility](#state-and-compatibility), [concepts and lifecycle](#concepts-and-lifecycle), [directories](#directories-on-one-host), [workspace rules](#workspace-rules) |
 | What can an agent do? | [Agent tools](#agent-tools), [history and messages](#history-and-messages), [tasks and execution](#tasks-and-execution) |
 | Where are the controls? | [The workspace](#the-workspace), [machines](#work-across-machines), [editor](#edit-files-with-agents), [composer](#compose-and-inspect), [Git](#git-changes-and-review), [splits and evidence](#work-alongside-the-record) |
-| How can I reuse a workflow? | [Prompt library](#prompt-library), [agent-made views](#agent-made-views) |
+| How can I reuse a workflow? | [Spellbook](#spellbook), [agent-made views](#agent-made-views) |
 | What can I stop? | [Stop, leave and retire](#stop-leave-and-retire), [trust and limits](#trust-and-limits) |
 | Where is this implemented? | [Repository map](#repository-map), [further reading](#read-more) |
 
@@ -185,31 +185,37 @@ The host-supplied model declarations are authoritative for parameters and defaul
 
 The reports and review controls are for local owners, not members or network peers. This is not a privacy boundary for agents: `introspect` can read `supervisor_reviews`, transcripts and legacy `supervisor_publications` in `workspace.db`.
 
-## Prompt library
+<!-- markdownlint-disable-next-line MD033 -->
+<a id="prompt-library"></a>
 
-Prompts are reusable instructions you deliberately choose to send, not skills selected automatically by the model. They are ordinary Markdown files, discovered in the bundled library, Pi's two conventional prompt directories and Apple Pi's host state directory:
+## Spellbook
+
+A spell is reusable language you choose to put in a message. Open **Spells** in the composer to browse by situation. **Preview** shows the incantation and its other names without touching the draft. Choose the spell itself to insert its current text. You can also type `/` in the composer or use the `⌘K` palette. Add your question, change the words, choose the recipient or attach evidence, then send as usual. Insertion alone never sends a message or starts an agent.
+
+In **Settings → Spellbook language**, choose **Verbs** (default), **Conversation**, **Concepts** or **Magic**. This changes the displayed names of bundled spells. All four names and the original filename stem remain searchable. For example, `/consult`, `/fresh-eyes`, `/independent-judgment`, `/summon` and the original `/second-opinion` find the same incantation. Custom spells keep their filenames. If names coincide, check the source beside each result.
+
+The browser inserts the literal Markdown body, not a parameterized template. The host records the message you send, not an invocation. It doesn’t put the book in the system prompt, interpret slash names in messages, or run spells automatically. An agent can read accessible files like any other text. Review unfamiliar instructions before sending them.
+
+Spells are discovered on demand from direct `.md` children of four directories:
 
 - Core: shipped with Apple Pi, available in every workspace without setup.
 - Personal: `~/.pi/agent/prompts/*.md`.
 - Workspace: `.pi/prompts/*.md` in the current view’s directory. An agent page uses the agent’s directory; Codebase and Git use the displayed project. When starting a new agent, its directory selection takes precedence. Relative `@` file suggestions use the same directory and also show the task directory when applicable. Picked files retain their absolute paths.
 - State: `<state dir>/prompts/*.md`, normally `~/.apple-pi/prompts/*.md` (uses the actual `APPLE_PI_STATE_DIR` when configured).
 
-Type `/` in the composer or find a prompt in the `⌘K` palette to insert its body into the editable draft. Add your question, change the instructions, select the recipient or attach evidence, then send as usual. Selecting a prompt alone never starts an agent or sends a message. The host records the resulting message just like any other message; prompts are not loaded into the system prompt or automatically read by agents.
-
-To create a prompt, write a Markdown file in your personal, workspace or state directory. Direct `.md` children are discovered on demand; the filename provides the command name, and optional YAML front matter supplies a `description` for discovery. Prompts with the same name in different scopes are listed separately. For example, `grill.md`:
+To add a spell, save a file such as `ordinary-day.md` in a personal, workspace or state directory. The name comes from the file; the optional YAML `description` helps people find it.
 
 ```markdown
 ---
-description: Stress-test a design through a decision-tree interview.
+description: Find the small friction that adds up over a working day.
 ---
-Interview me about the design. Ask questions whose prerequisites
-are settled, recommend an answer for each, and investigate facts
-yourself. Do not implement the design until we agree on it.
+Where am I doing the same small thing a hundred times because
+it was too easy to do once to be worth fixing?
 ```
 
-Apple Pi inserts the literal body, not a parameterized template. Add arguments in ordinary language. Agents can read these files with Bash and compose messages from them too; there is no additional model tool. Review unfamiliar prompts before sending them, just as you would review any instructions copied from elsewhere.
+See [The Spellbook](spellbook.md) for ways to combine and write spells. The [bundled collection](../src/prompts/) ships with Apple Pi; copy one into a custom directory to make it your own. The browser’s [names and shelves](../src/core/spellbook.ts) are separate from those files. Pi’s native terminal UI discovers the same Markdown files as prompt templates under their original filenames, not the browser aliases. Existing Pi directories, `/api/prompts` and file IDs are unchanged.
 
-The [core library](../src/prompts/) shipped with Apple Pi contains reusable Apple Pi workflows for design, review, research, independent reasoning, verification and reflection. Several are inspired by [Matt Pocock’s skills library](https://github.com/mattpocock/skills/tree/9169c92c5e536f285f006f878095963b4afc675e/skills), including test-first vertical slices, deep module design, decision frontiers, and writing for agents; they are standalone prompts adapted to Apple Pi’s primitives. Copy the ones you want to customize into your personal or workspace directory, or ask an agent to distill a successful session into a new prompt. The core library is also exposed as prompt templates when Apple Pi is installed as a Pi package. Core prompts are versioned with Apple Pi; additional prompts live in the filesystem, not the host database. Manage and version those as ordinary source material. State prompts are ignored by Git by default.
+Some of the original entries drew on [Matt Pocock’s skills library](https://github.com/mattpocock/skills/tree/9169c92c5e536f285f006f878095963b4afc675e/skills). The distinction between handing off an investigation and passing on only a result owes much to Paradigm’s [Swarm Scaling Laws](https://www.paradigm.xyz/writing/swarm-scaling-laws).
 
 ## Agent-made views
 

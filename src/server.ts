@@ -351,7 +351,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       "GET",
       /^\/api\/prompts$/,
       ({ caller, url }) => {
-        if (caller !== null) refuse(403, "Only the human can read the prompt library.");
+        if (caller !== null) refuse(403, "Only the human can read the spellbook.");
         return listPrompts(viewRoot(host, url), host.stateDir);
       },
     ],
@@ -359,8 +359,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       "GET",
       /^\/api\/prompts\/([^/]+)$/,
       ({ caller, url, params: [id] }) => {
-        if (caller !== null) refuse(403, "Only the human can read the prompt library.");
-        return getPrompt(viewRoot(host, url), id!, host.stateDir) ?? refuse(404, "Prompt not found.");
+        if (caller !== null) refuse(403, "Only the human can read the spellbook.");
+        return getPrompt(viewRoot(host, url), id!, host.stateDir) ?? refuse(404, "Spell not found.");
       },
     ],
     [
