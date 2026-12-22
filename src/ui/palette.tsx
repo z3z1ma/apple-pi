@@ -22,6 +22,10 @@ import type { HostState, Instrument } from "./api.ts";
 import { isArchived, openNeeds, useTiers, type Need, type Tiers } from "./attention.ts";
 import { releaseComposer } from "./composer-anchor.tsx";
 import { choosePrompt, startAgentIn, writeTo } from "./composer.tsx";
+import { DraftDetail, resumeReply, type DraftPreview } from "./palette-drafts.tsx";
+import { useReplyDrafts, type ReplyDraft } from "./notification-reply.tsx";
+import { focusDraft } from "./reading-composer.ts";
+import { revealCodebaseComposer } from "./codebase-compose-events.ts";
 import { listDrafts } from "./drafts.ts";
 import { summary } from "./reply-summary.ts";
 import { actionTitle } from "./action-title.ts";
@@ -52,7 +56,8 @@ import { writeRoute, go, chooseSplit, openSplit, paths, reopenSide, setParam, ty
 import { fullTime, isDark, toggleTheme, When } from "./shell.tsx";
 import { paletteId } from "../core/desktop-preferences.ts";
 import { palettes } from "./palettes.ts";
-import { openSettings, setPalette } from "./settings.tsx";
+import { useRememberWork, recentWork } from "./recent-work.ts";
+import { settingsSections, openSettings, setPalette } from "./settings.tsx";
 import { pane } from "./pane.ts";
 import { openBrowser } from "./browser.tsx";
 import { openTerminal } from "./terminal.tsx";
@@ -80,6 +85,7 @@ type Line = {
   at?: string;
   found?: [number, number];
   hit?: Hit;
+  draft?: DraftPreview;
   task?: HostState["tasks"][number];
   beside?: () => void;
   times?: number;
@@ -106,11 +112,34 @@ const fit = (label: string, query: string) => {
 };
 
 function focusComposer() {
-  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("form.composer textarea")?.focus());
+  requestAnimationFrame(() => {
+    if (!revealCodebaseComposer(true))
+      focusDraft(document.querySelector<HTMLTextAreaElement>("form.composer textarea"));
+  });
 }
 
 const RECENT = "apple-pi-recent";
-const recent = (): Record<string, number> => decodePreference(localStorage.getItem(personalKey(RECENT)), numberMap, {});
+function recent(state?: HostState): Record<string, number> {
+  const used = decodePreference(localStorage.getItem(personalKey(RECENT)), numberMap, {});
+  // Legacy preference IDs identify agents by reusable names. A visit in this
+  // session is the only reliable signal for agent and task recency.
+  for (const id of Object.keys(used)) if (workItem(id) || id.startsWith("draft:")) delete used[id];
+  if (state) for (const { id, at } of recentWork(state)) used[id] = at;
+  return used;
+}
+
+function workItem(id: string) {
+  return /^(go|task):/.test(id);
+}
+function remember(line: Line) {
+  if (line.stop || line.draft || workItem(line.id)) return;
+  const id = line.id;
+  try {
+    localStorage.setItem(personalKey(RECENT), JSON.stringify({ ...recent(), [id]: Date.now() }));
+  } catch {
+    // A full preference store shouldn't disable navigation.
+  }
+}
 
 function findRecordForm(id: string) {
   const model = id === "model-form" || id.startsWith("model-form-");
@@ -173,6 +202,15 @@ function commandOrder(line: Line) {
   if (line.command === "launch") return 1;
   return /^(model|write):/.test(line.id) ? 2 : 0;
 }
+function recentLines(ranked: Line[], used: Record<string, number>, place: Place) {
+  const here = place.view === "task" ? `task:${place.id}` : place.view === "trajectory" ? `go:${place.name}` : null;
+  return ranked
+    .filter(
+      (l) => l.id !== here && used[l.id] && l.beside && !l.ended && Number.isFinite(new Date(used[l.id]!).getTime()),
+    )
+    .sort((a, b) => used[b.id]! - used[a.id]!)
+    .slice(0, 3);
+}
 function switchLines(
   lines: Line[],
   query: string,
@@ -210,11 +248,11 @@ function switchLines(
   };
   const last = (l: Line) => Date.parse(indexOf(state).byName.get(l.label)?.last_entry_at ?? "") || 0;
   agents.sort((a, b) => priority(b) - priority(a) || last(b) - last(a));
-  const recent = ranked.filter((l) => used[l.id] && l.beside && !l.ended).slice(0, 3);
+  const recent = recentLines(ranked, used, place);
   const focus = [...ranked.filter((l) => l.id === "needs"), ...agents.slice(0, filter === "All" ? 5 : agents.length)];
   const top = new Set([...recent, ...focus]);
   return [
-    ...recent.map((line) => ({ ...line, group: "Recent" })),
+    ...recent.map((line) => ({ ...line, group: "Recent", at: new Date(used[line.id]!).toISOString() })),
     ...focus.filter((line) => !recent.includes(line)).map((line) => ({ ...line, group: "In focus" })),
     ...ranked.filter((l) => !top.has(l)),
   ];
@@ -332,6 +370,24 @@ function reopenDraft(kind: string, value: string) {
   focusComposer();
 }
 
+function replyLines(drafts: readonly ReplyDraft[], state: HostState | undefined): Line[] {
+  const roster = state && indexOf(state).byId;
+  return drafts.map((reply) => {
+    const mark = roster?.get(reply.trajectory)?.name;
+    const run = reply.run;
+    return {
+      id: `reply:${JSON.stringify([run, reply.trajectory, reply.entry])}`,
+      group: "Drafts",
+      label: mark ? `Reply to ${mark} · #${run}` : `Reply · run #${run}`,
+      sub: reply.text.replace(/\s+/g, " "),
+      draft: { text: reply.text, reply },
+      alias: "quick reply draft catch up",
+      hint: reply.busy ? "Sending…" : reply.retry ? "Unconfirmed" : mark ? "Reply" : "Unavailable",
+      mark,
+      run: () => resumeReply(run),
+    };
+  });
+}
 function draftLines(open: boolean): Line[] {
   return open
     ? listDrafts().map(({ context, draft }): Line => {
@@ -351,6 +407,7 @@ function draftLines(open: boolean): Line[] {
           id: `draft:${context}`,
           group: "Drafts",
           label: `Draft to ${to}`,
+          draft: { text: [draft.text, ...draft.attachments.map((file) => file.name)].filter(Boolean).join("\n") },
           sub: [draft.text.replace(/\s+/g, " "), ...draft.attachments.map((file) => file.name)]
             .filter(Boolean)
             .join(" · "),
@@ -707,6 +764,17 @@ function stripCommand(visible: boolean): Line {
   };
 }
 
+function preferenceLines(): Line[] {
+  if (pane) return [];
+  return settingsSections().map(({ id, label, jump }) => ({
+    id: `setting:${id}`,
+    ...action,
+    label,
+    hint: "Settings",
+    alias: id === "settings-sounds" ? "mute audio unmute alerts" : "Settings " + jump,
+    run: () => openSettings(id),
+  }));
+}
 function themeLines(path: string, open: boolean): Line[] {
   return [
     { id: "themes", ...action, label: "Choose color theme…", run: pane?.settings ?? openSettings },
@@ -772,11 +840,12 @@ function doLines(
     ...compareLines(picked, stack),
     ...agentControlLines(state, order, current),
     ...extensionLines(state, path, workspace),
-    { id: "keyboard-shortcuts", ...action, label: "Keyboard shortcuts", run: openKeySheet },
+    { id: "keyboard-shortcuts", ...action, label: "Keyboard shortcuts", alias: "help ? hotkeys", run: openKeySheet },
     { id: "side-views", ...action, label: "Split right", alias: "Side views", run: chooseSplit },
     { id: "side-reopen", ...action, label: "Reopen closed tab", alias: "Reopen closed side view", run: reopenSide },
     ...inboxLines(),
     { id: "settings", ...action, label: "Settings", alias: "Preferences", run: pane?.settings ?? openSettings },
+    ...preferenceLines(),
     ...themeLines(path, open),
     ...(open && !pane ? [stripCommand(stripVisible())] : []),
     ...(new URLSearchParams(location.search).has("panel")
@@ -1167,7 +1236,8 @@ function PaletteHead({
         aria-activedescendant={at >= 0 ? `palette-line-${at}` : undefined}
         onChange={(e) => (navigate(0), setQuery(e.target.value), setPages(1))}
         onKeyDown={(e) => {
-          if (!e.nativeEvent.isComposing) keyDown(e, mode, query, shown, at, navigate, setMode, run);
+          if (!e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229)
+            keyDown(e, mode, query, shown, at, navigate, setMode, run);
         }}
       />
       {query && (
@@ -1314,7 +1384,7 @@ function usePromptLines(open: boolean, mode: Mode, place: Place): Line[] {
 }
 
 const palettePlaceQuery = (places: boolean, filter: Filter, path: string) =>
-  places && filter !== "Commands" ? path : "";
+  places && (filter === "All" || filter === "Agents") ? path : "";
 
 function useRemoteLines(state: HostState | undefined, enabled: boolean, split: boolean): Line[] {
   const owners = useOwners();
@@ -1356,6 +1426,13 @@ function useDesktopDestinations(state: HostState | undefined) {
 function paletteOrder(state: HostState | undefined) {
   return state ? roster(state).map(({ t }) => t) : [];
 }
+function usePastDestinations(places: boolean, filter: Filter, path: string, split: boolean) {
+  const placeQuery = palettePlaceQuery(places, filter, path);
+  const navigate = split ? openSplit : go;
+  const retired = useRetired(placeQuery, navigate);
+  const ended = useEndedTerminals(filter === "All" ? placeQuery : "", navigate);
+  return [...retired, ...ended];
+}
 function usePaletteLines(
   state: HostState | undefined,
   place: Place,
@@ -1373,6 +1450,7 @@ function usePaletteLines(
   const picked = chosen?.trajectory === current ? chosen : null;
   const stack = usePickedStack(open && !split, picked);
   const places = open && mode !== "search";
+  const replies = useReplyDrafts(places && mode === "go");
   const views = useTaskViews(places && filter === "Instruments", state);
   const live = useContext(Live);
   const prompts = usePromptLines(open, mode, place);
@@ -1381,21 +1459,19 @@ function usePaletteLines(
   const root = useViewRoot();
   const destinations = useDesktopDestinations(state);
   const remote = useRemoteLines(state, places, split);
-  const placeQuery = palettePlaceQuery(places, filter, path);
-  const navigate = split ? openSplit : go;
-  const retired = useRetired(placeQuery, navigate);
-  const ended = useEndedTerminals(placeQuery, navigate);
+  const history = usePastDestinations(places, filter, path, split);
   if (!places) return [];
   const order = paletteOrder(state);
   const lines = goLines(destinations, order, path, waiting, picked, stack, views, tiers, split, root);
   lines.push(...remote);
   if (!split)
     lines.push(
+      ...replyLines(replies, state),
       ...draftLines(open),
       ...prompts,
       ...doLines(root, state, order, current, picked, stack, path, open, workspace, search),
     );
-  lines.push(...launchLines(state, live, split), ...retired, ...ended);
+  lines.push(...launchLines(state, live, split), ...history);
   return lines;
 }
 
@@ -1427,6 +1503,7 @@ export function Palette({
   waiting: number;
   needs?: Need[];
 }) {
+  useRememberWork(state, place);
   const tiers = useTiers(state, needs);
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
@@ -1475,7 +1552,7 @@ export function Palette({
     open,
     mode,
     () => searchLines(search.hits, path, groups, older, () => setPages((n) => n + 1)),
-    () => switchLines(lines, query, path, recent(), filter, state, place),
+    () => switchLines(lines, query, path, recent(state), filter, state, place),
   );
   // Never transfer an explicit selection to a different command when a live update
   // removes the previous row (e.g. Stop Alice must not become Stop all).
@@ -1491,8 +1568,7 @@ export function Palette({
     if (!line || (beside && !line.beside)) return;
     if (line.id === "search") return (setMode("search"), setActive(0));
     if (line.id === "more") return (setActive(at), line.run());
-    if (mode === "go" && !line.stop)
-      localStorage.setItem(personalKey(RECENT), JSON.stringify({ ...recent(), [line.id]: Date.now() }));
+    if (mode === "go") remember(line);
     onClose();
     requestAnimationFrame(beside ? line.beside! : line.run);
   }
@@ -1525,6 +1601,7 @@ export function Palette({
         setActive={selectRow}
         setPages={setPages}
         setMode={(value) => {
+          if (filter === "Drafts" && value === "search") setQuery("");
           setMode(value);
           setActive(0);
         }}
@@ -1543,6 +1620,7 @@ export function Palette({
                 key={f}
                 aria-pressed={filter === f}
                 onClick={() => {
+                  if (filter === "Drafts" && f !== filter) setQuery("");
                   setFilter(f);
                   setActive(0);
                   dialog.current?.querySelector<HTMLInputElement>(".palette-field")?.focus();
@@ -1669,6 +1747,8 @@ function SwitchPreview({
   split: boolean;
 }) {
   if (!line) return null;
+  if (line.draft)
+    return <DraftDetail key={line.id} state={state} label={line.label} mark={line.mark} draft={line.draft} />;
   if (line.hit) return <RecordPreview key={rowKey(line)} state={state} line={line} hit={line.hit} />;
   if (line.task) return <TaskPreview key={line.id} state={state} task={line.task} />;
   if (!state || !line.id.startsWith("go:")) return null;
@@ -1744,7 +1824,7 @@ function AgentActions({
             })
           }
         >
-          Attach reply
+          Attach reply <Kbd of={KEYS.palette.attachReply} />
         </button>
       )}
       {line.beside && (

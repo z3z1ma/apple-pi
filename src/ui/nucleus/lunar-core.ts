@@ -74,14 +74,50 @@ function relief() {
   return tile;
 }
 
-function lens(ctx: Pen, alpha: number, spark: number) {
+// Two refracted surfaces seen through a spherical lens. Their crests pass
+// in opposite directions; neither the pigment nor the meniscus is outside
+// the silhouette. The moon relief remains visible through the shallows.
+function current(ctx: Pen, tint: Tint, pose: Pose, front: boolean) {
+  const phase = pose.time * (front ? 1.08 : -0.79);
+  const drift = 22 * Math.sin(phase + (front ? 0 : 1.8));
+  const rise = 9 * Math.cos(phase * 1.43);
+  const level = (front ? 56 : 39) + rise;
+  const left = (front ? 18 : -23) + drift;
+  const right = (front ? -16 : 4) - drift;
+  const water = ctx.createLinearGradient(0, -43, 0, 99);
+  water.addColorStop(0, tint.rim + "66");
+  water.addColorStop(0.41, tint.rim + "94");
+  water.addColorStop(0.77, tint.base + "dc");
+  water.addColorStop(1, tint.base);
+  ctx.beginPath();
+  ctx.moveTo(-104, left - 35);
+  ctx.bezierCurveTo(-75, left + 42, -42, level + drift, 0, level);
+  ctx.bezierCurveTo(40, level - drift, 77, right + 53, 104, right - 43);
+  ctx.lineTo(105, 105);
+  ctx.lineTo(-105, 105);
+  ctx.closePath();
+  ctx.fillStyle = water;
+  ctx.globalAlpha = pose.alpha * (front ? 0.92 : 0.76);
+  ctx.fill();
+  const film = ctx.createLinearGradient(-100, 0, 100, 0);
+  film.addColorStop(0, tint.rim + "00");
+  film.addColorStop(0.35 + drift / 200, "#ffffffcb");
+  film.addColorStop(0.65, tint.light + "47");
+  film.addColorStop(0.87, "#ffffffdd");
+  film.addColorStop(1, tint.rim + "00");
+  ctx.strokeStyle = film;
+  ctx.lineWidth = front ? 1.5 : 0.85;
+  ctx.stroke();
+}
+
+function lens(ctx: Pen, tint: Tint, alpha: number, spark: number) {
   const edge = ctx.createRadialGradient(0, 0, 66, 0, 0, 100);
-  edge.addColorStop(0, "#5094c900");
-  edge.addColorStop(0.62, "#31639d44");
-  edge.addColorStop(0.8, "#104f927a");
-  edge.addColorStop(0.91, "#a7efffc9");
+  edge.addColorStop(0, tint.base + "00");
+  edge.addColorStop(0.62, tint.base + "55");
+  edge.addColorStop(0.8, tint.base + "bb");
+  edge.addColorStop(0.91, tint.rim + "de");
   edge.addColorStop(0.96, "#ffffffed");
-  edge.addColorStop(1, "#4075a9");
+  edge.addColorStop(1, tint.base);
   ctx.globalAlpha = alpha;
   disc(ctx, 100, edge);
   // A curved softbox reflection and the refracted crescent opposite it.
@@ -94,13 +130,13 @@ function lens(ctx: Pen, alpha: number, spark: number) {
   ctx.bezierCurveTo(-72, -84, -9, -109, 45, -79);
   ctx.bezierCurveTo(9, -81, -50, -28, -88, -26);
   ctx.fill();
-  ctx.fillStyle = "#e3ffffdc";
+  ctx.fillStyle = tint.light + "df";
   ctx.beginPath();
   ctx.moveTo(-24, 89);
   ctx.bezierCurveTo(28, 105, 88, 65, 92, 8);
   ctx.bezierCurveTo(78, 66, 28, 90, -24, 89);
   ctx.fill();
-  light(ctx, 51, 72, 39, "#baffff", alpha * (0.69 + spark * 0.3));
+  light(ctx, 51, 72, 39, tint.light, alpha * (0.69 + spark * 0.3));
   light(ctx, -64, -63, 29, "#ffffff", alpha);
 }
 
@@ -109,9 +145,9 @@ export function lunar(ctx: Pen, tint: Tint, pose: Pose) {
   const body = ctx.createRadialGradient(-29, -39, 3, -6, -10, 107);
   body.addColorStop(0, "#ffffff");
   body.addColorStop(0.44, "#edfaff");
-  body.addColorStop(0.73, "#b3dcf6");
-  body.addColorStop(0.95, "#578dc7");
-  body.addColorStop(1, "#3465ac");
+  body.addColorStop(0.73, tint.light);
+  body.addColorStop(0.95, tint.rim);
+  body.addColorStop(1, tint.base);
   ctx.globalAlpha = alpha;
   disc(ctx, 100, body);
   ctx.clip();
@@ -121,7 +157,9 @@ export function lunar(ctx: Pen, tint: Tint, pose: Pose) {
   mineral ??= relief();
   ctx.drawImage(mineral, -107, -107 + pitch * 4, 214, 214);
   ctx.restore();
-  light(ctx, 54, 51, 120, tint.base, alpha * (0.36 + 0.25 * spark));
+  current(ctx, tint, pose, false);
+  current(ctx, tint, pose, true);
+  light(ctx, 54, 51, 120, tint.base, alpha * (0.18 + 0.25 * spark));
   light(ctx, -56, 52, 97, tint.rim, alpha * 0.48);
   if (pose.waiting > 0.01) {
     ctx.save();
@@ -129,5 +167,5 @@ export function lunar(ctx: Pen, tint: Tint, pose: Pose) {
     light(ctx, 0, pose.sweep / 0.28, 132, "#ffffff", alpha * pose.waiting * 0.8);
     ctx.restore();
   }
-  lens(ctx, alpha, spark);
+  lens(ctx, tint, alpha, spark);
 }

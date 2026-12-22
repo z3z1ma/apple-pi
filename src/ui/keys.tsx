@@ -185,7 +185,12 @@ export const KEYS = {
   palette: {
     title: "Go to or do",
     choose: { keys: [["↑", "↓"]], does: "choose a command or destination" },
+    page: { keys: [["PageUp", "PageDown"]], does: "move one page through results" },
     beside: { keys: [["⇧Enter"]], does: "open a destination in split" },
+    attachReply: {
+      keys: [[`${mod}Enter`]],
+      does: "attach the selected agent’s latest reply to the current draft, if available",
+    },
     run: { keys: [["Enter"]], does: "open the destination or run the command" },
     search: { keys: [["Tab"]], does: "search every record" },
     open: { keys: [["Enter"]], does: "open the selected search result" },
@@ -484,6 +489,16 @@ export const KeySheet = memo(function KeySheet() {
   );
 });
 
+// A modal makes the workspace inert, but its key events still bubble to the window.
+// Let local handlers and native dialog behavior run; only the palette's own toggle
+// should reach the workspace. Check the original path even if a handler closed it.
+document.addEventListener("keydown", (event) => {
+  const dialog = event.composedPath().find((node) => node instanceof HTMLDialogElement);
+  if (!dialog) return;
+  if (dialog.classList.contains("palette") && (event.metaKey || event.ctrlKey) && event.key === "k") return;
+  event.stopPropagation();
+});
+
 // Escape closes the topmost transient layer and nothing else: of the @ list, popovers, menus, the agent card, sheets,
 // dialogs and the drawer, the one opened last; with none open, picked lines, full screen chat, then the side panel. It never navigates
 // and never touches a draft. Dialogs and auto popovers close themselves; this only keeps the key from everything
@@ -515,9 +530,21 @@ document.addEventListener(
   true,
 );
 
+// Removing a focused control can leave the body receiving keys even though a
+// modal is still open. In that case there is no dialog in the event path, and
+// even the record's window-capture shortcuts would otherwise see those keys.
+function lostModalFocus(event: KeyboardEvent) {
+  return (
+    event.target === document.body &&
+    event.key !== "Escape" &&
+    open.some(({ layer }) => layer instanceof HTMLDialogElement && shown(layer))
+  );
+}
+
 addEventListener(
   "keydown",
   (event) => {
+    if (lostModalFocus(event)) return event.stopImmediatePropagation();
     if (event.key !== "Escape" || !event.isTrusted || event.defaultPrevented) return;
     const target = event.target as HTMLElement;
     const stop = () => (event.preventDefault(), event.stopPropagation());

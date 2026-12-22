@@ -136,13 +136,8 @@ export function halo(ctx: Pen, b: Body, color: string, time: number, active: boo
     ctx.stroke();
   }
   if (active) {
-    ctx.globalAlpha = b.alpha * 0.85;
-    for (let i = 0; i < 4; i++) {
-      const angle = (turn * i) / 4 + time * 0.17;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, angle, angle + 0.74);
-      ctx.stroke();
-    }
+    ctx.globalAlpha = b.alpha * 0.55;
+    light(ctx, { x: 0, y: 0 }, r * 1.35, color);
   }
   ctx.restore();
 }

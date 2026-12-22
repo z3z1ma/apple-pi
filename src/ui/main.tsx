@@ -627,6 +627,11 @@ function composerTarget({ place, task, owner, state, anchor, to }: AppRenderProp
     unavailable: state?.trajectories.some((t) => t.id === anchor.id && t.name === anchor.name) ? null : anchor.name,
   };
 }
+// Switching results shows the quick reply, even if the last reader had
+// opened the workspace composer. Keep that composer mounted for draft actions.
+function dockPlace(place: Place) {
+  return place.view === "catchUp" ? `catchUp:${resultId()}` : place.view;
+}
 function renderMain({
   state,
   lost,
@@ -707,7 +712,7 @@ function renderMain({
       {codebase ? (
         <CodebaseComposerFloat>{composeDock}</CodebaseComposerFloat>
       ) : (
-        <DraftDock place={place.view} ready={!!state}>
+        <DraftDock place={dockPlace(place)} ready={!!state}>
           {composeDock}
         </DraftDock>
       )}

@@ -2296,23 +2296,10 @@ export function Composer({
         type="button"
         className="btn send-advance"
         disabled={sendDisabled() || !saying}
-        aria-label={advanceLabel}
         title={`${advanceLabel} (Ctrl/⌘+Enter)`}
         onClick={() => void send(true)}
       >
-        <span>{advanceLabel}</span>
-        <svg
-          className="composer-advance-glyph"
-          width="16"
-          height="16"
-          viewBox="0 0 16 16"
-          aria-hidden="true"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-        >
-          <path d="M2 8h8m-3-3 3 3-3 3m6-7v8" />
-        </svg>
+        {advanceLabel}
       </button>
     );
   }

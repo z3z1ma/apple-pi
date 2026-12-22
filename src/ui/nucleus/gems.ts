@@ -1,5 +1,5 @@
 import type { Ink } from "./stage-ink.ts";
-import { light } from "./core-mesh.ts";
+import { glint, light } from "./core-mesh.ts";
 import type { Agent } from "./model.ts";
 import { turn, unit } from "./orbital.ts";
 
@@ -143,6 +143,14 @@ export function gem(
   spin(body.points, time, radius);
   facets(ctx, body, radius, color, alpha, ink);
   wires(ctx, body, radius, color, alpha, ink);
+  if (agent.status === "thinking") {
+    const x = radius * 0.48,
+      y = -radius * 0.58;
+    const size = Math.min(8, 2.8 + radius * 0.2) * (0.62 + 0.5 * pulse);
+    light(ctx, x, y, size * 2.2, color, alpha);
+    ctx.globalAlpha = alpha;
+    glint(ctx, x, y, size);
+  }
   companions(ctx, agent.commands.length, radius, time, color, alpha);
   ctx.restore();
 }

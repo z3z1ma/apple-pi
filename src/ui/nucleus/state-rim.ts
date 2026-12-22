@@ -1,11 +1,11 @@
 import { turn, type Body } from "./orbital.ts";
 import type { Ink } from "./stage-ink.ts";
 
-// A broken corona is thought, a small gear is tool execution, two parallel
-// bars mean hold. Static geometry survives label-free and reduced-motion views.
+// Active colour and movement live inside the material, not in a spinner.
+// Keep static symbols for outcomes and the states that interrupt work.
 export function stateRim(ctx: CanvasRenderingContext2D, b: Body, time: number, ink: Ink) {
   const { status } = b.agent;
-  if (status === "idle" || b.radius < 6) return;
+  if (b.radius < 6 || ["idle", "thinking", "running"].includes(status)) return;
   const r = b.radius + 4;
   ctx.save();
   ctx.translate(b.x, b.y);
@@ -36,23 +36,19 @@ export function stateRim(ctx: CanvasRenderingContext2D, b: Body, time: number, i
     ctx.setLineDash([1, 5]);
     ctx.arc(0, 0, r, 0, turn);
   } else {
-    rotatingRim(ctx, status, r, time);
+    // One ember at the shoulder for tool use. Commands already have their
+    // own satellites; a second rotating dial would compete with them.
+    const x = 0.74 * r,
+      y = -0.74 * r;
+    const scale = 1 + 0.1 * Math.sin(time * 3);
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.lineJoin = "round";
+    ctx.moveTo(1.5, -5);
+    ctx.lineTo(-3, 0.5);
+    ctx.lineTo(2, -0.5);
+    ctx.lineTo(-1.5, 5);
   }
   ctx.stroke();
   ctx.restore();
-}
-
-function rotatingRim(ctx: CanvasRenderingContext2D, status: Body["agent"]["status"], r: number, time: number) {
-  const gear = status === "tool";
-  const n = gear ? 12 : status === "thinking" ? 3 : 1;
-  ctx.rotate(time * (gear ? 0.5 : 0.78));
-  for (let i = 0; i < n; i++) {
-    const t = (turn * i) / n;
-    ctx.moveTo(r * Math.cos(t), r * Math.sin(t));
-    if (gear) {
-      ctx.lineTo((r + 3) * Math.cos(t), (r + 3) * Math.sin(t));
-    } else {
-      ctx.arc(0, 0, r, t, t + turn * (n === 1 ? 0.69 : 0.14));
-    }
-  }
 }

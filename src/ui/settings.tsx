@@ -1,12 +1,21 @@
 import { ProviderSettings, type SignInGuard } from "./provider-settings.tsx";
-import { personalKey } from "./identity.ts";
+import { personalKey, session } from "./identity.ts";
+import { networkPeer } from "./network-scope.ts";
 import { spellbook, type SpellLanguage } from "../core/spellbook.ts";
 import { paletteId, spellLanguageId } from "../core/desktop-preferences.ts";
 import { palettes, type PaletteId } from "./palettes.ts";
 import { decodePreference, savePreference, setSpellLanguage, useSpellLanguage } from "./preferences.ts";
 import { Kbd, quickBinding, openKeySheet } from "./keys.tsx";
 import { panelCommand, quickKey } from "./quick-key.ts";
-import { type CSSProperties, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useNotifyPermission } from "./attention.ts";
 import {
   SOUND_OPTIONS,
@@ -53,11 +62,42 @@ export function setPalette(id: PaletteId) {
 }
 export const toggleTheme = () => setTheme(isDark() ? "light" : "dark");
 
-export const openSettings = () => {
+export function settingsSections() {
+  return [
+    { id: "settings-appearance", label: "Theme and color palette", jump: "Theme" },
+    { id: "spell-language", label: "Spellbook language", jump: "Spells" },
+    { id: "settings-sounds", label: "Notification sounds", jump: "Sounds" },
+    { id: "settings-desktop", label: "Desktop notifications", jump: "Alerts" },
+    ...(quickKey ? [{ id: "settings-shortcut", label: "Global shortcut", jump: "Keys" }] : []),
+    ...(!networkPeer && session()?.person.role === "owner"
+      ? [{ id: "provider-settings", label: "Model providers", jump: "Providers" }]
+      : []),
+  ];
+}
+
+// Jump within the same scroll surface. Never hide or remount an active provider flow.
+function jumpToSetting(id: string) {
+  const section = document.getElementById(id);
+  const heading = section?.querySelector<HTMLElement>("#settings-theme-label, h3");
+  if (!section || !heading) return;
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+  section.scrollIntoView({ block: "start" });
+}
+
+export function openSettings(id?: string | MouseEvent) {
   const dialog = document.querySelector<HTMLDialogElement>("#settings");
-  dialog?.showModal();
-  dialog?.querySelector(".settings-body")?.scrollTo(0, 0);
-};
+  if (!dialog) return;
+  const destination = settingsSections().find((section) => section.id === id);
+  dialog.showModal();
+  dialog.querySelector(".settings-body")?.scrollTo(0, 0);
+  // Providers mount only after the dialog's opening toggle.
+  if (destination && !document.getElementById(destination.id)) dialog.dataset.jump = destination.id;
+  else {
+    delete dialog.dataset.jump;
+    if (destination) jumpToSetting(destination.id);
+  }
+}
 
 function moveJumpFocus(event: KeyboardEvent<HTMLElement>) {
   if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -78,43 +118,20 @@ function moveJumpFocus(event: KeyboardEvent<HTMLElement>) {
   buttons[next]?.focus();
 }
 
-// Jump within the same scroll surface. In particular, never hide or remount a provider flow.
 function SettingsNavigation() {
-  function jump(button: HTMLButtonElement) {
-    const section = document.getElementById(button.getAttribute("aria-controls")!);
-    const heading = section?.querySelector<HTMLElement>("#settings-theme-label, h3");
-    if (!section || !heading) return;
-    heading.tabIndex = -1;
-    heading.focus({ preventScroll: true });
-    section.scrollIntoView({ block: "start" });
-  }
   return (
     <nav className="settings-jump" aria-label="Jump to setting" onKeyDown={moveJumpFocus}>
-      <button type="button" aria-controls="settings-appearance" onClick={(event) => jump(event.currentTarget)}>
-        Theme
-      </button>
-      <button type="button" aria-controls="spell-language" onClick={(event) => jump(event.currentTarget)}>
-        Spells
-      </button>
-      <button type="button" aria-controls="settings-sounds" onClick={(event) => jump(event.currentTarget)}>
-        Sounds
-      </button>
-      <button type="button" aria-controls="settings-desktop" onClick={(event) => jump(event.currentTarget)}>
-        Alerts
-      </button>
-      {quickKey && (
-        <button type="button" aria-controls="settings-shortcut" onClick={(event) => jump(event.currentTarget)}>
-          Keys
+      {settingsSections().map(({ id, jump }) => (
+        <button
+          key={id}
+          type="button"
+          className={id === "provider-settings" ? "settings-jump-provider" : undefined}
+          aria-controls={id}
+          onClick={() => jumpToSetting(id)}
+        >
+          {jump}
         </button>
-      )}
-      <button
-        type="button"
-        className="settings-jump-provider"
-        aria-controls="provider-settings"
-        onClick={(event) => jump(event.currentTarget)}
-      >
-        Providers
-      </button>
+      ))}
     </nav>
   );
 }
@@ -305,6 +322,12 @@ export function Settings() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const guard: SignInGuard = useRef(null);
+  useLayoutEffect(() => {
+    const modal = dialog.current;
+    if (!open || !modal?.open || !modal.dataset.jump) return;
+    jumpToSetting(modal.dataset.jump);
+    delete modal.dataset.jump;
+  }, [open]);
   function close() {
     const proceed = () => dialog.current?.close();
     if (guard.current) guard.current({ kind: "close", proceed });

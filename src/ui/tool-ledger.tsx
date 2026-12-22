@@ -1,28 +1,14 @@
 import { actionTitle } from "./action-title.ts";
 import { createContext, useContext, Fragment, useState, useEffect, useRef, type ReactNode } from "react";
 import { clock, type DeliveryDetails, type CommandRecord } from "./api.ts";
-import { assistantOf, callsOf, endOf, lasted, type Item } from "./record-facts.ts";
+import { assistantOf, duration, itemTiming, type Item, type endOf } from "./record-facts.ts";
 import "./tool-ledger.css";
-
-export function duration(ms: number) {
-  if (ms < 1000) return `${Math.max(0, Math.round(ms))}ms`;
-  if (ms < 60000) return `${Math.round(ms / 100) / 10}s`;
-  return lasted(ms);
-}
 
 function callLabel(call: Parameters<typeof actionTitle>[0]) {
   const targets = call.arguments?.to;
   if (call.name === "send" && Array.isArray(targets) && targets.every((t) => typeof t === "string") && targets.length)
     return `To ${targets.join(", ")}`;
   return actionTitle(call);
-}
-
-function toolResult(item: Item, id: string) {
-  for (const { entry } of item.entries) {
-    if (entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolCallId === id)
-      return { timestamp: entry.timestamp, error: entry.message.isError };
-  }
-  return undefined;
 }
 
 function expectedFailure(record: CommandRecord | undefined) {
@@ -34,30 +20,6 @@ function callOutcome(record: CommandRecord | undefined, status: ReturnType<typeo
   if (record?.mismatch && status?.ok) return { failed: "exit 0 ≠" };
   if (status && !status.ok) return { failed: status.label };
   return { failed: error ? "failed" : undefined };
-}
-
-function callPending(
-  record: CommandRecord | undefined,
-  result: ReturnType<typeof toolResult>,
-  status: ReturnType<typeof endOf>,
-) {
-  return record?.state === "queued" || record?.state === "running" || (!status && !result);
-}
-
-// A monitor's receipt may precede completion. Prefer actual process times;
-// tools without a command record use their call and result timestamps.
-function callTiming(
-  record: CommandRecord | undefined,
-  result: ReturnType<typeof toolResult>,
-  status: ReturnType<typeof endOf>,
-  at: number,
-  now: number,
-) {
-  const pending = callPending(record, result, status);
-  const start = record?.started_at ? Date.parse(record.started_at) : at;
-  if (record?.ended_at) return { pending, start, end: Date.parse(record.ended_at) };
-  if (pending) return { pending, start, end: now };
-  return { pending, start, end: result?.timestamp != null ? Date.parse(result.timestamp) : at };
 }
 
 function entryTitle({ entry, source }: Item["entries"][0], message: boolean, pid: string | undefined) {
@@ -78,39 +40,25 @@ function monitorPid({ entry, source }: Item["entries"][0]) {
 // share a disclosure, covering the earliest start through the last completion.
 function ledgerRow(item: Item, records: Map<string, CommandRecord>, now: number) {
   const first = item.entries[0];
-  const at = Date.parse(first.entry.timestamp);
-  let start = Infinity;
-  let end = -Infinity;
-  let running = false;
   let failed: string | undefined;
   let expected: string | undefined;
   let message = first.source === "peer";
   const monitor = first.source === "watcher";
   const labels: string[] = [];
-  for (const call of callsOf(assistantOf(item))) {
-    const record = records.get(call.id);
-    const result = toolResult(item, call.id);
-    const status = endOf(record);
-    const outcome = callOutcome(record, status, result?.error);
+  const timing = itemTiming(item, records, now, (call, record, status, error) => {
+    const outcome = callOutcome(record, status, error);
     expected ??= outcome.expected;
     failed ??= outcome.failed;
-    const timing = callTiming(record, result, status, at, now);
-    running ||= timing.pending;
-    start = Math.min(start, timing.start);
-    end = Math.max(end, timing.end);
     if (call.name === "send") message = true;
     labels.push(callLabel(call));
-  }
-  if (!labels.length) start = end = at;
+  });
   const pid = monitorPid(first);
   const title = labels.join(" · ") || entryTitle(first, message, pid);
   return {
     item,
     first,
     title,
-    start,
-    end: Math.max(end, start),
-    running,
+    ...timing,
     failed,
     expected,
     message,

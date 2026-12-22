@@ -350,3 +350,21 @@
     padding: var(--s3);
   }
 }
+/* Keep the session reply mounted, but yield the writing space when the
+   user opens a workspace draft (including attachments and inline views). */
+.main[data-place="catchUp"]:has(> form.composer:not([hidden])) .catch-dock,
+.catch-dock:empty {
+  display: none;
+}
+.catch-up > .catch-dock {
+  --page-width: var(--catch-width);
+  padding-inline: var(--s5);
+}
+@container catch (width < 580px) {
+  .catch-up > .catch-dock {
+    padding: var(--s2) var(--s3) var(--s3);
+  }
+  .catch-up > .catch-dock .catch-reply textarea {
+    font-size: 16px;
+  }
+}

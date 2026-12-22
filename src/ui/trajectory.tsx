@@ -2147,10 +2147,15 @@ function ItemFoot({ props, shown }: { props: ItemProps; shown: number[] }) {
 }
 
 const entrySteps: Record<string, number> = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 };
-const insideDecision = (target: EventTarget | null) =>
-  target instanceof Element && Boolean(target.closest("[data-decision-anchor]"));
+// Dialog controls (including Picture) live inside the entry. Their events still
+// bubble through it; leave them to the widget without cancelling native behavior.
+const insideEntryWidget = (target: EventTarget | null) =>
+  target instanceof Element && Boolean(target.closest("dialog, [data-decision-anchor]"));
+function handledInEntry(event: import("react").SyntheticEvent<HTMLElement>) {
+  return event.defaultPrevented || typing(event.target) || insideEntryWidget(event.target);
+}
 function modifiedEntryKey(event: import("react").KeyboardEvent<HTMLElement>) {
-  return event.metaKey || event.ctrlKey || event.altKey || typing(event.target) || insideDecision(event.target);
+  return event.metaKey || event.ctrlKey || event.altKey || handledInEntry(event);
 }
 function entrySelectionMenuKey(event: import("react").KeyboardEvent<HTMLElement>, act: Acts) {
   if (!isMenuKey(event) || !act.selectionMenu(event.currentTarget)) return false;
@@ -2182,14 +2187,15 @@ function itemEvents({ act, item, chosen }: ItemProps, keys: Record<string, () =>
     onFocus: (event: import("react").FocusEvent<HTMLElement>) =>
       event.target === event.currentTarget && event.currentTarget.matches(":focus-visible") && act.choose(item),
     onClick: (event: import("react").MouseEvent<HTMLElement>) =>
-      !(event.target as HTMLElement).closest("button, a, summary, pre, input, textarea, [data-decision-anchor]") &&
+      !insideEntryWidget(event.target) &&
+      !(event.target as HTMLElement).closest("button, a, summary, pre, input, textarea") &&
       getSelection()?.isCollapsed !== false &&
       act.choose(chosen ? null : item),
     onPointerDown: (event: import("react").PointerEvent<HTMLElement>) => {
-      if (event.button === 2 && !typing(event.target) && !insideDecision(event.target)) event.preventDefault();
+      if (event.button === 2 && !typing(event.target) && !insideEntryWidget(event.target)) event.preventDefault();
     },
     onContextMenu: (event: import("react").MouseEvent<HTMLElement>) => {
-      if (event.defaultPrevented || typing(event.target) || insideDecision(event.target)) return;
+      if (handledInEntry(event)) return;
       const point = { x: event.clientX, y: event.clientY };
       if (act.selectionMenu(event.currentTarget, point)) {
         event.preventDefault();
@@ -2739,7 +2745,7 @@ function proseSelection(chosen: Selection, article: HTMLElement) {
 function selectedEntryArticle(chosen: Selection) {
   const a = nodeElement(chosen.anchorNode),
     b = nodeElement(chosen.focusNode);
-  if (insideDecision(a) || insideDecision(b)) return;
+  if (insideEntryWidget(a) || insideEntryWidget(b)) return;
   const article = a?.closest<HTMLElement>("article.entry[data-entry]");
   return article === b?.closest("article.entry[data-entry]") ? article : undefined;
 }
@@ -4963,7 +4969,7 @@ export function TrajectoryView({
             if (event.buttons) noteScrollInput();
           }}
           onKeyDown={(event) => {
-            if (event.defaultPrevented || typing(event.target)) return;
+            if (handledInEntry(event)) return;
             if (event.key === "Home" && event.target === event.currentTarget) {
               event.preventDefault();
               void firstRecord(event.currentTarget);

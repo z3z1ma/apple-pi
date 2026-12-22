@@ -10,7 +10,7 @@ import type { CommandRecord } from "./api.ts";
 import { assistantOf, callsOf, factsOf, type Item } from "./record-facts.ts";
 import { ActivityWindow, TimeJump } from "./record-score.tsx";
 import "./chat-focus.css";
-import { LedgerMemory, ToolLedger, ledgerOf, duration, type LedgerFilter } from "./tool-ledger.tsx";
+import { LedgerMemory, ToolLedger, ledgerOf, type LedgerFilter } from "./tool-ledger.tsx";
 
 const widthKey = "apple-pi-chat-wide";
 export function useChatWidth() {
@@ -167,7 +167,7 @@ function ActivityFacts({
       {activityCounts(messages, monitorLines, facts.calls, items).map((count) => (
         <span key={count}>{count}</span>
       ))}
-      {facts.calls > 0 && !messages && <span>{facts.took === "0s" ? "<1s" : facts.took}</span>}
+      {facts.calls > 0 && !messages && <span>{facts.took}</span>}
       {turns !== undefined && <span>{plural(turns, "turn")}</span>}
       {(working || facts.running.length > 0) && <span className="coordination-working">working</span>}
     </>
@@ -247,15 +247,9 @@ function useActivityFilter(items: Item[], seeking: boolean | undefined) {
   return { filter, restore, changeFilter };
 }
 
-function needsLedger(
-  items: Item[],
-  records: Map<string, CommandRecord>,
-  open: boolean,
-  facts: ReturnType<typeof factsOf>,
-) {
-  if (!facts.calls && items.length <= 8) return false;
-  if (open || facts.failed.length || items.length <= 8) return true;
-  return items.some((item) => callsOf(assistantOf(item)).some((call) => records.get(call.id)?.mismatch));
+function needsLedger(items: Item[], open: boolean, facts: ReturnType<typeof factsOf>) {
+  if (items.length <= 8) return facts.calls > 0;
+  return open || facts.failed.length > 0 || facts.mismatch;
 }
 
 function activitySummary({ items, records, now, open, renderItem }: ActivityFoldProps) {
@@ -264,7 +258,7 @@ function activitySummary({ items, records, now, open, renderItem }: ActivityFold
   const messages = messageCount(items);
   const monitorLines = items.filter((item) => item.entries[0].source === "watcher").length;
   const facts = factsOf(items, records, now);
-  const ledger = renderItem && needsLedger(items, records, open, facts) ? ledgerOf(items, records, now) : null;
+  const ledger = renderItem && needsLedger(items, open, facts) ? ledgerOf(items, records, now) : null;
   const issues = ledger ? ledger.rows.filter((row) => row.failed).map((row) => row.item) : facts.failed;
   const expected = ledger?.rows.filter((row) => row.expected).length ?? 0;
   return {
@@ -275,7 +269,7 @@ function activitySummary({ items, records, now, open, renderItem }: ActivityFold
     ledger,
     issues,
     expected,
-    facts: ledger ? { ...facts, took: duration(ledger.span) } : facts,
+    facts,
     toolsOnly: !messages && !monitorLines && facts.calls > 0,
   };
 }

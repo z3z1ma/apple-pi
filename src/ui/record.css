@@ -1948,6 +1948,14 @@
   padding-inline-end: 54px;
   --margin: 59px;
 }
+/* Hide the width control while the record already fits. With large root
+   fonts the 40rem layout drops the side column, so 84ch of reply text
+   plus the two 16px insets can reach its limit before the 988px frame. */
+@container record (width <= 988px) and ((width > 40rem) or (width <= 895px)) {
+  .record-toolbar .chat-width {
+    display: none;
+  }
+}
 .record-view.conversation .log .turn + .turn {
   border: 0;
   margin-top: 8px;

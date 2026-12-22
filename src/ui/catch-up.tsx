@@ -80,6 +80,10 @@ export function useResult(id: number) {
     api.workReturn(id).then(
       (row) => {
         if (!active) return;
+        if (row?.run_id !== id) {
+          setResult({ id, error: "The returned reply doesn’t match the requested run." });
+          return;
+        }
         setResult({ id, row });
         if (row.notification)
           void markRead(id).catch((e) => {
@@ -118,6 +122,9 @@ function ReaderHeader({
               className="link"
               onClick={() => {
                 close();
+                // Expanding the very same URL doesn’t reinitialize DraftDock.
+                if (document.querySelector('.main[data-place="catchUp"] > form.composer:not([hidden])'))
+                  dispatchEvent(new Event("toggle-draft"));
                 go(resultPath(row));
               }}
             >
@@ -154,6 +161,7 @@ function Reader({
 }) {
   const row = result?.row;
   const active = state.trajectories.some((t) => t.id === row?.trajectory_id);
+  const reply = row && <QuickReply key={row.run_id} row={row} active={active} />;
   return (
     <>
       <ReaderHeader back={back} row={row} close={close} />
@@ -172,7 +180,13 @@ function Reader({
           )}
         </article>
       </div>
-      {close && row && active && <QuickReply key={row.run_id} row={row} />}
+      {close ? (
+        reply
+      ) : (
+        <div className="catch-dock" data-run={row?.run_id}>
+          {reply}
+        </div>
+      )}
     </>
   );
 }

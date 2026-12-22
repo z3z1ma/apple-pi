@@ -255,33 +255,106 @@ export function partsOf(items: Item[]) {
   return parts;
 }
 
-// What a run of items did, from host facts: its calls, which failed or still run, how long it took.
-function callStatus(item: Item, id: string, record: CommandRecord | undefined) {
-  const result = item.entries.find((e) => (e.entry as any).message?.toolCallId === id);
-  if (record?.state === "running" || record?.state === "queued" || !result) return "running";
-  if ((result.entry as any).message.isError || endOf(record)?.ok === false) return "failed";
-  return "ok";
+export function duration(ms: number) {
+  if (ms < 1000) return `${Math.max(0, Math.round(ms))}ms`;
+  if (ms < 60000) return `${Math.round(ms / 100) / 10}s`;
+  return lasted(ms);
 }
 
+type ToolResult = { timestamp: string; error: boolean };
+
+// Parallel results may arrive out of order. Index them once rather than
+// scanning the whole batch for each call; keep the first receipt per id.
+function resultsOf(item: Item) {
+  const results = new Map<string, ToolResult>();
+  for (const { entry } of item.entries) {
+    if (entry.type !== "message" || entry.message.role !== "toolResult") continue;
+    const { toolCallId, isError } = entry.message;
+    if (!results.has(toolCallId)) results.set(toolCallId, { timestamp: entry.timestamp, error: isError });
+  }
+  return results;
+}
+
+function callPending(
+  record: CommandRecord | undefined,
+  result: ToolResult | undefined,
+  status: ReturnType<typeof endOf>,
+) {
+  return record?.state === "queued" || record?.state === "running" || (!status && !result);
+}
+
+// A monitor's receipt may precede completion. Prefer actual process times;
+// tools without a command record use their call and result timestamps.
+function callTiming(
+  record: CommandRecord | undefined,
+  result: ToolResult | undefined,
+  status: ReturnType<typeof endOf>,
+  at: number,
+  now: number,
+) {
+  const pending = callPending(record, result, status);
+  const start = record?.started_at ? Date.parse(record.started_at) : at;
+  if (record?.ended_at) return { pending, start, end: Date.parse(record.ended_at) };
+  if (pending) return { pending, start, end: now };
+  return { pending, start, end: result?.timestamp != null ? Date.parse(result.timestamp) : at };
+}
+
+// Collect bounds in the same pass as the caller's own facts. A closed fold
+// doesn't need command titles, ledger rows or any other presentation data.
+export function itemTiming(
+  item: Item,
+  records: Map<string, CommandRecord>,
+  now: number,
+  visit: (
+    call: ReturnType<typeof callsOf>[number],
+    record: CommandRecord | undefined,
+    status: ReturnType<typeof endOf>,
+    error: boolean | undefined,
+  ) => void,
+) {
+  const at = Date.parse(item.entries[0].entry.timestamp);
+  const calls = callsOf(assistantOf(item));
+  if (!calls.length) return { start: at, end: at, running: false };
+  let start = Infinity;
+  let end = -Infinity;
+  let running = false;
+  const results = resultsOf(item);
+  for (const call of calls) {
+    const record = records.get(call.id);
+    const result = results.get(call.id);
+    const status = endOf(record);
+    const timing = callTiming(record, result, status, at, now);
+    running ||= timing.pending;
+    start = Math.min(start, timing.start);
+    end = Math.max(end, timing.end);
+    visit(call, record, status, result?.error);
+  }
+  return { start, end: Math.max(start, end), running };
+}
+
+// What a run of items did, from host facts: its calls, which failed or still run, how long it took.
 export function factsOf(items: Item[], records: Map<string, CommandRecord>, now: number) {
   let calls = 0;
   let bash = 0;
+  let mismatch = false;
+  let start = Infinity;
+  let end = -Infinity;
   const failed = new Set<Item>();
-  const running = new Set<Item>();
+  const running: Item[] = [];
   const said: string[] = [];
   for (const item of items) {
-    for (const call of callsOf(assistantOf(item))) {
+    const timing = itemTiming(item, records, now, (call, record, status, error) => {
       calls++;
       if (call.name === "bash") bash++;
       said.push(call.name === "bash" ? String(call.arguments?.command ?? "") : call.name);
-      const status = callStatus(item, call.id, records.get(call.id));
-      if (status === "running") running.add(item);
-      else if (status === "failed") failed.add(item);
-    }
+      if (error || status?.ok === false) failed.add(item);
+      if (record?.mismatch) mismatch = true;
+    });
+    if (timing.running) running.push(item);
+    start = Math.min(start, timing.start);
+    end = Math.max(end, timing.end);
   }
-  const from = Date.parse(items[0]!.entries[0].entry.timestamp);
-  const to = running.size ? now : Date.parse(items.at(-1)!.entries.at(-1)!.entry.timestamp);
-  return { calls, bash, failed: [...failed], running: [...running], said, took: lasted(to - from) };
+  return { calls, bash, failed: [...failed], running, said, mismatch, took: duration(end - start) };
 }
 
 export type Edit = { version: StackEdit; before?: Inference | undefined; after?: Inference | undefined };

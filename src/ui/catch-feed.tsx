@@ -389,7 +389,7 @@ function Reply({ inbox, item }: { inbox: Inbox; item: Preview }) {
     reading.unread(item) && !collection.selecting,
     inbox.seen,
   );
-  const active = indexOf(state).byId.has(item.trajectory_id);
+  const matches = row?.run_id === item.run_id && row.trajectory_id === item.trajectory_id;
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!row) return;
@@ -440,9 +440,9 @@ function Reply({ inbox, item }: { inbox: Inbox; item: Preview }) {
           )}
         </div>
       </div>
-      {row && active && (
+      {matches && (
         <div className="catch-dock">
-          <QuickReply row={row} />
+          <QuickReply row={row} active={indexOf(state).byId.has(row.trajectory_id)} />
         </div>
       )}
     </article>
