@@ -5,6 +5,7 @@ import { dollars, elapsed } from "./facts.ts";
 import { Mark } from "./marks.tsx";
 import { go, openSplit, paths, setParam } from "./route.ts";
 import { fullTime, When } from "./time.tsx";
+import { Copy } from "./controls.tsx";
 import { AnnotationButton } from "./annotations.tsx";
 import { InlineRenderer } from "./render-context.ts";
 import { InlineView } from "./instruments.tsx";
@@ -47,7 +48,6 @@ function WakeMessages({ row }: { row: api.WorkResult }) {
   );
 }
 function ResultActions({ row }: { row: api.WorkResult }) {
-  const { pick, focusComposer } = useContext(Workspace);
   const ref = row.entry_id ? `entry:${row.trajectory_id}/${row.entry_id}` : null;
   return (
     <div className="catch-actions">
@@ -59,19 +59,7 @@ function ResultActions({ row }: { row: api.WorkResult }) {
           Open task
         </button>
       )}
-      {ref && (
-        <>
-          <button
-            className="btn small"
-            onClick={() => {
-              if (pick(ref) !== false) focusComposer?.();
-            }}
-          >
-            Attach entry
-          </button>
-          <AnnotationButton reference={ref} label={`run ${row.run_id} · ${row.agent}`} />
-        </>
-      )}
+      {ref && <AnnotationButton reference={ref} label={`run ${row.run_id} · ${row.agent}`} />}
     </div>
   );
 }
@@ -139,17 +127,33 @@ export function Presentation({ row, state }: { row: api.WorkResult; state: api.H
   );
 }
 export function Details({ row }: { row: api.WorkResult }) {
+  const { pick, focusComposer } = useContext(Workspace);
+  const ref = row.entry_id ? `entry:${row.trajectory_id}/${row.entry_id}` : null;
   return (
-    <details className="catch-details">
-      <summary>Details</summary>
-      <p className="catch-meta">
-        {fullTime(row.ended_at)} · {elapsed(row.started_at, Date.parse(row.ended_at))} elapsed
-        {row.usd !== null && ` · ${dollars(row.usd)} recorded`} · {row.commands}{" "}
-        {row.commands === 1 ? "command" : "commands"}
-      </p>
-      <ResultActions row={row} />
-      <WakeMessages row={row} />
-      <ResultEvidence row={row} />
-    </details>
+    <div className="catch-tools">
+      {ref && (
+        <button
+          className="link catch-attach"
+          title={`Attach ${ref} to your draft`}
+          onClick={() => {
+            if (pick(ref) !== false) focusComposer?.();
+          }}
+        >
+          Attach to draft
+        </button>
+      )}
+      {row.body && <Copy value={row.body} label="Copy full reply" />}
+      <details className="catch-details">
+        <summary>Details</summary>
+        <p className="catch-meta">
+          {fullTime(row.ended_at)} · {elapsed(row.started_at, Date.parse(row.ended_at))} elapsed
+          {row.usd !== null && ` · ${dollars(row.usd)} recorded`} · {row.commands}{" "}
+          {row.commands === 1 ? "command" : "commands"}
+        </p>
+        <ResultActions row={row} />
+        <WakeMessages row={row} />
+        <ResultEvidence row={row} />
+      </details>
+    </div>
   );
 }

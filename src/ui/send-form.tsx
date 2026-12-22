@@ -8,6 +8,23 @@ import { busy } from "./facts.ts";
 import { RefChip } from "./words.tsx";
 import "./send-form.css";
 
+function useRecipients(
+  state: HostState | undefined,
+  from: string,
+  open: boolean,
+  query: string,
+  active: string | null,
+) {
+  const root = useViewRoot();
+  const rows = useMemo(
+    () => (open ? searchAgents(state?.trajectories ?? [], query, root).filter(({ agent }) => agent.name !== from) : []),
+    [open, state?.trajectories, query, root, from],
+  );
+  const highlighted = rows.find(({ agent }) => agent.id === active) ?? rows[0];
+  const recipient = rows.find(({ agent }) => agent.name === query)?.agent;
+  return { rows, highlighted, recipient };
+}
+
 export function SendForm({
   from,
   reference,
@@ -26,20 +43,14 @@ export function SendForm({
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(true);
   const [active, setActive] = useState<string | null>(null);
-  const root = useViewRoot();
-  const rows = useMemo(
-    () => (open ? searchAgents(state?.trajectories ?? [], query, root).filter(({ agent }) => agent.name !== from) : []),
-    [open, state?.trajectories, query, root, from],
-  );
-  const highlighted = rows.find(({ agent }) => agent.id === active) ?? rows[0];
-  const recipient = rows.find(({ agent }) => agent.name === query)?.agent;
+  const { rows, highlighted, recipient } = useRecipients(state, from, open, query, active);
   const optionId = (agent: TrajectoryInfo) => `${listId}-${agent.id}`;
 
   function choose(agent: TrajectoryInfo) {
     setQuery(agent.name);
     setExpanded(false);
     setActive(null);
-    messageInput.current?.focus();
+    messageInput.current?.focus({ preventScroll: true });
   }
   function move(direction: number) {
     setExpanded(true);
@@ -92,13 +103,13 @@ export function SendForm({
         setExpanded(true);
         if (e.newState !== "open") return;
         setActive(null);
-        input.current?.focus();
+        input.current?.focus({ preventScroll: true });
         input.current?.select();
         list.current?.scrollTo(0, 0);
       }}
     >
       <form className="form send-ref" onSubmit={submit}>
-        <span className="label">Send to an agent</span>
+        <h2>Send to an agent</h2>
         {reference && <RefChip value={reference} />}
         <div className="recipient-picker">
           <input
@@ -124,8 +135,8 @@ export function SendForm({
             onFocus={() => setExpanded(true)}
             onClick={() => setExpanded(true)}
             onBlur={(e) => {
-              // Keep the Send button in place if a fully typed name is submitted by clicking it.
-              if (e.relatedTarget instanceof HTMLButtonElement && e.relatedTarget.type === "submit") return;
+              // Keep the action row under the pointer until the click lands.
+              if (e.relatedTarget instanceof HTMLButtonElement && e.relatedTarget.form === e.currentTarget.form) return;
               setExpanded(false);
             }}
             onKeyDown={navigate}
@@ -164,10 +175,23 @@ export function SendForm({
               })}
           </ul>
         </div>
-        <input ref={messageInput} name="message" className="words" placeholder="Message" aria-label="Message" />
+        <input
+          ref={messageInput}
+          name="message"
+          className="words"
+          placeholder="Add a note (optional)"
+          aria-label="Message"
+          onKeyDown={(e) => {
+            // Holding Enter to choose an agent must not send the entry too.
+            if (e.key === "Enter" && e.repeat) e.preventDefault();
+          }}
+        />
         <div className="row">
-          <button type="submit" className="btn primary" disabled={!recipient}>
-            Send
+          <button type="button" className="btn" popoverTarget="send-form" popoverTargetAction="hide">
+            Cancel
+          </button>
+          <button type="submit" className="btn primary" disabled={!recipient || !reference}>
+            {recipient ? `Send to ${recipient.name}` : "Send"}
           </button>
         </div>
       </form>

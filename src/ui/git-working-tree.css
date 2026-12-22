@@ -1,4 +1,5 @@
 .git-worktree {
+  container: git-worktree / inline-size;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -6,39 +7,128 @@
   min-width: 0;
   overflow: auto;
 }
+.git-worktree .git-worktree-title {
+  flex-wrap: wrap;
+  justify-content: start;
+  border-bottom: 0;
+  min-height: 38px;
+  padding-block: var(--s1);
+}
+.git-worktree-layout {
+  display: flex;
+  margin-inline-start: auto;
+  font: 500 var(--sans-s)/1.3 var(--f-sans);
+}
+.git-worktree-layout button,
+.git-worktree-fold {
+  display: grid;
+  place-items: center;
+  color: var(--fg-3);
+  border: 0;
+  padding: var(--s1) 7px;
+  background: transparent;
+  min-height: 26px;
+}
+.git-worktree-layout button:hover,
+.git-worktree-fold:hover {
+  color: var(--fg);
+  background: var(--bg-3);
+}
+.git-worktree-layout [aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--select);
+  box-shadow: inset 0 -2px var(--ink);
+  border-radius: 0;
+}
+.git-worktree .git-worktree-search {
+  padding-top: 0;
+}
+.git-workspace .git-worktree .git-worktree-search input {
+  flex: 1;
+  max-width: none;
+}
+.git-worktree-search select {
+  width: 78px;
+  height: 30px;
+  padding-inline: var(--s1);
+  color: var(--fg-2);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: 500 var(--sans-s)/1.3 var(--f-sans);
+}
+.git-worktree-search select:hover {
+  border-color: var(--fg-3);
+}
+.git-worktree .git-worktree-search:has(+ .git-worktree-stage-scope) {
+  border-bottom: none;
+  padding-bottom: var(--s1);
+}
+.git-worktree-stage-scope {
+  flex: none;
+  padding: 0 var(--s3) var(--s2);
+  font: 400 var(--mono-s)/1.35 var(--f-sans);
+  color: var(--fg-3);
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--line);
+  text-wrap: pretty;
+}
 .git-worktree-groups {
   flex: 1;
-  min-height: 64px;
+  min-height: 96px;
   background: var(--bg);
   overflow: auto;
   scroll-padding-top: calc(var(--s6) + var(--s2));
   overscroll-behavior: contain;
 }
 .git-worktree-group {
-  border-bottom: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--line);
 }
 .git-worktree-group-head,
 .git-worktree-empty-group {
   display: flex;
   align-items: center;
   min-height: var(--s6);
-  padding-inline-end: var(--s3);
-  gap: var(--s2);
+  padding-inline-end: var(--s2);
+  gap: var(--s1);
   background: var(--bg-2);
-  font: 600 var(--sans-s)/1.3 var(--f-sans);
+  font: 570 var(--sans-s)/1.3 var(--f-sans);
 }
 .git-worktree-group-head {
+  flex-wrap: wrap;
   position: sticky;
   top: 0;
   z-index: 1;
   border-bottom: 1px solid var(--line);
+}
+.git-worktree-group-head .git-worktree-fold {
+  padding-inline: var(--s1);
+}
+.git-worktree-group-head .git-worktree-bulk {
+  height: auto;
+  min-height: 24px;
+  max-width: 100%;
+  padding: var(--s1) 6px;
+  white-space: normal;
+  margin: 3px 0 3px auto;
+  border-color: var(--line);
+  background: var(--bg);
+  font-weight: 500;
+}
+.git-worktree-group-head .git-worktree-bulk:hover {
+  border-color: var(--line-2);
+  background: var(--bg-3);
+}
+.git-worktree-group-head .git-worktree-bulk:disabled {
+  pointer-events: auto;
+  cursor: not-allowed;
 }
 .git-worktree-toggle {
   flex: 1;
   display: flex;
   gap: var(--s2);
   align-items: center;
-  padding: var(--s2) var(--s3);
+  padding: var(--s2) var(--s1) var(--s2) var(--s3);
   border: none;
   background: transparent;
 }
@@ -64,6 +154,41 @@
   font-weight: 400;
   color: var(--fg-3);
 }
+.git-workspace .git-worktree .tree-list {
+  padding: var(--s1) 0;
+}
+.git-workspace .git-worktree .tree-list-row {
+  border-radius: 0;
+  padding-inline-start: calc(var(--s2) + min(var(--depth) * var(--s3), 20%));
+}
+.git-workspace .git-worktree .tree-list-row[aria-selected="true"] {
+  box-shadow: var(--chosen);
+}
+.git-worktree-group .tree-label {
+  white-space: pre;
+  unicode-bidi: isolate;
+}
+.git-worktree-group .git-worktree-flat .tree-label {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--f-mono);
+  font-size: var(--mono-s);
+}
+.git-worktree-flat .tree-chevron {
+  display: none;
+}
+.git-worktree-group .tree-marker[data-marker="A"] {
+  color: var(--ok);
+}
+.git-worktree-group .tree-marker:is([data-marker="D"], [data-marker="U"]) {
+  color: var(--fail);
+}
+.git-worktree-group .tree-marker[data-marker="M"] {
+  color: var(--attn);
+}
+.git-worktree-group .tree-marker[data-marker="?"] {
+  color: var(--cyan);
+}
 .git-worktree-clean {
   font: var(--mono)/1.45 var(--f-mono);
   padding: var(--s4) var(--s3);
@@ -84,9 +209,28 @@
   flex: none;
   font: 500 var(--sans-s)/1.4 var(--f-sans);
   color: var(--fg-3);
-  margin-inline-start: var(--s2);
+  min-height: 24px;
+  text-align: end;
   padding-inline: var(--s1);
   text-decoration: none;
+}
+.git-worktree-group .tree-list-row:has(.git-worktree-overlap) {
+  display: grid;
+  grid-template-columns: 18px var(--s4) minmax(0, 1fr) auto;
+  row-gap: 0;
+}
+.git-worktree-group .git-worktree-flat .tree-list-row:has(.git-worktree-overlap) {
+  grid-template-columns: var(--s4) minmax(0, 1fr) auto;
+}
+.git-worktree-overlap {
+  grid-column: -3;
+  grid-row: 2;
+  font: 400 var(--mono-s)/1.3 var(--f-sans);
+  color: var(--attn);
+}
+.git-worktree-overlap + .git-worktree-action {
+  grid-column: -2;
+  grid-row: 1 / 3;
 }
 .git-worktree-action.link:is(:hover, :focus-visible) {
   color: var(--ink);
@@ -122,10 +266,24 @@
   border-top: 1px solid var(--line-2);
   background: var(--bg-2);
 }
+.git-worktree-commit:has(> [aria-expanded="false"]) {
+  min-height: 38px;
+}
+.git-worktree-commit > .git-worktree-toggle {
+  width: 100%;
+  min-height: 36px;
+  justify-content: start;
+  padding-inline: var(--s3);
+  padding-block: var(--s1);
+  border-bottom: none;
+}
+.git-worktree-commit > .git-worktree-toggle .count {
+  margin-inline-start: auto;
+}
 .git-worktree-editor {
   display: grid;
   gap: var(--s2);
-  padding: var(--s2) var(--s3);
+  padding: 0 var(--s3) var(--s3);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -136,17 +294,20 @@
   color: var(--fg-2);
   font-size: var(--sans-s);
 }
+.git-worktree-editor input,
 .git-worktree-editor textarea {
   min-width: 0;
   width: 100%;
   resize: vertical;
   border: 1px solid var(--line-2);
-  border-radius: 0;
+  border-radius: 6px;
   background: var(--bg);
   padding: var(--s2);
 }
 .git-worktree-commit-note {
-  color: var(--fg-3);
+  padding-inline-start: var(--s2);
+  border-inline-start: 2px solid var(--attn-mark);
+  color: var(--attn);
   font-size: var(--sans-s);
 }
 .git-worktree-editor > .btn:disabled {
@@ -170,4 +331,42 @@
 .git-worktree-description > .link {
   justify-self: start;
   color: var(--fg-2);
+}
+
+@container git-worktree (width < 315px) {
+  .git-worktree-group-head {
+    column-gap: 2px;
+    row-gap: 0;
+    padding-inline-end: var(--s1);
+  }
+  .git-worktree-group-head .git-worktree-toggle {
+    gap: 5px;
+    padding-inline: var(--s2) 0;
+  }
+  .git-worktree-group-head .git-worktree-bulk {
+    font-size: var(--mono-s);
+    padding-inline: var(--s1);
+  }
+  .git-worktree-groups {
+    scroll-padding-top: 64px;
+  }
+}
+@media (pointer: coarse) {
+  /* Leave a full touch row below a wrapping sticky header during keyboard navigation. */
+  .git-worktree-groups {
+    min-height: 128px;
+    scroll-padding-top: 44px;
+  }
+  @container git-worktree (width < 315px) {
+    .git-worktree-groups {
+      scroll-padding-top: 80px;
+    }
+  }
+  .git-worktree-group-head :is(.git-worktree-toggle, .git-worktree-bulk, .git-worktree-fold),
+  .git-worktree-action.link,
+  .git-worktree-layout button,
+  .git-worktree-search select {
+    min-height: 36px;
+    min-width: 36px;
+  }
 }

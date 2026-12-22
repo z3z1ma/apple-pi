@@ -47,6 +47,9 @@ const useLayout = () =>
     () => layout,
   );
 
+export const openRail = () => {
+  if (layout.folded && desktopRail.matches) save({ folded: false });
+};
 const toggleRail = () => save({ folded: !layout.folded });
 export const toggleEven = () => save({ even: !evenSplit() });
 

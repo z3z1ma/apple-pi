@@ -50,6 +50,7 @@ async function readDirectory(root: string, path: string, current: () => boolean)
   return { paths: [...paths], unloadedDirectories: [...unloadedDirectories] };
 }
 
+type OnVisible = (paths: ReadonlySet<string>) => void;
 type Notice = { kind: "loading" | "empty" | "error"; message: string } | null;
 type Directory = {
   path: string;
@@ -68,18 +69,28 @@ class TreeSession {
   private model: TreeModel;
   private root: string;
   private notice: (status: Notice) => void;
-  private git: TreeGitStatus;
+  private git: TreeGitStatus | undefined;
+  private listing: typeof readDirectory;
+  private visible: OnVisible | undefined;
   private directories = new Map<string, Directory>();
   private unsubscribe: () => void;
   private stopped = false;
   private queued = false;
   private rootLoaded = false;
 
-  constructor(model: TreeModel, root: string, notice: (status: Notice) => void) {
+  constructor(
+    model: TreeModel,
+    root: string,
+    notice: (status: Notice) => void,
+    listing?: typeof readDirectory,
+    visible?: OnVisible,
+  ) {
     this.model = model;
     this.root = stripSlash(root);
     this.notice = notice;
-    this.git = new TreeGitStatus(model, this.root);
+    this.visible = visible;
+    this.listing = listing ?? readDirectory;
+    if (!listing) this.git = new TreeGitStatus(model, this.root);
     this.unsubscribe = model.subscribe(() => this.schedule());
     this.reconcile();
   }
@@ -87,9 +98,13 @@ class TreeSession {
   private report() {
     if (this.stopped) return;
     const failed = [...this.directories.values()].find((dir) => dir.error !== null);
-    if (failed) this.notice({ kind: "error", message: `${failed.path || "Project"}: ${failed.error}` });
-    else if (!this.rootLoaded) this.notice({ kind: "loading", message: "Reading project files…" });
-    else if (!this.model.getVisibleCount()) this.notice({ kind: "empty", message: "No files in this project." });
+    if (failed) this.notice({ kind: "error", message: `${failed.path || "Files"}: ${failed.error}` });
+    else if (!this.rootLoaded) this.notice({ kind: "loading", message: "Reading files…" });
+    else if (!this.model.getVisibleCount())
+      this.notice({
+        kind: "empty",
+        message: this.model.getSearchValue() ? "No matching files or folders." : "This folder is empty.",
+      });
     else this.notice(null);
   }
 
@@ -108,6 +123,8 @@ class TreeSession {
       "",
       ...[...expanded].filter((path) => parentPaths(path).every((parent) => expanded.has(parent))),
     ]);
+    if (visible.size !== this.directories.size || [...visible].some((path) => !this.directories.has(path)))
+      this.visible?.(visible);
     for (const [path, dir] of this.directories) {
       if (visible.has(path)) continue;
       this.release(dir);
@@ -126,14 +143,14 @@ class TreeSession {
       path ? `${this.root}/${stripSlash(path)}` : this.root || "/",
       false,
       (reason) => {
-        if (reason === "changed") this.git.queue();
+        if (reason === "changed") this.git?.queue();
         if (dir.timer) clearTimeout(dir.timer);
         dir.timer = setTimeout(() => {
           dir.timer = null;
           this.read(dir, true);
         }, 180);
       },
-      this.root || "/",
+      this.git ? this.root || "/" : undefined,
     );
     this.read(dir);
     return dir;
@@ -168,7 +185,7 @@ class TreeSession {
 
   private async fetchListing(dir: Directory): Promise<boolean> {
     try {
-      const listing = await readDirectory(this.root || "/", dir.path, () => this.current(dir));
+      const listing = await this.listing(this.root || "/", dir.path, () => this.current(dir));
       if (!listing || !this.current(dir)) return false;
       this.model.replaceChildren(dir.path || null, listing);
       if (!dir.path) this.rootLoaded = true;
@@ -194,8 +211,13 @@ class TreeSession {
     }
   }
 
+  refreshFolder(path: string) {
+    const dir = this.directories.get(path);
+    if (dir) this.read(dir, true);
+  }
+
   refresh() {
-    this.git.refresh();
+    this.git?.refresh();
     for (const dir of this.directories.values()) this.read(dir, true);
   }
 
@@ -248,7 +270,7 @@ class TreeSession {
     }
     if (!valid()) return false;
     await this.ensureChild(path, containingDirectory);
-    return valid();
+    return valid() && this.model.getItem(path)?.isDirectory() === false;
   }
 
   select(path: string | null) {
@@ -261,7 +283,7 @@ class TreeSession {
 
   dispose() {
     this.stopped = true;
-    this.git.dispose();
+    this.git?.dispose();
     this.unsubscribe();
     for (const dir of this.directories.values()) this.release(dir);
     this.directories.clear();
@@ -348,6 +370,63 @@ class TreeGitStatus {
   }
 }
 
+// Both explorers share lazy loading, flat watches, refresh and error recovery.
+// A custom listing uses ordinary file watches, never project API or Git access.
+export function useDirectoryTree(
+  model: TreeModel,
+  root: string,
+  refresh: number,
+  listing?: typeof readDirectory,
+  visible?: OnVisible,
+) {
+  const session = useRef<TreeSession | null>(null);
+  const [notice, setNotice] = useState<Notice>({ kind: "loading", message: "Reading files…" });
+  useEffect(() => {
+    const next = new TreeSession(
+      model,
+      root,
+      (status) => setNotice((old) => (old?.kind === status?.kind && old?.message === status?.message ? old : status)),
+      listing,
+      visible,
+    );
+    session.current = next;
+    return () => {
+      next.dispose();
+      session.current = null;
+    };
+  }, [model, root, listing, visible]);
+  const lastRefresh = useRef(refresh);
+  useEffect(() => {
+    if (lastRefresh.current !== refresh) session.current?.refresh();
+    lastRefresh.current = refresh;
+  }, [refresh]);
+  return {
+    session,
+    notice: notice && (
+      <div className="codebase-tree-notice" data-kind={notice.kind} role={notice.kind === "error" ? "alert" : "status"}>
+        <span>{notice.message}</span>
+        {notice.kind === "error" && (
+          <button type="button" className="btn small" onClick={() => session.current?.refresh()}>
+            Retry
+          </button>
+        )}
+      </div>
+    ),
+  };
+}
+
+export function directoryTreeOptions() {
+  return {
+    paths: [],
+    initialExpansion: "closed",
+    flattenEmptyDirectories: false,
+    stickyFolders: false,
+    itemHeight: matchMedia("(pointer: coarse)").matches ? 44 : 28,
+    icons: { set: "standard", colored: true },
+    labels: { folderLoadError: "Could not read folder; reopen or refresh to retry." },
+  } as const;
+}
+
 function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
   const { ask, index } = useContext(Questions);
   const questions = useRef(index);
@@ -358,19 +437,13 @@ function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
         ? { text: `? ${count}`, title: `Ask or view ${count} previous ${count === 1 ? "question" : "questions"}` }
         : { text: "?", title: "Ask about this path" };
     },
-    paths: [],
-    initialExpansion: "closed",
-    flattenEmptyDirectories: false,
-    stickyFolders: false,
-    itemHeight: matchMedia("(pointer: coarse)").matches ? 44 : 24,
-    icons: { set: "minimal" },
-    labels: { folderLoadError: "Could not read folder; reopen or refresh to retry." },
+    ...directoryTreeOptions(),
     // Pierre sets `color-scheme: light dark` on the shadow host. The app's
     // explicit theme must win even when it differs from the OS preference.
     unsafeCSS: `
       :host { color-scheme: inherit; }
-      [data-item-section="decoration"] > span[title] {pointer-events:auto;cursor:pointer;padding:2px 6px;font:500 var(--mono-s)/1.2 var(--f-mono);color:var(--fg-2);}
-      [data-item-section="decoration"] > span[title]:hover {background:var(--line-2);color:var(--fg);}
+      [data-item-section="decoration"] > span[title] {pointer-events:auto;cursor:pointer;padding:2px 5px;border-radius:4px;font:500 var(--mono-s)/1.2 var(--f-mono);color:var(--fg-2);}
+      [data-item-section="decoration"] > span[title]:hover {background:var(--select);color:var(--fg);}
       @media (pointer:coarse) {
         [data-item-section="decoration"] > span[title] {display:grid;place-items:center;min-width:44px;min-height:44px;}
       }
@@ -378,9 +451,9 @@ function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
         [data-type="item"]:not(:hover,:focus-visible) [title="Ask about this path"] {visibility:hidden;}
       }
       [data-item-section="icon"] > svg { width: var(--trees-icon-width); height: var(--trees-icon-width); }
-      [data-item-type="file"] [data-item-section="icon"] { visibility: hidden; }
-      [data-item-type="folder"] [data-item-section="content"] { font-weight: 550; }
-      button[data-type="item"][data-item-selected] { box-shadow: var(--chosen); font-weight: 600; }
+      [data-item-section="spacing-item"] + [data-item-section="spacing-item"] { margin-left: 0; }
+      [data-item-type="folder"] [data-item-section="content"] { font-weight: 500; }
+      button[data-type="item"][data-item-selected] { font-weight: 550; }
       button[data-type="item"]:not(:focus-visible)::before { outline: none; }
     `,
   });
@@ -390,23 +463,7 @@ function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
     // Pierre retains the initial renderer; redraw its rows without replacing the lazy tree.
     model.setComposition(model.getComposition());
   }, [model, index]);
-  const session = useRef<TreeSession | null>(null);
-  const [notice, setNotice] = useState<Notice>({ kind: "loading", message: "Reading project files…" });
-  useEffect(() => {
-    const next = new TreeSession(model, root, (status) =>
-      setNotice((old) => (old?.kind === status?.kind && old?.message === status?.message ? old : status)),
-    );
-    session.current = next;
-    return () => {
-      next.dispose();
-      session.current = null;
-    };
-  }, [model, root]);
-  const lastRefresh = useRef(refresh);
-  useEffect(() => {
-    if (lastRefresh.current !== refresh) session.current?.refresh();
-    lastRefresh.current = refresh;
-  }, [refresh]);
+  const { session, notice } = useDirectoryTree(model, root, refresh);
   const lastReveal = useRef<number | undefined>(undefined);
   const requestedPath = revealRequest?.path;
   const request = revealRequest?.request;
@@ -457,20 +514,7 @@ function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
         {...menu.events}
       />
       {menu.layer}
-      {notice && (
-        <div
-          className="codebase-tree-notice"
-          data-kind={notice.kind}
-          role={notice.kind === "error" ? "alert" : "status"}
-        >
-          <span>{notice.message}</span>
-          {notice.kind === "error" && (
-            <button type="button" className="btn small" onClick={() => session.current?.refresh()}>
-              Retry
-            </button>
-          )}
-        </div>
-      )}
+      {notice}
     </div>
   );
 }

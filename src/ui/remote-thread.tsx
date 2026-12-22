@@ -1,4 +1,4 @@
-import { memo, useContext, useLayoutEffect, useRef, useState } from "react";
+import { memo, useContext, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { InertProse } from "./inert-prose.tsx";
 import type { NetworkAgent, NetworkDirectory, NetworkPeer } from "../core/network.ts";
 import type { RemoteEntry } from "./network-api.ts";
@@ -174,24 +174,50 @@ const Entry = memo(function Entry(props: { stored: RemoteEntry; address: string;
 function useReading(log: ReturnType<typeof useSharedRecord>) {
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const edge = useRef<HTMLDivElement>(null);
   const anchor = useRef<{ row: HTMLElement; top: number }>(undefined);
   const [away, setAway] = useState<number>();
   const following = away === undefined;
   const pause = () => setAway((seen) => seen ?? log.entries?.at(-1)?.seq ?? -1);
   const resume = () => setAway(undefined);
-  function earlier() {
-    pause();
-    const row = content.current!.querySelector<HTMLElement>(".entry");
-    if (row) anchor.current = { row, top: row.offsetTop };
-    viewport.current?.focus({ preventScroll: true });
+  // Measure relative to the content, not the screen: include fractional line
+  // heights, but not scrolling or toolbar movement during the request.
+  const position = (row: HTMLElement) => row.getBoundingClientRect().top - content.current!.getBoundingClientRect().top;
+  const earlier = useEffectEvent(() => {
+    if (!log.more || log.loading) return;
+    // Anchor inside the first row; a new preceding turn can add a separator.
+    const row = content.current?.querySelector<HTMLElement>(".entry > .bd");
+    if (!row) return;
+    anchor.current = { row, top: position(row) };
     log.earlier();
-  }
+  });
   useLayoutEffect(() => {
     if (log.loading || !anchor.current) return;
     const { row, top } = anchor.current;
     anchor.current = undefined;
-    if (!following) viewport.current!.scrollTop += row.offsetTop - top;
-  }, [log.loading, following]);
+    if (!row.isConnected) return;
+    const el = viewport.current!;
+    if (following) el.scrollTop = el.scrollHeight;
+    else el.scrollTop = Math.round(el.scrollTop + position(row) - top);
+  }, [log.loading, following, log.entries?.[0]?.seq]);
+  useLayoutEffect(() => {
+    const target = edge.current;
+    if (!log.more || !target || log.loading) return;
+    let active = true;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!active || !entry?.isIntersecting) return;
+        observer.disconnect();
+        earlier();
+      },
+      { root: viewport.current, rootMargin: "500px 0px 0px" },
+    );
+    observer.observe(target);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [log.more, log.loading, log.entries?.[0]?.seq]);
   useLayoutEffect(() => {
     if (!following) return;
     const el = viewport.current!;
@@ -205,14 +231,21 @@ function useReading(log: ReturnType<typeof useSharedRecord>) {
     return () => observer.disconnect();
   }, [following]);
   const count = away === undefined ? 0 : log.entries?.filter(({ seq }) => seq > away).length;
-  return { viewport, content, following, pause, resume, earlier, count };
+  return { viewport, content, following, pause, resume, edge, count };
 }
 
 function Log({ log, address, name }: { log: ReturnType<typeof useSharedRecord>; address: string; name: string }) {
-  const { viewport, content, following, pause, resume, earlier, count } = useReading(log);
+  const { viewport, content, following, pause, resume, edge, count } = useReading(log);
   return (
     <>
-      <TranscriptControls viewport={viewport} entries={log.entries} pause={pause} resume={resume} />
+      <TranscriptControls
+        viewport={viewport}
+        entries={log.entries}
+        pause={pause}
+        resume={resume}
+        more={log.more}
+        loading={log.loading}
+      />
       <div className="log-frame">
         <Glyph className="chat-watermark" />
         <div
@@ -221,6 +254,7 @@ function Log({ log, address, name }: { log: ReturnType<typeof useSharedRecord>; 
           tabIndex={-1}
           role="region"
           aria-label="Shared transcript"
+          aria-busy={log.loading}
           onScroll={({ currentTarget: el }) =>
             el.scrollHeight - el.scrollTop - el.clientHeight < 8 ? resume() : pause()
           }
@@ -236,10 +270,10 @@ function Log({ log, address, name }: { log: ReturnType<typeof useSharedRecord>; 
           }}
         >
           <div className="log-in" ref={content}>
-            {log.more && (
-              <button className="btn small load-earlier-record" disabled={log.loading} onClick={earlier}>
-                {log.loading ? "Loading…" : "Load earlier entries"}
-              </button>
+            {!!log.entries?.length && (
+              <div ref={edge} className="remote-page-edge" role="status">
+                {log.loading && "Loading earlier entries…"}
+              </div>
             )}
             {log.empty && (
               <p className="empty" role="status">
@@ -276,6 +310,17 @@ function OrbitBody({ log, host }: { log: ReturnType<typeof useSharedRecord>; hos
   );
 }
 
+function ConversationError({ error, isOrbit, reload }: { error: string; isOrbit: boolean; reload: () => void }) {
+  return (
+    <p className="remote-unavailable" role="alert">
+      {isOrbit ? "Orbit" : "Transcript"} unavailable. {error}{" "}
+      <button className="link" onClick={reload}>
+        Retry {isOrbit ? "Orbit" : "transcript"}
+      </button>
+    </p>
+  );
+}
+
 function Conversation({ target, self, refresh }: { target: Target; self: string; refresh: () => void }) {
   const { address, agent, host } = target;
   const to = { peer: host.id, id: agent.id };
@@ -292,14 +337,7 @@ function Conversation({ target, self, refresh }: { target: Target; self: string;
       style={agentStyle(undefined, agent.name, address)}
     >
       <Heading {...target} refresh={reload} orbit={isOrbit} />
-      {log.error && (
-        <p className="remote-unavailable" role="alert">
-          {isOrbit ? "Orbit" : "Transcript"} unavailable. {log.error}{" "}
-          <button className="link" onClick={reload}>
-            Retry
-          </button>
-        </p>
-      )}
+      {log.error && <ConversationError error={log.error} isOrbit={isOrbit} reload={reload} />}
       {isOrbit ? (
         <OrbitBody log={log} host={host} />
       ) : (
@@ -330,6 +368,16 @@ function sharedTarget(address: string, data: NetworkDirectory): Target | undefin
   return;
 }
 
+function unavailable(live: boolean, error: string, data: NetworkDirectory | undefined, address: string) {
+  if (!live) return "Disconnected from this workspace.";
+  if (error) return error;
+  if (!data?.online) return "The network relay is unavailable.";
+  const peer = data.peers.find((item) => item.id === address.split("/")[0]);
+  if (peer?.online === false) return "The remote machine is offline.";
+  if (peer?.available === false) return "Could not check sharing on the remote machine.";
+  return "This agent is unavailable or no longer shared with you.";
+}
+
 export function RemoteThread({ address }: { address: string }) {
   const { data, error, refresh } = useDirectory();
   const live = useContext(Live);
@@ -338,9 +386,9 @@ export function RemoteThread({ address }: { address: string }) {
   if (!live || error || !target)
     return (
       <div className="empty remote-unavailable" role="alert">
-        {error || "The directory is unavailable or this agent is no longer shared with you."}{" "}
+        {unavailable(live, error, data, address)}{" "}
         <button className="btn small" onClick={refresh}>
-          Retry
+          Retry directory
         </button>
       </div>
     );

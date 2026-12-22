@@ -19,12 +19,13 @@ function activeDetail(state: HostState | undefined, type: DecisionType, id: numb
   return undefined;
 }
 
-function detailRow(detail: DecisionDetail): DecisionHistoryRow {
+function detailRow(detail: DecisionDetail): DecisionHistoryRow & { dismissed: boolean } {
   if (detail.type === "elicitation") {
     const e = detail.record;
     return {
       type: detail.type,
       id: e.id,
+      dismissed: !!e.dismissed,
       targetPerson: e.targetPerson,
       resolvedBy: e.resolvedBy,
       title: e.spec.title,
@@ -40,6 +41,7 @@ function detailRow(detail: DecisionDetail): DecisionHistoryRow {
   return {
     type: detail.type,
     id: c.id,
+    dismissed: !!c.dismissed,
     targetPerson: c.targetPerson,
     resolvedBy: c.resolvedBy,
     title: c.title,

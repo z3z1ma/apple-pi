@@ -1,17 +1,17 @@
 .codebase-editor {
   flex: 1;
-  min-height: 0;
+  min-height: 88px;
   min-width: 0;
   overflow: auto;
   background: var(--bg);
   color: var(--fg);
   --diffs-font-family: var(--f-mono);
-  --diffs-font-size: var(--mono);
-  --diffs-line-height: 20px;
+  --diffs-font-size: var(--mono-l);
+  --diffs-line-height: 22px;
   --diffs-header-font-family: var(--f-sans);
   --diffs-bg-context-override: var(--bg);
   --diffs-fg-number-override: var(--fg-3);
-  --diffs-bg-context-gutter-override: var(--bg-2);
+  --diffs-bg-context-gutter-override: var(--bg);
   --diffs-gap-style: 1px solid var(--line);
   --diffs-modified-color-override: var(--ink);
   --diffs-bg-separator-override: var(--bg-3);

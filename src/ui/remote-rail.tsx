@@ -190,6 +190,20 @@ function rowData(agent: RosterAgent, waiting: boolean) {
   };
 }
 
+function RemoteMark({ host, row, status }: { host: Machine; row: AgentRow; status: ReturnType<typeof remoteStatus> }) {
+  const { agent, depth, key: address } = row;
+  return (
+    <Mark
+      name={agent.name}
+      state={host.state}
+      size={depth ? "sm" : "md"}
+      id={host.owned ? agent.id : address}
+      needs={!!agent.needs}
+      ring={host.live ? status.ring : null}
+    />
+  );
+}
+
 function RemoteAgent({
   row,
   host,
@@ -218,7 +232,9 @@ function RemoteAgent({
       <button
         className="row trajectory"
         data-id={address}
-        data-address={address}
+        // The rail walks data-address for keyboard navigation and drag targets.
+        data-address={host.live ? address : undefined}
+        disabled={!host.live}
         draggable={host.live}
         ref={ref}
         data-depth={depth}
@@ -229,14 +245,7 @@ function RemoteAgent({
         title={[agent.name, host.label, address, agent.cwd, details].filter(Boolean).join(" · ")}
         onClick={host.owned ? visitAgent(paths.remote(address), agent.id, host.id) : visit(address)}
       >
-        <Mark
-          name={agent.name}
-          state={host.state}
-          size={depth ? "sm" : "md"}
-          id={host.owned ? agent.id : address}
-          needs={!!agent.needs}
-          ring={host.live ? status.ring : null}
-        />
+        <RemoteMark host={host} row={row} status={status} />
         <span className="who">
           <Identity row={row} filtering={filtering} />
           {purpose && (
@@ -252,7 +261,7 @@ function RemoteAgent({
         </span>
       </button>
       <RemoteMenu peer={host.id} agent={agent} live={host.live} />
-      <RowLinks peer={host.id} row={row} />
+      {host.live && <RowLinks peer={host.id} row={row} />}
     </div>
   );
 }
@@ -263,7 +272,7 @@ function RowLinks({ peer, row: { agent, origin } }: { peer: string; row: AgentRo
       {origin && origin.cwd !== agent.cwd && (
         <button
           className="link other-base"
-          title={`${origin.name} · ${origin.cwd}`}
+          title={`${agent.record?.parent ? "Forked from" : "Started by"} ${origin.name} · ${origin.cwd}`}
           onClick={visit(`${peer}/${origin.id}`)}
         >
           ↖{" "}
@@ -309,21 +318,19 @@ function foldedFacts(agents: RosterAgent[]) {
     .join(" · ");
 }
 
-function useMachineLabel(host: Machine | undefined, count: number, open: boolean) {
-  const { data } = useDirectory();
-  const {
-    label: owner,
-    name,
-    id,
-    status,
-    connected,
-  } = host ?? {
-    name: data ? machineName(data.self) : "This machine",
+function localMachine(data: NetworkDirectory | undefined, hostname?: string) {
+  return {
+    name: hostname || data?.self.host || "This machine",
     id: data?.self.id,
     label: "Mine",
-    status: "This machine",
+    status: "Local",
     connected: true,
   };
+}
+
+function useMachineLabel(host: Machine | undefined, count: number, open: boolean, hostname?: string) {
+  const { data } = useDirectory();
+  const { label: owner, name, id, status, connected } = host ?? localMachine(data, hostname);
   const activity = !open && host?.live ? foldedFacts(host.agents) : "";
   const label = [
     owner,
@@ -340,18 +347,20 @@ function useMachineLabel(host: Machine | undefined, count: number, open: boolean
 
 function MachineHeading({
   host,
+  hostname,
   count,
   fold,
   here,
   workspace,
 }: {
   host?: Machine;
+  hostname?: string;
   count: number;
   fold: Fold;
   here: boolean;
   workspace?: boolean;
 }) {
-  const { name, label, status, activity, connected } = useMachineLabel(host, count, fold.open);
+  const { name, label, status, activity, connected } = useMachineLabel(host, count, fold.open, hostname);
   const ref = useReveal(!!workspace);
   return (
     <div className="rail-machine" data-here={here && !fold.open}>
@@ -446,7 +455,7 @@ function RemoteDirectory({ row, toggle }: { row: Extract<RosterRow, { kind: "dir
         title={title}
         onClick={() => toggle(fold)}
       >
-        {open ? "▾" : "▸"}
+        <span className="disclosure-chevron" aria-hidden="true" />
         <span className="rail-label">{label}</span>
         {!open && <DirectoryFacts n={n} leave={row.leave} />}
       </button>
@@ -473,9 +482,7 @@ function RemoteBranch({ host, row, fold, toggle }: { host: Machine; row: AgentRo
         aria-label={`${action} the agents under ${row.agent.name}: ${title}`}
         onClick={() => toggle(fold)}
       >
-        <span className="chev" aria-hidden="true">
-          {open ? "▾" : "▸"}
-        </span>
+        <span className="chev" aria-hidden="true" />
         <BranchFacts {...totals} />
       </button>
       <RemoteDescendantMenu peer={host.id} agent={row.agent} live={host.live} />
@@ -532,9 +539,7 @@ function Leave({
   return (
     <div className="rollup remote-leave" data-here={!open && totals.current}>
       <button className="fold" aria-expanded={open} title={label} aria-label={label} onClick={() => toggle(fold)}>
-        <span className="chev" aria-hidden="true">
-          {open ? "▾" : "▸"}
-        </span>
+        <span className="chev" aria-hidden="true" />
         <span className="branch-size">Leave · {totals.count}</span>
         <span aria-hidden="true" className="rail-symbol">
           L
@@ -557,8 +562,17 @@ const RemoteHost = memo(function RemoteHost({ model, toggle }: { model: Projecti
   const { host, current, fold, agents } = model;
   const here = !!current?.startsWith(`${host.id}/`);
   return (
-    <div data-remote-host={host.id} className="remote-host">
+    <div
+      data-remote-host={host.id}
+      className="remote-host"
+      onKeyDown={(event) => {
+        // A stale row's copy menu has no walk target. Don't let pin/leave
+        // shortcuts fall through to the unrelated agent in the main pane.
+        if (!host.live && (event.key === "p" || event.key === "d")) event.stopPropagation();
+      }}
+    >
       <MachineHeading host={host} count={agents.length} fold={fold} here={here} workspace={current === host.id} />
+      {!host.live && <DirectoryRetry peer={host.id} />}
       {fold.open && (
         <MachineContents name={host.name}>
           <RemoteRows {...model} toggle={toggle} />
@@ -617,13 +631,14 @@ function project(hosts: Machine[], scope: string, words: string[], current: stri
   const mine = groups.get(null) ?? [];
   groups.delete(null);
   const ordered = [...mine, ...[...groups.values()].flat()];
-  const first = ordered.find((m) => m.agents.length);
+  const first = ordered.find((m) => m.host.live && m.agents.length);
   function foldAgent(address: string, expand: boolean) {
     const model = ordered.find((m) => address.startsWith(`${m.host.id}/`));
-    const row = model?.rows.find((r) => r.key === address);
+    if (!model?.host.live) return;
+    const row = model.rows.find((r) => r.key === address);
     if (row?.kind !== "agent") return;
     if (row.fold && (expand || row.fold.open)) choices.setOpen(row.key, expand);
-    else if (!expand && row.origin) go(paths.remote(`${model!.host.id}/${row.origin.id}`));
+    else if (!expand && row.origin) go(paths.remote(`${model.host.id}/${row.origin.id}`));
   }
   return {
     mine,
@@ -648,14 +663,26 @@ function useScope(hosts: Machine[], place: Place) {
   return { scope, selector };
 }
 
-function DirectoryRetry() {
+function retryLabels(peer: string | undefined, data: NetworkDirectory | undefined, error: string) {
+  if (peer)
+    return {
+      reason: "Directory",
+      title: `Refresh the directory for ${peer}. Workspace streams reconnect automatically.`,
+      label: `Retry directory for ${peer}`,
+    };
+  const reason = error && data?.online ? "Directory unavailable" : "Network unavailable";
+  return { reason, title: error || data?.relayIssue, label: `${reason} · Retry` };
+}
+
+function DirectoryRetry({ peer }: { peer?: string }) {
   const { data, error, refresh } = useDirectory();
-  if (!error && data?.online !== false) return null;
+  const unavailable = !!error || data?.online === false;
+  if (peer && unavailable) return null; // One global Retry when the directory itself is down.
+  if (!peer && !unavailable) return null;
+  const { reason, title, label } = retryLabels(peer, data, error);
   return (
-    <button className="link remote-retry" title={error || data?.relayIssue} onClick={refresh}>
-      <span className="rail-label">
-        {error && data?.online ? "Directory unavailable" : "Network unavailable"} · Retry
-      </span>
+    <button className="link remote-retry" title={title} aria-label={label} onClick={refresh}>
+      <span className="rail-label">{reason} · Retry</span>
       <span className="rail-symbol">↻</span>
     </button>
   );
@@ -668,7 +695,7 @@ function useMachines(state: HostState, place: Place) {
   const hosts = useMemo(() => machines(data, Boolean(error), owners, issues), [data, error, owners, issues]);
   const { scope, selector } = useScope(hosts, place);
   const retry = state.network && <DirectoryRetry />;
-  const localGroup = state.network ? (data ? machineName(data.self) : state.host.hostname) : undefined;
+  const localGroup = state.network ? state.host.hostname : undefined;
   return { hosts, localGroup, scope, selector, retry, current: place.view === "network" ? place.address : undefined };
 }
 
@@ -693,11 +720,19 @@ export function useRemoteRail(state: HostState, filter: string, place: Place, lo
   const header = grouped && (
     <>
       {(showLocal || mine.length > 0) && <Owner label="Mine" />}
-      {showLocal && <MachineHeading count={localCount} fold={local} here={place.view === "trajectory"} />}
+      {showLocal && (
+        <MachineHeading
+          hostname={state.host.hostname}
+          count={localCount}
+          fold={local}
+          here={place.view === "trajectory"}
+        />
+      )}
     </>
   );
   const rows = (
     <>
+      {retry}
       {mine.map(row)}
       {[...groups].map(([owner, list]) => (
         <Fragment key={owner}>
@@ -705,7 +740,6 @@ export function useRemoteRail(state: HostState, filter: string, place: Place, lo
           {list.map(row)}
         </Fragment>
       ))}
-      {retry}
     </>
   );
 

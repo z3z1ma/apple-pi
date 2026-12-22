@@ -51,30 +51,56 @@ export function interleave(agents: Agent[], limit: number) {
   return [...picked];
 }
 
+function recentContacts(roster: Agent[], context: OrbitContext) {
+  const names = new Map(roster.map((a) => [a.id, a.name]));
+  const contacts = [];
+  for (const c of context.contacts ?? []) {
+    if (!Number.isFinite(c.at) || context.now - c.at >= 86400000) continue;
+    const from = names.get(c.sender),
+      to = names.get(c.recipient);
+    if (!from || !to || from === to) continue;
+    contacts.push({ from, to, at: c.at, ...(c.delivery ? { delivery: c.delivery } : {}) });
+  }
+  return contacts.sort((a, b) => b.at - a.at);
+}
+function mail(roster: Agent[], edges: Edge[], context: OrbitContext) {
+  const contacts = recentContacts(roster, context);
+  // The journal observes recipient entries, not send attempts. A delayed
+  // delivery must point the same way before and after a reload. Keep contacts
+  // themselves in send order for the inspector.
+  const routes = new Map(edges.filter((e) => e.kind === "message").map((e) => [JSON.stringify([e.from, e.to]), e]));
+  for (const c of contacts) {
+    const route = JSON.stringify([c.from, c.to]);
+    const at = c.delivery?.at ?? c.at;
+    const previous = routes.get(route);
+    if (previous) previous.at = Math.max(previous.at ?? 0, at);
+    else {
+      const edge: Edge = { from: c.from, to: c.to, at, kind: "message" };
+      routes.set(route, edge);
+      edges.push(edge);
+    }
+  }
+  return contacts;
+}
 // Use one star per shared, focused task rather than a quadratic clique.
 // These are relationships, not events: opening a lens must not play old mail.
-function mail(visible: Map<string, string>, edges: Edge[], context: OrbitContext) {
-  const routes = new Set(edges.filter((e) => e.kind === "message").map((e) => JSON.stringify([e.from, e.to])));
-  for (const c of context.contacts ?? []) {
-    if (context.now - c.at >= 600_000) continue;
-    const from = visible.get(c.sender),
-      to = visible.get(c.recipient);
-    const route = JSON.stringify([from, to]);
-    if (!from || !to || from === to || routes.has(route)) continue;
-    routes.add(route);
-    edges.push({ from, to, kind: "message" });
-  }
-}
-export function workspaceEdges(agents: Agent[], edges: Edge[], context: OrbitContext) {
+export function workspaceEdges(agents: Agent[], edges: Edge[], context: OrbitContext, roster = agents) {
   const local = agents.filter((a) => !a.network);
   const visible = new Map(local.map((a) => [a.id, a.name]));
-  mail(new Map(agents.map((a) => [a.id, a.name])), edges, context);
+
   for (const task of context.tasks ?? []) {
     if (task.status === "closed" || task.status === "draft") continue;
     const members = task.participants.filter((p) => visible.has(p.id));
     const hub = members.find((p) => p.focused);
     if (!hub) continue;
     for (const p of members)
-      if (p !== hub) edges.push({ from: visible.get(hub.id)!, to: visible.get(p.id)!, kind: "task" });
+      if (p !== hub)
+        edges.push({
+          from: visible.get(hub.id)!,
+          to: visible.get(p.id)!,
+          kind: "task",
+          task: `#${task.id} · ${task.title}`,
+        });
   }
+  return mail(roster, edges, context);
 }

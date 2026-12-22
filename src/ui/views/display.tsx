@@ -22,14 +22,16 @@ import type { z } from "zod";
 import type { Format } from "./common.tsx";
 import type { Renderers } from "./registry.tsx";
 import "./data.css";
+import "./display.css";
 
 function Trend({ values }: { values: number[] }) {
   const [low, high] = [Math.min(...values), Math.max(...values)];
   const x = (i: number) => (values.length < 2 ? 50 : (i / (values.length - 1)) * 100);
-  const y = (v: number) => 22 - ((v - low) / (high - low || 1)) * 20;
+  const y = (v: number) => (high === low ? 12 : 21 - ((v - low) / (high - low)) * 18);
   return (
     <svg className="stat-trend" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
       <polyline points={values.map((v, i) => `${x(i)},${y(v)}`).join(" ")} vectorEffect="non-scaling-stroke" />
+      <circle cx="100" cy={y(values[values.length - 1]!)} r="2.25" fill="currentColor" />
     </svg>
   );
 }
@@ -73,7 +75,11 @@ function CardContent({ card, waiting }: { card: Card; waiting: Move | undefined 
       {(card.facts || card.ref || waiting) && (
         <span className="card-foot">
           {waiting && <span className="card-moved">from {waiting.from}</span>}
-          {card.facts && <span className="item-facts">{card.facts}</span>}
+          {card.facts && (
+            <span className="item-facts" title={card.facts}>
+              {card.facts}
+            </span>
+          )}
           {card.ref && <RefButton value={card.ref} />}
         </span>
       )}
@@ -148,6 +154,16 @@ function treeSummary(node: TreeNode, format: Format) {
   return { count: under.length, text: sum === null ? "" : formatted(sum, format) };
 }
 
+function TreeDetails({ item }: { item: TreeItem | undefined }) {
+  if (!item?.status && !item?.ref) return null;
+  return (
+    <span className="item-end">
+      {item.status && <StatusMark status={item.status} />}
+      {item.ref && <RefButton value={item.ref} />}
+    </span>
+  );
+}
+
 export const display: Renderers<typeof schemas> = {
   ...graph,
   ...dated,
@@ -163,10 +179,14 @@ export const display: Renderers<typeof schemas> = {
       <CommitGraph
         nodes={nodes}
         selected={nodes.find(selection.is)?.id}
+        pressMode={view.bindings?.selected ? "repeat" : "direct"}
         onSelect={select}
         onActivate={(id) => select(id, true)}
         renderRow={(node) => (
-          <span className="git-graph-content">
+          <span
+            className="git-graph-content display-commit"
+            title={[node.label, node.facts].filter(Boolean).join(" · ")}
+          >
             <span className="git-subject">{node.label}</span>
             {node.facts && <span className="git-graph-name">{node.facts}</span>}
           </span>
@@ -176,7 +196,9 @@ export const display: Renderers<typeof schemas> = {
   },
 
   Status: ({ props }) => (
-    <StatusMark status={props.status} {...(props.label === undefined ? {} : { label: props.label })} />
+    <span className="display-status">
+      <StatusMark status={props.status} {...(props.label === undefined ? {} : { label: props.label })} />
+    </span>
   ),
 
   Stat: ({ props }) => {
@@ -186,12 +208,14 @@ export const display: Renderers<typeof schemas> = {
     return (
       <div className="stat">
         <span className="label">{props.label}</span>
-        <span className="stat-value" ref={fit}>
-          <span className="stat-number">{formatted(props.value, f)}</span>
-          {props.unit && <small>{props.unit}</small>}
-        </span>
+        <div className="stat-reading">
+          <span className="stat-value" ref={fit}>
+            <span className="stat-number">{formatted(props.value, f)}</span>
+            {props.unit && <small>{props.unit}</small>}
+          </span>
+          {trend && trend.length > 1 && <Trend values={trend} />}
+        </div>
         <Comparison compare={props.compare} value={props.value} format={f} />
-        {trend && trend.length > 1 && <Trend values={trend} />}
       </div>
     );
   },
@@ -242,7 +266,11 @@ export const display: Renderers<typeof schemas> = {
                 {item.title}
               </span>
               {item.text && <span className="item-text">{item.text}</span>}
-              {item.facts && <span className="item-facts">{item.facts}</span>}
+              {item.facts && (
+                <span className="item-facts" title={item.facts}>
+                  {item.facts}
+                </span>
+              )}
             </span>
             <span className="item-end">
               {item.status && <StatusMark status={item.status} />}
@@ -289,11 +317,14 @@ export const display: Renderers<typeof schemas> = {
                 rowKeys(press)(e);
               }}
             >
-              <span className="tree-name">{node.name}</span>
-              {folder && <span className="tree-count">{count}</span>}
-              {node.item?.status && <StatusMark status={node.item.status} />}
-              <span className="tree-value">{text}</span>
-              {node.item?.ref && <RefButton value={node.item.ref} />}
+              <span className="tree-summary">
+                <span className="tree-name" title={node.path}>
+                  {node.name}
+                </span>
+                {folder && <span className="tree-count">{count}</span>}
+                {text && <span className="tree-value">{text}</span>}
+              </span>
+              <TreeDetails item={node.item} />
             </li>
           );
         })}
@@ -476,10 +507,16 @@ export const display: Renderers<typeof schemas> = {
           <span className="item-main">
             <span className="item-title">{step.title}</span>
             {step.text && <span className="item-text">{step.text}</span>}
-            {step.facts && <span className="item-facts">{step.facts}</span>}
+            {step.facts && (
+              <span className="item-facts" title={step.facts}>
+                {step.facts}
+              </span>
+            )}
           </span>
-          <StatusMark status={step.status} />
-          {step.ref && <RefButton value={step.ref} />}
+          <span className="item-end">
+            <StatusMark status={step.status} />
+            {step.ref && <RefButton value={step.ref} />}
+          </span>
         </li>
       ))}
     </ol>

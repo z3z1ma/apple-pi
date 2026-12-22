@@ -36,7 +36,8 @@ export function ask(title: string, body: string | string[], verb: string) {
     });
     document.body.append(dialog);
     dialog.showModal();
-    no.focus();
+    no.focus({ preventScroll: true });
+    dialog.scrollTop = 0;
   });
 }
 

@@ -486,9 +486,10 @@ export const replies = (id: string, before?: number) =>
   );
 // A window of a record: the entries after a seq, or a page of them before a seq, around an entry or at the end.
 type WindowAt = { after?: number; before?: number; around?: string; at?: number };
-const entriesPath = (name: string, at: WindowAt) =>
-  `/api/trajectories/${enc(name)}/entries?${new URLSearchParams({ count: String(PAGE), ...Object.fromEntries(Object.entries(at).map(([k, v]) => [k, String(v)])) })}`;
-export const entriesWindow = (name: string, at: WindowAt = {}) => get<StoredEntry[]>(entriesPath(name, at));
+const entriesPath = (name: string, at: WindowAt, count = PAGE) =>
+  `/api/trajectories/${enc(name)}/entries?${new URLSearchParams({ count: String(count), ...Object.fromEntries(Object.entries(at).map(([k, v]) => [k, String(v)])) })}`;
+export const entriesWindow = (name: string, at: WindowAt = {}, count = PAGE, signal?: AbortSignal) =>
+  get<StoredEntry[]>(entriesPath(name, at, count), { signal: signal ?? null });
 export async function entriesPreview(id: string, at: WindowAt, signal: AbortSignal) {
   if (!networkPeer) return;
   const response = await request(entriesPath(id, at), { signal, headers: { "x-apple-pi-preview": "1" } });
@@ -597,8 +598,8 @@ export type PerformanceSnapshot = ReturnType<
 >;
 export const performanceSnapshot = (signal: AbortSignal) =>
   get<PerformanceSnapshot>("/api/diagnostics/performance", { signal });
-export const usageHistory = (period: UsagePeriod, group: UsageGroup) =>
-  get<UsageHistory>(`/api/usage?period=${period}&group=${group}`);
+export const usageHistory = (period: UsagePeriod, group: UsageGroup, signal: AbortSignal) =>
+  get<UsageHistory>(`/api/usage?period=${period}&group=${group}`, { signal });
 export const workspaceAttribution = (
   root: string,
   revision: string,
@@ -722,6 +723,20 @@ export async function attachmentBlob(id: string): Promise<Blob> {
 // Tools and operations called as the human.
 export const operation = (name: string, params: Record<string, unknown>) => post<Result>(operationPath(name), params);
 
+// Only a well-formed host refusal is retryable. A gateway error may follow a committed write.
+function actRefusal(status: number, result: Record<string, unknown> | null) {
+  if (
+    status >= 400 &&
+    status < 500 &&
+    typeof result?.error === "string" &&
+    result.error.trim() &&
+    result.ref === undefined &&
+    result.text === undefined
+  )
+    return { error: result.error };
+  return null;
+}
+
 // An act a view proposed, committed by the human: the host's result, or its refusal for the act's own line.
 export async function commitAct(
   name: string,
@@ -733,8 +748,17 @@ export async function commitAct(
     headers: { "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify(params),
   });
-  const result = await response.json().catch(() => ({}));
-  return response.ok ? result : { error: result.error ?? `The host answered ${response.status}.` };
+  const result = await response.json();
+  const refusal = actRefusal(response.status, result);
+  if (refusal) return refusal;
+  if (
+    response.status === 200 &&
+    typeof result?.text === "string" &&
+    result.error === undefined &&
+    (result.ref === undefined || (typeof result.ref === "string" && result.ref.trim()))
+  )
+    return result;
+  throw new Error("Unconfirmed view action.");
 }
 
 // How many rows a paged read asks for at a time; each "show more" asks for one page more.

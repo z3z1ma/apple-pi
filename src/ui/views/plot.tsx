@@ -103,7 +103,12 @@ function fullNumber(value: number, format: Format) {
 export type Reading = { name: string; value: string; look?: Look | undefined; mark?: ReactNode };
 
 export function Readout({ x, width, head, rows }: { x: number; width: number; head: string; rows: Reading[] }) {
-  const side: CSSProperties = x > width / 2 ? { right: width - x + 12 } : { left: x + 12 };
+  // Keep the reading beside the mark until it would leave the plot. Percentages in translate refer
+  // to the reading's actual width, including long labels, without a measurement on every pointer move.
+  const side: CSSProperties =
+    x > width / 2
+      ? { right: width - x + 12, transform: `translateX(max(0px, 100% - ${x - 12}px))` }
+      : { left: x + 12, transform: `translateX(min(0px, ${width - x - 12}px - 100%))` };
   return (
     <div className="readout" style={side} aria-live="polite">
       <p className="readout-head">{head}</p>
@@ -185,7 +190,11 @@ export function Spark({ values, format, label }: { values: (number | null)[]; fo
       {label && <span className="spark-label">{label}</span>}
       <svg viewBox="-2 0 68 16" aria-hidden="true">
         <path d={path} />
-        <circle cx={x(last)} cy={y(values[last]!)} r="1.75" />
+        {values.map((v, i) =>
+          v !== null && (i === last || (values[i - 1] == null && values[i + 1] == null)) ? (
+            <circle key={i} cx={x(i)} cy={y(v)} r={i === last ? 1.75 : 1.25} />
+          ) : null,
+        )}
       </svg>
       <b>{short(values[last]!, format)}</b>
     </span>

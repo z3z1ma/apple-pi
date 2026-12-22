@@ -6,6 +6,7 @@ import { searchAgents } from "./agent-search.ts";
 import { Live, primaryAgents } from "./facts.ts";
 import { codebaseAgent } from "./route.ts";
 import { startSideThread } from "./side-thread.ts";
+import { ForkSharing } from "./network-sharing.tsx";
 import { Mark } from "./marks.tsx";
 import "./codebase-questions.css";
 
@@ -166,7 +167,7 @@ function LineQuestion({ item }: { item: Question }) {
       className="code-line-question"
       contentEditable={false}
       onClick={() => open(`agent:${item.id}`)}
-      title={`Open question · ${item.range}`}
+      title={`Open beside code · ${item.range} · ${item.question}`}
     >
       <Mark state={state} name={name} size="xs" />
       <b>{name}</b>
@@ -218,6 +219,10 @@ function useScope(root: string, store: BufferStore, target: Target) {
   return read;
 }
 
+function shortRevision(revision: string) {
+  return revision.replace(/^sha256:/, "").slice(0, 10);
+}
+
 function History({
   items,
   state,
@@ -238,14 +243,18 @@ function History({
         if (!agent) return null;
         const parent = agent.sideThread ? (agent.parent ?? "Side-Thread") : agent.name;
         return (
-          <button type="button" key={item.id} onClick={() => show(item.id)}>
-            <span className="fact-line">
+          <button type="button" key={item.id} onClick={() => show(item.id)} title="Open beside code">
+            <span className="code-question-meta">
               <Mark name={parent} state={state} size="xs" />
-              {parent} · {agent.state} · {item.path} {item.range}
-              {revision && item.revision !== revision ? " · different revision" : ""}
+              <span>{parent}</span> · {agent.state}
+              {item.revision && <code title={item.revision}>{shortRevision(item.revision)}</code>}
+              {revision && item.revision !== revision && <strong>Different revision</strong>}
             </span>
+            <code>
+              {item.path} {item.range}
+            </code>
             <b>{item.question}</b>
-            {agent.last_text && <span>{agent.last_text.slice(0, 320)}</span>}
+            {agent.last_text && <span className="code-question-preview">{agent.last_text.slice(0, 320)}</span>}
           </button>
         );
       })}
@@ -259,19 +268,36 @@ function defaultSource(agents: TrajectoryInfo[], root: string) {
   return agents.find((a) => a.id === paired)?.id ?? searchAgents(agents, "", root)[0]?.agent.id ?? fresh;
 }
 
-function QuestionScope({ target, scope }: { target: Target; scope: ReturnType<typeof useScope> }) {
-  const ready = scope && "ref" in scope ? scope : undefined;
-  const [start, end] = target.lines ?? [];
+function ScopeDetails({ scope }: { scope: ReturnType<typeof useScope> }) {
+  if (!scope) return <p role="status">Checking saved revision…</p>;
+  if ("error" in scope) return <p role="alert">{scope.error}</p>;
   return (
     <>
-      {" "}
+      <details>
+        <summary>
+          {scope.revision ? `Saved revision · ${shortRevision(scope.revision)}` : "Folder path only · no snapshot"}
+        </summary>
+        <code>{scope.ref}</code>
+      </details>
+      {scope.excerpt && (
+        <pre tabIndex={0} aria-label="Selected code">
+          {scope.excerpt}
+        </pre>
+      )}
+    </>
+  );
+}
+
+function QuestionScope({ target, scope }: { target: Target; scope: ReturnType<typeof useScope> }) {
+  const [start, end] = target.lines ?? [];
+  return (
+    <section className="code-question-scope" aria-label="Question scope">
       <code>
         {target.path}
         {start && ` · L${start}${start !== end ? `–${end}` : ""}`}
       </code>
-      {ready?.excerpt && <pre>{ready.excerpt}</pre>}
-      {scope && "error" in scope && <p role="alert">{scope.error}</p>}
-    </>
+      <ScopeDetails scope={scope} />
+    </section>
   );
 }
 
@@ -279,11 +305,27 @@ function canAsk(scope: Scope | undefined, live: boolean, busy: boolean, source: 
   return Boolean(scope && live && !busy && source && question.trim());
 }
 
+function QuestionNotice({ live, from }: { live: boolean; from: string }) {
+  return (
+    <>
+      <p role="status">
+        {!live
+          ? "Disconnected. Reconnect to ask."
+          : from === fresh
+            ? "Starts a new agent in this project without prior context. It’s asked not to edit."
+            : "The Side-Thread copies the agent’s context and is asked not to edit."}
+      </p>
+      {from !== fresh && <ForkSharing id={from} />}
+    </>
+  );
+}
+
 function QuestionForm({
   target,
   root,
   state,
   scope,
+  historyCount,
   show,
   close,
 }: {
@@ -291,6 +333,7 @@ function QuestionForm({
   root: string;
   state: HostState;
   scope: ReturnType<typeof useScope>;
+  historyCount: number;
   show: (id: string) => void;
   close: () => void;
 }) {
@@ -331,6 +374,20 @@ function QuestionForm({
     >
       <header>
         <h2>Ask about code</h2>
+        {historyCount > 0 && (
+          <button
+            type="button"
+            className="link"
+            onClick={(event) =>
+              event.currentTarget
+                .closest("dialog")
+                ?.querySelector<HTMLButtonElement>(".code-questions-history button")
+                ?.focus()
+            }
+          >
+            Previous · {historyCount}
+          </button>
+        )}
         <button type="button" className="codebase-file-more" aria-label="Close question" onClick={close}>
           ×
         </button>
@@ -359,13 +416,7 @@ function QuestionForm({
           placeholder="What should I know before changing this?"
         />
       </label>
-      <p>
-        {isNew
-          ? "Starts a new agent in this project with no prior conversation. It’s asked not to edit."
-          : "The Side-Thread uses a copy of the agent’s context and is asked not to edit."}{" "}
-        {target.path.endsWith("/") ? "Shares the folder path, not a snapshot." : "Cites the saved revision."}
-      </p>
-
+      <QuestionNotice live={live} from={from} />
       {error && <p role="alert">{error}</p>}
       <button className="btn primary" disabled={!canSubmit}>
         {busy ? "Starting…" : isNew ? "Ask new agent" : "Ask in Side-Thread"}
@@ -408,7 +459,15 @@ function QuestionDialog({
   };
   return (
     <dialog ref={dialog} aria-label="Ask about code" className="code-question" onCancel={close}>
-      <QuestionForm target={target} root={root} state={state} scope={scope} show={show} close={close} />
+      <QuestionForm
+        target={target}
+        root={root}
+        state={state}
+        scope={scope}
+        historyCount={history.length}
+        show={show}
+        close={close}
+      />
       {failed && <p role="status">Could not load previous questions.</p>}
       {!!history.length && <History state={state} items={history} show={show} revision={ready?.revision} />}
     </dialog>

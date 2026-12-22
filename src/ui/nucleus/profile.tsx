@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { agentProfile, type AgentProfile, type TrajectoryInfo } from "../api.ts";
 import { contextOf, dollars, tokens } from "../facts.ts";
 
@@ -116,7 +116,7 @@ function Tools({ data: d }: { data: AgentProfile }) {
     </section>
   );
 }
-export function Profile({ t, children }: { t: TrajectoryInfo; children: ReactNode }) {
+function Usage({ t }: { t: TrajectoryInfo }) {
   const [data, set] = useState<AgentProfile>();
   const [error, fail] = useState(false);
   const [attempt, retry] = useState(0);
@@ -154,12 +154,34 @@ export function Profile({ t, children }: { t: TrajectoryInfo; children: ReactNod
             <Context t={t} data={data} />
             <Cache data={data} />
           </div>
+          <Tools data={data} />
         </>
       )}
-      <div className="profile-pair">
-        {children}
-        {data && <Tools data={data} />}
-      </div>
     </>
+  );
+}
+
+// Fetch the larger lifetime breakdown only while it is on screen. The roster
+// already carries both readings needed for the closed summary.
+export function Profile({ t }: { t: TrajectoryInfo }) {
+  const [open, show] = useState(true);
+  const size = contextOf(t.inference?.readings ?? "");
+  const share = size?.window ? size.used / size.window : null;
+  return (
+    <details open={open} className="nu-usage" onToggle={(e) => show(e.currentTarget.open)}>
+      <summary>
+        <span>Usage & tools</span>
+        {share !== null && (
+          <small className="profile-context">
+            Context {percent(share)}
+            <span className="profile-meter">
+              <i style={{ width: percent(Math.min(1, share)) }} />
+            </span>
+          </small>
+        )}
+        <strong>{dollars(t.cost)}</strong>
+      </summary>
+      {open && <Usage key={t.id} t={t} />}
+    </details>
   );
 }

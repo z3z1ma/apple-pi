@@ -15,7 +15,7 @@ export function useAllNeeds(local: Need[]) {
     for (const need of needs) {
       const agent = state.trajectories.find((t) => t.name === need.who);
       const address = agent ? `${peer}/${agent.id}` : peer;
-      const route = agent ? paths.trajectory(agent.id) : paths.floor;
+      const route = agent ? paths.trajectory(agent.id) : paths.home;
       const act = () =>
         go(paths.remote(address, `${route}?${new URLSearchParams({ need: need.key, show: crypto.randomUUID() })}`));
       all.push({

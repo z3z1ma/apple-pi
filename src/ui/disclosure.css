@@ -1,0 +1,56 @@
+/* A fixed leading gutter keeps wrapped labels aligned without turning inline prose,
+   links or counts into separate flex items. Compound headers with their own indicator
+   (transcript and graph inspector) retain their layouts. */
+:root {
+  --disclosure-mark: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="m6 4 4 4-4 4" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>');
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
+:is(details:not(.nu-peer, .nu-usage) > summary:not(.fold-summary), button.disclosure-toggle) {
+  position: relative;
+  list-style: none;
+  min-height: var(--s6);
+  align-content: center;
+  padding-inline-start: calc(var(--s4) + var(--s3));
+  overflow-wrap: anywhere;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: var(--s1);
+    top: 50%;
+    translate: 0 -50%;
+    width: var(--s4);
+    height: var(--s4);
+    background: currentColor;
+    mask: var(--disclosure-mark) center / contain no-repeat;
+    transition: rotate var(--fade) ease-out;
+    forced-color-adjust: none;
+  }
+  &:is(details[open] > summary, [aria-expanded="true"])::before {
+    rotate: 90deg;
+  }
+  @media (hover: hover) {
+    &:hover {
+      background-color: var(--select);
+    }
+  }
+  @media (pointer: coarse) {
+    min-height: 44px;
+  }
+}
+/* For flex rows with a separately placed indicator, e.g. after a comparison. */
+.disclosure-chevron {
+  display: inline-block;
+  flex: none;
+  width: var(--s4);
+  height: var(--s4);
+  background: currentColor;
+  mask: var(--disclosure-mark) center / contain no-repeat;
+  transition: rotate var(--fade) ease-out;
+  forced-color-adjust: none;
+}
+[aria-expanded="true"] > .disclosure-chevron {
+  rotate: 90deg;
+}

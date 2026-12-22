@@ -1,6 +1,72 @@
-/* Pinned and recent instruments are visible; older instruments have a searchable overflow. */
-.places {
+/* Keep the short pinned/recent rail; the full library can also open above a reading pane. */
+.places,
+.places-preview {
   display: contents;
+}
+.places-find {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s1) var(--s2) var(--s2);
+  flex: none;
+}
+.places-find input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  border-radius: 6px;
+  font-size: var(--sans-s);
+}
+.places-find .count {
+  white-space: nowrap;
+}
+.places-browse,
+.places-clear,
+.place-split {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  min-height: 28px;
+  border: 0;
+  padding: 0;
+  color: var(--fg-2);
+  background: none;
+}
+.places-clear {
+  font: 400 19px/1 var(--f-sans);
+}
+.places-find .places-clear {
+  margin-left: calc(-28px - var(--s2));
+}
+.places-find input:has(+ .places-clear) {
+  padding-right: 28px;
+}
+.places-browse:hover,
+.places-clear:hover,
+.place-split:hover {
+  color: var(--fg);
+  background: var(--select);
+}
+.places-browse svg,
+.place-split svg,
+.places-more svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+.rail .places-heading .section-toggle {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.rail:not(.rail-strip) .places-heading .rail-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.places-preview > .fact-line {
+  padding: var(--s2);
 }
 .places-list {
   flex: none;
@@ -13,8 +79,10 @@
   display: flex;
   align-items: center;
   min-height: 30px;
+  min-width: 0;
   padding: 0 var(--s3) 0 calc(6px + 28px + var(--s3));
   border: 1px solid transparent;
+  border-radius: 6px;
   background: none;
   font: 500 var(--sans)/1.2 var(--f-sans);
   color: var(--fg-2);
@@ -23,53 +91,17 @@
 }
 .place:hover,
 .places-more:hover {
-  background: var(--bg-3);
+  background: var(--select);
   color: var(--fg);
 }
 .places-more {
+  width: 100%;
   gap: var(--s2);
-  color: var(--fg-3);
+  color: var(--fg-2);
   font-size: var(--sans-s);
 }
 .places-more svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
   margin-left: auto;
-}
-.places-more-layer .place {
-  padding-left: var(--s3);
-}
-.places-more-layer {
-  position-area: bottom span-right;
-  position-try-fallbacks: flip-block;
-  margin: var(--s1) 0 0;
-  padding: var(--s2);
-  border: 1px solid var(--line-2);
-  background: var(--bg);
-  box-shadow: var(--shadow);
-  width: min(320px, calc(100vw - 24px));
-  max-height: min(420px, 60vh);
-  overflow: hidden;
-}
-.places-more-layer:popover-open {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-}
-.places-search {
-  flex: none;
-  padding: var(--s1);
-  border-bottom: 1px solid var(--line);
-}
-.places-overflow-list {
-  overflow: auto;
-  min-height: 0;
-  min-width: 0;
-}
-.places-overflow-list > p {
-  padding: var(--s2);
 }
 .place-row {
   flex: none;
@@ -77,36 +109,205 @@
   display: grid;
   min-width: 0;
 }
-.place-name {
+.place-name,
+.place-source {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.place-row:has(> .pin[aria-pressed="true"]) .place {
-  padding-right: var(--s6);
+.place-source {
+  display: none;
+  grid-area: 2 / 2;
+  color: var(--fg-2);
+  font: 400 var(--mono-s)/1.3 var(--f-mono);
 }
 .place .when {
   flex: none;
   margin-left: auto;
   padding-left: var(--s2);
 }
-.place-row[data-old] .place:not(:hover, [aria-current]) {
+.places-preview .place-row[data-old] .place:not(:hover, [aria-current]) {
   color: var(--fg-3);
 }
-.place-row > .pin {
+.places-preview .place-row > .pin {
   position: absolute;
   inset: 0 0 0 auto;
   padding: 0 var(--s3);
 }
-.place-row > .pin[aria-pressed="true"] {
+.places-preview .place-row > .pin[aria-pressed="true"] {
   color: var(--fg-3);
 }
-.place-row > .pin:hover,
-.place-row:is(:hover, :focus-within) > .pin {
+.places-preview .place-row:is(:hover, :focus-within) > .pin {
   color: var(--fg);
   opacity: 1;
 }
-.place-row:is(:hover, :focus-within) .when {
+.places-preview .place-row:is(:hover, :focus-within) .when {
   visibility: hidden;
+}
+.places-preview > .place-row + .places-list:not(:empty) {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s1);
+  margin-top: var(--s1);
+}
+/* A dedicated navigator or a search gets provenance, even before opening the first view. */
+:is(
+    .rail[data-context="place"] .places-preview,
+    .places[data-browsing="true"] .places-preview,
+    .places-preview[data-filtering],
+    .places-overflow-list
+  )
+  .place {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  gap: 2px var(--s2);
+  padding: var(--s2);
+  min-height: 50px;
+  align-content: center;
+  & .rail-symbol {
+    display: block;
+    grid-area: 1 / 1 / 3;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.35;
+    color: var(--fg-3);
+  }
+  & .place-name {
+    grid-area: 1 / 2;
+  }
+  & .place-source {
+    display: block;
+  }
+  & .when {
+    grid-area: 1 / 3 / 3;
+    padding-left: 0;
+  }
+}
+.rail:not(.rail-strip) .places-preview > .place-row .place {
+  padding-right: var(--s6);
+}
+
+/* Use the visual viewport, not the height behind the phone keyboard. */
+.places-more-layer[popover][data-view-list] {
+  position-area: none;
+  position-try-fallbacks: none;
+  inset: calc(var(--app-top, 0px) + min(12vh, 64px)) 0 auto;
+  margin: 0 auto;
+  padding: var(--s2);
+  border: 1px solid var(--line-2);
+  width: min(510px, calc(100vw - 24px));
+  max-height: min(600px, calc(var(--app-height, 100dvh) - 80px));
+  overflow: hidden;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.places-more-layer:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.places-options {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  align-items: center;
+  padding: var(--s1) 0 var(--s1) var(--s2);
+}
+.places-options strong {
+  margin-right: auto;
+  font-weight: 600;
+}
+.places-options select {
+  height: 28px;
+  font: 500 var(--sans-s)/1.2 var(--f-sans);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  border-radius: 6px;
+}
+.places-more-layer .places-find {
+  border-bottom: 1px solid var(--line);
+}
+.places-more-layer .places-find input {
+  height: 36px;
+}
+.places-overflow-list {
+  overflow: auto;
+  min-height: 0;
+  min-width: 0;
+  overscroll-behavior: contain;
+}
+/* Enter opens the first hit. This cue is separate from the current page's ink bar. */
+.places-more-layer:has(.places-find input:focus:not(:placeholder-shown)) .place-row:first-child .place,
+.places-preview[data-filtering]:has(input:focus) .places-find + .place-row .place,
+.places-preview[data-filtering]:has(input:focus) .places-find + .places-list .place-row:first-child .place {
+  background: var(--select);
+  outline: 1px solid var(--line-2);
+  outline-offset: -1px;
+}
+.places-overflow-list .place-row {
+  grid-template-columns: minmax(0, 1fr) 34px 34px;
+  align-items: stretch;
+}
+.places-overflow-list .place-split,
+.places-overflow-list .pin {
+  width: 100%;
+  opacity: 1;
+}
+.places-overflow-list .pin:hover {
+  background: var(--select);
+}
+.places-overflow-list .pin-glyph {
+  width: 15px;
+  height: 15px;
+}
+.places-overflow-list > p,
+.places-hints {
+  padding: var(--s2);
+}
+.places-hints {
+  flex: none;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 760px), (max-height: 460px) {
+  .places-more-layer[popover][data-view-list] {
+    inset: calc(var(--app-top, 0px) + var(--s2)) 0 auto;
+    width: min(510px, calc(100vw - var(--s3)));
+    max-height: calc(var(--app-height, 100dvh) - var(--s4));
+    overflow: auto;
+  }
+  .places-hints {
+    display: none;
+  }
+  .places-find input[type="text"] {
+    font-size: 16px;
+    height: 40px;
+  }
+  .places-overflow-list .place-row {
+    grid-template-columns: minmax(0, 1fr) 40px 40px;
+  }
+  .places-overflow-list {
+    min-height: 54px;
+  }
+  .places-options :is(button.btn.small, select, .places-clear) {
+    height: 36px;
+  }
+  .places-browse,
+  .places-clear {
+    min-height: 36px;
+  }
+  .rail:not(.rail-strip) .places-preview .place {
+    min-height: 44px;
+    padding-right: 40px;
+  }
+  .places-preview .place-row > .pin {
+    opacity: 1;
+  }
+  .places-preview .place-row:is(:hover, :focus-within) .when {
+    visibility: visible;
+  }
 }

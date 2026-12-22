@@ -1,7 +1,10 @@
 // Every key the interface answers, by place. The help sheet lists them all; each place prints its own hints from
 // the same entries, so a hint and the sheet cannot disagree.
 import { quickKey } from "./quick-key.ts";
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, memo, useEffect, useRef, useState, type KeyboardEvent as ReactKeyEvent } from "react";
+import { session, canReadUnderstanding } from "./identity.ts";
+import { shortcutFilter } from "./shortcut-sheet-search.ts";
+import "./shortcut-sheet.css";
 import { dismissCodebaseComposer } from "./codebase-compose-events.ts";
 import { installAreaFocus } from "./area-focus.ts";
 import { setParam } from "./route.ts";
@@ -16,21 +19,21 @@ export const KEYS = {
   ...(quickKey ? { desktop: { title: "Desktop", quick: quickBinding } } : {}),
   anywhere: {
     title: "Anywhere",
-    palette: { keys: [[`${mod}K`]], does: "go to or do" },
+    palette: { keys: [[`${mod}K`]], does: "open the Go to or do command palette" },
     search: { keys: [[`${mod}K`, "Tab"]], does: "search every record" },
-    write: { keys: [["/"]], does: "write" },
-    needs: { keys: [["n"]], does: "needs you, oldest first" },
+    write: { keys: [["/"]], does: "focus the composer to write a message" },
+    needs: { keys: [["n"]], does: "open Needs you, oldest first" },
     switch: { keys: [["⌥↑", "⌥↓"]], does: "switch agent" },
     unread: { keys: [["u"]], does: "next agent with something new" },
     catchUp: { keys: [["b"]], does: "catch up on results" },
-    tasks: { keys: [["t"]], does: "tasks" },
+    tasks: { keys: [["t"]], does: "open Tasks" },
     stop: { keys: [["⌥."]], does: "stop the agent you see" },
     focus: { keys: [["F6", "⇧F6"]], does: "cycle focus between rail, record, composer and side panel" },
     rail: { keys: [[`${mod}B`]], does: "fold or open the rail" },
     resize: { keys: [["←", "→"]], does: "resize a focused edge; double-click resets" },
     zoom: { keys: [[`${mod}+`, `${mod}-`]], does: "zoom the workspace in or out" },
     actualSize: { keys: [[`${mod}0`]], does: "reset workspace zoom" },
-    help: { keys: [["?"]], does: "all keys" },
+    help: { keys: [["?"]], does: "show keyboard shortcuts" },
     close: { keys: [["Esc"]], does: "close the topmost layer, then picked lines, full screen chat or the side panel" },
   },
   rail: {
@@ -59,6 +62,13 @@ export const KEYS = {
   },
   nucleus: {
     title: "Nucleus",
+    aim: { keys: [["←", "↑", "↓", "→"]], does: "use the arrow keys on the map to aim at an agent" },
+    inspect: { keys: [["i"]], does: "inspect the agent you’re aiming at" },
+    center: { keys: [["c"]], does: "center the map on the agent you’re aiming at" },
+    chat: { keys: [["Enter"]], does: "open chat with the targeted or centered agent on the map" },
+    split: { keys: [["⇧Enter"]], does: "open that agent’s chat in split from the map" },
+    connections: { keys: [["[", "]"]], does: "previous or next connection on the map with the reader closed" },
+    clear: { keys: [["Esc"]], does: "clear the aim or selected connection on the map" },
     tabs: { keys: [["[", "]"]], does: "previous or next reader tab" },
     latest: { keys: [["⇧←"]], does: "latest reply or report" },
     deck: { keys: [["←", "→"]], does: "newer or older reply or report" },
@@ -71,14 +81,13 @@ export const KEYS = {
     },
     motion: { keys: [["Space"]], does: "pause or resume motion when the text fits" },
     labels: { keys: [["l"]], does: "show or hide labels" },
-    immerse: { keys: [["i"]], does: "toggle immersive mode" },
+    immerse: { keys: [["i"]], does: "toggle immersive mode when not aiming" },
     close: { keys: [["Esc"]], does: "close the reader or inspector, or leave immersive mode" },
   },
-  floor: {
-    title: "The floor",
-    pin: { keys: [["p"]], does: "pin the agent in focus to a desk" },
-    done: { keys: [["d"]], does: "put the focused agent and eligible descendants on leave, or restore the agent" },
-    density: { keys: [["v"]], does: "desks or rows" },
+  agentMenu: {
+    title: "Agent actions menu",
+    pin: { keys: [["p"]], does: "pin or unpin the agent" },
+    done: { keys: [["d"]], does: "put the agent and eligible descendants on leave, or restore the agent" },
   },
   codebase: {
     title: "Codebase",
@@ -102,9 +111,9 @@ export const KEYS = {
       does: "move between entries",
     },
     fork: { keys: [["f"]], does: "fork from the chosen entry" },
-    attach: { keys: [["a"]], does: "attach it to the message" },
-    send: { keys: [["s"]], does: "send it to another agent" },
-    saw: { keys: [["w"]], does: "the model's context there" },
+    attach: { keys: [["a"]], does: "attach the chosen entry to your message" },
+    send: { keys: [["s"]], does: "send the chosen entry to another agent" },
+    saw: { keys: [["w"]], does: "see the model’s context at this entry" },
     compare: { keys: [["c"]], does: "compare a stack edit" },
     more: { keys: [["."]], does: "more actions on the chosen entry" },
     previous: { keys: [["["]], does: "previous turn" },
@@ -115,11 +124,11 @@ export const KEYS = {
   },
   composer: {
     title: "The composer",
-    send: { keys: [["Enter"]], does: "send" },
+    send: { keys: [["Enter"]], does: "send the message" },
     advance: { keys: [[`${mod}Enter`]], does: "send and next unread, or start and continue" },
     stash: { keys: [[`${mod}S`]], does: "park or restore a prompt" },
-    line: { keys: [["⇧Enter"]], does: "new line" },
-    mention: { keys: [["@"]], does: "mention" },
+    line: { keys: [["⇧Enter"]], does: "insert a new line without sending" },
+    mention: { keys: [["@"]], does: "mention an agent or task" },
     prompt: { keys: [["/"]], does: "insert a spell" },
     choose: { keys: [["↑", "↓"]], does: "move in the list" },
     pick: { keys: [["Enter"], ["Tab"]], does: "pick from it" },
@@ -144,11 +153,12 @@ export const KEYS = {
   },
   palette: {
     title: "Go to or do",
-    choose: { keys: [["↑", "↓"]], does: "choose" },
-    run: { keys: [["Enter"]], does: "go or do" },
+    choose: { keys: [["↑", "↓"]], does: "choose a command or destination" },
+    beside: { keys: [["⇧Enter"]], does: "open a destination in split" },
+    run: { keys: [["Enter"]], does: "open the destination or run the command" },
     search: { keys: [["Tab"]], does: "search every record" },
-    open: { keys: [["Enter"]], does: "open the entry" },
-    back: { keys: [["Esc"]], does: "back" },
+    open: { keys: [["Enter"]], does: "open the selected search result" },
+    back: { keys: [["Esc"]], does: "go back or close the palette" },
   },
   view: {
     title: "An agent-made view",
@@ -200,12 +210,145 @@ export const typing = (target: EventTarget | null) =>
   (target.closest("input, textarea, select, .xterm, .codebase-editor") !== null || target.isContentEditable);
 
 export function openKeySheet() {
-  document.querySelector<HTMLDialogElement>(".key-sheet")?.showModal();
+  const dialog = document.querySelector<HTMLDialogElement>(".key-sheet");
+  dialog?.showModal();
+  // Don't cover the reference with the software keyboard when opened by touch.
+  if (!matchMedia("(pointer: coarse)").matches) dialog?.querySelector("input")?.focus();
 }
 
-export function KeySheet() {
+const ownerOnly = new Set([
+  KEYS.anywhere.stop,
+  KEYS.anywhere.search,
+  KEYS.palette.search,
+  KEYS.palette.open,
+  KEYS.record.fork,
+  KEYS.record.saw,
+  KEYS.record.compare,
+  KEYS.agentMenu.done,
+]);
+
+function sheetBinding(binding: Binding) {
+  if (session()?.person.role !== "owner") {
+    if (ownerOnly.has(binding)) return;
+    if (binding === KEYS.record.find) return { ...binding, does: "find in loaded entries" };
+  }
+  if (
+    !canReadUnderstanding() &&
+    (binding === KEYS.nucleus.latest || binding === KEYS.nucleus.deck || binding === KEYS.nucleus.scroll)
+  ) {
+    return { ...binding, does: binding.does.replace(" or report", "") };
+  }
+  return binding;
+}
+
+function sheetGroups() {
+  return Object.entries(KEYS)
+    .filter(([place]) => place !== "codebase" || session()?.person.role === "owner")
+    .map(([place, { title, ...bindings }]) => ({
+      place,
+      title,
+      rows: Object.entries(bindings as Record<string, Binding>).flatMap(([id, raw]) => {
+        const binding = sheetBinding(raw);
+        return binding ? [{ id, binding }] : [];
+      }),
+    }));
+}
+
+type Group = ReturnType<typeof sheetGroups>[number];
+
+// Use the same keycaps as the reference. These are examples to read, not commands to run.
+function workflow(place: string) {
+  switch (place) {
+    case "anywhere":
+      return (
+        <>
+          Open an agent beside your work: press <Kbd of={KEYS.anywhere.palette} />, type the agent’s name, then press{" "}
+          <Kbd of={KEYS.palette.beside} />.
+        </>
+      );
+    case "nucleus":
+      return (
+        <>
+          With the map focused, use the arrow keys to aim at an agent. Press <Kbd of={KEYS.nucleus.inspect} /> to
+          inspect them or <Kbd of={KEYS.nucleus.split} /> to open their chat beside the map.
+        </>
+      );
+    case "tasks":
+      return (
+        <>
+          Outside a text field, press <Kbd of={KEYS.anywhere.tasks} /> then <Kbd of={KEYS.tasks.filter} />. Type a name
+          or task ID and press <Kbd of={KEYS.tasks.open} /> to open the first match.
+        </>
+      );
+    case "record":
+      return (
+        <>
+          Use <Kbd of={KEYS.record.move} /> to choose an entry, then <Kbd of={KEYS.record.attach} /> to attach it to
+          your draft.
+        </>
+      );
+    case "composer":
+      return (
+        <>
+          Press <Kbd of={KEYS.anywhere.write} /> outside a field to start writing. In the composer, type{" "}
+          <Kbd of={KEYS.composer.mention} /> and a name, then <Kbd of={KEYS.composer.pick} /> to insert the suggestion.
+        </>
+      );
+    case "codebase":
+      return (
+        <>
+          Press <Kbd of={KEYS.codebase.quickFile} />, type part of a file name, then use{" "}
+          <Kbd of={KEYS.codebase.findMove} /> and <Kbd of={KEYS.codebase.findOpen} /> to open a match.
+        </>
+      );
+  }
+  return null;
+}
+
+function ShortcutGroup({ group, browsing }: { group: Group; browsing: boolean }) {
+  const tip = browsing && workflow(group.place);
+  return (
+    <section className="key-group" data-place={group.place}>
+      <h3>
+        {group.title} <span className="count">{group.rows.length}</span>
+      </h3>
+      {tip && <p className="shortcut-example">{tip}</p>}
+      <dl>
+        {group.rows.map(({ id, binding }) => (
+          <Fragment key={id}>
+            <dt>
+              <Kbd of={binding} />
+            </dt>
+            <dd>{binding.does}</dd>
+          </Fragment>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function sheetKey(event: ReactKeyEvent<HTMLDialogElement>) {
+  // Don't let single keys or the palette shortcut reach the workspace behind the modal.
+  event.stopPropagation();
+  if (event.nativeEvent.isComposing || event.altKey) return;
+  const field = event.currentTarget.querySelector("input")!;
+  if ((event.metaKey || event.ctrlKey) && event.key === "f") {
+    event.preventDefault();
+    field.focus();
+    field.select();
+  } else if (event.target === field && event.key === "ArrowDown") {
+    event.preventDefault();
+    event.currentTarget.querySelector<HTMLElement>(".key-scroll")?.focus();
+  }
+}
+
+export const KeySheet = memo(function KeySheet() {
   useEffect(installAreaFocus, []);
   const dialog = useRef<HTMLDialogElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+  const [area, setArea] = useState("");
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (
@@ -223,41 +366,92 @@ export function KeySheet() {
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, []);
+
+  const groups = sheetGroups();
+  const match = shortcutFilter(query);
+  const visible = groups
+    .filter((group) => !area || group.place === area)
+    .map((group) => ({
+      ...group,
+      rows: group.rows.filter(({ binding }) => match(group.title, binding)),
+    }))
+    .filter((group) => group.rows.length);
+  const total = visible.reduce((n, group) => n + group.rows.length, 0);
+  function filter(text: string, place: string) {
+    setQuery(text);
+    setArea(place);
+    scroll.current?.scrollTo(0, 0);
+  }
+  function clear(place: string) {
+    filter("", place);
+    search.current?.focus();
+  }
   return (
     <dialog
       ref={dialog}
       className="key-sheet"
-      aria-label="Keys"
+      aria-labelledby="shortcut-title"
       onClick={(e) => e.target === dialog.current && dialog.current.close()}
+      onKeyDown={sheetKey}
+      onClose={() => filter("", "")}
     >
       <header className="key-sheet-h">
-        <h2>Keys</h2>
+        <h2 id="shortcut-title">Keyboard shortcuts</h2>
         <button type="button" className="btn small" onClick={() => dialog.current?.close()}>
           Close <Kbd of={KEYS.anywhere.close} />
         </button>
       </header>
-      <div className="key-scroll" role="region" aria-label="Shortcuts" tabIndex={0}>
-        <div className="key-groups">
-          {Object.entries(KEYS).map(([place, { title, ...bindings }]) => (
-            <section key={place} className="key-group" data-place={place}>
-              <h3 className="label">{title}</h3>
-              <dl>
-                {Object.entries(bindings as Record<string, Binding>).map(([id, binding]) => (
-                  <Fragment key={id}>
-                    <dt>
-                      <Kbd of={binding} />
-                    </dt>
-                    <dd>{binding.does}</dd>
-                  </Fragment>
-                ))}
-              </dl>
-            </section>
-          ))}
+      <div className="shortcut-tools">
+        <div className="shortcut-field">
+          <input
+            ref={search}
+            type="text"
+            role="searchbox"
+            aria-label="Search shortcuts"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Action or key"
+            value={query}
+            onChange={(event) => filter(event.currentTarget.value, area)}
+          />
+          {query && (
+            <button type="button" aria-label="Clear search" onClick={() => clear(area)}>
+              ×
+            </button>
+          )}
         </div>
+        <select aria-label="Shortcut area" value={area} onChange={(event) => filter(query, event.currentTarget.value)}>
+          <option value="">All areas</option>
+          {groups.map((group) => (
+            <option key={group.place} value={group.place}>
+              {group.title}
+            </option>
+          ))}
+        </select>
+        <span className="count" role="status">
+          {total} {total === 1 ? "shortcut" : "shortcuts"}
+        </span>
+      </div>
+      <div className="key-scroll" ref={scroll} role="region" aria-label="Shortcuts" tabIndex={0}>
+        {total ? (
+          <div className="key-groups">
+            {visible.map((group) => (
+              <ShortcutGroup key={group.place} group={group} browsing={!query.trim()} />
+            ))}
+          </div>
+        ) : (
+          <div className="shortcut-empty">
+            <h3>No matching shortcuts</h3>
+            <p>Try an action like “attach” or a key like “Shift”.</p>
+            <button type="button" className="btn" onClick={() => clear("")}>
+              Show all shortcuts
+            </button>
+          </div>
+        )}
       </div>
     </dialog>
   );
-}
+});
 
 // Escape closes the topmost transient layer and nothing else: of the @ list, popovers, menus, the agent card, sheets,
 // dialogs and the drawer, the one opened last; with none open, picked lines, full screen chat, then the side panel. It never navigates

@@ -59,11 +59,31 @@ function retireTitle(name: string, count: number, peer = networkPeer) {
   return `Retire ${who}${peer ? ` on ${peer}` : ""}?`;
 }
 
-function confirmRetirement(title: string, who: string, count: number) {
+// These are review cues, not eligibility checks. Stopped agents may still have work queued.
+export function retirementFlags(t: TrajectoryInfo) {
+  const flags: string[] = [];
+  if (t.pinned) flags.push("pinned");
+  if (t.held) flags.push("stopped");
+  if (t.interrupted) flags.push("interrupted");
+  if (t.pending) flags.push("waking delivery pending");
+  if (t.select_wait) flags.push("waiting for events");
+  if (t.idle_wake_ms) flags.push("periodic wake");
+  if (t.directoryError) flags.push("directory error");
+  return flags;
+}
+
+function confirmRetirement(title: string, who: string, reach: TrajectoryInfo[]) {
+  const count = reach.length;
+  const flagged = reach.flatMap((t) => {
+    const flags = retirementFlags(t);
+    return flags.length ? [`${t.name} (${flags.join(", ")})`] : [];
+  });
   return ask(
     title,
     [
       who,
+      ...(flagged.length ? [`Review: ${flagged.join("; ")}.`] : []),
+      "Retirement affects everyone. Waits and periodic wakes end. Quiet mail is not counted in the flags. All undelivered mail, including quiet mail, is lost.",
       count === 1
         ? `Its name becomes available for reuse and its private agent directory (including agent-owned views and files) is deleted.`
         : "Their names become available for reuse and their private agent directories (including agent-owned views and files) are deleted.",
@@ -83,7 +103,7 @@ export function descendantRetirement(state: HostState, lead: TrajectoryInfo, rea
   async function retire() {
     if (reason || !reach.length) return;
     const who = `${lead.name} stays. Only these descendants will never run again: ${reach.map((t) => t.name).join(", ")}.`;
-    if (!(await confirmRetirement(retireTitle(reach[0]!.name, reach.length, peer), who, reach.length))) return;
+    if (!(await confirmRetirement(retireTitle(reach[0]!.name, reach.length, peer), who, reach))) return;
     await api.retireBatch({ lead: lead.id, ids: reach.map((t) => t.id) }, peer);
   }
   return { reason, retire };
@@ -104,7 +124,7 @@ export async function retireAgent(state: HostState, info: TrajectoryInfo, peer?:
           .slice(1)
           .map((t) => t.name)
           .join(", ")}).`;
-  if (!(await confirmRetirement(retireTitle(info.name, count, peer), who, count))) return false;
+  if (!(await confirmRetirement(retireTitle(info.name, count, peer), who, reach))) return false;
   if (!(await submitRetirement(info.name, reach, peer))) return false;
   go(peer === undefined ? paths.trajectory(info.id) : paths.remote(`${peer}/${info.id}`));
   return true;
@@ -139,15 +159,18 @@ export function RetireAction({
 }) {
   const live = useContext(Live);
   const [working, setWorking] = useState(false);
-  const reason = !live ? "The host is disconnected." : retireBlockReason(state, info);
-  const count = reachOf(state, info).length;
-  const description = reason ?? "Permanently retire; keep the searchable transcript.";
+  const reach = reachOf(state, info);
+  const reason = !live ? "The host is disconnected." : busyReason(state, reach);
+  const count = reach.length;
+  const scope = count <= 4 ? reach.map((t) => t.name).join(", ") : `${info.name} and ${count - 1} attached descendants`;
+  const description = reason ?? `Review ${scope}. Retirement is permanent for everyone. Transcripts stay searchable.`;
   return (
     <button
       type="button"
       className={className}
       aria-disabled={Boolean(reason) || working}
       aria-busy={working}
+      aria-description={description}
       title={description}
       data-tip={description}
       onClick={async () => {

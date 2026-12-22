@@ -1,4 +1,4 @@
-import { useContext, useState, useSyncExternalStore } from "react";
+import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { DecisionAuthor, DecisionContribution } from "../core/decision-room.ts";
 import { validateElicitationAnswer, type Elicitation, type ElicitationAnswer } from "../core/elicitation.ts";
 import { AgentPicker } from "./agent-picker.tsx";
@@ -101,7 +101,12 @@ function usePublish(key: string) {
   return { busy, error, publish, live };
 }
 
-type EditorProps = { invite: boolean; done: () => void; options: ReturnType<typeof recipients> } & Props;
+type EditorProps = {
+  close: () => void;
+  invite: boolean;
+  done: () => void;
+  options: ReturnType<typeof recipients>;
+} & Props;
 function useEditor({ record, entry, invite, done, options }: EditorProps) {
   const revision = record.revision ?? 1;
   const key = `voices:${record.id}:${revision}:${invite ? "ask" : "post"}:${entry?.id ?? 0}`;
@@ -125,7 +130,7 @@ function followup(invite: boolean, entry: DecisionContribution | undefined) {
   return invite && entry ? `Follow-up on contribution #${entry.id}: ` : "";
 }
 function editorNotice(invite: boolean, recipient: string) {
-  if (!invite) return "Visible on this decision · not a decision";
+  if (!invite) return "Visible on this decision · advice only";
   if (recipient && !recipient.startsWith("person:")) return "Visible on this decision · wakes the agent for advice";
   return "Visible on this decision · requests advice only";
 }
@@ -133,8 +138,12 @@ function Editor(props: EditorProps) {
   const { invite, entry, options } = props;
   const state = useEditor(props);
   const { prefix, note, update, send, busy, error, disabled } = state;
+  const panel = useRef<HTMLFieldSetElement>(null);
+  useLayoutEffect(() => {
+    panel.current?.querySelector<HTMLElement>(".agent-picker-trigger, textarea")?.focus();
+  }, []);
   return (
-    <fieldset className="voice-editor" disabled={busy} aria-busy={busy}>
+    <fieldset ref={panel} className="voice-editor" disabled={busy} aria-busy={busy}>
       {invite && !entry && (
         <div className="voice-recipient">
           Invite to this decision
@@ -151,10 +160,21 @@ function Editor(props: EditorProps) {
           />
         </div>
       )}
+      {invite && state.recipient && (
+        <small>
+          To · <bdi>{state.recipient}</bdi>
+        </small>
+      )}
       <label>
         {editorLabel(invite, entry)}
         <textarea
           rows={3}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            props.close();
+          }}
           maxLength={12000 - prefix.length}
           placeholder={
             invite
@@ -168,8 +188,11 @@ function Editor(props: EditorProps) {
       {!invite && <Extras {...props} stateData={state} />}
       <div className="voice-tools">
         <small>{editorNotice(invite, state.recipient)}</small>
+        <button type="button" className="link" onClick={props.close}>
+          Close editor
+        </button>
         <button type="button" className="btn small" disabled={disabled} onClick={send}>
-          {invite ? "Send invitation" : "Post perspective"}
+          {busy ? "Sending…" : invite ? "Send invitation" : "Post perspective"}
         </button>
       </div>
       {error && <p role="alert">{error}</p>}
@@ -195,6 +218,8 @@ function postData(note: ReturnType<typeof useDecisionDraft>["draft"]) {
 
 export function VoiceActions(props: Props) {
   const [mode, edit] = useState<"post" | "invite">();
+  const post = useRef<HTMLButtonElement>(null);
+  const invite = useRef<HTMLButtonElement>(null);
   const [status, report] = useState("");
   const { entry, state } = props;
   const options = recipients(state);
@@ -203,6 +228,10 @@ export function VoiceActions(props: Props) {
     report("");
     edit(mode === next ? undefined : next);
   };
+  function close() {
+    edit(undefined);
+    (mode === "invite" ? invite : post).current?.focus();
+  }
   function done() {
     report(mode === "invite" ? "Invitation sent" : "Perspective posted");
     edit((current) => (current === mode ? undefined : current));
@@ -210,17 +239,29 @@ export function VoiceActions(props: Props) {
   return (
     <div className="voice-actions">
       <div className="voice-tools">
-        <button type="button" className="link" aria-expanded={mode === "post"} onClick={() => toggle("post")}>
+        <button
+          ref={post}
+          type="button"
+          className="link"
+          aria-expanded={mode === "post"}
+          onClick={() => toggle("post")}
+        >
           {entry ? "Reply" : "Add perspective"}
         </button>
         {available && (
-          <button type="button" className="link" aria-expanded={mode === "invite"} onClick={() => toggle("invite")}>
+          <button
+            ref={invite}
+            type="button"
+            className="link"
+            aria-expanded={mode === "invite"}
+            onClick={() => toggle("invite")}
+          >
             {entry ? "Ask follow-up" : "Invite"}
           </button>
         )}
         {status && <small role="status">{status}</small>}
       </div>
-      {mode && <Editor key={mode} {...props} invite={mode === "invite"} options={options} done={done} />}
+      {mode && <Editor key={mode} {...props} invite={mode === "invite"} options={options} done={done} close={close} />}
     </div>
   );
 }

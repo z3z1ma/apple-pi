@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type MessageWork, messageWork } from "./api.ts";
 import { dollars } from "./facts.ts";
+import { summary } from "./reply-summary.ts";
 import { go, paths } from "./route.ts";
-import { When } from "./shell.tsx";
+import { fullTime, When } from "./time.tsx";
 import { RefChip } from "./words.tsx";
 import "./message-work.css";
 
@@ -12,11 +13,11 @@ type Run = NonNullable<Visit["run"]>;
 function connection(visit: Visit) {
   if (visit.repeated !== undefined) return `Same run as step ${visit.repeated + 1}`;
   if (!visit.run) {
-    if (visit.message && !visit.entry) return "Not delivered yet";
+    if (visit.message && !visit.entry) return "No delivery entry";
     return visit.entry ? "Delivered · no matching run" : "No recorded run";
   }
   if (!visit.message) return "First recorded run";
-  if (!visit.run.wake) return "Delivered during run";
+  if (!visit.run.wake) return "Delivered during run · not a wake";
   return visit.run.wakes > 1 ? `One of ${visit.run.wakes} wake messages` : "Wake message";
 }
 
@@ -25,7 +26,41 @@ function runLabel(run: Run) {
   return run.outcome ?? (run.ended ? "ended" : "running");
 }
 
-function RunFacts({ run }: { run: Run }) {
+function RunDetails({ visit, run }: { visit: Visit; run: Run }) {
+  const { created } = visit;
+  return (
+    <details className="work-facts">
+      <summary>
+        Run details
+        {created.length > 0 && ` · ${created.length} ${created.length === 1 ? "task" : "tasks"} created`}
+      </summary>
+      <div className="fact-line">
+        {run.ended && <time dateTime={run.ended}>Ended {fullTime(run.ended)}</time>}
+        {run.accounted ? (
+          <span>
+            {run.commands} {run.commands === 1 ? "command" : "commands"} · {dollars(run.cost)}
+            {run.unknown > 0 && " + unknown cost"}
+          </span>
+        ) : (
+          <span>Usage unavailable</span>
+        )}
+      </div>
+      {created.map((task) => (
+        <div key={task.receipt} className="fact-line">
+          <button className="link" onClick={() => go(paths.trajectory(visit.id, task.receipt))}>
+            Task creation receipt ↗
+          </button>
+          <button className="link" onClick={() => go(paths.task(task.id))}>
+            Task {task.id} · {task.title}
+          </button>
+        </div>
+      ))}
+    </details>
+  );
+}
+
+function RunFacts({ run, visit }: { run: Run; visit: Visit }) {
+  const preview = run.excerpt && summary(run.excerpt);
   return (
     <>
       <div className="fact-line">
@@ -37,55 +72,50 @@ function RunFacts({ run }: { run: Run }) {
             Task {run.task}
           </button>
         )}
-        {run.accounted ? (
-          <span>
-            {run.commands} {run.commands === 1 ? "command" : "commands"} · {dollars(run.cost)}
-            {run.unknown > 0 && " + unknown cost"}
-          </span>
-        ) : (
-          <span>Usage unavailable</span>
-        )}
       </div>
       {run.result && (
-        <button className="work-return" onClick={() => go(`${paths.catchUp}?result=${run.id}`)}>
+        <button className="work-return" onClick={() => go(`${paths.catchUp}?result=${run.result}`)}>
           <span className="link">{run.authored ? "Read reply" : "Inspect result"} →</span>
-          {run.excerpt && <span>{run.excerpt}</span>}
+          {preview && <span className="work-excerpt">{preview}</span>}
         </button>
       )}
+      <RunDetails visit={visit} run={run} />
     </>
   );
 }
-function WorkStep({ visit, index }: { visit: Visit; index: number }) {
-  const { via, entry, run } = visit;
+
+type Step = { visit: Visit; index: number };
+function WorkStep({ visit, index, jump }: Step & { jump: (index: number) => void }) {
+  const { via, entry, run, repeated } = visit;
   return (
-    <li>
-      <div className="fact-line">
-        <span>{index + 1}.</span>
-        {via && (
-          <button
-            className="link"
-            title="Open the receipt"
-            onClick={() => go(paths.trajectory(via.agent.id, via.receipt))}
-          >
-            {via.agent.name} · {via.operation} receipt →
-          </button>
-        )}
-        <button className="link" onClick={() => go(paths.trajectory(visit.id, entry ?? undefined))}>
+    <li className="work-step" value={index + 1} tabIndex={-1}>
+      <span className="work-step-number">{String(index + 1).padStart(2, "0")}</span>
+      <div className="work-arrival">
+        <button
+          className="link"
+          title={entry ? "Open delivery" : "Open transcript"}
+          onClick={() => go(paths.trajectory(visit.id, entry ?? undefined))}
+        >
           <b>{visit.name}</b>
+          {visit.seq !== null && ` #${visit.seq}`}
         </button>
-        <span>{connection(visit)}</span>
+        {repeated !== undefined ? (
+          <button className="link" onClick={() => jump(repeated)}>
+            {connection(visit)} ↑
+          </button>
+        ) : (
+          <span>{connection(visit)}</span>
+        )}
       </div>
-      {run && <RunFacts run={run} />}
-      {visit.created.map((task) => (
-        <div key={task.receipt} className="fact-line">
-          <button className="link" onClick={() => go(paths.trajectory(visit.id, task.receipt))}>
-            Created
+      {via && (
+        <div className="fact-line">
+          <button className="link" onClick={() => go(paths.trajectory(via.agent.id, via.receipt))}>
+            {via.agent.name} · {via.operation} receipt ↗
           </button>
-          <button className="link" onClick={() => go(paths.task(task.id))}>
-            Task {task.id} · {task.title}
-          </button>
+          {visit.message && <span>Message #{visit.message}</span>}
         </div>
-      ))}
+      )}
+      {run && <RunFacts run={run} visit={visit} />}
     </li>
   );
 }
@@ -117,7 +147,7 @@ function WorkSummary({ visits }: { visits: Visit[] }) {
   const known = runs.every((run) => run.accounted && !run.unknown);
   const cost = runs.reduce((sum, run) => sum + run.cost, 0);
   return (
-    <div>
+    <div className="work-summary">
       <p>
         <b>
           {agents} {agents === 1 ? "agent" : "agents"} · {runs.length} {runs.length === 1 ? "run" : "runs"}
@@ -134,45 +164,121 @@ function WorkSummary({ visits }: { visits: Visit[] }) {
   );
 }
 
+function WorkLinks({ links }: { links: MessageWork["links"] }) {
+  return (
+    <details className="work-links">
+      <summary>Recorded links ({links.length}) · not verified causes</summary>
+      {links.map((link) => (
+        <p key={link.id}>
+          <span className="fact-line">
+            {link.author} · link {link.id}
+          </span>
+          <Endpoint value={link.from_ref} agent={link.from_agent} /> <b>{link.relation}</b>{" "}
+          <Endpoint value={link.to_ref} agent={link.to_agent} />
+        </p>
+      ))}
+    </details>
+  );
+}
+
+// Keep the snapshot's step numbers even when viewing only runs with a recorded result.
+// Repeated visits have no run of their own and point to the original unfiltered index.
+function WorkTrail({ visits }: { visits: Visit[] }) {
+  const [resultsOnly, setResultsOnly] = useState(false);
+  const trail = useRef<HTMLDivElement>(null);
+  const steps = visits.map((visit, index) => ({ visit, index }));
+  const results = steps.filter(({ visit }) => visit.run?.result);
+  const filtered = resultsOnly && results.length > 0;
+  const shown = filtered ? results : steps;
+  function jump(index: number) {
+    const target =
+      index < 0
+        ? trail.current?.closest(".message-work")?.querySelector<HTMLElement>(".work-snapshot")
+        : trail.current?.querySelector<HTMLLIElement>(`li[value="${index + 1}"]`);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start" });
+  }
+  function filter(value: boolean) {
+    setResultsOnly(value);
+    const list = trail.current;
+    if (list && list.getBoundingClientRect().top < list.parentElement!.getBoundingClientRect().top) {
+      list.scrollIntoView({ block: "start" });
+    }
+  }
+  return (
+    <div className="work-trail" data-results={filtered} ref={trail}>
+      <div className="work-nav">
+        <button aria-pressed={!filtered} onClick={() => filter(false)}>
+          All steps <span>{steps.length}</span>
+        </button>
+        <button aria-pressed={filtered} disabled={!results.length} onClick={() => filter(true)}>
+          Results <span>{results.length}</span>
+        </button>
+        {shown.length > 1 && (
+          <select value="" aria-label="Jump to step" onChange={(event) => jump(Number(event.target.value))}>
+            <option disabled value="">
+              Jump to…
+            </option>
+            <option value={-1}>Original message</option>
+            {shown.map(({ visit, index }) => (
+              <option key={index} value={index}>
+                {index + 1} · {visit.name} · {visit.run ? `Run ${visit.run.id}` : connection(visit)}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <ol aria-label={filtered ? "Steps with results" : "Delivery steps"}>
+        {shown.map(({ visit, index }) => (
+          <WorkStep
+            key={`${visit.id}:${visit.message}:${visit.via?.receipt}:${visit.run?.id}`}
+            visit={visit}
+            index={index}
+            jump={jump}
+          />
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function WorkSnapshot({ data }: { data: MessageWork }) {
   const { root, visits, links } = data;
+  // src/message-work.ts bounds the SQLite substring in characters, independently of data.limited.
+  const excerpt = Array.from(root.body).length >= 360;
   return (
     <>
       <div className="fact-line">
         <b>{root.author ?? "human"}</b>
         <When at={root.at} />
-        <RefChip value={`message:${root.id}`} />
+        <span className="work-original">
+          {excerpt && "Full message"}
+          <RefChip value={`message:${root.id}`} />
+        </span>
         {root.task && <RefChip value={`task:${root.task}`} />}
       </div>
-      {root.body && <p className="work-ask">{root.body}</p>}
+      {root.body && (
+        <p className="work-ask">
+          {excerpt && <span className="work-preview">Excerpt · </span>}
+          {root.body}
+        </p>
+      )}
       {root.answer && (
         <p className="fact-line">
           Answered by <RefChip value={`message:${root.answer}`} />
         </p>
       )}
-      <WorkSummary visits={visits} />
-      <ol>
-        {visits.map((visit, index) => (
-          <WorkStep key={index} visit={visit} index={index} />
-        ))}
-      </ol>
-      {links.length > 0 && (
-        <section>
-          <h3 className="label">Recorded links · not verified causes</h3>
-          {links.map((link) => (
-            <p key={link.id}>
-              <span className="fact-line">
-                {link.author} · link {link.id}
-              </span>{" "}
-              <Endpoint value={link.from_ref} agent={link.from_agent} /> <b>{link.relation}</b>{" "}
-              <Endpoint value={link.to_ref} agent={link.to_agent} />
-            </p>
-          ))}
-        </section>
-      )}
       {data.limited && (
-        <p className="fact-line">Partial trail: some receipts were too large or a display limit was reached.</p>
+        <div className="work-limited">
+          <p>
+            <strong>Partial trail.</strong> Refresh can’t go beyond 24 steps or 256 tool receipts.
+          </p>
+          <p>Receipts over 64 KiB are skipped. Up to 12 recorded links are shown.</p>
+        </div>
       )}
+      {links.length > 0 && <WorkLinks links={links} />}
+      <WorkSummary visits={visits} />
+      {visits.length > 0 && <WorkTrail visits={visits} />}
     </>
   );
 }
@@ -202,10 +308,10 @@ export function WorkPanel({ id }: { id: number }) {
     return () => controller.abort();
   }, [id, revision]);
   return (
-    <div className="panel-b message-work">
-      <div className="fact-line">
+    <div className="panel-b message-work" aria-busy={loading}>
+      <div className="fact-line work-snapshot" tabIndex={-1}>
         <span>Snapshot · this host</span>
-        <button className="link" disabled={loading} onClick={() => setRevision((n) => n + 1)}>
+        <button className="btn small" disabled={loading} onClick={() => setRevision((n) => n + 1)}>
           {loading ? "Reading…" : "Refresh"}
         </button>
       </div>

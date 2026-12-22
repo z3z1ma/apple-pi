@@ -25,7 +25,11 @@ button {
   color: inherit;
   cursor: pointer;
   white-space: nowrap;
+  /* A row, tab or strip may carry a straight edge indicator. Only standalone controls opt into rounding. */
   border-radius: 0;
+}
+button:where(.btn:not([role="tab"]), .link, .composer-attach) {
+  border-radius: 6px;
 }
 a {
   color: inherit;
@@ -82,6 +86,7 @@ button:is(.btn[aria-pressed="true"], .btn[aria-current="true"]):focus-visible {
 :is(button, li):is(.need[aria-current="true"], .row[aria-current="true"], [role="option"][aria-selected="true"]) {
   border-color: transparent;
   background: var(--select);
+  border-radius: 0;
   box-shadow: var(--chosen);
 }
 :is(button, li):is(
@@ -185,6 +190,7 @@ button.proc[aria-current="true"]:focus-visible {
   flex: none;
 }
 .kbd {
+  border-radius: 4px;
   display: inline-grid;
   place-items: center;
   min-width: 18px;
@@ -224,7 +230,7 @@ select {
   height: 28px;
   padding: 0 var(--s2);
   border: 1px solid var(--line-2);
-  border-radius: 0;
+  border-radius: 6px;
   background-color: var(--bg);
   min-width: 0;
   max-width: 100%;
@@ -279,6 +285,7 @@ select option {
 /* ---------- floating layers ---------- */
 [popover],
 dialog {
+  border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--bg-float);
   color: var(--fg);
@@ -433,7 +440,7 @@ dialog .form .row {
   padding: var(--s2);
   resize: vertical;
   border: 1px solid var(--line-2);
-  border-radius: 0;
+  border-radius: 6px;
   background: var(--bg);
   font: 400 var(--sans)/1.5 var(--f-sans);
 }
@@ -773,6 +780,7 @@ dialog .form .row {
 }
 .lost .record-view,
 .lost .desk {
+  border-radius: 0;
   box-shadow: inset 0 2px var(--line-2);
 }
 
@@ -800,5 +808,39 @@ dialog .form .row {
 @keyframes blink {
   50% {
     opacity: 0;
+  }
+}
+
+/* Keep the subject and the safe default visible together on short screens.
+   The explanation can scroll without moving either out of reach. */
+dialog.confirm {
+  padding: 0;
+}
+dialog.confirm .form {
+  max-height: calc(min(100dvh, var(--app-height, 100dvh)) - var(--s6) - 2px);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding-top: var(--dialog-pad);
+}
+dialog.confirm h2,
+dialog.confirm .form > :is(p, ul) {
+  padding-inline: var(--dialog-pad);
+}
+dialog.confirm .form > :is(p, ul) {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+dialog.confirm .form .row {
+  margin: 0;
+  width: auto;
+}
+@media (height < 420px) {
+  dialog.confirm {
+    --dialog-pad: var(--s3);
+  }
+  dialog.confirm .form {
+    gap: var(--s1);
+  }
+  dialog.confirm .form .row {
+    padding-block: var(--s2);
   }
 }

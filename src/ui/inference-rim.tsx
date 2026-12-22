@@ -49,16 +49,15 @@ function Satellite() {
   );
 }
 
-function Train() {
+// A meteor with a fading dust train. Keep the original scene key.
+function Meteor() {
   return (
     <g fill="currentColor">
-      <path d="M8.2 -.25v-1.65h1.35v.65h1.65v-.75h.55v.75h.55v1H8.2ZM7.95 -2.05h1.8v.3h-1.8Z" />
-      <path d="M5.55 -1.35h2.15v1.1H5.55ZM7.7 -.55h.5v.2h-.5Z" />
-      {[6.05, 7.2, 8.9, 10.2, 11.55].map((x) => (
-        <circle key={x} cx={x} cy=".12" r=".35" />
+      <path d="M11 -2.6 11.33 -1.43 12.5 -1.1 11.33 -.77 11 .4 10.67 -.77 9.5 -1.1 10.67 -1.43Z" />
+      <path d="M9.6 -1.32Q6 -1.2 2 2Q6.3 -0.55 9.6 -.88Z" />
+      {[0, 1, 2].map((i) => (
+        <circle key={i} className="rim-dust" cx="9.5" cy="-1.05" r=".25" style={{ animationDelay: `${-i * 0.6}s` }} />
       ))}
-      <circle className="rim-smoke" cx="11.45" cy="-2.35" r=".38" />
-      <circle className="rim-smoke rim-smoke-later" cx="11.45" cy="-2.35" r=".38" />
     </g>
   );
 }
@@ -116,7 +115,7 @@ const scenes = [
   ["chase", Chase],
   ["sail", Sail],
   ["satellite", Satellite],
-  ["train", Train],
+  ["train", Meteor],
   ["pong", Pong],
   ["plane", Plane],
   ["snake", Snake],

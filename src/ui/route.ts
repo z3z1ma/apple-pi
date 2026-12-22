@@ -1,6 +1,6 @@
 import { networkPeer } from "./network-scope.ts";
 import { personalKey } from "./identity.ts";
-// The view is the URL: / opens Nucleus, /floor the floor, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
+// The view is the URL: / opens Nucleus, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
 // terminal, /browser/<id> a shared browser, /changes the Git workspace, /files the codebase, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
 // (panel=stack:<inference> or panel=file:<reference>, repeated tab= for side tabs) and the entry or instrument to show; line=[stdout:|stderr:]<n>
 // names an output line in that entry.
@@ -9,7 +9,9 @@ import type { HostState } from "./api.ts";
 import { useEffect, useState } from "react";
 
 export type Place =
-  | { view: "floor" }
+  | { view: "terminals" }
+  | { view: "browsers" }
+  | { view: "commands" }
   | { view: "catchUp" }
   | { view: "nucleus"; name?: string }
   | { view: "trajectory"; name: string }
@@ -61,7 +63,9 @@ export function workspaceHref(path: string) {
 
 export const paths = {
   home: "/",
-  floor: "/floor",
+  terminals: "/terminal/all",
+  browsers: "/browser/all",
+  commands: "/terminal/commands",
   catchUp: "/catch-up",
   nucleus: (name?: string) => (name ? `/nucleus/${enc(name)}` : "/nucleus"),
   timeline: () => "/timeline",
@@ -90,10 +94,11 @@ export const paths = {
 };
 
 export function place(path = location.pathname): Place {
-  const [, agent, name] = /^\/view\/([^/]+)\/([^/]+)$/.exec(path) ?? [];
-  if (agent && name) return { view: "place", agent: decodeURIComponent(agent), name: decodeURIComponent(name) };
-  const [, kind, value] = /^\/(agent|t|task|terminal|browser|nucleus)\/([^/]+)$/.exec(path) ?? [];
-  if (value) return detailPlace(kind, value);
+  if (path === paths.terminals) return { view: "terminals" };
+  if (path === paths.browsers) return { view: "browsers" };
+  if (path === paths.commands) return { view: "commands" };
+  const detail = matchDetail(path);
+  if (detail) return detail;
   if (path === paths.home || path === paths.nucleus()) return { view: "nucleus" };
   return decisionPlace(path) ?? sharedPlace(path);
 }
@@ -145,7 +150,14 @@ function sharedPlace(path: string): Place {
   if (path === "/tasks") return { view: "tasks" };
   if (path === paths.codebase) return { view: "codebase" };
   if (path === paths.changes) return { view: "changes" };
-  return { view: "floor" };
+  return { view: "nucleus" };
+}
+
+function matchDetail(path: string): Place | undefined {
+  const [, agent, name] = /^\/view\/([^/]+)\/([^/]+)$/.exec(path) ?? [];
+  if (agent && name) return { view: "place", agent: decodeURIComponent(agent), name: decodeURIComponent(name) };
+  const [, kind, value] = /^\/(agent|t|task|terminal|browser|nucleus)\/([^/]+)$/.exec(path) ?? [];
+  return value ? detailPlace(kind, value) : undefined;
 }
 
 function detailPlace(kind: string | undefined, value: string): Place {
@@ -161,7 +173,7 @@ function detailPlace(kind: string | undefined, value: string): Place {
     case "terminal":
       return { view: kind, id: decodeURIComponent(value) };
     default:
-      return { view: "floor" };
+      return { view: "nucleus" };
   }
 }
 

@@ -1,0 +1,577 @@
+.app:has(> .hostbar) {
+  background: var(--gutter);
+}
+.app .hostbar {
+  background: var(--gutter);
+  border: 0;
+  padding-inline: 11px;
+  gap: 9px;
+}
+.app .brand {
+  font-size: 16px;
+  letter-spacing: -0.04em;
+  gap: 7px;
+  padding-inline: 4px;
+  height: 30px;
+  border-radius: 6px;
+}
+.app .brand-glyph {
+  width: 23px;
+  height: 23px;
+}
+.hostbar .travel {
+  display: flex;
+  margin-left: 5px;
+}
+.travel button {
+  display: grid;
+  place-items: center;
+  border: none;
+  background: none;
+  width: 27px;
+  height: 30px;
+  color: var(--fg-2);
+}
+.travel button:hover {
+  background: var(--bg-3);
+}
+.travel svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.hostbar .bar-rest {
+  flex: 1;
+}
+.app .hostbar .host-plate {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  height: 22px;
+  padding: 0 6px;
+  gap: 5px;
+}
+.app .hostbar .host-plate .hn {
+  padding: 0;
+  font: 460 11px var(--f-sans);
+  color: var(--fg-2);
+}
+.app .hostbar .host-plate .live-dot {
+  width: 5px;
+  height: 5px;
+  min-width: 0;
+  padding: 0;
+  display: none;
+}
+.app .hostbar .host-plate .live-dot.working {
+  display: block;
+  background: var(--cyan);
+  border: 0;
+  box-shadow: none;
+  animation: none;
+}
+.app .hostbar .host-plate .live-dot.working::before,
+.app .hostbar .host-plate .live-dot.working::after {
+  content: none;
+}
+.app .hostbar .do-anything {
+  border-radius: 6px;
+  height: 30px;
+  flex: 0 1 min(32vw, 485px);
+  justify-content: flex-start;
+  gap: 9px;
+  padding-inline: 11px;
+  max-width: none;
+}
+.app .hostbar .do-anything .kbd {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.app .hostbar .needs-tile {
+  height: 30px;
+  padding: 0 11px;
+  font: 510 12px var(--f-sans);
+  min-width: 0;
+}
+.app .hostbar .needs-tile b {
+  font: 11px var(--f-mono);
+}
+.app .hostbar .needs-tile[data-waiting="false"] {
+  display: none;
+}
+.app .hostbar .group {
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.app .hostbar .cell.spend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.app .hostbar .meters .cell {
+  padding-inline: 5px;
+  color: var(--fg-2);
+  letter-spacing: -0.015em;
+}
+.app .hostbar .stop-all .btn {
+  font: 400 12px var(--f-sans);
+  height: 30px;
+  padding-inline: 10px;
+  gap: 7px;
+}
+.hostbar .stop-all .btn:before {
+  content: "";
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  background: var(--fail);
+}
+.app .hostbar .draft-switch {
+  height: 28px;
+  width: 28px;
+  padding: 0;
+  justify-content: center;
+  color: var(--fg-3);
+}
+.app:has(.main > form.composer:not([hidden])) .draft-switch {
+  background: var(--bg-3);
+  color: var(--fg);
+}
+.main > form.composer[hidden]:not([data-spawn]) {
+  display: none !important;
+}
+@media (width > 760px) {
+  .app:has(> .hostbar) > .body:not(.embedded) {
+    margin: 0 9px 9px 0;
+    isolation: isolate;
+  }
+  .app:has(> .hostbar) > .body:after {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 var(--spine);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    pointer-events: none;
+    z-index: 6;
+    box-shadow: 0 0 0 1px var(--gutter);
+  }
+  .app:has(> .hostbar) > .body > .main {
+    background: var(--bg);
+    overflow: clip;
+    border-radius: 0 10px 10px 0;
+  }
+  .app:has(> .hostbar) > .body:has(.rail[data-solo], form.composer[data-spawn]) > .main {
+    border-radius: 10px;
+  }
+  .app:has(> .hostbar) > .body.with-panel > .main {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .app:has(> .hostbar) > .body > .panel {
+    border-radius: 0 10px 10px 0;
+    overflow: clip;
+  }
+  .app .body:has(.main > form.composer[data-spawn]) {
+    --rail-track: var(--spine);
+  }
+  .app .body:has(.main > form.composer[data-spawn]) :is(.rail-scroll, .rail-edge, .rail-utilities) {
+    display: none;
+  }
+  .app .rail,
+  .app .rail-spine {
+    background: var(--gutter);
+  }
+  .app .rail-scroll,
+  .app .rail-utilities {
+    background: var(--bg-2);
+  }
+  .app .rail-scroll {
+    border-radius: 10px 0 0 10px;
+  }
+}
+@media (width <= 1050px) {
+  .app .hostbar .travel {
+    display: none;
+  }
+  .app .hostbar .group.meters {
+    display: contents;
+  }
+  .app .hostbar .group.meters > button {
+    display: none;
+  }
+  .host-tools .mobile-meter {
+    display: inline-flex;
+  }
+  .app .hostbar .host-plate .hn {
+    display: block;
+  }
+}
+@media (width <= 760px) {
+  .app .hostbar {
+    gap: 4px;
+    padding: 0 7px;
+  }
+  .app .hostbar .host-plate {
+    border: 0;
+    padding: 4px;
+    min-width: 12px;
+  }
+  .app .hostbar .host-plate .hn {
+    display: none;
+  }
+  .app .hostbar .host-plate .live-dot {
+    display: block;
+  }
+  .app .hostbar .do-anything {
+    min-width: 32px;
+    justify-content: center;
+    padding: 0 6px;
+  }
+  .app .hostbar .needs-tile {
+    padding: 0 6px;
+  }
+  .app .hostbar .needs-tile .w {
+    display: none;
+  }
+  .app .hostbar .stop-all .btn {
+    padding-inline: 6px;
+  }
+  .app .hostbar .bar-rest {
+    display: none;
+  }
+  .app .hostbar .group {
+    gap: 3px;
+  }
+}
+@media (width > 760px) {
+  .app .hostbar .acts > .btn.settings {
+    display: none;
+  }
+  .app .hostbar .acts > .btn.theme,
+  .app .hostbar .acts > .btn.notification-bell {
+    background: none;
+    border-color: transparent;
+    box-shadow: none;
+    color: var(--fg-3);
+  }
+  .app .hostbar .acts > .btn.theme:hover,
+  .app .hostbar .acts > .btn.notification-bell:hover {
+    background: var(--bg-3);
+    color: var(--fg);
+  }
+  .hostbar .meters .spend .k,
+  .hostbar .meters .bash-meter .gauge {
+    display: none;
+  }
+  .app .hostbar .group.meters {
+    gap: 14px;
+  }
+  .app .hostbar .bash-meter {
+    gap: 7px;
+  }
+  .app .hostbar .group.acts {
+    gap: 3px;
+  }
+  .app .hostbar .stop-all {
+    margin-left: 6px;
+  }
+  .app .hostbar .stop-all .btn {
+    color: var(--fg-2);
+    border: 1px solid var(--line);
+    box-shadow: none;
+    background: var(--bg-2);
+  }
+  .app .hostbar .stop-all .btn:hover {
+    color: var(--fail);
+    border-color: var(--fail);
+  }
+  .app .hostbar .meters .cell {
+    font-size: 12px;
+  }
+  .app .hostbar .do-anything {
+    margin-left: 10px;
+    max-width: clamp(300px, 33%, 485px);
+    font-size: 12.5px;
+  }
+  .app .hostbar .inbox-button:not(:hover) {
+    color: var(--fg-3);
+  }
+}
+@media (width > 1020px) {
+  .app .hostbar .inbox-button {
+    font: 450 12px var(--f-sans);
+    max-width: 17ch;
+  }
+}
+.app .hostbar .presence-toggle {
+  padding: 0 5px;
+  gap: 4px;
+  color: var(--fg-3);
+  position: relative;
+}
+.app .hostbar .presence-toggle .sharing-mark {
+  width: 5px;
+  height: 5px;
+  background: var(--cyan);
+  border-radius: 50%;
+  position: absolute;
+  top: 5px;
+  right: 1px;
+}
+.app .hostbar .inbox-button b {
+  font: 11px var(--f-mono);
+  color: var(--fg-2);
+}
+@media (width > 1150px) {
+  .app .hostbar .meters .spend .k {
+    display: inline;
+  }
+  .app .hostbar .meters .bash-meter {
+    gap: 3px 7px;
+    grid-template-rows: 16px 4px;
+  }
+  .app .hostbar .meters .bash-meter .gauge {
+    display: flex;
+    height: 4px;
+    gap: 2px;
+  }
+  .app .hostbar .meters .bash-meter .gauge i {
+    box-shadow: none;
+    background: linear-gradient(to right, var(--fg-2) calc(var(--f) * 100%), var(--line-2) 0);
+  }
+  .app .hostbar .meters .bash-meter .queued.none {
+    display: none;
+  }
+}
+#workspace-actions:not([popover]) {
+  display: contents;
+}
+#workspace-actions:not([popover]) :is(.presence-label, .share-label, .mail-label) {
+  display: none;
+}
+.app .hostbar .inbox-button svg {
+  flex: none;
+}
+.app .hostbar .inbox-button {
+  min-width: 68px;
+  gap: 6px;
+  font-family: var(--f-sans);
+}
+.app .hostbar .stop-site {
+  max-width: 13ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (width <= 1220px) {
+  .app .hostbar .stop-all .btn:has(.stop-site) {
+    display: grid;
+    grid-template-columns: 7px auto;
+    align-content: center;
+    justify-items: start;
+    gap: 0 5px;
+    height: 36px;
+    line-height: 15px;
+    padding: 0 6px;
+  }
+  .app .hostbar .stop-site {
+    grid-column: 1 / -1;
+    font: 10px/12px var(--f-sans);
+    max-width: 65px;
+  }
+
+  .app .hostbar .inbox-button .mail-name {
+    display: none;
+  }
+  .app .hostbar .inbox-button {
+    min-width: max-content;
+    padding-inline: 4px;
+  }
+}
+@media (width <= 760px) {
+  .app .hostbar {
+    gap: 2px;
+    padding-inline: 6px;
+  }
+  .app .hostbar .group.acts {
+    margin: 0;
+    padding: 0;
+    gap: 2px;
+  }
+  .app .hostbar button.host-plate {
+    display: none;
+  }
+  .app .hostbar .brand,
+  .app .hostbar .drawer-open,
+  .app .hostbar .workspace-more,
+  .app .hostbar .draft-switch,
+  .app .hostbar .acts .notification-bell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    min-width: 0;
+    height: 40px;
+    padding: 0;
+    margin: 0;
+    color: var(--fg-2);
+    border-color: transparent;
+    background: none;
+    box-shadow: none;
+  }
+  .app .hostbar .brand .back {
+    display: none;
+  }
+  .app .hostbar .brand .brand-glyph {
+    display: block;
+    width: 21px;
+    height: 21px;
+  }
+  .app .hostbar .workspace-more,
+  .app .hostbar .brand {
+    position: relative;
+  }
+  .app .hostbar:has(.live-dot.working) .brand:after,
+  .app .hostbar:has(.inbox-button b, .sharing-mark, .leave-follow) .workspace-more:after {
+    content: "";
+    position: absolute;
+    top: 6px;
+    right: 5px;
+    width: 5px;
+    height: 5px;
+    border: 1px solid var(--gutter);
+    border-radius: 50%;
+    background: var(--cyan);
+  }
+  .app .hostbar:has(.inbox-button b) .workspace-more:after {
+    background: var(--attn-mark);
+  }
+  .app .hostbar .do-anything {
+    flex: 1 1 0;
+    height: 36px;
+    margin-inline: 3px;
+    padding-inline: 6px;
+    gap: 6px;
+  }
+  .app .hostbar .needs-tile {
+    height: 36px;
+    gap: 4px;
+  }
+  .app .hostbar .stop-all .btn {
+    height: 36px;
+    gap: 4px;
+  }
+  .app .hostbar .notification-bell b {
+    top: 0;
+    right: 0;
+  }
+  .app .hostbar:has(#workspace-actions:popover-open) .workspace-more,
+  .app .hostbar .notification-bell[aria-expanded="true"],
+  .app:has(.main > form.composer:not([hidden])) .hostbar .draft-switch {
+    background: var(--bg-3);
+    color: var(--fg);
+    border-radius: 6px;
+  }
+  #workspace-actions:popover-open,
+  .hostbar #host-facts:popover-open {
+    position-area: none;
+    inset: calc(var(--bar) + 4px) 8px auto auto;
+    margin: 0;
+    max-height: calc(100dvh - var(--bar) - 14px);
+    width: min(340px, 100vw - 16px);
+    overscroll-behavior: contain;
+  }
+  #workspace-actions:popover-open {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 6px;
+    gap: 1px;
+  }
+  #workspace-actions[popover] > button {
+    border: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 0 12px;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    height: 44px;
+    background: none;
+    color: var(--fg);
+    font: 500 14px var(--f-sans);
+    text-align: left;
+    white-space: nowrap;
+    box-shadow: none;
+  }
+  #workspace-actions[popover] > button:is(:hover, :focus-visible) {
+    background: var(--bg-3);
+    border-radius: 5px;
+  }
+  #workspace-actions[popover] .mail-name,
+  #workspace-actions[popover] .share-label,
+  #workspace-actions[popover] .quick-host span {
+    display: block;
+    margin-left: auto;
+    color: var(--fg-2);
+    font: 400 12px var(--f-sans);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #workspace-actions[popover] > button > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--fg-2);
+  }
+  .app .hostbar:has(.sharing-mark, .leave-follow) .workspace-more {
+    color: var(--cyan);
+  }
+  .app .hostbar .stop-all {
+    margin-left: 5px;
+  }
+
+  #workspace-actions[popover] .quick-host {
+    border-top: 1px solid var(--line);
+  }
+  #workspace-actions[popover] .inbox-button b {
+    color: var(--attn-mark);
+  }
+  #workspace-actions[popover] .leave-follow {
+    color: var(--ink);
+  }
+  .hostbar #host-facts dl {
+    grid-template-columns: 4ch minmax(0, 1fr);
+  }
+  .hostbar #host-facts .btn {
+    min-height: 40px;
+  }
+}
+@media (width <= 410px) {
+  .app .hostbar:has(.stop-all) :is(.workspace-more, .brand, .drawer-open, .draft-switch, .acts .notification-bell) {
+    width: 36px;
+  }
+}
+@media (width <= 380px) {
+  .app .hostbar:has(.stop-all):has(.needs-tile[data-waiting="true"]) .brand {
+    display: none;
+  }
+  .app .hostbar {
+    padding-inline: 3px;
+    gap: 1px;
+  }
+  .app .hostbar .needs-tile {
+    padding-inline: 4px;
+  }
+}

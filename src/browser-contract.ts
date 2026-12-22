@@ -348,6 +348,8 @@ export interface HostState {
   bash: AdmissionReading;
   commands: Command[];
   tasks: TaskInfo[];
+  /** Directly owned active runs, keyed by task ID. Older hosts omit this projection. */
+  taskRuns?: { id: number; count: number }[];
   views: ViewInfo[];
   terminals: TerminalInfo[];
   browsers?: BrowserInfo[];

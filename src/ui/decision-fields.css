@@ -7,6 +7,7 @@
   padding-block: var(--s4);
   border-top: 1px solid var(--line);
   container-type: inline-size;
+  scroll-margin-block: var(--s3);
   overflow-wrap: anywhere;
 }
 .df-compact {
@@ -24,12 +25,29 @@
 .df-deliberation {
   gap: var(--s3);
 }
+/* Match the question index without taking a permanent gutter from the editor. */
+.df-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  min-width: 0;
+}
+.df-position {
+  color: var(--fg-3);
+  font: 500 var(--mono-s)/1.5 var(--f-mono);
+  flex: none;
+}
 .df-heading h3 {
+  min-width: 0;
   font: 600 var(--sans-l)/1.4 var(--f-sans);
 }
 .df-heading small {
   color: var(--fg-3);
   font: 400 var(--sans-s)/1.5 var(--f-sans);
+}
+.df-heading .df-default {
+  flex: none;
+  font: 500 var(--mono-s)/1.5 var(--f-mono);
 }
 .df-description {
   color: var(--fg-2);
@@ -68,10 +86,12 @@
 }
 .df-chip {
   border: 1px solid var(--line-2);
+  border-radius: 0;
   border-left: 2px solid var(--a);
   background: var(--bg);
   padding: var(--s1) var(--s2) var(--s1) var(--s1);
   white-space: normal;
+  overflow-wrap: anywhere;
   text-align: left;
   font: 400 var(--sans-s)/1.4 var(--f-sans);
   align-self: start;
@@ -192,6 +212,10 @@
   vertical-align: top;
 }
 .df-rank :is(th, td):first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--bg);
+  white-space: nowrap;
   min-width: auto;
   color: var(--fg-3);
   font: 400 var(--mono-s)/1.5 var(--f-mono);
@@ -242,6 +266,9 @@
   gap: 0;
   border-block: 1px solid var(--line);
   min-width: 0;
+}
+.df-participant > summary {
+  scroll-margin-block: var(--s3);
 }
 .df-participant + .df-participant {
   border-top: 1px solid var(--line);
@@ -330,6 +357,32 @@
   }
   .df-axis-labels {
     gap: var(--s1);
+  }
+}
+@container (max-width: 22rem) {
+  .df-numeric-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .df-track,
+  .df-axis-labels {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .df-axis > span {
+    display: none;
+  }
+  .df-axis-labels {
+    grid-row: 1;
+    margin-inline: var(--s1);
+  }
+  .df-number {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .df-turns,
+  .df-follow-history > :not(summary) {
+    margin-inline-start: 0;
+    padding-inline-start: var(--s2);
   }
 }
 .df-words.df-failure {

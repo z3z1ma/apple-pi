@@ -10,8 +10,10 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: var(--s3);
-  row-gap: var(--s1);
-  padding: var(--s4) var(--record-head-inset) var(--s3);
+  row-gap: 0;
+  min-height: 56px;
+  padding: var(--s1) var(--record-head-inset);
+  background: var(--bg-2);
   border-bottom: 1px solid var(--line);
   anchor-name: --record-head;
 }
@@ -24,15 +26,56 @@
 .viewhead.record-head .titles {
   grid-column: 2;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--s1) var(--s3);
 }
 .viewhead.record-head h1 {
-  font-weight: 680;
-  letter-spacing: -0.035em;
+  font-size: 17px;
+  font-weight: 580;
+  letter-spacing: -0.03em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.turn-score {
+  flex: 1 1 100px;
+  min-width: 48px;
+  margin-inline: var(--s2);
+  height: var(--s6);
+  color: var(--a);
+  cursor: ew-resize;
+  touch-action: pan-y;
+  user-select: none;
+  border-radius: 6px;
+}
+.turn-score > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  stroke: currentColor;
+  stroke-width: 0.62;
+  fill: none;
+}
+.turn-score:is(:hover, :focus-visible) {
+  background: var(--select);
+}
+.record-time {
+  padding: 0 var(--s2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s1);
+  flex: none;
+  min-height: 28px;
+  font: 500 var(--sans-s)/1 var(--f-sans);
+  color: var(--fg-2);
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+}
+.record-time:is(:hover, :focus-visible) {
+  background: var(--select);
+  color: var(--fg);
 }
 .record-head .actions {
   grid-row: 1;
@@ -107,7 +150,20 @@
 .record-head .head-state {
   flex: none;
   color: var(--fg-2);
-  font: 500 var(--mono)/1.4 var(--f-mono);
+  font: 500 var(--mono-s)/1.4 var(--f-mono);
+}
+.record-head .head-state::before {
+  content: "";
+  display: inline-block;
+  vertical-align: 0.12em;
+  background: currentColor;
+  margin-right: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.record-head:has(.mark.running, .mark.inferring) .head-state {
+  color: var(--a);
 }
 .record-head .head-state[data-needs="true"] {
   color: var(--attn);
@@ -116,9 +172,29 @@
   color: var(--fail);
 }
 .record-head .head-more {
+  display: inline-flex;
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+  font-size: var(--sans-l);
+  background: transparent;
+  border-color: transparent;
+}
+.head-facts:popover-open {
+  width: min(360px, calc(100vw - var(--s5)));
+  max-height: calc(var(--app-height, 100dvh) - var(--s5));
+  overflow: auto;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: var(--s3);
+}
+.head-facts:popover-open > * {
+  flex-shrink: 0;
+}
+.head-facts:not(:popover-open) {
   display: none;
 }
-/* Facts use the full reading width, not the space left over by header actions. */
 .fact-line.head-facts {
   grid-column: 2 / -1;
   font-size: var(--mono-s);
@@ -130,32 +206,26 @@
   min-width: 0;
   max-width: 100%;
 }
-@container record (width > 30rem) {
-  .head-facts:not(:popover-open) {
-    display: flex;
-    position: static;
-    opacity: 1;
-    padding: 0;
-    border: 0;
-    background: none;
-    box-shadow: none;
-    width: auto;
-    margin: 0;
-    overflow: visible;
-  }
-}
 .record-head .stop > span:first-child {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 20ch;
 }
 @container record (max-width: 40rem) {
-  .record-head .stop-name {
+  .record-head .stop-name,
+  .record-head .stop .kbd,
+  .record-head .record-time span {
     display: none;
   }
   .viewhead.record-head .titles {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, auto) max-content 1fr;
     gap: 0 var(--s2);
+  }
+  .turn-score {
+    grid-column: 1 / -1;
+    margin-inline: 0;
+    height: 24px;
   }
   .viewhead.record-head h1 {
     max-width: 100%;
@@ -178,27 +248,15 @@
     overflow-wrap: anywhere;
     font-size: var(--mono-s);
   }
-  .record-head .head-more {
-    display: inline-flex;
-    justify-content: center;
-    width: 28px;
-    padding: 0;
-    font-size: var(--sans-l);
+  .record-head .record-time {
+    padding: 0 6px;
   }
-  .record-head .stop .kbd {
-    display: none;
+  .viewhead.record-head .titles {
+    grid-template-columns: minmax(0, 1fr);
   }
   /* Shared fact-line layout would otherwise override the browser’s hidden popover style. */
   .head-facts:not(:popover-open) {
     display: none;
-  }
-  .head-facts:popover-open {
-    width: min(360px, calc(100vw - var(--s5)));
-    max-height: calc(var(--app-height, 100dvh) - var(--s5));
-    overflow: auto;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--s2);
   }
 }
 .log-frame {
@@ -212,11 +270,11 @@
   position: absolute;
   inset: 0;
   margin: auto;
-  width: min(15rem, 38%, 45vh);
+  width: min(11rem, 32%, 36vh);
   height: auto;
   max-height: 72%;
   aspect-ratio: 1;
-  color: var(--fg);
+  color: color-mix(in srgb, var(--fg) 72%, transparent);
   opacity: 0.045;
   pointer-events: none;
   user-select: none;
@@ -276,11 +334,8 @@
 .rim-signal-far {
   animation-delay: -0.3s;
 }
-.rim-smoke {
-  animation: rim-smoke 1.8s ease-out infinite;
-}
-.rim-smoke-later {
-  animation-delay: -0.9s;
+.rim-dust {
+  animation: rim-dust 1.8s ease-out infinite;
 }
 .rim-pong-ball {
   transform-box: view-box;
@@ -309,12 +364,12 @@
     opacity: 1;
   }
 }
-@keyframes rim-smoke {
+@keyframes rim-dust {
   from {
     opacity: 1;
   }
   to {
-    transform: translate(-2px, -1.15px);
+    transform: translate(-6px, 3.8px);
     opacity: 0;
   }
 }
@@ -411,27 +466,36 @@
 .record-view[data-detail="conversation"] .log-in .said {
   --prose: none;
   row-gap: var(--s3);
-  line-height: 1.65;
+  line-height: 1.62;
+  letter-spacing: -0.009em;
+}
+.record-view[data-detail="conversation"] .log .said.md {
+  color: var(--fg);
+}
+.record-view[data-detail="conversation"] .log .author .by[data-agent] b {
+  color: var(--a);
 }
 /* Give messages a byline and hanging mark. Dense tool rows keep the small signature. */
 .record-view[data-detail="conversation"] .log .author .by b {
-  font-size: var(--mono-l);
-  font-weight: 650;
+  font: 580 var(--sans)/1.4 var(--f-sans);
+  letter-spacing: -0.015em;
 }
 .record-view[data-detail="conversation"] .log .author .mark {
   width: var(--s5);
   height: var(--s5);
 }
 .record-view[data-detail="conversation"] .log .you-mark {
-  margin: var(--s1);
+  margin: 2px;
   width: var(--s4);
   height: var(--s4);
 }
 @container (width > 40rem) {
   .record-view[data-detail="conversation"] .log .bd:has(> .author) {
     padding-block: var(--s4);
+    gap: var(--s3);
+    margin-inline-start: var(--s6);
   }
-  .record-view[data-detail="conversation"] .log .bd > .author ~ .said {
+  .record-view[data-detail="conversation"] .log .activity-controls {
     margin-inline-start: var(--s6);
   }
 }
@@ -472,12 +536,27 @@
   gap: var(--s2);
   align-content: start;
 }
-.entry.chosen > .bd,
-.entry.highlight > .bd {
+.entry.chosen > .bd {
   background: var(--select);
   margin-inline: calc(-1 * var(--s2));
   padding-inline: var(--s2);
+  border-radius: 0;
   box-shadow: var(--chosen);
+}
+/* A link is a location, not a selection. Mark its address, leaving
+   the reading surface and hover actions undisturbed. */
+.entry.highlight:not(.chosen) > .bd {
+  background: linear-gradient(to right, color-mix(in srgb, var(--a, var(--cyan)) 5%, transparent), transparent 52%);
+  border-radius: 0;
+  box-shadow: inset 2px 0 color-mix(in srgb, var(--a, var(--cyan)) 74%, transparent);
+  margin-inline-start: -12px;
+  padding-inline-start: 12px;
+}
+.entry.highlight > .mg b {
+  color: var(--a, var(--cyan));
+}
+.entry.arrived.highlight {
+  animation: none;
 }
 .ancestral .entry > .bd {
   opacity: 0.7;
@@ -558,11 +637,11 @@
   background: var(--bg-float);
   border: 1px solid var(--line-2);
   box-shadow: var(--shadow);
+  border-radius: 6px;
 }
 .entry:hover .entry-actions,
 .entry:focus-within .entry-actions,
 .entry.chosen .entry-actions,
-.entry.highlight .entry-actions,
 .entry.has-lines .entry-actions,
 .entry:has(.more[aria-expanded]) .entry-actions {
   display: flex;
@@ -841,6 +920,7 @@
 }
 .output .ln.picked {
   background: var(--select);
+  border-radius: 0;
   box-shadow:
     inset 1px 0 var(--ink),
     inset -1px 0 var(--ink);
@@ -850,6 +930,7 @@
 }
 .output .ln.picked:has(+ .ln:not(.picked)),
 .output .ln.picked:last-child {
+  border-radius: 0;
   box-shadow:
     inset 1px 0 var(--ink),
     inset -1px 0 var(--ink),
@@ -857,6 +938,7 @@
 }
 .output .ln:not(.picked) + .ln.picked,
 .output .ln.picked:first-child {
+  border-radius: 0;
   box-shadow:
     inset 1px 0 var(--ink),
     inset -1px 0 var(--ink),
@@ -982,6 +1064,7 @@
 .host-note {
   font: 400 var(--mono)/1.55 var(--f-mono);
   color: var(--fg-2);
+  border-radius: 0;
   box-shadow: inset 2px 0 var(--line-2);
   padding: 2px var(--s3);
   white-space: pre-wrap;
@@ -989,6 +1072,7 @@
   max-width: 84ch;
 }
 .host-note.watcher {
+  border-radius: 0;
   box-shadow:
     inset 1px 0 var(--fg-3),
     inset 3px 0 var(--bg),
@@ -1051,6 +1135,7 @@
   grid-template-columns: minmax(0, 1fr);
   margin: var(--s1) 0;
   padding: var(--s2) var(--s3);
+  border-radius: 0;
   box-shadow: inset 2px 0 var(--a, var(--fg));
   max-width: 84ch;
 }
@@ -1325,8 +1410,7 @@ details[open] > .fold-summary::before {
 .arrivals {
   position: absolute;
   bottom: var(--s3);
-  left: 50%;
-  translate: -50% 0;
+  right: 18px;
   z-index: 3;
   display: inline-flex;
   align-items: center;
@@ -1381,6 +1465,10 @@ details[open] > .fold-summary::before {
   color: var(--fg-2);
   font: 400 var(--sans-s)/1.3 var(--f-sans);
 }
+.turn-name time {
+  font: 500 var(--mono-s)/1 var(--f-mono);
+  color: var(--a);
+}
 .turn-name b {
   flex: 0 1 auto;
   max-width: 45%;
@@ -1424,23 +1512,18 @@ details[open] > .fold-summary::before {
 .turn-bar button:focus-visible {
   outline-offset: -2px;
 }
-.turn-step .kbd {
-  height: 16px;
-  min-width: 16px;
+.turn-step :is(.kbd, .turn-step-label) {
+  display: none;
 }
 .turn-step-icon {
-  display: none;
+  display: flex;
 }
 @container record (max-width: 30rem) {
   .turn-at {
     padding-inline-start: 0;
   }
-  .turn-step :is(.kbd, .turn-step-label) {
+  .turn-name b {
     display: none;
-  }
-  .turn-step-icon {
-    display: inline;
-    font-size: var(--sans-l);
   }
 }
 
@@ -1520,7 +1603,7 @@ details[open] > .fold-summary::before {
   position-area: right span-bottom;
   margin: 0 0 0 var(--s5);
   position-try-fallbacks: flip-block;
-  position-visibility: anchors-visible;
+  position-visibility: anchor-visible;
 }
 .entry-form textarea {
   width: 100%;
@@ -1533,6 +1616,7 @@ details[open] > .fold-summary::before {
 .side-thread-quote {
   margin: 0;
   padding: var(--s2);
+  border-radius: 0;
   border-left: 2px solid var(--line-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1723,4 +1807,305 @@ details[open] > .fold-summary::before {
   padding-inline: var(--s1);
   margin-inline-end: var(--s1);
   font-variant-numeric: tabular-nums;
+}
+@container record (max-width: 30rem) {
+  .viewhead.record-head .titles {
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+    align-items: center;
+  }
+  .record-head .head-state {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .turn-score {
+    height: 20px;
+  }
+  .viewhead.record-head {
+    padding-block: 6px;
+  }
+}
+
+/* One line for identity and navigation, a second for the current prompt. */
+.record-view[data-detail] .record-head {
+  flex: none;
+  height: 58px;
+  padding: 0 18px 0 24px;
+  column-gap: 10px;
+  border-color: color-mix(in srgb, var(--line) 86%, var(--fg-3));
+}
+.record-view[data-detail] .record-head .mark.lg {
+  width: 34px;
+  height: 34px;
+}
+.record-view[data-detail] .record-head .titles {
+  display: flex;
+  gap: 10px;
+}
+.record-view[data-detail] .record-head h1 {
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.049em;
+}
+.record-head .head-state:not([data-needs="true"], [data-failed="true"]) {
+  color: var(--a);
+  font-weight: 400;
+}
+.record-view[data-detail] .record-head .actions {
+  gap: 76px;
+}
+.record-view[data-detail] .record-head .actions:not(:has(.head-more)) {
+  padding-inline-end: 104px;
+}
+.record-view[data-detail] .record-toolbar {
+  position: relative;
+  padding: 4px 20px 3px 18px;
+  gap: 6px;
+}
+.record-view[data-detail] .record-toolbar .turn-bar {
+  border: none;
+  margin: 0;
+  padding: 0;
+  flex: 1 1 0;
+  gap: 6px;
+}
+.record-view[data-detail] .turn-at {
+  padding: 0;
+  font-weight: 400;
+}
+.record-view[data-detail] .turn-name {
+  font-size: 13px;
+  padding-inline: 6px;
+}
+.record-view[data-detail] .turn-name b:has(+ .turn-words),
+.record-view[data-detail] .record-find-toggle .kbd {
+  display: none;
+}
+.record-view[data-detail] .turn-name .turn-words {
+  color: color-mix(in srgb, var(--fg) 55%, var(--fg-2));
+}
+.record-view[data-detail] .turn-step {
+  width: 28px;
+  padding: 0;
+}
+.record-view[data-detail] .turn-step[aria-label="End of record"] {
+  opacity: 0.42;
+}
+/* Keep Find and fullscreen mounted outside the header: fullscreen hides it. */
+.record-view[data-detail] .record-toolbar :is(.record-find-toggle, .chat-fullscreen[aria-expanded="false"]) {
+  position: absolute;
+  top: -43px;
+  right: 90px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  font-size: 0;
+  color: var(--fg-2);
+  gap: 0;
+  justify-content: center;
+}
+.record-view[data-detail] .record-toolbar .chat-fullscreen[aria-expanded="false"] {
+  right: 54px;
+}
+@media (pointer: coarse) {
+  .record-view[data-detail] .record-head .head-more {
+    width: 44px;
+    height: 44px;
+  }
+  .record-view[data-detail] .record-head .actions {
+    gap: 88px;
+  }
+  .record-view[data-detail] .record-head .actions:not(:has(.head-more)) {
+    padding-inline-end: 132px;
+  }
+  .record-view[data-detail] .record-toolbar :is(.record-find-toggle, .chat-fullscreen[aria-expanded="false"]) {
+    top: -51px;
+    width: 44px;
+    height: 44px;
+    right: 106px;
+  }
+  .record-view[data-detail] .record-toolbar .chat-fullscreen[aria-expanded="false"] {
+    right: 62px;
+  }
+}
+.record-view[data-detail] .record-find-toggle svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.3;
+}
+.record-view[data-detail] .record-find {
+  order: 2;
+}
+.record-view[data-detail="conversation"] .chat-watermark {
+  opacity: 0.028;
+}
+.record-view[data-detail="conversation"] .log {
+  padding-inline: 0;
+}
+.record-view[data-detail="conversation"] .log-in {
+  max-width: 988px;
+  margin-inline: auto;
+  padding-inline-end: 54px;
+  --margin: 59px;
+}
+.record-view[data-detail="conversation"] .log .turn + .turn {
+  border: 0;
+  margin-top: 8px;
+  padding-top: 0;
+}
+.record-view[data-detail="conversation"] .log .turn + .turn::before {
+  content: "";
+  display: block;
+  margin: 0 0 6px 79px;
+  border-top: 1px solid var(--line);
+}
+.record-view[data-detail="conversation"] .mg .turn-no,
+.record-view[data-detail="conversation"] .entry.human .author:has(.you-mark) .to {
+  display: none;
+}
+.record-view[data-detail="conversation"] .log .you-mark {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  background: var(--fg-2);
+}
+.record-view[data-detail="conversation"] .log .said.md {
+  color: color-mix(in srgb, var(--fg) 73%, var(--fg-2));
+  line-height: 1.61;
+}
+@container record (max-width: 52rem) {
+  .record-view[data-detail="conversation"] .log-in {
+    padding-inline-end: 20px;
+  }
+}
+@container record (max-width: 40rem) {
+  .record-view[data-detail] .record-head .turn-score {
+    margin-inline: 0;
+    min-width: 52px;
+    flex-basis: 124px;
+  }
+  .record-view[data-detail] .record-head h1 {
+    flex-shrink: 0;
+    max-width: 52%;
+  }
+
+  .record-view[data-detail] .record-head h1 {
+    font-size: 18px;
+  }
+  .record-view[data-detail] .record-head {
+    padding-inline-start: 12px;
+  }
+  .record-view[data-detail="conversation"] .log-in {
+    padding-inline: 16px;
+  }
+  .record-view[data-detail="conversation"] .log .turn + .turn::before {
+    margin-inline-start: 0;
+  }
+}
+@container record (max-width: 28rem) {
+  .record-view[data-detail] .head-state {
+    display: none;
+  }
+}
+.entry-attached-label {
+  display: none;
+}
+@container record (width > 40rem) {
+  .record-view[data-detail="conversation"] .entry:has(> .bd > .author) .entry-attached {
+    position: absolute;
+    inset: 18px 0 auto auto;
+    color: var(--ok);
+    background: var(--bg);
+    font: 500 var(--sans-s)/1.5 var(--f-sans);
+  }
+  .record-view[data-detail="conversation"] .entry:has(> .bd > .author) .entry-attached-position {
+    display: none;
+  }
+  .record-view[data-detail="conversation"] .entry:has(> .bd > .author) .entry-attached-label {
+    display: inline;
+  }
+}
+.turn-name .turn-followup {
+  color: var(--fg-3);
+  font: 11px var(--f-mono);
+}
+.turn-name .turn-followup::before {
+  content: "↳";
+  margin-right: 5px;
+}
+@media (hover: hover) {
+  .record-view[data-detail="conversation"] .entry:not(:hover, :focus-within) .author :is(.message-tag, .follow-work) {
+    opacity: 0;
+  }
+}
+
+/* Read the question and the answer at a glance, without boxing in the ledger,
+   inline views, or long lines of code. Only prose gets a narrower measure. */
+.record-view[data-detail="conversation"] .log .entry:is(.human, .self) > .bd > .said.md {
+  --prose: 84ch;
+  font-size: max(var(--sans-l), 15.5px);
+  line-height: 1.64;
+  letter-spacing: -0.009em;
+  color: color-mix(in srgb, var(--fg) 88%, var(--fg-2));
+  row-gap: 0.8em;
+}
+.record-view[data-detail="conversation"] .log .entry.human > .bd > .said.md {
+  font-weight: 480;
+  letter-spacing: -0.014em;
+  color: var(--fg);
+}
+.record-view[data-detail="conversation"] .log .entry.human > .bd > .said.md:has(> p:only-child) {
+  font-size: max(var(--sans-l), 17px);
+  line-height: 1.5;
+}
+.record-view[data-detail="conversation"] .log .entry > .bd > .said.md > :is(h1, h2) {
+  font-size: 18px;
+  letter-spacing: -0.025em;
+  margin-top: 0.5em;
+}
+.record-view[data-detail="conversation"] .log .entry > .bd > .said.md > :is(h1, h2):first-child {
+  margin-top: 0;
+}
+.record-view[data-detail="conversation"] .log .entry > .bd > .said.md > p > strong {
+  color: var(--fg);
+}
+.record-view[data-detail="conversation"] .log .author .by b {
+  font-size: 13.5px;
+}
+.record-view[data-detail="conversation"] .log .turn + .turn::before {
+  margin-block: 14px 10px;
+  border-top-color: color-mix(in srgb, var(--line) 65%, transparent);
+}
+.record-view[data-detail] .record-toolbar .turn-name {
+  padding-inline-start: 10px;
+}
+.record-view[data-detail] .turn-name .turn-words {
+  color: var(--fg-2);
+}
+.record-view[data-detail] .turn-name:hover .turn-words {
+  color: var(--fg);
+}
+@container record (width > 50rem) {
+  .record-view[data-detail="conversation"] .log .entry.human > .bd:has(> .author) {
+    position: relative;
+  }
+  .record-view[data-detail="conversation"] .log .entry.human > .bd:has(> .author)::before {
+    content: "";
+    position: absolute;
+    inset: 20px auto 19px -17px;
+    width: 2px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--fg-2) 32%, transparent);
+    pointer-events: none;
+  }
+}
+
+@container record (width < 22rem) {
+  .record-view[data-detail] .record-head .turn-score {
+    display: none;
+  }
+  .record-view[data-detail] .record-head h1 {
+    max-width: 100%;
+  }
 }

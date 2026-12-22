@@ -2,7 +2,7 @@
 .task-coordination {
   display: grid;
   gap: var(--s5);
-  padding: var(--s5);
+  padding: var(--s5) var(--task-inline);
   min-width: 0;
   max-width: var(--measure);
   overflow-wrap: anywhere;
@@ -21,12 +21,20 @@
   flex-wrap: wrap;
 }
 .coord-section > header h2 {
-  font-weight: 650;
-  line-height: 1.4;
+  font: 580 14px/1.4 var(--f-sans);
+  text-transform: none;
+  letter-spacing: -0.02em;
   color: var(--fg);
 }
+.coord-section > header > input,
 .coord-section > header > .btn {
   margin-inline-start: auto;
+  height: 28px;
+}
+.coord-note {
+  font: 400 var(--sans-s)/1.5 var(--f-sans);
+  color: var(--fg-2);
+  text-wrap: pretty;
 }
 .coord-metrics {
   margin: 0;
@@ -40,17 +48,124 @@
   min-width: 0;
   display: grid;
   align-content: start;
-  gap: var(--s2);
+  gap: var(--s1);
+}
+.coord-metrics .label {
+  font: 450 var(--sans-s)/1.4 var(--f-sans);
+  letter-spacing: 0;
+  text-transform: none;
 }
 .coord-metrics dd {
   margin: 0;
   color: var(--fg);
   font: 500 var(--mono-l)/1.4 var(--f-mono);
+  font-variant-numeric: tabular-nums;
+}
+.coord-metrics [data-admission] {
+  font: 550 var(--sans)/1.4 var(--f-sans);
+  text-transform: capitalize;
+}
+.coord-metrics [data-admission="paused"],
+.coord-metrics [data-admission="cancelled"] {
+  color: var(--attn);
+}
+.coord-active summary {
+  cursor: pointer;
+  font: 500 var(--sans-s)/1.5 var(--f-sans);
+  color: var(--fg-2);
+  padding-block: var(--s1);
+}
+.coord-active summary:hover {
+  color: var(--fg);
+}
+.coord-active ul {
+  list-style: none;
+  margin: var(--s2) 0 0;
+  padding: 0;
+  max-height: 36dvh;
+  overflow: auto;
+  scroll-padding-block: var(--s2);
+}
+.coord-active li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  align-items: center;
+  padding: var(--s2) var(--s1);
+  border-top: 1px solid var(--line);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  color: var(--fg-3);
+}
+.coord-active li > span:first-child {
+  min-width: 16ch;
+}
+.coord-owner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--fg);
+  min-width: 0;
+  white-space: normal;
+  text-align: start;
+  font: 480 var(--sans)/1.4 var(--f-sans);
+}
+.coord-active code {
+  flex-basis: 100%;
+  min-width: 0;
+  white-space: pre-wrap;
+  color: var(--fg-2);
 }
 .coord-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s2);
+}
+.coord-actions .btn {
+  height: 28px;
+}
+.coord-actions .btn:last-child {
+  margin-inline-start: auto;
+}
+.coord-actions .btn:last-child:not(:disabled) {
+  color: var(--fail);
+}
+.coord-usage {
+  min-width: 0;
+}
+.coord-usage table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: end;
+  font: 450 var(--mono)/1.5 var(--f-mono);
+  font-variant-numeric: tabular-nums;
+}
+.coord-usage th {
+  text-align: end;
+  font: 450 var(--sans-s)/1.5 var(--f-sans);
+  color: var(--fg-2);
+}
+.coord-usage tr > :first-child {
+  text-align: start;
+}
+.coord-usage th,
+.coord-usage td {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+.coord-usage tr > :not(:first-child) {
+  padding-inline-start: var(--s2);
+}
+.coord-usage thead th {
+  padding-top: 0;
+  border-color: var(--line-2);
+  color: var(--fg-3);
+}
+.coord-usage .link {
+  margin-top: var(--s1);
+  min-height: 24px;
+  font: 500 var(--sans-s)/1.5 var(--f-sans);
+  color: var(--fg-2);
 }
 .coord-budget {
   display: grid;
@@ -61,8 +176,11 @@
 .coord-meter {
   display: block;
   height: var(--s1);
+  grid-column: 1 / -1;
   margin-block: var(--s1);
   background: var(--bg-3);
+  border-radius: var(--s1);
+  overflow: hidden;
 }
 .coord-meter > span {
   display: block;
@@ -70,8 +188,11 @@
   background: var(--meter);
 }
 .coord-budget h3 {
-  font: 500 var(--mono)/1.4 var(--f-mono);
-  color: var(--fg-2);
+  font: 550 var(--sans)/1.4 var(--f-sans);
+}
+.coord-budget h3 .link {
+  white-space: normal;
+  text-align: start;
 }
 .coord-budget dl,
 .coord-state {
@@ -83,13 +204,29 @@
 .coord-budget dl > div,
 .coord-state > div {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: var(--s2);
   align-items: baseline;
 }
 .coord-budget dd {
-  text-align: right;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--s2);
   font-variant-numeric: tabular-nums;
+}
+.coord-budget dt {
+  font: 450 var(--sans)/1.4 var(--f-sans);
+}
+.coord-remaining {
+  font: 450 var(--sans-s)/1.5 var(--f-sans);
+  color: var(--fg-3);
+}
+.coord-budget [data-reached] .coord-remaining {
+  color: var(--attn);
+  font-weight: 550;
+}
+.coord-budget [data-reached] .coord-meter > span {
+  background: var(--attn-mark);
 }
 .coord-budget dt,
 .coord-state dt {
@@ -104,6 +241,19 @@
 .coord-state dd {
   min-width: 0;
   margin: 0;
+}
+.coord-state summary {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-2);
+}
+.coord-state details:not([open]) summary > span:last-child,
+.coord-state details[open] summary > span:first-child {
+  display: none;
+}
+.coord-state details[open] pre {
+  margin-top: var(--s1);
 }
 .coord-value {
   margin: 0;
@@ -127,6 +277,10 @@
   color: var(--fg-3);
   font-size: var(--mono-s);
 }
+.coord-claims:empty,
+.coord-state:empty {
+  display: none;
+}
 .coord-section .empty {
   padding: 0;
 }
@@ -137,6 +291,7 @@
 @container (max-width: 32rem) {
   .task-coordination {
     padding: var(--s3);
+    gap: var(--s4);
   }
   .coord-metrics {
     grid-template-columns: minmax(0, 1fr);
@@ -153,6 +308,11 @@
   .coord-metrics dd {
     text-align: right;
   }
+  .coord-section {
+    padding-bottom: var(--s4);
+    gap: var(--s2);
+  }
+  .coord-budget dl > div,
   .coord-state > div {
     grid-template-columns: minmax(0, 1fr);
   }

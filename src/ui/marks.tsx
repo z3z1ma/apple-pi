@@ -31,7 +31,7 @@ function grid(seed: string) {
 const HUES = [
   [0.44, 0.69, 0.23, 0.16, 264],
   [0.48, 0.7, 0.2, 0.177, 336],
-  [0.56, 0.68, 0.09, 0.083, 208],
+  [0.56, 0.78, 0.09, 0.098, 205],
   [0.37, 0.65, 0.13, 0.14, 2],
   [0.42, 0.68, 0.16, 0.15, 300],
   [0.42, 0.66, 0.09, 0.095, 236],
@@ -149,14 +149,6 @@ export function CatchUpGlyph() {
     </svg>
   );
 }
-export function FloorGlyph() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5h-4.5zM2.5 9h4.5v4.5h-4.5zM9 9h4.5v4.5h-4.5z" />
-    </svg>
-  );
-}
-
 export function TimeGlyph() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">

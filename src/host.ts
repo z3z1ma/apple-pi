@@ -459,6 +459,7 @@ export async function createHost({
       bash: admission.reading(),
       commands,
       tasks: store.taskSummaries(),
+      taskRuns: store.taskExecution.activeCounts(),
       views: placed([
         ...views
           .list()

@@ -1,0 +1,157 @@
+.comparison-trigger.btn[data-changed] {
+  color: var(--attn);
+  border-color: currentColor;
+  border-radius: 0;
+}
+@media (width > 760px) {
+  .view-info-layer.view-comparison[popover] {
+    inset: 0;
+  }
+}
+.view-info-layer.view-comparison[popover] {
+  height: fit-content;
+  position-try-fallbacks: none;
+  width: min(760px, 100vw - 2 * var(--s3));
+  padding: 0 var(--s3) var(--s3);
+  scroll-padding-top: 62px;
+  font: 400 var(--sans)/1.45 var(--f-sans);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  text-align: left;
+  white-space: normal;
+  grid-auto-rows: max-content;
+  gap: var(--s2);
+}
+.view-comparison .comparison-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+}
+.view-comparison > .comparison-actions:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-float);
+  padding-block: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.view-comparison > .comparison-actions:first-child strong {
+  font-size: var(--sans-l);
+}
+.view-comparison .comparison-actions > span {
+  flex: 1 1 28ch;
+  color: var(--fg-2);
+}
+.view-comparison .comparison-actions select {
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line-2);
+  color: var(--fg);
+  background: var(--bg);
+  text-overflow: ellipsis;
+}
+.view-comparison .comparison-revisions,
+.view-comparison .comparison-sources {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: var(--s2);
+  border-top: 1px solid var(--line);
+}
+.view-comparison .comparison-advance {
+  padding-top: var(--s2);
+  border-top: 1px solid var(--line);
+}
+.view-comparison .comparison-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--line-2);
+  margin-bottom: var(--s2);
+}
+.comparison-tabs [role="tab"] {
+  flex: 1;
+  min-width: 0;
+  padding: var(--s1);
+  white-space: normal;
+  color: var(--fg-2);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  font-weight: 500;
+}
+.comparison-tabs [aria-selected="true"] {
+  color: var(--fg);
+  border-bottom-color: currentColor;
+}
+.comparison-tabs button:hover {
+  background: var(--select);
+}
+.view-comparison .comparison-added,
+.view-comparison [data-edit="+"] strong {
+  color: var(--ok);
+}
+.view-comparison .comparison-removed,
+.view-comparison [data-edit="-"] strong {
+  color: var(--fail);
+}
+.view-comparison .comparison-revisions > span {
+  color: var(--fg-2);
+}
+.view-comparison .comparison-path,
+.view-comparison code,
+.view-comparison[popover] pre {
+  font: 400 var(--mono)/1.55 var(--f-mono);
+  user-select: text;
+}
+.view-comparison[popover] pre {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  tab-size: 2;
+  white-space: break-spaces;
+  scroll-padding-top: 1.6em;
+}
+.view-comparison .comparison-source {
+  padding: var(--s2);
+}
+.view-comparison .comparison-line {
+  display: grid;
+  grid-template-columns: 4ch 4ch 1ch minmax(0, 1fr);
+  gap: 0.75ch;
+  padding-inline: 0 1ch;
+}
+.view-comparison .comparison-line > span {
+  text-align: right;
+  color: var(--fg-2);
+  user-select: none;
+}
+.view-comparison .comparison-gutter {
+  background: var(--bg-2);
+  position: sticky;
+  top: 0;
+}
+.view-comparison :is(summary, select, .btn, [role="tab"]) {
+  min-height: 32px;
+}
+.view-comparison summary {
+  padding-block: 6px;
+  font-weight: 500;
+}
+.view-comparison summary:hover {
+  background: var(--select);
+}
+.view-comparison :is([role="tab"], select, .comparison-line) {
+  border-radius: 0;
+}
+.view-comparison :focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .view-comparison :is(summary, select, .btn, [role="tab"]),
+  .view-line > .comparison-trigger.btn {
+    min-height: 44px;
+  }
+  .view-comparison summary {
+    padding-block: var(--s3);
+  }
+}

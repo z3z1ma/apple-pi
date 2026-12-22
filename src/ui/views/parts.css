@@ -213,6 +213,7 @@
 }
 .feed-item[aria-selected="true"] {
   background: var(--select);
+  border-radius: 0;
   box-shadow: var(--chosen);
 }
 .feed-item:focus-visible {

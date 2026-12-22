@@ -1,6 +1,7 @@
 // Images as evidence: one in a frame the human fits, zooms and picks regions on, or two compared.
 import {
   useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -8,6 +9,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
+import { taskFileImage } from "../api.ts";
 import { KEYS } from "../keys.tsx";
 import { keyTitle } from "./common.tsx";
 import { TaskImage } from "./evidence.tsx";
@@ -111,10 +113,58 @@ function Expanded({ image, close }: { image: HTMLImageElement; close: () => void
   );
 }
 
-export function Picture({ path, caption }: { path: string; caption?: string }) {
+type PictureProps = { path: string; caption?: string };
+
+export function Picture(props: PictureProps) {
+  const abs = within(useView().dir, props.path);
+  return <WatchedPicture key={abs} {...props} abs={abs} />;
+}
+
+// Hold the displayed revision while the human writes. Saving still cites those pixels;
+// once the editor closes a new revision gets a fresh region, drag and expanded state.
+function WatchedPicture(props: PictureProps & { abs: string }) {
+  const file = useViewFile(props.abs);
+  const [held, hold] = useState<string | null>(null);
+  const revision = held ?? (file?.ok ? file.revision : null);
+  if (!revision && !file) return <p>Reading image…</p>;
+  if (!revision) return <p className="view-error">{file && !file.ok ? file.text : "Missing image revision."}</p>;
+  return (
+    <PictureRevision key={revision} {...props} revision={revision} changed={revision !== file?.revision} hold={hold} />
+  );
+}
+
+function PictureRevision({
+  path,
+  caption,
+  abs,
+  revision,
+  changed,
+  hold,
+}: PictureProps & { abs: string; revision: string; changed: boolean; hold: (revision: string | null) => void }) {
   const { dir, attach } = useView();
-  const abs = within(dir, path);
-  const file = useViewFile(abs);
+  const [url, setUrl] = useState<string | null>(null);
+  // The file may change between the watch read and the image request. Never attribute
+  // a region to the watched revision unless that response actually supplied its bytes.
+  useEffect(() => {
+    let cancelled = false;
+    let current: string | undefined;
+    taskFileImage(abs).then(
+      (image) => {
+        if (cancelled || image?.revision !== revision) {
+          if (image) URL.revokeObjectURL(image.url);
+          if (!cancelled) setUrl("");
+          return;
+        }
+        current = image.url;
+        setUrl(current);
+      },
+      () => !cancelled && setUrl(""),
+    );
+    return () => {
+      cancelled = true;
+      if (current) URL.revokeObjectURL(current);
+    };
+  }, [abs, revision]);
   const [zoom, setZoom] = useState<Zoom>("fit");
   const localSize = useState(false);
   const [large, setLarge] = useContext(TabPictureSize) ?? localSize;
@@ -123,7 +173,11 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
   const [frame, setFrame] = useState<[number, number]>([0, 0]);
   const [picked, setPicked] = useState<Rect | null>(null);
   const [start, setStart] = useState<[number, number] | null>(null);
-  const [writing, setWriting] = useState<Writing>(null);
+  const [writing, edit] = useState<Writing>(null);
+  const setWriting = (next: Writing) => {
+    hold(next ? revision : null);
+    edit(next);
+  };
   const { drafts, sent, save, remove } = useReview(dir);
   const root = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -135,22 +189,20 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
     observer.observe(stage.current!);
     return () => observer.disconnect();
   }, []);
+  const prefix = `file:${abs}@${revision}#`;
   useFocus(dir, abs, (c) => {
-    setPicked(rectOf(c.ref.slice(c.ref.indexOf("#") + 1)));
+    if (!c.ref.startsWith(prefix) || writing) return;
+    setPicked(rectOf(c.ref.slice(prefix.length)));
     root.current?.scrollIntoView({ block: "nearest" });
   });
-  if (file && !file.ok) return <p className="view-error">{file.text}</p>;
 
-  const prefix = file ? `file:${abs}@${file.revision}#` : "";
   const label = (r: Rect) => `${path.startsWith("/") ? fileName(path) : path} ${r[2]}×${r[3]} at ${r[0]},${r[1]}`;
-  const ref = picked && `${prefix}rect=${picked.join(",")}`;
-  const mine = drafts.filter((c) => c.source === abs);
-  const recorded = file
-    ? sentAt(sent, prefix).flatMap((s) => {
-        const rect = rectOf(s.fragment);
-        return rect ? [{ id: s.id, ref: s.ref, rect, words: wordsOf(s.body, label(rect)) }] : [];
-      })
-    : [];
+  const ref = size && picked && `${prefix}rect=${picked.join(",")}`;
+  const mine = drafts.filter((c) => c.source === abs && c.ref.startsWith(prefix));
+  const recorded = sentAt(sent, prefix).flatMap((s) => {
+    const rect = rectOf(s.fragment);
+    return rect ? [{ id: s.id, ref: s.ref, rect, words: wordsOf(s.body, label(rect)) }] : [];
+  });
   const scale = pictureScale(zoom, frame, size);
   const point = (event: PointerEvent): [number, number] => {
     const box = layer.current!.getBoundingClientRect();
@@ -172,7 +224,7 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
           height: `${(r[3] / size[1]) * 100}%`,
         }
       : {};
-  const comment = () => picked && setWriting({ text: "" });
+  const comment = () => ref && !writing && setWriting({ text: "" });
   const onKey = (event: KeyboardEvent) => {
     const act = {
       c: comment,
@@ -196,7 +248,7 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
   const inspect = () => expand(layer.current!.querySelector("img"));
   const renderBar = () => (
     <figcaption className="rv-bar">
-      <span className="rv-src" title={file ? `${abs}\n${file.revision}` : abs}>
+      <span className="rv-src" title={`${abs}\n${revision}`}>
         {caption && <span className="label">{caption}</span>} {fileName(path)}
       </span>
       {size && (
@@ -204,7 +256,7 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
           {size[0]}×{size[1]} · {Math.round(scale * 100)}%
         </span>
       )}
-      {picked && <PickActions label={label(picked)} onComment={comment} onAttach={() => ref && attach(ref)} />}
+      {size && picked && <PickActions label={label(picked)} onComment={comment} onAttach={() => ref && attach(ref)} />}
       <span className="rv-tools">
         <ZoomSwitch zoom={zoom} setZoom={setZoom} />
         <span className="rv-resize">
@@ -233,12 +285,11 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
         className="rv-layer"
         style={size ? { width: size[0] * scale, height: size[1] * scale } : undefined}
         onPointerDown={(e) => {
-          if (!size || e.button !== 0) return;
+          if (writing || !size || e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           const at = point(e);
           setStart(at);
           setPicked(null);
-          setWriting(null);
         }}
         onPointerMove={(e) => start && setPicked(drag(start, point(e)))}
         onPointerCancel={() => setStart(null)}
@@ -252,8 +303,14 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
           } else if (picked && (!picked[2] || !picked[3])) setPicked(null);
         }}
       >
-        {file && (
-          <TaskImage key={file.revision} path={abs} onLoad={(img) => setSize([img.naturalWidth, img.naturalHeight])} />
+        {url && (
+          <img
+            src={url}
+            alt={abs}
+            draggable={false}
+            onLoad={({ currentTarget: img }) => setSize([img.naturalWidth, img.naturalHeight])}
+            onError={() => setUrl("")}
+          />
         )}
         {recorded.map((s, i) => (
           <span key={`s${i}`} className="rv-region sent" style={place(s.rect)}>
@@ -261,7 +318,7 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
           </span>
         ))}
         {mine.map((c, i) => {
-          const r = rectOf(c.ref.slice(c.ref.indexOf("#") + 1));
+          const r = rectOf(c.ref.slice(prefix.length));
           return (
             r && (
               <span key={c.id} className="rv-region draft" style={place(r)}>
@@ -284,6 +341,8 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
       aria-label={`${path}: click to expand or drag to pick a region`}
     >
       {renderBar()}
+      {changed && <p role="status">Image changed. Finish your comment on the previous revision to refresh.</p>}
+      {url === "" && <p className="view-error">Cannot load this revision of {path}.</p>}
       {renderStage()}
       {expanded && <Expanded image={expanded} close={() => expand(null)} />}
       <Hanging
@@ -294,7 +353,7 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
         label={picked ? label(picked) : ""}
         onSave={saveAt}
         onCancel={() => (setWriting(null), root.current?.focus())}
-        onEdit={(c) => (setPicked(rectOf(c.ref.slice(c.ref.indexOf("#") + 1))), setWriting({ id: c.id, text: c.text }))}
+        onEdit={(c) => (setPicked(rectOf(c.ref.slice(prefix.length))), setWriting({ id: c.id, text: c.text }))}
         onRemove={remove}
       />
     </figure>
@@ -308,8 +367,8 @@ export function Compare({ before, after, layout }: { before: string; after: stri
   return (
     <figure className="rv-compare">
       <figcaption className="rv-bar">
-        <span className="rv-src">
-          {fileName(before)} → {fileName(after)}
+        <span className="rv-src" title={`${before} → ${after}`}>
+          Compare
         </span>
         <span className="rv-tools">
           <span className="rv-switch" role="radiogroup" aria-label="Compare">
@@ -342,8 +401,12 @@ export function Compare({ before, after, layout }: { before: string; after: stri
             />
           </div>
           <figcaption>
-            <span className="label">before</span> {fileName(before)} <span className="label">after</span>{" "}
-            {fileName(after)}
+            <span>
+              <span className="label">before</span> {fileName(before)}
+            </span>
+            <span>
+              <span className="label">after</span> {fileName(after)}
+            </span>
           </figcaption>
         </div>
       )}

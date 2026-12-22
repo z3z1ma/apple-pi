@@ -18,7 +18,7 @@ export type LineEvidence = {
   lineReference?: ((...lines: Lines) => string | undefined) | undefined;
 };
 
-type Action = { label: string; detail?: string; run: () => void };
+type Action = { label: string; detail?: string; hint?: string; run: () => void };
 type Group = { name: string; actions: Action[] };
 type LineInvocation = { label: string; groups: Group[] };
 
@@ -61,8 +61,11 @@ export function useCodebaseLineMenu(text: string, revision: string, canAttach: b
       onContextMenu={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         event.stopPropagation();
-        if (event.key === "Tab") close();
-        else onMenuKeys(event);
+        if (event.key === "Tab") return close();
+        onMenuKeys(event);
+        // Shared arrow navigation focuses without scrolling. Keep the active item
+        // visible when the menu is taller than the available viewport.
+        if (event.defaultPrevented) event.currentTarget.querySelector(":focus")?.scrollIntoView({ block: "nearest" });
       }}
       onToggle={(event) => {
         if (event.newState !== "closed" || isOpen()) return;
@@ -77,7 +80,7 @@ export function useCodebaseLineMenu(text: string, revision: string, canAttach: b
           </span>
           {target.groups.map(({ name, actions }) => (
             <div key={name} role="group" aria-label={name}>
-              {actions.map(({ label, detail, run }) => (
+              {actions.map(({ label, detail, hint, run }) => (
                 <button
                   key={label}
                   type="button"
@@ -87,7 +90,12 @@ export function useCodebaseLineMenu(text: string, revision: string, canAttach: b
                   title={detail}
                   onClick={() => (close(), run())}
                 >
-                  {label}
+                  <span>{label}</span>
+                  {hint && (
+                    <span className="code-line-hint" aria-hidden="true">
+                      {hint}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -119,25 +127,29 @@ export function evidenceGroup(lines: Lines | undefined, evidence: LineEvidence, 
   const suffix = lines[0] === lines[1] ? "Line" : "Lines";
   actions.push({
     label: `Attach ${suffix}`,
-    detail: "Add the exact saved reference to the current draft.",
+    hint: "Draft only",
+    detail: "Add the exact saved reference to the draft without sending.",
     run: guarded(evidence.onAttach),
   });
   if (evidence.onAsk)
     actions.push({
       label: `Ask about ${suffix}…`,
-      detail: "Start an independent Side-Thread using this saved code.",
+      hint: "Choose context",
+      detail: "Review the saved code, then choose a new agent or a Side-Thread.",
       run: guarded(evidence.onAsk),
     });
   if (evidence.onDiscuss)
     actions.push({
       label: `Discuss ${suffix}`,
+      hint: "Focus draft",
       detail: "Attach and focus the current draft. Nothing is sent.",
       run: guarded(evidence.onDiscuss),
     });
   if (saved)
     actions.push({
       label: "Copy Exact Reference",
-      detail: "Copy the file revision and line range.",
+      hint: saved.match(/@sha256:([a-f0-9]{10})[a-f0-9]{54}#L\d+-L\d+$/)?.[1] ?? "Saved version",
+      detail: `Copy the exact saved reference: ${saved}`,
       run: guarded(() => copyEvidence(saved)),
     });
   return { name: "Saved reference", actions };

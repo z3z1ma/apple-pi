@@ -78,7 +78,7 @@ function useReading({ scope, agent, sent }: Props) {
       reply: live ? undefined : reply(agent),
       report: undefined,
       archive: { items: [], hasMore: false },
-      tab: !agent ? "Supervisor" : live ? "Turn" : "Results",
+      tab: !agent ? "Supervisor" : new URLSearchParams(location.search).has("filter") ? "Results" : "Details",
     };
   });
   useLayoutEffect(() => {
@@ -220,6 +220,11 @@ function useReadingWheel(ref: React.RefObject<HTMLElement | null>) {
     if (!surface) return;
     function wheel(e: WheelEvent) {
       if (!verticalWheel(e)) return;
+      if (
+        (e.target as Element).closest(".nu-stage") &&
+        getComputedStyle(ref.current!.closest(".nu-reading")!).position === "relative"
+      )
+        return;
       if ((e.target as Element).closest(".nu-pages, dialog, [popover], input, textarea, select, [contenteditable]"))
         return;
       const page = ref.current?.querySelector<HTMLElement>(".nu-pages");
@@ -243,7 +248,11 @@ function useOutsideClick(ref: React.RefObject<HTMLElement | null>, close: () => 
       )
         return;
       // A sky click dismisses without opening the agent underneath.
-      if (target.matches(".nu-stage canvas")) e.stopPropagation();
+      if (target.matches(".nu-stage canvas")) {
+        const reading = ref.current.closest('.nu-reading[data-size="side"]');
+        if (reading && getComputedStyle(reading).position === "relative") return;
+        e.stopPropagation();
+      }
       exit();
     }
     document.addEventListener("click", dismiss, true);
@@ -366,7 +375,32 @@ function reviewLabel(reviewed: boolean | undefined) {
   if (reviewed === undefined) return "Supervisor";
   return reviewed ? "Last turn reviewed" : "Last turn not yet reviewed";
 }
-function Header({ book, agent, state, close }: Props & { book: Book }) {
+function Measure({ wide, toggle }: { wide: boolean; toggle: () => void }) {
+  const label = wide ? "Dock reader beside map" : "Expand reader";
+  return (
+    <button className="deck-measure" title={label} aria-label={label} onClick={toggle}>
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 16 16"
+        aria-hidden="true"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.45"
+      >
+        <path d={wide ? "M1 6h5V1m9 9h-5v5M1 1l5 5m9 9-5-5" : "M1 6V1h5m4 14h5v-5M1 1l5 5m9 9-5-5"} />
+      </svg>
+    </button>
+  );
+}
+function Header({
+  book,
+  agent,
+  state,
+  close,
+  wide,
+  toggle,
+}: Props & { book: Book; wide: boolean; toggle: () => void }) {
   const { composerHidden, toggleComposer } = useReadingComposer();
   const live = agent?.t.state === "running";
   const reviewed = useReviewed(agent?.t.last_completion?.runId, state);
@@ -405,6 +439,7 @@ function Header({ book, agent, state, close }: Props & { book: Book }) {
         </svg>
         <span>{label}</span>
       </button>
+      {agent && <Measure wide={wide} toggle={toggle} />}
       <Tool icon="close" label="Close reading" hint="Close reading · Esc" action={close} />
     </header>
   );
@@ -514,6 +549,7 @@ function Article({ book, agent, need }: Props & { book: Book }) {
 }
 export function WorkspaceDeck(props: Props) {
   const book = useBook(props);
+  const [wide, setWide] = useState(!props.agent);
   useReadReport(props.state, book.page?.report);
   const enabled = book.count > 1 && book.index >= 0;
   const ref = useFlick(enabled, book.turn);
@@ -526,11 +562,11 @@ export function WorkspaceDeck(props: Props) {
   useOutsideClick(ref, props.close);
   const key = book.reports ? `report:${book.page?.report}` : `reply:${book.page?.entry}`;
   return (
-    <div className="nu-reading" data-size="large">
+    <div className="nu-reading" data-size={wide ? "large" : "side"}>
       <section className="workspace-deck" ref={ref} aria-label="Reading" data-direction={book.direction}>
         <div className="deck-hand" tabIndex={-1}>
           <div className="nu-journal nu-reader">
-            <Header {...props} book={book} />
+            <Header {...props} book={book} wide={wide} toggle={() => setWide(!wide)} />
             {book.tab === "Details" ? (
               props.inspector
             ) : book.tab === "Turn" && props.agent ? (

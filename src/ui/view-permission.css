@@ -1,0 +1,67 @@
+.view-check-wrap {
+  min-height: 0;
+  overflow: auto;
+  flex: 1;
+  overscroll-behavior: contain;
+}
+.view-check,
+.view-consent {
+  color: var(--fg-2);
+  font: 400 var(--sans)/1.55 var(--f-sans);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.view-check {
+  max-width: 620px;
+  margin: clamp(12px, 8vh, 96px) auto;
+  padding: var(--s4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+}
+.view-check :is(p, h2, pre),
+.view-consent p {
+  margin: 0;
+}
+.view-check :is(h2, strong, summary),
+.view-consent strong {
+  color: var(--fg);
+}
+.view-check pre,
+.view-check code,
+.view-consent code {
+  font: 400 var(--mono-s)/1.55 var(--f-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.view-check pre {
+  max-height: 40vh;
+  overflow: auto;
+  padding: var(--s3);
+  background: var(--bg-2);
+  margin-top: var(--s2);
+}
+.view-check summary {
+  cursor: pointer;
+}
+.view-check .btn {
+  justify-self: start;
+}
+.view-consent > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+}
+.view-consent [role="alert"] {
+  color: var(--fail);
+}
+.review-permission {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.review-permission strong {
+  font-size: var(--sans-s);
+}

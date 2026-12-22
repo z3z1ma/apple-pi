@@ -1,0 +1,87 @@
+.task-files {
+  min-width: 0;
+  padding: var(--s3) var(--task-inline) var(--s5);
+}
+.task-files-head,
+.task-files-path,
+.task-files-tools,
+.task-files-tools button {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.task-files-head {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: var(--s2);
+}
+.task-files-head button:not(.copy) {
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  padding: 0 var(--s2);
+  min-height: 32px;
+  color: var(--fg-2);
+}
+.task-files-head button:not(.copy):hover {
+  color: var(--fg);
+  background: var(--select);
+}
+.task-files-path {
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-files-path button {
+  white-space: normal;
+}
+.task-files-path button:not(.copy)::after {
+  content: " /";
+  color: var(--fg-3);
+}
+.task-files-path [aria-current] {
+  font-weight: 600;
+  margin-inline: var(--s1);
+}
+.task-files-tools {
+  margin-left: auto;
+}
+.task-files-tools .count {
+  margin-right: var(--s2);
+}
+.task-files .codebase-tree {
+  height: clamp(230px, 60dvh, 900px);
+  background: var(--bg);
+}
+.task-files .codebase-tree file-tree-container {
+  --trees-bg-override: var(--bg);
+  --trees-icon-width-override: 16px;
+  --trees-item-margin-x-override: 0px;
+}
+@media (pointer: coarse) {
+  .task-files-head button:not(.copy) {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+  }
+}
+.task-files-more {
+  display: grid;
+  gap: var(--s1);
+  border-top: 1px solid var(--line);
+  padding-top: var(--s2);
+}
+.task-files-more button.link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 40px;
+  gap: var(--s2);
+  text-align: left;
+}
+.task-files-more button span:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -103,6 +103,62 @@
   color: var(--fg-2);
 }
 
+.stack-panel,
+.stack-panel :is(.si, .cmp-cell, .cmp-preview, .msg-part, .stack-rules) {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.stack-panel .tool-line > span:not(.outcome) {
+  white-space: normal;
+}
+.stack-rules {
+  display: grid;
+  gap: var(--s1);
+  color: var(--fg-3);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+}
+.stack-rules summary {
+  color: var(--fg);
+  padding: var(--s1) 0;
+  cursor: pointer;
+}
+.stack-rules pre {
+  padding: var(--s2);
+  margin: 0;
+  background: var(--bg-2);
+  font: inherit;
+  color: var(--fg);
+  white-space: pre-wrap;
+}
+.stack-index,
+.cmp-totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  color: var(--fg-2);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+}
+.stack-index {
+  justify-content: space-between;
+}
+.si-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  min-width: 0;
+  border: 0;
+  padding: var(--s1) 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  text-align: left;
+}
+.si-toggle:hover,
+.stack-rules summary:hover {
+  background: var(--bg-2);
+}
+
 /* the stack as dispatched: one message per row, its role a printed fact, its content drawn as the record draws it */
 ol.stack {
   list-style: none;
@@ -213,11 +269,11 @@ ol.thread {
   color: var(--fg-3);
 }
 
-/* the stack before and after an edit, in one column: removed struck and marked −, the edit's own messages marked +,
+/* the stack before and after an edit, in one column: removed marked −, the edit's own messages marked +,
    unchanged ones folded or reduced to one line */
 .cmp-head {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s2);
 }
 .cmp-head .fact-line {
@@ -238,7 +294,7 @@ ol.thread {
 .cmp-cell {
   display: grid;
   gap: var(--s2);
-  padding: var(--s2) 0;
+  padding: var(--s1) 0 var(--s2);
   min-width: 0;
 }
 .cmp-mark {
@@ -256,7 +312,7 @@ ol.thread {
   gap: 2px;
 }
 .cmp-row.same .cmp-h b,
-.cmp-row.same .cmp-preview {
+.cmp-row.same p.cmp-preview {
   color: var(--fg-3);
 }
 p.cmp-preview {
@@ -266,19 +322,105 @@ p.cmp-preview {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.cmp-cell.removed .cmp-preview {
-  text-decoration: line-through;
-  text-decoration-color: var(--fg-3);
-}
-.cmp-cell.removed .cmp-preview,
-.cmp-cell.removed .output {
-  color: var(--fg-3);
-}
-.cmp-cell.removed .cmp-h b {
+.cmp-cell p.cmp-preview {
+  display: block;
+  margin-left: 0;
   color: var(--fg-2);
 }
-.cmp-cell .link {
+.cmp-cell.removed,
+.cmp-cell.new {
+  border-left: 2px solid var(--fg-3);
+  padding-left: var(--s2);
+}
+.cmp-cell.new {
+  border-left-color: var(--ink);
+}
+.cmp-head .link {
+  color: var(--fg);
+  font-weight: 500;
+  white-space: normal;
+  text-align: left;
+  justify-self: start;
+}
+@container (max-width: 400px) {
+  .stack-panel {
+    padding: var(--s3);
+  }
+  .cmp-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cmp-head .fact-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1) var(--s2);
+  }
+  .stack-panel :is(.si-toggle, .si-raw, .cmp-fold, summary, .link) {
+    min-height: 32px;
+    align-content: center;
+  }
+}
+.cmp-note .link,
+.cmp-cell .link,
+.cmp-toggle,
+.cmp-fold,
+.cmp-totals button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  min-width: 0;
+  min-height: 32px;
+}
+.cmp-totals {
+  gap: 0;
+  border-top: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width: 500px) {
+  .cmp-totals {
+    display: grid;
+    grid-template-columns: auto repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+  .cmp-totals button:first-child {
+    grid-row: span 2;
+  }
+}
+.cmp-totals button,
+.cmp-toggle {
   font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: var(--s1) var(--s2);
+}
+.cmp-totals button[aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--bg-2);
+  box-shadow: inset 0 -2px var(--ink);
+}
+.cmp-toggle:hover,
+.cmp-fold:hover,
+.cmp-totals button:hover {
+  color: var(--fg);
+  background: var(--bg-2);
+}
+.cmp-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s2);
+  padding-inline: 0;
+  flex: 1 1 auto;
+}
+.cmp-toggle > .disclosure-chevron {
+  align-self: center;
+  margin-left: auto;
+}
+.cmp-position {
+  color: var(--fg-2);
+}
+.cmp-row.same [data-change="same"] {
+  border-top: 1px solid var(--line);
 }
 .cmp-note {
   font: 400 var(--mono-s)/1.55 var(--f-mono);
@@ -287,6 +429,7 @@ p.cmp-preview {
   padding-top: var(--s2);
 }
 .cmp-fold {
+  width: 100%;
   border: 0;
   background: none;
   padding: var(--s1) 0;
@@ -330,6 +473,7 @@ p.cmp-preview {
 }
 .side-tab[data-active="true"] {
   background: var(--bg);
+  border-radius: 0;
   box-shadow: inset 0 -2px var(--ink);
 }
 .side-tab button,

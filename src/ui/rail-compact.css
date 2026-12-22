@@ -246,6 +246,7 @@
 }
 .rail-strip button.proc[aria-current="true"] {
   background: var(--select);
+  border-radius: 0;
   box-shadow: var(--chosen);
 }
 .rail-strip button.proc .g,

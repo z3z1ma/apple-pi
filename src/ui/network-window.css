@@ -14,13 +14,19 @@
   flex-wrap: wrap;
   align-items: center;
   padding: var(--s2) var(--s4);
+  min-height: 40px;
   gap: var(--s2) var(--s3);
   border-bottom: 1px solid var(--line);
   background: var(--bg-2);
   font-size: var(--sans-s);
   overflow-wrap: anywhere;
 }
+.network-bar strong {
+  font: 580 var(--sans)/1.4 var(--f-sans);
+  letter-spacing: -0.015em;
+}
 .network-bar span {
+  font: 400 var(--mono-s)/1.45 var(--f-mono);
   margin-right: auto;
   color: var(--fg-3);
 }
@@ -33,7 +39,9 @@
 }
 .network-welcome h1 {
   color: var(--fg);
-  font: 600 var(--display)/1.25 var(--f-sans);
+  margin-bottom: var(--s2);
+  font: 580 var(--display)/1.25 var(--f-sans);
+  letter-spacing: -0.03em;
 }
 /* An owned agent uses the outer rail. Its inspector still has its own divider. */
 :root .body.with-panel.network-compact {
@@ -41,4 +49,72 @@
 }
 .network-window iframe[inert] {
   visibility: hidden;
+}
+
+.network-diagnostics {
+  width: min(720px, calc(100vw - var(--s4)));
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg);
+  border-radius: 9px;
+}
+.network-diagnostics[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.network-diagnostics > :is(header, footer) {
+  display: flex;
+  gap: var(--s2);
+  min-height: 56px;
+  align-items: center;
+  background: var(--bg-2);
+  padding: var(--s3) var(--dialog-pad);
+}
+.network-diagnostics > header {
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+  font: 580 17px/1.4 var(--f-sans);
+  letter-spacing: -0.03em;
+}
+.network-diagnostics > .form {
+  grid-auto-rows: max-content;
+  padding: var(--s4) var(--dialog-pad);
+  gap: var(--s4);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.network-diagnostics > .form > p {
+  font: 400 var(--sans)/1.45 var(--f-sans);
+}
+.network-diagnostics .network-readings {
+  margin: 0;
+}
+.network-diagnostics .network-readings > div {
+  padding-block: var(--s2);
+}
+.network-diagnostics .network-readings > div:last-child {
+  border-bottom: 0;
+}
+.network-diagnostics .network-readings dd {
+  font: 400 var(--mono-s)/1.6 var(--f-mono);
+}
+.network-diagnostics pre {
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: var(--s3);
+}
+.network-diagnostics > footer {
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+}
+.network-diagnostics .btn {
+  border-radius: 6px;
+  min-height: var(--s6);
+}
+@media (pointer: coarse) {
+  .network-diagnostics .btn {
+    min-height: 44px;
+  }
 }

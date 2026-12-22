@@ -2,14 +2,31 @@
   flex: none;
 }
 .decision-history-dialog {
+  border-radius: 9px;
   width: min(900px, calc(100vw - var(--s5)));
   height: min(1000px, calc(var(--app-height, 100dvh) - var(--s6)));
   padding: 0;
-  overflow: hidden;
 }
+.decisions-page {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.decisions-page,
+.decision-history-dialog {
+  container: decision-log / inline-size;
+}
+.decision-register {
+  height: 100%;
+}
+.decision-register,
 .decision-history-dialog[open] {
   display: flex;
   flex-direction: column;
+  overflow: auto;
+}
+.decision-register > :is(.decision-heading, .decision-filters, .decision-pagination) {
+  background: var(--bg-2);
 }
 .decision-heading,
 .decision-pagination {
@@ -21,19 +38,21 @@
   padding: var(--s3) var(--s5);
   flex: none;
 }
-.decision-heading h2 {
-  font: 600 var(--display)/1.3 var(--f-sans);
+.decision-heading {
+  min-height: 56px;
+}
+.decision-heading :is(h1, h2) {
+  margin-inline-end: auto;
+  font: 580 16px/1.35 var(--f-sans);
+  letter-spacing: -0.03em;
 }
 .decision-filters {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s3);
   padding: 0 var(--s5) var(--s4);
   border-bottom: 1px solid var(--line);
   flex: none;
-}
-.decision-filters input {
-  width: 100%;
-  height: var(--s6);
 }
 .decision-selectors {
   display: grid;
@@ -45,21 +64,49 @@
   gap: var(--s1);
   min-width: 0;
   color: var(--fg-2);
+  font: 550 var(--sans-s)/1.5 var(--f-sans);
+}
+.decision-filters :is(input, select) {
+  width: 100%;
+  height: var(--s6);
+  min-width: 0;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  background-color: var(--bg);
+  font: 400 var(--sans)/1.4 var(--f-sans);
+}
+.decision-filters input {
+  padding-inline: var(--s2);
+}
+.decision-filters :is(input, select):hover {
+  border-color: var(--fg-3);
+}
+.decision-filter-toggle,
+.decision-search-hint,
+.decision-scope {
+  display: none;
+}
+.decision-search-hint,
+.decision-scope {
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.5 var(--f-sans);
 }
 .decision-rows {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s2);
   align-content: start;
   overflow: auto;
   overscroll-behavior: contain;
   flex: 1;
-  min-height: 0;
+  min-height: 8rem;
   padding: var(--s3) var(--s5);
 }
 .decision-empty,
 .decision-error {
   padding: var(--s4) 0;
   color: var(--fg-2);
+  overflow-wrap: anywhere;
 }
 .decision-error {
   color: var(--fail);
@@ -69,9 +116,167 @@
   color: var(--fg-2);
   font: 400 var(--mono-s)/1.4 var(--f-mono);
 }
-.decision-pagination > div {
+.decision-pagination form,
+.decision-pagination label {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: var(--s2);
+}
+.decision-pagination input[type="number"] {
+  width: 7ch;
+  padding-inline: var(--s1);
+  font-family: var(--f-mono);
+  text-align: center;
+}
+
+/* A stable status column beside a bounded headline; opening the link reads the
+   full question, including prose that was entered as part of the title. */
+.decisions-page .decision-rows {
+  container: decision-summaries / inline-size;
+  gap: 0;
+  padding-block-start: 0;
+}
+.decision-register-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(8rem, max-content);
+  gap: var(--s1) var(--s4);
+  padding: var(--s3);
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.decision-register-row strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font: 570 var(--sans-l)/1.4 var(--f-sans);
+  letter-spacing: -0.015em;
+}
+.decision-register-row:is(:hover, :focus-visible) {
+  background: var(--bg-2);
+}
+.decision-register-row .decision-card-meta {
+  gap: var(--s1) var(--s3);
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.5 var(--f-sans);
+}
+.decision-register-row .decision-card-meta:empty {
+  display: none;
+}
+.decision-register-row .decision-task {
+  flex: 1 1 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.decision-register-row .decision-card-kicker {
+  column-gap: var(--s3);
+}
+.decision-register-state {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  display: flex;
+  flex-direction: column;
+  align-items: end;
+  gap: var(--s1);
+  padding-block-start: 3px;
+}
+@container decision-summaries (width < 32rem) {
+  .decision-register-row {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: var(--s1);
+  }
+  .decision-register-state {
+    grid-area: 1 / 1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0;
+  }
+}
+
+@container decision-log (width >= 50rem) {
+  .decision-register {
+    display: grid;
+    grid-template-columns: 245px minmax(0, 1fr);
+    grid-template-rows: auto minmax(8rem, 1fr) auto;
+  }
+  .decision-register .decision-heading {
+    grid-column: 1 / -1;
+    border-bottom: 1px solid var(--line);
+  }
+  .decision-register .decision-filters {
+    grid-row: 2 / -1;
+    align-content: start;
+    padding: var(--s4);
+    border-bottom: 0;
+    border-inline-end: 1px solid var(--line);
+    overflow: auto;
+  }
+  .decision-register .decision-selectors {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s4);
+  }
+  .decision-register .decision-search-hint {
+    display: block;
+  }
+  .decision-register .decision-rows {
+    padding-inline: max(var(--s3), calc((100% - var(--measure)) / 2));
+  }
+}
+@container decision-log (width < 37rem) {
+  .decision-heading,
+  .decision-pagination,
+  .decision-filters,
+  .decision-rows {
+    padding-inline: var(--s3);
+  }
+  .decision-heading,
+  .decision-pagination {
+    min-height: 0;
+    padding-block: var(--s2);
+  }
+  .decision-filters {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--s2);
+    padding-bottom: var(--s2);
+  }
+  .decision-filter-toggle {
+    display: inline-flex;
+    height: auto;
+  }
+  .decision-filter-toggle[aria-expanded="true"] {
+    background: var(--select);
+    border-color: var(--ink);
+  }
+  .decision-scope {
+    display: block;
+    grid-column: 1 / -1;
+  }
+  .decision-filter-toggle[aria-expanded="false"] ~ .decision-selectors {
+    display: none;
+  }
+  .decision-selectors {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s2);
+  }
+  .decision-selectors label:last-child {
+    grid-column: 1 / -1;
+  }
+  .decision-pagination .btn span {
+    display: none;
+  }
+  .decision-pagination form {
+    gap: var(--s1);
+    margin-inline-start: auto;
+  }
+  .decision-pagination .btn {
+    justify-content: center;
+    padding-inline: var(--s2);
+  }
 }
 @media (max-width: 600px) {
   .decision-history-dialog {
@@ -79,96 +284,15 @@
     height: calc(var(--app-height, 100dvh) - var(--s2));
     max-height: none;
   }
-  .decision-heading,
-  .decision-pagination,
-  .decision-filters,
-  .decision-rows {
-    padding-inline: var(--s3);
+}
+@media (pointer: coarse) {
+  .decision-filters :is(input, select),
+  .decision-pagination input[type="number"] {
+    min-height: 44px;
+    font-size: 16px;
   }
-  .decision-selectors {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .decision-selectors label:last-child {
-    grid-column: 1 / -1;
-  }
-}
-
-/* The workspace register reads headers, never a page of simulations. */
-.decisions-page {
-  display: flex;
-  flex-direction: column;
-  width: min(100%, 66rem);
-  height: 100%;
-  min-height: 0;
-  margin-inline: auto;
-  container: decision-register / inline-size;
-}
-.decisions-page h1 {
-  font: 600 var(--display)/1.3 var(--f-sans);
-  letter-spacing: -0.025em;
-}
-.decisions-page .decision-heading {
-  padding-top: var(--s5);
-}
-.decisions-page .decision-rows {
-  gap: 0;
-  padding-top: 0;
-  grid-template-columns: minmax(0, 1fr);
-}
-.decision-register-row {
-  display: grid;
-  gap: var(--s2);
-  padding: var(--s4) var(--s3);
-  text-align: start;
-  background: transparent;
-  color: var(--fg);
-  min-width: 0;
-  border: none;
-  border-bottom: 1px solid var(--line);
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.decision-register-row strong {
-  font: 600 var(--sans-l)/1.4 var(--f-sans);
-  letter-spacing: -0.015em;
-  text-wrap: pretty;
-}
-.decision-register-row:is(:hover, :focus-visible) {
-  background: var(--bg-2);
-  outline-offset: -2px;
-}
-.decision-register-row .decision-card-meta {
-  gap: var(--s1) var(--s4);
-}
-.decision-register-row .decision-card-meta time {
-  margin-inline-start: auto;
-}
-.decision-selectors select {
-  min-width: 0;
-  max-width: 100%;
-  text-overflow: ellipsis;
-}
-@container decision-register (width < 35rem) {
-  .decisions-page :is(.decision-heading, .decision-filters, .decision-pagination, .decision-rows) {
-    padding-inline: var(--s3);
-  }
-  .decisions-page .decision-selectors {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--s2);
-  }
-  .decisions-page .decision-selectors label:last-child {
-    grid-column: auto;
-  }
-  .decision-register-row {
-    padding-inline: 0;
-  }
-}
-@container decision-register (width >= 50rem) {
-  .decisions-page .decision-filters {
-    grid-template-columns: minmax(12rem, 2fr) 3fr;
-    align-items: end;
-  }
-  .decisions-page .decision-selectors select {
-    height: var(--s6);
+  :is(.decision-heading, .decision-pagination, .decision-filters) button {
+    min-height: 44px;
+    min-width: 44px;
   }
 }

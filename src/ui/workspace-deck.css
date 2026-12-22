@@ -5,6 +5,7 @@
   --under: light-dark(#e5f2ff, #172a40);
 }
 .workspace-deck {
+  container: reader / inline-size;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -156,6 +157,7 @@
   margin-left: auto;
 }
 .nu-reader > header button[aria-pressed="true"] {
+  border-radius: 0;
   color: var(--title);
   background: light-dark(#ffffff80, #89ccff1c);
   box-shadow: inset 0 -3px var(--accent);
@@ -319,7 +321,7 @@
   border-top: 1px solid var(--edge);
   margin: 4px 0;
 }
-@container nucleus (width <= 950px) {
+@container reader (width <= 950px) {
   .nu-journal {
     padding-inline: 6px;
   }
@@ -328,7 +330,7 @@
     padding-inline: 4px;
   }
 }
-@container nucleus (width <= 570px) {
+@container reader (width <= 570px) {
   .nu-journal > header {
     gap: 0 4px;
   }
@@ -387,12 +389,12 @@
 .nu-reader > header .deck-pager + .deck-fold {
   margin-left: 0;
 }
-@container nucleus (width <= 700px) {
+@container reader (width <= 700px) {
   .deck-fold span {
     display: none;
   }
 }
-@container nucleus (width <= 570px) {
+@container reader (width <= 570px) {
   .nu-reader > header .deck-pager + .deck-fold {
     margin-left: auto;
   }
@@ -477,6 +479,7 @@
   max-width: 100%;
   text-align: left;
   white-space: normal;
+  border-radius: 0;
   border-left: 2px solid var(--edge);
   padding-inline: 12px;
   gap: 12px;
@@ -541,7 +544,7 @@
     padding-inline: 12px;
   }
 }
-@container nucleus (width <= 600px) {
+@container reader (width <= 600px) {
   .nu-reader .turn-origin {
     flex-direction: column;
     align-items: start;
@@ -581,4 +584,154 @@
 }
 .reply-input[data-mode="compact"] > div:nth-child(3) .reply-question {
   -webkit-line-clamp: 2;
+}
+/* All agent tabs keep the field in place. Expand explicitly for long reads. */
+@container nucleus (width >= 860px) {
+  .nu-field:has(.nu-reading[data-size="side"]) .nu-stage canvas {
+    opacity: 1;
+  }
+  .nu-reading[data-size="side"] {
+    position: relative;
+    inset: auto;
+    flex: none;
+    width: clamp(404px, 36cqi, 528px);
+    margin: 10px 12px 8px 0;
+    background: light-dark(#f8fcfff7, #0a1422f5);
+    border: 1px solid light-dark(#b9d3e9, #2c425a);
+    border-radius: 12px;
+    overflow: hidden;
+    pointer-events: auto;
+    & .nu-reader {
+      --headline: 22px;
+      padding: 9px 14px 0;
+    }
+    & .nu-overview:has(.nu-work:not(:empty) + .nu-crew) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & .deck-fold span {
+      display: none;
+    }
+    & .nu-reader > header {
+      gap: 2px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid var(--edge);
+      padding-bottom: 6px;
+    }
+    & .nu-reader > header button {
+      padding-inline: 6px;
+      font-size: 12px;
+    }
+    & .nu-reader > header button[data-tab="Turn"],
+    & .nu-reader > header button[data-tab="Supervisor"] {
+      padding-inline: 10px;
+    }
+    & .nu-reader > header .nu-dot {
+      right: 3px;
+    }
+    & .nu-panel-content {
+      font-size: 13px;
+    }
+    & .nu-article > footer {
+      flex-wrap: wrap;
+    }
+  }
+  .main:has(> .composer[hidden]) .nucleus:has(.nu-reading[data-size="side"]) {
+    & > .nu-top {
+      display: grid;
+    }
+    & .nu-reading {
+      margin-block: 10px;
+    }
+  }
+}
+
+.nu-reader > header .deck-measure {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+}
+.nu-reader > header .deck-measure + .nu-tool {
+  margin-left: 0;
+}
+@container nucleus (width < 860px) {
+  .nu-reader > header .deck-measure {
+    display: none;
+  }
+}
+@container reader (width <= 570px) {
+  .nu-reader .deck-body {
+    font-size: 14px;
+    line-height: 1.58;
+    --headline: 19px;
+  }
+  .nu-reader > header .deck-pager {
+    border-top: 1px solid var(--edge);
+    margin-top: 4px;
+  }
+  .nu-reader > header .deck-pager button {
+    min-height: 30px;
+  }
+  .nu-reader > header button[data-tab] {
+    min-height: 34px;
+  }
+  .nu-reader .turn-heading h2 {
+    font-size: 18px;
+  }
+  .nu-reader .turn-heading > span {
+    font-size: 12px;
+  }
+  .nu-reader .turn-meters {
+    margin: 14px 0;
+    gap: 10px;
+  }
+  .nu-reader .turn-columns {
+    gap: 16px;
+  }
+  .nu-reader .nu-byline {
+    margin-bottom: 10px;
+    gap: 4px;
+  }
+  .nu-reader .turn-row code {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nu-reader .turn-row .turn-result {
+    flex: none;
+  }
+}
+@container reader (width < 360px) {
+  .nu-reader > header {
+    gap: 0;
+  }
+  .nu-reader > header > button:is([data-tab="Turn"], [data-tab="Supervisor"]) {
+    padding-inline: 6px 10px;
+  }
+  .nu-reader > header .nu-dot {
+    right: 2px;
+  }
+  .nu-reader > header .nu-tool,
+  .nu-reader > header .deck-fold {
+    min-width: 26px;
+    width: 26px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+/* Short pages keep the same bottom controls when paging between tabs. */
+.nu-reading[data-size="side"] :is(.workspace-deck, .deck-hand, .nu-reader, .nu-article, .nu-pages) {
+  flex: 1 1 auto;
+}
+.nu-reading .turn-page dt {
+  font: 450 12px/1.45 var(--f-sans);
+}
+.nu-reading .turn-meters dd {
+  margin-top: 2px;
+}
+.nu-reading .turn-score-caption {
+  gap: 4px;
+}
+.nu-reading .turn-page section header {
+  gap: 4px 10px;
 }

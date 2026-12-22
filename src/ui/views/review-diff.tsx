@@ -1,3 +1,4 @@
+import "./captured-diff.css";
 import { personalKey } from "../identity.ts";
 // Two versions compared as a review surface: a patch file, or two files or entries; and the patch's file tree.
 import {
@@ -65,13 +66,15 @@ type Row = {
   at: number;
   marks?: [number, number][];
 };
-type Hunk = { head: string; section: string; gap: number; rows: Row[] };
+type Pair = [Row | null, Row | null];
+type Hunk = { head: string; section: string; gap: number; rows: Row[]; split?: Pair[] };
 // full: the whole new side, when it is known, from which the unchanged lines between hunks are drawn.
 type FilePatch = {
   path: string;
   from: string | null;
   status: "modified" | "added" | "deleted" | "renamed" | "compared";
   binary: boolean;
+  incomplete?: boolean;
   facts: string[];
   added: number;
   removed: number;
@@ -160,10 +163,10 @@ function alignmentScores(alike: number[][], removed: number, added: number) {
 
 // Pairs a run of removed lines with the run of added lines after it, in order, so that the pairs are as alike as
 // they can be; a line alike to none stands alone.
-function align(removed: Row[], added: Row[]) {
+function align(removed: Row[], added: Row[]): Pair[] {
   const alike = removed.map((a) => added.map((b) => similarity(a.text, b.text)));
   const best = alignmentScores(alike, removed.length, added.length);
-  const out: [Row | null, Row | null][] = [];
+  const out: Pair[] = [];
   let i = 0;
   let j = 0;
   while (i < removed.length || j < added.length) {
@@ -181,9 +184,34 @@ function align(removed: Row[], added: Row[]) {
   return out;
 }
 
+// Both similarity and word emphasis build quadratic tables. Across a whole patch, bound the sum of
+// their input products (including the empty prefix per line). Large replacements align by position;
+// only decoration changes, never the rows, side numbers or retained patch offsets.
+type MatchBudget = { remaining: number };
+const matchBudget = (): MatchBudget => ({ remaining: 200_000 });
+const tokenWidth = (rows: Row[]) => rows.reduce((sum, row) => sum + tokens(row.text).length + 1, 0);
+function detailed(removed: Row[], added: Row[], budget: MatchBudget) {
+  if (!removed.length || !added.length || removed.length * added.length > budget.remaining) return false;
+  if (removed.some((r) => r.text.length > 1000) || added.some((r) => r.text.length > 1000)) return false;
+  const cells = tokenWidth(removed) * tokenWidth(added);
+  if (cells > budget.remaining) return false;
+  budget.remaining -= cells;
+  return true;
+}
+
+function appendChange(out: Pair[], removed: Row[], added: Row[], budget: MatchBudget) {
+  if (detailed(removed, added, budget)) {
+    const aligned = align(removed, added);
+    for (const [a, b] of aligned) if (a && b) mark(a, b);
+    out.push(...aligned);
+  } else {
+    for (let j = 0; j < Math.max(removed.length, added.length); j++) out.push([removed[j] ?? null, added[j] ?? null]);
+  }
+}
+
 // The rows of a hunk side by side: [old, new], either side empty.
-function pairs(rows: Row[]) {
-  const out: [Row | null, Row | null][] = [];
+function pairs(rows: Row[], budget: MatchBudget = matchBudget()) {
+  const out: Pair[] = [];
   for (let i = 0; i < rows.length;) {
     if (rows[i]!.kind === " ") {
       out.push([rows[i]!, rows[i]!]);
@@ -194,17 +222,14 @@ function pairs(rows: Row[]) {
     const added: Row[] = [];
     while (rows[i]?.kind === "-") removed.push(rows[i++]!);
     while (rows[i]?.kind === "+") added.push(rows[i++]!);
-    out.push(...align(removed, added));
+    appendChange(out, removed, added, budget);
   }
   return out;
 }
 
-function markHunk(h: Hunk) {
-  for (const [a, b] of pairs(h.rows)) if (a && b && a !== b) mark(a, b);
-}
-
 function marked(files: FilePatch[]) {
-  for (const f of files) for (const h of f.hunks) markHunk(h);
+  const budget = matchBudget();
+  for (const f of files) for (const h of f.hunks) h.split = pairs(h.rows, budget);
   return files;
 }
 
@@ -260,7 +285,10 @@ function parsePatch(text: string): FilePatch[] {
       left--;
       right--;
     } else {
-      if (kind !== "\\") left = right = 0;
+      if (kind !== "\\") {
+        file!.incomplete = true;
+        left = right = 0;
+      }
       return false;
     }
     return true;
@@ -302,6 +330,7 @@ function parsePatch(text: string): FilePatch[] {
     }
     patchMetadata(file, line);
   });
+  if (activeHunk()) file!.incomplete = true;
   return marked(files);
 }
 
@@ -393,7 +422,6 @@ type Model = {
 function patchModel(abs: string, file: TaskFile, captured?: { path: string; source: string }): Model {
   const files = parsePatch(file.text);
   if (captured && files.length === 1) files[0]!.path = captured.path;
-  const source = file.text.split("\n");
   const prefix = `file:${abs}@${file.revision}#`;
   const label = (f: FilePatch, side: Side, from: number, to: number) =>
     `${f.path}:${lineLabel(from, to)}${side === "old" ? " (old)" : ""}${captured ? ` · ${captured.source} · ${file.revision.slice(7, 15)}` : ""}`;
@@ -407,11 +435,12 @@ function patchModel(abs: string, file: TaskFile, captured?: { path: string; sour
     prose: false,
     viewed: `apple-pi-viewed:${abs}@${file.revision}`,
     place: (f, side, from, to) => {
-      const at = rowsOf(f)
-        .filter((r) => r[side] !== null && r[side]! >= from && r[side]! <= to)
-        .map((r) => r.at);
+      // Cite the enclosing span of the frozen patch, but quote only the
+      // selected side. Deletions are not part of a new-side code question.
+      const selected = rowsOf(f).filter((r) => r[side] !== null && r[side]! >= from && r[side]! <= to);
+      const at = selected.map((r) => r.at);
       const [a, b] = [Math.min(...at), Math.max(...at)];
-      return { ref: `${prefix}L${a}-L${b}`, quote: source.slice(a - 1, b), label: label(f, side, from, to) };
+      return { ref: `${prefix}L${a}-L${b}`, quote: selected.map((r) => r.text), label: label(f, side, from, to) };
     },
     find: (sent) =>
       sentAt(sent, prefix).flatMap((s) => {
@@ -696,30 +725,137 @@ function selection(model: Model, picked: Pick | null) {
 type Captured = { compact: boolean; evidence: ReactNode; onAskAuthor?: AskAuthor | undefined };
 const diffWide = (captured: Captured | undefined, width: number) => (captured ? width >= 560 : isWide(width));
 
-function HunkTools({ total, current, step }: { total: number; current: number; step: (step: number) => void }) {
+function CaptureCoverage({ files }: { files: FilePatch[] }) {
+  const rows = files.reduce((sum, f) => sum + rowsOf(f).length, 0);
+  const incomplete = files.some((f) => f.incomplete);
+  const binary = files.some((f) => f.binary);
+  const state = incomplete ? "truncated" : binary ? "binary" : rows ? "complete" : "metadata";
+  const count = `${rows} ${rows === 1 ? "row" : "rows"}`;
+  const labels = {
+    complete: `Complete patch · ${count}`,
+    truncated: `Truncated hunk · ${count}`,
+    binary: "Binary patch",
+    metadata: "No text hunks",
+  };
+  return (
+    <strong className="d-coverage" data-coverage={state} title="Coverage of the captured patch, not the whole file">
+      {labels[state]}
+    </strong>
+  );
+}
+
+// Quantize captured rows (not gaps) into a bounded number of marks.
+function PatchOverview({ file, picked, pick }: { file: FilePatch; picked: Pick | null; pick: (row: Row) => void }) {
+  const rows = useMemo(() => rowsOf(file), [file]);
+  const bins = useMemo(() => {
+    const bins = Array.from({ length: Math.min(rows.length, 100) }, () => ({ added: false, removed: false }));
+    rows.forEach((row, i) => {
+      const bin = bins[Math.floor((i * bins.length) / rows.length)]!;
+      if (row.kind === "+") bin.added = true;
+      else if (row.kind === "-") bin.removed = true;
+    });
+    return bins;
+  }, [rows]);
+  if (!bins.length) return null;
+  const at = picked ? rows.findIndex((row) => row[picked.side] === picked.head) : -1;
+  return (
+    <button
+      className="git-patch-map"
+      type="button"
+      aria-label="Jump within captured patch"
+      title="Jump within captured rows · ← / → move one row · Home / End jump to edges"
+      aria-keyshortcuts="ArrowLeft ArrowRight Home End"
+      onKeyDown={(event) => {
+        const positions: Record<string, number> = {
+          ArrowLeft: at - 1,
+          ArrowRight: at + 1,
+          Home: 0,
+          End: rows.length - 1,
+        };
+        const next = positions[keyOf(event)];
+        if (next === undefined) return;
+        event.preventDefault();
+        pick(rows[Math.max(0, Math.min(next, rows.length - 1))]!);
+      }}
+      onClick={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        const ratio = event.detail ? (event.clientX - rect.left) / rect.width : 0;
+        const row = rows[Math.max(0, Math.min(rows.length - 1, Math.floor(ratio * rows.length)))];
+        if (row) pick(row);
+      }}
+    >
+      <svg viewBox={`0 0 ${bins.length} 20`} preserveAspectRatio="none" aria-hidden="true">
+        {bins.map(({ added, removed }, i) => (
+          <g key={i}>
+            {added && <rect x={i} y={5} width={1} height={5} fill="var(--ok)" />}
+            {removed && <rect x={i} y={10} width={1} height={5} fill="var(--fail)" />}
+          </g>
+        ))}
+        {at >= 0 && (
+          <line
+            x1={((at + 0.5) * bins.length) / rows.length}
+            x2={((at + 0.5) * bins.length) / rows.length}
+            y1={0}
+            y2={20}
+            vectorEffect="non-scaling-stroke"
+            stroke="var(--fg)"
+          />
+        )}
+      </svg>
+    </button>
+  );
+}
+
+type HunkLocation = { f: FilePatch; h: Hunk };
+
+function HunkTools({
+  hunks,
+  current,
+  jump,
+}: {
+  hunks: HunkLocation[];
+  current: number;
+  jump: (index: number) => void;
+}) {
+  const total = hunks.length;
   if (!total) return null;
+  const count = current < 0 ? `${total} ${total === 1 ? "hunk" : "hunks"}` : `Hunk ${current + 1}/${total}`;
   return (
     <span className="d-hunk-tools" role="group" aria-label="Hunk navigation">
-      <span className="rv-fact" aria-live="polite">
-        {current < 0 ? `${total} ${total === 1 ? "hunk" : "hunks"}` : `Hunk ${current + 1}/${total}`}
-      </span>
+      <label className="d-hunk-jump" title="Jump to hunk">
+        <span className="rv-fact" aria-live="polite">
+          {count}
+        </span>
+        <select aria-label="Jump to hunk" value={current} onChange={(event) => jump(Number(event.target.value))}>
+          <option value={-1} disabled>
+            Jump to hunk
+          </option>
+          {hunks.map(({ h }, index) => (
+            <option key={index} value={index}>
+              {index + 1} · {h.head} {h.section}
+            </option>
+          ))}
+        </select>
+      </label>
       {total > 1 && (
         <>
           <button
             className="rv-toggle"
             aria-label="Previous hunk"
-            title={keyTitle(KEYS.view.change)}
-            disabled={current === 0}
-            onClick={() => step(-1)}
+            aria-keyshortcuts="k"
+            title="Previous hunk (K)"
+            aria-disabled={current === 0}
+            onClick={() => jump(current < 0 ? total - 1 : current - 1)}
           >
             ↑
           </button>
           <button
             className="rv-toggle"
             aria-label="Next hunk"
-            title={keyTitle(KEYS.view.change)}
-            disabled={current === total - 1}
-            onClick={() => step(1)}
+            aria-keyshortcuts="j"
+            title="Next hunk (J)"
+            aria-disabled={current === total - 1}
+            onClick={() => jump(current + 1)}
           >
             ↓
           </button>
@@ -727,6 +863,30 @@ function HunkTools({ total, current, step }: { total: number; current: number; s
       )}
     </span>
   );
+}
+
+function pickForSide(picked: Pick | null, f: FilePatch, side: Side) {
+  return picked?.file === f.path && picked.side === side ? picked : null;
+}
+
+// A patch reference is contiguous bytes. Do not label lines hidden between hunks as selected.
+function sameHunk(file: FilePatch, side: Side, anchor: number, head: number) {
+  return file.hunks.some((h) => h.rows.some((r) => r[side] === anchor) && h.rows.some((r) => r[side] === head));
+}
+
+function nextCapturedLine(file: FilePatch, picked: Pick, step: number, extend: boolean): Pick | undefined {
+  const rows = rowsOf(file);
+  const index = rows.findIndex((r) => r[picked.side] === picked.head);
+  if (index < 0) return;
+  if (extend) {
+    const head = picked.head + step;
+    if (sameHunk(file, picked.side, picked.anchor, head)) return { ...picked, head };
+    return;
+  }
+  const row = rows[index + step];
+  if (!row) return;
+  const side = row[picked.side] === null ? sideOf(row) : picked.side;
+  return { file: file.path, side, anchor: row[side]!, head: row[side]! };
 }
 
 const surfaceClass = (split: boolean, wrap: boolean, prose: boolean) =>
@@ -740,6 +900,17 @@ function DiffContent({ captured, children }: { captured: boolean; children: Reac
   ) : (
     children
   );
+}
+
+// A direct comparison already names both sources in the toolbar. Keep the full
+// path row when basenames alone would drop directory information.
+function toolbarPair(files: FilePatch[]) {
+  return files.length === 1 &&
+    files[0]?.status === "compared" &&
+    !files[0].path.includes("/") &&
+    !files[0].from?.includes("/")
+    ? files[0]
+    : undefined;
 }
 
 function Surface({
@@ -784,6 +955,7 @@ function Surface({
     setClosed(new Set(viewed));
   }, [model.revision]);
   useFocus(dir, source, (c) => {
+    if (captured && !c.ref.startsWith(`file:${source}@${model.revision}#`)) return;
     const [target, side] = c.scope.split("\n");
     if (target === undefined) return;
     if (file && file !== target) setFile(target);
@@ -797,10 +969,13 @@ function Surface({
   const shown = files.some((f) => f.path === file) ? files.filter((f) => f.path === file) : files;
   const { pickedFile, from, to, atFrom, atTo, place } = selection(model, picked);
   const totals = files.reduce<[number, number]>((t, f) => [t[0] + f.added, t[1] + f.removed], [0, 0]);
-  const mine = drafts.filter((c) => c.source === source);
+  const mine = drafts.filter(
+    (c) => c.source === source && (!captured || c.ref.startsWith(`file:${source}@${model.revision}#`)),
+  );
   const recorded = model.find(sent);
 
   const go = (next: Pick) => {
+    if (captured && document.activeElement?.matches(".d-ln")) root.current?.focus({ preventScroll: true });
     setPicked(next);
     setWriting(null);
     setClosed((s) => new Set([...s].filter((p) => p !== next.file)));
@@ -812,31 +987,37 @@ function Surface({
     go({ file: f.path, side, anchor: r[side]!, head: r[side]! });
   };
   const click = (f: FilePatch, side: Side, line: number, extend: boolean) => {
-    if (extend && picked?.file === f.path && picked.side === side) setPicked({ ...picked, head: line });
+    const current = pickForSide(picked, f, side);
+    if (extend && current && (!captured || sameHunk(f, side, current.anchor, line)))
+      setPicked({ ...current, head: line });
     else
       setPicked(
-        picked?.file === f.path && picked.side === side && picked.anchor === line && picked.head === line
-          ? null
-          : { file: f.path, side, anchor: line, head: line },
+        current?.anchor === line && current.head === line ? null : { file: f.path, side, anchor: line, head: line },
       );
     setWriting(null);
   };
   const move = (step: number, extend: boolean) => {
     if (!picked || !pickedFile) return shown[0] && pickRow(shown[0], firstChange(rowsOf(shown[0])));
+    if (captured) {
+      const next = nextCapturedLine(pickedFile, picked, step, extend);
+      if (next) go(next);
+      return;
+    }
     const lines = rowsOf(pickedFile)
       .map((r) => r[picked.side])
       .filter((x): x is number => x !== null);
     const next = lines[lines.indexOf(picked.head) + step];
     if (next !== undefined) go({ ...picked, anchor: extend ? picked.anchor : next, head: next });
   };
-  const hunks = shown.flatMap((f) => f.hunks.map((h) => ({ f, h })));
+  const hunks = shown.flatMap((f) => f.hunks.filter((h) => h.rows.length).map((h) => ({ f, h })));
   const currentHunk = picked
     ? hunks.findIndex(({ f, h }) => f.path === picked.file && h.rows.some((r) => r[picked.side] === picked.head))
     : -1;
-  const hunkStep = (step: number) => {
-    const next = hunks[currentHunk < 0 ? (step > 0 ? 0 : hunks.length - 1) : currentHunk + step];
+  const jump = (index: number) => {
+    const next = hunks[index];
     if (next) pickRow(next.f, firstChange(next.h.rows));
   };
+  const hunkStep = (step: number) => jump(currentHunk < 0 && step < 0 ? hunks.length - 1 : currentHunk + step);
   const fileStep = (step: number) => {
     const at = files.findIndex((f) => f.path === (picked?.file ?? shown[0]?.path));
     const next = files[at < 0 ? 0 : at + step];
@@ -881,7 +1062,7 @@ function Surface({
     if (event.defaultPrevented) return;
     const point = { x: event.clientX, y: event.clientY };
     const next = contextDiffPick(point, f, r, picked, explicit, gutter);
-    if (!next) return;
+    if (!next || (captured && !sameHunk(f, next.side, next.anchor, next.head))) return;
     if (openLineMenu(next, event.currentTarget, point)) {
       event.preventDefault();
       event.stopPropagation();
@@ -892,7 +1073,7 @@ function Surface({
     const next = {
       file: f.path,
       side,
-      ...contextPick(picked?.file === f.path && picked.side === side ? picked : null, r[side]!),
+      ...contextPick(pickForSide(picked, f, side), r[side]!),
     };
     if (openLineMenu(next, event.currentTarget, menuPoint(event.currentTarget))) {
       event.preventDefault();
@@ -908,6 +1089,7 @@ function Surface({
     altKey: boolean;
     preventDefault: () => void;
   }) => {
+    if ((event.target as HTMLElement).closest("select")) return;
     const run = {
       j: () => hunkStep(1),
       k: () => hunkStep(-1),
@@ -1006,7 +1188,8 @@ function Surface({
       />
     );
   };
-  const inPick = (f: FilePatch, r: Row) => picked?.file === f.path && r.at >= atFrom && r.at <= atTo;
+  const inPick = (f: FilePatch, r: Row) =>
+    captured && picked ? onSide(f, r, picked.side) : picked?.file === f.path && r.at >= atFrom && r.at <= atTo;
   const onSide = (f: FilePatch, r: Row | null, side: Side) =>
     !!r && picked?.file === f.path && picked.side === side && r[side] !== null && r[side]! >= from && r[side]! <= to;
   const isHead = (f: FilePatch, r: Row | null, side: Side) =>
@@ -1019,7 +1202,7 @@ function Surface({
         className="d-ln"
         aria-label={`${side} line ${r[side]}`}
         aria-pressed={onSide(f, r, side)}
-        title="Select line · Shift-click to extend"
+        title={`Select ${side} line ${r[side]} · Shift-click to extend${captured ? " within this hunk" : ""}`}
         data-head={isHead(f, r, side) || undefined}
         onClick={(e) => click(f, side, r[side]!, e.shiftKey)}
         onContextMenu={(e) => contextLine(e, f, r, side, true)}
@@ -1104,13 +1287,13 @@ function Surface({
     const rows = f.hunks.map((h, hi) => (
       <div key={hi} className="d-hunk">
         {shownGap(hi)}
-        <p className="d-hunk-head">
+        <p className="d-hunk-head" data-current={(captured && hunks[currentHunk]?.h === h) || undefined}>
           {!shownGap(hi) && gap(f, full, String(hi), around?.before[hi] ?? [], h.gap)}
           <span className="d-range">{h.head}</span>
           {h.section && <span className="d-section">{h.section}</span>}
         </p>
         {sideBySide
-          ? pairs(h.rows).map(([a, b], i) => (
+          ? h.split!.map(([a, b], i) => (
               <div key={i} className="d-pair">
                 <div
                   className="d-row"
@@ -1173,16 +1356,20 @@ function Surface({
     );
   };
 
+  const pair = toolbarPair(files);
+  const fold = (f: FilePatch, open: boolean) => (
+    <button
+      className="d-toggle"
+      aria-expanded={open}
+      aria-label={`${open ? "Fold" : "Open"} ${f.path}`}
+      onClick={() =>
+        setClosed((s) => (s.has(f.path) ? new Set([...s].filter((p) => p !== f.path)) : new Set([...s, f.path])))
+      }
+    />
+  );
   const fileHeader = (f: FilePatch, open: boolean, isViewed: boolean) => (
     <header className="d-file-head">
-      <button
-        className="d-toggle"
-        aria-expanded={open}
-        aria-label={`${open ? "Fold" : "Open"} ${f.path}`}
-        onClick={() =>
-          setClosed((s) => (s.has(f.path) ? new Set([...s].filter((p) => p !== f.path)) : new Set([...s, f.path])))
-        }
-      />
+      {fold(f, open)}
       {f.status === "compared" && (
         <>
           <PathName path={f.from!} />
@@ -1220,7 +1407,7 @@ function Surface({
   const fileBody = (f: FilePatch) => (
     <div className="d-body">
       {f.binary ? (
-        <p className="rv-empty">Binary</p>
+        <p className="rv-empty">{captured ? "Binary change · No text lines to select." : "Binary"}</p>
       ) : !f.hunks.length ? (
         f.status !== "compared" && (
           <p className="rv-empty">{f.status === "renamed" ? "Contents unchanged." : "No line changes."}</p>
@@ -1272,7 +1459,6 @@ function Surface({
             viewed
           </label>
         )}
-        {single.binary && <span className="d-status">binary</span>}
         <Counts drafts={mine.length} sent={recorded.length} />
       </>
     ) : (
@@ -1288,13 +1474,8 @@ function Surface({
         onAttach={attachPick}
       />
     ) : null;
-  const caption = () => (
-    <figcaption ref={bar} className="rv-bar">
-      {captionIdentity()}
-      {captionStats()}
-      {captured && <HunkTools total={hunks.length} current={currentHunk} step={hunkStep} />}
-      {layoutTools()}
-      {captured?.evidence}
+  const patchActions = () => (
+    <>
       {captured?.onAskAuthor && (
         <button
           type="button"
@@ -1308,6 +1489,30 @@ function Surface({
           Ask
         </button>
       )}
+      {captured && !place && (
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => attach(`file:${source}@${model.revision}`)}
+          title="Attach patch"
+        >
+          ＋ Attach
+        </button>
+      )}
+    </>
+  );
+
+  const caption = () => (
+    <figcaption ref={bar} className="rv-bar">
+      {pair && fold(pair, !closed.has(pair.path))}
+      {captionIdentity()}
+      {pair && <Counts drafts={mine.length} sent={recorded.length} />}
+      {!single?.binary && captionStats()}
+      {single && <PatchOverview file={single} picked={picked} pick={(row) => pickRow(single, row)} />}
+      {captured && <HunkTools hunks={hunks} current={currentHunk} jump={jump} />}
+      {layoutTools()}
+
+      {patchActions()}
       {pickedActions()}
     </figcaption>
   );
@@ -1328,7 +1533,7 @@ function Surface({
         const isViewed = viewed.has(f.path);
         return (
           <section key={f.path} className="d-file" data-file={f.path} data-viewed={isViewed || undefined}>
-            {!single && fileHeader(f, open, isViewed)}
+            {!single && !pair && fileHeader(f, open, isViewed)}
             {(single || open) && fileBody(f)}
           </section>
         );
@@ -1340,6 +1545,14 @@ function Surface({
         ))}
     </>
   );
+  const footer = () =>
+    captured && (
+      <footer className="git-patch-footer">
+        <CaptureCoverage files={files} />
+        {hunks.length > 0 && <span>J/K hunks · Shift-click to extend</span>}
+        {captured.evidence}
+      </footer>
+    );
   return (
     <figure
       ref={root}
@@ -1353,6 +1566,7 @@ function Surface({
     >
       {caption()}
       <DiffContent captured={Boolean(captured)}>{content}</DiffContent>
+      {footer()}
       {menu.menu}
     </figure>
   );

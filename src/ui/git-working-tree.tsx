@@ -1,4 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   type ChangeSource,
   type GitMutationRequest,
@@ -8,7 +18,7 @@ import {
 } from "../core/workspace-changes.ts";
 import { mutateWorkspaceGit, workspaceChanges } from "./api.ts";
 import { useViewRoot } from "./view-root.ts";
-import { buildPathTree } from "./git-path-tree.ts";
+import { buildPathTree, statusLabels } from "./git-path-tree.ts";
 import { TreeList } from "./tree-list.tsx";
 import "./git-working-tree.css";
 
@@ -74,36 +84,52 @@ type WorktreeSelection = {
   onSelect: (source: WorkSource, path: string) => void;
 };
 
+const stageScope = "Stage uses current file contents, not the captured diff.";
+
 function PathAction({
   path,
   source,
   blocked,
+  overlap,
   act,
 }: {
   path: string;
   source: WorkSource;
   blocked: boolean;
+  overlap: boolean;
   act: (path: string) => void;
 }) {
   const action = source === "staged" ? "Unstage" : "Stage";
+  const detail = source === "staged" ? "Also has working tree changes." : "Already has staged changes.";
+  const description = [overlap && detail, source !== "staged" && stageScope].filter(Boolean).join(" ");
   return (
-    <button
-      className="git-worktree-action link"
-      type="button"
-      disabled={blocked}
-      onClick={(event) => {
-        event.stopPropagation();
-        act(path);
-      }}
-      aria-label={`${action} ${path}`}
-    >
-      {action}
-    </button>
+    <>
+      {overlap && (
+        <span className="git-worktree-overlap" title={detail}>
+          {source === "staged" ? "More edits" : "Also staged"}
+        </span>
+      )}
+      <button
+        className="git-worktree-action link"
+        tabIndex={-1}
+        title={`${action} ${path}${description ? ` · ${description}` : ""}`}
+        aria-description={description || undefined}
+        type="button"
+        disabled={blocked}
+        onClick={(event) => {
+          event.stopPropagation();
+          act(path);
+        }}
+        aria-label={`${action} ${path}`}
+      >
+        {action}
+      </button>
+    </>
   );
 }
 
 // Folder folds are per status group. Filtering gets its own temporary folding state.
-function useDirectoryFolds(filter: string, selected: string | null, folders: string[]) {
+export function useDirectoryFolds(filter: string, selected: string | null, folders: string[]) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [filtered, setFiltered] = useState<{ filter: string; closed: ReadonlySet<string> }>({
     filter: "",
@@ -122,7 +148,8 @@ function useDirectoryFolds(filter: string, selected: string | null, folders: str
   return {
     expanded: folders.filter((path) => !visibleClosed.has(path)),
     onExpandedChange: (open: string[]) => {
-      const next = new Set(folders.filter((path) => !open.includes(path)));
+      const expanded = new Set(open);
+      const next = new Set(folders.filter((path) => !expanded.has(path)));
       if (filter) setFiltered({ filter, closed: next });
       else setClosed(next);
     },
@@ -156,8 +183,14 @@ function GroupMessages({ reading, matching }: { reading: GroupReading | undefine
         {reading.error}
       </p>
     );
-  if (matching > 0) return null;
-  return reading.value.files.length ? <p className="git-worktree-empty">No matching paths.</p> : null;
+  if (reading.value.truncated)
+    return (
+      <p className="git-worktree-hint">
+        Only the first {reading.value.files.length} paths are listed. Use individual actions.
+      </p>
+    );
+  if (!matching && reading.value.files.length) return <p className="git-worktree-empty">No matching paths.</p>;
+  return null;
 }
 
 function bulkRequest(
@@ -192,13 +225,15 @@ function GroupActions({
   const { source } = group;
   if (matching.length < 2) return null;
   const request = bulkRequest(source, matching, value);
+  const scope = `${matching.length} ${source} paths${filter ? " matching the filter" : ""}, including folded folders.${source === "staged" ? "" : ` ${stageScope}`}`;
   const action = source === "staged" ? "Unstage" : "Stage";
   return (
     <button
       type="button"
       className="btn small git-worktree-bulk"
       disabled={blocked || !request}
-      title={!request ? "Bulk action unavailable for an incomplete or oversized list" : undefined}
+      title={request ? `${action} ${scope}` : "Bulk action unavailable for an incomplete or oversized list"}
+      aria-description={scope}
       onClick={() =>
         request && run(request, `${action === "Stage" ? "Staging" : "Unstaging"} ${matching.length} paths…`)
       }
@@ -212,25 +247,104 @@ function selectedPath(selection: WorktreeSelection, source: WorkSource) {
   return selection.source === source ? selection.file : null;
 }
 
+type GroupView = {
+  group: (typeof groups)[number];
+  reading: GroupReading | undefined;
+  matching: WorkspaceChange[];
+};
+
+type Jump = { source: WorkSource; expand?: boolean };
+
+function FolderToggle({
+  title,
+  folders,
+  folds,
+}: {
+  title: string;
+  folders: string[];
+  folds: ReturnType<typeof useDirectoryFolds>;
+}) {
+  if (!folders.length) return null;
+  const collapse = folds.expanded.length === folders.length;
+  const label = `${collapse ? "Collapse" : "Expand"} ${title.toLowerCase()} folders`;
+  return (
+    <button
+      className="git-worktree-fold"
+      type="button"
+      title={label}
+      aria-label={label}
+      onClick={() => folds.onExpandedChange(collapse ? [] : folders)}
+    >
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+        <path d={collapse ? "M4 2l4 4 4-4M4 14l4-4 4 4" : "M4 6l4-4 4 4M4 10l4 4 4-4"} />
+      </svg>
+    </button>
+  );
+}
+
+function pathLayout(matching: WorkspaceChange[], flat: boolean, action: (item: WorkspaceChange) => ReactNode) {
+  if (!flat) return buildPathTree(matching, action);
+  const items = matching.map((item) => ({
+    id: item.path,
+    label: item.path,
+    marker: item.status,
+    accessibleLabel: `${statusLabels[item.status] ?? item.status}: ${item.path}`,
+    action: action(item),
+  }));
+  return { items, folders: [] };
+}
+
+// A search can reveal a group without discarding how the unfiltered tree was arranged.
+function useGroupOpen(filter: string) {
+  const [open, setOpen] = useState(true);
+  const [collapsedQuery, setCollapsedQuery] = useState("");
+  if (!filter) return [open, setOpen] as const;
+  return [collapsedQuery !== filter, (next: boolean) => setCollapsedQuery(next ? "" : filter)] as const;
+}
+
+// TreeList keeps focus on the tree while arrows move its active descendant. Expose
+// only that path's action on Tab, not a tab stop for every file in the repository.
+function tabToPathAction(event: KeyboardEvent<HTMLElement>) {
+  if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented)
+    return;
+  const tree = event.target;
+  if (!(tree instanceof HTMLElement) || tree.getAttribute("role") !== "tree") return;
+  const action = tree.querySelector<HTMLButtonElement>("[data-active] .git-worktree-action:enabled");
+  if (!action) return;
+  event.preventDefault();
+  action.focus();
+}
+
+function revealActiveRow(event: FocusEvent<HTMLElement>) {
+  const tree = event.target;
+  if (!tree.matches('[role="tree"]:focus-visible')) return;
+  tree.querySelector("[data-active]")?.scrollIntoView({ block: "nearest" });
+}
+
 function WorktreeGroup({
-  group,
-  reading,
+  view,
   selection,
   filter,
+  flat,
+  jump,
+  overlap,
   blocked,
   run,
 }: {
-  group: (typeof groups)[number];
-  reading?: GroupReading | undefined;
+  view: GroupView;
   selection: WorktreeSelection;
   filter: string;
+  flat: boolean;
+  jump: Jump | undefined;
+  overlap: Set<string>;
   blocked: boolean;
   run: (request: GitMutationRequest, label: string) => void;
 }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useGroupOpen(filter);
+  const section = useRef<HTMLElement>(null);
+  const { group, reading, matching } = view;
   const { title, source } = group;
   const value = listing(reading);
-  const matching = value?.files.filter((item) => item.path.toLowerCase().includes(filter)) ?? [];
   const selected = selectedPath(selection, source);
   const act = (path: string) => {
     if (blocked || !value?.mutationState) return;
@@ -239,10 +353,29 @@ function WorktreeGroup({
       source === "staged" ? { action: "unstage", path, expected } : { action: "stage", source, path, expected };
     run(request, `${source === "staged" ? "Unstaging" : "Staging"} ${path}…`);
   };
-  const tree = buildPathTree(matching, (item) => (
-    <PathAction path={item.path} source={source} blocked={blocked} act={act} />
-  ));
+  const action = ({ path }: WorkspaceChange) => (
+    <PathAction path={path} source={source} blocked={blocked} overlap={overlap.has(path)} act={act} />
+  );
+  const tree = pathLayout(matching, flat, action);
   const folds = useDirectoryFolds(filter, selected, tree.folders);
+  useLayoutEffect(() => {
+    if (!jump) return;
+    setOpen(true);
+    if (jump.expand) folds.onExpandedChange(tree.folders);
+    const frame = requestAnimationFrame(() => {
+      section.current?.querySelector<HTMLButtonElement>(".git-worktree-toggle")?.focus({ preventScroll: true });
+      section.current?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [jump]);
+  useLayoutEffect(() => {
+    if (!selected) return;
+    setOpen(true);
+    const frame = requestAnimationFrame(() =>
+      section.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [selected]);
   if (value?.files.length === 0 && !value.truncated)
     return (
       <div className="git-worktree-group">
@@ -253,31 +386,34 @@ function WorktreeGroup({
       </div>
     );
   return (
-    <section className="git-worktree-group">
+    <section ref={section} className="git-worktree-group" onKeyDown={tabToPathAction} onFocus={revealActiveRow}>
       <header className="git-worktree-group-head">
         <button className="git-worktree-toggle" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span>{title}</span>
           <GroupCount value={value} matching={matching.length} filter={filter} />
         </button>
+        {open && <FolderToggle title={title} folders={tree.folders} folds={folds} />}
         {open && (
           <GroupActions group={group} value={value} matching={matching} filter={filter} blocked={blocked} run={run} />
         )}
       </header>
-      <div hidden={!open}>
-        <GroupMessages reading={reading} matching={matching.length} />
-        {matching.length > 0 && (
-          <TreeList
-            label={`${title} paths`}
-            items={tree.items}
-            selected={selected}
-            onSelect={(path) => {
-              if (matching.some((item) => item.path === path)) selection.onSelect(source, path);
-            }}
-            {...folds}
-          />
-        )}
-        {value?.truncated && <p className="git-worktree-hint">Only the first {value.files.length} paths are listed.</p>}
-      </div>
+      {open && (
+        <>
+          <GroupMessages reading={reading} matching={matching.length} />
+          {matching.length > 0 && (
+            <TreeList
+              label={`${title} paths`}
+              className={flat ? "git-worktree-flat" : ""}
+              items={tree.items}
+              selected={selected}
+              onSelect={(path) => {
+                if (matching.some((item) => item.path === path)) selection.onSelect(source, path);
+              }}
+              {...folds}
+            />
+          )}
+        </>
+      )}
     </section>
   );
 }
@@ -318,17 +454,76 @@ function CommitDescription({
   );
 }
 
+function CommitScope({
+  id,
+  staged,
+  matching,
+  show,
+}: {
+  id: string;
+  staged: WorkspaceChangesList | undefined;
+  matching: number;
+  show: () => void;
+}) {
+  if (staged?.truncated)
+    return (
+      <p id={id} className="git-worktree-commit-note" role="status">
+        Staged list incomplete. Commit unavailable.
+      </p>
+    );
+  const hidden = (staged?.files.length ?? 0) - matching;
+  if (!hidden)
+    return (
+      <span hidden id={id}>
+        Commit includes all staged changes.
+      </span>
+    );
+  return (
+    <p id={id} className="git-worktree-commit-note" role="status">
+      Includes {hidden} {hidden === 1 ? "path" : "paths"} outside the filter.{" "}
+      <button type="button" className="link" onClick={show}>
+        Show all staged
+      </button>
+    </p>
+  );
+}
+
+function CommitHeading({
+  count,
+  open,
+  toggle,
+  draft,
+}: {
+  count: string;
+  open: boolean;
+  toggle: () => void;
+  draft: string;
+}) {
+  return (
+    <button type="button" className="git-pane-title git-worktree-toggle" aria-expanded={open} onClick={toggle}>
+      <span>Commit{!open && draft ? " · Draft" : ""}</span>
+      <span className="count">{count}</span>
+    </button>
+  );
+}
+
 function CommitEditor({
   staged,
+  matching,
+  show,
   blocked,
   busy,
   run,
 }: {
   staged?: WorkspaceChangesList | undefined;
+  matching: number;
+  show: () => void;
   blocked: boolean;
   busy: boolean;
   run: (request: GitMutationRequest, label: string, success?: () => void) => void;
 }) {
+  const [open, setOpen] = useState(true);
+  const note = useId();
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [descriptionOpen, setDescriptionOpen] = useState(false);
@@ -345,38 +540,33 @@ function CommitEditor({
   };
   return (
     <section className="git-worktree-commit" aria-label="Commit staged changes">
-      <header className="git-pane-title label">
-        <span>Commit</span>
-        <span className="count">{summary.count}</span>
-      </header>
-      <div className="git-worktree-editor">
-        <label>
-          <input
-            aria-label="Commit subject"
-            placeholder="Commit subject"
-            type="text"
-            value={subject}
-            maxLength={1024}
-            disabled={busy}
-            onChange={(e) => setSubject(e.target.value)}
+      <CommitHeading count={summary.count} open={open} toggle={() => setOpen(!open)} draft={subject || body} />
+      {open && (
+        <div className="git-worktree-editor">
+          <label>
+            <input
+              aria-label="Commit subject"
+              placeholder="Commit subject"
+              type="text"
+              value={subject}
+              maxLength={1024}
+              disabled={busy}
+              onChange={(e) => setSubject(e.target.value)}
+            />
+          </label>
+          <CommitDescription
+            body={body}
+            setBody={setBody}
+            open={descriptionOpen}
+            toggle={() => setDescriptionOpen((old) => !old)}
+            busy={busy}
           />
-        </label>
-        <CommitDescription
-          body={body}
-          setBody={setBody}
-          open={descriptionOpen}
-          toggle={() => setDescriptionOpen((old) => !old)}
-          busy={busy}
-        />
-        {staged?.truncated && (
-          <p className="git-worktree-commit-note" role="status">
-            Staged list incomplete.
-          </p>
-        )}
-        <button className="btn primary" type="button" disabled={!canCommit} onClick={commit}>
-          {summary.button}
-        </button>
-      </div>
+          <CommitScope id={note} staged={staged} matching={matching} show={show} />
+          <button className="btn primary" type="button" aria-describedby={note} disabled={!canCommit} onClick={commit}>
+            {summary.button}
+          </button>
+        </div>
+      )}
     </section>
   );
 }
@@ -389,13 +579,123 @@ type WorkingTreeProps = WorktreeSelection & {
   onFilter: (text: string) => void;
 };
 
-function workingSummary(readings: GroupReading[]) {
+function workingSummary(readings: GroupReading[], filter: string) {
   // A path can have both staged and unstaged edits; don't count it twice in the pane total.
-  const count = new Set(readings.flatMap((group) => listing(group)?.files.map(({ path }) => path) ?? [])).size;
+  const paths = new Set<string>();
+  const matched = new Set<string>();
+  const overlap = new Set<string>();
+  const views = groups.map((group, index) => {
+    const reading = readings[index];
+    const matching =
+      listing(reading)?.files.filter(({ path }) => {
+        if (paths.has(path)) overlap.add(path);
+        paths.add(path);
+        if (filter && !path.toLowerCase().includes(filter)) return false;
+        matched.add(path);
+        return true;
+      }) ?? [];
+    return { group, reading, matching };
+  });
   const complete =
     readings.length === groups.length && readings.every((group) => "value" in group && !group.value.truncated);
-  const clean = complete && count === 0;
-  return { clean, total: complete ? count : count ? `${count}+` : "—" };
+  const clean = complete && paths.size === 0;
+  const total = complete ? paths.size : paths.size ? `${paths.size}+` : "—";
+  return { clean, total, matched: matched.size, views, overlap, large: paths.size > 20 };
+}
+
+function WorkingControls({
+  summary,
+  filter,
+  onFilter,
+  onSelect,
+  flat,
+  setFlat,
+  jump,
+}: {
+  summary: ReturnType<typeof workingSummary>;
+  filter: string;
+  onFilter: (text: string) => void;
+  onSelect: WorktreeSelection["onSelect"];
+  flat: boolean;
+  setFlat: (flat: boolean) => void;
+  jump: (target: Jump) => void;
+}) {
+  const { total, matched, views, large } = summary;
+  return (
+    <>
+      <header className="git-pane-title git-worktree-title">
+        <span>Working tree</span>
+        <span className="count" role="status" title="Unique paths across groups">
+          {filter.trim() && `${matched} / `}
+          {total}
+        </span>
+        <div role="group" aria-label="Working tree layout" className="git-worktree-layout">
+          <button type="button" aria-pressed={!flat} onClick={() => setFlat(false)} title="Group by folder">
+            Tree
+          </button>
+          <button type="button" aria-pressed={flat} onClick={() => setFlat(true)} title="Show full paths">
+            List
+          </button>
+        </div>
+      </header>
+      <div className="git-search git-worktree-search">
+        <input
+          type="search"
+          aria-label="Filter working tree paths"
+          placeholder="Filter paths"
+          title="Filter paths · Enter opens the first match"
+          value={filter}
+          onChange={(e) => onFilter(e.target.value)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Escape" && filter) {
+              event.preventDefault();
+              event.stopPropagation();
+              onFilter("");
+            }
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            const first = views.find((view) => view.matching.length);
+            if (!first) return;
+            onSelect(first.group.source, first.matching[0]!.path);
+            const root = event.currentTarget.closest(".git-workspace");
+            requestAnimationFrame(() =>
+              root?.querySelector<HTMLElement>(".git-diff-pane")?.focus({ preventScroll: true }),
+            );
+          }}
+        />
+        {large && (
+          <select
+            aria-label="Jump to working tree group"
+            value=""
+            onChange={(event) => {
+              const destination = event.currentTarget.value;
+              if (destination === "commit") {
+                const editor = event.currentTarget.closest(".git-worktree")?.querySelector(".git-worktree-commit");
+                editor?.querySelector<HTMLElement>("input:enabled, .git-worktree-toggle[aria-expanded=false]")?.focus();
+                return;
+              }
+              const group = groups.find((item) => item.source === destination);
+              if (group) jump({ source: group.source });
+            }}
+          >
+            <option value="" disabled>
+              Jump…
+            </option>
+            {views.map(({ group, matching }) => (
+              <option key={group.source} value={group.source} disabled={!matching.length}>
+                {group.title} · {matching.length}
+              </option>
+            ))}
+            <option value="commit">Commit</option>
+          </select>
+        )}
+      </div>
+      {views.some(({ group, matching }) => group.source !== "staged" && matching.length > 0) && (
+        <p className="git-worktree-stage-scope">{stageScope}</p>
+      )}
+    </>
+  );
 }
 
 export function GitWorkingTree({
@@ -412,7 +712,17 @@ export function GitWorkingTree({
   const [result, setResult] = useState<{ error: boolean; text: string }>();
   const inFlight = useRef(false);
   const block = mutationBlock(readings, reading, busy);
-  const { clean, total } = workingSummary(readings);
+  const query = filter.trim().toLowerCase();
+  const summary = useMemo(() => workingSummary(readings, query), [readings, query]);
+  const [flat, setFlat] = useState(false);
+  const [jump, setJump] = useState<Jump>();
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (summary.clean) setJump(undefined);
+  }, [summary.clean]);
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [query]);
   const run = async (request: GitMutationRequest, label: string, success?: () => void) => {
     if (block || inFlight.current || !active) return;
     inFlight.current = true;
@@ -433,30 +743,28 @@ export function GitWorkingTree({
   };
   return (
     <section className="git-worktree" aria-label="Working tree">
-      <header className="git-pane-title label">
-        <span>Working tree</span>
-        <span className="count">{total}</span>
-      </header>
-      <div className="git-search git-worktree-search">
-        <input
-          type="search"
-          aria-label="Filter working tree paths"
-          placeholder="Filter files…"
-          value={filter}
-          onChange={(e) => onFilter(e.target.value)}
-        />
-      </div>
-      <div className="git-worktree-groups">
-        {clean ? (
+      <WorkingControls
+        summary={summary}
+        filter={filter}
+        onFilter={onFilter}
+        onSelect={selection.onSelect}
+        flat={flat}
+        setFlat={setFlat}
+        jump={setJump}
+      />
+      <div className="git-worktree-groups" ref={scroller}>
+        {summary.clean ? (
           <p className="git-worktree-clean">Working tree is clean.</p>
         ) : readings.length ? (
-          groups.map((group, i) => (
+          summary.views.map((view) => (
             <WorktreeGroup
-              key={group.source}
-              group={group}
-              reading={readings[i]}
+              key={view.group.source}
+              view={view}
               selection={selection}
-              filter={filter.trim().toLowerCase()}
+              filter={query}
+              flat={flat}
+              jump={jump?.source === view.group.source ? jump : undefined}
+              overlap={summary.overlap}
               blocked={!!block}
               run={run}
             />
@@ -489,7 +797,17 @@ export function GitWorkingTree({
           </div>
         )}
       </div>
-      <CommitEditor staged={listing(readings[0])} blocked={!!block} busy={!!busy} run={run} />
+      <CommitEditor
+        staged={listing(readings[0])}
+        matching={summary.views[0]!.matching.length}
+        show={() => {
+          onFilter("");
+          setJump({ source: "staged", expand: true });
+        }}
+        blocked={!!block}
+        busy={!!busy}
+        run={run}
+      />
     </section>
   );
 }

@@ -21,7 +21,7 @@ export type UsageMeasure = {
 
 export type CoordinationHistory = {
   limited: boolean;
-  limit: number;
+  limit: number | null;
   runs: number;
   open: number;
   aborted: number;
@@ -36,12 +36,12 @@ export type UsageHistory = {
   asOf: string;
   since: string | null;
   group: UsageGroup;
-  sampleLimit: number;
+  // Older hosts may return only recent events and the leading groups. Null means no event cap.
+  sampleLimit: number | null;
   responseLimited: boolean;
   dispatchLimited: boolean;
   total: UsageMeasure;
-  // Sparse UTC days (YYYY-MM-DD), oldest first; every day with a sampled response or dispatch in total.
-  // At most two times sampleLimit entries, independent of omittedGroups.
+  // Sparse UTC days (YYYY-MM-DD), oldest first; every day with a response or dispatch in total.
   daily: Array<UsageMeasure & { key: string; label: string }>;
   coordination: CoordinationHistory;
   omittedGroups: number;

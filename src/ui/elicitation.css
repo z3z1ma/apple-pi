@@ -20,6 +20,21 @@
 }
 .elicit-field {
   justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.df-draft-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.5 var(--f-sans);
+  font-variant-numeric: tabular-nums;
+}
+.df-draft-state:empty {
+  position: absolute;
+}
+.elicit-field :is(input, textarea, button) {
+  scroll-margin-block: var(--s3);
 }
 .elicit-field legend {
   font-weight: 600;
@@ -37,17 +52,19 @@
   overflow-wrap: anywhere;
 }
 .elicit-field :is(textarea, input[type="number"]) {
-  border: 1px solid var(--line-2);
-  border-radius: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
   padding: var(--s2);
   min-height: var(--s6);
   color: var(--fg);
-  background: var(--bg);
+  background: var(--bg-2);
   font: inherit;
 }
 .elicit-field input[type="number"] {
-  width: 12ch;
+  width: min(100%, 20ch);
+  min-width: 0;
   height: auto;
+  font-variant-numeric: tabular-nums;
 }
 .elicit-field textarea {
   width: 100%;
@@ -95,8 +112,11 @@
 .elicit-ranking {
   width: 100%;
   min-width: 0;
-  padding-left: var(--s5);
+  padding-inline-start: var(--s5);
   margin: 0;
+}
+.elicit-ranking:has(li:nth-child(100)) {
+  padding-inline-start: var(--s6);
 }
 .elicit-ranking li {
   padding: var(--s1) 0 var(--s1) var(--s1);
@@ -118,6 +138,7 @@
 }
 .elicit-rank-buttons .btn {
   min-width: var(--s6);
+  min-height: var(--s6);
   justify-content: center;
 }
 .elicit-form .elicit-actions {
@@ -133,10 +154,14 @@
 }
 .sheet:has(.elicit-form) {
   --elicit-inset: var(--sheet-inset, var(--s6));
-  scroll-padding: calc(var(--s6) + var(--s5)) 0 calc(var(--s6) * 3);
+  scroll-padding-bottom: calc(var(--s6) * 3);
+}
+/* Leave room for both the draft summary and the actions when they wrap. */
+.sheet:has(.elicit-progress) {
+  scroll-padding-bottom: calc(var(--s6) * 5);
 }
 .sheet:has(.elicit-actions .refused) {
-  scroll-padding-bottom: calc(var(--s6) * 4);
+  scroll-padding-bottom: calc(var(--s6) * 6);
 }
 .elicit-actions .refused {
   overflow-wrap: anywhere;
@@ -173,7 +198,7 @@
 
 /* The answer surface is a working document. Only a human selection gets the ink rail. */
 .elicit-fields {
-  gap: var(--s3);
+  gap: 0;
 }
 .elicit-form[data-simple] {
   gap: var(--s2);
@@ -188,7 +213,10 @@
   width: 100%;
   min-width: 0;
   border: none;
-  gap: var(--s2);
+  gap: 0;
+}
+.elicit-form .elicit-options {
+  border-top: 1px solid var(--line);
 }
 .elicit-form .elicit-row,
 .elicit-form .elicit-options > .elicit-option {
@@ -198,7 +226,9 @@
   gap: 0;
   width: 100%;
   min-width: 0;
-  border: 1px solid var(--line);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
   transition:
     background-color var(--fade),
     border-color var(--fade);
@@ -218,7 +248,7 @@
 }
 .elicit-row .elicit-option,
 .elicit-form .elicit-options > .elicit-option {
-  padding: var(--s3) var(--s4);
+  padding: 10px var(--s3);
   min-height: calc(var(--s6) + var(--s2));
   gap: var(--s3);
   align-content: center;
@@ -232,7 +262,7 @@
   gap: var(--s1) var(--s3);
   flex: 0 1 auto;
 }
-.elicit-row:has(.elicit-option:hover) {
+.elicit-row:has(.elicit-option:hover):not(:has(input:checked)) {
   background: var(--bg-2);
   border-color: var(--line-2);
 }
@@ -248,19 +278,29 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
+  gap: var(--s2);
 }
+.elicit-form .elicit-boolean .elicit-row {
+  border: 1px solid var(--line-2);
+  align-content: start;
+}
+.elicit-options > textarea,
+.elicit-options > .link {
+  margin-block-start: var(--s2);
+}
+.elicit-options > .link,
 .elicit-boolean > .link {
   grid-column: 1 / -1;
   justify-self: start;
 }
-.elicit-form .elicit-boolean .elicit-row {
-  align-content: start;
-}
 .elicit-boolean .elicit-row .elicit-option {
   flex-basis: 6rem;
 }
+/* Keep a short, fixed radio group on one line when the labels fit. */
 .elicit-form[data-simple]
-  .elicit-options:not(.df-options):not(:has(textarea, .link, small:not(.elicit-option-label small), :nth-child(5))) {
+  .elicit-options:has(input:required):not(.df-options):not(
+    :has(> label, .elicit-option-text > small, > .elicit-row:nth-child(5))
+  ) {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
 }
 .elicit-ranking li + li {
@@ -275,36 +315,83 @@
 .elicit-rationale .decision-rationale {
   margin-top: var(--s2);
 }
+.elicit-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--s2);
+  min-width: 0;
+}
 .elicit-preview {
   min-width: 0;
+}
+.elicit-preview[open] {
+  grid-column: 1 / -1;
+}
+.elicit-preview[open] + .elicit-resume {
+  display: none;
+}
+.elicit-progress .elicit-resume {
+  font: 500 var(--mono-s)/1.5 var(--f-mono);
+  min-height: var(--s6);
 }
 .elicit-preview summary {
   color: var(--fg);
   font-weight: 550;
-}
-.elicit-preview .count {
-  margin-inline-start: var(--s2);
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 .elicit-preview dl {
-  display: grid;
-  gap: var(--s2) var(--s4);
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   margin: var(--s2) 0 0;
   max-height: calc(var(--app-height, 100dvh) * 0.28);
   overflow-y: auto;
   overflow-wrap: anywhere;
-  padding: var(--s3);
-  background: var(--bg-2);
+  padding-inline: var(--s2);
+  border-block: 1px solid var(--line);
+  container-type: inline-size;
+}
+.elicit-preview dl > div {
+  display: grid;
+  align-items: baseline;
+  gap: var(--s1) var(--s4);
+  padding-block: var(--s2);
+}
+.elicit-preview dl > div + div {
+  border-top: 1px solid var(--line);
+}
+@container (min-width: 26rem) {
+  .elicit-preview dl > div {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  .elicit-preview dd {
+    grid-column: 2;
+  }
 }
 .elicit-preview dt {
-  font: 400 var(--mono-s)/1.5 var(--f-mono);
-  color: var(--fg-3);
+  color: var(--fg-2);
+  font-weight: 500;
 }
 .elicit-preview dd {
   margin: 0;
   white-space: pre-wrap;
 }
+.elicit-preview dd .df-failure {
+  display: block;
+}
 @container (max-width: 18rem) {
+  .elicit-rank-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--s1);
+  }
+  .elicit-rank-buttons {
+    justify-content: flex-end;
+  }
+  .elicit-row .elicit-option,
+  .elicit-form .elicit-options > .elicit-option {
+    padding-inline: var(--s2);
+    gap: var(--s2);
+  }
   .elicit-form .elicit-boolean {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -338,17 +425,9 @@
 }
 .elicit-form .elicit-option-label {
   letter-spacing: -0.01em;
-  font-weight: 600;
+  font-weight: 550;
 }
 @container (min-width: 38rem) {
-  .elicit-form .elicit-options.df-options {
-    gap: 0;
-    border-top: 1px solid var(--line);
-  }
-  .elicit-form .elicit-options.df-options > :is(.elicit-row, .elicit-option) {
-    border-width: 0 0 1px;
-    border-color: var(--line);
-  }
   .elicit-row .elicit-option-text > small {
     font-size: var(--sans);
     margin-block-start: 2px;
@@ -392,11 +471,11 @@
     position: sticky;
     bottom: calc(-1 * var(--s6));
   }
-  .decision-workspace-content .elicit-preview[open] {
+  .decision-workspace-content .elicit-progress:has([open]) {
     flex-basis: 100%;
   }
-  .decision-workspace-content .elicit-preview:not([open]) {
-    flex: 1 1 auto;
+  .decision-workspace-content .elicit-progress:not(:has([open])) {
+    flex: 1 1 16rem;
     width: auto;
   }
   .decision-workspace-content .elicit-actions .act {
@@ -404,6 +483,12 @@
   }
   .decision-workspace-content {
     scroll-padding-block: var(--s4) var(--margin);
+  }
+}
+/* In a short sheet a pinned summary can cover the editor it links to. */
+@media (height <= 560px), (width < 320px) {
+  .sheet .elicit-form .elicit-actions {
+    position: static;
   }
 }
 @media (pointer: coarse) {
@@ -463,6 +548,7 @@
 }
 :is(.collaborative-decision, .decision-page) textarea:focus {
   border-color: var(--ink);
+  background: var(--bg);
 }
 :is(.elicit-rationale, .decision-field-feedback) > summary {
   cursor: pointer;
@@ -477,6 +563,10 @@
   display: none;
 }
 .elicit-preview dt .link {
+  display: flex;
+  gap: var(--s2);
+  align-items: baseline;
+  max-width: 100%;
   text-align: start;
   white-space: normal;
   overflow-wrap: anywhere;

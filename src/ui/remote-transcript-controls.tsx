@@ -124,17 +124,21 @@ function useMatches(viewport: Viewport, entries: RemoteEntry[] | undefined, quer
   const order = [...rows.keys()];
   const i = chosen ? order.indexOf(chosen) : -1;
   const step = (by: number) => choose(order[(i + by + order.length) % order.length]);
-  return { count: rows.size, i, step };
+  return { count: rows.size, i, step, seq: chosen?.dataset.seq };
 }
 
 export function TranscriptControls({
   viewport,
   entries,
+  more,
+  loading,
   pause,
   resume,
 }: {
   viewport: Viewport;
   entries: RemoteEntry[] | undefined;
+  more: boolean;
+  loading: boolean;
   pause: () => void;
   resume: () => void;
 }) {
@@ -144,7 +148,7 @@ export function TranscriptControls({
   const toggle = useRef<HTMLButtonElement>(null);
   const id = useId();
   const query = text.trim().toLowerCase();
-  const { count, i, step } = useMatches(viewport, entries, query);
+  const { count, i, step, seq } = useMatches(viewport, entries, query);
   useEntryKeys(viewport, pause, resume);
   useEffect(() => {
     function find(event: KeyboardEvent) {
@@ -169,6 +173,7 @@ export function TranscriptControls({
   return (
     <div className="record-toolbar">
       <strong>Shared transcript</strong>
+      {entries && <span className="remote-loaded">{entries.length} loaded</span>}
       <button
         className="btn record-find-toggle"
         ref={toggle}
@@ -208,9 +213,6 @@ export function TranscriptControls({
               if (count) step(event.shiftKey ? -1 : 1);
             }}
           />
-          <span role="status" className="record-find-count">
-            {query ? `${i + 1} of ${count} entries` : "Loaded entries only"}
-          </span>
           {([-1, 1] as const).map((by) => (
             <button
               key={by}
@@ -225,6 +227,15 @@ export function TranscriptControls({
           <button className="btn" aria-label="Close find" onClick={close}>
             ×
           </button>
+        </div>
+        <div className="remote-find-scope">
+          <span role="status" className="record-find-count">
+            {query &&
+              (count ? `#${seq} · ${i + 1} of ${count} ${count === 1 ? "entry" : "entries"} · ` : "No matches · ")}
+            {entries
+              ? `${entries.length} loaded${loading ? " · Loading earlier…" : more ? " · Scroll up for more" : ""}`
+              : "No entries loaded"}
+          </span>
         </div>
       </div>
     </div>

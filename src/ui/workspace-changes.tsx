@@ -1,8 +1,10 @@
-import { useContext, useEffect, useState } from "react";
+import { memo, useContext, useEffect, useState } from "react";
 import {
   changeSourceLabel,
   type ChangeSource,
   type RevisionPair,
+  type WorkspaceHistory,
+  emptyTreeBase,
   type WorkspaceChangesList,
   type WorkspacePatch,
 } from "../core/workspace-changes.ts";
@@ -12,6 +14,7 @@ import { AnnotationButton } from "./annotations.tsx";
 import { When } from "./shell.tsx";
 import { Workspace, useTheme, reads, type ViewHost } from "./views/host.tsx";
 import { CapturedDiff, type AuthorLineSelection } from "./views/review-diff.tsx";
+import { pinRevision, revisionCaption } from "./git-comparison.ts";
 import { statusLabels } from "./git-path-tree.ts";
 import { GitAuthorPanel } from "./git-author.tsx";
 import { draftOf, useReview } from "./views/review-lines.tsx";
@@ -29,11 +32,14 @@ export function ChangeReview({
   currentPatch?: WorkspacePatch | undefined;
 }) {
   const { draft, open } = useContext(Workspace);
-  const { drafts: mine, remove, set } = useReview(dir);
+  const { drafts: mine, remove, set, unavailable } = useReview(dir);
   const [expanded, setExpanded] = useState(false);
   if (!mine.length) return null;
   const first = mine[0]!;
   const revision = first.ref.match(/@(sha256:[a-f0-9]{64})#/)?.[1] ?? "";
+  const onPatch = (comment: typeof first) =>
+    !!currentPatch && comment.ref.startsWith(`file:${currentPatch.path}@${currentPatch.revision}#`);
+  const other = mine.filter((comment) => !onPatch(comment)).length;
   const title = `Your change review · ${mine.length} ${mine.length === 1 ? "comment" : "comments"}`;
   const list = (
     <ol className="rv-list">
@@ -42,12 +48,13 @@ export function ChangeReview({
           <button
             className="rv-jump"
             onClick={() => {
-              if (currentPatch && comment.source === currentPatch.path)
-                set((review) => ({ ...review, focus: { id: comment.id, at: Date.now() } }));
+              if (onPatch(comment)) set((review) => ({ ...review, focus: { id: comment.id, at: Date.now() } }));
               else open(comment.ref);
             }}
           >
-            <span className="rv-at">{comment.label}</span>
+            <span className="rv-at">
+              {comment.label} · {onPatch(comment) ? "Show line" : "Open snapshot ↗"}
+            </span>
             <span className="rv-text">{comment.text}</span>
           </button>
           <button
@@ -72,11 +79,21 @@ export function ChangeReview({
   return (
     <section className="rv-strip" aria-label="Workspace change review">
       <div className="git-review-toolbar">
-        <button className="link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          {expanded ? "▾" : "▸"} {title}
+        <button className="link disclosure-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {title}
         </button>
         {send}
       </div>
+      {unavailable && (
+        <p className="rv-fact" role="status">
+          Sent reviews unavailable. Check for earlier sends before sending again.
+        </p>
+      )}
+      {expanded && other > 0 && (
+        <p className="rv-fact">
+          {other} of {mine.length} on other captured patches. Draft includes all comments.
+        </p>
+      )}
       {expanded && list}
     </section>
   );
@@ -147,15 +164,15 @@ function PatchView({ patch }: { patch: WorkspacePatch }) {
 
 // The snapshot and the path list are independent reads. Selecting a file captures a fresh, exact patch, not an assumed
 // revision of the earlier list. Refresh is explicit, and superseded async results cannot replace a newer selection.
-export function useChangeReadings() {
+export function useChangeReadings(initial?: { pair: RevisionPair; file: string | null }) {
   const root = useViewRoot();
-  const [{ source, requested }, setComparison] = useState<{ source: ChangeSource; requested?: RevisionPair }>({
-    source: "unstaged",
-  });
+  const [{ source, requested }, setComparison] = useState<{ source: ChangeSource; requested?: RevisionPair }>(
+    initial ? { source: "revisions", requested: initial.pair } : { source: "unstaged" },
+  );
   const [refresh, setRefresh] = useState(0);
   const [filter, setFilter] = useState("");
   const [listing, setListing] = useState<Reading<WorkspaceChangesList>>(null);
-  const [file, setFile] = useState<string | null>(null);
+  const [file, setFile] = useState<string | null>(initial?.file ?? null);
   const [patch, setPatch] = useState<Reading<WorkspacePatch>>(null);
   const reset = () => {
     setFilter("");
@@ -174,7 +191,10 @@ export function useChangeReadings() {
         }
       },
       (e: Error) => {
-        if (current) setListing({ error: e.message });
+        if (current) {
+          setListing({ error: e.message });
+          setFile(null);
+        }
       },
     );
     return () => {
@@ -244,28 +264,124 @@ export function useChangeReadings() {
   };
 }
 
-export function RevisionControls({ compare }: { compare: (pair: RevisionPair) => void }) {
-  const [base, setBase] = useState("HEAD~1");
-  const [target, setTarget] = useState("HEAD");
+type RevisionProps = {
+  history: WorkspaceHistory;
+  pair: RevisionPair;
+  edit: (pair: RevisionPair) => void;
+};
+
+function ParentOptions({ parents }: { parents: string[] }) {
+  if (!parents.length) return <option value={emptyTreeBase}>Empty tree · root commit</option>;
+  return parents.map((parent, index) => (
+    <option key={index} value={parent}>
+      Parent {index + 1} · {parent.slice(0, 8)}
+    </option>
+  ));
+}
+
+const RevisionOptions = memo(function RevisionOptions({ history }: { history: WorkspaceHistory }) {
+  return (
+    <>
+      <optgroup label="References">
+        {history.refs.map((ref) => (
+          <option key={ref.name} value={ref.commit}>
+            {ref.kind} · {ref.shortName} · {ref.commit.slice(0, 8)}
+          </option>
+        ))}
+      </optgroup>
+      <optgroup label="Loaded commits">
+        {history.commits.map((entry) => (
+          <option key={entry.id} value={entry.id}>
+            {entry.id.slice(0, 8)} · {entry.subject}
+          </option>
+        ))}
+      </optgroup>
+    </>
+  );
+});
+
+function RevisionField({ side, history, pair, edit }: RevisionProps & { side: keyof RevisionPair }) {
+  const from = side === "base";
+  const label = from ? "From" : "To";
+  const value = pair[side];
+  const targetId = pinRevision(pair.target, history.head);
+  const target = history.commits.find((item) => item.id === targetId);
+  const update = (id: string) => {
+    if (!from && pair.base === emptyTreeBase && id !== pair.target) edit({ base: "", target: id });
+    else edit({ ...pair, [side]: id });
+  };
+  const parentIndex = from && target ? target.parents.indexOf(value) : -1;
+  const caption = [parentIndex >= 0 && `Parent ${parentIndex + 1}`, revisionCaption(value, history)]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <div className="workspace-source">
+      <label>
+        {label} revision
+        <input
+          value={value}
+          title={value}
+          onChange={(event) => update(event.target.value)}
+          maxLength={256}
+          required
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          placeholder="Ref or commit"
+          onFocus={(event) => event.currentTarget.select()}
+        />
+      </label>
+      <select aria-label={`Choose ${label} revision`} value="" onChange={(event) => update(event.target.value)}>
+        <option value="" disabled>
+          Pick
+        </option>
+        {history.head && <option value={history.head}>HEAD at load · {history.head.slice(0, 8)}</option>}
+        {from && target && <ParentOptions parents={target.parents} />}
+        <RevisionOptions history={history} />
+      </select>
+      <span className="git-ellipsis" title={caption}>
+        {caption}
+      </span>
+    </div>
+  );
+}
+
+export function RevisionControls({ compare, ...props }: RevisionProps & { compare: (pair: RevisionPair) => void }) {
+  const { pair, history, edit } = props;
+  const swap = () => edit({ base: pair.target, target: pair.base });
   return (
     <form
       className="workspace-revisions"
+      aria-label="Compare revisions"
       onSubmit={(event) => {
         event.preventDefault();
-        compare({ base, target });
+        const pinned = { base: pinRevision(pair.base, history.head), target: pinRevision(pair.target, history.head) };
+        edit(pinned);
+        compare(pinned);
       }}
     >
-      <label className="workspace-source">
-        From revision
-        <input value={base} onChange={(event) => setBase(event.target.value)} maxLength={256} required />
-      </label>
-      <label className="workspace-source">
-        To revision
-        <input value={target} onChange={(event) => setTarget(event.target.value)} maxLength={256} required />
-      </label>
-      <button className="btn primary" type="submit">
+      <RevisionField {...props} side="base" />
+      <button
+        className="btn small git-reverse"
+        type="button"
+        title="Swap revisions"
+        aria-label="Swap revisions"
+        disabled={pair.base === emptyTreeBase}
+        onClick={swap}
+      >
+        ⇄
+      </button>
+      <RevisionField {...props} side="target" />
+      <button className="btn primary" type="submit" disabled={!pair.base.trim() || !pair.target.trim()}>
         Compare revisions
       </button>
+      <div className="git-comparison-help">
+        <span>In history: Shift+B sets From · Shift+T sets To</span>
+        <span>
+          {history.head ? `HEAD, HEAD~ and HEAD^ use ${history.head.slice(0, 8)}. ` : ""}Pick pins commits. Other typed
+          refs can move on refresh.
+        </span>
+      </div>
     </form>
   );
 }

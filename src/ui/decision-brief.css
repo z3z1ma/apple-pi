@@ -4,6 +4,7 @@
   gap: var(--s4);
 }
 .collaborative-decision[data-surface="inline"][data-status="pending"] {
+  border-radius: 0;
   border-top: 2px solid var(--ink);
 }
 .decision-progress,
@@ -79,6 +80,7 @@
 .brief-concern {
   display: grid;
   gap: var(--s1);
+  border-radius: 0;
   border-inline-start: 2px solid var(--line-2);
   padding-inline-start: var(--s3);
 }
@@ -95,6 +97,7 @@
   gap: var(--s1);
   padding: var(--s1) var(--s3);
   font-size: var(--sans);
+  border-radius: 0;
   border-inline-start: 2px solid var(--ink);
 }
 .decision-contributions p {
@@ -103,7 +106,8 @@
 .contribution-editor {
   gap: var(--s3);
   padding: var(--s3);
-  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  border: 1px solid var(--line);
   background: var(--bg);
 }
 .contribution-editor:focus-within {
@@ -136,13 +140,13 @@
   display: grid;
   flex: 1;
   min-height: 0;
-  grid-template-columns: minmax(17rem, 29%) minmax(0, 1fr);
+  grid-template-columns: clamp(245px, 24%, 320px) minmax(0, 1fr);
 }
 .decision-context {
   display: grid;
   min-width: 0;
   align-content: start;
-  padding: var(--s5) var(--desk-inset);
+  padding: var(--s4);
   gap: var(--s5);
   background: var(--bg-2);
   border-inline-end: 1px solid var(--line);
@@ -170,6 +174,7 @@
   gap: var(--s3);
   padding: var(--s2);
   background: transparent;
+  border-radius: 6px;
   border: 0;
   font: 500 var(--sans)/1.45 var(--f-sans);
   color: var(--fg-2);
@@ -181,7 +186,7 @@
 }
 .decision-index button:hover {
   color: var(--fg);
-  background: var(--bg);
+  background: var(--bg-3);
 }
 @media (width <= 800px) {
   .decision-desk {

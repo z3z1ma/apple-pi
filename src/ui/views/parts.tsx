@@ -3,6 +3,7 @@
 import { useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
 import type { charts as schemas } from "../../instruments/components/charts.ts";
 import { field, formatted, niceTicks, useSelection, useWidth, type Format } from "./common.tsx";
+import { fitLabel } from "./chart-axis.tsx";
 import { useAgents } from "./host.tsx";
 import {
   CELL,
@@ -73,9 +74,7 @@ function Frame({
       {title !== undefined && <p className="facet-title">{title}</p>}
       <div ref={sized} className="chart-plot">
         {empty !== null ? (
-          <p className="chart-empty" style={{ height: PLOT }}>
-            {empty}
-          </p>
+          <p className="chart-empty">{empty}</p>
         ) : (
           width > 0 && (
             <svg
@@ -89,6 +88,7 @@ function Frame({
               onPointerMove={(e) => setAt(local(e))}
               onPointerLeave={() => setAt(null)}
               onPointerUp={(e) => {
+                if (e.button !== 0 || !e.isPrimary) return;
                 const i = local(e);
                 const item = i === null ? undefined : items[i];
                 if (item) press(item.datum);
@@ -122,7 +122,7 @@ function Pie({ m, props, looks: look, keys, hidden, title, pressed, press }: Plo
     .map((x) => ({ x, name: String(m.raw(x)), v: Math.max(0, total(m, x, all)), k: keys.indexOf(String(m.raw(x))) }))
     .filter((s) => s.v > 0 && !hidden.has(s.k));
   const sum = slices.reduce((a, s) => a + s.v, 0);
-  const size = Math.min(width, PLOT + 32);
+  const size = Math.min(width, PLOT);
   const [cx, cy, r] = [width / 2, size / 2, size / 2 - 2];
   const hole = props.mark === "donut" ? r * 0.64 : 0;
   let angle = -Math.PI / 2;
@@ -161,7 +161,7 @@ function Pie({ m, props, looks: look, keys, hidden, title, pressed, press }: Plo
     <Frame
       title={title}
       label={props.title ?? `${props.mark} chart`}
-      empty={slices.length ? null : emptyText(m, props)}
+      empty={slices.length ? null : hidden.size && m.xs.length ? "No visible slices." : emptyText(m, props)}
       width={width}
       height={size}
       items={items}
@@ -212,8 +212,8 @@ function radarGeometry(m: Model, shown: number[], width: number, domain: PlotPro
   let most = domain?.[1] ?? 0;
   if (!domain) for (const x of spokes) for (const s of shown) most = Math.max(most, m.value(x, s) ?? 0);
   const rings = niceTicks(0, most || 1, 4);
-  const labelWidth = Math.max(...spokes.map((x) => String(m.raw(x)).length)) * CH;
-  const r = Math.max(24, Math.min(PLOT * 0.62, (width - 2 * labelWidth - 24) / 2));
+  const labelWidth = Math.min(width * 0.21, Math.max(0, ...spokes.map((x) => String(m.raw(x)).length)) * CH);
+  const r = Math.max(24, Math.min(PLOT * 0.5, (width - 2 * labelWidth - 24) / 2));
   const height = 2 * r + 40;
   const [cx, cy] = [width / 2, height / 2];
   const angle = (i: number) => -Math.PI / 2 + (i / spokes.length) * Math.PI * 2;
@@ -271,7 +271,7 @@ function Radar({ m, props, looks: look, hidden, focus, domain, title, pressed, p
               <g key={x} className="grid" data-active={at === i || undefined}>
                 <line x1={cx} y1={cy} x2={ex} y2={ey} />
                 <text className="spoke-name" x={lx} y={ly} dy="0.32em" textAnchor={anchor}>
-                  {String(m.raw(x))}
+                  {fitLabel(String(m.raw(x)), anchor === "middle" ? width : Math.min(lx, width - lx))}
                 </text>
               </g>
             );
@@ -318,7 +318,7 @@ function Funnel({ m, props, looks: look, hidden, focus, title, pressed, press }:
   const figures = stages.map((_, i) => `${short(values[i]!, f)}  ${Math.round((values[i]! / first) * 100)}%`);
   const figureWidth = Math.max(...figures.map((t) => t.length)) * CH + 12;
   const [left, plotWidth] = [nameWidth, Math.max(0, width - nameWidth - figureWidth)];
-  const ROW = CELL + 8;
+  const ROW = CELL + 4;
   const items: Item[] = stages.map((x, i) => ({
     x: left + plotWidth / 2,
     head: names[i]!,
@@ -442,7 +442,7 @@ function Treemap({ m, props, looks: groupLooks, hidden, focus, title, pressed, p
   const lookOf = (t: { x: number; s: number }) => (props.series ? groupLooks[t.s]! : tileLooks[m.xs.indexOf(t.x)]!);
   const f = (props.format ?? "number") as Format;
   const shown = m.names.map((_, i) => i).filter((i) => !hidden.has(i));
-  const height = Math.round(PLOT * 1.5);
+  const height = m.points.length > 20 ? Math.round(PLOT * 1.5) : PLOT;
   const groups = shown
     .map((s) => ({ s, v: m.xs.reduce((a, x) => a + Math.max(0, m.value(x, s) ?? 0), 0) }))
     .filter((g) => g.v > 0);
@@ -488,8 +488,8 @@ function Treemap({ m, props, looks: groupLooks, hidden, focus, title, pressed, p
           const value = short(t.v, f);
           const fits = t.w > Math.max(name.length, value.length) * CH + 12 && t.h > 36;
           const share = props.series
-            ? Math.round(30 + (t.v / Math.max(...tiles.filter((o) => o.s === t.s).map((o) => o.v))) * 40)
-            : 55;
+            ? Math.round(18 + (t.v / Math.max(...tiles.filter((o) => o.s === t.s).map((o) => o.v))) * 28)
+            : 36;
           return (
             <g
               key={`${t.s}:${t.x}`}
@@ -679,7 +679,16 @@ function gaugeGeometry(share: (v: number) => number, targetValue: number | undef
   const stroke = (s: number) => `M${to(0)}A${r},${r} 0 ${s * sweep > Math.PI ? 1 : 0} 1 ${to(s)}`;
   const target =
     targetValue !== undefined ? ([to(share(targetValue), r - 8), to(share(targetValue), r + 8)] as const) : null;
-  return { cx, cy, to, stroke, target };
+  return { cx, cy, stroke, target };
+}
+
+function gaugeReading(props: Parameters<Renderers<Components>["Gauge"]>[0]["props"]) {
+  const f = props.format ?? "number";
+  const [low, high] = [props.min ?? 0, props.max];
+  const value = props.value;
+  const reading = value === null ? "—" : short(value, f);
+  const unitBelow = props.unit && reading.length * 14 + (props.unit.length + 1) * 7 > 116;
+  return { f, low, high, reading, unitBelow };
 }
 
 type FlowProps = Parameters<Renderers<Components>["Flow"]>[0]["props"];
@@ -715,11 +724,10 @@ function flowGeometry(props: FlowProps, width: number, f: Format) {
   const byColumn = Array.from({ length: columns }, (_, c) => names.filter((n) => column.get(n) === c));
   const GAP = 12;
   const tallest = Math.max(1, ...byColumn.map((c) => c.length));
-  const height = Math.max(PLOT, tallest * 36);
+  const height = Math.max(120, tallest * 36);
   const k = Math.min(
     ...byColumn.map((c) => (height - GAP * (c.length - 1)) / (c.reduce((a, n) => a + through(n), 0) || 1)),
   );
-  const labelWidth = Math.max(...names.map((n) => (n.length + short(through(n), f).length + 1) * CH)) + 8;
   const nodeX = (c: number) => (columns < 2 ? 0 : (c / (columns - 1)) * (width - 8));
   const place = new Map<string, { x: number; y: number; h: number; out: number; in: number }>();
   byColumn.forEach((c, ci) => {
@@ -737,6 +745,24 @@ function flowGeometry(props: FlowProps, width: number, f: Format) {
       y += through(n) * k + GAP;
     }
   });
+  // Only labels at the same height compete for space across the final gap.
+  const spacing = (width - 8) / Math.max(1, columns - 1);
+  const labelY = (n: string) => {
+    const p = place.get(n)!;
+    return Math.max(7, Math.min(height - 7, p.y + p.h / 2));
+  };
+  const labelOf = (n: string) => {
+    const col = column.get(n)!;
+    const opposite = col === columns - 1 ? columns - 2 : columns - 1;
+    const y = labelY(n);
+    const shared = col >= columns - 2 && byColumn[opposite]!.some((o) => Math.abs(labelY(o) - y) < 14);
+    const room = shared ? spacing / 2 - 14 : spacing - 20;
+    const value = short(through(n), f);
+    const labelSpace = room - (value.length + 1) * CH;
+    return labelSpace >= Math.min(n.length, 5) * CH && !(n.length * CH > labelSpace && n.length * CH <= room)
+      ? { y, name: fitLabel(n, labelSpace), value: ` ${value}` }
+      : { y, name: fitLabel(n, room), value: "" };
+  };
   const bands = links.map((l) => {
     const [a, b] = [place.get(l.from)!, place.get(l.to)!];
     const w = l.v * k;
@@ -747,7 +773,7 @@ function flowGeometry(props: FlowProps, width: number, f: Format) {
     const mid = (x0 + x1) / 2;
     return { ...l, w, d: `M${x0},${y0}C${mid},${y0} ${mid},${y1} ${x1},${y1}`, x: mid };
   });
-  return { names, columns, column, height, labelWidth, place, bands, through };
+  return { names, columns, column, height, labelOf, place, bands };
 }
 
 export const partComponents: Renderers<Components> = {
@@ -760,10 +786,9 @@ export const partComponents: Renderers<Components> = {
   ),
 
   Gauge: ({ props }) => {
-    const f = props.format ?? "number";
-    const [low, high] = [props.min ?? 0, props.max];
+    const { f, low, high, reading, unitBelow } = gaugeReading(props);
     const share = scaleShare(low, high);
-    const { cx, cy, to, stroke, target } = gaugeGeometry(share, props.target);
+    const { cx, cy, stroke, target } = gaugeGeometry(share, props.target);
     const value = props.value;
     return (
       <figure
@@ -774,25 +799,34 @@ export const partComponents: Renderers<Components> = {
         aria-valuemin={low}
         aria-valuemax={high}
       >
-        <svg width={168} height={140} aria-hidden="true">
+        <svg width={156} height={130} viewBox="0 0 168 140" aria-hidden="true">
           <path className="gauge-track" d={stroke(1)} />
           {value !== null && share(value) > 0 && <path className="gauge-value" d={stroke(share(value))} />}
           {target && (
             <line className="gauge-target" x1={target[0][0]} y1={target[0][1]} x2={target[1][0]} y2={target[1][1]} />
           )}
-          <text className="gauge-reading" x={cx} y={cy + 8} textAnchor="middle">
-            {value === null ? "—" : short(value, f)}
-            {props.unit && <tspan className="gauge-unit"> {props.unit}</tspan>}
+          <text
+            className="gauge-reading"
+            data-long={reading.length > 8 || undefined}
+            x={cx}
+            y={cy + 8}
+            textAnchor="middle"
+          >
+            {reading}
+            {!unitBelow && props.unit && <tspan className="gauge-unit"> {props.unit}</tspan>}
           </text>
-          <text className="gauge-end" x={to(0)[0]} y={136} textAnchor="middle">
+          <text className="gauge-end" x={4} y={136} textAnchor="start">
             {short(low, f)}
           </text>
-          <text className="gauge-end" x={to(1)[0]} y={136} textAnchor="middle">
+          <text className="gauge-end" x={164} y={136} textAnchor="end">
             {short(high, f)}
           </text>
         </svg>
         <figcaption>
-          <span className="label">{props.label}</span>
+          <span className="label">
+            {props.label}
+            {unitBelow && ` · ${props.unit}`}
+          </span>
           {target && <span className="gauge-note">target {short(props.target!, f)}</span>}
         </figcaption>
       </figure>
@@ -805,7 +839,7 @@ export const partComponents: Renderers<Components> = {
     const agentOf = useAgents();
     const selection = useSelection(view, []);
     const f = props.format ?? "number";
-    const { names, columns, column, height, labelWidth, place, bands, through } = flowGeometry(props, width, f);
+    const { names, columns, column, height, labelOf, place, bands } = flowGeometry(props, width, f);
     const look = looks(names, agentOf);
     const [at, setAt] = useState<number | null>(null);
     const pressed = flowSelection(props.selected);
@@ -836,7 +870,7 @@ export const partComponents: Renderers<Components> = {
         )}
         <div ref={ref} className="chart-plot">
           {!bands.length ? (
-            <p className="chart-empty" style={{ height: PLOT }}>
+            <p className="chart-empty">
               {props.rows.length ? `No row has a positive number in “${props.value}”.` : "No rows yet."}
             </p>
           ) : (
@@ -870,6 +904,7 @@ export const partComponents: Renderers<Components> = {
                 {names.map((n, i) => {
                   const p = place.get(n)!;
                   const last = column.get(n) === columns - 1 && columns > 1;
+                  const label = labelOf(n);
                   return (
                     <g
                       key={n}
@@ -878,14 +913,10 @@ export const partComponents: Renderers<Components> = {
                       data-active={(reading && (reading.from === n || reading.to === n)) || undefined}
                     >
                       <rect x={p.x} y={p.y} width={8} height={p.h} />
-                      {(width - labelWidth > 0 || !last) && (
-                        <text
-                          x={last ? p.x - 6 : p.x + 14}
-                          y={p.y + p.h / 2}
-                          dy="0.32em"
-                          textAnchor={last ? "end" : "start"}
-                        >
-                          <tspan className="flow-name">{n}</tspan> {short(through(n), f)}
+                      {label.name && (
+                        <text x={last ? p.x - 6 : p.x + 14} y={label.y} dy="0.32em" textAnchor={last ? "end" : "start"}>
+                          <tspan className="flow-name">{label.name}</tspan>
+                          {label.value}
                         </text>
                       )}
                     </g>

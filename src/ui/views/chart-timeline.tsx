@@ -8,7 +8,16 @@ import { CH } from "./plot.tsx";
 import type { Renderers } from "./registry.tsx";
 const LANE = 28;
 const MIN_SPAN = 4;
-export const Timeline: Renderers<typeof schemas>["Timeline"] = ({ props, bindings }) => {
+export const Timeline: Renderers<typeof schemas>["Timeline"] = (view) =>
+  view.props.items.length ? (
+    <TimelinePlot {...view} />
+  ) : (
+    <p className="chart-empty" style={{ height: LANE * 2 }}>
+      No spans yet.
+    </p>
+  );
+
+const TimelinePlot: Renderers<typeof schemas>["Timeline"] = ({ props, bindings }) => {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [shown, setShown] = useState<number | null>(null);
   const { open } = useView();
@@ -177,10 +186,12 @@ export const Timeline: Renderers<typeof schemas>["Timeline"] = ({ props, binding
         width={width}
         height={height}
         role="group"
+        tabIndex={bindings?.range ? 0 : undefined}
         aria-label={`${spans.length} spans${bindings?.range ? "; drag to set a range, Escape clears it" : ""}`}
         onPointerDown={brush.down}
         onPointerMove={brush.move}
         onPointerUp={brush.up}
+        onLostPointerCapture={brush.cancel}
         onKeyDown={brush.keys}
       >
         <defs>
@@ -230,19 +241,8 @@ export const Timeline: Renderers<typeof schemas>["Timeline"] = ({ props, binding
         {renderOverlay()}
       </svg>
     );
-  if (!spans.length)
-    return (
-      <p className="chart-empty" style={{ height: LANE * 2 }}>
-        No spans yet.
-      </p>
-    );
   return (
     <figure className="timeline">
-      <Title>
-        <span className="chart-reading" aria-live="polite">
-          {readingText()}
-        </span>
-      </Title>
       <div className="timeline-grid" style={{ "--top": `${top}px` } as CSSProperties}>
         <div className="lane-names">
           {lanes.map((lane) => (
@@ -256,6 +256,11 @@ export const Timeline: Renderers<typeof schemas>["Timeline"] = ({ props, binding
           {renderTimeline()}
         </div>
       </div>
+      <Title>
+        <span className="chart-reading" aria-live="polite">
+          {readingText()}
+        </span>
+      </Title>
     </figure>
   );
 };

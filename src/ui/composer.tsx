@@ -1,8 +1,11 @@
+import { checking, commitViewAct, grants } from "./view-commit.ts";
+import { PromptStash, draftTarget } from "./prompt-stash.tsx";
+import { NewSpawn, spawnIssues } from "./new-spawn.tsx";
 import { ContextFinder } from "./context-finder.tsx";
 import { AnchorReview } from "./anchor-review.tsx";
 import {
   AnchorRecipient,
-  useAnchorPositions,
+  useAttachmentPositions,
   composerAnchor,
   releaseComposer,
   type ComposerAnchor,
@@ -26,7 +29,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { isNameWord, isHumanName } from "../core/trajectory-name.ts";
+import { bareName, isAgentId, isNameWord, isHumanName } from "../core/trajectory-name.ts";
 import { withReferences } from "../references.ts";
 import * as api from "./api.ts";
 import { operation, type HostState } from "./api.ts";
@@ -37,7 +40,10 @@ import { useViewRoot } from "./view-root.ts";
 import { useTiers } from "./attention.ts";
 import {
   EMPTY,
+  LAUNCH,
+  classicNotice,
   listStash,
+  stashChanged,
   parkDraft,
   portableDraft,
   readDraft,
@@ -47,6 +53,7 @@ import {
   type Fresh,
   type Message,
   type Parked,
+  type Placement,
 } from "./drafts.ts";
 import { activity, busy, focusOf, indexOf, needOf } from "./facts.ts";
 import {
@@ -62,14 +69,15 @@ import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
 import { Path } from "./path.tsx";
 import { type Spell, matchingPrompts, slashAt, usePrompts, usePublishPromptRoot } from "./prompts.ts";
 import { offerUndo } from "./presentation-undo.tsx";
-import { go, paths, openSide, codebaseAgent, setParam } from "./route.ts";
-import { EFFORTS, FEW } from "./trajectory.tsx";
+import { go, paths, openSide, codebaseAgent, setParam, place } from "./route.ts";
+import { EFFORTS } from "./model-efforts.ts";
+import { FEW } from "./record-facts.ts";
 import { refPattern } from "./words.tsx";
 import "./composer.css";
 
 export type Addressee = { kind: "trajectory"; name: string } | { kind: "task"; id: number; title: string };
 // A draft a view places, with the exact references it cites.
-export type Placed = Draft & { refs?: string[] };
+export type Placed = Draft & { recipientIds?: Record<string, string> };
 export type ComposerHandle = {
   draft: (draft: Placed) => void;
   propose: (act: Proposal) => string | undefined;
@@ -77,15 +85,12 @@ export type ComposerHandle = {
   pick: (ref: string) => boolean;
   insert: (text: string) => void;
   quote: (words: string, ref: string) => void;
-  annotate: (text: string, ref: string) => boolean;
+  annotate: (text: string, ref: string | string[]) => boolean;
   toParticipants: (task: number) => void;
 };
 
 // An act the host was asked to do on this page: running, or what it answered.
 type Done = { act: Act; status: ViewAct["status"]; ref?: string | undefined; refused?: string | undefined };
-// A link that lets a view act directly, or takes that back, is made only by the human's own control on the view's page.
-const grants = (act: Proposal) =>
-  act.operation === "link" && /^(allows|revokes)-acts$/.test(String(act.params.relation));
 type Row = {
   key: string;
   group: string;
@@ -98,7 +103,7 @@ type Row = {
   pick: () => void;
 };
 
-const SENT = "apple-pi-sent:";
+const SENT = "preview-v2:apple-pi-sent:";
 
 const read = <T,>(key: string, fallback: T): T =>
   JSON.parse(sessionStorage.getItem(personalKey(key)) ?? "null") ?? fallback;
@@ -110,7 +115,7 @@ function write(key: string, value: unknown) {
   }
 }
 
-const reference = (draft: Draft) => viewRef(draft.path, draft.revision);
+const reference = (draft: Draft | Placement) => viewRef(draft.path, draft.revision);
 const lines = (draft: Draft) => {
   const count = draft.text.split("\n").length;
   return count > 1 ? ` · ${count} lines` : "";
@@ -191,6 +196,23 @@ function sameWorkspace(url: URL) {
   return url.origin === location.origin && url.searchParams.get("network") === networkPeer;
 }
 
+// A copied column of exact references is a single attachment action. A
+// Markdown list, mixed prose, or a large paste stays text, verbatim. Never
+// let URL parsing silently join two separate lines into a single address.
+function pastedReferences(text: string) {
+  if (!text || text.length >= 12_000) return null;
+  const lines = text.split(/\r\n?|\n/);
+  if (lines.length > 64) return null;
+  const refs: string[] = [];
+  for (const line of lines) {
+    if (!line || /\s/.test(line)) return null;
+    const ref = isRef(line) ? line : linkedRef(line);
+    if (!ref) return null;
+    refs.push(ref);
+  }
+  return refs;
+}
+
 // A link to an entry, an output line, a file or a view of this interface, as the exact reference it shows.
 function linkedRef(text: string) {
   if (!URL.canParse(text)) return null;
@@ -201,10 +223,18 @@ function linkedRef(text: string) {
   if (panel.startsWith("view:")) return `file:${panel.slice("view:".length)}`;
   const view = url.searchParams.get("instrument");
   if (view) return `file:${view}`;
+  return linkedEntry(url);
+}
+
+function linkedEntry(url: URL) {
   const agent = /^\/(?:agent|t)\/([^/]+)$/.exec(url.pathname)?.[1];
   const entry = url.searchParams.get("entry");
   if (!agent || !entry) return null;
-  return `entry:${decodeURIComponent(agent)}/${entry}${lineSuffix(url.searchParams.get("line"))}`;
+  try {
+    return `entry:${decodeURIComponent(agent)}/${entry}${lineSuffix(url.searchParams.get("line"))}`;
+  } catch {
+    return null; // A malformed escape sequence should paste as plain text.
+  }
 }
 
 function lineSuffix(value: string | null) {
@@ -248,7 +278,7 @@ const phrases: Record<string, [string[], (p: Record<string, unknown>) => ReactNo
 // An act as the host will call it, printed from its operation and its parameters only: every parameter is shown.
 // An operation an agent made is printed with its owner, as the host found it.
 // A view by its name; one written in a message with its author's mark.
-function ViewName({ draft, state }: { draft: Draft; state?: HostState | undefined }) {
+function ViewName({ draft, state }: { draft: Draft | Placement; state?: HostState | undefined }) {
   const author = /^(entry|message):/.test(draft.path) ? (authorOf(draft.path) ?? draft.to?.[0]) : undefined;
   return (
     <>
@@ -257,7 +287,7 @@ function ViewName({ draft, state }: { draft: Draft; state?: HostState | undefine
           <Mark state={state} name={author} size="xs" />{" "}
         </>
       )}
-      {viewTitle(draft.path, draft.source)}
+      {"title" in draft ? draft.title : viewTitle(draft.path, draft.source)}
     </>
   );
 }
@@ -335,7 +365,7 @@ export function writeTo(name: string) {
   focusNow?.();
 }
 
-// Opens the composer addressed to a new agent; from a view without a composer it goes to the floor first.
+// Opens the composer addressed to a new agent; from a view without a composer it opens Nucleus first.
 export function startAgent(state: HostState | undefined) {
   if (state?.network) chooseMachine(() => startAgentIn({}));
   else startAgentIn({});
@@ -344,7 +374,7 @@ export function startAgent(state: HostState | undefined) {
 export function startAgentIn(location: AgentLocation) {
   if (newAgent) return newAgent(location);
   newAgentPending = location;
-  go(paths.floor);
+  go(paths.home);
 }
 
 // Preview never touches the draft. On insertion the composer reads the file afresh.
@@ -402,7 +432,7 @@ function SpellRow({ item, root, insert }: { item: Spell; root: string; insert: (
 }
 
 // Browsing the library is not typing a slash: leave both the words and the selection alone until a choice.
-function PromptLibrary({ disabled, root }: { disabled: boolean; root: string }) {
+function PromptLibrary({ disabled, root, spawn }: { disabled: boolean; root: string; spawn: boolean }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const catalog = usePrompts(open, root);
@@ -432,7 +462,7 @@ function PromptLibrary({ disabled, root }: { disabled: boolean; root: string }) 
         >
           <path d="M10 6Q6 3 1.5 4v12Q6 15 10 18q4-3 8.5-2V4Q14 3 10 6v12M7 7l-2 6" />
         </svg>
-        <span className="composer-tool-label">Spells</span>
+        <span className="composer-tool-label">{spawn ? "Prompts" : "Spells"}</span>
       </button>
       <div
         popover="auto"
@@ -534,7 +564,7 @@ function useDraftRoot(anchor: ComposerAnchor | null) {
   return anchor?.root ?? root;
 }
 
-function anchorable(context: string, base: Addressee | null, name: string, placed: Placed | null) {
+function anchorable(context: string, base: Addressee | null, name: string, placed: Placement | null) {
   return (
     base?.kind === "trajectory" &&
     base.name === name &&
@@ -548,6 +578,52 @@ function recallHistory(context: string, anchor: ComposerAnchor | null) {
   return anchor ? sent.filter((m) => !m.fresh && !m.portable) : sent;
 }
 
+function draftFor(context: string, root: string) {
+  const draft = readDraft(context);
+  // An attachment can arrive while its composer is unmounted. Never silently
+  // assign pre-existing words or files to a new holder on reopening.
+  if (context.startsWith("agent:") && needsPagePin(draft)) draft.pageId ??= "";
+  if (context !== LAUNCH || draft.fresh || draft.portable) return draft;
+  // An empty launch URL is safe to revisit, including after a successful send.
+  return { ...draft, fresh: { name: "", model: "", effort: "", cwd: root } };
+}
+function openProjectLaunch(context: string, cwd: string | undefined) {
+  // Let the project switch to its own new-agent draft before touching the message.
+  if (cwd) {
+    const query = new URLSearchParams(context.slice("codebase:".length));
+    query.set("agent", "new");
+    const target = `codebase:${query}`;
+    const draft = readDraft(target);
+    if (!draft.fresh && emptyForRecall(draft))
+      saveDraft(target, { ...draft, fresh: { name: "", model: "", effort: "", cwd } });
+    else if (draft.fresh?.cwd !== cwd)
+      api.showRefusal("Your new-agent draft uses a different directory. Park it or change its directory here.");
+  }
+  setParam("agent", "new");
+}
+function hasModelSettings(fresh: Fresh | null) {
+  return fresh && (fresh.name || fresh.model || fresh.effort || fresh.additionalModels?.length);
+}
+function hasLaunchSetup(draft: Message, fresh: Fresh) {
+  return (
+    !emptyForRecall(draft) || hasModelSettings(fresh) || draft.task !== null || draft.to.length || draft.fixedTo?.length
+  );
+}
+function openLaunch(cwd: string | undefined, fallback: string) {
+  const draft = draftFor(LAUNCH, cwd ?? fallback);
+  if (cwd && draft.fresh && cwd !== draft.fresh.cwd) {
+    if (hasLaunchSetup(draft, draft.fresh))
+      api.showRefusal("Your new-agent draft uses a different directory. Park it or change its directory here.");
+    else draft.fresh = { ...draft.fresh, cwd };
+  }
+  saveDraft(LAUNCH, draft);
+  setParam("compose", "new");
+}
+function closeLaunch() {
+  const url = new URL(location.href);
+  url.searchParams.delete("compose");
+  go(url.pathname + url.search, true);
+}
 type ComposerProps = {
   anchor: ComposerAnchor | null;
   away: boolean;
@@ -562,6 +638,51 @@ type ComposerProps = {
   codebase?: boolean;
 };
 
+function stalePage(message: Message, pageName: string | null, pageId: string | undefined) {
+  return Boolean(pageName && needsPagePin(message) && (!pageId || message.pageId !== pageId));
+}
+function draftPage(
+  context: string,
+  to: Addressee | null,
+  state: HostState | undefined,
+  anchor: ComposerAnchor | null,
+  message: Message,
+) {
+  const pageName = context.startsWith("agent:") ? context.slice(6) : null;
+  const pageId =
+    pageName && to?.kind === "trajectory" && to.name === pageName
+      ? state?.trajectories.find((agent) => agent.name === pageName && (!anchor || anchor.id === agent.id))?.id
+      : undefined;
+  const pageStale = stalePage(message, pageName, pageId);
+  return { pageName, pageId, pageStale };
+}
+function useClassicNotice(context: string) {
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const earlier = classicNotice(context);
+  const noticeKey = earlier === "stash" ? "stash" : `draft:${context}`;
+  const notice = earlier && !dismissed.includes(noticeKey) ? earlier : null;
+  return { notice, dismissNotice: () => setDismissed((keys) => [...keys, noticeKey]) };
+}
+function usePromptStash(message: Message) {
+  const [stash, setStash] = useState(listStash);
+  useEffect(() => {
+    const refresh = (e: StorageEvent) => {
+      if (stashChanged(e)) setStash(listStash());
+    };
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, []);
+  const [parked, setParked] = useState("");
+  useEffect(() => {
+    if (!parked) return;
+    const timeout = setTimeout(() => setParked(""), 3000);
+    return () => clearTimeout(timeout);
+  }, [parked]);
+  const [stashOpen, setStashOpen] = useState(false);
+  const justSaved = Boolean(parked && stash[0]?.id === parked && !stashOpen && !message.text);
+  const [stashError, setStashError] = useState("");
+  return { stash, setStash, setParked, stashOpen, setStashOpen, justSaved, stashError, setStashError };
+}
 export function Composer({
   anchor,
   away,
@@ -576,17 +697,24 @@ export function Composer({
   codebase,
 }: ComposerProps) {
   const viewRoot = useDraftRoot(anchor);
-  const [message, setMessage] = useState<Message>(() => readDraft(context));
+  const [message, replaceMessage] = useState<Message>(() => draftFor(context, viewRoot));
+  const { pageName, pageId, pageStale } = draftPage(context, to, state, anchor, message);
+  function setMessage(edit: (m: Message) => Message) {
+    replaceMessage((previous) => pinPage(edit(previous), pageName, pageId));
+  }
+  const { notice, dismissNotice } = useClassicNotice(context);
+  const launching = context === LAUNCH;
+  const spawnPage = Boolean((launching || message.fresh) && !codebase && state);
   const [shownFor, setShownFor] = useState(context);
-  useAnchorPositions(anchor, message.refs);
-  const [placed, setPlaced] = useState<Placed | null>(null);
+  useAttachmentPositions(message.refs);
+  const placed = message.placed ?? null;
   const [offered, setOffered] = useState<Placed | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [recorded, setRecorded] = useState<string | null>(null);
   const [done, setDone] = useState<Done[]>([]);
   const [allDone, setAllDone] = useState(false);
-  const [recall, setRecall] = useState<number | null>(null);
+  const [recall, setRecall] = useState<{ index: number; original: Message; shown: Message } | null>(null);
   const [caret, setCaret] = useState(0);
   const [closedAt, setClosedAt] = useState(-1);
   const [active, setActive] = useState(0);
@@ -598,10 +726,9 @@ export function Composer({
   const promptRequest = useRef(0);
   const [loadingPrompt, setLoadingPrompt] = useState(false);
   const [promptError, setPromptError] = useState("");
-  const [stash, setStash] = useState(listStash);
-  const [stashError, setStashError] = useState("");
+  const { stash, setStash, setParked, stashOpen, setStashOpen, justSaved, stashError, setStashError } =
+    usePromptStash(message);
   const [draftStored, setDraftStored] = useState(true);
-  const [stashOpen, setStashOpen] = useState(false);
   const [pasteOffer, setPasteOffer] = useState<{ text: string; start: number; value: string } | null>(null);
   const currentContext = useRef(context);
   const currentMessage = useRef(message);
@@ -610,20 +737,30 @@ export function Composer({
   const [sending, setSending] = useState(false);
   const [launches, setLaunches] = useState<string[]>([]);
 
-  if (context !== shownFor) {
-    setExpanded(false);
+  // Accepted view drafts travel with their message; only the pending offer is transient.
+  const [underlay, setUnderlay] = useState<{
+    context: string;
+    offered: Placed | null;
+    expanded: boolean;
+    paste: typeof pasteOffer;
+  } | null>(null);
+  if (context !== shownFor) switchDraft();
+  function switchDraft() {
+    const resume = underlay?.context === context ? underlay : { expanded: false, offered: null, paste: null };
+    setUnderlay(launching ? { context: shownFor, offered, expanded, paste: pasteOffer } : null);
+    setExpanded(resume.expanded);
     setShownFor(context);
-    setMessage(readDraft(context));
-    setRecorded(null);
+    replaceMessage(draftFor(context, viewRoot));
+    if (shownFor !== LAUNCH) setRecorded(null);
     setDone([]);
     setAllDone(false);
     setRecall(null);
-    setPlaced(null);
-    setOffered(null);
+    setOffered(resume.offered);
     setStashOpen(false);
+    setParked("");
     setStashError("");
-    setPasteOffer(null);
-    setLaunches([]);
+    setPasteOffer(resume.paste);
+    if (shownFor !== LAUNCH) setLaunches([]);
   }
 
   useEffect(() => {
@@ -632,14 +769,20 @@ export function Composer({
 
   useLayoutEffect(() => {
     if (caretNext.current === null || !input.current) return;
+    // Picking @new replaces the inline field with the first-message editor.
+    if (spawnPage && document.activeElement === document.body) focusDraft(input.current);
     input.current.setSelectionRange(caretNext.current, caretNext.current);
     setCaret(caretNext.current);
     caretNext.current = null;
   });
 
+  useLayoutEffect(() => {
+    if (launching && !matchMedia("(pointer: coarse)").matches) focusDraft(input.current, { preventScroll: true });
+  }, [launching]);
   const attachments = useComposerAttachments(shownFor, message, setMessage);
   const update = (change: Partial<Message>) => setMessage((m) => ({ ...m, ...change }));
-  const { base, task, taskInfo, broadcast, agents, reached, addressed } = addressingOf(message, to, state, placed);
+  const { base, task, taskInfo, broadcast, agents, reached, addressed } = addressingOf(message, to, state);
+  const delivery = resolveDelivery(message, agents, state, anchor, pageName);
   const project = composerProject(message.fresh, viewRoot);
   usePublishPromptRoot(project);
   const token = tokenAt(message.text, caret);
@@ -673,9 +816,14 @@ export function Composer({
     return text;
   }
 
-  function pickAgent(name: string) {
+  function pickAgent(name: string, id?: string) {
     if (agents.includes(name)) return update({ text: replaceToken("") });
-    setMessage((m) => ({ ...m, text: replaceToken(`@${name} `), to: [...new Set([...m.to, name])] }));
+    setMessage((m) => ({
+      ...m,
+      text: replaceToken(`@${name} `),
+      to: [...new Set([...m.to, name])],
+      ...(id && { recipientIds: { ...m.recipientIds, [name]: id } }),
+    }));
   }
 
   function pickFresh(name: string) {
@@ -779,8 +927,13 @@ export function Composer({
   function acceptDraft(next: Placed) {
     if (anchor && next.to) return void api.showRefusal(`Unanchor from ${anchor.name} before using an addressed draft.`);
     const refs = [...(next.refs ?? []), reference(next)];
-    addRefs(refs, { text: next.text });
-    setPlaced({ ...next, refs: refs.filter((ref) => !message.refs.includes(ref)) });
+    addRefs(refs, {
+      text: next.text,
+      placed: placementOf(
+        next,
+        refs.filter((ref) => !message.refs.includes(ref)),
+      ),
+    });
     setOffered(null);
     setEditing(false);
   }
@@ -794,16 +947,16 @@ export function Composer({
   function discard() {
     const before = message;
     const attribution = placed;
-    const after = { ...message, text: "", refs: message.refs.filter((ref) => !placed!.refs!.includes(ref)) };
+    const after = { ...message, text: "", refs: message.refs.filter((ref) => !placed!.refs.includes(ref)) };
+    delete after.placed;
+    if (!needsPagePin(after)) delete after.pageId;
     writeOrigin(() => after);
-    setPlaced(null);
     offerUndo("Discarded view draft", () => {
       // An Undo offered before anchoring must not replace the new recipient.
       if (attribution?.to && composerAnchor()) return api.showRefusal("Unanchor before restoring an addressed draft.");
       // Never overwrite newer words, recipients, attachments or acts.
       if (JSON.stringify(readDraft(shownFor)) !== JSON.stringify(after)) return;
       writeOrigin(() => before);
-      if (currentContext.current === shownFor) setPlaced(attribution);
     });
   }
 
@@ -812,6 +965,7 @@ export function Composer({
   // under Send.
   const mine = (from: { task: number | null }) =>
     !sending &&
+    !launching &&
     (from.task === null ||
       task === from.task ||
       Boolean(state?.tasks.find((t) => t.id === from.task)?.participants.some((p) => agents.includes(p.name))));
@@ -822,20 +976,22 @@ export function Composer({
     handle.current = {
       draft: (next) => {
         if (!mine(next)) return;
-        if (message.text.trim() || (anchor && next.to)) setOffered(next);
-        else acceptDraft(next);
+        const draft = pinViewDraft(next, state);
+        if (message.text.trim() || (anchor && draft.to)) setOffered(draft);
+        else acceptDraft(draft);
       },
       propose: (act) => {
-        if (!mine(act)) return;
+        if (!mine(act) || grants(act)) return;
         const same = pending.current.find(
           (a) =>
             a.path === act.path &&
+            a.revision === act.revision &&
             a.operation === act.operation &&
             JSON.stringify(a.params) === JSON.stringify(act.params),
         );
         if (same) return same.id;
         const id = crypto.randomUUID();
-        if (act.direct && !grants(act)) void commitDirect({ ...act, id });
+        if (act.direct) void commitDirect({ ...act, id });
         else {
           pending.current = [...pending.current, { ...act, id }];
           setMessage((m) => ({ ...m, acts: [...m.acts, { ...act, id }] }));
@@ -870,7 +1026,7 @@ export function Composer({
         setMessage((m) => ({
           ...m,
           text: m.text ? `${m.text}\n\n${text}` : text,
-          refs: [...new Set([...m.refs, ref])],
+          refs: [...new Set(m.refs.concat(ref))],
         }));
         focusDraft(input.current);
         return true;
@@ -881,18 +1037,7 @@ export function Composer({
         focusDraft(input.current);
       },
     };
-    newAgent = ({ cwd, suggested }) => {
-      if (anchor) return void api.showRefusal(`Unanchor from ${anchor.name} before starting a new agent.`);
-      if (sending) return;
-      setMessage((m) => ({
-        ...m,
-        fresh: {
-          ...(m.fresh ?? { name: "", model: "", effort: "" }),
-          cwd: cwd ?? m.fresh?.cwd ?? suggested ?? viewRoot,
-        },
-      }));
-      if (!codebase || !revealCodebaseComposer(true)) focusDraft(input.current);
-    };
+    newAgent = openNewAgent;
     if (newAgentPending) {
       newAgent(newAgentPending);
       newAgentPending = null;
@@ -918,6 +1063,26 @@ export function Composer({
     };
   });
 
+  function openNewAgent({ cwd, suggested }: AgentLocation) {
+    if (anchor) return void api.showRefusal(`Unanchor from ${anchor.name} before starting a new agent.`);
+    if (sending) return;
+    if (codebase && codebaseAgent() !== "new") return openProjectLaunch(context, cwd);
+    if (!codebase && !networkNew()) {
+      if (launching) return focusDraft(input.current);
+      return openLaunch(cwd, suggested ?? viewRoot);
+    }
+    configureInlineAgent(cwd, suggested);
+  }
+  function configureInlineAgent(cwd: string | undefined, suggested: string | undefined) {
+    setMessage((m) => ({
+      ...m,
+      fresh: {
+        ...(m.fresh ?? { name: "", model: "", effort: "" }),
+        cwd: cwd ?? m.fresh?.cwd ?? suggested ?? viewRoot,
+      },
+    }));
+    if (!codebase || !revealCodebaseComposer(true)) focusDraft(input.current);
+  }
   // Wait until the new, project-specific draft and its composer handle are installed.
   useEffect(() => {
     if (!anchor && codebase && codebaseAgent() === "new") newAgent?.({ suggested: viewRoot });
@@ -926,26 +1091,53 @@ export function Composer({
   // Runs each pending act in order as the human; a refused one stays with the host's refusal and the rest still run.
   async function commit(acts: Act[]) {
     const left: Act[] = [];
-    const made: Done[] = [];
-    for (const act of acts) {
-      const result = await api.commitAct(act.operation, act.params, viewRef(act.path, act.revision));
-      if (result.error !== undefined) left.push({ ...act, refused: result.error });
-      else made.push({ act, status: "recorded", ref: result.ref });
+    const refs: string[] = [];
+    for (const [index, act] of acts.entries()) {
+      // Persist the uncertain state BEFORE dispatch. A reload must never retry a write with a lost reply.
+      const replace = (next: Act) =>
+        writeOrigin((m) => ({ ...m, acts: m.acts.map((a) => (a.id === act.id ? next : a)) }));
+      const stored = writeOrigin((m) => {
+        const pending = m.acts.find((a) => a.id === act.id);
+        if (!pending || pending.uncertain) return null;
+        return { ...m, acts: m.acts.map((a) => (a === pending ? checking(a) : a)) };
+      });
+      if (!stored) {
+        // A missing or already uncertain step is not ours to rewrite. A quota failure is safe to retry.
+        if (stored === false) {
+          const refused = "Not run. Free tab storage or attach large text, then submit again.";
+          const failed = { ...act, refused };
+          replace(failed);
+          left.push(failed, ...acts.slice(index + 1));
+        } else left.push(...acts.slice(index));
+        break;
+      }
+      const result = await commitViewAct(act);
+      if (result.error !== undefined) {
+        const failed = { ...act, refused: result.error, uncertain: "uncertain" in result && result.uncertain === true };
+        replace(failed);
+        left.push(failed);
+        if (failed.uncertain) {
+          left.push(...acts.slice(index + 1));
+          break;
+        }
+        continue;
+      }
+      const ref = result.ref;
+      if (ref) refs.push(ref);
+      if (currentContext.current === shownFor) setDone((d) => [...d, { act, status: "recorded", ref }]);
+      writeOrigin((m) => ({
+        ...m,
+        refs: ref && hasWords(message) ? [...new Set([...m.refs, ref])] : m.refs,
+        acts: m.acts.filter((a) => a.id !== act.id),
+      }));
     }
-    if (currentContext.current === shownFor) setDone((d) => [...d, ...made]);
-    const refs = made.flatMap((d) => (d.ref ? [d.ref] : []));
-    writeOrigin((m) => ({
-      ...m,
-      refs: hasWords(message) ? [...new Set([...m.refs, ...refs])] : m.refs,
-      acts: [...left, ...m.acts.filter((a) => !acts.some((sent) => sent.id === a.id))],
-    }));
     return { left, refs };
   }
 
   // An act from a view revision the human lets act directly: done at once, its refusal shown where its record would be.
   async function commitDirect(act: Act) {
     setDone((d) => [...d, { act, status: "pending" }]);
-    const result = await api.commitAct(act.operation, act.params, viewRef(act.path, act.revision));
+    const result = await commitViewAct(act);
     const answer: Done =
       result.error !== undefined
         ? { act, status: "refused", refused: result.error }
@@ -987,13 +1179,16 @@ export function Composer({
       .sort((a, b) => needOf(state, a) - needOf(state, b))[0]?.name;
   }
 
-  function writeOrigin(fn: (m: Message) => Message) {
-    if (currentContext.current === shownFor) {
-      const next = fn(currentMessage.current);
+  function writeOrigin(fn: (m: Message) => Message | null) {
+    const here = currentContext.current === shownFor;
+    const next = fn(here ? currentMessage.current : readDraft(shownFor));
+    if (!next) return;
+    const stored = saveDraft(shownFor, next);
+    if (here) {
       currentMessage.current = next;
-      saveDraft(shownFor, next);
-      setMessage(next);
-    } else saveDraft(shownFor, fn(readDraft(shownFor)));
+      replaceMessage(next);
+    }
+    return stored;
   }
 
   // Commits the pending acts, then sends the words, if any, with the records the acts made; words wait while an act is refused.
@@ -1004,10 +1199,17 @@ export function Composer({
     const target = nextName();
     return target ? () => (onAdvance ?? writeTo)(target) : undefined;
   }
+  const invalidLaunch = launchInvalid();
+  function launchInvalid() {
+    return Boolean(spawnPage && state && Object.values(spawnIssues(state, message.fresh, task)).some(Boolean));
+  }
+  function deliveryBlocked() {
+    return Boolean(message.launchCheck || invalidLaunch || pageStale || delivery.stale.length);
+  }
   async function send(advance = false) {
     const words = message.text.trim();
     const saying = hasWords(message);
-    if (!canSend(live, message.acts.length, addressed, saying)) return;
+    if (deliveryBlocked() || !canSend(live, message.acts.length, addressed, saying)) return;
     const form = input.current!.form!;
     if (sendBlocked(form, loadingPrompt, attachments.busy())) return;
     const jump = afterSend(advance);
@@ -1032,6 +1234,17 @@ export function Composer({
     return sendExisting(body, sent);
   }
 
+  function guardLaunch(requested: string, selected: string) {
+    // Spawn has no idempotency key. Persist the interruption guard *before* dispatch,
+    // so even a tab reload cannot silently submit this same model again.
+    const launchCheck = { name: requested, model: selected, at: Date.now() };
+    if (!writeOrigin((m) => ({ ...m, launchCheck }))) {
+      writeOrigin((m) => ({ ...m, launchCheck: undefined }));
+      api.showRefusal("Couldn’t save launch progress. Free tab storage before starting this agent.");
+      return false;
+    }
+    return true;
+  }
   async function sendFresh(fresh: Fresh, body: string, sent: Message, advance: boolean) {
     const origin = location.href;
     let launched: unknown;
@@ -1039,15 +1252,32 @@ export function Composer({
     const choices = [model, ...(fresh.additionalModels ?? [])];
     const started: string[] = [];
     for (const [i, selected] of choices.entries()) {
-      const result = await launchFresh(i === 0 ? fresh.name.trim() : "", selected, effort, body, sent);
+      const requested = i === 0 ? fresh.name.trim() : "";
+      if (!guardLaunch(requested, selected)) return false;
+      let response;
+      try {
+        response = await launchFresh(requested, selected, effort, body, sent);
+      } catch {
+        return false;
+      }
+      const result = confirmedLaunch(response, requested);
       if (!result) return false;
-      const name = String(result.name);
+      const name = result.name;
       launched = result.id;
       started.push(name);
       remember(sent, [`agent:${name}`]);
       // Never retry an already accepted launch. Keep just the unsent choices in the draft.
       writeOrigin((m) => ({
         ...m,
+        launchCheck: undefined,
+        ...(i === choices.length - 1 && {
+          portable: true,
+          fixedTo: agents,
+          recipientIds: delivery.ids,
+          to: [],
+          task,
+          broadcast,
+        }),
         fresh:
           i === choices.length - 1
             ? null
@@ -1063,31 +1293,49 @@ export function Composer({
     }
     if (!(await alsoSend(body, sent))) return false;
     finishSend(advance ? { name: "", model, effort, cwd } : null);
-    if (currentContext.current === shownFor && location.href === origin)
-      followLaunch(started, advance, codebase ? launched : undefined);
+    navigateAfterLaunch(started, advance, launched, origin);
     return true;
   }
 
+  function navigateAfterLaunch(started: string[], advance: boolean, launched: unknown, origin: string) {
+    if (currentContext.current === shownFor && location.href === origin) {
+      if (launching && !advance) closeLaunch();
+      else followLaunch(started, advance, codebase ? launched : undefined);
+    }
+  }
   function reportLaunches(started: string[]) {
     if (currentContext.current !== shownFor) return;
     setRecorded(started.length === 1 ? `Started ${started[0]}` : null);
     setLaunches(started.length > 1 ? started.slice() : []);
   }
 
-  async function alsoSend(body: string, sent: Message) {
-    if (agents.length || task !== null) {
-      const result = await operation("send", {
-        message: body,
-        ...attachmentParams(sent),
-        to: agents,
-        ...(task !== null && { task, broadcast }),
-      });
-      if (!result) {
-        writeOrigin((m) => ({ ...m, portable: true, fixedTo: agents, task, broadcast, to: [] }));
-        return false;
-      }
+  async function deliver(body: string, sent: Message) {
+    const params = {
+      message: body,
+      ...attachmentParams(sent),
+      to: delivery.targets,
+      ...(task !== null && { task, broadcast }),
+    };
+    const payload = JSON.stringify(params);
+    const previous = sent.deliveryCheck;
+    const id = previous?.payload === payload ? previous.id : crypto.randomUUID();
+    if (!writeOrigin((m) => ({ ...m, deliveryCheck: { payload, id } }))) {
+      writeOrigin((m) => ({ ...m, deliveryCheck: previous }));
+      api.showRefusal("Couldn’t save the retry ID. Free tab storage or attach large text as a file before sending.");
+      return null;
     }
-    return true;
+    try {
+      const result = await operation("send", { ...params, id });
+      if (result?.status === "accepted" || result?.status === "queued") return result;
+    } catch {
+      // Preserve the same ID for the same request, even across reloads.
+    }
+    return null;
+  }
+
+  async function alsoSend(body: string, sent: Message) {
+    // The last confirmed launch already left only the extra audience in the draft.
+    return (!agents.length && task === null) || Boolean(await deliver(body, sent));
   }
 
   function finishSend(fresh: Fresh | null = null) {
@@ -1095,26 +1343,20 @@ export function Composer({
     writeOrigin((m) => ({ ...EMPTY, fresh, acts: m.acts }));
     if (currentContext.current === shownFor) {
       setExpanded(false);
-      setPlaced(null);
       setPasteOffer(null);
       focusFor = shownFor;
     }
   }
 
   async function sendExisting(body: string, sent: Message) {
-    const result = await operation("send", {
-      message: body,
-      ...attachmentParams(sent),
-      // Pin the identity through host acceptance, even if a name is recycled in flight.
-      to: agents.map((name) => (anchor?.name === name ? anchor.id : name)),
-      ...(task !== null && { task, broadcast }),
-    });
+    const result = await deliver(body, sent);
     if (!result) return false;
-    remember(sent);
+    remember({ ...sent, deliveryCheck: undefined });
     finishSend();
     if (currentContext.current === shownFor) {
       setRecorded(result.text);
       setLaunches([]);
+      if (launching) closeLaunch();
     }
     return true;
   }
@@ -1196,58 +1438,118 @@ export function Composer({
     }
     return false;
   }
+  function showRecall(sent: Message[], previous: typeof recall) {
+    const next = previous ? Math.max(0, previous.index - 1) : sent.length - 1;
+    const original = previous ? previous.original : message;
+    const item = sent[next]!;
+    // A launch is also remembered on each recipient. Recalling its words must never relaunch a team,
+    // add historical recipients or change how the current task delivers a message.
+    const shown = pinPage(
+      { ...original, text: item.text, refs: item.refs ?? [], attachments: item.attachments ?? [] },
+      pageName,
+      pageId,
+    );
+    setRecall({ index: next, original, shown });
+    replaceMessage(shown);
+    caretNext.current = shown.text.length;
+  }
   function recallKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     const sent = recallHistory(shownFor, anchor);
-    const wasRecalled = matchesRecall(recall, message, sent);
+    // Identity, not just equal text: attaching a file or changing a recipient commits the edit.
+    const wasRecalled = recall?.shown === message;
     if (event.key === "ArrowUp" && !event.shiftKey && (emptyForRecall(message) || wasRecalled) && sent.length) {
-      const next = recall === null ? sent.length - 1 : Math.max(0, recall - 1);
       event.preventDefault();
-      setRecall(next);
-      setMessage({ ...EMPTY, ...sent[next], acts: message.acts });
-      caretNext.current = sent[next]!.text.length;
+      showRecall(sent, wasRecalled ? recall : null);
       return true;
     } else if (event.key === "Escape" && wasRecalled) {
+      event.preventDefault();
       setRecall(null);
-      setMessage({ ...EMPTY, acts: message.acts });
+      replaceMessage(recall.original);
       return true;
     }
     return false;
   }
 
   function stashBlocked() {
-    return sending || attachments.busy() || loadingPrompt || message.acts.length || offered;
+    return message.launchCheck || sending || attachments.busy() || loadingPrompt || message.acts.length || offered;
   }
 
+  function focusStash() {
+    const panel = input.current?.form?.querySelector(".spawn-compact-stash");
+    if (panel instanceof HTMLDetailsElement && panel.offsetWidth) panel.open = true;
+    input.current?.form?.querySelectorAll<HTMLInputElement>(".prompt-stash input").forEach((field) => {
+      if (field.offsetWidth) field.focus();
+    });
+  }
   function stashAction() {
     if (stashBlocked()) return;
+    if (spawnPage && !protectSetup && emptyForRecall(message)) {
+      focusStash();
+      return;
+    }
     if (hasWords(message)) {
       try {
-        parkDraft({ context: shownFor, message, placed, delivery: { to: agents, task, broadcast } });
+        setParked(
+          parkDraft({
+            context: shownFor,
+            message: { ...message, recipientIds: delivery.ids },
+            placed: null,
+            delivery: { to: agents, task, broadcast },
+          }).id,
+        );
       } catch {
         setStashError("The tab has no room to park this draft. Your words are still here.");
         return;
       }
       setStashError("");
-      writeOrigin(() => EMPTY);
+      writeOrigin(() => (spawnPage ? { ...EMPTY, fresh: { name: "", model: "", effort: "", cwd: project } } : EMPTY));
       setExpanded(false);
-      setPlaced(null);
       setPasteOffer(null);
       setStash(listStash());
       setStashOpen(false);
-    } else setStashOpen((open) => !open);
+      setRecall(null);
+      focusDraft(input.current);
+    } else {
+      setParked("");
+      setStashOpen((open) => !open);
+    }
   }
 
+  const restorationBlocked = cannotRestore();
+  function cannotRestore() {
+    return Boolean((spawnPage ? !emptyForRecall(message) : hasWords(message)) || stashBlocked());
+  }
+  const protectSetup = spawnPage && hasSetup();
+  function hasSetup() {
+    const fresh = message.fresh;
+    return Boolean(hasModelSettings(fresh) || task !== null || agents.length || fresh?.cwd !== viewRoot);
+  }
+  function discardParked(id: string) {
+    try {
+      removeParked(id);
+      setStash(listStash());
+      setStashError("");
+    } catch {
+      setStashError("Could not remove this prompt from the stash.");
+    }
+  }
   function restoreParked(record: Parked, here: boolean) {
-    if (hasWords(message) || stashBlocked()) return;
-    const restored = here
-      ? { ...record.message, portable: false, fixedTo: [], to: [], task: null, broadcast: null, fresh: null }
-      : portableDraft(record);
-    writeOrigin(() => restored);
-    setPlaced(withoutPlacedRecipients(record.placed));
-    removeParked(record.id);
-    setStash(listStash());
+    if (restorationBlocked || (!here && (anchor || protectSetup))) return;
+    if (!listStash().some((row) => row.id === record.id)) {
+      setStash(listStash());
+      return;
+    }
+    const restored = here ? restoreHere(record.message, spawnPage ? message : EMPTY) : portableDraft(record);
+    const origin = parkedAttribution(record);
+    delete restored.pageId;
+    writeOrigin(() => pinPage({ ...restored, placed: origin }, pageName, pageId));
+    discardParked(record.id);
     setStashOpen(false);
-    input.current?.focus();
+    setRecall(null);
+    caretNext.current = restored.text.length;
+    requestAnimationFrame(() => {
+      if (currentContext.current === shownFor) focusDraft(input.current);
+    });
   }
 
   async function attachPaste() {
@@ -1275,10 +1577,10 @@ export function Composer({
       return;
     }
     const pasted = event.clipboardData.getData("text").trim();
-    const ref = isRef(pasted) ? pasted : linkedRef(pasted);
-    if (ref) {
+    const refs = pastedReferences(pasted);
+    if (refs) {
       event.preventDefault();
-      addRefs([ref]);
+      addRefs(refs);
       return;
     }
     offerPaste(event);
@@ -1299,10 +1601,9 @@ export function Composer({
     setCaret(at);
     if (pasteOffer && text !== pasteOffer.value) setPasteOffer(null);
     if (closedAt >= 0 && tokenAt(text, at)?.start !== closedAt) setClosedAt(-1);
-    setMessage((m) => ({ ...m, text, to: m.to.filter((name) => mention(name).test(text)) }));
+    setMessage((m) => pruneRecipients(m, text));
   }
 
-  const t = soleRecipient(state, reached);
   // The chips say whom it reaches and where it is filed, so the control names only who gets it.
   function sendLabelOf() {
     return message.fresh
@@ -1433,8 +1734,8 @@ export function Composer({
         </button>
         {Boolean(fresh.additionalModels?.length) && (
           <p className="model-note">
-            Same words, references, attachments and effort. Extra agents receive host-chosen names; empty model uses
-            host default.
+            {fresh.additionalModels!.length + 1} agents receive the same prompt, references, attachments and effort. The
+            host names extra agents and fills blank models.
           </p>
         )}
       </>
@@ -1452,7 +1753,7 @@ export function Composer({
               aria-label="Name, model and effort of the new agent"
             >
               <span className="plus">+</span>
-              {message.fresh.name || "new agent"}
+              {message.fresh.name || "New agent"}
               <span className="model" title={message.fresh.model || state?.model}>
                 {freshDescription(message.fresh, state?.model)}
               </span>
@@ -1472,10 +1773,21 @@ export function Composer({
               popover="auto"
               id="new-agent"
               className="new-agent"
-              onToggle={(e) => e.newState === "open" && api.models().then(setModels, () => setModels([]))}
+              onToggle={(e) => {
+                if (e.newState !== "open") return;
+                e.currentTarget.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
+                void api.models().then(setModels, () => setModels([]));
+              }}
+              onKeyDown={(e) => {
+                // Editing launch settings must not implicitly submit the draft.
+                if (e.key === "Enter" && e.target instanceof HTMLInputElement && !e.nativeEvent.isComposing)
+                  e.preventDefault();
+              }}
             >
               <div className="form">
-                <h2>New agent</h2>
+                <header>
+                  <h2>New agent</h2>
+                </header>
                 <label>
                   Name{" "}
                   <input
@@ -1517,6 +1829,15 @@ export function Composer({
                     ))}
                   </select>
                 </label>
+                <button
+                  type="button"
+                  className="btn launch-done"
+                  popoverTarget="new-agent"
+                  popoverTargetAction="hide"
+                  onClick={() => focusDraft(input.current)}
+                >
+                  Done
+                </button>
               </div>
             </div>
           </span>
@@ -1551,7 +1872,83 @@ export function Composer({
       />
     );
   }
+  const route = place();
+  const otherChat = readingChat();
+  function readingChat() {
+    if (!away || !anchor || route.view !== "trajectory") return undefined;
+    return state?.trajectories.find((t) => t.id === route.name || t.name === route.name);
+  }
+  // An unobstructed one-to-one draft may use the compact layout. A plain reply
+  // keeps the same geometry while typing; only an empty field can be resting.
+  function clearOfWarnings() {
+    return (
+      !notice &&
+      !pageStale &&
+      draftStored &&
+      !attachments.uploading &&
+      !attachments.error &&
+      !promptError &&
+      !loadingPrompt &&
+      !stashError
+    );
+  }
+  function plainConversation() {
+    return (
+      base?.kind === "trajectory" &&
+      reached.length === 1 &&
+      task === null &&
+      !message.to.length &&
+      !message.fixedTo?.length
+    );
+  }
+  function compactDraft() {
+    return (
+      clearOfWarnings() && plainConversation() && !expanded && !anchor && !placed && !stashOpen && !offered && !acts
+    );
+  }
+  function canReplyInline() {
+    return (
+      compactDraft() &&
+      route.view === "trajectory" &&
+      !codebase &&
+      base?.kind === "trajectory" &&
+      base.name.length <= 28 && // Never abbreviate a destination.
+      !message.refs.length &&
+      !message.attachments.length &&
+      !pasteOffer
+    );
+  }
+  const inlineReply = canReplyInline();
+  function resting() {
+    return compactDraft() && !message.text && !hasWords(message);
+  }
   function recipient(name: string) {
+    if (otherChat && anchor?.name === name)
+      return (
+        <button
+          type="button"
+          className="addr composer-back"
+          title={`Writing to ${name} · Go back to ${name}’s conversation`}
+          aria-label={`Writing to ${name} · Go back to ${name}’s conversation`}
+          onClick={() => go(paths.trajectory(name))}
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M6 3 2 7l4 4M2 7h7q5 0 5 5" />
+          </svg>
+          <Mark state={state} name={name} size="sm" /> To {name}
+        </button>
+      );
+
     if (state && anchorable(context, base, name, placed)) {
       return (
         <AnchorRecipient
@@ -1571,27 +1968,75 @@ export function Composer({
       </span>
     );
   }
-  function renderAnchorTools() {
-    if (!anchor || !state) return null;
+  const { evidenceRecipient, destinationStyle } = composerDestination(state, reached, anchor, message.fresh);
+  function hideRecipients() {
+    return !delivery.stale.length && !anchor && !codebase && !addressing && acts > 0 && !message.refs.length;
+  }
+  function renderContextFinder() {
+    if (!state) return null;
+    return (
+      <ContextFinder
+        key={`finder:${context}`}
+        name={evidenceRecipient}
+        state={state}
+        refs={message.refs}
+        attach={(refs) => {
+          addRefs(refs);
+          // The modal closes synchronously and restores its trigger first.
+          // Return to the previous insertion point, never another draft.
+          const area = input.current;
+          queueMicrotask(() => {
+            if (
+              area?.isConnected &&
+              area === input.current &&
+              currentContext.current === shownFor &&
+              (document.activeElement === document.body || document.activeElement?.matches(".find-context"))
+            )
+              area.focus({ preventScroll: true });
+          });
+        }}
+      />
+    );
+  }
+  function renderRecipientTools() {
     return (
       <>
-        <ContextFinder key={anchor.id} name={anchor.name} state={state} refs={message.refs} attach={addRefs} />
-        {away && !message.refs.length && renderAnchorHint()}
+        {!spawnPage && renderFreshChip()}
+        {!spawnPage && renderDirectory()}
+        {codebase && renderMentionButton()}
+        {codebase && renderContextFinder()}
+        {!addressed && !codebase && (
+          <button
+            className="composer-attach new-recipient"
+            type="button"
+            disabled={!live || loadingPrompt}
+            onClick={() => startAgent(state)}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            >
+              <path d="M8 2v12M2 8h12" />
+            </svg>
+            New agent
+          </button>
+        )}
       </>
     );
   }
-  function renderAnchorHint() {
-    return (
-      <span className="anchor-hint">
-        Select a message and press <kbd>A</kbd> to attach
-      </span>
-    );
+  function showRailSize() {
+    return !inlineReply && !otherChat && !codebase && !spawnPage;
   }
   function renderRecipients() {
     return (
       <>
-        <div className="to" hidden={!anchor && !codebase && !addressing && acts > 0}>
-          <span className="label">To</span>
+        <div className="to" hidden={hideRecipients()}>
+          {!otherChat && <span className="label">To</span>}
           {codebase && !addressed && (
             <span className="composer-no-recipient" id="codebase-no-recipient">
               No recipient yet
@@ -1605,14 +2050,7 @@ export function Composer({
                   type="button"
                   className="remove"
                   aria-label={`Do not send to ${name}`}
-                  onClick={() => (
-                    setPlaced((p) => (p && p.to ? { ...p, to: p.to.filter((n) => n !== name) } : p)),
-                    update({
-                      to: message.to.filter((n) => n !== name),
-                      ...(message.fixedTo && { fixedTo: message.fixedTo.filter((n) => n !== name) }),
-                      text: message.text.replace(mention(name), "$1"),
-                    })
-                  )}
+                  onClick={() => setMessage((m) => pruneRecipients(m, m.text.replace(mention(name), "$1"), name))}
                 >
                   ×
                 </button>
@@ -1620,32 +2058,19 @@ export function Composer({
             </span>
           ))}
           {renderTaskChip()}
-          {renderFreshChip()}
-          {renderDirectory()}
-          {renderMentionButton()}
-          {renderAnchorTools()}
-          {!addressed && !codebase && (
+          {renderRecipientTools()}
+          {renderReferences()}
+          {otherChat && (
             <button
-              className="composer-attach new-recipient"
               type="button"
-              disabled={!live || loadingPrompt}
-              onClick={() => startAgent(state)}
+              className="composer-follow"
+              title={`Unanchor from ${anchor?.name}. Your draft stays there.`}
+              onClick={releaseComposer}
             >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 16 16"
-                aria-hidden="true"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-              >
-                <path d="M8 2v12M2 8h12" />
-              </svg>
-              New agent
+              Reply to {otherChat.name}
             </button>
           )}
-          {!codebase && <DraftSize expanded={expanded} toggle={toggleSize} />}
+          {showRailSize() && <DraftSize expanded={expanded} toggle={toggleSize} />}
         </div>
       </>
     );
@@ -1655,10 +2080,23 @@ export function Composer({
       <>
         {acts > 0 && (
           <ol className="acts" aria-label="Pending acts">
-            {message.acts.map((act, i) => (
-              <li key={i} data-refused={act.refused ? "" : undefined}>
-                <ActLine act={act} state={state} />
-                {act.refused && <span className="act-refused">{act.refused}</span>}
+            {message.acts.map((act) => (
+              <li key={act.id} data-refused={act.refused ? "" : undefined}>
+                <div className="act-inspect">
+                  <details>
+                    <summary>
+                      <ActLine act={act} state={state} />
+                      <span>Arguments</span>
+                    </summary>
+                    <div className="act-origin">{viewRef(act.path, act.revision)}</div>
+                    <pre>{JSON.stringify(act.params, null, 2)}</pre>
+                  </details>
+                  {act.refused && (
+                    <span role="alert" className="act-refused">
+                      {act.refused}
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   className="remove"
@@ -1678,17 +2116,16 @@ export function Composer({
     return (
       <>
         {message.refs.length > 0 && (
-          <div className="refs-row">
-            {anchor ? (
-              <AnchorReview
-                key={anchor.id}
-                name={anchor.name}
-                refs={message.refs}
-                change={(refs) => update({ refs })}
-              />
-            ) : (
-              <span className="label">References</span>
-            )}
+          <div className="refs-row" data-single={message.refs.length === 1 || undefined}>
+            <AnchorReview
+              key={context}
+              name={evidenceRecipient}
+              refs={message.refs}
+              change={(refs) => {
+                update({ refs });
+                if (!refs.length) focusDraft(input.current);
+              }}
+            />
             {message.refs.map((ref) => (
               <span key={ref} className="picked">
                 <RefChip value={ref} />
@@ -1702,7 +2139,7 @@ export function Composer({
                 </button>
               </span>
             ))}
-            <button type="button" className="link" onClick={() => update({ refs: [] })}>
+            <button type="button" className="link clear-refs" onClick={() => update({ refs: [] })}>
               clear
             </button>
           </div>
@@ -1734,7 +2171,7 @@ export function Composer({
             <div className="drafting" title={reference(placed)}>
               <span className="from">
                 draft from <ViewName draft={placed} state={state} />
-                {lines(placed)}
+                {placed.lines}
               </span>
               {folded && (
                 <button type="button" className="link" onClick={() => input.current?.focus()}>
@@ -1751,28 +2188,40 @@ export function Composer({
     );
   }
   function placeholder() {
-    return !live
-      ? why
-      : message.fresh
-        ? "First message"
-        : base?.kind === "trajectory" && !message.to.length
-          ? `Write to ${base.name}`
-          : base?.kind === "task"
-            ? `Write on task ${base.id}`
-            : addressed
-              ? "Write"
-              : codebase
-                ? "Write a draft…"
-                : "Write to @…";
+    if (!live) return why;
+    if (justSaved) return "Draft parked in this tab";
+    if (inlineReply) return "Write a message…";
+    if (message.fresh) return spawnPage ? "What would you like to get done?" : "First message";
+    return addressPlaceholder();
+  }
+  function addressPlaceholder() {
+    if (base?.kind === "trajectory" && !message.to.length) return `Write to ${base.name}`;
+    if (base?.kind === "task") return `Write on task ${base.id}`;
+    if (addressed) return "Write";
+    return codebase ? "Write a draft…" : "Write to @…";
+  }
+  function sendCaption() {
+    if (inlineReply) return "Send";
+    if (
+      spawnPage &&
+      message.fresh &&
+      !message.fresh.name &&
+      !message.fresh.additionalModels?.length &&
+      !agents.length &&
+      !acts
+    )
+      return "Start agent";
+    return label;
   }
   function renderSendButton() {
     return (
       <button
         className={`btn send${reached.length || message.fresh || acts ? " primary" : ""}`}
         disabled={sendDisabled() || !canSend(live, acts, addressed, saying)}
-        title={why || label}
+        aria-label={inlineReply ? label : undefined}
+        title={why || (inlineReply ? `${label} (Enter) · Shift+Enter for a new line` : label)}
       >
-        <span>{label}</span>
+        <span>{sendCaption()}</span>
         <svg
           className="send-glyph"
           viewBox="0 0 16 16"
@@ -1789,7 +2238,7 @@ export function Composer({
     );
   }
   function sendDisabled() {
-    return !live || sending || loadingPrompt || attachments.uploading;
+    return deliveryBlocked() || !live || sending || loadingPrompt || attachments.uploading;
   }
   function renderMentionButton() {
     return (
@@ -1839,48 +2288,74 @@ export function Composer({
       </button>
     );
   }
+  function renderStashButton() {
+    return (
+      <button
+        type="button"
+        className="composer-attach stash-button"
+        data-saved={justSaved || undefined}
+        disabled={!live || Boolean(stashBlocked())}
+        title="Park or restore prompt (Ctrl/⌘+S)"
+        aria-label={hasWords(message) ? "Park prompt" : "Prompt stash"}
+        aria-expanded={stashOpen}
+        onClick={stashAction}
+      >
+        <svg
+          viewBox="0 0 20 20"
+          width="20"
+          height="20"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+        >
+          {justSaved ? <path d="m3 10 5 5 9-10" /> : <path d="M5 2.5h11v13H5zM2 6v12h11M8 6.5h5M8 9.5h5" />}
+        </svg>
+        <span className="composer-tool-label">{hasWords(message) ? "Park" : "Stash"}</span>
+        {stash.length > 0 && <span className="stash-count">{stash.length}</span>}
+      </button>
+    );
+  }
+  function renderSendActions() {
+    return (
+      <div className="composer-send-actions">
+        {spawnPage && message.fresh && !agents.length && task === null && (
+          <span className="spawn-audience">
+            {message.fresh?.additionalModels?.length
+              ? `${message.fresh.additionalModels.length + 1} agents · Shared effort`
+              : "New conversation"}
+          </span>
+        )}
+        {renderAdvanceButton()}
+        {renderSendButton()}
+      </div>
+    );
+  }
   function renderWritingControls() {
+    const prompts = (
+      <PromptLibrary spawn={spawnPage} key={`prompts:${context}`} disabled={!live || loadingPrompt} root={project} />
+    );
     return (
       <div className="composer-toolbar">
         <div className="composer-tools" aria-label="Draft tools">
+          {!codebase && !spawnPage && renderContextFinder()}
+          {!codebase && renderMentionButton()}
+          {spawnPage && prompts}
           <AttachmentButton
             disabled={!live || attachments.uploading}
             add={(files) => void attachments.add(files)}
             input={input}
           />
-          <PromptLibrary key={context} disabled={!live || loadingPrompt} root={project} />
-          <button
-            type="button"
-            className="composer-attach stash-button"
-            disabled={!live || Boolean(stashBlocked())}
-            title="Park or restore prompt (Ctrl/⌘+S)"
-            aria-label={hasWords(message) ? "Park prompt" : "Prompt stash"}
-            aria-expanded={stashOpen}
-            onClick={stashAction}
-          >
-            <svg
-              viewBox="0 0 20 20"
-              width="20"
-              height="20"
-              aria-hidden="true"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            >
-              <path d="M5 2.5h11v13H5zM2 6v12h11M8 6.5h5M8 9.5h5" />
-            </svg>
-            <span className="composer-tool-label">{hasWords(message) ? "Park" : "Stash"}</span>
-            {stash.length > 0 && <span className="stash-count">{stash.length}</span>}
-          </button>
+          {!spawnPage && prompts}
+          {renderStashButton()}
+          {inlineReply && <DraftSize expanded={false} toggle={toggleSize} />}
         </div>
-        <div className="composer-send-actions">
-          {renderAdvanceButton()}
-          {renderSendButton()}
-        </div>
+        {renderSendActions()}
       </div>
     );
   }
   function renderWriting() {
+    const showOptions = open && rows.length;
     return (
       <>
         <div className="write">
@@ -1891,12 +2366,17 @@ export function Composer({
             rows={1}
             disabled={!live || sending}
             value={message.text}
-            aria-controls={open && rows.length ? "mention-list" : undefined}
-            aria-activedescendant={open && rows.length ? `mention-${at}` : undefined}
+            aria-controls={showOptions ? "mention-list" : undefined}
+            aria-activedescendant={showOptions ? `mention-${at}` : undefined}
             aria-autocomplete="list"
             aria-label={codebase ? "Codebase draft" : "Message draft"}
             aria-describedby={codebase && !addressed ? "codebase-no-recipient" : undefined}
             placeholder={placeholder()}
+            aria-description={
+              inlineReply
+                ? `${label}. Enter to send, Shift+Enter for a new line. Type @ to mention or / for spells.`
+                : undefined
+            }
             onChange={(e) => edit(e.target.value, e.target.selectionStart)}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onKeyDown={onKey}
@@ -1968,64 +2448,112 @@ export function Composer({
       </>
     );
   }
+  function closeStash() {
+    setStashOpen(false);
+    focusDraft(input.current);
+  }
   function renderStash() {
+    if (!stashOpen && !spawnPage) return null;
+    const current = spawnPage ? message : EMPTY;
+    const destination = addressingOf(current, to, state);
     return (
-      <>
-        {stashOpen && (
-          <div className="prompt-stash" aria-label="Prompt stash">
-            <header className="stash-head">
-              <h2>Prompt stash</h2>
-              <span className="count">{stash.length}</span>
-            </header>
-            {stash.length === 0 && <p className="empty">No parked prompts.</p>}
-            {stash.map((record) => (
-              <article className="parked-prompt" key={record.id}>
-                <div className="parked-content">
-                  <span className="parked-context">{record.context}</span>
-                  <p className="parked-preview" title={record.message.text}>
-                    {record.message.text || "(references or attachments)"}
-                  </p>
-                  <p className="parked-delivery">
-                    To:{" "}
-                    {[
-                      ...record.delivery.to,
-                      ...(record.delivery.task === null
-                        ? []
-                        : [`task ${record.delivery.task}${record.delivery.broadcast ? " broadcast" : " record"}`]),
-                      ...(record.message.fresh ? ["new agent"] : []),
-                    ].join(" + ") || "unaddressed"}
-                  </p>
-                </div>
-                <div className="parked-actions">
-                  <button
-                    type="button"
-                    className="btn small"
-                    disabled={Boolean(anchor)}
-                    title={anchor ? "Unanchor to restore other recipients" : undefined}
-                    onClick={() => restoreParked(record, false)}
-                  >
-                    Restore as addressed
-                  </button>
-                  <button type="button" className="link" onClick={() => restoreParked(record, true)}>
-                    Restore here
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
+      <PromptStash
+        records={stash}
+        here={draftTarget(
+          { to: destination.agents, task: destination.task, broadcast: destination.broadcast },
+          current.fresh,
         )}
-      </>
+        anchor={Boolean(anchor)}
+        blocked={restorationBlocked}
+        protectSetup={protectSetup}
+        close={spawnPage ? null : closeStash}
+        remove={discardParked}
+        restore={restoreParked}
+      />
     );
   }
   function renderStorageWarnings() {
     return (
       <>
+        {notice && (
+          <p role="status">
+            Earlier {notice} in Classic. Check recipients there before sending.{" "}
+            <button type="button" className="link" onClick={dismissNotice}>
+              Dismiss
+            </button>
+          </p>
+        )}
+        {pageStale && (
+          <p role="alert">
+            Can’t verify the original {pageName}. Park this draft or choose a recipient again.{" "}
+            {pageId && (!anchor || anchor.id === pageId) && (
+              <button type="button" className="link" onClick={() => update({ pageId })}>
+                Use the current {pageName}
+              </button>
+            )}
+          </p>
+        )}
         {!draftStored && (
           <p role="alert">
             This draft exceeds tab storage. Its words are held in memory; attach large text before reloading.
           </p>
         )}
         {stashError && <p role="alert">{stashError}</p>}
+      </>
+    );
+  }
+  function renderDeliveryWarnings() {
+    return (
+      <>
+        {!sending && message.launchCheck && (
+          <div className="composer-check" role="alert">
+            <strong>
+              Start not confirmed · {message.launchCheck.name || "Automatic name"} ·{" "}
+              {message.launchCheck.model || "Default model"}
+            </strong>
+            <span>
+              Check Nucleus for a start at {new Date(message.launchCheck.at).toLocaleTimeString()} before trying again.
+              A retry could start a second agent. No later models were started.
+            </span>
+            <button type="button" className="btn small" onClick={() => update({ launchCheck: undefined })}>
+              I checked · unlock sending
+            </button>
+          </div>
+        )}
+        {!sending && message.deliveryCheck && (
+          <p role="alert" className="composer-check">
+            Delivery not confirmed. Retrying unchanged uses the same send ID. Changes send a new message.
+          </p>
+        )}
+        {delivery.stale.length > 0 && (
+          <p role="alert">
+            Can’t verify the original recipient: {delivery.stale.join(", ")}. Remove the recipient, then use @ to choose
+            again.
+          </p>
+        )}
+      </>
+    );
+  }
+  function renderBody() {
+    return (
+      <>
+        {(!spawnPage || reached.length > 0 || task !== null || message.refs.length > 0) && renderRecipients()}
+        {renderPendingActs()}
+        <ComposerAttachments
+          files={message.attachments}
+          remove={(id) => update({ attachments: message.attachments.filter((f) => f.id !== id) })}
+          uploading={attachments.uploading}
+          error={attachments.error}
+          dismiss={attachments.dismiss}
+        />
+        {renderDrafts()}
+        {!spawnPage && renderStash()}
+        {renderPasteOffer()}
+        {renderStorageWarnings()}
+        {renderDeliveryWarnings()}
+        {promptError && <p role="alert">{promptError}</p>}
+        {loadingPrompt && <p role="status">Reading spell…</p>}
+        {renderWriting()}
       </>
     );
   }
@@ -2051,26 +2579,58 @@ export function Composer({
       </>
     );
   }
-  return (
-    <>
-      {renderCompleted()}
-      {recorded && <Recorded text={recorded} state={state} />}
-      {launches.length > 0 && (
-        <p className="recorded" role="status">
-          <span className="label">started</span>
-          {launches.map((name) => (
-            <button type="button" className="link" key={name} onClick={() => go(paths.trajectory(name))}>
-              <Mark state={state} name={name} size="xs" />
-              {name}
-            </button>
-          ))}
-        </p>
-      )}
+  function renderEditor() {
+    return spawnPage && state ? (
+      <NewSpawn
+        state={state}
+        fresh={message.fresh}
+        change={(fresh) => update({ fresh })}
+        task={task}
+        setTask={(task) => update({ task, broadcast: null })}
+        directory={renderDirectory()}
+        stash={renderStash()}
+        park={stashBlocked() || (!protectSetup && emptyForRecall(message)) ? undefined : stashAction}
+        separate={launching}
+        close={() => (launching ? closeLaunch() : update({ fresh: null }))}
+        back={() => {
+          if (!launching) update({ fresh: null });
+          go(paths.home);
+        }}
+      >
+        {renderBody()}
+      </NewSpawn>
+    ) : (
+      renderBody()
+    );
+  }
+  function renderReceipts() {
+    return (
+      <>
+        {recorded && <Recorded text={recorded} state={state} />}
+        {launches.length > 0 && (
+          <p className="recorded" role="status">
+            <span className="label">started</span>
+            {launches.map((name) => (
+              <button type="button" className="link" key={name} onClick={() => go(paths.trajectory(name))}>
+                <Mark state={state} name={name} size="xs" />
+                {name}
+              </button>
+            ))}
+          </p>
+        )}
+      </>
+    );
+  }
+  function renderForm() {
+    return (
       <form
         className="composer"
+        data-spawn={spawnPage || undefined}
         {...composerSurface(codebase, context, placed)}
         data-expanded={expanded}
+        data-inline-reply={inlineReply || undefined}
         data-empty={emptyDraft(message, offered, anchor) || undefined}
+        data-resting={resting() || undefined}
         onSubmit={(event) => (event.preventDefault(), void send())}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes("Files")) return;
@@ -2088,34 +2648,25 @@ export function Composer({
           if (live && !event.currentTarget.hasAttribute("aria-busy"))
             void attachments.add(Array.from(event.dataTransfer.files));
         }}
-        style={t ? agentStyle(state, t.name) : undefined}
+        {...destinationStyle}
         inert={sending}
         aria-disabled={!live}
       >
-        {renderRecipients()}
-        {renderPendingActs()}
-        {renderReferences()}
-        <ComposerAttachments
-          files={message.attachments}
-          remove={(id) => update({ attachments: message.attachments.filter((f) => f.id !== id) })}
-          uploading={attachments.uploading}
-          error={attachments.error}
-          dismiss={attachments.dismiss}
-        />
-        {renderDrafts()}
-        {renderStash()}
-        {renderPasteOffer()}
-        {renderStorageWarnings()}
-        {promptError && <p role="alert">{promptError}</p>}
-        {loadingPrompt && <p role="status">Reading spell…</p>}
-        {renderWriting()}
+        {renderEditor()}
       </form>
+    );
+  }
+  return (
+    <>
+      {renderCompleted()}
+      {renderReceipts()}
+      {renderForm()}
       {renderMentions()}
     </>
   );
 }
 
-function composerSurface(codebase: boolean | undefined, context: string, placed: Placed | null) {
+function composerSurface(codebase: boolean | undefined, context: string, placed: Placement | null) {
   return {
     "data-addressed-draft": placed?.to ? context : undefined,
     ...(codebase ? { "data-codebase": true, "aria-label": "Codebase composer" } : {}),
@@ -2158,11 +2709,11 @@ function pickerRows(
   }));
 }
 
-function addressingOf(message: Message, to: Addressee | null, state: HostState | undefined, placed: Placed | null) {
+function addressingOf(message: Message, to: Addressee | null, state: HostState | undefined) {
   const base = message.fresh || message.portable ? null : to;
   const task = base?.kind === "task" ? base.id : message.task;
   const taskInfo = addressedTask(state, base, task);
-  const { broadcast, agents } = recipientsOf(message, base, state, taskInfo, placed);
+  const { broadcast, agents } = recipientsOf(message, base, state, taskInfo);
   const reached = [...new Set([...agents, ...(broadcast ? (taskInfo?.participants.map((p) => p.name) ?? []) : [])])];
   const addressed = Boolean(message.fresh || agents.length || task !== null);
   return { base, task, taskInfo, broadcast, agents, reached, addressed };
@@ -2227,7 +2778,7 @@ type RowInputs = {
   replaceToken: (insert: string) => string;
   pickFile: (path: string) => Promise<void>;
   addRefs: (refs: string[], change?: Partial<Message>) => void;
-  pickAgent: (name: string) => void;
+  pickAgent: (name: string, id?: string) => void;
   pickFresh: (name: string) => void;
 };
 function appendPeople(rows: Row[], has: (value: string) => boolean, pickAgent: (name: string) => void) {
@@ -2253,14 +2804,14 @@ function appendAgentRows(rows: Row[], state: HostState, { agents, query, viewRoo
     const added = agents.includes(agent.name);
     const target = added ? alreadyAdded : rows;
     target.push({
-      key: `agent:${agent.name}`,
+      key: `agent:${agent.id}`,
       group: added ? "Already added" : query ? "Agents" : group,
       label: agent.name,
       positions,
       purpose: agent.purpose ?? "",
       hint: added ? "added" : activity(state, agent, now).words,
       mark: agent.name,
-      pick: () => pickAgent(agent.name),
+      pick: () => pickAgent(agent.name, agent.id),
     });
   }
   rows.push(...alreadyAdded);
@@ -2309,15 +2860,53 @@ function canNameFresh(options: RowInputs, hasNewAgent: boolean, named: string, s
   return !options.searchingEntries && !options.message.fresh && !hasNewAgent && unusedName(named, state);
 }
 
-function withoutPlacedRecipients(placed: Placed | null) {
+// Snapshot when the view makes its offer, not when the human later clicks Use.
+function pinViewDraft(draft: Draft, state: HostState | undefined): Placed {
+  if (!draft.to) return draft;
+  const to = draft.to.map(bareName);
+  const recipientIds = Object.fromEntries(
+    (state?.trajectories ?? []).filter((agent) => to.includes(agent.name)).map((agent) => [agent.name, agent.id]),
+  );
+  return { ...draft, to, recipientIds };
+}
+
+function placementOf(draft: Placed, refs: string[]): Placement {
+  return {
+    path: draft.path,
+    revision: draft.revision,
+    title: viewTitle(draft.path, draft.source),
+    lines: lines(draft),
+    refs,
+    ...(draft.to && { to: draft.to, recipientIds: draft.recipientIds ?? {} }),
+  };
+}
+
+function parkedAttribution(record: Parked) {
+  const origin = record.message.placed ?? (record.placed && placementOf(record.placed, record.placed.refs ?? []));
+  return withoutPlacedRecipients(origin);
+}
+function restoreHere(parked: Message, current: Message): Message {
+  return {
+    ...parked,
+    portable: false,
+    fixedTo: current.fixedTo ?? [],
+    to: current.to,
+    recipientIds: current.recipientIds ?? {},
+    task: current.task,
+    broadcast: current.broadcast,
+    fresh: current.fresh,
+  };
+}
+function withoutPlacedRecipients(placed: Placement | null) {
   if (!placed) return null;
   const copy = { ...placed };
   delete copy.to;
+  delete copy.recipientIds;
   return copy;
 }
 function freshDescription(fresh: Fresh, defaultModel?: string) {
   const model = (fresh.model || defaultModel)?.split("/").pop() ?? "";
-  const extra = fresh.additionalModels?.length ? ` + ${fresh.additionalModels.length} models` : "";
+  const extra = fresh.additionalModels?.length ? ` + ${fresh.additionalModels.length} more` : "";
   return `${model}${extra}${fresh.effort ? ` · ${fresh.effort}` : ""}`;
 }
 function stashKey(event: KeyboardEvent) {
@@ -2330,6 +2919,16 @@ function followLaunch(started: string[], advance: boolean, pair: unknown) {
   if (advance || started.length !== 1) return;
   if (typeof pair === "string") openSide(`agent:${started[0]}`, pair);
   else if (networkNew()) go(paths.trajectory(started[0]!));
+}
+function confirmedLaunch(result: Awaited<ReturnType<typeof launchFresh>>, requested: string) {
+  return !!result &&
+    typeof result.name === "string" &&
+    isNameWord(result.name) &&
+    (!requested || bareName(requested) === result.name) &&
+    typeof result.id === "string" &&
+    isAgentId(result.id)
+    ? { name: result.name, id: result.id }
+    : null;
 }
 function launchFresh(name: string, model: string, effort: string, body: string, sent: Message) {
   if (!sent.fresh?.cwd) return api.showRefusal("Choose a working directory for the new agent.");
@@ -2363,7 +2962,25 @@ function isAddressing(acts: number, saying: boolean, reached: string[], task: nu
 function soleRecipient(state: HostState | undefined, reached: string[]) {
   return reached.length === 1 ? state?.trajectories.find((x) => x.name === reached[0]) : undefined;
 }
-function isFolded(placed: Placed | null, editing: boolean) {
+function composerDestination(
+  state: HostState | undefined,
+  reached: string[],
+  anchor: ComposerAnchor | null,
+  fresh: Fresh | null,
+) {
+  // Tint by the anchor even when copied to others. Only name the destination
+  // in the evidence picker when there is exactly one recipient.
+  const single = soleRecipient(state, reached);
+  const destination = anchor ?? single;
+  return {
+    evidenceRecipient: fresh ? undefined : single?.name,
+    destinationStyle: {
+      "data-anchored": anchor ? true : undefined,
+      style: destination ? agentStyle(state, destination.name) : undefined,
+    },
+  };
+}
+function isFolded(placed: Placement | null, editing: boolean) {
   return Boolean(placed && !editing);
 }
 function inactiveReason(live: boolean) {
@@ -2411,7 +3028,6 @@ function recipientsOf(
   base: Addressee | null,
   state: HostState | undefined,
   taskInfo: ReturnType<typeof addressedTask>,
-  placed: Placed | null,
 ) {
   // On a task's page a message reaches those on the task or, when nobody is on it, the agent that created it, unless the
   // human keeps it as a quiet record.
@@ -2419,8 +3035,89 @@ function recipientsOf(
   const creator = taskCreator(base, message, broadcast, state, taskInfo);
   // A draft from a view that names its recipients goes to them instead of the page's addressee.
   const defaults = defaultRecipients(base, creator);
-  const agents = [...new Set([...(placed?.to ?? defaults), ...message.to, ...(message.fixedTo ?? [])])];
+  const agents = [...new Set([...(message.placed?.to ?? defaults), ...message.to, ...(message.fixedTo ?? [])])];
   return { broadcast, agents };
+}
+
+function retainRecipientIds(next: Message, recipientIds: Record<string, string>) {
+  const keep = new Set([...next.to, ...(next.fixedTo ?? [])]);
+  const ids = Object.entries(recipientIds).filter(([name]) => keep.has(name));
+  if (ids.length) next.recipientIds = Object.fromEntries(ids);
+  else delete next.recipientIds;
+}
+function pruneRecipients(message: Message, text: string, remove?: string) {
+  const to = message.to.filter((name) => (remove === undefined ? mention(name).test(text) : name !== remove));
+  const fixedTo = message.fixedTo?.filter((name) => name !== remove);
+  const next = { ...message, text, to, ...(fixedTo && { fixedTo }) };
+  if (remove !== undefined && message.placed?.to) {
+    const placed = { ...message.placed, to: message.placed.to.filter((name) => name !== remove) };
+    next.placed = placed;
+  }
+  if (message.recipientIds && (remove !== undefined || to.length !== message.to.length)) {
+    retainRecipientIds(next, message.recipientIds);
+  }
+  return next;
+}
+
+function needsPagePin(message: Message) {
+  return !message.portable && !message.fresh && !message.placed?.to && (hasWords(message) || message.acts.length > 0);
+}
+
+function pinPage(message: Message, name: string | null, id: string | undefined) {
+  if (!name) return message;
+  if (needsPagePin(message)) return message.pageId === undefined ? { ...message, pageId: id ?? "" } : message;
+  if (message.pageId === undefined || message.fresh || message.placed?.to) return message;
+  const empty = { ...message };
+  delete empty.pageId;
+  return empty;
+}
+
+function verifiedRecipient(id: string | undefined, current: string | undefined, destination: string | undefined) {
+  return Boolean(id && id === current && id === destination);
+}
+function needsResolution(name: string) {
+  return isNameWord(name) && !isHumanName(name) && !isAgentId(name);
+}
+// Freeze the direct audience before any async acts or launches. Broadcast participants
+// are intentionally absent: the host resolves them at delivery. Never upgrade a legacy
+// name-only selection to whoever holds that name now, even when parking the draft.
+function resolveDelivery(
+  message: Message,
+  agents: string[],
+  state: HostState | undefined,
+  anchor: ComposerAnchor | null,
+  pageName: string | null = null,
+) {
+  const explicit = new Set([...message.to, ...(message.fixedTo ?? [])]);
+  const ids = new Map<string, string>();
+  const stale: string[] = [];
+  function destinationFor(name: string) {
+    const current = state?.trajectories.find((agent) => agent.name === name)?.id;
+    const destination =
+      pageName === name && needsPagePin(message) ? message.pageId : anchor?.name === name ? anchor.id : current;
+    return { current, destination };
+  }
+  function selectionFor(name: string, destination: string | undefined) {
+    const fromView = message.placed?.to?.includes(name);
+    const selected = explicit.has(name);
+    const viewId = fromView ? message.placed?.recipientIds?.[name] : destination;
+    const id = selected ? message.recipientIds?.[name] : viewId;
+    return { selected, fromView, viewId, id };
+  }
+  const targets = agents.map((name) => {
+    if (!needsResolution(name)) return name;
+    const { current, destination } = destinationFor(name);
+    const { selected, fromView, viewId, id } = selectionFor(name, destination);
+    // A view and a manual selection may name different holders of the same name.
+    if (selected && fromView && id !== viewId) {
+      stale.push(name);
+      return name;
+    }
+    if ((selected || fromView) && !verifiedRecipient(id, current, destination)) stale.push(name);
+    if (typeof id === "string") ids.set(name, id);
+    return id ?? name;
+  });
+  return { targets, ids: Object.fromEntries(ids), stale };
 }
 
 function defaultRecipients(base: Addressee | null, creator: string | undefined) {
@@ -2524,8 +3221,4 @@ function matchesFile(name: string, leaf: string) {
 
 function emptyForRecall(message: Message) {
   return message.text === "" && !message.refs.length && !message.attachments.length;
-}
-
-function matchesRecall(recall: number | null, message: Message, sent: Message[]) {
-  return recall !== null && message.text === sent[recall]?.text;
 }

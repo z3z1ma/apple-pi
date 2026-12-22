@@ -3,7 +3,7 @@ import { useNetworkDrop } from "./network-drop.ts";
 import { OwnerSnapshots, useOwners } from "./owner-snapshots.tsx";
 import { useNetworkKeys, mainWorkspace, useArrival } from "./network-keys.ts";
 import { useAllNeeds, useNeedRouting } from "./network-needs.ts";
-import { canReadUnderstanding } from "./identity.ts";
+import { canReadUnderstanding, session } from "./identity.ts";
 import { ViewRoot, rootFor } from "./view-root.ts";
 import { namesView } from "../instruments/validate.ts";
 import "@fontsource-variable/geist/wght.css";
@@ -16,10 +16,23 @@ import "./evidence.css";
 import "./panel.css";
 import "./sheet.css";
 import "./nucleus/nucleus.css";
+import "./frame.css";
+import { LAUNCH } from "./drafts.ts";
+import { DraftDock } from "./draft-dock.tsx";
 import { AnnotationProvider } from "./annotations.tsx";
 import { InlineRenderer, ViewRegistry } from "./render-context.ts";
 import { registry } from "./views/registry.tsx";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { createRoot } from "react-dom/client";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { isSideThreadName } from "../core/trajectory-name.ts";
@@ -43,18 +56,18 @@ import { CatchUp, OpenReply, resultId, useResult, NotificationBell } from "./cat
 import { useDesktopDriver } from "./desktop-driver.ts";
 import { useQuickPanel } from "./quick-panel.ts";
 import { Nucleus } from "./nucleus/index.tsx";
-import { Floor } from "./floor.tsx";
+
 import { GitWorkspace } from "./git-workspace.tsx";
 import { InlineView, AgentPlace, openPlace, Workspace, type Act, type Draft, type Proposal } from "./instruments.tsx";
 import { KeySheet, typing } from "./keys.tsx";
 import { Layout, loadLayout } from "./layout.tsx";
-import { Palette } from "./palette.tsx";
+import { Palette, useActivityStrip } from "./palette.tsx";
 import { NetworkSurface, NetworkFrame, RemoteApp } from "./network-window.tsx";
 import { networkPeer } from "./network-scope.ts";
 import { networkFrame, networkNew, pane, type HostSnapshot } from "./pane.ts";
 import { SharedHost } from "./workspace-pane.tsx";
 import { Panel } from "./panel.tsx";
-import { Rail } from "./rail.tsx";
+import { Rail, LiveCommands } from "./rail.tsx";
 import { NeedsSheet } from "./sheet.tsx";
 import {
   workspaceHref,
@@ -75,6 +88,7 @@ import { RemoteThread } from "./remote-thread.tsx";
 import { RemoteDirectory } from "./remote-directory.tsx";
 import { MachineDialog } from "./remote-start.tsx";
 import { BrowserView } from "./browser.tsx";
+import { SessionIndex } from "./session-index.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { DecisionsPage } from "./decision-history.tsx";
 import { Supervisor } from "./supervisor.tsx";
@@ -160,6 +174,9 @@ function paletteKey(event: KeyboardEvent) {
     !(event.target instanceof HTMLElement && event.target.closest(".xterm"))
   );
 }
+function stopKey(event: KeyboardEvent) {
+  return event.altKey && event.code === "Period" && session()?.person.role === "owner";
+}
 function needsKey(event: KeyboardEvent, waiting: number) {
   return event.key === "n" && !event.metaKey && !event.ctrlKey && !event.altKey && waiting;
 }
@@ -188,7 +205,7 @@ function useShortcuts(
       }
       // Text fields and the terminal receive every key, so no shortcut can take one from typing.
       if (typing(event.target)) return;
-      if (event.altKey && event.code === "Period") {
+      if (stopKey(event)) {
         event.preventDefault();
         if (current && connected) api.stopTrajectory(current);
       } else if (event.key === "/") {
@@ -272,6 +289,10 @@ function renderSharedPlace(
   partials: PlaceViewProps["partials"],
   onRecipient: PlaceViewProps["onRecipient"],
 ) {
+  if (place.view === "catchUp") return <CatchUp state={state} needs={needs} />;
+  if (place.view === "commands") return <LiveCommands state={state} />;
+  if (place.view === "terminals" || place.view === "browsers")
+    return <SessionIndex key={place.view} kind={place.view} state={state} />;
   if (networkNew())
     return (
       <section className="network-welcome">
@@ -296,16 +317,11 @@ function renderSharedPlace(
         </Suspense>
       </Contained>
     );
-  if (place.view === "network" && place.address) return <RemoteThread key={place.address} address={place.address} />;
-  return renderWorkspaceRecords(place, state, needs, partials);
+  return renderWorkspaceRecords(place, state, needs);
 }
 
-function renderWorkspaceRecords(
-  place: Place,
-  state: HostState,
-  needs: PlaceViewProps["needs"],
-  partials: PlaceViewProps["partials"],
-) {
+function renderWorkspaceRecords(place: Place, state: HostState, needs: PlaceViewProps["needs"]) {
+  if (place.view === "network" && place.address) return <RemoteThread key={place.address} address={place.address} />;
   if (place.view === "decisions") return <DecisionsPage state={state} decision={place.decision} />;
   if (place.view === "supervisor")
     return canReadUnderstanding() ? (
@@ -316,7 +332,7 @@ function renderWorkspaceRecords(
   if (place.view === "timeline") return <TimelineView state={state} />;
   if (place.view === "tasks") return <TasksPage state={state} needs={needs} />;
   if (place.view === "place") return <AgentPlace state={state} agent={place.agent} name={place.name} />;
-  return <Floor state={state} partials={partials} needs={needs} />;
+  return null;
 }
 
 function renderPlace({
@@ -336,16 +352,15 @@ function renderPlace({
   onRecipient,
 }: PlaceViewProps) {
   function quoteTerminal(to: string | null, text: string) {
-    go(to ? paths.trajectory(to) : paths.floor);
+    go(to ? paths.trajectory(to) : paths.tasks);
     requestAnimationFrame(() => handle.current?.insert(text));
   }
 
-  if (place.view === "catchUp" && state) return <CatchUp state={state} needs={needs} />;
   if (place.view === "observations")
     return <Observations state={state} {...(place.id === undefined ? {} : { id: place.id })} />;
-  if (place.view === "browser") return <BrowserView key={place.id} id={place.id} onClose={() => go(paths.home)} />;
+  if (place.view === "browser") return <BrowserView key={place.id} id={place.id} onClose={() => go(paths.browsers)} />;
   if (place.view === "terminal")
-    return <TerminalView key={place.id} id={place.id} onClose={() => go(paths.home)} onQuote={quoteTerminal} />;
+    return <TerminalView key={place.id} id={place.id} onClose={() => go(paths.terminals)} onQuote={quoteTerminal} />;
   if (place.view === "task") return renderTask(state, task, place.id, instrument);
   if (place.view === "trajectory")
     return renderTrajectory({ current, retired, record, state, needs, partials, entry, panel, setChosen, handle });
@@ -396,7 +411,7 @@ function defaultAddressee(
   return { owner, to };
 }
 
-function useHost() {
+function useHost(): HostSnapshot {
   const [signedIn, setSignedIn] = useState<boolean>();
   const [state, setState] = useState<HostState>();
   const [connected, setConnected] = useState(false);
@@ -421,7 +436,15 @@ function useHost() {
   }, []);
 
   useEffect(() => {
-    if (!signedIn) return;
+    if (!signedIn) {
+      if (signedIn === false) {
+        setState(undefined);
+        setConnected(false);
+        setLastEvent("");
+        setPartials({});
+      }
+      return;
+    }
     const abort = new AbortController();
     const attention = trackAttention(() => {
       if (!networkFrame) void playNotificationSound();
@@ -442,12 +465,16 @@ function useHost() {
       },
       (live) => {
         setConnected(live);
+        // The next stream replays active previews, not clears for ones that finished while away.
+        if (!live) setPartials({});
       },
       abort.signal,
     );
     return () => abort.abort();
   }, [signedIn]);
 
+  // Hide the previous snapshot immediately, before the stream effect cleans up.
+  if (!signedIn) return { signedIn, state: undefined, connected: false, lastEvent: "", partials: {}, setSignedIn };
   return { signedIn, state, connected, lastEvent, partials, setSignedIn };
 }
 
@@ -501,6 +528,9 @@ type AppRenderProps = {
   palette: boolean;
   split: boolean;
 };
+function ActivityStrip(props: { state: HostState; focus: string | null; entry: string | null }) {
+  return useActivityStrip() ? <Score {...props} /> : null;
+}
 function renderStatus(
   stopped: Stopped | null,
   state: HostState | undefined,
@@ -512,14 +542,14 @@ function renderStatus(
     <>
       {" "}
       {stopped && <StopReceipt stopped={stopped} />}
-      {state && place.view !== "decisions" && place.view !== "supervisor" && (
-        <Score state={state} focus={current || null} entry={entry} here={place.view === "timeline"} />
-      )}
+      {state && place.view !== "timeline" && <ActivityStrip state={state} focus={current || null} entry={entry} />}
     </>
   );
 }
 const hasComposer = (place: Place) =>
-  !["decisions", "supervisor", "terminal", "browser", "network"].includes(place.view);
+  !["decisions", "supervisor", "terminal", "browser", "terminals", "browsers", "commands", "network"].includes(
+    place.view,
+  );
 
 function codebaseDraftAgent(owner: string | null) {
   const selected = codebaseAgent();
@@ -552,6 +582,13 @@ function liveConversation(place: Place, owner: string | null, state: HostState |
 // Only delivery and draft ownership follow the anchor. The page, shared chat,
 // project browser and agent controls still belong to the place being read.
 function composerTarget({ place, task, owner, state, anchor, to }: AppRenderProps) {
+  if (
+    !anchor &&
+    !networkNew() &&
+    place.view !== "codebase" &&
+    new URLSearchParams(location.search).get("compose") === "new"
+  )
+    return { to: null, context: LAUNCH, anchor, away: false, unavailable: null };
   if (!anchor) return { to, context: draftContext(place, task, owner, state), anchor, away: false, unavailable: null };
   return {
     anchor,
@@ -638,7 +675,13 @@ function renderMain({
         <NetworkSurface place={place}>{view}</NetworkSurface>
       </div>
       {!codebase && refusalBanner}
-      {codebase ? <CodebaseComposerFloat>{composeDock}</CodebaseComposerFloat> : composeDock}
+      {codebase ? (
+        <CodebaseComposerFloat>{composeDock}</CodebaseComposerFloat>
+      ) : (
+        <DraftDock place={place.view} ready={!!state}>
+          {composeDock}
+        </DraftDock>
+      )}
     </main>
   );
 }
@@ -747,7 +790,7 @@ function renderApp(props: AppRenderProps) {
                       place={place}
                       {...stateProps(state)}
                       onQuoteTerminal={(to, text) => {
-                        go(to ? paths.trajectory(to) : paths.floor);
+                        go(to ? paths.trajectory(to) : paths.tasks);
                         requestAnimationFrame(() => handle.current?.insert(text));
                       }}
                     />
@@ -811,7 +854,7 @@ function useRemoteStatus(state: HostState | undefined, current: string, connecte
   return [...useOwners()].flatMap(([id, snapshot]) => (snapshot.live ? [id] : []));
 }
 // Nucleus can focus an agent within a group. Bind that selection to an immutable
-// identity, never to the floor's single-agent fallback or a reused display name.
+// identity, never to the single-agent fallback or a reused display name.
 function useNucleusRecipient(stateRef: RefObject<HostState | undefined>) {
   const [id, setId] = useState<string | null>(null);
   const onRecipient = useCallback(
@@ -861,6 +904,15 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const { place: address, panel, entry, instrument } = useRoute();
   // A record link can stay immutable, while the existing live record uses its current name.
   const place = resolvePlace(address, state);
+  useLayoutEffect(() => {
+    if (location.pathname !== "/floor") return;
+    const q = new URLSearchParams(location.search),
+      team = q.get("team");
+    const dest = team ? paths.nucleus(team) : q.get("density") === "runs" ? paths.timeline() : paths.home;
+    q.delete("density");
+    q.delete("team");
+    go(dest + (q.size ? `?${q}` : ""), true);
+  }, [address]);
   const current = place.view === "trajectory" ? place.name : "";
   const reply = useOpenReply(place, host);
   const { record, retired } = useRetired(current, state);
@@ -900,6 +952,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   }
   const workspace = {
     open: openRef,
+    annotate: (text: string, refs: string[]) => handle.current?.annotate(text, refs) ?? false,
     pick: (ref: string) => {
       if (!handle.current?.pick(ref)) return false;
       revealReadingComposer(composer.current);

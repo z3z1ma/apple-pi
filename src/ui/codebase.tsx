@@ -10,6 +10,7 @@ import {
   useState,
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import * as api from "./api.ts";
@@ -27,6 +28,7 @@ import { CodebaseFinder } from "./codebase-finder.tsx";
 import { Questions, useCodeQuestions } from "./codebase-questions.tsx";
 import { AgentPicker } from "./agent-picker.tsx";
 import { startAgentIn } from "./composer.tsx";
+import { CodeIcon, SearchTools } from "./codebase-tools.tsx";
 import { CodebaseTree } from "./codebase-tree.tsx";
 import { copyEvidence, isMenuKey, menuPoint, useEvidenceMenu } from "./evidence-menu.tsx";
 import { Live, primaryAgents } from "./facts.ts";
@@ -140,6 +142,7 @@ function Team({ state }: { state: HostState }) {
   return (
     <AgentPicker
       label="Choose chat beside editor"
+      icon={selected ? undefined : <CodeIcon name="chat" />}
       placeholder={fresh ? "New agent" : "Chat"}
       clearLabel="Clear agent beside editor"
       onNew={() => (fresh ? startAgentIn({ suggested: root }) : setParam("agent", "new"))}
@@ -180,6 +183,19 @@ function tabActions(tab: Buffer, store: BufferStore, askClose: (path: string) =>
   ];
 }
 
+function TabIndicators({ tab }: { tab: Buffer }) {
+  return (
+    <>
+      {dirty(tab) && <span className="codebase-dirty" aria-label="Unsaved" title="Unsaved" />}
+      {tab.disk ? (
+        <span className="codebase-conflict-dot" aria-label="Conflicting disk change" />
+      ) : tab.externalChangedAt != null ? (
+        <span className="codebase-updated-dot" aria-label="Updated on disk" />
+      ) : null}
+    </>
+  );
+}
+
 function BufferTabs({
   state,
   store,
@@ -192,6 +208,13 @@ function BufferTabs({
   reveal: (path: string) => void;
 }) {
   const bar = useRef<HTMLDivElement>(null);
+  const names = new Set<string>();
+  const duplicate = new Set<string>();
+  for (const { path } of state.tabs) {
+    const name = filename(path);
+    if (names.has(name)) duplicate.add(name);
+    names.add(name);
+  }
   const menu = useEvidenceMenu();
   const open = (event: ReactMouseEvent<HTMLButtonElement> | ReactKeyboardEvent<HTMLButtonElement>, tab: Buffer) => {
     event.preventDefault();
@@ -200,7 +223,12 @@ function BufferTabs({
     menu.open(event.currentTarget, point, tab.path, tabActions(tab, store, askClose, reveal));
   };
   useEffect(() => {
-    bar.current?.querySelector(".codebase-tab[data-active]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const list = bar.current!;
+    const revealActive = () =>
+      list.querySelector(".codebase-tab[data-active]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const observer = new ResizeObserver(revealActive);
+    observer.observe(list);
+    return () => observer.disconnect();
   }, [state.active]);
   return (
     <>
@@ -216,7 +244,8 @@ function BufferTabs({
               type="button"
               role="tab"
               aria-selected={state.active === tab.path}
-              aria-label={filename(tab.path)}
+              aria-label={duplicate.has(filename(tab.path)) ? tab.path : filename(tab.path)}
+              data-kind={/\.([a-z0-9]{1,4})$/i.exec(tab.path)?.[1]}
               aria-description={dirty(tab) ? `${tab.path}, unsaved` : tab.path}
               tabIndex={state.active === tab.path ? 0 : -1}
               onContextMenu={(event) => open(event, tab)}
@@ -234,12 +263,12 @@ function BufferTabs({
               onDoubleClick={() => store.open(tab.path, true)}
             >
               <span>{filename(tab.path)}</span>
-              {dirty(tab) && <span className="codebase-dirty" aria-label="Unsaved" title="Unsaved" />}
-              {tab.disk ? (
-                <span className="codebase-conflict-dot" aria-label="Conflicting disk change" />
-              ) : tab.externalChangedAt != null ? (
-                <span className="codebase-updated-dot" aria-label="Updated on disk" />
-              ) : null}
+              {duplicate.has(filename(tab.path)) && (
+                <span className="codebase-tab-parent" dir="rtl">
+                  <bdi dir="ltr">{parent(tab.path) || "."}</bdi>
+                </span>
+              )}
+              <TabIndicators tab={tab} />
             </button>
             <button
               className="codebase-tab-close"
@@ -259,30 +288,58 @@ function BufferTabs({
   );
 }
 
-function BufferConflict({ tab, store, review }: { tab: Buffer; store: BufferStore; review: () => void }) {
+function BufferConflict({
+  tab,
+  store,
+  reviewing,
+  review,
+  done,
+}: {
+  tab: Buffer;
+  store: BufferStore;
+  reviewing: boolean;
+  review: () => void;
+  done: () => void;
+}) {
+  const explanation = useId();
   if (!tab.disk) return null;
+  const resolve = (keep: boolean) => {
+    store.resolve(tab.path, keep);
+    done();
+  };
   return (
-    <div className="codebase-conflict" role="alert">
-      <span>File changed on disk. Your draft is kept.</span>
-      <button className="btn small" onClick={review}>
-        Compare
-      </button>
-      <button
-        className="btn small"
-        onClick={() => store.resolve(tab.path, true)}
-        disabled={Boolean(tab.error)}
-        title="Use latest disk revision as the base, keep your draft"
-      >
-        Keep draft
-      </button>
-      <button
-        className="btn small"
-        onClick={() => store.resolve(tab.path, false)}
-        disabled={Boolean(tab.error)}
-        title="Discard draft and load the latest disk version"
-      >
-        Use disk
-      </button>
+    <div className="codebase-conflict codebase-disk-conflict" role="alert">
+      <span id={explanation}>
+        <strong>Disk changed. Save is paused.</strong>{" "}
+        {tab.error
+          ? "Retry to check the disk version before choosing."
+          : "“Keep draft” sets the new disk version as your base. Saving replaces it without merging. “Use disk” discards your draft now."}
+      </span>
+      <div className="codebase-disk-actions">
+        <button
+          className="btn small"
+          onClick={review}
+          title={reviewing ? "Return to your draft" : "Compare disk and draft without changing either"}
+        >
+          {reviewing ? "Edit" : "Compare"}
+        </button>
+        <button
+          className="btn small"
+          onClick={() => resolve(true)}
+          disabled={Boolean(tab.error)}
+          aria-describedby={explanation}
+        >
+          Keep draft
+        </button>
+        <button
+          className="btn small"
+          onClick={() => resolve(false)}
+          disabled={Boolean(tab.error)}
+          aria-describedby={explanation}
+        >
+          Use disk
+        </button>
+      </div>
     </div>
   );
 }
@@ -304,7 +361,9 @@ function savedComparison(tab: Buffer) {
     before: tab.previous.text,
     after: tab.file.text,
     label:
-      tab.previousSource === "save" ? "Before your save → Saved revision" : "Previous disk revision → Saved revision",
+      tab.previousSource === "save"
+        ? "Before your save → Saved revision"
+        : "Previous disk revision → Updated disk revision",
   };
 }
 
@@ -346,6 +405,16 @@ function attachmentRevision(tab: Buffer) {
   return !dirty(tab) && !tab.disk && !tab.error && !tab.saving ? tab.file?.revision : undefined;
 }
 
+function saveDescription(tab: Buffer, live: boolean) {
+  if (!tab.file) return tab.error ? "Retry opening the file before saving" : "Opening file…";
+  if (tab.saving) return "Save in progress";
+  if (!live) return "Return to a live connection to save";
+  if (tab.disk)
+    return tab.error ? "Retry the disk check before choosing a version" : "Choose Keep draft or Use disk first";
+  if (!dirty(tab)) return "No unsaved changes";
+  return `Save your draft to disk (${KEYS.codebase.save.keys[0]?.[0]} in the editor)`;
+}
+
 function useBufferActions({ root, tab, store }: BufferPaneProps) {
   const live = useContext(Live);
   const { pick, focusComposer } = useContext(Workspace);
@@ -363,6 +432,7 @@ function useBufferActions({ root, tab, store }: BufferPaneProps) {
     if (attach(from, to)) focusComposer?.();
   };
   const canSave = dirty(tab) && live && !tab.disk && !tab.saving;
+  const saveHint = saveDescription(tab, live);
   return {
     attach,
     attachable: Boolean(revision),
@@ -382,6 +452,8 @@ function useBufferActions({ root, tab, store }: BufferPaneProps) {
       if (live) void store.save(tab.path);
     },
     canSave,
+    saveHint,
+    live,
   };
 }
 
@@ -393,11 +465,13 @@ function BufferBar({
   reviewing,
   review,
   canReview,
+  reviewButton,
   actions,
 }: BufferPaneProps & {
   actions: BufferActions;
   reviewing: boolean;
   canReview: boolean;
+  reviewButton: React.Ref<HTMLButtonElement>;
   review: () => void;
 }) {
   const menu = useEvidenceMenu();
@@ -412,7 +486,13 @@ function BufferBar({
       </span>
       <div className="codebase-buffer-actions">
         {canReview && (
-          <button className="link" aria-pressed={reviewing} onClick={review}>
+          <button
+            ref={reviewButton}
+            className="link"
+            aria-pressed={reviewing}
+            onClick={review}
+            title={reviewing ? "Return to the editor" : "Review changes without editing or saving"}
+          >
             {reviewing ? "Edit" : "Compare"}
           </button>
         )}
@@ -423,6 +503,7 @@ function BufferBar({
           title="Ask in a Side-Thread or revisit past questions"
           aria-haspopup="dialog"
         >
+          <CodeIcon name="ask" />
           {actions.questions ? `Ask · ${actions.questions}` : "Ask"}
         </button>
         <button
@@ -435,11 +516,13 @@ function BufferBar({
               : "Use a saved file to start a discussion"
           }
         >
+          <CodeIcon name="attach" />
           Discuss
         </button>
         <button
-          className={`btn small${actions.canSave ? " primary" : ""}`}
-          title={KEYS.codebase.save.keys[0]?.[0]}
+          className={`codebase-save btn small${actions.canSave ? " primary" : ""}`}
+          title={actions.saveHint}
+          aria-description={actions.saveHint}
           disabled={!actions.canSave}
           onClick={actions.save}
         >
@@ -473,7 +556,14 @@ function BufferBar({
   );
 }
 
-function BufferStatus({ tab, store }: { tab: Buffer; store: BufferStore }) {
+function bufferSaveState(tab: Buffer) {
+  if (tab.saving) return "Saving";
+  if (tab.disk) return "Conflict";
+  if (dirty(tab)) return "Unsaved";
+  return tab.error ? "Unavailable" : "Saved";
+}
+
+function BufferStatus({ tab, store, actions }: { tab: Buffer; store: BufferStore; actions: BufferActions }) {
   const lines = useMemo(() => {
     // Count physical lines without allocating an array of every terminator on each edit.
     const breaks = /\r\n?|\n/g;
@@ -482,20 +572,18 @@ function BufferStatus({ tab, store }: { tab: Buffer; store: BufferStore }) {
     return count + (tab.text && !/[\r\n]$/.test(tab.text) ? 1 : 0);
   }, [tab.text]);
   if (!tab.file) return null;
-  const status = tab.saving
-    ? "Saving"
-    : tab.disk
-      ? "Conflict"
-      : dirty(tab)
-        ? "Unsaved"
-        : tab.error
-          ? "Unavailable"
-          : "Saved";
+  const status = bufferSaveState(tab);
   return (
     <footer className="codebase-buffer-foot fact-line">
       <span role="status" title={tab.file.revision} data-state={status}>
-        {status}
+        {status === "Unsaved" ? "Unsaved draft" : status === "Saved" ? "Saved on disk" : status}
       </span>
+      {!actions.live && <span role="status">{actions.saveHint}</span>}
+      {actions.canSave && (
+        <span className="codebase-save-key">
+          Save <Kbd of={KEYS.codebase.save} />
+        </span>
+      )}
       <span>
         {lines.toLocaleString()} {lines === 1 ? "line" : "lines"}
       </span>
@@ -524,6 +612,25 @@ function fromGrepLocation(text: string, location: EditorLocation | undefined) {
   return { line: parts.length, column: parts.at(-1)!.length + 1 };
 }
 
+function ReviewCaption({
+  comparison,
+  draft,
+  canSave,
+}: {
+  comparison: NonNullable<ReturnType<typeof changesToReview>>;
+  draft: string;
+  canSave: boolean;
+}) {
+  return (
+    <div className="codebase-review-caption fact-line" role="status">
+      <b>{comparison.label}</b>
+      <span>
+        {canSave && comparison.after !== draft ? "Read-only · Save writes your draft, not this view" : "Read-only"}
+      </span>
+    </div>
+  );
+}
+
 function BufferContent({
   tab,
   store,
@@ -544,7 +651,7 @@ function BufferContent({
     );
   return (
     <>
-      {comparison && <div className="codebase-review-caption fact-line">{comparison.label}</div>}
+      {comparison && <ReviewCaption comparison={comparison} draft={tab.text} canSave={actions.canSave} />}
       <CodebaseEditor
         identity={tab.file.identity}
         path={tab.path}
@@ -567,15 +674,34 @@ function BufferContent({
   );
 }
 
-function DiskUpdate({ tab, store, compare }: { tab: Buffer; store: BufferStore; compare: () => void }) {
+function DiskUpdate({
+  tab,
+  store,
+  compare,
+  reviewing,
+  dismissed,
+}: {
+  tab: Buffer;
+  store: BufferStore;
+  compare: () => void;
+  reviewing: boolean;
+  dismissed: () => void;
+}) {
   if (tab.disk || tab.error || tab.externalChangedAt == null) return null;
   return (
     <div className="codebase-update">
-      <span role="status">Updated from disk</span>
+      <span role="status">Updated from disk automatically.{dirty(tab) && " Your draft has newer edits."}</span>
       <button className="link" onClick={compare}>
-        Review update
+        {reviewing ? "Back to editor" : "Review update"}
       </button>
-      <button className="link" onClick={() => store.acknowledgeExternal(tab.path)}>
+      <button
+        className="link"
+        title="Hide this notice without undoing the update"
+        onClick={() => {
+          store.acknowledgeExternal(tab.path);
+          dismissed();
+        }}
+      >
         Dismiss
       </button>
     </div>
@@ -585,20 +711,39 @@ function DiskUpdate({ tab, store, compare }: { tab: Buffer; store: BufferStore; 
 function BufferPane(props: BufferPaneProps) {
   const { tab, store } = props;
   const actions = useBufferActions(props);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const focusReview = () => reviewButton.current?.focus();
   const [review, setReview] = useState<Review>(null);
   if (review && props.focusRequest) setReview(null);
+  else if (review === "revision" && tab.disk) setReview("work");
   const comparison = review && changesToReview(tab, review);
   return (
     <section id="codebase-buffer" className="codebase-buffer" role="tabpanel" aria-label={tab.path}>
       <BufferBar
         {...props}
         actions={actions}
+        reviewButton={reviewButton}
         reviewing={!!comparison}
         canReview={Boolean(changesToReview(tab, "work"))}
         review={() => setReview(comparison ? null : "work")}
       />
-      <BufferConflict tab={tab} store={store} review={() => setReview("work")} />
-      <DiskUpdate tab={tab} store={store} compare={() => setReview("revision")} />
+      <BufferConflict
+        tab={tab}
+        store={store}
+        reviewing={review === "work"}
+        review={() => setReview(review === "work" ? null : "work")}
+        done={() => {
+          setReview(null);
+          focusReview();
+        }}
+      />
+      <DiskUpdate
+        tab={tab}
+        store={store}
+        reviewing={review === "revision"}
+        compare={() => setReview(review === "revision" ? null : "revision")}
+        dismissed={focusReview}
+      />
       {tab.error && (
         <div className="codebase-error" role="alert">
           <span>{tab.error}</span>
@@ -608,7 +753,7 @@ function BufferPane(props: BufferPaneProps) {
         </div>
       )}
       <BufferContent {...props} comparison={comparison} actions={actions} />
-      <BufferStatus tab={tab} store={store} />
+      <BufferStatus tab={tab} store={store} actions={actions} />
       <div className="codebase-attach-receipt" role="status">
         {actions.receipt ? `${actions.receipt} added to this draft` : ""}
       </div>
@@ -685,6 +830,92 @@ function EmptyBuffer({
   );
 }
 
+type CodebaseTools = {
+  state: HostState;
+  filesFolded: boolean;
+  narrow: boolean;
+  toggle: ReactNode;
+  setFinder: (mode: Finder) => void;
+  inSession: boolean;
+};
+function ExplorerTools({
+  state,
+  filesFolded,
+  narrow,
+  toggle,
+  setFinder,
+  inSession,
+  refreshFiles,
+}: CodebaseTools & { refreshFiles: () => void }) {
+  return (
+    <>
+      <header className="codebase-explorer-head">
+        <h1 className="codebase-heading">Codebase</h1>
+        <button
+          type="button"
+          className="codebase-tree-refresh"
+          title="Refresh files"
+          aria-label="Refresh files"
+          onClick={refreshFiles}
+        >
+          <CodeIcon name="refresh" />
+        </button>
+        {!filesFolded && !narrow && toggle}
+      </header>
+      {!filesFolded && <SearchTools find={setFinder} />}
+      <div className="codebase-project">
+        {inSession && <span className="label">Local files</span>}
+        <ProjectFolder state={state} />
+      </div>
+    </>
+  );
+}
+function EditorBar({
+  state,
+  filesFolded,
+  narrow,
+  toggle,
+  setFinder,
+  inSession,
+  controls,
+  hasTabs,
+  children,
+}: CodebaseTools & { controls: ReactNode; hasTabs: boolean; children: ReactNode }) {
+  const root = useViewRoot();
+  const panel = new URLSearchParams(location.search).get("panel");
+  return (
+    <header className="codebase-bar">
+      {(filesFolded || narrow) && toggle}
+      {filesFolded && <SearchTools find={setFinder} />}
+      {!inSession && hasTabs && children}
+      <div className="codebase-toolbar-side" role="group" aria-label="Side panel">
+        {controls}
+        <button
+          className="btn small codebase-changes"
+          aria-label="Changes"
+          title="Changes"
+          onClick={() => showBeside(`route:${projectPath(paths.changes, root)}`)}
+        >
+          <CodeIcon name="changes" />
+          <span>Changes</span>
+        </button>
+        <Team state={state} />
+        {panel && codebaseOnly() && (
+          <button className="btn small codebase-return-to-panel" onClick={() => showBeside(panel)}>
+            Return to side panel
+          </button>
+        )}
+      </div>
+    </header>
+  );
+}
+
+type PendingDiscard = { tab: Buffer; active: string | null };
+
+function discardStillValid(closing: PendingDiscard, snapshot: Buffers) {
+  return closing.active === snapshot.active && snapshot.tabs.includes(closing.tab);
+}
+
 const workspaceBuffers = pane?.buffers ?? buffers;
 
 export default function Codebase({ state }: { state: HostState }) {
@@ -707,7 +938,18 @@ export default function Codebase({ state }: { state: HostState }) {
   const { finder, setFinder } = useFinder();
   const [focusTarget, setFocusTarget] = useState<{ path: string; request: number; location?: EditorLocation }>();
   const focusSequence = useRef(0);
-  const [closing, setClosing] = useState<string | null>(null);
+  // BufferStore replaces a tab on every edit, save or change of base. Never carry
+  // consent to discard across those changes, even if the path is reused.
+  const [closing, setClosing] = useState<PendingDiscard | null>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  if (closing && (room.pane || !discardStillValid(closing, snapshot))) setClosing(null);
+  useEffect(() => {
+    if (closing) cancelButton.current?.focus();
+  }, [closing]);
+  const cancelClose = () => {
+    setClosing(null);
+    focusBufferTabs(Boolean(snapshot.active), narrow);
+  };
   const active = snapshot.tabs.find((tab) => tab.path === snapshot.active);
   useEffect(() => {
     if (focusTarget && active?.path !== focusTarget.path) setFocusTarget(undefined);
@@ -718,7 +960,6 @@ export default function Codebase({ state }: { state: HostState }) {
     setRefresh((n) => n + 1);
     snapshot.tabs.forEach((tab) => void store.refresh(tab.path));
   };
-  const panel = new URLSearchParams(location.search).get("panel");
   const openBuffer = (path: string, pin: boolean) => {
     store.open(path, pin);
     if (narrow) setFilesFolded(true);
@@ -733,52 +974,34 @@ export default function Codebase({ state }: { state: HostState }) {
     if (narrow && !hasActive) setNarrowFolded(false);
     focusBufferTabs(hasActive, narrow);
   };
+  const toggle = (
+    <button
+      type="button"
+      className="codebase-files-toggle"
+      aria-controls={explorer}
+      aria-expanded={!filesFolded}
+      aria-label="File explorer"
+      title={filesFolded ? "Show file explorer" : "Hide file explorer"}
+      onClick={() => {
+        setFilesFolded(!filesFolded);
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body)
+            page.current?.querySelector<HTMLButtonElement>(".codebase-files-toggle")?.focus({ preventScroll: true });
+        });
+      }}
+    >
+      <CodeIcon name="files" />
+    </button>
+  );
+  const tools = { state, filesFolded, narrow, toggle, setFinder, inSession: Boolean(room.pane) };
   return (
     <section ref={page} className="codebase-page" aria-label="Codebase">
-      <header className="codebase-bar">
-        <h1 className="codebase-heading label">Codebase</h1>
-        <ProjectFolder state={state} />
-        <button
-          type="button"
-          className="codebase-files-toggle"
-          aria-controls={explorer}
-          aria-expanded={!filesFolded}
-          aria-label="File explorer"
-          title={filesFolded ? "Show file explorer" : "Hide file explorer"}
-          onClick={() => setFilesFolded(!filesFolded)}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M2.5 2.5h11v11h-11zM6.5 2.5v11" />
-          </svg>
-          Files
-        </button>
-        <div className="codebase-toolbar-find" role="group" aria-label="Search codebase">
-          <button className="btn small codebase-find" onClick={() => setFinder("file")}>
-            Find file <Kbd of={KEYS.codebase.quickFile} />
-          </button>
-          <button className="btn small codebase-find" onClick={() => setFinder("grep")}>
-            Search text <Kbd of={KEYS.codebase.grep} />
-          </button>
-        </div>
-        <div className="codebase-toolbar-side" role="group" aria-label="Side panel">
-          {room.controls}
-          <Team state={state} />
-          <button className="btn small" onClick={() => showBeside(`route:${projectPath(paths.changes, root)}`)}>
-            Changes
-          </button>
-          {panel && codebaseOnly() && (
-            <button className="btn small codebase-return-to-panel" onClick={() => showBeside(panel)}>
-              Return to side panel
-            </button>
-          )}
-        </div>
-      </header>
       <Questions.Provider value={questions.value}>
         <SplitPanes
           className="codebase-split"
           fill
           paneScroll={false}
-          sizes={[1, 4]}
+          sizes={[1, 4.4]}
           minSizes={[176, 240]}
           labels={["Files", "Editor"]}
           collapsible="external"
@@ -787,20 +1010,7 @@ export default function Codebase({ state }: { state: HostState }) {
           stackBelow={STACK_CODEBASE_BELOW}
         >
           <section id={explorer} className="codebase-explorer" aria-label="Project files">
-            <header className="codebase-explorer-head">
-              <span className="label">{room.filesLabel}</span>
-              <button
-                type="button"
-                className="codebase-tree-refresh"
-                title="Refresh files"
-                aria-label="Refresh files"
-                onClick={refreshFiles}
-              >
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M12.5 6A4.8 4.8 0 1 0 13 9.6M12.5 2.5V6H9" />
-                </svg>
-              </button>
-            </header>
+            <ExplorerTools {...tools} refreshFiles={refreshFiles} />
             <CodebaseTree
               root={root}
               active={snapshot.active}
@@ -813,43 +1023,53 @@ export default function Codebase({ state }: { state: HostState }) {
             />
           </section>
           <section ref={editor} className="codebase-buffers" aria-label="File buffers" tabIndex={-1}>
+            <EditorBar {...tools} controls={room.controls} hasTabs={snapshot.tabs.length > 0}>
+              <BufferTabs
+                state={snapshot}
+                store={store}
+                reveal={reveal}
+                askClose={(path) => {
+                  if (store.close(path)) restoreAfterClose();
+                  else {
+                    const tab = store.get(path);
+                    if (tab && !tab.saving && dirty(tab)) setClosing({ tab, active: store.snapshot().active });
+                  }
+                }}
+              />
+            </EditorBar>
             {room.recovery}
             {room.pane ?? (
               <>
-                {snapshot.tabs.length > 0 && (
-                  <BufferTabs
-                    state={snapshot}
-                    store={store}
-                    reveal={reveal}
-                    askClose={(path) => {
-                      if (store.close(path)) restoreAfterClose();
-                      else {
-                        const tab = store.get(path);
-                        if (tab && dirty(tab)) setClosing(path);
-                      }
-                    }}
-                  />
-                )}
                 {closing && (
-                  <div className="codebase-conflict" role="alert">
-                    <span>Discard unsaved changes to {filename(closing)}?</span>
+                  <div
+                    className="codebase-conflict codebase-discard"
+                    role="alert"
+                    onKeyDown={(event) => {
+                      if (event.key !== "Escape") return;
+                      event.stopPropagation();
+                      event.preventDefault();
+                      cancelClose();
+                    }}
+                  >
+                    <span>
+                      Discard unsaved changes to <bdi>{closing.tab.path}</bdi>?
+                    </span>
                     <button
                       className="btn small"
                       onClick={() => {
-                        store.close(closing, true);
+                        const { tab, active } = closing;
                         setClosing(null);
-                        restoreAfterClose();
+                        if (
+                          store.snapshot().active === active &&
+                          store.get(tab.path) === tab &&
+                          store.close(tab.path, true)
+                        )
+                          restoreAfterClose();
                       }}
                     >
                       Discard
                     </button>
-                    <button
-                      className="btn small"
-                      onClick={() => {
-                        setClosing(null);
-                        focusBufferTabs(Boolean(snapshot.active), narrow);
-                      }}
-                    >
+                    <button className="btn small" ref={cancelButton} onClick={cancelClose}>
                       Cancel
                     </button>
                   </div>

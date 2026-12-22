@@ -1,0 +1,45 @@
+.provider-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s1) var(--s2);
+  color: var(--fg-2);
+  font-size: var(--sans-s);
+  font-variant-numeric: tabular-nums;
+}
+.provider-settings .provider-note,
+.provider-tab {
+  color: var(--fg-2);
+  font-size: var(--sans-s);
+}
+.provider-settings .provider-login,
+.provider-settings form {
+  gap: var(--s3);
+}
+.provider-settings .provider-methods .btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: center;
+}
+.provider-settings .provider-result {
+  font-weight: 550;
+}
+.provider-settings .provider-result[role="status"] {
+  color: var(--ok);
+}
+.provider-settings .provider-events:empty {
+  display: none;
+}
+.provider-events .link {
+  justify-self: start;
+  white-space: normal;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.provider-settings :is(form, .provider-result, a):focus-visible {
+  outline-offset: 3px;
+}
+.provider-settings :is(form, .provider-result, [name="answer"]) {
+  scroll-margin-block: var(--s3);
+}

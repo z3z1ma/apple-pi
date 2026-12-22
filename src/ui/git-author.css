@@ -57,7 +57,7 @@
 .git-author-choice textarea {
   background: var(--bg);
   border: 1px solid var(--line-2);
-  border-radius: 0;
+  border-radius: 6px;
   min-width: 0;
   width: 100%;
   padding: var(--s2);
@@ -136,4 +136,21 @@
 }
 .git-author-header .label {
   color: var(--ink);
+}
+.git-author-form > .fact-line,
+.git-author-evidence .fact-line,
+.git-author-actions .fact-line {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: block;
+}
+.git-author-evidence > code {
+  display: block;
+  margin-block: var(--s1);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--mono-s);
+}
+.git-author-form {
+  grid-template-columns: minmax(0, 1fr);
 }

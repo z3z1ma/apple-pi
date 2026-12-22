@@ -89,8 +89,8 @@ function listen(deck: HTMLElement, turn: Turn) {
       if (!e.isPrimary) return reset();
       if (e.button !== 0 || reserved(e)) return;
       if (e.pointerType === "mouse") {
-        // Enlarged prose is for reading and native text selection.
-        if ((e.target as Element).closest(".nu-reading[data-size=large] .md")) {
+        // Reader prose is for reading and native text selection.
+        if ((e.target as Element).closest(".nu-reading .md")) {
           start = e;
           return;
         }

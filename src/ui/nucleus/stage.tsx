@@ -1,7 +1,8 @@
+import { outside } from "./controls.tsx";
 import { orbits } from "./stage-atlas.ts";
 import { useTheme } from "../views/host.tsx";
 import { chart, space, type Ink } from "./stage-ink.ts";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useMemo, useState } from "react";
 import { contextOf } from "../facts.ts";
 import { NucleusCore } from "./core.ts";
 import { cluster } from "./facet-cluster.ts";
@@ -13,9 +14,20 @@ import type { Lens, Scene, SceneEvent } from "./model.ts";
 import { field, Formation, unit, type Body, type Field, type Point } from "./orbital.ts";
 import { anchor, drawPointers, registerStage } from "./pointers.ts";
 import { Labels } from "./stage-labels.ts";
-import { halo, links, packet, paths, sky } from "./stage-sky.ts";
+import { stateRim } from "./state-rim.ts";
+import { Bond } from "./bond.tsx";
+import { connections, type Connection } from "./connections.ts";
+import { Strata, includes, quiet, type Layer } from "./strata.tsx";
+import { Filaments } from "./filaments.ts";
+import { halo, packet, paths, sky } from "./stage-sky.ts";
 
 type Props = {
+  layer: Layer;
+  rows: Connection[];
+  picked: string | null;
+  pinned: boolean;
+  show: (id: string | null, pin: boolean) => void;
+  step: (direction: number) => void;
   ink: Ink;
   live?: boolean;
   scene: Scene;
@@ -25,6 +37,8 @@ type Props = {
   ambient?: boolean;
   listening: boolean;
   labels: boolean;
+  onOpen?: (name: string, beside: boolean) => void;
+  onAim?: (name: string | null) => void;
   onGroup?: (id: string) => void;
   onSelect: (name: string | null) => void;
   onFocus: (name: string) => void;
@@ -111,13 +125,14 @@ class Signals {
     still: boolean,
     f: Field,
     ink: Ink,
+    layer: Layer,
   ) {
     let glance: Point | null = this.ingest(scene, core, poses, still);
     this.decay(dt, still);
     for (const p of this.packets) {
       const a = poses.get(p.event.from),
         b = poses.get(p.event.to);
-      if (a && b) this.emit(ctx, a, b, p.event, p.age, f, ink);
+      if (a && b && !quiet(layer)) this.emit(ctx, a, b, p.event, p.age, f, ink);
       p.age += dt * (p.event.kind === "done" ? 0.84 : 1.25);
       const arrival = this.arrival(p.event, p.age, core, scene.focus.name, f, a);
       if (arrival) glance = arrival;
@@ -148,7 +163,12 @@ class Signals {
   }
 }
 
+function outsideLayer(relevant: Set<string> | null, active: string | null, name: string) {
+  return relevant && !relevant.has(name) && active !== name;
+}
 class StagePainter {
+  cables = new Filaments();
+  over: string | null = null;
   private formation = new Formation();
   private core = new NucleusCore();
   private labels = new Labels();
@@ -162,6 +182,7 @@ class StagePainter {
   activeGroup: string | null = null;
   gaze: Point | null = null;
   pointer: Point | null = null;
+  related: string | null = null;
   hover: string | null = null;
   body(p: Point) {
     return hit(this.poses, p) ?? this.labels.hit(p);
@@ -172,9 +193,34 @@ class StagePainter {
   group(p: Point) {
     return hit(this.formation.groups, p)?.group.id ?? this.labels.hitGroup(p);
   }
+  // Directional navigation follows the visible projection, not creation order or stale positions.
+  towards(name: string, dx: number, dy: number) {
+    const from = this.poses.get(name);
+    if (!from) return null;
+    let best: Body | null = null,
+      score = Infinity;
+    for (const b of this.poses.values()) {
+      if (b.alpha < 0.3) continue;
+      const x = b.x - from.x,
+        y = b.y - from.y;
+      const forward = x * dx + y * dy,
+        side = Math.abs(x * dy - y * dx);
+      if (forward <= 0 || side > forward * 2) continue;
+      const rank = Math.hypot(x, y) + side * 1.8;
+      if (rank < score) {
+        best = b;
+        score = rank;
+      }
+    }
+    return best?.agent.name ?? null;
+  }
+  private targetSpeed(f: Field) {
+    if (this.hover || this.activeGroup || this.over) return 0;
+    return this.pointer && near(this.pointer, f) ? 0.1 : 1;
+  }
   private advance(f: Field, p: Props, dt: number) {
     const cursor = this.pointer;
-    const target = this.hover || this.activeGroup ? 0 : cursor && near(cursor, f) ? 0.1 : 1;
+    const target = this.targetSpeed(f);
     this.speed += (target - this.speed) * (1 - Math.exp(-dt * (this.hover ? 22 : 5)));
     this.time += dt * this.speed;
     this.clock += dt * this.speed * (p.lens === "orbit" ? 1 : 0.24) * (p.listening ? 0.42 : 1);
@@ -190,6 +236,7 @@ class StagePainter {
     ctx.globalAlpha = b.alpha;
     const phase = a.id.charCodeAt(0) + a.name.charCodeAt(0) * 0.17;
     gem(ctx, a, b.x, b.y, b.radius, this.time + phase, lit ? 1 : this.signals.flash(a.name), ink);
+    stateRim(ctx, b, this.time, ink);
     halo(ctx, b, ink.status[a.status], this.time, lit);
     ctx.restore();
   }
@@ -213,6 +260,7 @@ class StagePainter {
       lightMode: p.ink.lightMode,
       context: size?.window ? unit(size.used / size.window) : 0.36,
     });
+    stateRim(ctx, b, this.time, p.ink);
     ctx.translate(b.x, b.y);
     if (a.commands.length)
       companions(ctx, Math.min(6, a.commands.length), b.radius, this.time, p.ink.status[a.status], b.alpha);
@@ -230,6 +278,27 @@ class StagePainter {
     this.available += (available - this.available) * ease;
     return this.available;
   }
+  private activeAgent(p: Props) {
+    return p.picked
+      ? null
+      : (this.hover ?? (this.related && this.formation.poses.has(this.related) ? this.related : p.selected));
+  }
+  private projectCrew(raw: Body[], p: Props, active: string | null) {
+    const wire = p.rows.find((r) => r.id === p.picked);
+    const relevant = quiet(p.layer) || p.layer === "all" ? null : new Set(p.rows.flatMap((r) => [r.from, r.to]));
+    return raw.map((body) => {
+      const b = { ...body };
+      if (this.formation.poses.has(b.agent.name)) this.poses.set(b.agent.name, b);
+      if (outsideLayer(relevant, active, b.agent.name)) b.alpha = Math.min(b.alpha, 0.31);
+      const endpoint = wire && (wire.from === b.agent.name || wire.to === b.agent.name);
+      if (wire && !endpoint) b.alpha = Math.min(b.alpha, Math.max(0.32, b.alpha * 0.45));
+      if (b.agent.name === active || endpoint) b.alpha = unit(b.alpha / (1 - (b.agent.recession ?? 0) * 0.56));
+      return b;
+    });
+  }
+  private labelsEnabled(p: Props, available: DOMRectReadOnly, width: number) {
+    return p.labels && (!p.live || !!p.onAim || available.width < width - 40);
+  }
   draw(ctx: Pen, p: Props, w: number, h: number, dt: number, still: boolean, available: DOMRectReadOnly) {
     const { lens, scene, ink } = p;
     const count = (scene.groups ?? []).filter((g) => g.id !== scene.expanded).length;
@@ -237,26 +306,37 @@ class StagePainter {
     if (!still) this.advance(f, p, dt);
     const { focus, crew: raw, fade } = this.formation.frame(scene, lens, f, this.clock, dt, still);
     const poses = (this.poses = new Map([[focus.agent.name, focus]]));
-    const active = this.hover ?? p.selected;
-    const crew = raw.map((body) => {
-      const b = { ...body };
-      if (this.formation.poses.has(b.agent.name)) poses.set(b.agent.name, b);
-      if (b.agent.name === active) b.alpha = unit(b.alpha / (1 - (b.agent.recession ?? 0) * 0.56));
-      return b;
-    });
+    const active = this.activeAgent(p);
+    const crew = this.projectCrew(raw, p, active);
     this.sling.apply(crew, f, dt, still);
     ctx.clearRect(0, 0, w, h);
     sky(ctx, { x: w / 2, y: h / 2 }, this.time, this.drift, this.formation.camera.sky, f, ink);
     if (lens === "orbit") paths(ctx, f, this.clock, fade * Math.min(1, 0.5 + crew.length + count), ink);
     else orbits(ctx, this.formation.tracks, lens === "constellation", fade, ink);
-    links(ctx, poses, scene.edges, lens, this.time, active, ink);
-    const glance = this.signals.draw(ctx, scene, this.core, poses, dt, still, f, ink);
+    this.cables.paint(ctx, poses, p.rows, ink, this.time, active, p.picked, p.layer);
+    const glance = this.signals.draw(ctx, scene, this.core, poses, dt, still, f, ink, p.layer);
     mitosis(ctx, poses, ink);
     this.clusters(ctx, ink);
     for (const b of crew) if (b.z < 0) this.satellite(ctx, b, active, ink);
     this.focal(ctx, focus, p, dt, still, glance);
     for (const b of crew) if (b.z >= 0) this.satellite(ctx, b, active, ink);
-    this.labels.draw(ctx, f, poses, active, p.labels, still ? 1 : dt, this.formation.groups, this.activeGroup, ink);
+    this.labels.draw(
+      ctx,
+      f,
+      poses,
+      active,
+      this.labelsEnabled(p, available, w),
+      still ? 1 : dt,
+      this.formation.groups,
+      this.activeGroup,
+      ink,
+      lens === "constellation"
+        ? {
+            hubs: new Set(this.formation.tracks.map((t) => t.hub)),
+            cursor: this.pointer,
+          }
+        : undefined,
+    );
     drawPointers(ctx, p, poses, available);
   }
 }
@@ -276,6 +356,34 @@ function interactions(canvas: HTMLCanvasElement, read: () => Props, painter: Sta
   let pending = 0;
   let clicked: string | null = null;
   const cancel = () => window.clearTimeout(pending);
+  function inspect(e: MouseEvent, name: string | null, props: Props) {
+    const group = !name && painter.group(position(e));
+    if (group) {
+      props.onGroup?.(group);
+      return true;
+    }
+    if (props.onAim) {
+      const id = !name && painter.cables.pick(position(e), "pointerType" in e && e.pointerType === "touch" ? 14 : 7);
+      if (id) {
+        props.show(id, true);
+        return true;
+      }
+      props.show(null, false);
+    }
+    return false;
+  }
+  function select(name: string | null, props: Props) {
+    if (!name || name === props.scene.focus.name || props.selected) {
+      props.onSelect(name);
+      return;
+    }
+    const agent = props.scene.agents.find((a) => a.name === name);
+    pending = window.setTimeout(() => {
+      const current = read();
+      if (current.scene.focus.id === props.scene.focus.id && current.scene.agents.some((a) => a.id === agent?.id))
+        current.onSelect(name);
+    }, 235);
+  }
   const click = (e: MouseEvent) => {
     cancel();
     if (drag.dragged()) {
@@ -290,21 +398,12 @@ function interactions(canvas: HTMLCanvasElement, read: () => Props, painter: Sta
     const name = painter.pick(position(e));
     clicked = name;
     const props = read();
-    const group = !name && painter.group(position(e));
-    if (group) {
-      props.onGroup?.(group);
+    if (name && e.shiftKey && props.onOpen) {
+      props.onOpen(name, true);
       return;
     }
-    if (!name || name === props.scene.focus.name || props.selected) {
-      props.onSelect(name);
-      return;
-    }
-    const agent = props.scene.agents.find((a) => a.name === name);
-    pending = window.setTimeout(() => {
-      const current = read();
-      if (current.scene.focus.id === props.scene.focus.id && current.scene.agents.some((a) => a.id === agent?.id))
-        current.onSelect(name);
-    }, 235);
+    if (inspect(e, name, props)) return;
+    select(name, props);
   };
   canvas.addEventListener("click", click);
   document.addEventListener("pointerdown", cancel, true);
@@ -326,17 +425,11 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
     available: DOMRectReadOnly | undefined,
     width = 0,
     height = 0;
+  let expiry = 0;
   function schedule() {
     if (!raf && !document.hidden) raf = requestAnimationFrame(tick);
   }
-  function tick(now: number) {
-    raf = 0;
-    if (!width || !height || !available) return;
-    const props = read();
-    const still = motion.matches || props.paused;
-    if (!still) schedule();
-    const dt = Math.min(0.075, (now - last) / 1000);
-    last = now;
+  function sizeCanvas() {
     const scale = Math.min(window.devicePixelRatio, 2, Math.sqrt(4_500_000 / (width * height)));
     const w = Math.round(width * scale),
       h = Math.round(height * scale);
@@ -345,29 +438,163 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
       canvas.height = h;
     }
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  }
+  function tick(now: number) {
+    raf = 0;
+    if (!width || !height || !available) return;
+    const props = read();
+    const still = motion.matches || props.paused;
+    clearTimeout(expiry);
+    if (!still) schedule();
+    else if (props.layer === "recent") {
+      // No animation loop in reduced motion; retire trails on time anyway.
+      const now = Date.now();
+      const left = props.rows.map((r) => r.at + 60_000 - now).filter((ms) => ms > 0 && ms <= 60_000);
+      if (left.length) expiry = window.setTimeout(schedule, Math.min(...left) + 5);
+    }
+    const dt = Math.min(0.075, (now - last) / 1000);
+    last = now;
+    sizeCanvas();
     if (props.ambient) hover(null);
     painter.draw(ctx, props, width, height, dt, still, available);
     hover(painter.pointer);
   }
   function hover(point: Point | null) {
     painter.pointer = point;
-    if (painter.sling.held) point = null;
-    const name = point ? painter.pick(point) : null;
-    const group = point && !name ? painter.group(point) : null;
-    if (name === painter.hover && group === painter.activeGroup) return;
+    const props = read();
+    if (props.pinned) painter.pointer = null;
+    if (painter.sling.held || props.pinned || !point) return updateHover(props, null, null, null);
+    const name = painter.pick(point);
+    const group = !name ? painter.group(point) : null;
+    const over = props.onAim && !name && !group ? painter.cables.pick(point) : null;
+    updateHover(props, name, group, over);
+  }
+  function updateHover(props: Props, name: string | null, group: string | null, over: string | null) {
+    if (name === painter.hover && group === painter.activeGroup && over === painter.over) return;
+    painter.over = over;
+    if (!props.pinned) props.show(over, false);
     painter.hover = name;
     painter.activeGroup = group;
-    if (!painter.sling.held) canvas.style.cursor = name || group ? "pointer" : "";
+    if (!painter.sling.held) canvas.style.cursor = name || group || over ? "pointer" : "";
     read().onHover(name);
     schedule();
   }
-  const move = (e: PointerEvent) => {
-    if (!read().ambient && e.pointerType !== "touch") hover(position(e));
+  let aim: string | null = null;
+  const reset = (e?: PointerEvent) => {
+    if (e && (e.target as Element)?.closest?.(".nu-compass")) return;
+    if (aim) {
+      aim = null;
+      read().onAim?.(null);
+      schedule();
+    }
   };
-  const leave = () => hover(null);
+  function stageTarget(el: HTMLElement) {
+    return el === document.body || el.id === "main" || el === canvas;
+  }
+  function handlesKeys(el: HTMLElement) {
+    return (
+      stageTarget(el) ||
+      el.closest(".nu-bond,.nu-lenses,.nu-tools,.nu-strata") ||
+      el.matches(".rail-spine [aria-current=true],.brand")
+    );
+  }
+  function connectionKey(e: KeyboardEvent, p: Props) {
+    if (e.key === "Escape" && p.picked) {
+      e.preventDefault();
+      p.show(null, false);
+      hover(null);
+      canvas.focus({ preventScroll: true });
+      return true;
+    }
+    if (!handlesKeys(e.target as HTMLElement)) return true;
+    if (e.key === "[" || e.key === "]") {
+      e.preventDefault();
+      reset();
+      hover(null);
+      p.step(e.key === "]" ? 1 : -1);
+      return true;
+    }
+    return p.pinned;
+  }
+  function aimAction(e: KeyboardEvent, p: Props, name: string) {
+    if (e.key === "Escape" && aim) {
+      e.preventDefault();
+      reset();
+      return true;
+    }
+    if (e.key === "c" && aim) {
+      e.preventDefault();
+      reset();
+      p.onFocus(name);
+      return true;
+    }
+    if (e.key === "i" && aim) {
+      e.preventDefault();
+      reset();
+      p.onSelect(name);
+      return true;
+    }
+    return false;
+  }
+  function moveAim(e: KeyboardEvent, name: string, p: Navigable) {
+    const dx = Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft"),
+      dy = Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp");
+    if (!dx && !dy) return;
+    e.preventDefault();
+    hover(null);
+    aim = painter.towards(name, dx, dy) ?? name;
+    p.onAim(aim);
+    schedule();
+  }
+  type Navigable = Props & Required<Pick<Props, "onAim" | "onOpen">>;
+  function navigable(p: Props): p is Navigable {
+    return !!p.onAim && !!p.onOpen;
+  }
+  function key(e: KeyboardEvent) {
+    const p = read();
+    if (!navigable(p) || outside(e) || e.isComposing) return;
+    if (aim && p.selected !== aim) aim = null;
+    if (connectionKey(e, p)) return;
+    navigate(e, p);
+  }
+  function navigate(e: KeyboardEvent, p: Navigable) {
+    if (aim && !p.scene.agents.some((a) => a.name === aim)) {
+      reset();
+      return;
+    }
+    const name = aim ?? p.scene.focus.name;
+    if (e.key === "Enter" && (aim || stageTarget(e.target as HTMLElement))) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (e.altKey) return;
+      reset();
+      p.onOpen(name, e.shiftKey);
+      return;
+    }
+    if (!aimAction(e, p, name)) moveAim(e, name, p);
+  }
+  document.addEventListener("keydown", key);
+  document.addEventListener("pointerdown", reset, true);
+  const move = (e: PointerEvent) => {
+    if (aim) return;
+    if (!read().ambient && e.pointerType !== "touch") {
+      hover(position(e));
+      if (read().lens === "constellation") schedule();
+    }
+  };
+  const leave = () => {
+    hover(null);
+    schedule();
+  };
   // Let the eyes see through the reader without hover, picking or orbital drag.
   const field = canvas.closest(".nu-field");
   function follow(e: Event) {
+    const target = e.target instanceof Element ? e.target : null;
+    const peer = target?.closest<HTMLElement>("[data-peer]")?.dataset.peer ?? null;
+    if (peer !== painter.related) {
+      painter.related = peer;
+      schedule();
+    }
     painter.gaze = null;
     if (!(e instanceof PointerEvent) || e.pointerType === "touch" || !(e.target as Element).closest(".nu-reading"))
       return;
@@ -376,8 +603,12 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
   }
   const clear = () => {
     painter.gaze = null;
+    painter.related = null;
+    schedule();
   };
   field?.addEventListener("pointermove", follow, true);
+  field?.addEventListener("focusin", follow, true);
+  field?.addEventListener("focusout", clear);
   field?.addEventListener("pointerleave", clear);
   const clicks = interactions(canvas, read, painter, schedule);
   const size = new ResizeObserver((entries) => {
@@ -400,11 +631,16 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
     schedule,
     read: () => (available ? anchor(read(), painter.pointer, painter.hover, available) : null),
     dispose() {
+      clearTimeout(expiry);
       cancelAnimationFrame(raf);
       size.disconnect();
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("pointerdown", reset, true);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerleave", leave);
       field?.removeEventListener("pointermove", follow, true);
+      field?.removeEventListener("focusin", follow, true);
+      field?.removeEventListener("focusout", clear);
       field?.removeEventListener("pointerleave", clear);
       clicks();
       document.removeEventListener("visibilitychange", schedule);
@@ -413,8 +649,47 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
   };
 }
 
-export function Stage(input: Omit<Props, "ink">) {
-  const props = { ...input, ink: useTheme() === "light" ? chart : space };
+type StageInput = Omit<Props, "layer" | "ink" | "rows" | "picked" | "show" | "pinned" | "step">;
+function useConnections(input: StageInput) {
+  const [filter, choose] = useState<Layer>("recent");
+  const layer = input.onAim ? filter : "recent";
+  const all = useMemo(() => connections(input.scene), [input.scene]);
+  const rows = useMemo(() => (quiet(layer) ? all : all.filter((r) => includes(r, layer))), [all, layer]);
+  const [choice, set] = useState<{ id: string; pin: boolean } | null>(null);
+  const row = input.onAim && rows.find((r) => r.id === choice?.id);
+  const pinned = !!row && !!choice?.pin;
+  function show(id: string | null, pin: boolean) {
+    set((prev) => (!id ? null : prev?.id === id && prev.pin === pin ? prev : { id, pin }));
+  }
+  function step(dir: number) {
+    if (!rows.length) return;
+    const index = row ? rows.indexOf(row) : dir > 0 ? -1 : 0;
+    show(rows[(index + dir + rows.length) % rows.length]!.id, true);
+  }
+  useLayoutEffect(() => {
+    set(null);
+    // Preserve the chosen level of detail when moving between systems.
+  }, [input.scene.focus.id, input.lens, !!input.onAim, input.scene.expanded]);
+  return { all, layer, rows, row, pinned, show, step, choose };
+}
+function stageLabel(scene: Scene) {
+  return scene.systems
+    ? `${scene.agents.length} agents in ${scene.systems.length} systems. Use Find agent to inspect one.`
+    : `${scene.focus.name}, ${scene.focus.status}, ${scene.agents.length - 1} orbiting agents. Use Find agent to inspect or center one.`;
+}
+export function Stage(input: StageInput) {
+  const { all, layer, rows, row, pinned, show, step, choose } = useConnections(input);
+  const props = {
+    ...input,
+    layer,
+    rows,
+    show,
+    pinned,
+    picked: row?.id ?? null,
+    step,
+    paused: input.paused || pinned,
+    ink: useTheme() === "light" ? chart : space,
+  };
   const canvas = useRef<HTMLCanvasElement>(null);
   const current = useRef(props);
   const loop = useRef<ReturnType<typeof stage> | null>(null);
@@ -437,14 +712,39 @@ export function Stage(input: Omit<Props, "ink">) {
     return input.live && loop.current ? registerStage(loop.current) : undefined;
   }, [input.live]);
   return (
-    <canvas
-      ref={canvas}
-      role="img"
-      aria-label={
-        props.scene.systems
-          ? `${props.scene.agents.length} agents in ${props.scene.systems.length} orbits. Use Find agent to inspect one.`
-          : `${props.scene.focus.name}, ${props.scene.focus.status}, ${props.scene.agents.length - 1} orbiting agents. Use Find agent to inspect or center one.`
-      }
-    />
+    <>
+      <canvas
+        ref={canvas}
+        tabIndex={input.onAim ? 0 : undefined}
+        role="img"
+        aria-keyshortcuts={input.onAim ? "[ ]" : undefined}
+        aria-label={stageLabel(props.scene)}
+      />
+      {input.onAim && !input.scene.expanded && (
+        <Strata
+          rows={all}
+          layer={layer}
+          ink={props.ink}
+          change={(next) => {
+            show(null, false);
+            choose(next);
+          }}
+        />
+      )}
+      {row && (
+        <Bond
+          key={row.id}
+          scene={input.scene}
+          row={row}
+          pin={pinned}
+          select={input.onSelect}
+          step={step}
+          close={() => {
+            show(null, false);
+            canvas.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+    </>
   );
 }

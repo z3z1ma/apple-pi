@@ -1,8 +1,10 @@
 import { useContext, useState, type ReactNode } from "react";
-import { clock, operation, type TaskSummary } from "./api.ts";
+import { clock, operation, type HostState, type TaskSummary } from "./api.ts";
 import { TaskBudgetForm } from "./budget.tsx";
 import { ask } from "./controls.tsx";
-import { Live } from "./facts.ts";
+import { indexOf, Live } from "./facts.ts";
+import { session } from "./identity.ts";
+import { Mark } from "./marks.tsx";
 import { Path } from "./path.tsx";
 import { go, paths } from "./route.ts";
 import "./task-coordination.css";
@@ -28,14 +30,19 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   );
 }
 
-export function Coordination({ summary }: { summary: TaskSummary | undefined }) {
-  if (!summary) return <p className="empty">Reading coordination…</p>;
+export function Coordination({ summary, state }: { summary: TaskSummary | undefined; state: HostState | undefined }) {
+  if (!summary)
+    return (
+      <p role="status" className="empty">
+        Loading execution…
+      </p>
+    );
   return (
     <div className="task-coordination">
-      <TaskExecution summary={summary} />
+      <TaskExecution summary={summary} state={state} />
       <TaskResources summary={summary} />
-      <TaskState summary={summary} />
       <TaskClaims summary={summary} />
+      <TaskState summary={summary} />
       {summary.completion && (
         <Section title="Latest completion">
           <dl className="coord-metrics">
@@ -58,16 +65,81 @@ export function Coordination({ summary }: { summary: TaskSummary | undefined }) 
   );
 }
 
-function TaskExecution({ summary }: { summary: TaskSummary }) {
-  const live = useContext(Live);
+// Task ownership is recorded at dispatch and may differ from current focus or membership.
+// Resolve display names by ID; only the host's execution reading determines which rows belong here.
+function ActiveWork({ execution, state }: { execution: TaskSummary["execution"]; state: HostState | undefined }) {
+  if (!execution.runs.length && !execution.commands.length) {
+    return execution.idle ? null : <p className="coord-note">Consultation in progress</p>;
+  }
+  const roster = state && indexOf(state).byId;
+  const commands = new Map(state?.commands.map((command) => [command.id, command]));
+  function owner(id: string) {
+    const name = roster?.get(id)?.name;
+    return (
+      <button className="link coord-owner" onClick={() => go(paths.trajectory(id))}>
+        {name && <Mark name={name} id={id} state={state} size="xs" />}
+        {name ?? id}
+      </button>
+    );
+  }
+  return (
+    <details className="coord-active">
+      <summary>Active work</summary>
+      <ul>
+        {execution.runs.map(({ runId, trajectoryId }) => (
+          <li key={runId}>
+            <span>Run {runId}</span>
+            {owner(trajectoryId)}
+          </li>
+        ))}
+        {execution.commands.map(({ id, trajectoryId }) => {
+          const command = commands.get(id);
+          return (
+            <li key={id}>
+              <span>Command {id}</span>
+              {owner(trajectoryId)}
+              {command && <span>{command.state}</span>}
+              {command && <code>{command.command}</code>}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
+const admissionNote = {
+  enabled: "Pausing blocks new work but lets active work finish.",
+  paused: "New work is paused. Active work can finish.",
+  cancelled: "Resume to allow new work. Cancelled runs won’t restart.",
+};
+
+function TaskExecution({ summary, state }: { summary: TaskSummary; state: HostState | undefined }) {
   const { execution } = summary;
+  return (
+    <Section title="Execution">
+      <dl className="coord-metrics">
+        <Metric label="Admission">
+          <span data-admission={execution.mode}>{execution.mode}</span>
+        </Metric>
+        <Metric label="Active runs">{execution.runs.length}</Metric>
+        <Metric label="Active commands">{execution.commands.length}</Metric>
+      </dl>
+      <ActiveWork execution={execution} state={state} />
+      {session()?.person.role === "owner" && <ExecutionControls execution={execution} />}
+    </Section>
+  );
+}
+
+function ExecutionControls({ execution }: { execution: TaskSummary["execution"] }) {
+  const live = useContext(Live);
   const [busy, setBusy] = useState(false);
   async function control(action: "pause" | "resume" | "cancel") {
     if (
       action === "cancel" &&
       !(await ask(
         "Cancel task execution?",
-        "Stop exact task-owned runs and commands and block new admissions. The task, membership and pending mail are preserved.",
+        "Stop this task’s runs and commands and block new work. Task status, membership, pending mail and subtasks stay unchanged.",
         "Cancel execution",
       ))
     )
@@ -80,12 +152,8 @@ function TaskExecution({ summary }: { summary: TaskSummary }) {
     }
   }
   return (
-    <Section title="Execution">
-      <dl className="coord-metrics">
-        <Metric label="Admission">{execution.mode}</Metric>
-        <Metric label="Active runs">{execution.runs.length}</Metric>
-        <Metric label="Active commands">{execution.commands.length}</Metric>
-      </dl>
+    <>
+      <p className="coord-note">{admissionNote[execution.mode]} Controls apply to this task only, not its subtasks.</p>
       <div className="coord-actions" aria-busy={busy}>
         <button
           className="btn small"
@@ -109,79 +177,172 @@ function TaskExecution({ summary }: { summary: TaskSummary }) {
           Cancel execution
         </button>
       </div>
-    </Section>
+    </>
+  );
+}
+
+const money = (value: number) => `$${value.toFixed(4)}`;
+const count = (value: number) => value.toLocaleString();
+
+function Usage({ usage }: { usage: TaskSummary["usage"] }) {
+  const [expanded, setExpanded] = useState(false);
+  function row(label: string, field: keyof typeof usage.direct, format = count) {
+    return (
+      <tr>
+        <th scope="row">{label}</th>
+        <td>{format(usage.direct[field])}</td>
+        <td>{format(usage.subtree[field])}</td>
+      </tr>
+    );
+  }
+  return (
+    <div className="coord-usage">
+      <table aria-label="Task usage">
+        <thead>
+          <tr>
+            <th scope="col">Resource</th>
+            <th scope="col">This task</th>
+            <th scope="col">With subtasks</th>
+          </tr>
+        </thead>
+        <tbody>
+          {row("Cost", "usd", money)}
+          {row("Responses", "responses")}
+          {usage.subtree.unknown_cost > 0 && row("Without recorded cost", "unknown_cost")}
+          {expanded && (
+            <>
+              {row("Input tokens", "input_tokens")}
+              {row("Output tokens", "output_tokens")}
+              {row("Cache reads (tokens)", "cache_read_tokens")}
+              {row("Cache writes (tokens)", "cache_write_tokens")}
+              {row("Runs", "runs")}
+              {row("Commands", "commands")}
+              {row("Terminals", "terminals")}
+            </>
+          )}
+        </tbody>
+      </table>
+      <button className="link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {expanded ? "Show less" : "Tokens, runs and commands"}
+      </button>
+    </div>
   );
 }
 
 function TaskResources({ summary }: { summary: TaskSummary }) {
   const { usage, budgets } = summary;
   return (
-    <Section title="Usage & budget" action={<TaskBudgetForm summary={summary} />}>
-      <dl className="coord-metrics">
-        <Metric label="Direct cost">${usage.direct.usd.toFixed(4)}</Metric>
-        <Metric label="Subtree cost">${usage.subtree.usd.toFixed(4)}</Metric>
-        <Metric label="Subtree responses">{usage.subtree.responses}</Metric>
-      </dl>
-      {usage.subtree.unknown_cost > 0 && (
-        <p className="fact-line">{usage.subtree.unknown_cost} responses without recorded cost</p>
+    <Section title="Usage & budget" action={session()?.person.role === "owner" && <TaskBudgetForm summary={summary} />}>
+      <Usage usage={usage} />
+      {budgets.length ? (
+        <p className="coord-note">
+          Cost and response targets are advisory. Run and command caps are enforced across each budget’s subtree.
+        </p>
+      ) : (
+        <p className="empty">No budget limits</p>
       )}
       {budgets.map((b) => (
         <BudgetReading key={b.task_id} budget={b} own={b.task_id === summary.execution.task} />
       ))}
-      {!budgets.length && <p className="empty">No budget limits</p>}
     </Section>
   );
 }
 
 function BudgetReading({ budget: b, own }: { budget: TaskSummary["budgets"][number]; own: boolean }) {
-  const rows = [
-    { label: "USD", value: b.spent, limit: b.usd, unit: "$" },
-    { label: "Responses", value: b.completed, limit: b.responses, suffix: " responses" },
-    { label: "Concurrent runs", value: b.active_runs, limit: b.max_concurrent_runs, suffix: " runs" },
-    { label: "Outstanding commands", value: b.active_commands, limit: b.max_active_commands, suffix: " commands" },
-  ].filter((row) => row.limit != null);
+  function reading(label: string, value: number, limit: number | null, format = count) {
+    if (limit === null) return null;
+    const reached = value >= limit;
+    const difference = Math.abs(value - limit);
+    return (
+      <div data-reached={reached || undefined}>
+        <dt>{label}</dt>
+        <dd>
+          <span>
+            {format(value)} / {format(limit)}
+          </span>
+          <span className="coord-remaining">
+            {difference === 0 ? "Reached" : `${format(difference)} ${reached ? "over" : "left"}`}
+          </span>
+          {limit > 0 && (
+            <span className="coord-meter" aria-hidden="true">
+              <span style={{ width: `${Math.min(100, (100 * value) / limit)}%` }} />
+            </span>
+          )}
+        </dd>
+      </div>
+    );
+  }
   return (
     <div className="coord-budget">
       <h3>
         {own ? "Own" : "Shared"} budget ·{" "}
         <button className="link" onClick={() => go(paths.task(b.task_id))}>
           task {b.task_id}
+          {!own && ` · ${b.title}`}
         </button>
       </h3>
       <dl>
-        {rows.map(({ label, value, limit, unit = "", suffix = "" }) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>
-              {unit}
-              {unit ? value.toFixed(4) : value}/{unit}
-              {unit ? limit!.toFixed(4) : limit}
-              {suffix}
-              {limit != null && limit > 0 && (
-                <span className="coord-meter" aria-hidden="true">
-                  <span style={{ width: `${Math.min(100, (100 * value) / limit)}%` }} />
-                </span>
-              )}
-            </dd>
-          </div>
-        ))}
+        {reading("Cost target", b.spent, b.usd, money)}
+        {reading("Response target", b.completed, b.responses)}
+        {reading("Concurrent run cap", b.active_runs, b.max_concurrent_runs)}
+        {reading("Outstanding command cap", b.active_commands, b.max_active_commands)}
       </dl>
+      {b.usd !== null && b.unknown > 0 && (
+        <p className="coord-note">Responses without recorded cost: {count(b.unknown)}</p>
+      )}
     </div>
   );
 }
 
-function TaskState({ summary }: { summary: TaskSummary }) {
+function StateValue({ value }: { value: string }) {
+  const content = <pre className="coord-value">{value}</pre>;
+  if (value.length <= 120 && !value.includes("\n")) return content;
   return (
-    <Section title="State" action={<span className="count">{summary.state.length}</span>}>
-      {!summary.state.length && <p className="empty">No state recorded</p>}
+    <details>
+      <summary>
+        <span>
+          {value.slice(0, 120)}
+          {value.length > 120 && "…"}
+        </span>
+        <span>Hide value</span>
+      </summary>
+      {content}
+    </details>
+  );
+}
+
+function TaskState({ summary }: { summary: TaskSummary }) {
+  const [filter, setFilter] = useState("");
+  const query = filter.trim().toLowerCase();
+  const rows = query ? summary.state.filter(({ key }) => key.toLowerCase().includes(query)) : summary.state;
+  const action = (
+    <>
+      <span className="count">
+        {filter && `${rows.length} / `}
+        {summary.state.length}
+      </span>
+      {(summary.state.length > 8 || filter) && (
+        <input
+          type="text"
+          aria-label="Filter state keys"
+          placeholder="Filter keys…"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+        />
+      )}
+    </>
+  );
+  return (
+    <Section title="State" action={action}>
+      {!rows.length && <p className="empty">{filter ? "No matching keys" : "No state recorded"}</p>}
       <dl className="coord-state">
-        {summary.state.map((row) => (
+        {rows.map((row) => (
           <div key={row.key}>
             <dt>
               {row.key} <span className="count">r{row.revision}</span>
             </dt>
             <dd>
-              <pre className="coord-value">{row.value}</pre>
+              <StateValue value={row.value} />
             </dd>
           </div>
         ))}

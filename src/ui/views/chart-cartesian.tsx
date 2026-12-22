@@ -2,7 +2,7 @@
 import { useId, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { clock, formatted, niceTicks, useWidth, when, type Format } from "./common.tsx";
 import { useAgents } from "./host.tsx";
-import { AXIS, AxisLabels, at, atY, rangeOf, Shade, timeAxis, useBrush } from "./chart-axis.tsx";
+import { AXIS, AxisLabels, at, atY, fitLabel, rangeOf, Shade, timeAxis, useBrush } from "./chart-axis.tsx";
 import { bins, extent, fewer, OTHER, quartiles, stackedMarks } from "./chart-model.ts";
 import {
   CELL,
@@ -73,34 +73,65 @@ function fitModel(given: Model, histogram: boolean, band: boolean, mark: ChartPr
   return m;
 }
 function histogramTicks(m: Model, shown: number[], pad: { left: number }, f: Format) {
-  const ticks = niceTicks(0, extent(m, "stacked", shown)[1], 4);
+  const ticks = niceTicks(...extent(m, "stacked", shown), 4);
   pad.left = 12 + Math.max(...ticks.map((t) => short(t, f).length)) * CH;
   return ticks;
 }
-function verticalLayout(
-  { m: given, props, domain, title }: PlotProps,
+function verticalAxis(
+  { m: given, props, domain }: PlotProps,
   width: number,
   agentOf: ReturnType<typeof useAgents>,
-  { mark, heat, histogram, shown, band }: MarkFlags,
+  { mark, heat, histogram, shown }: MarkFlags,
+  f: Format,
 ) {
-  const f = (props.format ?? "number") as Format;
-  const nameWidth = Math.max(...given.names.map((n) => n.length)) * CH + (given.names.some((n) => agentOf(n)) ? 16 : 0);
+  const nameWidth = Math.min(
+    width * 0.4,
+    Math.max(0, ...given.names.map((n) => n.length)) * CH + (given.names.some((n) => agentOf(n)) ? 16 : 0),
+  );
   const [lo, hi] = domain ?? extent(given, mark, shown);
   const yTicks = heat || histogram ? [] : niceTicks(lo, hi, 4);
+  const bubble = mark === "scatter" && props.size;
   const pad = {
-    left: 12 + (heat ? nameWidth : Math.max(...yTicks.map((t) => short(t, f).length), 1) * CH),
-    right: 12,
-    top: 8,
+    left: (bubble ? 24 : 12) + (heat ? nameWidth : Math.max(...yTicks.map((t) => short(t, f).length), 1) * CH),
+    right: bubble ? 20 : 12,
+    top: bubble ? 20 : 8,
   };
+  return { lo, hi, yTicks, bubble, pad };
+}
+
+// Keep the full type scale at chat widths; shorten the grid, not its labels.
+function verticalHeight(m: Model, heat: boolean, title: PlotProps["title"], width: number) {
+  return heat
+    ? m.names.length * CELL
+    : title !== undefined
+      ? PLOT * 0.625
+      : Math.max(144, Math.min(PLOT, Math.round(width * 0.4)));
+}
+
+function verticalLayout(view: PlotProps, width: number, agentOf: ReturnType<typeof useAgents>, flags: MarkFlags) {
+  const { m: given, props, title } = view;
+  const { mark, heat, histogram, shown, band } = flags;
+  const f = (props.format ?? "number") as Format;
+  const { lo, hi, yTicks, bubble, pad } = verticalAxis(view, width, agentOf, flags, f);
   const pw = Math.max(0, width - pad.left - pad.right);
   const m = fitModel(given, histogram, band, mark, pw);
   const { xs } = m;
-  const ticks = histogram ? histogramTicks(m, shown, pad, f) : yTicks;
+  // Folding categories can make “other” much taller than any individual input.
+  let ticks = yTicks;
+  if (histogram) ticks = histogramTicks(m, shown, pad, f);
+  else if (m !== given && !heat) {
+    const [min, max] = extent(m, mark, shown);
+    ticks = niceTicks(Math.min(lo, min), Math.max(hi, max), 4);
+    pad.left = 12 + Math.max(...ticks.map((t) => short(t, f).length)) * CH;
+  }
+  const [heatLow, heatHigh] = heat && m !== given ? extent(m, mark, shown) : [lo, hi];
+  const heatMax = Math.max(Math.abs(heatLow), Math.abs(heatHigh));
   const plotWidth = Math.max(0, width - pad.left - pad.right);
-  const plotHeight = heat ? m.names.length * CELL : title !== undefined ? PLOT * 0.625 : PLOT;
-  const height = pad.top + plotHeight + AXIS;
+  const plotHeight = verticalHeight(m, heat, title, width);
+  const axisY = pad.top + plotHeight + (bubble ? 12 : 0);
+  const height = axisY + AXIS;
 
-  return { f, m, xs, pad, ticks, plotWidth, plotHeight, height };
+  return { f, m, xs, pad, ticks, plotWidth, plotHeight, axisY, height, heatMax, heatLow };
 }
 type VerticalLayout = ReturnType<typeof verticalLayout>;
 function xDomain(m: Model, band: boolean) {
@@ -150,7 +181,10 @@ function horizontalTicks(
           const every = Math.ceil(
             (xs.length * (Math.max(...xs.map((x) => label(x).length)) * CH + 16)) / Math.max(1, plotWidth),
           );
-          return xs.filter((_, i) => i % every === 0).map((x) => ({ at: sx(x), text: label(x) }));
+          const folded = xs.at(-1) === Infinity;
+          return xs
+            .filter((x, i) => x === Infinity || (i % every === 0 && (!folded || i + every < xs.length)))
+            .map((x) => ({ at: sx(x), text: label(x) }));
         })()
       : m.kind === "time"
         ? (() => {
@@ -233,12 +267,15 @@ type Cursor = { i: number; s: number | null };
 function pickStack(m: Model, shown: number[], x: number, py: number, sy: (v: number) => number) {
   let base = 0;
   for (const s of shown) {
-    const v = Math.max(0, m.value(x, s) ?? 0);
-    if (py >= sy(base + v) && py <= sy(base)) return s;
+    const v = m.value(x, s) ?? 0;
+    if (!v || (v < 0 ? py <= sy(0) : py > sy(0))) continue;
+    if (v > 0 ? py >= sy(base + v) : py <= sy(base + v)) return s;
     base += v;
   }
   return null;
 }
+// Two or three categories should still read as bars rather than blocks of solid colour.
+const barWidth = (band: number) => Math.min(112, band * 0.72);
 function plotPicker(
   { m, xs, pad }: VerticalLayout,
   { mark, heat, scatter, shown, band }: MarkFlags,
@@ -267,7 +304,7 @@ function plotPicker(
     if (heat) return Math.min(m.names.length - 1, Math.max(0, Math.floor((py - pad.top) / CELL)));
     if (shown.length < 2) return shown[0] ?? null;
     if (mark === "bar" || mark === "box") {
-      const inner = bw * 0.72;
+      const inner = mark === "box" ? bw * 0.6 : barWidth(bw);
       const beside = shown.filter((s) => (mark === "box" ? true : m.value(x, s) !== undefined));
       const k = Math.floor(((px - (sx(x) - inner / 2)) / inner) * beside.length);
       return beside[Math.min(beside.length - 1, Math.max(0, k))] ?? null;
@@ -463,12 +500,15 @@ function lineMarks(ctx: MarkContext) {
   const atX = readX(ctx);
   for (const s of shown) {
     const own = xs.map((x) => (m.value(x, s) === undefined ? null : ([sx(x), sy(m.value(x, s)!)] as [number, number])));
-    const present = own.filter(Boolean) as [number, number][];
+    const isolated: ReactNode[] = [];
+    own.forEach((p, i) => {
+      if (p && !own[i - 1] && !own[i + 1]) isolated.push(<circle key={i} cx={p[0]} cy={p[1]} r="3" />);
+    });
     const chosen = pressed && xs.find((x) => isPressed(pressed, props, m, x, s) && m.value(x, s) !== undefined);
     marks.push(
       <g key={s} {...series(s)}>
-        <path d={trace(present.length > 1 ? own : [])} />
-        {present.length === 1 && <circle cx={present[0]![0]} cy={present[0]![1]} r="3" />}
+        <path d={trace(own)} />
+        {isolated}
         {chosen != null && <circle className="picked" cx={sx(chosen)} cy={sy(m.value(chosen, s)!)} r="5" />}
         {atX !== null && m.value(atX, s) !== undefined && (
           <circle className="reading-dot" cx={sx(atX)} cy={sy(m.value(atX, s)!)} r="3.5" />
@@ -537,10 +577,14 @@ function areaMarks(ctx: MarkContext) {
   const series = (s: number) => seriesLook(ctx, s);
   const atX = readX(ctx);
 
-  const base = xs.map(() => 0);
+  const up = xs.map(() => 0);
+  const down = xs.map(() => 0);
   for (const s of shown) {
-    const lower = [...base];
-    const upper = xs.map((x, i) => (base[i] = lower[i]! + Math.max(0, m.value(x, s) ?? 0)));
+    const lower = xs.map((x, i) => ((m.value(x, s) ?? 0) < 0 ? down : up)[i]!);
+    const upper = xs.map((x, i) => {
+      const v = m.value(x, s) ?? 0;
+      return ((v < 0 ? down : up)[i] = lower[i]! + v);
+    });
     const top = xs.map((x, i) => [sx(x), sy(upper[i]!)] as [number, number]);
     const bottom = xs.map((x, i) => [sx(x), sy(lower[i]!)] as [number, number]).reverse();
     const outline = trace(top);
@@ -569,7 +613,7 @@ function barsMarks(ctx: MarkContext) {
   const marks: ReactNode[] = [];
   const series = (s: number) => seriesLook(ctx, s);
 
-  const inner = histogram ? bw : bw * 0.72;
+  const inner = histogram ? bw : barWidth(bw);
   const up = xs.map(() => 0);
   const down = xs.map(() => 0);
   shown.forEach((s) => {
@@ -676,8 +720,7 @@ function heatMarks(ctx: MarkContext) {
   } = ctx;
   const marks: ReactNode[] = [];
 
-  let most = 0;
-  for (const x of xs) for (let s = 0; s < m.names.length; s++) most = Math.max(most, Math.abs(m.value(x, s) ?? 0));
+  const most = ctx.layout.heatMax;
   m.names.forEach((name, s) =>
     marks.push(
       <g key={s} className="heat-row" {...(agentOf(name) ? { style: agentOf(name)!.style, "data-agent": "" } : {})}>
@@ -688,7 +731,7 @@ function heatMarks(ctx: MarkContext) {
           dy="0.32em"
           textAnchor="end"
         >
-          {name}
+          {fitLabel(name, pad.left - 12)}
         </text>
         {xs.map((x, i) => {
           const v = m.value(x, s);
@@ -812,9 +855,10 @@ function PlotSvg({
       onKeyDown={keys}
       onBlur={() => setReading(null)}
       onPointerDown={brush.down}
+      onLostPointerCapture={brush.cancel}
       onPointerMove={(e) => (brush.move(e), setReading(pick(at(e), atY(e))))}
       onPointerUp={(e) => {
-        if (brush.up()) return;
+        if (brush.up(e)) return;
         const r = pick(at(e), atY(e));
         const d = r && datumAt(r);
         if (d) press(d);
@@ -839,7 +883,7 @@ function PlotSvg({
         ticks={xTicks.map((t) => ({ x: t.at, text: t.text }))}
         low={0}
         high={width}
-        y={pad.top + plotHeight + 16}
+        y={ctx.layout.axisY + 16}
       />
       {readingBand(ctx, cross)}
       {marks}
@@ -858,10 +902,15 @@ function PlotSvg({
     </svg>
   );
 }
-function emptyPlotText(m: Model, props: ChartProps) {
+function emptyPlotText(m: Model, props: ChartProps, shown: number[]) {
+  if (m.points.length && !shown.length) return "All series hidden.";
   if (!m.given) return "No rows yet.";
   return props.y ? `No row has a number in “${props.y}”.` : `No row has “${props.x}”.`;
 }
+function plotEmpty({ flags, scatter, layout }: PlotGraphicProps["ctx"]) {
+  return !(flags.scatter ? scatter.dots.length : layout.xs.length) || !flags.shown.length;
+}
+
 function PlotGraphic({
   ctx,
   ref,
@@ -878,19 +927,16 @@ function PlotGraphic({
 }: PlotGraphicProps) {
   const {
     view: { props, title, focus, range: brushed },
-    layout: { m, xs, f, plotHeight },
-    flags: { scatter, heat },
-    scatter: { dots },
+    layout: { m, f },
+    flags: { heat },
   } = ctx;
-  const empty = !(scatter ? dots.length : xs.length);
+  const empty = plotEmpty(ctx);
   return (
     <div className="chart-cell">
       {title !== undefined && <p className="facet-title">{title}</p>}
       <div ref={ref} className="chart-plot" data-focus={focus ?? undefined} data-brush={brushed?.path ? "" : undefined}>
         {empty ? (
-          <p className="chart-empty" style={{ height: plotHeight }}>
-            {emptyPlotText(m, props)}
-          </p>
+          <p className="chart-empty">{emptyPlotText(m, props, ctx.flags.shown)}</p>
         ) : (
           width > 0 && <PlotSvg {...{ ctx, width, brush, ranged, keys, pick, datumAt, setReading, xTicks, cross }} />
         )}
@@ -900,7 +946,10 @@ function PlotGraphic({
         <p className="heat-scale">
           <span>{short(0, f)}</span>
           <i aria-hidden="true" />
-          <span>{short(Math.max(...m.points.map((p) => p.y)), f)}</span>
+          <span>
+            {ctx.layout.heatLow < 0 ? "±" : ""}
+            {short(ctx.layout.heatMax, f)}
+          </span>
         </p>
       )}
     </div>
@@ -947,7 +996,8 @@ export function Rows({ m: given, props, looks: look, hidden, focus, domain, titl
   const shown = given.names.map((_, i) => i).filter((i) => !hidden.has(i));
   const m = fewer(given, Math.max(2, Math.floor(innerHeight / CELL)));
   const stacked = props.mark === "stacked";
-  const [lo, hi] = domain ?? extent(m, props.mark, shown);
+  const [low, high] = extent(m, props.mark, shown);
+  const [lo, hi] = domain ? [Math.min(domain[0], low), Math.max(domain[1], high)] : [low, high];
   const ticks = niceTicks(lo, hi, Math.max(2, width / 120));
   const names = m.xs.map((x) => String(m.raw(x)));
   const nameWidth = Math.min(width * 0.4, Math.max(...names.map((n) => n.length)) * CH + 8);
@@ -957,17 +1007,20 @@ export function Rows({ m: given, props, looks: look, hidden, focus, domain, titl
   const row = (i: number) => 4 + i * CELL;
   const height = row(m.xs.length) + AXIS;
   const value = (i: number, s: number) => m.value(m.xs[i]!, s);
+  const pickStack = (i: number, px: number) => {
+    let base = 0;
+    for (const s of shown) {
+      const v = value(i, s) ?? 0;
+      if (!v || (v < 0 ? px >= sx(0) : px < sx(0))) continue;
+      if (v > 0 ? px <= sx(base + v) : px >= sx(base + v)) return { i, s };
+      base += v;
+    }
+    return { i, s: shown.length === 1 ? shown[0]! : null };
+  };
+
   const pick = (py: number, px: number) => {
     const i = Math.min(m.xs.length - 1, Math.max(0, Math.floor((py - 4) / CELL)));
-    if (stacked) {
-      let base = 0;
-      for (const s of shown) {
-        const v = Math.max(0, value(i, s) ?? 0);
-        if (px >= sx(base) && px <= sx(base + v)) return { i, s };
-        base += v;
-      }
-      return { i, s: shown.length === 1 ? shown[0]! : null };
-    }
+    if (stacked) return pickStack(i, px);
     const beside = shown.filter((s) => value(i, s) !== undefined);
     const k = Math.floor(((py - row(i) - 4) / (CELL - 8)) * beside.length);
     return { i, s: beside[Math.min(beside.length - 1, Math.max(0, k))] ?? null };
@@ -1030,7 +1083,9 @@ export function Rows({ m: given, props, looks: look, hidden, focus, domain, titl
         onKeyDown={keys}
         onBlur={() => setReading(null)}
         onPointerMove={(e) => setReading(pick(atY(e), at(e)))}
-        onPointerUp={(e) => press(datumAt(pick(atY(e), at(e))))}
+        onPointerUp={(e) => {
+          if (e.isPrimary && e.button === 0) press(datumAt(pick(atY(e), at(e))));
+        }}
         onPointerLeave={() => setReading(null)}
       >
         {ticks.map((t) => (
@@ -1069,7 +1124,12 @@ export function Rows({ m: given, props, looks: look, hidden, focus, domain, titl
               const beside = stacked ? [s] : shown.filter((o) => value(i, o) !== undefined);
               const each = (CELL - 8) / beside.length;
               const base = stacked
-                ? shown.slice(0, shown.indexOf(s)).reduce((sum, o) => sum + Math.max(0, value(i, o) ?? 0), 0)
+                ? shown
+                    .slice(0, shown.indexOf(s))
+                    .reduce(
+                      (sum, o) => sum + (v < 0 ? Math.min(0, value(i, o) ?? 0) : Math.max(0, value(i, o) ?? 0)),
+                      0,
+                    )
                 : 0;
               return (
                 <rect
@@ -1090,9 +1150,9 @@ export function Rows({ m: given, props, looks: look, hidden, focus, domain, titl
     <div className="chart-cell">
       {title !== undefined && <p className="facet-title">{title}</p>}
       <div ref={ref} className="chart-plot" data-focus={focus ?? undefined}>
-        {!m.xs.length ? (
-          <p className="chart-empty" style={{ height: PLOT }}>
-            {m.given ? `No row has a number in “${props.y}”.` : "No rows yet."}
+        {!m.xs.length || !shown.length ? (
+          <p className="chart-empty">
+            {m.xs.length ? "All series hidden." : m.given ? `No row has a number in “${props.y}”.` : "No rows yet."}
           </p>
         ) : (
           renderBars()

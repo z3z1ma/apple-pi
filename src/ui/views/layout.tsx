@@ -48,6 +48,28 @@ function useTab(element: UIElement, initial: string, path: string | undefined) {
   ] as const;
 }
 
+// Reveal a restored or bound selection without scrolling the surrounding page or moving focus.
+function useTabStrip(at: number) {
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = list.current!;
+    const tab = row.children[at];
+    if (!tab) return;
+    const reveal = () => {
+      const bounds = row.getBoundingClientRect();
+      const active = tab.getBoundingClientRect();
+      if (active.left < bounds.left) row.scrollLeft += active.left - bounds.left;
+      else if (active.right > bounds.right) row.scrollLeft += active.right - bounds.right;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(row);
+    observer.observe(tab);
+    return () => observer.disconnect();
+  }, [at]);
+  return list;
+}
+
 const notes = { warning: "warning", failed: "failed", ok: "ok" };
 
 const filled = (name: string, fill?: boolean) => (fill ? `${name} fill` : name);
@@ -162,21 +184,25 @@ export const layout: Renderers<typeof schemas> = {
     const pictureSize = useState(false);
     const at = Math.max(0, props.tabs.indexOf(selected));
     const id = useId();
-    const list = useRef<HTMLDivElement>(null);
+    const list = useTabStrip(at);
     const move = (e: KeyboardEvent) => {
+      if (e.altKey || e.metaKey || e.ctrlKey) return;
       const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: props.tabs.length - 1 }[e.key];
       if (to === undefined) return;
       e.preventDefault();
+      e.stopPropagation();
       const next = (to + props.tabs.length) % props.tabs.length;
       select(props.tabs[next]!);
-      (list.current!.children[next] as HTMLElement).focus();
+      (list.current!.children[next] as HTMLElement).focus({ preventScroll: true });
     };
     return (
       <div className={filled("view-tabs", props.fill)}>
         <div className="tab-row" role="tablist" ref={list} onKeyDown={move}>
           {props.tabs.map((tab, i) => (
             <button
+              type="button"
               key={tab}
+              title={tab}
               id={`${id}-${i}`}
               role="tab"
               aria-selected={i === at}
@@ -194,6 +220,7 @@ export const layout: Renderers<typeof schemas> = {
               key={i}
               id={`${id}-p${i}`}
               role="tabpanel"
+              tabIndex={0}
               aria-labelledby={`${id}-${i}`}
               hidden={i !== at}
               className="tab-panel"
@@ -245,7 +272,7 @@ export const layout: Renderers<typeof schemas> = {
     const Tag = ({ 1: "h2", 2: "h3", 3: "h4" } as const)[props.level];
     return <Tag className={`view-heading level-${props.level}`}>{props.text}</Tag>;
   },
-  Text: ({ props }) => <p>{props.text}</p>,
+  Text: ({ props }) => <p className="view-text">{props.text}</p>,
   Markdown: ({ props }) => <Words text={props.text} className="view-md" />,
   Note: ({ props }) => (
     <div className="view-note" data-kind={props.kind} role="note">
@@ -270,8 +297,8 @@ export const layout: Renderers<typeof schemas> = {
   Hint: ({ props, children }) => {
     const id = useId();
     return (
-      <span className="view-hint" aria-describedby={id}>
-        {children}
+      <span className="view-hint" tabIndex={0} aria-describedby={id}>
+        <span className="hint-target">{children}</span>
         <span id={id} role="tooltip" className="hint-text">
           {props.text}
         </span>

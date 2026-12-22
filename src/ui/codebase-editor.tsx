@@ -80,6 +80,7 @@ const baseOptions = {
       text-overflow: ellipsis;
     }
     [data-diff-span], [data-separator-content] { border-radius: 0; }
+    [data-gutter] { font-size: var(--mono-s); box-shadow: inset -1px 0 var(--line); }
     [data-gutter] [data-editor-active-line] { color: var(--fg); font-weight: 600; }
     /* Pierre's unlayered widget CSS outranks this injected layer. */
     [data-selection-action-popover] {
@@ -88,7 +89,7 @@ const baseOptions = {
       --diffs-widget-shadow: var(--shadow) !important;
       --diffs-widget-border: var(--line) !important;
       --diffs-widget-bg: var(--bg-float) !important;
-      border-radius: 0 !important;
+      border-radius: 6px !important;
     }
     .codebase-selection-action {
       display: inline-flex;

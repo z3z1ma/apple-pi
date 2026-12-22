@@ -1,0 +1,78 @@
+.row-menu[role="menu"] {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: min(320px, calc(100vw - var(--s2)));
+  max-height: calc(min(100dvh, var(--app-height, 100dvh)) - var(--s2));
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--s1);
+}
+.row-menu[role="menu"] button {
+  min-width: 0;
+  height: auto;
+  min-height: 30px;
+  padding-block: 6px;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.row-menu[role="menu"] button > span {
+  min-width: 0;
+}
+.row-menu[role="menu"] button:focus-visible {
+  background: var(--select);
+  box-shadow: var(--chosen);
+  outline: none;
+  border-radius: 0;
+}
+.row-menu .agent-action-target,
+.row-menu .agent-snooze-note {
+  padding: 6px var(--s2);
+  color: var(--fg-3);
+  font: 400 var(--sans-s)/1.35 var(--f-sans);
+}
+.row-menu .agent-action-target {
+  font: 550 var(--mono-s)/1.4 var(--f-mono);
+  border-bottom: 1px solid var(--line);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.row-menu .agent-snooze-note,
+.row-menu button.agent-action-break {
+  margin-top: var(--s1);
+  border-top: 1px solid var(--line);
+}
+.row-menu button.agent-retire-item:not([aria-disabled="true"]) {
+  color: var(--fail);
+}
+.row-menu[role="menu"] button[aria-disabled="true"]:has(small),
+.row-menu[role="menu"] button:disabled:has(small) {
+  color: var(--fg-3);
+  opacity: 1;
+}
+@media (pointer: coarse) {
+  .row-menu[role="menu"] button {
+    min-height: 40px;
+  }
+}
+/* On a short display, neither side of the trigger may fit the whole list. */
+.row-menu[role="menu"]:not([data-context-menu]),
+.record-head .head-facts[popover],
+.record-head .model-form[popover] {
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline,
+    --agent-controls-center;
+}
+@position-try --agent-controls-center {
+  position-area: none;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  width: min(360px, calc(100vw - var(--s4)));
+}
+@media (forced-colors: active) {
+  .row-menu[role="menu"] button:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}

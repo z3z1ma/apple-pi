@@ -1,3 +1,4 @@
+import "./review.css";
 import { useContext, useState } from "react";
 import { useBoundProp } from "@json-render/react";
 import type { z } from "zod";
@@ -22,7 +23,7 @@ import { draftOf, useReview } from "./review-lines.tsx";
 function ReviewStrip() {
   const { dir, draft, open } = useView();
   const { revision } = useContext(Loaded);
-  const { drafts, sent, set, remove } = useReview(dir);
+  const { drafts, sent, set, remove, unavailable } = useReview(dir);
   const count = drafts.length;
   const reviews = sent
     .filter((m) => m.refs.some((ref) => ref.endsWith(`@${revision}`)))
@@ -33,6 +34,11 @@ function ReviewStrip() {
         <span className="label">Your review</span>
         <span className="rv-fact">{count ? `${count} ${count === 1 ? "comment" : "comments"}` : "no comments"}</span>
       </header>
+      {unavailable && (
+        <p className="rv-fact" role="status">
+          Sent reviews unavailable. Check for earlier sends before sending again.
+        </p>
+      )}
       {count > 0 && (
         <ol className="rv-list">
           {drafts.map((c) => (
@@ -110,23 +116,21 @@ function SuiteView({ suite }: { suite: Suite }) {
         </span>
       </p>
       {failed.map(row)}
-      {rest.length > 0 &&
-        (open ? (
-          rest.map(row)
-        ) : (
-          <button className="rv-more" onClick={() => setOpen(true)}>
-            {[
-              ["pass", "passed"],
-              ["skip", "skipped"],
-            ]
-              .map(
-                ([s, w]) =>
-                  rest.filter((c) => c.status === s).length && `${rest.filter((c) => c.status === s).length} ${w}`,
-              )
-              .filter(Boolean)
-              .join(" · ")}
-          </button>
-        ))}
+      {rest.length > 0 && (
+        <button className="rv-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {[
+            ["pass", "passed"],
+            ["skip", "skipped"],
+          ]
+            .map(([s, w]) => {
+              const count = rest.filter((c) => c.status === s).length;
+              return count && `${count} ${w}`;
+            })
+            .filter(Boolean)
+            .join(" · ")}
+        </button>
+      )}
+      {open && rest.map(row)}
     </div>
   );
 }
@@ -149,7 +153,7 @@ function Tests({ suites }: { suites: Suite[] }) {
             <b>{count("skip")}</b> skipped
           </span>
         )}
-        {total > 0 && <span>{duration(total)}</span>}
+        {total > 0 && <span className="rv-fact">{duration(total)}</span>}
       </p>
       {suites.map((s, i) => (
         <SuiteView key={i} suite={s} />

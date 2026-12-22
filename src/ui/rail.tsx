@@ -1,23 +1,30 @@
 import { useDirectory } from "./remote-directory.tsx";
-import { useDesktopTabs } from "./desktop-driver.ts";
-import { isLocalId } from "./local-browser.tsx";
 import { CatchUpSummary } from "./catch-up-mark.ts";
 import { canReadUnderstanding, session as viewer } from "./identity.ts";
 import { projectDestination, projectPath, useViewRoot } from "./view-root.ts";
 // The left rail: the workspace's places, what waits for the human, the agents as a tree by origin, and the machine's
 // live commands, terminals and browsers. Default order is creation order, each agent under the one that forked or started it; nothing
-// re-sorts on activity. Large and quiet subtrees fold to one line that counts their descendants; archived agents leave
+// re-sorts on activity. Every open branch exposes each child as a keyboard target; archived agents leave
 // the tree for the searchable archive at the foot.
-import { Fragment, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  Fragment,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import * as api from "./api.ts";
-import { clearMenuPoint, onMenuKeys, showMenu } from "./context-menu.ts";
+import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
 import {
   archiveAgent,
   isArchived as archived,
   notDone,
   togglePin,
-  pinsOf,
   useTiers,
   useDeferredNeeds,
   type Need,
@@ -25,7 +32,7 @@ import {
 } from "./attention.ts";
 import { manualArchiveBlockReasons } from "./archive-policy.ts";
 import { AgentIdentity, Unread, rowStatus, BranchFacts } from "./rail-facts.tsx";
-export { Unread };
+
 import { useAllNeeds } from "./network-needs.ts";
 import { useOwners } from "./owner-snapshots.tsx";
 import { useRemoteAction } from "./remote-menu.tsx";
@@ -34,10 +41,30 @@ import { nextUnread, visitUnread } from "./unread.ts";
 import { DescendantActions } from "./descendant-actions.tsx";
 import { AgentMenuItems, AgentMenuTrigger, agentContextMenu, agentMenuKey } from "./agent-menu.tsx";
 import { AgentLibrary, agentFilterWords } from "./agent-library.tsx";
-import { Sections, SectionToggle, useSection, useSections, useRailHandles, useRailList } from "./rail-layout.tsx";
+import {
+  FoldUnpinnedInstruments,
+  Sections,
+  SectionToggle,
+  useSection,
+  useSections,
+  useRailHandles,
+  useRailList,
+} from "./rail-layout.tsx";
 import { visitAgent } from "./rail-visit.ts";
 import { useRailFolds } from "./rail-folds.ts";
-import { activity, dollars, elapsed, indexOf, Live, originOf, primaryAgents, topOf, useNow } from "./facts.ts";
+import {
+  activity,
+  age,
+  dollars,
+  elapsed,
+  focusOf,
+  indexOf,
+  Live,
+  originOf,
+  primaryAgents,
+  topOf,
+  useNow,
+} from "./facts.ts";
 
 import { startAgentIn, writeTo } from "./composer.tsx";
 import { directoryLabels } from "./remote-roster.ts";
@@ -45,18 +72,15 @@ import { MachineContents, useRemoteRail } from "./remote-rail.tsx";
 import { chooseMachine } from "./remote-start.tsx";
 import { useRailDrag, useRailOrder } from "./rail-drag.ts";
 import { agentFileDrop } from "./rail-drop.ts";
-import { Path } from "./instruments.tsx";
 import { Kbd, KEYS, openKeySheet, typing } from "./keys.tsx";
-import { RailToggle, useCompactRail } from "./layout.tsx";
+import { RailToggle, useCompactRail, openRail } from "./layout.tsx";
 import {
+  agentStyle,
   CatchUpGlyph,
   SplitGlyph,
   TimeGlyph,
-  TasksGlyph,
-  NucleusGlyph,
   DecisionsGlyph,
   SupervisorGlyph,
-  CodebaseGlyph,
   GitGlyph,
   HumanMark,
   Mark,
@@ -66,8 +90,6 @@ import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
 import { go, chooseSplit, openSplit, paths, type Place } from "./route.ts";
-import { closeBrowser, openBrowser } from "./browser.tsx";
-import { hangUpTerminal, openTerminal, terminalFacts } from "./terminal.tsx";
 import { useGrowing } from "./windowing.ts";
 import "./rail.css";
 import "./rail-compact.css";
@@ -76,24 +98,8 @@ import "./rail-compact.css";
 export const roster = (state: HostState) => indexOf(state).roster;
 
 const visit = (path: string) => (event: { shiftKey: boolean }) => (event.shiftKey ? openSplit : go)(path);
-const teamPath = (name: string) => `${paths.floor}?team=${encodeURIComponent(name)}`;
+const teamPath = (name: string) => `${paths.nucleus(name)}?lens=orbit`;
 const indent = (depth: number) => ({ "--agent-indent": `${Math.min(depth, 3) * 12}px` }) as CSSProperties;
-
-export function Pin({ t, pinned }: { t: TrajectoryInfo; pinned: boolean }) {
-  const { name } = t;
-  return (
-    <button
-      className="pin"
-      aria-pressed={pinned}
-      aria-label={`${pinned ? "Unpin" : "Pin"} ${name}`}
-      aria-keyshortcuts="p"
-      title={`${pinned ? "Unpin" : "Pin"} · p`}
-      onClick={() => void togglePin(t)}
-    >
-      <PinGlyph on={pinned} />
-    </button>
-  );
-}
 
 function needSummary(need: Need, expanded: boolean, deferred: boolean) {
   const what = expanded || "elicitation" in need || "consultation" in need ? need.what : need.kind.toLowerCase();
@@ -149,6 +155,102 @@ function NeedsYou({ state, needs: local }: { state: HostState; needs: Need[] }) 
   );
 }
 
+function resting(t: TrajectoryInfo, doing: AgentActivity, snoozed: number | undefined, archived: boolean) {
+  return (
+    (doing.word === "settled" && !doing.background && !t.directoryError && !snoozed && !archived && !t.pending) ||
+    undefined
+  );
+}
+// Explain matches that would otherwise look unrelated in the dense, name-only tree.
+function matchDetail(state: HostState, t: TrajectoryInfo, filter: string) {
+  const task = focusOf(state, t.name);
+  const fields = [task && `#${task.id} · ${task.title}`, t.purpose, t.cwd];
+  for (const word of agentFilterWords(filter)) {
+    if (t.name.toLowerCase().includes(word) || Object.hasOwn(STATES, word)) continue;
+    for (const field of fields) {
+      if (!field) continue;
+      const at = field.toLowerCase().indexOf(word);
+      if (at < 0) continue;
+      const start = Math.max(0, at - 10);
+      return (
+        <>
+          {start > 0 && "…"}
+          {field.slice(start, at)}
+          <mark>{field.slice(at, at + word.length)}</mark>
+          {field.slice(at + word.length, at + word.length + 90)}
+        </>
+      );
+    }
+  }
+  return null;
+}
+
+type AgentActivity = ReturnType<typeof activity>;
+function agentSubject(state: HostState, t: TrajectoryInfo, now: number) {
+  return (
+    focusOf(state, t.name)?.title ||
+    t.purpose ||
+    t.last_text?.trim().slice(0, 180) ||
+    (t.last_entry_at ? `Last activity ${age(t.last_entry_at, now)} ago` : `Created ${age(t.created_at, now)} ago`)
+  );
+}
+function agentTitle(t: TrajectoryInfo, subject: string, fresh: number, doing: AgentActivity) {
+  return `${t.name} · ${subject}${fresh ? ` · ${fresh.toLocaleString()} unread` : ""} · ${t.cwd} · ${doing.words}${t.pending ? ` · ${t.pending} queued` : ""} · ${dollars(t.cost)}`;
+}
+function quietRow(t: TrajectoryInfo, doing: AgentActivity, snoozed: number | undefined, archived: boolean) {
+  return (
+    ((doing.word === "finished" || doing.word === "settled") &&
+      !archived &&
+      !snoozed &&
+      !t.pending &&
+      !t.directoryError &&
+      !doing.needs &&
+      !doing.failed) ||
+    undefined
+  );
+}
+function showPin(t: TrajectoryInfo, doing: AgentActivity) {
+  return t.state !== "running" && !doing.needs && !doing.failed && !t.directoryError && !t.pending;
+}
+function agentStatus(t: TrajectoryInfo, doing: AgentActivity, snoozed: number | undefined, archived: boolean) {
+  if (t.directoryError) return "Directory unavailable";
+  if (archived) return "On leave";
+  if (snoozed) return "Snoozed";
+  if (t.pending > 0 && !doing.needs && !doing.failed) return `${t.pending} queued`;
+  return (
+    <>
+      {doing.word}
+      {doing.detail && <span className="activity-detail"> · {doing.detail}</span>}
+    </>
+  );
+}
+
+function AgentSide({
+  t,
+  pinned,
+  doing,
+  fresh,
+}: {
+  t: TrajectoryInfo;
+  pinned: boolean;
+  doing: AgentActivity;
+  fresh: number;
+}) {
+  return (
+    <span className="side">
+      {pinned && showPin(t, doing) && (
+        <span className="roster-pin">
+          <PinGlyph on={false} /> Pinned
+        </span>
+      )}
+      <span className="cost" title="Agent spend">
+        {dollars(t.cost)}
+      </span>
+      <Unread count={fresh} />
+    </span>
+  );
+}
+
 function AgentRow({
   state,
   t,
@@ -157,6 +259,9 @@ function AgentRow({
   current,
   pinned,
   under,
+  match,
+  branch,
+  teamSize,
   archived = false,
   snoozed,
   needs,
@@ -169,6 +274,9 @@ function AgentRow({
   current: boolean;
   pinned: boolean;
   under?: string | undefined;
+  match?: ReactNode;
+  branch?: ReactNode;
+  teamSize: number;
   archived?: boolean;
   snoozed: number | undefined;
   needs: Need[];
@@ -177,17 +285,20 @@ function AgentRow({
   const now = useNow();
   const live = useContext(Live);
   const doing = activity(state, t, now);
+  const subject = agentSubject(state, t, now);
   return (
     <div
       className="agent-row"
-      style={indent(depth)}
+      style={{ ...indent(depth), ...agentStyle(state, t.name, t.id) }}
       data-depth={depth}
+      data-branch={teamSize || undefined}
       data-pinned={pinned}
+      data-secondary={t.cwd !== state.cwd && !current}
       onContextMenu={agentContextMenu}
       onKeyDown={agentMenuKey}
     >
       <button
-        title={`${t.name} · ${t.cwd}`}
+        title={agentTitle(t, subject, fresh, doing)}
         className="row trajectory"
         draggable
         data-id={t.id}
@@ -195,6 +306,8 @@ function AgentRow({
         data-name={t.name}
         data-agent={t.name}
         data-state={t.state}
+        data-quiet={quietRow(t, doing, snoozed, archived)}
+        data-rest={resting(t, doing, snoozed, archived)}
         data-depth={depth}
         data-fresh={fresh > 0}
         data-snoozed={snoozed !== undefined}
@@ -209,22 +322,21 @@ function AgentRow({
         <Mark state={state} name={t.name} size={depth ? "sm" : "md"} ring={doing.ring} needs={doing.needs} />
         <span className="who">
           <AgentIdentity t={t} pinned={pinned} under={under} />
-          {t.purpose && (
-            <span className="purpose" title={t.purpose}>
-              {t.purpose}
+          {teamSize > 0 && (
+            <span className="member-count" title={`${teamSize} descendants`}>
+              {teamSize}
             </span>
           )}
-          <span className={`doing${rowStatus(doing, t)}`}>
-            {archived ? "on leave · " : ""}
-            {snoozed && "snoozed · "}
-            {t.directoryError ? "Directory unavailable" : doing.words}
-            {t.pending > 0 && ` · ${t.pending} queued`}
-          </span>
+          <span className="roster-age">{age(t.last_entry_at ?? t.created_at, now)}</span>
+          {subject && (
+            <span className="purpose" title={subject}>
+              {subject}
+            </span>
+          )}
+          <span className={`doing${rowStatus(doing, t)}`}>{agentStatus(t, doing, snoozed, archived)}</span>
         </span>
-        <span className="side">
-          <span className="cost">{dollars(t.cost)}</span>
-          <Unread count={fresh} />
-        </span>
+        <AgentSide t={t} pinned={pinned} doing={doing} fresh={fresh} />
+        {match && <span className="match-detail">{match}</span>}
       </button>
       <AgentRowMenu
         state={state}
@@ -236,6 +348,7 @@ function AgentRow({
         archiveReason={archiveReason}
       />
       <OtherBase state={state} t={t} />
+      {branch}
     </div>
   );
 }
@@ -248,7 +361,7 @@ function OtherBase({ state, t }: { state: HostState; t: TrajectoryInfo }) {
   return (
     <button
       className="link other-base"
-      title={`${parent.name} · ${parent.cwd}`}
+      title={`${t.parent ? "Forked from" : "Started by"} ${parent.name} · ${parent.cwd}`}
       onClick={visit(paths.trajectory(parent.name))}
     >
       ↖{" "}
@@ -357,7 +470,10 @@ function RollUp({
           title={`Team under ${t.name}`}
           onClick={visit(teamPath(t.name))}
         >
-          <span className="rail-label">team</span>
+          <span className="rail-label">Team</span>
+          <svg className="team-arrow" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M3 9l6-6M4 3h5v5" />
+          </svg>
           <span className="rail-symbol" aria-hidden="true">
             ⑂
           </span>
@@ -368,48 +484,12 @@ function RollUp({
   );
 }
 
-// The quiet agents of an open subtree, on one wrapping line of marks and names.
-function QuietLine({ state, agents, depth }: { state: HostState; agents: TrajectoryInfo[]; depth: number }) {
-  const live = useContext(Live);
-  // Opening the record promotes a chip to a row, moving it out from under the second click.
-  const pending = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(pending.current), []);
-  return (
-    <p className="quiet-line" style={indent(depth)}>
-      {agents.map((t) => (
-        <button
-          key={t.name}
-          className="chip"
-          title={`${t.name} · ${t.cwd}`}
-          draggable
-          data-id={t.id}
-          data-walk={t.name}
-          data-name={t.name}
-          data-agent={t.name}
-          {...agentFileDrop(t.name, live)}
-          onClick={(event) => {
-            window.clearTimeout(pending.current);
-            const record = paths.trajectory(t.name);
-            if (event.shiftKey || !event.detail) return visit(record)(event);
-            if (event.detail === 2) return go(paths.nucleus(t.id));
-            const from = location.href;
-            pending.current = window.setTimeout(() => {
-              if (location.href === from) go(record);
-            }, 300);
-          }}
-        >
-          <Mark state={state} name={t.name} size="xs" />
-          <span className="rail-label">
-            {t.parent && <span className="from">⑂ </span>}
-            {t.name}
-          </span>
-        </button>
-      ))}
-    </p>
-  );
-}
-
 const STATES: Record<string, (state: HostState, tiers: Tiers, t: TrajectoryInfo) => boolean> = {
+  unread: (_, tiers, t) => !!tiers.unseen.get(t.name),
+  pinned: (_, __, t) => !!t.pinned,
+  running: (_, __, t) => t.state === "running",
+  queued: (_, __, t) => !!t.pending,
+  waiting: (_, __, t) => !!t.select_wait,
   working: (_, __, t) => t.state === "running",
   active: (_, tiers, t) => !tiers.quiet.has(t.name),
   asks: (state, _, t) => activity(state, t, 0).needs,
@@ -423,23 +503,51 @@ const STATES: Record<string, (state: HostState, tiers: Tiers, t: TrajectoryInfo)
   archived: (_, tiers, t) => archived(tiers, t),
 };
 
-// Each word matches the start of a name or of a word of the purpose, or a state once only one state word starts with it.
+const statusOptions = [
+  ["", "Any status"],
+  ["working", "Working"],
+  ["unread", "Unread"],
+  ["pinned", "Pinned"],
+  ["waiting", "Waiting"],
+  ["queued", "Queued"],
+  ["asks", "Needs you"],
+  ["snoozed", "Snoozed"],
+  ["failed", "Failed"],
+  ["settled", "Settled"],
+  ["archived", "On leave"],
+] as const;
+type StatusFilter = (typeof statusOptions)[number][0];
+
+function matchesTextOrPrefix(state: HostState, tiers: Tiers, t: TrajectoryInfo, word: string) {
+  const states = Object.entries(STATES).filter(([name]) => name.startsWith(word));
+  const task = focusOf(state, t.name);
+  const named = [t.name, t.purpose, task?.title, task && `#${task.id}`, t.cwd.split("/").pop()].some((part) =>
+    part?.toLowerCase().includes(word),
+  );
+  const [match] = states;
+  return named || (states.length === 1 && match !== undefined && match[1](state, tiers, t));
+}
+
+// Rank exact agent names ahead of substring matches. A status prefix must be unambiguous.
 function matches(state: HostState, tiers: Tiers, t: TrajectoryInfo, words: string[]) {
   return words.every((word) => {
     if (state.network && ["mine", "local", state.host.hostname.toLowerCase()].includes(word)) return true;
+    if (Object.hasOwn(STATES, word)) return t.name.toLowerCase() === word || STATES[word]!(state, tiers, t);
+    if (word.startsWith("is:") && Object.hasOwn(STATES, word.slice(3))) return STATES[word.slice(3)]!(state, tiers, t);
+    if (/^#\d+$/.test(word)) return `#${focusOf(state, t.name)?.id}` === word;
     if (word.includes("/")) return t.cwd.toLowerCase().includes(word);
-    const states = Object.entries(STATES).filter(([name]) => name.startsWith(word));
-    const named = [t.name, ...(t.purpose ?? "").split(/\W+/)].some((part) => part.toLowerCase().startsWith(word));
-    const [match] = states;
-    return named || (states.length === 1 && match !== undefined && match[1](state, tiers, t));
+    return matchesTextOrPrefix(state, tiers, t, word);
   });
 }
 
 // The shared roster projection. Rollups represent a folded branch, not another agent mark.
-type RosterItem =
-  | { kind: "row"; t: TrajectoryInfo; depth: number; under?: string | undefined }
-  | { kind: "rollup"; t: TrajectoryInfo; depth: number; sub: TrajectoryInfo[]; open: boolean; here: boolean }
-  | { kind: "quiet"; t: TrajectoryInfo; depth: number; agents: TrajectoryInfo[] };
+type RosterItem = {
+  kind: "row";
+  t: TrajectoryInfo;
+  depth: number;
+  under?: string | undefined;
+  branch?: { sub: TrajectoryInfo[]; open: boolean; here: boolean };
+};
 
 function visibleAncestors(current: TrajectoryInfo | undefined, byName: Map<string, TrajectoryInfo>) {
   const above = new Set<string>();
@@ -457,19 +565,19 @@ function agentTree(
   state: HostState,
   place: Place,
   tiers: Tiers,
-  { saved: folds, open }: ReturnType<typeof useRailFolds>,
+  { open, setMany }: ReturnType<typeof useRailFolds>,
   filter: string,
   order: ReturnType<typeof useRailOrder>,
+  status: [StatusFilter, (value: StatusFilter) => void],
 ) {
-  const pins = pinsOf(state);
   const { byName, primaryKids: tree } = indexOf(state);
-  const shown = primaryAgents(state)
-    .filter((t) => !tiers.done.has(t.name))
-    .sort(order.compare);
   const current = place.view === "trajectory" ? byName.get(place.name) : undefined;
+  const shown = primaryAgents(state)
+    .filter((t) => t === current || !tiers.done.has(t.name))
+    .sort(order.compare);
   const kids = (name: string) =>
     (tree.get(name) ?? [])
-      .filter((t) => !tiers.done.has(t.name) && t.cwd === byName.get(name)?.cwd)
+      .filter((t) => (t === current || !tiers.done.has(t.name)) && t.cwd === byName.get(name)?.cwd)
       .sort(order.compare);
   const subtrees = new Map<string, TrajectoryInfo[]>();
   const below = (name: string): TrajectoryInfo[] =>
@@ -479,45 +587,50 @@ function agentTree(
       kids(name).flatMap((k) => [k, ...below(k.name)]),
     ),
     subtrees.get(name)!);
-  const active = (t: TrajectoryInfo) => !tiers.quiet.has(t.name) || pins.has(t.name);
   const above = visibleAncestors(current, byName);
-  const isOpen = (t: TrajectoryInfo) =>
-    open(
-      t.id,
-      above.has(t.name),
-      below(t.name).some((x) => pins.has(x.name)) || (below(t.name).length < 5 && below(t.name).some(active)),
-    );
-  const asRow = (t: TrajectoryInfo) =>
-    active(t) ||
-    tiers.snoozed.has(t.name) ||
-    t === current ||
-    above.has(t.name) ||
-    below(t.name).some(active) ||
-    folds[t.id] !== undefined ||
-    below(t.name).some((x) => folds[x.id] !== undefined);
+  const isOpen = (t: TrajectoryInfo) => open(t.id, above.has(t.name));
   function node(t: TrajectoryInfo, depth: number): RosterItem[] {
     const sub = below(t.name);
-    const out: RosterItem[] = [{ kind: "row", t, depth }];
-    if (!sub.length) return out;
-    const open = isOpen(t);
-    out.push({ kind: "rollup", t, depth, sub, open, here: above.has(t.name) });
-    if (!open) return out;
-    const direct = kids(t.name);
-    out.push(...direct.filter(asRow).flatMap((k) => node(k, depth + 1)));
-    const chips = direct.filter((k) => !asRow(k)).flatMap((k) => [k, ...below(k.name)]);
-    if (chips.length) out.push({ kind: "quiet", t, depth: depth + 1, agents: chips });
-    return out;
+    const row: RosterItem = { kind: "row", t, depth };
+    if (!sub.length) return [row];
+    row.branch = { sub, open: isOpen(t), here: above.has(t.name) };
+    return row.branch.open ? [row, ...kids(t.name).flatMap((k) => node(k, depth + 1))] : [row];
   }
 
   const words = agentFilterWords(filter);
-  const found = words.length ? roster(state).filter(({ t }) => matches(state, tiers, t, words)) : [];
+  const rank = (name: string) =>
+    name.toLowerCase() === words[0] ? 0 : words.some((word) => name.toLowerCase().startsWith(word)) ? 1 : 2;
+  const found = words.length
+    ? roster(state)
+        .filter(({ t }) => matches(state, tiers, t, words))
+        .sort((a, b) => rank(a.t.name) - rank(b.t.name))
+    : [];
   const children = new Set(shown.flatMap((t) => kids(t.name).map((child) => child.name)));
   const rows: RosterItem[] = words.length
     ? found.map(({ t }) => ({ kind: "row", t, depth: 0, under: topOf(state, t)?.name }))
     : shown.filter((t) => !children.has(t.name)).flatMap((t) => node(t, 0));
   return {
     order,
+    status,
+    filter,
     shown,
+    setTeamsExpanded(expanded: boolean) {
+      // Collapse neighbours, not the path to the record currently being read.
+      setMany(
+        shown.filter((t) => below(t.name).length && (expanded || !above.has(t.name))).map((t) => t.id),
+        expanded,
+      );
+    },
+    revealPath() {
+      setMany(
+        shown.filter((t) => above.has(t.name) && !isOpen(t)).map((t) => t.id),
+        true,
+      );
+    },
+    earlierByDirectory: Map.groupBy(
+      primaryAgents(state).filter((t) => t !== current && tiers.done.has(t.name) && tiers.autoArchived.has(t.name)),
+      (t) => t.cwd,
+    ),
     current,
     below,
     isOpen,
@@ -629,7 +742,7 @@ function useAgentKeys(
     function plainKey(event: KeyboardEvent) {
       switch (event.key) {
         case "f":
-          if (!registerFilter) {
+          if (!registerFilter && !document.querySelector(".task-navigator .filter input")?.getClientRects().length) {
             event.preventDefault();
             askFilter();
           }
@@ -692,7 +805,11 @@ function RosterHeading({
           title="Next unread agent · u"
           onClick={() => visitUnread(next)}
         >
-          Next unread <Kbd of={KEYS.anywhere.unread} />
+          <svg className="unread-jump" aria-hidden="true" viewBox="0 0 18 18">
+            <path d="M3 5h7m-7 4h6m-6 4h4m6-5v7m-3-3 3 3 3-3" />
+            <circle cx="14" cy="4" r="2" />
+          </svg>
+          <span className="next-unread-text">Next unread</span> <Kbd of={KEYS.anywhere.unread} />
         </button>
       )}
       <button
@@ -712,6 +829,7 @@ function RosterHeading({
   );
 }
 
+type Earlier = { kind: "earlier"; cwd: string; open: boolean; count: number };
 type DirectoryRow = {
   kind: "directory";
   cwd: string;
@@ -721,29 +839,48 @@ type DirectoryRow = {
   here: boolean;
 };
 
+type GroupRow = RosterItem | DirectoryRow | Earlier;
+function appendHistory(out: GroupRow[], tree: AgentTree, cwd: string, earlier: Set<string>) {
+  // Automatic leave is a history view, not a manual dismissal. Keep it
+  // behind the same disclosure; reading an older row does not restore it.
+  const history = tree.earlierByDirectory.get(cwd);
+  if (!history?.length) return;
+  const open = earlier.has(cwd);
+  out.push({ kind: "earlier", cwd, count: history.length, open });
+  if (!open) return;
+  for (const t of [...history].sort((a, b) =>
+    (b.last_entry_at ?? b.created_at).localeCompare(a.last_entry_at ?? a.created_at),
+  )) {
+    out.push({ kind: "row", t, depth: 0 });
+  }
+}
+
 // Keep the roster flat for progressive rendering and keyboard navigation. Only
 // cut edges here, in the rail projection; the underlying team tree is intact.
 function groupRows(
   tree: AgentTree,
   folds: ReturnType<typeof useRailFolds>,
-  { localOpen, localGroup }: ReturnType<typeof useRemoteRail>,
+  { localOpen }: ReturnType<typeof useRemoteRail>,
   order: string[],
-): (RosterItem | DirectoryRow)[] {
+  earlier: Set<string>,
+): GroupRow[] {
   if (!localOpen) return [];
   const shown = tree.filtering ? tree.found.map(({ t }) => t) : tree.shown;
   const groups = Map.groupBy(shown, (t) => t.cwd);
   const bases = new Set(order);
-  if (!localGroup && bases.size < 2) return tree.rows;
+
   const rows = Map.groupBy(tree.rows, ({ t }) => t.cwd);
   const labelFor = directoryLabels(bases);
-  const out: (RosterItem | DirectoryRow)[] = [];
-  for (const cwd of order.filter((key) => groups.has(key))) {
+  const out: GroupRow[] = [];
+  for (const cwd of tree.filtering ? groups.keys() : order.filter((key) => groups.has(key))) {
     const agents = groups.get(cwd)!;
     const here = tree.current?.cwd === cwd;
     const open = folds.open(cwd, tree.filtering || here);
     const label = labelFor(cwd);
     out.push({ kind: "directory", cwd, label, agents, open, here });
-    if (open) out.push(...(rows.get(cwd) ?? []));
+    if (!open) continue;
+    out.push(...(rows.get(cwd) ?? []));
+    if (!tree.filtering) appendHistory(out, tree, cwd, earlier);
   }
   return out;
 }
@@ -765,7 +902,7 @@ function DirectoryHeading({
   const { working, asks, unread, summary } = rollupCounts(agents, tiers, needs);
   const blocked = agents.filter((t) => t.directoryError).length;
   return (
-    <div className="directory-heading" data-here={here && !open}>
+    <div className="directory-heading" data-here={here && !open} data-current-folder={here}>
       <button
         {...drag}
         aria-label={`${open ? "Fold" : "Open"} directory ${cwd}: ${summary}`}
@@ -773,8 +910,19 @@ function DirectoryHeading({
         title={`${cwd} · ${summary}`}
         onClick={toggle}
       >
-        {open ? "▾" : "▸"}
+        <svg className="folder-chevron" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="m4 3 3 3-3 3" />
+        </svg>
+        <svg className="directory-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M1.5 3h5l1.5 2h6.5v8h-13z" />
+        </svg>
         <span className="rail-label">{label}</span>
+        <span className="directory-size">{agents.length}</span>
+        {label !== cwd && (
+          <span className="directory-parent" title={cwd} dir="rtl">
+            <bdi>{cwd.slice(0, -label.length).replace(/^\/(Users|home)\/[^/]+\//, "~/")}</bdi>
+          </span>
+        )}
         {!open && (
           <>
             {asks > 0 && <span className="attn-fact">{asks} asks</span>}
@@ -798,6 +946,487 @@ function firstMatch(found: AgentTree["found"], remote: ReturnType<typeof useRemo
   return visit(path);
 }
 
+// Reveal only after navigation. Updates to costs, states or timestamps must not
+// pull the user away while they are reading a different part of the tree.
+function useRosterPosition(
+  current: TrajectoryInfo | undefined,
+  expanded: boolean,
+  filtering: boolean,
+  selectedIndex: number,
+) {
+  const list = useRef<HTMLDivElement>(null);
+  const tools = useRef<HTMLDivElement>(null);
+  const [away, setAway] = useState<"above" | "below" | "hidden">();
+  const [request, setRequest] = useState(0);
+  const reveal = () => setRequest((id) => id + 1);
+  const id = current?.id;
+  const last = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const header = tools.current;
+    const viewport = header?.closest<HTMLElement>(".rail-scroll");
+    const rows = list.current;
+    if (!header || !viewport || !rows || !id || !expanded) {
+      setAway(undefined);
+      last.current = undefined;
+      return;
+    }
+    const active = rows.querySelector<HTMLElement>('[data-walk][aria-current="true"]');
+    if (!active) {
+      setAway("hidden");
+      return;
+    }
+    const measure = () => {
+      if (!viewport.clientHeight) return;
+      const box = viewport.getBoundingClientRect();
+      const row = active.getBoundingClientRect();
+      const top = box.top + header.offsetHeight;
+      const key = `${id}-${request}`;
+      if (!filtering && key !== last.current) {
+        last.current = key;
+        if (row.top < top || row.bottom > box.bottom) {
+          viewport.scrollTop += row.top - top - (box.bottom - top) * 0.38;
+          setAway(undefined);
+          return;
+        }
+      }
+      setAway(row.bottom <= top + 2 ? "above" : row.top >= box.bottom - 2 ? "below" : undefined);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    observer.observe(rows);
+    observer.observe(header);
+    viewport.addEventListener("scroll", measure, { passive: true });
+    return () => {
+      observer.disconnect();
+      viewport.removeEventListener("scroll", measure);
+    };
+  }, [id, expanded, filtering, selectedIndex, request]);
+  return { list, tools, away, reveal };
+}
+
+type RemoteRail = ReturnType<typeof useRemoteRail>;
+type RosterPosition = ReturnType<typeof useRosterPosition>;
+type RosterSearch = ReturnType<typeof useRosterSearch>;
+
+function useRosterSearch(
+  tree: AgentTree,
+  section: ReturnType<typeof useSection>,
+  position: RosterPosition,
+  remote: RemoteRail,
+  drawn: number,
+  compact: boolean,
+  filter: string,
+  setFilter: (filter: string) => void,
+) {
+  const { expanded, setExpanded } = section;
+  const { filtering } = tree;
+  const first = firstMatch(tree.found, remote);
+  const field = useRef<HTMLInputElement>(null);
+  const search = useRef<HTMLDivElement>(null);
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const [status, setStatus] = tree.status;
+  const statusLabel = statusOptions.find(([id]) => id === status)?.[1];
+  const filterId = useId();
+  const [searching, setSearching] = useState(false);
+  const [cursor, setCursor] = useState(-1);
+  const matchesInOrder = () => [
+    ...(position.list.current?.querySelectorAll<HTMLButtonElement>("button[data-walk],button[data-address]") ?? []),
+  ];
+  useLayoutEffect(() => {
+    if (cursor < 0 || !filtering) return;
+    const row = matchesInOrder()[cursor];
+    if (!row) return;
+    row.dataset.searchCursor = "";
+    row.scrollIntoView({ block: "nearest" });
+    return () => {
+      delete row.dataset.searchCursor;
+    };
+  }, [cursor, filtering, tree.filter, drawn, remote.count]);
+  function askFilter() {
+    const reveal = document.querySelector<HTMLButtonElement>(".rail:is([data-solo],[data-context]) .browse-agents");
+    if (reveal || !expanded) {
+      reveal?.click();
+      if (!expanded) setExpanded(true);
+      requestAnimationFrame(focusFilter);
+      return;
+    }
+    focusFilter();
+  }
+  function focusFilter() {
+    if (matchMedia("(max-width: 760px)").matches) document.getElementById("drawer")?.showPopover();
+    if (compact && !search.current?.matches(":popover-open")) filterButton.current?.click();
+    setSearching(true);
+    requestAnimationFrame(() => field.current?.focus());
+  }
+  function chooseStatus(value: StatusFilter) {
+    if (!expanded) setExpanded(true);
+    setStatus(value);
+    setCursor(value || filter.trim() ? 0 : -1);
+    setSearching(true);
+    requestAnimationFrame(() => field.current?.focus({ preventScroll: true }));
+  }
+  function resetSearch() {
+    setStatus("");
+    setCursor(-1);
+    setFilter("");
+    setSearching(false);
+  }
+  function finishSearch() {
+    resetSearch();
+    position.reveal();
+    if (compact) search.current?.hidePopover();
+  }
+
+  function openMatch(event: React.KeyboardEvent<HTMLInputElement>, visitFirst: NonNullable<typeof first>) {
+    event.preventDefault();
+    const row = matchesInOrder()[Math.max(cursor, 0)];
+    if (row) row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: event.shiftKey }));
+    else visitFirst(event);
+    if (!event.shiftKey) field.current?.blur();
+  }
+  function moveCursor(step: 1 | -1) {
+    const n = matchesInOrder().length;
+    if (!n) return;
+    setCursor((old) => (old < 0 ? (step === 1 ? 0 : n - 1) : (old + step + n) % n));
+  }
+  function onSearchKey(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      finishSearch();
+      if (!compact) {
+        event.currentTarget.blur();
+        setSearching(false);
+      }
+      return;
+    }
+    if (!filtering) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      moveCursor(event.key === "ArrowDown" ? 1 : -1);
+      return;
+    }
+    if (event.key === "Enter" && first) {
+      openMatch(event, first);
+    }
+  }
+  return {
+    field,
+    search,
+    filterButton,
+    filterId,
+    status,
+    statusLabel,
+    filtering,
+    searching,
+    filter,
+    first,
+    changeFilter: (value: string) => {
+      setCursor(status || value.trim() ? 0 : -1);
+      setFilter(value);
+    },
+    clearFilter: () => {
+      setFilter("");
+      setCursor(status ? 0 : -1);
+      field.current?.focus();
+    },
+    matchesInOrder,
+    askFilter,
+    finishSearch,
+    resetSearch,
+    chooseStatus,
+    onSearchKey,
+  };
+}
+function SearchToggle({ controls }: { controls: RosterSearch }) {
+  const { searching, filtering, finishSearch, askFilter } = controls;
+  const active = searching || filtering;
+  return (
+    <button
+      className="roster-search"
+      aria-expanded={active}
+      aria-label={active ? "Close agent search" : "Search agents"}
+      title={active ? "Close agent search · Esc" : "Search agents · f"}
+      onClick={() => (active ? finishSearch() : askFilter())}
+    >
+      <SearchGlyph />
+    </button>
+  );
+}
+function RosterOptions({
+  tree,
+  controls,
+  expandTeams,
+}: {
+  tree: AgentTree;
+  controls: RosterSearch;
+  expandTeams: (open: boolean) => void;
+}) {
+  const { status, filterId, chooseStatus } = controls;
+  return (
+    <>
+      <button
+        className="roster-options"
+        data-active={!!status}
+        popoverTarget={filterId}
+        aria-label="Filter by status"
+        title="Filter by status"
+      >
+        <svg viewBox="0 0 16 16">
+          <path d="M2 4h12M4 8h8M6 12h4" />
+        </svg>
+      </button>
+      <div
+        id={filterId}
+        popover="auto"
+        className="row-menu roster-options-menu"
+        onToggle={(e) => {
+          if (e.newState === "open")
+            e.currentTarget.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus();
+        }}
+        onKeyDown={(event) => {
+          const list = [...event.currentTarget.querySelectorAll("button")];
+          const i = list.indexOf(event.target as HTMLButtonElement);
+          const at = {
+            ArrowDown: (i + 1) % list.length,
+            ArrowUp: (i + list.length - 1) % list.length,
+            Home: 0,
+            End: list.length - 1,
+          }[event.key];
+          if (at !== undefined) {
+            event.preventDefault();
+            event.stopPropagation();
+            list[at]?.focus();
+          }
+        }}
+        aria-label="Filter by status"
+      >
+        {tree.shown.some((t) => tree.below(t.name).length > 0) && (
+          <>
+            {[true, false].map((open) => (
+              <button
+                key={String(open)}
+                onClick={(event) => {
+                  event.currentTarget.parentElement?.hidePopover();
+                  expandTeams(open);
+                }}
+              >
+                {open ? "Expand local teams" : "Collapse other teams"}
+              </button>
+            ))}
+            <hr />
+          </>
+        )}
+        {statusOptions.map(([value, label]) => (
+          <button
+            key={label}
+            aria-pressed={value === status}
+            onClick={(e) => {
+              e.currentTarget.parentElement?.hidePopover();
+              chooseStatus(value);
+            }}
+          >
+            {label}
+            {value === status && <span aria-hidden="true">✓</span>}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+function RosterFilter({ controls, remote, compact }: { controls: RosterSearch; remote: RemoteRail; compact: boolean }) {
+  const {
+    filterButton,
+    filtering,
+    search,
+    status,
+    chooseStatus,
+    statusLabel,
+    field,
+    filter,
+    clearFilter,
+    changeFilter,
+    onSearchKey,
+  } = controls;
+  return (
+    <>
+      {compact && (
+        <button
+          ref={filterButton}
+          className="compact-filter"
+          data-filtering={filtering || remote.scoped || undefined}
+          popoverTarget="rail-filter"
+          aria-label="Filter agents"
+          title="Filter agents · f"
+        >
+          <SearchGlyph />
+        </button>
+      )}
+      <div className="agent-filter" id="rail-filter" ref={search} popover={compact ? "auto" : undefined}>
+        {remote.selector}
+        {(status || filtering) && (
+          <div className="rail-criteria">
+            {status ? (
+              <button
+                className="remove-scope"
+                onClick={() => chooseStatus("")}
+                aria-label={`Remove ${statusLabel} filter`}
+              >
+                {statusLabel} <span aria-hidden="true">×</span>
+              </button>
+            ) : (
+              <span>All statuses</span>
+            )}
+            <span role="status">
+              {remote.count} {remote.count === 1 ? "match" : "matches"}
+            </span>
+          </div>
+        )}
+        <div className="filter">
+          <SearchGlyph />
+          <input
+            ref={field}
+            type="search"
+            placeholder="Name, #task or /path"
+            aria-description="Use arrows to choose, Enter to open or Shift + Enter to split."
+            aria-label="Filter agents"
+            value={filter}
+            onChange={(event) => {
+              const roster = event.currentTarget.closest(".roster");
+              if (roster && roster.getBoundingClientRect().top < roster.parentElement!.getBoundingClientRect().top) {
+                roster.scrollIntoView({ block: "start" });
+              }
+              changeFilter(event.target.value);
+            }}
+            onKeyDown={onSearchKey}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {filter ? (
+            <button type="button" className="filter-clear" aria-label="Clear agent filter" onClick={clearFilter}>
+              <span aria-hidden="true">×</span>
+            </button>
+          ) : (
+            <Kbd of={KEYS.rail.filter} />
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+function RosterTools({
+  model,
+  position,
+  controls,
+  remote,
+  compact,
+  expanded,
+  next,
+  expandTeams,
+  locate,
+}: {
+  model: RailModel;
+  position: RosterPosition;
+  controls: RosterSearch;
+  remote: RemoteRail;
+  compact: boolean;
+  expanded: boolean;
+  next: ReturnType<typeof nextUnread>;
+  expandTeams: (open: boolean) => void;
+  locate: () => void;
+}) {
+  const { state, tree } = model;
+  const { current, filtering } = tree;
+  const { searching } = controls;
+  const away = compact || filtering ? undefined : position.away;
+  return (
+    <div
+      ref={position.tools}
+      className="roster-tools"
+      data-away={away}
+      data-folded={!expanded}
+      data-search={searching || filtering || remote.scoped}
+    >
+      {!compact && <SearchToggle controls={controls} />}
+      <RosterHeading compact={compact} model={model} total={remote.count} next={next} />
+      {away && current && (
+        <button
+          className="current-locator"
+          style={agentStyle(state, current.name, current.id)}
+          title={`Reveal ${current.name} in the tree`}
+          aria-label={`Reveal current agent ${current.name}`}
+          onClick={locate}
+        >
+          <Mark state={state} name={current.name} size="xs" />
+          <span>{current.name}</span>
+          <svg viewBox="0 0 14 14" aria-hidden="true">
+            <path d="M7 12V2M3 6l4-4 4 4" />
+          </svg>
+        </button>
+      )}
+      {!compact && <RosterOptions tree={tree} controls={controls} expandTeams={expandTeams} />}
+      <RosterFilter controls={controls} remote={remote} compact={compact} />
+    </div>
+  );
+}
+function plainArrow(event: React.KeyboardEvent) {
+  return (
+    !event.altKey &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.defaultPrevented &&
+    event.key.startsWith("Arrow")
+  );
+}
+function foldFocusedRow(event: React.KeyboardEvent, row: HTMLButtonElement) {
+  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    const fold = row.parentElement?.querySelector<HTMLButtonElement>(".rollup .fold");
+    const right = event.key === "ArrowRight";
+    if (fold && fold.getAttribute("aria-expanded") !== String(right)) {
+      event.preventDefault();
+      fold.click();
+    }
+  }
+}
+function LocalAgents({
+  hostname,
+  remote,
+  compact,
+  local,
+  toggle,
+  children,
+}: {
+  hostname: string;
+  remote: RemoteRail;
+  compact: boolean;
+  local: boolean;
+  toggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      {!remote.localGroup && !compact && (
+        <button className="local-host" aria-expanded={local} onClick={toggle}>
+          <svg viewBox="0 0 16 16">
+            <path d="M1.5 2.5h13v9h-13zM8 12v2m-3 0h6" />
+          </svg>
+          <span>{hostname}</span>
+          <small>Local</small>
+          <svg viewBox="0 0 16 16">
+            <path d="m6 5 3 3-3 3" />
+          </svg>
+        </button>
+      )}
+      {remote.localOpen && (local || compact || remote.localGroup) && (
+        <MachineContents name={remote.localGroup}>{children}</MachineContents>
+      )}
+    </>
+  );
+}
+
 function Agents({
   state,
   place,
@@ -819,43 +1448,50 @@ function Agents({
   setOpen: (id: string, open: boolean) => void;
   compact: boolean;
 }) {
-  const { expanded, setExpanded } = useSection("agents");
-  const field = useRef<HTMLInputElement>(null);
-  const search = useRef<HTMLDivElement>(null);
-  const filterButton = useRef<HTMLButtonElement>(null);
-  const { current, below, isOpen, found, filtering } = tree;
-  const remote = useRemoteRail(state, filter, place, tree.count);
-  const first = firstMatch(found, remote);
-  const directories = useRailFolds("apple-pi-directory-folds", filter);
+  const section = useSection("agents");
+  const { expanded } = section;
+  const { current, below, isOpen, filtering } = tree;
+  const [local, setLocal] = useState(true);
+  useEffect(() => setLocal(true), [current?.id, tree.filter]);
+  const remote = useRemoteRail(state, tree.filter, place, tree.count);
+
+  const directories = useRailFolds("apple-pi-directory-folds", tree.filter);
   const bases = useRailList(
     "directories",
-    [...new Set([...tree.shown.map((t) => t.cwd), ...tree.found.map(({ t }) => t.cwd)])],
+    [...new Set([state.cwd, ...tree.shown.map((t) => t.cwd), ...tree.found.map(({ t }) => t.cwd)])],
     (cwd) => cwd,
   );
-  const rows = groupRows(tree, directories, remote, bases.rows);
+  const [earlier, setEarlier] = useState(new Set<string>());
+  const rows = groupRows(tree, directories, remote, bases.rows, earlier);
   function toggleDirectory(item: DirectoryRow) {
     directories.setOpen(item.cwd, !item.open);
   }
   const owners = useOwners();
   const drag = useRailDrag(state, filtering, tree.order, owners);
   const archiveReasons = manualArchiveBlockReasons(state, new Set());
-  function askFilter() {
-    if (!expanded) {
-      setExpanded(true);
-      requestAnimationFrame(focusFilter);
-      return;
-    }
-    focusFilter();
-  }
-  function focusFilter() {
-    if (matchMedia("(max-width: 760px)").matches) document.getElementById("drawer")?.showPopover();
-    if (compact && !search.current?.matches(":popover-open")) filterButton.current?.click();
-    field.current?.focus();
-  }
   const next = nextUnread(state, tiers, place, owners);
-  useAgentKeys(state, place, tiers, current, below, isOpen, setOpen, askFilter, next, remote.foldAgent);
-
-  function renderItem(item: RosterItem | DirectoryRow) {
+  function renderItem(item: GroupRow) {
+    if (item.kind === "earlier")
+      return (
+        <button
+          key={`earlier:${item.cwd}`}
+          className="earlier"
+          title={`${item.count} earlier conversations`}
+          aria-expanded={item.open}
+          onClick={() => {
+            const next = new Set(earlier);
+            if (item.open) next.delete(item.cwd);
+            else next.add(item.cwd);
+            setEarlier(next);
+          }}
+        >
+          <svg viewBox="0 0 12 12">
+            <path d="m4 3 3 3-3 3" />
+          </svg>
+          <span className="rail-label">Earlier conversations</span>
+          <span className="directory-size">{item.count}</span>
+        </button>
+      );
     if (item.kind === "directory")
       return (
         <DirectoryHeading
@@ -868,26 +1504,24 @@ function Agents({
         />
       );
     const { t, depth } = item;
-    if (item.kind === "quiet")
-      return <QuietLine key={`${t.name} quiet`} state={state} agents={item.agents} depth={depth} />;
-    if (item.kind === "rollup")
-      return (
-        <RollUp
-          state={state}
-          key={`${t.name} rollup`}
-          t={t}
-          below={item.sub}
-          tiers={tiers}
-          needs={needs}
-          open={item.open}
-          here={item.here}
-          depth={depth}
-          onToggle={() => setOpen(t.id, !item.open)}
-        />
-      );
+    const branch = item.branch && (
+      <RollUp
+        state={state}
+        t={t}
+        below={item.branch.sub}
+        tiers={tiers}
+        needs={needs}
+        open={item.branch.open}
+        here={item.branch.here}
+        depth={depth}
+        onToggle={() => setOpen(t.id, !item.branch?.open)}
+      />
+    );
     return (
       <AgentRow
         key={t.name}
+        teamSize={item.branch?.sub.length ?? 0}
+        branch={branch}
         state={state}
         t={t}
         depth={depth}
@@ -895,6 +1529,7 @@ function Agents({
         current={t === current}
         pinned={Boolean(t.pinned)}
         under={item.under}
+        match={filter.trim() && !compact ? matchDetail(state, t, filter) : undefined}
         snoozed={tiers.snoozed.get(t.name)}
         archived={archived(tiers, t)}
         needs={needs}
@@ -902,7 +1537,36 @@ function Agents({
       />
     );
   }
-  const { marker, drawn } = useGrowing<HTMLParagraphElement>(rows.length);
+  const { marker, drawn: grown } = useGrowing<HTMLParagraphElement>(rows.length);
+  const selectedIndex = current ? rows.findIndex((item) => item.kind === "row" && item.t.id === current.id) : -1;
+  // Draw through the destination even when a link jumps past the progressive-render marker.
+  const drawn = Math.min(rows.length, Math.max(80, grown, selectedIndex + 12));
+  const position = useRosterPosition(current, expanded, filtering, selectedIndex);
+  const controls = useRosterSearch(tree, section, position, remote, drawn, compact, filter, setFilter);
+  const { askFilter, finishSearch, matchesInOrder, resetSearch, first } = controls;
+  useAgentKeys(state, place, tiers, current, below, isOpen, setOpen, askFilter, next, remote.foldAgent);
+
+  function expandTeams(open: boolean) {
+    finishSearch();
+    if (open) {
+      setLocal(true);
+      directories.setMany(bases.rows, true);
+    }
+    tree.setTeamsExpanded(open);
+  }
+  function locate() {
+    resetSearch();
+    setLocal(true);
+    if (current) {
+      directories.setOpen(current.cwd, true);
+      const local = position.list.current?.querySelector<HTMLButtonElement>(
+        ':scope > .rail-machine .machine-fold[aria-expanded="false"]',
+      );
+      local?.click();
+      tree.revealPath();
+    }
+    position.reveal();
+  }
   const localRows = (
     <>
       {rows.slice(0, drawn).map(renderItem)}
@@ -911,69 +1575,51 @@ function Agents({
   );
   return (
     <>
-      <div className="roster-tools" data-folded={!expanded}>
-        <RosterHeading compact={compact} model={{ state, tiers, tree }} total={remote.count} next={next} />
-        {compact && (
-          <button
-            ref={filterButton}
-            className="compact-filter"
-            data-filtering={filtering || remote.scoped || undefined}
-            popoverTarget="rail-filter"
-            aria-label="Filter agents"
-            title="Filter agents · f"
-          >
-            <SearchGlyph />
-          </button>
-        )}
-        <div className="agent-filter" id="rail-filter" ref={search} popover={compact ? "auto" : undefined}>
-          {remote.selector}
-          <div className="filter">
-            <SearchGlyph />
-            <input
-              ref={field}
-              type="search"
-              placeholder="Filter agents or /path"
-              aria-label="Filter agents"
-              value={filter}
-              onChange={(event) => {
-                const roster = event.currentTarget.closest(".roster");
-                if (roster && roster.getBoundingClientRect().top < roster.parentElement!.getBoundingClientRect().top) {
-                  roster.scrollIntoView({ block: "start" });
-                }
-                setFilter(event.target.value);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  setFilter("");
-                  if (compact) search.current?.hidePopover();
-                  else event.currentTarget.blur();
-                }
-                if (event.key === "Enter" && filtering && first) {
-                  if (compact) search.current?.hidePopover();
-                  first(event);
-                }
-              }}
-              autoComplete="off"
-              spellCheck={false}
-            />
-            {filter ? (
-              <button
-                type="button"
-                className="filter-clear"
-                aria-label="Clear agent filter"
-                onClick={() => (setFilter(""), field.current?.focus())}
-              >
-                <span aria-hidden="true">×</span>
-              </button>
-            ) : (
-              <Kbd of={KEYS.rail.filter} />
-            )}
-          </div>
-        </div>
-      </div>
-      <div className="agents" data-folded={!expanded} onDragStart={drag}>
+      <RosterTools
+        model={{ state, tiers, tree }}
+        position={position}
+        controls={controls}
+        remote={remote}
+        compact={compact}
+        expanded={expanded}
+        next={next}
+        expandTeams={expandTeams}
+        locate={locate}
+      />
+      <div
+        ref={position.list}
+        className="agents"
+        data-folded={!expanded}
+        onDragStart={drag}
+        onKeyDown={(event) => {
+          if (!plainArrow(event)) return;
+          const row = (event.target as HTMLElement).closest<HTMLButtonElement>(
+            "button[data-walk],button[data-address]",
+          );
+          if (!row) return;
+          const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+          if (step) {
+            event.preventDefault();
+            const options = matchesInOrder();
+            options[options.indexOf(row) + step]?.focus();
+          }
+          foldFocusedRow(event, row);
+        }}
+        onClickCapture={(event) => {
+          if (filtering && !event.shiftKey && (event.target as HTMLElement).closest("[data-walk],[data-address]"))
+            finishSearch();
+        }}
+      >
         {remote.header}
-        {remote.localOpen && <MachineContents name={remote.localGroup}>{localRows}</MachineContents>}
+        <LocalAgents
+          hostname={state.host.hostname}
+          remote={remote}
+          compact={compact}
+          local={local}
+          toggle={() => setLocal(!local)}
+        >
+          {localRows}
+        </LocalAgents>
         {remote.rows}
         {filtering && !first && (
           <p className="empty" role="status">
@@ -1023,14 +1669,15 @@ function CommandRow({
   lost: boolean;
 }) {
   const menu = useRef<HTMLDivElement>(null);
-  const cancel = () => api.cancelCommand(c.id);
+  const readonly = lost || viewer()?.person.role === "member";
+  const cancel = () => !readonly && api.cancelCommand(c.id);
   return (
     <>
       <div
         className="proc command"
         {...drag}
         data-state={c.state}
-        title={c.command}
+        title={`#${c.id} · ${c.trajectory} · ${c.command}`}
         onContextMenu={(event) => {
           event.preventDefault();
           showMenu(menu.current!, event.currentTarget, { x: event.clientX, y: event.clientY });
@@ -1040,7 +1687,9 @@ function CommandRow({
         <code className="c" id={`rail-command-${c.id}`}>
           {c.command}
         </code>
-        <span className="x">load {c.load}</span>
+        <span className="x">
+          #{c.id} · load {c.load}
+        </span>
         <span className="m">
           {c.state === "queued" ? (
             <>
@@ -1052,7 +1701,7 @@ function CommandRow({
         </span>
         <button
           className="btn small cancel"
-          disabled={lost}
+          disabled={readonly}
           aria-label={`Cancel command ${c.id}`}
           aria-describedby={`rail-command-${c.id}`}
           onClick={cancel}
@@ -1064,182 +1713,12 @@ function CommandRow({
         </button>
       </div>
       <RailMenu menu={menu} label={`Actions for command ${c.id}`}>
-        <button role="menuitem" disabled={lost} onClick={() => (menu.current!.hidePopover(), cancel())}>
-          <span>Cancel command</span>
+        <button role="menuitem" disabled={readonly} onClick={() => (menu.current!.hidePopover(), cancel())}>
+          <span>Cancel command #{c.id}</span>
         </button>
       </RailMenu>
     </>
   );
-}
-
-type MachineSession = HostState["terminals"][number] | NonNullable<HostState["browsers"]>[number];
-
-export const browserControl = (driver: string | null) => (driver ? `${driver} controls` : "nobody controls");
-
-function sessionDisplay(session: MachineSession) {
-  if ("foreground" in session)
-    return {
-      kind: "terminal" as const,
-      label: session.foreground,
-      facts: terminalFacts(session),
-      detail: `${session.cols}×${session.rows}`,
-      icon: session.private ? "pty private" : "pty",
-    };
-  return {
-    kind: "browser" as const,
-    label: session.url === "about:blank" ? "New tab" : session.title || session.url,
-    facts: browserControl(session.driver),
-    detail: "browser",
-    icon: "web",
-  };
-}
-
-function SessionGlyph({ kind, compact }: { kind: "terminal" | "browser"; compact?: boolean }) {
-  return (
-    <svg
-      className={compact ? "rail-symbol" : undefined}
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      aria-hidden="true"
-    >
-      {kind === "terminal" ? (
-        <path d="M2 3h12v10H2zM4.5 5.5l2 2-2 2m3.5 0h3.5" />
-      ) : (
-        <path d="M2 3h12v10H2zM2 6h12M6 3v3" />
-      )}
-    </svg>
-  );
-}
-
-function SessionRow({
-  session,
-  place,
-  lost,
-  drag,
-}: {
-  drag: DragProps;
-  session: MachineSession;
-  place: Place;
-  lost: boolean;
-}) {
-  const menu = useRef<HTMLDivElement>(null);
-  const { id } = session;
-  const { kind, label, facts, detail, icon } = sessionDisplay(session);
-  const path = paths[kind](id);
-  const terminal = kind === "terminal";
-  return (
-    <>
-      <button
-        className={`proc ${kind}`}
-        {...drag}
-        aria-label={`${terminal ? "Terminal" : "Browser"}: ${label}`}
-        title={`${label} · ${facts}`}
-        aria-current={place.view === kind && place.id === id}
-        onClick={visit(path)}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          showMenu(menu.current!, event.currentTarget, { x: event.clientX, y: event.clientY });
-        }}
-      >
-        <span className={`g ${icon}`} />
-        <SessionGlyph kind={kind} compact />
-        <code className="c">{label}</code>
-        <span className="x">{detail}</span>
-        <span className="m">{facts}</span>
-      </button>
-      <RailMenu menu={menu} label={`Actions for ${kind} ${id.slice(0, 8)}`}>
-        <button role="menuitem" onClick={() => (menu.current!.hidePopover(), go(path))}>
-          <span>Open {kind}</span>
-        </button>
-        <button role="menuitem" onClick={() => (menu.current!.hidePopover(), openSplit(path))}>
-          <span>Open in split</span>
-        </button>
-        {!isLocalId(id) && (
-          <button
-            role="menuitem"
-            disabled={lost}
-            onClick={() => (menu.current!.hidePopover(), terminal ? hangUpTerminal(id) : closeBrowser(id))}
-          >
-            <span>{terminal ? "Hang up" : "Close browser"}</span>
-          </button>
-        )}
-      </RailMenu>
-    </>
-  );
-}
-
-function MachineHeader({ lost, home }: { lost: boolean; home: string }) {
-  const menu = useRef<HTMLDivElement>(null);
-  const target = useId();
-  async function launch(kind: "terminal" | "browser", split: boolean) {
-    menu.current!.hidePopover();
-    const id = await (kind === "terminal" ? openTerminal(home) : openBrowser());
-    if (id) (split ? openSplit : go)(paths[kind](id));
-  }
-  return (
-    <>
-      <h2 className="label sec-h">
-        <SectionToggle section="machine" />
-        <span className="count cwd">
-          <Path value={home} />
-        </span>
-        <button
-          className="add"
-          aria-label="Open terminal or browser"
-          title="Open terminal or browser"
-          disabled={lost || viewer()?.person.role === "member"}
-          aria-haspopup="menu"
-          popoverTarget={target}
-        >
-          <span className="rail-label">+</span>
-          <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M2 3h12v10H2zM8 5v6M5 8h6" />
-          </svg>
-        </button>
-      </h2>
-      <div
-        ref={menu}
-        id={target}
-        className="row-menu machine-menu"
-        popover="auto"
-        role="menu"
-        aria-label="Open on machine"
-        onKeyDown={onMenuKeys}
-        onToggle={(event) => {
-          if (event.newState === "open") event.currentTarget.querySelector("button")?.focus({ preventScroll: true });
-        }}
-      >
-        <button
-          role="menuitem"
-          title={`Open terminal in ${home} · Shift-click to split`}
-          onClick={(event) => launch("terminal", event.shiftKey)}
-        >
-          <SessionGlyph kind="terminal" /> Open terminal
-        </button>
-        <button
-          role="menuitem"
-          title="Open browser · Shift-click to split"
-          onClick={(event) => launch("browser", event.shiftKey)}
-        >
-          <SessionGlyph kind="browser" /> Open browser
-        </button>
-      </div>
-    </>
-  );
-}
-
-function machineCounts(commands: number, terminals: number, browsers: number) {
-  return [
-    commands && `${commands} command${commands > 1 ? "s" : ""}`,
-    terminals && `${terminals} terminal${terminals > 1 ? "s" : ""}`,
-    browsers && `${browsers} browser${browsers > 1 ? "s" : ""}`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
 function OwnerMark({ state, owner }: { state: HostState; owner: string }) {
@@ -1247,91 +1726,58 @@ function OwnerMark({ state, owner }: { state: HostState; owner: string }) {
   return owner === "human" ? <HumanMark size="xs" /> : null;
 }
 
-// The machine: running and queued commands and live sessions under the agent they belong to, each named by what runs
-// in it. An agent's group folds to its counts.
-function Machine({ state, place }: { state: HostState; place: Place }) {
+export function LiveCommands({ state }: { state: HostState }) {
   const now = useNow();
   const lost = !useContext(Live);
-  const [open, setOpen] = useState<Record<string, boolean>>({});
-  // A command that ends within two seconds never shows: it would only flash and move the rows below it.
-  const lasting = state.commands.filter((c) => now - Date.parse(c.queued_at) >= 2000);
-  const sessions: MachineSession[] = [...state.terminals, ...(state.browsers ?? []), ...useDesktopTabs()];
-  const owners = useRailList(
-    "owners",
-    [...new Set([...lasting.map((c) => c.trajectory), ...sessions.map((t) => t.opened_by)])],
-    (owner) => owner,
-  );
-  const { expanded } = useSection("machine");
+  const owners = useRailList("owners", [...new Set(state.commands.map((c) => c.trajectory))], (owner) => owner);
   return (
-    <section className="machine" aria-label="Machine">
-      <MachineHeader lost={lost} home={state.home ?? state.cwd} />
-      {expanded &&
-        owners.rows.map((owner) => {
-          const commands = lasting.filter((c) => c.trajectory === owner);
-          const owned = sessions.filter((t) => t.opened_by === owner);
-          const terminals = owned.filter((t) => "foreground" in t).length;
-          const here =
-            (place.view === "trajectory" && place.name === owner) ||
-            owned.some((t) => (place.view === "terminal" || place.view === "browser") && place.id === t.id);
-          const shown = open[owner] ?? (owners.rows.length === 1 || here);
-          const counts = machineCounts(commands.length, terminals, owned.length - terminals);
-          return (
-            <div key={owner} className="owner">
-              <button
-                className="owner-h"
-                {...owners.drag(owner)}
-                aria-expanded={shown}
-                title={`${owner === "human" ? "you" : owner}: ${counts}`}
-                onClick={() => setOpen({ ...open, [owner]: !shown })}
-              >
-                <span className="chev" aria-hidden="true">
-                  {shown ? "▾" : "▸"}
-                </span>
+    <section className="session-index">
+      <div className="session-page">
+        <header>
+          <h1>Live commands</h1>
+          <button className="btn" onClick={visit(paths.terminals)}>
+            Terminals
+          </button>
+        </header>
+        <div className="session-meta">
+          {state.bash.reserved} of {state.bash.total} Bash units reserved · {state.bash.queued} queued
+        </div>
+        <div className="machine">
+          {owners.rows.map((owner) => (
+            <div className="owner" key={owner}>
+              <div className="owner-h" {...owners.drag(owner)}>
                 <OwnerMark state={state} owner={owner} />
-                <span className="nm">{owner === "human" ? "you" : owner}</span>
-                <span className="n">{counts}</span>
-              </button>
-              {shown && (
-                <MachineRows owner={owner} rows={[...commands, ...owned]} now={now} lost={lost} place={place} />
-              )}
+                <span className="nm">{owner}</span>
+              </div>
+              <CommandRows
+                owner={owner}
+                rows={state.commands.filter((c) => c.trajectory === owner)}
+                now={now}
+                lost={lost}
+              />
             </div>
-          );
-        })}
+          ))}
+        </div>
+        {!state.commands.length && (
+          <p className="session-empty">{lost ? "Disconnected" : "No commands running or queued"}</p>
+        )}
+      </div>
     </section>
   );
 }
-
-type MachineItem = MachineSession | HostState["commands"][number];
-function machineKey(item: MachineItem) {
-  return "command" in item ? `command:${item.id}` : paths[sessionDisplay(item).kind](item.id);
-}
-function MachineRows({
+function CommandRows({
   owner,
   rows,
   now,
   lost,
-  place,
 }: {
   owner: string;
-  rows: MachineItem[];
+  rows: HostState["commands"];
   now: number;
   lost: boolean;
-  place: Place;
 }) {
-  const list = useRailList(`machine:${owner}`, rows, machineKey);
-  return list.rows.map((item) =>
-    "command" in item ? (
-      <CommandRow key={machineKey(item)} c={item} now={now} lost={lost} drag={list.drag(item)} />
-    ) : (
-      <SessionRow
-        key={machineKey(item)}
-        session={item}
-        place={place}
-        lost={lost}
-        drag={list.drag(item, machineKey(item))}
-      />
-    ),
-  );
+  const list = useRailList(`machine:${owner}`, rows, (c) => `command:${c.id}`);
+  return list.rows.map((c) => <CommandRow key={c.id} c={c} now={now} lost={lost} drag={list.drag(c)} />);
 }
 
 function Destination({
@@ -1352,7 +1798,7 @@ function Destination({
   const menu = useRef<HTMLDivElement>(null);
   const split = () => openSplit(path);
   return (
-    <div className="destination">
+    <div className="destination" data-route={title}>
       <button
         className="row go"
         {...drag}
@@ -1384,12 +1830,32 @@ function Destination({
   );
 }
 
+function nucleusPath(state: HostState | undefined, place: Place) {
+  return place.view === "trajectory" && state?.trajectories.some((t) => t.name === place.name)
+    ? paths.nucleus(place.name)
+    : paths.home;
+}
+function TaskAccess({ state, needs }: { state: HostState | undefined; needs: Need[] }) {
+  const open = state?.tasks.filter((task) => task.status !== "closed") ?? [];
+  const asks = needs.some((need) => need.task !== null && open.some((task) => task.id === need.task));
+  return (
+    <>
+      {asks && <i className="need-dot" />}
+      <span className="tasks-access">
+        {open.length > 0 && <span className="count">{open.length}</span>}
+        <span aria-hidden="true">
+          <Kbd of={KEYS.anywhere.tasks} />
+        </span>
+      </span>
+    </>
+  );
+}
+
 // The workspace's places: Nucleus, time and the tasks, then the views agents made for the whole workspace.
 function Navigation({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
   const count = useContext(CatchUpSummary)?.count;
   const root = projectDestination(useViewRoot());
-  const open = state?.tasks.filter((task) => task.status !== "closed") ?? [];
-  const asks = needs.some((need) => need.task !== null && open.some((task) => task.id === need.task));
+  const mapPath = nucleusPath(state, place);
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (
@@ -1409,18 +1875,35 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
   }, []);
   const nav = useRailList(
     "navigation",
-    ["nucleus", "catchUp", "time", "tasks", "decisions", "supervisor", "codebase", "changes", "split"] as const,
+    [
+      "nucleus",
+      "tasks",
+      "time",
+      "catchUp",
+      "decisions",
+      "supervisor",
+      "codebase",
+      "changes",
+      "terminals",
+      "browsers",
+      "split",
+    ] as const,
     (id) => id,
   );
   const links = {
     nucleus: (
       <Destination
-        drag={nav.drag("nucleus", paths.nucleus())}
+        drag={nav.drag("nucleus", mapPath)}
         title="Nucleus"
-        path={paths.nucleus()}
+        path={mapPath}
         current={place.view === "nucleus"}
       >
-        <NucleusGlyph />
+        <svg viewBox="0 0 18 18">
+          <path d="M3 12A7.4 7.4 0 0 1 12 2m3 4A7.4 7.4 0 0 1 6 16" />
+          <circle cx="9" cy="9" r="2.4" />
+          <circle cx="14.5" cy="3.5" r="1.8" />
+          <circle cx="3.5" cy="14.5" r="1.8" />
+        </svg>
         <span className="rail-label">Nucleus</span>
       </Destination>
     ),
@@ -1459,15 +1942,11 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
         current={place.view === "tasks" || place.view === "task"}
         id="tasks"
       >
-        <TasksGlyph />
+        <svg viewBox="0 0 18 18">
+          <path d="M9 4h7M9 9h7M9 14h7M2 4l1 1 3-3M2 9l1 1 3-3M2 14l1 1 3-3" />
+        </svg>
         <span className="rail-label">Tasks</span>
-        {asks && <i className="need-dot" />}
-        <span className="tasks-access">
-          {open.length > 0 && <span className="count">{open.length}</span>}
-          <span aria-hidden="true">
-            <Kbd of={KEYS.anywhere.tasks} />
-          </span>
-        </span>
+        <TaskAccess state={state} needs={needs} />
       </Destination>
     ),
     decisions: (
@@ -1501,7 +1980,9 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
         current={place.view === "codebase"}
         id="codebase"
       >
-        <CodebaseGlyph />
+        <svg viewBox="0 0 18 18">
+          <path d="M3 9V3q0-1.5 1.5-1.5H11L15 6v9q0 1.5-1.5 1.5H12M10 2v5h5M4 11l-2.5 2.5L4 16m3-5 2.5 2.5L7 16" />
+        </svg>
         <span className="rail-label">Codebase</span>
         <SessionCount />
       </Destination>
@@ -1517,9 +1998,41 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
         <span className="rail-label">Git changes</span>
       </Destination>
     ),
+    terminals: (
+      <Destination
+        drag={nav.drag("terminals", paths.terminals)}
+        title="Terminals"
+        path={paths.terminals}
+        current={place.view === "terminal" || place.view === "terminals"}
+      >
+        <svg viewBox="0 0 18 18">
+          <rect x="1.5" y="3" width="15" height="12" rx="2" />
+          <path d="m4.5 6.5 2.5 2.5-2.5 2.5m4.5 0h4" />
+        </svg>
+        <span className="rail-label">Terminals</span>
+      </Destination>
+    ),
+    browsers: (
+      <Destination
+        drag={nav.drag("browsers", paths.browsers)}
+        title="Browsers"
+        path={paths.browsers}
+        current={place.view === "browser" || place.view === "browsers"}
+      >
+        <svg viewBox="0 0 18 18">
+          <circle cx="9" cy="9" r="7.5" />
+          <ellipse cx="9" cy="9" rx="3.5" ry="7.5" />
+          <path d="M2 9h14" />
+        </svg>
+        <span className="rail-label">Browsers</span>
+      </Destination>
+    ),
     split: (
       <button {...nav.drag("split")} className="row go" title="Split right" onClick={chooseSplit}>
-        <SplitGlyph />
+        <svg viewBox="0 0 18 18">
+          <rect x="2" y="2" width="14" height="14" rx="2" />
+          <path d="M9 2v14" />
+        </svg>
         <span className="rail-label">Split right</span>
       </button>
     ),
@@ -1533,16 +2046,96 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
   );
 }
 
-function RailDrawer({
-  compact,
-  state,
+// A tool with its own navigator gets the column back. The roster remains mounted so
+// the filter, tree folds, agent shortcuts and in-progress drags survive the change.
+function useToolRail(place: Place) {
+  const [shown, setShown] = useState<"instruments" | "agents">();
+  const tool = !["trajectory", "network"].includes(place.view);
+  useEffect(() => setShown(undefined), [place.view]);
+  const contextual = ["timeline", "task", "place"].includes(place.view);
+  return {
+    context: shown === "instruments" ? "place" : contextual && !shown ? place.view : undefined,
+    solo: tool && !contextual && !shown,
+    closeable: tool && shown === "agents",
+    show: setShown,
+  };
+}
+
+function RailShortcuts({
   place,
-  needs,
-  model,
-  filter,
-  setFilter,
-  setOpen,
+  closeable,
+  show,
+  state,
 }: {
+  place: Place;
+  closeable: boolean;
+  show: ReturnType<typeof useToolRail>["show"];
+  state: HostState | undefined;
+}) {
+  const suggested = useViewRoot();
+  const agents = useSection("agents");
+  const instruments = useSection("instruments");
+  function jump(section: "agents" | "instruments") {
+    openRail();
+    show(section);
+    const target = { agents, instruments }[section];
+    if (!target.expanded) target.setExpanded(true);
+    requestAnimationFrame(() => {
+      const button = document.querySelector<HTMLButtonElement>(`.rail [data-section="${section}"]`);
+      button?.scrollIntoView({ block: "start" });
+      button?.focus({ preventScroll: true });
+    });
+  }
+  return (
+    <div className="rail-jump">
+      <button
+        className="spine-add"
+        title="New agent"
+        aria-label="Start an agent"
+        onClick={() =>
+          state?.network ? chooseMachine(() => startAgentIn({ suggested })) : startAgentIn({ suggested })
+        }
+      >
+        <svg viewBox="0 0 18 18">
+          <path d="M9 3v12M3 9h12" />
+        </svg>
+      </button>
+      <button className="spine-settings" aria-label="Settings" title="Settings" onClick={openSettings}>
+        <svg viewBox="0 0 18 18">
+          <path d="M7 5h9M2 13h9" />
+          <circle cx="4.5" cy="5" r="2.3" />
+          <circle cx="13.5" cy="13" r="2.3" />
+        </svg>
+      </button>
+      <button
+        className="browse-agents"
+        title={closeable ? "Hide navigator" : "Browse agents"}
+        aria-label={closeable ? "Hide navigator" : "Browse agents"}
+        aria-current={place.view === "trajectory"}
+        onClick={() => (closeable ? show(undefined) : jump("agents"))}
+      >
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M3 3.5h9v8H7L3 14zm12 4h2V17l-4-2H9" />
+        </svg>
+      </button>
+      {Boolean(state?.views.length) && (
+        <button
+          title="Local instruments"
+          aria-label="Local instruments"
+          aria-current={place.view === "place"}
+          onClick={() => jump("instruments")}
+        >
+          <svg viewBox="0 0 18 18">
+            <rect x="2" y="2" width="14" height="14" rx="2" />
+            <path d="M2 7h14M8 7v9M11 13v-1m2 1v-3" />
+          </svg>
+        </button>
+      )}
+    </div>
+  );
+}
+
+type RailProps = {
   compact: boolean;
   state: HostState | undefined;
   place: Place;
@@ -1551,13 +2144,13 @@ function RailDrawer({
   filter: string;
   setFilter: (filter: string) => void;
   setOpen: (id: string, open: boolean) => void;
-}) {
-  const sections = useSections();
-  const content = {
-    instruments: <PlacesNav />,
+};
+function railContent({ compact, state, place, needs, model, filter, setFilter, setOpen }: RailProps) {
+  return {
+    instruments: <PlacesNav compact={compact} />,
     needs: state && <NeedsYou state={state} needs={needs} />,
     agents: (
-      <section className="roster">
+      <section className="roster" data-busy-workspace={(model?.tree.shown.length ?? 0) > 9 || undefined}>
         {!model && <RosterHeading compact={compact} model={null} />}
         {model && (
           <Agents
@@ -1572,46 +2165,73 @@ function RailDrawer({
         )}
       </section>
     ),
-    machine: state && <Machine state={state} place={place} />,
+    machine: null,
   };
+}
+
+function ContextSlot({ place }: { place: Place }) {
+  if (place.view === "timeline") return <div id="time-navigation" />;
+  if (place.view === "task") return <div id="task-navigation" />;
+  return null;
+}
+function RailUtilities({ model, state, compact }: Pick<RailProps, "model" | "state" | "compact">) {
+  return (
+    <div className="keys">
+      {model && <AgentLibrary state={model.state} tiers={model.tiers} />}
+      <div className="rail-utilities">
+        {state && (
+          <button className="settings-open" aria-label="Settings" onClick={openSettings} title="Settings">
+            <span className="rail-label">Settings</span>
+            <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M2.5 4h11m-11 4h11m-11 4h11M6 2.5v3m4.5 1v3m-5 1v3" />
+            </svg>
+          </button>
+        )}
+        <button
+          type="button"
+          className="key-sheet-open key-hint"
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts"
+          onClick={(event) => {
+            // WebKit doesn't focus a clicked button before the dialog records its opener.
+            event.currentTarget.focus({ preventScroll: true });
+            openKeySheet();
+          }}
+        >
+          <Kbd of={KEYS.anywhere.help} />
+        </button>
+        <RailToggle compact={compact} />
+      </div>
+    </div>
+  );
+}
+function RailDrawer({ compact, state, place, needs, model, filter, setFilter, setOpen }: RailProps) {
+  const sections = useSections(place.view);
+  const tool = useToolRail(place);
+  const navigation = <Navigation state={state} place={place} needs={needs} />;
+  const content = railContent({ model, compact: false, state, place, needs, filter, setFilter, setOpen });
   return (
     <div id="drawer" className="drawer" popover="auto">
-      <nav className={compact ? "rail rail-strip" : "rail"} aria-label="Places">
-        <div className="rail-scroll">
-          <Navigation state={state} place={place} needs={needs} />
+      <nav
+        className="rail"
+        data-solo={compact || tool.solo || undefined}
+        data-context={compact ? undefined : tool.context}
+        aria-label="Places"
+      >
+        <div className="rail-spine">
+          <RailShortcuts place={place} {...tool} closeable={!compact && tool.closeable} state={state} />
+          {navigation}
+          {compact && !tool.solo && <RailToggle compact />}
+        </div>
+        <div className="rail-scroll" data-custom={tool.closeable || undefined}>
+          {!compact && <ContextSlot place={place} />}
           <Sections.Provider value={sections}>
             {sections.rows.map((id) => (
               <Fragment key={id}>{content[id]}</Fragment>
             ))}
           </Sections.Provider>
         </div>
-        <div className="keys">
-          {model && <AgentLibrary state={model.state} tiers={model.tiers} />}
-          <div className="rail-utilities">
-            {state && (
-              <button className="settings-open" aria-label="Settings" onClick={openSettings} title="Settings">
-                <span className="rail-label">Settings</span>
-                <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M2.5 4h11m-11 4h11m-11 4h11M6 2.5v3m4.5 1v3m-5 1v3" />
-                </svg>
-              </button>
-            )}
-            <button
-              type="button"
-              className="key-sheet-open key-hint"
-              aria-label="Keyboard shortcuts"
-              title="Keyboard shortcuts"
-              onClick={(event) => {
-                // WebKit doesn't focus a clicked button before the dialog records its opener.
-                event.currentTarget.focus({ preventScroll: true });
-                openKeySheet();
-              }}
-            >
-              <Kbd of={KEYS.anywhere.help} />
-            </button>
-            <RailToggle compact={compact} />
-          </div>
-        </div>
+        <RailUtilities model={model} state={state} compact={compact} />
       </nav>
     </div>
   );
@@ -1620,22 +2240,27 @@ function RailDrawer({
 export function Rail({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
   const tiers = useTiers(state, needs);
   const [filter, setFilter] = useState("");
-  const folds = useRailFolds("apple-pi-folds", filter);
+  const status = useState<StatusFilter>("");
+  const terms = status[0] ? `${filter} is:${status[0]}` : filter;
+  const folds = useRailFolds("apple-pi-folds", terms);
   const { setOpen } = folds;
   const compact = useCompactRail();
   const order = useRailOrder();
-  const model = state && tiers ? { state, tiers, tree: agentTree(state, place, tiers, folds, filter, order) } : null;
+  const model =
+    state && tiers ? { state, tiers, tree: agentTree(state, place, tiers, folds, terms, order, status) } : null;
   return (
-    <RailDrawer
-      compact={compact}
-      state={state}
-      place={place}
-      needs={needs}
-      model={model}
-      filter={filter}
-      setFilter={setFilter}
-      setOpen={setOpen}
-    />
+    <FoldUnpinnedInstruments.Provider value={place.view !== "place" && !state?.views.some((view) => view.pinned)}>
+      <RailDrawer
+        compact={compact}
+        state={state}
+        place={place}
+        needs={needs}
+        model={model}
+        filter={filter}
+        setFilter={setFilter}
+        setOpen={setOpen}
+      />
+    </FoldUnpinnedInstruments.Provider>
   );
 }
 

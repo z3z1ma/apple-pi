@@ -1,3 +1,4 @@
+import { CodeIcon } from "./codebase-tools.tsx";
 import { useId, useRef, useState } from "react";
 import type { RoomAction, RoomEntry } from "../core/code-room.ts";
 import type { NetworkDirectory } from "../core/network.ts";
@@ -155,17 +156,22 @@ function Lobby(props: Props) {
   );
 }
 
-function HostTools(props: Props & { current: RoomEntry }) {
-  const { current, act, available, files } = props;
+function SharedFiles({ act, available, files, local }: Props & { local: boolean }) {
   return (
-    <>
-      <HostAccess {...props} />
-      {!current.repository && (
-        <section>
-          <h3>Shared files</h3>
-          {files.map((path) => (
-            <code key={path}>{path}</code>
-          ))}
+    <section>
+      <h3>
+        Shared files <span className="count">{files.length}</span>
+      </h3>
+      <div className="room-scope">
+        {!files.length && <p>No shared files loaded.</p>}
+        {files.map((path) => (
+          <code key={path}>
+            <bdi>{path}</bdi>
+          </code>
+        ))}
+      </div>
+      {local && (
+        <>
           <p>Every participant and their authorized agents can read and edit each file you add.</p>
           <Choose
             label="Saved file"
@@ -174,9 +180,9 @@ function HostTools(props: Props & { current: RoomEntry }) {
             options={available.filter((path) => !files.includes(path)).map((path) => ({ id: path, name: path }))}
             apply={(path) => act({ type: "add", path })}
           />
-        </section>
+        </>
       )}
-    </>
+    </section>
   );
 }
 
@@ -184,26 +190,37 @@ function AgentAccess({ agents, state, act, chat, current }: Props) {
   const choices = primaryAgents(state).filter((agent) => !agents.some((item) => item.id === agent.id));
   return (
     <section>
-      <h3>Your local agents</h3>
+      <h3>
+        Your local agents <span className="count">{agents.length}</span>
+      </h3>
       <p>
-        {current?.repository && "Granted agents can browse the entire shared repository. "}
-        Agents can see participants and edit all current and future drafts, but can’t save through the session.
-        Participants see agent names. Access ends after an hour, on leaving or on removal. Shell permissions don’t
+        Agents can see participants{current?.repository && ", browse the entire repository"} and edit all current and
+        future drafts. Participants see agent names. Agents can’t save through the session. Shell permissions don’t
         change.
       </p>
-      {agents.map((agent) => (
-        <div key={agent.id} className="room-control-row" role="group" aria-label={agent.name}>
-          <strong className="room-control-item">
-            <bdi>{agent.name}</bdi>
-          </strong>
-          <button className="btn small" onClick={() => chat(agent.id)}>
-            Open chat
-          </button>
-          <button className="btn small" onClick={() => act({ type: "remove", agent: agent.id })}>
-            Remove access
-          </button>
+      <p>
+        <strong>Access lasts up to one hour.</strong> It ends sooner if you leave or remove access. Granting access
+        doesn’t send a message.
+      </p>
+      {agents.length > 0 && (
+        <div className="room-access-list">
+          {agents.map((agent) => (
+            <div key={agent.id} className="room-control-row" role="group" aria-label={agent.name}>
+              <strong className="room-control-item">
+                <bdi>{agent.name}</bdi>
+              </strong>
+              <div className="room-actions">
+                <button className="btn small" onClick={() => chat(agent.id)}>
+                  Open chat
+                </button>
+                <button className="btn small" onClick={() => act({ type: "remove", agent: agent.id })}>
+                  Remove access
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
       <Choose
         label="Local agent"
         verb="Grant access"
@@ -214,8 +231,8 @@ function AgentAccess({ agents, state, act, chat, current }: Props) {
       <details>
         <summary>How to start working with an agent</summary>
         <p>
-          Granting access doesn’t send a message. Open chat beside the editor and ask the agent to send{" "}
-          <code>POST /api/ops/code_room</code> with <code>{"{}"}</code> to list its grants.
+          Open chat beside the editor and ask the agent to send <code>POST /api/ops/code_room</code> with{" "}
+          <code>{"{}"}</code> to list its grants.
         </p>
       </details>
     </section>
@@ -231,24 +248,43 @@ function Manage(props: Props & { current: RoomEntry }) {
         <div className="room-control-item">
           <h3>
             <bdi>{current.title}</bdi>
-            {current.repository && " · Entire repository"}
           </h3>
           {local ? (
-            <p>You host</p>
+            <>
+              <p>You host · {current.repository ? "Entire repository" : "Shared files"}</p>
+              <code>
+                <bdi>{current.root}</bdi>
+              </code>
+            </>
           ) : (
             <>
-              <p>{current.open ? "Open to network" : "Invite only"} · Hosted by</p>
+              <p>
+                {current.repository ? "Entire repository" : "Shared files"} ·{" "}
+                {current.open ? "Open to network" : "Invite only"} · Hosted by
+              </p>
               <Machine peer={current.host} />
             </>
           )}
         </div>
         {local && <End room={current} act={act} />}
+        <p className="room-follow">
+          Select a participant in the editor to follow their cursor. Select them again to stop.
+        </p>
       </section>
-      {local && <HostTools {...props} />}
+      {!current.repository && <SharedFiles {...props} local={local} />}
+      {local && <HostAccess {...props} />}
       <AgentAccess {...props} />
     </>
   );
 }
+
+const actionNotices: Partial<Record<RoomAction["type"], string>> = {
+  grant: "Access granted. Open chat to ask the agent to join.",
+  remove: "Agent access removed.",
+  revoke: "Machine invite revoked.",
+  invite: "Invitations sent.",
+  add: "File shared with the session.",
+};
 
 export function RoomControls(props: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -256,16 +292,20 @@ export function RoomControls(props: Props) {
   const [open, show] = useState(false);
   const [pending, wait] = useState(false);
   const [error, fail] = useState("");
-  const { current, directory, rooms } = props;
-  const availableCount = rooms.filter((room) => room.host.id !== directory.self.id).length;
+  const [notice, notify] = useState("");
+  const { current, rooms } = props;
+  const availableCount = rooms.length;
   function close() {
     dialog.current?.close();
   }
   async function act(action: RoomAction) {
     wait(true);
+    notify("");
     fail("");
     try {
       await props.act(action);
+      const message = actionNotices[action.type];
+      if (message) notify(message);
       if (action.type === "create" || (action.type === "end" && current)) close();
     } catch (reason) {
       fail(reason instanceof Error ? reason.message : String(reason));
@@ -284,11 +324,13 @@ export function RoomControls(props: Props) {
         title={current ? "Manage session" : `Code sessions · ${availableCount} available`}
         onClick={() => {
           fail("");
+          notify("");
           show(true);
           dialog.current?.showModal();
         }}
       >
-        Sessions
+        <CodeIcon name="sessions" />
+        <span>Sessions</span>
         {!current && availableCount > 0 && (
           <span className="count" aria-hidden="true">
             {availableCount}
@@ -340,11 +382,8 @@ export function RoomControls(props: Props) {
             </div>
             <footer>
               {error && <p role="alert">{error}</p>}
-              <p role="status">
-                {pending
-                  ? "Updating session…"
-                  : "Only the host can save to disk. Sessions expire after an hour of inactivity."}
-              </p>
+              <p role="status">{pending ? "Updating session…" : notice}</p>
+              <p>Only the host can save a synced draft to disk. Sessions expire after an hour of inactivity.</p>
             </footer>
           </>
         )}

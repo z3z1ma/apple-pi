@@ -49,6 +49,14 @@ export function taskExecutionStore(db: DatabaseSync) {
         .map((r) => String(r.trajectory_id)),
     mode,
     activeRuns,
+    // A single range over runs_by_return, then primary-key owner lookups. Do not
+    // join participation: a task can own work after every participant leaves.
+    activeCounts: () =>
+      db
+        .prepare(`SELECT o.task_id AS id, count(*) AS count
+      FROM coordination_runs r CROSS JOIN run_task_owners o ON o.run_id=r.id
+      WHERE r.ended_at IS NULL AND o.task_id IS NOT NULL GROUP BY o.task_id ORDER BY o.task_id`)
+        .all() as unknown as { id: number; count: number }[],
     activeCommands,
     status(task: number) {
       const runs = activeRuns(task);

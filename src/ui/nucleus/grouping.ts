@@ -133,6 +133,50 @@ function order(lens: Lens, pool: Agent[], dependencies: Set<string>, limit: numb
   if (lens === "gravity") return seatsForCrews(pool, dependencies, limit);
   return lens === "constellation" ? interleave(pool, limit) : pool;
 }
+// Keep a populated family's parent in view as a landmark. Without this,
+// opening the overflow makes every child of a hidden parent look like a
+// separate system. Use only visible-roster parents outside the opened set.
+function landmarks(agents: Agent[], candidates: Agent[], limit: number) {
+  const parents = Map.groupBy(agents, (a) => a.parent);
+  const chosen = new Set(agents);
+  const count = (a: Agent) => parents.get(a.name)?.length ?? 0;
+  const hubs = candidates.filter((a) => !chosen.has(a) && count(a) > 0).sort((a, b) => count(b) - count(a));
+  agents.push(...hubs.slice(0, Math.max(0, limit + 1 - agents.length)));
+}
+
+function expandedPage(
+  open: AgentGroup,
+  focus: Agent,
+  candidates: Agent[],
+  dependencies: Set<string>,
+  limit: number,
+  page: number,
+) {
+  // Keep urgent dependencies on the map, but use the rest of the seats for
+  // just the expanded group. Don't refill its last page with unrelated agents.
+  const keep = candidates.filter((a) => a.needs || dependencies.has(a.name));
+  const reserved = new Set([focus, ...keep]);
+  const members = open.members.filter((a) => !reserved.has(a));
+  const size = Math.max(1, limit - keep.length);
+  const pages = Math.max(1, Math.ceil(members.length / size));
+  const index = Math.min(page, pages - 1);
+  const offset = index * size;
+  const agents = [...reserved, ...members.slice(offset, offset + size)];
+  const window = {
+    index,
+    pages,
+    start: offset + 1,
+    end: Math.min(members.length, offset + size),
+    total: members.length,
+  };
+  return { agents, window };
+}
+
+function clearHiddenAnchors(groups: AgentGroup[], agents: Agent[]) {
+  const visible = new Set(agents.map((a) => a.name));
+  for (const g of groups) if (g.anchor && !visible.has(g.anchor)) g.anchor = null;
+}
+
 export function population(
   all: Agent[],
   focus: Agent,
@@ -141,6 +185,7 @@ export function population(
   dependencies: Set<string>,
   records: Consultation[],
   expanded: string | null,
+  page = 0,
 ) {
   const { groups, candidates: pool } = disclosures(records, all, focus, ranked, dependencies, expanded, lens);
   const limit = capacity(lens, pool);
@@ -150,10 +195,10 @@ export function population(
   if (candidates.length > limit)
     groups.push(cluster(`more:${lens}:${focus.id}`, "More agents", "overflow", candidates.slice(limit), null));
   const open = groups.find((g) => g.id === expanded);
-  const raised = open?.members.filter((a) => a !== focus) ?? [];
-  const keep = candidates.filter((a) => open && (a.needs || dependencies.has(a.name)));
-  const agents = [focus, ...new Set([...keep, ...raised, ...candidates])].slice(0, limit + 1);
-  const visible = new Set(agents.map((a) => a.name));
-  for (const g of groups) if (g.anchor && !visible.has(g.anchor)) g.anchor = null;
-  return { agents, groups, expanded: open?.id ?? null };
+  const { agents, window } = open
+    ? expandedPage(open, focus, candidates, dependencies, limit, page)
+    : { agents: [focus, ...candidates.slice(0, limit)], window: undefined };
+  if (open && lens !== "orbit") landmarks(agents, candidates.slice(0, limit), limit);
+  clearHiddenAnchors(groups, agents);
+  return { agents, groups, window, expanded: open?.id ?? null };
 }

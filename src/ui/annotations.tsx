@@ -1,4 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type PointerEvent } from "react";
+import { Copy } from "./controls.tsx";
+import { RefFace } from "./ref-face.tsx";
 import { Editor } from "./views/review-lines.tsx";
 import {
   annotationText,
@@ -12,8 +14,52 @@ import {
 import { Workspace } from "./views/host.tsx";
 import "./annotations.css";
 
-const Annotate = createContext<((target: Annotation) => void) | null>(null);
+// The preview only uses the image already on screen. It never travels with the draft.
+type ImagePreview = { src: string; alt: string; region: Region | null; size: Point };
+type Target = Annotation & { preview?: ImagePreview };
+const Annotate = createContext<((target: Target) => void) | null>(null);
 export const useAnnotation = () => useContext(Annotate);
+
+function fits([x, y, w, h]: Region, [width, height]: Point) {
+  return x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height;
+}
+
+function ImageExcerpt({ src, alt, region, size }: ImagePreview) {
+  // Use the same natural-pixel coordinates as the reference, even for a tiny pick on a large image.
+  if (!region || !fits(region, size)) return <img className="annotation-excerpt" src={src} alt={alt} />;
+  return (
+    <svg
+      className="annotation-excerpt"
+      viewBox={region.join(" ")}
+      style={{ width: `min(100%, calc(var(--excerpt-height) * ${region[2] / region[3]}))` }}
+      role="img"
+      aria-label={regionLabel(alt, region)}
+    >
+      <image href={src} width={size[0]} height={size[1]} />
+    </svg>
+  );
+}
+
+function Source({ target }: { target: Target }) {
+  return (
+    <div className="annotation-source" tabIndex={0} role="region" aria-label="Comment source">
+      <header>
+        <h2>Comment</h2>
+        <span className="ref-heading">
+          <RefFace value={target.reference}>{target.label}</RefFace>
+        </span>
+      </header>
+      <div className="annotation-reference">
+        <code className="annotation-ref" dir="ltr">
+          {target.reference}
+        </code>
+        <Copy value={target.reference} label="Copy reference" />
+      </div>
+      {target.quote && <blockquote>{target.quote}</blockquote>}
+      {target.preview && <ImageExcerpt {...target.preview} />}
+    </div>
+  );
+}
 
 // The host, not the evidence surface, owns the editor. A pointer selection can disappear, or an image dialog close,
 // without losing the exact target that was captured when the human chose Comment.
@@ -28,14 +74,16 @@ export function AnnotationProvider({
   onSave: (text: string, reference: string) => boolean | undefined;
   live: boolean;
 }) {
-  const [target, setTarget] = useState<Annotation | null>(null);
+  const [target, setTarget] = useState<Target | null>(null);
   const [refused, setRefused] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => setTarget(null), [context]);
   useEffect(() => {
     setRefused(false);
-    if (target) dialog.current?.showModal();
-    else dialog.current?.close();
+    if (target) {
+      dialog.current?.showModal();
+      dialog.current?.querySelector("textarea")?.focus();
+    } else dialog.current?.close();
   }, [target]);
   return (
     <Annotate.Provider value={live ? setTarget : null}>
@@ -45,11 +93,13 @@ export function AnnotationProvider({
         className="annotation-dialog"
         aria-label="Comment on evidence"
         onClose={() => setTarget(null)}
+        onKeyDownCapture={(event) => {
+          if (event.nativeEvent.isComposing) event.stopPropagation();
+        }}
       >
         {target && (
           <>
-            <p className="fact-line annotation-ref">{target.reference}</p>
-            {target.quote && <blockquote>{target.quote}</blockquote>}
+            <Source target={target} />
             <Editor
               label={target.label}
               initial=""
@@ -69,21 +119,20 @@ export function AnnotationProvider({
 }
 
 export function AnnotationButton({
-  reference,
-  label,
-  quote,
   onOpen,
   buttonText = "Comment",
-}: Annotation & { onOpen?: () => void; buttonText?: string }) {
+  ...target
+}: Target & { onOpen?: () => void; buttonText?: string }) {
   const annotate = useAnnotation();
   return (
     annotate && (
       <button
         type="button"
         className="btn small annotation-button"
+        aria-haspopup="dialog"
         onClick={() => {
           onOpen?.();
-          annotate({ reference, label, ...(quote === undefined ? {} : { quote }) });
+          annotate(target);
         }}
       >
         {buttonText}
@@ -92,50 +141,55 @@ export function AnnotationButton({
   );
 }
 
-// Pixel coordinates are relative to the displayed image, independent of fit and zoom.
+function point(event: PointerEvent<HTMLImageElement>) {
+  const img = event.currentTarget;
+  const box = img.getBoundingClientRect();
+  return imagePoint(
+    event.clientX - box.left,
+    event.clientY - box.top,
+    box.width,
+    box.height,
+    img.naturalWidth,
+    img.naturalHeight,
+  );
+}
+
+// Keep the cited or committed pick intact until the drag has two distinct corners.
 function useRegion(initialRegion?: Region) {
   const [region, setRegion] = useState<Region | null>(initialRegion ?? null);
   const [size, setSize] = useState<Point>([0, 0]);
-  const start = useRef<Point | null>(null);
-  const point = (event: PointerEvent<HTMLImageElement>) => {
-    const img = event.currentTarget;
-    const box = img.getBoundingClientRect();
-    return imagePoint(
-      event.clientX - box.left,
-      event.clientY - box.top,
-      box.width,
-      box.height,
-      img.naturalWidth,
-      img.naturalHeight,
-    );
-  };
-  const clear = () => {
+  const [drag, setDrag] = useState<Region | null>(null);
+  const start = useRef<{ id: number; at: Point } | null>(null);
+  const cancel = (event: PointerEvent<HTMLImageElement>) => {
+    if (start.current?.id !== event.pointerId) return;
     start.current = null;
-    setRegion(null);
+    setDrag(null);
   };
-  const update = (event: PointerEvent<HTMLImageElement>) =>
-    start.current && setRegion(regionBetween(start.current, point(event)));
   const handlers = {
     onLoad: (e: React.SyntheticEvent<HTMLImageElement>) =>
       setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight]),
     onPointerDown: (e: PointerEvent<HTMLImageElement>) => {
-      if (e.button !== 0 || !size[0]) return;
+      if (e.button !== 0 || !size[0] || start.current) return;
       e.currentTarget.setPointerCapture(e.pointerId);
-      start.current = point(e);
-      setRegion(null);
+      start.current = { id: e.pointerId, at: point(e) };
     },
-    onPointerMove: update,
+    onPointerMove: (e: PointerEvent<HTMLImageElement>) => {
+      if (start.current?.id === e.pointerId) setDrag(regionBetween(start.current.at, point(e)));
+    },
     onPointerUp: (e: PointerEvent<HTMLImageElement>) => {
-      update(e);
-      start.current = null;
+      if (start.current?.id !== e.pointerId) return;
+      const next = regionBetween(start.current.at, point(e));
+      if (fits(next, size)) setRegion(next);
+      cancel(e);
     },
-    onPointerCancel: clear,
+    onPointerCancel: cancel,
+    onLostPointerCapture: cancel,
   };
-  return { region, size, clear, handlers };
+  return { region, setRegion, size, marked: drag ?? region, handlers };
 }
 
 function RegionMark({ region, size }: { region: Region | null; size: Point }) {
-  if (!region || !size[0] || !size[1]) return null;
+  if (!region || !fits(region, size)) return null;
   return (
     <span
       className="rv-region picked"
@@ -153,48 +207,155 @@ function regionLabel(alt: string, region: Region | null) {
   return region && region[2] && region[3] ? `${alt} · ${region[2]}×${region[3]} at ${region[0]},${region[1]}` : alt;
 }
 
-export function AnnotatedImage({
-  src,
-  alt,
-  reference,
-  initialRegion,
-  onDone,
+function Coordinates({
+  value,
+  size,
+  change,
+  finish,
 }: {
+  value: Region;
+  size: Point;
+  change: (next: Region) => void;
+  finish: (next?: Region) => void;
+}) {
+  const limits = [size[0] - 1, size[1] - 1, size[0] - value[0], size[1] - value[1]];
+  return (
+    <form
+      className="annotation-coordinates"
+      aria-label="Region in pixels"
+      onSubmit={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (fits(value, size)) finish(value);
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        finish();
+      }}
+    >
+      {value.map((n, i) => (
+        <label key={i}>
+          {["Left", "Top", "Width", "Height"][i]}
+          <input
+            type="number"
+            required
+            autoFocus={i === 0}
+            min={i < 2 ? 0 : 1}
+            max={Number.isFinite(limits[i]) ? limits[i] : undefined}
+            value={Number.isNaN(n) ? "" : n}
+            onChange={(event) => {
+              const next: Region = [...value];
+              next[i] = event.currentTarget.valueAsNumber;
+              change(next);
+            }}
+          />
+        </label>
+      ))}
+      <button className="btn small" type="button" onClick={() => finish()}>
+        Cancel
+      </button>
+      <button className="btn small primary" type="submit">
+        Set region
+      </button>
+    </form>
+  );
+}
+
+type ImageProps = {
   src: string;
   alt: string;
   reference: string;
   initialRegion?: Region;
   onDone?: () => void;
-}) {
+};
+
+export function AnnotatedImage(props: ImageProps) {
+  // Following another citation on the same image must replace the pick. Parent renders often
+  // reconstruct the coordinate tuple, so compare the canonical reference, not array identity.
+  return <ImageSelection key={regionReference(props.reference, props.initialRegion ?? null)} {...props} />;
+}
+
+function ImageCommit({ target, onDone }: { target: Target; onDone: ImageProps["onDone"] }) {
   const { pick } = useContext(Workspace);
-  const { region, size, clear, handlers } = useRegion(initialRegion);
+  const [refused, setRefused] = useState(false);
+  const attach = () => {
+    // A busy composer can refuse a pick. Keep the image and exact region available for retry.
+    const failed = pick(target.reference) === false;
+    setRefused(failed);
+    if (!failed) onDone?.();
+  };
+  return (
+    <div className="annotation-commit">
+      {refused && <span role="alert">Could not attach to draft.</span>}
+      <button type="button" className="btn small" onClick={attach}>
+        Attach
+      </button>
+      <AnnotationButton {...target} {...(onDone ? { onOpen: onDone } : {})} />
+    </div>
+  );
+}
+
+function ImageSelection({ src, alt, reference, initialRegion, onDone }: ImageProps) {
+  const { region, setRegion, size, marked, handlers } = useRegion(initialRegion);
+  const [editing, setEditing] = useState<Region | null>(null);
+  const edit = useRef<HTMLButtonElement>(null);
   const ref = regionReference(reference, region);
   const label = regionLabel(alt, region);
+  const choose = (next: Region | null) => {
+    setRegion(next);
+    edit.current?.focus();
+  };
+  const finish = (next?: Region) => {
+    if (next) setRegion(next);
+    setEditing(null);
+    requestAnimationFrame(() => edit.current?.focus());
+  };
   return (
-    <div className="annotated-image">
+    <div className="annotated-image" role="group" aria-label={label}>
       <div className="annotation-image-stage">
-        <img src={src} alt={alt} draggable={false} {...handlers} />
-        <RegionMark region={region} size={size} />
+        <img
+          src={src}
+          alt={alt}
+          draggable={false}
+          {...handlers}
+          onPointerDown={editing ? undefined : handlers.onPointerDown}
+        />
+        <RegionMark region={editing ?? marked} size={size} />
       </div>
-      <div className="row annotation-image-actions">
-        <span className="fact-line">{ref !== reference ? label : "Drag to select a region"}</span>
-        <button
-          type="button"
-          className="btn small"
-          onClick={() => {
-            pick(ref);
-            onDone?.();
-          }}
-        >
-          Attach
-        </button>
-        <AnnotationButton reference={ref} label={label} {...(onDone ? { onOpen: onDone } : {})} />
-        {region && (
-          <button type="button" className="link" onClick={clear}>
-            Clear region
+      {editing ? (
+        <Coordinates value={editing} size={size} change={setEditing} finish={finish} />
+      ) : (
+        <div className="row annotation-image-actions">
+          <button
+            type="button"
+            ref={edit}
+            className="annotation-geometry"
+            disabled={!size[0]}
+            title="Set region in pixels"
+            onClick={() => setEditing(region ?? [0, 0, ...size])}
+          >
+            {region ? `${region[2]} × ${region[3]} at ${region[0]}, ${region[1]}` : "Set region"}
           </button>
-        )}
-      </div>
+          {!region && <span className="annotation-hint">Drag to select a region</span>}
+          {region && (
+            <button type="button" className="link" onClick={() => choose(null)}>
+              Clear region
+            </button>
+          )}
+          {initialRegion && ref !== regionReference(reference, initialRegion) && (
+            <button type="button" className="link" onClick={() => choose(initialRegion)}>
+              Restore cited region
+            </button>
+          )}
+          <ImageCommit
+            key={ref}
+            target={{ reference: ref, label, preview: { src, alt, region, size } }}
+            onDone={onDone}
+          />
+        </div>
+      )}
     </div>
   );
 }

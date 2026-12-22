@@ -1,0 +1,232 @@
+/* Numeric summaries keep the reading and its context together, even on a wide canvas. */
+.canvas .stat {
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: var(--s1);
+}
+.stat-reading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s4);
+}
+.stat-reading .stat-value {
+  min-width: 0;
+  max-width: 100%;
+}
+.stat-reading [data-small] .stat-number,
+.stat-reading small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.stat-reading .stat-trend {
+  width: 100px;
+  max-width: calc(100% - var(--s1));
+  margin-right: var(--s1);
+  color: var(--fg);
+}
+.stat-reading .stat-trend polyline {
+  stroke: var(--fg-2);
+}
+.canvas .meter {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding-block: var(--s1);
+  gap: var(--s1) var(--s2);
+}
+.meter .meter-reading,
+.canvas :is(.stat, .meter) > .label {
+  white-space: normal;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.meter .meter-bar {
+  flex-basis: 100%;
+  overflow: hidden;
+}
+.meter .meter-done {
+  flex-shrink: 0;
+}
+
+/* Let evidence move as a unit rather than crushing the text or the reference. */
+.display-status,
+.canvas :is(.display-status, .steps, .view-list, .feed, .view-tree, .board) .state-word {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.canvas :is(.steps, .view-list, .feed, .view-tree) .item-end {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s2);
+  justify-content: flex-start;
+}
+.canvas :is(.view-list, .feed) .item-end:empty {
+  display: none;
+}
+.canvas :is(.view-list, .feed, .steps) .item-main {
+  overflow-wrap: anywhere;
+}
+.canvas :is(.steps li, .view-list li, .feed-item) {
+  padding-block: 6px;
+  column-gap: var(--s2);
+}
+.canvas .steps li {
+  grid-template-columns: 3ch minmax(0, 1fr) fit-content(45%);
+  row-gap: var(--s1);
+}
+.canvas .feed-item {
+  grid-template-columns: 40px minmax(0, 1fr) fit-content(42%);
+}
+.canvas .view-list li {
+  grid-template-columns: minmax(0, 1fr) fit-content(45%);
+}
+.feed .feed-who {
+  max-width: 100%;
+  vertical-align: bottom;
+}
+.canvas .view-tree li {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) fit-content(40%);
+  padding-left: min(25%, calc(var(--depth) * var(--s4) + var(--s2)));
+  row-gap: var(--s1);
+  padding-block: var(--s1);
+}
+.view-tree .tree-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.view-tree .tree-value {
+  flex-shrink: 0;
+  line-height: 1.35;
+  max-width: 55%;
+  overflow-wrap: anywhere;
+}
+.view-tree li:not(:has(.item-end)) .tree-summary {
+  grid-column: 2 / -1;
+}
+.view-tree li:is(:focus-visible, [aria-selected="true"]) .tree-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.canvas .display-commit > .git-graph-name {
+  max-width: 40%;
+  font-size: var(--mono-s);
+}
+@container (width < 30rem) {
+  .canvas .view-tree li {
+    grid-template-columns: 8px minmax(0, 1fr);
+  }
+  .view-tree .item-end {
+    grid-column: 2;
+  }
+  .canvas .view-list li:has(.item-end > :only-child),
+  .canvas .steps li:has(.item-end > :only-child) {
+    align-items: baseline;
+  }
+  .canvas .feed-item {
+    grid-template-columns: 40px minmax(0, 1fr);
+  }
+  .canvas .view-list li:has(.item-end > :nth-child(2)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .canvas .steps li:has(.ref) {
+    grid-template-columns: 3ch minmax(0, 1fr);
+  }
+  .steps li:has(.ref) .item-end {
+    grid-column: 2;
+  }
+}
+
+/* Empty board lanes remain full-width drop targets, without a second blank row. */
+.board .board-column h4 {
+  height: auto;
+  min-height: var(--s6);
+  padding-block: var(--s1);
+}
+.board .card {
+  gap: var(--s1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.board .card-foot .item-facts {
+  max-width: 100%;
+}
+@container (width < 30rem) {
+  .board .board-cards:empty {
+    padding: 0;
+  }
+  .board .board-column h4 {
+    border-bottom: 0;
+  }
+  .board .board-cards {
+    padding-top: 0;
+  }
+}
+
+.canvas .tags .tag {
+  max-width: 100%;
+  height: auto;
+  min-height: 20px;
+  padding-block: 2px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  border-radius: var(--s1);
+}
+
+/* More room for actual appointments than for empty days. */
+.calendar .cal-empty {
+  display: none;
+  margin: 0;
+}
+@container (width >= 30rem) {
+  .calendar .cal-day {
+    min-height: 56px;
+  }
+}
+/* On tablet-width months keep the time above the title for short, timed bars.
+   Equal lane heights in the week keep multi-day bars aligned. */
+@container (30rem <= width < 56rem) {
+  .calendar .cal-week:has(.cal-item:not([data-long]) .cal-time) .cal-day {
+    grid-template-rows: 20px;
+    grid-auto-rows: 36px;
+  }
+  .calendar .cal-item:not([data-long]):has(.cal-time) {
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 0;
+    line-height: 16px;
+  }
+  .calendar .cal-item:not([data-long]):has(.cal-time) .cal-title {
+    flex-basis: 100%;
+  }
+}
+@container (width < 30rem) {
+  .calendar .cal-empty {
+    display: block;
+  }
+  .calendar .cal-day {
+    grid-template-columns: 7em minmax(0, 1fr);
+    padding-block: var(--s1);
+    font-size: var(--mono-s);
+  }
+  .calendar .cal-item {
+    flex-wrap: wrap;
+    row-gap: 0;
+    line-height: 1.5;
+    padding-block: 2px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .calendar .cal-item .cal-title {
+    flex: 1 1 15ch;
+  }
+  .calendar .cal-until {
+    margin-left: auto;
+  }
+}

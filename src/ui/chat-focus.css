@@ -7,7 +7,7 @@
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: 6px;
   background: transparent;
   color: var(--fg-2);
 }
@@ -18,24 +18,78 @@
 .chat-mode:active {
   background: var(--line);
 }
-.load-earlier-record {
-  display: block;
-  margin: var(--s2) 0 var(--s3) calc(var(--margin) + var(--s5));
-  padding: var(--s1) var(--s3);
-  min-height: 28px;
-  border: 1px solid var(--line-2);
-  background: var(--bg);
+.history-failed {
+  padding: var(--s2);
+  text-align: center;
   color: var(--fg-2);
-  font-weight: 500;
-}
-.load-earlier-record:hover {
-  color: var(--fg);
-  background: var(--bg-3);
 }
 
 /* A quiet compact disclosure; the original record is rendered in place on expansion. */
-.activity-summary > .mg {
+.entry.activity-summary > .mg {
   padding-top: var(--s3);
+}
+.activity-controls {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--s2);
+}
+.activity-controls .record-time {
+  color: var(--fg-3);
+}
+.activity-controls .record-time:is(:hover, :focus-visible) {
+  color: var(--fg);
+}
+/* Keep the original entry actions, inference and output in the disclosure. */
+.record-view .log .tool-activity .entry[data-entry] > .bd {
+  padding-block: var(--s2);
+  gap: var(--s1);
+}
+.record-view .log .tool-activity .entry .author .mark {
+  width: 16px;
+  height: 16px;
+}
+@container (width > 40rem) {
+  .tool-activity .entry[data-entry] > .mg {
+    padding-block: var(--s2);
+    flex-flow: row wrap;
+    gap: 0 var(--s2);
+    justify-content: end;
+    align-content: start;
+  }
+}
+.command-axis {
+  position: relative;
+  display: inline-block;
+  width: 25%;
+  height: 10px;
+  vertical-align: middle;
+  color: var(--a);
+  background:
+    linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat,
+    repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 25%);
+  border-right: 1px solid var(--line);
+}
+.command-axis[data-failed="true"] {
+  color: var(--fail);
+}
+.command-axis > span {
+  position: absolute;
+  top: 2px;
+  height: 6px;
+  min-width: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+@container (width > 52rem) {
+  .tool-line:has(.command-axis) .call-open {
+    width: calc(75% - 16rem);
+  }
+}
+@container (max-width: 52rem) {
+  .command-axis {
+    display: none;
+  }
 }
 .activity-fold {
   display: flex;
@@ -75,8 +129,8 @@
 }
 .activity-fold b {
   color: var(--fg);
-  font-size: var(--mono);
-  font-weight: 600;
+  font: 560 var(--sans)/1.4 var(--f-sans);
+  letter-spacing: -0.012em;
 }
 .activity-fold:hover {
   background: var(--bg-2);
@@ -95,14 +149,13 @@
   color: var(--fail);
 }
 @container (max-width: 40rem) {
-  .load-earlier-record {
-    margin-left: 0;
-  }
   .activity-summary > .mg {
     display: none;
   }
-  .activity-fold {
+  .activity-controls {
     grid-column: 1 / -1;
+  }
+  .activity-fold {
     display: grid;
     justify-items: start;
   }
@@ -123,7 +176,7 @@
   flex: none;
   border-bottom: 1px solid var(--line);
   padding: var(--s1) var(--s5);
-  background: var(--bg-2);
+  background: var(--bg);
 }
 .record-toolbar .decision-history-toggle {
   border: 0;
@@ -174,12 +227,16 @@
 }
 
 @media (pointer: coarse) {
+  .record-time,
+  .turn-score {
+    min-height: 44px;
+    min-width: 44px;
+  }
   .chat-mode {
     width: 44px;
   }
   .record-toolbar button,
-  .activity-fold,
-  .load-earlier-record {
+  .activity-fold {
     min-height: 44px;
   }
 }
@@ -251,4 +308,16 @@
   .chat-fullscreen[aria-expanded="true"] {
     inset-inline-end: var(--s2);
   }
+}
+.history-failed.record-retry {
+  position: absolute;
+  top: var(--s3);
+  justify-self: center;
+  z-index: 3;
+  background: var(--bg-float);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--shadow);
+}
+.record-retry button {
+  margin-left: var(--s1);
 }

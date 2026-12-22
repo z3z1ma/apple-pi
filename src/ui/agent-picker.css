@@ -6,9 +6,7 @@
   gap: var(--s1);
 }
 .agent-picker-label,
-.agent-picker-copy b,
-.agent-picker-copy small,
-.agent-picker-list [role="option"] > b {
+.agent-picker-copy small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -21,8 +19,8 @@
   max-width: 12ch;
 }
 .agent-picker[popover] {
-  width: min(380px, calc(100vw - var(--s4)));
-  max-height: min(500px, 65dvh);
+  width: min(420px, calc(100vw - var(--s4)));
+  max-height: min(540px, 70dvh);
   padding: var(--s2);
   overflow: hidden;
   position-area: bottom;
@@ -57,6 +55,7 @@
   font: 500 var(--sans-s)/1.35 var(--f-sans);
 }
 .agent-picker-query {
+  flex: none;
   border-bottom: 1px solid var(--line);
   color: var(--fg-2);
 }
@@ -79,6 +78,10 @@
   outline: none;
   box-shadow: none;
 }
+.agent-picker-query [role="status"],
+.agent-picker-copy .agent-relevance {
+  font: 400 var(--mono-s)/1.35 var(--f-mono);
+}
 .agent-picker-list {
   overflow: auto;
   min-height: 0;
@@ -90,6 +93,17 @@
 }
 .agent-picker-list [role="option"] {
   cursor: pointer;
+  border-radius: 0;
+}
+.agent-picker-list [role="option"] > b,
+.agent-picker-copy b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 580 var(--sans)/1.35 var(--f-sans);
+}
+.agent-picker-list [aria-current="true"] > span:last-child {
+  margin-left: auto;
+  flex: none;
 }
 .agent-picker-new {
   background: transparent;
@@ -105,12 +119,14 @@
 .agent-picker-list [role="option"]:hover {
   background: var(--bg-3);
 }
-.agent-picker-list [aria-selected="true"] {
+.agent-picker-list [role="option"][aria-selected="true"] {
   background: var(--select);
+  border-radius: 0;
   box-shadow: var(--chosen);
 }
 .agent-picker-copy {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   flex: 1;
   gap: 2px;
@@ -142,11 +158,34 @@ mark.agent-match {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+.agent-picker-copy mark.agent-match {
+  background: var(--select);
+}
 @media (max-width: 760px), (max-height: 650px) {
   .agent-picker[popover] {
     position-area: none;
     inset: 0;
     margin: auto;
-    max-height: 85dvh;
+    max-height: min(85dvh, calc(100dvh - var(--s4)));
+  }
+  .agent-picker-query input[role="combobox"] {
+    font-size: 16px;
+  }
+  .agent-picker-list [role="option"] {
+    gap: var(--s2);
+    padding-inline: var(--s2);
+  }
+  .agent-picker-copy .agent-relevance {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-height: 420px) {
+  .agent-picker[popover] {
+    max-height: calc(100dvh - var(--s2));
+    overflow: auto;
+  }
+  .agent-picker .agent-picker-list {
+    min-height: 96px;
   }
 }

@@ -91,7 +91,7 @@ export const headText = (item: Item) => {
 };
 
 // A display-only fallback for attachment-only messages.
-export function attachmentSummary(details: DeliveryDetails | undefined): string {
+function attachmentSummary(details: DeliveryDetails | undefined): string {
   const count = details?.attachments?.length ?? 0;
   return count ? `${count} ${count === 1 ? "attachment" : "attachments"}` : "";
 }

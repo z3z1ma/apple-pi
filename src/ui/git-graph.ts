@@ -67,3 +67,25 @@ export function buildGitGraph(nodes: readonly GitGraphNode[]): GitGraphLayout {
   });
   return { lanes, rows };
 }
+
+// Follow the actual edge through crossings, not a color: several children can
+// share an ancestor and a first parent can join an existing, differently colored lane.
+export function firstParentPath(layout: GitGraphLayout, start: string | null | undefined) {
+  const path = new Set<GitGraphEdge>();
+  let lane: number | undefined;
+  for (const row of layout.rows) {
+    if (row.id === start || lane === row.lane) {
+      const incoming = row.edges.find((edge) => edge.kind === "incoming");
+      if (incoming && lane !== undefined) path.add(incoming);
+      const parent = row.edges.find((edge) => edge.kind === "parent");
+      if (!parent) break;
+      path.add(parent);
+      lane = parent.to;
+    } else if (lane !== undefined) {
+      const passing = row.edges.find((edge) => edge.kind === "passing" && edge.from === lane)!;
+      path.add(passing);
+      lane = passing.to;
+    }
+  }
+  return path;
+}

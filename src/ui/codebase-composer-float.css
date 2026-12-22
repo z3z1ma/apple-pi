@@ -10,6 +10,7 @@
 .codebase-compose-launcher {
   position: absolute;
   inset: auto var(--s3) var(--s3) auto;
+  border-radius: 14px;
   width: 54px;
   height: 54px;
   display: grid;
@@ -50,6 +51,7 @@
   flex-direction: column;
   width: min(520px, calc(100% - 24px));
   max-height: min(500px, calc(100% - 24px));
+  border-radius: 10px;
   min-width: 0;
   border: 1px solid var(--line-2);
   background: var(--bg-float);

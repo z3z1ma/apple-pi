@@ -23,19 +23,18 @@
   }
   & [data-line="task"]::before {
     border-color: light-dark(#007c62, #8fffd5);
-    border-width: 2px;
+    border-top-width: 2px;
   }
   & [data-line="message"]::before {
-    border-color: light-dark(#ae4517, #ffab73);
-    border-width: 2px;
+    border: 0;
+    content: "→";
+    font-size: 17px;
+    line-height: 1;
+    color: light-dark(#ae4517, #ffab73);
   }
   & [data-line="wait"]::before {
     border-color: light-dark(#5822a6, #c1a6ff);
-    border-style: dashed;
-  }
-  & [data-line="near"]::before {
-    border-color: var(--fg-2);
-    border-style: dotted;
+    border-top-style: dashed;
   }
 }
 .nucleus[data-ambient="true"] .nu-map-key,
@@ -46,4 +45,9 @@
   .nu-map-key span {
     display: none;
   }
+}
+
+/* The colored rail is the connection key. */
+.nu-stage:has(.nu-strata) .nu-map-key span {
+  display: none;
 }

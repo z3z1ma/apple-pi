@@ -1,5 +1,5 @@
-import { useContext, useEffect, useRef, useState } from "react";
-import type { BrowserEvent } from "../browser-contract.ts";
+import { useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import type { BrowserEvent, BrowserInfo } from "../browser-contract.ts";
 import { AgentPicker } from "./agent-picker.tsx";
 import { post, showRefusal } from "./api.ts";
 import { bindBrowserInput } from "./browser-input.ts";
@@ -8,6 +8,8 @@ import { browserStream, type BrowserStreamEvent } from "./browser-stream.ts";
 import { Workspace } from "./views/host.tsx";
 import { ask } from "./controls.tsx";
 import { LocalBrowser, isLocalId, localBrowser, localId } from "./local-browser.tsx";
+import { go, navigateSplit, paths } from "./route.ts";
+import { useWindow } from "./windowing.ts";
 import "./browser.css";
 
 const path = (id: string) => `/api/browsers/${encodeURIComponent(id)}`;
@@ -29,8 +31,12 @@ export async function openBrowser() {
 }
 
 export async function closeBrowser(id: string) {
-  if (!(await ask("Close shared tab?", "This closes the tab for everyone. Unsaved changes will be lost.", "Close tab")))
-    return false;
+  const confirmed = await ask(
+    "Close shared tab?",
+    `This closes tab ${id.slice(0, 8)} for everyone. Unsaved changes will be lost. Hide only removes the tab from your view.`,
+    "Close tab",
+  );
+  if (!confirmed) return false;
   return Boolean(await write(`${path(id)}/close`));
 }
 
@@ -274,6 +280,7 @@ function Navigation({ browser }: { browser: Browser }) {
         <input
           ref={input}
           aria-label="Address"
+          dir="ltr"
           type="text"
           inputMode="url"
           enterKeyHint="go"
@@ -314,7 +321,7 @@ function Navigation({ browser }: { browser: Browser }) {
 
 function PassControl({ browser }: { browser: Browser }) {
   const { state } = useContext(Workspace);
-  const agents = state?.trajectories.filter((a) => !a.held) ?? [];
+  const agents = useMemo(() => state?.trajectories.filter((a) => !a.held) ?? [], [state?.trajectories]);
   if (!agents.length) return null;
   return (
     <div className="browser-pass">
@@ -337,19 +344,36 @@ function PassControl({ browser }: { browser: Browser }) {
   );
 }
 
+function controlInfo({ control, driver }: Status) {
+  if (control) return { label: "You control", hint: "Release to let someone else control this tab" };
+  if (driver)
+    return {
+      label: `Control: ${driver}`,
+      detail: "Viewing only",
+      hint: `Taking control replaces ${driver}.`,
+    };
+  return {
+    label: "Available",
+    detail: "Input takes control",
+    hint: "Clicking, scrolling or navigating also takes control",
+  };
+}
+
 function Handoff({ browser }: { browser: Browser }) {
   const { status, control, connection, input, field } = browser;
   if (!status) return <span role="status">{connection}</span>;
-  const driver = status.driver ? `${status.driver} controls` : "Available";
-  const label = status.control ? "You control" : driver;
+  const { label, detail, hint } = controlInfo(status);
   return (
     <>
-      <span role="status" title={label} data-active={status.control}>
-        {label}
+      <span role="status" title={`${label} · ${hint}`} data-active={status.control}>
+        <bdi>{label}</bdi>
+        {detail && <small>{detail}</small>}
       </span>
       {status.control && <PassControl browser={browser} />}
       <button
-        className={status.control ? "btn" : "btn primary"}
+        className={status.control || status.driver ? "btn" : "btn primary"}
+        title={hint}
+        aria-description={hint}
         onClick={async () => {
           if (status.control) return void control.current("release");
           const focused = document.activeElement;
@@ -364,9 +388,194 @@ function Handoff({ browser }: { browser: Browser }) {
   );
 }
 
-function pageTitle(status: Status | undefined) {
+function pageTitle(status: Pick<BrowserInfo, "url" | "title"> | undefined) {
   if (!status) return "Browser";
   return status.url === "about:blank" ? "New tab" : status.title || status.url;
+}
+
+// Stay in the same pane. Viewing another shared page does not take control.
+function switchPage(from: string, to: string) {
+  if (from === to) return;
+  const path = paths.browser(to);
+  const inPanel =
+    location.pathname !== paths.browser(from) &&
+    new URLSearchParams(location.search).get("panel") === `browser:${from}`;
+  if (inPanel) navigateSplit(path, false);
+  else go(path);
+}
+
+function TabOption({ tab, current }: { tab: BrowserInfo; current: boolean }) {
+  return (
+    <>
+      <span>
+        <bdi title={pageTitle(tab)}>{pageTitle(tab)}</bdi>
+        {current && <strong>Current</strong>}
+        <code title={tab.id}>{tab.id.slice(0, 8)}</code>
+      </span>
+      <bdi dir="ltr" title={tab.url}>
+        {tab.url}
+      </bdi>
+      <span>
+        <bdi title={tab.opened_by}>Opened by {tab.opened_by}</bdi>
+        <bdi title={tab.driver ?? undefined}>{tab.driver ? `Control: ${tab.driver}` : "Available"}</bdi>
+      </span>
+    </>
+  );
+}
+
+function TabResults({ tabs, current, pick }: { tabs: BrowserInfo[]; current: string; pick: (id: string) => void }) {
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState("");
+  const list = useId();
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return tabs;
+    return tabs.filter((tab) =>
+      [pageTitle(tab), tab.url, tab.id, tab.opened_by, tab.driver].some((text) => text?.toLowerCase().includes(q)),
+    );
+  }, [tabs, query]);
+  const index = active ? results.findIndex((tab) => tab.id === active) : 0;
+  const { ref, start, end, style } = useWindow<HTMLDivElement>(results.length);
+  const drawn = index >= start && index < end;
+  function keys(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || !results.length) return;
+    const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 5, PageUp: -5 }[event.key];
+    if (step === undefined && event.key !== "Enter") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (step === undefined) {
+      if (drawn) pick(results[index]!.id);
+      return;
+    }
+    const next = Math.min(results.length - 1, Math.max(0, index + step));
+    setActive(results[next]!.id);
+    const box = ref.current!.parentElement!;
+    const row = ref.current!.firstElementChild?.clientHeight ?? 0;
+    box.scrollTop = Math.min(next * row, Math.max(box.scrollTop, (next + 1) * row - box.clientHeight));
+  }
+  return (
+    <>
+      <div className="browser-tab-query">
+        <input
+          type="text"
+          role="combobox"
+          aria-label="Find a shared tab"
+          aria-expanded="true"
+          aria-autocomplete="list"
+          aria-controls={list}
+          aria-activedescendant={drawn ? `${list}-${index}` : undefined}
+          placeholder="Find by title, URL, name or tab ID"
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          onKeyDown={keys}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActive("");
+            ref.current!.parentElement!.scrollTop = 0;
+          }}
+        />
+        <span role="status" className="count">
+          {results.length} / {tabs.length}
+        </span>
+      </div>
+      <div role="listbox" id={list} aria-label="Shared tabs" className="browser-tab-list">
+        <div ref={ref} style={style}>
+          {results.slice(start, end).map((tab, i) => (
+            <div
+              key={tab.id}
+              role="option"
+              id={`${list}-${start + i}`}
+              aria-selected={start + i === index}
+              aria-current={tab.id === current || undefined}
+              aria-posinset={start + i + 1}
+              aria-setsize={results.length}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => pick(tab.id)}
+            >
+              <TabOption tab={tab} current={tab.id === current} />
+            </div>
+          ))}
+        </div>
+      </div>
+      {!results.length && <p>No matching shared tabs</p>}
+    </>
+  );
+}
+
+function TabSwitcher({ id, status }: { id: string; status: Status | undefined }) {
+  const { state } = useContext(Workspace);
+  const menu = useId();
+  const layer = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const roster = state?.browsers;
+  const { current, others } = useMemo(
+    () => ({
+      current: roster?.find((tab) => tab.id === id),
+      others: roster?.filter((tab) => tab.id !== id && !isLocalId(tab.id)) ?? [],
+    }),
+    [roster, id],
+  );
+  // The active stream reports changes before the workspace roster. Keep its
+  // page at the top even when the list spans many screens.
+  const tabs = useMemo(() => {
+    if (!open) return others;
+    const first = status ? { ...status, id, opened_by: current?.opened_by ?? "unknown" } : current;
+    return first ? [first, ...others] : others;
+  }, [open, others, id, current, status]);
+  const count = others.length + Number(Boolean(status ?? current));
+  const title = pageTitle(status ?? current);
+  return (
+    <>
+      <h1 aria-label={title}>
+        <button
+          type="button"
+          className="browser-tab-switch"
+          popoverTarget={menu}
+          aria-expanded={open}
+          aria-label="Switch shared tab"
+          aria-description={`${title} · ${id} · ${count} shared tabs`}
+          title={`${title} · ${id} · Switch shared tab`}
+        >
+          <span className="browser-tab-count">
+            <Icon path="M7 7h14v14H7zM3 16V3h13" size={16} />
+            {count}
+          </span>
+          <span className="browser-tab-title">
+            <bdi>{title}</bdi>
+            <small>
+              <code>{id.slice(0, 8)}</code>
+              {current && <bdi title={`Opened by ${current.opened_by}`}>Opened by {current.opened_by}</bdi>}
+            </small>
+          </span>
+          <Icon path="m6 9 6 6 6-6" size={14} />
+        </button>
+      </h1>
+      <div
+        ref={layer}
+        id={menu}
+        popover="auto"
+        role="region"
+        aria-label="Switch shared tab"
+        className="browser-tabs"
+        onBeforeToggle={(event) => setOpen(event.newState === "open")}
+        onToggle={(event) => {
+          if (event.newState === "open") layer.current?.querySelector("input")?.focus({ preventScroll: true });
+        }}
+      >
+        {open && (
+          <TabResults
+            tabs={tabs}
+            current={id}
+            pick={(next) => {
+              layer.current?.hidePopover();
+              switchPage(id, next);
+            }}
+          />
+        )}
+      </div>
+    </>
+  );
 }
 
 export function BrowserView(props: Props) {
@@ -377,30 +586,33 @@ function SharedBrowser({ id, onClose }: Props) {
   const browser = useBrowser(id);
   const { status, box, field, image, error, setError } = browser;
   const blank = status?.url === "about:blank";
-  const title = pageTitle(status);
   return (
     <section className="browser-view browser-shared" aria-label="Shared browser">
       <header className="browser-bar">
-        <h1 title={`${title} · ${id}`}>
-          <Icon path={globe} size={16} />
-          <bdi>{title}</bdi>
-        </h1>
+        <TabSwitcher id={id} status={status} />
         <div className="browser-control">
           <Handoff browser={browser} />
         </div>
-        <button className="browser-icon" aria-label="Hide" onClick={onClose} title="Hide without closing the tab">
-          <Icon path="M5 17h14" />
+        <button
+          className="browser-hide"
+          aria-label="Hide"
+          onClick={onClose}
+          title="Hide this view and leave the tab open for everyone"
+          aria-description="Leaves the shared tab open"
+        >
+          Hide
         </button>
         <button
-          className="browser-icon browser-close"
+          className="browser-close"
           aria-label="Close tab"
           title="Close tab for everyone"
+          aria-description="Closes this tab for everyone after confirmation"
           disabled={!status}
           onClick={async () => {
             if (await closeBrowser(id)) onClose();
           }}
         >
-          <Icon path="m6 6 12 12M6 18 18 6" />
+          Close<span> for all</span>…
         </button>
       </header>
       <Navigation browser={browser} />
@@ -446,7 +658,13 @@ function BrowserFooter({ browser }: { browser: Browser }) {
   const blank = status?.url === "about:blank";
   return (
     <footer className="browser-footer">
-      <span className="browser-notice">Shared with people and agents</span>
+      <span className="browser-notice">
+        <Icon
+          size={16}
+          path="M2 20v-2a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v2M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM17 4a3.5 3.5 0 0 1 0 6.5M17 13a5 5 0 0 1 5 5v2"
+        />
+        Shared profile · people and agents
+      </span>
       <span className="browser-unfocus">Shift + Esc to leave page input</span>
       {status && (
         <span className="browser-size">

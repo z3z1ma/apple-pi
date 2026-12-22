@@ -192,6 +192,36 @@ export function createTaskAccounting(db: DatabaseSync) {
         (SELECT count(*) FROM terms WHERE state!='ended') AS active_terminals FROM model`)
       .get(taskId, Number(recursive)) as TaskResourceUsage;
   }
+  // Mirror modelUsage for this task alone. Drive the joins from owned runs and
+  // materialize only timestamp/cost pairs, not the entries or their contents.
+  function taskActivity(taskId: number) {
+    const rows = db
+      .prepare(`WITH points(ms,cost) AS MATERIALIZED (
+      SELECT round(unixepoch(t.at,'subsec')*1000),u.cost FROM run_task_owners o
+        CROSS JOIN assistant_entry_run_owners e ON e.run_id=o.run_id
+        CROSS JOIN entry_usage u ON u.trajectory_id=e.trajectory_id AND u.seq=e.seq
+        CROSS JOIN entry_times t ON t.trajectory_id=e.trajectory_id AND t.seq=e.seq
+        WHERE o.task_id=?
+      UNION ALL SELECT round(unixepoch(ended_at,'subsec')*1000),cost FROM consultation_attempts
+        WHERE task_id=? AND ended_at IS NOT NULL AND cost IS NOT NULL
+    ), bounds AS (SELECT min(ms) AS first,max(ms) AS last FROM points HAVING count(ms)=count(*))
+    SELECT first,last,min(47,cast((ms-first)*48/max(1,last-first) AS INTEGER)) AS bin,
+      count(*) AS responses,coalesce(sum(cost),0) AS usd
+      FROM bounds CROSS JOIN points GROUP BY bin`)
+      .all(taskId, taskId) as {
+      first: number;
+      last: number;
+      bin: number;
+      responses: number;
+      usd: number;
+    }[];
+    if (!rows[0]) return null;
+    const { first, last } = rows[0];
+    // Equal intervals, with the final interval closed on the right.
+    const bins = Array.from({ length: first === last ? 1 : 48 }, () => ({ responses: 0, usd: 0 }));
+    for (const { bin, responses, usd } of rows) bins[bin] = { responses, usd };
+    return { first: new Date(first).toISOString(), last: new Date(last).toISOString(), bins };
+  }
   function taskUsage(taskId: number) {
     const task = db
       .prepare("SELECT EXISTS(SELECT 1 FROM tasks WHERE parent_id=t.id) AS children FROM tasks t WHERE t.id=?")
@@ -270,6 +300,7 @@ export function createTaskAccounting(db: DatabaseSync) {
     captureCommand,
     captureTerminal,
     taskUsage,
+    taskActivity,
     setTaskBudget,
     taskBudgetReadings,
   };

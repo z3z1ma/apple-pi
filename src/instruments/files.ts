@@ -434,6 +434,7 @@ export const taskSummary = (host: Host, taskId: number) => ({
   completion: host.store.taskCompletions(taskId)[0] ?? null,
   execution: host.store.taskExecution.status(taskId),
   usage: host.store.accounting.taskUsage(taskId),
+  activity: host.store.accounting.taskActivity(taskId),
   budgets: host.store.accounting.taskBudgetReadings(taskId),
   workspace: host.store.configuredTaskWorkspace(taskId) ?? join(host.store.task(taskId).dir, "workspace"),
   state: host.store.readTaskState(taskId),

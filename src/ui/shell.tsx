@@ -2,7 +2,7 @@ import { session } from "./identity.ts";
 import { Presence } from "./presence.tsx";
 // Host chrome: the top bar, confirmations, the lost-connection banner and the signed-out screen. Nothing an agent
 // wrote is drawn here, so these stay usable whatever a view shows.
-import { useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useSyncExternalStore, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Inbox } from "./inbox.tsx";
 import * as api from "./api.ts";
@@ -21,7 +21,8 @@ import "./shell.css";
 import { UsageInspector } from "./usage-inspector.tsx";
 
 export { applyTheme, isDark, toggleTheme } from "./settings.tsx";
-import { Settings, toggleTheme } from "./settings.tsx";
+import { startAgent } from "./composer.tsx";
+import { Settings, openSettings, toggleTheme } from "./settings.tsx";
 
 function stopHost(state: HostState) {
   const { hostname, pid } = state.host;
@@ -44,20 +45,12 @@ const compact = new Intl.NumberFormat([], { notation: "compact", maximumFraction
 // The slider offers a working scale, not a limit on the exact budget.
 const bashScale = (total: number) => Math.max(16, Math.ceil(total), Math.min(Number.MAX_VALUE, Math.ceil(total * 2)));
 
-function BashMeter({ bash, lost }: { bash: HostState["bash"]; lost: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [target, setTarget] = useState(String(bash.total));
-  const [scale, setScale] = useState(bashScale(bash.total));
-  const value = Number(target);
-  const sliderValue = Math.max(0, Math.min(scale, value || 0));
-  const sliderStep = scale >= 100 || scale < 10 ? scale / 100 : 1;
+type CapacityProps = { bash: HostState["bash"]; lost: boolean };
+
+function BashMeter({ bash, lost, commands }: CapacityProps & { commands: HostState["commands"] }) {
+  const [edition, opened] = useState(0);
   const cells = bash.total > 0 && bash.total <= 16 ? Math.ceil(bash.total) : 16;
   const filled = bash.total > 0 ? Math.min(1, bash.reserved / bash.total) * cells : 0;
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    if (await busy(form, api.setBashBudget(Number(target)))) ref.current?.hidePopover();
-  }
   return (
     <>
       <button
@@ -81,83 +74,217 @@ function BashMeter({ bash, lost }: { bash: HostState["bash"]; lost: boolean }) {
       <div
         popover="auto"
         id="bash-budget"
-        ref={ref}
         onBeforeToggle={(event) => {
-          if (event.newState === "open") {
-            setTarget(String(bash.total));
-            setScale(bashScale(bash.total));
-          }
+          if (event.newState === "open") opened((n) => n + 1);
         }}
       >
-        <form className="form" onSubmit={submit}>
-          <h2>Bash budget</h2>
-          <div className="bash-reading">
-            <span>
-              {bash.reserved} reserved / {bash.total} total
-            </span>
-            <span>{bash.queued} queued</span>
-          </div>
-          <label>
-            <span className="label">Adjust capacity</span>
-            <input
-              className="budget-slider"
-              type="range"
-              min={0}
-              max={scale}
-              step={sliderStep}
-              value={sliderValue}
-              style={{ "--target": `${(sliderValue / scale) * 100}%` } as CSSProperties}
-              onChange={(e) => setTarget(e.target.value)}
-            />
-            <span aria-hidden="true" className="bash-scale">
-              <span>0</span>
-              <span>{compact.format(scale / 2)}</span>
-              <span>{compact.format(scale)}</span>
-            </span>
-          </label>
-          <div className="budget-zoom" aria-label="Bash capacity scale">
-            <button
-              type="button"
-              className="btn small"
-              aria-label="Narrow Bash capacity range"
-              disabled={scale / 10 < 1 || value > scale / 10}
-              onClick={() => setScale(scale / 10)}
-            >
-              ÷10
-            </button>
-            <button
-              type="button"
-              className="btn small"
-              aria-label="Widen Bash capacity range"
-              disabled={scale >= Number.MAX_VALUE}
-              onClick={() => setScale(Math.min(Number.MAX_VALUE, scale * 10))}
-            >
-              ×10
-            </button>
-          </div>
-          <label>
-            <span className="label">Exact budget</span>
-            <input
-              name="total"
-              type="number"
-              min={0}
-              step="any"
-              required
-              value={target}
-              onChange={(e) => {
-                setTarget(e.target.value);
-                const value = e.target.valueAsNumber;
-                if (Number.isFinite(value) && value > scale) setScale(bashScale(value));
-              }}
-            />
-          </label>
-          <p>Zero pauses new reservations; running commands are not stopped.</p>
-          <div className="row">
-            <button className="btn primary">Set</button>
-          </div>
-        </form>
+        {edition > 0 && <CapacityEditor key={edition} bash={bash} lost={lost} commands={commands} />}
       </div>
     </>
+  );
+}
+
+function CapacityReading({ bash }: Pick<CapacityProps, "bash">) {
+  const free = bash.total - bash.reserved;
+  return (
+    <dl className="bash-reading">
+      {[
+        ["Budget", bash.total],
+        ["Reserved", bash.reserved],
+        [free < 0 ? "Over" : "Free", Number(Math.abs(free).toPrecision(12))],
+        ["Queued", bash.queued],
+      ].map(([name, n]) => (
+        <div key={name} data-warn={name === "Over" || (name === "Queued" && bash.queued > 0)}>
+          <dt>{name}</dt>
+          <dd>{n}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function CapacityPreview({ bash, value }: Pick<CapacityProps, "bash"> & { value: number }) {
+  const gap = value - bash.reserved;
+  return (
+    <div className="bash-preview" data-warn={gap < 0 || value === 0}>
+      <strong>
+        {value === 0
+          ? "Positive loads will wait"
+          : gap < 0
+            ? "Over budget until load drops"
+            : `${Number(gap.toPrecision(12))} free at current load`}
+      </strong>
+      <p>Running commands continue. Reservations wait in order until the next load fits.</p>
+    </div>
+  );
+}
+
+function CommandList({ commands }: { commands: HostState["commands"] }) {
+  return (
+    <details className="bash-commands">
+      <summary>Live commands · {commands.length}</summary>
+      <div>
+        {commands.map((c) => (
+          <details key={c.id}>
+            <summary>
+              <b>
+                #{c.id} · {c.trajectory}
+              </b>{" "}
+              {c.state} · load {c.load}
+            </summary>
+            <pre>{c.command}</pre>
+          </details>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function capacityDraft(total: number, start: number, target: string, lost: boolean) {
+  const value = target === "" ? NaN : Number(target);
+  const valid = Number.isFinite(value) && value >= 0;
+  const stale = start !== total;
+  const disabled = hostControlDisabled(!lost) || !valid || stale || value === total;
+  return { value, valid, stale, disabled };
+}
+
+function CapacityEditor({ bash, lost, commands }: CapacityProps & { commands: HostState["commands"] }) {
+  const [start, setStart] = useState(bash.total);
+  const [target, setTarget] = useState(String(bash.total));
+  const [scale, setScale] = useState(bashScale(bash.total));
+  const { value, valid, stale, disabled } = capacityDraft(bash.total, start, target, lost);
+  function reset() {
+    setStart(bash.total);
+    setTarget(String(bash.total));
+    setScale(bashScale(bash.total));
+  }
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (disabled || form.hasAttribute("aria-busy")) return;
+    if (await busy(form, api.setBashBudget(value))) form.closest<HTMLElement>("[popover]")?.hidePopover();
+  }
+  return (
+    <form className="form" onSubmit={submit}>
+      <header>
+        <h2>Bash capacity</h2>
+        <span className="label">Host-wide</span>
+      </header>
+      <CapacityReading bash={bash} />
+      {commands.length > 0 && <CommandList commands={commands} />}
+      <button
+        type="button"
+        className="link"
+        onClick={(event) => {
+          event.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover();
+          go(paths.commands);
+        }}
+      >
+        Manage live commands →
+      </button>
+      <CapacityDial {...{ scale, value, target, setScale, setTarget }} />
+      <div role="status">
+        {lost ? (
+          <p>Disconnected. Reconnect to change the budget.</p>
+        ) : stale ? (
+          <p>
+            Budget changed from {start} to {bash.total}. Reset to the new value before editing.
+          </p>
+        ) : !valid ? (
+          <p>Enter a number of at least zero.</p>
+        ) : (
+          <CapacityPreview bash={bash} value={value} />
+        )}
+      </div>
+      <div className="row">
+        <button
+          type="button"
+          className="btn"
+          onClick={reset}
+          disabled={!stale && value === bash.total && scale === bashScale(bash.total)}
+        >
+          Reset
+        </button>
+        <button className="btn primary" disabled={disabled}>
+          {valid && value !== bash.total ? `Set to ${value}` : "Set budget"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function CapacityDial({
+  scale,
+  value,
+  target,
+  setScale,
+  setTarget,
+}: {
+  scale: number;
+  value: number;
+  target: string;
+  setScale: (v: number) => void;
+  setTarget: (v: string) => void;
+}) {
+  const sliderValue = Math.max(0, Math.min(scale, value || 0));
+  const sliderStep = scale >= 100 || scale < 10 ? scale / 100 : 1;
+  return (
+    <div className="bash-dial">
+      <label>
+        <span className="label">Adjust capacity</span>
+        <input
+          className="budget-slider"
+          type="range"
+          min={0}
+          max={scale}
+          step={sliderStep}
+          value={sliderValue}
+          style={{ "--target": `${(sliderValue / scale) * 100}%` } as CSSProperties}
+          onChange={(e) => setTarget(e.target.value)}
+        />
+        <span aria-hidden="true" className="bash-scale">
+          <span>0</span>
+          <span>{compact.format(scale / 2)}</span>
+          <span>{compact.format(scale)}</span>
+        </span>
+      </label>
+      <div className="budget-zoom" aria-label="Bash capacity scale">
+        <button
+          type="button"
+          className="btn small"
+          aria-label="Narrow Bash capacity range"
+          disabled={scale / 10 < 1 || value > scale / 10}
+          onClick={() => setScale(scale / 10)}
+        >
+          ÷10
+        </button>
+        <button
+          type="button"
+          className="btn small"
+          aria-label="Widen Bash capacity range"
+          disabled={scale >= Number.MAX_VALUE}
+          onClick={() => setScale(Math.min(Number.MAX_VALUE, scale * 10))}
+        >
+          ×10
+        </button>
+      </div>
+      <label>
+        <span className="label">Exact budget</span>
+        <input
+          name="total"
+          type="number"
+          min={0}
+          step="any"
+          required
+          value={target}
+          onChange={(e) => {
+            setTarget(e.target.value);
+            const value = e.target.valueAsNumber;
+            if (Number.isFinite(value) && value > scale) setScale(bashScale(value));
+          }}
+        />
+      </label>
+    </div>
   );
 }
 
@@ -187,7 +314,7 @@ function HostPlate({
         aria-label={`Host ${host.hostname}, ${live ? "live" : "no answer"}`}
       >
         <i className={`live-dot${live && working ? " working" : ""}`} />
-        <b className="hn">{host.hostname}</b>
+        <b className="hn">{live ? "Local" : "Offline"}</b>
       </button>
       <div popover="auto" id="host-facts" className="host-facts">
         <dl>
@@ -269,10 +396,12 @@ function StopAll({ state, lost }: { state: HostState; lost: boolean }) {
       <button
         className="btn stop"
         disabled={lost}
-        data-tip={`All directories on this host · ${stopsAll(state)}`}
+        aria-label={state.network ? `Stop all on ${state.host.hostname}` : "Stop all"}
+        data-tip={`All directories on ${state.host.hostname} · ${stopsAll(state)}`}
         onClick={() => api.stopAll()}
       >
-        {state?.network ? `Stop all on ${state.host.hostname}` : "Stop all"}
+        <span>Stop all</span>
+        {state.network && <span className="stop-site">{state.host.hostname}</span>}
       </button>
     </span>
   );
@@ -308,8 +437,149 @@ export function StopReceipt({ stopped: { agents, commands, at } }: { stopped: St
   );
 }
 
+const smallBar = matchMedia("(max-width: 760px)");
+function watchBar(change: () => void) {
+  smallBar.addEventListener("change", change);
+  return () => smallBar.removeEventListener("change", change);
+}
+function workspaceActionIndex(key: string, at: number, count: number) {
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  if (key === "ArrowDown") return (at + 1) % count;
+  if (key === "ArrowUp") return (at + count - 1) % count;
+  return -1;
+}
+
+// Keep both popovers mounted across rotations: membership, following and unsent notes belong to this tab.
+function WorkspaceActions({ state, connected }: { state: HostState; connected: boolean }) {
+  const compact = useSyncExternalStore(watchBar, () => smallBar.matches);
+  const menu = useRef<HTMLDivElement>(null);
+  const close = () => menu.current?.hidePopover();
+  return (
+    <>
+      {compact && (
+        <button
+          className="cell workspace-more"
+          aria-label="Workspace, inbox and settings"
+          popoverTarget="workspace-actions"
+        >
+          <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true">
+            <circle cx="4" cy="10" r="1.55" />
+            <circle cx="10" cy="10" r="1.55" />
+            <circle cx="16" cy="10" r="1.55" />
+          </svg>
+        </button>
+      )}
+      <div
+        id="workspace-actions"
+        ref={menu}
+        popover={compact ? "auto" : undefined}
+        onKeyDown={(event) => {
+          if (
+            !compact ||
+            event.target !== document.activeElement ||
+            !(event.target instanceof HTMLButtonElement) ||
+            event.target.parentElement !== event.currentTarget ||
+            event.altKey ||
+            event.metaKey ||
+            event.ctrlKey
+          )
+            return;
+          const entries = Array.from(
+            event.currentTarget.querySelectorAll<HTMLButtonElement>(":scope > button:not(:disabled)"),
+          );
+          const next = workspaceActionIndex(event.key, entries.indexOf(event.target), entries.length);
+          if (next < 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          entries[next]?.focus();
+        }}
+        onToggle={(e) => {
+          if (e.target === menu.current && e.newState === "open")
+            menu.current?.querySelector("button")?.focus({ preventScroll: true });
+        }}
+      >
+        {compact && (
+          <button
+            className="quick-launch"
+            onClick={() => {
+              close();
+              startAgent(state);
+            }}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              aria-hidden="true"
+            >
+              <path d="M8 2v12M2 8h12" />
+            </svg>{" "}
+            New agent
+          </button>
+        )}
+        <Presence state={state} connected={connected} />
+        <Inbox state={state} />
+        {compact && (
+          <>
+            <button
+              className="quick-home"
+              onClick={() => {
+                close();
+                go(paths.home);
+              }}
+            >
+              <Glyph className="menu-glyph" /> Nucleus
+            </button>
+            <button className="quick-host" popoverTarget="host-facts">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                aria-hidden="true"
+              >
+                <rect x="1" y="2" width="14" height="10" rx="1.5" />
+                <path d="M5 14h6M8 12v2M3 7h2l2-3 2 6 2-3h2" />
+              </svg>
+              Host &amp; usage <span>{connected ? state.host.hostname : "Offline"}</span>
+            </button>
+            <button
+              className="quick-settings"
+              onClick={() => {
+                close();
+                openSettings();
+              }}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                aria-hidden="true"
+              >
+                <path d="M1 5h3m4 0h7M1 11h7m4 0h3" />
+                <circle cx="6" cy="5" r="2" />
+                <circle cx="10" cy="11" r="2" />
+              </svg>
+              Settings
+            </button>
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
 function HostActions({ state, lost, bell }: { state: HostState; lost: boolean; bell: ReactNode }) {
-  const owner = session()?.person.role !== "member";
+  const owner = session()?.person.role === "owner";
   return (
     <span className="group acts">
       {bell}
@@ -374,7 +644,21 @@ export function HostBar({
       )}
       {state && (
         <>
-          <Presence state={state} connected={connected} />
+          <div className="travel">
+            {([false, true] as const).map((forward) => (
+              <button
+                type="button"
+                key={+forward}
+                title={forward ? "Forward" : "Back"}
+                aria-label={forward ? "Forward" : "Back"}
+                onClick={() => (forward ? history.forward() : history.back())}
+              >
+                <svg viewBox="0 0 16 16" style={{ transform: forward ? "scaleX(-1)" : undefined }}>
+                  <path d="M13 8H3m4.5-4.5L3 8l4.5 4.5" />
+                </svg>
+              </button>
+            ))}
+          </div>
           <button
             className="cell do-anything"
             aria-haspopup="dialog"
@@ -390,7 +674,21 @@ export function HostBar({
             </span>
             <Kbd of={KEYS.anywhere.palette} />
           </button>
-          <Inbox state={state} />
+          <span className="bar-rest" />
+          {(["changes", "tasks", "task", "timeline", "place", "catchUp", "observations"] as string[]).includes(
+            place.view,
+          ) && (
+            <button
+              className="cell draft-switch"
+              aria-label="Toggle message draft"
+              title="Message draft · i"
+              onClick={() => dispatchEvent(new Event("toggle-draft"))}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25">
+                <path d="M3 2h10q1 0 1 1v7q0 1-1 1H8l-4 3v-3H3q-1 0-1-1V3q0-1 1-1Z" />
+              </svg>
+            </button>
+          )}
           <button
             className="cell needs-tile"
             data-waiting={waiting > 0}
@@ -399,14 +697,14 @@ export function HostBar({
             aria-label={waiting ? `${waiting} waiting for you` : "Nothing waits for you"}
           >
             <i />
+            <span className="w">Needs you</span>
             <b>{waiting}</b>
-            <span className="w">waiting</span>
-            <Kbd of={KEYS.anywhere.needs} />
           </button>
           <span className="group meters">
-            <BashMeter bash={state.bash} lost={lost} />
+            <BashMeter commands={state.commands} bash={state.bash} lost={lost} />
             <UsageInspector spend={spend} lost={lost} state={state} />
           </span>
+          <WorkspaceActions state={state} connected={connected} />
           <HostActions bell={bell} state={state} lost={lost} />
         </>
       )}

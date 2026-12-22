@@ -24,6 +24,7 @@
 }
 .tree-list-row[aria-selected="true"] {
   background: var(--select);
+  border-radius: 0;
   box-shadow: var(--chosen);
   font-weight: 600;
 }

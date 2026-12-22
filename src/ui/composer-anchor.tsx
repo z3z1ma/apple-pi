@@ -5,6 +5,7 @@ import { revealReadingComposer } from "./reading-composer.ts";
 import { revealCodebaseComposer } from "./codebase-compose-events.ts";
 import { agentStyle, Mark } from "./marks.tsx";
 import { go, paths } from "./route.ts";
+import "./composer-anchor.css";
 
 // A navigation mode, not another copy of the draft. Each workspace document
 // (including each split and peer) has its own, and a reload resumes following.
@@ -36,28 +37,34 @@ function publish(refs: string[]) {
   positions = new Map(refs.map((ref, index) => [ref, index + 1]));
   for (const notify of listeners) notify();
 }
-export function useAnchorPositions(anchor: ComposerAnchor | null, refs: string[]) {
+export function useAttachmentPositions(refs: string[]) {
   useLayoutEffect(() => {
-    if (anchor) publish(refs);
-  }, [anchor, refs]);
-  useLayoutEffect(
-    () => () => {
-      if (anchor) publish([]);
-    },
-    [anchor],
-  );
+    publish(refs);
+  }, [refs]);
+  useLayoutEffect(() => () => publish([]), []);
 }
 export function AttachmentPosition({ reference }: { reference: string }) {
   const position = useSyncExternalStore(subscribe, () => positions.get(reference));
   return position ? (
     <span
       className="entry-attached"
-      title={`Attached · reference ${position}`}
-      aria-label={`Attached · reference ${position}`}
+      title={`Attached to this draft · reference ${position} in send order`}
+      aria-label={`Attached to this draft · reference ${position} in send order`}
     >
-      ✓ {position}
+      <span className="entry-attached-position">✓ {position}</span>
+      <span className="entry-attached-label">✓ Attached · {position}</span>
     </span>
   ) : null;
+}
+
+function anchorHint(anchored: boolean, name: string) {
+  return anchored
+    ? `Follow the open conversation again. Your draft stays with ${name}.`
+    : `Keep writing to ${name} while you browse other chats. Attach a message from its More menu or select it and press A.`;
+}
+
+function hasOwnRecipients(draft: ReturnType<typeof readDraft>, field: HTMLTextAreaElement, context: string) {
+  return draft.fresh || draft.portable || draft.placed?.to || field.form?.dataset.addressedDraft === context;
 }
 
 // A rail action changes the writing destination, not the reading position.
@@ -68,7 +75,7 @@ function selectAgent(t: TrajectoryInfo) {
   const context = `agent:${t.name}`;
   const draft = readDraft(context);
   if (current?.id === t.id) releaseComposer();
-  else if (draft.fresh || draft.portable || field.form?.dataset.addressedDraft === context)
+  else if (hasOwnRecipients(draft, field, context))
     return showRefusal(`${t.name}’s draft has its own recipients. Park or finish it before anchoring.`);
   else setAnchor({ id: t.id, name: t.name, root: t.cwd, context });
   revealReadingComposer(field);
@@ -81,7 +88,9 @@ export function AnchorMenuAction({ agent, close }: { agent: TrajectoryInfo; clos
   const label = anchor?.id === agent.id ? `Unanchor composer from ${agent.name}` : `Anchor composer to ${agent.name}`;
   return (
     <button
+      type="button"
       role="menuitem"
+      title={anchorHint(anchor?.id === agent.id, agent.name)}
       onClick={() => {
         close();
         selectAgent(agent);
@@ -109,9 +118,7 @@ export function AnchorRecipient({
 }) {
   const agent = state.trajectories.find((t) => t.name === name);
   const label = anchored ? `Unanchor composer from ${name}` : `Anchor composer to ${name}`;
-  const hint = anchored
-    ? `Follow the open conversation again. Your draft stays with ${name}.`
-    : "Keep writing here while browsing other chats. Select a message and press A to attach it.";
+  const hint = anchorHint(anchored, name);
   return (
     <>
       <button
@@ -120,29 +127,27 @@ export function AnchorRecipient({
         data-agent={name}
         aria-pressed={anchored}
         aria-label={label}
+        aria-description={hint}
         title={`${label} · ${hint}`}
         style={agentStyle(state, name)}
         disabled={!agent}
         onClick={() => agent && setAnchor(anchored ? null : { id: agent.id, name, context, root })}
       >
         <Mark state={state} name={name} size="sm" />
-        <span>{name}</span>
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 18 18"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="9" cy="3.5" r="2" />
-          <path d="M9 5.5v11M5.5 8h7M2 10.5Q3 15 9 16.5q6-1.5 7-6m-14 3v-3l3 1m8 0 3-1v3" />
-        </svg>
+        <span className="anchor-name">
+          <bdi>{name}</bdi>
+        </span>
         {anchored && <span className="anchor-state">Anchored</span>}
       </button>
+      {anchored && !away && (
+        <span className="anchor-guide">
+          Browse other chats ·{" "}
+          <span className="anchor-key">
+            <kbd className="kbd">A</kbd> attaches a selected message
+          </span>
+          <span className="anchor-touch">More → Attach</span>
+        </span>
+      )}
       {anchored && away && (
         <button
           type="button"
@@ -151,7 +156,7 @@ export function AnchorRecipient({
           title={`Go to ${name}’s conversation`}
           onClick={() => go(paths.trajectory(name))}
         >
-          ↗
+          Open chat ↗
         </button>
       )}
     </>

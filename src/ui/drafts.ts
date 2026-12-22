@@ -1,12 +1,24 @@
 import { personalKey } from "./identity.ts";
 import { networkSplit, pane } from "./pane.ts";
 import type { Attachment } from "../core/attachments.ts";
-import type { Proposal } from "./views/host.tsx";
+import type { Draft, Proposal } from "./views/host.tsx";
 
 // The composer writes these tab-local drafts; the palette reads the same records by place.
 export type Fresh = { cwd: string; name: string; model: string; effort: string; additionalModels?: string[] };
-export type Act = Proposal & { id: string; refused?: string };
+export type Act = Proposal & { id: string; refused?: string; uncertain?: boolean };
+// Persist the view override with its words, including an intentional empty audience.
+// Keep only attribution, not another copy of the text or the entire source view.
+export type Placement = Pick<Draft, "path" | "revision" | "to"> & {
+  title: string;
+  lines: string;
+  refs: string[];
+  recipientIds?: Record<string, string>;
+};
 export type Message = {
+  launchCheck?: { name: string; model: string; at: number } | undefined;
+  deliveryCheck?: { payload: string; id: string } | undefined;
+  placed?: Placement | null;
+  pageId?: string; // First edit in an agent:<name> draft. Empty means unverified.
   text: string;
   to: string[];
   task: number | null;
@@ -17,8 +29,12 @@ export type Message = {
   acts: Act[];
   portable?: boolean;
   fixedTo?: string[];
+  // Names are for display; an explicit local recipient must keep its selected identity.
+  recipientIds?: Record<string, string>;
 };
 
+// A launch owns its own tab- and pane-local draft, not the conversation beneath it.
+export const LAUNCH = "launch:new";
 export const EMPTY: Message = {
   text: "",
   to: [],
@@ -30,7 +46,20 @@ export const EMPTY: Message = {
   acts: [],
 };
 // A machine can be open in both columns, each with its own nested inspector.
-const PREFIX = networkSplit ? "apple-pi-network-split-draft:" : pane ? "apple-pi-split-draft:" : "apple-pi-draft:";
+// Classic cannot honor pinned recipients or view overrides. Its keys are read-only
+// presence checks here: never copy a draft across formats or expose a new one to rollback.
+const CLASSIC_PREFIX = networkSplit
+  ? "apple-pi-network-split-draft:"
+  : pane
+    ? "apple-pi-split-draft:"
+    : "apple-pi-draft:";
+const PREVIEW = "preview-v2:";
+const PREFIX = PREVIEW + CLASSIC_PREFIX;
+const CLASSIC_STASH = "apple-pi-prompt-stash";
+export function classicNotice(context: string) {
+  if (Object.hasOwn(sessionStorage, personalKey(CLASSIC_PREFIX + context))) return "draft";
+  return Object.hasOwn(sessionStorage, personalKey(CLASSIC_STASH)) ? "stash" : null;
+}
 // A paste may exceed the tab storage quota. Keep its actual words in memory until it fits or is attached.
 const volatile = new Map<string, Message>();
 
@@ -63,18 +92,22 @@ export function listDrafts() {
 
 // Parked human words are independent of per-place drafts. They are tab-local, never operations.
 export type Parked = {
+  savedAt?: number;
   id: string;
   context: string;
   message: Message;
   delivery: { to: string[]; task: number | null; broadcast: boolean };
-  placed: import("./views/host.tsx").Draft | null;
+  placed: Draft | null; // Legacy records kept placement separate from the message.
 };
-const STASH = "apple-pi-prompt-stash";
+const STASH = PREVIEW + CLASSIC_STASH;
 export function listStash(): Parked[] {
   return JSON.parse(sessionStorage.getItem(personalKey(STASH)) ?? "[]");
 }
+export function stashChanged(event: StorageEvent) {
+  return event.storageArea === sessionStorage && (event.key === null || event.key === personalKey(STASH));
+}
 export function parkDraft(draft: Omit<Parked, "id">) {
-  const record = { ...draft, id: crypto.randomUUID() };
+  const record = { ...draft, savedAt: Date.now(), id: crypto.randomUUID() };
   sessionStorage.setItem(personalKey(STASH), JSON.stringify([record, ...listStash()]));
   return record;
 }

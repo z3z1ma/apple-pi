@@ -1,15 +1,20 @@
+import { EFFORTS } from "./model-efforts.ts";
+import { LedgerMemory, type LedgerFilter } from "./tool-ledger.tsx";
+import { Contents } from "./record-contents.tsx";
 import { AttachmentPosition } from "./composer-anchor.tsx";
 import { publicSight } from "./chat-sight.ts";
 import { useVisibleReplies } from "./catch-up-mark.ts";
 import { visibleReading } from "../core/maintenance.ts";
 import { RecordPreview } from "./record-preview.tsx";
-import { humanAuthor, myMessage } from "./identity.ts";
+import { humanAuthor, myMessage, session } from "./identity.ts";
 import { DecisionCard } from "./decision-card.tsx";
 import { DecisionHistory } from "./decision-history.tsx";
 import { RecordFind, findScope, revealHit } from "./record-find.tsx";
 import { hitLine, type RecordHit } from "./record-find-model.ts";
 import { AnnotationButton, useAnnotation } from "./annotations.tsx";
 import {
+  RECORD_DEPTH,
+  RECORD_CONTEXT,
   useRecordData,
   useDecisionAnchors,
   useRecordFolds,
@@ -21,7 +26,7 @@ import {
   type Retired,
 } from "./record-model.ts";
 import { ForkSharing, NetworkSharing } from "./network-sharing.tsx";
-import { AttentivenessControl } from "./attentiveness.tsx";
+import { agentSettingsId, AttentivenessControl } from "./attentiveness.tsx";
 import { DeadlineForm } from "./deadline.tsx";
 import {
   conversationTurns,
@@ -53,11 +58,14 @@ import { BudgetForm } from "./budget.tsx";
 // until it settles; earlier turns fold to their head, their facts and the agent's last words. Each item has a margin
 // of host facts beside its body; a tool call and its result are one item; a run of calls without words is one group.
 import {
+  Component,
   memo,
   Fragment,
   useContext,
   useEffect,
   useId,
+  useImperativeHandle,
+  type Ref,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -121,7 +129,7 @@ import {
   rewindPoint,
   rewindCut,
 } from "./record-facts.ts";
-export { text, blocksText, FEW } from "./record-facts.ts";
+export { text, blocksText } from "./record-facts.ts";
 import { Output, lineOf, type LineSelection, type Selecting, type End } from "./output.tsx";
 export { Output, type LineSelection } from "./output.tsx";
 import { FocusViews, Path, Workspace } from "./instruments.tsx";
@@ -132,6 +140,7 @@ import { ask } from "./controls.tsx";
 import { copyEvidence, isMenuKey, menuPoint, selectionContainsPoint, useEvidenceMenu } from "./evidence-menu.tsx";
 import { clearMenuPoint, showMenu, type MenuPoint } from "./context-menu.ts";
 import { Copy, Glyph, When } from "./shell.tsx";
+import { CommandBar, TurnScore, TimeJump } from "./record-score.tsx";
 import { InferenceRim } from "./inference-rim.tsx";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { RefChip, RefName, Words } from "./words.tsx";
@@ -367,6 +376,7 @@ function CommandTiming({ record, now }: { record: CommandRecord; now: number }) 
 function CommandFacts({ record, now }: { record: CommandRecord; now: number }) {
   return (
     <>
+      <CommandBar record={record} />
       {record.exit_code != null && (
         <span className={`exit${record.exit_code === 0 ? "" : " bad"}`}>exit {record.exit_code}</span>
       )}
@@ -849,7 +859,9 @@ function ExitPreview({ block, outcome, name }: { block: any; outcome?: Outcome |
     <>
       <OperationMessage name={name} block={block} message={message} outcome={outcome} />
       {outcome ? (
-        <span className="attn-fact">Declared outcome: {declaredOutcome(args)}</span>
+        <span className={declaredOutcome(args) === "success" ? "host-note" : "attn-fact"}>
+          Outcome: {declaredOutcome(args)}
+        </span>
       ) : (
         <span className="attn-fact">Finishing…</span>
       )}
@@ -1010,7 +1022,7 @@ function DetailedBlocks({
 function DeliveryFacts({ details, more }: { details?: DeliveryDetails | undefined; more: string[] }) {
   return (
     <>
-      {details?.messageId !== undefined && <span>message {details.messageId}</span>}
+      {details?.messageId !== undefined && <span className="message-tag">message {details.messageId}</span>}
       {details?.task != null && <span>task {details.task}</span>}
       {more.map((part) => (
         <span key={part} className={part === "response needed from human" ? "attn-fact" : undefined}>
@@ -1029,7 +1041,7 @@ function FollowWork({ entry, source, close }: { entry: StoredEntry["entry"]; sou
     <button
       type="button"
       role={close ? "menuitem" : undefined}
-      className={close ? undefined : "link"}
+      className={close ? undefined : "link follow-work"}
       onClick={() => {
         close?.();
         setParam("panel", `work:${id}`);
@@ -1417,8 +1429,6 @@ function TurnReadings({
   );
 }
 
-export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-
 const price = (n: number | null) => (n === null ? "?" : `$${n}`);
 
 // The model and effort fields of a form that sets or creates an agent, prefilled with an agent's choice.
@@ -1485,29 +1495,89 @@ function ModelForm({
   const ref = useRef<HTMLDivElement>(null);
   const live = useContext(Live);
   const [models, loadModels] = useModels();
+  const formKey = `${info?.id}:${info?.model}:${info?.effort}`;
+  const [draft, setDraft] = useState<{ key: string; model: string }>();
+  const choice = draft?.key === formKey ? draft.model : info?.model;
+  const selected = models.find((m) => m.model === (choice || fallback));
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
+    if (!live || form.hasAttribute("aria-busy")) return;
     const field = (key: string) => (form.elements.namedItem(key) as HTMLInputElement).value;
-    if (await busy(form, api.setModel(name, { model: field("model"), effort: field("effort") })))
-      ref.current?.hidePopover();
+    try {
+      if (await busy(form, api.setModel(name, { model: field("model"), effort: field("effort") })))
+        ref.current?.hidePopover();
+    } catch {
+      api.showRefusal(`Could not confirm the model for ${name}. Check the current settings before retrying.`);
+    }
   }
   return (
     <>
       <button className="link model-fact" popoverTarget="model-form" disabled={!live}>
-        {children}
+        <span className="model-summary">
+          <span>Model & effort · {name}</span>
+          <span>{children}</span>
+        </span>
+        <svg aria-hidden="true" viewBox="0 0 16 16">
+          <path d="m6 3 5 5-5 5" />
+        </svg>
       </button>
       <div
         popover="auto"
         id="model-form"
         className="model-form"
         ref={ref}
-        onToggle={(e) => e.newState === "open" && loadModels()}
+        role="dialog"
+        aria-label={`Model & effort for ${name}`}
+        onToggle={(event) => {
+          if (event.newState !== "open") return;
+          void loadModels();
+          event.currentTarget.querySelector<HTMLInputElement>("input")?.focus();
+        }}
       >
-        <form className="form" onSubmit={submit} key={`${info?.model}:${info?.effort}`}>
+        <form
+          className="form"
+          onSubmit={submit}
+          key={formKey}
+          onInput={({ target }) => {
+            if (target instanceof HTMLInputElement && target.name === "model")
+              setDraft({ key: formKey, model: target.value });
+          }}
+        >
+          <h2>Model & effort · {name}</h2>
           <ModelFields info={info} fallback={fallback} models={models} />
+          <div className="model-preview" role="status">
+            {!live ? (
+              "Disconnected · settings unavailable"
+            ) : selected ? (
+              <>
+                <span>
+                  {!choice && "Host default · "}
+                  {tokens(selected.context_window)} context
+                </span>
+                <span>
+                  {price(selected.input_price)} in · {price(selected.output_price)} out per M tokens
+                </span>
+              </>
+            ) : (
+              <span>Leave Model blank to use the host default.</span>
+            )}
+          </div>
           <div className="row">
-            <button className="btn primary">Set</button>
+            <button
+              type="button"
+              className="btn"
+              onClick={(event) => {
+                event.currentTarget.form?.reset();
+                setDraft(undefined);
+                ref.current?.hidePopover();
+              }}
+            >
+              Cancel
+            </button>
+            <button className="btn primary" disabled={!live}>
+              Set
+            </button>
           </div>
         </form>
       </div>
@@ -1786,6 +1856,7 @@ type ItemProps = {
   picked: LineSelection | null;
   chosen: boolean;
   highlighted: boolean;
+  match: { hit: RecordHit } | null;
   inference?: Inference | undefined;
   answers: Inference[];
   orphans: Inference[];
@@ -2027,7 +2098,13 @@ function ItemMargin({ props, ancestral }: { props: ItemProps; ancestral: boolean
       <b>
         <AttachmentPosition reference={`entry:${owner}/${first.entry.id}`} />#{first.seq}
       </b>
-      <When at={first.entry.timestamp} />
+      {props.concise ? (
+        <time dateTime={first.entry.timestamp} title={new Date(first.entry.timestamp).toLocaleString()}>
+          {clock(first.entry.timestamp).slice(0, 5)}
+        </time>
+      ) : (
+        <When at={first.entry.timestamp} />
+      )}
       {kindOf(item, records)
         .split(" · ")
         .filter((part) => !props.concise || !["you", "prose", "message"].includes(part))
@@ -2132,6 +2209,11 @@ const ItemView = memo(function ItemView(props: ItemProps) {
   const first = item.entries[0];
   const last = item.entries.at(-1)!;
   const ancestral = owner !== name;
+  // A collapsed group can render a failed call before expanding its complete
+  // transcript. Reveal on the mounted article, including its replacement.
+  useLayoutEffect(() => {
+    if (props.match && articleRef.current) revealHit(articleRef.current, props.match.hit);
+  }, [props.match]);
   const { ctx, shown } = useItemContext(props);
   const controls = itemControls(props, articleRef, livePage);
   const { keys } = controls;
@@ -2235,7 +2317,7 @@ function movedToOldEnd(top: number, previous: number, oldEnd: number) {
 }
 const scrollEnd = (log: HTMLElement) => Math.max(0, log.scrollHeight - log.clientHeight);
 function readAtEdges(log: HTMLElement, older: (() => void) | null, newer: (() => void) | null) {
-  if (log.scrollTop < log.clientHeight) older?.();
+  if (log.scrollTop < 2 * log.clientHeight) older?.();
   if (log.scrollHeight - log.scrollTop - log.clientHeight < log.clientHeight) newer?.();
 }
 // The first drawn item whose bottom is below the log's top edge.
@@ -2256,7 +2338,14 @@ const drawnAt = (log: HTMLElement, seq: number) =>
 // The last item whose top is above the log's bottom edge: what the human has had in view.
 function lastInView(log: HTMLElement) {
   const bottom = log.getBoundingClientRect().bottom;
-  return drawn(log).findLast((element) => element.getBoundingClientRect().top < bottom);
+  const all = drawn(log);
+  let [lo, hi] = [0, all.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (all[mid]!.getBoundingClientRect().top < bottom) lo = mid + 1;
+    else hi = mid;
+  }
+  return all[lo - 1];
 }
 const placeAt = (log: HTMLElement, at: { seq: number; offset: number }) => {
   const element = drawnAt(log, at.seq);
@@ -2264,6 +2353,51 @@ const placeAt = (log: HTMLElement, at: { seq: number; offset: number }) => {
   log.scrollTop += element.getBoundingClientRect().top - log.getBoundingClientRect().top - at.offset;
   return true;
 };
+
+type PageProps = {
+  entries: StoredEntry[];
+  log: { current: HTMLDivElement | null };
+  anchored: (log: HTMLDivElement, row: HTMLElement) => void;
+  children: ReactNode;
+};
+type PageAnchor = { seq: number; offset: number };
+
+// Measure just before React changes the DOM, not at request time: a fast reader may
+// have moved several screens in the meantime. Only a prepend retains the previous
+// first entry behind new rows. Reopening, linking and live appends have their own rules.
+class PageBoundary extends Component<PageProps, Record<string, never>, PageAnchor[] | null> {
+  override getSnapshotBeforeUpdate(previous: PageProps) {
+    const { entries, log } = this.props;
+    const first = previous.entries[0];
+    if (!first || first === entries[0] || !log.current || !entries.includes(first)) return null;
+    const top = log.current.getBoundingClientRect().top;
+    // The first group may coalesce with older work. Prefer a surviving row nearby.
+    const candidates: PageAnchor[] = [];
+    for (const row of drawn(log.current)) {
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom <= top) continue;
+      candidates.push({ seq: Number(row.dataset.seq), offset: rect.top - top });
+      if (candidates.length === 3) break;
+    }
+    return candidates;
+  }
+
+  override componentDidUpdate(_previous: PageProps, _state: Record<string, never>, snapshot: PageAnchor[] | null) {
+    const log = this.props.log.current;
+    if (!log || !snapshot?.length) return;
+    const rows = drawn(log);
+    const at = snapshot.find(({ seq }) => rows.some((row) => Number(row.dataset.seq) === seq)) ?? snapshot[0]!;
+    // Correct the remaining displacement only; some browsers already anchor part of it.
+    const row = rows.findLast((element) => Number(element.dataset.seq) <= at.seq);
+    if (!row) return;
+    log.scrollTop += row.getBoundingClientRect().top - log.getBoundingClientRect().top - at.offset;
+    this.props.anchored(log, row);
+  }
+
+  override render() {
+    return this.props.children;
+  }
+}
 
 function FailedEndState({ info, onWrite }: { info: TrajectoryInfo; onWrite: (text: string) => void }) {
   const failure =
@@ -2390,7 +2524,7 @@ function WaitingEndState({
     );
   if (empty) return <p className="end-state">No entries yet.</p>;
   if (doing.watcher) return <p className="end-state">Waiting for a line from process {doing.watcher.pgid}</p>;
-  return <p className="end-state">Waiting for a message</p>;
+  return null;
 }
 
 function Streaming({
@@ -2680,7 +2814,7 @@ function ActiveFacts({
       <DeadlineForm target={{ name }} deadline={info.deadline} />
       <AttentivenessControl info={info} />
       <NetworkSharing key={info.id} info={info} />
-      <span>{entryCount} entries</span>
+      <span className="head-extra">{entryCount} entries</span>
     </>
   );
 }
@@ -2693,11 +2827,12 @@ function turnSummary(
   working: boolean,
   byCall: Map<string, CommandRecord>,
   now: number,
+  summarize = true,
 ) {
   const final = finalOf(turn);
   const work = turn.items.filter((item) => item !== turn.head && item !== final);
   const inProgress = turn === lastTurn && working;
-  const facts = work.length ? factsOf(work, byCall, now) : null;
+  const facts = summarize && work.length ? factsOf(work, byCall, now) : null;
   const end = inProgress ? now : Date.parse(turn.items.at(-1)!.entries.at(-1)!.entry.timestamp);
   return { final, work, inProgress, facts, end };
 }
@@ -2800,40 +2935,6 @@ function ManageAgent({ state, info, needs }: { state: HostState; info: Trajector
     </>
   );
 }
-function RecordHeaderActions({
-  state,
-  info,
-  name,
-  facts,
-}: {
-  state: HostState | undefined;
-  info: TrajectoryInfo | undefined;
-  name: string;
-  facts: string;
-}) {
-  const live = useContext(Live);
-  return (
-    <div className="actions">
-      {info && (
-        <button
-          className="btn stop"
-          aria-label={`Stop ${name}`}
-          disabled={!live}
-          data-tip={state ? stops(state, name) : undefined}
-          onClick={() => api.stopTrajectory(name)}
-        >
-          <span>
-            Stop <span className="stop-name">{name}</span>
-          </span>{" "}
-          <Kbd of={KEYS.anywhere.stop} />
-        </button>
-      )}
-      <button className="btn head-more" popoverTarget={facts} aria-label="Record details" title="Record details">
-        ⋯
-      </button>
-    </div>
-  );
-}
 function recordStatus(state: HostState | undefined, info: TrajectoryInfo | undefined, connected: boolean) {
   if (connected && state && info) return activity(state, info, Date.now());
   return { word: connected ? "retired" : "last known", ring: null, needs: false, failed: false };
@@ -2866,41 +2967,139 @@ function RecordMark({
     </button>
   );
 }
+// Track the entry in the header, not the entire transcript: crossing a row
+// should move the caret without repainting hundreds of entries.
+function readingIndex(turns: Turn[], seq: number | null) {
+  return Math.max(0, seq === null ? turns.length - 1 : turns.findLastIndex((turn) => turn.key <= seq));
+}
+function readingEntry(chapter: Turn | undefined, readingKey: number | null) {
+  return (
+    readingKey === null ? chapter?.items.at(-1) : chapter?.items.findLast((item) => item.entries[0].seq <= readingKey)
+  )?.entries[0];
+}
+
 function RecordHeader({
+  first,
   state,
   info,
   name,
   retired,
-  entryCount,
+  entries,
   needs,
+  turns,
+  ownerAt,
+  cursor,
+  toTurn,
+  previousTurn,
+  coordination,
+  detail,
+  changeMode,
+  jumpToHit,
+  panel,
 }: {
+  first: number;
   state: HostState | undefined;
   info: TrajectoryInfo | undefined;
   name: string;
   retired: Retired | undefined;
-  entryCount: number;
+  entries: StoredEntry[];
   needs: Need[];
+  turns: Turn[];
+  ownerAt: (seq: number) => string;
+  cursor: Ref<(seq: number | null) => void>;
+  toTurn: (index: number, at?: StoredEntry) => void;
+  previousTurn: () => void;
+  coordination: Map<number, BackgroundSection>;
+  detail: ChatDetail;
+  changeMode: (next: ChatDetail) => void;
+  jumpToHit: (hit: RecordHit, replace: boolean) => void;
+  panel: string | null;
 }) {
   const connected = useContext(Live);
+  const [readingKey, setReading] = useState<number | null>(null);
+  useImperativeHandle(cursor, () => setReading, []);
+  const reading = readingIndex(turns, readingKey);
+  const [previewKey, setPreviewKey] = useState<number | undefined>();
+  const preview = previewKey === undefined ? -1 : turns.findLastIndex((turn) => turn.key <= previewKey);
   const status = recordStatus(state, info, connected);
   const hasFacts = info ?? retired;
-  const facts = useId();
-  return (
-    <header className="viewhead record-head">
-      <RecordMark state={state} info={info} name={name} retired={retired} status={status} />
+  const fallbackId = useId();
+  const facts = info ? agentSettingsId(info) : fallbackId;
+  const at = readingEntry(turns[reading], readingKey);
+  function drawTitle() {
+    return (
       <div className="titles">
         {state && info ? <ManageAgent state={state} info={info} needs={needs} /> : <h1 title={name}>{name}</h1>}
         {hasFacts && (
           <span className="head-state" data-failed={status.failed} data-needs={status.needs}>
-            {status.word}
+            {status.word.charAt(0).toUpperCase() + status.word.slice(1)}
           </span>
         )}
+        <TurnScore
+          mark={<Mark state={state} name={name} id={retired?.id} size="sm" />}
+          turns={turns}
+          reading={readingKey}
+          preview={previewKey}
+          onPreview={setPreviewKey}
+          onSeek={toTurn}
+        />
       </div>
-      {hasFacts && <RecordHeaderActions state={state} info={info} name={name} facts={facts} />}
-      {hasFacts && (
-        <RecordHeaderFacts state={state} info={info} name={name} entryCount={entryCount} retired={retired} id={facts} />
-      )}
-    </header>
+    );
+  }
+  function drawToolbar() {
+    const scope = findScope(retired, info);
+    return (
+      <div className="record-toolbar">
+        <ChatMode detail={detail} onChange={changeMode} />
+        <RecordFind entries={entries} trajectory={scope} onJump={jumpToHit} />
+        <DecisionHistory state={state} requesterId={scope} />
+        <TurnBar
+          first={first}
+          name={retired?.id ?? name}
+          scope={scope}
+          turns={turns}
+          preview={preview}
+          reading={reading}
+          toTurn={toTurn}
+          previousTurn={previousTurn}
+          coordination={coordination}
+          focused={detail !== "full"}
+        />
+        <ChatFullscreen key={panel} />
+      </div>
+    );
+  }
+  return (
+    <>
+      <header className="viewhead record-head">
+        <RecordMark state={state} info={info} name={name} retired={retired} status={status} />
+        {drawTitle()}
+        <div className="actions">
+          {at && <TimeJump at={at} name={ownerAt(at.seq)} />}
+          {hasFacts && (
+            <button
+              className="btn head-more"
+              popoverTarget={facts}
+              aria-label="Record details"
+              title={info ? "Record details & agent settings" : "Record details"}
+            >
+              ⋯
+            </button>
+          )}
+        </div>
+        {hasFacts && (
+          <RecordHeaderFacts
+            state={state}
+            info={info}
+            name={name}
+            entryCount={entries.length}
+            retired={retired}
+            id={facts}
+          />
+        )}
+      </header>
+      {drawToolbar()}
+    </>
   );
 }
 function RecordHeaderFacts({
@@ -2919,10 +3118,41 @@ function RecordHeaderFacts({
   id: string;
 }) {
   const active = state && info;
+  const live = useContext(Live);
   return (
-    <div popover="auto" id={id} className="fact-line head-facts">
+    <div
+      popover="auto"
+      id={id}
+      className="fact-line head-facts"
+      aria-label={`Record details for ${name}`}
+      role="dialog"
+      tabIndex={-1}
+      onToggle={({ currentTarget, newState }) => {
+        if (newState !== "open" || currentTarget.contains(document.activeElement)) return;
+        currentTarget.scrollTop = 0;
+        (currentTarget.querySelector<HTMLElement>(".model-fact:enabled") ?? currentTarget).focus({
+          preventScroll: true,
+        });
+      }}
+    >
+      {info && session()?.person.role === "owner" && (
+        <button
+          className="btn stop"
+          aria-label={`Stop ${name}`}
+          disabled={!live}
+          data-tip={state ? stops(state, name) : undefined}
+          onClick={() => api.stopTrajectory(name)}
+        >
+          <span>
+            Stop <span className="stop-name">{name}</span>
+          </span>{" "}
+          <Kbd of={KEYS.anywhere.stop} />
+        </button>
+      )}
       {active && <ActiveFacts state={state} info={info} name={name} entryCount={entryCount} />}
-      <RecordOrigin state={state} info={info} retired={retired} />
+      <span className={active ? "head-extra" : undefined}>
+        <RecordOrigin state={state} info={info} retired={retired} />
+      </span>
       <RecordFocus state={state} info={info} name={name} />
       {active && <FocusViews state={state} name={name} />}
     </div>
@@ -2948,8 +3178,7 @@ function TurnName({
       </span>
     );
   const head = conversationHead(turn, focused);
-  if (!head)
-    return <span>{turn.head ? backgroundLabel(backgroundKind([turn.head])) : "before the first message"}</span>;
+  if (!head) return <span>{turn.head ? backgroundLabel(backgroundKind([turn.head])) : "Earlier activity"}</span>;
   return (
     <>
       <b>
@@ -2964,8 +3193,12 @@ function TurnName({
   );
 }
 function TurnBar({
+  name,
+  scope,
+  first,
   turns,
   reading,
+  preview,
   toTurn,
   previousTurn,
   coordination,
@@ -2973,37 +3206,66 @@ function TurnBar({
 }: {
   turns: Turn[];
   reading: number;
+  preview: number;
   toTurn: (index: number) => void;
   previousTurn: () => void;
   coordination: Map<number, BackgroundSection>;
   focused: boolean;
+  name: string;
+  scope: string | undefined;
+  first: number;
 }) {
-  const current = turns[reading];
-  if (turns.length <= 1 || !current) return null;
-  const next = reading + 1 < turns.length;
+  const index = preview < 0 ? reading : preview;
+  const current = turns[index];
+  if (!current) return null;
+  const next =
+    reading + 1 < turns.length ? { label: "Next turn", text: "Next" } : { label: "End of record", text: "End" };
+  const prior =
+    focused && coordination.has(current.key)
+      ? turns.slice(0, index).findLast((t) => t.head && conversationalHuman(t.head))
+      : undefined;
   return (
     <nav className="turn-bar" aria-label="Turns">
-      <span className="turn-at">
-        {coordination.size ? "section" : "turn"} {reading + 1} of {turns.length}
-      </span>
+      <Contents
+        first={first}
+        name={name}
+        scope={scope}
+        turns={turns}
+        reading={reading}
+        position={index}
+        seek={toTurn}
+      />
       <button className="turn-name" onClick={() => toTurn(reading)}>
-        <TurnName turn={current} grouped={coordination.get(current.key)} focused={focused} />
+        {preview >= 0 && <time>{clock(current.items[0]!.entries[0].entry.timestamp)}</time>}
+        {prior?.head ? (
+          <>
+            <span className="turn-words">{entryLine(prior.head.entries[0])}</span>
+            <span className="turn-followup">{coordination.get(current.key)?.label}</span>
+          </>
+        ) : (
+          <TurnName turn={current} grouped={coordination.get(current.key)} focused={focused} />
+        )}
       </button>
-      <button className="turn-step" aria-label="Previous turn" onClick={previousTurn}>
+      <button className="turn-step" title="Previous turn · [" aria-label="Previous turn" onClick={previousTurn}>
         <span className="turn-step-icon" aria-hidden="true">
-          ←
+          <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.4" fill="none">
+            <path d="m4 10 4-4 4 4" />
+          </svg>
         </span>
         <span className="turn-step-label">Previous</span> <Kbd of={KEYS.record.previous} />
       </button>
       <button
         className="turn-step"
-        aria-label={next ? "Next turn" : "End of record"}
+        title={`${next.label} · ]`}
+        aria-label={next.label}
         onClick={() => toTurn(reading + 1)}
       >
         <span className="turn-step-icon" aria-hidden="true">
-          {next ? "→" : "↓"}
+          <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.4" fill="none">
+            <path d="m4 6 4 4 4-4" />
+          </svg>
         </span>
-        <span className="turn-step-label">{next ? "Next" : "End"}</span> <Kbd of={KEYS.record.next} />
+        <span className="turn-step-label">{next.text}</span> <Kbd of={KEYS.record.next} />
       </button>
     </nav>
   );
@@ -3014,13 +3276,34 @@ function conversationNavigation(turns: Turn[], full: boolean, projected: ReturnT
   if (full) return { navigation: turns, coordination };
   const navigation = projected.map((part) => {
     if (part.kind === "turn") return part.turn;
+    const items = part.turns.flatMap((turn) => turn.items);
     coordination.set(part.key, {
       count: part.turns.length,
-      label: backgroundLabel(backgroundKind(part.turns.flatMap((turn) => turn.items))),
+      label: backgroundLabel(backgroundKind(items)),
     });
-    return part.turns[0]!;
+    return { ...part.turns[0]!, items };
   });
-  return { navigation, coordination };
+  // A person can interject while an agent keeps working for hours. Give each
+  // message a chapter in the reader, without inventing a run boundary, folding
+  // the current work, or changing reply attribution in the underlying record.
+  const chapters: Turn[] = [];
+  for (const turn of navigation) {
+    let start = 0;
+    for (let i = 1; i <= turn.items.length; i++) {
+      if (i !== turn.items.length && !conversationalHuman(turn.items[i]!)) continue;
+      if (!start && i === turn.items.length) chapters.push(turn);
+      else {
+        const first = turn.items[start]!;
+        chapters.push({
+          key: first.entries[0].seq,
+          head: start ? first : turn.head,
+          items: turn.items.slice(start, i),
+        });
+      }
+      start = i;
+    }
+  }
+  return { navigation: chapters, coordination };
 }
 
 // A delegated worker with no conversation yet still has a useful result to read. Keep only its latest settled reply.
@@ -3029,6 +3312,11 @@ function workerReply(info: TrajectoryInfo | undefined, turns: Turn[], projected:
   if (info?.addressed || last?.kind !== "coordination" || turns.some((turn) => turn.items.some(humanFacing)))
     return null;
   return finalOf(last.turns.at(-1)!);
+}
+
+function recordIdentity(name: string, retired: Retired | undefined, state: HostState | undefined) {
+  const info = retired ? undefined : state?.trajectories.find((t) => t.name === name);
+  return { info, key: retired?.id ?? name };
 }
 
 export function TrajectoryView({
@@ -3058,17 +3346,36 @@ export function TrajectoryView({
   const { pick } = useContext(Workspace);
   const live = useContext(Live);
   const now = useNow();
-  const info = retired ? undefined : state?.trajectories.find((t) => t.name === name);
+  const { info, key } = recordIdentity(name, retired, state);
   const selectionLive = selectionContextAvailable(info, live);
-  const key = retired?.id ?? name;
-  const { entries, older, newer, preview, since, inferences, calls, records, stackEdits, refresh } = useRecordData(
-    name,
-    key,
-    highlight,
-    retired,
-    info,
-  );
+  const {
+    entries,
+    older,
+    loadingOlder,
+    olderFailed,
+    newer,
+    jumpToLatest,
+    openingFailed,
+    retryOpening,
+    newerFailed,
+    windowReady,
+    preview,
+    since,
+    inferences,
+    calls,
+    records,
+    stackEdits,
+    refresh,
+  } = useRecordData(name, key, highlight, retired, info);
   const [rewinding, setRewinding] = useState(false);
+  // The confirmation dialog can outlive this record or a connection. Even a
+  // reconnect to the same agent requires a fresh confirmation.
+  const rewindSession = useRef(0);
+  useLayoutEffect(() => {
+    return () => {
+      rewindSession.current++;
+    };
+  }, [live, info?.id, name]);
   const rewinds = useMemo(
     () =>
       stackEdits.flatMap((version) => {
@@ -3082,16 +3389,19 @@ export function TrajectoryView({
   const [chosen, setChosen] = useState<number | null>(null);
   const [selection, select] = useState<LineSelection | null>(null);
   const [away, setAway] = useState<number | null>(null);
-  const [readingIndex, setReading] = useState(0);
+  const readingKey = useRef<number | null>(null);
+  const cursor = useRef<((seq: number | null) => void) | null>(null);
+  function setReading(seq: number | null) {
+    readingKey.current = seq;
+    cursor.current?.(seq);
+  }
   const [detail, setDetail] = useState<ChatDetail>(() => (highlight ? "full" : preferredChatDetail()));
   const full = detail === "full";
-  const [findJump, setFindJump] = useState(0);
-  const findHit = useRef<RecordHit | null>(null);
-  function jumpToHit(hit: RecordHit) {
-    findHit.current = hit;
-    setFindJump((n) => n + 1);
+  const [findJump, setFindJump] = useState<{ hit: RecordHit } | null>(null);
+  function jumpToHit(hit: RecordHit, replace: boolean) {
+    setFindJump({ hit });
     setDetail("full");
-    go(paths.trajectory(retired?.id ?? name, hit.entry, hitLine(hit)));
+    go(paths.trajectory(key, hit.entry, hitLine(hit)), replace);
   }
   const projectionPlace = useRef<Place | null>(null);
   // Explicit links always open the lossless record, even when the agent was already open in conversation mode.
@@ -3110,6 +3420,7 @@ export function TrajectoryView({
   const placed = useRef(false);
   const where = useRef<Place | null>(null);
   const frame = useRef(0);
+  const pagePin = useRef<{ row: HTMLElement; offset: number; top: number } | null>(null);
   const lastTop = useRef(0);
   const lastEnd = useRef(0);
   const scrollInputUntil = useRef(0);
@@ -3126,6 +3437,7 @@ export function TrajectoryView({
     rememberScroll(log);
   };
   const resumeFollowing = (log: HTMLDivElement) => {
+    sought.current = null;
     follow.current = true;
     setAway(null);
     followEnd(log);
@@ -3156,11 +3468,25 @@ export function TrajectoryView({
   );
   const projected = useMemo(() => conversationTurns(turns, byCall), [turns, byCall]);
   const latestWorkerReply = useMemo(() => workerReply(info, turns, projected), [info, turns, projected]);
-  const { navigation, coordination } = conversationNavigation(turns, full, projected);
-  const reading = Math.min(readingIndex, Math.max(0, navigation.length - 1));
-  const turnIndex = new Map(turns.map((turn, index) => [turn.key, index]));
-  const turnsRef = useRef(navigation);
-  turnsRef.current = navigation;
+  const { navigation, coordination } = useMemo(
+    () => conversationNavigation(turns, full, projected),
+    [turns, full, projected],
+  );
+  const turnIndex = useMemo(() => new Map(turns.map((turn, index) => [turn.key, index])), [turns]);
+  // Streaming text, cursor motion and roster updates should not reclassify
+  // the entire transcript, or replace the item lists under each disclosure.
+  const gaps = useMemo(() => {
+    const index = new Map<Turn, ConversationGapPart[]>();
+    if (detail === "conversation")
+      for (const part of projected) {
+        if (part.kind !== "turn") continue;
+        const { turn } = part;
+        index.set(turn, conversationGaps(conversationTurnWork(turn), backgroundContext(turn), byCall));
+      }
+    return index;
+  }, [detail, projected, byCall]);
+  const sought = useRef<{ key: number; top: number } | null>(null);
+
   const { forks, openStack, streaming, people, ownerAt, edits } = useRecordContext(
     name,
     state,
@@ -3187,6 +3513,7 @@ export function TrajectoryView({
   } = useRecordFolds(name, items, entries, turns, itemOf, since, highlight, info, partial);
   function changeMode(next: ChatDetail) {
     if (next === detail) return;
+    sought.current = null;
     const log = logRef.current;
     const top = log && firstVisible(log);
     if (!follow.current && top)
@@ -3202,7 +3529,13 @@ export function TrajectoryView({
   useLayoutEffect(() => {
     const log = logRef.current;
     if (!log || !projectionPlace.current) return;
-    placeAt(log, projectionPlace.current);
+    const summary = log.querySelector<HTMLElement>(
+      `article.activity-summary[data-activity="${projectionPlace.current.seq}"]`,
+    );
+    if (summary)
+      log.scrollTop +=
+        summary.getBoundingClientRect().top - log.getBoundingClientRect().top - projectionPlace.current.offset;
+    else placeAt(log, projectionPlace.current);
     projectionPlace.current = null;
     rememberScroll(log);
     saveReading(log);
@@ -3345,14 +3678,30 @@ export function TrajectoryView({
     [],
   );
 
+  // Inspecting a deep link is a detour. Back restores the original reading
+  // mode and place, not the last excerpt inspected in the full record.
+  const linked = useRef(Boolean(highlight));
+  useLayoutEffect(() => {
+    if (linked.current && !highlight) {
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+      placed.current = false;
+      where.current = null;
+      setDetail(preferredChatDetail());
+      setFindJump(null);
+    }
+    linked.current = Boolean(highlight);
+  }, [highlight]);
   // Opening: at a linked entry or a saved reading position, otherwise at the end.
   useLayoutEffect(() => {
     const log = logRef.current;
-    if (!log || placed.current || since === undefined || !items.length || highlight) return;
+    if (!log || placed.current || !windowReady || since === undefined || !items.length || highlight) return;
     placed.current = true;
     // What the record holds now is not new, however much of it the window has read.
     lastSeq.current = Math.max(entries.at(-1)!.seq, info?.last_seq ?? -1);
     if (!restorePlace(log, key, entries)) {
+      follow.current = true;
+      setAway(null);
       followEnd(log);
       saveReading(log);
       return;
@@ -3361,7 +3710,13 @@ export function TrajectoryView({
     rememberScroll(log);
     setAway(lastSeq.current);
     saveReading(log);
-  }, [items.length, since]);
+  }, [items.length, since, windowReady, highlight]);
+  function highlightedArticle(log: HTMLElement, id: string | null) {
+    if (!id) return;
+    if (setup.some((row) => row.entry.id === id)) return log.querySelector<HTMLElement>("article.entry.setup");
+    const item = itemOf.get(id);
+    return item && log.querySelector<HTMLElement>(`article.entry[data-seq="${item.entries[0].seq}"]`);
+  }
   // A link to an entry opens its turn and group, then puts the entry under the header once.
   useLayoutEffect(() => {
     toHighlight.current = highlight;
@@ -3379,17 +3734,16 @@ export function TrajectoryView({
   }, [highlight, findJump, Boolean(highlightItem)]);
   useLayoutEffect(() => {
     const log = logRef.current;
-    const item = toHighlight.current ? itemOf.get(toHighlight.current) : undefined;
-    const element = item && log?.querySelector<HTMLElement>(`article.entry[data-seq="${item.entries[0].seq}"]`);
+    const element = log && highlightedArticle(log, toHighlight.current);
     if (!log || !element || since === undefined || !full) return;
-    revealHit(element, findHit.current, toHighlight.current);
     toHighlight.current = null;
     placed.current = true;
-    lastSeq.current = Math.max(lastSeq.current, entries.at(-1)?.seq ?? -1);
+    lastSeq.current = Math.max(lastSeq.current, info?.last_seq ?? -1, entries.at(-1)?.seq ?? -1);
     follow.current = false;
     setAway(lastSeq.current);
     element.scrollIntoView({ block: "start" });
     rememberScroll(log);
+    saveReading(log);
   });
   useEffect(() => {
     pickedLines.clear = selection ? () => select(null) : null;
@@ -3437,7 +3791,7 @@ export function TrajectoryView({
     if (!log || !placed.current) return;
     // A scroll to the old bottom may still be queued when the next chunk arrives.
     if (follow.current) pinIfFollowing(log);
-    else if (movedToOldEnd(log.scrollTop, lastTop.current, lastEnd.current)) resumeFollowing(log);
+    else if (!newer && movedToOldEnd(log.scrollTop, lastTop.current, lastEnd.current)) resumeFollowing(log);
     else lastEnd.current = scrollEnd(log);
   });
   // At the end the record follows what is written; above it nothing moves. When the log's width changes (the side
@@ -3445,7 +3799,16 @@ export function TrajectoryView({
   useEffect(() => {
     const log = logRef.current!;
     const grow = new ResizeObserver(() => {
-      if (placed.current) pinIfFollowing(log);
+      if (!placed.current) return;
+      if (follow.current) return pinIfFollowing(log);
+      // Older Markdown and images may settle after commit. Stop correcting as soon
+      // as the reader moves, even if the scroll event hasn't arrived yet.
+      const pin = pagePin.current;
+      if (!pin || !pin.row.isConnected || pin.top !== log.scrollTop) return;
+      const shift = pin.row.getBoundingClientRect().top - log.getBoundingClientRect().top - pin.offset;
+      if (Math.abs(shift) < 1) return;
+      log.scrollTop += shift;
+      anchored(log, pin.row);
     });
     let width = log.clientWidth,
       height = log.clientHeight;
@@ -3484,35 +3847,136 @@ export function TrajectoryView({
     return () => observer.disconnect();
   }, [items, folds, detail, info?.id]);
 
-  // A window shorter than the view, or read back to within a view of its top, reads further back.
+  // Paint one page first. Fill a few screens in the background, one request at a time.
+  // The scroll edge always outranks idle work, even with an activity ledger open.
+  const inspection = useMemo(
+    () => ({ rows: new Set<string>(), filters: new Map<string, LedgerFilter>() }),
+    [key, info?.id],
+  );
+  const earlierIntent = useRef(false);
+  const nearStart = (log: HTMLElement) => log.scrollTop < 2 * log.clientHeight;
+  function needsEarlierContext(log: HTMLElement) {
+    if (earlierIntent.current && nearStart(log)) return true;
+    if (log.scrollHeight <= log.clientHeight + 2 || entries.length < RECORD_DEPTH) return true;
+    // Local runs can span thousands of tool calls. Fill until there's conversational context.
+    return entries.length < RECORD_CONTEXT && !full && navigation.length < 5;
+  }
+  function approachStart(log: HTMLElement) {
+    if (!live || !placed.current || !windowReady || olderFailed || !nearStart(log)) return;
+    earlierIntent.current = true;
+    if (!loadingOlder) older?.();
+  }
   useEffect(() => {
     const log = logRef.current;
-    if (
-      log &&
-      placed.current &&
-      (full || entries.length < api.PAGE * 4) &&
-      (log.scrollHeight < 2 * log.clientHeight || log.scrollTop < log.clientHeight)
-    )
-      older?.();
-  }, [entries, Boolean(older), full]);
+    if (!log || !windowReady || !older || loadingOlder || olderFailed || !live) return;
+    let timer = 0;
+    const fill = () => {
+      if (document.hidden || !log.clientHeight || !placed.current) return;
+      if (!needsEarlierContext(log)) return;
+      // A page may arrive between pointer-down and pointer-up. Hold that page in memory
+      // until the lens closes, so the exact stop under the pointer remains the target.
+      older(
+        () =>
+          Boolean(log.closest(".record-view")?.querySelector(".turn-lens")) ||
+          (!priorPage.current &&
+            !(earlierIntent.current && nearStart(log)) &&
+            (!!log.querySelector(
+              ".ledger-tabs button[aria-pressed=true]:not(:first-child), .ledger-row[aria-expanded=true]",
+            ) ||
+              getSelection()?.isCollapsed === false ||
+              performance.now() < scrollInputUntil.current)),
+      );
+    };
+    const start = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(
+        fill,
+        earlierIntent.current && nearStart(log)
+          ? 45
+          : entries.length <= api.PAGE
+            ? 100
+            : entries.length < 250
+              ? 430
+              : 1250,
+      );
+    };
+    start();
+    document.addEventListener("visibilitychange", start);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", start);
+    };
+  }, [entries[0], windowReady, full, loadingOlder, olderFailed, live, !!older]);
 
-  function onScroll() {
-    const log = logRef.current!;
-    if (!placed.current) return;
-    const end = scrollEnd(log);
+  useLayoutEffect(() => {
+    pagePin.current = null;
+  }, [detail, folds, highlight, windowReady]);
+
+  // Restoring a folded conversation away from the tail can leave no
+  // scrollbar at all. Page forward until the viewport has a reading margin;
+  // don't let an older prepend or an error trigger a retry loop.
+  const lastLoaded = entries.at(-1)?.seq;
+  useEffect(() => {
+    if (!live || !windowReady || !newer || newerFailed) return;
+    const timer = window.setTimeout(() => {
+      const log = logRef.current;
+      if (
+        log &&
+        placed.current &&
+        log.clientHeight &&
+        !document.hidden &&
+        scrollEnd(log) - log.scrollTop < log.clientHeight
+      )
+        newer();
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [lastLoaded, live, windowReady, !!newer, newerFailed, detail, folds]);
+
+  function anchored(log: HTMLDivElement, row: HTMLElement) {
+    if (!placed.current || follow.current) return;
+    pagePin.current = {
+      row,
+      offset: row.getBoundingClientRect().top - log.getBoundingClientRect().top,
+      top: log.scrollTop,
+    };
+    if (sought.current && Math.abs(sought.current.top - lastTop.current) <= 1) sought.current.top = log.scrollTop;
+    rememberScroll(log);
+    saveReading(log);
+  }
+
+  function releaseTurn(log: HTMLElement) {
+    if (sought.current && Math.abs(sought.current.top - log.scrollTop) > 1) sought.current = null;
+  }
+  function releaseScrollAnchors(log: HTMLElement) {
+    if (priorPage.current && Math.abs(log.scrollTop - priorPage.current.top) > 1) priorPage.current = null;
+    if (pagePin.current?.top !== log.scrollTop) pagePin.current = null;
+    releaseTurn(log);
+  }
+  function updateFollowing(log: HTMLDivElement, end: number) {
     if (follow.current && readingUp(log, end)) {
       follow.current = false;
       setAway(lastSeq.current);
     } else if (
       !follow.current &&
+      !sought.current &&
+      !newer &&
       (end - log.scrollTop < 8 || movedToOldEnd(log.scrollTop, lastTop.current, lastEnd.current))
     ) {
       follow.current = true;
       setAway(null);
     }
+  }
+  function onScroll() {
+    const log = logRef.current!;
+    if (!placed.current) return;
+    const end = scrollEnd(log);
+    const towardStart = log.scrollTop < lastTop.current;
+    releaseScrollAnchors(log);
+    updateFollowing(log, end);
     if (follow.current && end - log.scrollTop > 1) followEnd(log);
     else rememberScroll(log);
-    readAtEdges(log, older, newer);
+    if (!nearStart(log)) earlierIntent.current = false;
+    if (windowReady) readAtEdges(log, towardStart ? () => approachStart(log) : null, newerFailed ? null : newer);
     saveReading(log);
   }
 
@@ -3526,31 +3990,97 @@ export function TrajectoryView({
       if (top) {
         const seq = Number(top.element.dataset.seq);
         where.current = { seq, offset: top.element.getBoundingClientRect().top - top.top, follow: follow.current };
-        savePlace(key, where.current);
-        setReading(
-          Math.max(
-            0,
-            turnsRef.current.findLastIndex((turn) => turn.key <= seq),
-          ),
-        );
+        if (!linked.current && placed.current) savePlace(key, where.current);
+
+        // A short turn near the end may not be able to align at the top. Keep
+        // the explicitly sought turn until the reader actually scrolls away.
+        releaseTurn(log);
+        const target = sought.current?.key;
+        setReading(target ?? (follow.current ? null : seq));
       }
       const seenTo = lastInView(log);
       if (seenTo) setAway((at) => (at === null ? at : Math.max(at, Number(seenTo.dataset.last))));
     });
   }
 
-  function toTurn(index: number) {
+  // Reveal just the disclosures on the target's path. Collect their keys during
+  // this render, then retain them on commit like manually opened disclosures.
+  const [seekEntry, setSeekEntry] = useState<StoredEntry | null>(null);
+  const seekItem = seekEntry && itemOf.get(seekEntry.entry.id);
+  const revealed: Record<string, boolean> = {};
+  function reveal(key: string, list: Item[]) {
+    if (!seekItem || !list.includes(seekItem)) return false;
+    revealed[key] = true;
+    return true;
+  }
+  useLayoutEffect(() => {
+    if (!seekEntry) return;
+    setSeekEntry(null);
+    if (!seekItem) return;
+    if (Object.keys(revealed).length) setFolds((all) => ({ ...all, ...revealed }));
+    land(seekEntry.seq, seekItem === navigation.at(-1)?.items.at(-1));
+  }, [seekEntry]);
+  const priorPage = useRef<{ seq: number; top: number; first: number } | null>(null);
+  useLayoutEffect(() => {
+    const request = priorPage.current;
+    if (!request) return;
+    if (!windowReady || olderFailed || !live) {
+      priorPage.current = null;
+      return;
+    }
+    if ((entries[0]?.seq ?? Infinity) >= request.first) return;
+    priorPage.current = null;
+    const target = navigation.findLastIndex((t) => t.key < request.seq);
+    if (target >= 0) toTurn(target);
+  }, [entries[0], windowReady, olderFailed, live]);
+  function humanTurnStart(turn: Turn) {
+    return turn.head && conversationalHuman(turn.head) ? turn.head.entries[0] : undefined;
+  }
+  function seekTurnEntry(log: HTMLElement, target: StoredEntry, latestTurn: boolean, turn: Turn) {
+    follow.current = false;
+    const row = drawnAt(log, target.seq);
+    if (!row || row.classList.contains("activity-summary") || Number(row.dataset.seq) !== target.seq) {
+      setSeekEntry(target);
+      return;
+    }
+    land(target.seq, latestTurn && target === turn.items.at(-1)?.entries[0]);
+  }
+  function toTurn(index: number, at?: StoredEntry) {
+    priorPage.current = null;
     const log = logRef.current!;
     const turn = navigation[index];
     if (index < 0) return;
-    if (!turn) return resumeFollowing(log);
-    drawnAt(log, turn.key)?.scrollIntoView({ block: "start" });
+    sought.current = null;
+    if (!turn) return newer ? latestRecord() : resumeFollowing(log);
+    const target = at ?? humanTurnStart(turn);
+    const latestTurn = index === navigation.length - 1;
+    if (target) seekTurnEntry(log, target, latestTurn, turn);
+    else land(turn.key, latestTurn);
+  }
+  function land(seq: number, latest: boolean) {
+    const log = logRef.current!;
+    const head = drawnAt(log, seq);
+    if (!head) return;
+    head.scrollIntoView({ block: "start" });
+    follow.current = latest && scrollEnd(log) - log.scrollTop < 8;
+    if (!follow.current) sought.current = { key: seq, top: log.scrollTop };
+    setReading(follow.current ? null : seq);
+    setAway(follow.current ? null : lastSeq.current);
+    rememberScroll(log);
+    saveReading(log);
   }
   function previousTurn() {
     const log = logRef.current!;
+    const reading = readingIndex(navigation, readingKey.current);
     const turn = navigation[reading];
     const head = turn && drawnAt(log, turn.key);
-    toTurn(head && head.getBoundingClientRect().top < log.getBoundingClientRect().top - 1 ? reading : reading - 1);
+    const above = head && head.getBoundingClientRect().top < log.getBoundingClientRect().top - 1;
+    if (above) return toTurn(reading);
+    if (!reading && turn && older && live && windowReady && entries[0]) {
+      priorPage.current = { seq: turn.key, top: log.scrollTop, first: entries[0].seq };
+      earlierIntent.current = true;
+      older();
+    } else toTurn(reading - 1);
   }
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
@@ -3563,7 +4093,7 @@ export function TrajectoryView({
       )
         return;
       if (event.key === "[") previousTurn();
-      else if (event.key === "]") toTurn(reading + 1);
+      else if (event.key === "]") toTurn(readingIndex(navigation, readingKey.current) + 1);
       else return;
       event.preventDefault();
     }
@@ -3630,14 +4160,22 @@ export function TrajectoryView({
     placeQuote();
   }, [quote]);
 
-  const arrivals = arrivalsSince(items, away);
+  const arrivals = useMemo(() => arrivalsSince(items, away), [items, away]);
   const asking = arrivals.filter(asksHuman).length;
-  const arrival = arrivalSummary(arrivals, projected, byCall, detail, latestWorkerReply);
+  const arrival = useMemo(
+    () => arrivalSummary(arrivals, projected, byCall, detail, latestWorkerReply),
+    [arrivals, projected, byCall, detail, latestWorkerReply],
+  );
 
+  function itemHighlight(item: Item) {
+    const highlighted = highlight !== null && item.entries.some((e) => e.entry.id === highlight);
+    const match = full && highlight && findJump?.hit.entry === highlight && highlighted ? findJump : null;
+    return { highlighted, match };
+  }
   const draw = (item: Item, turn: number | null = null, concise = false) => {
     const first = item.entries[0];
     const last = item.entries.at(-1)!;
-    const ids = item.entries.map((e) => e.entry.id);
+    const { highlighted, match } = itemHighlight(item);
     return (
       <ItemView
         key={first.seq}
@@ -3651,7 +4189,8 @@ export function TrajectoryView({
         live={itemLive(item, partial)}
         picked={selectionIn(item, selection)}
         chosen={chosen === first.seq}
-        highlighted={highlight !== null && ids.includes(highlight)}
+        highlighted={highlighted}
+        match={match}
         inference={sawAt(last.seq)}
         answers={byResponse.get(first.entry.id) ?? []}
         orphans={item.entries.flatMap(({ entry }) =>
@@ -3689,7 +4228,7 @@ export function TrajectoryView({
             <Group
               key={`g${key}`}
               items={part.group}
-              open={groupOpen(key)}
+              open={reveal(`g${key}`, part.group) || groupOpen(key)}
               onToggle={() => fold(`g${key}`, !groupOpen(key))}
               records={byCall}
               now={now}
@@ -3701,13 +4240,16 @@ export function TrajectoryView({
   }
   function toggleActivity(prefix: "p" | "w", key: number, open: boolean) {
     const log = logRef.current;
-    const row = log?.querySelector<HTMLElement>(`article.activity-summary[data-seq="${key}"]`);
-    if (!open && log && row) {
+    const row = log?.querySelector<HTMLElement>(`article.activity-summary[data-activity="${key}"]`);
+    if (log && row) {
       follow.current = false;
       setAway(lastSeq.current);
       projectionPlace.current = {
         seq: key,
-        offset: row.getBoundingClientRect().top - log.getBoundingClientRect().top,
+        offset: Math.max(
+          0,
+          Math.min(log.clientHeight * 0.3, row.getBoundingClientRect().top - log.getBoundingClientRect().top),
+        ),
         follow: false,
       };
     }
@@ -3721,10 +4263,11 @@ export function TrajectoryView({
     count?: number,
     fallback?: "peer" | "monitor",
   ) {
-    const open = isOpen(`p${key}`, false);
+    const open = reveal(`p${key}`, items) || isOpen(`p${key}`, false);
     return (
       <CoordinationFold
         key={`p${key}`}
+        owner={ownerAt(key)}
         items={items}
         turns={count}
         fallback={fallback}
@@ -3739,6 +4282,15 @@ export function TrajectoryView({
     );
   }
   const streamRow = <Streaming state={state} name={name} text={streaming} info={info} partial={partial} />;
+  function activityDisclosure({ key, items, activity }: Extract<ConversationGapPart, { kind: "activity" }>) {
+    const ledger = activity === "tools" && items.some((item) => callsOf(assistantOf(item)).length > 0);
+    const seeking = reveal(`w${key}`, items);
+    const inspected = items.some(
+      (item) => inspection.rows.has(item.entries[0].entry.id) || inspection.filters.has(item.entries[0].entry.id),
+    );
+    const open = seeking || isOpen(`w${key}`, inspected || (ledger && items.length <= 8));
+    return { ledger, seeking, open };
+  }
   function drawConversationActivity(
     part: Extract<ConversationGapPart, { kind: "activity" }>,
     turn: Turn,
@@ -3746,18 +4298,30 @@ export function TrajectoryView({
     active: boolean,
   ) {
     const { key, items, activity } = part;
-    const open = isOpen(`w${key}`, false);
+    const { ledger, seeking, open } = activityDisclosure(part);
+    const renderItem = (item: Item) => draw(item, item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null);
+    const tail = background && active && streamRow;
     const props = {
+      renderItem,
+      seeking,
+      tail,
       items,
       open,
       working: active,
+      owner: ownerAt(key),
       onToggle: () => toggleActivity("w", key, open),
+      onInspect: () => {
+        follow.current = false;
+        setAway(lastSeq.current);
+        // Keep this disclosure open even if another call takes it past the automatic folding threshold.
+        if (!folds[`w${key}`]) fold(`w${key}`, true);
+      },
       records: byCall,
       now,
-      children: open && (
+      children: open && !ledger && (
         <>
-          {items.map((item) => draw(item, item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null))}
-          {background && active && streamRow}
+          {items.map(renderItem)}
+          {tail}
         </>
       ),
     };
@@ -3772,11 +4336,13 @@ export function TrajectoryView({
     );
   }
   function drawConversationWork(turn: Turn, background: boolean, active: boolean) {
-    return conversationGaps(conversationTurnWork(turn), background, byCall).map((part) =>
-      part.kind === "activity"
-        ? drawConversationActivity(part, turn, background, active && part.items.at(-1) === turn.items.at(-1))
-        : draw(part.item, part.item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null, true),
-    );
+    return gaps
+      .get(turn)!
+      .map((part) =>
+        part.kind === "activity"
+          ? drawConversationActivity(part, turn, background, active && part.items.at(-1) === turn.items.at(-1))
+          : draw(part.item, part.item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null, true),
+      );
   }
   function drawToolsWork(turn: Turn, list: Item[], open: boolean, background: boolean, active: boolean) {
     const pieces = conversationItems(list, background, byCall);
@@ -3862,9 +4428,10 @@ export function TrajectoryView({
     );
   }
   function drawOrdinaryTurn(turn: Turn, index: number, focused: boolean, expanded: boolean) {
-    const open = expanded ? isOpen(`t${turn.key}`, true) : turnOpen(turn);
-    const { final, work, inProgress, facts, end } = turnSummary(turn, lastTurn, working, byCall, now);
     const concise = focused && detail === "conversation";
+    const open =
+      (!concise && reveal(`t${turn.key}`, turn.items)) || (expanded ? isOpen(`t${turn.key}`, true) : turnOpen(turn));
+    const { final, work, inProgress, facts, end } = turnSummary(turn, lastTurn, working, byCall, now, !concise);
     const answers = turnAnswers(turn, open && !concise, byResponse);
     const groupOpen = (key: number) => isOpen(`g${key}`, expanded || turn.key >= opened);
     return (
@@ -3882,7 +4449,7 @@ export function TrajectoryView({
     return projected.map((part) => {
       if (part.kind === "turn") return drawTurn(part.turn, turnIndex.get(part.turn.key) ?? 0);
       const all = part.turns.flatMap((turn) => turn.items);
-      const open = isOpen(`p${part.key}`, false);
+      const open = reveal(`p${part.key}`, all) || isOpen(`p${part.key}`, false);
       const preview = !open && all.includes(latestWorkerReply!) ? latestWorkerReply : null;
       const grouped = preview ? all.filter((item) => item !== preview) : all;
       return (
@@ -3925,32 +4492,73 @@ export function TrajectoryView({
       </>
     );
   }
+  function drawEndState() {
+    return (
+      !retired &&
+      windowReady &&
+      !newer && (
+        <EndState
+          name={name}
+          state={state}
+          info={info}
+          empty={info?.last_seq === null && !partial}
+          anchors={anchors}
+          onWrite={onWrite}
+        />
+      )
+    );
+  }
   function drawLog() {
     return (
       <div className="log-in" ref={innerRef}>
         <RecordPreview preview={preview} empty={!entries.length} live={live} />
         {drawSetup()}
-        {!full && older && (
-          <button className="load-earlier-record" onClick={older}>
-            Load earlier entries
-          </button>
+        {older && olderFailed && (
+          <div className="history-failed" role="status">
+            Couldn’t fetch earlier history.{" "}
+            <button className="btn small" type="button" onClick={() => older()} disabled={!live}>
+              Retry
+            </button>
+          </div>
         )}
         {full ? turns.map((turn, index) => drawTurn(turn, index)) : drawConversation()}
-        {!turns.length && streamRow}
-        {!retired && (
-          <EndState
-            name={name}
-            state={state}
-            info={info}
-            empty={info?.last_seq === null && !partial}
-            anchors={anchors}
-            onWrite={onWrite}
-          />
+        {!turns.length && windowReady && !newer && streamRow}
+        {newer && newerFailed && (
+          <div className="history-failed" role="status">
+            Couldn’t fetch newer entries.{" "}
+            <button className="btn small" type="button" onClick={newer} disabled={!live}>
+              Retry
+            </button>
+          </div>
         )}
+        {drawEndState()}
       </div>
     );
   }
+  function latestRecord() {
+    const log = logRef.current;
+    if (!log) return;
+    if (frame.current) cancelAnimationFrame(frame.current);
+    frame.current = 0;
+    where.current = null;
+    sought.current = null;
+    follow.current = true;
+    setAway(null);
+    savePlace(key, { seq: 0, offset: 0, follow: true });
+    if (highlight) {
+      go(paths.trajectory(key));
+      setDetail(preferredChatDetail());
+    }
+    if (newer) jumpToLatest();
+    else followEnd(log);
+  }
   function drawArrivals() {
+    if (away !== null && (newer || (!arrivals.length && highlight)))
+      return (
+        <button className="arrivals record-latest" onClick={latestRecord}>
+          Latest <span aria-hidden="true">↓</span>
+        </button>
+      );
     return (
       arrivals.length > 0 && (
         <button
@@ -3967,6 +4575,7 @@ export function TrajectoryView({
   }
   async function rewindTo(target: StoredEntry) {
     if (!info || !live || rewinding) return;
+    const session = rewindSession.current;
     setRewinding(true);
     try {
       if (
@@ -3981,7 +4590,11 @@ export function TrajectoryView({
         ))
       )
         return;
-      if (await api.rewind(info.id, target.entry.id)) refresh();
+      if (session !== rewindSession.current) {
+        api.showRefusal("Rewind cancelled: the record or connection changed. Review the current record and try again.");
+        return;
+      }
+      if ((await api.rewind(info.id, target.entry.id)) && session === rewindSession.current) refresh();
     } catch (error) {
       api.showRefusal(
         `Could not confirm rewind; check the current record before retrying. ${error instanceof Error ? error.message : String(error)}`,
@@ -4089,26 +4702,57 @@ export function TrajectoryView({
       </div>
     );
   }
-  return (
-    <section className="record-view" data-detail={detail} style={agentStyle(state, name, retired?.id)}>
-      <RecordHeader state={state} info={info} name={name} retired={retired} entryCount={entries.length} needs={needs} />
-      <div className="record-toolbar">
-        <ChatMode detail={detail} onChange={changeMode} />
-        <span className="record-divider" aria-hidden="true" />
-        <RecordFind trajectory={findScope(retired, info)} onJump={jumpToHit} />
-        <DecisionHistory state={state} requesterId={findScope(retired, info)} />
-        <TurnBar
+  function drawHeader() {
+    return (
+      <>
+        <RecordHeader
+          first={entries[0]?.seq ?? 0}
+          state={state}
+          info={info}
+          name={name}
+          retired={retired}
+          entries={entries}
+          needs={needs}
           turns={navigation}
-          reading={reading}
+          ownerAt={ownerAt}
+          cursor={cursor}
           toTurn={toTurn}
           previousTurn={previousTurn}
           coordination={coordination}
-          focused={!full}
+          detail={detail}
+          changeMode={changeMode}
+          jumpToHit={jumpToHit}
+          panel={panel}
         />
-        <ChatFullscreen key={panel} />
+        {!retired && <RecordForkForms from={name} at={forkAt} info={info} fallback={state?.model} />}
+        <SendForm from={name} reference={sendRef} state={state} />
+      </>
+    );
+  }
+  function drawLogStatus() {
+    return openingFailed ? (
+      <div className="history-failed record-retry" role="status">
+        {openingFailed === "missing"
+          ? "Entry not found in this record."
+          : highlight
+            ? "Couldn’t open this entry."
+            : "Couldn’t open this record."}{" "}
+        <button className="btn small" type="button" onClick={retryOpening} disabled={!live}>
+          Retry
+        </button>
+        {highlight && (
+          <button className="btn small" type="button" onClick={latestRecord}>
+            Latest
+          </button>
+        )}
       </div>
-      {!retired && <RecordForkForms from={name} at={forkAt} info={info} fallback={state?.model} />}
-      <SendForm from={name} reference={sendRef} state={state} />
+    ) : (
+      drawArrivals()
+    );
+  }
+  return (
+    <section className="record-view" data-detail={detail} style={agentStyle(state, name, retired?.id)}>
+      {drawHeader()}
       <div className="log-frame">
         <Glyph className="chat-watermark">
           <InferenceRim info={info} />
@@ -4121,18 +4765,28 @@ export function TrajectoryView({
           onScroll={onScroll}
           onWheel={(event) => {
             const log = event.currentTarget;
-            if (event.deltaY < 0) noteScrollInput();
-            else if (event.deltaY > 0 && !follow.current && scrollEnd(log) - log.scrollTop < 8) resumeFollowing(log);
+            if (event.deltaY < 0) {
+              noteScrollInput();
+              approachStart(log);
+            } else if (event.deltaY > 0 && !newer && !follow.current && scrollEnd(log) - log.scrollTop < 8)
+              resumeFollowing(log);
           }}
-          onTouchMove={noteScrollInput}
+          onTouchMove={(event) => {
+            noteScrollInput();
+            if (event.currentTarget.scrollTop <= 1) approachStart(event.currentTarget);
+          }}
           onPointerMove={(event) => {
             if (event.buttons) noteScrollInput();
           }}
           onKeyDown={(event) => {
             if (event.defaultPrevented || typing(event.target)) return;
-            if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.shiftKey && event.key === " "))
+            if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.shiftKey && event.key === " ")) {
               noteScrollInput();
-            else if (event.key === "End" && event.target === event.currentTarget) resumeFollowing(event.currentTarget);
+              approachStart(event.currentTarget);
+            } else if (event.key === "End" && event.target === event.currentTarget) {
+              event.preventDefault();
+              latestRecord();
+            }
           }}
           tabIndex={-1}
           onClick={(event) =>
@@ -4141,9 +4795,11 @@ export function TrajectoryView({
             choose(null)
           }
         >
-          {drawLog()}
+          <PageBoundary entries={entries} log={logRef} anchored={anchored}>
+            <LedgerMemory.Provider value={inspection}>{drawLog()}</LedgerMemory.Provider>
+          </PageBoundary>
         </div>
-        {drawArrivals()}
+        {drawLogStatus()}
       </div>
       {drawMenu()}
       {textMenu.menu}

@@ -33,6 +33,8 @@ const paths = {
   full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   exit: "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5",
   close: "M6 6l12 12M6 18 18 6",
+  previous: "M15 6l-6 6 6 6",
+  next: "M9 6l6 6-6 6",
   down: "M6 9l6 6 6-6",
   record: "M5 19 19 5H8M19 5v11",
   labels: "M3 4h10l9 9-9 9-10-10zM9 9a1 1 0 1 0-2 0 1 1 0 1 0 2 0",
@@ -137,7 +139,7 @@ export function Finder({ scene, state, center, inspect }: { scene: Scene; state:
       >
         <Icon name="nucleus" />
         <span>
-          <span className="nu-viewing">Map · </span>
+          <span className="nu-viewing">Nucleus · </span>
           {scene.focus.name}
         </span>
         <Icon name="down" />
@@ -178,7 +180,7 @@ export function Finder({ scene, state, center, inspect }: { scene: Scene; state:
         </div>
         <div className="nu-results" key={search}>
           {rows.length === 0 && <p>No matching agents</p>}
-          <p>Type a full name or its first 4 letters to find other agents.</p>
+
           {rows.map((a, i) => (
             <div className="nu-result" data-active={i === selected || undefined} key={a.id}>
               <button

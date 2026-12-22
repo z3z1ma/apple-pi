@@ -25,8 +25,19 @@ function stateWords(a: RosterAgent, live: boolean) {
   return words;
 }
 
+function statusWords(state: string[], record?: TrajectoryInfo, facts?: Facts) {
+  const status = [...state];
+  if (record?.pending) status.push("queued");
+  if (record?.select_wait) status.push("waiting");
+  if (facts?.failed) status.push("failed");
+  if (facts && ["settled", "finished", "cancelled"].includes(facts.word)) status.push("settled");
+  return status;
+}
+
 export function matchesAgent(a: RosterAgent, peer: string, live: boolean, words: string[], facts?: Facts) {
-  const fields = [a.name, a.id, `${peer}/${a.id}`, `${peer}/${a.name}`, ...stateWords(a, live)];
+  const state = stateWords(a, live);
+  const status = statusWords(state, a.record, facts);
+  const fields = [a.name, a.id, `${peer}/${a.id}`, `${peer}/${a.name}`, ...state];
   if (facts) {
     fields.push(...facts.word.split(" "));
     if (facts.failed) fields.push("failed");
@@ -35,7 +46,11 @@ export function matchesAgent(a: RosterAgent, peer: string, live: boolean, words:
   if (a.record?.interrupted) fields.push("interrupted");
   if (a.record?.purpose) fields.push(...a.record.purpose.split(/[^\p{L}\p{N}_]+/u));
   const lower = fields.map((field) => field.toLowerCase());
-  return words.every((word) => lower.some((field) => field.startsWith(word)) || a.cwd?.toLowerCase().includes(word));
+  return words.every((word) =>
+    word.startsWith("is:")
+      ? status.includes(word.slice(3))
+      : lower.some((field) => field.startsWith(word)) || a.cwd?.toLowerCase().includes(word),
+  );
 }
 
 const empty = () => ({

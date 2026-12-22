@@ -4,9 +4,9 @@ import { spellbook, type SpellLanguage } from "../core/spellbook.ts";
 import { paletteId, spellLanguageId } from "../core/desktop-preferences.ts";
 import { palettes, type PaletteId } from "./palettes.ts";
 import { decodePreference, savePreference, setSpellLanguage, useSpellLanguage } from "./preferences.ts";
-import { Kbd, quickBinding } from "./keys.tsx";
+import { Kbd, quickBinding, openKeySheet } from "./keys.tsx";
 import { panelCommand, quickKey } from "./quick-key.ts";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useNotifyPermission } from "./attention.ts";
 import {
   SOUND_OPTIONS,
@@ -59,39 +59,134 @@ export const openSettings = () => {
   dialog?.querySelector(".settings-body")?.scrollTo(0, 0);
 };
 
-function PalettePicker({ selected, choose }: { selected: PaletteId; choose: (id: PaletteId) => void }) {
+function moveJumpFocus(event: KeyboardEvent<HTMLElement>) {
+  if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+  const buttons = [...event.currentTarget.querySelectorAll("button")].filter(
+    (button) => button.getClientRects().length,
+  );
+  const at = buttons.findIndex((button) => button === event.target);
+  if (at < 0) return;
+  const next = {
+    Home: 0,
+    End: buttons.length - 1,
+    ArrowLeft: (at + buttons.length - 1) % buttons.length,
+    ArrowRight: (at + 1) % buttons.length,
+  }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  event.stopPropagation();
+  buttons[next]?.focus();
+}
+
+// Jump within the same scroll surface. In particular, never hide or remount a provider flow.
+function SettingsNavigation() {
+  function jump(button: HTMLButtonElement, selector: string) {
+    const section = button.closest("dialog")?.querySelector<HTMLElement>(selector);
+    const heading = section?.querySelector<HTMLElement>("#settings-theme-label, h3");
+    if (!section || !heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    section.scrollIntoView({ block: "start" });
+  }
   return (
-    <div className="theme-gallery" role="radiogroup" aria-label="Color palette">
-      {paletteId.options.map((id) => {
-        const { name, tokens } = palettes[id];
-        return (
-          <label key={id} className="theme-choice">
-            <input type="radio" name="palette" value={id} checked={selected === id} onChange={() => choose(id)} />
-            <svg
-              className="theme-sample"
-              aria-hidden="true"
-              style={tokens as CSSProperties}
-              viewBox="0 0 128 46"
-              preserveAspectRatio="none"
-            >
-              <rect width="128" height="46" fill="var(--bg)" />
-              <rect width="36" height="46" fill="var(--bg-2)" />
-              <path d="M36 0v46" stroke="var(--line)" />
-              <path d="M6 10h19M6 35h14" stroke="var(--fg-3)" strokeWidth="2" />
-              <rect y="17" width="36" height="11" fill="var(--select)" />
-              <path d="M1 17v11M6 22h23" stroke="var(--ink)" strokeWidth="2" />
-              <path d="M46 10h35" stroke="var(--fg)" strokeWidth="4" />
-              <path d="M46 19h67M46 24h49" stroke="var(--fg-3)" strokeWidth="2" />
-              <path d="M46 35h7" stroke="var(--ok)" strokeWidth="5" />
-              <path d="M56 35h7" stroke="var(--attn-mark)" strokeWidth="5" />
-              <path d="M66 35h7" stroke="var(--fail)" strokeWidth="5" />
-              <rect x="94" y="31" width="24" height="9" fill="var(--ink)" />
-            </svg>
-            <span>{name}</span>
-          </label>
-        );
-      })}
-    </div>
+    <nav className="settings-jump" aria-label="Jump to setting" onKeyDown={moveJumpFocus}>
+      <button type="button" onClick={(event) => jump(event.currentTarget, ".settings-appearance")}>
+        Theme
+      </button>
+      <button type="button" onClick={(event) => jump(event.currentTarget, ".spell-language")}>
+        Spells
+      </button>
+      <button type="button" onClick={(event) => jump(event.currentTarget, ".settings-sounds")}>
+        Sounds
+      </button>
+      <button type="button" onClick={(event) => jump(event.currentTarget, ".settings-desktop")}>
+        Alerts
+      </button>
+      {quickKey && (
+        <button type="button" onClick={(event) => jump(event.currentTarget, ".settings-shortcut")}>
+          Keys
+        </button>
+      )}
+      <button
+        type="button"
+        className="settings-jump-provider"
+        onClick={(event) => jump(event.currentTarget, ".provider-settings")}
+      >
+        Models
+      </button>
+      <button type="button" onClick={openKeySheet}>
+        Shortcuts
+      </button>
+    </nav>
+  );
+}
+
+function PaletteSample({ id, mode }: { id: PaletteId; mode?: "light" | "dark" }) {
+  return (
+    <svg
+      className="theme-sample"
+      aria-hidden="true"
+      style={{ ...palettes[id].tokens, colorScheme: mode } as CSSProperties}
+      viewBox="0 0 128 46"
+      preserveAspectRatio="none"
+    >
+      <rect width="128" height="46" fill="var(--bg)" />
+      <rect width="36" height="46" fill="var(--bg-2)" />
+      <path d="M36 0v46" stroke="var(--line)" />
+      <path d="M6 10h19M6 35h14" stroke="var(--fg-3)" strokeWidth="2" />
+      <rect x="3" y="17" width="30" height="11" rx="2" fill="var(--select)" />
+      <path d="M6 22h23" stroke="var(--ink)" strokeWidth="2" />
+      <path d="M46 10h35" stroke="var(--fg)" strokeWidth="4" />
+      <path d="M46 19h67M46 24h49" stroke="var(--fg-3)" strokeWidth="2" />
+      <path d="M46 35h7" stroke="var(--ok)" strokeWidth="5" />
+      <path d="M56 35h7" stroke="var(--attn-mark)" strokeWidth="5" />
+      <path d="M66 35h7" stroke="var(--fail)" strokeWidth="5" />
+      <rect x="94" y="31" width="24" height="9" rx="2" fill="var(--ink)" />
+    </svg>
+  );
+}
+
+function PalettePicker({ selected, choose }: { selected: PaletteId; choose: (id: PaletteId) => void }) {
+  const [compare, setCompare] = useState(false);
+  return (
+    <>
+      <div className="settings-palette-head">
+        <h3>Color palette</h3>
+        <button
+          type="button"
+          className="btn small"
+          aria-pressed={compare}
+          title="Preview every palette in both light and dark mode"
+          onClick={() => setCompare(!compare)}
+        >
+          Light + dark
+        </button>
+        <button type="button" className="link" disabled={selected === "apple-pi"} onClick={() => choose("apple-pi")}>
+          Reset palette
+        </button>
+      </div>
+      <div className="theme-gallery" role="radiogroup" aria-label="Color palette">
+        {paletteId.options.map((id) => {
+          const { name } = palettes[id];
+          return (
+            <label key={id} className="theme-choice">
+              <input type="radio" name="palette" value={id} checked={selected === id} onChange={() => choose(id)} />
+              <span className="theme-swatches">
+                {compare ? (
+                  <>
+                    <PaletteSample id={id} mode="light" />
+                    <PaletteSample id={id} mode="dark" />
+                  </>
+                ) : (
+                  <PaletteSample id={id} />
+                )}
+              </span>
+              <span className="theme-name">{name}</span>
+            </label>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
@@ -102,16 +197,34 @@ const languageLabels: Record<SpellLanguage, string> = {
   magic: "Magic",
 };
 
+const spellShelves = Map.groupBy(Object.entries(spellbook), ([, spell]) => spell.shelf);
+
 function SpellLanguagePicker() {
   const selected = useSpellLanguage();
-  const example = spellbook["second-opinion"]!;
+  const [exampleId, setExampleId] = useState("second-opinion");
+  const example = spellbook[exampleId]!;
   return (
     <section className="spell-language">
-      <h3 className="label" id="spell-language-label">
-        Spellbook language
-      </h3>
-      <p id="spell-language-hint">Same spells, different names. For a second opinion:</p>
-      <div role="radiogroup" aria-labelledby="spell-language-label" aria-describedby="spell-language-hint">
+      <h3 id="spell-language-label">Spellbook language</h3>
+      <label className="spell-compare">
+        <span id="spell-compare-label">Compare names for</span>
+        <select
+          aria-labelledby="spell-compare-label"
+          value={exampleId}
+          onChange={(event) => setExampleId(event.target.value)}
+        >
+          {Array.from(spellShelves, ([shelf, spells]) => (
+            <optgroup key={shelf} label={shelf}>
+              {spells.map(([id]) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      <div role="radiogroup" aria-labelledby="spell-language-label">
         {spellLanguageId.options.map((id) => (
           <label key={id}>
             <input
@@ -143,8 +256,8 @@ function QuickPanelSettings() {
   }, []);
   const enabled = status === "enabled";
   return (
-    <section>
-      <h3 className="label">Global shortcut</h3>
+    <section className="settings-shortcut">
+      <h3>Global shortcut</h3>
       <label className="sound-toggle">
         <input
           type="checkbox"
@@ -183,6 +296,10 @@ export function Settings() {
     window.addEventListener("storage", update);
     return () => window.removeEventListener("storage", update);
   }, []);
+  function choose(id: PaletteId) {
+    setPalette(id);
+    setSelected(id);
+  }
   const sounds = useSoundPreferences();
   const { native, permission, ask } = useNotifyPermission();
   const [previewFailed, setPreviewFailed] = useState(false);
@@ -206,99 +323,95 @@ export function Settings() {
     >
       <header className="settings-head">
         <h2 id="settings-title">Settings</h2>
-      </header>
-      <div className="form settings-body">
-        <section>
-          <label className="theme-mode">
-            <span className="label" id="settings-theme-label">
-              Theme
-            </span>
-            <select
-              aria-labelledby="settings-theme-label"
-              value={appearance}
-              onChange={(event) => {
-                const chosen = event.target.value as Theme;
-                setAppearance(chosen);
-                setTheme(chosen);
-              }}
-            >
-              <option value="system">System</option>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-            </select>
-          </label>
-          <PalettePicker
-            selected={selected}
-            choose={(id) => {
-              setPalette(id);
-              setSelected(id);
-            }}
-          />
-        </section>
-        <SpellLanguagePicker />
-        <section>
-          <h3 className="label">Notification sounds</h3>
-          <label className="sound-toggle">
-            <input
-              type="checkbox"
-              checked={!sounds.muted}
-              onChange={(event) => setSoundPreferences({ muted: !event.target.checked })}
-            />
-            Play sounds for agent replies and messages to you
-          </label>
-          <div className="settings-sound-controls">
-            <label>
-              <span id="settings-sound-label">Sound</span>
-              <select
-                aria-labelledby="settings-sound-label"
-                value={sounds.sound}
-                onChange={(event) => {
-                  setSoundPreferences({ sound: event.target.value as SoundId });
-                  setPreviewFailed(false);
-                }}
-              >
-                {SOUND_OPTIONS.map(({ id, label }) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button className="btn" type="button" onClick={preview}>
-              Preview sound
-            </button>
-          </div>
-          {previewFailed && <p role="status">Sound playback is unavailable in this browser.</p>}
-        </section>
-        <section>
-          <h3 className="label">Desktop notifications</h3>
-          <div className="settings-notifications">
-            <p>
-              {!permission
-                ? "Unavailable"
-                : permission === "granted"
-                  ? "Allowed"
-                  : permission === "denied"
-                    ? native
-                      ? "Blocked in System Settings → Notifications → Apple Pi"
-                      : "Blocked in browser settings"
-                    : "Not enabled"}
-            </p>
-            {permission === "default" && (
-              <button className="btn" type="button" onClick={ask}>
-                Enable notifications
-              </button>
-            )}
-          </div>
-        </section>
-        {quickKey && <QuickPanelSettings />}
-        {open && <ProviderSettings />}
-      </div>
-      <footer className="settings-foot">
+        <SettingsNavigation />
+
         <button type="button" className="btn primary" onClick={() => dialog.current?.close()}>
           Done
         </button>
-      </footer>
+      </header>
+      <div className="form settings-body">
+        <div className="settings-column">
+          <section className="settings-appearance">
+            <label className="theme-mode">
+              <span id="settings-theme-label">Theme</span>
+              <select
+                aria-labelledby="settings-theme-label"
+                value={appearance}
+                onChange={(event) => {
+                  const chosen = event.target.value as Theme;
+                  setAppearance(chosen);
+                  setTheme(chosen);
+                }}
+              >
+                <option value="system">System</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </label>
+            <PalettePicker selected={selected} choose={choose} />
+          </section>
+          <SpellLanguagePicker />
+        </div>
+        <div className="settings-column">
+          <section className="settings-sounds">
+            <h3>Notification sounds</h3>
+            <label className="sound-toggle">
+              <input
+                type="checkbox"
+                checked={!sounds.muted}
+                onChange={(event) => setSoundPreferences({ muted: !event.target.checked })}
+              />
+              Play sounds for agent replies and messages to you
+            </label>
+            <div className="settings-sound-controls">
+              <label>
+                <span id="settings-sound-label">Sound</span>
+                <select
+                  aria-labelledby="settings-sound-label"
+                  value={sounds.sound}
+                  onChange={(event) => {
+                    setSoundPreferences({ sound: event.target.value as SoundId });
+                    setPreviewFailed(false);
+                  }}
+                >
+                  {SOUND_OPTIONS.map(({ id, label }) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button className="btn" type="button" onClick={preview}>
+                Preview sound
+              </button>
+            </div>
+            {previewFailed && <p role="status">Sound playback is unavailable in this browser.</p>}
+          </section>
+          <section className="settings-desktop">
+            <h3>Desktop notifications</h3>
+            <div className="settings-notifications">
+              <p>
+                {!permission
+                  ? "Unavailable"
+                  : permission === "granted"
+                    ? "Allowed"
+                    : permission === "denied"
+                      ? native
+                        ? "Blocked in System Settings → Notifications → Apple Pi"
+                        : "Blocked in browser settings"
+                      : "Not enabled"}
+              </p>
+              {permission === "default" && (
+                <button className="btn" type="button" onClick={ask}>
+                  Enable notifications
+                </button>
+              )}
+            </div>
+          </section>
+          {quickKey && <QuickPanelSettings />}
+          {open && <ProviderSettings />}
+        </div>
+      </div>
     </dialog>
   );
 }

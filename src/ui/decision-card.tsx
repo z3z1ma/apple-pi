@@ -45,13 +45,22 @@ function requiresDecision(row: DecisionHistoryRow) {
 
 export function DecisionStatus({ row }: { row: DecisionHistoryRow }) {
   const phase = row.phase;
-  const label = phase
-    ? phaseLabels[phase]
-    : row.status === "pending"
-      ? "Awaiting decision"
-      : row.status === "answered"
-        ? "Recorded"
-        : "Cancelled";
+  // Bounded history and transcript rows carry only the wire status. A full
+  // record disambiguates silent dismissal without prefetching every body.
+  const label =
+    row.status === "cancelled"
+      ? !("dismissed" in row)
+        ? "Closed unanswered"
+        : row.dismissed
+          ? "Dismissed"
+          : "Cancelled"
+      : phase
+        ? phaseLabels[phase]
+        : row.status === "pending"
+          ? "Awaiting decision"
+          : row.status === "answered"
+            ? "Recorded"
+            : "Cancelled";
   const needs = requiresDecision(row);
   return (
     <span className="decision-status" data-needs={needs || undefined} data-status={row.status}>
@@ -73,7 +82,7 @@ function DecisionPeople({ row }: { row: DecisionHistoryRow }) {
       )}
       {resolvedBy && (
         <span>
-          Recorded by {resolvedBy.name} (person:{resolvedBy.id})
+          {row.status === "cancelled" ? "Closed by" : "Recorded by"} {resolvedBy.name} (person:{resolvedBy.id})
         </span>
       )}
     </p>
@@ -105,7 +114,13 @@ function Participants({ consultation, state }: { consultation: Consultation; sta
 function ConsultationProgress({ consultation }: { consultation: Consultation }) {
   const { progress } = consultation;
   if (consultation.phase === "cancelled")
-    return <p className="decision-cancel-note">{consultation.cancellationReason ?? "Cancelled"}</p>;
+    return (
+      <p className="decision-cancel-note">
+        {consultation.dismissed
+          ? "Dismissed without answering or notifying the requester."
+          : (consultation.cancellationReason ?? "Cancelled")}
+      </p>
+    );
   if (!progress) return null;
   return (
     <div className="decision-progress" role="status">
@@ -378,6 +393,10 @@ export function DecisionPage({
   const [receipt, setReceipt] = useState("");
   const page = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
+    if (document.activeElement === document.body)
+      page.current?.querySelector<HTMLButtonElement>(".decision-title-meta button")?.focus({ preventScroll: true });
+  }, [id, type]);
+  useLayoutEffect(() => {
     if (!receipt || !row || row.status === "pending") return;
     const target =
       page.current?.querySelector<HTMLElement>(".decision-receipt") ??
@@ -557,16 +576,27 @@ function DecisionTitle({ as: Heading, text, id }: { as: "h1" | "h2" | "h3"; text
 }
 
 function DecisionCardHeader({
+  id,
+  error,
   folded,
   row,
   state,
   surface,
 }: {
+  id: number;
+  error: string;
   folded: boolean;
-  row: DecisionHistoryRow;
+  row: DecisionHistoryRow | undefined;
   state: HostState | undefined;
   surface: DecisionCardProps["surface"];
 }) {
+  if (!row)
+    return (
+      <p role="status">
+        Decision #{id}
+        {!error && " · Loading…"}
+      </p>
+    );
   if (surface === "sheet")
     return (
       <header className="decision-card-heading">
@@ -616,6 +646,8 @@ function CardMetadata({
 }
 function decisionAction(row: DecisionHistoryRow, open: boolean) {
   if (open) return "Hide details";
+  if (row.status === "answered") return "Show answer";
+  if (row.status === "cancelled") return "Show record";
   if (row.phase === "independent" || row.phase === "peer_review") return "Explore together";
   if (requiresDecision(row)) return "Review & decide";
   if (row.type === "elicitation" && row.status === "pending") return "Show details · Weigh in";
@@ -643,7 +675,7 @@ function CardActions({
         <button
           className={`btn ${!open && needs ? "primary" : ""}`}
           aria-expanded={open}
-          aria-controls={bodyId}
+          aria-controls={open ? bodyId : undefined}
           onClick={toggle}
         >
           <span className="decision-fold" aria-hidden="true" />
@@ -694,6 +726,12 @@ function CardBody({
     </div>
   );
 }
+function inlineQuestion(surface: DecisionCardProps["surface"], detail: DecisionDetail | undefined) {
+  if (surface === "inline" && detail?.type === "elicitation" && detail.record.status === "pending")
+    return detail.record;
+  return undefined;
+}
+
 function CardPreview({
   detail,
   open,
@@ -709,12 +747,12 @@ function CardPreview({
   controls: ReactNode;
   edit: (index: number) => void;
 }) {
-  if (!detail) return controls;
-  const ask = open && <AskRequester detail={detail} />;
-  if (surface === "inline" && detail.type === "elicitation" && detail.record.status === "pending") {
+  const ask = detail && open && <AskRequester detail={detail} />;
+  const question = inlineQuestion(surface, detail);
+  if (question) {
     return (
       <>
-        {!open && <DecisionOutline record={detail.record} edit={edit} />}
+        {!open && <DecisionOutline record={question} edit={edit} />}
         <div className="inline-decision-tools">
           {ask}
           {controls}
@@ -724,8 +762,8 @@ function CardPreview({
   }
   return (
     <>
-      <DecisionOverview detail={detail} state={state} workspace={surface === "sheet"} />
-      {!open && surface !== "history" && <CollapsedReceipt detail={detail} />}
+      {detail && <DecisionOverview detail={detail} state={state} workspace={surface === "sheet"} />}
+      {detail && !open && surface !== "history" && <CollapsedReceipt detail={detail} />}
       {surface === "sheet" ? (
         <div className="sheet-decision-tools">
           {ask}
@@ -825,11 +863,7 @@ function DecisionCardInstance(props: DecisionCardProps) {
       data-compact={compact || undefined}
       data-record-preview={folded}
     >
-      {row ? (
-        <DecisionCardHeader folded={!!folded} row={row} state={state} surface={surface} />
-      ) : (
-        <p role="status">Decision #{id} · Loading…</p>
-      )}
+      <DecisionCardHeader id={id} error={error} folded={!!folded} row={row} state={state} surface={surface} />
       {before}
       <DecisionError error={error} retry={retry} />
       {open && (

@@ -7,14 +7,18 @@
     text-overflow: ellipsis;
   }
   & b {
-    color: var(--attn-mark);
+    color: var(--attn);
   }
 }
 #inbox {
-  inset: var(--bar) var(--s2) auto auto;
+  position-area: none;
+  position-try-fallbacks: none;
+  border-radius: 9px;
+  box-shadow: var(--shadow);
+  inset: calc(var(--bar) + var(--s1)) var(--s2) auto auto;
   margin: 0;
-  width: min(430px, 96vw);
-  max-height: 80dvh;
+  width: min(430px, 100vw - var(--s4));
+  max-height: min(80dvh, var(--app-height, 100dvh) - var(--bar) - var(--s4));
   padding: var(--s4);
   border: 1px solid var(--line-2);
   color: var(--fg);
@@ -29,6 +33,7 @@
   }
   & small {
     display: block;
+    font: 400 var(--mono-s)/1.5 var(--f-mono);
     color: var(--fg-2);
   }
   & p {
@@ -36,19 +41,34 @@
     margin-block: var(--s2);
   }
   & h3 {
+    font: 580 16px/1.4 var(--f-sans);
+    letter-spacing: -0.03em;
     margin-block: var(--s3);
   }
   & fieldset {
     border: none;
     padding: 0;
     min-width: 0;
+    margin: 0;
   }
   & button.primary {
-    float: right;
+    display: flex;
+    width: fit-content;
+    margin: var(--s2) 0 0 auto;
   }
   & .agent-picker-trigger,
   & textarea {
     width: 100%;
+  }
+  & .agent-picker-trigger .agent-picker-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  & .agent-picker-trigger {
+    height: auto;
+    min-height: var(--s6);
+    padding-block: var(--s2);
+    line-height: 1.35;
   }
 }
 @media (max-width: 700px) {

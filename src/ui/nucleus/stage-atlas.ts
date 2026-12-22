@@ -4,73 +4,70 @@ import type { Ink } from "./stage-ink.ts";
 type Pen = CanvasRenderingContext2D;
 const turn = Math.PI * 2;
 
-// Prim's tree joins the visible orbit centers with minimum total ink. This
-// dotted guide is purely geometric: not a delivery, wait or inferred access.
-function proximity(tracks: Track[]) {
-  const lines: [Track, Track][] = [];
-  const cost = tracks.map(() => Infinity),
-    from = tracks.map(() => tracks[0]!);
-  let current = tracks[0]!;
-  const unseen = new Set(tracks.keys());
-  unseen.delete(0);
-  while (unseen.size) {
-    let nearest = -1;
-    for (const i of unseen) {
-      const t = tracks[i]!;
-      const d = (t.x - current.x) ** 2 + (t.y - current.y) ** 2;
-      if (d < cost[i]!) {
-        cost[i] = d;
-        from[i] = current;
-      }
-      if (nearest < 0 || cost[i]! < cost[nearest]!) nearest = i;
-    }
-    unseen.delete(nearest);
-    current = tracks[nearest]!;
-    lines.push([from[nearest]!, current]);
-  }
-  return lines;
+// Diffraction spikes identify system centers in the wide view. No geometry
+// between unrelated stars: leave those channels to the actual cables.
+function star(ctx: Pen, r: number, color: string, fade: number) {
+  ctx.globalAlpha = fade * 0.64;
+  const starlight = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+  starlight.addColorStop(0, color);
+  starlight.addColorStop(1, color + "00");
+  ctx.fillStyle = starlight;
+  ctx.beginPath();
+  ctx.moveTo(-r, 0);
+  ctx.lineTo(-2, -2);
+  ctx.lineTo(0, -r * 0.75);
+  ctx.lineTo(2, -2);
+  ctx.lineTo(r, 0);
+  ctx.lineTo(2, 2);
+  ctx.lineTo(0, r * 0.75);
+  ctx.lineTo(-2, 2);
+  ctx.fill();
 }
 
-function guide(ctx: Pen, tracks: Track[], fade: number, ink: Ink) {
+function disk(ctx: Pen, t: Track, color: string, fade: number) {
   ctx.save();
-  ctx.lineWidth = 1.4;
-  ctx.lineCap = "round";
-  ctx.setLineDash([1, 6]);
-  ctx.strokeStyle = ink.name;
-  ctx.globalAlpha = 0.48 * fade;
-  ctx.beginPath();
-  for (const [a, b] of proximity(tracks)) {
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-  }
-  ctx.stroke();
+  const width = t.rx * 1.17;
+  ctx.scale(1, t.ry / t.rx);
+  const haze = ctx.createRadialGradient(0, 0, 0, 0, 0, width);
+  haze.addColorStop(0, color + "38");
+  haze.addColorStop(0.56, color + "0b");
+  haze.addColorStop(0.85, color + "17");
+  haze.addColorStop(1, color + "00");
+  ctx.globalAlpha = fade;
+  ctx.fillStyle = haze;
+  ctx.fillRect(-width, -width, width * 2, width * 2);
   ctx.restore();
+}
+
+function plane(ctx: Pen, t: Track, fade: number, color: string, ink: Ink) {
+  disk(ctx, t, color, fade);
+  // The gradient follows the rolled minor axis: depth is sin(angle) in
+  // atlas, not the final screen y. Keep line widths in CSS pixels.
+  const rim = ctx.createLinearGradient(0, -t.ry, 0, t.ry);
+  rim.addColorStop(0, color + "22");
+  rim.addColorStop(0.5, color + "55");
+  rim.addColorStop(0.86, color + "95");
+  rim.addColorStop(1, ink.filament + "ce");
+  ctx.strokeStyle = rim;
+  ctx.globalAlpha = fade;
+  ctx.lineWidth = 1.05;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, t.rx, t.ry, 0, 0, turn);
+  ctx.stroke();
 }
 
 export function orbits(ctx: Pen, tracks: Track[], network: boolean, fade: number, ink: Ink) {
-  if (network) guide(ctx, tracks, fade, ink);
-  ctx.save();
   for (const t of tracks) {
+    if (!network && !t.count) continue;
     const color = t.host ? ink.contour : ink.link;
     ctx.save();
     ctx.translate(t.x, t.y);
-    ctx.scale(t.rx, t.ry);
-    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1.26);
-    glow.addColorStop(0, color);
-    glow.addColorStop(1, color + "00");
-    ctx.fillStyle = glow;
-    ctx.globalAlpha = 0.16 * fade;
-    ctx.fillRect(-1.26, -1.26, 2.52, 2.52);
+    ctx.rotate(t.tilt);
+    ctx.lineCap = "round";
+    if (network) {
+      if (t.count && t.rx > 0) disk(ctx, t, color, fade * 0.57);
+      star(ctx, t.radius * 2.5 + 8, color, fade);
+    } else if (t.count && t.rx > 0) plane(ctx, t, fade, color, ink);
     ctx.restore();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1;
-    const levels = network ? [1] : [0.55, 0.77, 1, 1.13];
-    for (const r of levels) {
-      ctx.globalAlpha = fade * (r === 1 ? 0.34 : 0.13);
-      ctx.beginPath();
-      ctx.ellipse(t.x, t.y, t.rx * r, t.ry * r, 0, 0, turn);
-      ctx.stroke();
-    }
   }
-  ctx.restore();
 }

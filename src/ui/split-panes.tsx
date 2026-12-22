@@ -40,10 +40,16 @@ const percent = (part: number, total: number) => (total > 0 ? Math.round((100 * 
 
 function useExtent() {
   const ref = useRef<HTMLDivElement>(null);
-  const [extent, setExtent] = useState({ width: 0, height: 0 });
+  const [extent, setExtent] = useState({ width: 0, height: 0, page: false });
   useLayoutEffect(() => {
     const el = ref.current!;
-    const measure = () => setExtent({ width: el.clientWidth, height: el.clientHeight });
+    const measure = () =>
+      setExtent({
+        width: el.clientWidth,
+        height: el.clientHeight,
+        // In page flow the height comes from our children, not a fixed allocation.
+        page: getComputedStyle(el).getPropertyValue("--split-flow").trim() === "page",
+      });
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -56,6 +62,7 @@ function useExtent() {
 function resized(weights: number[], pixels: number[], minima: number[], first: number, by: number, folded: boolean) {
   const pair = pixels[first]! + pixels[first + 1]!;
   const left = Math.min(Math.max(pixels[first]! + by, minima[first]!), pair - minima[first + 1]!);
+  if (left === pixels[first]) return weights;
   const next = [...pixels];
   next[first] = left;
   next[first + 1] = pair - left;
@@ -86,6 +93,18 @@ function keyDelta(e: KeyboardEvent, vertical: boolean) {
   return by && e.shiftKey ? by * 4 : by;
 }
 
+// A breakpoint can remove a focused separator. Keep the reader at that boundary,
+// on its fold control or the following pane, rather than restarting Tab at the page head.
+function keepBoundaryFocus(handle: HTMLDivElement | null) {
+  if (!handle) return;
+  return () => {
+    if (document.activeElement !== handle) return;
+    const gutter = handle.parentElement!;
+    const target = gutter.querySelector("button") ?? gutter.nextElementSibling;
+    if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+  };
+}
+
 function SplitHandle({
   label,
   primary,
@@ -104,6 +123,7 @@ function SplitHandle({
   onResize: (next: number[]) => void;
 }) {
   const drag = useRef<Drag | null>(null);
+  const keys = `${vertical ? "Up/Down" : "Left/Right"} to resize · Shift for larger steps · Home/End for limits`;
   const point = (e: PointerEvent<HTMLDivElement>) => (vertical ? e.clientY : e.clientX);
   const apply = ({ weights, pixels, minima, first, folded }: ResizeSnapshot, by: number) => {
     if (pixels[first]! + pixels[first + 1]! <= 0) return;
@@ -111,7 +131,11 @@ function SplitHandle({
   };
   return (
     <div
+      ref={keepBoundaryFocus}
       className="split-handle"
+      title={`${label} · ${value}% · ${keys}`}
+      aria-description={keys}
+      aria-valuetext={`${value}% of adjacent panes`}
       role="separator"
       aria-orientation={vertical ? "horizontal" : "vertical"}
       aria-label={label}
@@ -121,6 +145,7 @@ function SplitHandle({
       aria-valuenow={value}
       tabIndex={0}
       onKeyDown={(e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
         const by = keyDelta(e, vertical);
         if (by === undefined) return;
         e.preventDefault();
@@ -194,7 +219,7 @@ function SplitGutter({
   toggle,
 }: {
   first: boolean;
-  label?: string | undefined;
+  label: string;
   primary: string;
   vertical: boolean;
   folded: boolean;
@@ -205,11 +230,12 @@ function SplitGutter({
   resize: (next: number[]) => void;
   toggle: () => void;
 }) {
+  const action = `${folded ? "Show" : "Fold"} ${label}`;
   return (
     <div className="split-gutter">
       {!(first && folded) && !stacked && (
         <SplitHandle
-          label={label ? `Resize ${label}` : "Resize panes"}
+          label={`Resize ${label}`}
           primary={primary}
           vertical={vertical}
           {...geometry}
@@ -223,10 +249,12 @@ function SplitGutter({
           className="split-fold"
           aria-expanded={!folded}
           aria-controls={primary}
-          aria-label={`${folded ? "Show" : "Fold"} ${label ?? "the first pane"}`}
+          aria-label={action}
+          title={action}
           onClick={toggle}
         >
           <span aria-hidden="true">{folded ? "›" : "‹"}</span>
+          {stacked && <span className="split-fold-label">{action}</span>}
         </button>
       )}
     </div>
@@ -242,7 +270,9 @@ function useSplitGeometry(props: SplitPanesProps, count: number, folded: boolean
   const foldedGutter = props.collapsible === "external" ? 0 : internalFoldedGutter;
   const gutters = Math.max(0, count - 1) + (folded ? foldedGutter - 1 : 0);
   const needed = sum(minima.slice(folded ? 1 : 0)) + gutters;
-  const stacked = vertical ? !props.fill || extent.height < needed : extent.width < Math.max(below, needed);
+  const stacked = vertical
+    ? !props.fill || extent.page || extent.height < needed
+    : extent.width < Math.max(below, needed);
   const axis = vertical ? "height" : "width";
   const available = extent[axis] - gutters;
   const pixels = paneLengths(weights, minima, available, folded);
@@ -280,7 +310,17 @@ export function SplitPanes(props: SplitPanesProps) {
     folded,
     local,
   );
+  // Unfolding can move the focused button past a whole pane of newly visible content.
+  // Scroll only after the new tracks have been committed, and only for this split.
+  useLayoutEffect(() => {
+    const target = document.activeElement;
+    if (target?.matches(".split-pane, .split-fold") && target.closest(".split-panes") === root.current) {
+      target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [root, stacked, folded]);
   const resize = onSizesChange ?? setLocal;
+  const paneLabel = (i: number) => labels?.[i] ?? `Pane ${i + 1}`;
+  const paneTabIndex = () => (paneScroll ? (fill && !stacked ? 0 : -1) : undefined);
   return (
     <div
       ref={root}
@@ -302,7 +342,7 @@ export function SplitPanes(props: SplitPanesProps) {
                   key={`h${i}`}
                   first={i === 1}
                   primary={`${id}-${i - 1}`}
-                  label={labels?.[i - 1]}
+                  label={paneLabel(i - 1)}
                   vertical={vertical}
                   folded={folded}
                   stacked={stacked}
@@ -319,7 +359,9 @@ export function SplitPanes(props: SplitPanesProps) {
             id={`${id}-${i}`}
             className="split-pane"
             hidden={i === 0 && folded}
-            aria-label={labels?.[i]}
+            role="group"
+            tabIndex={paneTabIndex()}
+            aria-label={paneLabel(i)}
           >
             {pane}
           </div>,

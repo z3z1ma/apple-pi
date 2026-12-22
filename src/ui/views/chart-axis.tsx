@@ -1,5 +1,5 @@
 // Shared SVG axis labeling, coordinate input and brush interaction for chart and timeline plots.
-import { useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useBoundProp } from "@json-render/react";
 import { clock, timeTicks } from "./common.tsx";
 import { CH, type Value } from "./plot.tsx";
@@ -12,6 +12,15 @@ export function timeAxis(low: number, high: number, width: number) {
   const first = timeTicks(low, high, width / 96);
   const room = width / (Math.max(...first.ticks.map((t) => clock(t, first.step).length)) * CH + 16);
   return first.ticks.length - 1 > room ? timeTicks(low, high, room) : first;
+}
+
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const letters = (text: string) => Array.from(segmenter.segment(text), (part) => part.segment);
+
+export function fitLabel(text: string, room: number) {
+  const capacity = Math.max(0, Math.floor(room / CH));
+  const chars = letters(text);
+  return chars.length <= capacity ? text : capacity ? `${chars.slice(0, capacity - 1).join("")}…` : "";
 }
 
 // Axis labels centred on their ticks, kept inside [low, high], and dropped where they would touch the one before.
@@ -28,13 +37,14 @@ export function AxisLabels({
 }) {
   let end = -Infinity;
   return ticks.flatMap((t) => {
-    const width = t.text.length * CH;
+    const text = fitLabel(t.text, high - low);
+    const width = letters(text).length * CH;
     const left = Math.min(high - width, Math.max(low, t.x - width / 2));
     if (left < end + 12) return [];
     end = left + width;
     return [
       <text key={t.x} className="axis" x={left} y={y}>
-        {t.text}
+        {text}
       </text>,
     ];
   });
@@ -47,24 +57,47 @@ export const atY = (e: PointerEvent<Element>) => e.clientY - e.currentTarget.get
 export function useBrush(value: unknown, path: string | undefined, pick: (a: number, b: number) => Range) {
   const [, set] = useBoundProp<unknown>(value, path);
   const [drag, setDrag] = useState<[number, number] | null>(null);
-  if (!path) return { drag: null, down() {}, move() {}, up: () => false, keys() {} };
+  const start = useRef<{ id: number; x: number } | null>(null);
+  const cancel = () => {
+    start.current = null;
+    setDrag(null);
+  };
+  const position = (e: PointerEvent<Element>) =>
+    Math.max(0, Math.min(e.currentTarget.getBoundingClientRect().width, at(e)));
   return {
     drag,
     down: (e: PointerEvent<Element>) => {
-      if (e.button !== 0) return;
+      if (!path || e.button !== 0 || !e.isPrimary) return;
       e.currentTarget.setPointerCapture(e.pointerId);
-      setDrag([at(e), at(e)]);
+      const x = position(e);
+      start.current = { id: e.pointerId, x };
+      setDrag([x, x]);
     },
-    move: (e: PointerEvent<Element>) => drag && setDrag([drag[0], at(e)]),
-    // Whether the human dragged a range, rather than clicked.
-    up: () => {
-      if (!drag) return false;
-      const [a, b] = [Math.min(...drag), Math.max(...drag)];
-      setDrag(null);
-      set(b - a < 3 ? null : pick(a, b));
-      return b - a >= 3;
+    move: (e: PointerEvent<Element>) => {
+      if (start.current?.id === e.pointerId) setDrag([start.current.x, position(e)]);
     },
-    keys: (e: KeyboardEvent) => e.key === "Escape" && set(null),
+    // Read the release position directly: the last move need not have rendered yet.
+    up: (e: PointerEvent<Element>) => {
+      if (e.button !== 0 || !e.isPrimary) return true;
+      if (!path) return false;
+      if (start.current?.id !== e.pointerId) return true;
+      const x = start.current.x;
+      const end = position(e);
+      cancel();
+      const dragged = Math.abs(end - x) >= 3;
+      set(dragged ? pick(Math.min(x, end), Math.max(x, end)) : null);
+      return dragged;
+    },
+    cancel: (e: PointerEvent<Element>) => {
+      if (start.current?.id === e.pointerId) cancel();
+    },
+    keys: (e: KeyboardEvent) => {
+      if (path && e.key === "Escape" && (start.current || rangeOf(value))) {
+        e.stopPropagation();
+        cancel();
+        set(null);
+      }
+    },
   };
 }
 

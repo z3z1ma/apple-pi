@@ -1,0 +1,58 @@
+.rv-diff[data-captured] .d-coverage {
+  font-weight: 500;
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+}
+.rv-diff[data-captured] .d-coverage[data-coverage="truncated"] {
+  color: var(--fail);
+}
+.rv-diff[data-captured] .git-patch-map {
+  display: block;
+  min-width: 44px;
+  flex: 1 0 44px;
+  cursor: crosshair;
+}
+.rv-diff[data-captured] .d-hunk-jump {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  min-height: 24px;
+  gap: 5px;
+  padding-inline: 4px;
+}
+.rv-diff[data-captured] .d-hunk-jump::after {
+  content: "";
+  border: 4px solid transparent;
+  border-bottom: none;
+  border-top-color: var(--fg-3);
+}
+.rv-diff[data-captured] .d-hunk-jump select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  cursor: pointer;
+}
+.rv-diff[data-captured] .d-hunk-jump:hover {
+  background: var(--bg-3);
+}
+.rv-diff[data-captured] .d-hunk-jump:focus-within {
+  outline: 2px solid var(--ink);
+}
+.rv-diff[data-captured] .d-hunk-tools button {
+  min-width: 24px;
+}
+.rv-diff[data-captured] .d-hunk-tools button[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+.rv-diff[data-captured] .d-hunk-head[data-current] {
+  box-shadow: inset 3px 0 var(--ink);
+}
+.rv-diff[data-captured] .d-row[aria-selected="true"] button.d-ln[data-head] {
+  background: var(--fg);
+  color: var(--bg);
+  box-shadow: none;
+}

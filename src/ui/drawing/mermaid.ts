@@ -28,10 +28,12 @@ export async function draw(source: string, look: Look, within: HTMLElement) {
       "fontFamily",
     ],
     theme: "base",
+    themeCSS: ".edgeLabel rect.background { opacity: 1; }",
     look: "classic",
     darkMode: look.dark,
     fontFamily: look.sans,
     fontSize: 13,
+    flowchart: { minNodeWidth: 28, padding: 7, rankSpacing: 30, nodeSpacing: 30 },
     gantt: { fontSize: 12, sectionFontSize: 12, barHeight: 22, barGap: 6, topPadding: 40, gridLineStartPadding: 30 },
     sequence: {
       actorFontSize: 13,

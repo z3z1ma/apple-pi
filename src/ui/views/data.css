@@ -51,6 +51,10 @@
 }
 
 /* tables: facts in columns as wide as their values, words in the rest, one baseline per row */
+.view-table,
+.view-log {
+  grid-template-columns: minmax(0, 1fr);
+}
 .view-table {
   display: grid;
   gap: var(--s2);
@@ -60,22 +64,34 @@
 .table-filter {
   display: flex;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--s2);
+  min-width: 0;
+  flex-wrap: wrap;
 }
 .table-filter input {
-  flex: 0 1 240px;
+  flex: 1 1 7rem;
+  max-width: 28ch;
+}
+.table-sort {
+  display: none;
+  width: 100%;
+}
+.table-sort,
+.table-filter input {
   min-width: 0;
   height: 28px;
   padding: 0 var(--s2);
   border: 1px solid var(--line-2);
-  border-radius: 0;
-  background: var(--bg);
+  border-radius: 6px;
+  background-color: var(--bg);
   color: var(--fg);
   font: 400 var(--mono)/1 var(--f-mono);
 }
+.table-sort:hover,
 .table-filter input:hover {
   border-color: var(--fg-3);
 }
+.table-sort:focus-visible,
 .table-filter input:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 1px;
@@ -86,9 +102,38 @@
   color: var(--fg-3);
   font-variant-numeric: tabular-nums;
 }
-.canvas .view-table .table-wrap {
+.view-table .table-wrap,
+.view-log .log-scroll {
+  overflow-anchor: none;
+  min-width: 0;
+  max-height: clamp(10rem, 60cqh, 46rem);
+}
+.view-log .log-scroll {
+  overscroll-behavior: auto;
+}
+.view-log .log-text .hit {
+  background: var(--select);
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.view-log .log-lines {
+  font-size: var(--mono);
+  color: var(--fg);
+}
+.view-log .log-n {
+  padding-right: var(--s2);
+  border-right: 1px solid var(--line);
+}
+.view-log .log-lines li[data-row] {
+  grid-template-columns: calc(var(--n) + var(--s2) + 1px) minmax(0, 1fr);
+  gap: var(--s2);
+  min-height: 18px;
+}
+.view-table .table-wrap {
   margin: 0;
-  overflow: visible;
+  overflow: auto;
+  scroll-padding-top: var(--s6);
   border-top: 1px solid var(--line-2);
   border-bottom: 1px solid var(--line);
 }
@@ -106,19 +151,23 @@
   padding-left: var(--s2);
 }
 .view-table td {
+  min-width: 10ch;
   max-width: 0;
 }
 .view-table :is(th, td)[data-fit] {
   width: 1%;
+  min-width: 0;
   max-width: none;
   white-space: nowrap;
 }
 .view-table th {
+  height: var(--s6);
+  vertical-align: middle;
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--bg);
-  box-shadow: inset 0 -1px var(--line-2);
+  background: var(--bg-2);
+  box-shadow: inset 0 -1px var(--line);
   border-bottom: 0;
   font: 500 var(--mono-s)/1 var(--f-mono);
   letter-spacing: 0.06em;
@@ -131,6 +180,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--s1);
+  min-height: var(--s5);
+  margin-block: -4px;
   cursor: pointer;
 }
 .view-table th button:hover {
@@ -142,10 +193,11 @@
 }
 .view-table th button::after {
   content: "↕";
-  color: var(--line-2);
+  color: var(--fg-3);
 }
 .view-table th[aria-sort] {
   color: var(--fg);
+  box-shadow: inset 0 -2px var(--ink);
 }
 .view-table th[aria-sort="ascending"] button::after {
   content: "↑";
@@ -155,10 +207,13 @@
   content: "↓";
   color: var(--fg);
 }
-.view-table :is(th, td):is([data-format="number"], [data-format="money"], [data-format="duration"]) {
+.view-table
+  :is(th, td):is([data-format="number"], [data-format="money"], [data-format="duration"], [data-format="percent"]) {
   text-align: right;
 }
-.view-table th:is([data-format="number"], [data-format="money"], [data-format="duration"]) button {
+.view-table
+  th:is([data-format="number"], [data-format="money"], [data-format="duration"], [data-format="percent"])
+  button {
   flex-direction: row-reverse;
 }
 .view-table td[data-format="time"] {
@@ -187,9 +242,13 @@
 .view-table tbody tr[tabindex] {
   cursor: pointer;
 }
-.view-table tbody tr[tabindex]:hover,
+.view-table tbody tr[tabindex]:not([aria-selected="true"]):hover,
 .view-table tr.pressable:hover {
   background: var(--bg-2);
+}
+.view-table .table-wrap tbody tr[aria-selected="true"] {
+  background: var(--select);
+  border-radius: 0;
 }
 .view-table tr.pressable:focus-visible {
   outline: 2px solid var(--ink);
@@ -225,13 +284,15 @@
   box-shadow: inset 0 -1px var(--line-2);
 }
 .cell-edit:hover {
+  border-radius: 0;
   box-shadow: inset 0 -1px var(--fg-3);
 }
 .cell-edit:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
-.view-table td[data-edit] :is(input:not([type="checkbox"]), select) {
+.view-table td[data-edit] input:not([type="checkbox"]),
+.view-table td[data-edit] select {
   width: 100%;
   min-width: 0;
   height: 24px;
@@ -239,9 +300,22 @@
   padding: 0 var(--s1);
   border: 1px solid var(--line-2);
   border-radius: 0;
-  background: var(--bg);
+  background-color: var(--bg);
   color: var(--fg);
   font: inherit;
+}
+.view-table td[data-edit] select {
+  padding-inline: var(--s2) 28px;
+  border-radius: 6px;
+}
+@container (width >= 30rem) {
+  .view-table td[data-edit] select {
+    width: max-content;
+    max-width: 24ch;
+  }
+}
+.table-sort {
+  padding-right: 28px;
 }
 .view-table td[data-edit] :is(input, select):focus-visible {
   outline: 2px solid var(--ink);
@@ -258,20 +332,20 @@
 }
 
 @container (width < 30rem) {
-  .view-table :is(table, thead, tbody, tr, td) {
+  .view-table .table-wrap {
+    scroll-padding-top: 0;
+  }
+  .view-table :is(table, tbody, tr, td),
+  .table-sort {
     display: block;
   }
   .view-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+    display: none;
   }
-  .view-table tbody tr {
+  .view-table tbody tr:not(.table-space) {
     display: grid;
-    gap: 2px;
-    padding: var(--s2) 0;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 6px 0;
   }
   .view-table td,
   .view-table td[data-fit],
@@ -281,7 +355,9 @@
     gap: var(--s3);
     align-items: baseline;
     width: auto;
+    min-width: 0;
     max-width: none;
+    border: 0;
     padding: 2px var(--s2);
     text-align: left;
     white-space: normal;
@@ -292,19 +368,30 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--fg-3);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   .view-table td[data-pending]::before {
+    content: attr(data-label);
     position: static;
     width: auto;
     background: none;
-    box-shadow:
-      inset var(--s1) 0 var(--bg),
-      inset calc(var(--s1) + 1px) 0 var(--line-2);
+    box-shadow: none;
     padding-left: var(--s2);
+    border-left: 2px solid var(--fg-3);
   }
+  .view-table td > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .view-table .table-sort,
+  .view-table td[data-edit] :is(input:not([type="checkbox"]), select) {
+    height: var(--s6);
+    margin-block: 0;
+  }
+  .view-table td[data-edit] .cell-edit {
+    min-height: var(--s6);
+  }
+  .view-table td .state-word,
   .view-table td .cell-text {
     white-space: normal;
     overflow-wrap: anywhere;
@@ -313,12 +400,20 @@
 
 .view-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
-  gap: var(--s3) var(--s5);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
+  gap: var(--s3) var(--s4);
   margin: 0;
-  padding: var(--s3) 0;
+  padding: var(--s2) 0;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
+}
+.view-facts > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.view-facts .state-word {
+  max-width: 100%;
+  white-space: normal;
 }
 .view-facts dd {
   margin: var(--s1) 0 0;
@@ -326,6 +421,83 @@
   font-variant-numeric: tabular-nums;
   color: var(--fg);
   overflow-wrap: anywhere;
+}
+
+/* Keep sticky row names short enough for the figures alongside them. */
+.canvas .pivot table {
+  border-spacing: 0;
+}
+.canvas .pivot tr > th:first-child {
+  max-width: min(24ch, 36cqw);
+}
+.canvas .pivot thead th {
+  background: var(--bg-2);
+}
+.canvas .pivot .pivot-total button::after {
+  color: var(--fg-3);
+}
+@container (width < 30rem) {
+  .canvas .pivot :is(th, td) {
+    padding-inline: var(--s2);
+  }
+}
+
+/* At depth, spend a smaller share of the tree on indentation, not the key and value. */
+.canvas .json {
+  container-type: inline-size;
+}
+.canvas .json li[role="treeitem"] {
+  --indent: min(calc(var(--depth) * min(3cqw, var(--s4))), 48cqw);
+  padding-left: calc(var(--indent) + var(--s2) + 12px);
+}
+.canvas .json li[aria-expanded]::before {
+  left: calc(var(--indent) + var(--s2));
+}
+.canvas .json-key {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+/* Authored evidence: a compact reading surface; keep the file and its controls together. */
+.canvas .preview {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s1);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.canvas .preview-frame {
+  height: clamp(160px, 60cqw, 260px);
+}
+.canvas .preview.image-frame {
+  height: auto;
+  min-height: var(--s6);
+}
+.canvas .preview.image-frame img {
+  max-height: 260px;
+}
+.canvas .ref-line {
+  gap: var(--s1) var(--s2);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.canvas .rv-code > .rv-bar {
+  min-height: 34px;
+  padding-inline: var(--s2);
+  background: var(--bg-2);
+}
+.canvas .rv-code .rv-find {
+  min-width: 0;
+  max-width: 100%;
+}
+.canvas .rv-code .rv-find input {
+  min-width: 0;
+}
+.canvas .rv-code .rv-fact {
+  overflow-wrap: anywhere;
+}
+.canvas .rv-code.follow .d-scroll {
+  max-height: clamp(10rem, 60cqh, 46rem);
 }
 
 /* the human's pending changes: a hatched edge, each change with its old value, one draft for the composer */
@@ -845,12 +1017,21 @@
   white-space: nowrap;
 }
 
-:is(.view-table tbody tr, .view-list li, .view-tree li, .card)[aria-selected="true"] {
+:is(.view-list li, .view-tree li, .card)[aria-selected="true"] {
   background: var(--select);
+  border-radius: 0;
   box-shadow: var(--chosen);
 }
-.view-table tbody tr[aria-selected="true"] > :first-child {
-  box-shadow: var(--chosen);
+@container (width >= 30rem) {
+  .view-table tbody tr[aria-selected="true"] > :first-child {
+    border-radius: 0;
+    box-shadow: var(--chosen);
+  }
+}
+@container (width < 30rem) {
+  .view-table tbody tr[aria-selected="true"] {
+    box-shadow: var(--chosen);
+  }
 }
 :is(.view-table tbody tr, .view-list li, .view-tree li, .card):focus-visible {
   outline: 2px solid var(--ink);
@@ -920,6 +1101,8 @@
   grid-auto-columns: minmax(208px, 1fr);
   overflow-x: auto;
   border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg-2);
   scroll-snap-type: x proximity;
 }
 .board-column {
@@ -961,8 +1144,10 @@
   display: grid;
   gap: var(--s2);
   padding: var(--s2) var(--s3);
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
   background: var(--bg);
+  box-shadow: inset 0 1px var(--shadow-lift);
   cursor: pointer;
 }
 .board[data-movable] .card {

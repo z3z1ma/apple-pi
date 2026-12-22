@@ -1,8 +1,8 @@
 // History is a bounded reader of durable decisions, separate from the attention queue and the conversation.
 import { Kbd, KEYS } from "./keys.tsx";
-import { Activity, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Activity, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { decisionHistory, type HostState, type DecisionHistoryPage, type DecisionHistoryRow } from "./api.ts";
-import { go, paths, type Place } from "./route.ts";
+import { go, paths, workspaceHref, type Place } from "./route.ts";
 import { When } from "./time.tsx";
 import { DecisionCard, DecisionCounts, DecisionPage, DecisionStatus } from "./decision-card.tsx";
 import { Workspace } from "./instruments.tsx";
@@ -12,8 +12,9 @@ const PAGE_SIZE = 25;
 const statuses = {
   all: "All statuses",
   pending: "Pending / in progress",
+  settled: "All settled",
   answered: "Answered / complete",
-  cancelled: "Cancelled",
+  cancelled: "Cancelled / dismissed",
 } as const;
 const types = { all: "All types", elicitation: "Decisions", consultation: "Legacy consultations" } as const;
 type Filters = { query: string; status: keyof typeof statuses; type: keyof typeof types; task: string };
@@ -78,32 +79,63 @@ function useDecisionPage(
   };
 }
 
-function taskLabel(state: HostState | undefined, id: number | null) {
+function taskLabel(titles: Map<number, string>, id: number | null) {
   if (id === null) return "No task";
-  const title = state?.tasks.find((task) => task.id === id)?.title;
-  return `Task ${id}${title ? ` · ${title}` : ""}`;
+  const title = titles.get(id);
+  return `${id}${title ? ` · ${title}` : ""}`;
+}
+
+function activeScope({ status, type, task }: Filters) {
+  return [
+    status !== "all" && statuses[status],
+    type !== "all" && types[type],
+    task !== "all" && (task === "none" ? "No task" : `Task ${task}`),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function DecisionFilters({
   filters,
   set,
   tasks,
-  state,
+  titles,
+  search,
+  enterResults,
 }: {
   filters: Filters;
   set: (filter: Filters) => void;
   tasks: DecisionHistoryPage["tasks"];
-  state: HostState | undefined;
+  titles: Map<number, string>;
+  search: React.Ref<HTMLInputElement>;
+  enterResults: () => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const scope = activeScope(filters);
   return (
-    <div className="decision-filters">
+    <div className="decision-filters" role="search" aria-label="Decisions">
       <input
-        type="text"
+        ref={search}
+        type="search"
         aria-label="Search decisions"
-        placeholder="Search decisions…"
+        placeholder="Text, person or decision:42"
         value={filters.query}
         onChange={(event) => set({ ...filters, query: event.target.value })}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          enterResults();
+        }}
       />
+      <button
+        type="button"
+        className="btn decision-filter-toggle"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        Filters
+      </button>
+      {scope && !expanded && <span className="decision-scope">{scope}</span>}
       <div className="decision-selectors">
         <label>
           Status
@@ -137,12 +169,17 @@ function DecisionFilters({
             <option value="all">All tasks</option>
             {tasks.map(({ task }) => (
               <option key={task ?? "none"} value={task ?? "none"}>
-                {taskLabel(state, task)}
+                {taskLabel(titles, task)}
               </option>
             ))}
           </select>
         </label>
       </div>
+      <p className="decision-search-hint">
+        {filters.status === "cancelled"
+          ? "Open a record to see whether it was cancelled or silently dismissed."
+          : "Search includes answers, prior revisions, contributions and updates."}
+      </p>
     </div>
   );
 }
@@ -156,31 +193,62 @@ function DecisionPagination({
   offset: number;
   move: (offset: number) => void;
 }) {
+  const pages = Math.ceil((total ?? 0) / PAGE_SIZE);
+  const page = offset / PAGE_SIZE + 1;
+  const jump = useRef<HTMLInputElement>(null);
   return (
     <footer className="decision-pagination">
       <span role="status">
-        {total === undefined
-          ? "—"
-          : total
-            ? `${offset + 1}–${Math.min(offset + PAGE_SIZE, total)} of ${total}`
-            : "0 decisions"}
+        {total !== undefined &&
+          (total ? `${offset + 1}–${Math.min(offset + PAGE_SIZE, total)} of ${total}` : "0 decisions")}
       </span>
-      <div>
-        <button
-          className="btn"
-          disabled={total === undefined || offset === 0}
-          onClick={() => move(Math.max(0, offset - PAGE_SIZE))}
+      {pages > 1 && (
+        <form
+          aria-label="Decision pages"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (jump.current) move((jump.current.valueAsNumber - 1) * PAGE_SIZE);
+          }}
         >
-          Previous page
-        </button>
-        <button
-          className="btn"
-          disabled={total === undefined || offset + PAGE_SIZE >= total}
-          onClick={() => move(offset + PAGE_SIZE)}
-        >
-          Next page
-        </button>
-      </div>
+          <button
+            type="button"
+            className="btn"
+            aria-label="Previous page"
+            disabled={page === 1}
+            onClick={() => move(offset - PAGE_SIZE)}
+          >
+            ←<span>Previous</span>
+          </button>
+          <label>
+            Page
+            <input
+              ref={jump}
+              type="number"
+              inputMode="numeric"
+              aria-label="Page number"
+              required
+              min={1}
+              max={pages}
+              defaultValue={page}
+              key={page}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            of {pages}
+          </label>
+          <button className="btn" type="submit">
+            Go
+          </button>
+          <button
+            type="button"
+            className="btn"
+            aria-label="Next page"
+            disabled={page >= pages}
+            onClick={() => move(offset + PAGE_SIZE)}
+          >
+            <span>Next</span>→
+          </button>
+        </form>
+      )}
     </footer>
   );
 }
@@ -193,7 +261,9 @@ export function DecisionsPage({ state, decision }: PageProps) {
     <>
       <Activity mode={decision ? "hidden" : "visible"}>
         <section className="decisions-page">
-          <DecisionLog state={state} />
+          <div className="decision-register">
+            <DecisionLog state={state} />
+          </div>
         </section>
       </Activity>
       {decision && <DecisionPage key={`${decision.type}:${decision.id}`} state={state} {...decision} />}
@@ -201,54 +271,100 @@ export function DecisionsPage({ state, decision }: PageProps) {
   );
 }
 
-function RegisterRow({ row, state }: { row: DecisionHistoryRow; state: HostState | undefined }) {
+// Keep native Tab, Enter, context menus and modified clicks. Arrow navigation is
+// local to the summary links; it never takes keys from an open decision or form.
+function navigateRows(event: React.KeyboardEvent<HTMLDivElement>, search: HTMLInputElement | null) {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  if (!(event.target instanceof HTMLAnchorElement)) return;
+  const rows = event.currentTarget.querySelectorAll<HTMLAnchorElement>(".decision-register-row");
+  const index = Array.from(rows).indexOf(event.target);
+  const positions: Record<string, number> = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: rows.length - 1 };
+  const next = positions[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  const target = next === -1 ? search : rows[next];
+  target?.focus();
+}
+
+function focusFirstResult(body: HTMLDivElement | null) {
+  // ArrowDown can arrive during the debounce. The region hands off focus only
+  // if the user is still waiting there when the matching page arrives.
+  if (body?.ariaBusy === "true") body.focus({ preventScroll: true });
+  else body?.querySelector<HTMLElement>(".decision-register-row, button:not(:disabled)")?.focus();
+}
+
+function personRole(row: DecisionHistoryRow) {
+  if (!row.resolvedBy) return "For";
+  return row.status === "cancelled" ? "Closed by" : "Recorded by";
+}
+
+function RegisterRow({
+  row,
+  titles,
+  remember,
+}: {
+  row: DecisionHistoryRow;
+  titles: Map<number, string>;
+  remember: (link: HTMLAnchorElement) => void;
+}) {
   const who = row.resolvedBy ?? row.targetPerson;
+  const path = paths.decision(row.type, row.id);
+  const task = row.task !== null && `Task ${taskLabel(titles, row.task)}`;
   return (
-    <button type="button" className="decision-register-row" onClick={() => go(paths.decision(row.type, row.id))}>
-      <span className="decision-card-kicker">
-        <span className="label">
-          {row.type === "consultation" ? "Consultation" : "Decision"} № {row.id}
-        </span>
-        <DecisionCounts row={row} />
-        <DecisionStatus row={row} />
-      </span>
-      <strong>{row.title}</strong>
+    <a
+      className="decision-register-row"
+      href={workspaceHref(path)}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        remember(event.currentTarget);
+        go(path);
+      }}
+    >
+      <strong title={row.title}>{row.title}</strong>
       <span className="decision-card-meta">
         {row.requester && <span title={row.requesterId ?? undefined}>{row.requester}</span>}
         {who && (
           <span title={`person:${who.id}`}>
-            {row.resolvedBy ? "Recorded by" : "For"} {who.name}
+            {personRole(row)} {who.name}
           </span>
         )}
-        {row.task !== null && <span>{taskLabel(state, row.task)}</span>}
+        {task && (
+          <span className="decision-task" title={task}>
+            {task}
+          </span>
+        )}
+      </span>
+      <span className="decision-card-kicker">
+        <span className="decision-address">
+          {row.type === "consultation" ? "consultation" : "decision"}:{row.id}
+        </span>
+        <DecisionCounts row={row} />
+      </span>
+      <span className="decision-register-state">
+        <DecisionStatus row={row} />
         <When at={row.resolvedAt ?? row.createdAt} />
       </span>
-    </button>
+    </a>
   );
 }
 
 function LogHeading({ close, clear }: { close: (() => void) | undefined; clear: (() => void) | undefined }) {
   return (
     <header className="decision-heading">
-      {close ? (
-        <>
-          <h2>Decision history</h2>
-          <button className="btn" aria-label="Close decision history" onClick={close}>
-            Close{" "}
-            <span aria-hidden="true">
-              <Kbd of={KEYS.anywhere.close} />
-            </span>
-          </button>
-        </>
-      ) : (
-        <>
-          <h1>Decisions</h1>
-          {clear && (
-            <button type="button" className="link" onClick={clear}>
-              Clear filters
-            </button>
-          )}
-        </>
+      {close ? <h2>Decision history</h2> : <h1>Decisions</h1>}
+      {clear && (
+        <button type="button" className="link" onClick={clear}>
+          Clear filters
+        </button>
+      )}
+      {close && (
+        <button className="btn" aria-label="Close decision history" onClick={close}>
+          Close{" "}
+          <span aria-hidden="true">
+            <Kbd of={KEYS.anywhere.close} />
+          </span>
+        </button>
       )}
     </header>
   );
@@ -298,6 +414,27 @@ function DecisionLog({
   const revision = state?.decisionRevision;
   const { page, tasks, error, retry } = useDecisionPage(requesterId, filters, offset, revision);
   const body = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const opened = useRef<{ link: HTMLAnchorElement; top: number } | null>(null);
+  const titles = useMemo(() => new Map(state?.tasks.map(({ id, title }) => [id, title])), [state?.tasks]);
+  const filtered = !!(filters.query || activeScope(filters));
+  // Activity reconnects layout effects when returning from a decision. The same
+  // bounded page is still mounted, including the link that started the visit.
+  useLayoutEffect(() => {
+    if (!opened.current || !body.current) return;
+    const { top, link } = opened.current;
+    opened.current = null;
+    body.current.scrollTop = top;
+    link.focus({ preventScroll: true });
+    // Keep the exact offset unless a narrower pane has reflowed the link out of view.
+    const viewport = body.current.getBoundingClientRect();
+    const row = link.getBoundingClientRect();
+    if (row.bottom <= viewport.top || row.top >= viewport.bottom) link.scrollIntoView({ block: "nearest" });
+  }, []);
+  useLayoutEffect(() => {
+    if ((page || error) && body.current === document.activeElement) focusFirstResult(body.current);
+  }, [page, error]);
+
   function move(next: number) {
     setOffset(next);
     body.current?.scrollTo(0, 0);
@@ -312,28 +449,46 @@ function DecisionLog({
       <LogHeading
         close={close}
         clear={
-          filters === defaults
-            ? undefined
-            : () => {
+          filtered
+            ? () => {
                 setFilters(defaults);
                 move(0);
+                search.current?.focus();
               }
+            : undefined
         }
       />
       <DecisionFilters
         filters={filters}
         tasks={tasks}
-        state={state}
+        titles={titles}
+        search={search}
+        enterResults={() => focusFirstResult(body.current)}
         set={(next) => {
           setFilters(next);
           move(0);
         }}
       />
-      <div ref={body} className="decision-rows" aria-busy={!page && !error}>
-        <PageStatus error={error} retry={retry} page={page} unfiltered={!requesterId && filters === defaults} />
+      <div
+        ref={body}
+        className="decision-rows"
+        role="region"
+        aria-label="Decision results"
+        tabIndex={-1}
+        onKeyDown={requesterId ? undefined : (event) => navigateRows(event, search.current)}
+        aria-busy={!page && !error}
+      >
+        <PageStatus error={error} retry={retry} page={page} unfiltered={!filtered} />
         {page?.rows.map((row) =>
           !requesterId ? (
-            <RegisterRow key={`${row.type}:${row.id}`} row={row} state={state} />
+            <RegisterRow
+              key={`${row.type}:${row.id}`}
+              row={row}
+              titles={titles}
+              remember={(link) => {
+                opened.current = { link, top: body.current?.scrollTop ?? 0 };
+              }}
+            />
           ) : (
             <DecisionCard
               key={`${row.type}:${row.id}`}
@@ -348,7 +503,15 @@ function DecisionLog({
           ),
         )}
       </div>
-      <DecisionPagination total={page?.total} offset={offset} move={move} />
+      <DecisionPagination
+        total={page?.total}
+        offset={offset}
+        move={(next) => {
+          move(next);
+          if (next === offset) focusFirstResult(body.current);
+          else body.current?.focus({ preventScroll: true });
+        }}
+      />
     </>
   );
 }

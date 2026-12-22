@@ -4,13 +4,14 @@ import type { LoginAction, LoginState, ProviderOption } from "../core/provider-l
 import { session } from "./identity.ts";
 import { networkPeer } from "./network-scope.ts";
 import { providerLogin, providers } from "./api.ts";
+import "./provider-settings.css";
 
 function LoginLink({ url, label }: { url: string; label?: string | undefined }) {
   const link = URL.parse(url);
   if (link?.protocol !== "https:") return <span>Sign-in link unavailable (HTTPS required).</span>;
   return (
     <a className="link" href={link.href} target="_blank" rel="noopener noreferrer">
-      {label || `Open ${link.host}`}
+      {label || `Open ${link.host}`} <span className="provider-tab">(new tab)</span>
     </a>
   );
 }
@@ -49,7 +50,7 @@ function LoginField({ prompt }: { prompt: AuthPrompt }) {
     <label>
       <span id="provider-prompt">{prompt.message}</span>
       {prompt.type === "select" ? (
-        <select aria-labelledby="provider-prompt" name="answer" autoFocus>
+        <select aria-labelledby="provider-prompt" name="answer">
           {prompt.options.map((option) => (
             <option key={option.id} value={option.id}>
               {option.label}
@@ -68,7 +69,6 @@ function LoginField({ prompt }: { prompt: AuthPrompt }) {
           required={prompt.type !== "text"}
           pattern={prompt.type === "secret" ? "(?!\\s*!).*\\S.*" : undefined}
           title={prompt.type === "secret" ? "Enter a key, not a command starting with !." : undefined}
-          autoFocus
         />
       )}
     </label>
@@ -135,6 +135,8 @@ function LoginForm({ state, busy, send, cancel }: ReturnType<typeof useLogin>) {
   return (
     <form
       className="provider-flow"
+      aria-label="Provider sign-in"
+      tabIndex={-1}
       onSubmit={(event) => {
         event.preventDefault();
         if (!state?.prompt || busy) return;
@@ -142,7 +144,8 @@ function LoginForm({ state, busy, send, cancel }: ReturnType<typeof useLogin>) {
         void send({ action: "answer", id: state.id, step: state.step, value });
       }}
     >
-      <div className="provider-flow" role="status">
+      <p className="provider-note">Changing providers cancels this sign-in.</p>
+      <div className="provider-flow provider-events" role="status" aria-atomic="false">
         {state?.events.map((event, index) => (
           <LoginEvent key={index} event={event} />
         ))}
@@ -152,7 +155,7 @@ function LoginForm({ state, busy, send, cancel }: ReturnType<typeof useLogin>) {
       <div className="provider-actions">
         {state?.prompt && (
           <button className="btn primary" disabled={busy} type="submit">
-            Continue
+            {busy ? "Submitting…" : "Continue"}
           </button>
         )}
         <button type="button" className="btn" onClick={cancel}>
@@ -166,30 +169,66 @@ function LoginForm({ state, busy, send, cancel }: ReturnType<typeof useLogin>) {
 function ProviderLogin({ provider, saved }: { provider: ProviderOption; saved: () => void }) {
   const login = useLogin(saved);
   const section = useRef<HTMLDivElement>(null);
+  const methodUsed = useRef<string | undefined>(undefined);
   const status = login.state?.status;
+  const active = login.busy || status === "pending";
+  const promptStep = login.state?.prompt ? login.state.step : undefined;
   useEffect(() => {
-    section.current?.scrollIntoView({ block: "nearest" });
-  }, [status, login.state?.step, login.state?.events.length, login.error]);
+    const panel = section.current;
+    if (!panel) return;
+    if (!methodUsed.current) {
+      panel.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    // A callback may arrive after the user has moved to another setting.
+    if (document.activeElement !== document.body && !panel.contains(document.activeElement)) return;
+    const target = active
+      ? (panel.querySelector<HTMLElement>('[name="answer"]') ?? panel.querySelector("form"))
+      : (panel.querySelector<HTMLElement>(".provider-result") ??
+        panel.querySelector<HTMLElement>(`[data-method="${methodUsed.current}"]`));
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest" });
+  }, [active, promptStep, status, login.error]);
   return (
-    <div className="provider-flow" ref={section}>
-      {login.busy || status === "pending" ? (
+    <div className="provider-flow provider-login" ref={section}>
+      {active ? (
         <LoginForm {...login} />
       ) : (
         <>
-          {login.error && <p role="alert">{login.error}</p>}
-          {status === "failed" && <p role="alert">Sign-in failed. Check your credentials and try again.</p>}
-          {status === "complete" && <p role="status">Credential saved for {provider.name}.</p>}
-          {status === "sync_error" && (
-            <p role="alert">Credential saved, but models could not refresh. Restart Apple Pi to try again.</p>
+          {login.error && (
+            <p className="provider-result" tabIndex={-1} role="alert">
+              {login.error}
+            </p>
           )}
-          <p>Credentials are shared with Pi. Signing in replaces any saved credential for {provider.name}.</p>
-          <div className="provider-actions">
+          {status === "failed" && (
+            <p className="provider-result" tabIndex={-1} role="alert">
+              Sign-in failed. Check your credentials and try again.
+            </p>
+          )}
+          {status === "complete" && (
+            <p className="provider-result" tabIndex={-1} role="status">
+              Credential saved for {provider.name}.
+            </p>
+          )}
+          {status === "sync_error" && (
+            <p className="provider-result" tabIndex={-1} role="alert">
+              Credential saved, but models could not refresh. Restart Apple Pi to try again.
+            </p>
+          )}
+          <p className="provider-note">
+            Credentials are shared with Pi. Signing in replaces any saved credential for {provider.name}.
+          </p>
+          <div className="provider-actions provider-methods" role="group" aria-label={`Sign in to ${provider.name}`}>
             {provider.methods.map((method) => (
               <button
                 key={method.type}
                 className="btn"
                 type="button"
-                onClick={() => login.send({ action: "start", provider: provider.id, method: method.type })}
+                data-method={method.type}
+                onClick={() => {
+                  methodUsed.current = method.type;
+                  void login.send({ action: "start", provider: provider.id, method: method.type });
+                }}
               >
                 {method.label}
               </button>
@@ -206,6 +245,20 @@ function providerStatus(option: ProviderOption) {
   return option.configured ? " · Configured" : "";
 }
 
+function ProviderGroup({ label, options }: { label: string; options: ProviderOption[] }) {
+  if (!options.length) return null;
+  return (
+    <optgroup label={label}>
+      {options.map((option) => (
+        <option key={option.id} value={option.id}>
+          {option.name}
+          {providerStatus(option)}
+        </option>
+      ))}
+    </optgroup>
+  );
+}
+
 export function ProviderSettings() {
   if (networkPeer || session()?.person.role !== "owner") return null;
   return <ProviderPicker />;
@@ -218,10 +271,20 @@ function ProviderPicker() {
     providers().then(setOptions, () => setOptions((previous) => previous ?? null));
   }
   useEffect(load, []);
-  const selected = options?.find((option) => option.id === id);
+  const choices = options ?? [];
+  const selected = choices.find((option) => option.id === id);
+  const configured = choices.filter((option) => option.configured);
+  const available = choices.filter((option) => !option.configured);
   return (
-    <section className="provider-settings">
-      <h3 className="label">Model providers</h3>
+    <section className="provider-settings" aria-labelledby="providers-heading">
+      <div className="provider-heading">
+        <h3 id="providers-heading">Model providers</h3>
+        {!!options?.length && (
+          <span>
+            {configured.length} of {options.length} configured
+          </span>
+        )}
+      </div>
       {options === null ? (
         <p role="alert">
           Could not load providers.{" "}
@@ -235,12 +298,8 @@ function ProviderPicker() {
             <span id="provider-label">Provider</span>
             <select aria-labelledby="provider-label" value={id} onChange={(event) => setId(event.target.value)}>
               <option value="">Choose a provider…</option>
-              {options.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.name}
-                  {providerStatus(option)}
-                </option>
-              ))}
+              <ProviderGroup label="Configured" options={configured} />
+              <ProviderGroup label="Not configured" options={available} />
             </select>
           </label>
           {selected && <ProviderLogin key={id} provider={selected} saved={load} />}

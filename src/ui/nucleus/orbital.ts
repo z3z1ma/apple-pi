@@ -1,4 +1,4 @@
-import { atlas, type Track } from "./atlas.ts";
+import { arrange, atlas, type Track } from "./atlas.ts";
 import { releaseDelay } from "./core.ts";
 import { Camera } from "./flight.ts";
 import type { Agent, AgentGroup, Lens, Scene } from "./model.ts";
@@ -111,6 +111,7 @@ export class Formation {
   private from = new Map<string, Travel>();
   private leaving: Body[] = [];
   tracks: Track[] = [];
+  private systems: NonNullable<Scene["systems"]> = [];
   private elapsed = 0;
   private source: Scene | null = null;
   private matches(names: string[]) {
@@ -119,6 +120,7 @@ export class Formation {
   private reset(scene: Scene, lens: Lens, f: Field) {
     const previous = this.source;
     this.source = scene;
+    this.systems = scene.systems ? arrange(scene.systems, this.lens === lens ? this.systems : []) : [];
     const names = ordered(scene, lens, this.poses);
     const sameFocus = this.focus === scene.focus.name && this.lens === lens;
     const groups = (scene.groups ?? []).filter((g) => g.id !== scene.expanded);
@@ -195,7 +197,7 @@ export class Formation {
     this.elapsed = still ? 2 : this.elapsed + dt;
     this.camera.advance(this.elapsed);
     const roster = new Map(scene.agents.map((a) => [a.name, a]));
-    const map = scene.systems && atlas(scene.systems, f, clock, scene.focus.name);
+    const map = scene.systems && atlas(this.systems, f, clock, scene.focus.name, lens === "constellation");
     this.tracks = map ? map.tracks : [];
     const focus = this.move(
       scene.focus,

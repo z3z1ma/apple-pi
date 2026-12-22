@@ -496,7 +496,7 @@ function RecordedOutput({
       <span className="verb">Ran</span>
       <code className="cmd">{call?.arguments?.command ?? `command ${command}`}</code>
       <span className={`exit${end.ok ? "" : " bad"}`}>{end.label}</span>
-      <span>command {command}</span>
+      {call?.arguments?.command != null && <span>command {command}</span>}
       <button
         className="link"
         title={caller && entryLine(caller)}

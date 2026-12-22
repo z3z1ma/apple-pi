@@ -62,8 +62,8 @@ export function BranchFacts({
         </span>
       )}
       {working > 0 && <span>{working} working</span>}
-      {idle > 0 && <span>{idle} idle</span>}
-      {quiet > 0 && <span>{quiet} quiet</span>}
+      {idle > 0 && <span className="branch-rest">{idle} idle</span>}
+      {quiet > 0 && <span className="branch-rest">{quiet} quiet</span>}
     </>
   );
 }

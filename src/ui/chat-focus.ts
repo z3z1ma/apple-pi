@@ -62,10 +62,30 @@ export function conversationalHuman(item: Item) {
   return source === "peer" && Boolean(networkSender(entry)?.endsWith("/human"));
 }
 
+// An acknowledged, empty completion has no words or evidence to add to the conversation.
+// Keep failures, pending receipts and any explicit hand-off visible.
+function emptyFinish(item: Item, call: { id: string; arguments?: Record<string, unknown> }) {
+  const args = call.arguments ?? {};
+  return (
+    Object.keys(args).every((k) => k === "outcome" && args[k] === "success") &&
+    !wordsOf(assistantOf(item)) &&
+    item.entries.some(
+      ({ entry }) =>
+        entry.type === "message" &&
+        entry.message.role === "toolResult" &&
+        entry.message.toolCallId === call.id &&
+        !entry.message.isError,
+    )
+  );
+}
+
 // True for direct human messages, human-directed sends/requests, and ambiguously routed sends.
 export const humanVisibleCalls = (item: Item) =>
   callsOf(assistantOf(item)).filter(
-    (call) => call.name === "exit" || call.name === "elicit" || (call.name === "send" && humanSend(item, call)),
+    (call) =>
+      (call.name === "exit" && !emptyFinish(item, call)) ||
+      call.name === "elicit" ||
+      (call.name === "send" && humanSend(item, call)),
   );
 export const humanFacing = (item: Item) =>
   conversationalHuman(item) || Boolean(item.decisions?.length) || humanVisibleCalls(item).length > 0;

@@ -130,7 +130,7 @@ function placeLabel(
   for (let row = 0; ; row++) {
     const y = top + 6 + row * (lh + 4) + lh / 2;
     const x = crossing(a.x, a.bottom, b.x, yb, y);
-    const left = x - w / 2;
+    const left = Math.max(0, x - w / 2);
     if (!placed.some((p) => p.row === row && left < p.right + 8 && left + w > p.left - 8)) {
       placed.push({ left, right: left + w, row });
       labels[i] = { left, top: y - lh / 2 };
@@ -153,11 +153,14 @@ export const graph: Renderers<Graphs> = {
     const canvas = useRef<HTMLDivElement>(null);
     const arrow = useId();
     const [geometry, setGeometry] = useState<Geometry | null>(null);
+    const [focus, setFocus] = useState<string | null>(null);
     const [hover, setHover] = useState<string | null>(null);
+    const active = hover ?? focus;
     const signature = JSON.stringify([props, geometry?.gaps]);
 
     useLayoutEffect(() => {
-      const root = canvas.current!;
+      const root = canvas.current;
+      if (!root) return;
       const measure = () => {
         const origin = root.getBoundingClientRect();
         const boxes = new Map<string, Box>();
@@ -245,7 +248,7 @@ export const graph: Renderers<Graphs> = {
             rows = used;
           }
         });
-        const next: Geometry = { width: root.scrollWidth, height: root.scrollHeight, paths, labels, gaps };
+        const next: Geometry = { width: root.offsetWidth, height: root.offsetHeight, paths, labels, gaps };
         setGeometry((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
       };
       measure();
@@ -274,12 +277,14 @@ export const graph: Renderers<Graphs> = {
                   <path className="arrow" d="M0,0 L6,3 L0,6 z" />
                 </marker>
               </defs>
-              {geometry.paths.map((d, i) => (
+              {geometry.paths.slice(0, edges.length).map((d, i) => (
                 <path
                   key={i}
                   d={d}
                   className="graph-edge"
-                  data-active={hover !== null && (edges[i]!.from === hover || edges[i]!.to === hover) ? "" : undefined}
+                  data-active={
+                    active !== null && (edges[i]!.from === active || edges[i]!.to === active) ? "" : undefined
+                  }
                   {...{ [edges[i]!.back ? "markerStart" : "markerEnd"]: `url(#${CSS.escape(arrow)})` }}
                 />
               ))}
@@ -315,6 +320,8 @@ export const graph: Renderers<Graphs> = {
                       type="button"
                       className="graph-node"
                       title={`Open ${node.ref}`}
+                      onFocus={() => setFocus(id)}
+                      onBlur={() => setFocus(null)}
                       onClick={() => open(node.ref!)}
                       {...common}
                     >
@@ -339,7 +346,7 @@ export const graph: Renderers<Graphs> = {
                 key={i}
                 className="graph-edge-label"
                 data-edge={i}
-                data-active={hover !== null && (e.from === hover || e.to === hover) ? "" : undefined}
+                data-active={active !== null && (e.from === active || e.to === active) ? "" : undefined}
                 style={at ? { left: at.left, top: at.top } : { visibility: "hidden" }}
               >
                 {e.label}

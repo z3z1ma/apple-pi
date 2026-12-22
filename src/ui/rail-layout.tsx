@@ -33,7 +33,7 @@ function subscribe(notify: () => void) {
 }
 function useLayout() {
   const raw = useSyncExternalStore(subscribe, read);
-  return useMemo(() => decode(raw), [raw]);
+  return useMemo(() => ({ ...decode(raw), stored: raw !== null }), [raw]);
 }
 function save(layout: Layout) {
   savePreference(key, layout);
@@ -113,14 +113,29 @@ export function useRailHandles<T>(group: string, rows: readonly T[], id: (item: 
 }
 
 const sections: Section[] = ["instruments", "needs", "agents", "machine"];
-export function useSections() {
-  return useRailList("sections", sections, (id) => id);
+export function useSections(view: string) {
+  // A personal drag order wins over the contextual starting point.
+  const first =
+    view === "decisions" || view === "catchUp"
+      ? "needs"
+      : view === "trajectory" || view === "network"
+        ? "agents"
+        : view === "terminal" || view === "browser"
+          ? "machine"
+          : "instruments";
+  return useRailList<Section>("sections", [first, ...sections.filter((s) => s !== first)], (id) => id);
 }
+export const FoldUnpinnedInstruments = createContext(false);
 export const Sections = createContext<ReturnType<typeof useSections> | null>(null);
 export function useSection(section: Section) {
-  const expanded = !useLayout().folded.includes(section);
+  const preferences = useLayout();
+  const initialFold = useContext(FoldUnpinnedInstruments);
+  const expanded = preferences.stored
+    ? !preferences.folded.includes(section)
+    : !(section === "instruments" && initialFold);
   function setExpanded(open: boolean) {
     const layout = decode(read());
+    if (!preferences.stored && initialFold && section !== "instruments") layout.folded.push("instruments");
     layout.folded = layout.folded.filter((s) => s !== section);
     if (!open) layout.folded.push(section);
     save(layout);

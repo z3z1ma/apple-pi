@@ -343,7 +343,7 @@ export function useCodeRoom(state: HostState, root: string, snapshot: Buffers, c
     />
   );
   const pane = client ? <Room client={client} leave={() => set(undefined)} refresh={render} /> : null;
-  return { filesLabel: pane ? "Local files" : "Files", controls, pane, recovery: !client && <Recovery /> };
+  return { controls, pane, recovery: !client && <Recovery /> };
 }
 
 function Compare({ client }: { client: RoomClient }) {

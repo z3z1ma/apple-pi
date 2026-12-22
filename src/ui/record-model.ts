@@ -42,6 +42,20 @@ function keep<T>(previous: T[], next: T[]): T[] {
   return merged.length === previous.length && merged.every((value, i) => value === previous[i]) ? previous : merged;
 }
 
+// Keep the owner preview cache's exact 50-row key; the reader fills the rest in stages.
+export const RECORD_DEPTH = networkPeer ? 250 : 450;
+export const RECORD_CONTEXT = networkPeer ? RECORD_DEPTH : 1250;
+const openingCount = api.PAGE;
+
+type PageCursor = { before?: number; after?: number };
+function pageStalled(at: PageCursor, list: StoredEntry[], last: number | null) {
+  if (at.before !== undefined && (list[0]?.seq ?? at.before) >= at.before) return true;
+  return at.after !== undefined && last !== null && last > at.after && !list.length;
+}
+function newerCursor(end: number | undefined, last: number | null, whole: boolean) {
+  return end !== undefined && (last !== null ? end < last : whole) ? end : undefined;
+}
+
 // The record is read as a window: a page where it opens, a page more when the reading reaches either edge, and what is
 // written while the window holds the end. Undefined `from` waits; null opens at the end.
 function useRecordWindow(
@@ -53,11 +67,33 @@ function useRecordWindow(
 ) {
   const [entries, setEntries] = useState<StoredEntry[]>([]);
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof api.entriesPreview>>>();
-  const reading = useRef(false);
+  const [attempt, setAttempt] = useState(0);
+  const [openingFailed, setOpeningFailed] = useState<"missing" | "unavailable" | null>(null);
+  const [newerFailed, setNewerFailed] = useState(false);
+  const generation = useRef(0);
+  const reading = useRef({ older: false, newer: false });
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderFailed, setOlderFailed] = useState(false);
+  const historyRequest = useRef<AbortController | null>(null);
   const whole = useRef(true);
+  const [loaded, setLoaded] = useState<{ key: string; opening: string | undefined } | null>(null);
   const opened = from === undefined ? undefined : JSON.stringify(from);
+  useEffect(() => () => historyRequest.current?.abort(), [key, opened]);
   useEffect(() => {
+    setOpeningFailed(null);
+    setNewerFailed(false);
+    generation.current++;
+    reading.current = { older: false, newer: false };
+    setLoadingOlder(false);
+    setOlderFailed(false);
     if (from === undefined) return;
+    // Keep the current window when stepping to a link it already contains.
+    // Re-fetching around a mounted entry would discard the preceding rows
+    // *after* the reader positioned the target, shifting it out of view.
+    if (from?.around && loaded?.key === key && entries.some((e) => e.entry.id === from.around)) {
+      setLoaded({ key, opening: opened });
+      return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
     // A preview is a display hint only. Never merge it into the record,
@@ -71,37 +107,79 @@ function useRecordWindow(
         () => {},
       );
     void api
-      .entriesWindow(key, from ?? {})
+      .entriesWindow(key, from ?? {}, openingCount, signal)
       .then(
         (list) => {
           if (signal.aborted) return;
+          // Unknown entry IDs fall back to a successful tail page on this host.
+          // Don't present (or mark seen) unrelated words as the link target.
+          if (from?.around && !list.some((row) => row.entry.id === from.around)) {
+            setOpeningFailed("missing");
+            return;
+          }
+          setLoaded({ key, opening: opened });
           setEntries(list);
           whole.current = from !== null;
         },
-        () => {},
+        () => {
+          if (!signal.aborted) setOpeningFailed("unavailable");
+        },
       )
       .finally(() => {
         if (!signal.aborted) setPreview(undefined);
         controller.abort();
       });
     return () => controller.abort();
-  }, [key, opened]);
+  }, [key, opened, attempt]);
   const merge = (list: StoredEntry[]) =>
-    setEntries((was) => [...new Map([...was, ...list].map((e) => [e.seq, e])).values()].sort((a, b) => a.seq - b.seq));
-  const read = (at: { before?: number; after?: number }) => {
-    if (reading.current) return;
-    reading.current = true;
-    api.entriesWindow(key, at).then(
-      (list) => {
-        reading.current = false;
+    setEntries((was) => {
+      // Window pages are sorted and normally disjoint. Only a racing live
+      // append can require deduplication at the trailing boundary.
+      if (list.length && list.at(-1)!.seq < (was[0]?.seq ?? Infinity)) return [...list, ...was];
+      if (list.length && list[0]!.seq > (was.at(-1)?.seq ?? -1)) return [...was, ...list];
+      return [...new Map([...was, ...list].map((e) => [e.seq, e])).values()].sort((a, b) => a.seq - b.seq);
+    });
+  // An older page must not block recovery of a missed live entry at the opposite edge.
+  const read = (at: PageCursor, hold?: () => boolean) => {
+    const edge = at.before === undefined ? "newer" : "older";
+    if (reading.current[edge]) return;
+    reading.current[edge] = true;
+    const controller = new AbortController();
+    if (edge === "older") {
+      historyRequest.current = controller;
+      setOlderFailed(false);
+      setLoadingOlder(true);
+    } else setNewerFailed(false);
+    const current = generation.current;
+    const finish = () => {
+      if (current !== generation.current) return;
+      reading.current[edge] = false;
+      if (edge === "older") setLoadingOlder(false);
+    };
+    const failed = () => {
+      if (current !== generation.current || controller.signal.aborted) return;
+      if (edge === "older") setOlderFailed(true);
+      else setNewerFailed(true);
+      finish();
+    };
+    api.entriesWindow(key, at, edge === "older" && !networkPeer ? 100 : api.PAGE, controller.signal).then((list) => {
+      if (current !== generation.current || controller.signal.aborted) return;
+      if (pageStalled(at, list, last)) return failed();
+      const publish = () => {
+        if (current !== generation.current || controller.signal.aborted) return;
+        if (hold?.()) {
+          window.setTimeout(publish, 150);
+          return;
+        }
+        finish();
         if (at.after !== undefined) whole.current = list.length === api.PAGE;
-        merge(list);
-      },
-      () => void (reading.current = false),
-    );
+        if (list.length || at.after !== undefined) merge(list);
+      };
+      publish();
+    }, failed);
   };
   const end = entries.at(-1)?.seq;
-  const newer = end !== undefined && (last !== null ? end < last : whole.current);
+  const newer = newerCursor(end, last, whole.current);
   const older = (entries[0]?.seq ?? 0) > 0;
   // The human's own message past the window's end opens the window at the end.
   const ends = useRef(end);
@@ -110,11 +188,22 @@ function useRecordWindow(
     () =>
       api.onHostEvent((event) => {
         if (!liveRecord || event.type !== "entry" || event.trajectory !== name) return;
-        if (myMessage(event.entry) && event.entry.seq > (ends.current ?? -1) + 1)
-          return void api.entriesWindow(key, {}).then(
-            (list) => ((whole.current = false), setEntries(list)),
+        if (myMessage(event.entry) && event.entry.seq > (ends.current ?? -1) + 1) {
+          const current = generation.current;
+          return void api.entriesWindow(key, {}, openingCount).then(
+            (list) => {
+              if (current !== generation.current) return;
+              generation.current++;
+              reading.current = { older: false, newer: false };
+              historyRequest.current?.abort();
+              setOlderFailed(false);
+              setLoadingOlder(false);
+              whole.current = false;
+              setEntries(list);
+            },
             () => {},
           );
+        }
         setEntries((was) => (event.entry.seq === (was.at(-1)?.seq ?? -1) + 1 ? [...was, event.entry] : was));
       }),
     [name, liveRecord, key],
@@ -133,9 +222,15 @@ function useRecordWindow(
   }, [last, end]);
   return {
     entries,
+    openingFailed,
+    retryOpening: () => setAttempt((n) => n + 1),
+    newerFailed,
+    windowReady: loaded?.key === key && loaded.opening === opened,
     preview,
-    older: older ? () => read({ before: entries[0]!.seq }) : null,
-    newer: newer ? () => read({ after: end }) : null,
+    loadingOlder,
+    olderFailed,
+    older: older ? (hold?: () => boolean) => read({ before: entries[0]!.seq }, hold) : null,
+    newer: newer !== undefined ? () => read({ after: newer }) : null,
   };
 }
 
@@ -223,15 +318,24 @@ export function useRecordData(
   const { seen } = useSeen();
   const [since, setSince] = useState<number | null | undefined>(retired ? null : undefined);
   // Open at a linked entry or a saved reading position, otherwise at the latest entries.
-  const opening = useMemo(() => recordOpening(key, highlight, since, info), [highlight, since === undefined, !retired]);
-  const windowKey = networkPeer && info ? info.id : key;
-  const { entries, older, newer, preview } = useRecordWindow(
-    windowKey,
-    name,
-    opening,
-    retired ? null : (info?.last_seq ?? null),
-    !retired,
+  const [latest, jumpToLatest] = useState(0);
+  const opening = useMemo(
+    () => recordOpening(key, highlight, since, info),
+    [highlight, since === undefined, !retired, latest],
   );
+  const windowKey = networkPeer && info ? info.id : key;
+  const {
+    entries,
+    older,
+    loadingOlder,
+    olderFailed,
+    newer,
+    preview,
+    windowReady,
+    openingFailed,
+    retryOpening,
+    newerFailed,
+  } = useRecordWindow(windowKey, name, opening, retired ? null : (info?.last_seq ?? null), !retired);
   const [stackEdits, setStackEdits] = useState<StackEdit[]>([]);
   const [revision, setRevision] = useState(0);
   const refresh = () => setRevision((n) => n + 1);
@@ -252,7 +356,14 @@ export function useRecordData(
   return {
     entries,
     older,
+    loadingOlder,
+    olderFailed,
     newer,
+    windowReady,
+    openingFailed,
+    retryOpening,
+    newerFailed,
+    jumpToLatest: () => jumpToLatest((n) => n + 1),
     preview: preview?.id === windowKey ? preview : undefined,
     since,
     inferences,
@@ -261,6 +372,13 @@ export function useRecordData(
     stackEdits,
     refresh,
   };
+}
+function openingTurnKey(original: number, entries: StoredEntry[], turns: Turn[]) {
+  // A page can start halfway through a turn. Keep that turn open when its real
+  // head arrives, rather than treating it as an older, completed turn.
+  return original <= (entries.at(-1)?.seq ?? -1)
+    ? (turns.findLast((turn) => turn.key <= original)?.key ?? original)
+    : original;
 }
 export function useRecordFolds(
   name: string,
@@ -285,7 +403,7 @@ export function useRecordFolds(
     item ? turns.findLast((turn) => turn.key <= item.entries[0].seq) : undefined;
   const working = info?.state === "running" || Boolean(partial);
   const lastTurn = turns.at(-1);
-  const opened = openedAt.current ?? 0;
+  const opened = openingTurnKey(openedAt.current ?? 0, entries, turns);
 
   // A turn or group is open as the human left it; otherwise what was finished before the record opened is folded.
   const isOpen = (key: string, base: boolean) => folds[key] ?? base;
@@ -396,6 +514,9 @@ export function useRecordIndex(
   const setup = entries.slice(0, setupCount < 0 ? entries.length : setupCount);
   const items = useMemo(() => {
     const cache = itemCache.current;
+    // Deep links can swap the entire window. Keep no references to the old
+    // outputs outside the new one.
+    itemCache.current = new Map();
     const bySeq = new Map<number, DecisionAnchor[]>();
     for (const anchor of anchors) bySeq.set(anchor.seq, [...(bySeq.get(anchor.seq) ?? []), anchor]);
     return itemsOf(entries.slice(setup.length)).map((item) => {
@@ -408,9 +529,11 @@ export function useRecordIndex(
         known.entries.every((e, i) => e === item.entries[i]) &&
         (known.decisions?.length ?? 0) === decisions.length &&
         decisions.every((d, i) => d === known.decisions?.[i])
-      )
+      ) {
+        itemCache.current.set(item.entries[0].seq, known);
         return known;
-      cache.set(item.entries[0].seq, item);
+      }
+      itemCache.current.set(item.entries[0].seq, item);
       return item;
     });
   }, [entries, setup.length, anchors]);

@@ -64,7 +64,9 @@ function Invitations({
   directory,
   invited,
   start,
+  scope,
 }: {
+  scope: string;
   directory: NetworkDirectory;
   invited?: Peer[];
   start: (peers: Peer[]) => Promise<void>;
@@ -93,15 +95,32 @@ function Invitations({
       />
       <InvitationRows list={list} selected={selected} select={change} review={review} />
       {!!stale.length && <p role="alert">Remove unavailable machines or wait for them to reconnect.</p>}
-      <button className="btn primary" disabled={!selected.length || !!stale.length} onClick={() => start(selected)}>
-        {invited ? "Invite" : "Start and invite"}
-      </button>
+      <div className="room-commit">
+        <p>
+          <strong>{scope}</strong> · {selected.length} {selected.length === 1 ? "machine" : "machines"}
+        </p>
+        <button className="btn primary" disabled={!selected.length || !!stale.length} onClick={() => start(selected)}>
+          {invited ? "Invite" : "Start and invite"}
+        </button>
+      </div>
     </div>
   );
 }
 
+function invitationStatus(
+  { limit, total, matches }: ReturnType<typeof invitationList>,
+  count: number,
+  search: string,
+  review: boolean,
+) {
+  const selected = `${count} selected${total > limit ? ` of ${limit} max` : ""}`;
+  if (review) return selected;
+  if (!search) return `${selected} · ${total} available`;
+  return `${selected} · ${matches.length} ${matches.length === 1 ? "match" : "matches"}`;
+}
+
 function InvitationFilter({
-  list: { limit, total },
+  list,
   count,
   clear,
   search,
@@ -117,13 +136,11 @@ function InvitationFilter({
   review: boolean;
   showSelected: (value: boolean) => void;
 }) {
-  const searchable = total > 5 || !!search || review;
+  const searchable = list.total > 5 || !!search || review;
   return (
     <>
       <div className="room-control-row">
-        <span role="status">
-          {count} selected · {total > limit ? `${limit} max` : `${total} available`}
-        </span>
+        <span role="status">{invitationStatus(list, count, search, review)}</span>
         {count > 0 && (
           <>
             {searchable && (
@@ -138,13 +155,20 @@ function InvitationFilter({
         )}
       </div>
       {searchable && !review && (
-        <input
-          type="text"
-          aria-label="Find machines"
-          placeholder="Find by owner, machine or ID…"
-          value={search}
-          onChange={(event) => filter(event.currentTarget.value)}
-        />
+        <div className="room-control-row">
+          <input
+            type="text"
+            aria-label="Find machines"
+            placeholder="Find by owner, machine or ID…"
+            value={search}
+            onChange={(event) => filter(event.currentTarget.value)}
+          />
+          {search && (
+            <button className="link" onClick={() => filter("")}>
+              Clear search
+            </button>
+          )}
+        </div>
       )}
     </>
   );
@@ -191,15 +215,15 @@ function Disclosure({ repository }: { repository: boolean }) {
   return (
     <div className="room-disclosure">
       <p>
-        Participants and their authorized agents can read and edit{" "}
-        {repository ? "drafts across this repository" : "every file you add, now or later"}. Check for secrets. Revoking
-        access won’t erase copies.
+        Participants and their authorized agents can <strong>read and edit</strong>{" "}
+        {repository ? "drafts across the repository" : "every file you share, including files added later"}. Check for
+        secrets. Revoking access won’t erase copies.
       </p>
       {repository && (
         <>
           <p>
-            All regular Git-tracked paths here are visible. Files load on demand, including uncommitted changes on disk
-            and new contents after branch switches.
+            All regular Git-tracked paths are visible. Files load from disk on demand, including uncommitted changes and
+            new contents after branch switches.
           </p>
           <details>
             <summary>Which files can open?</summary>
@@ -238,9 +262,16 @@ export function Start({
         choose={share}
         disabled={!active}
       />
-      <code>
-        <bdi>{repository ? root : active}</bdi>
-      </code>
+      <div className="room-scope">
+        <code>
+          <bdi>{root}</bdi>
+        </code>
+        {!repository && (
+          <code>
+            <bdi>{active}</bdi>
+          </code>
+        )}
+      </div>
       {!repository && !canShare ? (
         <p>Choose a saved, conflict-free file with at most 128K UTF-16 units, or share the repository from disk.</p>
       ) : (
@@ -257,13 +288,22 @@ export function Start({
             <>
               <p>{publicAccess}</p>
               {!directory.online && <p>You’re offline. Sharing begins if you reconnect before the session expires.</p>}
-              <button className="btn primary" onClick={() => start([])}>
-                Start open session
-              </button>
+              <div className="room-commit">
+                <p>
+                  <strong>{repository ? "Entire repository" : "Current file"}</strong> · Everyone on network
+                </p>
+                <button className="btn primary" onClick={() => start([])}>
+                  Start open session
+                </button>
+              </div>
             </>
           )}
           <div hidden={open}>
-            <Invitations directory={directory} start={start} />
+            <Invitations
+              directory={directory}
+              scope={repository ? "Entire repository" : "Current file"}
+              start={start}
+            />
           </div>
         </>
       )}
@@ -295,35 +335,42 @@ export function HostAccess({ directory, current, act }: Sharing & { current: Roo
           {open ? "Make invite-only" : "Open to network"}
         </button>
       </div>
-      {open && <p>{publicAccess}</p>}
-      {current.repository && (
-        <code>
-          <bdi>{current.root}</bdi>
-        </code>
-      )}
+      {open && <p>{publicAccess} Make the session invite-only before revoking individual invites.</p>}
       <Disclosure repository={!!current.repository} />
       {invited.length > 0 && (
         <>
-          <h3>{open ? "Still invited if you restrict access" : "Invited machines"}</h3>
-          {invited.map((peer) => (
-            <div key={peer.id} className="room-control-row" role="group" aria-label={machineName(peer)}>
-              <Machine peer={peer} />
-              {!open && (
-                <button className="btn small" onClick={() => act({ type: "revoke", peer: identity(peer) })}>
-                  Revoke invite
-                </button>
-              )}
-            </div>
-          ))}
+          <h3>
+            {open ? "Still invited if you restrict access" : "Invited machines"}{" "}
+            <span className="count">{invited.length}</span>
+          </h3>
+          {!open && (
+            <p>Revoking an invite cuts off the machine and its agents immediately. Their edits remain in the draft.</p>
+          )}
+          <div className="room-access-list">
+            {invited.map((peer) => (
+              <div key={peer.id} className="room-control-row" role="group" aria-label={machineName(peer)}>
+                <Machine peer={peer} />
+                {!open && (
+                  <button className="btn small" onClick={() => act({ type: "revoke", peer: identity(peer) })}>
+                    Revoke invite
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
         </>
       )}
       {!open && (
-        <Invitations
-          key={JSON.stringify(invited)}
-          directory={directory}
-          invited={invited}
-          start={(peers) => act({ type: "invite", peers })}
-        />
+        <>
+          <h3>Invite machines</h3>
+          <Invitations
+            scope={current.repository ? "Entire repository" : "Shared files"}
+            key={JSON.stringify(invited)}
+            directory={directory}
+            invited={invited}
+            start={(peers) => act({ type: "invite", peers })}
+          />
+        </>
       )}
     </section>
   );

@@ -7,7 +7,7 @@ import { type Need, useDeferredNeeds } from "./attention.ts";
 import { useAllNeeds } from "./network-needs.ts";
 import { QuickReply } from "./notification-reply.tsx";
 import { Byline, Details, Presentation, type Preview, record, resultPath, preview } from "./catch-result.tsx";
-import { CatchFeed } from "./catch-feed.tsx";
+import { CatchFeed, CatchUnavailable, navigationKey, moveRows, ReplyListError } from "./catch-feed.tsx";
 import { go, openSplit, paths, setParam } from "./route.ts";
 import { When } from "./time.tsx";
 import "./catch-up.css";
@@ -37,7 +37,7 @@ function Questions({ needs, close }: { needs: Need[]; close?: (() => void) | und
         </button>
       ))}
       {needs.length > 4 && (
-        <button className="link" onClick={() => setAll(!all)}>
+        <button className="link" aria-expanded={all} onClick={() => setAll(!all)}>
           {all ? "Show fewer" : `Show ${needs.length - 4} more`}
         </button>
       )}
@@ -50,6 +50,7 @@ function ResultRow({ state, row, open }: { state: api.HostState; row: Preview; o
     <article className="catch-row" data-unread={!!row.unread}>
       <button
         className="catch-open"
+        data-run={row.run_id}
         onClick={(event) => {
           if (event.shiftKey) openSplit(resultPath(row));
           else open(row);
@@ -106,7 +107,7 @@ function ReaderHeader({
 }) {
   return (
     <header className="catch-head">
-      <button className="catch-back" onClick={back}>
+      <button className="catch-back" autoFocus={!!close} onClick={back}>
         ← {close ? "Notifications" : "Catch up"}
       </button>
       {row && (
@@ -136,6 +137,9 @@ function ReaderHeader({
     </header>
   );
 }
+function ReaderError({ error, available }: { error: string; available: boolean }) {
+  return available ? <p role="alert">{error}</p> : <CatchUnavailable title="Reply unavailable" error={error} />;
+}
 function Reader({
   state,
   result,
@@ -152,9 +156,9 @@ function Reader({
   return (
     <>
       <ReaderHeader back={back} row={row} close={close} />
-      <div className="catch-scroll" tabIndex={0}>
+      <div className="catch-scroll" role="region" aria-label="Reply" tabIndex={0}>
         <article className="catch-reading">
-          {result?.error && <p role="alert">{result.error}</p>}
+          {result?.error && <ReaderError error={result.error} available={!!row} />}
           {!result && <p role="status">Loading reply…</p>}
           {row && (
             <>
@@ -290,6 +294,14 @@ function Unread({
     </section>
   );
 }
+function InboxStatus() {
+  const count = useContext(CatchUpSummary)?.count;
+  return (
+    <p className="catch-clear" role="status">
+      {count ? `${count} unread` : "You’re all caught up"}
+    </p>
+  );
+}
 function Sections({
   feed,
   waiting,
@@ -304,16 +316,9 @@ function Sections({
   const earlier = rows.filter((row) => !row.unread);
   return (
     <>
-      {error && (
-        <p role="alert">
-          {error}{" "}
-          <button className="link" onClick={() => void read()}>
-            Try again
-          </button>
-        </p>
-      )}
+      {error && <ReplyListError rows={rows} error={error} retry={() => void read()} />}
       <Unread rows={unread} feed={feed} render={render} />
-      {!unread.length && !waiting && !busy && !error && <p className="catch-clear">You’re all caught up</p>}
+      {!unread.length && !waiting && !busy && !error && <InboxStatus />}
       {!!earlier.length && (
         <section>
           <h2 className="label">Earlier</h2>
@@ -329,6 +334,13 @@ function Sections({
     </>
   );
 }
+function moveInInbox(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (!navigationKey(event)) return;
+  const { target, currentTarget } = event;
+  if (currentTarget.querySelector(".catch-back") || !(target instanceof HTMLElement)) return;
+  if (target !== currentTarget && !target.matches(".catch-scroll, .catch-question, .catch-open")) return;
+  moveRows(event, ".catch-question, .catch-open");
+}
 function Notifications({ state, needs, close }: { state: api.HostState; needs: Need[]; close: () => void }) {
   const feed = useReturns();
   const { rows } = feed;
@@ -336,8 +348,19 @@ function Notifications({ state, needs, close }: { state: api.HostState; needs: N
   const scroll = useRef<HTMLDivElement>(null);
   const top = useRef(0);
   const compact = useResult(id);
+  const from = useRef(0);
   useLayoutEffect(() => {
-    if (!id) scroll.current?.scrollTo(0, top.current);
+    if (id) {
+      from.current = id;
+      return;
+    }
+    const list = scroll.current;
+    if (!list || !from.current) return;
+    list.scrollTo(0, top.current);
+    // The receipt may have moved this reply from Unread to Earlier.
+    const opener = list.querySelector<HTMLButtonElement>(`.catch-open[data-run="${from.current}"]`);
+    (opener ?? list).focus({ preventScroll: true });
+    if (opener?.matches(":focus-visible")) opener.scrollIntoView({ block: "nearest" });
   }, [id]);
   if (id) return <Reader key={id} state={state} result={compact} close={close} back={() => open(0)} />;
   const render = (row: Preview) => <ResultRow key={row.run_id} state={state} row={row} open={() => open(row.run_id)} />;
@@ -349,6 +372,9 @@ function Notifications({ state, needs, close }: { state: api.HostState; needs: N
       </header>
       <div
         className="catch-scroll"
+        role="region"
+        aria-label="Requests and replies"
+        tabIndex={0}
         ref={scroll}
         onScroll={(event) => {
           top.current = event.currentTarget.scrollTop;
@@ -424,6 +450,7 @@ export function NotificationBell({ state, needs }: { state: api.HostState; needs
           id="notification-inbox"
           ref={box}
           tabIndex={-1}
+          onKeyDown={moveInInbox}
           onToggle={(event) => setOpen(event.newState === "open")}
         >
           {open && (

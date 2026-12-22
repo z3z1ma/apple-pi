@@ -123,13 +123,23 @@ function newTab(url = blank) {
 function visible(tab: Tab) {
   return tab === selected && tab.ready && !document.hidden && !!slot?.clientWidth && !!slot.clientHeight;
 }
+function siteDescription(url: string) {
+  const site = URL.parse(url)?.origin;
+  return url === blank ? "This tab is blank." : `Current site: ${site && site !== "null" ? site : "Unknown"}`;
+}
+
 async function share(name: string) {
   const tab = selected;
   if (!tab || tab.grant || !visible(tab)) return false;
   const url = tab.url;
   const ok = await ask(
-    `Let ${name} use this tab?`,
-    "The agent can read, screenshot and act on signed-in pages, including other sites it visits in this tab. Results may appear in the workspace record. Access ends after 10 minutes, or sooner if you take back control, switch tabs or hide the pane.",
+    `Give ${name} control of this tab?`,
+    [
+      siteDescription(url),
+      "The agent can read, screenshot and act on any page it visits in this tab, including signed-in pages. Results may appear in the workspace record.",
+      "Control does not give the agent permission to use your accounts. Give that permission separately.",
+      "Access ends in 10 minutes. To end it sooner, choose Take back control, switch tabs or hide the browser.",
+    ],
     "Give control",
   );
   if (!ok || tab.grant || tab.url !== url || !visible(tab)) return false;
@@ -285,11 +295,11 @@ function TabButton({ tab }: { tab: Tab }) {
       <button
         type="button"
         aria-current={current}
-        aria-label={`Switch to ${label}`}
+        aria-label={`Switch to ${label}${tab.grant ? `, controlled by ${tab.grant.name}` : ""}`}
         title={`${tab.grant ? `${tab.grant.name} · ` : ""}${label}\n${tab.url}`}
         onClick={() => select(tab)}
       >
-        {tab.grant && <strong>{tab.grant.name}</strong>}
+        {tab.grant && <strong dir="auto">{tab.grant.name}</strong>}
         <bdi>{label}</bdi>
       </button>
       <button type="button" aria-label={`Close tab: ${label}`} title="Close tab" onClick={() => close(tab)}>
@@ -298,31 +308,58 @@ function TabButton({ tab }: { tab: Tab }) {
     </div>
   );
 }
+function controlMode(grant?: Grant) {
+  if (!grant) return "person";
+  return grant.background ? "background" : "shared";
+}
+
 function Access({ tab }: { tab: Tab }) {
   const { state } = useContext(Workspace);
   const agents = state?.trajectories.filter((agent) => !agent.held) ?? [];
-  if (tab.grant)
-    return (
-      <button
-        type="button"
-        className="btn stop desktop-access"
-        onClick={() => revoke(tab)}
-        title={`Take back control from ${tab.grant.name}`}
-      >
-        Take back <span>{tab.grant.name}</span>
-      </button>
-    );
+  const grant = tab.grant;
+  const row = useRef<HTMLDivElement>(null);
+  const previous = useRef(grant);
+  useLayoutEffect(() => {
+    // Keep keyboard focus on the replacement action after a handoff, not on tab switches.
+    if (grant !== previous.current && document.activeElement === document.body)
+      row.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus({ preventScroll: true });
+    previous.current = grant;
+  }, [grant]);
   return (
-    <div className="desktop-access">
-      <AgentPicker
-        state={state}
-        agents={agents}
-        label="Share this tab with an agent"
-        placeholder="Share tab…"
-        selected=""
-        disabled={!tab.ready || !agents.length}
-        onSelect={(id) => window.dispatchEvent(new CustomEvent("apple-pi-browser-share", { detail: id }))}
-      />
+    <div className="desktop-access" ref={row} data-control={controlMode(grant)}>
+      <span role="status" aria-atomic="true">
+        {grant ? (
+          <>
+            <bdi>{grant.name}</bdi> controls this tab
+          </>
+        ) : (
+          "You control this tab"
+        )}
+      </span>
+      {grant ? (
+        <button
+          type="button"
+          className="btn stop"
+          onClick={() => revoke(tab)}
+          aria-label={`Take back control from ${grant.name}`}
+        >
+          Take back control
+        </button>
+      ) : (
+        <AgentPicker
+          state={state}
+          agents={agents}
+          label="Give control of this tab to an agent"
+          placeholder={agents.length ? "Give control…" : "No agents available"}
+          selected=""
+          disabled={!tab.ready || !agents.length}
+          onSelect={(id) => window.dispatchEvent(new CustomEvent("apple-pi-browser-share", { detail: id }))}
+        />
+      )}
+      <span className="desktop-profile">
+        {grant?.background && "Control continues when you switch tabs or hide the browser. "}
+        Tabs share sign-ins. Agents need separate permission to use your accounts.
+      </span>
     </div>
   );
 }
@@ -450,14 +487,13 @@ export function DesktopBrowser({ onClose }: { onClose: () => void }) {
         <button type="button" className="btn" aria-label="New tab" title="New tab" onClick={() => newTab()}>
           <Icon name="New" />
         </button>
-        {tab && <Access tab={tab} />}
         <button type="button" className="btn" onClick={onClose} title="Hide without closing your tabs">
           Hide
         </button>
       </header>
+      {tab && <Access key={`access-${tab.id}`} tab={tab} />}
       {tab && <Navigation key={tab.id} tab={tab} />}
       <div ref={ref} className="local-browser-slot" />
-      <footer className="desktop-profile">Agent tabs share this browser’s sign-ins.</footer>
     </section>
   );
 }

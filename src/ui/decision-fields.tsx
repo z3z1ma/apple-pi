@@ -31,6 +31,7 @@ interface DecisionFieldProps {
   note?: ReactNode;
   compact?: boolean | undefined;
   showHeading?: boolean | undefined;
+  position?: number | undefined;
   state?: HostState | undefined;
 }
 
@@ -721,8 +722,10 @@ function Deliberation({
     if (!record) return;
     if (disclosure.current) disclosure.current.open = true;
     record.open = true;
-    record.scrollIntoView({ block: "nearest" });
-    record.querySelector("summary")?.focus({ preventScroll: true });
+    // A long record can span both viewport edges. Keep the focused summary visible.
+    const heading = record.querySelector("summary");
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "nearest" });
   }
   const comparison = { field, people, state, reveal };
   const inline = !!children && inlineChoices(field);
@@ -764,13 +767,27 @@ function MissingPositions(props: ComparisonProps) {
   return missing.length ? <QuickSummary {...props} people={missing} /> : null;
 }
 
-function FieldHeading({ field, titleId }: { field: ElicitationField; titleId: string }) {
+function FieldHeading({
+  field,
+  titleId,
+  position,
+  draft,
+}: Pick<DecisionFieldProps, "field" | "position" | "draft"> & { titleId: string }) {
+  const atDefault = draft !== undefined && sameAnswer(field, field.default, draft);
   return (
     <header className="df-heading">
-      <h3 id={titleId}>
-        {field.label}
-        {field.required === false && <small> optional</small>}
-      </h3>
+      <div className="df-title">
+        {position !== undefined && (
+          <span className="df-position" aria-hidden="true">
+            {String(position).padStart(2, "0")}
+          </span>
+        )}
+        <h3 id={titleId}>
+          <bdi>{field.label}</bdi>
+          {field.required === false && <small> optional</small>}
+        </h3>
+        {atDefault && <small className="df-default">Default</small>}
+      </div>
       {field.description && <p className="df-description">{field.description}</p>}
     </header>
   );
@@ -815,6 +832,7 @@ export function DecisionField({
   note,
   compact = false,
   showHeading = true,
+  position,
   state,
 }: DecisionFieldProps) {
   const workspace = useContext(Workspace);
@@ -826,7 +844,7 @@ export function DecisionField({
       aria-labelledby={showHeading ? titleId : undefined}
       aria-label={showHeading ? undefined : field.label}
     >
-      {showHeading && <FieldHeading field={field} titleId={titleId} />}
+      {showHeading && <FieldHeading field={field} titleId={titleId} position={position} draft={draft} />}
       <OpenAlternatives field={field} controls={controls} consultation={consultation} />
       <DecisionOptionVisuals field={field} />
       {consultation ? (

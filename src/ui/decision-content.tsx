@@ -109,7 +109,11 @@ function PlainDecision({ record, state, compact, onDone }: ContentProps & { reco
           </details>
         </>
       ) : (
-        <p className="count">Cancelled without an answer.</p>
+        <p className="decision-cancel-note">
+          {record.dismissed
+            ? "Dismissed without answering or notifying the requester."
+            : "Cancelled without an answer."}
+        </p>
       )}
       <details className="decision-exact">
         <summary>Questions and alternatives</summary>

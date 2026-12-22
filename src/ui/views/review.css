@@ -1,0 +1,183 @@
+/* Shared reading rhythm for authored review surfaces, not the Git workspace. */
+.authored :is(.rv-output, .rv-diff:not([data-captured]), .rv-compare) .rv-bar {
+  min-height: 34px;
+  gap: var(--s1) var(--s2);
+  padding-inline: var(--s2);
+}
+.authored :is(.rv-output, .rv-diff:not([data-captured]), .rv-compare) .rv-tools {
+  margin-left: auto;
+}
+.authored .rv-bar .rv-fact {
+  overflow-wrap: anywhere;
+}
+.authored .rv-output .tool-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s1) var(--s2);
+}
+.authored .rv-output .tool-line > * {
+  margin-right: 0;
+}
+.authored .rv-output .tool-line .link {
+  margin-left: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.authored .rv-output .tool-line .dot {
+  align-self: center;
+}
+.authored .rv-file[aria-selected="true"] {
+  box-shadow: var(--chosen);
+}
+.authored .rv-folder {
+  min-width: 0;
+}
+.authored .rv-file .rv-name {
+  flex-basis: min(12ch, 100%);
+}
+.authored .rv-folder > .rv-dir {
+  margin: 0;
+}
+.authored :is(.rv-file, .rv-diff:not([data-captured])) .d-add {
+  color: var(--ok);
+}
+.authored :is(.rv-file, .rv-diff:not([data-captured])) .d-del {
+  color: var(--fail);
+}
+.authored .rv-strip {
+  padding: var(--s2);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.authored .rv-strip > :is(p, ol) {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.authored .rv-strip > .btn {
+  grid-area: 1 / 2;
+}
+.authored .rv-strip-head {
+  column-gap: var(--s2);
+}
+.authored .rv-tests {
+  gap: var(--s2);
+}
+.authored .rv-tests :is(.rv-suite-head, .rv-tests-sum, .rv-case-line) {
+  margin: 0;
+}
+.authored .rv-tests-sum {
+  column-gap: var(--s3);
+}
+.authored .rv-tests .rv-more {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 24px;
+  text-decoration: none;
+}
+.authored .rv-more::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-right: 1px solid;
+  border-bottom: 1px solid;
+  transform: rotate(-45deg);
+}
+.authored .rv-more[aria-expanded="true"]::before {
+  transform: translateY(-2px) rotate(45deg);
+}
+.authored .rv-more:hover {
+  color: var(--fg);
+  text-decoration: underline;
+}
+
+/* Fit the image, not a fixed landscape placeholder. Keep scrollable pixel zoom. */
+.instrument .authored .rv-image .rv-stage {
+  width: 100%;
+  aspect-ratio: var(--picture-aspect, 1.6);
+  max-height: min(42dvh, 380px);
+}
+.authored .rv-image .rv-stage {
+  min-height: 64px;
+}
+.authored .rv-compare > .rv-shot {
+  padding: 0 var(--s2) var(--s2);
+}
+.authored .rv-compare-side {
+  gap: var(--s2);
+  padding: 0 var(--s2) var(--s2);
+}
+.authored .rv-slide {
+  height: clamp(120px, 56cqw, 260px);
+}
+.authored .rv-shot figcaption {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s2);
+}
+.authored .rv-shot figcaption > :last-child {
+  text-align: right;
+}
+/* A two-tone grab point stays visible across either image. The full range
+   input still owns all pointer and keyboard interaction. */
+.authored .rv-slide::after {
+  box-shadow: 1px 0 var(--bg);
+}
+.authored .rv-slide::before {
+  content: "↔";
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: clamp(12px, var(--at), 100% - 12px);
+  transform: translate(-50%, -50%);
+  width: 22px;
+  text-align: center;
+  font: 500 var(--sans-l)/22px var(--f-sans);
+  border-radius: 50%;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--ink);
+  pointer-events: none;
+}
+.authored .gallery-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
+  gap: var(--s2);
+}
+.authored .gallery-frame {
+  aspect-ratio: 3 / 2;
+}
+.authored .gallery-mark {
+  line-height: 24px;
+  color: var(--fg-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+.authored .gallery-mark[aria-pressed="true"] {
+  text-decoration: none;
+}
+.authored .rv-compare-side .rv-image .rv-src {
+  flex-basis: 18ch;
+}
+@container (width < 190px) {
+  .authored .rv-strip > .btn {
+    grid-area: auto / 1 / auto / -1;
+  }
+  .authored .rv-strip-head {
+    grid-column: 1 / -1;
+  }
+}
+@container (240px <= width <= 40rem) {
+  /* Avoid a dedicated tools row for a short, single-button failure. */
+  .authored .rv-case .output:has(> .out-tools > button:only-child) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: var(--s1);
+  }
+  .authored .rv-case .output > .out-tools:has(> button:only-child) {
+    position: static;
+    grid-area: 1 / 2;
+    margin: 0;
+    opacity: 1;
+  }
+}

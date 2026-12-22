@@ -7,7 +7,7 @@ import "@xterm/xterm/css/xterm.css";
 import "./terminal.css";
 import "./browser.css";
 import "./rail.css";
-import "./floor.css";
+import "./agent-tail.css";
 import "./record.css";
 import "./deadline.css";
 import "./budget.css";

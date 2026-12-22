@@ -149,6 +149,9 @@
   color: var(--nu-accent);
 }
 .nu-stage .nu-expanded {
+  display: flex;
+  align-items: center;
+  width: max-content;
   position: absolute;
   top: 6px;
   left: 50%;
@@ -159,9 +162,19 @@
   background: light-dark(#ffffffe6, #122235eb);
   border: 1px solid light-dark(#538bbf50, #93ccff26);
 }
-.nu-stage .nu-expanded:hover {
-  background: light-dark(#e7f5ff, #203754);
+.nu-expanded output {
+  font: 450 11px/1.4 var(--f-mono);
+  white-space: nowrap;
 }
+.nu-expanded button:not(:first-child) {
+  flex: none;
+  width: 32px;
+  padding: 0;
+}
+.nu-expanded button:first-child:not(:last-child) {
+  border-right: 1px solid var(--line-2);
+}
+
 .nu-top .nu-find {
   justify-self: start;
   color: var(--fg);
@@ -187,6 +200,7 @@
   gap: 3px;
 }
 .nu-lenses {
+  border-radius: 9px;
   border: 1px solid light-dark(#66748148, #a5c6fd1a);
   background: light-dark(#f5f6f7, #101725ad);
   padding: 3px;
@@ -665,5 +679,117 @@
 @container map-name (width < 130px) {
   .nu-viewing {
     display: none;
+  }
+}
+.nu-caption {
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(680px, 63%)) minmax(0, 1fr);
+  padding-bottom: 6px;
+}
+.nu-compass {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  pointer-events: auto;
+}
+.nu-caption .nu-bearing {
+  display: grid;
+  flex: 1;
+  justify-items: start;
+  justify-content: stretch;
+  gap: 3px;
+  padding: 5px 9px;
+  text-align: left;
+  overflow: hidden;
+}
+.nu-bearing-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--fg-2);
+  font-size: 12px;
+}
+.nu-bearing-head strong {
+  font-size: 14px;
+  color: var(--fg);
+  letter-spacing: -0.02em;
+}
+.nu-bearing-line,
+.nu-bearing-head :is(strong, span) {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nu-bearing-line {
+  color: var(--fg-3);
+  font: 400 12px/1.5 var(--f-sans);
+}
+.nu-compass[data-aim] .nu-bearing-head strong {
+  color: var(--nu-accent);
+}
+.nu-caption .nu-chat {
+  background: light-dark(#1372bb10, #91cfff12);
+  border: 1px solid light-dark(#0464af25, #91cfff26);
+  color: var(--fg);
+  padding-inline: 12px;
+  border-radius: 8px;
+}
+.nu-compass .nu-chat span {
+  color: var(--fg-3);
+  font: 400 13px var(--f-mono);
+}
+.nu-compass .nu-time {
+  color: var(--fg-2);
+}
+.nu-stage canvas:focus-visible {
+  outline: 1px solid var(--line-2);
+  outline-offset: -2px;
+}
+.nucleus[data-ambient="true"] .nu-compass {
+  pointer-events: none;
+}
+@container nucleus (width < 1000px) {
+  .nu-caption .nu-tip {
+    display: none;
+  }
+  .nu-live span {
+    display: none;
+  }
+}
+@container nucleus (width < 740px) {
+  .nu-caption {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding-inline: 6px;
+    gap: 3px;
+  }
+  .nu-caption .nu-live {
+    font-size: 0;
+    gap: 0;
+  }
+  .nu-caption .nu-live svg {
+    display: block;
+  }
+  .nu-compass {
+    gap: 0;
+  }
+  .nu-compass :is(.nu-time, .nu-chat) span {
+    display: none;
+  }
+  .nu-caption .nu-chat {
+    padding-inline: 8px;
+  }
+  .nu-bearing-head {
+    font-size: 11px;
+  }
+  .nu-bearing-head strong {
+    font-size: 13px;
+  }
+  .nu-bearing-line {
+    font-size: 11px;
   }
 }

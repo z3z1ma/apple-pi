@@ -8,6 +8,7 @@ import type {
 import { changeSourceLabel, type WorkspacePatch } from "../core/workspace-changes.ts";
 import { workspaceAttribution, type HostState } from "./api.ts";
 import { useViewRoot } from "./view-root.ts";
+import { ForkSharing } from "./network-sharing.tsx";
 import { startSideThread } from "./side-thread.ts";
 import { SideRecord } from "./side-record.tsx";
 import { openSide } from "./route.ts";
@@ -32,6 +33,14 @@ function useAttribution(patch: WorkspacePatch, selection?: AuthorLineSelection) 
     void workspaceAttribution(root, patch.revision, selection, abort.signal)
       .then((attribution) => {
         if (abort.signal.aborted) return;
+        if (
+          attribution.revision !== patch.revision ||
+          attribution.file !== patch.file ||
+          attribution.source !== patch.source
+        ) {
+          setReading({ error: "The evidence refers to a different patch." });
+          return;
+        }
         setReading({ value: attribution });
       })
       .catch((error: unknown) => {
@@ -86,9 +95,18 @@ function AttributionFacts({ attribution, selected }: { attribution: Attribution;
         <ul className="git-author-reasons">
           {selected.evidence.map((item, i) => (
             <li key={`${item.ref}-${i}`}>
-              <span>{item.reason}</span>
+              <b>
+                {item.kind === "git-name"
+                  ? "Name match"
+                  : item.kind === "write-command"
+                    ? "Possible edit"
+                    : item.assertsAuthorship
+                      ? "Authorship claim"
+                      : "Related context"}
+              </b>{" "}
+              · <span>{item.reason}</span>
               {item.ref && (item.ref.startsWith("entry:") || item.ref.startsWith("file:")) ? (
-                <button className="link" onClick={() => open(item.ref)}>
+                <button type="button" className="link" onClick={() => open(item.ref)}>
                   Evidence
                 </button>
               ) : (
@@ -155,7 +173,7 @@ function AttributionStatus({
   if (!reading)
     return (
       <p className="fact-line" role="status">
-        Finding the right agent…
+        Looking for related agent activity…
       </p>
     );
   const fallback = <AgentChoice agentId={agentId} choose={choose} state={state} busy={busy} />;
@@ -174,8 +192,13 @@ function AttributionStatus({
     <>
       {recommended ? (
         <p className="fact-line git-author-route">
-          <strong>Asking {recommended.agentName}</strong> ·{" "}
-          {recommended.kind === "fallback" ? "Contextual fallback" : "Best match"}
+          <strong>Fork from {recommended.agentName}</strong> ·{" "}
+          {recommended.kind === "fallback"
+            ? "Related context only"
+            : recommended.ambiguous
+              ? "Several possible matches"
+              : "Possible contributor"}
+          {" · Not verified as author"}
         </p>
       ) : (
         fallback
@@ -189,11 +212,14 @@ function AuthorTarget({ patch, selection }: { patch: WorkspacePatch; selection?:
   return (
     <>
       <p className="git-author-target">
-        <strong>{patch.file}</strong> · {targetLabel(selection)}
+        <strong>{patch.file}</strong> · {targetLabel(selection)} · {changeSourceLabel[patch.source]}
+        {" · "}
+        <code title={patch.revision}>{patch.revision.slice(7, 15)}</code>
       </p>
       {selection && (
         <details className="git-author-evidence">
-          <summary>Selected code</summary>
+          <summary>Selected code &amp; reference</summary>
+          <code>{selection.ref}</code>
           <pre>{boundedExcerpt(selection.quote.join("\n"), 4000)}</pre>
         </details>
       )}
@@ -260,11 +286,12 @@ function AuthorForm({
           placeholder="Why did we make this change?"
         />
       </label>
+      <ForkSharing id={from} />
       <div className="git-author-actions">
         <button className="btn small primary" disabled={!question.trim() || !from || busy}>
           {busy ? "Starting…" : "Ask"}
         </button>
-        <span className="fact-line">Forked from this context and asked not to edit.</span>
+        <span className="fact-line">Starts a side thread with this patch. Requests no edits; not enforced.</span>
       </div>
       {error && (
         <p className="view-error" role="alert">

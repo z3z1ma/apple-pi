@@ -3,11 +3,13 @@ import { Kbd, KEYS, typing } from "./keys.tsx";
 
 export function RegisterFilter({
   place,
+  placeholder,
   value,
   update,
   openFirst,
   focusResult,
 }: {
+  placeholder?: string;
   place: "tasks" | "observations";
   value: string;
   update: (value: string) => void;
@@ -25,11 +27,12 @@ export function RegisterFilter({
         event.altKey ||
         typing(event.target) ||
         document.querySelector("dialog[open], [popover]:popover-open") ||
+        !field.current?.getClientRects().length ||
         event.defaultPrevented
       )
         return;
       event.preventDefault();
-      field.current?.focus();
+      field.current.focus();
     }
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
@@ -44,12 +47,14 @@ export function RegisterFilter({
       <input
         ref={field}
         type="search"
-        placeholder={label}
+        placeholder={placeholder ?? label}
         aria-label={label}
+        aria-keyshortcuts="f"
         value={value}
         onChange={(event) => update(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
+            event.preventDefault();
             update("");
             event.currentTarget.blur();
           }
