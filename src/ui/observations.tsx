@@ -17,7 +17,26 @@ function countLabel(count: number, more: boolean) {
   return `${count} ${more ? "loaded" : count === 1 ? "observation" : "observations"}`;
 }
 
-function matching(rows: api.Observation[], terms: string[]) {
+// A copied permalink id is a destination, even outside the loaded pages.
+// Show its mentions too, without treating #179 as a mention of #17.
+function search(filter: string) {
+  const terms = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  const match = /^(?:#|observation:)([1-9]\d*)$/i.exec(filter.trim());
+  const id = Number(match?.[1]);
+  const target = Number.isSafeInteger(id) ? id : undefined;
+  const reference = target ? new RegExp(`(?:#|observation:)${target}(?![0-9])`, "i") : undefined;
+  return { terms, target, reference };
+}
+type Search = ReturnType<typeof search>;
+
+// An Enter in the search field synchronously focuses the detail's Back
+// button. Don't let the same keystroke activate that button in Chrome.
+function preventSecondOpen(event: KeyboardEvent<HTMLElement>) {
+  if (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing)
+    event.preventDefault();
+}
+
+function matching(rows: api.Observation[], { terms, reference }: Search) {
   if (!terms.length) return rows;
   return rows.filter((row) => {
     const text = [
@@ -32,6 +51,7 @@ function matching(rows: api.Observation[], terms: string[]) {
     ]
       .join(" ")
       .toLowerCase();
+    if (reference) return reference.test(text);
     return terms.every((term) => text.includes(term));
   });
 }
@@ -40,8 +60,7 @@ type State = { state?: api.HostState | undefined };
 
 // The list owns disclosures so following a permalink, filtering, or switching
 // to full text does not discard the reader's place in a long page.
-function useReading(terms: string[]) {
-  const [full, setFull] = useState(false);
+function useDisclosures() {
   const [expanded, setExpanded] = useState(() => new Set<number>());
   function toggle(id: number) {
     setExpanded((old) => {
@@ -50,7 +69,14 @@ function useReading(terms: string[]) {
       return next;
     });
   }
-  return { full, setFull, expanded, toggle, terms };
+  return { expanded, toggle };
+}
+
+function useReading(query: Search) {
+  const [full, setFull] = useState(false);
+  const body = useDisclosures();
+  const evidence = useDisclosures();
+  return { full, setFull, body, evidence, query };
 }
 type Reading = ReturnType<typeof useReading>;
 
@@ -64,9 +90,14 @@ export function Observations({ id, state }: State & { id?: number }) {
   const [filter, setFilter] = useState("");
   const scroll = useRef<HTMLDivElement>(null);
   const top = useRef(0);
-  const terms = useMemo(() => filter.toLowerCase().split(/\s+/).filter(Boolean), [filter]);
-  const visible = useMemo(() => matching(rows ?? [], terms), [rows, terms]);
-  const reading = useReading(terms);
+  const query = useMemo(() => search(filter), [filter]);
+  const { target } = query;
+  const visible = useMemo(() => matching(rows ?? [], query), [rows, query]);
+  const reading = useReading(query);
+  function openFirst() {
+    const first = target ?? visible[0]?.id;
+    if (first) go(paths.observations(first));
+  }
   const opened = useRef<number | undefined>(undefined);
   const nextPage = useRef<number | undefined>(undefined);
   const anchor = useRef<HTMLElement | undefined>(undefined);
@@ -119,15 +150,15 @@ export function Observations({ id, state }: State & { id?: number }) {
       return;
     }
     scroll.current?.scrollTo(0, top.current);
-    scroll.current
-      ?.querySelector<HTMLButtonElement>(`[data-observation="${opened.current}"]`)
-      ?.focus({ preventScroll: true });
+    const origin = scroll.current?.querySelector<HTMLButtonElement>(`[data-observation="${opened.current}"]`);
+    const jump = scroll.current?.querySelector<HTMLButtonElement>(".observation-jump");
+    (origin ?? jump)?.focus({ preventScroll: true });
     opened.current = undefined;
   }, [id]);
   if (id !== undefined) return <ObservationDetail key={id} id={id} state={state} rows={visible} />;
   return (
     <section className="observations-page">
-      <header className="viewhead observations-head">
+      <header className="viewhead observations-head" onKeyDown={preventSecondOpen}>
         <div className="titles">
           <h1>Observations</h1>
           {rows && (
@@ -141,9 +172,8 @@ export function Observations({ id, state }: State & { id?: number }) {
         <RegisterFilter
           place="observations"
           value={filter}
-          openFirst={() => {
-            if (visible[0]) go(paths.observations(visible[0].id));
-          }}
+          placeholder="Filter loaded or open #…"
+          openFirst={openFirst}
           focusResult={(index) =>
             focusObservation(
               Array.from(scroll.current!.querySelectorAll<HTMLButtonElement>(".observation-number")).at(index),
@@ -175,6 +205,11 @@ export function Observations({ id, state }: State & { id?: number }) {
         aria-busy={loading}
       >
         <div className="observations-reading">
+          {target && (
+            <button className="btn small observation-jump" onClick={openFirst}>
+              Open observation #{target} <span aria-hidden="true">↵</span>
+            </button>
+          )}
           <ReadingStatus error={error} loading={loading} empty={!visible.length} filtered={!!filter.trim()} />
           <ObservationDays rows={visible} state={state} reading={reading} />
           {more && (
@@ -314,7 +349,8 @@ function ObservationDetail({ id, state, rows }: State & { id: number; rows: api.
 // results without tabbing through every reference or leaving the reading column.
 function moveObservation(event: KeyboardEvent<HTMLButtonElement>) {
   if (event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return;
-  if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+  if (event.currentTarget.classList.contains("observation-refs")) return movePermalink(event);
+  if (["ArrowRight", "ArrowLeft"].includes(event.key)) {
     const toggle = event.currentTarget.closest(".observation")?.querySelector<HTMLButtonElement>(".observation-toggle");
     if (!toggle) return;
     event.preventDefault();
@@ -344,13 +380,21 @@ function movePermalink(event: KeyboardEvent<HTMLButtonElement>) {
   else if (target !== undefined) focusObservation(links[target]);
 }
 
-// Don't mount Markdown, views and evidence previews for every loaded record.
-// Bring a body match into the excerpt even if it's far below the opening line.
-const Excerpt = memo(function Excerpt({ body, terms }: { body: string; terms: string[] }) {
-  const text = body.trim().replace(/\s+/g, " ");
+function excerptMatch(text: string, { terms, reference }: Search) {
+  if (reference) {
+    const exact = reference.exec(text);
+    return { match: exact?.[0], at: exact?.index ?? 0 };
+  }
   const lower = terms.length ? text.toLowerCase() : "";
   const match = terms.find((term) => lower.includes(term));
-  const at = match ? lower.indexOf(match) : 0;
+  return { match, at: match ? lower.indexOf(match) : 0 };
+}
+
+// Don't mount Markdown, views and evidence previews for every loaded record.
+// Bring a body match into the excerpt even if it's far below the opening line.
+const Excerpt = memo(function Excerpt({ body, query }: { body: string; query: Search }) {
+  const text = body.trim().replace(/\s+/g, " ");
+  const { match, at } = excerptMatch(text, query);
   const start = Math.max(0, at - 30);
   const end = start + 300;
   const after = at + (match?.length ?? 0);
@@ -373,7 +417,7 @@ function ObservationRow({
   row: api.Observation;
   reading?: Reading;
 }) {
-  const expanded = !reading || reading.full || reading.expanded.has(row.id);
+  const expanded = !reading || reading.full || reading.body.expanded.has(row.id);
   return (
     <article className="observation">
       <ObservationByline row={row} state={state} />
@@ -385,7 +429,7 @@ function ObservationRow({
             <ObservationReference value={row.subject} />
           </div>
         )}
-        {reading && !reading.full && <ObservationToggle row={row} reading={reading} expanded={expanded} />}
+        {reading && !reading.full && <ObservationPreview row={row} reading={reading} expanded={expanded} />}
         {expanded && <ObservationBody row={row} detail={!reading} />}
       </div>
     </article>
@@ -427,7 +471,61 @@ function ObservationByline({ row, state }: State & { row: api.Observation }) {
   );
 }
 
-function ObservationToggle({ row, reading, expanded }: { row: api.Observation; reading: Reading; expanded: boolean }) {
+type PreviewProps = { row: api.Observation; reading: Reading; expanded: boolean };
+
+// Prefer the most specific hits, e.g. the named file rather than the first
+// two file: chips. Keep the rest behind the count, independent of the body.
+function matchingRefs(refs: string[], { terms, reference }: Search) {
+  if (!terms.length) return [];
+  if (reference) return refs.filter((value) => reference.test(value)).slice(0, 2);
+  const hits: string[] = [];
+  let best = 1;
+  for (const value of refs) {
+    const text = value.toLowerCase();
+    const score = terms.filter((term) => text.includes(term)).length;
+    if (score > best) {
+      hits.length = 0;
+      best = score;
+    }
+    if (score === best && hits.length < 2) hits.push(value);
+  }
+  return hits;
+}
+
+function refCount(count: number, more: boolean) {
+  return `${count} ${more ? "more " : ""}${count === 1 ? "ref" : "refs"}`;
+}
+
+function ObservationPreview({ row, reading, expanded }: PreviewProps) {
+  const matches = useMemo(() => matchingRefs(row.refs, reading.query), [row.refs, reading.query]);
+  const remaining = row.refs.length - matches.length;
+  const open = reading.evidence.expanded.has(row.id);
+  const shown = open ? row.refs : matches;
+  return (
+    <>
+      <div className="observation-preview">
+        <ObservationToggle row={row} reading={reading} expanded={expanded} />
+        {!expanded && remaining > 0 && (
+          <button
+            className="observation-refs"
+            aria-expanded={open}
+            aria-label={`All references for observation #${row.id} (${row.refs.length})`}
+            onClick={() => reading.evidence.toggle(row.id)}
+            onKeyDown={moveObservation}
+          >
+            {refCount(open ? row.refs.length : remaining, !open && matches.length > 0)}
+            <svg aria-hidden="true" viewBox="0 0 16 16">
+              <path d="m4 6 4 4 4-4" />
+            </svg>
+          </button>
+        )}
+      </div>
+      {!expanded && shown.length > 0 && <Evidence values={shown} />}
+    </>
+  );
+}
+
+function ObservationToggle({ row, reading, expanded }: PreviewProps) {
   const control = useRef<HTMLButtonElement>(null);
   const wasExpanded = useRef(expanded);
   useLayoutEffect(() => {
@@ -442,17 +540,12 @@ function ObservationToggle({ row, reading, expanded }: { row: api.Observation; r
       className="observation-toggle"
       aria-expanded={expanded}
       onKeyDown={moveObservation}
-      onClick={() => reading.toggle(row.id)}
+      onClick={() => reading.body.toggle(row.id)}
     >
       <svg aria-hidden="true" viewBox="0 0 16 16">
         <path d="m6 3 5 5-5 5" />
       </svg>
-      {expanded ? <span>Collapse</span> : <Excerpt body={row.body} terms={reading.terms} />}
-      {row.refs.length > 0 && (
-        <span className="observation-refs">
-          {row.refs.length} {row.refs.length === 1 ? "ref" : "refs"}
-        </span>
-      )}
+      {expanded ? <span>Collapse</span> : <Excerpt body={row.body} query={reading.query} />}
     </button>
   );
 }
@@ -463,22 +556,26 @@ const ObservationBody = memo(function ObservationBody({ row, detail }: { row: ap
       <div className="observation-words">
         <Words text={row.body} />
       </div>
-      {row.refs.length > 0 && (
-        <div className="observation-evidence">
-          <span className="label">References</span>
-          <ul>
-            {row.refs.map((ref, i) => (
-              <li key={i}>
-                <ObservationReference value={ref} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {row.refs.length > 0 && <Evidence values={row.refs} />}
       <ObservationMetadata row={row} detail={detail} />
     </>
   );
 });
+
+function Evidence({ values }: { values: string[] }) {
+  return (
+    <div className="observation-evidence">
+      <span className="label">References</span>
+      <ul>
+        {values.map((ref, i) => (
+          <li key={`${i}:${ref}`}>
+            <ObservationReference value={ref} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 const ObservationReference = memo(function ObservationReference({ value }: { value: string }) {
   return /^task:\d+$/.test(value) ? (

@@ -146,7 +146,7 @@ function useSheetReadingStart(dialog: RefObject<HTMLDialogElement | null>, open:
   }, [dialog, open, key]);
 }
 
-type DismissProps = { need: Need; done: (receipt: string, path: string) => void };
+type DismissProps = { need: Need; done: (receipt: string) => void };
 function Dismiss({ need, done }: DismissProps) {
   if ("services" in need || need.kind === "Weigh in" || need.peerDeferred !== undefined) return null; // Leave is already the explicit no-start action.
   return <DismissButton need={need} done={done} />;
@@ -154,8 +154,7 @@ function Dismiss({ need, done }: DismissProps) {
 function DismissButton({ need, done }: { need: Exclude<Need, { services: unknown }>; done: DismissProps["done"] }) {
   const live = useContext(Live);
   const record = "elicitation" in need ? need.elicitation : need.consultation;
-  const path = paths.decision("elicitation" in need ? "elicitation" : "consultation", record.id);
-  const status = useDecisionWrite(record, (line) => done(line, path));
+  const status = useDecisionWrite(record, done);
   const dismiss = async (button: HTMLButtonElement) => {
     const confirmed = await ask(
       "Dismiss without answering?",
@@ -430,8 +429,14 @@ export function NeedsSheet({ state, needs }: { state: HostState; needs: Need[] }
     if (open && key && at !== key) setAt(key);
   }, [open, key, at]);
   const later = () => list.length > 1 && setAt(list[(index + 1) % list.length]?.key ?? null);
-  function done(line: string, path?: string) {
+  function done(line: string) {
     if (!need) return;
+    const path =
+      "services" in need
+        ? undefined
+        : "elicitation" in need
+          ? paths.decision("elicitation", need.elicitation.id)
+          : paths.decision("consultation", need.consultation.id);
     setReceipt({ line, path });
     setAnswered((keys) => [...keys, need.key]);
     setAt((current) =>
@@ -491,7 +496,6 @@ export function NeedsSheet({ state, needs }: { state: HostState; needs: Need[] }
           <div className="sheet-reader">
             {receipt && (
               <p className="receipt" role="status">
-                <span className="seal">recorded</span>
                 {receipt.line}
                 {receipt.path && (
                   <button

@@ -1747,6 +1747,8 @@ function chooseLanes(keys: string[]) {
   const keep = !keys.length || (at && keys.includes(at.slice(0, at.lastIndexOf("/"))));
   timeRoute({
     names: keys.join(",") || null,
+    activityFeed: null,
+    findActivity: null,
     handoffs: null,
     ...(!keep && { at: null, moment: null, timeKind: null }),
   });
@@ -2034,16 +2036,12 @@ function HandoffStatus({ g, m, names }: Pick<TimeToolsProps, "g" | "m" | "names"
     <>
       {names?.length === 2 && g && !g.handoffs.length && m.handoffStatus !== "loading" && (
         <b role="status">
-          {m.handoffStatus === "unavailable"
-            ? "Handoff history unavailable"
-            : m.handoffSince
-              ? "No direct handoffs in sample"
-              : "No direct deliveries in this window"}
+          {m.handoffStatus === "unavailable" ? "Handoff history unavailable" : "No direct handoffs in sample"}
         </b>
       )}
       {m.handoffSince ? (
-        <b title="Only recent direct deliveries are included. Select an earlier interval to see older handoffs.">
-          Handoffs since {new Date(m.handoffSince).toLocaleDateString([], { month: "short", day: "numeric" })} ·{" "}
+        <b title="Sampled by send time. Older sends delivered later may be missing.">
+          Sends sampled from {new Date(m.handoffSince).toLocaleDateString([], { month: "short", day: "numeric" })} ·{" "}
           {hm(m.handoffSince, true)}
         </b>
       ) : null}
@@ -2488,8 +2486,10 @@ function useInspector({ moment, selection, entry }: Props) {
     if (!moment || selection || !inspector.current) return;
     const node = inspector.current;
     const view = node.closest(".view");
-    if (view && node.getBoundingClientRect().bottom + 145 > view.getBoundingClientRect().bottom)
-      node.scrollIntoView({ block: "center" });
+    if (!view) return;
+    const bounds = view.getBoundingClientRect();
+    const bar = node.getBoundingClientRect();
+    if (bar.top < bounds.top || bar.bottom + 145 > bounds.bottom) node.scrollIntoView({ block: "center" });
   }, [moment, entry, selection?.from]);
   return inspector;
 }
@@ -2597,9 +2597,13 @@ function UnlinkedEvent({ unlinked }: { unlinked: TimeEvent }) {
   );
 }
 
+function isExchange(names: Props["names"], g: Geometry | null) {
+  return names?.length === 2 && !!g?.handoffs.length;
+}
 function DashboardDetail({ g, m, props, live, activity, preview, chosen, highlights }: DashboardData) {
   const { selection, names, state } = props;
   if (selection) return <SelectedInterval {...{ g, m, selection, live, names }} />;
+  if (preview && isExchange(names, g)) return null;
   if (preview)
     return highlights.recent?.ref || highlights.outcome ? (
       <OverviewHighlights state={state} {...highlights} />
@@ -2645,8 +2649,10 @@ function useDashboard(props: Props, g: Geometry | null, m: Model | null, ready: 
   const params = new URLSearchParams(location.search);
   const chosen = activity.find((e) => matchesActivity(e, moment, params.get("at"), params.get("timeKind")));
   const preview = !moment && !props.entry && !selection;
+  const pair = props.names?.length === 2;
   const highlights = overviewHighlights(events, preview);
-  return { events, activity, inspector, chosen, preview, highlights };
+  const railPreview = pair ? undefined : (highlights.recent ?? highlights.outcome);
+  return { events, activity, inspector, chosen, preview, highlights, pair, railPreview };
 }
 
 function DashboardTools({
@@ -2718,12 +2724,15 @@ function TimeDashboard({
   windowKey: string;
 }) {
   const { state, moment, selection = null } = props;
-  const { events, activity, inspector, chosen, preview, highlights } = useDashboard(props, g, m, ready);
-  const { recent, outcome } = highlights;
+  const { events, activity, inspector, chosen, preview, highlights, pair, railPreview } = useDashboard(
+    props,
+    g,
+    m,
+    ready,
+  );
   return (
     <section className="timeline-view">
-      <HistoryRail preview={recent ?? outcome} events={activity} {...{ state, moment, ready, unavailable }} />
-      <DashboardTools {...{ props, recent, ready, g, m, wall, live, range, windowKey, events }} />
+      <DashboardTools {...{ props, recent: highlights.recent, ready, g, m, wall, live, range, windowKey, events }} />
       <div className="time-panel">
         {plot}
         <PanelHeader {...{ props, chosen, preview, ready, g, inspector }} />
@@ -2731,6 +2740,13 @@ function TimeDashboard({
         {ready && g && props.focus && moment && !selection && (
           <Handoffs items={g.handoffs} state={state} lane={props.focus} entry={props.entry} moment={moment} />
         )}
+        <HistoryRail
+          mailStatus={m?.handoffStatus}
+          pair={pair}
+          preview={railPreview}
+          events={activity}
+          {...{ state, moment, ready, unavailable }}
+        />
         <TimeEvents events={activity} {...{ state, moment, selection }} />
       </div>
     </section>
@@ -2864,10 +2880,10 @@ function Around({ lane, rows, chosen }: { lane: string; rows: StoredEntry[]; cho
 function useEntryPreview(chosen: StoredEntry, mark: TimeEvent | undefined) {
   const excerpt = useMemo(() => entryLine(chosen).slice(0, 600), [chosen]);
   const caption = mark ? eventLabel(mark) : entrySummary(chosen);
-  const detail = mark && !signal(mark) && mark.kind !== "handoff" ? mark.fact : excerpt;
+  const detail = mark && !signal(mark) ? mark.fact : excerpt;
   const pin = Number(new URLSearchParams(location.search).get("moment"));
   const different = pin > 0 && pin !== Date.parse(chosen.entry.timestamp);
-  return { caption, detail, different };
+  return { caption, detail, different, handoff: mark?.kind === "handoff" };
 }
 
 function useStackHistory(source: string, lane: string, chosen: StoredEntry) {
@@ -2897,7 +2913,7 @@ function useStackHistory(source: string, lane: string, chosen: StoredEntry) {
 
 function EntryEvidence({ mark, detail }: { mark: TimeEvent | undefined; detail: string }) {
   return (
-    <details className="time-evidence">
+    <details className="time-evidence" open={mark?.kind === "handoff"}>
       <summary>
         {mark?.kind === "handoff" ? "Message preview" : mark && !signal(mark) ? "Event details" : "Entry preview"}
       </summary>
@@ -3037,7 +3053,7 @@ function Playhead({
   const info = state.trajectories.find((t) => t.id === source);
 
   const { pick, focusComposer } = useContext(Workspace);
-  const { caption, detail, different } = useEntryPreview(chosen, mark);
+  const { caption, detail, different, handoff } = useEntryPreview(chosen, mark);
   const forkState = useForkEntry(source, chosen.entry.id, !!info);
   const { live, pending } = forkState;
   const history = useStackHistory(source, lane, chosen);
@@ -3071,7 +3087,7 @@ function Playhead({
         </button>
       </span>
       {detail && (detail !== caption || caption.length > 82) && <EntryEvidence key={entry.id} {...{ mark, detail }} />}
-      <Around lane={lane} rows={rows} chosen={chosen} />
+      {!handoff && <Around lane={lane} rows={rows} chosen={chosen} />}
       <EntryForkForm {...{ forkState, history, chosen, info, state }} />
     </div>
   );

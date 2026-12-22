@@ -43,6 +43,20 @@ export function searchAgents(agents: readonly TrajectoryInfo[], text: string, ro
     const name = agent.name.toLowerCase();
     return name === query || (query.length >= 4 && name.startsWith(query));
   });
+  return rankedAgents(candidates, query, viewer, root);
+}
+
+// Nucleus is a map of the visible roster, not a recipient suggestion list.
+// A task search must include teammates even before the viewer writes to them.
+export function searchRoster(agents: readonly TrajectoryInfo[], text: string) {
+  return rankedAgents(
+    agents.filter((a) => !a.sideThread),
+    text.trim().toLowerCase(),
+    session()?.person.id ?? "solo",
+  );
+}
+
+function rankedAgents(candidates: readonly TrajectoryInfo[], query: string, viewer: string, root?: string) {
   return candidates
     .flatMap((agent) => {
       const name = agent.name.toLowerCase();

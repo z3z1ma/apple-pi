@@ -182,9 +182,6 @@ dialog.sheet {
   font: 400 var(--mono-s)/1.4 var(--f-mono);
   color: var(--fg);
 }
-.sheet .receipt .seal {
-  flex: none;
-}
 .sheet .receipt .link {
   margin-inline-start: auto;
   font: 500 var(--sans-s)/1.5 var(--f-sans);

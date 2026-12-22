@@ -5,7 +5,7 @@ import { actionTitle } from "./action-title.ts";
 import { agentStyle, Mark } from "./marks.tsx";
 import { lasted } from "./record-facts.ts";
 import { Workspace } from "./views/host.tsx";
-import { useCompactRail } from "./layout.tsx";
+import { useCompactRail, useDesktopRail } from "./layout.tsx";
 import { useWindow } from "./windowing.ts";
 import { go, paths, writeRoute } from "./route.ts";
 export function timeRoute(values: Record<string, string | null>, replace = false) {
@@ -35,6 +35,8 @@ export type TimeEvent = {
   until?: number | undefined;
   ref?: { entry: Entry } | undefined;
   receiver?: string;
+  message?: number;
+  snippet?: string;
   record?: Pick<Entry, "lane" | "id"> | undefined;
 };
 export function showEvent(at: number, entry?: Pick<Entry, "lane" | "id">, kind?: string) {
@@ -70,7 +72,7 @@ export function matchesActivity(event: TimeEvent, moment: number | undefined, at
   return event.at === moment && (!kind || kind === event.kind) && (entry ? `${entry.lane}/${entry.id}` : null) === at;
 }
 export function signal(e: TimeEvent) {
-  return e.kind === "said" || e.kind === "wait" || e.kind === "reply";
+  return e.kind === "handoff" || e.kind === "said" || e.kind === "wait" || e.kind === "reply";
 }
 const activityNames = new Map([
   ["handoff", "Handoff"],
@@ -150,7 +152,7 @@ function EventRow({ state, event, selected }: { state: HostState; event: TimeEve
   const { at, ref, kind } = event;
   const lane = eventLane(event);
   const label = eventLabel(event);
-  const agent = lane && lane !== "human" ? lane : null;
+  const agent = lane === "human" ? null : lane;
   return (
     <button
       className="time-event"
@@ -161,10 +163,10 @@ function EventRow({ state, event, selected }: { state: HostState; event: TimeEve
       onClick={() => showActivity(event)}
     >
       {agent ? <Mark state={state} name={agent} size="sm" /> : <span className="t-you" />}
-      <strong>{agent ?? lane ?? "Host"}</strong>
+      <strong>{event.message ? label : (agent ?? lane ?? "Host")}</strong>
       <time dateTime={stamp(at)}>{localStamp(at)}</time>
-      <span className="time-event-type">{activityType(event)}</span>
-      <span className="time-event-text">{label}</span>
+      <span className="time-event-type">{event.message ? `Message ${event.message}` : activityType(event)}</span>
+      <span className="time-event-text">{event.snippet || label}</span>
       {ref && <span className="time-seq">#{ref.entry.seq}</span>}
     </button>
   );
@@ -195,19 +197,28 @@ function EventList({ events, state, moment, preview }: EventProps) {
     </div>
   );
 }
-function historyResults(events: TimeEvent[]) {
+function activityText(e: TimeEvent) {
+  const seq = e.ref ? `#${e.ref.entry.seq}` : "";
+  const mail = e.message ? `message #${e.message} ${e.snippet ?? ""}` : "";
+  return `${eventLane(e) ?? "Host"} ${activityType(e)} ${eventLabel(e)} ${localStamp(e.at)} ${seq} ${mail}`.toLowerCase();
+}
+function historyResults(events: TimeEvent[], pair: boolean) {
   const params = new URLSearchParams(location.search);
   const query = params.get("findActivity") ?? "";
   const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const filter = params.get("activityFeed") || (terms.length || !events.some(signal) ? "all" : "signals");
+  const defaultFeed = pair ? "exchange" : terms.length || !events.some(signal) ? "all" : "signals";
+  const selected = params.get("activityFeed");
+  const filter =
+    selected === "all" || selected === "issues" || selected === (pair ? "exchange" : "signals")
+      ? selected
+      : defaultFeed;
   const filtered = events
     .filter((e) => {
       if (filter === "signals" && !signal(e)) return false;
+      if (filter === "exchange" && e.kind !== "handoff") return false;
       if (filter === "issues" && e.kind !== "fail") return false;
       if (!terms.length) return true;
-      const lane = eventLane(e) ?? "Host";
-      const text =
-        `${lane} ${activityType(e)} ${eventLabel(e)} ${localStamp(e.at)} ${e.ref ? `#${e.ref.entry.seq}` : ""}`.toLowerCase();
+      const text = activityText(e);
       return terms.every((term) => text.includes(term));
     })
     .reverse();
@@ -229,21 +240,64 @@ function HistoryDates({ first, last }: { first: TimeEvent; last: TimeEvent | und
     </div>
   );
 }
-export function HistoryRail({ ready, unavailable, ...props }: EventProps & { ready: boolean; unavailable?: boolean }) {
+function useHistoryTarget() {
+  const desktop = useDesktopRail();
   const compact = useCompactRail();
   const [target, setTarget] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    setTarget(compact ? null : document.getElementById("time-navigation"));
-  }, [compact]);
-  if (!target) return null;
-  const { query, filter, filtered } = historyResults(props.events);
+    setTarget(compact || !desktop ? null : document.getElementById("time-navigation"));
+  }, [compact, desktop]);
+  return target;
+}
+function HistoryCount({
+  unavailable,
+  ready,
+  filter,
+  count,
+}: {
+  unavailable: boolean | undefined;
+  ready: boolean;
+  filter: string;
+  count: number;
+}) {
+  if (unavailable) return "Unavailable";
+  if (!ready) return "Loading…";
+  return countText(count, filter === "exchange" ? "message" : "event");
+}
+function HistoryScope({ filter, query }: { filter: string; query: string }) {
+  if (filter !== "exchange" && !query) return null;
+  return (
+    <small className="time-scope">
+      Messages sampled by send time · first 600 characters. Delayed arrivals may be missing.
+    </small>
+  );
+}
+function feedStatus(ready: boolean, unavailable: boolean | undefined, filter: string, mailStatus: string | undefined) {
+  if (filter !== "exchange") return { ready, unavailable };
+  return { ready: ready && mailStatus === "ready", unavailable: unavailable || mailStatus === "unavailable" };
+}
+export function HistoryRail({
+  ready,
+  unavailable,
+  pair,
+  mailStatus,
+  ...props
+}: EventProps & { ready: boolean; unavailable?: boolean; pair: boolean; mailStatus: string | undefined }) {
+  const target = useHistoryTarget();
+  const { query, filter, filtered } = historyResults(props.events, pair);
+  const status = feedStatus(ready, unavailable, filter, mailStatus);
+  const feeds = pair
+    ? { exchange: "Exchange", all: "Activity", issues: "Issues" }
+    : { signals: "Signals", all: "Activity", issues: "Issues" };
   const first = filtered[0];
   const find = (value: string) => timeRoute({ findActivity: value || null }, true);
-  return createPortal(
+  const nav = (
     <nav className="time-history" aria-label="Time events">
       <div className="time-history-head">
         <strong>Time</strong>
-        <span>{unavailable ? "Unavailable" : ready ? countText(filtered.length, "event") : "Loading…"}</span>
+        <span>
+          <HistoryCount {...status} filter={filter} count={filtered.length} />
+        </span>
       </div>
       <label className="time-find">
         <svg
@@ -262,7 +316,7 @@ export function HistoryRail({ ready, unavailable, ...props }: EventProps & { rea
           type="search"
           aria-label="Find activity"
           value={query}
-          placeholder="Find activity or agent"
+          placeholder={filter === "exchange" ? "Find text, name or ID" : "Find activity or agent"}
           onChange={(e) => find(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing && first) {
@@ -278,16 +332,17 @@ export function HistoryRail({ ready, unavailable, ...props }: EventProps & { rea
         />
       </label>
       <div className="time-filters" role="group" aria-label="Filter events">
-        {Object.entries({ signals: "Signals", all: "Activity", issues: "Issues" }).map(([key, label]) => (
+        {Object.entries(feeds).map(([key, label]) => (
           <button key={key} aria-pressed={filter === key} onClick={() => timeRoute({ activityFeed: key }, true)}>
             {label}
           </button>
         ))}
       </div>
+      <HistoryScope filter={filter} query={query} />
       {first && <HistoryDates first={first} last={filtered.at(-1)} />}
-      {ready && !filtered.length ? (
+      {status.ready && !filtered.length ? (
         <div className="time-no-events">
-          <p>{props.events.length ? "No matching activity" : "No events to inspect"}</p>
+          <p>{filter === "exchange" ? "No matching messages in this sample" : "No matching activity"}</p>
           {props.events.length > 0 && (
             <button className="btn small" onClick={() => timeRoute({ activityFeed: "all", findActivity: null }, true)}>
               Show all activity
@@ -297,9 +352,9 @@ export function HistoryRail({ ready, unavailable, ...props }: EventProps & { rea
       ) : (
         <EventList key={`${filter}:${query}`} {...props} events={filtered} />
       )}
-    </nav>,
-    target,
+    </nav>
   );
+  return target ? createPortal(nav, target) : nav;
 }
 export function TimeEvents({ selection, ...props }: EventProps & { selection: Range | null }) {
   const events = selection

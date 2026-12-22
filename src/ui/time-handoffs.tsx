@@ -2,9 +2,9 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { introspect, onHostEvent, type HostState } from "./api.ts";
 import { Live } from "./facts.ts";
 import { agentStyle, Mark } from "./marks.tsx";
-import { showActivity, type TimeEvent } from "./time-inspector.tsx";
+import { showActivity, timeRoute, type TimeEvent } from "./time-inspector.tsx";
 
-import { sql } from "./handoff-sample.ts";
+import { timeSample } from "./handoff-sample.ts";
 export type Handoff = TimeEvent & {
   kind: "handoff";
   from: string;
@@ -20,13 +20,14 @@ type Roster = readonly { id: string; name: string }[];
 function deliveries(rows: unknown[][], agents: Roster): Handoff[] {
   const names = new Map(agents.map((t) => [t.id, t.name]));
   const items: Handoff[] = [];
-  for (const [message, sender, receiver, start, end, id] of rows as [
+  for (const [message, sender, receiver, start, end, id, body] of rows as [
     number,
     string,
     string,
     string,
     string,
     string,
+    string | undefined,
   ][]) {
     if (message === null) continue;
     const from = names.get(sender),
@@ -44,6 +45,7 @@ function deliveries(rows: unknown[][], agents: Roster): Handoff[] {
       sent,
       at,
       message,
+      snippet: body?.replace(/\s+/g, " ").trim() ?? "",
       record: { lane, id },
       label,
       fact: `${label} · Message ${message} · Sent ${stamp(sent)} · Delivered ${stamp(at)}`,
@@ -76,7 +78,7 @@ export function useHandoffs(state: HostState, duration: number, until?: number, 
       dirty = false;
       const end = until ?? Date.now();
       try {
-        const result = await introspect(sql, signal, [
+        const result = await introspect(timeSample, signal, [
           new Date(end - duration).toISOString(),
           new Date(end).toISOString(),
         ]);
@@ -132,12 +134,35 @@ export function Handoffs({
   const current = items.find((h) => h.lane === lane && h.record.id === entry && h.at === moment);
   const via = new URLSearchParams(location.search).get("handoffs");
   const pivot = via && current && touches(current, via) ? via : lane;
+  const exchange = current && <ExchangeSteps current={current} items={items} />;
+  return (
+    <>
+      {exchange}
+      <AgentSteps {...{ items, pivot, state, moment, current }} />
+    </>
+  );
+}
+function samePair(a: Handoff, b: Handoff) {
+  return (a.sender === b.sender && a.receiver === b.receiver) || (a.receiver === b.sender && a.sender === b.receiver);
+}
+function AgentSteps({
+  items,
+  pivot,
+  state,
+  moment,
+  current,
+}: {
+  items: Handoff[];
+  pivot: string;
+  state: HostState;
+  moment: number;
+  current: Handoff | undefined;
+}) {
   const list = items.filter((h) => touches(h, pivot));
-  if (!list.length) return null;
-  const here = current ? list.indexOf(current) : -1;
-  const index = here < 0 ? list.findIndex((h) => h.at >= moment) : here;
+  if (!list.length || (current && list.every((h) => samePair(h, current)))) return null;
+  const index = current ? list.indexOf(current) : list.findIndex((h) => h.at >= moment);
   const split = index < 0 ? list.length : index;
-  const adjacent = [list[split - 1], list[here < 0 ? split : split + 1]];
+  const adjacent = [list[split - 1], list[current ? split + 1 : split]];
   return (
     <nav className="time-handoffs" aria-label={`Surrounding handoffs for ${pivot}`}>
       <span title="Recent direct deliveries between agents in this window">Handoffs · {pivot}</span>
@@ -162,11 +187,55 @@ export function Handoffs({
           </button>
         );
       })}
-      {here >= 0 && (
+    </nav>
+  );
+}
+
+function arrivalStamp(at: number, other: number) {
+  const day = new Date(at);
+  if (day.toDateString() === new Date(other).toDateString()) return stamp(at);
+  return `${day.toLocaleDateString([], { month: "short", day: "numeric" })} ${stamp(at)}`;
+}
+function ExchangeSteps({ current, items }: { current: Handoff; items: Handoff[] }) {
+  const thread = items.filter((h) => samePair(h, current));
+  const i = thread.indexOf(current);
+  const pair = new URLSearchParams(location.search).get("names")?.split(",");
+  const scoped = pair?.length === 2 && pair.includes(current.from) && pair.includes(current.lane);
+  return (
+    <nav aria-label="Surrounding messages" className="time-exchange-steps">
+      <header>
+        <strong>
+          Exchange · {i + 1} of {thread.length} sampled
+        </strong>
         <span>
-          Message {list[here]!.message} · {list[here]!.label}
+          Message {current.message} · Sent {arrivalStamp(current.sent, current.at)} · Delivered{" "}
+          {arrivalStamp(current.at, current.sent)}
         </span>
-      )}
+        {!scoped && (
+          <button
+            className="link"
+            onClick={() =>
+              timeRoute({ names: `${current.from},${current.lane}`, activityFeed: null, findActivity: null })
+            }
+          >
+            Show exchange
+          </button>
+        )}
+      </header>
+      <div className="time-around">
+        {[thread[i - 1], thread[i + 1]].map(
+          (h, n) =>
+            h && (
+              <button key={n} title={h.fact} onClick={() => showActivity(h)}>
+                <span>{n ? "Next message →" : "← Previous message"}</span>
+                <time>
+                  {h.label} · {stamp(h.at)}
+                </time>
+                <strong>{h.snippet || `Message ${h.message}`}</strong>
+              </button>
+            ),
+        )}
+      </div>
     </nav>
   );
 }
@@ -191,6 +260,7 @@ export function PairReadout({ items, state, pair }: { items: Handoff[]; state: H
             <span style={agentStyle(state, from)}>{from}</span> → <span style={agentStyle(state, to)}>{to}</span>
             <b>{sent.length}</b>
             <small>{last ? `Latest ${stamp(last.at)} ›` : "No deliveries in sample"}</small>
+            {last && <em>{last.snippet || `Message ${last.message}`}</em>}
           </button>
         );
       })}

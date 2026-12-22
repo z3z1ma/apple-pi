@@ -190,8 +190,8 @@
   filter: drop-shadow(0 0 6px light-dark(#26a4f23d, #4dcaff55));
 }
 .nu-find svg:last-child {
-  color: var(--fg-3);
-  width: 14px;
+  color: var(--fg-2);
+  width: 15px;
 }
 .nu-lenses,
 .nu-tools {
@@ -415,14 +415,68 @@
   padding: 12px;
   color: var(--fg-3);
 }
+.nu-roster[open] {
+  --room: min(100dvh, var(--app-height, 100dvh));
+  --origin: clamp(8px, calc((var(--room) - 560px) / 2), 20dvh);
+  display: flex;
+  flex-direction: column;
+  margin: var(--origin) auto auto;
+  max-width: 540px;
+  max-height: calc(var(--room) - var(--origin) - 12px);
+}
+.nu-roster .nu-query {
+  padding: 8px 12px;
+  color: var(--fg-2);
+}
+.nu-roster .nu-close-finder {
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.nu-roster .nu-query input {
+  min-width: 0;
+  color: var(--fg);
+  font-size: 16px;
+}
+.nu-roster .nu-query input:focus-visible {
+  outline: none;
+}
+.nu-roster .nu-query:focus-within {
+  border-color: var(--nu-focus);
+}
+.nu-roster .nu-results {
+  max-height: 466px;
+  overscroll-behavior: contain;
+}
+.nu-announcement {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.nu-roster-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 18px 4px;
+  color: var(--fg-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.nu-roster-head span:first-child {
+  margin-right: auto;
+  color: var(--fg-2);
+}
 .nu-result {
   display: flex;
   align-items: center;
   gap: 6px;
   padding-right: 4px;
 }
-.nu-result[data-active] button:first-child {
-  background: var(--select);
+.nu-roster:has(input:focus) .nu-result[data-active] button:first-child {
+  background: var(--bg-3);
+  box-shadow: inset 2px 0 var(--nu-focus);
 }
 .nu-result button:first-child {
   flex: 1;
@@ -431,7 +485,7 @@
   padding: 8px 12px;
   gap: 12px;
 }
-.nu-result button:first-child > span:not(.mark) {
+.nu-result-name {
   flex: 1;
   min-width: 0;
 }
@@ -444,6 +498,45 @@
 .nu-event time {
   font-size: 12px;
   color: var(--fg-3);
+}
+.nu-roster[open] .nu-tool {
+  width: 42px;
+  min-height: 42px;
+  color: var(--fg-2);
+}
+.nu-result .nu-result-state {
+  width: min(36%, 88px);
+  padding-left: 5px;
+  font-size: 11px;
+  color: var(--fg-2);
+}
+.nu-result-state .nu-dot {
+  margin-right: 7px;
+  vertical-align: 1px;
+}
+@media (width < 480px), (pointer: coarse) {
+  .nu-roster-head > span:not(:first-child) {
+    display: none;
+  }
+  .nu-roster .nu-query {
+    padding: 3px 4px 3px 12px;
+    gap: 0;
+  }
+  .nu-roster[open] .nu-tool {
+    min-height: 44px;
+    width: 44px;
+  }
+  .nu-result .nu-result-state {
+    width: min(36%, 70px);
+  }
+  .nu-result {
+    gap: 0;
+    padding-right: 0;
+  }
+  .nu-result button:first-child {
+    padding: 8px;
+    gap: 7px;
+  }
 }
 .nu-results .nu-event {
   width: 100%;

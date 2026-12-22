@@ -19,7 +19,10 @@ export function sharedTime(
   const q = new URLSearchParams({ names, range: "1h" });
   if (Number.isFinite(at) && Date.now() - at > 3600000) q.set("range", `${at - 3300000}-${at + 300000}`);
   if (exact && Number.isFinite(at)) {
-    q.set("range", `${at - 60000}-${at + 60000}`);
+    // Preserve the surrounding exchange, not just a two-minute slice. Keep a
+    // fixed window so returning to a link cannot drift past the delivery.
+    const end = Math.min(Date.now(), at + 30 * 60000);
+    q.set("range", `${end - 3600000}-${Math.max(at, end)}`);
     q.set("moment", String(at));
     q.set("at", `${exact.lane}/${exact.entry}`);
     q.set("timeKind", "handoff");
@@ -147,7 +150,7 @@ function BondActions({
             )
           }
         >
-          {current ? "Show in Time ↗" : "Shared time ↗"}
+          {current ? "Show in Time ↗" : "Compare in Time ↗"}
         </button>
       )}
     </footer>

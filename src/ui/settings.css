@@ -23,6 +23,10 @@
   font: 580 17px/1.4 var(--f-sans);
   letter-spacing: -0.03em;
 }
+.settings-actions {
+  display: flex;
+  gap: var(--s2);
+}
 .settings-head .btn {
   min-height: var(--s6);
   min-width: 76px;
@@ -37,13 +41,21 @@
 }
 .settings-jump button {
   border: 0;
-  padding: 0 var(--s3);
+  padding: 0 var(--s2);
   min-height: var(--s6);
   background: transparent;
   color: var(--fg-2);
   font-weight: 500;
+  font-size: var(--sans-s);
+  border-radius: 6px;
 }
-.settings-jump button:is(:hover, :focus-visible) {
+.settings-jump button:is(:hover, :focus-visible),
+#settings:has(.settings-appearance:focus-within) .settings-jump [aria-controls="settings-appearance"],
+#settings:has(.spell-language:focus-within) .settings-jump [aria-controls="spell-language"],
+#settings:has(.settings-sounds:focus-within) .settings-jump [aria-controls="settings-sounds"],
+#settings:has(.settings-desktop:focus-within) .settings-jump [aria-controls="settings-desktop"],
+#settings:has(.settings-shortcut:focus-within) .settings-jump [aria-controls="settings-shortcut"],
+#settings:has(.provider-settings:focus-within) .settings-jump-provider {
   background: var(--select);
   color: var(--ink);
 }
@@ -90,6 +102,9 @@
 #settings :is(section h3, #settings-theme-label):focus {
   color: var(--ink);
   outline-offset: 3px;
+  background: var(--select);
+  border-radius: 3px;
+  box-shadow: 0 0 0 4px var(--select);
 }
 #settings section + section {
   border-top: 1px solid var(--line);
@@ -99,17 +114,34 @@
   letter-spacing: -0.02em;
   color: var(--fg);
 }
-.settings-palette-head {
+.palette-picker {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s3);
+  margin-top: var(--s2);
+}
+.settings-palette-head,
+.palette-tools {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--s2);
-  margin-top: var(--s2);
 }
-.settings-palette-head h3 {
-  margin-right: auto;
+.settings-palette-head {
+  justify-content: space-between;
 }
-.settings-palette-head .link {
+#settings .palette-disclosure,
+.palette-current {
+  display: none;
+}
+#palette-options {
+  display: contents;
+}
+.palette-tools {
+  justify-content: flex-end;
+  justify-self: end;
+}
+.palette-tools .link {
   font-size: var(--sans-s);
   color: var(--fg-2);
   min-height: var(--s5);
@@ -153,10 +185,6 @@
   #settings {
     width: min(536px, calc(100vw - var(--s4)));
   }
-  .settings-jump button {
-    padding: 0 var(--s1);
-    font-size: var(--sans-s);
-  }
   #settings .settings-body {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -166,14 +194,12 @@
   .settings-column + .settings-column section:first-child {
     border-top: 1px solid var(--line);
   }
-}
-@media (max-width: 530px) {
   .settings-head {
     grid-template-columns: 1fr auto;
     row-gap: var(--s1);
     padding-bottom: var(--s1);
   }
-  .settings-head .btn {
+  .settings-actions {
     grid-column: 2;
     grid-row: 1;
   }
@@ -183,6 +209,7 @@
     gap: 0;
   }
   .settings-jump button {
+    padding: 0 var(--s1);
     flex: auto;
   }
 }
@@ -201,6 +228,7 @@
   align-items: center;
 }
 .theme-gallery {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--s3);
@@ -267,6 +295,33 @@
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
+@media (max-width: 800px) {
+  .palette-picker {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #settings .palette-disclosure {
+    display: inline-flex;
+  }
+  .settings-palette-head:has([aria-expanded="false"]) ~ #palette-options {
+    display: none;
+  }
+  .settings-palette-head:has([aria-expanded="false"]) + .palette-current {
+    display: flex;
+    gap: var(--s3);
+    align-items: center;
+    font-weight: 500;
+  }
+  .palette-current .theme-swatches {
+    width: 100px;
+  }
+  .palette-current .theme-sample {
+    height: 36px;
+  }
+  .palette-tools {
+    justify-self: stretch;
+    justify-content: space-between;
+  }
+}
 @media (max-width: 470px) {
   .theme-gallery {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -331,7 +386,7 @@
       .sound-toggle,
       .spell-language label,
       .settings-jump button,
-      .settings-palette-head .link,
+      .palette-tools .link,
       .provider-flow input
     ) {
     min-height: 44px;

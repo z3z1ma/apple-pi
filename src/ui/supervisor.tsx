@@ -15,7 +15,20 @@ import { RefChip, Words } from "./words.tsx";
 import "./supervisor.css";
 
 type Selected = { state: HostState; review: Review };
-type Browse = { reviews: SupervisorSummary[]; current: string | undefined; open: (row: SupervisorSummary) => void };
+type Browse = {
+  reviews: SupervisorSummary[];
+  current: string | undefined;
+  open: (row: SupervisorSummary, section?: Section) => void;
+};
+const sections = ["Review", "Steering", "Record"] as const;
+type Section = (typeof sections)[number];
+function reviewPath(id: string, section: Section) {
+  return paths.supervisor(id) + (section === "Review" ? "" : `?section=${section.toLowerCase()}`);
+}
+function currentSection() {
+  const section = new URLSearchParams(location.search).get("section");
+  return sections.find((s) => s.toLowerCase() === section) ?? "Review";
+}
 const trigger = {
   manual: "By request",
   settled: "Agent settled",
@@ -132,6 +145,7 @@ function Activity({ reviews, current, open }: Browse) {
   const peak = Math.max(1, ...rows.map((r) => r.inferences));
   const cost = rows.reduce((sum, r) => sum + r.usd, 0);
   const total = rows.reduce((sum, r) => sum + r.inferences, 0);
+  const latest = rows.findLast((r) => r.sent > 0);
   const sent = rows.reduce((sum, r) => sum + r.sent, 0);
   return (
     <section className="sv-strip" aria-label="Recent review activity">
@@ -140,7 +154,18 @@ function Activity({ reviews, current, open }: Browse) {
         <div>
           <b>{dollars(cost)}</b> · {count(total, "inference")}
         </div>
-        <div className="sv-key">{count(sent, "steering message")}</div>
+        <div className="sv-key">
+          {count(sent, "steering message")}
+          {latest && (
+            <button
+              className="link"
+              aria-label="Open latest review with steering"
+              onClick={() => open(latest, "Steering")}
+            >
+              Latest →
+            </button>
+          )}
+        </div>
       </div>
       <div className="sv-plot">
         <div className="sv-bars" onPointerLeave={() => inspect(undefined)}>
@@ -188,7 +213,7 @@ function Activity({ reviews, current, open }: Browse) {
 const filters = {
   all: "All reviews",
   workspace: "Workspace",
-  agents: "Agents",
+  agents: "Agent reviews",
   steered: "With steering",
   active: "Running or queued",
   gaps: "No report",
@@ -375,7 +400,8 @@ function History({ search, filter, ...props }: HistoryProps) {
         <input
           aria-label="Search reviews"
           type="search"
-          placeholder="Agent, #task, date or text…"
+          placeholder="Agent, recipient, #task, text…"
+          title="Search by agent, recipient, #task, date, report or steering text"
           value={query}
           onChange={(e) => search(e.target.value)}
           onKeyDown={(e) => {
@@ -399,8 +425,7 @@ function Report({ review: r }: { review: Review }) {
         <Prose text={r.body} />
       ) : (
         <p className="sv-note">
-          {status[r.status]} ·{" "}
-          {r.ended ? "Supervisor did not return a report." : "A report will appear here when Supervisor replies."}
+          {r.ended && r.status === "finished" ? "Supervisor did not return a report." : status[r.status]}
         </p>
       )}
       {!!r.refs?.length && (
@@ -417,34 +442,38 @@ function Report({ review: r }: { review: Review }) {
 function Steering({ state, review: r, refresh }: Selected & { refresh: () => void }) {
   if (!r.steering.length) return <p className="sv-note">No steering messages recorded for this review.</p>;
   return (
-    <>
-      <p className="sv-note">
-        Delivery shows where a message reached the conversation, not whether the issue was resolved.{" "}
+    <section className="sv-steering" aria-label="Steering messages">
+      <div className="sv-delivery">
+        <h3 className="sv-key">Sent by Supervisor</h3>
         <button className="link" onClick={refresh}>
           Refresh delivery
         </button>
-      </p>
+      </div>
       {r.steering.map((m) => (
         <section className="sv-message" key={m.id}>
-          <div className="sv-sources">
-            <time title={fullTime(m.at)} dateTime={m.at}>
-              {clock(m.at)}
-            </time>
-            <RefChip value={`message:${m.id}`} />
+          <div className="sv-message-head">
+            <div className="sv-recipients">
+              {m.recipients.map((a) => (
+                <button key={a.id} onClick={() => go(paths.trajectory(a.id, a.entry))}>
+                  <span>To</span>
+                  <Mark state={state} name={a.name} id={a.id} size="xs" />
+                  <b>{a.name}</b>
+                  <span>{a.entry ? "Delivered · View in chat ↗" : "No delivery recorded · Open chat ↗"}</span>
+                </button>
+              ))}
+            </div>
+            <div className="sv-sources">
+              <time title={fullTime(m.at)} dateTime={m.at}>
+                {clock(m.at)}
+              </time>
+              <RefChip value={`message:${m.id}`} />
+            </div>
           </div>
           <Prose text={m.body} />
-          <div className="sv-recipients">
-            {m.recipients.map((a) => (
-              <button key={a.id} onClick={() => go(paths.trajectory(a.id, a.entry))}>
-                <Mark state={state} name={a.name} id={a.id} size="xs" />
-                <b>{a.name}</b>
-                <span>{a.entry ? "Delivered" : "No delivery recorded"} ↗</span>
-              </button>
-            ))}
-          </div>
         </section>
       ))}
-    </>
+      <p className="sv-note">Delivery confirms a message reached the conversation, not that the issue was resolved.</p>
+    </section>
   );
 }
 function events(r: Review) {
@@ -539,17 +568,21 @@ function Tools({ review: r }: { review: Review }) {
   );
 }
 function Reading({ state, review: r, refresh }: Selected & { refresh: () => void }) {
-  const [page, show] = useState("Report");
-  useReadReport(state, page === "Report" && r.body ? r.id : undefined);
+  const page = currentSection();
+  const reader = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    reader.current!.scrollTop = 0;
+  }, [page]);
+  useReadReport(state, page === "Review" && r.body ? r.id : undefined);
   return (
-    <article className="sv-reading" aria-label={`${subject(r)} review`}>
+    <article ref={reader} className="sv-reading" aria-label={`${subject(r)} review`}>
       <header>
         <div className="sv-dateline">
           <time dateTime={r.requested} title={fullTime(r.requested)}>
             {day.format(at(r))} · {minute.format(at(r))}
           </time>
           <span>{trigger[r.trigger]}</span>
-          <Copy label="Copy review link" value={new URL(paths.supervisor(r.id), location.origin).href} />
+          <Copy label="Copy review link" value={new URL(reviewPath(r.id, page), location.origin).href} />
         </div>
         <h2>
           {r.agent && <Mark state={state} name={subject(r)} id={r.agent} size="sm" />}
@@ -561,18 +594,20 @@ function Reading({ state, review: r, refresh }: Selected & { refresh: () => void
           )}
         </h2>
         <nav aria-label="Review sections">
-          {["Report", "Steering", "Record"].map((tab) => (
-            <button key={tab} aria-pressed={page === tab} onClick={() => show(tab)}>
+          {sections.map((tab) => (
+            <button key={tab} aria-pressed={page === tab} onClick={() => go(reviewPath(r.id, tab))}>
               {tab}
               {tab === "Steering" && ` (${r.steering.length})`}
             </button>
           ))}
         </nav>
       </header>
-      <div className="sv-document" hidden={page !== "Report"}>
+      <div className="sv-document" hidden={page !== "Review"}>
         <Report review={r} />
       </div>
-      {page === "Steering" && <Steering state={state} review={r} refresh={refresh} />}
+      {(page === "Steering" || (page === "Review" && r.steering.length > 0)) && (
+        <Steering state={state} review={r} refresh={refresh} />
+      )}
       {page === "Record" && <Record review={r} />}
     </article>
   );
@@ -625,9 +660,9 @@ function ReviewDesk({
   const [first] = useState(initial);
   const [history, browse] = useState(false);
   const current = id ?? first ?? initial;
-  function open(row: SupervisorSummary) {
+  function open(row: SupervisorSummary, section: Section = "Review") {
     browse(false);
-    go(paths.supervisor(row.id));
+    go(reviewPath(row.id, section));
   }
   const props = { current, open };
   return (
@@ -637,13 +672,24 @@ function ReviewDesk({
           {history ? "← Reading" : "History"}
         </button>
         {latest && (
-          <button className="link" aria-current={latest.id === current} onClick={() => open(latest)}>
+          <button
+            className="link"
+            aria-current={latest.id === current && currentSection() === "Review"}
+            onClick={() => open(latest)}
+          >
             Latest workspace report →
           </button>
         )}
       </div>
       <Activity {...props} reviews={data.activity} />
-      <History {...props} {...inbox.controls} reviews={reviews} state={state} hasMore={hasMore} />
+      <History
+        {...props}
+        open={(row) => open(row, inbox.controls.scope === "steered" ? "Steering" : "Review")}
+        {...inbox.controls}
+        reviews={reviews}
+        state={state}
+        hasMore={hasMore}
+      />
       <ReviewPanel state={state} current={current} inbox={inbox} />
     </div>
   );

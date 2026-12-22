@@ -1,4 +1,4 @@
-import { ProviderSettings } from "./provider-settings.tsx";
+import { ProviderSettings, type SignInGuard } from "./provider-settings.tsx";
 import { personalKey } from "./identity.ts";
 import { spellbook, type SpellLanguage } from "../core/spellbook.ts";
 import { paletteId, spellLanguageId } from "../core/desktop-preferences.ts";
@@ -80,8 +80,8 @@ function moveJumpFocus(event: KeyboardEvent<HTMLElement>) {
 
 // Jump within the same scroll surface. In particular, never hide or remount a provider flow.
 function SettingsNavigation() {
-  function jump(button: HTMLButtonElement, selector: string) {
-    const section = button.closest("dialog")?.querySelector<HTMLElement>(selector);
+  function jump(button: HTMLButtonElement) {
+    const section = document.getElementById(button.getAttribute("aria-controls")!);
     const heading = section?.querySelector<HTMLElement>("#settings-theme-label, h3");
     if (!section || !heading) return;
     heading.tabIndex = -1;
@@ -90,32 +90,30 @@ function SettingsNavigation() {
   }
   return (
     <nav className="settings-jump" aria-label="Jump to setting" onKeyDown={moveJumpFocus}>
-      <button type="button" onClick={(event) => jump(event.currentTarget, ".settings-appearance")}>
+      <button type="button" aria-controls="settings-appearance" onClick={(event) => jump(event.currentTarget)}>
         Theme
       </button>
-      <button type="button" onClick={(event) => jump(event.currentTarget, ".spell-language")}>
+      <button type="button" aria-controls="spell-language" onClick={(event) => jump(event.currentTarget)}>
         Spells
       </button>
-      <button type="button" onClick={(event) => jump(event.currentTarget, ".settings-sounds")}>
+      <button type="button" aria-controls="settings-sounds" onClick={(event) => jump(event.currentTarget)}>
         Sounds
       </button>
-      <button type="button" onClick={(event) => jump(event.currentTarget, ".settings-desktop")}>
+      <button type="button" aria-controls="settings-desktop" onClick={(event) => jump(event.currentTarget)}>
         Alerts
       </button>
       {quickKey && (
-        <button type="button" onClick={(event) => jump(event.currentTarget, ".settings-shortcut")}>
+        <button type="button" aria-controls="settings-shortcut" onClick={(event) => jump(event.currentTarget)}>
           Keys
         </button>
       )}
       <button
         type="button"
         className="settings-jump-provider"
-        onClick={(event) => jump(event.currentTarget, ".provider-settings")}
+        aria-controls="provider-settings"
+        onClick={(event) => jump(event.currentTarget)}
       >
-        Models
-      </button>
-      <button type="button" onClick={openKeySheet}>
-        Shortcuts
+        Providers
       </button>
     </nav>
   );
@@ -148,45 +146,65 @@ function PaletteSample({ id, mode }: { id: PaletteId; mode?: "light" | "dark" })
 
 function PalettePicker({ selected, choose }: { selected: PaletteId; choose: (id: PaletteId) => void }) {
   const [compare, setCompare] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   return (
-    <>
+    <div className="palette-picker">
       <div className="settings-palette-head">
         <h3>Color palette</h3>
         <button
           type="button"
-          className="btn small"
-          aria-pressed={compare}
-          title="Preview every palette in both light and dark mode"
-          onClick={() => setCompare(!compare)}
+          className="btn small palette-disclosure"
+          aria-expanded={expanded}
+          aria-controls="palette-options"
+          onClick={() => setExpanded(!expanded)}
         >
-          Light + dark
-        </button>
-        <button type="button" className="link" disabled={selected === "apple-pi"} onClick={() => choose("apple-pi")}>
-          Reset palette
+          {expanded ? "Hide palettes" : "Change palette"}
         </button>
       </div>
-      <div className="theme-gallery" role="radiogroup" aria-label="Color palette">
-        {paletteId.options.map((id) => {
-          const { name } = palettes[id];
-          return (
-            <label key={id} className="theme-choice">
-              <input type="radio" name="palette" value={id} checked={selected === id} onChange={() => choose(id)} />
-              <span className="theme-swatches">
-                {compare ? (
-                  <>
-                    <PaletteSample id={id} mode="light" />
-                    <PaletteSample id={id} mode="dark" />
-                  </>
-                ) : (
-                  <PaletteSample id={id} />
-                )}
-              </span>
-              <span className="theme-name">{name}</span>
-            </label>
-          );
-        })}
+      <div className="palette-current">
+        <span className="theme-swatches">
+          <PaletteSample id={selected} />
+        </span>
+        {palettes[selected].name}
       </div>
-    </>
+      <div id="palette-options">
+        <div className="palette-tools">
+          <button
+            type="button"
+            className="btn small"
+            aria-pressed={compare}
+            title="Preview every palette in both light and dark mode"
+            onClick={() => setCompare(!compare)}
+          >
+            Compare previews
+          </button>
+          <button type="button" className="link" disabled={selected === "apple-pi"} onClick={() => choose("apple-pi")}>
+            Reset palette
+          </button>
+        </div>
+        <div className="theme-gallery" role="radiogroup" aria-label="Color palette">
+          {paletteId.options.map((id) => {
+            const { name } = palettes[id];
+            return (
+              <label key={id} className="theme-choice">
+                <input type="radio" name="palette" value={id} checked={selected === id} onChange={() => choose(id)} />
+                <span className="theme-swatches">
+                  {compare ? (
+                    <>
+                      <PaletteSample id={id} mode="light" />
+                      <PaletteSample id={id} mode="dark" />
+                    </>
+                  ) : (
+                    <PaletteSample id={id} />
+                  )}
+                </span>
+                <span className="theme-name">{name}</span>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -204,7 +222,7 @@ function SpellLanguagePicker() {
   const [exampleId, setExampleId] = useState("second-opinion");
   const example = spellbook[exampleId]!;
   return (
-    <section className="spell-language">
+    <section id="spell-language" className="spell-language">
       <h3 id="spell-language-label">Spellbook language</h3>
       <label className="spell-compare">
         <span id="spell-compare-label">Compare names for</span>
@@ -256,7 +274,7 @@ function QuickPanelSettings() {
   }, []);
   const enabled = status === "enabled";
   return (
-    <section className="settings-shortcut">
+    <section id="settings-shortcut" className="settings-shortcut">
       <h3>Global shortcut</h3>
       <label className="sound-toggle">
         <input
@@ -286,6 +304,12 @@ function QuickPanelSettings() {
 export function Settings() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
+  const guard: SignInGuard = useRef(null);
+  function close() {
+    const proceed = () => dialog.current?.close();
+    if (guard.current) guard.current({ kind: "close", proceed });
+    else proceed();
+  }
   const [appearance, setAppearance] = useState(theme);
   const [selected, setSelected] = useState(palette);
   useEffect(() => {
@@ -312,6 +336,7 @@ export function Settings() {
       id="settings"
       aria-labelledby="settings-title"
       onToggle={(event) => {
+        if (event.target !== event.currentTarget) return;
         setOpen(event.currentTarget.open);
         if (event.currentTarget.open) {
           setAppearance(theme());
@@ -319,19 +344,29 @@ export function Settings() {
           setPreviewFailed(false);
         }
       }}
-      onClick={(event) => event.target === dialog.current && dialog.current.close()}
+      onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        close();
+      }}
+      onClick={(event) => event.target === dialog.current && close()}
     >
       <header className="settings-head">
         <h2 id="settings-title">Settings</h2>
         <SettingsNavigation />
 
-        <button type="button" className="btn primary" onClick={() => dialog.current?.close()}>
-          Done
-        </button>
+        <div className="settings-actions">
+          <button type="button" className="btn" onClick={openKeySheet} aria-haspopup="dialog">
+            Shortcuts
+          </button>
+          <button type="button" className="btn primary" onClick={close}>
+            Done
+          </button>
+        </div>
       </header>
       <div className="form settings-body">
         <div className="settings-column">
-          <section className="settings-appearance">
+          <section id="settings-appearance" className="settings-appearance">
             <label className="theme-mode">
               <span id="settings-theme-label">Theme</span>
               <select
@@ -353,7 +388,7 @@ export function Settings() {
           <SpellLanguagePicker />
         </div>
         <div className="settings-column">
-          <section className="settings-sounds">
+          <section id="settings-sounds" className="settings-sounds">
             <h3>Notification sounds</h3>
             <label className="sound-toggle">
               <input
@@ -387,7 +422,7 @@ export function Settings() {
             </div>
             {previewFailed && <p role="status">Sound playback is unavailable in this browser.</p>}
           </section>
-          <section className="settings-desktop">
+          <section id="settings-desktop" className="settings-desktop">
             <h3>Desktop notifications</h3>
             <div className="settings-notifications">
               <p>
@@ -409,7 +444,7 @@ export function Settings() {
             </div>
           </section>
           {quickKey && <QuickPanelSettings />}
-          {open && <ProviderSettings />}
+          {open && <ProviderSettings guard={guard} />}
         </div>
       </div>
     </dialog>

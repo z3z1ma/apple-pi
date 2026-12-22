@@ -203,9 +203,20 @@
   margin-inline: calc(-1 * var(--s2));
   padding-inline: var(--s2);
 }
+.observation-jump {
+  margin-block: var(--s2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.observation-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s2);
+}
 .observation-toggle {
   display: grid;
-  grid-template-columns: var(--s4) minmax(0, 1fr) auto;
+  grid-template-columns: var(--s4) minmax(0, 1fr);
   align-items: start;
   gap: var(--s2);
   min-height: 28px;
@@ -218,10 +229,13 @@
   color: var(--fg-3);
   font: 470 var(--sans-s)/20px var(--f-sans);
 }
+.observation-refs:hover,
+.observation-refs[aria-expanded="true"],
 .observation-toggle:hover {
   background: var(--bg-2);
   color: var(--fg);
 }
+.observation-refs svg,
 .observation-toggle svg {
   width: var(--s4);
   height: 20px;
@@ -247,7 +261,16 @@
   color: inherit;
   background: color-mix(in srgb, var(--attn-mark) 34%, transparent);
 }
+.observation-refs[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
 .observation-refs {
+  display: flex;
+  align-items: center;
+  padding: var(--s1);
+  background: none;
+  color: var(--fg-2);
+  border: 0;
   font: 440 var(--mono-s)/20px var(--f-mono);
   white-space: nowrap;
 }
@@ -396,18 +419,19 @@
     padding-inline: var(--s3);
   }
   .observations-head .titles {
-    gap: 0;
+    gap: 0 var(--s2);
   }
   .observation-provenance dl > div {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
-  .observation-refs {
-    grid-column: 2;
-    line-height: 1.25;
+  .observation-preview {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
   }
-  .observation-toggle {
-    row-gap: var(--s1);
+  .observation-refs {
+    justify-self: start;
+    margin-left: var(--s5);
   }
   .observation-copy > span,
   .observation-day .count {

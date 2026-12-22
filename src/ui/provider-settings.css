@@ -43,3 +43,11 @@
 .provider-settings :is(form, .provider-result, [name="answer"]) {
   scroll-margin-block: var(--s3);
 }
+.provider-exit {
+  width: min(420px, calc(100vw - var(--s5)));
+}
+.provider-exit .form .row .btn {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-height: 36px;
+}

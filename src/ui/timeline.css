@@ -1586,6 +1586,9 @@
   border-bottom: 1px solid var(--line);
 }
 .time-pair button {
+  flex-wrap: wrap;
+  align-content: start;
+  min-width: 0;
   display: flex;
   gap: 7px;
   align-items: center;
@@ -1648,4 +1651,50 @@
 }
 :is(.time-plot, .time-full)[data-stale] > :not(.time-retry, .time-quiet) {
   opacity: 0.52;
+}
+.time-pair button em {
+  width: 100%;
+  white-space: normal;
+  overflow: hidden;
+  text-align: start;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.5 var(--f-sans);
+}
+.time-panel .time-history {
+  height: auto;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.time-panel .time-find {
+  margin: 0 0 10px;
+}
+.time-panel .time-filters {
+  padding-inline: 0;
+}
+.time-scope {
+  display: block;
+  padding: 8px 14px 0;
+  font: 400 11px/1.4 var(--f-sans);
+  color: var(--fg-3);
+}
+.time-exchange-steps header {
+  display: flex;
+  align-items: baseline;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  padding: 12px 0 8px;
+  color: var(--fg-3);
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
+}
+.time-exchange-steps header strong {
+  color: var(--fg);
+  font: 550 var(--sans-s)/1.4 var(--f-sans);
+}
+
+.time-exchange-steps .time-around button {
+  column-gap: 10px;
 }

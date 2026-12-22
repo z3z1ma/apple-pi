@@ -206,9 +206,7 @@ function Signals({ scene, inspect }: { scene: Scene; inspect: Navigate["inspect"
       >
         <Icon name="signal" />
         {live ? "Live" : "Offline"}
-        <span>
-          {scene.agents.length} / {available} agents
-        </span>
+        <span>{scene.agents.length} on map</span>
       </button>
       <dialog
         className="nu-picker"

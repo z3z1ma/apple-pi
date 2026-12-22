@@ -132,7 +132,7 @@ export function useDecisionWrite(record: RecordTarget, done: (receipt: string) =
         phase: "review",
         message: "Still pending. Review your draft before trying again.",
       });
-    close(status);
+    close(`${status}. Your submission wasn’t confirmed.`);
   }
   return {
     commit,
