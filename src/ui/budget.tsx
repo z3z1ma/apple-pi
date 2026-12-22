@@ -1,7 +1,55 @@
-import { useContext, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import {
+  useContext,
+  useId,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { budgetText, type BudgetReading } from "../budgets.ts";
-import { operation, type TrajectoryInfo } from "./api.ts";
+import { changeBudget, showRefusal, type BudgetChange, type TrajectoryInfo } from "./api.ts";
 import { busy, Live } from "./facts.ts";
+
+// Closing a popover or switching records must not unlock a pending write.
+// Like the editor itself, this guard lives in one workspace document.
+const pending = new Set<string>();
+const watchers = new Set<() => void>();
+function subscribe(listener: () => void) {
+  watchers.add(listener);
+  return () => void watchers.delete(listener);
+}
+export function useBudgetWrite(subject: string) {
+  const saving = useSyncExternalStore(subscribe, () => pending.has(subject));
+  async function save(form: HTMLFormElement, change: BudgetChange) {
+    if (pending.has(subject)) return;
+    pending.add(subject);
+    watchers.forEach((notify) => notify());
+    try {
+      await saveBudget(form, change);
+    } finally {
+      pending.delete(subject);
+      watchers.forEach((notify) => notify());
+    }
+  }
+  return { saving, save };
+}
+
+// Keep a refusal on the exact form that sent the request. Never close a
+// newer editor if the user has already moved on while the write was pending.
+async function saveBudget(form: HTMLFormElement, change: BudgetChange) {
+  const scope =
+    "total" in change
+      ? "Bash capacity"
+      : "task" in change
+        ? `Task ${change.task} budget`
+        : `${change.agent.name} budget`;
+  const receipt = await busy(form, changeBudget(change)).catch(() => null);
+  if (!receipt) return showRefusal(`Couldn’t confirm ${scope}. Check the current value before retrying.`, form);
+  if (receipt.error !== undefined) return showRefusal(`${scope}: ${receipt.error}`, form);
+  showRefusal("", form);
+  form.closest<HTMLElement>(":popover-open")?.hidePopover();
+}
 
 type Dimension = "usd" | "responses";
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 });
@@ -153,68 +201,6 @@ function BudgetDial({ dimension, initial }: { dimension: Dimension; initial: num
   );
 }
 
-export function BudgetForm({ info }: { info: TrajectoryInfo }) {
-  const id = useId();
-  const ref = useRef<HTMLDivElement>(null);
-  const live = useContext(Live);
-  const own = info.budgets.find((b) => b.trajectory_id === info.id);
-  const [revision, setRevision] = useState(0);
-  const [saving, setSaving] = useState(false);
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!live || saving) return;
-    const form = event.currentTarget;
-    const value = (key: Dimension) => (form.elements.namedItem(key) as HTMLInputElement).value;
-    const budget = {
-      ...(value("usd") !== "" && { usd: Number(value("usd")) }),
-      ...(value("responses") !== "" && { responses: Number(value("responses")) }),
-    };
-    setSaving(true);
-    try {
-      if (await busy(form, operation("budget", { name: info.name, budget }))) ref.current?.hidePopover();
-    } finally {
-      setSaving(false);
-    }
-  }
-  return (
-    <>
-      <button className="link" popoverTarget={id} disabled={!live}>
-        {info.budgets.length ? "Advisory budget" : "Set budget"}
-      </button>
-      <div
-        popover="auto"
-        id={id}
-        className="budget-picker"
-        ref={ref}
-        onBeforeToggle={(event) => {
-          if (event.newState === "open") setRevision((n) => n + 1);
-        }}
-      >
-        <form className="form" onSubmit={submit} key={`${info.id}:${own?.usd}:${own?.responses}:${revision}`}>
-          <h2>
-            Budget <span className="label">Advisory only</span>
-          </h2>
-          {info.budgets.length > 0 && (
-            <div className="budget-scopes">
-              {info.budgets.map((b) => (
-                <ScopeGauge key={b.trajectory_id} reading={b} own={b.trajectory_id === info.id} />
-              ))}
-            </div>
-          )}
-          <span className="label">Shared headroom, not reserved or enforced</span>
-          <BudgetDial dimension="usd" initial={own?.usd ?? null} />
-          <BudgetDial dimension="responses" initial={own?.responses ?? null} />
-          <div className="row">
-            <button className="btn primary" disabled={saving || !live}>
-              Set budget
-            </button>
-          </div>
-        </form>
-      </div>
-    </>
-  );
-}
-
 // Task budgets include enforceable admission limits, unlike per-trajectory advisory targets.
 const taskDimensions = [
   ["usd", "USD target"],
@@ -223,73 +209,151 @@ const taskDimensions = [
   ["max_active_commands", "Outstanding command cap"],
 ] as const;
 
-export function TaskBudgetForm({ summary }: { summary: import("./api.ts").TaskSummary }) {
+function readTargets(form: HTMLFormElement) {
+  const data = new FormData(form);
+  return Object.fromEntries(
+    taskDimensions.flatMap(([key]) => {
+      const value = data.get(key);
+      return typeof value === "string" && value !== "" ? [[key, Number(value)]] : [];
+    }),
+  );
+}
+
+function BudgetEditor({
+  subject,
+  target,
+  values,
+  label,
+  children,
+}: {
+  subject: string;
+  target: { agent: { id: string; name: string } } | { task: number };
+  values: string;
+  label: string;
+  children: ReactNode;
+}) {
   const id = useId();
-  const ref = useRef<HTMLDivElement>(null);
   const live = useContext(Live);
-  const task = summary.execution.task;
-  const own = summary.budgets.find((b) => b.task_id === task);
-  const [revision, setRevision] = useState(0);
-  const [saving, setSaving] = useState(false);
+  const [opening, setOpening] = useState({ values, revision: 0 });
+  const { saving, save } = useBudgetWrite(subject);
+  const reset = () => setOpening((old) => ({ values, revision: old.revision + 1 }));
+  const changed = values !== opening.values;
+  const disabled = saving || !live || changed;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!live || saving) return;
+    if (disabled) return;
     const form = event.currentTarget;
-    const data = new FormData(form);
-    const budget = Object.fromEntries(
-      taskDimensions.flatMap(([key]) => {
-        const value = data.get(key);
-        return typeof value === "string" && value !== "" ? [[key, Number(value)]] : [];
-      }),
-    );
-    setSaving(true);
-    try {
-      if (await busy(form, operation("budget", { task, budget }))) ref.current?.hidePopover();
-    } finally {
-      setSaving(false);
-    }
+    await save(form, { ...target, budget: readTargets(form) });
   }
-  const initial = taskDimensions.map(([key]) => own?.[key] ?? "");
   return (
     <>
-      <button className="btn small" popoverTarget={id} disabled={!live}>
-        {own ? "Edit budget" : "Set budget"}
+      <button className={"task" in target ? "btn small" : "link"} popoverTarget={id} disabled={!live}>
+        {label}
       </button>
       <div
         popover="auto"
         id={id}
         className="budget-picker"
-        ref={ref}
         onBeforeToggle={(event) => {
-          if (event.newState === "open") setRevision((n) => n + 1);
+          if (event.newState === "open") reset();
         }}
       >
-        <form className="form" key={`${task}:${initial.join(":")}:${revision}`} onSubmit={submit}>
-          <h2>Budget · Task {task}</h2>
-          <p className="label">
-            Applies to this task and its subtasks. Targets are advisory. A cap of zero blocks new work of that type.
-            Leave a field blank to remove only this task’s limit. Shared limits still apply.
-          </p>
-          {taskDimensions.map(([key, label], i) => (
-            <label key={key}>
-              {label}
-              <input
-                name={key}
-                type="number"
-                min={0}
-                step={key === "usd" ? "any" : 1}
-                max={maximum(key === "usd" ? "usd" : "responses")}
-                defaultValue={initial[i]}
-              />
-            </label>
-          ))}
+        <form className="form" data-budget={subject} key={opening.revision} onSubmit={submit}>
+          {children}
+          <BudgetStatus live={live} saving={saving} changed={changed} reset={reset} />
+          <div className="refusals" />
           <div className="row">
-            <button className="btn primary" disabled={!live || saving}>
-              Save task budget
+            <button className="btn primary" disabled={disabled}>
+              {"task" in target ? "Save task budget" : "Set budget"}
             </button>
           </div>
         </form>
       </div>
     </>
+  );
+}
+
+function BudgetStatus({
+  live,
+  saving,
+  changed,
+  reset,
+}: {
+  live: boolean;
+  saving: boolean;
+  changed: boolean;
+  reset: () => void;
+}) {
+  if (!live) return <p role="status">Disconnected. Changes are unavailable until reconnected.</p>;
+  if (saving) return <p role="status">Saving budget…</p>;
+  if (!changed) return null;
+  return (
+    <p role="status">
+      This budget changed while you were editing.{" "}
+      <button className="link" type="button" onClick={reset}>
+        Reset to current values
+      </button>
+    </p>
+  );
+}
+
+export function BudgetForm({ info }: { info: TrajectoryInfo }) {
+  const own = info.budgets.find((b) => b.trajectory_id === info.id);
+  return (
+    <BudgetEditor
+      key={info.id}
+      subject={`agent:${info.id}`}
+      target={{ agent: { id: info.id, name: info.name } }}
+      label={info.budgets.length ? "Advisory budget" : "Set budget"}
+      values={`${own?.usd}:${own?.responses}`}
+    >
+      <h2>
+        Budget <span className="label">Advisory only</span>
+      </h2>
+      {info.budgets.length > 0 && (
+        <div className="budget-scopes">
+          {info.budgets.map((b) => (
+            <ScopeGauge key={b.trajectory_id} reading={b} own={b.trajectory_id === info.id} />
+          ))}
+        </div>
+      )}
+      <span className="label">Shared headroom, not reserved or enforced</span>
+      <BudgetDial dimension="usd" initial={own?.usd ?? null} />
+      <BudgetDial dimension="responses" initial={own?.responses ?? null} />
+    </BudgetEditor>
+  );
+}
+
+export function TaskBudgetForm({ summary }: { summary: import("./api.ts").TaskSummary }) {
+  const task = summary.execution.task;
+  const own = summary.budgets.find((b) => b.task_id === task);
+  const initial = taskDimensions.map(([key]) => own?.[key] ?? "");
+  return (
+    <BudgetEditor
+      key={task}
+      subject={`task:${task}`}
+      target={{ task }}
+      label={own ? "Edit budget" : "Set budget"}
+      values={initial.join(":")}
+    >
+      <h2>Budget · Task {task}</h2>
+      <p className="label">
+        Applies to this task and its subtasks. Targets are advisory. A cap of zero blocks new work of that type. Leave a
+        field blank to remove only this task’s limit. Shared limits still apply.
+      </p>
+      {taskDimensions.map(([key, label], i) => (
+        <label key={key}>
+          {label}
+          <input
+            name={key}
+            type="number"
+            min={0}
+            step={key === "usd" ? "any" : 1}
+            max={maximum(key === "usd" ? "usd" : "responses")}
+            defaultValue={initial[i]}
+          />
+        </label>
+      ))}
+    </BudgetEditor>
   );
 }

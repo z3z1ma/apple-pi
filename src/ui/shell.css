@@ -557,32 +557,47 @@
 }
 
 /* ---------- the host does not answer ---------- */
+.connection-speech {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .downbar {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--s1) var(--s3);
-  padding: var(--s3) var(--s5);
-  background: var(--bg-2);
-  border-bottom: 1px solid var(--line-2);
-  font: 400 var(--mono)/1.5 var(--f-mono);
-  color: var(--fg);
+  gap: 2px var(--s3);
+  padding: var(--s2) var(--s5);
+  background: color-mix(in srgb, var(--attn) 8%, var(--bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--attn) 35%, var(--line));
+  font: 450 var(--sans)/1.45 var(--f-sans);
+  overflow-wrap: anywhere;
+  max-height: 25dvh;
+  overflow-y: auto;
+  flex: none;
 }
 .downbar:focus-visible {
   outline-offset: -2px;
 }
 .downbar svg {
-  flex: none;
-}
-.downbar > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
+  color: var(--attn);
 }
 .downbar b {
   font-weight: 600;
 }
-.downbar .what {
+.downbar .last-event {
   color: var(--fg-2);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+}
+@media (max-width: 700px) {
+  .downbar {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .downbar .last-event {
+    grid-column: 2;
+  }
 }
 
 .signed-out {
@@ -611,33 +626,48 @@
 .refusal {
   display: flex;
   gap: var(--s2);
-  align-items: baseline;
-  margin: 0 var(--s5) var(--s2);
+  align-items: flex-start;
+  min-width: 0;
+  flex: none;
   color: var(--fail);
   font: 500 var(--mono)/1.45 var(--f-mono);
+}
+.app > .refusal {
+  padding: var(--s2) var(--s3) var(--s2) var(--s5);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--fail) 6%, var(--bg));
+}
+.refusal > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: min(20dvh, 9rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-block: var(--s1);
 }
 .refusal::before {
   content: "";
   width: 7px;
   height: 7px;
   flex: none;
-  align-self: center;
+  margin-top: 10px;
+  border-radius: 50%;
   background: var(--fail);
 }
 .refusals:empty {
   display: none;
 }
-:is(.refusals, .form) > .refusal {
-  margin: 0;
-}
 .refusal .dismiss {
   margin-left: auto;
-  height: 20px;
-  padding: 0 6px;
+  width: 32px;
+  height: 32px;
+  flex: none;
   border: 1px solid transparent;
+  border-radius: 6px;
   background: none;
-  color: var(--fg-3);
-  font: inherit;
+  color: var(--fg-2);
+  font: 450 19px/1 var(--f-sans);
 }
 .refusal .dismiss:hover {
   border-color: var(--line-2);
@@ -989,26 +1019,16 @@ dialog.key-sheet[open] {
   .body.with-panel[data-place="codebase"] > .drawer > .rail {
     grid-area: 1 / 1 / -1 / 2;
   }
-  .body.with-panel[data-place="codebase"]:not([data-code-only]) {
-    grid-template-rows: auto minmax(0, 1fr);
-  }
   .body.with-panel[data-place="codebase"]:not([data-code-only]) > .main {
-    grid-row: 1 / -1;
     grid-column: var(--codebase-column);
-    display: grid;
-    grid-template-rows: subgrid;
-  }
-  .body.with-panel[data-place="codebase"]:not([data-code-only]) > .main > .codebase-notices {
-    grid-row: 1;
   }
   .body.with-panel[data-place="codebase"]:not([data-code-only]) > .main > .view {
-    grid-row: 2;
     visibility: hidden;
   }
   .body.with-panel[data-place="codebase"]:not([data-code-only]) > .panel {
     position: relative;
     inset: auto;
-    grid-row: 2;
+    grid-row: 1;
     grid-column: var(--codebase-column);
     height: auto;
     z-index: 1;

@@ -133,7 +133,8 @@ provideLibraries({
 addEventListener(
   "keydown",
   (event) => {
-    const banner = document.querySelector<HTMLElement>(".downbar");
+    const shell = pane ? window.parent.document : document;
+    const banner = shell.querySelector<HTMLElement>(".downbar");
     if (!banner || event.key === "Tab" || event.key === "Escape") return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -548,8 +549,7 @@ type AppRenderProps = {
   place: Place;
   panel: string | null;
   view: React.ReactNode;
-  refusal: string;
-  setRefusal: (message: string) => void;
+  refusal: React.ReactNode;
   anchor: ComposerAnchor | null;
   to: Addressee | null;
   task: PlaceViewProps["task"];
@@ -636,15 +636,11 @@ function composerTarget({ place, task, owner, state, anchor, to }: AppRenderProp
 function dockPlace(place: Place) {
   return place.view === "catchUp" ? `catchUp:${resultId()}` : place.view;
 }
-// The narrow Codebase still exposes its notices above the side view.
+// A narrow Codebase keeps its floating composer available above the side view.
 const hideMain = (place: Place) => place.view !== "codebase" && mainCovered();
 function renderMain({
   state,
-  lost,
-  lastEvent,
   view,
-  refusal,
-  setRefusal,
   place,
   target,
   owner,
@@ -652,21 +648,9 @@ function renderMain({
   handle,
   connected,
   setActs,
-}: Pick<
-  AppRenderProps,
-  | "state"
-  | "lost"
-  | "lastEvent"
-  | "view"
-  | "refusal"
-  | "setRefusal"
-  | "place"
-  | "owner"
-  | "composer"
-  | "handle"
-  | "connected"
-  | "setActs"
-> & { target: ReturnType<typeof composerTarget> }) {
+}: Pick<AppRenderProps, "state" | "view" | "place" | "owner" | "composer" | "handle" | "connected" | "setActs"> & {
+  target: ReturnType<typeof composerTarget>;
+}) {
   const composeDock = (
     <>
       {liveConversation(place, owner, state)}
@@ -698,23 +682,12 @@ function renderMain({
         ))}
     </>
   );
-  const refusalBanner = refusal && <Refusal message={refusal} onDismiss={() => setRefusal("")} />;
-  const lostBanner = lost && <LostBanner state={state!} lastEvent={lastEvent} />;
   const codebase = place.view === "codebase";
   return (
     <main className="main" inert={hideMain(place)} id="main" tabIndex={-1} data-place={place.view}>
-      {codebase ? (
-        <div className="codebase-notices">
-          {lostBanner}
-          {refusalBanner}
-        </div>
-      ) : (
-        lostBanner
-      )}
       <div className="view">
         <NetworkSurface place={place}>{view}</NetworkSurface>
       </div>
-      {!codebase && refusalBanner}
       {codebase ? (
         <CodebaseComposerFloat>{composeDock}</CodebaseComposerFloat>
       ) : (
@@ -761,6 +734,9 @@ function bodyFor(place: Place, panel: string | null) {
 const notificationsEnabled = (state: HostState | undefined) => !networkFrame && !pane && Boolean(state);
 const bodyClass = (panel: string | null) => (pane ? "body embedded" : panel ? "body with-panel" : "body");
 const codeOnly = (place: Place) => (place.view === "codebase" && codebaseOnly()) || undefined;
+function connectionBanner(state: HostState | undefined, lastEvent: string, lost: boolean) {
+  return !pane && state && <LostBanner state={state} lastEvent={lastEvent} lost={lost} />;
+}
 function renderApp(props: AppRenderProps) {
   const target = composerTarget(props);
   const {
@@ -775,7 +751,6 @@ function renderApp(props: AppRenderProps) {
     panel,
     view,
     refusal,
-    setRefusal,
     owner,
     composer,
     handle,
@@ -807,6 +782,8 @@ function renderApp(props: AppRenderProps) {
                   Skip to the main view
                 </a>
                 {renderHeader(props)}
+                {connectionBanner(state, lastEvent, lost)}
+                {refusal}
                 <div
                   className={bodyFor(place, panel)}
                   data-place={place.view}
@@ -816,11 +793,7 @@ function renderApp(props: AppRenderProps) {
                   {!noChrome(place) && <Rail {...stateProps(state)} place={place} needs={needs} />}
                   {renderMain({
                     state,
-                    lost,
-                    lastEvent,
                     view,
-                    refusal,
-                    setRefusal,
                     place,
                     target,
                     owner,
@@ -930,7 +903,9 @@ function placeTask(place: Place, state: HostState | undefined) {
 }
 function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const { signedIn, state, connected, lastEvent, partials, setSignedIn } = host;
-  const [refusal, setRefusal] = useState("");
+  const [refusal, setRefusal] = useState<{ message: string; slot: Element | null; budget: string | undefined } | null>(
+    null,
+  );
   const [chosen, setChosen] = useState<ChosenEntry | null>(null);
   const [palette, setPalette] = useState<"main" | "split" | null>(null);
   useEffect(() => {
@@ -961,7 +936,12 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const current = place.view === "trajectory" ? place.name : "";
   const reply = useOpenReply(place, host);
   const { record, retired } = useRetired(current, state);
-  api.onRefusal(setRefusal);
+  api.onRefusal((message, form) => {
+    const slot = form ? form.querySelector(".refusals") : document.querySelector("dialog:modal .refusals");
+    const budget = form?.dataset.budget;
+    if (message) setRefusal({ message, slot, budget });
+    else if (budget) setRefusal((old) => (old?.budget === budget ? null : old));
+  });
   api.onSignedOut(() => setSignedIn(false));
 
   // At narrow widths the rail is a drawer, and going anywhere closes it.
@@ -989,7 +969,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const lost = Boolean(state) && !connected;
   const task = placeTask(place, state);
 
-  const openRef = (ref: string, from?: string) => openReference(place, setRefusal, ref, from);
+  const openRef = (ref: string, from?: string) => openReference(place, api.showRefusal, ref, from);
   function writeTo(task: number) {
     releaseComposer();
     if (place.view !== "task" || place.id !== task) go(paths.task(task));
@@ -1078,8 +1058,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
         place,
         panel,
         view,
-        refusal,
-        setRefusal,
+        refusal: refusal && <Refusal {...refusal} onDismiss={() => setRefusal(null)} />,
         anchor,
         to,
         task,

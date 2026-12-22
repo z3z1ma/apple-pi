@@ -111,17 +111,26 @@ export function useVisibleReplies(
     const root = log.current;
     if (!root || !trajectory || !summary?.count) return;
     const owner = trajectory;
-    const visible = new Set<Element>();
+    // A long reply can fill the log without crossing even the 10% threshold.
+    // Use intersection only to narrow the rows we measure while scrolling.
+    const intersecting = new Set<Element>();
+    const readable = (row: Element) => {
+      const rect = row.getBoundingClientRect();
+      const clip = root.getBoundingClientRect();
+      const height = Math.min(rect.bottom, clip.bottom, innerHeight) - Math.max(rect.top, clip.top, 0);
+      return height >= Math.min(24, rect.height) && inFront(row, root);
+    };
+    let exposed: Element[] = [];
     let timer = 0;
     const schedule = () => {
+      const next = Array.from(intersecting).filter(readable);
+      if (next.length === exposed.length && next.every((row, i) => row === exposed[i])) return;
       clearTimeout(timer);
-      const exposed = Array.from(visible).filter((row) => inFront(row, root));
+      exposed = next;
       if (exposed.length)
         timer = window.setTimeout(() => {
-          const entries = exposed
-            .filter((row) => inFront(row, root))
-            .slice(-32)
-            .map((row) => (row as HTMLElement).dataset.entry!);
+          exposed = exposed.filter(readable);
+          const entries = exposed.slice(-32).map((row) => (row as HTMLElement).dataset.entry!);
           if (!entries.length) return;
           void api
             .readReturns({ trajectory: owner, entries })
@@ -133,10 +142,9 @@ export function useVisibleReplies(
     };
     const observer = new IntersectionObserver(
       (changes) => {
-        for (const change of changes) {
-          if (change.isIntersecting && change.intersectionRect.height >= Math.min(24, change.boundingClientRect.height))
-            visible.add(change.target);
-          else visible.delete(change.target);
+        for (const { target, isIntersecting } of changes) {
+          if (isIntersecting) intersecting.add(target);
+          else intersecting.delete(target);
         }
         schedule();
       },
@@ -145,9 +153,11 @@ export function useVisibleReplies(
     root
       .querySelectorAll(".item:not(.ancestral) > article[data-entry]:has(.prose)")
       .forEach((el) => observer.observe(el));
+    root.addEventListener("scroll", schedule);
     const stop = watchVisibility(schedule);
     return () => {
       clearTimeout(timer);
+      root.removeEventListener("scroll", schedule);
       observer.disconnect();
       stop();
     };

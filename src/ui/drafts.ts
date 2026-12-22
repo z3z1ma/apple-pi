@@ -16,6 +16,8 @@ export type Placement = Pick<Draft, "path" | "revision" | "to"> & {
   recipientIds?: Record<string, string>;
 };
 export type Message = {
+  // Tab-local label on one real reference. Never part of the delivery body.
+  reply?: { ref: string; seq: number; preview: string; attached: boolean } | undefined;
   launchCheck?: { name: string; model: string; at: number } | undefined;
   deliveryCheck?: { payload: string; id: string } | undefined;
   placed?: Placement | null;
@@ -137,6 +139,7 @@ function makeDraft(key: string, splits: string[]) {
   }
   function save(next: Message, owner: symbol | null = null) {
     if (state.sending !== owner) return false;
+    if (next.reply && !next.refs.includes(next.reply.ref)) next = { ...next, reply: undefined };
     const raw = JSON.stringify(next);
     let stored = true;
     try {

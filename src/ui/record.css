@@ -2126,3 +2126,15 @@
     max-width: 100%;
   }
 }
+
+/* Keep the last step in its usual slot, with an explicit destination while reading a long answer. */
+.record-view.conversation .turn-step[aria-label="End of reply"] {
+  width: auto;
+  padding-inline: var(--s1);
+  color: var(--a);
+  white-space: nowrap;
+  & .turn-step-label {
+    display: inline;
+    order: -1;
+  }
+}

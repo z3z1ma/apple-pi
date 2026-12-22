@@ -2,6 +2,7 @@ import { checking, commitViewAct, grants } from "./view-commit.ts";
 import { PromptStash, draftTarget } from "./prompt-stash.tsx";
 import { NewSpawn, spawnIssues } from "./new-spawn.tsx";
 import { ContextFinder } from "./context-finder.tsx";
+import { ReplyChip, includeRefs, replyTo, useReplyDestination } from "./entry-reply.tsx";
 import { AnchorReview } from "./anchor-review.tsx";
 import {
   AnchorRecipient,
@@ -40,7 +41,7 @@ import { searchAgents } from "./agent-search.ts";
 import { AgentName } from "./agent-picker.tsx";
 import { DirectoryPicker } from "./directory-picker.tsx";
 import { useViewRoot } from "./view-root.ts";
-import { useTiers } from "./attention.ts";
+import { isArchived, useTiers } from "./attention.ts";
 import {
   EMPTY,
   LAUNCH,
@@ -853,7 +854,7 @@ export function Composer({
   }
 
   function addRefs(refs: string[], change: Partial<Message> = {}) {
-    setMessage((m) => ({ ...m, ...change, refs: [...new Set([...m.refs, ...refs])] }));
+    setMessage((m) => includeRefs({ ...m, ...change }, refs));
   }
 
   function expandPrompt(id: string, start: number, end: number) {
@@ -1028,18 +1029,16 @@ export function Composer({
       quote: (words, ref) => {
         if (sending) return;
         setMessage((m) => ({
-          ...m,
+          ...includeRefs(m, [ref]),
           text: `${words.trim().replace(/^/gm, "> ")}\n\n${m.text}`,
-          refs: [...new Set([...m.refs, ref])],
         }));
         focusDraft(input.current);
       },
       annotate: (text, ref) => {
         if (!live || sending || input.current?.form?.hasAttribute("aria-busy")) return false;
         setMessage((m) => ({
-          ...m,
+          ...includeRefs(m, [ref].flat()),
           text: m.text ? `${m.text}\n\n${text}` : text,
-          refs: [...new Set(m.refs.concat(ref))],
         }));
         focusDraft(input.current);
         return true;
@@ -1229,7 +1228,7 @@ export function Composer({
   }
   async function send(advance = false) {
     const words = message.text.trim();
-    const saying = hasWords(message);
+    const saying = hasPayload(message);
     if (deliveryBlocked() || !canSend(live, message.acts.length, addressed, saying)) return;
     const field = input.current!;
     const form = field.form!;
@@ -1396,7 +1395,7 @@ export function Composer({
       ...reached.map((name) => `agent:${name}`),
       ...(task === null ? [] : [`task:${task}`]),
     ]))
-      write(SENT + key, [...read<Message[]>(SENT + key, []), sent]);
+      write(SENT + key, [...read<Message[]>(SENT + key, []), { ...sent, reply: undefined }]);
     if (currentContext.current === shownFor) setRecall(null);
   }
 
@@ -1645,7 +1644,7 @@ export function Composer({
   }
   const sendLabel = sendLabelOf();
   const acts = message.acts.length;
-  const saying = hasWords(message) && addressed;
+  const saying = hasPayload(message) && addressed;
   const label = makeSendLabel(acts, saying, sendLabel);
   const folded = isFolded(placed, editing);
   const why = inactiveReason(live);
@@ -1946,6 +1945,26 @@ export function Composer({
       !pasteOffer
     );
   }
+  function replyUnavailable() {
+    return !live || away || codebase || sending || deliveryBlocked() || loadingPrompt;
+  }
+  function replyDestination() {
+    if (replyUnavailable()) return;
+    if (!plainConversation() || hasSeparateAudience(message) || broadcast || placed) return;
+    const agent = soleRecipient(state, reached);
+    if (!agent || agent.id !== pageId || (tiers && isArchived(tiers, agent))) return;
+    return pageId;
+  }
+  useReplyDestination(replyDestination(), (source) => {
+    const field = input.current;
+    if (!field?.isConnected || field.disabled || field.closest("[inert]")) return false;
+    if (draft.snapshot() !== snapshot || composerAnchor() !== anchor) return false;
+    const current = place();
+    if (current.view !== "trajectory" || (current.name !== pageId && current.name !== pageName)) return false;
+    setMessage((m) => replyTo(m, source));
+    focusDraft(field, { preventScroll: true });
+    return true;
+  });
   const inlineReply = canReplyInline();
   function resting() {
     return compactDraft() && !message.text && !hasWords(message);
@@ -2140,6 +2159,18 @@ export function Composer({
       </>
     );
   }
+  function directReply() {
+    return plainConversation() && !pageStale && !delivery.stale.length && !broadcast && !placed?.to;
+  }
+  function cancelReply() {
+    setMessage((m) => {
+      const reply = m.reply;
+      if (!reply || reply !== message.reply) return m;
+      const refs = directReply() && reply.attached ? m.refs : m.refs.filter((ref) => ref !== reply.ref);
+      return { ...m, refs, reply: undefined };
+    });
+    focusDraft(input.current, { preventScroll: true });
+  }
   function renderReferences() {
     return (
       <>
@@ -2154,19 +2185,23 @@ export function Composer({
                 if (!refs.length) focusDraft(input.current);
               }}
             />
-            {message.refs.map((ref) => (
-              <span key={ref} className="picked">
-                <RefChip value={ref} />
-                <button
-                  type="button"
-                  className="remove"
-                  aria-label={`Remove ${ref}`}
-                  onClick={() => update({ refs: message.refs.filter((r) => r !== ref) })}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
+            {message.refs.map((ref) =>
+              message.reply?.ref === ref ? (
+                <ReplyChip key={ref} reply={message.reply} direct={directReply()} cancel={cancelReply} />
+              ) : (
+                <span key={ref} className="picked">
+                  <RefChip value={ref} />
+                  <button
+                    type="button"
+                    className="remove"
+                    aria-label={`Remove ${ref}`}
+                    onClick={() => update({ refs: message.refs.filter((r) => r !== ref) })}
+                  >
+                    ×
+                  </button>
+                </span>
+              ),
+            )}
             <button type="button" className="link clear-refs" onClick={() => update({ refs: [] })}>
               clear
             </button>
@@ -3047,6 +3082,13 @@ function emptyDraft(message: Message, offered: Placed | null, anchor: ComposerAn
   return !anchor && !hasWords(message) && !message.acts.length && !offered;
 }
 
+// A Reply gesture alone is not a reason to wake an agent with its own words.
+// It still pins the recipient and counts as a draft for stash and restoration.
+function hasPayload(message: Message) {
+  if (message.reply && !message.reply.attached && message.refs.length === 1)
+    return Boolean(message.text.trim() || message.attachments.length || message.fresh);
+  return hasWords(message);
+}
 function hasWords(message: Message) {
   return Boolean(message.text.trim() || message.refs.length || message.attachments.length || message.fresh);
 }

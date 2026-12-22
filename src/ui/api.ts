@@ -93,13 +93,14 @@ if (typeof window !== "undefined")
     if (event.persisted && token !== sessionStorage.getItem(TOKEN)) location.reload();
   });
 
-let refuse = (message: string) => alert(message);
+type Refuse = (message: string, form?: HTMLFormElement) => void;
+let refuse: Refuse = (message) => alert(message);
 let signedOut = () => {};
 
 // The workspace shows host refusals in one place and a lost identity as its own screen; it installs both here.
-export const showRefusal = (message: string) => refuse(message);
+export const showRefusal: Refuse = (message, form) => refuse(message, form);
 
-export function onRefusal(handler: (message: string) => void) {
+export function onRefusal(handler: Refuse) {
   refuse = handler;
 }
 export function onSignedOut(handler: () => void) {
@@ -871,7 +872,40 @@ export type AgentRecord = NonNullable<ReturnType<Store["record"]>>;
 export const agentRecord = (key: string) => get<AgentRecord>(`/api/trajectories/${enc(key)}`);
 export const setModel = (name: string, choice: { model: string; effort: string }) =>
   post(`/api/trajectories/${enc(name)}/model`, choice);
-export const setBashBudget = (total: number) => post<HostState["bash"]>("/api/bash/budget", { total });
+export type BudgetChange =
+  | { total: number }
+  | (({ task: number } | { agent: { id: string; name: string } }) & { budget: Record<string, number> });
+
+function sameTargets(expected: Record<string, number>, actual: unknown) {
+  if (!actual || typeof actual !== "object" || Array.isArray(actual)) return false;
+  const received = Object.entries(actual);
+  return received.length === Object.keys(expected).length && received.every(([key, value]) => value === expected[key]);
+}
+
+// An agent name can be reused after retirement. Address the immutable ID,
+// then verify both the subject and limits echoed by the budget operation.
+async function setTargets(change: Exclude<BudgetChange, { total: number }>) {
+  const target = "task" in change ? { task: change.task } : { name: change.agent.id };
+  const receipt = await postReceipt(operationPath("budget"), { ...target, budget: change.budget });
+  if (receipt.error !== undefined) return receipt;
+  const matches = "task" in change ? receipt.task === change.task : receipt.id === change.agent.id;
+  if (!matches || !sameTargets(change.budget, receipt.budget)) throw new Error("Unconfirmed targets.");
+  return receipt;
+}
+export async function changeBudget(change: BudgetChange) {
+  if (!("total" in change)) return setTargets(change);
+  const response = await request("/api/bash/budget", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify(change),
+  });
+  const reading = await response.json();
+  const refusal = actRefusal(response.status, reading);
+  if (refusal) return refusal;
+  if (response.status !== 200 || reading?.total !== change.total || reading.error !== undefined)
+    throw new Error("Unconfirmed capacity.");
+  return { error: undefined };
+}
 export const cancelCommand = (id: number) => post(`/api/commands/${id}/cancel`);
 export const rewind = (trajectory: string, entry: string) =>
   post<Record<string, never>>("/api/rewind", { trajectory, entry });

@@ -1,6 +1,7 @@
 import { EFFORTS } from "./model-efforts.ts";
 import { LedgerMemory, type LedgerFilter } from "./tool-ledger.tsx";
 import { Contents } from "./record-contents.tsx";
+import { ReplyAction } from "./entry-reply.tsx";
 import { AttachmentPosition } from "./composer-anchor.tsx";
 import { publicSight } from "./chat-sight.ts";
 import { inFront, watchVisibility } from "./reading-visibility.ts";
@@ -1851,6 +1852,8 @@ type Acts = {
 // The props an item is drawn from; an item is drawn again only when one of them changes.
 type ItemProps = {
   item: Item;
+  replyAgent: string | null;
+  lastAnswer: boolean;
   name: string;
   owner: string;
   people?: HostState | undefined;
@@ -1917,6 +1920,10 @@ function ItemContextActions({ props, controls }: Omit<ItemActionProps, "livePage
 }
 
 type ItemActionProps = { props: ItemProps; controls: ReturnType<typeof itemControls>; livePage: boolean };
+function itemReply({ item, owner, replyAgent, lastAnswer }: ItemProps, below: boolean) {
+  if (!replyAgent || lastAnswer !== below) return null;
+  return <ReplyAction item={item} owner={owner} id={replyAgent} />;
+}
 function ItemActions({ props, controls, livePage }: ItemActionProps) {
   const { chosen, act, item } = props;
   const { lines, keys, reference } = controls;
@@ -1927,6 +1934,7 @@ function ItemActions({ props, controls, livePage }: ItemActionProps) {
       aria-label={lines ? `Actions for ${lines}` : "Actions for this entry"}
     >
       {lines && <span className="sel">{lines}</span>}
+      {itemReply(props, false)}
       <ItemForkAction props={props} controls={controls} livePage={livePage} />
       <button className="pick" onClick={keys.a}>
         Attach
@@ -2261,6 +2269,7 @@ const ItemView = memo(function ItemView(props: ItemProps) {
           <DecisionAnchors rows={item.decisions} state={props.decisionState} />
           {edit && <ItemEdit edit={edit} />}
           <ItemNotes props={props} livePage={livePage} />
+          {itemReply(props, true)}
         </div>
         <ItemActions props={props} controls={controls} livePage={livePage} />
       </article>
@@ -2600,10 +2609,6 @@ export type ChosenEntry = { trajectory: string; id: string; seq: number };
 
 const logClass = (away: number | null) => `doc log${away === null ? " following" : ""}`;
 
-function restorePlace(log: HTMLElement, name: string, entries: StoredEntry[]) {
-  const saved = savedPlace(name);
-  return Boolean(saved && !saved.follow && saved.seq <= entries.at(-1)!.seq && placeAt(log, saved));
-}
 function arrivalsSince(items: Item[], away: number | null) {
   const arrivals: Item[] = [];
   if (away === null) return arrivals;
@@ -3080,6 +3085,7 @@ function readingEntry(chapter: Turn | undefined, readingKey: number | null) {
 
 function RecordHeader({
   hasNewer,
+  replyBelow,
   first,
   state,
   info,
@@ -3099,6 +3105,7 @@ function RecordHeader({
   panel,
 }: {
   hasNewer: boolean;
+  replyBelow: boolean;
   first: number;
   state: HostState | undefined;
   info: TrajectoryInfo | undefined;
@@ -3165,6 +3172,7 @@ function RecordHeader({
         <RecordFind entries={entries} trajectory={scope} onJump={jumpToHit} />
         <DecisionHistory state={state} requesterId={scope} />
         <TurnBar
+          replyBelow={replyBelow}
           partial={partialHistory}
           first={first}
           name={retired?.id ?? name}
@@ -3296,6 +3304,7 @@ function TurnName({ turn, grouped }: { turn: Turn; grouped: BackgroundSection | 
   );
 }
 function TurnBar({
+  replyBelow,
   partial,
   name,
   scope,
@@ -3307,6 +3316,7 @@ function TurnBar({
   previousTurn,
   coordination,
 }: {
+  replyBelow: boolean;
   turns: Turn[];
   reading: number;
   preview: number;
@@ -3322,7 +3332,11 @@ function TurnBar({
   const current = turns[index];
   if (!current) return null;
   const next =
-    reading + 1 < turns.length ? { label: "Next turn", text: "Next" } : { label: "End of record", text: "End" };
+    reading + 1 < turns.length
+      ? { label: "Next turn", text: "Next" }
+      : replyBelow
+        ? { label: "End of reply", text: "End of reply" }
+        : { label: "End of record", text: "End" };
   const prior = coordination.has(current.key)
     ? turns.slice(0, index).findLast((t) => t.head && conversationalHuman(t.head))
     : undefined;
@@ -3414,6 +3428,55 @@ function workerReply(info: TrajectoryInfo | undefined, turns: Turn[], projected:
   if (info?.addressed || last?.kind !== "coordination" || turns.some((turn) => turn.items.some(humanFacing)))
     return null;
   return finalOf(last.turns.at(-1)!);
+}
+
+function settledRecord(state: HostState | undefined, info: TrajectoryInfo | undefined) {
+  if (!state || !info || info.pending || info.interrupted || info.directoryError) return false;
+  if (info.last_completion && info.last_completion.outcome !== "success") return false;
+  const doing = activity(state, info, Date.now());
+  return doing.ring === "settled" && !doing.failed;
+}
+
+// Only a mounted answer qualifies, never a folded row near its sequence.
+function openingAnswer(log: HTMLElement, turn: Turn | undefined, worker: Item | null) {
+  if (!turn || !log.clientHeight) return null;
+  const reply = backgroundContext(turn) ? worker : finalOf(turn);
+  if (!reply) return null;
+  const message = assistantOf(reply);
+  if (message.stopReason !== "stop" || message.errorMessage || !wordsOf(message)) return null;
+  const seq = reply.entries[0].seq;
+  const row = log.querySelector<HTMLElement>(`article.entry.self[data-seq="${seq}"]:not([data-discarded])`);
+  if (!row || row.offsetHeight <= log.clientHeight) return null;
+  return { row, seq };
+}
+
+// The same End shortcut still goes to the tail. Give it a visible label only
+// while there really is more of the answer, not just bottom padding.
+function useReplyBelow(
+  logRef: { current: HTMLElement | null },
+  seq: number | null,
+  span: ReturnType<typeof turnWindow>,
+  folds: Record<string, boolean>,
+) {
+  const [below, setBelow] = useState(false);
+  // A prepend can join the turn to its question, remounting the same seq.
+  useLayoutEffect(() => {
+    const log = logRef.current;
+    if (!log || seq === null) return;
+    const row = log.querySelector<HTMLElement>(`article.entry.self[data-seq="${seq}"]`);
+    if (!row) return setBelow(false);
+    const measure = () => setBelow(row.getBoundingClientRect().bottom > log.getBoundingClientRect().bottom + 1);
+    measure();
+    const resize = new ResizeObserver(measure);
+    resize.observe(row);
+    resize.observe(log);
+    log.addEventListener("scroll", measure);
+    return () => {
+      resize.disconnect();
+      log.removeEventListener("scroll", measure);
+    };
+  }, [seq, span, folds]);
+  return seq !== null && below;
 }
 
 function recordIdentity(name: string, retired: Retired | undefined, state: HostState | undefined) {
@@ -3826,25 +3889,52 @@ export function TrajectoryView({
     }
     linked.current = Boolean(highlight);
   }, [highlight]);
-  // Opening: at a linked entry or a saved reading position, otherwise at the end.
+  useLayoutEffect(() => {
+    pagePin.current = null;
+  }, [wide, folds, highlight, windowReady]);
+  const [openedAnswer, setOpenedAnswer] = useState<number | null>(null);
+  function currentAnswer() {
+    if (away === null || highlight || working || span.later || newer) return null;
+    return openedAnswer === entries.at(-1)?.seq ? openedAnswer : null;
+  }
+  const replyBelow = useReplyBelow(logRef, currentAnswer(), span, folds);
+  function openLongAnswer(log: HTMLDivElement) {
+    if (working || newer || span.later) return false;
+    if (!retired && !settledRecord(state, info)) return false;
+    const answer = openingAnswer(log, lastTurn, latestWorkerReply);
+    if (!answer) return false;
+    const { row, seq } = answer;
+    const divider = row.previousElementSibling;
+    const start = divider?.matches(".new-since") ? divider : row;
+    // At fractional seams, keep the divider intact but the preceding row out of the saved place.
+    const shift = start.getBoundingClientRect().top - log.getBoundingClientRect().top;
+    log.scrollTop += start === row ? Math.ceil(shift) : Math.floor(shift);
+    follow.current = false;
+    setCenter(seq);
+    setAway(lastSeq.current);
+    setOpenedAnswer(seq);
+    anchored(log, row);
+    return true;
+  }
+  function openAboveTail(log: HTMLDivElement) {
+    // A saved follow=true is a choice too (including an explicit End jump).
+    const saved = savedPlace(key);
+    if (!saved) return openLongAnswer(log);
+    if (saved.follow || saved.seq > entries.at(-1)!.seq || !placeAt(log, saved)) return false;
+    follow.current = false;
+    rememberScroll(log);
+    setAway(lastSeq.current);
+    saveReading(log);
+    return true;
+  }
+  // A link or saved place wins. Only cold, settled long replies start above the tail.
   useLayoutEffect(() => {
     const log = logRef.current;
     if (!log || placed.current || !windowReady || since === undefined || !items.length || highlight) return;
     placed.current = true;
     // What the record holds now is not new, however much of it the window has read.
     lastSeq.current = Math.max(entries.at(-1)!.seq, info?.last_seq ?? -1);
-    if (!restorePlace(log, key, entries)) {
-      follow.current = true;
-      setCenter(null);
-      setAway(null);
-      followEnd(log);
-      saveReading(log);
-      return;
-    }
-    follow.current = false;
-    rememberScroll(log);
-    setAway(lastSeq.current);
-    saveReading(log);
+    if (!openAboveTail(log)) resumeFollowing(log);
   }, [items.length, since, windowReady, highlight]);
   function highlightedArticle(log: HTMLElement, id: string | null) {
     if (!id) return;
@@ -4062,10 +4152,6 @@ export function TrajectoryView({
       document.removeEventListener("visibilitychange", start);
     };
   }, [entries[0], windowReady, highlight, loadingOlder, olderFailed, live, !!older]);
-
-  useLayoutEffect(() => {
-    pagePin.current = null;
-  }, [wide, folds, highlight, windowReady]);
 
   // Restoring a folded conversation away from the tail can leave no
   // scrollbar at all. Page forward until the viewport has a reading margin;
@@ -4371,6 +4457,16 @@ export function TrajectoryView({
     const match = highlight && findJump?.hit.entry === highlight && highlighted ? findJump : null;
     return { highlighted, match };
   }
+  function replyAgent(item: Item, owner: string) {
+    const first = item.entries[0];
+    if (first.source !== "self" || owner !== name || !info || rewinding || !live) return null;
+    if (rewinds.some(({ cut, end }) => first.seq > cut && first.seq <= end)) return null;
+    return info.id;
+  }
+  function lastAnswer(item: Item) {
+    if (!lastTurn || newer) return false;
+    return item === (backgroundContext(lastTurn) ? latestWorkerReply : finalOf(lastTurn));
+  }
   const draw = (item: Item, turn: number | null = null, concise = false) => {
     const first = item.entries[0];
     const last = item.entries.at(-1)!;
@@ -4381,6 +4477,8 @@ export function TrajectoryView({
         item={item}
         name={name}
         owner={ownerAt(first.seq)}
+        replyAgent={replyAgent(item, ownerAt(first.seq))}
+        lastAnswer={lastAnswer(item)}
         people={people}
         decisionState={item.decisions?.length ? state : undefined}
         records={records}
@@ -4783,6 +4881,11 @@ export function TrajectoryView({
       setRewinding(false);
     }
   }
+  function menuReply(item: Item, owner: string, close: () => void) {
+    if (!itemOf.has(item.entries[0].entry.id)) return null;
+    const id = replyAgent(item, owner);
+    return id && <ReplyAction item={item} owner={owner} id={id} close={close} />;
+  }
   function drawMenu() {
     const menuItem = menu?.item;
     const menuLines = selectionIn(menuItem, selection);
@@ -4818,6 +4921,7 @@ export function TrajectoryView({
             <span className="label">
               #{menu.item.entries[0].seq} · {menu.owner}
             </span>
+            {menuReply(menu.item, menu.owner, closeMenu)}
             <button
               role="menuitem"
               className="narrow"
@@ -4895,6 +4999,7 @@ export function TrajectoryView({
     return (
       <>
         <RecordHeader
+          replyBelow={replyBelow}
           hasNewer={Boolean(newer)}
           first={entries[0]?.seq ?? 0}
           state={state}

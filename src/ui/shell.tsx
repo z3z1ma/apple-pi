@@ -2,18 +2,28 @@ import { session } from "./identity.ts";
 import { Presence } from "./presence.tsx";
 // Host chrome: the top bar, confirmations, the lost-connection banner and the signed-out screen. Nothing an agent
 // wrote is drawn here, so these stay usable whatever a view shows.
-import { useSyncExternalStore, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useSyncExternalStore,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { Inbox } from "./inbox.tsx";
 import * as api from "./api.ts";
 import { openNeeds } from "./attention.ts";
 import type { HostState } from "./api.ts";
 import { clock } from "./api.ts";
-import { busy, dollars, elapsed, stopsAll, useNow } from "./facts.ts";
+import { useBudgetWrite } from "./budget.tsx";
+import { dollars, elapsed, stopsAll, useNow } from "./facts.ts";
 import { KEYS, Kbd } from "./keys.tsx";
 import { Path } from "./path.tsx";
 import { ask, Copy } from "./controls.tsx";
-import { When } from "./time.tsx";
+import { fullTime, When } from "./time.tsx";
 export { ask, Copy } from "./controls.tsx";
 export { When, fullTime } from "./time.tsx";
 import { focusDraft } from "./reading-composer.ts";
@@ -123,7 +133,7 @@ function CapacityPreview({ bash, value }: Pick<CapacityProps, "bash"> & { value:
 function CommandList({ commands }: { commands: HostState["commands"] }) {
   return (
     <details className="bash-commands">
-      <summary>Live commands · {commands.length}</summary>
+      <summary>Commands · {commands.length}</summary>
       <div>
         {commands.map((c) => (
           <details key={c.id}>
@@ -141,19 +151,40 @@ function CommandList({ commands }: { commands: HostState["commands"] }) {
   );
 }
 
-function capacityDraft(total: number, start: number, target: string, lost: boolean) {
+function capacityDraft(total: number, start: number, target: string, blocked: boolean) {
   const value = target === "" ? NaN : Number(target);
   const valid = Number.isFinite(value) && value >= 0;
   const stale = start !== total;
-  const disabled = hostControlDisabled(!lost) || !valid || stale || value === total;
+  const disabled = hostControlDisabled(!blocked) || !valid || stale || value === total;
   return { value, valid, stale, disabled };
+}
+
+function CapacityStatus({
+  bash,
+  start,
+  lost,
+  saving,
+  draft,
+}: CapacityProps & { start: number; saving: boolean; draft: ReturnType<typeof capacityDraft> }) {
+  if (lost) return <p>Last known capacity. Changes are unavailable until reconnected.</p>;
+  if (saving) return <p>Saving Bash capacity…</p>;
+  if (draft.stale)
+    return (
+      <p>
+        Budget changed from {start} to {bash.total}. Reset to the new value before editing.
+      </p>
+    );
+  if (!draft.valid) return <p>Enter a number of at least zero.</p>;
+  return <CapacityPreview bash={bash} value={draft.value} />;
 }
 
 function CapacityEditor({ bash, lost, commands }: CapacityProps & { commands: HostState["commands"] }) {
   const [start, setStart] = useState(bash.total);
   const [target, setTarget] = useState(String(bash.total));
   const [scale, setScale] = useState(bashScale(bash.total));
-  const { value, valid, stale, disabled } = capacityDraft(bash.total, start, target, lost);
+  const { saving, save } = useBudgetWrite("bash");
+  const draft = capacityDraft(bash.total, start, target, lost || saving);
+  const { value, valid, stale, disabled } = draft;
   function reset() {
     setStart(bash.total);
     setTarget(String(bash.total));
@@ -162,11 +193,11 @@ function CapacityEditor({ bash, lost, commands }: CapacityProps & { commands: Ho
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    if (disabled || form.hasAttribute("aria-busy")) return;
-    if (await busy(form, api.setBashBudget(value))) form.closest<HTMLElement>("[popover]")?.hidePopover();
+    if (disabled) return;
+    await save(form, { total: value });
   }
   return (
-    <form className="form" onSubmit={submit}>
+    <form className="form" data-budget="bash" onSubmit={submit}>
       <header>
         <h2>Bash capacity</h2>
         <span className="label">Host-wide</span>
@@ -181,22 +212,13 @@ function CapacityEditor({ bash, lost, commands }: CapacityProps & { commands: Ho
           go(paths.commands);
         }}
       >
-        Manage live commands →
+        Manage commands →
       </button>
       <CapacityDial {...{ scale, value, target, setScale, setTarget }} />
       <div role="status">
-        {lost ? (
-          <p>Disconnected. Reconnect to change the budget.</p>
-        ) : stale ? (
-          <p>
-            Budget changed from {start} to {bash.total}. Reset to the new value before editing.
-          </p>
-        ) : !valid ? (
-          <p>Enter a number of at least zero.</p>
-        ) : (
-          <CapacityPreview bash={bash} value={value} />
-        )}
+        <CapacityStatus {...{ bash, start, lost, saving, draft }} />
       </div>
+      <div className="refusals" />
       <div className="row">
         <button
           type="button"
@@ -731,25 +753,43 @@ export function Glyph({ className = "brand-glyph", children }: { className?: str
 }
 
 // While the host does not answer, this is the one thing on the page that reacts to a key.
-export function LostBanner({ state, lastEvent }: { state: HostState; lastEvent: string }) {
+export function LostBanner({ state, lastEvent, lost }: { state: HostState; lastEvent: string; lost: boolean }) {
+  const [announcedLoss, announce] = useState(false);
+  useEffect(() => {
+    if (lost) announce(true);
+    else if (announcedLoss) {
+      const done = setTimeout(() => announce(false), 5000);
+      return () => clearTimeout(done);
+    }
+    return undefined;
+  }, [lost, announcedLoss]);
   return (
-    <div className="downbar" role="alert" tabIndex={-1}>
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        aria-hidden="true"
-      >
-        <path d="M2 2l12 12M5 5.5A4 4 0 0 0 8 13M11 10.5A4 4 0 0 0 8 3" />
-      </svg>
-      <span>
-        <b>{state.host.hostname} does not answer</b> · last event <Last at={lastEvent} />
+    <>
+      <span className="connection-speech" role="status">
+        {!lost && announcedLoss && `Reconnected to ${state.host.hostname}`}
       </span>
-      <span className="what">Ctrl-C in its terminal stops it · pid {state.host.pid}</span>
-    </div>
+      {lost && (
+        <div className="downbar" role="alert" tabIndex={-1}>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            aria-hidden="true"
+          >
+            <path d="M2 2l12 12M5 5.5A4 4 0 0 0 8 13M11 10.5A4 4 0 0 0 8 3" />
+          </svg>
+          <span>
+            <b>Disconnected from {state.host.hostname}</b> · Retrying automatically
+          </span>
+          <span className="last-event">
+            Last update <Last at={lastEvent} />
+          </span>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -763,19 +803,63 @@ export function SignedOut() {
   );
 }
 
-// A host refusal: printed in the open dialog that caused it, when it has a place for it, else above the composer.
-export function Refusal({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+// Only the form that submitted a change gets its inline error. Once closed
+// or replaced, leave the message available at the top of the workspace.
+function activeSlot(slot: Element | null) {
+  return slot?.isConnected && slot.closest(":popover-open, dialog:modal") ? slot : null;
+}
+export function Refusal({
+  message,
+  slot,
+  onDismiss,
+}: {
+  message: string;
+  slot: Element | null;
+  onDismiss: () => void;
+}) {
+  const [, refresh] = useState(0);
+  const target = activeSlot(slot);
+  useLayoutEffect(() => {
+    if (!target) return;
+    const check = () => {
+      if (!activeSlot(target)) refresh((n) => n + 1);
+    };
+    const observer = new MutationObserver(check);
+    for (let node = target.parentElement; node; node = node.parentElement) observer.observe(node, { childList: true });
+    document.addEventListener("toggle", check, true);
+    document.addEventListener("close", check, true);
+    target.scrollIntoView({ block: "nearest" });
+    check();
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("toggle", check, true);
+      document.removeEventListener("close", check, true);
+    };
+  }, [target]);
   const line = (
-    <p className="refusal" role="alert">
+    <div className="refusal" role="alert">
       <span>{message}</span>
-      <button className="dismiss" aria-label="Dismiss" onClick={onDismiss}>
+      <button type="button" className="dismiss" aria-label="Dismiss" onClick={onDismiss}>
         ×
       </button>
-    </p>
+    </div>
   );
-  const slot = document.querySelector("dialog:modal .refusals");
-  return slot ? createPortal(line, slot) : line;
+  return target ? createPortal(line, target) : line;
 }
 
-// The time of the last event from the host, if one came.
-const Last = ({ at }: { at: string }) => (at ? <When at={at} /> : "—");
+// Relative time stops ticking when the host is offline. Show a fixed reading instead.
+const lastFormat = new Intl.DateTimeFormat([], {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+});
+const Last = ({ at }: { at: string }) =>
+  at ? (
+    <time dateTime={at} title={fullTime(at)}>
+      {lastFormat.format(new Date(at))}
+    </time>
+  ) : (
+    "—"
+  );
