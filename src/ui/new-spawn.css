@@ -7,7 +7,7 @@
   max-height: none;
   min-height: 0;
   grid-template-columns: min(246px, 100%) minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   border: 0;
   border-radius: 0;
   background: var(--bg);
@@ -15,7 +15,7 @@
   box-shadow: none;
 }
 .spawn-stash {
-  grid-row: 1/3;
+  grid-row: 1/-1;
   background: var(--bg-2);
   border-right: 1px solid var(--line);
   display: flex;
@@ -65,11 +65,23 @@
 .spawn-scroll {
   overflow: auto;
   scroll-padding-block: 14px;
-  padding: 28px 24px;
+  padding: 22px 24px 14px;
+}
+.spawn-footer {
+  padding-inline: 24px;
+  border-top: 1px solid var(--line);
 }
 .spawn-content {
   max-width: 730px;
   margin: auto;
+}
+.spawn-scroll > .spawn-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.spawn-content > .write {
+  flex: 1 0 auto;
 }
 .spawn-details {
   display: grid;
@@ -83,7 +95,7 @@
   font: 500 12.5px/18px var(--f-sans);
 }
 .spawn-details label > input,
-.spawn-content :is(.spawn-details, .spawn-model) select,
+.spawn-content :is(.spawn-details, .spawn-effort) select,
 .spawn-model > input,
 .composer[data-spawn] .spawn-details .spawn-select {
   width: 100%;
@@ -123,7 +135,7 @@
   gap: 8px;
   font: 400 11px/16px var(--f-mono);
   color: var(--fg-3);
-  margin: 10px 0 26px;
+  margin: 9px 0 18px;
   overflow-wrap: anywhere;
 }
 .spawn-content h3 {
@@ -135,18 +147,30 @@
 }
 .spawn-models {
   border-block: 1px solid var(--line);
-  padding: 19px 0 25px;
-  margin-bottom: 21px;
+  padding: 14px 0 18px;
+  margin-bottom: 16px;
 }
 .spawn-models > div:first-child {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.spawn-effort {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font: 500 12px var(--f-sans);
+  color: var(--fg-2);
+}
+.spawn-content .spawn-effort select {
+  width: 110px;
+  height: 32px;
 }
 .spawn-model {
   display: grid;
-  grid-template-columns: 20px minmax(0, 2fr) minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1.22fr) 44px;
+  gap: 10px;
   align-items: center;
   margin-top: 9px;
   color: var(--fg-3);
@@ -154,7 +178,7 @@
 }
 .main .composer[data-spawn] .spawn-content textarea {
   field-sizing: fixed;
-  height: 155px;
+  min-height: 115px;
   max-height: none;
   padding: 12px;
   font: 400 14px/22px var(--f-sans);
@@ -173,7 +197,7 @@
 }
 .composer[data-spawn] .send {
   min-width: 0;
-  min-height: 29px;
+  min-height: 34px;
   font-size: 12px;
 }
 .composer[data-spawn] .prompt-stash {
@@ -213,6 +237,7 @@
     display: none;
   }
   .spawn-scroll,
+  .spawn-footer,
   .spawn-heading {
     grid-column: 1/-1;
   }
@@ -220,6 +245,9 @@
 @container composer (max-width:520px) {
   .spawn-compact-stash .parked-prompt {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .spawn-footer {
+    padding-inline: 12px;
   }
   .spawn-scroll {
     padding: 16px;
@@ -245,7 +273,7 @@
   display: grid;
   place-items: center;
 }
-.spawn-content :is(.spawn-details, .spawn-model) select,
+.spawn-content :is(.spawn-details, .spawn-effort) select,
 .spawn-model > input,
 .composer[data-spawn] .spawn-details .spawn-select {
   appearance: none;
@@ -302,7 +330,7 @@
   color: var(--fail);
 }
 /* With the stash open, the content column is 246px narrower than the form. */
-@container composer (max-width: 650px) or (850px < width <= 896px) {
+@container composer (max-width: 715px) or (850px < width <= 961px) {
   .spawn-audience {
     display: none;
   }
@@ -318,13 +346,14 @@
   border-radius: 5px;
 }
 .composer[data-spawn] .spawn-details :is(input, select, .spawn-select):hover,
-.spawn-model :is(input, select):hover {
+.spawn-models :is(input, select):hover {
   border-color: var(--fg-3);
 }
 @container composer (max-width:460px) {
-  .spawn-model {
-    grid-template-columns: 14px minmax(0, 1fr) 104px;
-    gap: 6px;
+  .spawn-effort {
+    order: 1;
+    width: 100%;
+    justify-content: space-between;
   }
   .spawn-heading h2 {
     font-size: 14px;
@@ -343,13 +372,15 @@
 @media (pointer: coarse) {
   .composer[data-spawn] .spawn-details > label :is(input, select),
   .composer[data-spawn] .spawn-details .spawn-select,
-  .spawn-content .spawn-model :is(input, select),
-  .composer[data-spawn] .prompt-stash > input[type="search"],
-  .main .composer[data-spawn] .spawn-content textarea {
+  .spawn-content .spawn-models :is(input, select),
+  .composer[data-spawn] .prompt-stash > input[type="search"] {
     font-size: 16px;
     min-height: 44px;
   }
-  .composer[data-spawn] :is(.spawn-heading, .spawn-models, .parked-actions) button,
+  .main .composer[data-spawn] .spawn-content textarea {
+    font-size: 16px;
+  }
+  .composer[data-spawn] :is(.spawn-heading, .spawn-models, .parked-actions, .composer-check) button,
   .composer[data-spawn] .spawn-content .send {
     min-height: 44px;
     min-width: 44px;
@@ -373,8 +404,25 @@
     display: none;
   }
 }
-.spawn-model:has(input[name="additional-model"]) {
-  grid-template-columns: 20px minmax(0, 1fr) auto;
+.spawn-model-info {
+  color: var(--fg-2);
+  font: 400 11.5px/17px var(--f-sans);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.spawn-model-info strong {
+  display: block;
+  color: var(--fg);
+  font-weight: 500;
+}
+@container composer (max-width: 680px) or (850px < width <= 926px) {
+  .spawn-model {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 5px 7px;
+  }
+  .spawn-model-info {
+    grid-area: 2 / 2 / auto / -1;
+  }
 }
 .spawn-model > button {
   min-width: 32px;
@@ -390,11 +438,12 @@
 .spawn-model-note {
   color: var(--fg-2);
 }
-.spawn-content :is(.spawn-details, .spawn-model) select[aria-invalid="true"] {
+.spawn-content :is(.spawn-details, .spawn-effort) select[aria-invalid="true"] {
   border-color: var(--fail);
 }
 .spawn-models h3 {
   min-width: 0;
+  margin-right: auto;
 }
 .spawn-models button {
   white-space: nowrap;
@@ -403,9 +452,6 @@
   .spawn-details {
     gap: 12px;
   }
-  .spawn-model:has(input[name="additional-model"]) {
-    grid-template-columns: 14px minmax(0, 1fr) auto;
-  }
   .spawn-path {
     margin-bottom: 14px;
   }
@@ -413,12 +459,31 @@
     padding-block: 10px 14px;
     margin-bottom: 12px;
   }
-  .main .composer[data-spawn] .spawn-content textarea {
-    height: 125px;
-  }
 }
 @container composer (max-width:345px) {
   .spawn-details {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-height: 780px) and (pointer: fine) {
+  .spawn-scroll {
+    padding-block: 14px;
+  }
+  .spawn-details {
+    row-gap: 10px;
+  }
+  .spawn-details > :is(div, label) {
+    gap: 5px;
+  }
+  .spawn-path {
+    margin-block: 6px 12px;
+  }
+  .spawn-models {
+    padding-block: 10px 14px;
+    margin-bottom: 12px;
+  }
+  .spawn-model-note {
+    margin-block: 6px;
   }
 }

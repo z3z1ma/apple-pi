@@ -267,6 +267,49 @@ function comboAria(field: Registered, open: boolean, active: number, matches: Co
   };
 }
 
+// Enter accepts the highlighted row. An exact label must beat an earlier substring match.
+function matchingOptions(options: ComboOption[], text: string | null) {
+  const query = text?.trim().toLowerCase();
+  if (!query) return { matches: options, exact: undefined };
+  const matches: ComboOption[] = [];
+  let exact: ComboOption | undefined;
+  for (const option of options) {
+    const label = option.label.toLowerCase();
+    if (!exact && label === query) exact = option;
+    else if (label.includes(query)) matches.push(option);
+  }
+  if (exact) matches.unshift(exact);
+  return { matches, exact };
+}
+
+function ComboToggle({
+  field,
+  open,
+  show,
+  close,
+}: {
+  field: Registered;
+  open: boolean;
+  show: () => void;
+  close: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="combo-toggle"
+      tabIndex={-1}
+      aria-label={open ? "Hide options" : "Show options"}
+      aria-expanded={open}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => {
+        document.getElementById(field.aria.id)?.focus();
+        if (open) close();
+        else show();
+      }}
+    />
+  );
+}
+
 function ComboList({
   field,
   label,
@@ -365,15 +408,18 @@ function Picker({
   const [text, setText] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const typed = (text ?? "").trim().toLowerCase();
-  const matches = options.filter((o) => o.label.toLowerCase().includes(typed));
-  const exact = options.find((o) => o.label.toLowerCase() === typed);
-  const problem = text && !exact ? "Not an option." : missing(required, !picked);
+  const { matches, exact } = matchingOptions(options, text);
+  const problem = text && !exact ? "Not an option." : missing(required, !(text === null ? picked : exact));
   const field = useField(label, picked?.label ?? null, problem);
   const pick = (o: { id: string } | undefined) => {
     onPick(o?.id);
     setText(null);
     setOpen(false);
+  };
+  // A cleared input is still an edit until blur: Escape can restore the original selection.
+  const close = () => {
+    if (text === "" || exact) pick(exact);
+    else setOpen(false);
   };
   const show = () => {
     if (!open) {
@@ -404,13 +450,13 @@ function Picker({
             setText(e.target.value);
             setOpen(true);
             setActive(0);
-            if (!e.target.value) onPick(undefined);
           }}
           onFocus={show}
           onClick={show}
-          onBlur={() => (text !== null && exact ? pick(exact) : setOpen(false))}
+          onBlur={close}
           onKeyDown={keys}
         />
+        <ComboToggle field={field} open={open} show={show} close={close} />
         {open && (
           <ComboList
             field={field}
@@ -457,6 +503,7 @@ function RankList({ props, bindings }: ViewProps<{ label: string; items: string[
             tabIndex={0}
             draggable
             aria-label={`${item}, ${i + 1} of ${items.length}`}
+            aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
             title={keyTitle(KEYS.view.rank)}
             data-dragged={dragged === i || undefined}
             data-over={over === i && dragged !== null && dragged !== i ? (dragged < i ? "after" : "before") : undefined}
@@ -482,6 +529,26 @@ function RankList({ props, bindings }: ViewProps<{ label: string; items: string[
             <span className="rank">{i + 1}</span>
             <span className="grip" aria-hidden="true" />
             <span className="rank-item">{item}</span>
+            {items.length > 1 && (
+              <span className="rank-actions">
+                {[-1, 1].map((by) => (
+                  <button
+                    key={by}
+                    type="button"
+                    tabIndex={-1}
+                    disabled={i + by < 0 || i + by >= items.length}
+                    aria-label={`Move ${item} ${by < 0 ? "up" : "down"}`}
+                    title={by < 0 ? "Move up (Alt+↑)" : "Move down (Alt+↓)"}
+                    onClick={(e) => {
+                      e.currentTarget.closest("li")?.focus({ preventScroll: true });
+                      move(i, i + by);
+                    }}
+                  >
+                    {by < 0 ? "↑" : "↓"}
+                  </button>
+                ))}
+              </span>
+            )}
           </li>
         ))}
       </ol>
@@ -876,16 +943,19 @@ export const inputs: Renderers<typeof schemas> = {
       picked.map((o) => o.label),
       missing(props.required, !picked.length),
     );
-    const matches = props.options.filter(
-      (o) => !value?.includes(o.id) && o.label.toLowerCase().includes(text.trim().toLowerCase()),
+    const { matches } = matchingOptions(
+      props.options.filter((o) => !value?.includes(o.id)),
+      text,
     );
     const show = () => setOpen(true);
     const add = (option: ComboOption) => (setValue([...(value ?? []), option.id]), setText(""), setActive(0));
     const keys = (e: KeyboardEvent<HTMLInputElement>) => {
       if (e.nativeEvent.isComposing) return;
       if (comboKey(e, open, active, matches, show, setActive, add)) return;
-      if (e.key === "Escape" && open) {
+      if (e.key === "Escape" && (open || text)) {
         e.preventDefault();
+        setText("");
+        setActive(0);
         setOpen(false);
       } else if (e.key === "Backspace" && !text && value?.length) setValue(value.slice(0, -1));
     };
@@ -926,6 +996,7 @@ export const inputs: Renderers<typeof schemas> = {
               onKeyDown={keys}
             />
           </div>
+          <ComboToggle field={field} open={open} show={show} close={() => setOpen(false)} />
           {open && (
             <ComboList
               field={field}
@@ -950,24 +1021,31 @@ export const inputs: Renderers<typeof schemas> = {
     return (
       <Field field={field} label={props.label} required={props.required} group>
         <span className="date-range">
-          <input
-            type="date"
-            className="date-field"
-            {...field.aria}
-            aria-label="from"
-            value={from}
-            max={to || undefined}
-            onChange={(e) => set({ from: e.target.value, to })}
-          />
-          <input
-            type="date"
-            className="date-field"
-            aria-label="to"
-            aria-invalid={field.aria["aria-invalid"]}
-            value={to}
-            min={from || undefined}
-            onChange={(e) => set({ from, to: e.target.value })}
-          />
+          <label>
+            From
+            <input
+              type="date"
+              aria-required={props.required}
+              className="date-field"
+              {...field.aria}
+              value={from}
+              max={to || undefined}
+              onChange={(e) => set({ from: e.target.value, to })}
+            />
+          </label>
+          <label>
+            To
+            <input
+              type="date"
+              aria-required={props.required}
+              className="date-field"
+              aria-describedby={field.aria["aria-describedby"]}
+              aria-invalid={field.aria["aria-invalid"]}
+              value={to}
+              min={from || undefined}
+              onChange={(e) => set({ from, to: e.target.value })}
+            />
+          </label>
         </span>
       </Field>
     );
@@ -1032,7 +1110,11 @@ export const inputs: Renderers<typeof schemas> = {
     const field = useField(props.label, said ?? null, missing(props.required, !point));
     return (
       <Field field={field} label={props.label} required={props.required} group>
-        <div className="scale" style={{ "--points": props.points.length } as CSSProperties}>
+        <div
+          className="scale"
+          data-wordy={props.points.some((p) => p.length > 5) || undefined}
+          style={{ "--points": props.points.length } as CSSProperties}
+        >
           {props.points.map((p, i) => (
             <label key={i} className="scale-point" data-selected={value === i + 1 || undefined}>
               <input
@@ -1098,7 +1180,12 @@ export const inputs: Renderers<typeof schemas> = {
     };
     return (
       <Field field={field} label={props.label} required={props.required}>
-        <div className="tag-field">
+        <div
+          className="tag-field"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) document.getElementById(field.aria.id)?.focus();
+          }}
+        >
           {tags.map((tag) => (
             <span key={tag} className="tag-chip">
               {tag}

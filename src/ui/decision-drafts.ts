@@ -13,6 +13,26 @@ export interface DecisionDraft {
 const drafts = new Map<string, DecisionDraft>();
 const listeners = new Map<string, Set<() => void>>();
 
+type WriteState = {
+  phase: "sending" | "unknown" | "checking" | "closed" | "review";
+  message: string;
+};
+const writes = new Map<string, WriteState>();
+export function decisionLocked(key: string) {
+  const write = writes.get(key);
+  return !!write && write.phase !== "review";
+}
+export function setDecisionWrite(key: string, write: WriteState) {
+  writes.set(key, write);
+  if (write.phase === "closed") drafts.delete(key);
+  listeners.get(key)?.forEach((listener) => listener());
+}
+
+function progress(write?: WriteState) {
+  if (!write || write.phase === "review") return undefined;
+  return write.phase === "unknown" ? "Unconfirmed" : write.message;
+}
+
 function initial(spec?: ElicitationSpec): DecisionDraft {
   const answer: ElicitationAnswer = {};
   for (const field of spec?.fields ?? []) {
@@ -41,8 +61,13 @@ export function useDecisionDraft(key: string, spec?: ElicitationSpec) {
     [key],
   );
   const draft = useSyncExternalStore(subscribe, () => drafts.get(key) ?? base);
-  const update = (patch: Partial<DecisionDraft>) => publish(key, { ...(drafts.get(key) ?? base), ...patch });
-  return { draft, initialAnswer: base.answer, update, clear: () => publish(key) };
+  const write = useSyncExternalStore(subscribe, () => writes.get(key));
+  const update = (patch: Partial<DecisionDraft>) => {
+    if (decisionLocked(key)) return;
+    writes.delete(key);
+    publish(key, { ...(drafts.get(key) ?? base), ...patch });
+  };
+  return { draft, write, progress: progress(write), initialAnswer: base.answer, update, clear: () => publish(key) };
 }
 
 export function decisionFeedback(draft: DecisionDraft) {

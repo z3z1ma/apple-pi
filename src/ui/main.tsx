@@ -17,6 +17,7 @@ import "./panel.css";
 import "./sheet.css";
 import "./nucleus/nucleus.css";
 import "./frame.css";
+import "./startup.css";
 import { LAUNCH } from "./drafts.ts";
 import { DraftDock } from "./draft-dock.tsx";
 import { AnnotationProvider } from "./annotations.tsx";
@@ -82,7 +83,7 @@ import {
   useRoute,
   type Place,
 } from "./route.ts";
-import { applyTheme, HostBar, LostBanner, Refusal, SignedOut, StopReceipt, type Stopped } from "./shell.tsx";
+import { applyTheme, Glyph, HostBar, LostBanner, Refusal, SignedOut, StopReceipt, type Stopped } from "./shell.tsx";
 import { TasksPage, TaskView } from "./tasks.tsx";
 import { RemoteThread } from "./remote-thread.tsx";
 import { RemoteDirectory } from "./remote-directory.tsx";
@@ -411,22 +412,42 @@ function defaultAddressee(
   return { owner, to };
 }
 
-function useHost(): HostSnapshot {
+type StartupIssue = { retry: boolean; detail: string };
+function useSession(attempt: number) {
   const [signedIn, setSignedIn] = useState<boolean>();
+  const [issue, setIssue] = useState<StartupIssue>();
+  useEffect(() => {
+    if (signedIn !== undefined) return;
+    let active = true;
+    void api
+      .signIn(() => {
+        applyTheme();
+        loadLayout();
+      })
+      .then((result) => {
+        if (!active) return;
+        if (typeof result === "boolean") setSignedIn(result);
+        else if (networkFrame) setSignedIn(false); // RemoteApp has its own reconnect control.
+        else setIssue(result);
+      });
+    return () => {
+      active = false;
+    };
+  }, [attempt, signedIn]);
+  return { signedIn, setSignedIn, issue, setIssue };
+}
+
+function useHost() {
+  const [attempt, setAttempt] = useState(0);
+  const { signedIn, setSignedIn, issue, setIssue } = useSession(attempt);
   const [state, setState] = useState<HostState>();
   const [connected, setConnected] = useState(false);
   const [lastEvent, setLastEvent] = useState("");
   const [partials, setPartials] = useState<Record<string, AgentSessionEvent | null>>({});
   useEffect(installSoundUnlock, []);
   useEffect(() => {
-    const signIn = () =>
-      void api
-        .signIn(() => {
-          applyTheme();
-          loadLayout();
-        })
-        .then(setSignedIn, () => setSignedIn(false));
-    signIn();
+    // A 401 can arrive on the very first stream, before WorkspaceApp mounts.
+    api.onSignedOut(() => setSignedIn(false));
     // Never reuse the previous viewer’s component state or pending operations.
     const relaunch = () => {
       if (new URLSearchParams(location.hash.slice(1)).has("code")) location.reload();
@@ -463,7 +484,9 @@ function useHost(): HostSnapshot {
         } else if (event.type === "entry") setPartials((p) => ({ ...p, [event.trajectory]: null }));
         else setPartials((p) => ({ ...p, [event.trajectory]: event.event }));
       },
-      (live) => {
+      (live, detail) => {
+        if (abort.signal.aborted) return;
+        if (!imported && detail) setIssue({ retry: true, detail });
         setConnected(live);
         // The next stream replays active previews, not clears for ones that finished while away.
         if (!live) setPartials({});
@@ -471,11 +494,17 @@ function useHost(): HostSnapshot {
       abort.signal,
     );
     return () => abort.abort();
-  }, [signedIn]);
+  }, [signedIn, attempt, setIssue]);
 
+  function retry() {
+    setIssue(undefined);
+    setAttempt((value) => value + 1);
+  }
   // Hide the previous snapshot immediately, before the stream effect cleans up.
-  if (!signedIn) return { signedIn, state: undefined, connected: false, lastEvent: "", partials: {}, setSignedIn };
-  return { signedIn, state, connected, lastEvent, partials, setSignedIn };
+  const host: HostSnapshot = signedIn
+    ? { signedIn, state, connected, lastEvent, partials, setSignedIn }
+    : { signedIn, state: undefined, connected: false, lastEvent: "", partials: {}, setSignedIn };
+  return { host, issue, retry, attempt };
 }
 
 function stateProps(state: HostState | undefined) {
@@ -1056,10 +1085,56 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   );
 }
 
+function startupHint(signedIn: boolean, issue: StartupIssue | undefined) {
+  if (signedIn)
+    return issue ? "Signed in. Retrying automatically…" : "Signed in. Waiting for the first update from the host…";
+  if (!issue) return null;
+  return issue.retry ? "Your session is saved in this tab." : "Press Enter in the host’s terminal for a new link.";
+}
+
+function Startup({
+  signedIn,
+  issue,
+  retry,
+}: {
+  signedIn: boolean;
+  issue: StartupIssue | undefined;
+  retry: () => void;
+}) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!signedIn || issue) return;
+    const timer = setTimeout(() => setSlow(true), 6000);
+    return () => clearTimeout(timer);
+  }, [signedIn, issue]);
+  const hint = startupHint(signedIn, issue);
+  const title = signedIn
+    ? "Waiting for the workspace"
+    : issue
+      ? "Couldn’t open the session"
+      : "Connecting to Apple Pi…";
+  return (
+    <main className="startup">
+      <Glyph />
+      <div role="status">
+        <h1>{title}</h1>
+        {issue && <p>{issue.detail}</p>}
+        {hint && <p>{hint}</p>}
+      </div>
+      {(issue?.retry || slow) && (
+        <button className="btn primary" onClick={retry}>
+          Retry
+        </button>
+      )}
+    </main>
+  );
+}
+
 function Shell() {
-  const host = useHost();
+  const { host, issue, retry, attempt } = useHost();
   // Mount preference consumers only after a desktop launch has restored storage.
-  if (host.signedIn === undefined) return null;
+  if (host.signedIn === undefined || (host.signedIn && !host.state && !networkFrame))
+    return <Startup key={attempt} signedIn={!!host.signedIn} issue={issue} retry={retry} />;
   const app = (
     <SharedHost.Provider value={host}>
       <App host={host} />

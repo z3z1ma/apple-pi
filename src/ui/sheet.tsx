@@ -20,6 +20,7 @@ import { Workspace } from "./instruments.tsx";
 import { Kbd, KEYS, typing } from "./keys.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { When } from "./shell.tsx";
+import { useDecisionWrite } from "./decision-write.tsx";
 import { DecisionCard } from "./decision-card.tsx";
 import { go, paths } from "./route.ts";
 import { decisionFeedback, useDecisionDraft } from "./decision-drafts.ts";
@@ -145,10 +146,16 @@ function useSheetReadingStart(dialog: RefObject<HTMLDialogElement | null>, open:
   }, [dialog, open, key]);
 }
 
-function Dismiss({ need, done }: { need: Need; done: (receipt: string, path: string) => void }) {
-  const live = useContext(Live);
-  const [pending, setPending] = useState(false);
+type DismissProps = { need: Need; done: (receipt: string, path: string) => void };
+function Dismiss({ need, done }: DismissProps) {
   if ("services" in need || need.kind === "Weigh in" || need.peerDeferred !== undefined) return null; // Leave is already the explicit no-start action.
+  return <DismissButton need={need} done={done} />;
+}
+function DismissButton({ need, done }: { need: Exclude<Need, { services: unknown }>; done: DismissProps["done"] }) {
+  const live = useContext(Live);
+  const record = "elicitation" in need ? need.elicitation : need.consultation;
+  const path = paths.decision("elicitation" in need ? "elicitation" : "consultation", record.id);
+  const status = useDecisionWrite(record, (line) => done(line, path));
   const dismiss = async (button: HTMLButtonElement) => {
     const confirmed = await ask(
       "Dismiss without answering?",
@@ -160,27 +167,13 @@ function Dismiss({ need, done }: { need: Need; done: (receipt: string, path: str
     );
     // A revised question gets a fresh trigger; an old confirmation cannot apply to its replacement.
     if (!confirmed || !button.isConnected || button.disabled) return;
-    setPending(true);
-    try {
-      const result = await api.dismissNeed(need);
-      if (result) {
-        const path =
-          "elicitation" in need
-            ? paths.decision("elicitation", need.elicitation.id)
-            : paths.decision("consultation", need.consultation.id);
-        done(result.text, path);
-      }
-    } catch (error) {
-      api.showRefusal(String(error));
-    } finally {
-      setPending(false);
-    }
+    await status.commit("dismiss");
   };
   return (
     <button
       className="btn small"
       title="Close permanently without answering or waking an agent"
-      disabled={!live || pending}
+      disabled={!live || status.locked}
       aria-haspopup="dialog"
       onClick={(event) => dismiss(event.currentTarget)}
     >
@@ -215,10 +208,11 @@ function useQueue(needs: Need[], answered: string[], at: string | null) {
 
 function QueueDraft({ need }: { need: Exclude<Need, { services: unknown }> }) {
   const record = "elicitation" in need ? need.elicitation : undefined;
-  const { draft, initialAnswer } = useDecisionDraft(
+  const { draft, initialAnswer, progress } = useDecisionDraft(
     record ? `${need.key}:${record.revision ?? 1}` : need.key,
     record?.spec,
   );
+  if (progress) return <small>{progress}</small>;
   const changed = record
     ? record.spec.fields.some((field) => !sameAnswer(field, initialAnswer[field.id], draft.answer[field.id]))
     : !!draft.answer.decision;

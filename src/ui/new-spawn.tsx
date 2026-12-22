@@ -33,6 +33,7 @@ type SpawnProps = {
   task: number | null;
   setTask: (id: number | null) => void;
   directory: ReactNode;
+  toolbar: ReactNode;
   children: ReactNode;
   stash: ReactNode;
   park: (() => void) | undefined;
@@ -55,6 +56,7 @@ export function NewSpawn({
   setTask,
   directory,
   children,
+  toolbar,
   stash,
   park,
   close,
@@ -153,6 +155,9 @@ export function NewSpawn({
           {children}
         </div>
       </section>
+      <footer className="spawn-footer">
+        <div className="spawn-content">{toolbar}</div>
+      </footer>
     </>
   );
 }
@@ -200,7 +205,7 @@ function SpawnDetails({
     <>
       <div className="spawn-details">
         <label>
-          Name
+          {fresh.additionalModels?.length ? "Name for first agent" : "Name"}
           <input
             name="name"
             value={fresh.name}
@@ -251,8 +256,44 @@ function SpawnDetails({
   );
 }
 
+type Catalog = Awaited<ReturnType<typeof models>>;
+
+function modelSpecs(m: Catalog[number]) {
+  const price = (n: number | null) => (n === null ? "?" : `$${n}`);
+  const rates =
+    m.input_price === null && m.output_price === null
+      ? "Pricing unavailable"
+      : `${price(m.input_price)} in · ${price(m.output_price)} out per 1M tokens`;
+  return `${m.context_window.toLocaleString()} context · ${rates}`;
+}
+
+// Mirror findModel's exact-first, unique-suffix lookup for display only.
+// The host still resolves the original free-text ID at launch.
+function modelInfo(catalog: Catalog, model: string, fallback: string) {
+  const wanted = (model || fallback).trim().toLowerCase();
+  const exact = catalog.find((m) => m.model.toLowerCase() === wanted);
+  const matches = exact ? [exact] : catalog.filter((m) => m.model.toLowerCase().endsWith(`/${wanted}`));
+  if (matches.length > 1) return "Multiple matches · Include the provider in the model ID.";
+  const match = matches[0];
+  return (
+    <>
+      {!model && (
+        <strong>
+          Host default · <bdi>{fallback}</bdi>
+        </strong>
+      )}
+      {model && match && !exact && (
+        <strong>
+          <bdi>{match.model}</bdi>
+        </strong>
+      )}
+      {match ? modelSpecs(match) : "Context and pricing unavailable"}
+    </>
+  );
+}
+
 function useSpawnModels(fresh: Fresh | null) {
-  const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof models>>>([]);
+  const [catalog, setCatalog] = useState<Catalog>([]);
   useEffect(() => {
     void models().then(setCatalog, () => setCatalog([]));
   }, []);
@@ -283,7 +324,30 @@ function SpawnModels({
   return (
     <div className="spawn-models" ref={modelRows}>
       <div>
-        <h3>{extras.length ? "Models & shared effort" : "Model & effort"}</h3>
+        <h3>{extras.length ? "Models" : "Model"}</h3>
+        <label className="spawn-effort">
+          {extras.length ? "Shared effort" : "Effort"}
+          <select
+            aria-label="Effort for all models"
+            aria-invalid={issues.effort || undefined}
+            aria-describedby={issues.effort ? `${id}-effort` : undefined}
+            name="effort"
+            value={fresh.effort}
+            onChange={(e) => change({ ...fresh, effort: e.target.value })}
+          >
+            <option value="">Default</option>
+            {issues.effort && (
+              <option value={fresh.effort} disabled>
+                {fresh.effort} · Unavailable
+              </option>
+            )}
+            {EFFORTS.map((e) => (
+              <option key={e} value={e}>
+                {e[0]!.toUpperCase() + e.slice(1)}
+              </option>
+            ))}
+          </select>
+        </label>
         <button
           type="button"
           onClick={() => {
@@ -296,13 +360,13 @@ function SpawnModels({
       </div>
       {extras.length > 0 && (
         <p className="spawn-model-note" role="status">
-          {extras.length + 1} agents will receive the same message, references and files. Blank models use the host
-          default.
+          {extras.length + 1} agents start in order with the same message, references and files. If one fails, earlier
+          agents keep running.
         </p>
       )}
       <datalist id={`${id}-models`}>
         {catalog.map((m) => (
-          <option key={m.model} value={m.model} />
+          <option key={m.model} value={m.model} label={modelSpecs(m)} />
         ))}
       </datalist>
       {[fresh.model, ...extras].map((model, i) => (
@@ -311,6 +375,7 @@ function SpawnModels({
           <input
             name={i ? "additional-model" : "model"}
             aria-label={i ? `Model ${i + 1}` : "Model"}
+            aria-describedby={`${id}-model-${i}`}
             list={`${id}-models`}
             autoComplete="off"
             autoCapitalize="none"
@@ -327,28 +392,9 @@ function SpawnModels({
               )
             }
           />
-          {i === 0 && (
-            <select
-              aria-label="Effort for all models"
-              aria-invalid={issues.effort || undefined}
-              aria-describedby={issues.effort ? `${id}-effort` : undefined}
-              name="effort"
-              value={fresh.effort}
-              onChange={(e) => change({ ...fresh, effort: e.target.value })}
-            >
-              <option value="">Default</option>
-              {issues.effort && (
-                <option value={fresh.effort} disabled>
-                  {fresh.effort} · Unavailable
-                </option>
-              )}
-              {EFFORTS.map((e) => (
-                <option key={e} value={e}>
-                  {e[0]!.toUpperCase() + e.slice(1)}
-                </option>
-              ))}
-            </select>
-          )}
+          <div className="spawn-model-info" id={`${id}-model-${i}`}>
+            {modelInfo(catalog, model, state.model)}
+          </div>
           {i > 0 && (
             <button
               type="button"

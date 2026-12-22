@@ -1,9 +1,10 @@
 import { DecisionVisual } from "./decision-visual.tsx";
-import { type ReactNode, useContext, useId, useRef, useState } from "react";
+import { type ReactNode, useContext, useId } from "react";
 import type { Consultation } from "../core/consultation.ts";
 import type { Elicitation, ElicitationAnswer, ElicitationSpec, DecisionFeedback } from "../core/elicitation.ts";
 import { consultationTerminal, consultationAwaitingHuman } from "../core/consultation.ts";
-import { operation, showRefusal, type DecisionDetail, type HostState } from "./api.ts";
+import { DecisionNotice, useDecisionWrite } from "./decision-write.tsx";
+import type { DecisionDetail, HostState } from "./api.ts";
 import { forMe, session } from "./identity.ts";
 import { Live } from "./facts.ts";
 import { ElicitationForm, freeform, ReplyDescription } from "./elicitation.tsx";
@@ -201,35 +202,13 @@ function LinkedDecision({ consultation, state, compact, onDone }: ContentProps &
 function StandaloneDecision({ consultation, onDone }: { consultation: Consultation; onDone: ContentProps["onDone"] }) {
   const live = useContext(Live);
   const label = useId();
-  const { draft, update, clear } = useDecisionDraft(`consultation:${consultation.id}`);
-  const [sending, setSending] = useState(false);
-  const [recorded, setRecorded] = useState(false);
-  const [error, setError] = useState("");
-  const locked = useRef(false);
+  const { draft, update } = useDecisionDraft(`consultation:${consultation.id}`);
+  const status = useDecisionWrite(consultation, onDone);
   const text = String(draft.answer.decision ?? "");
-  const disabled = !live || sending || recorded || consultation.phase === "followup";
-  async function submit() {
-    if (disabled || locked.current || !text.trim()) return;
-    locked.current = true;
-    setSending(true);
-    try {
-      const feedback = decisionFeedback(draft);
-      const result = await operation("consultation_decide", {
-        id: consultation.id,
-        decision: text.trim(),
-        ...(feedback && { feedback }),
-      });
-      if (result) {
-        setRecorded(true);
-        onDone(`consultation ${consultation.id} · decision recorded`);
-        clear();
-      } else setError("Decision not recorded. Please try again.");
-    } catch (failure) {
-      setError(String(failure));
-    } finally {
-      locked.current = false;
-      setSending(false);
-    }
+  const disabled = !live || status.locked || consultation.phase === "followup";
+  function submit() {
+    if (disabled || !text.trim()) return;
+    void status.commit("answer", { decision: text.trim(), feedback: decisionFeedback(draft) });
   }
   return (
     <form
@@ -238,7 +217,7 @@ function StandaloneDecision({ consultation, onDone }: { consultation: Consultati
         event.preventDefault();
         void submit();
       }}
-      aria-busy={sending}
+      aria-busy={status.sending}
     >
       <label className="decision-rationale" htmlFor={label}>
         Your decision
@@ -262,23 +241,24 @@ function StandaloneDecision({ consultation, onDone }: { consultation: Consultati
           onChange={(event) => update({ rationale: event.target.value })}
         />
       </label>
-      {error && (
-        <p role="alert" className="refused">
-          {error}
-        </p>
+      <DecisionNotice status={status} />
+      {!status.locked && (
+        <div className="act">
+          <button className="btn primary send" disabled={disabled || !text.trim()}>
+            Record decision
+          </button>
+        </div>
       )}
-      <div className="act">
-        <button className="btn primary send" disabled={disabled || !text.trim()}>
-          {recorded ? "Recorded" : sending ? "Recording…" : "Record decision"}
-        </button>
-      </div>
     </form>
   );
 }
 
-function CancelConsultation({ consultation }: { consultation: Consultation }) {
+function standaloneForm(consultation: Consultation) {
+  return consultation.elicitationId === null && consultationAwaitingHuman(consultation.phase);
+}
+function CancelConsultation({ consultation, onDone }: { consultation: Consultation; onDone: ContentProps["onDone"] }) {
   const live = useContext(Live);
-  const [sending, setSending] = useState(false);
+  const status = useDecisionWrite(consultation, onDone);
   if (
     (session()?.person.role === "member" && !consultationAwaitingHuman(consultation.phase)) ||
     consultation.decision !== null ||
@@ -286,21 +266,18 @@ function CancelConsultation({ consultation }: { consultation: Consultation }) {
     (consultation.elicitationId !== null && consultation.phase === "awaiting_decision")
   )
     return null;
-  async function cancel() {
-    if (!live || sending || !confirm(`Cancel decision #${consultation.id}?`)) return;
-    setSending(true);
-    try {
-      await operation("consultation_cancel", { id: consultation.id });
-    } catch (error) {
-      showRefusal(String(error));
-    } finally {
-      setSending(false);
-    }
+  function cancel() {
+    if (!live || status.locked || !confirm(`Cancel decision #${consultation.id}?`)) return;
+    void status.commit("cancel");
   }
+
   return (
-    <button className="link" disabled={!live || sending} onClick={() => void cancel()}>
-      Cancel consultation
-    </button>
+    <>
+      {!standaloneForm(consultation) && <DecisionNotice status={status} />}
+      <button className="link" disabled={!live || status.locked} onClick={cancel}>
+        Cancel consultation
+      </button>
+    </>
   );
 }
 
@@ -315,11 +292,10 @@ function ConsultationDeliberation({ consultation, ...props }: ContentProps & { c
 }
 function ConsultationContent({ consultation, ...props }: ContentProps & { consultation: Consultation }) {
   const eligible = forMe(consultation.targetPerson?.id);
-  const awaiting = consultationAwaitingHuman(consultation.phase);
   return (
     <>
       <ConsultationDeliberation consultation={consultation} {...props} />
-      {eligible && consultation.elicitationId === null && awaiting && (
+      {eligible && standaloneForm(consultation) && (
         <StandaloneDecision consultation={consultation} onDone={props.onDone} />
       )}
       {consultation.elicitation && !!consultation.judgments.length && (
@@ -328,7 +304,7 @@ function ConsultationContent({ consultation, ...props }: ContentProps & { consul
           <ConsultationEvidence consultation={consultation} compact />
         </details>
       )}
-      {eligible && <CancelConsultation consultation={consultation} />}
+      {eligible && <CancelConsultation consultation={consultation} onDone={props.onDone} />}
     </>
   );
 }

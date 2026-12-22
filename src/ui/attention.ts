@@ -7,6 +7,7 @@ import type { Elicitation } from "../core/elicitation.ts";
 import type { Consultation } from "../core/consultation.ts";
 import type { ZodType } from "zod";
 import {
+  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -48,7 +49,7 @@ type PendingNeed = {
   peerDeferred?: boolean;
 } & ({ services: string[] } | { elicitation: Elicitation } | { consultation: Consultation });
 
-export type Need = PendingNeed & { act: () => void };
+export type Need = PendingNeed & { identity: string; act: () => void };
 
 // The Needs You sheet opens at the item with this key, or the oldest active item before deferred ones.
 export const openNeeds = (key?: string) =>
@@ -103,7 +104,9 @@ export function needsOf(state: HostState): Need[] {
       detail: waiting.map((e) => `${e.owner} · ${e.name}`).join(" · "),
       services: waiting.map((e) => e.path),
     });
-  return needs.map((need) => ({ ...need, act: () => openNeeds(need.key) })).sort((a, b) => a.at.localeCompare(b.at));
+  return needs
+    .map((need) => ({ ...need, identity: noticeIdentity(state.host, need), act: () => openNeeds(need.key) }))
+    .sort((a, b) => a.at.localeCompare(b.at));
 }
 
 const SEEN = "apple-pi-seen";
@@ -524,34 +527,43 @@ function browserNotice(need: Need, current: () => Need | undefined) {
     tag: personalKey(need.key),
   });
   notice.onclick = () => {
+    focus();
     const active = current();
-    if (active) {
-      focus();
-      active.act();
-    }
+    if (active) active.act();
+    else unavailableNotice();
     notice.close();
   };
   return notice;
 }
 
-function sameNotice(before: Need, after: Need) {
-  if (before.kind !== after.kind || before.at !== after.at || before.who !== after.who) return false;
-  if ("services" in before)
-    return "services" in after && JSON.stringify(before.services) === JSON.stringify(after.services);
-  if ("elicitation" in before)
-    return "elicitation" in after && before.elicitation.requesterId === after.elicitation.requesterId;
-  return "consultation" in after && before.consultation.requesterId === after.consultation.requesterId;
+function unavailableNotice() {
+  showRefusal("This notification is no longer available. Check Needs you for current requests.");
 }
 
-type NoticeTokens = Map<string, { key: string; notice?: Notification }>;
+// A numeric key can be reused. The desktop bridge sees only a random token;
+// only a fingerprint of this identity goes in the destination URL.
+function noticeIdentity(host: HostState["host"], need: PendingNeed) {
+  const record =
+    "services" in need
+      ? need.services
+      : "elicitation" in need
+        ? [need.elicitation.requesterId, need.elicitation.revision ?? 1]
+        : need.consultation.requesterId;
+  return JSON.stringify([host.id, host.started_at, need.key, need.kind, need.at, need.who, record]);
+}
 
-function pruneNotices(tokens: NoticeTokens, previous: Map<string, Need> | null, current: Map<string, Need>) {
-  for (const [token, { key, notice }] of tokens) {
-    const before = previous?.get(key);
+export const PendingOwnerSnapshots = createContext<ReadonlySet<string>>(new Set());
+const noticePeer = (key: string) => /^peer:([^:]+):/.exec(key)?.[1];
+type NoticeTokens = Map<string, { key: string; identity: string; notice?: Notification }>;
+
+function pruneNotices(tokens: NoticeTokens, current: Map<string, Need>, waiting: ReadonlySet<string>) {
+  for (const [token, { key, identity, notice }] of tokens) {
     const after = current.get(key);
-    // A service restart or a replacement record can reuse a key without
-    // an intervening empty snapshot. Never retarget an old click.
-    if (before && after && sameNotice(before, after)) continue;
+    if (after?.identity === identity) continue;
+    // The multiplexed stream restarts even when *another* machine joins.
+    // Hold the token, not an actionable snapshot, until a fresh read or loss.
+    const peer = noticePeer(key);
+    if (!after && peer && waiting.has(peer)) continue;
     tokens.delete(token);
     notice?.close();
   }
@@ -560,6 +572,7 @@ function pruneNotices(tokens: NoticeTokens, previous: Map<string, Need> | null, 
 // Only fresh needs while away. Keep opaque click tokens in this page, so an
 // old notification cannot accidentally open an item in another workspace.
 export function useNotifications(needs: Need[], ready: boolean, peers: string[] = []) {
+  const waiting = useContext(PendingOwnerSnapshots);
   const connected = useRef(new Set<string>());
   const known = useRef<Map<string, Need> | null>(null);
   const tokens = useRef<NoticeTokens>(new Map());
@@ -568,9 +581,10 @@ export function useNotifications(needs: Need[], ready: boolean, peers: string[] 
     const clicked = (event: Event) => {
       const token = (event as CustomEvent<string>).detail;
       const target = tokens.current.get(token);
-      if (!target) return;
       tokens.current.delete(token);
-      known.current?.get(target.key)?.act();
+      const item = target && known.current?.get(target.key);
+      if (item) item.act();
+      else unavailableNotice();
     };
     if (native) addEventListener("apple-pi-notification", clicked);
     return () => {
@@ -587,20 +601,20 @@ export function useNotifications(needs: Need[], ready: boolean, peers: string[] 
     const previous = known.current;
     const fresh = previous
       ? needs.filter(({ key }) => {
-          const peer = /^peer:([^:]+):/.exec(key)?.[1];
+          const peer = noticePeer(key);
           return (!peer || connected.current.has(peer)) && !previous.has(key);
         })
       : [];
     connected.current = new Set(peers);
     known.current = new Map(needs.map((need) => [need.key, need]));
-    pruneNotices(tokens.current, previous, known.current);
+    pruneNotices(tokens.current, known.current, waiting);
     const away = () => document.visibilityState !== "visible" || (native && !document.hasFocus());
     if (!fresh.length || !away()) return;
     // Reserve tokens before waiting for permission. Once a need disappears its
     // token stays invalid, even if a reconnect brings back the very same key.
-    const pending = fresh.map(({ key }) => {
+    const pending = fresh.map(({ key, identity }) => {
       const token = crypto.randomUUID();
-      tokens.current.set(token, { key });
+      tokens.current.set(token, { key, identity });
       return token;
     });
     void permissionFor("status").then((permission) => {
@@ -625,7 +639,7 @@ export function useNotifications(needs: Need[], ready: boolean, peers: string[] 
         }
       }
     });
-  }, [needs, ready, peers]);
+  }, [needs, ready, peers, waiting]);
 }
 
 export function useNotifyPermission() {

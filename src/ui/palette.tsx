@@ -25,7 +25,7 @@ import { choosePrompt, startAgentIn, writeTo } from "./composer.tsx";
 import { listDrafts } from "./drafts.ts";
 import { summary } from "./reply-summary.ts";
 import { actionTitle } from "./action-title.ts";
-import { focusOf, activity, indexOf, stops, stopsAll, type Ring } from "./facts.ts";
+import { Live, focusOf, activity, indexOf, stops, stopsAll, type Ring } from "./facts.ts";
 import {
   CatchUpGlyph,
   TimeGlyph,
@@ -65,6 +65,7 @@ type Binding = { keys: string[][]; does: string };
 type Line = {
   id: string;
   group: string;
+  command?: "action" | "spell" | "launch";
   label: string;
   sub?: string | undefined;
   alias?: string;
@@ -84,6 +85,8 @@ type Line = {
   times?: number;
   run: () => void;
 };
+// Headers describe presentation, not eligibility for the Commands filter.
+const action = { group: "Do", command: "action" } as const;
 // A destination carries both navigation actions. Commands never acquire one implicitly.
 function destination(navigate: (path: string) => void, path: string) {
   return { run: () => navigate(path), beside: () => openSplit(path) };
@@ -165,9 +168,10 @@ const filters = ["All", "Agents", "Tasks", "Commands", "Drafts", "Instruments"] 
 type Filter = (typeof filters)[number];
 // Keep workspace commands in reach even with thousands of agent-specific actions.
 function commandOrder(line: Line) {
-  if (line.stop) return 3;
-  if (line.group === "Spells") return 2;
-  return /^(model|write):/.test(line.id) ? 1 : 0;
+  if (line.stop) return 4;
+  if (line.command === "spell") return 3;
+  if (line.command === "launch") return 1;
+  return /^(model|write):/.test(line.id) ? 2 : 0;
 }
 function switchLines(
   lines: Line[],
@@ -185,7 +189,7 @@ function switchLines(
       case "Tasks":
         return line.id.startsWith("task:");
       case "Commands":
-        return line.id !== "search" && (line.group === "Do" || line.group === "Spells");
+        return !!line.command;
       case "Drafts":
         return line.group === "Drafts";
       case "Instruments":
@@ -374,7 +378,7 @@ function compareLines(picked: ChosenEntry | null, stack: Stack): Line[] {
     ? [
         {
           id: "compare",
-          group: "Do" as const,
+          ...action,
           label: `Compare the stack edit at #${picked!.seq}`,
           hint: `inference ${stack.before.id} → ${stack.after.id}`,
           run: () => setParam("panel", `compare:${stack.before!.id}:${stack.after!.id}`),
@@ -382,36 +386,58 @@ function compareLines(picked: ChosenEntry | null, stack: Stack): Line[] {
       ]
     : [];
 }
-function splitLines(split: boolean, home: string): Line[] {
-  const lines: Line[] = [];
-  if (!split)
-    lines.push(
-      { id: "side-views", group: "Go", label: "Split right", alias: "Side views", run: chooseSplit },
-      { id: "side-reopen", group: "Go", label: "Reopen closed tab", alias: "Reopen closed side view", run: reopenSide },
-    );
-  if (session()?.person.role === "member") return lines;
+function launchLines(state: HostState | undefined, live: boolean, split: boolean): Line[] {
+  if (!live || !state || session()?.person.role !== "owner") return [];
   const navigate = split ? openSplit : go;
-  if (split)
-    lines.push({
+  const group = split ? "Go" : "Do";
+  const home = state.home ?? state.cwd;
+  return [
+    {
       id: "new-terminal",
-      group: "Go",
+      group,
+      command: "launch",
       label: "New terminal",
+      hint: `${state.host.hostname} · ${home}`,
       run: async () => {
-        const id = await openTerminal(home);
-        if (id) openSplit(paths.terminal(id));
+        try {
+          const id = await openTerminal(home);
+          if (id) navigate(paths.terminal(id));
+        } catch {
+          api.showRefusal("Could not confirm launch. Check Terminals before retrying.");
+        }
       },
-    });
-  lines.push({
-    id: "new-browser",
-    group: "Go",
-    label: localBrowser ? "Open browser" : "New browser",
-    alias: localBrowser ? "New browser" : "Open Chrome",
-    run: async () => {
-      const id = await openBrowser();
-      if (id) navigate(paths.browser(id));
     },
-  });
-  return lines;
+    {
+      id: "new-browser",
+      group,
+      command: "launch",
+      ...(localBrowser
+        ? { label: "Open browser", alias: "New browser", hint: "Desktop" }
+        : { label: "New browser", alias: "Open Chrome", hint: `Shared tab · ${state.host.hostname}` }),
+      run: async () => {
+        const id = await openBrowser();
+        if (id) navigate(paths.browser(id));
+      },
+    },
+  ];
+}
+function inboxLines(): Line[] {
+  const trigger = document.querySelector<HTMLButtonElement>(".inbox-button");
+  if (!trigger) return [];
+  return [
+    {
+      id: "inbox",
+      ...action,
+      label: "Inbox",
+      alias: "Mail",
+      run: () => {
+        if (document.querySelector("#inbox:popover-open")) return;
+        // The compact host bar nests Inbox inside its own popover.
+        trigger.closest<HTMLElement>("#workspace-actions[popover]")?.showPopover();
+        trigger.click();
+      },
+    },
+  ];
 }
 function sessionLines(state: HostState | undefined, navigate: (path: string) => void): Line[] {
   if (!state) return [];
@@ -550,7 +576,6 @@ function goLines(
       sub: "Workspace changes",
       ...destination(navigate, projectPath(paths.changes, projectDestination(root))),
     },
-    ...splitLines(split, state?.home ?? root),
     { id: "time", group: "Go", label: "Time", ...destination(navigate, paths.timeline()) },
     {
       id: "tasks",
@@ -600,7 +625,7 @@ function agentControlLines(state: HostState | undefined, order: Order, current: 
   return [
     {
       id: "stop-all",
-      group: "Do",
+      ...action,
       label: state.network ? `Stop all on ${state.host.hostname}` : "Stop all",
       hint: stopsAll(state),
       stop: true,
@@ -610,7 +635,7 @@ function agentControlLines(state: HostState | undefined, order: Order, current: 
       .filter((t) => t.state === "running" || commandsOf.has(t.name))
       .map((t) => ({
         id: `stop:${t.name}`,
-        group: "Do" as const,
+        ...action,
         label: `Stop ${t.name}`,
         hint: stops(state, t.name),
         key: t.name === current ? KEYS.anywhere.stop : undefined,
@@ -620,7 +645,7 @@ function agentControlLines(state: HostState | undefined, order: Order, current: 
       })),
     ...order.map((t) => ({
       id: `model:${t.name}`,
-      group: "Do" as const,
+      ...action,
       label: `Model for ${t.name}`,
       hint: `${(t.model ?? state.model).split("/").pop()} · effort ${t.effort ?? "default"}`,
       mark: t.name,
@@ -646,7 +671,7 @@ function extensionLines(
       })();
       return {
         id: `made:${e.name}`,
-        group: "Do" as const,
+        ...action,
         label: `${e.name}${typed ? ` ${typed}` : ""}`,
         hint: e.owner ?? undefined,
         mark: e.owner ?? undefined,
@@ -671,7 +696,7 @@ export function useActivityStrip() {
 function stripCommand(visible: boolean): Line {
   return {
     id: "activity-strip",
-    group: "Do",
+    ...action,
     label: visible ? "Hide activity strip" : "Show activity strip",
     alias: "time timeline last 24 hours",
     run: () => {
@@ -684,17 +709,17 @@ function stripCommand(visible: boolean): Line {
 
 function themeLines(path: string, open: boolean): Line[] {
   return [
-    { id: "themes", group: "Do", label: "Choose color theme…", run: pane?.settings ?? openSettings },
+    { id: "themes", ...action, label: "Choose color theme…", run: pane?.settings ?? openSettings },
     ...(path.length >= 3 && !pane
       ? paletteId.options.map((id) => ({
           id: `theme:${id}`,
-          group: "Do" as const,
+          ...action,
           label: `Use theme ${palettes[id].name}`,
           alias: id.replaceAll("-", " "),
           run: () => setPalette(id),
         }))
       : []),
-    { id: "theme", group: "Do", label: open && isDark() ? "Light theme" : "Dark theme", run: toggleTheme },
+    { id: "theme", ...action, label: open && isDark() ? "Light theme" : "Dark theme", run: toggleTheme },
   ];
 }
 
@@ -713,13 +738,14 @@ function doLines(
   return [
     {
       id: "start",
-      group: "Do",
+      ...action,
       label: "Start an agent",
+      alias: "New agent",
       run: () => (state?.network ? chooseMachine(() => startAgentIn({ suggested })) : startAgentIn({ suggested })),
     },
     ...searchAgents(open ? order : [], path.replace(/^write(?: to)?(?: |$)/i, ""), suggested).map(({ agent: t }) => ({
       id: `write:${t.name}`,
-      group: "Do" as const,
+      ...action,
       label: `Write to ${t.name}`,
       key: t.name === current ? KEYS.anywhere.write : undefined,
       mark: t.name,
@@ -729,14 +755,14 @@ function doLines(
       ? [
           {
             id: "fork",
-            group: "Do" as const,
+            ...action,
             label: `Fork ${picked.trajectory} from #${picked.seq}`,
             key: KEYS.record.fork,
             run: pressOnChosen(KEYS.record.fork),
           },
           {
             id: "send-entry",
-            group: "Do" as const,
+            ...action,
             label: `Send #${picked.seq} to another agent`,
             key: KEYS.record.send,
             run: pressOnChosen(KEYS.record.send),
@@ -746,12 +772,15 @@ function doLines(
     ...compareLines(picked, stack),
     ...agentControlLines(state, order, current),
     ...extensionLines(state, path, workspace),
-    { id: "keyboard-shortcuts", group: "Do", label: "Keyboard shortcuts", run: openKeySheet },
-    { id: "settings", group: "Do", label: "Settings", run: pane?.settings ?? openSettings },
+    { id: "keyboard-shortcuts", ...action, label: "Keyboard shortcuts", run: openKeySheet },
+    { id: "side-views", ...action, label: "Split right", alias: "Side views", run: chooseSplit },
+    { id: "side-reopen", ...action, label: "Reopen closed tab", alias: "Reopen closed side view", run: reopenSide },
+    ...inboxLines(),
+    { id: "settings", ...action, label: "Settings", alias: "Preferences", run: pane?.settings ?? openSettings },
     ...themeLines(path, open),
     ...(open && !pane ? [stripCommand(stripVisible())] : []),
     ...(new URLSearchParams(location.search).has("panel")
-      ? [{ id: "even", group: "Do" as const, label: "Split the page evenly with the panel", run: toggleEven }]
+      ? [{ id: "even", ...action, label: "Split the page evenly with the panel", run: toggleEven }]
       : []),
     {
       id: "search",
@@ -800,10 +829,14 @@ function searchLines(hits: Hit[], path: string, groups: string[], older: number,
       : []),
   ];
 }
+function exactMatch(line: Line, query: string) {
+  const text = query.toLowerCase();
+  return line.label.toLowerCase() === text || (!!line.command && line.alias?.toLowerCase() === text);
+}
 function lineFit(line: Line, query: string) {
   if (line.id === "search") return 3;
   if (!query) return line.stop ? 2 : 0;
-  if (line.label.toLowerCase() === query.toLowerCase()) return -1;
+  if (exactMatch(line, query)) return -1;
   const score = Math.min(fit(line.label, query), fit(words(line), query) + 1);
   if (!line.spellNames) return score;
   const exact = query.toLowerCase().trim().replace(/^\//, "");
@@ -1044,7 +1077,7 @@ function PaletteItem({
       className={lineClass(line)}
       onPointerMove={(event) => {
         // A stationary pointer must not undo keyboard navigation when the list scrolls under it.
-        if (!line.stop && event.pointerType === "mouse" && i !== at && !hover.current)
+        if (!line.stop && line.command !== "launch" && event.pointerType === "mouse" && i !== at && !hover.current)
           hover.current = window.setTimeout(() => setActive(i), 130);
       }}
       onPointerLeave={cancelHover}
@@ -1271,6 +1304,7 @@ function usePromptLines(open: boolean, mode: Mode, place: Place): Line[] {
   return (prompts ?? []).map((prompt) => ({
     id: `prompt:${prompt.id}`,
     group: "Spells",
+    command: "spell",
     label: `/${prompt.name}`,
     sub: prompt.description,
     spellNames: prompt.names.map((name) => `/${name}`),
@@ -1279,7 +1313,8 @@ function usePromptLines(open: boolean, mode: Mode, place: Place): Line[] {
   }));
 }
 
-const palettePlaceQuery = (open: boolean, mode: Mode, path: string) => (open && mode !== "search" ? path : "");
+const palettePlaceQuery = (places: boolean, filter: Filter, path: string) =>
+  places && filter !== "Commands" ? path : "";
 
 function useRemoteLines(state: HostState | undefined, enabled: boolean, split: boolean): Line[] {
   const owners = useOwners();
@@ -1331,21 +1366,22 @@ function usePaletteLines(
   mode: Mode,
   path: string,
   search: () => void,
-  findViews: boolean,
+  filter: Filter,
 ) {
   const split = mode === "split";
   const current = place.view === "trajectory" ? place.name : null;
   const picked = chosen?.trajectory === current ? chosen : null;
   const stack = usePickedStack(open && !split, picked);
   const places = open && mode !== "search";
-  const views = useTaskViews(places && findViews, state);
+  const views = useTaskViews(places && filter === "Instruments", state);
+  const live = useContext(Live);
   const prompts = usePromptLines(open, mode, place);
   const workspace = useContext(Workspace);
 
   const root = useViewRoot();
   const destinations = useDesktopDestinations(state);
   const remote = useRemoteLines(state, places, split);
-  const placeQuery = palettePlaceQuery(open, mode, path);
+  const placeQuery = palettePlaceQuery(places, filter, path);
   const navigate = split ? openSplit : go;
   const retired = useRetired(placeQuery, navigate);
   const ended = useEndedTerminals(placeQuery, navigate);
@@ -1359,8 +1395,17 @@ function usePaletteLines(
       ...prompts,
       ...doLines(root, state, order, current, picked, stack, path, open, workspace, search),
     );
-  lines.push(...retired, ...ended);
+  lines.push(...launchLines(state, live, split), ...retired, ...ended);
   return lines;
+}
+
+// An abbreviated match can help find a launcher, but may not create a session
+// without a click or explicit keyboard selection. Stop always needs selection.
+function implicitIndex(shown: Line[], active: number, path: string) {
+  const index = Math.min(active, shown.length - 1);
+  const line = shown[index];
+  if (line?.stop || (line?.command === "launch" && line.label.toLowerCase() !== path.toLowerCase())) return -1;
+  return index;
 }
 
 export function Palette({
@@ -1421,7 +1466,7 @@ export function Palette({
     mode,
     path,
     () => setMode("search"),
-    filter === "Instruments",
+    filter,
   );
   const search = useSearch(mode === "search" ? path : "", api.PAGE * pages);
   const groups = [...new Set(search.hits.map((hit) => hit.agent ?? `Task ${hit.task}`))];
@@ -1436,8 +1481,7 @@ export function Palette({
   // removes the previous row (e.g. Stop Alice must not become Stop all).
   // Stop is never the implicit Enter target, even for an exact query. It takes a
   // click or an explicit movement key; incidental pointer travel cannot arm it.
-  const fallback = Math.min(active, shown.length - 1);
-  const at = selected ? shown.findIndex((line) => rowKey(line) === selected) : shown[fallback]?.stop ? -1 : fallback;
+  const at = selected ? shown.findIndex((line) => rowKey(line) === selected) : implicitIndex(shown, active, path);
   function selectRow(i: number) {
     selectIndex(i);
     selectLine(shown[i] ? rowKey(shown[i]) : null);
@@ -1532,9 +1576,9 @@ function enterLabel(line: Line, mode: Mode) {
   if (line.id === "search") return "Search records";
   if (line.stop) return line.hint;
   if (line.hit) return line.hit.agent ? "Open entry" : "Open task";
-  if (line.group === "Spells") return "Insert in draft";
+  if (line.command === "spell") return "Insert in draft";
   if (line.group === "Drafts") return "Resume draft";
-  if (line.group === "Do") return line.label;
+  if (line.command) return line.label;
   return mode === "split" ? "Open in split" : "Open";
 }
 function PaletteFoot({ line, mode, at, count }: { line: Line | undefined; mode: Mode; at: number; count: number }) {

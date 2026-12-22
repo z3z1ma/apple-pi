@@ -38,7 +38,16 @@ function hint(field: ElicitationField) {
   }
 }
 
-function DraftStatus({ started, rationale }: { started: boolean; rationale: string }) {
+function DraftStatus({
+  started,
+  rationale,
+  progress,
+}: {
+  started: boolean;
+  rationale: string;
+  progress: string | undefined;
+}) {
+  if (progress) return <span>{progress}</span>;
   if (rationale.trim()) return <span>Draft with rationale · Not submitted</span>;
   return started ? <span>Draft · Not submitted</span> : null;
 }
@@ -46,7 +55,7 @@ function DraftStatus({ started, rationale }: { started: boolean; rationale: stri
 // Use only the live spec and the page-local draft. No history read, frame, or editor per row.
 export function DecisionOutline({ record, edit }: { record: Elicitation; edit: (index: number) => void }) {
   const { spec, id, revision } = record;
-  const { draft, initialAnswer } = useDecisionDraft(`elicitation:${id}:${revision ?? 1}`, spec);
+  const { draft, initialAnswer, progress } = useDecisionDraft(`elicitation:${id}:${revision ?? 1}`, spec);
   const { answer, feedback, rationale } = draft;
   // Rich reply descriptions can contain embedded views. Never print their source in the index.
   const lead = spec.description?.split(/^\s*(?:`{3,}|~{3,})/m, 1)[0]?.trim();
@@ -58,7 +67,7 @@ export function DecisionOutline({ record, edit }: { record: Elicitation; edit: (
       {lead && <p className="elicit-description">{lead}</p>}
       <div className="outline-heading">
         {spec.fields.length === 1 ? "1 question" : `${spec.fields.length} questions`}
-        <DraftStatus started={started} rationale={rationale} />
+        <DraftStatus started={started} rationale={rationale} progress={progress} />
         {started && next >= 0 && spec.fields.length > 4 && (
           <button
             type="button"

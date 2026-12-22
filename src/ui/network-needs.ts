@@ -1,3 +1,5 @@
+import { showRefusal } from "./api.ts";
+import { preferenceId } from "./preferences.ts";
 import { useRailSort } from "./rail-layout.tsx";
 import { useEffect, useRef } from "react";
 import { openNeeds, useDeferredNeeds, type Need } from "./attention.ts";
@@ -17,7 +19,12 @@ export function useAllNeeds(local: Need[]) {
       const address = agent ? `${peer}/${agent.id}` : peer;
       const route = agent ? paths.trajectory(agent.id) : paths.home;
       const act = () =>
-        go(paths.remote(address, `${route}?${new URLSearchParams({ need: need.key, show: crypto.randomUUID() })}`));
+        go(
+          paths.remote(
+            address,
+            `${route}?${new URLSearchParams({ need: need.key, match: preferenceId(need.identity), show: crypto.randomUUID() })}`,
+          ),
+        );
       all.push({
         ...need,
         peerDeferred: deferred.has(need.key),
@@ -57,9 +64,18 @@ export function useNeedRouting(all: Need[], local: Need[]) {
   }, [all, local]);
   useEffect(() => {
     if (!networkFrame || opened.current === location.href) return;
-    const key = new URLSearchParams(location.search).get("need");
-    if (!key || !local.some((need) => need.key === key)) return;
+    const params = new URLSearchParams(location.search);
+    const key = params.get("need");
+    if (!key) return;
+    const item = local.find((need) => need.key === key);
+    const match = params.get("match");
+    if (!match && !item) return;
     opened.current = location.href;
+    // The owning frame may be newer than the roster that dispatched the click.
+    if (!item || (match && match !== preferenceId(item.identity))) {
+      showRefusal("This request changed or is no longer available. Check Needs you for current requests.");
+      return;
+    }
     openNeeds(key);
   }, [local, location.href]);
 }

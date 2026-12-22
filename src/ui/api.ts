@@ -127,24 +127,44 @@ export async function signIn(restored: () => void) {
     token = null;
     sessionStorage.removeItem(TOKEN);
   } else if (!token) return false;
-  const response =
-    code === null
-      ? await request("/api/session")
-      : await fetch("/api/session", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ code }),
-        });
-  if (!response.ok) return false;
-  const result = await response.json();
-  bindViewer(result);
-  if (code !== null) {
-    token = result.token as string;
-    sessionStorage.setItem(TOKEN, token);
+  const signal = AbortSignal.timeout(15000);
+  try {
+    const response =
+      code === null
+        ? await request("/api/session", { signal, cache: "no-store" })
+        : await fetch("/api/session", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ code }),
+            signal,
+          });
+    if (response.status === 401) return false;
+    if (!response.ok) return { retry: !!token, detail: `The host answered HTTP ${response.status}.` };
+    await restoreSession(response, code !== null, restored);
+    return true;
+  } catch (error) {
+    // A launch link may already have been consumed. Only retry with a tab credential.
+    const detail = signal.aborted
+      ? "The host did not respond within 15 seconds."
+      : error instanceof TypeError
+        ? "Could not reach the host."
+        : "Could not read the session from the host.";
+    return { retry: !!token, detail };
   }
+}
+
+async function restoreSession(response: Response, launch: boolean, restored: () => void) {
+  const result = await response.json();
+  if (!result?.person?.id || !Array.isArray(result.people) || !result.sessionId || typeof result.cwd !== "string")
+    throw new Error("Invalid session.");
+  if (launch) {
+    if (typeof result.token !== "string" || !result.token) throw new Error("Missing session token.");
+    sessionStorage.setItem(TOKEN, result.token);
+    token = result.token;
+  }
+  bindViewer(result);
   connectPreferences(result.preferences, sendPreferences);
   restored();
-  return true;
 }
 
 export async function request(path: string, init: RequestInit = {}) {
@@ -265,7 +285,7 @@ export function onHostEvent(listener: (event: HostEvent) => void) {
 // stream's first state event is whole and each later one carries only changes, which are merged here into the whole state.
 export async function watchHost(
   onEvent: (event: HostEvent) => void,
-  onLive: (live: boolean) => void,
+  onLive: (live: boolean, issue?: string) => void,
   signal: AbortSignal,
 ) {
   await subscribe(signal, async () => {
@@ -278,10 +298,16 @@ export async function watchHost(
       onEvent(event);
       publishHostEvent(event);
     };
+    let issue = "The host closed the update stream.";
     try {
-      await stream("/api/events", receive, signal);
+      const response = await request("/api/events", { signal });
+      if (!response.ok) issue = `The host answered HTTP ${response.status}.`;
+      else await readEvents(response, receive, signal);
+    } catch (error) {
+      issue =
+        error instanceof SyntaxError ? "Could not read the host’s updates." : "Could not connect to live updates.";
     } finally {
-      onLive(false);
+      onLive(false, issue);
     }
   });
 }
@@ -510,8 +536,6 @@ export const commandTail = (name: string, after: number, pending: number[]) =>
   get<{ rows: CommandRecord[]; views: number[] } | CommandRecord[]>(
     `/api/trajectories/${enc(name)}/commands?after=${after}${pending.length ? `&pending=${pending.join(",")}` : ""}`,
   );
-export const dismissNeed = (need: { key: string; elicitation?: { revision?: number } }) =>
-  post<{ text: string }>("/api/needs/dismiss", { key: need.key, revision: need.elicitation?.revision });
 export const viewChoices = (view: string) =>
   get<ReturnType<typeof import("../instruments/files.ts").viewChoices>>(
     `/api/choices?${new URLSearchParams({ view })}`,
@@ -732,7 +756,7 @@ export async function attachmentBlob(id: string): Promise<Blob> {
 // Tools and operations called as the human.
 export const operation = (name: string, params: Record<string, unknown>) => post<Result>(operationPath(name), params);
 
-// Only a well-formed host refusal is retryable. A gateway error may follow a committed write.
+// Distinguish a host error message from an unreadable receipt. Neither guarantees rollback.
 function actRefusal(status: number, result: Record<string, unknown> | null) {
   if (
     status >= 400 &&
@@ -752,7 +776,16 @@ export async function commitAct(
   params: Record<string, unknown>,
   proposedBy: string,
 ): Promise<{ error: string } | { error?: undefined; text: string; ref?: string }> {
-  const response = await request(`${operationPath(name)}?proposed_by=${encodeURIComponent(proposedBy)}`, {
+  return postReceipt(`${operationPath(name)}?proposed_by=${encodeURIComponent(proposedBy)}`, params);
+}
+
+export async function postReceipt(
+  path: string,
+  params: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<{ error: string } | (Result & { error?: undefined })> {
+  const response = await request(path, {
+    signal: signal ?? null,
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify(params),
@@ -767,7 +800,7 @@ export async function commitAct(
     (result.ref === undefined || (typeof result.ref === "string" && result.ref.trim()))
   )
     return result;
-  throw new Error("Unconfirmed view action.");
+  throw new Error("Unconfirmed action.");
 }
 
 // How many rows a paged read asks for at a time; each "show more" asks for one page more.

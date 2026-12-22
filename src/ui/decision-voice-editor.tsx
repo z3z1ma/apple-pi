@@ -1,12 +1,12 @@
-import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { DecisionAuthor, DecisionContribution } from "../core/decision-room.ts";
 import { validateElicitationAnswer, type Elicitation, type ElicitationAnswer } from "../core/elicitation.ts";
 import { AgentPicker } from "./agent-picker.tsx";
-import { operation, type HostState } from "./api.ts";
+import type { HostState } from "./api.ts";
 import { useDecisionDraft } from "./decision-drafts.ts";
 import { DecisionEvidence } from "./decision-evidence.tsx";
 import { ExactAnswer } from "./decision-review.tsx";
-import { Live } from "./facts.ts";
+import { useVoicePublish } from "./decision-voice-receipt.ts";
 import { personAddress, session } from "./identity.ts";
 
 interface Props {
@@ -70,37 +70,6 @@ function Attachment({
   );
 }
 
-// The draft survives collapsing a thread and is shared across views. Its send lock must be too:
-// otherwise reopening while a request is in flight allows duplicate posts and edits that success clears.
-const sending = new Set<string>();
-const changes = new EventTarget();
-function subscribe(notify: () => void) {
-  changes.addEventListener("change", notify);
-  return () => changes.removeEventListener("change", notify);
-}
-function usePublish(key: string) {
-  const busy = useSyncExternalStore(subscribe, () => sending.has(key));
-  const [error, setError] = useState("");
-  const live = useContext(Live);
-  async function publish(invite: boolean, params: Record<string, unknown>, done: () => void) {
-    if (sending.has(key) || !live) return;
-    sending.add(key);
-    changes.dispatchEvent(new Event("change"));
-    setError("");
-    try {
-      const result = await operation(invite ? "decision_invite" : "decision_contribute", params);
-      if (result) done();
-      else setError("Not sent. Your draft is still here.");
-    } catch (failure) {
-      setError(String(failure));
-    } finally {
-      sending.delete(key);
-      changes.dispatchEvent(new Event("change"));
-    }
-  }
-  return { busy, error, publish, live };
-}
-
 type EditorProps = {
   close: () => void;
   invite: boolean;
@@ -111,20 +80,20 @@ function useEditor({ record, entry, invite, done, options }: EditorProps) {
   const revision = record.revision ?? 1;
   const key = `voices:${record.id}:${revision}:${invite ? "ask" : "post"}:${entry?.id ?? 0}`;
   const { draft: note, update, clear } = useDecisionDraft(key);
-  const { publish, ...status } = usePublish(key);
+  const { publish, ...status } = useVoicePublish(key, record, invite);
   const to = entry ? address(entry.author) : note.feedback.to;
   const recipient = options.ids.find((id) => id === to) ?? "";
   const prefix = followup(invite, entry);
   const body = note.rationale.trim();
   function send() {
     const params = invite ? { to } : { ...postData(note), replyTo: entry?.id };
-    void publish(invite, { id: record.id, revision, body: prefix + body, ...params }, () => {
+    void publish({ id: record.id, revision, body: prefix + body, ...params }, () => {
       clear();
       done();
     });
   }
   const disabled = !status.live || !body || (invite && !recipient);
-  return { recipient, prefix, disabled, note, update, send, ...status };
+  return { recipient, prefix, disabled, note, update, send, clear, ...status };
 }
 function followup(invite: boolean, entry: DecisionContribution | undefined) {
   return invite && entry ? `Follow-up on contribution #${entry.id}: ` : "";
@@ -134,17 +103,16 @@ function editorNotice(invite: boolean, recipient: string) {
   if (recipient && !recipient.startsWith("person:")) return "Visible on this decision · wakes the agent for advice";
   return "Visible on this decision · requests advice only";
 }
-function Editor(props: EditorProps) {
-  const { invite, entry, options } = props;
-  const state = useEditor(props);
-  const { prefix, note, update, send, busy, error, disabled } = state;
-  const panel = useRef<HTMLFieldSetElement>(null);
-  useLayoutEffect(() => {
-    panel.current?.querySelector<HTMLElement>(".agent-picker-trigger, textarea")?.focus();
-  }, []);
+function Recipient({
+  editor: state,
+  locked,
+  ...props
+}: EditorProps & { editor: ReturnType<typeof useEditor>; locked: boolean }) {
+  const { entry, options } = props;
+  const { update } = state;
   return (
-    <fieldset ref={panel} className="voice-editor" disabled={busy} aria-busy={busy}>
-      {invite && !entry && (
+    <>
+      {!entry && (
         <div className="voice-recipient">
           Invite to this decision
           <AgentPicker
@@ -156,47 +124,101 @@ function Editor(props: EditorProps) {
             placeholder="Choose a person or agent"
             selected={state.recipient}
             onSelect={(to) => update({ feedback: { to } })}
-            disabled={busy}
+            disabled={locked}
           />
         </div>
       )}
-      {invite && state.recipient && (
+      {state.recipient && (
         <small>
           To · <bdi>{state.recipient}</bdi>
         </small>
       )}
-      <label>
-        {editorLabel(invite, entry)}
-        <textarea
-          rows={3}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            event.stopPropagation();
-            props.close();
-          }}
-          maxLength={12000 - prefix.length}
-          placeholder={
-            invite
-              ? "What would you like them to consider?"
-              : "Offer an alternative, explain a trade-off or challenge an assumption…"
-          }
-          value={note.rationale}
-          onChange={(e) => update({ rationale: e.target.value })}
-        />
-      </label>
-      {!invite && <Extras {...props} stateData={state} />}
+    </>
+  );
+}
+function Editor(props: EditorProps) {
+  const { invite, entry } = props;
+  const state = useEditor(props);
+  const { prefix, note, update, send, busy, error, disabled } = state;
+  const panel = useRef<HTMLFieldSetElement>(null);
+  useLayoutEffect(() => {
+    panel.current?.querySelector<HTMLElement>(".agent-picker-trigger, textarea")?.focus();
+  }, []);
+  const locked = busy === true || !!state.recovery;
+  return (
+    <>
+      <fieldset ref={panel} className="voice-editor" disabled={locked} aria-busy={busy}>
+        {invite && <Recipient {...props} editor={state} locked={locked} />}
+        <label>
+          {editorLabel(invite, entry)}
+          <textarea
+            rows={3}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              event.stopPropagation();
+              props.close();
+            }}
+            maxLength={12000 - prefix.length}
+            placeholder={
+              invite
+                ? "What would you like them to consider?"
+                : "Offer an alternative, explain a trade-off or challenge an assumption…"
+            }
+            value={note.rationale}
+            onChange={(e) => update({ rationale: e.target.value })}
+          />
+        </label>
+        {!invite && <Extras {...props} stateData={state} />}
+        {!state.recovery && (
+          <div className="voice-tools">
+            <small>{editorNotice(invite, state.recipient)}</small>
+            <button type="button" className="link" onClick={props.close}>
+              Close editor
+            </button>
+            <button type="button" className="btn small" disabled={disabled} onClick={send}>
+              {busy ? "Sending…" : invite ? "Send invitation" : "Post perspective"}
+            </button>
+          </div>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </fieldset>
+      {state.recovery && <Recovery state={state} close={props.close} />}
+    </>
+  );
+}
+function Recovery({ state, close }: { state: ReturnType<typeof useEditor>; close: () => void }) {
+  const recovery = state.recovery!;
+  const { phase } = recovery;
+  const message =
+    phase === "found"
+      ? `A matching entry (#${recovery.id}) is on this decision. Don’t send a duplicate.`
+      : phase === "missing"
+        ? "No new match yet. The original may still arrive. Check again before sending another copy."
+        : phase === "checking"
+          ? "Checking the decision without sending…"
+          : phase === "failed"
+            ? "Couldn’t read the decision. Delivery is still uncertain. Your draft is here."
+            : "Delivery unconfirmed. Your draft is here. Check the decision before sending another copy.";
+  return (
+    <div className="voice-revision">
+      <p role="status">{message}</p>
       <div className="voice-tools">
-        <small>{editorNotice(invite, state.recipient)}</small>
-        <button type="button" className="link" onClick={props.close}>
+        <button type="button" className="link" onClick={close}>
           Close editor
         </button>
-        <button type="button" className="btn small" disabled={disabled} onClick={send}>
-          {busy ? "Sending…" : invite ? "Send invitation" : "Post perspective"}
-        </button>
+        {phase !== "found" && (
+          <button type="button" className="btn small" disabled={phase === "checking"} onClick={state.check}>
+            Check decision
+          </button>
+        )}
+        {(phase === "missing" || phase === "found") && (
+          <button type="button" className="link" onClick={() => state.recover(state.clear)}>
+            {phase === "found" ? "Clear draft" : "Resume editing"}
+          </button>
+        )}
       </div>
-      {error && <p role="alert">{error}</p>}
-    </fieldset>
+    </div>
   );
 }
 function Extras({ record, state, draft, stateData }: EditorProps & { stateData: ReturnType<typeof useEditor> }) {

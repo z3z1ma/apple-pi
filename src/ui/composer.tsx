@@ -2379,7 +2379,7 @@ export function Composer({
       </div>
     );
   }
-  function renderWriting() {
+  function renderWriting(toolbar: ReactNode) {
     const showOptions = open && rows.length;
     return (
       <>
@@ -2409,7 +2409,7 @@ export function Composer({
             onBlur={() => (setFocused(false), setClosedAt(token?.start ?? -1))}
             onFocus={() => (setFocused(true), setClosedAt(-1), setEditing(true))}
           />
-          {renderWritingControls()}
+          {toolbar}
         </div>
       </>
     );
@@ -2563,7 +2563,7 @@ export function Composer({
           </p>
         )}
         {!sending && message.launchCheck && (
-          <div className="composer-check" role="alert">
+          <div className="composer-check" role="alert" ref={spawnPage ? revealLaunchCheck : undefined}>
             <strong>
               Start not confirmed · {message.launchCheck.name || "Automatic name"} ·{" "}
               {message.launchCheck.model || "Default model"}
@@ -2591,7 +2591,7 @@ export function Composer({
       </>
     );
   }
-  function renderBody() {
+  function renderBody(toolbar?: ReactNode) {
     return (
       <>
         {(!spawnPage || reached.length > 0 || task !== null || message.refs.length > 0) && renderRecipients()}
@@ -2610,7 +2610,7 @@ export function Composer({
         {renderDeliveryWarnings()}
         {promptError && <p role="alert">{promptError}</p>}
         {loadingPrompt && <p role="status">Reading spell…</p>}
-        {renderWriting()}
+        {renderWriting(toolbar)}
       </>
     );
   }
@@ -2639,6 +2639,7 @@ export function Composer({
   function renderEditor() {
     return spawnPage && state ? (
       <NewSpawn
+        toolbar={renderWritingControls()}
         state={state}
         fresh={message.fresh}
         change={(fresh) => update({ fresh })}
@@ -2657,7 +2658,7 @@ export function Composer({
         {renderBody()}
       </NewSpawn>
     ) : (
-      renderBody()
+      renderBody(renderWritingControls())
     );
   }
   function renderReceipts() {
@@ -2978,6 +2979,12 @@ function followLaunch(started: string[], advance: boolean, pair: unknown) {
   if (typeof pair === "string") openSide(`agent:${started[0]}`, pair);
   else if (networkNew()) go(paths.trajectory(started[0]!));
 }
+// The fixed launch toolbar can still be visible when the warning explaining
+// its disabled state is offscreen. Reveal it once on mount without taking focus.
+function revealLaunchCheck(node: HTMLDivElement | null) {
+  node?.scrollIntoView({ block: "start" });
+}
+
 function confirmedLaunch(result: Awaited<ReturnType<typeof launchFresh>>, requested: string) {
   return !!result &&
     typeof result.name === "string" &&

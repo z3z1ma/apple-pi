@@ -13,7 +13,7 @@ import type { HostState } from "./api.ts";
 import { DecisionField, DecisionOption, DecisionOptions } from "./decision-fields.tsx";
 import { useDecisionDraft, decisionFeedback, type DecisionDraft } from "./decision-drafts.ts";
 import { displayElicitationValue } from "./elicitation-value.ts";
-import { operation, showRefusal } from "./api.ts";
+import { DecisionNotice, useDecisionWrite } from "./decision-write.tsx";
 import { Live } from "./facts.ts";
 import { ReplyDraft } from "./views/decision-context.ts";
 import { RefChip, Linked } from "./instruments.tsx";
@@ -503,7 +503,7 @@ function useElicitationForm({ elicitation, consultation, onDone }: ElicitationFo
   const { spec } = elicitation;
   const revision = elicitation.revision ?? 1;
   const authority = forMe(elicitation.targetPerson?.id);
-  const { draft, update, clear } = useDecisionDraft(`elicitation:${elicitation.id}:${revision}`, spec);
+  const { draft, update } = useDecisionDraft(`elicitation:${elicitation.id}:${revision}`, spec);
   const [review, setReview] = useState<Review>();
   const draftHeading = useRef<HTMLElement>(null);
   const focusDraft = useRef(false);
@@ -518,10 +518,8 @@ function useElicitationForm({ elicitation, consultation, onDone }: ElicitationFo
   }, [draft]);
   const needsReview = !!(draft.imported || revision > 1 || spec.presentations?.length);
   const [error, setError] = useState("");
-  const [sending, setSending] = useState(false);
-  const [recorded, setRecorded] = useState(false);
-  const locked = useRef(false);
-  const unavailable = !live || sending || recorded;
+  const status = useDecisionWrite(elicitation, onDone);
+  const unavailable = !live || status.locked;
   const disabled = unavailable || consultation?.phase === "followup";
   function set(field: string, value: Value | undefined) {
     const next = { ...draft.answer };
@@ -530,23 +528,10 @@ function useElicitationForm({ elicitation, consultation, onDone }: ElicitationFo
     update({ answer: next });
     setError("");
   }
-  async function cancel() {
-    if (!authority || !live || locked.current || !confirm(`Cancel decision without answering?`)) return;
-    locked.current = true;
-    setSending(true);
-    try {
-      const result = await operation("elicitation_cancel", { id: elicitation.id, revision });
-      if (result) {
-        setRecorded(true);
-        clear();
-        onDone(`elicitation ${elicitation.id} · cancelled`);
-      }
-    } catch (error) {
-      showRefusal(String(error));
-    } finally {
-      locked.current = false;
-      setSending(false);
-    }
+  function cancel() {
+    if (!authority || unavailable || !confirm("Cancel decision without answering?")) return;
+    setError("");
+    void status.commit("cancel");
   }
   function propose(patch: ElicitationAnswer, source = "Suggested configuration") {
     if (disabled || review || !Object.keys(patch).length) return;
@@ -558,7 +543,7 @@ function useElicitationForm({ elicitation, consultation, onDone }: ElicitationFo
     }
   }
   function submit() {
-    if (!authority || disabled || locked.current || review) return;
+    if (!authority || disabled || review) return;
     try {
       validateElicitationAnswer(spec, draft.answer);
       const feedback = decisionFeedback(draft);
@@ -570,7 +555,7 @@ function useElicitationForm({ elicitation, consultation, onDone }: ElicitationFo
     else void record(draft);
   }
   function accept() {
-    if (disabled || !review || locked.current) return;
+    if (disabled || !review) return;
     setReview(undefined);
     if (review.kind === "answer") void record(review.draft);
     else {
@@ -579,31 +564,10 @@ function useElicitationForm({ elicitation, consultation, onDone }: ElicitationFo
       setError("");
     }
   }
-  async function record(snapshot: DecisionDraft) {
-    if (!authority || disabled || locked.current) return;
-    locked.current = true;
-    setSending(true);
+  function record(snapshot: DecisionDraft) {
+    if (!authority || disabled) return;
     setError("");
-    try {
-      const feedback = decisionFeedback(snapshot);
-      const result = await operation("elicitation_answer", {
-        id: elicitation.id,
-        revision,
-        answer: snapshot.answer,
-        ...(feedback && { feedback }),
-      });
-      if (result) {
-        setRecorded(true);
-        onDone(`elicitation ${elicitation.id} · answer recorded`);
-        clear();
-      } else setError("Answer not recorded. Review the refusal and try again.");
-    } catch (error) {
-      showRefusal(String(error));
-      setError("Answer not recorded. Try again.");
-    } finally {
-      locked.current = false;
-      setSending(false);
-    }
+    void status.commit("answer", { answer: snapshot.answer, feedback: decisionFeedback(snapshot) });
   }
   return {
     authority,
@@ -616,8 +580,8 @@ function useElicitationForm({ elicitation, consultation, onDone }: ElicitationFo
     draft,
     update,
     error,
-    sending,
-    recorded,
+    sending: status.sending,
+    status,
     unavailable,
     disabled,
     set,
@@ -763,7 +727,7 @@ function FormActions({
   consultation?: Consultation | undefined;
   spec: Elicitation["spec"];
 }) {
-  const { error, sending, recorded, unavailable, disabled, cancel } = form;
+  const { error, sending, status, unavailable, disabled, cancel } = form;
   const submitLabel = form.needsReview ? "Review answer" : "Submit answer";
   return (
     <div className="elicit-actions">
@@ -772,15 +736,20 @@ function FormActions({
           {error}
         </p>
       )}
-      {(spec.fields.length > 1 || consultation || spec.visual) && !recorded && <DraftReceipt form={form} spec={spec} />}
-      <div className="act">
-        <button type="button" className="link" disabled={unavailable} onClick={() => void cancel()}>
-          Cancel decision
-        </button>
-        <button className="btn primary send" type="submit" disabled={disabled}>
-          {recorded ? "Recorded" : sending ? "Recording…" : submitLabel}
-        </button>
-      </div>
+      <DecisionNotice status={status} />
+      {(spec.fields.length > 1 || consultation || spec.visual) && !status.locked && (
+        <DraftReceipt form={form} spec={spec} />
+      )}
+      {(!status.locked || sending) && (
+        <div className="act">
+          <button type="button" className="link" disabled={unavailable} onClick={() => void cancel()}>
+            Cancel decision
+          </button>
+          <button className="btn primary send" type="submit" disabled={disabled}>
+            {sending ? "Recording…" : submitLabel}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -959,7 +928,8 @@ function EditorBody({ form, elicitation, consultation, state, compact }: EditorP
         <header className="elicit-draft-heading" ref={form.draftHeading} tabIndex={-1}>
           <h3>Your draft</h3>
           <span className="count" role="status">
-            Revision {elicitation.revision ?? 1} · {form.draft.imported ? "Proposal applied · " : ""}Not submitted
+            Revision {elicitation.revision ?? 1} · {form.draft.imported ? "Proposal applied · " : ""}
+            {form.status.draftLabel}
           </span>
         </header>
       )}
