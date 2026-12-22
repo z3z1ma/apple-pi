@@ -573,7 +573,7 @@ function Reading({ state, review: r, refresh }: Selected & { refresh: () => void
   useLayoutEffect(() => {
     reader.current!.scrollTop = 0;
   }, [page]);
-  useReadReport(state, page === "Review" && r.body ? r.id : undefined);
+  useReadReport(state, page === "Review" && r.body ? r.id : undefined, reader);
   return (
     <article ref={reader} className="sv-reading" aria-label={`${subject(r)} review`}>
       <header>

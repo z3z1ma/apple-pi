@@ -58,7 +58,8 @@ import { paletteId } from "../core/desktop-preferences.ts";
 import { palettes } from "./palettes.ts";
 import { useRememberWork, recentWork } from "./recent-work.ts";
 import { settingsSections, openSettings, setPalette } from "./settings.tsx";
-import { pane } from "./pane.ts";
+import { pane, paneGeneration } from "./pane.ts";
+import { nextPaneFrame } from "./pane-effects.ts";
 import { openBrowser } from "./browser.tsx";
 import { openTerminal } from "./terminal.tsx";
 import type { ChosenEntry } from "./trajectory.tsx";
@@ -111,8 +112,15 @@ const fit = (label: string, query: string) => {
   return at === 0 ? 0 : at > 0 ? 1 : 2;
 };
 
+// Queued palette commands belong to the location that offered them. Even
+// without switching tabs, editing a filter can supersede pending navigation.
+function paletteSource() {
+  const generation = paneGeneration();
+  const href = location.href;
+  return () => generation === paneGeneration() && href === location.href;
+}
 function focusComposer() {
-  requestAnimationFrame(() => {
+  nextPaneFrame(() => {
     if (!revealCodebaseComposer(true))
       focusDraft(document.querySelector<HTMLTextAreaElement>("form.composer textarea"));
   });
@@ -179,8 +187,9 @@ function useOpenParam(where: string) {
   useEffect(() => {
     const id = new URLSearchParams(location.search).get("open");
     if (!id) return;
+    const current = paletteSource();
     const consume = () => {
-      if (!openForm(id)) return false;
+      if (!current() || !openForm(id)) return false;
       const url = new URL(location.href);
       url.searchParams.delete("open");
       writeRoute(url, true);
@@ -456,11 +465,12 @@ function launchLines(state: HostState | undefined, live: boolean, split: boolean
       label: "New terminal",
       hint: `${state.host.hostname} · ${home}`,
       run: async () => {
+        const current = paletteSource();
         try {
           const id = await openTerminal(home);
-          if (id) navigate(paths.terminal(id));
+          if (id && current()) navigate(paths.terminal(id));
         } catch {
-          api.showRefusal("Could not confirm launch. Check Terminals before retrying.");
+          if (current()) api.showRefusal("Could not confirm launch. Check Terminals before retrying.");
         }
       },
     },
@@ -472,8 +482,9 @@ function launchLines(state: HostState | undefined, live: boolean, split: boolean
         ? { label: "Open browser", alias: "New browser", hint: "Desktop" }
         : { label: "New browser", alias: "Open Chrome", hint: `Shared tab · ${state.host.hostname}` }),
       run: async () => {
+        const current = paletteSource();
         const id = await openBrowser();
-        if (id) navigate(paths.browser(id));
+        if (id && current()) navigate(paths.browser(id));
       },
     },
   ];
@@ -1206,7 +1217,7 @@ function PaletteHead({
   const input = useRef<HTMLInputElement>(null);
   function navigate(index: number) {
     setActive(index);
-    requestAnimationFrame(() => document.getElementById(`palette-line-${index}`)?.scrollIntoView({ block: "nearest" }));
+    nextPaneFrame(() => document.getElementById(`palette-line-${index}`)?.scrollIntoView({ block: "nearest" }));
   }
   return (
     <div className="palette-head">
@@ -1564,13 +1575,15 @@ export function Palette({
     selectLine(shown[i] ? rowKey(shown[i]) : null);
   }
 
+  const current = paletteSource();
   function run(line: Line | undefined, beside = false) {
     if (!line || (beside && !line.beside)) return;
     if (line.id === "search") return (setMode("search"), setActive(0));
     if (line.id === "more") return (setActive(at), line.run());
     if (mode === "go") remember(line);
     onClose();
-    requestAnimationFrame(beside ? line.beside! : line.run);
+    const action = beside ? line.beside! : line.run;
+    requestAnimationFrame(() => current() && action());
   }
 
   return (
@@ -1766,9 +1779,10 @@ function AgentPreview({
   split: boolean;
 }) {
   const t = indexOf(state).byName.get(line.label)!;
+  const current = paletteSource();
   const run = (action: () => void) => {
     close();
-    requestAnimationFrame(action);
+    requestAnimationFrame(() => current() && action());
   };
   const task = focusOf(state, t.name);
   const reply = summary(t.last_text ?? "");

@@ -24,7 +24,7 @@ export function resumeReply(run: number) {
       dispatchEvent(new Event("toggle-draft"));
     input.focus();
   }
-  for (const type of ["pointerdown", "keydown", "focusin", "route", "popstate", "pagehide"])
+  for (const type of ["pointerdown", "keydown", "focusin", "paneactivate", "route", "popstate", "pagehide"])
     window.addEventListener(type, cancel, { capture: true, signal: controller.signal });
   watch.observe(document.body, { childList: true, subtree: true, attributeFilter: ["inert"] });
   focus();

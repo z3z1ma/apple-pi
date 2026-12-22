@@ -1,5 +1,6 @@
 // Every key the interface answers, by place. The help sheet lists them all; each place prints its own hints from
 // the same entries, so a hint and the sheet cannot disagree.
+import { paneGeneration } from "./pane.ts";
 import { quickKey } from "./quick-key.ts";
 import { Fragment, memo, useEffect, useRef, useState, type KeyboardEvent as ReactKeyEvent } from "react";
 import { session, canReadUnderstanding } from "./identity.ts";
@@ -528,9 +529,18 @@ document.addEventListener("keydown", (event) => {
 // beneath them, closes manual popovers, and gives focus back to the element that opened a layer.
 // The record that shows picked lines puts here how to clear them.
 export const pickedLines: { clear: (() => void) | null } = { clear: null };
-const open: { layer: HTMLElement; opener: Element | null }[] = [];
+const open: { layer: HTMLElement; opener: Element | null; generation: number }[] = [];
 const shown = (layer: HTMLElement) =>
   layer.isConnected && (layer.matches(":popover-open") || (layer instanceof HTMLDialogElement && layer.open));
+
+// A sibling can reuse both a popover and its opener. Never return keyboard
+// focus across the switch. Stateful dialogs are dismissed by their owners.
+addEventListener("paneactivate", () => {
+  for (const layer of document.querySelectorAll<HTMLElement>(":popover-open")) {
+    if (layer.matches(":popover-open")) layer.hidePopover();
+  }
+  for (let i = open.length - 1; i >= 0; i--) if (!shown(open[i]!.layer)) open.splice(i, 1);
+});
 
 document.addEventListener(
   "beforetoggle",
@@ -541,12 +551,13 @@ document.addEventListener(
     if ((event as ToggleEvent).newState === "open") {
       if (layer instanceof HTMLDialogElement)
         document.querySelector<HTMLElement>(".agent-card:popover-open")?.hidePopover();
-      open.push({ layer, opener: was?.opener ?? document.activeElement });
+      open.push({ layer, opener: was?.opener ?? document.activeElement, generation: paneGeneration() });
     } else if (was && layer.contains(document.activeElement)) {
       const opener = was.opener;
       setTimeout(() => {
         const lost = document.activeElement === document.body || layer.contains(document.activeElement);
-        if (lost && opener instanceof HTMLElement && opener.isConnected) opener.focus();
+        if (lost && was.generation === paneGeneration() && opener instanceof HTMLElement && opener.isConnected)
+          opener.focus();
       });
     }
   },

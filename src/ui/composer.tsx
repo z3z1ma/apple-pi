@@ -14,7 +14,7 @@ import {
 import { focusDraft, followSend, useDraftRange } from "./reading-composer.ts";
 import { useNetworkAdvance } from "./network-keys.ts";
 import { networkPeer } from "./network-scope.ts";
-import { pane, networkNew } from "./pane.ts";
+import { pane, networkNew, paneGeneration } from "./pane.ts";
 import { chooseMachine } from "./remote-start.tsx";
 import { personalKey, namedViewer, personAddress, recipientLabel, session } from "./identity.ts";
 // The one place a human writes: to agents, on a task, or to a new agent, with the exact references picked anywhere.
@@ -354,6 +354,12 @@ let newAgentPending: AgentLocation | null = null;
 let focusFor: string | null = null;
 let focusNow: (() => void) | null = null;
 let insertPrompt: ((id: string, root: string) => void) | null = null;
+
+if (typeof window !== "undefined")
+  window.addEventListener("paneactivate", () => {
+    focusFor = null;
+    newAgentPending = null;
+  });
 
 // The palette and slash picker both put literal text into the current draft.
 export function choosePrompt(id: string, root: string) {
@@ -758,6 +764,10 @@ export function Composer({
   const launching = context === LAUNCH;
   const spawnPage = Boolean((launching || message.fresh) && !codebase && state);
   const [shownFor, setShownFor] = useState(context);
+  const generation = paneGeneration();
+  function stillShowing() {
+    return generation === paneGeneration() && currentContext.current === shownFor;
+  }
   useAttachmentPositions(message.refs);
   const placed = message.placed ?? null;
   const [offered, setOffered] = useState<Placed | null>(null);
@@ -831,6 +841,23 @@ export function Composer({
   const project = composerProject(message.fresh, viewRoot);
   usePublishPromptRoot(project);
   const [focused, setFocused] = useState(false);
+  // Clear offers and deferred insertions, never the shared draft or its send
+  // lock. Context and URL can both stay identical on sibling activation.
+  useLayoutEffect(() => {
+    function reset() {
+      ++promptRequest.current;
+      caretNext.current = null;
+      setFocused(false);
+      setUnderlay(null);
+      setOffered(null);
+      setPasteOffer(null);
+      setStashOpen(false);
+      setRecall(null);
+      warnPost(undefined);
+    }
+    addEventListener("paneactivate", reset);
+    return () => removeEventListener("paneactivate", reset);
+  }, []);
   const token = tokenAt(message.text, caret);
   const { open, query, roots, folder, leaf, entriesOf } = mentionContext(
     live && focused,
@@ -853,7 +880,7 @@ export function Composer({
     setLoadingPrompt(false);
     setPromptError("");
     return () => void ++promptRequest.current;
-  }, [context, message.text, live, project]);
+  }, [context, message.text, live, project, generation]);
 
   const listed = useMentionDirectories(mentionOpen, project, roots, folder);
 
@@ -1175,7 +1202,7 @@ export function Composer({
       }
       const ref = result.ref;
       if (ref) refs.push(ref);
-      if (currentContext.current === shownFor) setDone((d) => [...d, { act, status: "recorded", ref }]);
+      if (stillShowing()) setDone((d) => [...d, { act, status: "recorded", ref }]);
       writeOrigin((m) => ({
         ...m,
         refs: ref && hasWords(message) ? [...new Set([...m.refs, ref])] : m.refs,
@@ -1274,7 +1301,7 @@ export function Composer({
     return anchor && (message.fresh || message.portable || placed?.to);
   }
   function deliveryBlocked(explicitIdle = idleLaunch) {
-    if (idleLaunch !== explicitIdle) return true;
+    if (!stillShowing() || idleLaunch !== explicitIdle) return true;
     return Boolean(displacedAnchor() || message.launchCheck || invalidLaunch || pageStale || delivery.stale.length);
   }
   async function send(advance = false, explicitIdle = false) {
@@ -1375,7 +1402,10 @@ export function Composer({
   }
 
   function stillHere(form: HTMLElement | null, origin: string) {
-    return currentContext.current === shownFor && form?.isConnected && location.href === origin;
+    // The parent document still reports focus when its iframe owns the keys.
+    // A late send must not redirect subsequent keystrokes into another draft.
+    if (!document.hasFocus() || document.activeElement !== input.current) return false;
+    return stillShowing() && form?.isConnected && location.href === origin;
   }
   function navigateAfterLaunch(started: string[], advance: boolean, launched: unknown, origin: string) {
     if (!stillHere(input.current, origin)) return;
@@ -1395,7 +1425,7 @@ export function Composer({
     );
   }
   function reportLaunches(started: string[]) {
-    if (currentContext.current !== shownFor) return;
+    if (!stillShowing()) return;
     setRecorded(started.length === 1 ? `Started ${started[0]}` : null);
     setLaunches(started.length > 1 ? started.slice() : []);
   }
@@ -1432,7 +1462,7 @@ export function Composer({
   function finishSend(fresh: Fresh | null = null) {
     attachments.dismiss();
     writeOrigin((m) => ({ ...EMPTY, fresh, acts: m.acts }));
-    if (currentContext.current === shownFor) {
+    if (stillShowing()) {
       setExpanded(false);
       setPasteOffer(null);
       // The user may already be typing in another pane by the time a
@@ -1446,7 +1476,7 @@ export function Composer({
     if (!result) return false;
     remember({ ...sent, deliveryCheck: undefined });
     finishSend();
-    if (currentContext.current === shownFor) {
+    if (stillShowing()) {
       setRecorded(result.text);
       setLaunches([]);
       if (launching) closeLaunch();
@@ -1463,7 +1493,7 @@ export function Composer({
       ...(task === null ? [] : [`task:${task}`]),
     ]))
       write(SENT + key, [...read<Message[]>(SENT + key, []), { ...sent, reply: undefined }]);
-    if (currentContext.current === shownFor) setRecall(null);
+    if (stillShowing()) setRecall(null);
   }
 
   function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -1647,7 +1677,7 @@ export function Composer({
     setRecall(null);
     caretNext.current = restored.text.length;
     requestAnimationFrame(() => {
-      if (currentContext.current === shownFor) focusDraft(input.current);
+      if (stillShowing()) focusDraft(input.current);
     });
   }
 
@@ -1662,7 +1692,7 @@ export function Composer({
         : m;
     // Attachment completion and the next render may be batched; never replace the attachment list.
     setMessage(remove);
-    if (currentContext.current === shownFor) setPasteOffer(null);
+    if (stillShowing()) setPasteOffer(null);
   }
 
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
@@ -2108,7 +2138,7 @@ export function Composer({
     if (!state) return null;
     return (
       <ContextFinder
-        key={`finder:${context}`}
+        key={`finder:${generation}:${context}`}
         name={evidenceRecipient}
         state={state}
         refs={message.refs}
@@ -2121,7 +2151,7 @@ export function Composer({
             if (
               area?.isConnected &&
               area === input.current &&
-              currentContext.current === shownFor &&
+              stillShowing() &&
               (document.activeElement === document.body || document.activeElement?.matches(".find-context"))
             )
               area.focus({ preventScroll: true });

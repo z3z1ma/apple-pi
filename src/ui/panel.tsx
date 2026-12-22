@@ -1,3 +1,4 @@
+import { sideState } from "./side-slots.ts";
 import { isLocalId } from "./local-browser.tsx";
 // The side panel beside the main area: an inference's exact stack, a referenced file, or the messages between agents.
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
@@ -19,12 +20,12 @@ import {
   chooseSplit,
   closeSide,
   go,
+  activateSide,
   openSide,
   paths,
   place as readPlace,
   reopenSide,
   setParam,
-  sideTabs,
   mainCovered,
   sideCovered,
   revealMain,
@@ -811,6 +812,7 @@ function workspacePath(panel: string) {
   if (url.origin !== location.origin) return null;
   url.searchParams.delete("panel");
   url.searchParams.delete("tab");
+  url.searchParams.delete("tabIndex");
   return url.pathname + url.search;
 }
 
@@ -875,6 +877,22 @@ function focusTabWriting(target: EventTarget, panel: string) {
   api.showRefusal("No composer is available in this side view.");
 }
 
+// Keep duplicate labels distinct even when a narrow tab clips the end.
+function labeledTabs(state?: HostState, directory?: NetworkDirectory) {
+  const totals = new Map<string, number>();
+  const tabs = sideState().slots.map(({ id, address }) => {
+    const label = tabLabel(address, state, directory);
+    const ordinal = (totals.get(label) ?? 0) + 1;
+    totals.set(label, ordinal);
+    return { id, address, label, ordinal };
+  });
+  return tabs.map(({ id, address, label, ordinal }) => ({
+    id,
+    address,
+    label: totals.get(label)! > 1 ? `${ordinal} · ${label}` : label,
+  }));
+}
+
 function SideTabBar({
   panel,
   state,
@@ -884,9 +902,9 @@ function SideTabBar({
   state: HostState | undefined;
   closeTab: (tab: string) => void;
 }) {
-  const tabs = sideTabs();
+  const { active: slot } = sideState();
   const phone = location.pathname !== paths.codebase && (sideCovered() || mainCovered());
-  const active = phone && sideCovered() ? null : panel;
+  const active = phone && sideCovered() ? null : slot?.id;
   const { data: directory } = useDirectory();
   const selected = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -898,7 +916,7 @@ function SideTabBar({
     const observer = new ResizeObserver(reveal);
     observer.observe(list);
     return () => observer.disconnect();
-  }, [active, phone]);
+  }, [active, phone, panel]);
   return (
     <div className="side-tabbar" onKeyDown={(event) => tabBarKey(event, panel)}>
       <div
@@ -924,16 +942,16 @@ function SideTabBar({
             </button>
           </div>
         )}
-        {tabs.map((tab) => (
-          <div className="side-tab" key={tab} data-active={tab === active} ref={tab === active ? selected : undefined}>
+        {labeledTabs(state, directory).map(({ id, address: tab, label }) => (
+          <div className="side-tab" key={id} data-active={id === active} ref={id === active ? selected : undefined}>
             <button
               role="tab"
-              aria-selected={tab === active}
+              aria-selected={id === active}
               title={tab}
               aria-controls="active-side-view"
-              tabIndex={tab === active ? 0 : -1}
+              tabIndex={id === active ? 0 : -1}
               onClick={(event) => {
-                openSide(tab);
+                activateSide(id);
                 event.currentTarget.focus({ preventScroll: true });
               }}
             >
@@ -945,13 +963,9 @@ function SideTabBar({
                   <path d="M4 2h5l3 3v9H4zM9 2v3h3" />
                 </svg>
               )}
-              <span>{tabLabel(tab, state, directory)}</span>
+              <span>{label}</span>
             </button>
-            <button
-              className="side-tab-close"
-              aria-label={`Close ${tabLabel(tab, state, directory)} tab`}
-              onClick={() => closeTab(tab)}
-            >
+            <button className="side-tab-close" aria-label={`Close ${label} tab`} onClick={() => closeTab(id)}>
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <path d="m5 5 6 6m0-6-6 6" />
               </svg>
@@ -1020,7 +1034,8 @@ export function Panel({
     closeSide(tab);
     if (inside || covered || sideCovered()) requestAnimationFrame(focusSelectedTab);
   };
-  const close = () => closeTab(panel);
+  const slot = sideState().active;
+  const close = () => slot && closeTab(slot.id);
   const onKeyDown = (event: KeyboardEvent) => {
     if (
       event.key === "Escape" &&

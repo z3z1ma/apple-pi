@@ -24,6 +24,7 @@ import { AnnotationProvider } from "./annotations.tsx";
 import { InlineRenderer, ViewRegistry } from "./render-context.ts";
 import { registry } from "./views/registry.tsx";
 import {
+  Fragment,
   lazy,
   Suspense,
   useCallback,
@@ -66,7 +67,18 @@ import { Layout, loadLayout } from "./layout.tsx";
 import { Palette, useActivityStrip } from "./palette.tsx";
 import { NetworkSurface, NetworkFrame, RemoteApp } from "./network-window.tsx";
 import { networkPeer } from "./network-scope.ts";
-import { networkFrame, networkNew, networkSplit, pane, type PaneFrame, type HostSnapshot } from "./pane.ts";
+import { nextPaneFrame } from "./pane-effects.ts";
+import {
+  networkFrame,
+  networkNew,
+  networkSplit,
+  paneGeneration,
+  activatePane,
+  paneSlot,
+  pane,
+  type PaneFrame,
+  type HostSnapshot,
+} from "./pane.ts";
 import { SharedHost } from "./workspace-pane.tsx";
 import { Panel } from "./panel.tsx";
 import { Rail, LiveCommands } from "./rail.tsx";
@@ -146,7 +158,9 @@ addEventListener(
 
 // from is where the reference was written: a view's path, or the record that holds it.
 async function openReference(place: Place, setRefusal: (message: string) => void, ref: string, from?: string) {
+  const generation = paneGeneration();
   const view = namesView(ref) ? await api.viewNamed(ref, from).catch((error: Error) => error) : null;
+  if (generation !== paneGeneration()) return;
   if (view instanceof Error && /^view:/i.test(ref)) return setRefusal(view.message);
   if (view && !(view instanceof Error)) {
     if (view.agent !== null) return openPlace(view.agent, view.path);
@@ -155,15 +169,21 @@ async function openReference(place: Place, setRefusal: (message: string) => void
   return openNonView(ref, setRefusal);
 }
 
-async function openNonView(ref: string, setRefusal: (message: string) => void) {
+function openNonView(ref: string, setRefusal: (message: string) => void) {
   const decision = decisionPath(ref);
   if (decision) return go(decision);
   if (/^observation:\d+$/.test(ref)) return go(paths.observations(Number(ref.slice(12))));
   if (/^(file|message):/.test(ref) || /^entry:.*#image=/.test(ref)) return setParam("panel", ref);
   if (ref.startsWith("task:")) return go(paths.task(Number(ref.slice("task:".length))));
   if (ref.startsWith("agent:")) return go(paths.trajectory(ref.slice("agent:".length)));
+  return openEntry(ref, setRefusal);
+}
+
+async function openEntry(ref: string, setRefusal: (message: string) => void) {
   const address = ref.slice("entry:".length).replace(/#.*$/, "");
+  const generation = paneGeneration();
   const owner = await api.entryOwner(address).catch(() => null);
+  if (generation !== paneGeneration()) return;
   if (!owner) return setRefusal(`Cannot open ${ref}: no such entry.`);
   go(
     paths.trajectory(
@@ -199,17 +219,20 @@ function focusWriting(input: RefObject<HTMLTextAreaElement | null>) {
 // Only the document that owns the draft can reveal it. Keep this synchronous:
 // a late mount or a pending route must never take focus from another tab.
 function useSplitWriting(composer: RefObject<HTMLTextAreaElement | null>, connected: boolean) {
+  // Returning from phone Main can expose the existing editor before its next render.
+  // The same slot and exact rendered path are safe; a sibling is not.
+  const slot = paneSlot();
   const rendered = location.pathname + location.search;
   useLayoutEffect(() => {
     if (!(pane || networkSplit) || !connected) return;
     const frame = window.frameElement as PaneFrame;
+    const matches = (expected: string) =>
+      slot === paneSlot() &&
+      frame.contentDocument === document &&
+      rendered === workspaceHref(expected) &&
+      rendered === location.pathname + location.search;
     frame.focusWriting = (expected) => {
-      if (
-        frame.contentDocument !== document ||
-        rendered !== workspaceHref(expected) ||
-        rendered !== location.pathname + location.search
-      )
-        return false;
+      if (!matches(expected)) return false;
       if (mainCovered() || document.querySelector("dialog[open], :popover-open, .downbar")) return false;
       const field = composer.current;
       if (!field?.isConnected || field.matches(":disabled, [readonly], [inert] *")) return false;
@@ -219,7 +242,7 @@ function useSplitWriting(composer: RefObject<HTMLTextAreaElement | null>, connec
     return () => {
       delete frame.focusWriting;
     };
-  }, [composer, connected, rendered]);
+  }, [composer, connected, slot, rendered]);
 }
 
 function useShortcuts(
@@ -387,7 +410,7 @@ function renderPlace({
 }: PlaceViewProps) {
   function quoteTerminal(to: string | null, text: string) {
     go(to ? paths.trajectory(to) : paths.tasks);
-    requestAnimationFrame(() => handle.current?.insert(text));
+    nextPaneFrame(() => handle.current?.insert(text));
   }
 
   if (place.view === "observations")
@@ -588,6 +611,7 @@ type AppRenderProps = {
   chosen: ChosenEntry | null;
   palette: boolean;
   split: boolean;
+  generation: number;
 };
 function ActivityStrip(props: { state: HostState; focus: string | null; entry: string | null }) {
   return useActivityStrip() ? <Score {...props} /> : null;
@@ -633,7 +657,7 @@ function advanceInCodebase(state: HostState, name: string, input: RefObject<HTML
   const agent = primaryAgents(state).find((item) => item.name === name);
   if (!agent) return;
   openSide(`agent:${agent.name}`, agent.id);
-  requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+  nextPaneFrame(() => input.current?.focus({ preventScroll: true }));
 }
 
 function liveConversation(place: Place, owner: string | null, state: HostState | undefined) {
@@ -837,26 +861,28 @@ function renderApp(props: AppRenderProps) {
                       {...stateProps(state)}
                       onQuoteTerminal={(to, text) => {
                         go(to ? paths.trajectory(to) : paths.tasks);
-                        requestAnimationFrame(() => handle.current?.insert(text));
+                        nextPaneFrame(() => handle.current?.insert(text));
                       }}
                     />
                   )}
-                  {state && <NeedsSheet state={state} needs={needs} />}
-                  <Palette
-                    {...stateProps(state)}
-                    place={place}
-                    chosen={chosen}
-                    open={palette}
-                    split={split}
-                    onClose={() => setPalette(false)}
-                    waiting={props.waiting}
-                    needs={needs}
-                  />
                   {!pane && <Layout panel={Boolean(panel)} noRail={compact(place)} />}
-                  <KeySheet />
-                  <PresentationUndo />
-                  <SnoozeDialog state={state} needs={needs} />
-                  <AgentCard {...stateProps(state)} needs={needs} />
+                  <Fragment key={props.generation}>
+                    {state && <NeedsSheet state={state} needs={needs} />}
+                    <Palette
+                      {...stateProps(state)}
+                      place={place}
+                      chosen={chosen}
+                      open={palette}
+                      split={split}
+                      onClose={() => setPalette(false)}
+                      waiting={props.waiting}
+                      needs={needs}
+                    />
+                    <KeySheet />
+                    <PresentationUndo />
+                    <SnoozeDialog state={state} needs={needs} />
+                    <AgentCard {...stateProps(state)} needs={needs} />
+                  </Fragment>
                 </div>
               </div>
             </AnnotationProvider>
@@ -942,6 +968,20 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
     return () => removeEventListener("split-palette", choose);
   }, []);
   const [stopped, setStopped] = useState<Stopped | null>(null);
+  // Reset only shell overlays. Keep the page and composer mounted so changing
+  // tabs cannot discard unfinished forms, uploads or an anchored draft.
+  const [generation, activate] = useState(paneGeneration);
+  useLayoutEffect(() => {
+    function reset() {
+      activate(paneGeneration());
+      setPalette(null);
+      setChosen(null);
+      setRefusal(null);
+      setStopped(null);
+    }
+    addEventListener("paneactivate", reset);
+    return () => removeEventListener("paneactivate", reset);
+  }, []);
   const [acts, setActs] = useState<Act[]>([]);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -988,7 +1028,10 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
       if (!before) return;
       const agents = name ? [name] : before.trajectories.filter((t) => t.state === "running").map((t) => t.name);
       const commands = before.commands.filter((c) => name === null || c.trajectory === name).length;
-      request.then((done) => done && setStopped({ agents, commands, at: new Date().toISOString() }));
+      const generation = paneGeneration();
+      request.then((done) => {
+        if (done && generation === paneGeneration()) setStopped({ agents, commands, at: new Date().toISOString() });
+      });
     }
     addEventListener("stop", onStop);
     return () => removeEventListener("stop", onStop);
@@ -1002,7 +1045,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
     releaseComposer();
     if (place.view !== "task" || place.id !== task) go(paths.task(task));
     else revealMain();
-    requestAnimationFrame(() => handle.current?.toParticipants(task));
+    nextPaneFrame(() => handle.current?.toParticipants(task));
   }
   const workspace = {
     open: openRef,
@@ -1080,6 +1123,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
         waiting: allNeeds.length,
         bell: state && <NotificationBell state={state} needs={allNeeds} />,
         setPalette: (open) => setPalette(open ? "main" : null),
+        generation,
         split: palette === "split",
         stopped,
         current,
@@ -1102,7 +1146,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   );
   return (
     <>
-      <MachineDialog state={state} />
+      <MachineDialog key={generation} state={state} />
       <OpenReply.Provider value={reply}>
         <OrbitScope>{shell}</OrbitScope>
       </OpenReply.Provider>
@@ -1169,15 +1213,29 @@ function Shell() {
 }
 
 const root = createRoot(document.getElementById("root")!);
+function PaneReady({ generation }: { generation: number }) {
+  useLayoutEffect(() => {
+    pane?.ready(generation);
+  }, [generation]);
+  return null;
+}
 const embedded = pane;
 if (embedded) {
   embedded.receive = api.publishHostEvent;
   embedded.update = () => {
-    if (location.pathname + location.search !== workspaceHref(embedded.path)) {
+    const { visit } = embedded;
+    const switched = paneGeneration() !== visit.generation;
+    if (switched || location.pathname + location.search !== workspaceHref(embedded.path)) {
       history.replaceState(null, "", workspaceHref(embedded.path));
+      activatePane(visit);
       dispatchEvent(new Event("route"));
     }
-    root.render(<App host={embedded.host} />);
+    root.render(
+      <>
+        <App host={embedded.host} />
+        <PaneReady generation={visit.generation} />
+      </>,
+    );
   };
   embedded.update();
   addEventListener("pagehide", (event) => {

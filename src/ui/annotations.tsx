@@ -1,4 +1,14 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type PointerEvent } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type PointerEvent,
+} from "react";
+import { paneGeneration, paneSlot } from "./pane.ts";
 import { Copy } from "./controls.tsx";
 import { RefFace } from "./ref-face.tsx";
 import { Editor } from "./views/review-lines.tsx";
@@ -75,9 +85,25 @@ export function AnnotationProvider({
   live: boolean;
 }) {
   const [target, setTarget] = useState<Target | null>(null);
+  const paused = useRef(new Map<string, string>());
+  const generation = paneGeneration();
+  const key = target && JSON.stringify([paneSlot(), context, target.reference, target.label, target.quote]);
   const [refused, setRefused] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => setTarget(null), [context]);
+  // Do not re-open an editor or offer its action on a sibling. Keep only the
+  // words, in this document, for an explicit Comment on the same evidence.
+  useLayoutEffect(() => {
+    if (!key) return;
+    const pause = () => {
+      const text = dialog.current?.querySelector("textarea")?.value;
+      if (text) paused.current.set(key, text);
+      setTarget(null);
+    };
+    paused.current.delete(key);
+    addEventListener("paneactivate", pause);
+    return () => removeEventListener("paneactivate", pause);
+  }, [key]);
   useEffect(() => {
     setRefused(false);
     if (target) {
@@ -89,6 +115,7 @@ export function AnnotationProvider({
     <Annotate.Provider value={live ? setTarget : null}>
       {children}
       <dialog
+        key={generation}
         ref={dialog}
         className="annotation-dialog"
         aria-label="Comment on evidence"
@@ -102,10 +129,11 @@ export function AnnotationProvider({
             <Source target={target} />
             <Editor
               label={target.label}
-              initial=""
+              initial={(key && paused.current.get(key)) || ""}
               saveLabel="Add to draft"
               onCancel={() => setTarget(null)}
               onSave={(text) => {
+                if (generation !== paneGeneration()) return;
                 if (onSave(annotationText(target, text), target.reference)) setTarget(null);
                 else setRefused(true);
               }}

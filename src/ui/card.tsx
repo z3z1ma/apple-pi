@@ -213,10 +213,10 @@ export function AgentCard({ state, needs }: { state?: HostState | undefined; nee
   const [shown, setShown] = useState<{ name: string; anchor: HTMLElement } | null>(null);
   const name = shown?.name;
   const tiers = useTiers(state, needs);
-  useEffect(() => {
+  useLayoutEffect(() => {
     let timer = 0;
     let anchor: HTMLElement | null = null;
-    const shown = () => card.current!.matches(":popover-open");
+    const shown = () => card.current?.matches(":popover-open");
     function show(target: HTMLElement) {
       clearTimeout(timer);
       if (target === anchor && shown()) return;
@@ -241,11 +241,13 @@ export function AgentCard({ state, needs }: { state?: HostState | undefined; nee
     // Rows may shift below a stationary cursor on navigation. Wait for real
     // pointer movement before starting a hover; keep keyboard focus independent.
     let pending: HTMLElement | null = null;
+    function overCard(target: HTMLElement) {
+      return card.current?.contains(target) || document.querySelector(".agent-context-menu:popover-open");
+    }
     function onOver(event: Event) {
       pending = null;
       const target = event.target as HTMLElement;
-      if (card.current!.contains(target) || document.querySelector(".agent-context-menu:popover-open"))
-        return clearTimeout(timer);
+      if (overCard(target)) return clearTimeout(timer);
       const named = target.closest<HTMLElement>("[data-agent]");
       if (named && event.type === "pointerover") {
         pending = named;
@@ -260,7 +262,7 @@ export function AgentCard({ state, needs }: { state?: HostState | undefined; nee
     }
     const onDown = (event: Event) => {
       pending = null;
-      if (!card.current!.contains(event.target as Node)) hide(true);
+      if (!card.current?.contains(event.target as Node)) hide(true);
     };
     document.addEventListener("pointerover", onOver);
     document.addEventListener("pointermove", onMove);

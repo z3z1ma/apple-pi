@@ -16,6 +16,7 @@ import {
 import { GROUPS, matches, moveTask, taskWords, TaskNavigator, taskTree } from "./task-navigator.tsx";
 import { TaskEditor } from "./task-editor.tsx";
 import { taskViewQueue } from "./task-view-queue.ts";
+import { paneGeneration } from "./pane.ts";
 import { session } from "./identity.ts";
 import { TaskDecisions } from "./task-decisions.tsx";
 import { quiescenceWakeEstimate } from "./attentiveness.tsx";
@@ -131,7 +132,9 @@ function TaskCloseDialog({ task, close }: { task: TaskInfo; close: () => void })
   useLayoutEffect(() => {
     const modal = dialog.current!;
     modal.showModal();
-    return () => modal.close();
+    return () => {
+      if (document.hasFocus()) modal.close();
+    };
   }, []);
   return (
     <dialog
@@ -1586,7 +1589,7 @@ function useRegisterRoute() {
     at: Number(params.get("at")) || null,
     scope: taskScope(params.get("scope")),
     closedOpen: params.get("closed") === "1",
-    visit: visit.id,
+    visit: `${paneGeneration()}:${visit.id}`,
     remember,
   };
 }

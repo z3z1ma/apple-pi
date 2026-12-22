@@ -1,3 +1,4 @@
+import { sideState, sideVisit, inSideVisit } from "./side-slots.ts";
 import { networkTarget } from "./network-routes.ts";
 import { NetworkSurface } from "./network-window.tsx";
 import { networkPeer } from "./network-scope.ts";
@@ -45,7 +46,7 @@ export function focusSplitWriting(path: string) {
 }
 
 function splitTarget(frame: PaneFrame, path: string) {
-  if (frame.workspace) return frame.workspace.path === path ? path : null;
+  if (frame.workspace) return inSideVisit(frame.workspace.visit) && frame.workspace.path === path ? path : null;
   const url = new URL(path, location.origin);
   const route = place(url.pathname);
   if (route.view !== "network" || route.address.split("/")[0] !== frame.dataset.network) return null;
@@ -56,6 +57,8 @@ function SharedPane({ path, title }: WorkspaceProps) {
   const frame = useRef<PaneFrame>(null);
   const host = useContext(SharedHost)!;
   const workspace = useContext(Workspace);
+  const visit = sideVisit();
+  const waiting = useRef(false);
   useLayoutEffect(() => {
     const element = frame.current!;
     const pairing = codebaseAgent();
@@ -64,21 +67,42 @@ function SharedPane({ path, title }: WorkspaceProps) {
       location.pathname === paths.codebase &&
       !!agent &&
       [agent.name, agent.id].some((key) => path.split("?")[0] === paths.trajectory(key));
+    let expected = sideState().active?.address;
+    const selected = () => element.isConnected && inSideVisit(visit) && sideState().active?.address === expected;
     const data = {
+      visit,
+      ready: (generation: number) => {
+        if (waiting.current && generation === visit.generation && inSideVisit(visit)) {
+          waiting.current = false;
+          element.inert = false;
+        }
+      },
       viewer: session(),
       path,
       host,
       paired,
       buffers: (root: string) => buffers(root, true),
       attachToCodebase: (ref: string) => Boolean(workspace.pick(ref)),
-      open: openSide,
-      switchProject,
-      navigate: navigateSplit,
+      open: (tab: string) => {
+        if (selected()) openSide(tab);
+      },
+      switchProject: (root: string) => {
+        if (selected()) switchProject(root);
+      },
+      navigate: (next: string, replace: boolean) => {
+        if (!selected()) return false;
+        navigateSplit(next, replace);
+        expected = sideState().active?.address;
+        return true;
+      },
       settings: openSettings,
       focusTabs: () => document.querySelector<HTMLButtonElement>(".side-tabs [aria-selected=true]")?.focus(),
     };
     if (!element.workspace) element.workspace = data;
     else {
+      // A phone reveal keeps the same surface ready for immediate keyboard
+      // focus. Only release an inert lock acquired here, not a caller's lock.
+      blockDuringSwitch(element, path, visit.slot, waiting);
       Object.assign(element.workspace, data);
       element.workspace.update?.();
     }
@@ -98,4 +122,15 @@ function SharedPane({ path, title }: WorkspaceProps) {
       src={networkPeer ? `/?network=${encodeURIComponent(networkPeer)}` : "/"}
     />
   );
+}
+
+function blockDuringSwitch(element: PaneFrame, path: string, slot: string, waiting: { current: boolean }) {
+  const previous = element.workspace!;
+  if (
+    !element.inert &&
+    (previous.visit.slot !== slot || (previous.path !== path && previous.visit.generation !== sideVisit().generation))
+  ) {
+    waiting.current = true;
+    element.inert = true;
+  }
 }

@@ -1,6 +1,7 @@
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { operation, type TaskInfo } from "./api.ts";
 import { Live } from "./facts.ts";
+import { paneGeneration } from "./pane.ts";
 import { session } from "./identity.ts";
 import { go, paths } from "./route.ts";
 
@@ -64,9 +65,18 @@ function TaskEditorDialog({ task, close }: { task: TaskInfo | undefined; close: 
   const [error, setError] = useState("");
   useEffect(() => dialog.current?.showModal(), []);
   const disabled = !live || saving || !validTitle(title, original, current);
+  function finish(id: unknown, submittedFrom: string, generation: number) {
+    if (!dialog.current?.open) return;
+    // Native close() would restore focus inside a pane the writer has left.
+    if (!document.hasFocus() || generation !== paneGeneration()) return close();
+    dialog.current.close();
+    // A different Tasks tab may now occupy this same pane.
+    if (!task && typeof id === "number" && location.href === submittedFrom) go(paths.task(id));
+  }
   async function save() {
     if (disabled) return;
     const submittedFrom = location.href;
+    const generation = paneGeneration();
     setSaving(true);
     setError("");
     try {
@@ -74,10 +84,7 @@ function TaskEditorDialog({ task, close }: { task: TaskInfo | undefined; close: 
         ? await operation("task_rename", { task: task.id, title: title.trim() })
         : await operation("task_create", { title: title.trim(), body });
       if (!result) return setError("Task not saved.");
-      if (!dialog.current?.open) return;
-      dialog.current.close();
-      // A different Tasks tab may now occupy this same pane.
-      if (!task && typeof result.id === "number" && location.href === submittedFrom) go(paths.task(result.id));
+      finish(result.id, submittedFrom, generation);
     } catch (error) {
       setError(String(error));
     } finally {

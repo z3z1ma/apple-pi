@@ -28,7 +28,7 @@ export function BlockTaskDialog({ task, close }: { task: TaskInfo; close: () => 
   const [busy, setBusy] = useState(false);
   useEffect(() => dialog.current?.showModal(), []);
   const dismiss = () => {
-    dialog.current?.close();
+    if (document.hasFocus()) dialog.current?.close();
     close();
   };
   return (

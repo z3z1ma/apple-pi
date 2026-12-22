@@ -74,7 +74,8 @@ import {
 } from "react";
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
-import { pane } from "./pane.ts";
+import { pane, paneSlot } from "./pane.ts";
+import { nextPaneFrame } from "./pane-effects.ts";
 import { startSideThread } from "./side-thread.ts";
 import {
   clock,
@@ -3593,7 +3594,11 @@ export function TrajectoryView({
   );
   const [forkAt, setForkAt] = useState<ForkPoint | null>(null);
   const [sendRef, setSendRef] = useState<string | null>(null);
-  const { inspection, chosen, setChosen, selection, select } = useInspection(identity, Boolean(highlight), onChoose);
+  const { inspection, chosen, setChosen, selection, select } = useInspection(
+    JSON.stringify([paneSlot(), identity]),
+    Boolean(highlight),
+    onChoose,
+  );
   const [center, setCenter] = useState<number | null>(null);
   const [away, setAway] = useState<number | null>(null);
   const readingKey = useRef<number | null>(null);
@@ -3744,7 +3749,7 @@ export function TrajectoryView({
   // A form for one entry opens beside it: the record first brings the entry into view and gives it focus, so the
   // form never floats away from it and Escape returns there.
   function float(id: string, item: Item) {
-    requestAnimationFrame(() => {
+    nextPaneFrame(() => {
       const log = logRef.current;
       const article = log?.querySelector<HTMLElement>(`article.entry[data-seq="${item.entries[0].seq}"]`);
       const layer = document.getElementById(id);
@@ -4420,11 +4425,18 @@ export function TrajectoryView({
     addEventListener("pointerup", pointer);
     addEventListener("keyup", keyed);
     document.addEventListener("selectionchange", clear);
+    function resetQuote() {
+      const selection = getSelection();
+      if (selection && log.contains(selection.anchorNode)) selection.removeAllRanges();
+      setQuote(null);
+    }
+    addEventListener("paneactivate", resetQuote);
     log.addEventListener("scroll", placeQuote);
     return () => {
       removeEventListener("pointerup", pointer);
       removeEventListener("keyup", keyed);
       document.removeEventListener("selectionchange", clear);
+      removeEventListener("paneactivate", resetQuote);
       log.removeEventListener("scroll", placeQuote);
     };
   }, []);

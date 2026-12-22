@@ -550,9 +550,9 @@ function Article({ book, agent, need }: Props & { book: Book }) {
 export function WorkspaceDeck(props: Props) {
   const book = useBook(props);
   const [wide, setWide] = useState(!props.agent);
-  useReadReport(props.state, book.page?.report);
   const enabled = book.count > 1 && book.index >= 0;
   const ref = useFlick(enabled, book.turn);
+  useReadReport(props.state, book.page?.report, ref);
   useLayoutEffect(() => {
     if (document.activeElement?.closest(".composer")) return;
     ref.current?.querySelector<HTMLElement>(".nu-pages")?.focus({ preventScroll: true });
