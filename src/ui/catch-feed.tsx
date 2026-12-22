@@ -6,7 +6,8 @@ import { Details, Presentation, type Preview, record } from "./catch-result.tsx"
 import { go, openSplit, paths, setParam } from "./route.ts";
 import { QuickReply } from "./notification-reply.tsx";
 import { type Need } from "./attention.ts";
-import { FeedNeeds } from "./feed-needs.tsx";
+import { inFront } from "./reading-visibility.ts";
+import { FeedNeeds, type RequestPlace } from "./feed-needs.tsx";
 import { useEdition, useReading } from "./feed-edition.ts";
 import { Mark, agentStyle } from "./marks.tsx";
 import { indexOf, elapsed, dollars } from "./facts.ts";
@@ -150,12 +151,12 @@ type Edition = ReturnType<typeof useEdition>;
 type Visit = {
   scope: string;
   token: string;
-  pages: Edition["pages"];
+  pages: Edition["pages"] | undefined;
   selected: number | undefined;
   opened: boolean;
   read: Set<number>;
   filter: Filter;
-  position: { top: number; offsets: Map<number, number> };
+  position: { top: number; offsets: Map<number, number>; requests: RequestPlace };
 };
 let previous: Visit | undefined;
 function resume(scope: string) {
@@ -170,7 +171,9 @@ function remember(visit: Omit<Visit, "token">) {
 function useVisit(needs: Need[], state: api.HostState) {
   const scope = personalKey(JSON.stringify([session()?.sessionId, state.host.id, state.cwd]));
   const [saved] = useState(() => resume(scope));
-  const [position] = useState(() => saved?.position ?? { top: 0, offsets: new Map<number, number>() });
+  const [position] = useState<Visit["position"]>(
+    () => saved?.position ?? { top: 0, offsets: new Map(), requests: { top: 0, all: false, expanded: new Map() } },
+  );
   const [selected, select] = useState<number | undefined>(() => saved?.selected ?? (needs.length ? 0 : undefined));
   const [opened, expand] = useState(saved?.opened ?? false);
   const [filter, change] = useState(saved?.filter ?? initial);
@@ -241,10 +244,10 @@ function useInbox(state: api.HostState, needs: Need[]) {
     const page = root.current;
     if (!page) return;
 
-    if (feed.rows.length)
+    if (feed.rows.length || needs.length)
       remember({
         scope,
-        pages: feed.pages,
+        pages: feed.rows.length ? feed.pages : undefined,
         selected: current,
         opened,
         filter,
@@ -260,6 +263,14 @@ function useInbox(state: api.HostState, needs: Need[]) {
     if (saved) page.querySelector(".catch-lines")?.scrollTo(0, position.top);
     else page.querySelector("button[data-run][aria-current=true]")?.scrollIntoView({ block: "nearest" });
   }, [saved, position, feed.rows[0]?.run_id]);
+  useLayoutEffect(() => {
+    const page = root.current;
+    if (!page || !saved) return;
+    page.querySelector("#feed-questions")?.scrollTo(0, position.requests.top);
+    if (!saved.opened || document.activeElement !== document.body || !document.hasFocus()) return;
+    const reader = page.querySelector<HTMLElement>(".feed-scroll:not([hidden])");
+    if (reader && inFront(reader)) reader.focus({ preventScroll: true });
+  }, [saved, position]);
   function refresh() {
     feed.refresh(() => {
       position.top = 0;
@@ -632,6 +643,9 @@ export function CatchFeed({ state, needs }: { state: api.HostState; needs: Need[
         <ReaderBar inbox={inbox} />
         <div
           id="feed-questions"
+          onScroll={({ currentTarget }) => {
+            if (currentTarget.clientHeight) inbox.position.requests.top = currentTarget.scrollTop;
+          }}
           hidden={!!item}
           className="catch-scroll feed-scroll"
           tabIndex={0}
@@ -639,7 +653,7 @@ export function CatchFeed({ state, needs }: { state: api.HostState; needs: Need[
           aria-label="Pending requests"
         >
           <div className="feed-column">
-            <FeedNeeds needs={needs} state={state} />
+            <FeedNeeds needs={needs} state={state} place={inbox.position.requests} />
             {!needs.length && !item && <Quiet inbox={inbox} />}
           </div>
         </div>

@@ -20,6 +20,8 @@ import { BufferStore } from "./codebase-buffers.ts";
 import { BufferPane, BufferTabs, useBufferWatches } from "./codebase-panels.tsx";
 import { STACK_CODEBASE_BELOW, useCodebaseLayout, useExplorerPresentation } from "./codebase-layout.ts";
 import { SplitPanes } from "./split-panes.tsx";
+import { paneSlot } from "./pane.ts";
+import { personalKey, session as viewerSession } from "./identity.ts";
 import { Workspace } from "./views/host.tsx";
 import "./task-files.css";
 
@@ -351,7 +353,27 @@ function useTaskBuffers(task: TaskInfo, at: string) {
   return { store, snapshot, active, layout, panels, open, askClose, prefix };
 }
 
+// Remember only task-relative paths in this document, never files or editor state.
+// Bound both history and the number of fresh, owner-checked reads on a return.
+type ReturnPoint = { tabs: { path: string; pinned: boolean }[]; active: string | null; tree: boolean };
+const visits = new Map<string, ReturnPoint>();
+
+function restoreTabs(store: BufferStore, saved: ReturnPoint, showTree: () => void) {
+  for (const tab of saved.tabs) store.open(tab.path, tab.pinned);
+  if (saved.active) store.select(saved.active);
+  if (saved.tree && saved.tabs.length) showTree();
+}
+
 export default function Directory(props: Place) {
+  const host = useContext(Workspace).state?.host.id;
+  const viewer = viewerSession();
+  const { task, at } = props;
+  const scope =
+    viewer && host ? personalKey(JSON.stringify([viewer.sessionId, host, paneSlot(), task.id, task.dir, at])) : null;
+  return <TaskBrowser key={scope} {...props} scope={scope} />;
+}
+
+function TaskBrowser(props: Place & { scope: string | null }) {
   const { task, at } = props;
   const { store, snapshot, active, layout, panels, open, askClose, prefix } = useTaskBuffers(task, at);
   const { page, editor, narrow, width } = layout;
@@ -362,13 +384,31 @@ export default function Directory(props: Place) {
   const [first, loaded] = useState<Page>();
   const [refresh, setRefresh] = useState(0);
   const explorer = useId();
+  const { scope } = props;
   const started = useRef(false);
+  useLayoutEffect(() => {
+    if (!scope || !first?.scoped) return;
+    return () => {
+      const { active, tabs } = store.snapshot();
+      const kept = tabs.filter((t) => !t.error && (t.pinned || t.path === active));
+      // Keep the first eight in order, reserving the last slot for a later active tab.
+      const retained = kept.slice(0, 8);
+      const selected = kept.find((t) => t.path === active);
+      if (selected && !retained.includes(selected)) retained[7] = selected;
+      const paths = retained.map(({ path, pinned }) => ({ path, pinned }));
+      visits.delete(scope);
+      visits.set(scope, { tabs: paths, active: selected?.path ?? null, tree: narrow && !filesFolded });
+      if (visits.size > 16) visits.delete(visits.keys().next().value!);
+    };
+  }, [scope, first?.scoped, store, narrow, filesFolded]);
   useEffect(() => {
     if (!first || started.current) return;
     started.current = true;
-    if (first.scoped && !narrow && at === task.dir && first.entries.has("task.md") && !store.snapshot().active)
-      store.open("task.md", false);
-  }, [first, narrow, store, at, task.dir]);
+    if (!first.scoped || store.snapshot().active) return;
+    const saved = scope && visits.get(scope);
+    if (saved) restoreTabs(store, saved, () => setFilesFolded(false));
+    else if (!narrow && at === task.dir && first.entries.has("task.md")) store.open("task.md", false);
+  }, [first, narrow, store, at, task.dir, scope, setFilesFolded]);
   const refreshAll = () => {
     setRefresh((n) => n + 1);
     snapshot.tabs.forEach((tab) => void store.refresh(tab.path));

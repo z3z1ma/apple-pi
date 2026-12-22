@@ -68,9 +68,16 @@ function queueHint(need: Need, later: boolean) {
 type Receipt = { line: string; record: string | null };
 type Report = { report: (receipt: Receipt) => void };
 
-function FeedNeed({ state, need, later, initial, report }: Item & Report & { initial: boolean }) {
+function FeedNeed({
+  state,
+  need,
+  later,
+  initial,
+  report,
+  place,
+}: Item & Report & { initial: boolean; place: RequestPlace }) {
   const { open } = useContext(Workspace);
-  const [expanded, setExpanded] = useState(initial);
+  const [expanded, setExpanded] = useState(() => place.expanded.get(need.key) ?? initial);
   const [done, setDone] = useState(false);
   const remote = need.peerDeferred !== undefined;
   const localAgent = !remote && need.who;
@@ -87,7 +94,14 @@ function FeedNeed({ state, need, later, initial, report }: Item & Report & { ini
           className="feed-need-toggle"
           aria-expanded={remote ? undefined : expanded}
           onKeyDown={moveRequest}
-          onClick={remote ? need.act : () => setExpanded(!expanded)}
+          onClick={
+            remote
+              ? need.act
+              : () => {
+                  place.expanded.set(need.key, !expanded);
+                  setExpanded(!expanded);
+                }
+          }
         >
           <NeedByline state={state} need={need} later={later} expanded={expanded} />
         </button>
@@ -111,16 +125,19 @@ function FeedNeed({ state, need, later, initial, report }: Item & Report & { ini
   );
 }
 
-type Requests = { needs: Need[]; state: api.HostState };
+export type RequestPlace = { top: number; all: boolean; expanded: Map<string, boolean> };
+type Requests = { needs: Need[]; state: api.HostState; place: RequestPlace };
 const limit = 4;
 
-function Pending({ needs, state, report }: Requests & Report) {
+function Pending({ needs, state, report, place }: Requests & Report) {
   const deferred = useDeferredNeeds(needs);
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(place.all);
+  const revealing = useRef(false);
   const list = useRef<HTMLElement>(null);
   // The new rows appear *before* Show fewer; otherwise Tab skips all of them.
   useLayoutEffect(() => {
-    if (all) list.current?.querySelectorAll<HTMLButtonElement>(".feed-need-toggle")[limit]?.focus();
+    if (revealing.current) list.current?.querySelectorAll<HTMLButtonElement>(".feed-need-toggle")[limit]?.focus();
+    revealing.current = false;
   }, [all]);
   const visible = all ? needs : needs.slice(0, limit);
   const first = visible.find((need) => need.peerDeferred === undefined && !deferred.has(need.key));
@@ -137,11 +154,20 @@ function Pending({ needs, state, report }: Requests & Report) {
           need={need}
           later={deferred.has(need.key)}
           initial={need === first}
+          place={place}
           report={report}
         />
       ))}
       {needs.length > limit && (
-        <button className="link" aria-expanded={all} onClick={() => setAll(!all)}>
+        <button
+          className="link"
+          aria-expanded={all}
+          onClick={() => {
+            revealing.current = !all;
+            place.all = !all;
+            setAll(!all);
+          }}
+        >
           {all ? "Show fewer" : `Show ${needs.length - limit} more`}
         </button>
       )}
@@ -150,7 +176,7 @@ function Pending({ needs, state, report }: Requests & Report) {
 }
 
 // A host update may remove the row (even the last row) before the submission resolves.
-export function FeedNeeds({ needs, state }: Requests) {
+export function FeedNeeds({ needs, state, place }: Requests) {
   const { open } = useContext(Workspace);
   const [receipt, report] = useState<Receipt>();
   const note = useRef<HTMLParagraphElement>(null);
@@ -179,7 +205,7 @@ export function FeedNeeds({ needs, state }: Requests) {
           </button>
         </p>
       )}
-      {!!needs.length && <Pending needs={needs} state={state} report={report} />}
+      {!!needs.length && <Pending place={place} needs={needs} state={state} report={report} />}
     </>
   );
 }
