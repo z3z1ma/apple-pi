@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { StoredEntry, TrajectoryInfo } from "./api.ts";
 import { Kbd, KEYS } from "./keys.tsx";
-import { scopes, type RecordHit, type Scope } from "./record-find-model.ts";
+import { scopes, type RecordHit, type TextHit, type Scope } from "./record-find-model.ts";
 import { useRecordSearch } from "./record-find-search.ts";
 import "./record-find.css";
 
@@ -26,7 +26,7 @@ function findStatus({ query, valid, searching, error, hit, index }: Search) {
   return hit ? `${index + 1} of ${hit.total}` : "No matches";
 }
 
-function sourceName(hit: RecordHit) {
+function sourceName(hit: TextHit) {
   if (hit.field === "command") return "Command";
   if (hit.field !== "text" && hit.field !== "content") return hit.field;
   if (hit.role === "assistant") return "Reply";
@@ -34,7 +34,7 @@ function sourceName(hit: RecordHit) {
   return "Message";
 }
 
-function MatchSnippet({ hit, onJump }: { hit: RecordHit; onJump: (hit: RecordHit) => void }) {
+function MatchSnippet({ hit, onJump }: { hit: TextHit; onJump: (hit: TextHit) => void }) {
   return (
     <button
       className="record-find-hit"
@@ -68,6 +68,15 @@ function SearchResult({ search }: { search: Search }) {
 }
 
 function ResultPanel({ search }: { search: Search }) {
+  if (search.entry)
+    return (
+      <div className="record-find-result" role="status">
+        {search.entry.status ||
+          (search.query && !search.entry.valid
+            ? "Use a whole number, e.g. #123."
+            : "Jump to an entry by number, e.g. 123 or #123.")}
+      </div>
+    );
   return (
     <div className="record-find-result">
       <SearchResult search={search} />
@@ -82,6 +91,47 @@ function ResultPanel({ search }: { search: Search }) {
       )}
     </div>
   );
+}
+
+function FindActions({ search }: { search: Search }) {
+  const { entry, hit, step } = search;
+  if (entry)
+    return (
+      <button className="btn" disabled={!entry.valid} title="Go to entry (Enter)" onClick={entry.go}>
+        Go
+      </button>
+    );
+  return (
+    <>
+      <span className="record-find-count" role="status" aria-atomic="true" title="Matching entries · newest first">
+        {findStatus(search)}
+        {hit && <span className="record-find-sr"> matching entries, newest first</span>}
+      </span>
+      <button
+        className="btn"
+        disabled={!hit}
+        aria-label="Previous match"
+        title="Previous match · newer (Shift+Enter)"
+        onClick={() => step(-1)}
+      >
+        ↓
+      </button>
+      <button
+        className="btn"
+        disabled={!hit}
+        aria-label="Next match"
+        title="Next match · older (Enter)"
+        onClick={() => step(1)}
+      >
+        ↑
+      </button>
+    </>
+  );
+}
+
+function placeholder({ entry, loadedOnly }: Search) {
+  if (entry) return "Entry number…";
+  return loadedOnly ? "Find in loaded entries…" : "Find in this record…";
 }
 
 function acceptsShortcut(event: KeyboardEvent) {
@@ -122,7 +172,7 @@ function FindBar({ trajectory, entries, onJump }: Props) {
     onJump(hit, destination.current === from);
     if (location.href !== from) destination.current = location.href;
   });
-  const { text, hit, step } = search;
+  const { text, entry, step } = search;
   const field = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useId();
@@ -160,7 +210,7 @@ function FindBar({ trajectory, entries, onJump }: Props) {
         disabled={!trajectory}
         aria-expanded={open}
         aria-controls={panel}
-        title="Find in this record"
+        title="Find text or jump to an entry number"
         onClick={() => (open ? close() : focus())}
       >
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
@@ -191,6 +241,7 @@ function FindBar({ trajectory, entries, onJump }: Props) {
               onChange={(event) => {
                 search.filter(event.target.value as Scope);
                 field.current?.focus();
+                if (event.target.value === "Entry #") field.current?.select();
               }}
             >
               {scopes.map((scope) => (
@@ -200,9 +251,10 @@ function FindBar({ trajectory, entries, onJump }: Props) {
             <input
               ref={field}
               type="search"
-              aria-label="Find in this record"
+              aria-label={entry ? "Entry number" : "Find in this record"}
+              inputMode={entry ? "numeric" : "search"}
               aria-describedby={help}
-              placeholder={search.loadedOnly ? "Find in loaded entries…" : "Find in this record…"}
+              placeholder={placeholder(search)}
               value={text}
               maxLength={256}
               spellCheck={false}
@@ -215,36 +267,21 @@ function FindBar({ trajectory, entries, onJump }: Props) {
               }}
             />
           </div>
-          <span className="record-find-count" role="status" aria-atomic="true" title="Matching entries · newest first">
-            {findStatus(search)}
-            {hit && <span className="record-find-sr"> matching entries, newest first</span>}
-          </span>
-          <button
-            className="btn"
-            disabled={!hit}
-            aria-label="Previous match"
-            title="Previous match · newer (Shift+Enter)"
-            onClick={() => step(-1)}
-          >
-            ↓
-          </button>
-          <button
-            className="btn"
-            disabled={!hit}
-            aria-label="Next match"
-            title="Next match · older (Enter)"
-            onClick={() => step(1)}
-          >
-            ↑
-          </button>
+          <FindActions search={search} />
           <button className="btn" aria-label="Close find" title="Close find (Esc)" onClick={close}>
             ×
           </button>
         </div>
         <ResultPanel search={search} />
         <span id={help} className="record-find-sr">
-          {search.loadedOnly ? "Search only loaded entries." : "Search indexed word starts in all history."} One match
-          per entry. Enter for older, Shift+Enter for newer, Escape to close.
+          {entry ? (
+            "Enter to go to this entry. Escape to close."
+          ) : (
+            <>
+              {search.loadedOnly ? "Search only loaded entries." : "Search indexed word starts in all history."} One
+              match per entry. Enter for older, Shift+Enter for newer, Escape to close.
+            </>
+          )}
         </span>
       </div>
     </>

@@ -41,7 +41,7 @@
 @media (width <= 760px) {
   .rail-spine {
     flex: none;
-    max-height: 35%;
+    max-height: 45%;
     padding: var(--s2);
   }
   .rail-spine .go-to {
@@ -53,11 +53,12 @@
     padding: 0 4px;
     gap: 4px;
     font-size: var(--sans-s);
-    min-height: 36px;
+    min-height: 40px;
   }
   .rail-spine .row.go svg {
     margin: 0;
   }
+  .rail-spine .destination:has([data-place="codebase"]),
   .rail-spine .destination {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -2863,12 +2864,84 @@ button.proc:active {
   color: var(--fg);
   background: var(--bg-3);
 }
-@media (width > 760px) and (height < 715px) {
+@media (width > 760px) and (height < 756px) {
   .rail:not(.rail-strip) .rail-spine {
     gap: 1px;
   }
   .rail-spine .row.go,
   .rail-jump > button {
-    height: clamp(27px, 5.25vh, 34px);
+    height: clamp(28px, 4.9vh, 34px);
+  }
+}
+
+/* A route and a panel can both be active. Only the route gets the edge mark. */
+@media (width > 760px) {
+  .rail:not(.rail-strip) .rail-spine {
+    & .place-labels {
+      order: -3;
+    }
+    & .row.go[aria-current="true"] {
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--ink) 9%, transparent);
+      box-shadow: none;
+    }
+    & .row.go[aria-current="true"]::before {
+      content: "";
+      position: absolute;
+      left: -7px;
+      top: 6px;
+      bottom: 6px;
+      width: 3px;
+      border-radius: 0 2px 2px 0;
+      background: var(--ink);
+    }
+    & .rail-jump > button[aria-expanded="true"] {
+      background: var(--bg-3);
+      box-shadow: none;
+    }
+    &[data-labels] {
+      position: relative;
+      z-index: 9;
+      width: 184px;
+      border-radius: 0 10px 10px 0;
+      box-shadow:
+        0 0 0 1px var(--line),
+        8px 8px 26px rgb(0 0 0 / 18%);
+      & :is(.row.go, .rail-jump > button) {
+        width: 170px;
+        justify-content: flex-start;
+        padding: 0 8px;
+        gap: 12px;
+        font: 500 13px/1.2 var(--f-sans);
+        color: var(--fg-2);
+        white-space: nowrap;
+      }
+      & > .rail-toggle {
+        display: flex;
+        width: 170px;
+        padding-left: 8px;
+        gap: 12px;
+        font: 500 13px var(--f-sans);
+      }
+      & > .rail-toggle::after {
+        content: attr(aria-label);
+      }
+      & .rail-jump > button::after {
+        content: attr(title);
+      }
+      & .rail-label {
+        position: static;
+        width: auto;
+        height: auto;
+        clip-path: none;
+      }
+      & .place-labels {
+        font-weight: 620;
+        color: var(--fg);
+      }
+      & .destination:has([data-place="codebase"])::before {
+        width: calc(100% - 26px);
+      }
+    }
   }
 }

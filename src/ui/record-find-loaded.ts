@@ -1,5 +1,5 @@
 import type { StoredEntry } from "./api.ts";
-import type { Scope, RecordHit } from "./record-find-model.ts";
+import type { Scope, TextHit } from "./record-find-model.ts";
 
 // Members can read the delivered entries, not query the owner's word index.
 // Only consider message text, shell commands and published output; never walk
@@ -38,7 +38,7 @@ function* blockFields(
 }
 export function loadedMatches(entries: StoredEntry[], scope: Scope, query: string) {
   const find = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
-  const hits: RecordHit[] = [];
+  const hits: TextHit[] = [];
   for (let n = entries.length - 1; n >= 0; n--) {
     const item = entries[n]!;
     for (const { text, ...source } of fields(item, scope)) {

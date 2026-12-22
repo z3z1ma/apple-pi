@@ -73,13 +73,14 @@ import { chooseMachine } from "./remote-start.tsx";
 import { useRailDrag, useRailOrder } from "./rail-drag.ts";
 import { agentFileDrop } from "./rail-drop.ts";
 import { Kbd, KEYS, openKeySheet, typing } from "./keys.tsx";
-import { RailToggle, useCompactRail, openRail, toggleRail } from "./layout.tsx";
+import { RailToggle, useDesktopRail, useCompactRail, openRail, toggleRail } from "./layout.tsx";
 import {
   agentStyle,
   CatchUpGlyph,
   TimeGlyph,
   DecisionsGlyph,
   SupervisorGlyph,
+  ObservationsGlyph,
   GitGlyph,
   HumanMark,
   Mark,
@@ -1850,7 +1851,18 @@ function TaskAccess({ state, needs }: { state: HostState | undefined; needs: Nee
 }
 
 // The workspace's places: Nucleus, time and the tasks, then the views agents made for the whole workspace.
-function Navigation({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
+function Navigation({
+  state,
+  place,
+  needs,
+  tool,
+}: {
+  state?: HostState | undefined;
+  place: Place;
+  needs: Need[];
+  tool: ReturnType<typeof useToolRail>;
+}) {
+  const shortcuts = useRailShortcuts(tool, state);
   const count = useContext(CatchUpSummary)?.count;
   const root = projectDestination(useViewRoot());
   const mapPath = nucleusPath(state, place);
@@ -1880,6 +1892,7 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
       "catchUp",
       "decisions",
       "supervisor",
+      "observations",
       "codebase",
       "changes",
       "terminals",
@@ -1970,6 +1983,17 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
         <span className="rail-label">Supervisor</span>
       </Destination>
     ),
+    observations: (
+      <Destination
+        drag={nav.drag("observations", paths.observations())}
+        title="Observations"
+        path={paths.observations()}
+        current={place.view === "observations"}
+      >
+        <ObservationsGlyph />
+        <span className="rail-label">Observations</span>
+      </Destination>
+    ),
     codebase: (
       <Destination
         drag={nav.drag("codebase", projectPath(paths.codebase, root))}
@@ -2037,9 +2061,17 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
   };
   return (
     <section className="go-to" aria-label="Go to">
-      {nav.rows.map((id) => (
-        <Fragment key={id}>{links[id]}</Fragment>
-      ))}
+      {links.nucleus}
+      {shortcuts.agents}
+      {nav.rows
+        .filter((id) => id !== "nucleus" && id !== "split")
+        .map((id) => (
+          <Fragment key={id}>{links[id]}</Fragment>
+        ))}
+      {shortcuts.instruments}
+      {shortcuts.add}
+      {links.split}
+      {shortcuts.settings}
     </section>
   );
 }
@@ -2067,7 +2099,7 @@ function useToolRail(place: Place, compact: boolean, hasViews: boolean) {
   return { active: compact ? undefined : panel, panel, show, dismiss };
 }
 
-function RailShortcuts({ tool, state }: { tool: ReturnType<typeof useToolRail>; state: HostState | undefined }) {
+function useRailShortcuts(tool: ReturnType<typeof useToolRail>, state: HostState | undefined) {
   const suggested = useViewRoot();
   const agents = useSection("agents");
   const { active, show, dismiss } = tool;
@@ -2084,54 +2116,72 @@ function RailShortcuts({ tool, state }: { tool: ReturnType<typeof useToolRail>; 
       button?.focus({ preventScroll: true });
     });
   }
-  return (
-    <div className="rail-jump">
-      <button
-        className="spine-add"
-        title="New agent"
-        aria-label="Start an agent"
-        onClick={() =>
-          state?.network ? chooseMachine(() => startAgentIn({ suggested })) : startAgentIn({ suggested })
-        }
-      >
-        <svg viewBox="0 0 18 18">
-          <path d="M9 3v12M3 9h12" />
-        </svg>
-      </button>
-      <button className="spine-settings" aria-label="Settings" title="Settings" onClick={openSettings}>
-        <svg viewBox="0 0 18 18">
-          <path d="M7 5h9M2 13h9" />
-          <circle cx="4.5" cy="5" r="2.3" />
-          <circle cx="13.5" cy="13" r="2.3" />
-        </svg>
-      </button>
-      <button
-        className="browse-agents"
-        title={active === "agents" && agents.expanded ? "Hide agents" : "Browse agents"}
-        aria-label="Browse agents"
-        aria-expanded={active === "agents" && agents.expanded}
-        onClick={() => jump("agents")}
-      >
-        <svg viewBox="0 0 20 20" aria-hidden="true">
-          <path d="M3 3.5h9v8H7L3 14zm12 4h2V17l-4-2H9" />
-        </svg>
-      </button>
-      {Boolean(state?.views.length) && (
+  return {
+    add: (
+      <div className="rail-jump">
+        {" "}
         <button
-          className="browse-instruments"
-          title={active === "place" ? "Hide local instruments" : "Local instruments"}
-          aria-label="Local instruments"
-          aria-expanded={active === "place"}
-          onClick={() => jump("place")}
+          className="spine-add"
+          title="New agent"
+          aria-label="Start an agent"
+          onClick={() =>
+            state?.network ? chooseMachine(() => startAgentIn({ suggested })) : startAgentIn({ suggested })
+          }
         >
           <svg viewBox="0 0 18 18">
-            <rect x="2" y="2" width="14" height="14" rx="2" />
-            <path d="M2 7h14M8 7v9M11 13v-1m2 1v-3" />
+            <path d="M9 3v12M3 9h12" />
           </svg>
         </button>
-      )}
-    </div>
-  );
+      </div>
+    ),
+    settings: (
+      <div className="rail-jump">
+        {" "}
+        <button className="spine-settings" aria-label="Settings" title="Settings" onClick={openSettings}>
+          <svg viewBox="0 0 18 18">
+            <path d="M7 5h9M2 13h9" />
+            <circle cx="4.5" cy="5" r="2.3" />
+            <circle cx="13.5" cy="13" r="2.3" />
+          </svg>
+        </button>
+      </div>
+    ),
+    agents: (
+      <div className="rail-jump">
+        {" "}
+        <button
+          className="browse-agents"
+          title={active === "agents" && agents.expanded ? "Hide agents" : "Browse agents"}
+          aria-label="Browse agents"
+          aria-expanded={active === "agents" && agents.expanded}
+          onClick={() => jump("agents")}
+        >
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M3 3.5h9v8H7L3 14zm12 4h2V17l-4-2H9" />
+          </svg>
+        </button>
+      </div>
+    ),
+    instruments: (
+      <div className="rail-jump">
+        {" "}
+        {Boolean(state?.views.length) && (
+          <button
+            className="browse-instruments"
+            title={active === "place" ? "Hide instruments" : "Local instruments"}
+            aria-label="Local instruments"
+            aria-expanded={active === "place"}
+            onClick={() => jump("place")}
+          >
+            <svg viewBox="0 0 18 18">
+              <rect x="2" y="2" width="14" height="14" rx="2" />
+              <path d="M2 7h14M8 7v9M11 13v-1m2 1v-3" />
+            </svg>
+          </button>
+        )}
+      </div>
+    ),
+  };
 }
 
 type RailProps = {
@@ -2206,10 +2256,69 @@ function RailUtilities({ model, state, compact }: Pick<RailProps, "model" | "sta
     </div>
   );
 }
+// Expand the existing buttons over the canvas, not a second copy of the
+// navigation. The roster, reading position and split widths don't change.
+function PlacesSpine({ children }: { children: ReactNode }) {
+  const desktop = useDesktopRail();
+  const [labels, setLabels] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!labels) return;
+    if (!desktop) return setLabels(false);
+    function outside(event: Event) {
+      if (!ref.current?.contains(event.target as Node)) setLabels(false);
+    }
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
+    };
+  }, [desktop, labels]);
+  return (
+    <div
+      ref={ref}
+      className="rail-spine"
+      data-labels={labels || undefined}
+      onClick={(event) => {
+        if (labels && (event.target as Element).closest("button") !== toggle.current) setLabels(false);
+      }}
+      onKeyDown={(event) => {
+        if (!labels || event.key !== "Escape" || (event.target as Element).closest(":popover-open")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setLabels(false);
+        toggle.current?.focus();
+      }}
+    >
+      {desktop && (
+        <button
+          type="button"
+          ref={toggle}
+          className="row go place-labels"
+          aria-expanded={labels}
+          aria-label="Places"
+          title={labels ? "Hide navigation labels" : "Show navigation labels"}
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            setLabels(!labels);
+          }}
+        >
+          <svg viewBox="0 0 18 18" aria-hidden="true">
+            <path d="M2.5 4h13m-13 5h13m-13 5h13" />
+          </svg>
+          <span className="rail-label">Places</span>
+        </button>
+      )}
+      {children}
+    </div>
+  );
+}
 function RailDrawer({ compact, state, place, needs, model, filter, setFilter, setOpen }: RailProps) {
   const sections = useSections(place.view);
   const tool = useToolRail(place, compact, Boolean(state?.views.length));
-  const navigation = <Navigation state={state} place={place} needs={needs} />;
+  const navigation = <Navigation tool={tool} state={state} place={place} needs={needs} />;
   const content = railContent({ model, compact: false, state, place, needs, filter, setFilter, setOpen }, tool.dismiss);
   return (
     <div id="drawer" className="drawer" popover="auto">
@@ -2219,11 +2328,10 @@ function RailDrawer({ compact, state, place, needs, model, filter, setFilter, se
         data-context={tool.active === "agents" ? undefined : tool.active}
         aria-label="Places"
       >
-        <div className="rail-spine">
-          <RailShortcuts tool={tool} state={state} />
+        <PlacesSpine>
           {navigation}
           {compact && tool.panel && <RailToggle compact />}
-        </div>
+        </PlacesSpine>
         <div className="rail-scroll" data-custom={tool.active === "agents" || undefined}>
           {!compact && <ContextSlot place={place} />}
           <Sections.Provider value={sections}>

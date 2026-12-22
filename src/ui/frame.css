@@ -234,18 +234,12 @@
     display: block;
   }
   .app .hostbar .do-anything {
-    min-width: 32px;
+    min-width: 40px;
     justify-content: center;
-    padding: 0 6px;
-  }
-  .app .hostbar .needs-tile {
     padding: 0 6px;
   }
   .app .hostbar .needs-tile .w {
     display: none;
-  }
-  .app .hostbar .stop-all .btn {
-    padding-inline: 6px;
   }
   .app .hostbar .bar-rest {
     display: none;
@@ -438,10 +432,12 @@
     height: 21px;
   }
   .app .hostbar .workspace-more,
-  .app .hostbar .brand {
+  .app .hostbar .brand,
+  .app .hostbar .drawer-open {
     position: relative;
   }
   .app .hostbar:has(.live-dot.working) .brand:after,
+  .app .hostbar:has(.live-dot.working) .drawer-open:after,
   .app .hostbar:has(.inbox-button b, .sharing-mark, .leave-follow) .workspace-more:after {
     content: "";
     position: absolute;
@@ -458,18 +454,60 @@
   }
   .app .hostbar .do-anything {
     flex: 1 1 0;
-    height: 36px;
+    height: 40px;
     margin-inline: 3px;
     padding-inline: 6px;
     gap: 6px;
   }
   .app .hostbar .needs-tile {
-    height: 36px;
+    height: 40px;
+    width: 44px;
+    padding-inline: 0;
     gap: 4px;
   }
+  .app .hostbar .needs-tile b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Keep the emergency target still and apart from the bell, including when idle. */
+  .app .hostbar .stop-all {
+    margin-left: 14px;
+  }
+  .app .hostbar .stop-all::before {
+    content: "";
+    position: absolute;
+    inset: 9px auto 9px -8px;
+    border-left: 1px solid var(--line-2);
+  }
   .app .hostbar .stop-all .btn {
-    height: 36px;
+    height: 40px;
+    width: 76px;
+    padding-inline: 0;
+    justify-content: center;
     gap: 4px;
+    color: var(--fail);
+    border-color: color-mix(in srgb, var(--fail) 45%, var(--line));
+    background: color-mix(in srgb, var(--fail) 7%, var(--gutter));
+  }
+  .app .hostbar .stop-all .btn:has(.stop-site) {
+    height: 40px;
+    justify-items: center;
+    gap: 0 4px;
+    padding: 0;
+    grid-template-columns: 7px max-content;
+  }
+  .app .hostbar .stop-site {
+    contain: inline-size;
+    justify-self: stretch;
+  }
+  .app .hostbar[data-idle="true"] .stop-all .btn:not(:active, :focus-visible) {
+    color: var(--fg-3);
+    border-color: transparent;
+    background: none;
+  }
+  .app .hostbar[data-idle="true"] .stop-all .btn::before {
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--fail);
   }
   .app .hostbar .notification-bell b {
     top: 0;
@@ -538,9 +576,6 @@
   .app .hostbar:has(.sharing-mark, .leave-follow) .workspace-more {
     color: var(--cyan);
   }
-  .app .hostbar .stop-all {
-    margin-left: 5px;
-  }
 
   #workspace-actions[popover] .quick-host {
     border-top: 1px solid var(--line);
@@ -558,20 +593,39 @@
     min-height: 40px;
   }
 }
-@media (width <= 410px) {
-  .app .hostbar:has(.stop-all) :is(.workspace-more, .brand, .drawer-open, .draft-switch, .acts .notification-bell) {
-    width: 36px;
-  }
-}
-@media (width <= 380px) {
-  .app .hostbar:has(.stop-all):has(.needs-tile[data-waiting="true"]) .brand {
+@media (440px < width <= 760px) {
+  .app .hostbar .drawer-open::after {
     display: none;
   }
+}
+/* Workspace actions already offers the same Nucleus link. Give that space to
+   Search rather than shrinking tap targets as drafts or requests arrive. */
+@media (width <= 440px) {
+  .app .hostbar .brand {
+    display: none;
+  }
+}
+@media (width <= 370px) {
+  .app .hostbar,
+  .app .hostbar .group.acts {
+    gap: 0;
+  }
   .app .hostbar {
-    padding-inline: 3px;
-    gap: 1px;
+    padding-inline: 4px;
+  }
+  .app .hostbar .do-anything {
+    margin-inline: 0;
   }
   .app .hostbar .needs-tile {
-    padding-inline: 4px;
+    width: 40px;
+  }
+  .app .hostbar .stop-all {
+    margin-left: 12px;
+  }
+  .app .hostbar .stop-all::before {
+    left: -6px;
+  }
+  .app .hostbar .stop-all .btn {
+    width: clamp(60px, 100vw - 260px, 76px);
   }
 }

@@ -796,6 +796,7 @@ export function Composer({
   const token = tokenAt(message.text, caret);
   const { open, query, roots, folder, leaf, entriesOf } = mentionContext(
     live && focused,
+    sending,
     token,
     closedAt,
     taskInfo,
@@ -1226,7 +1227,8 @@ export function Composer({
     const words = message.text.trim();
     const saying = hasWords(message);
     if (deliveryBlocked() || !canSend(live, message.acts.length, addressed, saying)) return;
-    const form = input.current!.form!;
+    const field = input.current!;
+    const form = field.form!;
     if (sendBlocked(form, loadingPrompt, attachments.busy())) return;
     const jump = afterSend(advance);
     const origin = location.href;
@@ -1234,6 +1236,7 @@ export function Composer({
     if (!attempt) return;
     sendingAs = attempt.token;
     try {
+      field.focus({ preventScroll: true });
       const succeeded = await performSend(words, saying, advance);
       if (succeeded && form.isConnected && location.href === origin) jump?.();
     } finally {
@@ -1394,7 +1397,7 @@ export function Composer({
   }
 
   function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.nativeEvent.isComposing) return;
+    if (skipDraftShortcut(event)) return;
     if (stashKey(event)) {
       event.preventDefault();
       stashAction();
@@ -1429,7 +1432,6 @@ export function Composer({
 
   function mentionKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (!open) return false;
-    if (promptOpen && event.key === "Enter" && event.shiftKey) return false;
     if (chooseRow(event)) return true;
     if (waitingForPicker(searchingEntries, promptOpen, prompts, event.key)) {
       event.preventDefault();
@@ -1589,6 +1591,7 @@ export function Composer({
   }
 
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (sending) return;
     const files = clipboardFiles(event.clipboardData);
     if (files.length) {
       // Preserve a plain-text portion of a mixed clipboard payload.
@@ -2246,7 +2249,7 @@ export function Composer({
         aria-label={inlineReply ? label : undefined}
         title={why || (inlineReply ? `${label} (Enter) · Shift+Enter for a new line` : label)}
       >
-        <span>{sendCaption()}</span>
+        <span>{sending ? "Sending…" : sendCaption()}</span>
         <svg
           className="send-glyph"
           viewBox="0 0 16 16"
@@ -2389,7 +2392,8 @@ export function Composer({
             name="text"
             className={folded ? "folded" : undefined}
             rows={1}
-            disabled={!live || sending}
+            disabled={!live && !sending}
+            readOnly={sending}
             value={message.text}
             aria-controls={showOptions ? "mention-list" : undefined}
             aria-activedescendant={showOptions ? `mention-${at}` : undefined}
@@ -2679,6 +2683,7 @@ export function Composer({
       </>
     );
   }
+  useLayoutEffect(() => (sending && input.current ? lockSendControls(input.current) : undefined));
   function renderForm() {
     return (
       <form
@@ -2707,7 +2712,6 @@ export function Composer({
             void attachments.add(Array.from(event.dataTransfer.files));
         }}
         {...destinationStyle}
-        inert={sending}
         aria-busy={sending || undefined}
         aria-disabled={!live}
       >
@@ -2968,6 +2972,40 @@ function freshDescription(fresh: Fresh, defaultModel?: string) {
   const extra = fresh.additionalModels?.length ? ` + ${fresh.additionalModels.length} more` : "";
   return `${model}${extra}${fresh.effort ? ` · ${fresh.effort}` : ""}`;
 }
+// Keep the read-only draft focused so typing during delivery cannot become a
+// record or rail shortcut. Lock its siblings up to the form, including setup
+// and toolbar controls. Recheck each commit as a launch can replace the editor.
+function lockSendControls(field: HTMLTextAreaElement) {
+  const locked: HTMLElement[] = [];
+  let branch: HTMLElement = field;
+  while (field.form && branch !== field.form && branch.parentElement) {
+    for (const sibling of branch.parentElement.children) {
+      if (sibling !== branch && sibling instanceof HTMLElement && !sibling.inert) {
+        sibling.inert = true;
+        locked.push(sibling);
+      }
+    }
+    branch = branch.parentElement;
+  }
+  return () => {
+    for (const sibling of locked) sibling.inert = false;
+  };
+}
+
+function skipDraftShortcut(event: KeyboardEvent<HTMLTextAreaElement>) {
+  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return true;
+  if (event.currentTarget.readOnly) {
+    if (stashKey(event)) event.preventDefault();
+    return true;
+  }
+  // Shift+Enter stays a newline even over a highlighted @ recipient. A held
+  // Enter must not pick a recipient then send, or send the next unread draft.
+  if (event.key !== "Enter") return false;
+  if (!sendKey(event)) return true;
+  if (event.repeat) event.preventDefault();
+  return event.repeat;
+}
+
 function stashKey(event: KeyboardEvent) {
   return (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s";
 }
@@ -3057,13 +3095,14 @@ function shownRecords(done: Done[], allDone: boolean) {
 
 function mentionContext(
   live: boolean,
+  sending: boolean,
   token: ReturnType<typeof tokenAt>,
   closedAt: number,
   taskInfo: ReturnType<typeof addressingOf>["taskInfo"],
   project: string,
   agents: string[],
 ) {
-  const open = Boolean(live && token && token.start !== closedAt);
+  const open = Boolean(live && !sending && token && token.start !== closedAt);
   const path = token?.query ?? "";
   const query = path.toLowerCase();
   const roots = path.startsWith("/")

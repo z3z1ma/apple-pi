@@ -374,6 +374,10 @@
   border: 0;
   cursor: text;
 }
+.composer[aria-busy] textarea:read-only {
+  cursor: progress;
+  caret-color: transparent;
+}
 .composer textarea:focus-visible {
   outline: 0;
   box-shadow: none;

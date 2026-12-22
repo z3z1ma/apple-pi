@@ -600,6 +600,9 @@ function activeHost(state: HostState | undefined) {
     (state.trajectories.some((t) => t.state === "running") || state.commands.some((c) => c.state === "running")),
   );
 }
+function idleHost(state: HostState | undefined, working: boolean) {
+  return !working && state?.commands.length === 0;
+}
 export function HostBar({
   bell,
   state,
@@ -620,7 +623,7 @@ export function HostBar({
   const spend = state?.trajectories.reduce((sum, t) => sum + t.cost, 0) ?? 0;
   const working = activeHost(state);
   return (
-    <header className="hostbar">
+    <header className="hostbar" data-idle={idleHost(state, working)}>
       <button className="cell drawer-open" popoverTarget="drawer" aria-label="Agents and tasks">
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />

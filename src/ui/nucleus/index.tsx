@@ -75,17 +75,22 @@ function useDock() {
     const footer = caption.current!;
     const chart = footer.closest<HTMLElement>(".nucleus")!;
     const dock = chart.closest(".main")?.querySelector<HTMLElement>(":scope > .composer");
-    if (!dock) return;
+    const compass = footer.querySelector(".nu-compass")!;
     const left = footer.querySelector(".nu-live")!;
     const right = footer.querySelector(".nu-corner")!;
     const observer = new ResizeObserver(() => {
+      const edge = right.getBoundingClientRect().left;
+      // Keep the hint measurable when hidden: both the text and the space
+      // beside Chat change independently of the window (aim, roster, type).
+      right.toggleAttribute("data-tight", edge < compass.getBoundingClientRect().right + 8);
+      if (!dock) return;
       const draft = dock.getBoundingClientRect();
       left.toggleAttribute("data-bottom", left.getBoundingClientRect().right + 8 <= draft.left);
-      right.toggleAttribute("data-bottom", right.getBoundingClientRect().left >= draft.right + 8);
+      right.toggleAttribute("data-bottom", edge >= draft.right + 8);
       chart.style.setProperty("--draft-height", `${draft.height}px`);
     });
-    for (const node of [dock, chart, left, right, chart.querySelector(".nu-stage")!]) {
-      observer.observe(node, { box: "border-box" });
+    for (const node of [dock, chart, compass, left, right, chart.querySelector(".nu-stage")]) {
+      if (node) observer.observe(node, { box: "border-box" });
     }
     return () => observer.disconnect();
   }, []);

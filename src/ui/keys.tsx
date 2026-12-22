@@ -525,7 +525,7 @@ addEventListener(
     if (layer) return closeLayer(event, layer, target);
     if (dismissCodebaseComposer()) return stop();
     if (typing(target)) return;
-    closeSelectionOrPanel(target, stop);
+    if (!target.closest(".rail-spine[data-labels]")) closeSelectionOrPanel(target, stop);
   },
   true,
 );

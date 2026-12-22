@@ -319,7 +319,7 @@
   gap: 0;
 }
 .time-jumps button,
-.time-head > .btn.small,
+.time-head :is(.time-location, .time-options) > .btn.small,
 .time-acts .btn.small {
   font: 500 var(--sans-s)/1.2 var(--f-sans);
   display: inline-flex;
@@ -344,12 +344,12 @@
   margin-right: 6px;
 }
 .time-jumps button:hover,
-.time-head > .btn.small:hover,
+.time-head :is(.time-location, .time-options) > .btn.small:hover,
 .time-acts .btn.small:hover {
   background: var(--select);
   color: var(--fg);
 }
-.time-head > .btn.small[aria-pressed="true"] {
+.time-head :is(.time-location, .time-options) > .btn.small[aria-pressed="true"] {
   border-color: var(--line-2);
   background: var(--select);
   color: var(--fg);
@@ -1088,37 +1088,35 @@
   display: grid;
   gap: 12px;
 }
-@media (width > 760px) {
-  .rail[data-context="timeline"] .time-history .time-event {
-    height: 90px;
-    grid-template-columns: 20px minmax(0, 1fr) auto;
-    grid-template-rows: 21px 16px 34px;
-    gap: 1px 9px;
-    padding: 7px 9px;
-    border-radius: 7px;
-  }
-  .time-history .time-event-type {
-    display: block;
-    grid-column: 2/-1;
-    font: 450 10.5px/16px var(--f-sans);
-    color: var(--fg-3);
-  }
-  .time-history .time-event .time-event-text {
-    white-space: normal;
-    overflow-wrap: anywhere;
-    font: 400 12px/17px var(--f-sans);
-    align-self: start;
-    color: var(--fg-2);
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-  }
-  .time-history .time-event[data-kind="reply"] .time-event-type {
-    color: var(--a);
-  }
-  .time-history .time-event[data-kind="fail"] .time-event-type {
-    color: var(--attn);
-  }
+:is(.rail[data-context="timeline"], .time-browser) .time-history .time-event {
+  height: 90px;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  grid-template-rows: 21px 16px 34px;
+  gap: 1px 9px;
+  padding: 7px 9px;
+  border-radius: 7px;
+}
+.time-history .time-event-type {
+  display: block;
+  grid-column: 2/-1;
+  font: 450 10.5px/16px var(--f-sans);
+  color: var(--fg-3);
+}
+.time-history .time-event .time-event-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font: 400 12px/17px var(--f-sans);
+  align-self: start;
+  color: var(--fg-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.time-history .time-event[data-kind="reply"] .time-event-type {
+  color: var(--a);
+}
+.time-history .time-event[data-kind="fail"] .time-event-type {
+  color: var(--attn);
 }
 .time-history .time-event[data-kind="fail"] .time-event-text {
   color: var(--fg-2);
@@ -1664,16 +1662,131 @@
   color: var(--fg-2);
   font: 400 var(--sans-s)/1.5 var(--f-sans);
 }
-.time-panel .time-history {
-  height: auto;
+/* The folded navigator lives in the first line of the existing heading. */
+.time-location,
+.time-options {
+  display: contents;
+}
+.time-title {
+  display: none;
+}
+@container (min-width: 860px) {
+  .time-head:has(.time-browse) {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    min-height: 50px;
+    padding-block: 4px;
+  }
+  .time-head:has(.time-browse) .time-browse {
+    order: 1;
+  }
+  .time-head:has(.time-browse) :is(.time-project, .time-back) {
+    max-width: 16%;
+  }
+}
+@container (width < 860px) {
+  .time-head:has(.time-browse) {
+    display: contents;
+  }
+  .time-location:has(.time-browse),
+  .time-location:has(.time-browse) + .time-options {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    padding: 4px var(--s3);
+    background: var(--bg-2);
+  }
+  .time-location:has(.time-browse) {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    box-shadow: 0 1px var(--line);
+  }
+  .time-location:has(.time-browse) + .time-options {
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+}
+.time-location:has(.time-browse) .time-title {
+  display: block;
+  margin: 0;
+  flex: none;
+}
+.time-location:has(.time-browse) .time-project {
+  margin: 0;
+  color: var(--fg-3);
+  font: 400 var(--sans-s)/1.3 var(--f-sans);
+}
+.time-head .time-location:has(.time-browse) .time-back {
+  overflow: hidden;
+  white-space: nowrap;
+  min-width: 0;
+  display: block;
+  text-overflow: ellipsis;
+}
+.time-location:has(.time-browse) .time-records {
+  max-width: 30%;
+}
+.time-browse {
+  flex: none;
+  margin-left: auto;
+  padding: 0 10px;
+  min-height: 40px;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  color: var(--fg);
+  font: 500 var(--sans-s)/1.35 var(--f-sans);
+}
+.time-browse:hover {
+  background: var(--select);
+}
+.time-browse span {
+  color: var(--fg-2);
+  font-weight: 400;
+  margin-left: 6px;
+}
+@container (max-width:540px) {
+  .time-browse span {
+    display: block;
+    margin: 0;
+    font-size: 11px;
+  }
+  .time-location:has(.time-browse) :is(.time-back, .time-records) + .time-project {
+    display: none;
+  }
+}
+.time-browser {
   padding: 0;
-  border-top: 1px solid var(--line);
+  height: min(720px, var(--app-height, 100dvh));
 }
-.time-panel .time-find {
-  margin: 0 0 10px;
+.time-browser .time-history {
+  padding: 0 6px 6px;
+  border: none;
 }
-.time-panel .time-filters {
-  padding-inline: 0;
+.time-browser .time-history-head {
+  padding: 6px 12px;
+}
+.time-browser .time-find {
+  margin: 4px 12px 8px;
+  min-height: 40px;
+}
+.time-browser .time-find input[type="search"] {
+  font-size: 16px;
+}
+.time-browser .time-filters button,
+.time-browser .time-history-head button {
+  min-height: 36px;
+}
+.time-browser .time-history-scroll {
+  max-height: none;
+  flex: 1;
+  min-height: 90px;
+}
+.timeline-view:has(.time-browse) .time-inspect-bar {
+  scroll-margin-top: 54px;
 }
 .time-scope {
   display: block;

@@ -119,6 +119,8 @@ export function CommitTime({ range }: { range: Range }) {
 const countText = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 type EventProps = {
+  pick?: (event: TimeEvent) => void;
+  opened?: boolean;
   preview?: TimeEvent | undefined;
   state: HostState;
   events: TimeEvent[];
@@ -148,7 +150,17 @@ function eventTitle({ at, until, fact, kind }: TimeEvent, label: string) {
 function eventLane(event: TimeEvent) {
   return event.record?.lane ?? event.ref?.entry.lane ?? event.lane;
 }
-function EventRow({ state, event, selected }: { state: HostState; event: TimeEvent; selected: boolean }) {
+function EventRow({
+  state,
+  event,
+  selected,
+  pick,
+}: {
+  state: HostState;
+  event: TimeEvent;
+  selected: boolean;
+  pick: EventProps["pick"];
+}) {
   const { at, ref, kind } = event;
   const lane = eventLane(event);
   const label = eventLabel(event);
@@ -160,7 +172,7 @@ function EventRow({ state, event, selected }: { state: HostState; event: TimeEve
       title={eventTitle(event, label)}
       style={agent ? agentStyle(state, agent) : undefined}
       data-kind={kind}
-      onClick={() => showActivity(event)}
+      onClick={() => (pick ?? showActivity)(event)}
     >
       {agent ? <Mark state={state} name={agent} size="sm" /> : <span className="t-you" />}
       <strong>{event.message ? label : (agent ?? lane ?? "Host")}</strong>
@@ -175,23 +187,26 @@ function activeEvent(events: TimeEvent[], moment?: number) {
   const params = new URLSearchParams(location.search);
   return events.findIndex((e) => matchesActivity(e, moment, params.get("at"), params.get("timeKind")));
 }
-function EventList({ events, state, moment, preview }: EventProps) {
+function EventList({ events, state, moment, preview, pick, opened }: EventProps) {
   const { ref, start, end, style } = useWindow<HTMLDivElement>(events.length);
   const list = useRef<HTMLDivElement>(null);
   const active = preview ? events.indexOf(preview) : activeEvent(events, moment);
+  // A closed dialog has no row height. Wait for the virtual list to reserve
+  // the offscreen space before revealing a deep-linked result on first open.
+  const measured = end === events.length || !!style.marginBottom;
   useLayoutEffect(() => {
     const parent = list.current;
     const row = ref.current?.firstElementChild?.getBoundingClientRect().height;
-    if (!parent || !row || active < 0 || preview) return;
+    if (!parent || !row || active < 0 || preview || !measured) return;
     const y = active * row;
     if (y < parent.scrollTop || y + row > parent.scrollTop + parent.clientHeight)
       parent.scrollTop = y - parent.clientHeight / 3;
-  }, [active]);
+  }, [active, opened, measured]);
   return (
     <div className="time-history-scroll" ref={list}>
       <div ref={ref} style={style}>
         {events.slice(start, end).map((event, i) => (
-          <EventRow key={start + i} state={state} event={event} selected={start + i === active} />
+          <EventRow pick={pick} key={start + i} state={state} event={event} selected={start + i === active} />
         ))}
       </div>
     </div>
@@ -276,6 +291,28 @@ function feedStatus(ready: boolean, unavailable: boolean | undefined, filter: st
   if (filter !== "exchange") return { ready, unavailable };
   return { ready: ready && mailStatus === "ready", unavailable: unavailable || mailStatus === "unavailable" };
 }
+function useHistoryDialog() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [opened, setOpened] = useState(false);
+  function open() {
+    dialog.current!.showModal();
+    dialog.current!.querySelector("input")?.focus();
+    setOpened(true);
+  }
+  function pick(event: TimeEvent) {
+    const view = dialog.current?.closest(".timeline-view");
+    dialog.current?.close();
+    showActivity(event);
+    // A second visit to the same result does not change the playhead.
+    if (view)
+      requestAnimationFrame(() => {
+        const bar = view.querySelector<HTMLElement>(".time-inspect-bar");
+        bar?.scrollIntoView({ block: "start" });
+        bar?.querySelector("button")?.focus({ preventScroll: true });
+      });
+  }
+  return { dialog, open, opened, pick, close: () => setOpened(false) };
+}
 export function HistoryRail({
   ready,
   unavailable,
@@ -284,9 +321,10 @@ export function HistoryRail({
   ...props
 }: EventProps & { ready: boolean; unavailable?: boolean; pair: boolean; mailStatus: string | undefined }) {
   const target = useHistoryTarget();
+  const sheet = useHistoryDialog();
   const { query, filter, filtered } = historyResults(props.events, pair);
   const status = feedStatus(ready, unavailable, filter, mailStatus);
-  const feeds = pair
+  const feeds: Record<string, string> = pair
     ? { exchange: "Exchange", all: "Activity", issues: "Issues" }
     : { signals: "Signals", all: "Activity", issues: "Issues" };
   const first = filtered[0];
@@ -298,6 +336,11 @@ export function HistoryRail({
         <span>
           <HistoryCount {...status} filter={filter} count={filtered.length} />
         </span>
+        {!target && (
+          <button className="btn small" onClick={() => sheet.dialog.current?.close()}>
+            Close
+          </button>
+        )}
       </div>
       <label className="time-find">
         <svg
@@ -321,7 +364,7 @@ export function HistoryRail({
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing && first) {
               e.preventDefault();
-              showActivity(first);
+              sheet.pick(first);
             }
             if (e.key === "Escape" && query) {
               e.stopPropagation();
@@ -350,11 +393,39 @@ export function HistoryRail({
           )}
         </div>
       ) : (
-        <EventList key={`${filter}:${query}`} {...props} events={filtered} />
+        <EventList key={`${filter}:${query}`} {...props} pick={sheet.pick} opened={sheet.opened} events={filtered} />
       )}
     </nav>
   );
-  return target ? createPortal(nav, target) : nav;
+  if (target) return createPortal(nav, target);
+  return <HistoryBrowser {...{ sheet, nav, status }} feed={feeds[filter]!} count={filtered.length} />;
+}
+function HistoryBrowser({
+  sheet,
+  nav,
+  status,
+  feed,
+  count,
+}: {
+  sheet: ReturnType<typeof useHistoryDialog>;
+  nav: React.ReactNode;
+  status: ReturnType<typeof feedStatus>;
+  feed: string;
+  count: number;
+}) {
+  return (
+    <>
+      <button className="time-browse" aria-haspopup="dialog" onClick={sheet.open} title="Find events in this window">
+        Find events{" "}
+        <span>
+          {feed} · {status.unavailable ? "—" : status.ready ? count : "…"}
+        </span>
+      </button>
+      <dialog ref={sheet.dialog} onClose={sheet.close} className="time-browser" aria-label="Find time events">
+        {nav}
+      </dialog>
+    </>
+  );
 }
 export function TimeEvents({ selection, ...props }: EventProps & { selection: Range | null }) {
   const events = selection

@@ -192,15 +192,18 @@ const wrote = ({ source, entry }: StoredEntry) =>
   entry.type !== "thinking_level_change" &&
   !(entry.type === "message" && (entry.message as { role: string }).role === "system");
 
-// How many entries the agent had written through seq: the host's count at its last seq, corrected by the entries the
-// page holds between that seq and this one, as entries and state arrive apart.
+// A linked window may end far before the host's last entry. Count every unknown
+// slot after seq as a possible write: a high receipt cannot be undone by paging.
 export const writtenThrough = (t: TrajectoryInfo, entries: StoredEntry[], seq: number) => {
-  const last = t.last_seq ?? -1;
-  return (
-    t.written +
-    entries.filter((e) => wrote(e) && e.seq > last && e.seq <= seq).length -
-    entries.filter((e) => wrote(e) && e.seq > seq && e.seq <= last).length
-  );
+  // The page includes inherited history; the host counts only this fork's own entries.
+  const inherited = t.inheritedThrough ?? t.parent_seq ?? -1;
+  if (seq <= inherited) return 0;
+  const last = t.last_seq ?? inherited;
+  if (seq >= last) return t.written + entries.filter((e) => e.seq > last && e.seq <= seq && wrote(e)).length;
+  const knownThrough = entries.filter((e) => e.seq > inherited && e.seq <= seq && wrote(e)).length;
+  const exceptions = entries.filter((e) => e.seq > seq && e.seq <= last && !wrote(e)).length;
+  const possibleLater = last - seq - exceptions;
+  return Math.max(knownThrough, t.written - possibleLater);
 };
 
 export function useSeen() {

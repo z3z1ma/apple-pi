@@ -1,11 +1,11 @@
-import type { RecordHit } from "./record-find-model.ts";
+import type { RecordHit, TextHit } from "./record-find-model.ts";
 
 // The reader can finish fetching an older entry after Find has already closed.
 // Don't let a late placement reopen a disclosure or restore a discarded highlight.
-let current: RecordHit | null = null;
+let current: TextHit | null = null;
 let frame = 0;
 let release: (() => void) | undefined;
-export function markCurrent(hit: RecordHit | null) {
+export function markCurrent(hit: TextHit | null) {
   release?.();
   current = hit;
   cancelAnimationFrame(frame);
@@ -19,14 +19,14 @@ function openCommand(article: HTMLElement, index: number) {
   return call;
 }
 
-function outputLine(article: HTMLElement, hit: RecordHit) {
+function outputLine(article: HTMLElement, hit: TextHit) {
   const stream = hit.field === "stdout" || hit.field === "stderr" ? hit.field : "";
   return article.querySelector<HTMLElement>(
     `pre[data-entry="${CSS.escape(hit.entry)}"][data-stream="${stream}"]:not(.measure) .ln[data-n="${hit.line}"]`,
   );
 }
 
-function matchRoots(article: HTMLElement, hit: RecordHit, command: HTMLElement | undefined) {
+function matchRoots(article: HTMLElement, hit: TextHit, command: HTMLElement | undefined) {
   if (command) return [command.querySelector<HTMLElement>(".cmd-box")];
   if (hit.role === "toolResult") return [outputLine(article, hit)];
   if (hit.field === "thinking") return [...article.querySelectorAll<HTMLElement>("details.thinking .prose")];
@@ -106,7 +106,7 @@ function scrollMatch(container: HTMLElement, range: Range) {
 }
 
 export function revealHit(article: HTMLElement, hit: RecordHit) {
-  if (hit !== current) return;
+  if (!("field" in hit) || hit !== current) return;
   const command = hit.commandIndex == null ? undefined : openCommand(article, hit.commandIndex);
   const selector = hit.field === "thinking" ? "details.thinking" : "details.raw";
   for (const details of article.querySelectorAll<HTMLDetailsElement>(selector)) {

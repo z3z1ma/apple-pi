@@ -2158,6 +2158,25 @@ function entrySelectionMenuKey(event: import("react").KeyboardEvent<HTMLElement>
   event.stopPropagation();
   return true;
 }
+function handleEntryKey(event: import("react").KeyboardEvent<HTMLElement>, keys: Record<string, () => void>) {
+  const step = entrySteps[event.key];
+  if ((step || keys[event.key]) && revealOffscreen(event.currentTarget)) {
+    event.preventDefault();
+    return;
+  }
+  if (step) {
+    event.preventDefault();
+    const all = [...event.currentTarget.closest(".log")!.querySelectorAll<HTMLElement>("article.entry[tabindex]")];
+    const next = all[all.indexOf(event.currentTarget) + step];
+    next?.focus({ preventScroll: true });
+    next?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  const run = keys[event.key];
+  if (!run) return;
+  event.preventDefault();
+  run();
+}
 function itemEvents({ act, item, chosen }: ItemProps, keys: Record<string, () => void>) {
   return {
     onFocus: (event: import("react").FocusEvent<HTMLElement>) =>
@@ -2189,19 +2208,7 @@ function itemEvents({ act, item, chosen }: ItemProps, keys: Record<string, () =>
         event.stopPropagation();
         return act.choose(null);
       }
-      const step = entrySteps[event.key];
-      if (step) {
-        event.preventDefault();
-        const all = [...event.currentTarget.closest(".log")!.querySelectorAll<HTMLElement>("article.entry[tabindex]")];
-        const next = all[all.indexOf(event.currentTarget) + step];
-        next?.focus({ preventScroll: true });
-        next?.scrollIntoView({ block: "nearest" });
-        return;
-      }
-      const run = keys[event.key];
-      if (!run) return;
-      event.preventDefault();
-      run();
+      handleEntryKey(event, keys);
     },
   };
 }
@@ -2672,10 +2679,31 @@ function tabThroughPage(log: HTMLElement) {
   document.addEventListener("focus", restore, true);
 }
 
+function focusLanding(log: HTMLElement, head: HTMLElement) {
+  if (document.activeElement === log && head.matches("article.entry[tabindex]")) head.focus({ preventScroll: true });
+}
+// An explicit choice survives scrolling. Reveal it on the first shortcut,
+// rather than attaching or forking from an entry the reader can't see.
+function entryInView(log: HTMLElement, article: HTMLElement) {
+  const box = article.getBoundingClientRect();
+  const frame = log.getBoundingClientRect();
+  const pin = article.closest(".tool-ledger")?.querySelector(".ledger-pin");
+  const top = Math.max(frame.top, pin?.getBoundingClientRect().bottom ?? frame.top);
+  return Math.min(frame.bottom, box.bottom) - Math.max(top, box.top) >= Math.min(20, box.height) && box.height > 0;
+}
+function revealOffscreen(article: HTMLElement) {
+  const log = article.closest<HTMLElement>(".log");
+  if (!log || entryInView(log, article)) return false;
+  article.scrollIntoView({ block: "center" });
+  return true;
+}
 function keyboardArticle(log: HTMLElement) {
   const picked =
     log.querySelector<HTMLElement>("article.entry.has-lines") ?? log.querySelector<HTMLElement>("article.entry.chosen");
-  return { picked, article: picked ?? [...log.querySelectorAll<HTMLElement>("article.entry[tabindex]")].at(-1) };
+  if (picked) return { picked, article: picked };
+  const entries = [...log.querySelectorAll<HTMLElement>("article.entry[tabindex]")];
+  const visible = (el: HTMLElement) => entryInView(log, el);
+  return { picked, article: log.classList.contains("following") ? entries.findLast(visible) : entries.find(visible) };
 }
 function recordKey(event: globalThis.KeyboardEvent, target: HTMLElement) {
   return (
@@ -2685,7 +2713,7 @@ function recordKey(event: globalThis.KeyboardEvent, target: HTMLElement) {
     !event.ctrlKey &&
     !event.altKey &&
     !typing(target) &&
-    !target.closest?.("dialog, [popover], .log article.entry[tabindex], [data-decision-anchor]")
+    !target.closest?.("dialog, [popover], .log article.entry[tabindex], .ledger-row, [data-decision-anchor]")
   );
 }
 const nodeElement = (node: Node | null) => (node instanceof Element ? node : node?.parentElement) ?? null;
@@ -4194,6 +4222,7 @@ export function TrajectoryView({
     const head = drawnAt(log, seq);
     if (!head) return;
     head.scrollIntoView({ block: "start" });
+    if (!selection) focusLanding(log, head);
     follow.current = latest && !newer && !span.later && scrollEnd(log) - log.scrollTop < 8;
     if (follow.current) setCenter(null);
     if (!follow.current) sought.current = { key: seq, top: log.scrollTop };
@@ -4225,10 +4254,13 @@ export function TrajectoryView({
         target.closest?.("input, textarea, select, .xterm, [contenteditable], dialog")
       )
         return;
-      if (event.key === "[") previousTurn();
-      else if (event.key === "]") toTurn(readingIndex(navigation, readingKey.current) + 1);
-      else return;
+      if (event.defaultPrevented || !["[", "]"].includes(event.key)) return;
       event.preventDefault();
+      // Move focus off the old entry now, including across an async page load.
+      // land() only takes focus if the reader hasn't moved on in the meantime.
+      logRef.current?.focus({ preventScroll: true });
+      if (event.key === "[") previousTurn();
+      else toTurn(readingIndex(navigation, readingKey.current) + 1);
     }
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
@@ -4247,8 +4279,7 @@ export function TrajectoryView({
     }
     return true;
   }
-  // On a record page the record's keys win wherever focus is outside a field: they go to the entry with picked lines,
-  // else the chosen entry, else the latest; the first j or k only chooses the latest.
+  // With no explicit choice, start at the reading edge of the viewport.
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
       const target = event.target as HTMLElement;
@@ -4264,7 +4295,7 @@ export function TrajectoryView({
       event.preventDefault();
       event.stopPropagation();
       article.focus({ preventScroll: true });
-      if (!picked && (event.key === "j" || event.key === "k")) return article.scrollIntoView({ block: "nearest" });
+      if (!picked && (event.key === "j" || event.key === "k")) return;
       article.dispatchEvent(new KeyboardEvent("keydown", { key: event.key, bubbles: true, cancelable: true }));
     }
     addEventListener("keydown", onKey, true);

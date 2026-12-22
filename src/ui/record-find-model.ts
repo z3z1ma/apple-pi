@@ -21,7 +21,7 @@ export const searchLike = (text: string) => `%${text.replace(/[\\%_]/g, "\\$&")}
 
 // Keep the same cut as the transcript view. A fork shares its ancestors' rowids up to
 // the cut; searching by entries.trajectory_id alone silently misses all of that history.
-export const scopes = ["All", "Messages", "Replies", "Commands", "Output"] as const;
+export const scopes = ["All", "Messages", "Replies", "Commands", "Output", "Entry #"] as const;
 export type Scope = (typeof scopes)[number];
 export const batchSize = 24;
 
@@ -78,7 +78,9 @@ export function recordFindParams(
   return [searchPhrase(text), trajectory, searchLike(text), text, offset, through, scope];
 }
 
-export type RecordHit = {
+export type RecordHit = TextHit | { entry: string; seq: number };
+
+export type TextHit = {
   entry: string;
   seq: number;
   field: string;
@@ -91,12 +93,13 @@ export type RecordHit = {
   commandIndex: number | null;
 };
 
-export function recordHit(row: unknown[]): RecordHit {
+export function recordHit(row: unknown[]): TextHit {
   const [entry, seq, field, role, line, before, matched, after, total, commandIndex] = row;
-  return { entry, seq, field, role, line, before, matched, after, total, commandIndex } as RecordHit;
+  return { entry, seq, field, role, line, before, matched, after, total, commandIndex } as TextHit;
 }
 
 export function hitLine(hit: RecordHit) {
+  if (!("field" in hit)) return;
   if (hit.field === "stdout" || hit.field === "stderr") return `${hit.field}:${hit.line}`;
   return hit.role === "toolResult" && hit.field !== "command" ? String(hit.line) : undefined;
 }

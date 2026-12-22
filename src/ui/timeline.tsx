@@ -1985,6 +1985,7 @@ function LaneDialog({
 }
 
 type TimeToolsProps = {
+  history: React.ReactNode;
   state: HostState;
   focus: Props["focus"];
   g: Geometry | null;
@@ -2104,27 +2105,52 @@ function TimeControls({ g, range, windowKey }: Pick<TimeToolsProps, "g" | "range
   );
 }
 
-function TimeTools({ state, focus, g, m, wall, live, range, windowKey, events, moment, names }: TimeToolsProps) {
+function TimeTools({
+  history,
+  state,
+  focus,
+  g,
+  m,
+  wall,
+  live,
+  range,
+  windowKey,
+  events,
+  moment,
+  names,
+}: TimeToolsProps) {
   return (
     <>
       <header className="time-head">
-        <FocusRecord {...{ focus, m, state }} />
-        <h1 title={state.cwd}>{state.cwd.split("/").filter(Boolean).at(-1) || "Time"}</h1>
-        {m && g && <LaneFinder {...{ state, m, g, names }} />}
-        {names && (
-          <button className="btn small time-show-all" title={names.join(", ")} onClick={() => setParam("names", null)}>
-            Show all
+        <div className="time-location">
+          <h1 className="time-title">Time</h1>
+          <FocusRecord {...{ focus, m, state }} />
+          <h1 className="time-project" title={state.cwd}>
+            {state.cwd.split("/").filter(Boolean).at(-1) || "Time"}
+          </h1>
+          {history}
+        </div>
+        <div className="time-options">
+          {m && g && <LaneFinder {...{ state, m, g, names }} />}
+          {names && (
+            <button
+              className="btn small time-show-all"
+              title={names.join(", ")}
+              onClick={() => setParam("names", null)}
+            >
+              Show all
+            </button>
+          )}
+          <button
+            className="btn small time-clock"
+            aria-pressed={wall}
+            onClick={() => setParam("clock", wall ? null : "wall")}
+          >
+            Wall clock
           </button>
-        )}
-        <button
-          className="btn small time-clock"
-          aria-pressed={wall}
-          onClick={() => setParam("clock", wall ? null : "wall")}
-        >
-          Wall clock
-        </button>
-        {g && <CommitTime range={g} />}
-        <TimeJumps events={events} moment={moment} />
+          {g && <CommitTime range={g} />}
+          <TimeJumps events={events} moment={moment} />
+        </div>
       </header>
       <nav className="score time-overview" aria-label="Time">
         <Time state={state} names={names} here windowKey={windowKey} onPick={(ref, at) => showEvent(at, ref.entry)} />
@@ -2489,7 +2515,8 @@ function useInspector({ moment, selection, entry }: Props) {
     if (!view) return;
     const bounds = view.getBoundingClientRect();
     const bar = node.getBoundingClientRect();
-    if (bar.top < bounds.top || bar.bottom + 145 > bounds.bottom) node.scrollIntoView({ block: "center" });
+    const top = view.querySelector(".time-browse")?.getBoundingClientRect().bottom ?? bounds.top;
+    if (bar.top < top || bar.bottom + 145 > bounds.bottom) node.scrollIntoView({ block: "center" });
   }, [moment, entry, selection?.from]);
   return inspector;
 }
@@ -2627,7 +2654,11 @@ function InspectBar({
     <div className="time-inspect-bar" ref={inspector}>
       <button
         className="time-return"
-        onClick={() => timeRoute({ at: null, moment: null, timeKind: null, handoffs: null })}
+        onClick={() => {
+          const view = inspector.current?.closest(".view");
+          if (view?.querySelector(".time-browse")) view.scrollTop = 0;
+          timeRoute({ at: null, moment: null, timeKind: null, handoffs: null });
+        }}
       >
         ‹ Overview
       </button>
@@ -2662,7 +2693,7 @@ function DashboardTools({
   g,
   m,
   ...tools
-}: Pick<TimeToolsProps, "g" | "m" | "wall" | "live" | "range" | "windowKey" | "events"> & {
+}: Pick<TimeToolsProps, "history" | "g" | "m" | "wall" | "live" | "range" | "windowKey" | "events"> & {
   props: Props;
   recent: Tick | undefined;
   ready: boolean;
@@ -2732,7 +2763,18 @@ function TimeDashboard({
   );
   return (
     <section className="timeline-view">
-      <DashboardTools {...{ props, recent: highlights.recent, ready, g, m, wall, live, range, windowKey, events }} />
+      <DashboardTools
+        history={
+          <HistoryRail
+            mailStatus={m?.handoffStatus}
+            pair={pair}
+            preview={railPreview}
+            events={activity}
+            {...{ state, moment, ready, unavailable }}
+          />
+        }
+        {...{ props, recent: highlights.recent, ready, g, m, wall, live, range, windowKey, events }}
+      />
       <div className="time-panel">
         {plot}
         <PanelHeader {...{ props, chosen, preview, ready, g, inspector }} />
@@ -2740,13 +2782,6 @@ function TimeDashboard({
         {ready && g && props.focus && moment && !selection && (
           <Handoffs items={g.handoffs} state={state} lane={props.focus} entry={props.entry} moment={moment} />
         )}
-        <HistoryRail
-          mailStatus={m?.handoffStatus}
-          pair={pair}
-          preview={railPreview}
-          events={activity}
-          {...{ state, moment, ready, unavailable }}
-        />
         <TimeEvents events={activity} {...{ state, moment, selection }} />
       </div>
     </section>

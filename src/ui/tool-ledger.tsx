@@ -206,6 +206,19 @@ function rowSummary(row: Ledger["rows"][number], end: number, title: string) {
   const detail = row.running ? "Working" : row.call ? duration(end - row.start) : "Received";
   return `#${row.first.seq}  ${title} · ${row.failed ?? row.expected ?? detail}`;
 }
+const rowSteps: Record<string, number> = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 };
+function navigateRow(event: import("react").KeyboardEvent<HTMLButtonElement>) {
+  if ([event.altKey, event.ctrlKey, event.metaKey, event.shiftKey].some(Boolean)) return;
+  const step = rowSteps[event.key];
+  if (!step && event.key !== "Home" && event.key !== "End") return;
+  event.preventDefault();
+  event.stopPropagation();
+  const row = event.currentTarget;
+  const rows = [...row.closest(".tool-ledger")!.querySelectorAll<HTMLButtonElement>(".ledger-row")];
+  const next = step ? rows[rows.indexOf(row) + step] : rows.at(event.key === "Home" ? 0 : -1);
+  next?.focus({ preventScroll: true });
+  (next ?? row).scrollIntoView({ block: "nearest" });
+}
 function LedgerRow({
   detailed,
   rows,
@@ -241,6 +254,7 @@ function LedgerRow({
         data-expected={!!expected}
         data-compact={compact}
         aria-expanded={expanded}
+        onKeyDown={navigateRow}
         onClick={toggle}
       >
         {compact ? (
