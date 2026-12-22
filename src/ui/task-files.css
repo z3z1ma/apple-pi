@@ -1,7 +1,9 @@
-.task-files {
-  min-width: 0;
-  padding: var(--s3) var(--task-inline) var(--s5);
+/* The explorer and tabs share a top edge. On a phone the same panes trade places. */
+.task-files.codebase-page {
+  min-height: 320px;
+  --task-files-bar: 46px;
 }
+.task-files .codebase-bar,
 .task-files-head,
 .task-files-path,
 .task-files-tools,
@@ -10,34 +12,57 @@
   align-items: center;
   gap: var(--s1);
 }
+.task-files .codebase-bar,
 .task-files-head {
-  flex-wrap: wrap;
-  justify-content: space-between;
-  padding-bottom: var(--s2);
+  min-height: var(--task-files-bar);
   border-bottom: 1px solid var(--line);
-  margin-bottom: var(--s2);
 }
-.task-files-head button:not(.copy) {
+.task-files .codebase-bar {
+  padding-right: 0;
+  flex-wrap: nowrap;
+}
+.task-files .codebase-bar:empty {
+  display: none;
+}
+.task-files .codebase-tabs {
+  border-top: 0;
+  flex-basis: 0;
+}
+.task-files .codebase-files-toggle {
+  flex: none;
+  margin-right: var(--s1);
+  width: auto;
+  padding-inline: var(--s2);
+}
+.task-files-head {
+  padding-inline: var(--s3) var(--s2);
+}
+.task-files-path {
+  flex: 1;
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-files-path button,
+.task-files-tools button {
   border: none;
   border-radius: 6px;
   background: transparent;
   padding: 0 var(--s2);
   min-height: 32px;
   color: var(--fg-2);
+  font: 450 var(--sans-s)/1.3 var(--f-sans);
 }
-.task-files-head button:not(.copy):hover {
+.task-files-path button:hover,
+.task-files-tools button:hover {
   color: var(--fg);
   background: var(--select);
 }
-.task-files-path {
-  flex-wrap: wrap;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 .task-files-path button {
   white-space: normal;
+  padding-inline: var(--s1);
 }
-.task-files-path button:not(.copy)::after {
+.task-files-path button::after {
   content: " /";
   color: var(--fg-3);
 }
@@ -45,33 +70,32 @@
   font-weight: 600;
   margin-inline: var(--s1);
 }
-.task-files-tools {
-  margin-left: auto;
+.task-files-tools .copy {
+  font: 450 var(--mono-s)/1 var(--f-mono);
 }
-.task-files-tools .count {
-  margin-right: var(--s2);
+.task-files-tools .copy[data-copied="true"] {
+  color: var(--ok);
+}
+.task-files-path .count {
+  border-radius: 6px;
+  background: var(--select);
+  padding: 2px 5px;
+  font: var(--mono-s)/1.2 var(--f-mono);
+  color: var(--fg-3);
 }
 .task-files .codebase-tree {
-  height: clamp(230px, 60dvh, 900px);
-  background: var(--bg);
+  padding-block: var(--s2);
 }
 .task-files .codebase-tree file-tree-container {
-  --trees-bg-override: var(--bg);
   --trees-icon-width-override: 16px;
-  --trees-item-margin-x-override: 0px;
-}
-@media (pointer: coarse) {
-  .task-files-head button:not(.copy) {
-    min-height: 44px;
-    min-width: 44px;
-    justify-content: center;
-  }
 }
 .task-files-more {
   display: grid;
   gap: var(--s1);
   border-top: 1px solid var(--line);
-  padding-top: var(--s2);
+  padding: var(--s1) var(--s3);
+  max-height: 35%;
+  overflow: auto;
 }
 .task-files-more button.link {
   display: flex;
@@ -80,8 +104,57 @@
   min-height: 40px;
   gap: var(--s2);
   text-align: left;
+  white-space: normal;
 }
 .task-files-more button span:first-child {
-  white-space: normal;
   overflow-wrap: anywhere;
+}
+.task-files-legacy {
+  padding: var(--s2) var(--s4);
+  color: var(--fg-2);
+  font: var(--sans-s)/1.45 var(--f-sans);
+}
+@container (width < 250px) {
+  .task-files-head {
+    gap: 0;
+    padding-inline: var(--s2) var(--s1);
+  }
+  .task-files-tools {
+    gap: 0;
+  }
+  .task-files-tools button {
+    padding-inline: 6px;
+  }
+  .task-files-path .count {
+    display: none;
+  }
+}
+.task-files .codebase-split[data-stacked][data-folded] > .split-row,
+.task-files[data-legacy] .codebase-split > .split-row {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.task-files[data-legacy] .split-row > :not(:first-child) {
+  display: none;
+}
+.task-file-image {
+  min-height: 96px;
+  flex: 1;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  padding: var(--s3);
+}
+.task-file-image img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+@media (pointer: coarse) {
+  .task-files-tools button,
+  .task-files-path button {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+  }
 }

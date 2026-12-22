@@ -1603,7 +1603,6 @@ button.proc:active {
     display: none;
   }
   .rail[data-context="timeline"] .rail-scroll > #time-navigation,
-  .rail[data-context="task"] .rail-scroll > #task-navigation,
   .rail[data-context="place"] .rail-scroll > .places {
     display: block;
   }
@@ -1972,7 +1971,7 @@ button.proc:active {
   }
 }
 @media (width > 760px) {
-  .rail:not(.rail-strip) .rail-scroll[data-custom] > :is(#time-navigation, #task-navigation) {
+  .rail:not(.rail-strip) .rail-scroll[data-custom] > #time-navigation {
     display: none;
   }
   .rail:not(.rail-strip) .rail-scroll > .places[data-browsing="false"] .section-toggle .rail-label::before {

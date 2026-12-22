@@ -450,29 +450,6 @@
   max-width: 40%;
   height: 30px;
 }
-.task-nav-list {
-  scroll-padding-block-start: calc(var(--s6) + var(--s1));
-}
-.task-nav-list h2,
-.task-nav-list .task-nav-closed {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  width: 100%;
-  margin: 0;
-  background: var(--bg-2);
-  border-bottom: 1px solid var(--line);
-}
-.task-nav-list .task-nav-closed:hover {
-  background: var(--bg-3);
-}
-.task-nav-list .task-switch:is([aria-current], :focus-visible) > span:first-child {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 @container task-register (max-width: 46rem) {
   .task-scopes {
     display: none;

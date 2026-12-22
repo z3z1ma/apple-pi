@@ -2,11 +2,12 @@ import { useContext, useState, type ReactNode } from "react";
 import { clock, operation, type HostState, type TaskSummary } from "./api.ts";
 import { TaskBudgetForm } from "./budget.tsx";
 import { ask } from "./controls.tsx";
-import { indexOf, Live } from "./facts.ts";
+import { dollars, indexOf, Live } from "./facts.ts";
 import { session } from "./identity.ts";
 import { Mark } from "./marks.tsx";
 import { Path } from "./path.tsx";
 import { go, paths } from "./route.ts";
+import { When } from "./time.tsx";
 import "./task-coordination.css";
 
 function Metric({ label, children }: { label: string; children: ReactNode }) {
@@ -22,7 +23,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   return (
     <section className="coord-section">
       <header>
-        <h2 className="label">{title}</h2>
+        <h2>{title}</h2>
         {action}
       </header>
       {children}
@@ -38,73 +39,135 @@ export function Coordination({ summary, state }: { summary: TaskSummary | undefi
       </p>
     );
   return (
-    <div className="task-coordination">
-      <TaskExecution summary={summary} state={state} />
-      <TaskResources summary={summary} />
-      <TaskClaims summary={summary} />
-      <TaskState summary={summary} />
-      {summary.completion && (
-        <Section title="Latest completion">
-          <dl className="coord-metrics">
-            <Metric label="Outcome">{summary.completion.outcome}</Metric>
-            <Metric label="Completed at">
-              <time dateTime={summary.completion.completedAt}>
-                {new Date(summary.completion.completedAt).toLocaleString()}
-              </time>
-            </Metric>
-          </dl>
-          {summary.completion.result != null && (
-            <pre className="coord-value">{JSON.stringify(summary.completion.result, null, 2)}</pre>
-          )}
-        </Section>
-      )}
-      <p className="coord-workspace fact-line">
-        Execution workspace: <Path value={summary.workspace} />
-      </p>
+    <div className="task-coordination" key={summary.execution.task}>
+      <Consumption usage={summary.usage} />
+      <ActiveWork execution={summary.execution} state={state} />
+      <div className="coord-limits">
+        <Admission summary={summary} />
+        <TaskResources summary={summary} />
+      </div>
+      <div className="coord-log">
+        {summary.completion && (
+          <Section title="Latest completion">
+            <dl className="coord-metrics">
+              <Metric label="Outcome">{summary.completion.outcome}</Metric>
+              <Metric label="Completed at">
+                <time dateTime={summary.completion.completedAt}>
+                  {new Date(summary.completion.completedAt).toLocaleString()}
+                </time>
+              </Metric>
+            </dl>
+            {summary.completion.result != null && (
+              <StateValue value={JSON.stringify(summary.completion.result, null, 2)} />
+            )}
+          </Section>
+        )}
+        <TaskClaims summary={summary} />
+        <TaskState summary={summary} />
+        <p className="coord-workspace fact-line">
+          Execution workspace: <Path value={summary.workspace} />
+        </p>
+      </div>
     </div>
   );
 }
 
 // Task ownership is recorded at dispatch and may differ from current focus or membership.
 // Resolve display names by ID; only the host's execution reading determines which rows belong here.
-function ActiveWork({ execution, state }: { execution: TaskSummary["execution"]; state: HostState | undefined }) {
-  if (!execution.runs.length && !execution.commands.length) {
-    return execution.idle ? null : <p className="coord-note">Consultation in progress</p>;
+type Execution = TaskSummary["execution"];
+type Work = { runs: string[]; commands: number[] };
+function byOwner(execution: Execution) {
+  const owners = new Map<string, Work>();
+  function work(id: string) {
+    const row = owners.get(id) ?? { runs: [], commands: [] };
+    owners.set(id, row);
+    return row;
   }
+  for (const run of execution.runs) work(run.trajectoryId).runs.push(run.runId);
+  for (const command of execution.commands) work(command.trajectoryId).commands.push(command.id);
+  return [...owners];
+}
+
+function CommandLine({ id, command }: { id: number; command: HostState["commands"][number] | undefined }) {
+  return (
+    <div className="coord-command">
+      <div>
+        Command {id}
+        {command && (
+          <>
+            {" "}
+            · {command.state} · <When at={command.started_at ?? command.queued_at} />
+          </>
+        )}
+      </div>
+      {command && <StateValue value={command.command} />}
+    </div>
+  );
+}
+
+// The roster is live; unlike usage it describes the agent, not the cost or duration of a particular run.
+function AgentInference({ person }: { person: HostState["trajectories"][number] | undefined }) {
+  if (person?.state !== "running" || person.inference?.stop_reason !== null) return null;
+  const inference = person.inference;
+  return (
+    <p className="coord-inference">
+      Inferring · {inference.model} · <When at={inference.created_at} />
+    </p>
+  );
+}
+
+function WorkCounts({ execution }: { execution: Execution }) {
+  return (
+    <span className="coord-counts">
+      {execution.runs.length} {execution.runs.length === 1 ? "run" : "runs"} · {execution.commands.length}{" "}
+      {execution.commands.length === 1 ? "command" : "commands"}
+    </span>
+  );
+}
+
+function ActiveWork({ execution, state }: { execution: Execution; state: HostState | undefined }) {
+  const [all, expand] = useState(false);
+  const owners = byOwner(execution);
+  if (!owners.length)
+    return (
+      <Section title="Active work">
+        <p className="coord-note">{execution.idle ? "No active runs or commands" : "Consultation in progress"}</p>
+      </Section>
+    );
   const roster = state && indexOf(state).byId;
   const commands = new Map(state?.commands.map((command) => [command.id, command]));
-  function owner(id: string) {
-    const name = roster?.get(id)?.name;
-    return (
-      <button className="link coord-owner" onClick={() => go(paths.trajectory(id))}>
-        {name && <Mark name={name} id={id} state={state} size="xs" />}
-        {name ?? id}
-      </button>
-    );
-  }
   return (
-    <details className="coord-active">
-      <summary>Active work</summary>
-      <ul>
-        {execution.runs.map(({ runId, trajectoryId }) => (
-          <li key={runId}>
-            <span>Run {runId}</span>
-            {owner(trajectoryId)}
-          </li>
-        ))}
-        {execution.commands.map(({ id, trajectoryId }) => {
-          const command = commands.get(id);
+    <Section title="Active work" action={<WorkCounts execution={execution} />}>
+      <ul className="coord-active">
+        {owners.slice(0, all ? owners.length : 5).map(([id, work]) => {
+          const person = roster?.get(id);
+          const name = person?.name ?? id;
           return (
             <li key={id}>
-              <span>Command {id}</span>
-              {owner(trajectoryId)}
-              {command && <span>{command.state}</span>}
-              {command && <code>{command.command}</code>}
+              <button className="coord-owner" onClick={() => go(paths.trajectory(id))}>
+                <Mark name={name} id={id} state={state} />
+                <bdi title={name}>{name}</bdi>
+                <span>{work.runs.length ? `Run ${work.runs.join(", ")}` : "Command only"}</span>
+              </button>
+              {person?.purpose && (
+                <p className="coord-purpose" title={person.purpose}>
+                  {person.purpose}
+                </p>
+              )}
+              {work.runs.length > 0 && <AgentInference person={person} />}
+              {work.commands.slice(0, all ? work.commands.length : 2).map((command) => (
+                <CommandLine key={command} id={command} command={commands.get(command)} />
+              ))}
             </li>
           );
         })}
       </ul>
-    </details>
+      {(owners.length > 5 || owners.some(([, work]) => work.commands.length > 2)) && (
+        <button className="link coord-more" aria-expanded={all} onClick={() => expand(!all)}>
+          {all ? "Show fewer" : "Show all active work"}
+        </button>
+      )}
+    </Section>
   );
 }
 
@@ -114,18 +177,11 @@ const admissionNote = {
   cancelled: "Resume to allow new work. Cancelled runs won’t restart.",
 };
 
-function TaskExecution({ summary, state }: { summary: TaskSummary; state: HostState | undefined }) {
+function Admission({ summary }: { summary: TaskSummary }) {
   const { execution } = summary;
   return (
-    <Section title="Execution">
-      <dl className="coord-metrics">
-        <Metric label="Admission">
-          <span data-admission={execution.mode}>{execution.mode}</span>
-        </Metric>
-        <Metric label="Active runs">{execution.runs.length}</Metric>
-        <Metric label="Active commands">{execution.commands.length}</Metric>
-      </dl>
-      <ActiveWork execution={execution} state={state} />
+    <Section title="Admission" action={<span data-admission={execution.mode}>{execution.mode}</span>}>
+      {summary.status?.status === "blocked" && <p className="coord-note">Blocking a task doesn’t pause execution.</p>}
       {session()?.person.role === "owner" && <ExecutionControls execution={execution} />}
     </Section>
   );
@@ -184,8 +240,74 @@ function ExecutionControls({ execution }: { execution: TaskSummary["execution"] 
 const money = (value: number) => `$${value.toFixed(4)}`;
 const count = (value: number) => value.toLocaleString();
 
-function Usage({ usage }: { usage: TaskSummary["usage"] }) {
+const small = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+function Consumption({ usage }: { usage: TaskSummary["usage"] }) {
+  const [include, setInclude] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const current = include ? usage.subtree : usage.direct;
+  return (
+    <section className="coord-consumption task-pulse">
+      <header>
+        <h2>Usage</h2>
+        <div className="task-chart-head" role="group" aria-label="Usage scope">
+          <button aria-pressed={!include} onClick={() => setInclude(false)}>
+            This task
+          </button>
+          <button aria-pressed={include} onClick={() => setInclude(true)}>
+            With subtasks
+          </button>
+        </div>
+        <button className="link coord-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Hide details" : "Compare totals"}
+        </button>
+      </header>
+      <div className="coord-totals">
+        <dl className="task-readings">
+          <Metric label="Recorded cost">
+            {current.usd >= 100000 ? `$${small.format(current.usd)}` : dollars(current.usd)}
+          </Metric>
+          <Metric label="Responses">
+            {current.responses >= 1000000 ? small.format(current.responses) : count(current.responses)}
+          </Metric>
+        </dl>
+        <TokenMix value={current} />
+      </div>
+      {current.unknown_cost > 0 && <p>Responses without recorded cost: {count(current.unknown_cost)}</p>}
+      {expanded && <Usage usage={usage} />}
+    </section>
+  );
+}
+
+function TokenMix({ value }: { value: TaskSummary["usage"]["direct"] }) {
+  const parts = [
+    ["Input", value.input_tokens],
+    ["Cache writes", value.cache_write_tokens],
+    ["Cache reads", value.cache_read_tokens],
+    ["Output", value.output_tokens],
+  ] as const;
+  const total = parts.reduce((sum, [, amount]) => sum + amount, 0);
+  if (!total) return <p className="coord-note">No token usage recorded</p>;
+  return (
+    <div className="task-token">
+      <span>{count(total)} tokens</span>
+      <div className="task-token-bar" aria-hidden="true">
+        {parts.map(([label, amount]) => (
+          <i key={label} style={{ flex: amount }} />
+        ))}
+      </div>
+      <dl>
+        {parts.map(([label, amount]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd title={count(amount)}>{small.format(amount)}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function Usage({ usage }: { usage: TaskSummary["usage"] }) {
   function row(label: string, field: keyof typeof usage.direct, format = count) {
     return (
       <tr>
@@ -209,31 +331,23 @@ function Usage({ usage }: { usage: TaskSummary["usage"] }) {
           {row("Cost", "usd", money)}
           {row("Responses", "responses")}
           {usage.subtree.unknown_cost > 0 && row("Without recorded cost", "unknown_cost")}
-          {expanded && (
-            <>
-              {row("Input tokens", "input_tokens")}
-              {row("Output tokens", "output_tokens")}
-              {row("Cache reads (tokens)", "cache_read_tokens")}
-              {row("Cache writes (tokens)", "cache_write_tokens")}
-              {row("Runs", "runs")}
-              {row("Commands", "commands")}
-              {row("Terminals", "terminals")}
-            </>
-          )}
+          {row("Input tokens", "input_tokens")}
+          {row("Output tokens", "output_tokens")}
+          {row("Cache reads (tokens)", "cache_read_tokens")}
+          {row("Cache writes (tokens)", "cache_write_tokens")}
+          {row("Runs", "runs")}
+          {row("Commands", "commands")}
+          {row("Terminals", "terminals")}
         </tbody>
       </table>
-      <button className="link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        {expanded ? "Show less" : "Tokens, runs and commands"}
-      </button>
     </div>
   );
 }
 
 function TaskResources({ summary }: { summary: TaskSummary }) {
-  const { usage, budgets } = summary;
+  const { budgets } = summary;
   return (
-    <Section title="Usage & budget" action={session()?.person.role === "owner" && <TaskBudgetForm summary={summary} />}>
-      <Usage usage={usage} />
+    <Section title="Budget" action={session()?.person.role === "owner" && <TaskBudgetForm summary={summary} />}>
       {budgets.length ? (
         <p className="coord-note">
           Cost and response targets are advisory. Run and command caps are enforced across each budget’s subtree.
@@ -298,13 +412,13 @@ function StateValue({ value }: { value: string }) {
   const content = <pre className="coord-value">{value}</pre>;
   if (value.length <= 120 && !value.includes("\n")) return content;
   return (
-    <details>
+    <details className="coord-preview">
       <summary>
         <span>
           {value.slice(0, 120)}
           {value.length > 120 && "…"}
         </span>
-        <span>Hide value</span>
+        <span>Show less</span>
       </summary>
       {content}
     </details>

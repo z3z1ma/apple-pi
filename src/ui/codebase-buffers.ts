@@ -15,7 +15,7 @@ export type Buffer = {
 export type Buffers = { active: string | null; tabs: readonly Buffer[] };
 export type BufferIO = {
   read: (path: string) => Promise<CodebaseFile>;
-  save: (path: string, text: string, revision: string, identity?: string) => Promise<CodebaseSave>;
+  save?: (path: string, text: string, revision: string, identity?: string) => Promise<CodebaseSave>;
 };
 // A conflicting draft may equal the old base if the user reverted while a save was in flight.
 export const dirty = (buffer: Buffer) => !!buffer.file && (buffer.text !== buffer.file.text || !!buffer.disk);
@@ -77,6 +77,9 @@ export class BufferStore {
 
   constructor(io: BufferIO) {
     this.io = io;
+  }
+  get writable() {
+    return this.io.save !== undefined;
   }
   snapshot = () => this.state;
   recent = () => this.recentPaths;
@@ -143,6 +146,7 @@ export class BufferStore {
     return true;
   }
   change(path: string, text: string) {
+    if (!this.writable) return;
     this.amend(path, (tab) => {
       if (!tab.file || tab.text === text) return tab;
       const draft = { ...tab, text, pinned: true };
@@ -170,6 +174,7 @@ export class BufferStore {
     this.amend(path, (tab) => (tab.externalChangedAt === null ? tab : { ...tab, externalChangedAt: null }));
   }
   async save(path: string) {
+    if (!this.io.save) return;
     const tab = this.get(path);
     if (!tab?.file || !dirty(tab) || tab.saving || tab.disk) return;
     this.generation(path);

@@ -20,7 +20,7 @@ import { agentStyle, HumanMark, Mark, viewTitle } from "../marks.tsx";
 import { roster } from "../rail.tsx";
 import { go, paths } from "../route.ts";
 import { When } from "../shell.tsx";
-import { Messages as Thread } from "../tasks.tsx";
+import { Messages as Thread } from "../task-history.tsx";
 import { terminalFacts, usePublicScreen } from "../terminal.tsx";
 import { Score } from "../timeline.tsx";
 import {

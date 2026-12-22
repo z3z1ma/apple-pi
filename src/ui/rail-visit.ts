@@ -15,12 +15,9 @@ export function visitAgent(record: string, id: string, peer?: string) {
       return;
     }
     const before = location.href;
-    // Event history and the task switcher occupy the top of the navigator. Opening a record
+    // Event history occupies the top of the navigator. Opening a record
     // removes it and would put a different target under the second click.
-    if (
-      event.detail &&
-      button.closest(".rail-scroll")?.querySelector("#time-navigation, #task-navigation:not(:empty)")
-    ) {
+    if (event.detail && button.closest(".rail-scroll")?.querySelector("#time-navigation")) {
       delays.set(
         button,
         window.setTimeout(() => {

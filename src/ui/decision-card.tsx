@@ -24,6 +24,7 @@ interface DecisionCardProps {
   compact?: boolean | undefined;
   surface?: "inline" | "history" | "task" | "sheet" | undefined;
   initiallyOpen?: boolean | undefined;
+  previewAnswer?: boolean;
   onDone?: ((receipt: string) => void) | undefined;
 }
 
@@ -575,6 +576,48 @@ function DecisionTitle({ as: Heading, text, id }: { as: "h1" | "h2" | "h3"; text
   );
 }
 
+function TaskDecisionHeading({ row, state }: { row: DecisionHistoryRow; state: HostState | undefined }) {
+  const { open } = useContext(Workspace);
+  const { requester, requesterId, resolvedBy, targetPerson } = row;
+  const stamp = row.resolvedAt ?? row.createdAt;
+  return (
+    <>
+      <div className="task-verdict">
+        <DecisionStatus row={row} />
+        <time dateTime={stamp}>
+          {new Date(stamp).toLocaleString([], {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+          })}
+        </time>
+        <DecisionPermalink row={row} />
+        <div className="task-record-counts">
+          <DecisionCounts row={row} />
+        </div>
+      </div>
+      <header className="decision-card-heading">
+        <DecisionTitle as="h3" text={row.title} />
+        <div className="task-deciders">
+          {requester && requesterId && (
+            <button type="button" className="link" onClick={() => open(`agent:${requesterId}`)}>
+              <Mark state={state} id={requesterId} name={requester} size="sm" /> <bdi>{requester}</bdi> asked
+            </button>
+          )}
+          {targetPerson && <span title={`person:${targetPerson.id}`}>For {targetPerson.name}</span>}
+          {resolvedBy && (
+            <span title={`person:${resolvedBy.id}`}>
+              <HumanMark size="sm" /> <bdi>{resolvedBy.name}</bdi> {row.status === "cancelled" ? "closed" : "answered"}
+            </span>
+          )}
+        </div>
+      </header>
+    </>
+  );
+}
+
 function DecisionCardHeader({
   id,
   error,
@@ -597,6 +640,7 @@ function DecisionCardHeader({
         {!error && " · Loading…"}
       </p>
     );
+  if (surface === "task") return <TaskDecisionHeading row={row} state={state} />;
   if (surface === "sheet")
     return (
       <header className="decision-card-heading">
@@ -658,17 +702,19 @@ function CardActions({
   open,
   toggle,
   enlarge,
+  preview,
   bodyId,
 }: {
   row: DecisionHistoryRow;
   open: boolean;
   toggle?: () => void;
   enlarge?: () => void;
+  preview: boolean;
   bodyId: string;
 }) {
   if (!toggle && !enlarge) return null;
   const needs = requiresDecision(row);
-  const action = decisionAction(row, open);
+  const action = preview && !open ? "Full record" : decisionAction(row, open);
   return (
     <div className="decision-card-actions">
       {toggle && (
@@ -732,6 +778,30 @@ function inlineQuestion(surface: DecisionCardProps["surface"], detail: DecisionD
   return undefined;
 }
 
+// A receipt is the human answer. Follow-up notes are agent reports, never part of it.
+function answeredTask(surface: DecisionCardProps["surface"], detail?: DecisionDetail) {
+  return surface === "task" && detail?.type === "elicitation" && detail.record.status === "answered"
+    ? detail
+    : undefined;
+}
+function TaskReceipt({ detail, open }: { detail: DecisionDetail; open: boolean }) {
+  if (open) return null;
+  const note = detail.updates?.at(-1);
+  return (
+    <>
+      <CollapsedReceipt detail={detail} />
+      {note && (
+        <div className="task-after">
+          <span>
+            <strong>{note.kind}</strong> · {note.author} · <When at={note.createdAt} />
+          </span>
+          <p>{note.body.length > 260 ? `${note.body.slice(0, 260)}…` : note.body}</p>
+        </div>
+      )}
+    </>
+  );
+}
+
 function CardPreview({
   detail,
   open,
@@ -748,6 +818,15 @@ function CardPreview({
   edit: (index: number) => void;
 }) {
   const ask = detail && open && <AskRequester detail={detail} />;
+  const receipt = answeredTask(surface, detail);
+  if (receipt) {
+    return (
+      <>
+        <TaskReceipt detail={receipt} open={open} />
+        {controls}
+      </>
+    );
+  }
   const question = inlineQuestion(surface, detail);
   if (question) {
     return (
@@ -760,6 +839,23 @@ function CardPreview({
       </>
     );
   }
+  return <GeneralPreview detail={detail} state={state} open={open} surface={surface} ask={ask} controls={controls} />;
+}
+function GeneralPreview({
+  detail,
+  state,
+  open,
+  surface,
+  ask,
+  controls,
+}: {
+  detail: DecisionDetail | undefined;
+  state: HostState | undefined;
+  open: boolean;
+  surface: DecisionCardProps["surface"];
+  ask: ReactNode;
+  controls: ReactNode;
+}) {
   return (
     <>
       {detail && <DecisionOverview detail={detail} state={state} workspace={surface === "sheet"} />}
@@ -837,14 +933,22 @@ function DecisionCardInstance(props: DecisionCardProps) {
   const { card, open, edit, toggle } = useCardDisclosure(props);
   const [workspace, setWorkspace] = useState(false);
   const bodyId = useId();
-  const { detail, row, error, retry } = useDecisionRecord(type, id, state, summary, open || workspace);
+  const { detail, row, error, retry } = useDecisionRecord(
+    type,
+    id,
+    state,
+    summary,
+    open || workspace || !!props.previewAnswer,
+  );
   const finished = (receipt: string) => {
     setWorkspace(false);
     onDone?.(receipt);
   };
   const actions = cardActions(surface, toggle, () => setWorkspace(true));
 
-  const controls = row && <CardActions row={row} open={open} bodyId={bodyId} {...actions} />;
+  const controls = row && (
+    <CardActions row={row} open={open} bodyId={bodyId} {...actions} preview={!!answeredTask(surface, detail)} />
+  );
   const { before, evidence, folded } = placePreview(
     surface,
     <CardPreview detail={detail} open={open} surface={surface} state={state} controls={controls} edit={edit} />,

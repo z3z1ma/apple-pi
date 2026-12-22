@@ -1,6 +1,7 @@
 // Task pages retain the live cards, but read settled decisions in bounded pages from the durable record.
 import { useEffect, useState } from "react";
 import { decisionHistory, type DecisionHistoryPage, type DecisionHistoryRow, type HostState } from "./api.ts";
+import "./task-decisions.css";
 import { DecisionCard } from "./decision-card.tsx";
 
 const LIMIT = 20;
@@ -120,6 +121,7 @@ function TaskDecisionCards({
       compact={!active.includes(id)}
       surface="task"
       initiallyOpen={false}
+      previewAnswer={type === "elicitation" && rows[0]?.id === id && rows[0].status === "answered"}
     />
   ));
 }
@@ -157,12 +159,12 @@ function TaskDecisionSection({
   const rows = page?.rows ?? [];
   return (
     <section className="task-decision-section" aria-label={title} hidden={empty}>
-      <h3 className="label">
-        {type === "consultation" ? "Legacy consultations" : "Decision records"}{" "}
+      <h2 className="task-decisions-heading">
+        {type === "consultation" ? "Consultations" : "Decisions"}{" "}
         <span className="count">
           {visibleActive.length + total - rows.filter((row) => visibleActive.includes(row.id)).length}
         </span>
-      </h3>
+      </h2>
       <TaskDecisionCards rows={rows} type={type} state={state} active={visibleActive} />
       <HistoryStatus result={result} retry={retry} />
       <HistoryPages page={page} total={total} offset={offset} move={setOffset} />
@@ -178,7 +180,6 @@ export function TaskDecisions({ task, state }: { task: number; state: HostState 
     state?.elicitations?.filter((e) => e.task === task && !e.consultationId && !linked.has(e.id)) ?? [];
   return (
     <div className="task-decisions">
-      <h2 className="label">Decisions</h2>
       <TaskDecisionSection
         key={`elicitation:${task}`}
         task={task}
@@ -193,7 +194,10 @@ export function TaskDecisions({ task, state }: { task: number; state: HostState 
         state={state}
         activeIds={consultations.map((c) => c.id)}
       />
-      <p className="empty task-decisions-empty">No decisions yet</p>
+      <div className="task-decisions-empty">
+        <h2>No decisions yet</h2>
+        <p>Questions from agents, your answers and follow-up notes will appear here.</p>
+      </div>
     </div>
   );
 }

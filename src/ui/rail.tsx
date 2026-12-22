@@ -742,7 +742,7 @@ function useAgentKeys(
     function plainKey(event: KeyboardEvent) {
       switch (event.key) {
         case "f":
-          if (!registerFilter && !document.querySelector(".task-navigator .filter input")?.getClientRects().length) {
+          if (!registerFilter && !document.querySelector(".task-switcher")) {
             event.preventDefault();
             askFilter();
           }
@@ -2052,7 +2052,7 @@ function useToolRail(place: Place) {
   const [shown, setShown] = useState<"instruments" | "agents">();
   const tool = !["trajectory", "network"].includes(place.view);
   useEffect(() => setShown(undefined), [place.view]);
-  const contextual = ["timeline", "task", "place"].includes(place.view);
+  const contextual = ["timeline", "place"].includes(place.view);
   return {
     context: shown === "instruments" ? "place" : contextual && !shown ? place.view : undefined,
     solo: tool && !contextual && !shown,
@@ -2171,7 +2171,6 @@ function railContent({ compact, state, place, needs, model, filter, setFilter, s
 
 function ContextSlot({ place }: { place: Place }) {
   if (place.view === "timeline") return <div id="time-navigation" />;
-  if (place.view === "task") return <div id="task-navigation" />;
   return null;
 }
 function RailUtilities({ model, state, compact }: Pick<RailProps, "model" | "state" | "compact">) {

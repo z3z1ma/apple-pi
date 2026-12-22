@@ -16,7 +16,7 @@ import {
 import { GROUPS, matches, moveTask, taskWords, TaskNavigator, taskTree } from "./task-navigator.tsx";
 import { TaskEditor } from "./task-editor.tsx";
 import { taskViewQueue } from "./task-view-queue.ts";
-import { humanAuthor, recipientLabel, session } from "./identity.ts";
+import { session } from "./identity.ts";
 import { TaskDecisions } from "./task-decisions.tsx";
 import { quiescenceWakeEstimate } from "./attentiveness.tsx";
 import { Coordination } from "./task-coordination.tsx";
@@ -25,7 +25,6 @@ import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import { DeadlineForm } from "./deadline.tsx";
 import { namesView } from "../instruments/validate.ts";
 import {
-  Fragment,
   memo,
   useCallback,
   useContext,
@@ -40,25 +39,22 @@ import {
 } from "react";
 import { parse } from "../instruments/parse.ts";
 import {
-  clock,
   instruments,
   operation,
   showRefusal,
   PAGE,
   taskFile,
   taskLinks,
-  taskMessages,
   taskSummary,
   watchPath,
   type HostState,
   type Instrument,
   type TaskFile,
   type TaskInfo,
-  type TaskMessage,
   type TaskSummary,
 } from "./api.ts";
 import type { Need } from "./attention.ts";
-import { InstrumentView, Linked, openView, Path, taskHome, Workspace } from "./instruments.tsx";
+import { InstrumentView, openView, Path, taskHome, Workspace } from "./instruments.tsx";
 import { indexOf, Live, useMarkRoster } from "./facts.ts";
 import { typing } from "./keys.tsx";
 import { RegisterFilter } from "./register-filter.tsx";
@@ -67,139 +63,16 @@ import { workspaceHref, writeRoute, go, paths, setParam } from "./route.ts";
 import { When } from "./shell.tsx";
 import { WorkspaceChip } from "./ref-chip.tsx";
 import { RefChip, Words } from "./words.tsx";
-import { SentAttachments } from "./record-attachments.tsx";
+import { TaskHistory } from "./task-history.tsx";
 import { useFileMenu } from "./file-menu.tsx";
 import "./tasks.css";
 import "./task-overview.css";
+import "./task-history.css";
 import "./tasks-index.css";
 
 // Task messages, links, decisions and coordination are shared. Workspace files,
 // instruments and task mutations require an owner (see checkMemberAccess).
 const hostOwner = () => session()?.person.role === "owner";
-
-function audience(message: TaskMessage) {
-  if (!message.audience.length) return "no one (task record)";
-  const groups = Object.groupBy(message.audience, (a) => a.reason);
-  return Object.entries(groups)
-    .map(
-      ([reason, list]) =>
-        `${reason} ${list!.map((a) => `${recipientLabel(a.name)}${a.delivered ? "" : " (pending)"}`).join(", ")}`,
-    )
-    .join(" · ");
-}
-
-function RequestStatus({ message }: { message: TaskMessage }) {
-  if (message.decision_id) return <RefChip value={`decision:${message.decision_id}`} />;
-  const status = message.dismissed_at
-    ? message.dismissed_by_person_id
-      ? `dismissed by ${humanAuthor({ person_id: message.dismissed_by_person_id, person_name: message.dismissed_by_person_name ?? null })}`
-      : "dismissed"
-    : message.answered_by === null
-      ? "open"
-      : `answered by m${message.answered_by}`;
-  return (
-    <span className={status === "open" ? "request open" : "request"}>
-      request to {recipientLabel(message.responder ?? "human")} · {status}
-    </span>
-  );
-}
-
-function MessageAuthor({ message, state }: { message: TaskMessage; state?: HostState | undefined }) {
-  return (
-    <p className="author">
-      {message.sender ? (
-        <Mark state={state} name={message.sender} size="xs" />
-      ) : (
-        message.kind === "message" && <span className="you-mark" aria-hidden="true" />
-      )}
-      <b>{message.sender ?? (message.kind === "message" ? humanAuthor(message) : "host")}</b>
-      <span>→ {audience(message)}</span>
-      {(message.decision_id || message.responder) && <RequestStatus message={message} />}
-      {message.answers !== null && <span>answers request m{message.answers}</span>}
-    </p>
-  );
-}
-
-const messageDay = (at: string) => new Date(at).toLocaleDateString([], { dateStyle: "full" });
-
-function Messages({
-  messages,
-  state,
-  dated = false,
-}: {
-  messages: TaskMessage[];
-  state?: HostState | undefined;
-  dated?: boolean;
-}) {
-  return (
-    <div className="task-messages">
-      {messages.length === 0 && <p className="empty">No messages yet</p>}
-      {messages.map((message, i) => (
-        <Fragment key={message.id}>
-          {dated &&
-            (!messages[i - 1] || messageDay(message.created_at) !== messageDay(messages[i - 1]!.created_at)) && (
-              <h3 className="task-message-day">{messageDay(message.created_at)}</h3>
-            )}
-          <MessageRow message={message} state={state} />
-        </Fragment>
-      ))}
-    </div>
-  );
-}
-
-function MessageTrail({ message }: { message: TaskMessage }) {
-  const hasAgent = message.audience.some(({ name }) => name !== "human" && !name.startsWith("person:"));
-  if (message.kind !== "message" || message.sender || !hasAgent) return null;
-  return (
-    <button className="link task-follow" onClick={() => setParam("panel", `work:${message.id}`)}>
-      Follow work
-    </button>
-  );
-}
-
-function MessageRow({ message, state }: { message: TaskMessage; state: HostState | undefined }) {
-  const printed = message.kind !== "message";
-  return (
-    <article
-      id={`m${message.id}`}
-      className="task-message"
-      data-kind={message.kind}
-      style={message.sender ? agentStyle(state, message.sender) : undefined}
-    >
-      <div className="mg">
-        <b>m{message.id}</b>
-        <time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString()}>
-          {clock(message.created_at)}
-        </time>
-        {printed && <span className="kind">{message.kind}</span>}
-      </div>
-      <div className="bd">
-        <div className="task-message-head">
-          <MessageAuthor message={message} state={state} />
-          <MessageTrail message={message} />
-        </div>
-        {printed ? (
-          <p className="host-note">{message.body}</p>
-        ) : (
-          <div className="said">
-            <Linked
-              text={message.body}
-              said={message.sender ? { ref: `message:${message.id}`, agent: message.sender } : null}
-            />
-            {message.refs && (
-              <p className="refs">
-                {(JSON.parse(message.refs) as string[]).map((ref, i) => (
-                  <RefChip key={i} value={ref} />
-                ))}
-              </p>
-            )}
-          </div>
-        )}
-        <SentAttachments ids={message.attachments} reference={`message:${message.id}`} />
-      </div>
-    </article>
-  );
-}
 
 function StatusFact({ summary }: { summary: TaskSummary }) {
   const s = summary.status;
@@ -461,6 +334,7 @@ function Participants({ task, state }: { task: TaskInfo; state: HostState | unde
 }
 
 function TaskHeader({
+  state,
   task,
   summary,
   parentTitle,
@@ -468,6 +342,7 @@ function TaskHeader({
   task: TaskInfo;
   summary: TaskSummary | undefined;
   parentTitle: string | undefined;
+  state: HostState | undefined;
 }) {
   return (
     <header className="viewhead task-bar">
@@ -484,9 +359,7 @@ function TaskHeader({
           </>
         )}
         <span aria-hidden="true">/</span>
-        <span className="count" aria-current="page">
-          #{task.id}
-        </span>
+        {state ? <TaskNavigator state={state} current={task} /> : <span className="count">#{task.id}</span>}
       </nav>
       <div className="task-heading">
         <h1>{task.title}</h1>
@@ -792,11 +665,8 @@ export function TaskView({
   return (
     <Workspace.Provider value={here}>
       <div className="task-workspace">
-        {state && (
-          <TaskNavigator tasks={state.tasks} runs={state.taskRuns} current={task} back={() => backToTasks(task)} />
-        )}
         <section className="task-view" ref={view}>
-          <TaskHeader task={task} summary={summary} parentTitle={parentTitle} />
+          <TaskHeader state={state} task={task} summary={summary} parentTitle={parentTitle} />
           {tabs}
           <TaskNotices reading={reading} views={views} instrument={instrument} toPart={toPart} />
           <TaskBody task={task} state={state} folder={folder} part={part} list={list} summary={summary} />
@@ -836,7 +706,7 @@ function TaskBody(props: TaskPageProps & { folder: string | null; part: string |
   if (part === "messages")
     return (
       <div className="task-body">
-        <TaskHistory task={task.id} state={state} />
+        <TaskHistory key={task.id} task={task.id} state={state} />
       </div>
     );
   return <Overview {...props} />;
@@ -923,91 +793,6 @@ function Outputs({ task, list }: { task: TaskInfo; list: Instrument[] }) {
     </section>
   );
 }
-const windowSize = 24;
-function TaskHistory({ task, state }: { task: number; state: HostState | undefined }) {
-  const { data, failed, retry } = useTaskRead(state, () => taskMessages(task), String(task), 10000);
-  const [anchor, move] = useState<number>();
-  const [filter, search] = useState("");
-  const heading = useRef<HTMLElement>(null);
-  const matches = useMemo(() => {
-    const words = filter.trim().toLocaleLowerCase();
-    const rows = data?.toReversed() ?? [];
-    if (!words) return rows;
-    return rows.filter((m) =>
-      [m.sender, m.person_name, m.body, `m${m.id}`].some((v) => v?.toLocaleLowerCase().includes(words)),
-    );
-  }, [data, filter]);
-  const first =
-    anchor === undefined
-      ? 0
-      : Math.max(
-          0,
-          matches.findIndex((m) => m.id === anchor),
-        );
-  const end = Math.min(matches.length, first + windowSize);
-  const jump = (index: number) => {
-    move(index <= 0 ? undefined : matches[index]?.id);
-    heading.current?.scrollIntoView({ block: "start" });
-    heading.current?.focus({ preventScroll: true });
-  };
-  const nav = (
-    <div className="task-pages">
-      <button className="btn small" disabled={!first} onClick={() => jump(first - windowSize)}>
-        Newer
-      </button>
-      <button className="btn small" disabled={end === matches.length} onClick={() => jump(end)}>
-        Older
-      </button>
-    </div>
-  );
-  return (
-    <section className="task-record task-conversation" aria-label="Messages">
-      <header ref={heading} tabIndex={-1} className="task-section-head">
-        <h2>Newest first</h2>
-        {matches.length > 0 && (
-          <span className="count">
-            {first + 1}–{end} of {matches.length}
-          </span>
-        )}
-        {matches.length > windowSize && nav}
-      </header>
-      <input
-        type="search"
-        placeholder="Find a message, author or ID"
-        aria-label="Search task messages"
-        value={filter}
-        onChange={(e) => {
-          search(e.target.value);
-          move(undefined);
-        }}
-      />
-      {failed && (
-        <p role="status">
-          Couldn’t refresh messages.{" "}
-          <button className="link" onClick={retry}>
-            Retry
-          </button>
-        </p>
-      )}
-      {!data && !failed && <p role="status">Loading messages…</p>}
-      {data && <MessagePage rows={matches.slice(first, end)} state={state} filtered={!!filter} />}
-      {matches.length > windowSize && nav}
-    </section>
-  );
-}
-function MessagePage({
-  rows,
-  state,
-  filtered,
-}: {
-  rows: TaskMessage[];
-  state: HostState | undefined;
-  filtered: boolean;
-}) {
-  if (!rows.length && filtered) return <p className="empty">No matching messages</p>;
-  return <Messages messages={rows} state={state} dated />;
-}
-
 function Subtasks({ task, state }: { task: number; state: HostState | undefined }) {
   const children = state?.tasks.filter((t) => t.parent_id === task) ?? [];
   const [expanded, setExpanded] = useState(false);
@@ -1036,8 +821,6 @@ function Subtasks({ task, state }: { task: number; state: HostState | undefined 
     </section>
   );
 }
-
-export { Messages };
 
 // The agent that made the task, at its entry then, and the task it was focused on.
 function Origin({ task }: { task: TaskInfo }) {

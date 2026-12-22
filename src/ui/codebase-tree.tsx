@@ -427,6 +427,25 @@ export function directoryTreeOptions() {
   } as const;
 }
 
+export function useTreeSelection(
+  session: ReturnType<typeof useDirectoryTree>["session"],
+  active: string | null,
+  revealRequest: Props["revealRequest"],
+) {
+  const lastReveal = useRef<number | undefined>(undefined);
+  const requestedPath = revealRequest?.path;
+  const request = revealRequest?.request;
+  useEffect(() => {
+    let current = true;
+    const explicit = request !== lastReveal.current && requestedPath !== undefined;
+    lastReveal.current = request;
+    void session.current?.reveal(explicit ? requestedPath : active, () => current, explicit);
+    return () => {
+      current = false;
+    };
+  }, [active, requestedPath, request]);
+}
+
 function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
   const { ask, index } = useContext(Questions);
   const questions = useRef(index);
@@ -464,18 +483,7 @@ function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
     model.setComposition(model.getComposition());
   }, [model, index]);
   const { session, notice } = useDirectoryTree(model, root, refresh);
-  const lastReveal = useRef<number | undefined>(undefined);
-  const requestedPath = revealRequest?.path;
-  const request = revealRequest?.request;
-  useEffect(() => {
-    let current = true;
-    const explicit = request !== lastReveal.current && requestedPath !== undefined;
-    lastReveal.current = request;
-    void session.current?.reveal(explicit ? requestedPath : active, () => current, explicit);
-    return () => {
-      current = false;
-    };
-  }, [active, requestedPath, request]);
+  useTreeSelection(session, active, revealRequest);
   const menu = useTreeMenu(root, model, onOpen);
   const preview = (event: MouseEvent) => {
     const row = treeRowFromEvent(event);

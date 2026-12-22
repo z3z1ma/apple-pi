@@ -555,8 +555,17 @@ export const decisionAnchors = (name: string, from: number, through: number, sig
   );
 export const decisionDetail = (type: DecisionType, id: number, signal?: AbortSignal) =>
   get<DecisionDetail>(`/api/decisions/${type}/${id}`, signal ? { signal } : undefined);
+export type TaskMailPage = { rows: TaskMessage[]; more: boolean };
+export function taskMailPage(task: number, query: string, limit: number, before?: number, signal?: AbortSignal) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (query) params.set("q", query);
+  if (before !== undefined) params.set("before", String(before));
+  return get<TaskMailPage | TaskMessage[]>(`/api/tasks/${task}/messages?${params}`, signal ? { signal } : {});
+}
 export const taskMessages = (task: number) => get<TaskMessage[]>(`/api/tasks/${task}/messages`);
 export const taskLinks = (task: number, count: number) => get<TaskLinks>(`/api/tasks/${task}/links?count=${count}`);
+export const taskPreview = (task: number, path: string) =>
+  get<ReturnType<typeof import("../codebase-files.ts").taskPreview>>(`/api/tasks/${task}/file?path=${enc(path)}`);
 export const taskFiles = (task: number, path: string, count: number) =>
   get<TaskFiles>(`/api/tasks/${task}/files?${new URLSearchParams({ path, count: String(count) })}`);
 export const terminalRecord = (id: string) => get<TerminalRecord>(`/api/terminals/${enc(id)}`);

@@ -16,7 +16,7 @@ import {
   type Stats,
 } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, extname, isAbsolute, join, relative } from "node:path";
 import { setImmediate } from "node:timers/promises";
 // @ts-expect-error fzf@0.5.2 re-exports extendedMatch at runtime but its declaration uses an extensionless re-export.
 import { extendedMatch, Fzf } from "fzf";
@@ -342,7 +342,7 @@ function textOf(bytes: Buffer) {
   return text;
 }
 
-function readText(at: string) {
+function readBytes(at: string) {
   // Use nonblocking + no-follow even after path validation, in case the final entry changed during lookup.
   const fd = openSync(at, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -360,10 +360,59 @@ function readText(at: string) {
     if (length !== info.size || !sameFile(info, after) || !sameFile(after, checkedStat(at)))
       return refuse(409, "File changed while it was being read; try again.");
     const content = bytes.subarray(0, length);
-    return { text: textOf(content), revision: revisionOf(content), info };
+    return { content, revision: revisionOf(content), info };
   } finally {
     closeSync(fd);
   }
+}
+
+function readText(at: string) {
+  const { content, revision, info } = readBytes(at);
+  return { text: textOf(content), revision, info };
+}
+
+// A task is not an editable project. Only its own default directory may live
+// inside host state. A custom directory must pass the ordinary Codebase checks.
+function taskLocation(task: { id: number; dir: string }, stateDir: string, path: string) {
+  if (!path || !validPath(path)) return refuse(400, "Expected a task-relative file path.");
+  const root = realpathSync(task.dir);
+  const state = realpathSync(stateDir);
+  const home = join(state, "tasks", String(task.id));
+  if (!checkedStat(task.dir).isDirectory()) return refuse(400, "Not a task directory.");
+  if (task.dir !== join(stateDir, "tasks", String(task.id))) {
+    const at = project(root, stateDir).resolve(path);
+    return { at, project: true };
+  }
+  if (root !== home) return refuse(400, "The task directory has moved.");
+  let at = root;
+  for (const part of pathParts(path)) {
+    at = join(at, part);
+    if (checkedStat(at).isSymbolicLink()) return refuse(400, "Cannot preview a symbolic link.");
+  }
+  if (!inside(root, realpathSync(at))) return refuse(400, "Not in this task directory.");
+  return { at, project: false };
+}
+
+const rasterTypes = new Map([
+  [".png", "png"],
+  [".jpeg", "jpeg"],
+  [".jpg", "jpeg"],
+  [".webp", "webp"],
+  [".gif", "gif"],
+]);
+
+// Bounded, owner-only preview. Never render HTML, SVG, or instrument source as an active document.
+export function taskPreview(task: { id: number; dir: string }, stateDir: string, path: string) {
+  const { at, project } = taskLocation(task, stateDir, path);
+  const before = checkedStat(at);
+  if (!before.isFile() || before.nlink !== 1 || /^\/(?:dev|proc|sys)\//.test(at))
+    return refuse(400, "Only regular files without links can be previewed.");
+  const { content, revision, info } = readBytes(at);
+  if (!sameFile(before, info) || taskLocation(task, stateDir, path).at !== at)
+    return refuse(409, "Task file changed while opening; try again.");
+  const format = rasterTypes.get(extname(path).toLowerCase());
+  const image = format ? `data:image/${format};base64,${content.toString("base64")}` : undefined;
+  return { path, revision, text: image ? "" : textOf(content), preview: { project, image, size: content.length } };
 }
 
 export function codebaseFile(cwd: string, stateDir: string, path: string): CodebaseFile {

@@ -46,6 +46,7 @@ function Launch({ kind, home }: { kind: Kind; home: string }) {
   const live = useContext(Live);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  // Keep keyboard focus on the button during launch; aria-disabled needs the pending guard below.
   const action = useRef<HTMLButtonElement>(null);
   async function launch(split: boolean) {
     if (!live || pending || !canStart()) return;
@@ -64,23 +65,31 @@ function Launch({ kind, home }: { kind: Kind; home: string }) {
   }
   const label = terminal ? "New terminal" : localBrowser ? "Open browser" : "New shared tab";
   return (
-    <div className="session-launch">
+    <>
       <button
-        className="btn primary"
+        className="btn primary session-launch"
         ref={action}
-        disabled={!live || pending}
+        disabled={!live}
+        aria-disabled={pending || undefined}
         title={`${terminal ? `Start a shell in ${home}` : label} · Shift-click to split`}
         onClick={(event) => launch(event.shiftKey)}
       >
-        {!pending && (terminal || !localBrowser) && (
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M8 2v12M2 8h12" />
-          </svg>
-        )}
-        {pending ? "Opening…" : label}
+        <span aria-hidden={pending}>
+          {(terminal || !localBrowser) && (
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 2v12M2 8h12" />
+            </svg>
+          )}
+          {label}
+        </span>
+        {pending && <span>Opening…</span>}
       </button>
-      {error && <span role="alert">{error}</span>}
-    </div>
+      {error && (
+        <span className="session-failure" role="alert">
+          {error}
+        </span>
+      )}
+    </>
   );
 }
 function Row({
@@ -107,13 +116,14 @@ function Row({
         <span className="session-identity">
           <bdi>{title}</bdi>
           <small dir="ltr">
-            <span dir="ltr">{source || id}</span>
+            <span dir="ltr">{source || detail}</span>
           </small>
         </span>
         <span className="session-by">
           <bdi>{item.opened_by}</bdi>
           <small>
-            {detail} · {id}
+            {source && <span>{detail} · </span>}
+            {id}
           </small>
         </span>
         <span className="session-driver" data-active={!!control} data-private={terminal && item.private}>
@@ -124,7 +134,7 @@ function Row({
       <button
         className="session-action"
         title="Open in split"
-        aria-label={`Open ${title} in split`}
+        aria-label={`Open ${title} · ${id} in split`}
         onClick={() => visit(item, true)}
       >
         <svg viewBox="0 0 16 16">
@@ -135,8 +145,8 @@ function Row({
       {!readOnly && !isLocalId(item.id) && (
         <button
           className="session-action session-end"
-          title={close}
-          aria-label={`${close} ${title} · ${id}`}
+          title={`${close} for everyone…`}
+          aria-label={`${close} ${title} · ${id} for everyone…`}
           onClick={() => (terminal ? hangUpTerminal(item.id) : closeBrowser(item.id))}
         >
           <svg viewBox="0 0 16 16">
@@ -222,27 +232,57 @@ function SessionFilter({
   setQuery: (query: string) => void;
 }) {
   const terminal = kind === "terminals";
+  const input = useRef<HTMLInputElement>(null);
   return (
-    <div className="session-filter">
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <circle cx="6.8" cy="6.8" r="4.6" />
-        <path d="m10.5 10.5 3.5 3.5" />
-      </svg>
-      <input
-        aria-label={`Filter ${kind}`}
-        type="search"
-        placeholder={terminal ? "Find a process, person or path" : "Find a title, person or site"}
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        onKeyDown={(e) => {
-          if (!e.nativeEvent.isComposing && e.key === "Enter" && rows[0]) visit(rows[0], e.shiftKey);
-        }}
-      />
-      <span role="status">
-        {query ? `${rows.length} / ` : ""}
-        {total} {terminal ? "live" : "tabs"}
-      </span>
-    </div>
+    <>
+      <div className="session-filter">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="6.8" cy="6.8" r="4.6" />
+          <path d="m10.5 10.5 3.5 3.5" />
+        </svg>
+        <input
+          ref={input}
+          aria-label={`Filter ${kind}`}
+          aria-description="Enter opens the first match. Shift-Enter opens it in a split. Escape clears the filter."
+          type="search"
+          placeholder={terminal ? "Find a process, person or path" : "Find a title, person or site"}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Escape" && query) {
+              e.preventDefault();
+              setQuery("");
+            }
+            if (e.key === "Enter" && rows[0]) visit(rows[0], e.shiftKey);
+          }}
+        />
+        <span role="status">
+          {query ? `${rows.length} / ` : ""}
+          {total} {terminal ? "live" : total === 1 ? "tab" : "tabs"}
+        </span>
+      </div>
+      {rows.length ? (
+        <div className="session-head">
+          <span>{terminal ? "Process" : "Page"}</span>
+          <span>Opened by</span>
+          <span>In control</span>
+        </div>
+      ) : (
+        <p className="session-empty">
+          No matching {kind}{" "}
+          <button
+            className="link"
+            onClick={() => {
+              setQuery("");
+              input.current?.focus();
+            }}
+          >
+            Clear filter
+          </button>
+        </p>
+      )}
+    </>
   );
 }
 function sessions(state: HostState, terminal: boolean, native: BrowserInfo[]): Item[] {
@@ -272,22 +312,9 @@ export function SessionIndex({ state, kind }: { state: HostState; kind: Kind }) 
         {list.rows.length || query ? (
           <>
             <SessionFilter kind={kind} total={list.rows.length} rows={rows} query={query} setQuery={setQuery} />
-            <div className="session-head">
-              <span>{terminal ? "Process" : "Page"}</span>
-              <span>Opened by</span>
-              <span>In control</span>
-            </div>
             {rows.map((item) => (
               <Row key={item.id} item={item} drag={list.drag(item, address(item))} readOnly={!owner || !live} />
             ))}
-            {!rows.length && (
-              <p className="session-empty">
-                No matching {kind}{" "}
-                <button className="link" onClick={() => setQuery("")}>
-                  Clear filter
-                </button>
-              </p>
-            )}
           </>
         ) : live ? (
           <Empty terminal={terminal} owner={owner} />

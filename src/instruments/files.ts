@@ -1,7 +1,7 @@
 import { currentSession } from "../people.ts";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
-import { glob, readdir, readFile, realpath, stat } from "node:fs/promises";
+import { glob, lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Host } from "../host.ts";
 import { fewOf, nearestOf, WORKSPACE, type Task, type Trajectory } from "../store.ts";
@@ -450,7 +450,7 @@ export async function taskFiles(host: Host, taskId: number, path: string, count:
   );
   const entries = await Promise.all(
     all.slice(0, count).map(async (entry) => {
-      const info = await stat(join(real, entry.name)).catch(() => null);
+      const info = await lstat(join(real, entry.name)).catch(() => null);
       return {
         name: entry.name,
         dir: entry.isDirectory(),
@@ -459,7 +459,7 @@ export async function taskFiles(host: Host, taskId: number, path: string, count:
       };
     }),
   );
-  return { entries, total: all.length };
+  return { entries, total: all.length, scopedPreview: true };
 }
 
 // A choice's record names the option and, in a queue, the item by its id, in the reference's fragment.
