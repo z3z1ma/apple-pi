@@ -1717,3 +1717,10 @@ details[open] > .fold-summary::before {
   background: var(--bg);
   color: var(--fg);
 }
+.entry-attached {
+  color: var(--ink);
+  background: var(--select);
+  padding-inline: var(--s1);
+  margin-inline-end: var(--s1);
+  font-variant-numeric: tabular-nums;
+}

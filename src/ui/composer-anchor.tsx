@@ -1,5 +1,8 @@
-import { useSyncExternalStore } from "react";
-import type { HostState } from "./api.ts";
+import { useLayoutEffect, useSyncExternalStore } from "react";
+import { showRefusal, type HostState, type TrajectoryInfo } from "./api.ts";
+import { readDraft } from "./drafts.ts";
+import { revealReadingComposer } from "./reading-composer.ts";
+import { revealCodebaseComposer } from "./codebase-compose-events.ts";
 import { agentStyle, Mark } from "./marks.tsx";
 import { go, paths } from "./route.ts";
 
@@ -24,6 +27,69 @@ export function releaseComposer() {
 export const composerAnchor = () => current;
 export function useComposerAnchor() {
   return useSyncExternalStore(subscribe, composerAnchor);
+}
+
+// Publish just the reference positions. Only margins whose own position
+// changed need to rerender; typing doesn't fan out to the transcript.
+let positions = new Map<string, number>();
+function publish(refs: string[]) {
+  positions = new Map(refs.map((ref, index) => [ref, index + 1]));
+  for (const notify of listeners) notify();
+}
+export function useAnchorPositions(anchor: ComposerAnchor | null, refs: string[]) {
+  useLayoutEffect(() => {
+    if (anchor) publish(refs);
+  }, [anchor, refs]);
+  useLayoutEffect(
+    () => () => {
+      if (anchor) publish([]);
+    },
+    [anchor],
+  );
+}
+export function AttachmentPosition({ reference }: { reference: string }) {
+  const position = useSyncExternalStore(subscribe, () => positions.get(reference));
+  return position ? (
+    <span
+      className="entry-attached"
+      title={`Attached · reference ${position}`}
+      aria-label={`Attached · reference ${position}`}
+    >
+      ✓ {position}
+    </span>
+  ) : null;
+}
+
+// A rail action changes the writing destination, not the reading position.
+// Never reinterpret an existing new-agent or explicitly addressed draft.
+function selectAgent(t: TrajectoryInfo) {
+  const field = document.querySelector<HTMLTextAreaElement>("form.composer textarea");
+  if (!field || field.disabled) return showRefusal("The composer is unavailable.");
+  const context = `agent:${t.name}`;
+  const draft = readDraft(context);
+  if (current?.id === t.id) releaseComposer();
+  else if (draft.fresh || draft.portable || field.form?.dataset.addressedDraft === context)
+    return showRefusal(`${t.name}’s draft has its own recipients. Park or finish it before anchoring.`);
+  else setAnchor({ id: t.id, name: t.name, root: t.cwd, context });
+  revealReadingComposer(field);
+  revealCodebaseComposer();
+  document.getElementById("drawer")?.hidePopover();
+}
+export function AnchorMenuAction({ agent, close }: { agent: TrajectoryInfo; close: () => void }) {
+  const anchor = useComposerAnchor();
+  if (!document.querySelector("form.composer")) return null;
+  const label = anchor?.id === agent.id ? `Unanchor composer from ${agent.name}` : `Anchor composer to ${agent.name}`;
+  return (
+    <button
+      role="menuitem"
+      onClick={() => {
+        close();
+        selectAgent(agent);
+      }}
+    >
+      <span>{label}</span>
+    </button>
+  );
 }
 
 export function AnchorRecipient({

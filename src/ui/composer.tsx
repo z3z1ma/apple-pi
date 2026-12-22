@@ -1,4 +1,12 @@
-import { AnchorRecipient, composerAnchor, releaseComposer, type ComposerAnchor } from "./composer-anchor.tsx";
+import { ContextFinder } from "./context-finder.tsx";
+import { AnchorReview } from "./anchor-review.tsx";
+import {
+  AnchorRecipient,
+  useAnchorPositions,
+  composerAnchor,
+  releaseComposer,
+  type ComposerAnchor,
+} from "./composer-anchor.tsx";
 import { focusDraft, followSend } from "./reading-composer.ts";
 import { useNetworkAdvance } from "./network-keys.ts";
 import { networkPeer } from "./network-scope.ts";
@@ -570,6 +578,7 @@ export function Composer({
   const viewRoot = useDraftRoot(anchor);
   const [message, setMessage] = useState<Message>(() => readDraft(context));
   const [shownFor, setShownFor] = useState(context);
+  useAnchorPositions(anchor, message.refs);
   const [placed, setPlaced] = useState<Placed | null>(null);
   const [offered, setOffered] = useState<Placed | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -1562,8 +1571,16 @@ export function Composer({
       </span>
     );
   }
+  function renderAnchorTools() {
+    if (!anchor || !state) return null;
+    return (
+      <>
+        <ContextFinder key={anchor.id} name={anchor.name} state={state} refs={message.refs} attach={addRefs} />
+        {away && !message.refs.length && renderAnchorHint()}
+      </>
+    );
+  }
   function renderAnchorHint() {
-    if (!anchor || !away || message.refs.length) return null;
     return (
       <span className="anchor-hint">
         Select a message and press <kbd>A</kbd> to attach
@@ -1606,7 +1623,7 @@ export function Composer({
           {renderFreshChip()}
           {renderDirectory()}
           {renderMentionButton()}
-          {renderAnchorHint()}
+          {renderAnchorTools()}
           {!addressed && !codebase && (
             <button
               className="composer-attach new-recipient"
@@ -1662,9 +1679,16 @@ export function Composer({
       <>
         {message.refs.length > 0 && (
           <div className="refs-row">
-            <span className="label" role="status">
-              References{anchor && ` · ${message.refs.length} for ${anchor.name}`}
-            </span>
+            {anchor ? (
+              <AnchorReview
+                key={anchor.id}
+                name={anchor.name}
+                refs={message.refs}
+                change={(refs) => update({ refs })}
+              />
+            ) : (
+              <span className="label">References</span>
+            )}
             {message.refs.map((ref) => (
               <span key={ref} className="picked">
                 <RefChip value={ref} />
@@ -2044,7 +2068,7 @@ export function Composer({
       )}
       <form
         className="composer"
-        {...composerSurface(codebase)}
+        {...composerSurface(codebase, context, placed)}
         data-expanded={expanded}
         data-empty={emptyDraft(message, offered, anchor) || undefined}
         onSubmit={(event) => (event.preventDefault(), void send())}
@@ -2091,8 +2115,11 @@ export function Composer({
   );
 }
 
-function composerSurface(codebase: boolean | undefined) {
-  return codebase ? { "data-codebase": true, "aria-label": "Codebase composer" } : {};
+function composerSurface(codebase: boolean | undefined, context: string, placed: Placed | null) {
+  return {
+    "data-addressed-draft": placed?.to ? context : undefined,
+    ...(codebase ? { "data-codebase": true, "aria-label": "Codebase composer" } : {}),
+  };
 }
 
 function awaitingEntries(open: boolean, name: string | null, entries: ReturnType<typeof useMentionEntries>) {

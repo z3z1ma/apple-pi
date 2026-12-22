@@ -1,3 +1,4 @@
+import { AttachmentPosition } from "./composer-anchor.tsx";
 import { publicSight } from "./chat-sight.ts";
 import { useVisibleReplies } from "./catch-up-mark.ts";
 import { visibleReading } from "../core/maintenance.ts";
@@ -2023,7 +2024,9 @@ function ItemMargin({ props, ancestral }: { props: ItemProps; ancestral: boolean
   return (
     <div className="mg">
       {turn !== null && <span className="turn-no">turn {turn}</span>}
-      <b>#{first.seq}</b>
+      <b>
+        <AttachmentPosition reference={`entry:${owner}/${first.entry.id}`} />#{first.seq}
+      </b>
       <When at={first.entry.timestamp} />
       {kindOf(item, records)
         .split(" · ")

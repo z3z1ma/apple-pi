@@ -1,3 +1,4 @@
+import { AnchorMenuAction } from "./composer-anchor.tsx";
 import { useContext, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { clearMenuPoint, onMenuKeys, showMenu, type MenuPoint } from "./context-menu.ts";
@@ -233,6 +234,7 @@ function LocalAgentViews({ t, close }: { t: TrajectoryInfo; close: () => void })
       <button role="menuitem" onClick={() => (close(), go(paths.nucleus(t.id)))}>
         <span>Open in Nucleus</span>
       </button>
+      <AnchorMenuAction agent={t} close={close} />
     </>
   );
 }

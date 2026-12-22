@@ -242,9 +242,8 @@ function entryMessage(entries: api.StoredEntry[], id: string) {
 async function entryPreview(parsed: Extract<Parsed, { kind: "entry" }>): Promise<PreviewResult> {
   const owner = await ownerOf(parsed.trajectory, parsed.id);
   if (!owner || owner.error) return { error: owner?.error ?? "No such entry." };
-  const entries = await once(`entries:${owner.trajectory}:${owner.seq}`, () =>
-    api.entriesWindow(owner.trajectory, { around: parsed.id }),
-  );
+  // Keep owner metadata, not a whole transcript window for each reviewed reference.
+  const entries = await api.entriesWindow(owner.trajectory, { around: parsed.id });
   const message = entryMessage(entries, parsed.id);
   if (!message) return { error: "This entry has no message." };
   if (parsed.stream) return cut(message.details?.[parsed.stream] ?? "", parsed.lines);
@@ -446,8 +445,29 @@ function previewHeading(parsed: Parsed, task: api.TaskInfo | undefined, face: Re
 
 function PreviewContent({ parsed, task }: { parsed: Parsed; task: api.TaskInfo | undefined }) {
   if (parsed.kind === "other") return null;
-  if (parsed.kind === "file" && isImage(parsed.path)) return <ImagePreview path={parsed.path} />;
+  if (parsed.kind === "file" && isImage(parsed.path))
+    return (
+      <>
+        {parsed.revision && <span className="ref-changed">Current image · cited revision not verified</span>}
+        <ImagePreview path={parsed.path} />
+      </>
+    );
   return <PreviewBody parsed={parsed} task={task} />;
+}
+
+// Both current files and task briefs use the whole-file endpoint.
+export function previewReadsFile(value: string) {
+  const { kind } = parse(value);
+  return kind === "file" || kind === "task";
+}
+
+// Inline, non-navigating excerpt for an explicitly selected reference.
+export function RefPreview({ value }: { value: string }) {
+  const { state } = useContext(Workspace);
+  const parsed = parse(value);
+  if (parsed.kind === "other") return <span className="ref-detail">No inline preview.</span>;
+  const task = parsed.kind === "task" ? state?.tasks.find((t) => t.id === parsed.id) : undefined;
+  return <PreviewContent key={value} parsed={parsed} task={task} />;
 }
 
 function taskFace(task: api.TaskInfo, titleOnly: boolean) {
