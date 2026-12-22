@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { StoredEntry, TrajectoryInfo } from "./api.ts";
 import { Kbd, KEYS } from "./keys.tsx";
+import { mainCovered } from "./route.ts";
 import { scopes, type RecordHit, type TextHit, type Scope } from "./record-find-model.ts";
 import { useRecordSearch } from "./record-find-search.ts";
 import "./record-find.css";
@@ -136,6 +137,7 @@ function placeholder({ entry, loadedOnly }: Search) {
 
 function acceptsShortcut(event: KeyboardEvent) {
   if (!(event.metaKey || event.ctrlKey) || event.altKey || event.isComposing || event.defaultPrevented) return false;
+  if (mainCovered()) return false;
   const target = event.target as HTMLElement;
   return !target.closest(".panel, .xterm, dialog, [popover]:popover-open") && !document.querySelector("dialog[open]");
 }

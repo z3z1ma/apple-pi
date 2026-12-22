@@ -283,7 +283,7 @@ export class NucleusCore {
       spark,
       alpha,
     };
-    if (f.lightMode) lunar(ctx, tint, surface);
+    if (f.lightMode) lunar(ctx, tint, surface, heat);
     else shell(ctx, this.body, tint, surface, f.radius);
     ctx.restore();
     ctx.translate(x * 20 + pose.sideways, y * 15 - 2 + pose.nod);

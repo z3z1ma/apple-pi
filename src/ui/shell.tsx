@@ -16,7 +16,8 @@ import { ask, Copy } from "./controls.tsx";
 import { When } from "./time.tsx";
 export { ask, Copy } from "./controls.tsx";
 export { When, fullTime } from "./time.tsx";
-import { workspaceHref, go, paths, useRoute } from "./route.ts";
+import { focusDraft } from "./reading-composer.ts";
+import { workspaceHref, go, paths, useRoute, mainCovered, revealMain } from "./route.ts";
 import "./shell.css";
 import { UsageInspector } from "./usage-inspector.tsx";
 
@@ -685,7 +686,11 @@ export function HostBar({
               className="cell draft-switch"
               aria-label="Toggle message draft"
               title="Message draft · i"
-              onClick={() => dispatchEvent(new Event("toggle-draft"))}
+              onClick={() => {
+                if (!mainCovered()) return void dispatchEvent(new Event("toggle-draft"));
+                revealMain();
+                focusDraft(document.querySelector<HTMLTextAreaElement>(".main > form.composer textarea"));
+              }}
             >
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25">
                 <path d="M3 2h10q1 0 1 1v7q0 1-1 1H8l-4 3v-3H3q-1 0-1-1V3q0-1 1-1Z" />

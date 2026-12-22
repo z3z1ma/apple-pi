@@ -18,7 +18,7 @@ export function resumeReply(run: number) {
   }
   function focus() {
     const input = document.querySelector<HTMLTextAreaElement>(selector);
-    if (!input) return;
+    if (!input || input.closest("[inert]")) return;
     cancel();
     if (document.querySelector(".main > form.composer:not([hidden]):not([data-spawn])"))
       dispatchEvent(new Event("toggle-draft"));
@@ -26,7 +26,7 @@ export function resumeReply(run: number) {
   }
   for (const type of ["pointerdown", "keydown", "focusin", "route", "popstate", "pagehide"])
     window.addEventListener(type, cancel, { capture: true, signal: controller.signal });
-  watch.observe(document.body, { childList: true, subtree: true });
+  watch.observe(document.body, { childList: true, subtree: true, attributeFilter: ["inert"] });
   focus();
 }
 

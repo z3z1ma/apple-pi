@@ -4,7 +4,7 @@ import { readDraft } from "./drafts.ts";
 import { revealReadingComposer } from "./reading-composer.ts";
 import { revealCodebaseComposer } from "./codebase-compose-events.ts";
 import { agentStyle, Mark } from "./marks.tsx";
-import { go, paths } from "./route.ts";
+import { go, paths, revealMain } from "./route.ts";
 import "./composer-anchor.css";
 
 // A navigation mode, not another copy of the draft. Each workspace document
@@ -78,6 +78,7 @@ function selectAgent(t: TrajectoryInfo) {
   else if (hasOwnRecipients(draft, field, context))
     return showRefusal(`${t.name}’s draft has its own recipients. Park or finish it before anchoring.`);
   else setAnchor({ id: t.id, name: t.name, root: t.cwd, context });
+  revealMain();
   revealReadingComposer(field);
   revealCodebaseComposer();
   document.getElementById("drawer")?.hidePopover();

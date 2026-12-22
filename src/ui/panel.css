@@ -587,3 +587,56 @@ p.cmp-preview {
   stroke-width: 1.2;
   flex: none;
 }
+
+/* On a phone, the tab strip belongs to both surfaces. Reserve its space in
+   the body (including below a connection/stop banner), not the viewport. */
+@media (max-width: 760px) {
+  .body.with-panel:not([data-place="codebase"]) {
+    --tab-strip: 48px;
+    --main-tab: 64px;
+    & > .main {
+      margin-top: var(--tab-strip);
+    }
+    & > .main[inert] {
+      visibility: hidden;
+    }
+    & > .panel {
+      grid-area: 1 / 1;
+      position: relative;
+      inset: auto;
+      height: auto;
+      border: 0;
+    }
+    &[data-main-only] > .panel {
+      height: var(--tab-strip);
+      align-self: start;
+    }
+    & .side-content[inert] {
+      display: none;
+    }
+    & .side-tabs {
+      scroll-padding-inline-start: var(--main-tab);
+    }
+    & .side-tab {
+      max-width: min(200px, 100% - var(--main-tab));
+    }
+    & .main-tab {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      width: var(--main-tab);
+      background: var(--bg-2);
+    }
+    & .main-tab[data-active="true"] {
+      background: var(--bg);
+    }
+    & .main-tab button {
+      flex: 1;
+      justify-content: center;
+      padding-inline: 0;
+    }
+  }
+  .app:has(.chat-fullscreen[aria-expanded="true"]) > .body.with-panel > .main {
+    margin-top: 0;
+  }
+}

@@ -89,7 +89,7 @@ import {
 import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
-import { go, chooseSplit, openSplit, paths, type Place } from "./route.ts";
+import { go, chooseSplit, mainCovered, openSplit, paths, type Place } from "./route.ts";
 import { useGrowing } from "./windowing.ts";
 import "./rail.css";
 import "./rail-compact.css";
@@ -678,13 +678,18 @@ function foldAgent(
 }
 
 // Never look up a remote row's display name in the local roster.
+function focusedRow(target: HTMLElement) {
+  return (
+    target.closest?.(".agent-row")?.querySelector<HTMLElement>("[data-address],[data-agent]") ??
+    target.closest?.<HTMLElement>("[data-address],[data-agent]")
+  );
+}
 function focusTarget(event: KeyboardEvent, place: Place, current?: TrajectoryInfo) {
   const target = event.target as HTMLElement;
-  const row =
-    target.closest?.(".agent-row")?.querySelector<HTMLElement>("[data-address],[data-agent]") ??
-    target.closest?.<HTMLElement>("[data-address],[data-agent]");
+  const row = focusedRow(target);
   if (row) return row.dataset;
   if (target.dataset?.agentAddress) return { address: target.dataset.agentAddress };
+  if (mainCovered()) return {};
   return place.view === "network" ? { address: place.address } : { agent: current?.name };
 }
 

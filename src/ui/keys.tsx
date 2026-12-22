@@ -7,7 +7,7 @@ import { shortcutFilter } from "./shortcut-sheet-search.ts";
 import "./shortcut-sheet.css";
 import { dismissCodebaseComposer } from "./codebase-compose-events.ts";
 import { installAreaFocus } from "./area-focus.ts";
-import { setParam } from "./route.ts";
+import { mainCovered, setParam, sideCovered } from "./route.ts";
 
 const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
 
@@ -567,13 +567,14 @@ function closeLayer(event: KeyboardEvent, layer: HTMLElement, target: HTMLElemen
 }
 
 function closeSelectionOrPanel(target: HTMLElement, stop: () => void) {
-  if (pickedLines.clear) {
+  // The phone switcher keeps both surfaces mounted. Only dismiss what is visible.
+  if (pickedLines.clear && !mainCovered()) {
     if (document.querySelector(".ln.picked")?.parentElement!.contains(target)) return;
     stop();
     return pickedLines.clear();
   }
   if (document.querySelector('.chat-fullscreen[aria-expanded="true"]')) return;
-  if (new URLSearchParams(location.search).has("panel") && !target.closest(".panel")) {
+  if (!sideCovered() && new URLSearchParams(location.search).has("panel") && !target.closest(".panel")) {
     stop();
     setParam("panel", null);
   }

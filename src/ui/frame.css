@@ -144,7 +144,7 @@
   justify-content: center;
   color: var(--fg-3);
 }
-.app:has(.main > form.composer:not([hidden])) .draft-switch {
+.app:has(.main:not([inert]) > form.composer:not([hidden])) .draft-switch {
   background: var(--bg-3);
   color: var(--fg);
 }
@@ -515,7 +515,7 @@
   }
   .app .hostbar:has(#workspace-actions:popover-open) .workspace-more,
   .app .hostbar .notification-bell[aria-expanded="true"],
-  .app:has(.main > form.composer:not([hidden])) .hostbar .draft-switch {
+  .app:has(.main:not([inert]) > form.composer:not([hidden])) .hostbar .draft-switch {
     background: var(--bg-3);
     color: var(--fg);
     border-radius: 6px;

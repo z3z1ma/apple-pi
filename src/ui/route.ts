@@ -7,6 +7,7 @@ import { personalKey } from "./identity.ts";
 import { networkFrame, pane } from "./pane.ts";
 import type { HostState } from "./api.ts";
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 
 export type Place =
   | { view: "terminals" }
@@ -206,17 +207,46 @@ function alreadyInProject(url: URL) {
   );
 }
 
+// A narrow workspace keeps both panes mounted. The selected surface, like
+// the active side tab, is part of the address so Back restores it too.
+const phone = "(max-width: 760px)";
+const workbench = "(max-width: 1100px)";
+function mainFlag(path: string) {
+  if (path === paths.codebase) return matchMedia(workbench).matches ? "code" : null;
+  return matchMedia(phone).matches ? "main" : null;
+}
+function surface() {
+  const params = new URLSearchParams(location.search);
+  if (pane || !params.get("panel")) return null;
+  const flag = mainFlag(location.pathname);
+  if (!flag) return null;
+  return params.get(flag) === "1" ? "main" : "side";
+}
+export const mainCovered = () => surface() === "side";
+export const sideCovered = () => surface() === "main";
+
+// For user-initiated focus, remove inert in the same gesture as focus().
+export function revealMain() {
+  const flag = mainFlag(location.pathname);
+  if (flag && mainCovered()) flushSync(() => setParam(flag, "1"));
+}
+
+function retainPanel(url: URL) {
+  const previous = new URLSearchParams(location.search);
+  const panel = previous.get("panel");
+  if (!panel || url.searchParams.has("panel")) return;
+  url.searchParams.set("panel", panel);
+  for (const tab of previous.getAll("tab")) url.searchParams.append("tab", tab);
+  const flag = mainFlag(url.pathname);
+  if (flag) url.searchParams.set(flag, "1");
+}
+
 // Opens another view; the side panel stays open across views.
 export function go(path: string, replace = false) {
   const url = new URL(path, location.origin);
-  if (alreadyInProject(url)) return;
+  if (alreadyInProject(url)) return revealMain();
   restoreCodebaseAgent(url);
-  const previous = new URLSearchParams(location.search);
-  const panel = previous.get("panel");
-  if (panel && !url.searchParams.has("panel")) {
-    url.searchParams.set("panel", panel);
-    for (const tab of previous.getAll("tab")) url.searchParams.append("tab", tab);
-  }
+  retainPanel(url);
   if (workspaceHref(url.pathname + url.search) === location.pathname + location.search) return;
   writeRoute(url, replace);
   changed();
@@ -274,6 +304,7 @@ function updatePairing(url: URL, pairing: string | undefined, reveal: boolean) {
 function setSideTabs(tabs: string[], active: string | null, pairing?: string, reveal = false, replace = false) {
   const url = new URL(location.href);
   updatePairing(url, pairing, reveal);
+  if (reveal || !active) url.searchParams.delete("main");
   url.searchParams.delete("tab");
   if (active) {
     url.searchParams.set("panel", active);
@@ -298,6 +329,7 @@ function splitAddress(path: string) {
   const url = new URL(path, location.origin);
   url.searchParams.delete("network");
   url.searchParams.delete("panel");
+  url.searchParams.delete("main");
   url.searchParams.delete("tab");
   if (!url.search) {
     const target = place(url.pathname);
@@ -437,9 +469,12 @@ export function useRoute() {
   const [, render] = useState(0);
   useEffect(() => {
     const update = () => render((n) => n + 1);
+    const media = [matchMedia(phone), matchMedia(workbench)];
+    for (const query of media) query.addEventListener("change", update);
     addEventListener("popstate", update);
     addEventListener("route", update);
     return () => {
+      for (const query of media) query.removeEventListener("change", update);
       removeEventListener("popstate", update);
       removeEventListener("route", update);
     };

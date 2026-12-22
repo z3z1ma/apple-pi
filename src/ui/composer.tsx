@@ -72,7 +72,7 @@ import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
 import { Path } from "./path.tsx";
 import { type Spell, matchingPrompts, slashAt, usePrompts, usePublishPromptRoot } from "./prompts.ts";
 import { offerUndo } from "./presentation-undo.tsx";
-import { go, paths, openSide, codebaseAgent, setParam, place } from "./route.ts";
+import { go, paths, openSide, codebaseAgent, setParam, place, revealMain } from "./route.ts";
 import { EFFORTS } from "./model-efforts.ts";
 import { FEW } from "./record-facts.ts";
 import { refPattern } from "./words.tsx";
@@ -356,6 +356,7 @@ let insertPrompt: ((id: string, root: string) => void) | null = null;
 
 // The palette and slash picker both put literal text into the current draft.
 export function choosePrompt(id: string, root: string) {
+  revealMain();
   insertPrompt?.(id, root);
 }
 
@@ -375,7 +376,10 @@ export function startAgent(state: HostState | undefined) {
 }
 
 export function startAgentIn(location: AgentLocation) {
-  if (newAgent) return newAgent(location);
+  if (newAgent) {
+    revealMain();
+    return newAgent(location);
+  }
   newAgentPending = location;
   go(paths.home);
 }
@@ -1058,7 +1062,7 @@ export function Composer({
       newAgentPending = null;
     }
     focusNow = () => {
-      if (focusFor !== shownFor || sending) return;
+      if (focusFor !== shownFor || sending || input.current?.closest("[inert]")) return;
       focusFor = null;
       focusDraft(input.current);
     };

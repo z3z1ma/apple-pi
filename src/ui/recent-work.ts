@@ -4,6 +4,7 @@ import type { HostState } from "./api.ts";
 import { indexOf } from "./facts.ts";
 import { personalKey, session } from "./identity.ts";
 import { decodePreference } from "./preferences.ts";
+import { inFront, watchVisibility } from "./reading-visibility.ts";
 import type { Place } from "./route.ts";
 
 // Split panes share tab storage. Keep only task numbers and immutable agent
@@ -52,38 +53,28 @@ function destination(state: HostState | undefined, place: Place) {
   return agent?.sideThread ? undefined : agent?.id;
 }
 
-// A background tab can contain an intersecting page, and an embedded peer
-// can be inert while its route catches up. Wait for both before counting it.
+// A phone's side panel can cover #main or collapse to a tab strip without
+// changing its intersection. Recheck the actual foreground on either switch.
 function whenVisible(visit: () => void) {
   const main = document.getElementById("main");
   if (!main) return;
-  const frame = window.frameElement;
   let visible = false;
   let stopped = false;
-  function check() {
-    if (stopped || !visible || document.visibilityState !== "visible" || frame?.closest("[hidden],[inert]")) return;
-    // On phones the side panel covers the main view without clipping it.
-    const panel = document.querySelector(".body > .panel");
-    if (panel && getComputedStyle(panel).position === "fixed") return;
+  const check = () => {
+    if (stopped || !visible || !inFront(main)) return;
     stop();
     visit();
-  }
+  };
   const observer = new IntersectionObserver((entries) => {
     visible = Boolean(entries.at(-1)?.intersectionRatio);
     check();
   });
-  const changes = new MutationObserver(check);
-  if (frame) changes.observe(frame, { attributeFilter: ["inert", "hidden"] });
-  if (main.parentElement) changes.observe(main.parentElement, { childList: true });
+  const unwatch = watchVisibility(check);
   observer.observe(main);
-  window.addEventListener("resize", check);
-  document.addEventListener("visibilitychange", check);
   function stop() {
     stopped = true;
     observer.disconnect();
-    changes.disconnect();
-    window.removeEventListener("resize", check);
-    document.removeEventListener("visibilitychange", check);
+    unwatch();
   }
   return stop;
 }

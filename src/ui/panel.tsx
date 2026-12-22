@@ -23,6 +23,9 @@ import {
   reopenSide,
   setParam,
   sideTabs,
+  mainCovered,
+  sideCovered,
+  revealMain,
   type Place,
 } from "./route.ts";
 import { When } from "./shell.tsx";
@@ -815,6 +818,24 @@ function renderWorkspace(panel: string, path: string, title: string, state?: Hos
   );
 }
 
+function moveTab(event: KeyboardEvent<HTMLDivElement>) {
+  const shift = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+  if (!shift || !(event.target instanceof HTMLButtonElement)) return;
+  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]"));
+  const index = tabs.indexOf(event.target);
+  if (index < 0) return;
+  event.preventDefault();
+  const next = tabs[(index + shift + tabs.length) % tabs.length]!;
+  next.click();
+  next.focus({ preventScroll: true });
+}
+
+function focusSelectedTab() {
+  const active = document.querySelector<HTMLButtonElement>(".side-tabs [role=tab][aria-selected=true]");
+  const target = active ?? record() ?? document.getElementById("main");
+  target?.focus({ preventScroll: true });
+}
+
 function SideTabBar({
   panel,
   state,
@@ -825,6 +846,8 @@ function SideTabBar({
   closeTab: (tab: string) => void;
 }) {
   const tabs = sideTabs();
+  const phone = location.pathname !== paths.codebase && (sideCovered() || mainCovered());
+  const active = phone && sideCovered() ? null : panel;
   const { data: directory } = useDirectory();
   const selected = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -836,28 +859,43 @@ function SideTabBar({
     const observer = new ResizeObserver(reveal);
     observer.observe(list);
     return () => observer.disconnect();
-  }, [panel]);
+  }, [active, phone]);
   return (
     <div className="side-tabbar">
-      <div role="tablist" aria-label="Side views" className="side-tabs">
-        {tabs.map((tab, index) => (
-          <div className="side-tab" key={tab} data-active={tab === panel} ref={tab === panel ? selected : undefined}>
+      <div
+        role="tablist"
+        aria-label={phone ? "Workspace views" : "Side views"}
+        className="side-tabs"
+        onKeyDown={moveTab}
+      >
+        {phone && (
+          <div className="side-tab main-tab" data-active={!active}>
             <button
               role="tab"
-              aria-selected={tab === panel}
+              aria-controls="main"
+              aria-selected={!active}
+              tabIndex={active ? -1 : 0}
+              onClick={(event) => {
+                revealMain();
+                event.currentTarget.focus({ preventScroll: true });
+              }}
+              title={routeTab(location.pathname, state, directory)}
+            >
+              Main
+            </button>
+          </div>
+        )}
+        {tabs.map((tab) => (
+          <div className="side-tab" key={tab} data-active={tab === active} ref={tab === active ? selected : undefined}>
+            <button
+              role="tab"
+              aria-selected={tab === active}
               title={tab}
               aria-controls="active-side-view"
-              tabIndex={tab === panel ? 0 : -1}
-              onClick={() => openSide(tab)}
-              onKeyDown={(event) => {
-                const shift = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-                if (!shift) return;
-                event.preventDefault();
-                const next = (index + shift + tabs.length) % tabs.length;
-                openSide(tabs[next]!);
-                requestAnimationFrame(() =>
-                  document.querySelector<HTMLButtonElement>(`.side-tabs [role=tab][aria-selected=true]`)?.focus(),
-                );
+              tabIndex={tab === active ? 0 : -1}
+              onClick={(event) => {
+                openSide(tab);
+                if (phone) event.currentTarget.focus({ preventScroll: true });
               }}
             >
               {tab.startsWith("agent:") && (
@@ -933,19 +971,27 @@ export function Panel({
   useEffect(() => {
     if (name && panel.startsWith("stack:")) api.inferences(name).then(setInferences, () => setInferences([]));
   }, [name, state, panel]);
+  const covered = mainCovered();
+  useEffect(() => {
+    if (!covered || document.querySelector("dialog:modal, :popover-open")) return;
+    if (!aside.current?.contains(document.activeElement)) focusSelectedTab();
+  }, [covered]);
   const closeTab = (tab: string) => {
     const inside = aside.current?.contains(document.activeElement);
     closeSide(tab);
-    if (inside)
-      requestAnimationFrame(() => {
-        const active = document.querySelector<HTMLButtonElement>(".side-tabs [role=tab][aria-selected=true]");
-        if (active) active.focus({ preventScroll: true });
-        else (record() ?? document.getElementById("main"))?.focus({ preventScroll: true });
-      });
+    if (inside || covered || sideCovered()) requestAnimationFrame(focusSelectedTab);
   };
   const close = () => closeTab(panel);
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("[popover]:popover-open")) close();
+    if (
+      event.key === "Escape" &&
+      !event.defaultPrevented &&
+      !sideCovered() &&
+      !document.querySelector("dialog:modal, :popover-open")
+    ) {
+      event.preventDefault();
+      close();
+    }
   };
   let content;
   const title = tabLabel(panel, state, useDirectory().data);
@@ -971,7 +1017,7 @@ export function Panel({
         </button>
       )}
       <SideTabBar panel={panel} state={state} closeTab={closeTab} />
-      <div role="tabpanel" aria-label={title} id="active-side-view" className="side-content">
+      <div role="tabpanel" aria-label={title} id="active-side-view" className="side-content" inert={sideCovered()}>
         {content}
       </div>
     </aside>

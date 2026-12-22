@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ChatFullscreen } from "./chat-focus-controls.tsx";
 import { Kbd, KEYS, typing } from "./keys.tsx";
+import { mainCovered } from "./route.ts";
 import type { RemoteEntry } from "./network-api.ts";
 
 type Viewport = RefObject<HTMLDivElement | null>;
@@ -9,6 +10,7 @@ function available(event: KeyboardEvent) {
     !event.defaultPrevented &&
     !event.isComposing &&
     !event.altKey &&
+    !mainCovered() &&
     event.target instanceof HTMLElement &&
     !event.target.closest(".panel, .xterm, dialog, [popover]:popover-open:not(#drawer)") &&
     !document.querySelector("dialog[open]")

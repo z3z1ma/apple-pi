@@ -5,7 +5,7 @@ import { useLayoutEffect, useSyncExternalStore } from "react";
 import type { HostState } from "./api.ts";
 import { typing } from "./keys.tsx";
 import { networkFrame, pane } from "./pane.ts";
-import { go, paths, isAgentId, place } from "./route.ts";
+import { go, paths, isAgentId, mainCovered, place } from "./route.ts";
 
 type Advance = () => void;
 type Shell = Window & { nextAgent?: Advance; focusAgent?: string };
@@ -149,7 +149,7 @@ function globalKey(event: KeyboardEvent) {
   if (frame && !frame.closest("[hidden],[inert]")) sendKey(event, frame);
 }
 function recordKey(event: KeyboardEvent) {
-  if (blocked(event) || typing(event.target) || !event.isTrusted) return;
+  if (blocked(event) || typing(event.target) || !event.isTrusted || mainCovered()) return;
   const frame = mainWorkspace();
   const target = frame?.contentDocument?.querySelector<HTMLElement>("main.main[data-place=trajectory]");
   if (!target) return;

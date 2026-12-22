@@ -3,6 +3,7 @@ import { LedgerMemory, type LedgerFilter } from "./tool-ledger.tsx";
 import { Contents } from "./record-contents.tsx";
 import { AttachmentPosition } from "./composer-anchor.tsx";
 import { publicSight } from "./chat-sight.ts";
+import { inFront, watchVisibility } from "./reading-visibility.ts";
 import { useVisibleReplies } from "./catch-up-mark.ts";
 import { visibleReading } from "../core/maintenance.ts";
 import { RecordPreview } from "./record-preview.tsx";
@@ -132,7 +133,7 @@ export { Output, type LineSelection } from "./output.tsx";
 import { FocusViews, Path, Workspace } from "./instruments.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { Kbd, KEYS, pickedLines, typing } from "./keys.tsx";
-import { workspaceHref, go, paths, setParam, useRoute } from "./route.ts";
+import { workspaceHref, go, mainCovered, paths, setParam, useRoute } from "./route.ts";
 import { ask } from "./controls.tsx";
 import { copyEvidence, isMenuKey, menuPoint, selectionContainsPoint, useEvidenceMenu } from "./evidence-menu.tsx";
 import { clearMenuPoint, showMenu, type MenuPoint } from "./context-menu.ts";
@@ -2650,7 +2651,7 @@ function arrivalLabel(visible: number, coordination: number, asking: number) {
 // traversal, descending only at the viewport edges. Don't leave them inert:
 // selection, find, assistive tech and explicit j/k navigation need the history.
 function tabThroughPage(log: HTMLElement) {
-  if (!log.clientHeight) return;
+  if (mainCovered() || !log.clientHeight) return;
   const position = log.scrollTop;
   const { top, bottom } = log.getBoundingClientRect();
   const skipped: HTMLElement[] = [];
@@ -2711,13 +2712,14 @@ function keyboardArticle(log: HTMLElement) {
   const visible = (el: HTMLElement) => entryInView(log, el);
   return { picked, article: log.classList.contains("following") ? entries.findLast(visible) : entries.find(visible) };
 }
+function plainRecordKey(event: globalThis.KeyboardEvent) {
+  return !event.metaKey && !event.ctrlKey && !event.altKey && !mainCovered();
+}
 function recordKey(event: globalThis.KeyboardEvent, target: HTMLElement) {
   return (
     event.key.length === 1 &&
     "jkfaswc.".includes(event.key) &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.altKey &&
+    plainRecordKey(event) &&
     !typing(target) &&
     !target.closest?.("dialog, [popover], .log article.entry[tabindex], .ledger-row, [data-decision-anchor]")
   );
@@ -3174,7 +3176,7 @@ function RecordHeader({
           previousTurn={previousTurn}
           coordination={coordination}
         />
-        <ChatFullscreen key={panel} />
+        <ChatFullscreen key={`${mainCovered()}:${panel}`} />
       </div>
     );
   }
@@ -3968,23 +3970,36 @@ export function TrajectoryView({
     document.addEventListener("keydown", tab);
     return () => document.removeEventListener("keydown", tab);
   }, []);
-  // Seeing an entry moves the point forward, only while the page is visible.
+  // Scroll intersection alone includes entries behind a phone panel or dialog.
+  // Keep the intersecting set so uncovering the log needs no scroll to catch up.
   useEffect(() => {
     const log = logRef.current;
     if (!log || !info) return;
+    const visible = new Set<Element>();
+    const read = () => {
+      let last = -1;
+      for (const row of visible) {
+        const seq = Number((row as HTMLElement).dataset.last);
+        if (seq > last && inFront(row, log)) last = seq;
+      }
+      if (last >= 0) markSeen(info, last, writtenThrough(info, entries, last));
+    };
     const observer = new IntersectionObserver(
       (changes) => {
-        if (document.visibilityState !== "visible") return;
-        const last = Math.max(
-          -1,
-          ...changes.filter((c) => c.isIntersecting).map((c) => Number((c.target as HTMLElement).dataset.last)),
-        );
-        if (last >= 0) markSeen(info, last, writtenThrough(info, entries, last));
+        for (const { target, isIntersecting } of changes) {
+          if (isIntersecting) visible.add(target);
+          else visible.delete(target);
+        }
+        read();
       },
-      { root: log },
+      { root: log, threshold: [0, 0.001] },
     );
     log.querySelectorAll("[data-last]").forEach((element) => observer.observe(element));
-    return () => observer.disconnect();
+    const stop = watchVisibility(read);
+    return () => {
+      stop();
+      observer.disconnect();
+    };
   }, [items, span, folds, highlight, info?.id]);
 
   // Paint one page first. Fill a few screens in the background, one request at a time.
@@ -4253,14 +4268,8 @@ export function TrajectoryView({
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
       const target = event.target as HTMLElement;
-      if (
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        target.closest?.("input, textarea, select, .xterm, [contenteditable], dialog")
-      )
-        return;
-      if (event.defaultPrevented || !["[", "]"].includes(event.key)) return;
+      if (event.defaultPrevented || !["[", "]"].includes(event.key) || !plainRecordKey(event)) return;
+      if (target.closest?.("input, textarea, select, .xterm, [contenteditable], dialog")) return;
       event.preventDefault();
       // Move focus off the old entry now, including across an async page load.
       // land() only takes focus if the reader hasn't moved on in the meantime.
@@ -4311,6 +4320,7 @@ export function TrajectoryView({
   // Text selected inside one entry can be quoted into the human's message with the entry's exact reference.
   useEffect(() => {
     function offer() {
+      if (mainCovered()) return;
       const selected = quoteSelection(logRef.current);
       if (selected) setQuote(selected);
     }

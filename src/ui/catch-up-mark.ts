@@ -1,4 +1,5 @@
 import { useCallback, useContext, type RefObject, createContext, useState, useEffect, useMemo } from "react";
+import { inFront, watchVisibility } from "./reading-visibility.ts";
 import * as api from "./api.ts";
 import { z } from "zod";
 import { personalKey } from "./identity.ts";
@@ -110,14 +111,18 @@ export function useVisibleReplies(
     const root = log.current;
     if (!root || !trajectory || !summary?.count) return;
     const owner = trajectory;
-    const visible = new Set<string>();
+    const visible = new Set<Element>();
     let timer = 0;
-    function schedule() {
+    const schedule = () => {
       clearTimeout(timer);
-      if (visible.size && document.visibilityState === "visible")
+      const exposed = Array.from(visible).filter((row) => inFront(row, root));
+      if (exposed.length)
         timer = window.setTimeout(() => {
-          if (!document.hasFocus() || document.querySelector(":popover-open,dialog[open]")) return;
-          const entries = Array.from(visible).slice(-32);
+          const entries = exposed
+            .filter((row) => inFront(row, root))
+            .slice(-32)
+            .map((row) => (row as HTMLElement).dataset.entry!);
+          if (!entries.length) return;
           void api
             .readReturns({ trajectory: owner, entries })
             .then((r) => {
@@ -125,14 +130,13 @@ export function useVisibleReplies(
             })
             .catch(() => {});
         }, 700);
-    }
+    };
     const observer = new IntersectionObserver(
       (changes) => {
         for (const change of changes) {
-          const id = (change.target as HTMLElement).dataset.entry!;
           if (change.isIntersecting && change.intersectionRect.height >= Math.min(24, change.boundingClientRect.height))
-            visible.add(id);
-          else visible.delete(id);
+            visible.add(change.target);
+          else visible.delete(change.target);
         }
         schedule();
       },
@@ -141,13 +145,11 @@ export function useVisibleReplies(
     root
       .querySelectorAll(".item:not(.ancestral) > article[data-entry]:has(.prose)")
       .forEach((el) => observer.observe(el));
-    addEventListener("focus", schedule);
-    document.addEventListener("visibilitychange", schedule);
+    const stop = watchVisibility(schedule);
     return () => {
       clearTimeout(timer);
       observer.disconnect();
-      removeEventListener("focus", schedule);
-      document.removeEventListener("visibilitychange", schedule);
+      stop();
     };
   }, [log, trajectory, summary, items, highlight, folds]);
 }

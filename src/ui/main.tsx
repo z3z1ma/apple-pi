@@ -75,6 +75,9 @@ import {
   isAgentId,
   codebaseAgent,
   codebaseOnly,
+  mainCovered,
+  sideCovered,
+  revealMain,
   go,
   openSide,
   paths,
@@ -176,12 +179,13 @@ function paletteKey(event: KeyboardEvent) {
   );
 }
 function stopKey(event: KeyboardEvent) {
-  return event.altKey && event.code === "Period" && session()?.person.role === "owner";
+  return event.altKey && event.code === "Period" && !mainCovered() && session()?.person.role === "owner";
 }
 function needsKey(event: KeyboardEvent, waiting: number) {
   return event.key === "n" && !event.metaKey && !event.ctrlKey && !event.altKey && waiting;
 }
 function focusWriting(input: RefObject<HTMLTextAreaElement | null>) {
+  revealMain();
   if (revealCodebaseComposer(true)) return;
   const visible = mainWorkspace();
   const field =
@@ -632,6 +636,8 @@ function composerTarget({ place, task, owner, state, anchor, to }: AppRenderProp
 function dockPlace(place: Place) {
   return place.view === "catchUp" ? `catchUp:${resultId()}` : place.view;
 }
+// The narrow Codebase still exposes its notices above the side view.
+const hideMain = (place: Place) => place.view !== "codebase" && mainCovered();
 function renderMain({
   state,
   lost,
@@ -696,7 +702,7 @@ function renderMain({
   const lostBanner = lost && <LostBanner state={state!} lastEvent={lastEvent} />;
   const codebase = place.view === "codebase";
   return (
-    <main className="main" id="main" tabIndex={-1} data-place={place.view}>
+    <main className="main" inert={hideMain(place)} id="main" tabIndex={-1} data-place={place.view}>
       {codebase ? (
         <div className="codebase-notices">
           {lostBanner}
@@ -796,12 +802,17 @@ function renderApp(props: AppRenderProps) {
                 <a
                   className="skip btn"
                   href="#main"
-                  onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}
+                  onClick={(e) => (e.preventDefault(), revealMain(), document.getElementById("main")?.focus())}
                 >
                   Skip to the main view
                 </a>
                 {renderHeader(props)}
-                <div className={bodyFor(place, panel)} data-place={place.view} data-code-only={codeOnly(place)}>
+                <div
+                  className={bodyFor(place, panel)}
+                  data-place={place.view}
+                  data-code-only={codeOnly(place)}
+                  data-main-only={(place.view !== "codebase" && sideCovered()) || undefined}
+                >
                   {!noChrome(place) && <Rail {...stateProps(state)} place={place} needs={needs} />}
                   {renderMain({
                     state,
@@ -982,6 +993,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   function writeTo(task: number) {
     releaseComposer();
     if (place.view !== "task" || place.id !== task) go(paths.task(task));
+    else revealMain();
     requestAnimationFrame(() => handle.current?.toParticipants(task));
   }
   const workspace = {

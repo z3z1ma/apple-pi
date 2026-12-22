@@ -1,4 +1,5 @@
 import { useLayoutEffect, type ReactNode } from "react";
+import { mainCovered } from "./route.ts";
 import { focusDraft } from "./reading-composer.ts";
 export function DraftDock({ place, ready, children }: { place: string; ready: boolean; children: ReactNode }) {
   useLayoutEffect(() => {
@@ -23,6 +24,7 @@ export function DraftDock({ place, ready, children }: { place: string; ready: bo
       if (
         e.key === "Escape" &&
         !e.defaultPrevented &&
+        !mainCovered() &&
         !document.querySelector("dialog:modal,:popover-open") &&
         !form.hidden &&
         !form.hasAttribute("data-spawn")

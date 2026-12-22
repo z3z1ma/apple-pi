@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import { summary } from "./reply-summary.ts";
 import { useCallback, useContext, useEffect, useLayoutEffect, createContext, useRef, useState } from "react";
+import { watchReading } from "./feed-edition.ts";
 import { legacyCutoff, markRead, CatchUpSummary } from "./catch-up-mark.ts";
 import * as api from "./api.ts";
 import { type Need, useDeferredNeeds } from "./attention.ts";
@@ -85,10 +86,6 @@ export function useResult(id: number) {
           return;
         }
         setResult({ id, row });
-        if (row.notification)
-          void markRead(id).catch((e) => {
-            if (active) setResult({ id, row, error: `Couldn't mark as read: ${String(e)}` });
-          });
       },
       (e) => {
         if (active) setResult({ id, error: String(e) });
@@ -145,8 +142,22 @@ function ReaderHeader({
     </header>
   );
 }
-function ReaderError({ error, available }: { error: string; available: boolean }) {
-  return available ? <p role="alert">{error}</p> : <CatchUnavailable title="Reply unavailable" error={error} />;
+function ReaderBody({ state, row }: { state: api.HostState; row: api.WorkResult }) {
+  const sight = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!row.notification) return;
+    return watchReading(sight.current!, row.run_id, () => setError(""), setError);
+  }, [row]);
+  return (
+    <>
+      {error && <p role="alert">{error}</p>}
+      <div className="feed-body">
+        <div ref={sight} aria-hidden="true" className="feed-sight" />
+        <Presentation row={row} state={state} />
+      </div>
+    </>
+  );
 }
 function Reader({
   state,
@@ -167,14 +178,14 @@ function Reader({
       <ReaderHeader back={back} row={row} close={close} />
       <div className="catch-scroll" role="region" aria-label="Reply" tabIndex={0}>
         <article className="catch-reading">
-          {result?.error && <ReaderError error={result.error} available={!!row} />}
+          {result?.error && <CatchUnavailable title="Reply unavailable" error={result.error} />}
           {!result && <p role="status">Loading reply…</p>}
           {row && (
             <>
               <div className="catch-byline">
                 <Byline state={state} row={row} />
               </div>
-              <Presentation row={row} state={state} />
+              <ReaderBody row={row} state={state} />
               {!close && <Details row={row} />}
             </>
           )}
