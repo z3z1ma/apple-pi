@@ -1,3 +1,4 @@
+import { unchangedTask, useTaskDrag } from "./task-drag.tsx";
 import { Files } from "./task-files.tsx";
 import { Pulse } from "./task-pulse.tsx";
 import { useTaskRead } from "./task-read.ts";
@@ -1206,16 +1207,11 @@ function useTaskViews(state: HostState, tasks: TaskInfo[]) {
 type RegisterEdit = { task: TaskInfo; action: "block" | "close" };
 type BeginEdit = (edit: RegisterEdit) => void;
 function RegisterDialog({ edit, tasks, close }: { edit: RegisterEdit; tasks: TaskInfo[]; close: () => void }) {
-  const current = tasks.find((task) => task.id === edit.task.id);
-  const stale =
-    !current ||
-    current.status !== edit.task.status ||
-    current.blocked_reason !== edit.task.blocked_reason ||
-    current.blocked_refs !== edit.task.blocked_refs;
+  const current = unchangedTask(tasks, edit.task);
   useEffect(() => {
-    if (stale) close();
-  }, [stale, close]);
-  if (stale) return null;
+    if (!current) close();
+  }, [current, close]);
+  if (!current) return null;
   return edit.action === "block" ? (
     <BlockTaskDialog task={current} close={close} />
   ) : (
@@ -1615,6 +1611,10 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   const tree = useMemo(() => taskTree(state.tasks), [state.tasks]);
   const facts = useCardFacts(state, tree);
   const running = (task: TaskInfo) => Boolean(facts.get(task.id)?.running);
+  const drag = useTaskDrag(board, state.tasks, running, (task, status) => {
+    if (status === "blocked" || status === "closed") begin({ task, action: status === "blocked" ? "block" : "close" });
+    else void setTaskStatus(task, status);
+  });
   const viewTasks = useMemo(() => {
     if (scope === "running") return state.tasks.filter(running);
     if (scope === "closed" || (scope === "all" && closedOpen)) return state.tasks;
@@ -1716,6 +1716,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   return (
     <section
       className="tasks-page"
+      {...drag.handlers}
       data-layout={board ? "board" : "list"}
       onKeyDown={onKeyDown}
       onClick={(event) => {
@@ -1747,6 +1748,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
           focusResult={(index) => (rows().at(index) ?? closedToggle.current)?.focus()}
         />
         <TaskEditor />
+        {drag.strip}
         <TaskScopes legacy={!state.taskRuns} scope={scope} counts={counts} choose={chooseScope} />
       </header>
       <div key={visit} className="task-list" ref={list}>

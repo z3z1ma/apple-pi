@@ -206,7 +206,8 @@ export function useScene(
   useEffect(() => {
     if (focus && !focus.network && !focusName) setInitial(focus.id);
   }, [focus, focusName]);
-  return useMemo(
+  const [seating, setSeating] = useState<Scene["seating"]>();
+  const scene = useMemo(
     () =>
       focus
         ? project(
@@ -222,6 +223,7 @@ export function useScene(
               contacts: directory?.contacts ? contacts.concat(directory.contacts) : contacts,
             },
             page,
+            seating,
           )
         : null,
     [
@@ -238,6 +240,10 @@ export function useScene(
       now,
       state.tasks,
       contacts,
+      seating,
     ],
   );
+  const next = scene?.seating;
+  if (next !== seating) setSeating(next);
+  return scene;
 }

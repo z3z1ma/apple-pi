@@ -128,17 +128,19 @@ function star(track: Track, index: number, clock: number, gem: number): Pose {
 
 // An alphabetical insert should not fling the entire field through the hub.
 // Keep surviving seats and fill gaps with arrivals, then displaced tail seats.
+export function retainSeats(names: string[], prior: string[]) {
+  const remaining = new Set(names);
+  const slots = prior.slice(0, remaining.size).map((name) => (remaining.delete(name) ? name : undefined));
+  const free = [...remaining];
+  let next = 0;
+  return names.map((_, i) => slots[i] ?? free[next++]!);
+}
+
 export function arrange(systems: System[], previous: System[]) {
   const old = new Map(previous.map((s) => [s.hub, s.satellites]));
   return systems.map((s) => {
     const prior = old.get(s.hub);
-    if (!prior) return s;
-    const remaining = new Set(s.satellites);
-    const slots = prior.slice(0, remaining.size).map((name) => (remaining.delete(name) ? name : undefined));
-    const free = [...remaining];
-    let next = 0;
-    const satellites = s.satellites.map((_, i) => slots[i] ?? free[next++]!);
-    return { ...s, satellites };
+    return prior ? { ...s, satellites: retainSeats(s.satellites, prior) } : s;
   });
 }
 

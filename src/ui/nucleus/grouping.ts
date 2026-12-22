@@ -61,7 +61,10 @@ function delegates(focus: Agent, ranked: Agent[]) {
 
 function branches(focus: Agent, ranked: Agent[], protectedNames: Set<string>) {
   const owners = delegates(focus, ranked);
-  const loose = ranked.filter((a) => !a.needs && !protectedNames.has(a.name));
+  // Active counts are live badges, not a page or cluster ordering key.
+  const loose = ranked
+    .filter((a) => !a.needs && !protectedNames.has(a.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
   const groups: AgentGroup[] = [];
   const folded = new Set<Agent>();
   for (const [leader, members] of Map.groupBy(loose, (a) => owners.get(a))) {
@@ -76,7 +79,7 @@ function branches(focus: Agent, ranked: Agent[], protectedNames: Set<string>) {
     if (!parent || members.length < 5) continue;
     groups.push(cluster(`forks:${parent.id}`, `${parent.name}’s forks`, "branch", members, parent.name));
   }
-  return groups.sort((a, b) => b.active - a.active || b.members.length - a.members.length);
+  return groups.sort((a, b) => b.members.length - a.members.length || a.id.localeCompare(b.id));
 }
 
 // A newly busy neighbor should not close a group a person is reading.
@@ -133,6 +136,30 @@ function order(lens: Lens, pool: Agent[], dependencies: Set<string>, limit: numb
   if (lens === "gravity") return seatsForCrews(pool, dependencies, limit);
   return lens === "constellation" ? interleave(pool, limit) : pool;
 }
+
+// Rank on entry or a real roster change. Remember only identities and the
+// seat budget, never stale agent objects, group counts, edges or tie reasons.
+export type Seating = { focus: string; lens: Lens; ids: string[]; limit: number };
+function seatingFor(pool: Agent[], focus: Agent, lens: Lens, dependencies: Set<string>, previous?: Seating) {
+  const current = new Map(pool.map((a) => [a.id, a]));
+  if (
+    previous?.focus === focus.id &&
+    previous.lens === lens &&
+    previous.ids.length === pool.length &&
+    previous.ids.every((id) => current.has(id))
+  ) {
+    const candidates = previous.ids.map((id) => current.get(id)!);
+    // A new direct wait or human request may still displace a non-urgent
+    // seat. Keep the underlying order so that resolving it restores the map.
+    const urgent = (a: Agent) => dependencies.has(a.name) || !!a.needs;
+    if (candidates.slice(previous.limit).some(urgent)) candidates.sort((a, b) => Number(urgent(b)) - Number(urgent(a)));
+    return { seating: previous, candidates };
+  }
+  const limit = capacity(lens, pool);
+  const candidates = order(lens, pool, dependencies, limit);
+  return { seating: { focus: focus.id, lens, ids: candidates.map((a) => a.id), limit }, candidates };
+}
+
 // Keep a populated family's parent in view as a landmark. Without this,
 // opening the overflow makes every child of a hidden parent look like a
 // separate system. Use only visible-roster parents outside the opened set.
@@ -186,10 +213,11 @@ export function population(
   records: Consultation[],
   expanded: string | null,
   page = 0,
+  previous?: Seating,
 ) {
   const { groups, candidates: pool } = disclosures(records, all, focus, ranked, dependencies, expanded, lens);
-  const limit = capacity(lens, pool);
-  const candidates = order(lens, pool, dependencies, limit);
+  const { seating, candidates } = seatingFor(pool, focus, lens, dependencies, previous);
+  const { limit } = seating;
   // Derive disclosures *before* expansion: opening a cluster must not destroy
   // its own identity, or make the next tick promote a different set of agents.
   if (candidates.length > limit)
@@ -200,5 +228,5 @@ export function population(
     : { agents: [focus, ...candidates.slice(0, limit)], window: undefined };
   if (open && lens !== "orbit") landmarks(agents, candidates.slice(0, limit), limit);
   clearHiddenAnchors(groups, agents);
-  return { agents, groups, window, expanded: open?.id ?? null };
+  return { agents, groups, window, seating, expanded: open?.id ?? null };
 }

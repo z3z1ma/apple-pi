@@ -1,4 +1,4 @@
-// The optional score: under the top bar, a thin lane per agent that worked in the span, by recent activity, and one
+// The optional score: under the top bar, a thin lane per agent that worked in the span, initially by recent activity, and one
 // for the human. A lane is drawn only where its agent worked. Time is worked time: an idle stretch that would take more
 // room than its break mark, the one from the last work to now included, is drawn as that mark, with its length.
 // /timeline is its full view, the same lanes at full size, where messages, labels and the playhead are drawn as well;
@@ -164,8 +164,7 @@ function creationOrder(read: Read, holders: Map<string, string[]>) {
 }
 
 function rankLanes(lanes: ReturnType<typeof creationOrder>, read: Read, ticks: Tick[], spans: Span[]) {
-  // Rank once per score read, not on pointer movement or clock ticks. For open
-  // work use its start and the last recorded entry to break ties between workers.
+  // Use relevance for the initial view and within each batch of new arrivals.
   const lastSeen = new Map<string, number>();
   const running = new Set<string>();
   function seen(lane: string, at: number) {
@@ -451,6 +450,7 @@ function useScoreRead(state: HostState, full: boolean, range: Range | null, dura
   const data = read?.key === key ? read.data : null;
   const error = failed?.key === key;
   return {
+    key,
     live,
     data,
     error,
@@ -464,13 +464,42 @@ function useScoreRead(state: HostState, full: boolean, range: Range | null, dura
     },
   };
 }
+
+// Preserve the rows a reader is following across live refreshes. Keep only
+// names, not stale agent data, and start fresh for a different time window.
+function orderedLanes(lanes: Model["lanes"], order: string[]) {
+  const remaining = new Map(lanes.map((lane) => [lane.key, lane]));
+  const result: Model["lanes"] = [];
+  for (const key of order) {
+    const lane = remaining.get(key);
+    if (lane) result.push(lane);
+    remaining.delete(key);
+  }
+  // The human lane is always last in the ranked input and never in order.
+  return result.concat([...remaining.values()]);
+}
+
+function useStableLanes(m: Model | null, key: string) {
+  const [previous, remember] = useState<{ key: string; order: string[] }>();
+  const order = previous?.key === key ? previous.order : undefined;
+  const stable = useMemo(() => {
+    if (!m) return null;
+    const lanes = order ? orderedLanes(m.lanes, order) : m.lanes;
+    const changed = !order || order.length !== lanes.length - 1 || order.some((name, i) => name !== lanes[i]!.key);
+    return { model: { ...m, lanes }, changed };
+  }, [m, order]);
+  if (stable?.changed) remember({ key, order: stable.model.lanes.slice(0, -1).map((lane) => lane.key) });
+  return stable?.model ?? null;
+}
+
 function useScoreData(state: HostState, full: boolean, range: Range | null, duration: number) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0, s1: 4, s2: 8, s3: 12, s4: 16, s6: 32 });
-  const { live, data, error, now, setNow, retrying, retry } = useScoreRead(state, full, range, duration, size);
+  const { key, live, data, error, now, setNow, retrying, retry } = useScoreRead(state, full, range, duration, size);
   const replyKey = state.trajectories.map((t) => t.last_text_id).join(",");
   const handoffs = useHandoffs(state, full ? (range ? range.to - range.from : duration) : 0, range?.to, data?.agents);
-  const m = useMemo(() => data && model(data, state, handoffs), [data, replyKey, handoffs]);
+  const ranked = useMemo(() => data && model(data, state, handoffs), [data, replyKey, handoffs]);
+  const m = useStableLanes(ranked, key);
   // The present edge moves while something works, and only as often as it moves a pixel.
   const every = useRef(1000);
   const working = Boolean(m?.working && !error);
@@ -1754,8 +1783,7 @@ function chooseLanes(keys: string[]) {
   });
 }
 
-// Capture one scale and order on open. A running agent moving to the front
-// must not take the click intended for the row previously under the pointer.
+// Capture one scale and roster on open so a changing window cannot move the row under the pointer.
 function LaneFinder({ state, m, g, names }: { state: HostState; m: Model; g: Geometry; names: string[] | undefined }) {
   const [snapshot, open] = useState<{ m: Model; g: Geometry }>();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -2319,8 +2347,7 @@ function useLanePage(
   const chart = useMemo(() => {
     if (!paged || !g || !m) return g;
     const visible = g.lanes.slice(offset, Math.min(count, offset + pageSize)).map((l) => l.key);
-    // Keep the exact sender on the recipient's page, even if their activity
-    // ranks on a different page. A manual page turn always wins.
+    // Keep the exact sender on the recipient's page. A manual page turn always wins.
     includeSender(visible, g, props);
     return scoreGeometry(m, g.size, g.present, true, g, duration, wall, visible);
   }, [g, m, count, paged, page, offset, duration, wall, props.focus, props.entry, props.moment]);
@@ -2333,7 +2360,7 @@ function LanePager({ chart, page, pageSize, count, offset, pageCount, move }: Re
   const pageLabel = `${offset + 1}–${Math.min(count, offset + pageSize)} of ${count}${extra ? " +1" : ""}`;
 
   return (
-    <div className="time-pager" role="group" aria-label="Agent lanes, most recent first">
+    <div className="time-pager" role="group" aria-label="Agent lanes">
       <button aria-label="Previous agents" disabled={page <= 0} onClick={() => move(page - 1)}>
         ‹
       </button>

@@ -1,4 +1,4 @@
-import { arrange, atlas, type Track } from "./atlas.ts";
+import { arrange, atlas, retainSeats, type Track } from "./atlas.ts";
 import { releaseDelay } from "./core.ts";
 import { Camera } from "./flight.ts";
 import type { Agent, AgentGroup, Lens, Scene } from "./model.ts";
@@ -43,16 +43,18 @@ export function project(field: Point, plane: Plane, angle: number) {
   return { x: field.x + u * c - v * s, y: field.y + u * s + v * c, z: Math.sin(angle) };
 }
 
-// Preserve seats when only activity changes.
-function ordered(scene: Scene, lens: Lens, previous: Map<string, Body>) {
-  const current = new Map(scene.agents.map((a) => [a.name, a]));
-  current.delete(scene.focus.name);
-  const names = [...new Set([...previous.keys(), ...current.keys()])].filter((n) => current.has(n));
+// Tie rank seeds the rings on entry, but a completed handoff must not
+// move a satellite (and everyone after it) to another seat or plane.
+function ordered(scene: Scene, lens: Lens, previous: string[]) {
+  const agents = scene.agents.filter((a) => a.id !== scene.focus.id);
   if (lens === "orbit") {
-    const tier = (name: string) => scene.ties?.get(current.get(name)!.id)?.rank ?? 0;
-    return names.sort((a, b) => tier(a) - tier(b));
+    const tier = (a: Agent) => scene.ties?.get(a.id)?.rank ?? 0;
+    agents.sort((a, b) => tier(a) - tier(b));
   }
-  return names;
+  return retainSeats(
+    agents.map((a) => a.name),
+    previous,
+  );
 }
 
 function seatIndex(i: number, n: number, f: Field, lens: Lens) {
@@ -114,17 +116,20 @@ export class Formation {
   private systems: NonNullable<Scene["systems"]> = [];
   private elapsed = 0;
   private source: Scene | null = null;
+  private sameGroups(groups: AgentGroup[]) {
+    return groups.length === this.clusters.length && groups.every((g, i) => this.clusters[i]!.id === g.id);
+  }
   private matches(names: string[]) {
     return names.length === this.names.length && names.every((n, i) => n === this.names[i]);
   }
   private reset(scene: Scene, lens: Lens, f: Field) {
     const previous = this.source;
     this.source = scene;
-    this.systems = scene.systems ? arrange(scene.systems, this.lens === lens ? this.systems : []) : [];
-    const names = ordered(scene, lens, this.poses);
+    this.systems = arrange(scene.systems ?? [], this.lens === lens ? this.systems : []);
     const sameFocus = this.focus === scene.focus.name && this.lens === lens;
+    const names = ordered(scene, lens, sameFocus ? this.names : []);
     const groups = (scene.groups ?? []).filter((g) => g.id !== scene.expanded);
-    const stable = groups.length === this.clusters.length && groups.every((g, i) => this.clusters[i]?.id === g.id);
+    const stable = this.sameGroups(groups);
     this.clusters = groups;
     if (sameFocus && stable && this.matches(names)) return;
     this.previousGroups = this.groups;

@@ -977,3 +977,87 @@
     padding-left: calc(4ch + var(--s2));
   }
 }
+
+/* Drag from anywhere on a card with a mouse; on touch only the dotted ID
+   grip reserves panning. The header keeps even filtered-out statuses in reach. */
+.tasks-page[data-draggable] .task-card > .t {
+  cursor: grab;
+  user-select: none;
+}
+.tasks-page[data-draggable] .card-key b:first-child {
+  display: flex;
+  align-items: center;
+  padding: 7px 4px;
+  margin: -7px -4px;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+.tasks-page[data-draggable] .card-key b:first-child::before {
+  content: "";
+  width: 8px;
+  height: 12px;
+  margin-right: 5px;
+  background: radial-gradient(circle, currentColor 1px, transparent 1.25px) 0 0 / 4px 4px;
+  color: var(--fg-3);
+}
+.tasks-page .task-card:has(> [data-dragging]) {
+  opacity: 0.55;
+}
+.tasks-page .task-card > [data-dragging] {
+  cursor: grabbing;
+}
+.tasks-page > .viewhead {
+  position: relative;
+}
+.task-drop-strip {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s1);
+  padding: var(--s2);
+  z-index: 2;
+  background: var(--bg);
+  font: 500 var(--sans-s)/1.3 var(--f-sans);
+  text-align: center;
+}
+.task-drop-strip > :first-child {
+  grid-column: 1 / -1;
+  align-self: center;
+  color: var(--fg-2);
+}
+.task-drop-strip [data-group] {
+  display: grid;
+  place-items: center;
+  text-transform: capitalize;
+  border: 1px dashed var(--line-2);
+  border-radius: 8px;
+  background: var(--bg-2);
+}
+.task-drop-strip [data-current="true"] {
+  opacity: 0.45;
+  border-color: transparent;
+}
+.tasks-page [data-drop] {
+  outline: 2px solid var(--ink);
+  outline-offset: -1px;
+  border-radius: 8px;
+  background: var(--select);
+}
+.task-drag-preview {
+  pointer-events: none;
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  width: min(100%, 200px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 540 var(--sans-s)/1.4 var(--f-sans);
+  background: var(--bg-float);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--ink);
+  padding: var(--s2) var(--s3);
+  border-radius: 8px;
+}

@@ -1,7 +1,7 @@
 import { systems, workspaceEdges, type System } from "./workspace-map.ts";
 import type { Consultation } from "../../core/consultation.ts";
 import { orbit, type OrbitContext, type Tie } from "./orbit.ts";
-import { population, working } from "./grouping.ts";
+import { population, working, type Seating } from "./grouping.ts";
 import type { Command, DeliveryDetails, HostEvent, TaskInfo, TrajectoryInfo } from "../api.ts";
 
 export type Lens = "orbit" | "gravity" | "constellation";
@@ -47,6 +47,7 @@ export type AgentGroup = {
   progress?: string;
 };
 export type Scene = {
+  seating?: Seating;
   contacts?: { from: string; to: string; at: number; delivery?: { entry: string; at: number } }[];
   systems?: System[];
   ties?: Map<string, Tie>;
@@ -225,6 +226,7 @@ export function project(
   expanded: string | null = null,
   context: OrbitContext = { now: Date.now() },
   page = 0,
+  previous?: Seating,
 ): Scene {
   // Keep an explicitly opened record and the full search index. Leave removes
   // satellites before ranking or grouping, even if mail or a task still ties them.
@@ -235,8 +237,9 @@ export function project(
     agents,
     groups,
     window,
+    seating,
     expanded: opened,
-  } = population(available, focus, lens, candidates, dependencies, records, expanded, page);
+  } = population(available, focus, lens, candidates, dependencies, records, expanded, page, previous);
   if (ties) explainGroups(groups, focus, ties);
   const joined = new Map(agents.map((a) => [a.name, Date.parse(a.t.created_at)]));
   const edges: Edge[] = [];
@@ -254,6 +257,7 @@ export function project(
     ...(ties ? { ties } : { systems: systems(agents, groups, opened) }),
     groups,
     window,
+    seating,
     expanded: opened,
     agents,
     all,
