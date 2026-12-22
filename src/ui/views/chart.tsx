@@ -1,5 +1,5 @@
 // Chart renderer dispatch, legends and shared facet selection.
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { charts as schemas } from "../../instruments/components/charts.ts";
 import { clock, Title, useSelection, when } from "./common.tsx";
 import { useAgents } from "./host.tsx";
@@ -46,12 +46,15 @@ function ChartTitle({ props, kind }: { props: ChartProps; kind: Model["kind"] })
 function ChartView(view: ViewProps<ChartProps>) {
   const { props, bindings } = view;
   const agentOf = useAgents();
-  const [hidden, setHidden] = useState<Set<number>>(new Set());
-  const [focus, setFocus] = useState<number | null>(null);
+  const [muted, setMuted] = useState<Set<string>>(new Set());
+  const [focused, setFocused] = useState<string | null>(null);
   const selection = useSelection(view, []);
   const pressed = chartPressed(props);
   const press = (d: Record<string, Value>) => selection.select(d);
-  const { models, whole, keysOf } = chartModels(props);
+  const { models, whole, keysOf } = useMemo(() => chartModels(props), [props]);
+  // A live refresh may reorder or drop series. Keep a hidden name tied to its data.
+  const hidden = new Set(keysOf.flatMap((name, i) => (muted.has(name) ? [i] : [])));
+  const focus = focused === null ? -1 : keysOf.indexOf(focused);
   const look = looks(keysOf, agentOf);
   const shown = keysOf.map((_, i) => i).filter((i) => !hidden.has(i));
   const shared = models.length ? sharedExtent(props, models, shown) : undefined;
@@ -66,7 +69,7 @@ function ChartView(view: ViewProps<ChartProps>) {
       looks={look}
       keys={keysOf}
       hidden={hidden}
-      focus={focus !== null && hidden.has(focus) ? null : focus}
+      focus={focus < 0 || hidden.has(focus) ? null : focus}
       {...(shared !== undefined ? { domain: shared } : {})}
       {...(props.facet ? { title: name } : {})}
       pressed={pressed}
@@ -76,7 +79,12 @@ function ChartView(view: ViewProps<ChartProps>) {
   );
   const legend = showLegend(props, keysOf, whole);
   const toggle = (s: number) =>
-    setHidden((now) => (now.has(s) ? new Set([...now].filter((n) => n !== s)) : new Set(now).add(s)));
+    setMuted((now) => {
+      const next = new Set(now);
+      const name = keysOf[s]!;
+      if (!next.delete(name)) next.add(name);
+      return next;
+    });
   return (
     <figure className="chart" data-mark={props.mark}>
       <ChartTitle props={props} kind={whole.kind} />
@@ -93,7 +101,7 @@ function ChartView(view: ViewProps<ChartProps>) {
           mark={props.mark}
           agentOf={agentOf}
           onToggle={toggle}
-          onFocus={setFocus}
+          onFocus={(i) => setFocused(i === null ? null : keysOf[i]!)}
         />
       )}
     </figure>

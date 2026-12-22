@@ -68,9 +68,26 @@
   min-width: 0;
   flex-wrap: wrap;
 }
-.table-filter input {
-  flex: 1 1 7rem;
-  max-width: 28ch;
+.table-filter label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 9rem;
+  min-width: 0;
+  max-width: 24rem;
+}
+.table-filter svg {
+  position: absolute;
+  left: var(--s2);
+  width: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  color: var(--fg-3);
+  pointer-events: none;
+}
+.table-filter label:focus-within svg {
+  color: var(--fg);
 }
 .table-sort {
   display: none;
@@ -79,13 +96,24 @@
 .table-sort,
 .table-filter input {
   min-width: 0;
-  height: 28px;
+  height: 30px;
   padding: 0 var(--s2);
   border: 1px solid var(--line-2);
   border-radius: 6px;
   background-color: var(--bg);
   color: var(--fg);
-  font: 400 var(--mono)/1 var(--f-mono);
+  font: 400 var(--sans)/1 var(--f-sans);
+}
+.table-filter label input {
+  width: 100%;
+  padding-left: 30px;
+}
+.table-filter input::placeholder {
+  color: var(--fg-3);
+}
+.table-count b {
+  font-weight: 600;
+  color: var(--fg);
 }
 .table-sort:hover,
 .table-filter input:hover {
@@ -216,6 +244,10 @@
   button {
   flex-direction: row-reverse;
 }
+.view-table td:not([data-fit], [data-format], [data-edit]) .cell-text {
+  font: 450 var(--sans)/1.35 var(--f-sans);
+}
+.view-table td[data-fit]:not([data-format], [data-edit]),
 .view-table td[data-format="time"] {
   color: var(--fg-2);
 }
@@ -314,12 +346,23 @@
     max-width: 24ch;
   }
 }
+.cell-field [role="alert"] {
+  display: block;
+  margin-top: var(--s1);
+  white-space: normal;
+  color: var(--fail);
+  font: 500 var(--sans-s)/1.25 var(--f-sans);
+}
 .table-sort {
   padding-right: 28px;
 }
 .view-table td[data-edit] :is(input, select):focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 0;
+}
+.view-table td[data-edit] input[aria-invalid="true"] {
+  border-color: var(--fail);
+  outline-color: var(--fail);
 }
 .view-table td[data-edit] input[type="checkbox"] {
   margin: 0;
@@ -331,6 +374,15 @@
   font-weight: 500;
 }
 
+@container (30rem <= width < 44rem) {
+  .view-table :is(th, td) {
+    padding-inline: 5px;
+  }
+  .view-table th button {
+    gap: 2px;
+    letter-spacing: 0.02em;
+  }
+}
 @container (width < 30rem) {
   .view-table .table-wrap {
     scroll-padding-top: 0;
@@ -351,7 +403,7 @@
   .view-table td[data-fit],
   .view-table :is(th, td):first-child {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-columns: min(32%, 9rem) minmax(0, 1fr);
     gap: var(--s3);
     align-items: baseline;
     width: auto;
@@ -361,6 +413,10 @@
     padding: 2px var(--s2);
     text-align: left;
     white-space: normal;
+  }
+  .view-table td:first-child .cell-text {
+    font-weight: 600;
+    color: var(--fg);
   }
   .view-table td::before {
     content: attr(data-label);
@@ -796,7 +852,8 @@
 .chart-plot .cell[data-empty] {
   fill: var(--bg-2);
 }
-.chart-plot .cell[data-active] {
+.chart-plot .reading-cell {
+  fill: none;
   stroke: var(--ink);
   stroke-width: 1.5;
 }

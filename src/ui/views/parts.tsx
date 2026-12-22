@@ -8,6 +8,7 @@ import { useAgents } from "./host.tsx";
 import {
   CELL,
   CH,
+  dismissReading,
   isPressed,
   keyOf,
   looks,
@@ -24,6 +25,18 @@ import {
 import type { Renderers } from "./registry.tsx";
 
 type Item = { head: string; rows: Reading[]; x: number; datum: Record<string, Value> };
+
+function partKeys(e: KeyboardEvent, count: number, at: number | null, show: (n: number | null) => void) {
+  if (dismissReading(e, at !== null, () => show(null))) return true;
+  if (!count) return false;
+  const prev = Math.max(0, (at ?? count) - 1);
+  const next = Math.min(count - 1, (at ?? -1) + 1);
+  const index = { ArrowRight: next, ArrowDown: next, ArrowLeft: prev, ArrowUp: prev, Home: 0, End: count - 1 }[e.key];
+  if (typeof index !== "number") return false;
+  e.preventDefault();
+  show(index);
+  return true;
+}
 
 // One reading at a time over a set of items: the pointer, or the arrow keys, picks it; a click or Enter presses it.
 function Frame({
@@ -57,13 +70,8 @@ function Frame({
     return hit(e.clientX - box.left, e.clientY - box.top);
   };
   const keys = (e: KeyboardEvent) => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    if (step && items.length) {
-      e.preventDefault();
-      setAt((n) =>
-        n === null ? (step > 0 ? 0 : items.length - 1) : Math.min(items.length - 1, Math.max(0, n + step)),
-      );
-    } else if ((e.key === "Enter" || e.key === " ") && at !== null && items[at]) {
+    if (partKeys(e, items.length, at, setAt)) return;
+    if ((e.key === "Enter" || e.key === " ") && at !== null && items[at]) {
       e.preventDefault();
       press(items[at].datum);
     }
@@ -114,7 +122,7 @@ const arc = (cx: number, cy: number, r: number, a: number): [number, number] => 
   cy + r * Math.sin(a),
 ];
 
-function Pie({ m, props, looks: look, keys, hidden, title, pressed, press }: PlotProps) {
+function Pie({ m, props, looks: look, keys, hidden, focus, title, pressed, press }: PlotProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const f = (props.format ?? "number") as Format;
   const all = m.names.map((_, s) => s);
@@ -157,6 +165,8 @@ function Pie({ m, props, looks: look, keys, hidden, title, pressed, press }: Plo
     const [u, v] = [arc(cx, cy, inner, b), arc(cx, cy, inner, a)];
     return `M${p}A${outer},${outer} 0 ${large} 1 ${q}L${u}A${inner},${inner} 0 ${large} 0 ${v}Z`;
   };
+  const slicePath = (a: number, b: number) =>
+    b - a >= Math.PI * 2 - 1e-9 ? path(a, a + Math.PI, r, hole) + path(a + Math.PI, b, r, hole) : path(a, b, r, hole);
   return (
     <Frame
       title={title}
@@ -172,10 +182,7 @@ function Pie({ m, props, looks: look, keys, hidden, title, pressed, press }: Plo
       {(at) => (
         <>
           {drawn.map((s, i) => {
-            const whole = s.b - s.a >= Math.PI * 2 - 1e-9;
-            const d = whole
-              ? path(s.a, s.a + Math.PI, r, hole) + path(s.a + Math.PI, s.b, r, hole)
-              : path(s.a, s.b, r, hole);
+            const d = slicePath(s.a, s.b);
             const [lx, ly] = arc(cx, cy, hole ? (r + hole) / 2 : r * 0.64, (s.a + s.b) / 2);
             const share = `${Math.round((s.v / sum) * 100)}%`;
             const room = (s.b - s.a) * (hole ? (r + hole) / 2 : r * 0.64);
@@ -184,7 +191,7 @@ function Pie({ m, props, looks: look, keys, hidden, title, pressed, press }: Plo
                 key={s.x}
                 {...(look[s.k] ?? other)}
                 className="series slice"
-                data-active={at === i || undefined}
+                data-active={at === i || focus === s.k || undefined}
                 data-picked={isPressed(pressed, props, m, s.x, null) || undefined}
               >
                 <path d={d} />
@@ -849,11 +856,8 @@ export const partComponents: Renderers<Components> = {
       [keyOf(props.value ?? "count")]: b.v,
     });
     const keys = (e: KeyboardEvent) => {
-      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-      if (step && bands.length) {
-        e.preventDefault();
-        setAt((n) => (n === null ? 0 : Math.min(bands.length - 1, Math.max(0, n + step))));
-      } else if (e.key === "Enter" || e.key === " ") {
+      if (partKeys(e, bands.length, at, setAt)) return;
+      if (e.key === "Enter" || e.key === " ") {
         const band = at === null ? undefined : bands[at];
         if (!band) return;
         e.preventDefault();

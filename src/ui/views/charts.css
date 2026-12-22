@@ -357,8 +357,13 @@
 }
 .chart .legend button {
   white-space: normal;
+  min-height: 26px;
+  border-radius: 5px;
 }
 .chart .readout {
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  font-variant-numeric: tabular-nums;
   min-width: 0;
   width: max-content;
   max-width: 100%;
@@ -381,6 +386,38 @@
 .chart .legend {
   margin-top: var(--s1);
 }
-.chart .legend button {
-  min-height: var(--s5);
+@container (width < 30rem) {
+  .chart .readout {
+    padding-inline: var(--s2);
+  }
+  .readout-row {
+    gap: var(--s1);
+  }
+}
+.readout-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding-bottom: var(--s1);
+  color: var(--fg);
+  font-weight: 500;
+}
+.readout-head span {
+  color: var(--fg-3);
+  white-space: nowrap;
+}
+.readout-row[data-total] {
+  margin-top: 2px;
+  padding-top: 3px;
+  border-top: 1px solid var(--line);
+}
+.readout-row[data-total] i {
+  visibility: hidden;
+}
+.chart .legend button:hover {
+  color: var(--fg);
+}
+.chart .legend button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }

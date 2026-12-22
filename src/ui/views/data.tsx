@@ -11,6 +11,7 @@ import {
 } from "react";
 import type { data as schemas } from "../../instruments/components/data.ts";
 import {
+  DataFilter,
   field,
   formatted,
   isRef,
@@ -34,14 +35,31 @@ import { useBoundedRows } from "./window.ts";
 
 type Value = string | number | boolean | null;
 type Editor = "text" | "number" | "check" | string[];
-type Column = { label: string; field?: string | undefined; format?: Format | undefined; edit?: Editor | undefined };
+type Column = {
+  compact?: boolean;
+  typedKey?: boolean;
+  label: string;
+  field?: string | undefined;
+  format?: Format | undefined;
+  edit?: Editor | undefined;
+};
 type Change = { row: Value; column: string; from: Value; to: Value; act?: Act };
 const Columns = createContext<Column[]>([]);
 
 // Facts sit in columns as wide as their widest value; words take the rest of the row.
-const fits = (c: Column) => (c.format && c.format !== "ref" ? true : c.edit === "check" || Array.isArray(c.edit));
+const fits = (c: Column) =>
+  c.compact || (c.format && c.format !== "ref") || c.edit === "check" || Array.isArray(c.edit);
+const searchable = (value: Value | undefined, c: Column) =>
+  c.typedKey ? JSON.stringify(value ?? null) : formatted(value, c.format);
 const printed = (value: Value | undefined, c: Column) =>
   c.edit === "check" ? (value ? "yes" : "no") : formatted(value, c.format);
+
+// Display formats round for scanning. The review and draft must retain the actual edit.
+const reviewed = (value: Value, c: Column) => {
+  if (typeof value === "string" || value === null) return JSON.stringify(value);
+  if (typeof value !== "number" || c.edit !== "number") return printed(value, c);
+  return !c.format || c.format === "number" ? String(value) : `${value} (${printed(value, c)})`;
+};
 
 const numbers = (value: unknown): (number | null)[] => {
   const list = typeof value === "string" ? JSON.parse(value) : value;
@@ -77,7 +95,11 @@ const Cell = ({ value, column }: { value: Value | undefined; column: Column }) =
     data-fit={fits(column) || undefined}
     title={column.format === "time" && value ? String(value) : undefined}
   >
-    <Shown value={value} format={column.format} />
+    {column.typedKey ? (
+      <span className="cell-text">{JSON.stringify(value ?? null)}</span>
+    ) : (
+      <Shown value={value} format={column.format} />
+    )}
   </td>
 );
 
@@ -117,7 +139,7 @@ function choiceControl(now: Value, column: Column, onChange: (to: Value) => void
 }
 
 function EditControl({ now, column, onChange }: { now: Value; column: Column; onChange: (to: Value) => void }) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<"clean" | "dirty" | "invalid" | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const restore = useRef(false);
   useLayoutEffect(() => {
@@ -128,27 +150,37 @@ function EditControl({ now, column, onChange }: { now: Value; column: Column; on
   const choice = choiceControl(now, column, onChange);
   if (choice) return choice;
   if (editing) {
-    const commit = (text: string) => {
-      setEditing(false);
-      onChange(text.trim() === "" ? null : column.edit === "number" ? Number(text) : text);
+    const numeric = column.edit === "number";
+    const commit = (input: HTMLInputElement, refocus: boolean) => {
+      // A partial number like “2e” has an empty value, just like an intentional clear.
+      if (!input.validity.valid) return setEditing("invalid");
+      restore.current = refocus;
+      setEditing(null);
+      if (editing === "clean") return;
+      onChange(input.value.trim() === "" ? null : numeric ? input.valueAsNumber : input.value);
     };
     return (
-      <input
-        autoFocus
-        type={column.edit === "number" ? "number" : "text"}
-        aria-label={column.label}
-        defaultValue={now === null ? "" : String(now)}
-        onBlur={(e) => commit(e.target.value)}
-        onClick={stop.onClick}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
-          e.preventDefault();
-          restore.current = true;
-          if (e.key === "Enter") commit(e.currentTarget.value);
-          else setEditing(false);
-        }}
-      />
+      <div className="cell-field" onClick={stop.onClick}>
+        <input
+          autoFocus
+          type={numeric ? "number" : "text"}
+          step={numeric ? "any" : undefined}
+          aria-label={column.label}
+          aria-invalid={editing === "invalid"}
+          defaultValue={now === null ? "" : String(now)}
+          onInput={() => setEditing("dirty")}
+          onBlur={(e) => commit(e.currentTarget, false)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+            e.preventDefault();
+            if (e.key === "Enter") return commit(e.currentTarget, true);
+            restore.current = true;
+            setEditing(null);
+          }}
+        />
+        {editing === "invalid" && <span role="alert">Invalid number</span>}
+      </div>
     );
   }
   return (
@@ -159,7 +191,7 @@ function EditControl({ now, column, onChange }: { now: Value; column: Column; on
       aria-label={`Edit ${column.label}: ${printed(now, column)}`}
       onClick={(e) => {
         e.stopPropagation();
-        setEditing(true);
+        setEditing("clean");
       }}
       onKeyDown={stop.onKeyDown}
     >
@@ -240,6 +272,21 @@ function identities(rows: TableRow[], keyOf: (row: TableRow) => Value, byKey: Ma
   });
 }
 
+// Size identifiers against all source keys, not just the current slice. Mixed keys such as 7
+// and "7" must be as distinguishable in an editable table as they are in its change list.
+function keyColumn(key: Column, columns: Column[], keys: Iterable<Value>): Column {
+  if (key.edit || key.format) return key;
+  const types = new Set<string>();
+  let longest = 0;
+  for (const value of keys) {
+    types.add(typeof value);
+    longest = Math.max(longest, String(value).length);
+  }
+  const typedKey = types.size > 1 && columns.some((c) => c.edit);
+  const compact = types.size > 0 && longest <= 8 && columns.some((c) => c !== key && !fits(c));
+  return { ...key, typedKey, compact };
+}
+
 // Column and key interpretation is shared by sorting, selection of pending edits, and drafts.
 function tableRows(props: TableProps) {
   const columns = props.columns.map((c): Column => (typeof c === "string" ? { label: c } : c));
@@ -253,6 +300,10 @@ function tableRows(props: TableProps) {
   const keyOf = (row: TableRow) =>
     (props.key && !Array.isArray(row) ? field(row, props.key) : valueOf(row, keyAt)) ?? null;
   const byKey = uniqueIndex(rows, keyOf);
+  const key = columns[keyAt];
+  if (key && (!props.key || (key.field ?? key.label) === props.key)) {
+    columns[keyAt] = keyColumn(key, columns, byKey.keys());
+  }
   const byLabel = uniqueIndex(columns, (c) => c.label);
   const editable = (row: TableRow, column: Column) => !!byKey.get(keyOf(row)) && !!byLabel.get(column.label);
   return { columns, rows, valueOf, keyOf, ids: identities(rows, keyOf, byKey), byKey, byLabel, editable };
@@ -321,7 +372,7 @@ function useTableEdits(
           "Change these cells:",
           ...changes.map(
             (x) =>
-              `${formatted(x.row)} · ${x.column}: ${printed(x.from, columnOf(x.column))} → ${printed(x.to, columnOf(x.column))}`,
+              `${JSON.stringify(x.row)} · ${x.column}: ${reviewed(x.from, columnOf(x.column))} → ${reviewed(x.to, columnOf(x.column))}`,
           ),
         ].join("\n"),
         refsOf(changes.map((x) => byKey.get(x.row)!)),
@@ -340,7 +391,7 @@ function useTableOrder({ columns, rows, valueOf }: ReturnType<typeof tableRows>)
     const indices = rows.map((_, i) => i);
     const matches = words
       ? indices.filter((index) =>
-          columns.some((c, i) => formatted(valueOf(rows[index]!, i), c.format).toLowerCase().includes(words)),
+          columns.some((c, i) => searchable(valueOf(rows[index]!, i), c).toLowerCase().includes(words)),
         )
       : indices;
     if (sort) {
@@ -529,29 +580,14 @@ export const data: Renderers<typeof schemas> = {
     return (
       <div className="view-table" ref={frame}>
         {props.filter && (
-          <label className="table-filter">
-            <input
-              type="search"
-              placeholder="Filter"
-              aria-label="Filter rows"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
-                if (e.key === "Escape" && query) {
-                  e.stopPropagation();
-                  setQuery("");
-                }
-                if ((e.key === "ArrowDown" || e.key === "Enter") && shown.length) {
-                  e.preventDefault();
-                  drawn.move(0);
-                }
-              }}
-            />
-            <span className="table-count" aria-live="polite">
-              {words ? `${shown.length} of ${rows.length}` : rows.length} rows
-            </span>
-          </label>
+          <DataFilter
+            noun="row"
+            query={query}
+            setQuery={setQuery}
+            matches={shown.length}
+            total={rows.length}
+            enter={() => drawn.move(0)}
+          />
         )}
         {rows.length > 1 && <NarrowSort columns={columns} {...order} />}
         <div className="table-wrap" ref={drawn.box}>
@@ -615,15 +651,15 @@ export const data: Renderers<typeof schemas> = {
           lines={changes.map((x) => (
             <li key={JSON.stringify([x.row, x.column])}>
               <span className="pending-what">
-                {formatted(x.row)} · {x.column}
+                {JSON.stringify(x.row)} · {x.column}
               </span>
               <span className="pending-change">
-                <s>{printed(x.from, columnOf(x.column))}</s> → <b>{printed(x.to, columnOf(x.column))}</b>
+                <s>{reviewed(x.from, columnOf(x.column))}</s> → <b>{reviewed(x.to, columnOf(x.column))}</b>
               </span>
               <button
                 type="button"
                 className="pending-undo"
-                aria-label={`Take back the change to ${x.column} of ${formatted(x.row)}`}
+                aria-label={`Take back the change to ${x.column} of ${JSON.stringify(x.row)}`}
                 onClick={() => setChanges(changes.filter((y) => y !== x))}
               >
                 ×

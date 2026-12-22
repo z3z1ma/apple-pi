@@ -2,6 +2,7 @@
 import { useLayoutEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { evidence as schemas } from "../../instruments/components/evidence.ts";
 import type { Renderers } from "./registry.tsx";
+import { DataFilter } from "./common.tsx";
 import { useBoundedRows } from "./window.ts";
 
 type Look = { tone?: string | undefined; bold?: boolean; dim?: boolean };
@@ -123,28 +124,14 @@ export const log: Renderers<Pick<typeof schemas, "Log">> = {
     const width = String(lines.length).length;
     return (
       <figure className="view-log" data-follow={props.follow || undefined}>
-        <div className="table-filter">
-          <input
-            type="search"
-            placeholder="Filter lines"
-            aria-label="Find in lines"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              if (e.key === "Escape" && query) {
-                e.stopPropagation();
-                setQuery("");
-              }
-              if (e.key === "Enter") {
-                e.preventDefault();
-                drawn.box.current?.focus();
-              }
-            }}
-          />
-          <span className="table-count" aria-live="polite">
-            {words ? `${shown.length} of ${lines.length}` : lines.length} {lines.length === 1 ? "line" : "lines"}
-          </span>
+        <DataFilter
+          noun="line"
+          query={query}
+          setQuery={setQuery}
+          matches={shown.length}
+          total={lines.length}
+          enter={() => drawn.box.current?.focus()}
+        >
           {props.follow && !atEnd && (
             <button
               className="btn small"
@@ -158,7 +145,7 @@ export const log: Renderers<Pick<typeof schemas, "Log">> = {
               Latest
             </button>
           )}
-        </div>
+        </DataFilter>
         <div
           ref={drawn.box}
           className="log-scroll"
