@@ -906,7 +906,8 @@ export async function changeBudget(change: BudgetChange) {
     throw new Error("Unconfirmed capacity.");
   return { error: undefined };
 }
-export const cancelCommand = (id: number) => post(`/api/commands/${id}/cancel`);
+export const cancelCommand = (id: number, generation: string) =>
+  post<{ requested: true }>(`/api/commands/${id}/cancel-generation`, { generation });
 export const rewind = (trajectory: string, entry: string) =>
   post<Record<string, never>>("/api/rewind", { trajectory, entry });
 export const stopHost = () => post("/api/host/stop");

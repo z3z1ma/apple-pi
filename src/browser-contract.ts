@@ -139,8 +139,14 @@ export interface HumanMail {
   created_at: string;
 }
 
+// A view source can reuse the same command row even within a single clock tick.
+export const isCommandGeneration = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+
 export interface Command {
   id: number;
+  // Per launch, stable from queue to exit. Without this field the row is read-only.
+  generation?: string;
   trajectory: string;
   command: string;
   background: number;

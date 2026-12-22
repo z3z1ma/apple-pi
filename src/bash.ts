@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
 import {
@@ -243,7 +244,10 @@ export function createCommands({
   changed: () => void;
   terminalCall: ReturnType<typeof createTerminals>["agentCall"];
 }) {
-  const active = new Map<number, { trajectoryId: string; controller: AbortController; ran: Promise<unknown> }>();
+  const active = new Map<
+    number,
+    { generation: string; trajectoryId: string; controller: AbortController; ran: Promise<unknown> }
+  >();
   const outputDir = (trajectory: Trajectory) => join(root, trajectory.id, "commands");
 
   type Hooks = { onOutput?: (stdout: StreamTail, stderr: StreamTail) => void; onStart?: (pid: number) => void };
@@ -378,7 +382,7 @@ export function createCommands({
   ) {
     const controller = new AbortController();
     const ran = run(trajectory, id, paths, params, controller.signal, hooks).finally(() => active.delete(id));
-    active.set(id, { trajectoryId: trajectory.id, controller, ran });
+    active.set(id, { generation: randomUUID(), trajectoryId: trajectory.id, controller, ran });
     return { controller, ran };
   }
 
@@ -482,10 +486,17 @@ export function createCommands({
     return [bash, monitor, terminal] as ToolDefinition[];
   }
 
-  function cancel(id: number) {
+  const generation = (id: number) => active.get(id)?.generation;
+
+  function cancel(id: number, expected: string) {
+    // Compare and abort the same controller without yielding, even if this view's row gets reused.
     const command = active.get(id);
-    if (!command) throw new Error(`Command ${id} is not queued or running on this host.`);
+    if (!command || command.generation !== expected || command.controller.signal.aborted) {
+      changed(); // Refresh a stale snapshot; ordinary view starts and exits don't broadcast.
+      return false;
+    }
     command.controller.abort(HUMAN_CANCEL);
+    return true;
   }
 
   // Stops the trajectory's commands and resolves with their ids once each has ended; the reason ends the text
@@ -543,10 +554,11 @@ export function createCommands({
       onStdout: onStdout ?? (() => {}),
       onStderr: () => {},
     }).finally(() => active.delete(id));
-    active.set(id, { trajectoryId: trajectory.id, controller, ran });
+    active.set(id, { generation: randomUUID(), trajectoryId: trajectory.id, controller, ran });
     const end = await ran;
     signal.removeEventListener("abort", abort);
     store.endCommand(id, end.state, end.exitCode, null);
+    if (controller.signal.reason === HUMAN_CANCEL) changed();
     return { end, ...paths };
   }
 
@@ -570,5 +582,5 @@ export function createCommands({
     return { id, ...paths, ran };
   }
 
-  return { tools, cancel, cancelIds, cancelOwned, owns, view, script };
+  return { tools, generation, cancel, cancelIds, cancelOwned, owns, view, script };
 }

@@ -18,6 +18,7 @@ import {
   type ReactNode,
 } from "react";
 import * as api from "./api.ts";
+import { isCommandGeneration } from "../browser-contract.ts";
 import { actionTitle } from "./action-title.ts";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
@@ -1702,6 +1703,11 @@ function CommandCapacity({ state, lost }: { state: HostState; lost: boolean }) {
         <i style={{ width: `${fill * 100}%` }} />
       </div>
       {lost && <p role="status">Disconnected · Last known commands</p>}
+      {!lost && commandOwner() && state.commands.some((c) => !isCommandGeneration(c.generation)) && (
+        <p role="status">
+          Stop is disabled for commands without a run identifier. Older hosts need an update and restart.
+        </p>
+      )}
     </div>
   );
 }
@@ -1725,8 +1731,8 @@ function CommandCheck({ c, title, keep, stop }: { c: LiveCommand; title: string;
         Stop #{c.id} · <bdi>{c.trajectory}</bdi> · {title}?
       </strong>
       <p id={description}>
-        Targets the current command with this ID, even if it restarted. Removes it from the queue or force-stops it if
-        running. Changes remain. The agent can continue.
+        Removes this run from the queue or force-stops it if running. A later run won’t be stopped. Changes remain. The
+        agent can continue.
       </p>
       <div>
         <button className="btn" onClick={keep}>
@@ -1751,7 +1757,7 @@ function useCommandStop(c: LiveCommand, lost: boolean) {
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<"sending" | "requested" | "refused" | "unknown">();
   const trigger = useRef<HTMLButtonElement>(null);
-  const readonly = lost || !commandOwner();
+  const readonly = lost || !commandOwner() || !isCommandGeneration(c.generation);
   const busy = result === "sending" || result === "requested";
   // A queued command may start while the human is reading the question.
   useLayoutEffect(() => setChecking(false), [c.command, c.state, c.started_at, readonly]);
@@ -1760,17 +1766,18 @@ function useCommandStop(c: LiveCommand, lost: boolean) {
     trigger.current?.focus({ preventScroll: true });
   }
   function review() {
-    if (lost || !commandOwner() || busy) return;
+    if (readonly || !commandOwner() || busy) return;
     setResult(undefined);
     setChecking(true);
   }
   async function stop() {
     keep();
-    if (!checking || lost || !commandOwner() || busy) return;
+    if (!checking || lost || !commandOwner() || busy || !isCommandGeneration(c.generation)) return;
     setResult("sending");
     try {
       // An acknowledgement is not evidence of exit. Only the stream removes the row.
-      setResult((await api.cancelCommand(c.id)) === null ? "refused" : "requested");
+      const response = await api.cancelCommand(c.id, c.generation);
+      setResult(response === null ? "refused" : response.requested === true ? "requested" : "unknown");
     } catch {
       setResult("unknown");
     }
@@ -1936,7 +1943,13 @@ function CommandRows({
         <bdi>{owner}</bdi> <span>{rows.length}</span>
       </h2>
       {list.rows.map((c) => (
-        <CommandRow key={`${c.id}:${c.queued_at}`} c={c} now={now} lost={lost} drag={list.drag(c)} />
+        <CommandRow
+          key={`${c.id}:${c.queued_at}:${c.generation ?? ""}`}
+          c={c}
+          now={now}
+          lost={lost}
+          drag={list.drag(c)}
+        />
       ))}
     </section>
   );

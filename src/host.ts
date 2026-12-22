@@ -438,8 +438,12 @@ export async function createHost({
 
   const roster = hostRoster(store, identity.started_at, inFlight, directoryErrors);
   function state(): HostState {
-    const commands = store.activeCommands(identity.id);
-    const { names, trajectories } = roster(commands);
+    const active = store.activeCommands(identity.id);
+    for (const row of active) {
+      const generation = commands.generation(row.id);
+      if (generation) row.generation = generation;
+    }
+    const { names, trajectories } = roster(active);
     return {
       host: identity,
       workspaceCreatedAt,
@@ -457,7 +461,7 @@ export async function createHost({
       ...store.decisions.summary(),
       attention,
       bash: admission.reading(),
-      commands,
+      commands: active,
       tasks: store.taskSummaries(),
       taskRuns: store.taskExecution.activeCounts(),
       views: placed([

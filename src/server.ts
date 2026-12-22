@@ -7,7 +7,7 @@ import { presenceRoom } from "./presence.ts";
 import { checkProject, viewRoot } from "./view-root.ts";
 import { browserAccess, checkMemberAccess } from "./browser-access.ts";
 import { currentPerson, currentSession, withSession } from "./people.ts";
-import type { BrowserSession, Person } from "./browser-contract.ts";
+import { isCommandGeneration, type BrowserSession, type Person } from "./browser-contract.ts";
 import { browseDirectories, directoryIdentity } from "./base-directory.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -904,7 +904,20 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       ),
     ],
     ["POST", /^\/api\/bash\/budget$/, ({ body }) => (host.setBashBudget(Number(body.total)), host.state().bash)],
-    ["POST", /^\/api\/commands\/(\d+)\/cancel$/, ({ params: [id] }) => (host.cancelCommand(Number(id)), {})],
+    // Older hosts ignored the body of /cancel. A distinct path fails closed in both upgrade directions.
+    ["POST", /^\/api\/commands\/(\d+)\/cancel$/, () => refuse(409, "Reload the page to stop a specific command run.")],
+    [
+      "POST",
+      /^\/api\/commands\/(\d+)\/cancel-generation$/,
+      ({ params: [id], body }) => {
+        const command = decisionInteger("command ID", id!, 1);
+        if (!isCommandGeneration(body?.generation) || Object.keys(body).length !== 1)
+          return refuse(400, "Expected a command generation.");
+        if (!host.cancelCommand(command, body.generation))
+          return refuse(409, "That command run ended or is already stopping. No new stop was requested.");
+        return { requested: true };
+      },
+    ],
     ["POST", /^\/api\/choices$/, ({ body }) => choose(host, body)],
     ["POST", /^\/api\/views\/errors$/, ({ body }) => reportViewError(host, body)],
     [
