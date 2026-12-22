@@ -42,6 +42,33 @@ export const KEYS = {
     filter: { keys: [["f"]], does: "filter agents" },
     pin: { keys: [["p"]], does: "pin or unpin the view in focus" },
   },
+  catchUp: {
+    title: "Catch up",
+    filter: { keys: [["f"]], does: "search loaded agents, tasks and reply previews" },
+    move: {
+      keys: [
+        ["↑", "↓"],
+        ["Home", "End"],
+      ],
+      does: "move in the reply list without opening a reply",
+    },
+    open: { keys: [["Enter"]], does: "read a reply or open the first search result" },
+    scan: { keys: [["←", "→"]], does: "compare run times on the chart; Enter opens a reply" },
+    step: { keys: [["[", "]"]], does: "previous or next reply in the list, from the reader" },
+    back: { keys: [["Esc"]], does: "return from the reader to the reply list" },
+  },
+  decisions: {
+    title: "Decisions",
+    filter: { keys: [["f"]], does: "search decisions, answers, revisions and updates" },
+    move: {
+      keys: [
+        ["↑", "↓"],
+        ["Home", "End"],
+      ],
+      does: "move between decisions on the current page",
+    },
+    open: { keys: [["Enter"]], does: "open the focused decision" },
+  },
   observations: {
     title: "Observations",
     filter: { keys: [["f"]], does: "filter loaded observations" },

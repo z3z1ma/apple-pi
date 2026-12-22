@@ -1,5 +1,13 @@
 // What every review surface shares: coloring, the human's comments and their send state, and what hangs under a line.
-import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { z } from "zod";
 import type { lineNote } from "../../instruments/components/review.ts";
 import { copyEvidence } from "../evidence-menu.tsx";
@@ -125,6 +133,52 @@ export const keyOf = (event: Keyed) =>
   event.altKey
     ? ""
     : event.key;
+
+// One tab stop per segmented control.
+export function ReviewSwitch({
+  label,
+  title,
+  options,
+  index,
+  choose,
+}: {
+  label: string;
+  title?: string | undefined;
+  options: ReactNode[];
+  index: number;
+  choose: (index: number) => void;
+}) {
+  return (
+    <span
+      className="rv-switch"
+      role="radiogroup"
+      aria-label={label}
+      title={title}
+      onKeyDown={(e) => {
+        const by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[keyOf(e)];
+        if (!by) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const next = (index + by + options.length) % options.length;
+        choose(next);
+        e.currentTarget.querySelectorAll("button")[next]?.focus();
+      }}
+    >
+      {options.map((option, i) => (
+        <button
+          key={i}
+          type="button"
+          role="radio"
+          tabIndex={i === index ? 0 : -1}
+          aria-checked={i === index}
+          onClick={() => choose(i)}
+        >
+          {option}
+        </button>
+      ))}
+    </span>
+  );
+}
 
 // The frame's width, and the height of its sticky bar as --rv-bar, so what sticks under the bar stacks below it.
 export function useFrame(root: RefObject<HTMLElement | null>, bar: RefObject<HTMLElement | null>) {
@@ -317,6 +371,7 @@ export function Editor({
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           e.stopPropagation();
+          if (e.nativeEvent.isComposing) return;
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             save();
@@ -380,11 +435,7 @@ export function AgentNote({ note, where }: { note: Note; where?: string }) {
   return (
     <div className="rv-note" style={note.author ? agentStyle(state, note.author) : undefined}>
       <p className="rv-who">
-        {note.author ? (
-          <Mark {...(state ? { state } : {})} name={note.author} size="xs" />
-        ) : (
-          <span className="rv-agent" />
-        )}
+        {note.author && <Mark {...(state ? { state } : {})} name={note.author} size="xs" />}
         <b>{note.author ?? "agent"}</b>
         {where && <span>{where}</span>}
       </p>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api.ts";
 import { legacyCutoff, markRead } from "./catch-up-mark.ts";
 
@@ -23,15 +23,16 @@ function combine(history: Page, extra: Page) {
   for (const row of extra.rows) rows.set(row.run_id, row);
   return [...rows.values()];
 }
-export function useEdition() {
-  const [pages, setPages] = useState({ history: empty, extra: empty });
-  const [busy, setBusy] = useState(true);
+export function useEdition(resume?: Awaited<ReturnType<typeof edition>>) {
+  const [pages, setPages] = useState(resume ?? { history: empty, extra: empty });
+  const [busy, setBusy] = useState(!resume);
   const [error, setError] = useState("");
-  const load = useCallback(async (history: Page, extra: Page) => {
+  const load = useCallback(async (history: Page, extra: Page, success?: () => void) => {
     setBusy(true);
     setError("");
     try {
       setPages(await edition(history, extra));
+      success?.();
     } catch (e) {
       setError(String(e));
     } finally {
@@ -39,17 +40,18 @@ export function useEdition() {
     }
   }, []);
   useEffect(() => {
-    void load(empty, empty);
-  }, [load]);
+    if (!resume) void load(empty, empty);
+  }, [load, resume]);
   const { history, extra } = pages;
   return {
-    rows: combine(history, extra),
+    pages,
+    rows: useMemo(() => combine(history, extra), [history, extra]),
     busy,
     error,
     more: history.more,
     unread: extra.more,
     next: () => void load(history, extra),
-    refresh: () => void load(empty, empty),
+    refresh: (done: () => void) => void load(empty, empty, done),
   };
 }
 

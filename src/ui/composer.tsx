@@ -22,6 +22,9 @@ import {
   Fragment,
   useEffect,
   useLayoutEffect,
+  useCallback,
+  useMemo,
+  useSyncExternalStore,
   useRef,
   useState,
   type ClipboardEvent,
@@ -48,14 +51,14 @@ import {
   portableDraft,
   readDraft,
   removeParked,
-  saveDraft,
+  draftStore,
   type Act,
   type Fresh,
   type Message,
   type Parked,
   type Placement,
 } from "./drafts.ts";
-import { activity, busy, focusOf, indexOf, needOf } from "./facts.ts";
+import { activity, focusOf, indexOf, needOf } from "./facts.ts";
 import {
   AttachmentButton,
   clipboardFiles,
@@ -578,11 +581,11 @@ function recallHistory(context: string, anchor: ComposerAnchor | null) {
   return anchor ? sent.filter((m) => !m.fresh && !m.portable) : sent;
 }
 
-function draftFor(context: string, root: string) {
-  const draft = readDraft(context);
+function draftFor(context: string, root: string, draft = readDraft(context)) {
   // An attachment can arrive while its composer is unmounted. Never silently
   // assign pre-existing words or files to a new holder on reopening.
-  if (context.startsWith("agent:") && needsPagePin(draft)) draft.pageId ??= "";
+  if (context.startsWith("agent:") && needsPagePin(draft) && draft.pageId === undefined)
+    return { ...draft, pageId: "" };
   if (context !== LAUNCH || draft.fresh || draft.portable) return draft;
   // An empty launch URL is safe to revisit, including after a successful send.
   return { ...draft, fresh: { name: "", model: "", effort: "", cwd: root } };
@@ -595,7 +598,7 @@ function openProjectLaunch(context: string, cwd: string | undefined) {
     const target = `codebase:${query}`;
     const draft = readDraft(target);
     if (!draft.fresh && emptyForRecall(draft))
-      saveDraft(target, { ...draft, fresh: { name: "", model: "", effort: "", cwd } });
+      draftStore(target).save({ ...draft, fresh: { name: "", model: "", effort: "", cwd } });
     else if (draft.fresh?.cwd !== cwd)
       api.showRefusal("Your new-agent draft uses a different directory. Park it or change its directory here.");
   }
@@ -616,7 +619,7 @@ function openLaunch(cwd: string | undefined, fallback: string) {
       api.showRefusal("Your new-agent draft uses a different directory. Park it or change its directory here.");
     else draft.fresh = { ...draft.fresh, cwd };
   }
-  saveDraft(LAUNCH, draft);
+  draftStore(LAUNCH).save(draft);
   setParam("compose", "new");
 }
 function closeLaunch() {
@@ -697,10 +700,21 @@ export function Composer({
   codebase,
 }: ComposerProps) {
   const viewRoot = useDraftRoot(anchor);
-  const [message, replaceMessage] = useState<Message>(() => draftFor(context, viewRoot));
+  const draft = draftStore(context);
+  const subscribe = useCallback((listener: () => void) => draft.subscribe(listener, window), [draft]);
+  const snapshot = useSyncExternalStore(subscribe, draft.snapshot);
+  const { stored: draftStored, earlier } = snapshot;
+  const sending = Boolean(snapshot.sending);
+  const message = useMemo(() => draftFor(context, viewRoot, snapshot.message), [context, viewRoot, snapshot.message]);
+  function currentDraft() {
+    return draftFor(context, viewRoot, draft.snapshot().message);
+  }
+  function replaceMessage(next: Message) {
+    draft.save(next);
+  }
   const { pageName, pageId, pageStale } = draftPage(context, to, state, anchor, message);
   function setMessage(edit: (m: Message) => Message) {
-    replaceMessage((previous) => pinPage(edit(previous), pageName, pageId));
+    replaceMessage(pinPage(edit(currentDraft()), pageName, pageId));
   }
   const { notice, dismissNotice } = useClassicNotice(context);
   const launching = context === LAUNCH;
@@ -716,7 +730,7 @@ export function Composer({
   const [allDone, setAllDone] = useState(false);
   const [recall, setRecall] = useState<{ index: number; original: Message; shown: Message } | null>(null);
   const [caret, setCaret] = useState(0);
-  const rememberRange = useDraftRange(shownFor, input, setCaret);
+  useDraftRange(draft, message.text, input, setCaret);
   const [closedAt, setClosedAt] = useState(-1);
   const [active, setActive] = useState(0);
   const [models, setModels] = useState<Awaited<ReturnType<typeof api.models>>>([]);
@@ -729,13 +743,9 @@ export function Composer({
   const [promptError, setPromptError] = useState("");
   const { stash, setStash, setParked, stashOpen, setStashOpen, justSaved, stashError, setStashError } =
     usePromptStash(message);
-  const [draftStored, setDraftStored] = useState(true);
   const [pasteOffer, setPasteOffer] = useState<{ text: string; start: number; value: string } | null>(null);
   const currentContext = useRef(context);
-  const currentMessage = useRef(message);
   currentContext.current = context;
-  currentMessage.current = message;
-  const [sending, setSending] = useState(false);
   const [postConflict, warnPost] = useState<Message>();
   const [launches, setLaunches] = useState<string[]>([]);
 
@@ -752,7 +762,6 @@ export function Composer({
     setUnderlay(launching ? { context: shownFor, offered, expanded, paste: pasteOffer } : null);
     setExpanded(resume.expanded);
     setShownFor(context);
-    replaceMessage(draftFor(context, viewRoot));
     if (shownFor !== LAUNCH) setRecorded(null);
     setDone([]);
     setAllDone(false);
@@ -764,11 +773,6 @@ export function Composer({
     setPasteOffer(resume.paste);
     if (shownFor !== LAUNCH) setLaunches([]);
   }
-
-  useEffect(() => {
-    setDraftStored(saveDraft(shownFor, message));
-    rememberRange();
-  }, [message, shownFor]);
 
   useLayoutEffect(() => {
     if (caretNext.current === null || !input.current) return;
@@ -782,15 +786,16 @@ export function Composer({
   useLayoutEffect(() => {
     if (launching && !matchMedia("(pointer: coarse)").matches) focusDraft(input.current, { preventScroll: true });
   }, [launching]);
-  const attachments = useComposerAttachments(shownFor, message, setMessage);
+  const attachments = useComposerAttachments(draft, snapshot, setMessage);
   const update = (change: Partial<Message>) => setMessage((m) => ({ ...m, ...change }));
   const { base, task, taskInfo, broadcast, agents, reached, addressed } = addressingOf(message, to, state);
   const delivery = resolveDelivery(message, agents, state, anchor, pageName);
   const project = composerProject(message.fresh, viewRoot);
   usePublishPromptRoot(project);
+  const [focused, setFocused] = useState(false);
   const token = tokenAt(message.text, caret);
   const { open, query, roots, folder, leaf, entriesOf } = mentionContext(
-    live,
+    live && focused,
     token,
     closedAt,
     taskInfo,
@@ -1188,16 +1193,13 @@ export function Composer({
       .sort((a, b) => needOf(state, a) - needOf(state, b))[0]?.name;
   }
 
+  // Async steps retain their original store, even across navigation. A
+  // detached sender cannot complete or clear a subsequent attempt.
+  let sendingAs: symbol | null = null;
   function writeOrigin(fn: (m: Message) => Message | null) {
-    const here = currentContext.current === shownFor;
-    const next = fn(here ? currentMessage.current : readDraft(shownFor));
+    const next = fn(currentDraft());
     if (!next) return;
-    const stored = saveDraft(shownFor, next);
-    if (here) {
-      currentMessage.current = next;
-      replaceMessage(next);
-    }
-    return stored;
+    return draft.save(next, sendingAs);
   }
 
   // Commits the pending acts, then sends the words, if any, with the records the acts made; words wait while an act is refused.
@@ -1212,8 +1214,13 @@ export function Composer({
   function launchInvalid() {
     return Boolean(spawnPage && state && Object.values(spawnIssues(state, message.fresh, task)).some(Boolean));
   }
+  // The other pane may have restored a parked draft with its own audience.
+  // Don't let a still-anchored editor silently send somewhere else.
+  function displacedAnchor() {
+    return anchor && (message.fresh || message.portable || placed?.to);
+  }
   function deliveryBlocked() {
-    return Boolean(message.launchCheck || invalidLaunch || pageStale || delivery.stale.length);
+    return Boolean(displacedAnchor() || message.launchCheck || invalidLaunch || pageStale || delivery.stale.length);
   }
   async function send(advance = false) {
     const words = message.text.trim();
@@ -1223,12 +1230,14 @@ export function Composer({
     if (sendBlocked(form, loadingPrompt, attachments.busy())) return;
     const jump = afterSend(advance);
     const origin = location.href;
-    setSending(true);
+    const attempt = draft.begin("sending", window, snapshot.message);
+    if (!attempt) return;
+    sendingAs = attempt.token;
     try {
-      const succeeded = await busy(form, performSend(words, saying, advance));
+      const succeeded = await performSend(words, saying, advance);
       if (succeeded && form.isConnected && location.href === origin) jump?.();
     } finally {
-      setSending(false);
+      attempt.finish();
     }
   }
 
@@ -1353,7 +1362,9 @@ export function Composer({
     if (currentContext.current === shownFor) {
       setExpanded(false);
       setPasteOffer(null);
-      focusFor = shownFor;
+      // The user may already be typing in another pane by the time a
+      // slow send completes. Return focus only if it is still ours.
+      if (document.hasFocus() && document.activeElement === document.body) focusFor = shownFor;
     }
   }
 
@@ -1458,8 +1469,8 @@ export function Composer({
       pageName,
       pageId,
     );
-    setRecall({ index: next, original, shown });
     replaceMessage(shown);
+    setRecall({ index: next, original, shown: draft.snapshot().message });
     caretNext.current = shown.text.length;
   }
   function recallKey(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -1551,8 +1562,10 @@ export function Composer({
     const restored = here ? restoreHere(record.message, spawnPage ? message : EMPTY) : portableDraft(record);
     const origin = parkedAttribution(record);
     delete restored.pageId;
-    writeOrigin(() => pinPage({ ...restored, placed: origin }, pageName, pageId));
-    discardParked(record.id);
+    // A large prompt can fit once but not twice. Never delete the only
+    // durable copy when restoring it exceeded tab storage.
+    if (writeOrigin(() => pinPage({ ...restored, placed: origin }, pageName, pageId))) discardParked(record.id);
+    else setStashError("The original prompt is still in your stash because the draft could not be saved.");
     setStashOpen(false);
     setRecall(null);
     caretNext.current = restored.text.length;
@@ -1571,10 +1584,8 @@ export function Composer({
         ? { ...m, text: m.text.slice(0, offer.start) + m.text.slice(offer.start + offer.text.length) }
         : m;
     // Attachment completion and the next render may be batched; never replace the attachment list.
-    if (currentContext.current === shownFor) {
-      setMessage(remove);
-      setPasteOffer(null);
-    } else saveDraft(shownFor, remove(readDraft(shownFor)));
+    setMessage(remove);
+    if (currentContext.current === shownFor) setPasteOffer(null);
   }
 
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
@@ -1892,6 +1903,7 @@ export function Composer({
   function clearOfWarnings() {
     return (
       !notice &&
+      !earlier &&
       !pageStale &&
       draftStored &&
       !attachments.uploading &&
@@ -2394,8 +2406,8 @@ export function Composer({
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onKeyDown={onKey}
             onPaste={onPaste}
-            onBlur={() => setClosedAt(token?.start ?? -1)}
-            onFocus={() => (setClosedAt(-1), setEditing(true))}
+            onBlur={() => (setFocused(false), setClosedAt(token?.start ?? -1))}
+            onFocus={() => (setFocused(true), setClosedAt(-1), setEditing(true))}
           />
           {renderWritingControls()}
         </div>
@@ -2485,9 +2497,36 @@ export function Composer({
       />
     );
   }
+  function renderEarlierDraft() {
+    if (!earlier) return null;
+    const blocked = restorationBlocked || message.text || message.deliveryCheck || (spawnPage && protectSetup);
+    return (
+      <p role="status">
+        An earlier split draft is saved.{" "}
+        {anchor ? (
+          "Unanchor to restore it."
+        ) : blocked ? (
+          "Finish or park this draft to restore it."
+        ) : (
+          <button type="button" className="link" onClick={() => draft.restore(snapshot.message)}>
+            Restore split draft
+          </button>
+        )}
+      </p>
+    );
+  }
   function renderStorageWarnings() {
     return (
       <>
+        {renderEarlierDraft()}
+        {displacedAnchor() && (
+          <p role="alert">
+            This draft now has its own recipients.{" "}
+            <button type="button" className="link" onClick={releaseComposer}>
+              Unanchor to review
+            </button>
+          </p>
+        )}
         {notice && (
           <p role="status">
             Earlier {notice} in Classic. Check recipients there before sending.{" "}
@@ -2668,6 +2707,7 @@ export function Composer({
         }}
         {...destinationStyle}
         inert={sending}
+        aria-busy={sending || undefined}
         aria-disabled={!live}
       >
         {renderEditor()}

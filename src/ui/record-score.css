@@ -3,12 +3,18 @@
 }
 .record-head .turn-score {
   anchor-name: --turn-score;
-  flex: 0 1 370px;
+  flex: 1 1 0;
   height: 30px;
+  display: flex;
+  align-items: center;
+  touch-action: none;
 }
 .record-head .turn-score > svg {
-  stroke-width: 0.65;
-  shape-rendering: crispEdges;
+  height: 30px;
+  color: light-dark(color-mix(in srgb, var(--a) 72%, var(--fg)), var(--a));
+}
+.record-head .turn-score > svg path[opacity] {
+  stroke-linecap: round;
 }
 .record-head .turn-score > svg path[opacity="1"] {
   filter: drop-shadow(0 0 3px color-mix(in srgb, var(--a) 40%, transparent));
@@ -56,7 +62,7 @@
   overflow-wrap: anywhere;
 }
 .turn-film {
-  height: 23px;
+  height: 28px;
   position: relative;
   border-inline: 1px solid var(--line-2);
   background:
@@ -67,7 +73,8 @@
   width: 100%;
   height: 100%;
   stroke-width: 1.8;
-  stroke: var(--a);
+  stroke: light-dark(color-mix(in srgb, var(--a) 72%, var(--fg)), var(--a));
+  stroke-linecap: round;
 }
 .turn-film path:last-child {
   stroke: var(--fail);
@@ -84,9 +91,6 @@
     padding: 10px 12px;
   }
 }
-.record-head .turn-score {
-  touch-action: none;
-}
 .turn-lens .lens-plot {
   position: relative;
   display: block;
@@ -94,12 +98,32 @@
 .lens-plot > i {
   position: absolute;
   inset-block: 0;
-  width: 2px;
+  width: 1px;
+  background: color-mix(in srgb, var(--fg) 52%, transparent);
+  transform: translateX(-0.5px);
+}
+.lens-plot > i::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: -3px;
+  width: 7px;
+  height: 5px;
   background: var(--fg);
-  transform: translateX(-1px);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 .turn-lens .scrub-hint {
   color: var(--fg-3);
   font: inherit;
   white-space: normal;
+}
+
+.turn-lens .score-duration {
+  color: var(--fg);
+}
+.turn-lens .score-duration:empty {
+  display: none;
+}
+.turn-lens b .score-duration::before {
+  content: "· ";
 }

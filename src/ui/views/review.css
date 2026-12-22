@@ -1,12 +1,227 @@
 /* Shared reading rhythm for authored review surfaces, not the Git workspace. */
-.authored :is(.rv-output, .rv-diff:not([data-captured]), .rv-compare) .rv-bar {
+/* A single compact control strip matches the segmented fields elsewhere in a view. */
+.authored :is(.rv-code, .rv-diff:not([data-captured]), .rv-compare, .rv-image) .rv-bar {
+  background: var(--bg-2);
   min-height: 34px;
+  padding: 3px var(--s2);
   gap: var(--s1) var(--s2);
-  padding-inline: var(--s2);
 }
-.authored :is(.rv-output, .rv-diff:not([data-captured]), .rv-compare) .rv-tools {
+.authored .rv-bar .rv-src {
+  font-size: var(--mono);
+}
+.authored .rv-bar .rv-tools {
+  min-width: 0;
   margin-left: auto;
+  gap: var(--s1);
 }
+.authored .rv-bar .rv-switch {
+  max-width: 100%;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--bg-3);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow-x: auto;
+}
+.authored .rv-switch button,
+.authored :is(.rv-toggle, .rv-picture-button, .rv-step) {
+  border: 0;
+  border-radius: 5px;
+  color: var(--fg-2);
+  background: transparent;
+}
+.authored .rv-bar button:is(.rv-toggle, .rv-picture-button, .rv-step):hover,
+.authored .rv-switch button:hover {
+  color: var(--fg);
+  background: var(--select);
+}
+.authored .rv-bar .rv-toggle[aria-checked="true"],
+.authored .rv-bar .rv-switch button[aria-checked="true"] {
+  font-weight: 600;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow:
+    inset 0 0 0 1px var(--line-2),
+    0 1px 2px var(--shadow-near);
+}
+.authored .rv-bar .rv-picked {
+  border-radius: 5px;
+  box-shadow: none;
+}
+.authored .rv-bar .rv-pick {
+  gap: var(--s1);
+}
+.authored .rv-code :is(.rv-file-info, .rv-path) {
+  display: flex;
+  min-width: 0;
+}
+.authored .rv-file-info {
+  align-items: baseline;
+  gap: var(--s2);
+}
+.authored .rv-file-info .rv-fact {
+  flex: none;
+}
+.authored .rv-code .rv-path > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.authored .rv-code .rv-path b {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+.authored .rv-find {
+  flex: 1 1 14ch;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 2px;
+}
+.authored .rv-find input {
+  min-width: 0;
+  flex: 1 1 7ch;
+  width: 14ch;
+  height: 26px;
+  padding-inline: var(--s2);
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  border-radius: 6px;
+  font: 400 var(--sans-s)/1.2 var(--f-sans);
+}
+.authored .rv-find input:hover {
+  border-color: var(--fg-3);
+}
+.authored .rv-find :is(.link, .rv-fact) {
+  padding-inline: var(--s1);
+  text-align: center;
+  flex: none;
+}
+@container (width < 16rem) {
+  .authored .rv-pick .kbd {
+    display: none;
+  }
+  .authored .rv-pick .btn {
+    padding-inline: var(--s1);
+  }
+  .authored .rv-diff .rv-bar {
+    column-gap: var(--s1);
+  }
+  .authored .rv-bar :is(.rv-toggle, .rv-find .rv-fact) {
+    padding-inline: 2px;
+  }
+  .authored .rv-find .rv-step {
+    flex-basis: 20px;
+  }
+}
+.authored .rv-step {
+  flex: 0 0 24px;
+  display: grid;
+  place-items: center;
+  height: 24px;
+  padding: 0;
+}
+.authored .rv-code .hit {
+  background: color-mix(in srgb, var(--attn-mark) 24%, transparent);
+  color: var(--fg);
+  box-shadow: inset 0 -1px var(--attn);
+  scroll-margin-inline: calc(var(--ln) + var(--s3));
+}
+
+/* Keep line numbers, hunk labels and annotations reachable while panning
+   long lines. Use opaque gutter colors, including on selected edits. */
+.authored :is(.rv-code, .rv-diff:not([data-captured])) .d-line :is(.d-ln, .d-sign) {
+  left: 0;
+  background: var(--row-ground, var(--bg));
+}
+.authored :is(.rv-code, .rv-diff:not([data-captured])):not(.wrap) .d-scroll {
+  grid-template-columns: minmax(max-content, 1fr);
+}
+.authored :is(.rv-code, .rv-diff:not([data-captured])):not(.wrap) .d-line :is(.d-ln, .d-sign) {
+  position: sticky;
+  z-index: 1;
+}
+.authored .rv-diff:not([data-captured]) .d-line .d-ln:nth-child(2) {
+  left: var(--ln);
+}
+.authored .rv-diff:not([data-captured]) .d-line .d-sign {
+  left: calc(2 * var(--ln));
+}
+.authored .rv-code .d-ln {
+  border-right: 1px solid var(--line);
+}
+.authored :is(.rv-code, .rv-diff:not([data-captured])) .d-line button.d-ln:hover {
+  background: var(--bg-3);
+  color: var(--fg);
+}
+.authored :is(.rv-code, .rv-diff:not([data-captured])) .d-row[aria-selected="true"] {
+  --row-ground: var(--bg-3);
+}
+.authored :is(.rv-code, .rv-diff:not([data-captured])) .d-row[aria-selected="true"] .d-ln:first-child {
+  box-shadow: var(--chosen);
+}
+.authored :is(.rv-code, .rv-diff:not([data-captured])) .d-ln[aria-pressed="true"] {
+  font-weight: 650;
+}
+.authored .rv-diff:not([data-captured]) :is(.d-hunk-head, .d-status) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.authored .rv-diff:not([data-captured]) .d-hunk-head {
+  position: sticky;
+  left: 0;
+  max-width: 100cqw;
+}
+.authored :is(.rv-code, .rv-diff:not([data-captured])) .rv-hang {
+  max-width: min(100%, 100cqw, 76ch);
+}
+.authored :is(.rv-code, .rv-diff:not([data-captured])) .rv-who {
+  overflow-wrap: anywhere;
+}
+.authored :is(.rv-code, .rv-diff:not([data-captured])) .rv-note {
+  padding: var(--s1) var(--s3);
+  box-shadow: inset 2px 0 var(--a, var(--line-2));
+  background: var(--bg-2);
+}
+.authored .rv-code .d-scroll > .rv-note,
+.authored .rv-diff:not([data-captured]) > .rv-note {
+  position: sticky;
+  left: var(--s3);
+  max-width: min(100cqw - 2 * var(--s3), 76ch);
+  margin: var(--s1) var(--s3) var(--s2);
+}
+
+/* Same plus/minus language as the patch reader. Preserve the changed
+   word emphasis and signs even if the colors aren't distinguishable. */
+.authored .rv-diff:not([data-captured]) .d-row[data-kind="+"] {
+  --edit: var(--ok);
+}
+.authored .rv-diff:not([data-captured]) .d-row[data-kind="-"] {
+  --edit: var(--fail);
+}
+.authored .rv-diff:not([data-captured]) .d-row:is([data-kind="+"], [data-kind="-"]):not([aria-selected="true"]) {
+  --row-ground: color-mix(in srgb, var(--edit) 10%, var(--bg));
+  background: var(--row-ground);
+}
+.authored .rv-diff:not([data-captured]) .d-row:is([data-kind="+"], [data-kind="-"]) .d-sign {
+  color: var(--edit);
+  font-weight: 700;
+  box-shadow: inset 2px 0 currentColor;
+}
+.authored .rv-diff:not([data-captured]) .d-row .d-code {
+  color: var(--fg);
+}
+.authored .rv-diff:not([data-captured]) .chg {
+  background: color-mix(in srgb, var(--edit) 18%, transparent);
+  color: var(--fg);
+  font-weight: 650;
+  text-decoration: none;
+}
+.authored :is(.rv-code, .rv-diff:not([data-captured])) .tk-s {
+  color: var(--cyan);
+}
+.authored :is(.rv-code, .rv-diff:not([data-captured])) .tk-n {
+  color: var(--attn);
+}
+
 .authored .rv-bar .rv-fact {
   overflow-wrap: anywhere;
 }
@@ -96,8 +311,46 @@
   gap: var(--s2);
   padding: 0 var(--s2) var(--s2);
 }
+@container (width < 20rem) {
+  .authored .rv-image > .rv-pick .kbd {
+    display: none;
+  }
+}
+.authored .rv-image > .rv-pick {
+  display: flex;
+  gap: var(--s1);
+  padding: var(--s2);
+  border-top: 1px solid var(--line);
+}
+.authored .rv-image > .rv-pick .rv-picked {
+  box-shadow: none;
+  border-radius: 5px;
+}
+.authored .rv-compare .rv-vertical {
+  display: none;
+}
+@container (width < 56rem) {
+  .authored .rv-compare .rv-horizontal {
+    display: none;
+  }
+  .authored .rv-compare .rv-vertical {
+    display: inline;
+  }
+}
+.authored .rv-shot {
+  --bound: min(44dvh, 280px);
+  grid-template-columns: min(100%, var(--bound) * var(--aspect));
+  justify-content: center;
+}
 .authored .rv-slide {
-  height: clamp(120px, 56cqw, 260px);
+  width: 100%;
+  aspect-ratio: var(--aspect);
+  height: auto;
+  min-height: 64px;
+  max-height: var(--bound);
+}
+.authored .rv-slide .rv-under {
+  clip-path: inset(0 calc(100% - var(--at)) 0 0);
 }
 .authored .rv-shot figcaption {
   display: grid;
@@ -129,20 +382,25 @@
   pointer-events: none;
 }
 .authored .gallery-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  max-width: calc(var(--images) * (240px + var(--s2)) - var(--s2));
   gap: var(--s2);
 }
 .authored .gallery-frame {
   aspect-ratio: 3 / 2;
+  border-radius: 6px;
 }
 .authored .gallery-mark {
   line-height: 24px;
+  border-radius: 5px;
   color: var(--fg-2);
   text-decoration: underline;
   text-decoration-color: var(--line-2);
   text-underline-offset: 3px;
 }
 .authored .gallery-mark[aria-pressed="true"] {
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--line-2);
   text-decoration: none;
 }
 .authored .rv-compare-side .rv-image .rv-src {

@@ -1,5 +1,6 @@
 import { personalKey } from "./identity.ts";
-import { networkSplit, pane } from "./pane.ts";
+import { networkPeer } from "./network-scope.ts";
+import { networkFrame, networkSplit, pane } from "./pane.ts";
 import type { Attachment } from "../core/attachments.ts";
 import type { Draft, Proposal } from "./views/host.tsx";
 
@@ -60,46 +61,212 @@ export function classicNotice(context: string) {
   if (Object.hasOwn(sessionStorage, personalKey(CLASSIC_PREFIX + context))) return "draft";
   return Object.hasOwn(sessionStorage, personalKey(CLASSIC_STASH)) ? "stash" : null;
 }
-// A paste may exceed the tab storage quota. Keep its actual words in memory until it fits or is attached.
-const volatile = new Map<string, Message>();
-
-export function readDraft(context: string): Message {
-  const saved =
-    volatile.get(context) ??
-    (JSON.parse(sessionStorage.getItem(personalKey(PREFIX + context)) ?? "null") as Partial<Message> | null);
-  return { ...EMPTY, ...saved };
+// The two workspace documents share sessionStorage but storage events arrive
+// asynchronously. A late effect in either pane could overwrite a newer edit or
+// even resurrect a sent message. Commit at the edit, then notify both roots.
+const MAIN = PREVIEW + "apple-pi-draft:";
+const SPLIT = PREVIEW + "apple-pi-split-draft:";
+const REMOTE_SPLIT = PREVIEW + "apple-pi-network-split-draft:";
+const blank = JSON.stringify(EMPTY);
+function decode(raw: string | null): Message {
+  return { ...EMPTY, ...JSON.parse(raw ?? "null") };
 }
 
-// Coordinates belong to one version of a tab-local draft. A background
-// send, stash or replacement invalidates them, without caching its words.
-export const draftRanges = new Map<
-  string,
-  {
-    start: number;
-    end: number;
-    direction: HTMLTextAreaElement["selectionDirection"];
-    top: number;
-  }
->();
-export function saveDraft(context: string, message: Message): boolean {
-  draftRanges.delete(context);
-  const json = JSON.stringify(message);
+// Renaming a key must also work in a full tab. These synchronous storage
+// operations cannot interleave with another workspace in the same tab.
+function move(from: string, to: string, raw: string) {
+  sessionStorage.removeItem(from);
   try {
-    if (json === JSON.stringify(EMPTY)) sessionStorage.removeItem(personalKey(PREFIX + context));
-    else sessionStorage.setItem(personalKey(PREFIX + context), json);
-    volatile.delete(context);
-    return true;
-  } catch {
-    volatile.set(context, message);
-    return false;
+    sessionStorage.setItem(to, raw);
+  } catch (error) {
+    sessionStorage.setItem(from, raw);
+    throw error;
   }
 }
+function backupKey(split: string) {
+  return split.replace(PREVIEW + "apple-pi-", PREVIEW + "old-");
+}
+function migrate(key: string, splits: string[]) {
+  const earlier: string[] = [];
+  for (const split of splits) {
+    const backup = backupKey(split);
+    if (sessionStorage.getItem(backup)) earlier.push(backup);
+    const raw = sessionStorage.getItem(split);
+    if (!raw) continue;
+    const main = sessionStorage.getItem(key);
+    if (!main || main === blank) move(split, key, raw);
+    else if (main === raw || raw === blank) sessionStorage.removeItem(split);
+    else if (!earlier.includes(backup)) {
+      // Never merge different audiences, actions or retry IDs into one send.
+      move(split, backup, raw);
+      earlier.push(backup);
+    } else earlier.push(split);
+  }
+  return earlier;
+}
 
+type DraftSnapshot = {
+  message: Message;
+  stored: boolean;
+  earlier: boolean;
+  sending: symbol | null;
+  uploading: symbol | null;
+  error: string;
+};
+type Range = {
+  start: number;
+  end: number;
+  direction: HTMLTextAreaElement["selectionDirection"];
+  top: number;
+};
+function makeDraft(key: string, splits: string[]) {
+  const earlier = migrate(key, splits);
+  let state: DraftSnapshot = {
+    message: decode(sessionStorage.getItem(key)),
+    stored: true,
+    earlier: !!earlier.length,
+    sending: null,
+    uploading: null,
+    error: "",
+  };
+  let range: Range | undefined;
+  const listeners = new Set<() => void>();
+  function publish(change: Partial<DraftSnapshot>) {
+    state = { ...state, ...change };
+    for (const listener of listeners) listener();
+  }
+  function save(next: Message, owner: symbol | null = null) {
+    if (state.sending !== owner) return false;
+    const raw = JSON.stringify(next);
+    let stored = true;
+    try {
+      if (raw === blank) sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, raw);
+    } catch {
+      // Keep even a paste larger than the tab quota in the live draft.
+      stored = false;
+    }
+    if (state.message.text !== next.text) range = undefined;
+    // Don't retain a closed iframe through its Object/Array prototypes.
+    publish({ stored, message: next instanceof Object ? next : decode(raw) });
+    return stored;
+  }
+  function restore(expected: Message) {
+    const from = earlier[0];
+    if (!from || state.sending || state.uploading || expected !== state.message) return;
+    const raw = sessionStorage.getItem(from);
+    if (raw) move(from, key, raw);
+    earlier.shift();
+    range = undefined;
+    publish({ message: decode(raw), stored: true, earlier: !!earlier.length });
+  }
+  // Closing an iframe can abandon its fetch without settling the promise.
+  // Unlock on teardown; the durable delivery/launch/action guard stays put.
+  function begin(kind: "sending" | "uploading", source: Window, expected = state.message) {
+    if (state.sending || state.uploading || state.message !== expected) return;
+    const token = Symbol(kind);
+    function finish(error = "") {
+      source.removeEventListener("pagehide", leave);
+      if (state[kind] === token) publish({ [kind]: null, ...(kind === "uploading" && { error }) });
+    }
+    function leave() {
+      finish("Attachment interrupted. Check the files before sending.");
+    }
+    source.addEventListener("pagehide", leave);
+    publish({ [kind]: token, ...(kind === "uploading" && { error: "" }) });
+    return { token, finish };
+  }
+  const draft = {
+    snapshot: () => state,
+    // A restored Back/Forward document may predate a send or edit elsewhere
+    // in this tab. Never let its old snapshot resurrect the previous words.
+    resume() {
+      if (!state.stored) return;
+      const recovered = migrate(key, splits);
+      const current = decode(sessionStorage.getItem(key));
+      earlier.splice(0, earlier.length, ...recovered);
+      range = undefined;
+      publish({ message: current, earlier: !!earlier.length });
+    },
+    preview: () =>
+      earlier.length && !sessionStorage.getItem(key) && state.stored
+        ? decode(sessionStorage.getItem(earlier[0]!))
+        : state.message,
+    subscribe: (listener: () => void, source: Window) => {
+      listeners.add(listener);
+      // Removing a split destroys its document without a React unmount.
+      function unsubscribe(event?: PageTransitionEvent) {
+        if (event?.persisted) return;
+        source.removeEventListener("pagehide", unsubscribe);
+        listeners.delete(listener);
+      }
+      source.addEventListener("pagehide", unsubscribe);
+      return unsubscribe;
+    },
+    get range(): Range | undefined {
+      return range;
+    },
+    set range(next: Range) {
+      range = { ...next };
+    },
+    save,
+    restore,
+    begin,
+    dismiss: () => publish({ error: "" }),
+  };
+  return draft;
+}
+
+// Pass only through the same-origin workspace frame chain, never across
+// tabs or over a broadcast channel. The outer document owns the records.
+function registry() {
+  const drafts = new Map<string, ReturnType<typeof makeDraft>>();
+  if (typeof window !== "undefined")
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) for (const draft of drafts.values()) draft.resume();
+    });
+  return {
+    get(key: string, splits: string[]) {
+      let draft = drafts.get(key);
+      if (!draft) {
+        draft = makeDraft(key, [...splits]);
+        drafts.set(key, draft);
+      }
+      return draft;
+    },
+    volatileKeys: () => [...drafts.keys()].filter((key) => !drafts.get(key)!.snapshot().stored),
+  };
+}
+type Shell = Window & { workspaceDrafts?: ReturnType<typeof registry> };
+const local = registry();
+function sharedDrafts() {
+  if (typeof window === "undefined") return local;
+  const parent = (pane || networkFrame) && window.frameElement ? (window.parent as Shell).workspaceDrafts : undefined;
+  return ((window as Shell).workspaceDrafts = parent ?? local);
+}
+const shared = sharedDrafts();
+function splitKeys(context: string) {
+  return (networkPeer ? [SPLIT, REMOTE_SPLIT] : [SPLIT]).map((prefix) => personalKey(prefix + context));
+}
+export function draftStore(context: string) {
+  return context.startsWith("agent:")
+    ? shared.get(personalKey(MAIN + context), splitKeys(context))
+    : local.get(personalKey(PREFIX + context), []);
+}
+export function readDraft(context: string): Message {
+  return { ...draftStore(context).snapshot().message };
+}
 export function listDrafts() {
-  const saved = Object.keys(sessionStorage)
-    .filter((key) => key.startsWith(personalKey(PREFIX)))
-    .map((key) => key.slice(personalKey(PREFIX).length));
-  return [...new Set([...saved, ...volatile.keys()])].map((context) => ({ context, draft: readDraft(context) }));
+  const keys = new Set([...Object.keys(sessionStorage), ...shared.volatileKeys(), ...local.volatileKeys()]);
+  const contexts = new Set<string>();
+  const prefix = personalKey(PREFIX);
+  const splits = splitKeys("");
+  const agents = [personalKey(MAIN), ...splits, ...splits.map(backupKey)];
+  for (const key of keys) {
+    if (key.startsWith(prefix)) contexts.add(key.slice(prefix.length));
+    for (const start of agents) if (key.startsWith(start + "agent:")) contexts.add(key.slice(start.length));
+  }
+  return [...contexts].map((context) => ({ context, draft: draftStore(context).preview() }));
 }
 
 // Parked human words are independent of per-place drafts. They are tab-local, never operations.

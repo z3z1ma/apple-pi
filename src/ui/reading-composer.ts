@@ -1,4 +1,4 @@
-import { draftRanges } from "./drafts.ts";
+import type { draftStore } from "./drafts.ts";
 import { useEffectEvent, useLayoutEffect, useState, type RefObject } from "react";
 
 const reveal = "reading-composer-reveal";
@@ -67,36 +67,37 @@ export function followSend(target: { name: string; last_text_id?: string } | und
 // selection changes while the *old* value is still in the field, not in an
 // effect cleanup after React has replaced it. Never refocus on navigation.
 export function useDraftRange(
-  context: string,
+  draft: ReturnType<typeof draftStore>,
+  text: string,
   input: RefObject<HTMLTextAreaElement | null>,
   setCaret: (at: number) => void,
 ) {
   function remember() {
     const area = input.current;
-    draftRanges.delete(context);
-    if (!area?.value) return;
-    draftRanges.set(context, {
+    if (!area || !area.value || area !== document.activeElement || !document.hasFocus()) return;
+    draft.range = {
       start: area.selectionStart,
       end: area.selectionEnd,
       direction: area.selectionDirection,
       top: area.scrollTop,
-    });
-    if (draftRanges.size > 24) draftRanges.delete(draftRanges.keys().next().value!);
+    };
   }
   useLayoutEffect(() => {
     const area = input.current;
     if (!area) return;
-    const saved = draftRanges.get(context);
+    const saved = draft.range;
     if (saved && saved.end <= area.value.length) {
       area.setSelectionRange(saved.start, saved.end, saved.direction);
       area.scrollTop = saved.top;
     }
     setCaret(area.selectionStart);
-    const events = ["selectionchange", "select", "blur", "input", "scroll"];
+    const events = ["selectionchange", "select", "input", "scroll"];
     for (const event of events) area.addEventListener(event, remember);
     return () => {
       for (const event of events) area.removeEventListener(event, remember);
     };
-  }, [context]);
-  return remember;
+  }, [draft]);
+  // React can dispatch selection events when mirroring into an unfocused
+  // textarea. Only the actual editor can replace the handoff coordinates.
+  useLayoutEffect(remember, [draft, text]);
 }

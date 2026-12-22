@@ -59,9 +59,6 @@
 .rail-strip .destination {
   display: block;
 }
-.rail-strip .destination-split {
-  display: none;
-}
 .rail-strip .row.go {
   position: relative;
   justify-content: center;

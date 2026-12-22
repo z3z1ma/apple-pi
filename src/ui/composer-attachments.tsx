@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import {
   isImageMimeType,
   MAX_ATTACHMENT_BYTES,
@@ -8,7 +8,7 @@ import {
 } from "../core/attachments.ts";
 import { uploadAttachment } from "./api.ts";
 import { useAttachmentUrl } from "./attachment-url.ts";
-import { readDraft, saveDraft, type Message } from "./drafts.ts";
+import { draftStore, type Message } from "./drafts.ts";
 import "./composer-attachments.css";
 
 export function clipboardFiles(data: DataTransfer): File[] {
@@ -39,70 +39,49 @@ function checkFiles(files: File[], attached: Attachment[]) {
     throw new Error(`Attachments must total at most ${MAX_TOTAL_ATTACHMENT_BYTES / 1024 / 1024} MiB.`);
 }
 
-type UploadStatus = { uploading: boolean; error: string };
-const idle: UploadStatus = { uploading: false, error: "" };
-const statuses = new Map<string, UploadStatus>();
-const listeners = new Set<() => void>();
-const writers = new Map<string, (fn: (m: Message) => Message) => void>();
-const statusOf = (context: string) => statuses.get(context) ?? idle;
-function setStatus(context: string, status: UploadStatus) {
-  if (!status.uploading && !status.error) statuses.delete(context);
-  else statuses.set(context, status);
-  for (const listener of listeners) listener();
-}
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-function append(context: string, attachment: Attachment) {
-  const add = (m: Message) => ({ ...m, attachments: [...m.attachments, attachment] });
-  const write = writers.get(context);
-  if (write) write(add);
-  else saveDraft(context, add(readDraft(context)));
-}
-
-// The upload belongs to its original draft, even when the composer unmounts on a terminal page.
-async function upload(context: string, files: File[], attached: Attachment[]) {
-  if (!files.length || statusOf(context).uploading) return false;
-  setStatus(context, { uploading: true, error: "" });
+type DraftStore = ReturnType<typeof draftStore>;
+type Writer = (fn: (m: Message) => Message) => void;
+// A rail drop can address a draft before its editor has mounted.
+const writers = new Map<DraftStore, Writer>();
+async function upload(draft: DraftStore, files: File[], update?: Writer) {
+  if (!files.length) return false;
+  const attempt = draft.begin("uploading", window);
+  if (!attempt) return false;
   try {
-    checkFiles(files, attached);
+    checkFiles(files, draft.snapshot().message.attachments);
     for (const file of files) {
       const attachment = await uploadAttachment(file.name, file.type || "application/octet-stream", await dataOf(file));
-      append(context, attachment);
+      if (attempt.token !== draft.snapshot().uploading) return false;
+      const append = (m: Message) => ({ ...m, attachments: [...m.attachments, attachment] });
+      const write = update ?? writers.get(draft);
+      if (write) write(append);
+      else draft.save(append(draft.snapshot().message));
     }
-    setStatus(context, idle);
+    attempt.finish();
     return true;
   } catch (error) {
-    setStatus(context, { uploading: false, error: error instanceof Error ? error.message : String(error) });
+    attempt.finish(error instanceof Error ? error.message : String(error));
     return false;
   }
 }
 
 export function addDraftFiles(context: string, files: File[]) {
-  return upload(context, files, readDraft(context).attachments);
+  return upload(draftStore(context), files);
 }
 
-export function useComposerAttachments(
-  context: string,
-  message: Message,
-  update: (fn: (m: Message) => Message) => void,
-) {
+export function useComposerAttachments(draft: DraftStore, status: ReturnType<DraftStore["snapshot"]>, update: Writer) {
   useLayoutEffect(() => {
-    writers.set(context, update);
+    writers.set(draft, update);
     return () => {
-      writers.delete(context);
+      writers.delete(draft);
     };
-  }, [context, update]);
-  const status = useSyncExternalStore(subscribe, () => statusOf(context));
+  }, [draft, update]);
   return {
-    add: (files: File[]) => upload(context, files, message.attachments),
-    uploading: status.uploading,
-    busy: () => statusOf(context).uploading,
+    add: (files: File[]) => upload(draft, files, update),
+    uploading: Boolean(status.uploading),
+    busy: () => Boolean(draft.snapshot().uploading),
     error: status.error,
-    dismiss: () => setStatus(context, { ...statusOf(context), error: "" }),
+    dismiss: draft.dismiss,
   };
 }
 

@@ -44,6 +44,7 @@ import {
   PathName,
   PickActions,
   reveal,
+  ReviewSwitch,
   sentAt,
   Segs,
   useFocus,
@@ -1089,7 +1090,13 @@ function Surface({
     altKey: boolean;
     preventDefault: () => void;
   }) => {
-    if ((event.target as HTMLElement).closest("select")) return;
+    // The canvas listener runs before React handles arrow navigation inside controls.
+    const target = event.target as HTMLElement;
+    if (
+      target.closest("select") ||
+      (event.key.startsWith("Arrow") && target.closest("[role=radiogroup], [role=listbox]"))
+    )
+      return;
     const run = {
       j: () => hunkStep(1),
       k: () => hunkStep(-1),
@@ -1422,14 +1429,13 @@ function Surface({
   const layoutTools = () => (
     <span className="rv-tools">
       {wide && (
-        <span className="rv-switch" role="radiogroup" aria-label="Layout" title={keyTitle(KEYS.view.split)}>
-          <button role="radio" aria-checked={!split} onClick={() => setSplit(false)}>
-            Unified
-          </button>
-          <button role="radio" aria-checked={split} onClick={() => setSplit(true)}>
-            Split
-          </button>
-        </span>
+        <ReviewSwitch
+          label="Layout"
+          title={keyTitle(KEYS.view.split)}
+          options={["Unified", "Split"]}
+          index={split ? 1 : 0}
+          choose={(i) => setSplit(i === 1)}
+        />
       )}
       <button
         className="rv-toggle"
@@ -1439,7 +1445,7 @@ function Surface({
         title={sideBySide ? "Lines wrap in split layout" : keyTitle(KEYS.view.wrap)}
         onClick={() => setWrap(!wrap)}
       >
-        wrap
+        Wrap
       </button>
     </span>
   );

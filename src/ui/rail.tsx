@@ -73,11 +73,10 @@ import { chooseMachine } from "./remote-start.tsx";
 import { useRailDrag, useRailOrder } from "./rail-drag.ts";
 import { agentFileDrop } from "./rail-drop.ts";
 import { Kbd, KEYS, openKeySheet, typing } from "./keys.tsx";
-import { RailToggle, useCompactRail, openRail } from "./layout.tsx";
+import { RailToggle, useCompactRail, openRail, toggleRail } from "./layout.tsx";
 import {
   agentStyle,
   CatchUpGlyph,
-  SplitGlyph,
   TimeGlyph,
   DecisionsGlyph,
   SupervisorGlyph,
@@ -1043,6 +1042,11 @@ function useRosterSearch(
       delete row.dataset.searchCursor;
     };
   }, [cursor, filtering, tree.filter, drawn, remote.count]);
+  // F can reveal the column and its search field together. Wait for React to
+  // make the field focusable rather than guessing when its render will finish.
+  useLayoutEffect(() => {
+    if (searching) field.current?.focus();
+  }, [searching]);
   function askFilter() {
     const reveal = document.querySelector<HTMLButtonElement>(".rail:is([data-solo],[data-context]) .browse-agents");
     if (reveal || !expanded) {
@@ -1056,8 +1060,8 @@ function useRosterSearch(
   function focusFilter() {
     if (matchMedia("(max-width: 760px)").matches) document.getElementById("drawer")?.showPopover();
     if (compact && !search.current?.matches(":popover-open")) filterButton.current?.click();
-    setSearching(true);
-    requestAnimationFrame(() => field.current?.focus());
+    if (searching) field.current?.focus();
+    else setSearching(true);
   }
   function chooseStatus(value: StatusFilter) {
     if (!expanded) setExpanded(true);
@@ -1805,6 +1809,8 @@ function Destination({
         data-place={id}
         title={title}
         aria-current={current}
+        aria-keyshortcuts="Shift+Enter"
+        aria-description="Shift-click or press Shift + Enter to open in split."
         onClick={visit(path)}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -1812,14 +1818,6 @@ function Destination({
         }}
       >
         {children}
-      </button>
-      <button
-        className="destination-split"
-        aria-label={`Open ${title} in split`}
-        title={`Open ${title} in split · Shift-click`}
-        onClick={split}
-      >
-        <SplitGlyph />
       </button>
       <RailMenu menu={menu} label={`Actions for ${title}`}>
         <button role="menuitem" onClick={() => (menu.current!.hidePopover(), split())}>
@@ -2046,42 +2044,42 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
   );
 }
 
-// A tool with its own navigator gets the column back. The roster remains mounted so
-// the filter, tree folds, agent shortcuts and in-progress drags survive the change.
-function useToolRail(place: Place) {
-  const [shown, setShown] = useState<"instruments" | "agents">();
-  const tool = !["trajectory", "network"].includes(place.view);
-  useEffect(() => setShown(undefined), [place.view]);
-  const contextual = ["timeline", "place"].includes(place.view);
-  return {
-    context: shown === "instruments" ? "place" : contextual && !shown ? place.view : undefined,
-    solo: tool && !contextual && !shown,
-    closeable: tool && shown === "agents",
-    show: setShown,
-  };
+type Navigator = "agents" | "place" | "timeline";
+function defaultNavigator(view: Place["view"]): Navigator | undefined {
+  if (view === "trajectory" || view === "network") return "agents";
+  if (view === "timeline" || view === "place") return view;
+  return undefined;
 }
 
-function RailShortcuts({
-  place,
-  closeable,
-  show,
-  state,
-}: {
-  place: Place;
-  closeable: boolean;
-  show: ReturnType<typeof useToolRail>["show"];
-  state: HostState | undefined;
-}) {
+// The desktop column has a single owner. Its instrument panel is independent
+// of the phone drawer's section folds. Keep both lists mounted for their filters.
+function useToolRail(place: Place, compact: boolean, hasViews: boolean) {
+  const [shown, show] = useState<Navigator>();
+  const home = defaultNavigator(place.view);
+  useLayoutEffect(() => show(undefined), [place.view]);
+  const selected = shown ?? home;
+  const panel = selected === "place" && !hasViews ? undefined : selected;
+  function dismiss() {
+    // Return a borrowed column (e.g. Time events) or fold the native one.
+    if (panel === home) toggleRail();
+    else show(undefined);
+  }
+  return { active: compact ? undefined : panel, panel, show, dismiss };
+}
+
+function RailShortcuts({ tool, state }: { tool: ReturnType<typeof useToolRail>; state: HostState | undefined }) {
   const suggested = useViewRoot();
   const agents = useSection("agents");
-  const instruments = useSection("instruments");
-  function jump(section: "agents" | "instruments") {
+  const { active, show, dismiss } = tool;
+  function jump(section: "agents" | "place") {
+    const expand = section === "agents" && !agents.expanded;
+    if (active === section && !expand) return dismiss();
     openRail();
     show(section);
-    const target = { agents, instruments }[section];
-    if (!target.expanded) target.setExpanded(true);
+    if (expand) agents.setExpanded(true);
     requestAnimationFrame(() => {
-      const button = document.querySelector<HTMLButtonElement>(`.rail [data-section="${section}"]`);
+      const target = section === "agents" ? "agents" : "instruments";
+      const button = document.querySelector<HTMLButtonElement>(`.rail [data-section="${target}"]`);
       button?.scrollIntoView({ block: "start" });
       button?.focus({ preventScroll: true });
     });
@@ -2109,10 +2107,10 @@ function RailShortcuts({
       </button>
       <button
         className="browse-agents"
-        title={closeable ? "Hide navigator" : "Browse agents"}
-        aria-label={closeable ? "Hide navigator" : "Browse agents"}
-        aria-current={place.view === "trajectory"}
-        onClick={() => (closeable ? show(undefined) : jump("agents"))}
+        title={active === "agents" && agents.expanded ? "Hide agents" : "Browse agents"}
+        aria-label="Browse agents"
+        aria-expanded={active === "agents" && agents.expanded}
+        onClick={() => jump("agents")}
       >
         <svg viewBox="0 0 20 20" aria-hidden="true">
           <path d="M3 3.5h9v8H7L3 14zm12 4h2V17l-4-2H9" />
@@ -2120,10 +2118,11 @@ function RailShortcuts({
       </button>
       {Boolean(state?.views.length) && (
         <button
-          title="Local instruments"
+          className="browse-instruments"
+          title={active === "place" ? "Hide local instruments" : "Local instruments"}
           aria-label="Local instruments"
-          aria-current={place.view === "place"}
-          onClick={() => jump("instruments")}
+          aria-expanded={active === "place"}
+          onClick={() => jump("place")}
         >
           <svg viewBox="0 0 18 18">
             <rect x="2" y="2" width="14" height="14" rx="2" />
@@ -2145,9 +2144,12 @@ type RailProps = {
   setFilter: (filter: string) => void;
   setOpen: (id: string, open: boolean) => void;
 };
-function railContent({ compact, state, place, needs, model, filter, setFilter, setOpen }: RailProps) {
+function railContent(
+  { compact, state, place, needs, model, filter, setFilter, setOpen }: RailProps,
+  dismiss: () => void,
+) {
   return {
-    instruments: <PlacesNav compact={compact} />,
+    instruments: <PlacesNav dismiss={dismiss} />,
     needs: state && <NeedsYou state={state} needs={needs} />,
     agents: (
       <section className="roster" data-busy-workspace={(model?.tree.shown.length ?? 0) > 9 || undefined}>
@@ -2206,23 +2208,23 @@ function RailUtilities({ model, state, compact }: Pick<RailProps, "model" | "sta
 }
 function RailDrawer({ compact, state, place, needs, model, filter, setFilter, setOpen }: RailProps) {
   const sections = useSections(place.view);
-  const tool = useToolRail(place);
+  const tool = useToolRail(place, compact, Boolean(state?.views.length));
   const navigation = <Navigation state={state} place={place} needs={needs} />;
-  const content = railContent({ model, compact: false, state, place, needs, filter, setFilter, setOpen });
+  const content = railContent({ model, compact: false, state, place, needs, filter, setFilter, setOpen }, tool.dismiss);
   return (
     <div id="drawer" className="drawer" popover="auto">
       <nav
         className="rail"
-        data-solo={compact || tool.solo || undefined}
-        data-context={compact ? undefined : tool.context}
+        data-solo={!tool.active || undefined}
+        data-context={tool.active === "agents" ? undefined : tool.active}
         aria-label="Places"
       >
         <div className="rail-spine">
-          <RailShortcuts place={place} {...tool} closeable={!compact && tool.closeable} state={state} />
+          <RailShortcuts tool={tool} state={state} />
           {navigation}
-          {compact && !tool.solo && <RailToggle compact />}
+          {compact && tool.panel && <RailToggle compact />}
         </div>
-        <div className="rail-scroll" data-custom={tool.closeable || undefined}>
+        <div className="rail-scroll" data-custom={tool.active === "agents" || undefined}>
           {!compact && <ContextSlot place={place} />}
           <Sections.Provider value={sections}>
             {sections.rows.map((id) => (

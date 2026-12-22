@@ -49,11 +49,13 @@ export function DecisionReceipt({
   answer,
   feedback,
   compact = false,
+  signature,
 }: {
   spec: ElicitationSpec;
   answer: ElicitationAnswer;
   feedback?: DecisionFeedback | undefined;
   compact?: boolean;
+  signature?: ReactNode;
 }) {
   const fields = compact ? spec.fields.slice(0, 3) : spec.fields;
   return (
@@ -75,6 +77,7 @@ export function DecisionReceipt({
           <p>{receiptPreview(feedback.rationale, compact)}</p>
         </div>
       )}
+      {signature}
     </div>
   );
 }
@@ -95,14 +98,21 @@ function SpecEvidence({ spec }: { spec: ElicitationSpec }) {
   );
 }
 
-function PlainDecision({ record, state, compact, onDone }: ContentProps & { record: Elicitation }) {
+function PlainDecision({
+  record,
+  state,
+  compact,
+  onDone,
+  signature,
+  afterResult,
+}: ContentProps & { record: Elicitation; signature?: ReactNode; afterResult?: ReactNode }) {
   if (record.status === "pending")
     return <ElicitationForm elicitation={record} state={state} compact={compact} onDone={onDone} />;
   return (
     <>
       {record.answer ? (
         <>
-          <DecisionReceipt spec={record.spec} answer={record.answer} feedback={record.feedback} />
+          <DecisionReceipt spec={record.spec} answer={record.answer} feedback={record.feedback} signature={signature} />
           <details className="decision-exact">
             <summary>Exact recorded values</summary>
             <ExactAnswer answer={record.answer} />
@@ -115,6 +125,7 @@ function PlainDecision({ record, state, compact, onDone }: ContentProps & { reco
             : "Cancelled without an answer."}
         </p>
       )}
+      {afterResult}
       <details className="decision-exact">
         <summary>Questions and alternatives</summary>
         {record.spec.fields.map((field) => (
@@ -322,16 +333,24 @@ function ConsultationContent({ consultation, ...props }: ContentProps & { consul
   );
 }
 
+function requestDescription(detail: DecisionDetail) {
+  return detail.type === "elicitation"
+    ? detail.record.spec.description
+    : (detail.record.elicitation?.description ?? detail.record.description);
+}
+
 export function DecisionContent({
   detail,
   evidence,
+  archive,
   ...props
-}: ContentProps & { detail: DecisionDetail; evidence?: ReactNode }) {
-  const description =
-    detail.type === "elicitation"
-      ? detail.record.spec.description
-      : (detail.record.elicitation?.description ?? detail.record.description);
-  return (
+}: ContentProps & {
+  detail: DecisionDetail;
+  evidence?: ReactNode;
+  archive?: { signature: ReactNode; request: ReactNode } | undefined;
+}) {
+  const description = requestDescription(detail);
+  const request = (
     <>
       {description &&
         (detail.type === "elicitation" && freeform(detail.record) ? (
@@ -340,6 +359,30 @@ export function DecisionContent({
           <p className="elicit-description">{description}</p>
         ))}
       {evidence}
+    </>
+  );
+  // Full records lead with the signed answer. The same request, evidence,
+  // presentations and history still mount exactly once, below the updates.
+  if (archive && detail.type === "elicitation") {
+    const latest = detail.updates ? { ...detail, updates: detail.updates.toReversed() } : detail;
+    return (
+      <PlainDecision
+        record={detail.record}
+        {...props}
+        signature={archive.signature}
+        afterResult={
+          <>
+            <DecisionUpdates detail={latest} />
+            {archive.request}
+            {request}
+          </>
+        }
+      />
+    );
+  }
+  return (
+    <>
+      {request}
       {detail.type === "elicitation" ? (
         <PlainDecision record={detail.record} {...props} />
       ) : (

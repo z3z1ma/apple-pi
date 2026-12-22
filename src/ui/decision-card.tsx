@@ -5,16 +5,18 @@ import { go, paths, workspaceHref } from "./route.ts";
 import { forMe } from "./identity.ts";
 import { Kbd, KEYS } from "./keys.tsx";
 import { type ReactNode, useContext, useId, useLayoutEffect, useRef, useState } from "react";
+import type { Elicitation } from "../core/elicitation.ts";
 import type { Consultation } from "../core/consultation.ts";
 import type { DecisionDetail, DecisionHistoryRow, DecisionType, HostState } from "./api.ts";
 import { HumanMark, Mark } from "./marks.tsx";
-import { When } from "./time.tsx";
+import { fullTime, When } from "./time.tsx";
 import { Workspace } from "./instruments.tsx";
 import { DecisionContent, DecisionReceipt } from "./decision-content.tsx";
 import { useDecisionRecord } from "./decision-record.ts";
 import { AskRequester, RequesterView, DecisionBrief, DecisionDiscussion } from "./decision-brief.tsx";
 import { DecisionOutline, focusQuestion } from "./decision-outline.tsx";
 import "./decision-card.css";
+import "./decision-page.css";
 
 interface DecisionCardProps {
   type: DecisionType;
@@ -39,7 +41,7 @@ const phaseLabels = {
   cancelled: "Cancelled",
 } as const;
 
-function requiresDecision(row: DecisionHistoryRow) {
+export function requiresDecision(row: DecisionHistoryRow) {
   if (!forMe(row.targetPerson?.id)) return false;
   return row.phase === "awaiting_decision" || (row.type === "elicitation" && row.status === "pending");
 }
@@ -153,7 +155,7 @@ function DecisionOverview({
   );
 }
 
-function CollapsedReceipt({ detail }: { detail: DecisionDetail }) {
+export function CollapsedReceipt({ detail }: { detail: DecisionDetail }) {
   if (detail.type === "elicitation" && detail.record.answer)
     return (
       <DecisionReceipt
@@ -192,9 +194,11 @@ function CollapsedReceipt({ detail }: { detail: DecisionDetail }) {
 
 function jumpToSection(button: HTMLElement, selector: string, index = 0) {
   const target = button
-    .closest(".decision-desk")
-    ?.querySelectorAll<HTMLElement>(`.decision-workspace-content ${selector}`)[index];
+    .closest(".decision-workspace")
+    ?.querySelector(".decision-workspace-content")
+    ?.querySelectorAll<HTMLElement>(selector)[index];
   if (!target) return;
+  button.closest<HTMLElement>("[popover]")?.hidePopover();
   const disclosure = target.closest("details");
   if (disclosure) disclosure.open = true;
   target.tabIndex = -1;
@@ -202,29 +206,59 @@ function jumpToSection(button: HTMLElement, selector: string, index = 0) {
   target.scrollIntoView({ block: "start" });
 }
 
-function sectionLinks(detail: DecisionDetail) {
-  if (detail.type !== "elicitation") return [];
-  const { record } = detail;
-  const interactive =
-    record.spec.presentations?.length ||
-    record.room?.contributions.some((c) => c.visual && c.revision === (record.revision ?? 1));
-  return [
-    ...(interactive ? [["Explore", ".decision-studio"] as const] : []),
-    ...(record.answer ? [["Recorded answer", ".decision-receipt"] as const] : []),
-    ...(hasDecisionVoices(record) ? [["Perspectives", ".decision-voices"] as const] : []),
-    ...(detail.updates?.length ? [["After the decision", ".decision-updates"] as const] : []),
-  ];
+function perspectiveLinks(record: Elicitation, page: boolean) {
+  if (!hasDecisionVoices(record)) return [];
+  const links: [string, string][] = [["Perspectives", ".decision-voices"]];
+  if (page && record.room?.revisions.some((r) => r.revision < (record.revision ?? 1)))
+    links.push(["Previous revisions", ".voice-history"]);
+  return links;
 }
 
-function QuestionIndex({ detail }: { detail: DecisionDetail }) {
+function hasPresentation(record: Elicitation) {
+  return (
+    record.spec.presentations?.length ||
+    record.room?.contributions.some((c) => c.visual && c.revision === (record.revision ?? 1))
+  );
+}
+
+function sectionLinks(detail: DecisionDetail, page = false) {
+  if (detail.type !== "elicitation") return [];
+  const { record } = detail;
+  const studio = hasPresentation(record) ? [["Explore", ".decision-studio"] as const] : [];
+  const result = record.answer ? [["Recorded answer", ".decision-receipt"] as const] : [];
+  const updates = detail.updates?.length ? [["After the decision", ".decision-updates"] as const] : [];
+  const discussion = perspectiveLinks(record, page);
+  if (page && record.status === "answered" && record.answer)
+    return [...result, ...updates, ["Original request", ".decision-original"] as const, ...studio, ...discussion];
+  return [...studio, ...result, ...discussion, ...updates];
+}
+
+function activeQuestions(detail: DecisionDetail) {
   const spec = detail.type === "consultation" ? detail.record.elicitation : detail.record.spec;
   const active =
     detail.type === "consultation" ? detail.record.phase === "awaiting_decision" : detail.record.status === "pending";
-  const sections = sectionLinks(detail);
-  const fields = active ? (spec?.fields ?? []) : [];
+  return active ? (spec?.fields ?? []) : [];
+}
+function QuestionIndex({
+  detail,
+  page,
+  state,
+}: {
+  detail: DecisionDetail;
+  page?: boolean;
+  state?: HostState | undefined;
+}) {
+  const indexId = useId();
+  const sections = sectionLinks(detail, page);
+  const fields = activeQuestions(detail);
   if (!sections.length && fields.length < 2) return null;
-  return (
+  const index = (
     <nav className="decision-index" aria-label="Jump to question">
+      {page && (
+        <button type="button" onClick={(e) => jumpToSection(e.currentTarget, ".decision-masthead")}>
+          <span aria-hidden="true">↑</span>Back to top
+        </button>
+      )}
       {sections.map(([label, selector]) => (
         <button key={selector} type="button" onClick={(e) => jumpToSection(e.currentTarget, selector)}>
           <span aria-hidden="true">↓</span>
@@ -235,7 +269,13 @@ function QuestionIndex({ detail }: { detail: DecisionDetail }) {
         <button
           key={field.id}
           type="button"
-          onClick={(e) => jumpToSection(e.currentTarget, ".elicit-fields > .decision-field", index)}
+          onClick={(e) =>
+            jumpToSection(
+              e.currentTarget,
+              ":is(.elicit-fields, .decision-questions) > .decision-field, .elicit-reply",
+              index,
+            )
+          }
         >
           <span>{String(index + 1).padStart(2, "0")}</span>
           {field.label}
@@ -243,12 +283,32 @@ function QuestionIndex({ detail }: { detail: DecisionDetail }) {
       ))}
     </nav>
   );
+  if (!page) return index;
+  return (
+    <>
+      <button type="button" popoverTarget={indexId}>
+        Jump to
+      </button>
+      <div id={indexId} popover="auto" className="decision-jumps">
+        {index}
+        <Contributors detail={detail} state={state} />
+      </div>
+    </>
+  );
 }
 
-function originRef(row: DecisionHistoryRow) {
+function originRef(row: Pick<DecisionHistoryRow, "type" | "id">) {
   return `${row.type === "elicitation" ? "decision" : "consultation"}:${row.id}`;
 }
-function DecisionOrigin({ detail, state }: { detail: DecisionDetail; state: HostState | undefined }) {
+function DecisionOrigin({
+  detail,
+  state,
+  page = false,
+}: {
+  detail: DecisionDetail;
+  state: HostState | undefined;
+  page?: boolean;
+}) {
   const { open } = useContext(Workspace);
   const { requester, requesterId, task } = detail.record;
   return (
@@ -256,9 +316,16 @@ function DecisionOrigin({ detail, state }: { detail: DecisionDetail; state: Host
       {requester && requesterId && (
         <button type="button" className="link" onClick={() => open(`agent:${requesterId}`)}>
           <Mark state={state} name={requester} id={requesterId} size="sm" />
-          Requested by {requester}
+          {page ? (
+            <span>
+              <bdi>{requester}</bdi> asked
+            </span>
+          ) : (
+            `Requested by ${requester}`
+          )}
         </button>
       )}
+      {page && <When at={detail.record.createdAt} />}
       {task !== null && (
         <button type="button" className="link" onClick={() => open(`task:${task}`)}>
           Task {task} · {state?.tasks.find((t) => t.id === task)?.title ?? "Open task"}
@@ -378,6 +445,148 @@ function RevisionNotice({ revision, detail }: { revision: number | undefined; de
   );
 }
 
+function PageTools({
+  detail,
+  address,
+  url,
+  state,
+}: {
+  detail: DecisionDetail | undefined;
+  address: string;
+  url: string;
+  state: HostState | undefined;
+}) {
+  const menu = useId();
+  return (
+    <div className="decision-title-meta" role="group" aria-label="Decision navigation">
+      <button type="button" onClick={() => go(paths.decisions)}>
+        ← Decisions
+      </button>
+      <span className="decision-id" title={address}>
+        {address}
+      </span>
+      {detail && <QuestionIndex detail={detail} page state={state} />}
+      <button type="button" popoverTarget={menu}>
+        Copy
+      </button>
+      <div id={menu} popover="auto" className="decision-copy-menu">
+        <span className="decision-address">
+          Permalink <Copy value={url} label="Copy decision link" />
+        </span>
+        <span className="decision-address">
+          {address} <Copy value={address} label="Copy decision reference" />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function Signature({ record }: { record: Elicitation }) {
+  const { resolvedBy, resolvedAt } = record;
+  if (!resolvedBy && !resolvedAt) return null;
+  return (
+    <div className="decision-signature">
+      {resolvedBy && (
+        <span title={`person:${resolvedBy.id}`}>
+          <HumanMark size="sm" /> Recorded by <bdi>{resolvedBy.name}</bdi>
+        </span>
+      )}
+      {resolvedAt && (
+        <time dateTime={resolvedAt} title={fullTime(resolvedAt)}>
+          {new Date(resolvedAt).toLocaleString([], {
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+          })}
+        </time>
+      )}
+    </div>
+  );
+}
+
+function titleParts(text: string) {
+  const prose = text.length > 90 || text.includes("\n");
+  const question = prose && /^.{1,89}?[?？](?=\s)/u.exec(text)?.[0];
+  return { prose, question };
+}
+
+function recordedDocument(detail: DecisionDetail | undefined, state: HostState | undefined) {
+  if (detail?.type !== "elicitation" || detail.record.status !== "answered" || !detail.record.answer) return;
+  const { record } = detail;
+  const { title } = record.spec;
+  const { prose, question } = titleParts(title);
+  const headline = prose ? question || "" : title;
+  return {
+    headline: headline || `Decision #${record.id}`,
+    signature: <Signature record={record} />,
+    request: (
+      <header className="decision-original">
+        <h2>Original request</h2>
+        <DecisionOrigin detail={detail} state={state} page />
+        {record.targetPerson && (
+          <p>
+            For <bdi>{record.targetPerson.name}</bdi> (person:{record.targetPerson.id})
+          </p>
+        )}
+        {headline !== title && <p className="elicit-description">{title.slice(headline.length)}</p>}
+      </header>
+    ),
+  };
+}
+
+function PageMasthead({
+  headline,
+  row,
+  detail,
+  receipt,
+  state,
+  id,
+}: {
+  headline: string | undefined;
+  row: DecisionHistoryRow | undefined;
+  detail: DecisionDetail | undefined;
+  receipt: string;
+  state: HostState | undefined;
+  id: number;
+}) {
+  return (
+    <header className="decision-masthead">
+      {row && (
+        <div className="decision-dateline">
+          <DecisionStatus row={row} />
+          <DecisionCounts row={row} />
+        </div>
+      )}
+      <DecisionTitle as="h1" text={headline ?? row?.title ?? `Decision #${id}`} />
+      {!headline && detail && <DecisionOrigin detail={detail} state={state} page />}
+      {!headline && row && <DecisionPeople row={row} />}
+      {receipt && (
+        <p className="decision-card-meta" role="status">
+          {receipt}
+        </p>
+      )}
+    </header>
+  );
+}
+
+function PageContext({ detail, state }: { detail: DecisionDetail; state: HostState | undefined }) {
+  return (
+    <>
+      {detail.type === "consultation" && !detail.record.progress && !detail.record.targetPerson ? (
+        <details className="decision-deliberation" open>
+          <summary>Agent perspectives</summary>
+          <DecisionOverview detail={detail} state={state} />
+        </details>
+      ) : (
+        <DecisionOverview detail={detail} state={state} />
+      )}
+      <AskRequester detail={detail} />
+    </>
+  );
+}
+
 export function DecisionPage({
   state,
   type,
@@ -390,7 +599,8 @@ export function DecisionPage({
   revision?: number;
 }) {
   const record = useDecisionRecord(type, id, state, undefined, true);
-  const { row } = record;
+  const { row, detail } = record;
+  const archive = recordedDocument(detail, state);
   const [receipt, setReceipt] = useState("");
   const page = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -408,42 +618,26 @@ export function DecisionPage({
     target.scrollIntoView({ block: "start" });
   }, [receipt, row?.status]);
   const url = new URL(workspaceHref(paths.decision(type, id, revision)), location.origin);
+  const address = `${originRef({ type, id })}${revision ? `@${revision}` : ""}`;
   return (
     <section ref={page} className="decision-workspace decision-page">
-      <header className="decision-workspace-header">
-        <div>
-          <div className="decision-title-meta">
-            <button type="button" className="link" onClick={() => go(paths.decisions)}>
-              ← Decisions
-            </button>
-            {row && (
-              <>
-                <span className="decision-address">
-                  {originRef(row)}
-                  {revision ? `@${revision}` : ""}
-                  <Copy
-                    value={revision ? `${originRef(row)}@${revision}` : originRef(row)}
-                    label="Copy decision reference"
-                  />
-                </span>
-                <DecisionCounts row={row} />
-                <DecisionStatus row={row} />
-              </>
-            )}
-            <span className="decision-address decision-copy-link">
-              Permalink <Copy value={url.href} label="Copy decision link" />
-            </span>
-          </div>
-          <DecisionTitle as="h1" text={row?.title ?? `Decision #${id}`} />
-          <RevisionNotice revision={revision} detail={record.detail} />
-          {receipt && (
-            <p className="decision-card-meta" role="status">
-              {receipt}
-            </p>
-          )}
-        </div>
-      </header>
-      <DecisionDesk state={state} onDone={setReceipt} {...record} />
+      <PageTools detail={detail} address={address} url={url.href} state={state} />
+      <RevisionNotice revision={revision} detail={detail} />
+      <article className="decision-workspace-content">
+        <PageMasthead headline={archive?.headline} row={row} detail={detail} receipt={receipt} state={state} id={id} />
+        <DecisionError error={record.error} retry={record.retry} />
+        {detail && (
+          <DecisionContent
+            detail={detail}
+            state={state}
+            compact={false}
+            onDone={setReceipt}
+            archive={archive}
+            evidence={<PageContext detail={detail} state={state} />}
+          />
+        )}
+        {!detail && !record.error && <p role="status">Loading decision…</p>}
+      </article>
     </section>
   );
 }
@@ -524,7 +718,7 @@ function DecisionWorkspace({
   );
 }
 
-export function DecisionCounts({ row }: { row: DecisionHistoryRow }) {
+function DecisionCounts({ row }: { row: DecisionHistoryRow }) {
   return (
     <>
       {row.type === "elicitation" && <span className="decision-revision">Revision {row.revision ?? 1}</span>}
@@ -560,8 +754,7 @@ function UpdateCount({ row }: { row: DecisionHistoryRow }) {
 // Older requests often put all the context in the title. Keep the exact text,
 // but give only a short opening question headline weight, never the whole paragraph.
 function DecisionTitle({ as: Heading, text, id }: { as: "h1" | "h2" | "h3"; text: string; id?: string }) {
-  const prose = text.length > 90 || text.includes("\n");
-  const question = prose && /^.{1,89}?[?？](?=\s)/u.exec(text)?.[0];
+  const { prose, question } = titleParts(text);
   return (
     <Heading id={id} data-prose={prose || undefined}>
       {question ? (

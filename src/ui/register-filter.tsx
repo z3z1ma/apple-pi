@@ -10,14 +10,18 @@ export function RegisterFilter({
   focusResult,
 }: {
   placeholder?: string;
-  place: "tasks" | "observations";
+  place: "tasks" | "observations" | "catchUp";
   value: string;
   update: (value: string) => void;
   openFirst: () => void;
   focusResult: (index: 0 | -1) => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
-  const label = place === "tasks" ? "Filter tasks" : "Filter loaded observations";
+  const [label, clear] = {
+    tasks: ["Filter tasks", "Clear task filter"],
+    observations: ["Filter loaded observations", "Clear observation filter"],
+    catchUp: ["Find in this feed", "Clear reply filter"],
+  }[place];
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (
@@ -34,9 +38,11 @@ export function RegisterFilter({
       event.preventDefault();
       field.current.focus();
     }
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, []);
+    // The agent rail also binds f. On the reply index, handle it before the rail.
+    const capture = place === "catchUp";
+    addEventListener("keydown", onKey, capture);
+    return () => removeEventListener("keydown", onKey, capture);
+  }, [place]);
 
   return (
     <div className="filter">
@@ -71,7 +77,7 @@ export function RegisterFilter({
         <button
           type="button"
           className="filter-clear"
-          aria-label={place === "tasks" ? "Clear task filter" : "Clear observation filter"}
+          aria-label={clear}
           onClick={() => (update(""), field.current?.focus())}
         >
           <span aria-hidden="true">×</span>

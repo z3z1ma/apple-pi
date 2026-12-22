@@ -140,7 +140,17 @@ function FindBar({ trajectory, entries, onJump }: Props) {
     setOpen(false);
     search.change("");
     search.filter("All");
-    requestAnimationFrame(() => button.current?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => {
+      // Closing Find can restore a full-height draft in place of the record.
+      const trigger = button.current;
+      if (!trigger) return;
+      const target = trigger.getClientRects().length
+        ? trigger
+        : trigger
+            .closest(".main")
+            ?.querySelector<HTMLTextAreaElement>(':scope > .composer[data-expanded="true"] textarea[name="text"]');
+      target?.focus({ preventScroll: true });
+    });
   }
   return (
     <>

@@ -2632,6 +2632,46 @@ function arrivalLabel(visible: number, coordination: number, asking: number) {
     .join(" · ");
 }
 
+// Native Tab would walk from the very first (or last) mounted entry, pages
+// away from the reading position. Skip whole off-page branches for this one
+// traversal, descending only at the viewport edges. Don't leave them inert:
+// selection, find, assistive tech and explicit j/k navigation need the history.
+function tabThroughPage(log: HTMLElement) {
+  if (!log.clientHeight) return;
+  const position = log.scrollTop;
+  const { top, bottom } = log.getBoundingClientRect();
+  const skipped: HTMLElement[] = [];
+  function placement(el: HTMLElement) {
+    const box = el.getBoundingClientRect();
+    if (!box.height) return getComputedStyle(el).display === "contents" ? "edge" : "skip";
+    if (box.bottom <= top || box.top >= bottom) return "outside";
+    // Numbered output is one keyboard stop, not one per line.
+    if (el.matches("pre[data-stream]")) return "skip";
+    return box.top < top || box.bottom > bottom ? "edge" : "skip";
+  }
+  function visit(parent: HTMLElement) {
+    for (const el of parent.children) {
+      if (!(el instanceof HTMLElement) || el.inert) continue;
+      const where = placement(el);
+      if (where === "edge") visit(el);
+      else if (where === "outside" && !el.contains(document.activeElement)) skipped.push(el);
+    }
+  }
+  visit(log);
+  for (const el of skipped) el.inert = true;
+  function restore(event?: FocusEvent) {
+    document.removeEventListener("focus", restore, true);
+    clearTimeout(timer);
+    for (const el of skipped) el.inert = false;
+    // Focusing an entry shouldn't align a multi-page answer to its edge.
+    // Let the browser reveal individual controls that are partially clipped.
+    if (event?.target instanceof HTMLElement && event.target.matches("article.entry")) log.scrollTop = position;
+  }
+  // Focus is synchronous unless Tab leaves the document or is cancelled.
+  const timer = setTimeout(restore, 0);
+  document.addEventListener("focus", restore, true);
+}
+
 function keyboardArticle(log: HTMLElement) {
   const picked =
     log.querySelector<HTMLElement>("article.entry.has-lines") ?? log.querySelector<HTMLElement>("article.entry.chosen");
@@ -2906,6 +2946,17 @@ function RecordFocus({
     </span>
   ) : null;
 }
+// Keep the identifying end of a long agent name visible when the chat is narrow.
+function RecordName({ name }: { name: string }) {
+  const letters = Array.from(name);
+  if (letters.length < 7) return name;
+  return (
+    <span className="record-name">
+      <span>{letters.slice(0, -3).join("")}</span>
+      <span>{letters.slice(-3).join("")}</span>
+    </span>
+  );
+}
 function ManageAgent({ state, info, needs }: { state: HostState; info: TrajectoryInfo; needs: Need[] }) {
   const id = useId();
   const live = useContext(Live);
@@ -2923,7 +2974,7 @@ function ManageAgent({ state, info, needs }: { state: HostState; info: Trajector
           aria-label={`Manage agent ${info.name}`}
           title={`Manage agent · ${info.name}`}
         >
-          {info.name}
+          <RecordName name={info.name} />
         </button>
       </h1>
       <div popover="auto" className="manage-agent-menu" id={id}>
@@ -3001,6 +3052,7 @@ function RecordHeader({
   entries,
   needs,
   turns,
+  byCall,
   ownerAt,
   cursor,
   toTurn,
@@ -3019,6 +3071,7 @@ function RecordHeader({
   entries: StoredEntry[];
   needs: Need[];
   turns: Turn[];
+  byCall: Map<string, CommandRecord>;
   ownerAt: (seq: number) => string;
   cursor: Ref<(seq: number | null) => void>;
   toTurn: (index: number, at?: StoredEntry) => void;
@@ -3043,7 +3096,13 @@ function RecordHeader({
   function drawTitle() {
     return (
       <div className="titles">
-        {state && info ? <ManageAgent state={state} info={info} needs={needs} /> : <h1 title={name}>{name}</h1>}
+        {state && info ? (
+          <ManageAgent state={state} info={info} needs={needs} />
+        ) : (
+          <h1 title={name}>
+            <RecordName name={name} />
+          </h1>
+        )}
         {hasFacts && (
           <span className="head-state" data-failed={status.failed} data-needs={status.needs}>
             {status.word.charAt(0).toUpperCase() + status.word.slice(1)}
@@ -3053,6 +3112,7 @@ function RecordHeader({
           partial={partialHistory}
           mark={<Mark state={state} name={name} id={retired?.id} size="sm" />}
           turns={turns}
+          records={byCall}
           reading={readingKey}
           preview={previewKey}
           onPreview={setPreviewKey}
@@ -3865,6 +3925,15 @@ export function TrajectoryView({
     };
   }, []);
   useVisibleReplies(logRef, info, span.parts, highlight, folds);
+  useEffect(() => {
+    const log = logRef.current!;
+    function tab(event: KeyboardEvent) {
+      if (event.key !== "Tab" || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.shiftKey || log.contains(document.activeElement)) tabThroughPage(log);
+    }
+    document.addEventListener("keydown", tab);
+    return () => document.removeEventListener("keydown", tab);
+  }, []);
   // Seeing an entry moves the point forward, only while the page is visible.
   useEffect(() => {
     const log = logRef.current;
@@ -4788,6 +4857,7 @@ export function TrajectoryView({
           entries={entries}
           needs={needs}
           turns={navigation}
+          byCall={byCall}
           ownerAt={ownerAt}
           cursor={cursor}
           toTurn={toTurn}
@@ -4874,7 +4944,7 @@ export function TrajectoryView({
               latestRecord();
             }
           }}
-          tabIndex={-1}
+          tabIndex={0}
           onClick={(event) =>
             !(event.target as HTMLElement).closest("article.entry, button, a, input, textarea, summary") &&
             getSelection()?.isCollapsed !== false &&

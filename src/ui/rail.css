@@ -59,10 +59,10 @@
     margin: 0;
   }
   .rail-spine .destination {
+    display: grid;
     grid-template-columns: minmax(0, 1fr);
     margin: 0;
   }
-  .rail-spine .destination-split,
   .rail-spine .tasks-access,
   .rail-spine .count {
     display: none;
@@ -157,7 +157,7 @@
     background: var(--bg-3);
     color: var(--fg);
   }
-  .rail-spine :is(.row.go, .rail-jump > button)[aria-current="true"] {
+  .rail-spine :is(.row.go, .rail-jump > button):is([aria-current="true"], [aria-expanded="true"]) {
     background: var(--select);
     color: var(--fg);
     box-shadow: inset 0 0 0 1px var(--shadow-lift);
@@ -188,22 +188,6 @@
   }
   .rail-spine .tasks-access {
     display: contents;
-  }
-  .rail-spine .destination-split {
-    position: absolute;
-    right: 0;
-    top: 18%;
-    width: 13px;
-    height: 64%;
-  }
-  :root[data-agent-drag] .rail-spine .destination-split {
-    pointer-events: none;
-  }
-  .rail-spine .destination-split svg {
-    width: 12px;
-  }
-  .rail-spine .destination:has(.destination-split:hover) .row.go svg {
-    transform: translateX(-3px);
   }
   .rail-scroll > :first-child .sec-h,
   .rail-scroll > .roster:first-child .roster-tools {
@@ -931,33 +915,6 @@
 .rail:not(.rail-strip) .catch-count {
   margin-left: auto;
 }
-.destination {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--s6);
-}
-.destination-split {
-  display: grid;
-  place-items: center;
-  color: var(--fg-2);
-  background: none;
-  border: none;
-  padding: 0;
-  opacity: 0;
-}
-.destination-split svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-}
-.destination:is(:hover, :focus-within) .destination-split {
-  opacity: 1;
-}
-.destination-split:hover {
-  background: var(--bg-3);
-  color: var(--fg);
-}
 .row.go {
   display: flex;
   align-items: center;
@@ -1270,10 +1227,6 @@ button.proc:active {
   .rail:not(.rail-strip) .agent-row {
     grid-template-columns: minmax(0, 1fr) calc(var(--s6) + var(--s2));
   }
-  .rail .destination {
-    grid-template-columns: minmax(0, 1fr) 44px;
-  }
-  .rail .destination-split,
   .rail .row-more {
     opacity: 1;
   }
@@ -1843,9 +1796,8 @@ button.proc:active {
   .rail:not(.rail-strip) .rail-scroll > .needs {
     order: 2;
   }
-  .rail:not(.rail-strip) .rail-scroll > .places {
-    margin-top: auto;
-    order: 4;
+  .rail:not([data-context="place"]) .rail-scroll > .places {
+    display: none;
   }
 }
 .folder-chevron {
@@ -1974,28 +1926,29 @@ button.proc:active {
   .rail:not(.rail-strip) .rail-scroll[data-custom] > #time-navigation {
     display: none;
   }
-  .rail:not(.rail-strip) .rail-scroll > .places[data-browsing="false"] .section-toggle .rail-label::before {
-    content: "Local ";
-  }
-  .rail:not(.rail-strip) .rail-scroll > .places[data-browsing="false"] .places-heading {
+  .rail .places-heading {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg-2);
+    height: 59px;
     border: none;
-    margin-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+    margin: 0 -10px 8px;
+    padding: 0 10px 0 17px;
+    gap: 4px;
   }
-  .rail:not(.rail-strip) .rail-scroll > .places[data-browsing="false"] .section-toggle {
+  .rail .places-heading .section-toggle {
+    color: var(--fg);
+    font: 600 15px var(--f-sans);
+    text-transform: none;
+    letter-spacing: -0.03em;
+    min-height: 34px;
+  }
+  .rail .places-heading .count {
     color: var(--fg-3);
-    font: 500 11px var(--f-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-  }
-  .rail:not(.rail-strip) .places .section-toggle svg {
-    order: 1;
-    margin-left: auto;
-  }
-  .rail:not(.rail-strip) .rail-scroll > .places .section-toggle .count {
-    display: none;
-  }
-  .rail:not(.rail-strip)[data-context] .rail-scroll > .places {
-    margin-top: 0;
+    font: 400 11px/1 var(--f-mono);
+    letter-spacing: 0;
   }
   .rail:not(.rail-strip) .agents .machine-contents {
     margin: 0;
@@ -2069,7 +2022,7 @@ button.proc:active {
     position: relative;
   }
   .rail:not(.rail-strip) .rail-spine .row.go[aria-current="true"],
-  .rail:not(.rail-strip) .rail-spine .rail-jump > button[aria-current="true"] {
+  .rail:not(.rail-strip) .rail-spine .rail-jump > button[aria-expanded="true"] {
     background: var(--line);
     color: var(--fg);
   }

@@ -213,8 +213,7 @@
 }
 @container record (max-width: 40rem) {
   .record-head .stop-name,
-  .record-head .stop .kbd,
-  .record-head .record-time span {
+  .record-head .stop .kbd {
     display: none;
   }
   .viewhead.record-head .titles {
@@ -1825,6 +1824,23 @@
   font-size: 23px;
   font-weight: 650;
   letter-spacing: -0.049em;
+  max-width: 26ch;
+}
+.record-name {
+  display: flex;
+  white-space: nowrap;
+}
+.record-name > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.record-name > :last-child {
+  flex: none;
+}
+@container record (max-width: 52rem) {
+  .record-head .record-time span {
+    display: none;
+  }
 }
 .record-head .head-state:not([data-needs="true"], [data-failed="true"]) {
   color: var(--a);
@@ -1966,13 +1982,7 @@
   .record-view.conversation .record-head .turn-score {
     margin-inline: 0;
     min-width: 52px;
-    flex-basis: 124px;
   }
-  .record-view.conversation .record-head h1 {
-    flex-shrink: 0;
-    max-width: 52%;
-  }
-
   .record-view.conversation .record-head h1 {
     font-size: 18px;
   }
@@ -1986,9 +1996,25 @@
     margin-inline-start: 0;
   }
 }
-@container record (max-width: 28rem) {
+@container record (max-width: 34rem) {
   .record-view.conversation .head-state {
     display: none;
+  }
+}
+@container record (max-width: 28rem) {
+  .record-view.conversation .record-head {
+    column-gap: 6px;
+    padding-inline-start: 8px;
+  }
+  .record-view.conversation .record-head .mark.lg {
+    width: 28px;
+    height: 28px;
+  }
+  .record-view.conversation .record-head .titles {
+    gap: 6px;
+  }
+  .record-view.conversation .record-head .turn-score {
+    min-width: 44px;
   }
 }
 .entry-attached-label {

@@ -1,5 +1,5 @@
 import "./review.css";
-import { useContext, useState } from "react";
+import { useContext, useState, type CSSProperties } from "react";
 import { useBoundProp } from "@json-render/react";
 import type { z } from "zod";
 import type { review as schemas } from "../../instruments/components/review.ts";
@@ -197,7 +197,7 @@ export const review: Renderers<typeof schemas> = {
     const pair = marked.filter((path) => view.props.images.some((i) => i.path === path));
     return (
       <div className="gallery">
-        <ul className="gallery-grid">
+        <ul className="gallery-grid" style={{ "--images": view.props.images.length } as CSSProperties}>
           {view.props.images.map((image) => (
             <li key={image.path} className="gallery-tile" aria-selected={selection.is(image)}>
               <button
@@ -218,6 +218,7 @@ export const review: Renderers<typeof schemas> = {
                 <button
                   type="button"
                   className="gallery-mark"
+                  aria-label={`Compare ${image.label ?? fileName(image.path)}`}
                   aria-pressed={pair.includes(image.path)}
                   onClick={() =>
                     setMarked(
@@ -227,7 +228,7 @@ export const review: Renderers<typeof schemas> = {
                     )
                   }
                 >
-                  compare
+                  {pair.includes(image.path) && "✓ "}Compare
                 </button>
               </span>
             </li>

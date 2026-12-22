@@ -25,6 +25,7 @@ import {
 import { InertProse } from "./inert-prose.tsx";
 import { paths, go } from "./route.ts";
 import "./record-contents.css";
+import "./short-chat.css";
 
 type Chapter = {
   id: string;
@@ -377,6 +378,7 @@ function Index({ turns, reading, scope, name, first, seek, close }: Props & { cl
   const [origin] = useState(() => turns[reading]?.items.at(-1)?.entries.at(-1)?.seq ?? 0);
   const [query, setQuery] = useState("");
   const [selected, select] = useState<string>();
+  const [preview, setPreview] = useState(false);
   const { tab, setTab, chapters, earlier, fetching, pageKey, available, error } = useChapterPages(
     local,
     scope,
@@ -393,7 +395,7 @@ function Index({ turns, reading, scope, name, first, seek, close }: Props & { cl
   useLayoutEffect(() => {
     shelf.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
     paper.current?.scrollTo(0, 0);
-  }, [choice?.id]);
+  }, [choice?.id, preview]);
   function moveSelection(direction: 1 | -1, target: HTMLElement) {
     const next = rows[at + direction];
     if (next) {
@@ -439,10 +441,13 @@ function Index({ turns, reading, scope, name, first, seek, close }: Props & { cl
         }
       }}
     >
-      <div className="index-inner">
+      <div className="index-inner" data-preview={preview}>
         <header>
           <strong>Contents</strong>
           <span>{name}</span>
+          <button className="index-switch" onClick={() => setPreview(!preview)}>
+            {preview ? "Show list" : "Preview"}
+          </button>
           <button aria-label="Close contents" onClick={() => dialog.current?.close()}>
             ×
           </button>
@@ -453,6 +458,7 @@ function Index({ turns, reading, scope, name, first, seek, close }: Props & { cl
               <input
                 ref={field}
                 aria-label="Filter requests and replies"
+                onFocus={() => setPreview(false)}
                 type="search"
                 placeholder="Filter previews…"
                 value={query}
