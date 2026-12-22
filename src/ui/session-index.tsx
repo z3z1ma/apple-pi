@@ -104,7 +104,7 @@ function Row({
   const { title, source, control, detail } = facts(item);
   const terminal = "foreground" in item;
   const id = item.id.slice(0, isLocalId(item.id) ? 15 : 8);
-  const close = terminal ? "Hang up terminal" : "Close shared tab";
+  const close = terminal ? "Close terminal" : "Close shared tab";
   return (
     <div className="session-line">
       <button

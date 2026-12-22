@@ -1,0 +1,21 @@
+.session-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  flex: none;
+}
+.session-actions > button.btn {
+  min-height: 34px;
+  padding-inline: 12px;
+  font-size: var(--sans-s);
+}
+@container (width < 480px) {
+  .session-actions > button.btn {
+    padding-inline: var(--s2);
+  }
+}
+@media (pointer: coarse) {
+  .session-actions > button.btn {
+    min-height: 40px;
+  }
+}

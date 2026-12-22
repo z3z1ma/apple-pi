@@ -1,3 +1,4 @@
+import { SessionActions } from "./session-actions.tsx";
 import { useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { BrowserEvent, BrowserInfo } from "../browser-contract.ts";
 import { AgentPicker } from "./agent-picker.tsx";
@@ -33,7 +34,7 @@ export async function openBrowser() {
 export async function closeBrowser(id: string) {
   const confirmed = await ask(
     "Close shared tab?",
-    `This closes tab ${id.slice(0, 8)} for everyone. Unsaved changes will be lost. Hide only removes the tab from your view.`,
+    `This closes tab ${id.slice(0, 8)} for everyone. Unsaved changes will be lost. Minimize instead to keep it open.`,
     "Close tab",
   );
   if (!confirmed) return false;
@@ -606,27 +607,14 @@ function SharedBrowser({ id, onClose }: Props) {
         <div className="browser-control">
           <Handoff browser={browser} id={id} />
         </div>
-        <button
-          className="browser-hide"
-          aria-label="Hide"
-          onClick={onClose}
-          title="Hide this view and leave the tab open for everyone"
-          aria-description="Leaves the shared tab open"
-        >
-          Hide
-        </button>
-        <button
-          className="browser-close"
-          aria-label="Close tab"
-          title="Close tab for everyone"
-          aria-description="Closes this tab for everyone after confirmation"
+        <SessionActions
+          kind="tab"
+          minimize={onClose}
           disabled={!status}
-          onClick={async () => {
+          close={async () => {
             if (await closeBrowser(id)) onClose();
           }}
-        >
-          Close<span> for all</span>…
-        </button>
+        />
       </header>
       <Navigation browser={browser} />
       {error && (

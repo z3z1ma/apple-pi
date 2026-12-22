@@ -3,7 +3,6 @@
   padding-block: clamp(22px, 3cqi, 36px) 64px;
   grid-template-columns: minmax(0, 1fr);
 }
-.task-decisions-heading,
 .task-decisions-empty h2 {
   display: flex;
   gap: 10px;
@@ -20,8 +19,18 @@
 .task-decisions .task-decision-section {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
-  & > h2 {
-    padding-bottom: 17px;
+  & .task-decision-paging {
+    position: sticky;
+    top: calc(var(--task-tab-row) + 1px);
+    z-index: 1;
+    padding: 8px 0;
+    background: var(--bg);
+    & button.btn {
+      min-height: 32px;
+      border-radius: 7px;
+      padding-inline: 11px;
+      font: 480 13px/1 var(--f-sans);
+    }
   }
   & .collaborative-decision[data-surface="task"] {
     grid-template-columns: minmax(0, 1fr);

@@ -1,6 +1,7 @@
 /* The explorer and tabs share a top edge. On a phone the same panes trade places. */
 .task-files.codebase-page {
   min-height: 320px;
+  margin-top: clamp(10px, 1.25cqi, 18px);
   --task-files-bar: 46px;
 }
 .task-files .codebase-bar,

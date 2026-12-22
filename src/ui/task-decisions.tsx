@@ -1,203 +1,158 @@
-// Task pages retain the live cards, but read settled decisions in bounded pages from the durable record.
-import { useEffect, useState } from "react";
-import { decisionHistory, type DecisionHistoryPage, type DecisionHistoryRow, type HostState } from "./api.ts";
+// A single bounded register: the host puts pending decisions first, folds linked
+// consultations into one entry and searches the full record, not just visible titles.
+import { useEffect, useRef, useState } from "react";
+import { decisionHistory, type DecisionHistoryPage, type HostState } from "./api.ts";
 import "./task-decisions.css";
 import { DecisionCard } from "./decision-card.tsx";
+import { TaskSearch } from "./task-search.tsx";
 
 const LIMIT = 20;
-type DecisionType = "elicitation" | "consultation";
-type PageResult = { offset: number; revision: number | undefined } & (
-  | { page: DecisionHistoryPage }
-  | { error: string }
-);
+type Result = { offset: number; query: string; page?: DecisionHistoryPage; error?: string };
 
-function useTaskHistory(task: number, type: DecisionType, revision: number | undefined, offset: number) {
+function useTaskHistory(task: number, revision: number | undefined, query: string, offset: number) {
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<PageResult>();
-  const [total, setTotal] = useState(0);
+  const [result, setResult] = useState<Result>();
   useEffect(() => {
     const abort = new AbortController();
-    decisionHistory({ task, type, status: "settled", offset, limit: LIMIT }, abort.signal).then(
-      (page) => {
-        if (abort.signal.aborted) return;
-        setResult({ offset, revision, page });
-        setTotal(page.total);
+    const timer = setTimeout(
+      () => {
+        decisionHistory({ task, query, offset, limit: LIMIT }, abort.signal).then(
+          (page) => {
+            if (!abort.signal.aborted) setResult({ query, offset, page });
+          },
+          (error) => {
+            if (!abort.signal.aborted)
+              setResult((previous) => ({
+                ...(previous?.query === query && previous.offset === offset ? previous : {}),
+                query,
+                offset,
+                error: String(error),
+              }));
+          },
+        );
       },
-      (error) => {
-        if (!abort.signal.aborted) setResult({ offset, revision, error: String(error) });
-      },
+      query ? 160 : 0,
     );
-    return () => abort.abort();
-  }, [task, type, revision, offset, attempt]);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [task, query, revision, offset, attempt]);
+  const current = result?.query === query ? result : undefined;
   return {
-    result: result?.offset === offset ? result : undefined,
-    total,
-    retry: () => (setResult(undefined), setAttempt((n) => n + 1)),
+    result: current?.offset === offset ? current : undefined,
+    total: current?.page?.total ?? 0,
+    retry: () => setAttempt((n) => n + 1),
   };
 }
 
-// Keep these buttons mounted while stepping through pages so keyboard focus is not lost.
-function HistoryPages({
-  page,
-  total,
-  offset,
-  move,
-}: {
-  page: DecisionHistoryPage | undefined;
-  total: number;
-  offset: number;
-  move: (offset: number) => void;
-}) {
+function HistoryPages({ total, offset, move }: { total: number; offset: number; move: (offset: number) => void }) {
   if (!offset && total <= LIMIT) return null;
-  const newer = offset > 0;
-  const older = offset + LIMIT < total;
+  const previous = offset > 0;
+  const next = offset + LIMIT < total;
   return (
     <div className="task-decision-paging">
       <span className="count" role="status">
-        {page ? `${offset + 1}–${Math.min(offset + LIMIT, page.total)} of ${page.total} settled` : "Settled history"}
+        {total > offset && `${offset + 1}–${Math.min(offset + LIMIT, total)} of ${total}`}
       </span>
-      <button className="btn small" aria-disabled={!newer} onClick={() => newer && move(Math.max(0, offset - LIMIT))}>
-        Newer
+      <button className="btn small" aria-disabled={!previous} onClick={() => previous && move(offset - LIMIT)}>
+        Previous
       </button>
-      <button className="btn small" aria-disabled={!older} onClick={() => older && move(offset + LIMIT)}>
-        Older
+      <button className="btn small" aria-disabled={!next} onClick={() => next && move(offset + LIMIT)}>
+        Next
       </button>
     </div>
   );
 }
 
-function HistoryStatus({ result, retry }: { result: PageResult | undefined; retry: () => void }) {
+function HistoryStatus({
+  result,
+  retry,
+  searching,
+}: {
+  result: Result | undefined;
+  retry: () => void;
+  searching: boolean;
+}) {
   if (!result)
     return (
       <p className="count" role="status">
-        Loading history…
+        {searching ? "Searching…" : "Loading decisions…"}
       </p>
     );
-  if ("page" in result) return null;
+  if (result.error)
+    return (
+      <div className="task-decision-status" role="alert">
+        <p>{result.error}</p>
+        <button className="btn small" onClick={retry}>
+          Retry
+        </button>
+      </div>
+    );
+  if (result.page?.total) return null;
   return (
-    <div className="task-decision-status" role="alert">
-      <p>{result.error}</p>
-      <button className="btn small" onClick={retry}>
-        Retry
-      </button>
+    <div className="task-decisions-empty" role="status">
+      <h2>{searching ? "No matching decisions" : "No decisions yet"}</h2>
+      <p>
+        {searching
+          ? "Try a question, an agent’s name or a decision reference."
+          : "Questions from agents, your answers and follow-up notes will appear here."}
+      </p>
     </div>
-  );
-}
-
-// Keep a settling live card mounted while its canonical history row arrives. The list remains bounded:
-// once a fresh page is available, records absent from that page move into the normal settled pagination.
-function useVisibleActive(activeIds: number[], fresh: boolean) {
-  const [recentActive, setRecentActive] = useState<number[]>([]);
-  const visibleActive = fresh ? activeIds : [...new Set([...activeIds, ...recentActive])];
-  useEffect(() => {
-    setRecentActive((previous) => {
-      const next = fresh ? activeIds : [...new Set([...activeIds, ...previous])];
-      return next.length === previous.length && next.every((id, index) => id === previous[index]) ? previous : next;
-    });
-  }, [fresh, activeIds]);
-  return visibleActive;
-}
-
-function TaskDecisionCards({
-  rows,
-  type,
-  state,
-  active,
-}: {
-  rows: DecisionHistoryRow[];
-  type: DecisionType;
-  state: HostState | undefined;
-  active: number[];
-}) {
-  const summaries = new Map(rows.map((row) => [row.id, row]));
-  const ids = [...new Set([...active, ...summaries.keys()])];
-  return ids.map((id) => (
-    <DecisionCard
-      key={`${type}:${id}`}
-      type={type}
-      id={id}
-      summary={summaries.get(id)}
-      state={state}
-      compact={!active.includes(id)}
-      surface="task"
-      initiallyOpen={false}
-      previewAnswer={type === "elicitation" && rows[0]?.id === id && rows[0].status === "answered"}
-    />
-  ));
-}
-
-function useTaskDecisionPage(task: number, type: DecisionType, revision: number | undefined, activeIds: number[]) {
-  const [offset, setOffset] = useState(0);
-  const { result, retry, total } = useTaskHistory(task, type, revision, offset);
-  const page = result && "page" in result ? result.page : undefined;
-  const visibleActive = useVisibleActive(activeIds, result?.revision === revision && !!page);
-  return { visibleActive, result, retry, total, page, offset, setOffset };
-}
-
-const sectionTitles = { consultation: "Consultations", elicitation: "Elicitations" };
-
-function TaskDecisionSection({
-  task,
-  type,
-  state,
-  activeIds,
-}: {
-  task: number;
-  type: DecisionType;
-  state: HostState | undefined;
-  activeIds: number[];
-}) {
-  const { visibleActive, result, retry, total, page, offset, setOffset } = useTaskDecisionPage(
-    task,
-    type,
-    state?.decisionRevision,
-    activeIds,
-  );
-  const title = sectionTitles[type];
-  // Report whether both sections are empty without a separate history request.
-  const empty = !visibleActive.length && page?.total === 0;
-  const rows = page?.rows ?? [];
-  return (
-    <section className="task-decision-section" aria-label={title} hidden={empty}>
-      <h2 className="task-decisions-heading">
-        {type === "consultation" ? "Consultations" : "Decisions"}{" "}
-        <span className="count">
-          {visibleActive.length + total - rows.filter((row) => visibleActive.includes(row.id)).length}
-        </span>
-      </h2>
-      <TaskDecisionCards rows={rows} type={type} state={state} active={visibleActive} />
-      <HistoryStatus result={result} retry={retry} />
-      <HistoryPages page={page} total={total} offset={offset} move={setOffset} />
-    </section>
   );
 }
 
 export function TaskDecisions({ task, state }: { task: number; state: HostState | undefined }) {
-  const consultations = state?.consultations?.filter((c) => c.task === task) ?? [];
-  // A linked form is part of its consultation, not another decision in the task.
-  const linked = new Set(state?.consultations?.map((c) => c.elicitationId));
-  const elicitations =
-    state?.elicitations?.filter((e) => e.task === task && !e.consultationId && !linked.has(e.id)) ?? [];
+  const [filter, search] = useState("");
+  const [offset, move] = useState(0);
+  const section = useRef<HTMLElement>(null);
+  const query = filter.trim();
+  const { result, retry, total } = useTaskHistory(task, state?.decisionRevision, query, offset);
+  const page = result?.page;
+  useEffect(() => {
+    if (page && offset > 0 && offset >= page.total) move(Math.max(0, Math.ceil(page.total / LIMIT) - 1) * LIMIT);
+  }, [offset, page]);
+  const preview = page?.rows.find((row) => row.type === "elicitation" && row.status === "answered");
   return (
     <div className="task-decisions">
-      <TaskDecisionSection
-        key={`elicitation:${task}`}
-        task={task}
-        type="elicitation"
-        state={state}
-        activeIds={elicitations.map((e) => e.id)}
-      />
-      <TaskDecisionSection
-        key={`consultation:${task}`}
-        task={task}
-        type="consultation"
-        state={state}
-        activeIds={consultations.map((c) => c.id)}
-      />
-      <div className="task-decisions-empty">
-        <h2>No decisions yet</h2>
-        <p>Questions from agents, your answers and follow-up notes will appear here.</p>
-      </div>
+      <header className="mail-tools">
+        <div>
+          <h2>Decisions{page && <span>{page.total.toLocaleString()}</span>}</h2>
+          <span>{query ? "Search results" : "Pending first"}</span>
+        </div>
+        <TaskSearch
+          decisions
+          value={filter}
+          change={(value) => {
+            search(value);
+            move(0);
+          }}
+        />
+      </header>
+      <section ref={section} className="task-decision-section" aria-label="Task decisions">
+        <HistoryPages
+          total={total}
+          offset={offset}
+          move={(next) => {
+            section.current?.scrollIntoView({ block: "start" });
+            move(next);
+          }}
+        />
+        <HistoryStatus result={result} retry={retry} searching={!!query} />
+        {page?.rows.map((row) => (
+          <DecisionCard
+            key={`${row.type}:${row.id}`}
+            type={row.type}
+            id={row.id}
+            summary={row}
+            state={state}
+            compact={row.status !== "pending"}
+            surface="task"
+            initiallyOpen={false}
+            previewAnswer={preview === row}
+          />
+        ))}
+      </section>
     </div>
   );
 }

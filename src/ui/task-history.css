@@ -11,6 +11,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   & > div:first-child {
+    margin-inline-end: auto;
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -31,6 +32,13 @@
     font: 480 13px var(--f-mono);
     color: var(--fg-2);
   }
+}
+.channel-post.btn {
+  height: 40px;
+  padding-inline: 15px;
+  border-radius: 10px;
+  gap: 9px;
+  font: 540 13px/1.4 var(--f-sans);
 }
 .mail-search {
   display: flex;
@@ -209,6 +217,7 @@
 }
 @container (width < 580px) {
   .mail-search {
+    order: 1;
     flex: 1 0 100%;
   }
   .mail-tools {

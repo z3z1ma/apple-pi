@@ -736,6 +736,7 @@ export function Composer({
   currentContext.current = context;
   currentMessage.current = message;
   const [sending, setSending] = useState(false);
+  const [postConflict, warnPost] = useState<Message>();
   const [launches, setLaunches] = useState<string[]>([]);
 
   // Accepted view drafts travel with their message; only the pending offer is transient.
@@ -1034,9 +1035,15 @@ export function Composer({
         return true;
       },
       toParticipants: (next) => {
-        if (sending || task !== next) return;
-        update({ broadcast: taskInfo?.participants.length ? true : null });
+        if (sending || shownFor !== `task:${next}`) return;
         focusDraft(input.current);
+        const participants = Boolean(taskInfo?.participants.length);
+        // A direct or quiet draft belongs to its existing audience. Never widen it.
+        if (hasSeparateAudience(message) || (hasWords(message) && !broadcast && participants)) {
+          warnPost(message);
+          return;
+        }
+        update({ broadcast: participants });
       },
     };
     newAgent = openNewAgent;
@@ -1669,8 +1676,8 @@ export function Composer({
               value={broadcast ? "broadcast" : "quiet"}
               onChange={(e) => update({ broadcast: e.target.value === "broadcast" })}
             >
-              <option value="quiet">quiet record</option>
-              <option value="broadcast">broadcast to those on it</option>
+              <option value="quiet">Quiet record</option>
+              <option value="broadcast">Task participants</option>
             </select>
             {message.task === task && base?.kind !== "task" && (
               <button
@@ -2202,7 +2209,11 @@ export function Composer({
     if (addressed) return "Write";
     return codebase ? "Write a draft…" : "Write to @…";
   }
+  function posting() {
+    return base?.kind === "task" && broadcast && !agents.length && !acts && reached.length;
+  }
   function sendCaption() {
+    if (posting()) return `Post to ${reached.length}`;
     if (inlineReply) return "Send";
     if (
       spawnPage &&
@@ -2507,6 +2518,11 @@ export function Composer({
   function renderDeliveryWarnings() {
     return (
       <>
+        {postConflict === message && (
+          <p role="alert" className="composer-check">
+            Existing draft kept. Review its recipients, or park it and choose Post again.
+          </p>
+        )}
         {!sending && message.launchCheck && (
           <div className="composer-check" role="alert">
             <strong>
@@ -2715,7 +2731,7 @@ function addressingOf(message: Message, to: Addressee | null, state: HostState |
   const base = message.fresh || message.portable ? null : to;
   const task = base?.kind === "task" ? base.id : message.task;
   const taskInfo = addressedTask(state, base, task);
-  const { broadcast, agents } = recipientsOf(message, base, state, taskInfo);
+  const { broadcast, agents } = recipientsOf(message, base, taskInfo);
   const reached = [...new Set([...agents, ...(broadcast ? (taskInfo?.participants.map((p) => p.name) ?? []) : [])])];
   const addressed = Boolean(message.fresh || agents.length || task !== null);
   return { base, task, taskInfo, broadcast, agents, reached, addressed };
@@ -3025,18 +3041,11 @@ function addressedTask(state: HostState | undefined, base: Addressee | null, tas
     (t) => t.id === (task ?? (base?.kind === "trajectory" && state ? focusOf(state, base.name)?.id : undefined)),
   );
 }
-function recipientsOf(
-  message: Message,
-  base: Addressee | null,
-  state: HostState | undefined,
-  taskInfo: ReturnType<typeof addressedTask>,
-) {
-  // On a task's page a message reaches those on the task or, when nobody is on it, the agent that created it, unless the
-  // human keeps it as a quiet record.
+function recipientsOf(message: Message, base: Addressee | null, taskInfo: ReturnType<typeof addressedTask>) {
+  // A task with no participants is a quiet record, never an implicit DM to the
+  // creator. This also holds on the next blank draft after posting or parking.
   const broadcast = message.broadcast ?? Boolean(base?.kind === "task" && taskInfo?.participants.length);
-  const creator = taskCreator(base, message, broadcast, state, taskInfo);
-  // A draft from a view that names its recipients goes to them instead of the page's addressee.
-  const defaults = defaultRecipients(base, creator);
+  const defaults = base?.kind === "trajectory" ? [base.name] : [];
   const agents = [...new Set([...(message.placed?.to ?? defaults), ...message.to, ...(message.fixedTo ?? [])])];
   return { broadcast, agents };
 }
@@ -3122,22 +3131,16 @@ function resolveDelivery(
   return { targets, ids: Object.fromEntries(ids), stale };
 }
 
-function defaultRecipients(base: Addressee | null, creator: string | undefined) {
-  return [...(base?.kind === "trajectory" ? [base.name] : []), ...(creator ? [creator] : [])];
-}
-
-function taskCreator(
-  base: Addressee | null,
-  message: Message,
-  broadcast: boolean,
-  state: HostState | undefined,
-  taskInfo: ReturnType<typeof addressedTask>,
-) {
-  const creator =
-    base?.kind === "task" && message.broadcast === null && !broadcast
-      ? state?.trajectories.find((t) => t.id === taskInfo?.created_by)?.name
-      : undefined;
-  return creator;
+function hasSeparateAudience(message: Message) {
+  return Boolean(
+    message.fresh ||
+    message.portable ||
+    message.placed?.to ||
+    message.fixedTo?.length ||
+    message.to.length ||
+    message.acts.length ||
+    message.deliveryCheck,
+  );
 }
 
 function appendEntryRows({ entries, addRefs, replaceToken, rows }: RowInputs & { rows: Row[] }) {

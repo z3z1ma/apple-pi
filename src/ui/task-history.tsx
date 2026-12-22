@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { TaskSearch } from "./task-search.tsx";
+import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { clock, taskMailPage, type HostState, type TaskMessage, type TaskMailPage } from "./api.ts";
 import { humanAuthor, recipientLabel } from "./identity.ts";
 import { agentStyle, Mark } from "./marks.tsx";
-import { Linked } from "./instruments.tsx";
+import { Linked, Workspace } from "./instruments.tsx";
 import { RefChip } from "./words.tsx";
 import { SentAttachments } from "./record-attachments.tsx";
 import { setParam } from "./route.ts";
@@ -148,42 +149,6 @@ function localMatches(mail: TaskMessage[], query: string) {
 }
 function pageAt(rows: TaskMessage[], offset: number) {
   return { rows: rows.slice(offset, offset + pageSize), more: rows.length > offset + pageSize };
-}
-
-function SearchMail({ value, change }: { value: string; change: (value: string) => void }) {
-  const field = useRef<HTMLInputElement>(null);
-  return (
-    <div className="mail-search" role="search" onClick={() => field.current?.focus()}>
-      <svg aria-hidden="true" viewBox="0 0 20 20">
-        <circle cx="8.5" cy="8.5" r="5.75" />
-        <path d="m13 13 4.5 4.5" />
-      </svg>
-      <input
-        ref={field}
-        type="search"
-        autoComplete="off"
-        spellCheck={false}
-        maxLength={512}
-        value={value}
-        aria-label="Search task messages"
-        placeholder="Search by text, author or ID"
-        onChange={(e) => change(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
-          e.preventDefault();
-          if (value) change("");
-          else e.currentTarget.blur();
-        }}
-      />
-      {value && (
-        <button type="button" aria-label="Clear message search" onClick={() => change("")}>
-          <svg aria-hidden="true" viewBox="0 0 20 20">
-            <path d="m5 5 10 10M15 5 5 15" />
-          </svg>
-        </button>
-      )}
-    </div>
-  );
 }
 
 // Preserve each measured page as a spacer while its message renderers are away.
@@ -450,6 +415,27 @@ function MailHeading({ first }: { first: Batch | undefined }) {
     </div>
   );
 }
+function Post({ task, state }: Source) {
+  const { writeTo } = useContext(Workspace);
+  const participants = state?.tasks.find((item) => item.id === task)?.participants ?? [];
+  const hint = participants.length
+    ? "Write to current task participants"
+    : "No participants. Write a quiet record on this task.";
+  return (
+    <button className="btn primary channel-post" title={hint} aria-description={hint} onClick={() => writeTo(task)}>
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path
+          d="M8 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 3.5 14h8a1.5 1.5 0 0 0 1.5-1.5V8M6 8l6.5-6.5 2 2L8 10l-2.5.5Z"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+      </svg>
+      Post
+    </button>
+  );
+}
 export function TaskHistory({ task, state }: Source) {
   const [filter, search] = useState("");
   const [query, apply] = useState("");
@@ -464,7 +450,8 @@ export function TaskHistory({ task, state }: Source) {
     <section className="task-record task-conversation" aria-label="Channel">
       <header className="mail-tools">
         <MailHeading first={first} />
-        <SearchMail value={filter} change={search} />
+        <TaskSearch value={filter} change={search} />
+        <Post task={task} state={state} />
       </header>
       {failed && (
         <p role="status">

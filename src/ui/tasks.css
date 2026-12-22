@@ -297,10 +297,6 @@
   gap: var(--s2);
   min-width: 0;
 }
-.task-decision-section[hidden],
-.task-decisions:has(.task-decision-section:not([hidden])) .task-decisions-empty {
-  display: none;
-}
 .task-decision-status {
   overflow-wrap: anywhere;
 }

@@ -354,7 +354,10 @@ function useTaskBuffers(task: TaskInfo, at: string) {
 export default function Directory(props: Place) {
   const { task, at } = props;
   const { store, snapshot, active, layout, panels, open, askClose, prefix } = useTaskBuffers(task, at);
-  const { page, editor, narrow } = layout;
+  const { page, editor, narrow, width } = layout;
+  // Keep the initial explorer compact on wide screens, but respect manual resizing.
+  const [sizes, resize] = useState<number[]>();
+  const tree = Math.min(296, width * 0.26);
   const { filesFolded, setFilesFolded, reveal, revealRequest } = panels;
   const [first, loaded] = useState<Page>();
   const [refresh, setRefresh] = useState(0);
@@ -396,7 +399,8 @@ export default function Directory(props: Place) {
         className="codebase-split"
         fill
         paneScroll={false}
-        sizes={[1, 2.65]}
+        sizes={sizes ?? [tree, width - tree]}
+        onSizesChange={resize}
         minSizes={[200, 260]}
         labels={["Files", "Preview"]}
         collapsible="external"

@@ -711,7 +711,7 @@ function TaskBody(props: TaskPageProps & { folder: string | null; part: string |
   if (part === "decisions")
     return (
       <div className="task-body">
-        <TaskDecisions task={task.id} state={state} />
+        <TaskDecisions key={task.id} task={task.id} state={state} />
       </div>
     );
   if (part === "messages")

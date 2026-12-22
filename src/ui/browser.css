@@ -49,9 +49,7 @@
 .browser-shared .browser-bar h1 {
   min-width: 0;
 }
-.browser-tab-switch,
-.browser-hide,
-.browser-close {
+.browser-tab-switch {
   background: transparent;
   border: 0;
   color: var(--fg-2);
@@ -74,9 +72,7 @@
   text-align: left;
 }
 .browser-tab-switch:hover,
-.browser-tab-switch[aria-expanded="true"],
-.browser-hide:hover,
-.browser-close:hover {
+.browser-tab-switch[aria-expanded="true"] {
   background: var(--select);
   color: var(--fg);
 }
@@ -241,9 +237,6 @@ html:has(.browser-tabs:popover-open, .browser-pass :popover-open) .browser-share
 .browser-pass .agent-picker-trigger:hover {
   color: var(--fg);
   background: var(--select);
-}
-.browser-close:hover {
-  color: var(--fail);
 }
 .browser-nav {
   padding: var(--s2) var(--s4);
@@ -411,13 +404,8 @@ html:has(.browser-tabs:popover-open, .browser-pass :popover-open) .browser-share
   .browser-pass .agent-picker-label {
     display: none;
   }
-  .browser-hide,
-  .browser-close {
-    padding-inline: var(--s1);
-  }
 }
 @container (max-width: 310px) {
-  .browser-close span,
   .browser-tab-count svg,
   .browser-tab-title small bdi {
     display: none;
@@ -469,9 +457,7 @@ html:has(.browser-tabs:popover-open, .browser-pass :popover-open) .browser-share
 }
 @media (any-pointer: coarse) {
   .browser-shared .browser-icon,
-  .browser-shared .btn,
-  .browser-hide,
-  .browser-close {
+  .browser-shared .btn {
     min-height: 36px;
     min-width: 36px;
   }

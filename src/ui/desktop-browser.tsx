@@ -487,8 +487,8 @@ export function DesktopBrowser({ onClose }: { onClose: () => void }) {
         <button type="button" className="btn" aria-label="New tab" title="New tab" onClick={() => newTab()}>
           <Icon name="New" />
         </button>
-        <button type="button" className="btn" onClick={onClose} title="Hide without closing your tabs">
-          Hide
+        <button type="button" className="btn" onClick={onClose} title="Minimize without closing your tabs">
+          Minimize
         </button>
       </header>
       {tab && <Access key={`access-${tab.id}`} tab={tab} />}

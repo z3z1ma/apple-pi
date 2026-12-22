@@ -72,8 +72,8 @@ function MacBrowser({ onClose }: { onClose: () => void }) {
       ) : (
         <header className="browser-bar">
           <h1>Browser</h1>
-          <button className="btn" onClick={onClose} title="Hide without closing your tabs">
-            Hide
+          <button className="btn" onClick={onClose} title="Minimize without closing your tabs">
+            Minimize
           </button>
         </header>
       )}

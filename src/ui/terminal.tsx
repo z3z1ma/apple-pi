@@ -1,3 +1,4 @@
+import { SessionActions } from "./session-actions.tsx";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -476,7 +477,13 @@ function TerminalFactsLine({ status }: { status: Status }) {
 }
 
 export async function hangUpTerminal(id: string) {
-  if (await ask(`Hang up terminal ${id.slice(0, 8)}?`, "Its shell and every process in it are killed.", "Hang up"))
+  if (
+    await ask(
+      `Close terminal ${id.slice(0, 8)} for everyone?`,
+      "This stops its shell and all running processes. Minimize instead to leave them running.",
+      "Close terminal",
+    )
+  )
     act(id, "hangup");
 }
 
@@ -706,14 +713,11 @@ function TerminalHeader({ id, status, onClose }: { id: string; status: Status; o
       </div>
       <div className="actions">
         <SessionPicker id={id} />
-        <button className="btn" onClick={onClose} title="Close this view without hanging up">
-          Close
-        </button>
-        {status.active && (
-          <button className="btn stop" title="Kill the shell and its processes" onClick={() => hangUpTerminal(id)}>
-            Hang up
-          </button>
-        )}
+        <SessionActions
+          kind="terminal"
+          minimize={onClose}
+          close={status.active ? () => hangUpTerminal(id) : undefined}
+        />
       </div>
     </header>
   );
