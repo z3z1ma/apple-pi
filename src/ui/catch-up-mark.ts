@@ -63,7 +63,7 @@ export function useVisibleReplies(
   log: RefObject<HTMLDivElement | null>,
   info: api.TrajectoryInfo | undefined,
   items: readonly unknown[],
-  detail: string,
+  highlight: string | null,
   folds: Record<string, boolean>,
 ) {
   const summary = useContext(CatchUpSummary);
@@ -111,5 +111,5 @@ export function useVisibleReplies(
       removeEventListener("focus", schedule);
       document.removeEventListener("visibilitychange", schedule);
     };
-  }, [log, trajectory, summary, items, detail, folds]);
+  }, [log, trajectory, summary, items, highlight, folds]);
 }

@@ -571,7 +571,8 @@ function useGitSelection(
   const { root, back, data } = history;
   const [flat, setFlat] = useState(back?.flat ?? false);
   const [overview, setOverview] = useState(back?.overview ?? true);
-  const layout = useGitLayout(back?.graph ?? true);
+  const layout = useGitLayout(back?.graph);
+  const [pane, showPane] = useState<GitPane>();
   const graph = layout.focus !== "review";
   const setGraph = (visible: boolean) => layout.setFocus(visible ? undefined : "review");
   const [selected, setSelected] = useState<string | null>(() => back?.pair.target ?? GIT_WORKING_COPY_ID);
@@ -584,8 +585,7 @@ function useGitSelection(
   useEffect(() => {
     if (!changes.file) setExpanded(false);
   }, [changes.file]);
-  // On desktop the graph and patch are visible together. Preview once per
-  // new commit, never on refresh, Back, or over an explicit file choice.
+  // Choose the opening surface once. Refreshes must not navigate away from a draft.
   const initial = useRef(!back);
   const preview = useRef<string | null>(null);
   const selectCommit = (entry: GitCommit) => {
@@ -598,16 +598,20 @@ function useGitSelection(
   useEffect(() => {
     if (!data || !initial.current) return;
     initial.current = false;
+    if (changes.file || workFilter) return;
+    const clean = Object.values(data.workingTree).every((n) => n === 0);
+    if (!layout.openDefault(clean) || !clean || pane) return;
+    showPane("History");
     const first = data.commits.find((entry) => entry.id === data.head) ?? data.commits[0];
-    if (first && !body.current?.querySelector(":scope > .split-panes[data-stacked]")) selectCommit(first);
+    if (first) selectCommit(first);
   }, [data]);
   useEffect(() => {
-    if (!changes.listing || !preview.current || preview.current !== selected) return;
+    if (layout.focus === "history" || !changes.listing || !preview.current || preview.current !== selected) return;
     preview.current = null;
     const first = listingOf(changes)?.files[0];
     if (first && !changes.file && !body.current?.querySelector(":scope > .split-panes[data-stacked]"))
       changes.select(first.path);
-  }, [changes.listing]);
+  }, [changes.listing, layout.focus]);
   useEffect(() => {
     if (!pending || !data || data.scope !== pending.scope) return;
     const entry = data.commits.find((c) => c.id === pending.id);
@@ -692,6 +696,8 @@ function useGitSelection(
     });
   };
   return {
+    pane: pane ?? "Details",
+    showPane,
     beforeTime,
     newer,
     graph,
@@ -934,7 +940,7 @@ function RepoBar({
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path d="M2 2v5h5M2 7a6 6 0 1 1 1 4M8 4v4l3 2" />
           </svg>
-          History{" "}
+          Log{" "}
           <span className="count">
             {data?.commits.length}
             {data?.truncated ? "+" : ""}
@@ -1079,7 +1085,7 @@ export function GitWorkspace({ state }: { state: HostState }) {
   const { selected, select, scope, all, expanded, setExpanded, layout } = selection;
   const { data } = history;
   const paneNav = useRef<HTMLDivElement>(null);
-  const [pane, showPane] = useState<GitPane>("Details");
+  const { pane, showPane } = selection;
   const isNarrow = () => !!body.current?.querySelector(":scope > .split-panes[data-stacked]");
   const reviewIntent = useRef<string | null>(null);
   const selectHistory = (id: string) => {
@@ -1202,7 +1208,7 @@ export function GitWorkspace({ state }: { state: HostState }) {
         <div className="git-pane-nav" ref={paneNav} role="group" aria-label="Git panes">
           {gitPanes.map((name) => (
             <button key={name} type="button" aria-pressed={pane === name} onClick={() => showPane(name)}>
-              {name}
+              {name === "History" ? "Log" : name === "Details" ? "Diff" : name}
             </button>
           ))}
         </div>

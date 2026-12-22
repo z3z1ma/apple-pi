@@ -253,7 +253,7 @@ export function TaskBudgetForm({ summary }: { summary: import("./api.ts").TaskSu
   return (
     <>
       <button className="btn small" popoverTarget={id} disabled={!live}>
-        Set task budget
+        {own ? "Edit budget" : "Set budget"}
       </button>
       <div
         popover="auto"
@@ -265,10 +265,10 @@ export function TaskBudgetForm({ summary }: { summary: import("./api.ts").TaskSu
         }}
       >
         <form className="form" key={`${task}:${initial.join(":")}:${revision}`} onSubmit={submit}>
-          <h2>Task subtree budget</h2>
+          <h2>Budget · Task {task}</h2>
           <p className="label">
-            Dollar and response targets are advisory. Concurrency caps are enforced; leave a field blank to remove that
-            constraint.
+            Applies to this task and its subtasks. Targets are advisory. A cap of zero blocks new work of that type.
+            Leave a field blank to remove only this task’s limit. Shared limits still apply.
           </p>
           {taskDimensions.map(([key, label], i) => (
             <label key={key}>

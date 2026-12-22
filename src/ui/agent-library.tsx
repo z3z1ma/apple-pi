@@ -10,7 +10,6 @@ import { RetireAction } from "./agent-retire.tsx";
 import { session } from "./identity.ts";
 import { LeaveCleanup } from "./leave-cleanup.tsx";
 import { networkPeer } from "./network-scope.ts";
-import "./disclosure.css";
 import "./agent-library.css";
 
 type Tab = "archive" | "retired" | "cleanup";

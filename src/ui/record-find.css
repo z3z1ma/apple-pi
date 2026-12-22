@@ -204,7 +204,7 @@
   white-space: pre;
 }
 @container record (width > 62rem) {
-  .record-view[data-detail] .record-find-local {
+  .record-view.conversation .record-find-local {
     grid-template-columns: minmax(414px, 43%) minmax(0, 1fr);
     gap: 16px;
   }
@@ -213,7 +213,7 @@
   }
 }
 @container record (max-width: 40rem) {
-  .record-view[data-detail] .record-toolbar:has(.record-find-local:not([hidden])) > :is(.turn-bar, .chat-mode) {
+  .record-view.conversation .record-toolbar:has(.record-find-local:not([hidden])) > :is(.turn-bar, .chat-width) {
     display: none;
   }
   .record-find-local .record-find-hit {

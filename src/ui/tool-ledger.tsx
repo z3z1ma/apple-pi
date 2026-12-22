@@ -184,7 +184,24 @@ function LedgerStatus({ row }: { row: Ledger["rows"][number] }) {
 
 // Prepending can replace the first turn and its React subtree. Inspection belongs
 // to the actual entries, not to the temporary page or mounted disclosure.
-export const LedgerMemory = createContext<{ rows: Set<string>; filters: Map<string, LedgerFilter> } | null>(null);
+export const LedgerMemory = createContext<{
+  rows: Set<string>;
+  filters: Map<string, LedgerFilter>;
+  target: string | undefined;
+} | null>(null);
+function useLedgerRow(rows: Ledger["rows"]) {
+  const memory = useContext(LedgerMemory);
+  const [expanded, setExpanded] = useState(() => rows.some((r) => memory?.rows.has(r.first.entry.id)));
+  if (!expanded && memory?.target && rows.some((r) => r.first.entry.id === memory.target)) setExpanded(true);
+  function toggle() {
+    for (const r of rows) {
+      if (expanded) memory?.rows.delete(r.first.entry.id);
+      else memory?.rows.add(r.first.entry.id);
+    }
+    setExpanded(!expanded);
+  }
+  return { expanded, toggle };
+}
 function LedgerRow({
   rows,
   start,
@@ -196,15 +213,7 @@ function LedgerRow({
   ticks: number[];
   renderItem: (item: Item) => ReactNode;
 }) {
-  const memory = useContext(LedgerMemory);
-  const [expanded, setExpanded] = useState(() => rows.some((r) => memory?.rows.has(r.first.entry.id)));
-  function toggle() {
-    for (const r of rows) {
-      if (expanded) memory?.rows.delete(r.first.entry.id);
-      else memory?.rows.add(r.first.entry.id);
-    }
-    setExpanded(!expanded);
-  }
+  const { expanded, toggle } = useLedgerRow(rows);
   const row = rows[0]!;
   const { first, item, failed, expected, call } = row;
   const last = rows.at(-1)!;

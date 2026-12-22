@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { TaskSummary } from "./api.ts";
-import { go, paths } from "./route.ts";
+import { TaskControls } from "./task-coordination.tsx";
 
 const numbers = new Intl.NumberFormat();
 const small = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
@@ -177,7 +177,51 @@ function Tokens({ scope }: { scope: Scope }) {
     </section>
   );
 }
-function Work({ scope, id }: { scope: Scope; id: number }) {
+const count = (value: number) => numbers.format(value);
+function Usage({ usage }: { usage: TaskSummary["usage"] }) {
+  function row(label: string, field: keyof typeof usage.direct, format = count) {
+    return (
+      <tr>
+        <th scope="row">{label}</th>
+        <td>{format(usage.direct[field])}</td>
+        <td>{format(usage.subtree[field])}</td>
+      </tr>
+    );
+  }
+  return (
+    <div className="coord-usage">
+      <table aria-label="Task usage">
+        <thead>
+          <tr>
+            <th scope="col">Resource</th>
+            <th scope="col">This task</th>
+            <th scope="col">With subtasks</th>
+          </tr>
+        </thead>
+        <tbody>
+          {row("Cost", "usd", (value) => `$${value.toFixed(4)}`)}
+          {row("Responses", "responses")}
+          {usage.subtree.unknown_cost > 0 && row("Without recorded cost", "unknown_cost")}
+          {row("Input tokens", "input_tokens")}
+          {row("Output tokens", "output_tokens")}
+          {row("Cache reads (tokens)", "cache_read_tokens")}
+          {row("Cache writes (tokens)", "cache_write_tokens")}
+          {row("Inferences", "inferences")}
+          {row("Runs", "runs")}
+          {row("Active runs", "active_runs")}
+          {row("Active commands", "active_commands")}
+          {row("Active terminals", "active_terminals")}
+          {row("Commands", "commands")}
+          {row("Terminals", "terminals")}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Work({ usage }: { usage: TaskSummary["usage"] }) {
+  const [compare, setCompare] = useState(false);
+  const scope = usage.direct;
   const entries = [
     ["Runs", scope.runs, scope.active_runs],
     ["Commands", scope.commands, scope.active_commands],
@@ -191,37 +235,35 @@ function Work({ scope, id }: { scope: Scope; id: number }) {
           {n > 0 && <em>{n} active</em>}
         </span>
       ))}
-      <button className="link" onClick={() => go(`${paths.task(id)}?part=execution`)}>
-        Execution →
+      <button className="link" aria-expanded={compare} onClick={() => setCompare(!compare)}>
+        {compare ? "Hide comparison" : "Compare with subtasks"} <i className="disclosure-chevron" aria-hidden="true" />
       </button>
+      {compare && <Usage usage={usage} />}
     </footer>
   );
 }
 export function Pulse({ summary }: { summary: TaskSummary }) {
   const { usage, activity } = summary;
   const scope = usage.direct;
-  const budget = summary.budgets.find((b) => b.task_id === usage.task_id);
-  if (!(scope.runs + scope.responses + scope.commands + scope.terminals) && !budget) return null;
+  const total = usage.subtree;
+  const hasWork = total.runs + total.responses + total.commands + total.terminals > 0;
   return (
-    <section className="pulse" aria-label="This task’s activity">
-      <div className="pulse-model">
-        {activity && activity.bins.length > 1 ? (
-          <History scope={scope} activity={activity} />
-        ) : (
-          <Figures scope={scope} />
-        )}
-        {scope.unknown_cost > 0 && <span>{scope.unknown_cost} responses without recorded cost</span>}
-      </div>
-      <Tokens scope={scope} />
-      {budget && budget.usd !== null && (
-        <div className="pulse-budget">
-          With subtasks · {money(budget.spent)} of {money(budget.usd)} advisory target{" "}
-          {budget.usd > 0 && (
-            <meter min={0} max={budget.usd} value={budget.spent} aria-label="Cost relative to target" />
-          )}
-        </div>
+    <section className="pulse" aria-label="Task activity and controls">
+      {hasWork && (
+        <>
+          <div className="pulse-model">
+            {activity && activity.bins.length > 1 ? (
+              <History scope={scope} activity={activity} />
+            ) : (
+              <Figures scope={scope} />
+            )}
+            {scope.unknown_cost > 0 && <span>{scope.unknown_cost} responses without recorded cost</span>}
+          </div>
+          <Tokens scope={scope} />
+          <Work usage={usage} />
+        </>
       )}
-      <Work scope={scope} id={usage.task_id} />
+      <TaskControls summary={summary} />
     </section>
   );
 }

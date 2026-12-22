@@ -14,6 +14,7 @@ import {
   useCarried,
   useSelection,
 } from "./common.tsx";
+import { treeAction } from "./tree-keys.ts";
 import { useHeld } from "./layout.tsx";
 import { dated } from "./dated.tsx";
 import { graph } from "./graph.tsx";
@@ -136,10 +137,18 @@ function buildTree(items: TreeItem[]) {
 const leaves = (node: TreeNode): TreeItem[] =>
   node.children.size ? [...node.children.values()].flatMap(leaves) : node.item ? [node.item] : [];
 function visibleTreeRows(tree: TreeNode, open: Set<string>) {
-  const rows: { node: TreeNode; depth: number }[] = [];
+  const rows: { node: TreeNode; depth: number; path: string; size: number; position: number; siblings: number }[] = [];
   const walk = (node: TreeNode, depth: number) => {
+    let position = 0;
     for (const child of node.children.values()) {
-      rows.push({ node: child, depth });
+      rows.push({
+        node: child,
+        depth,
+        path: child.path,
+        size: child.children.size,
+        position: ++position,
+        siblings: node.children.size,
+      });
       if (child.children.size && open.has(child.path)) walk(child, depth + 1);
     }
   };
@@ -287,13 +296,18 @@ export const display: Renderers<typeof schemas> = {
     const tree = buildTree(view.props.items);
     const [open, setOpen] = useState(() => new Set([...tree.children.values()].map((n) => n.path)));
     const selection = useSelection(view, view.props.items);
-    const toggle = (path: string, to = !open.has(path)) =>
-      setOpen((now) => (to ? new Set(now).add(path) : new Set([...now].filter((p) => p !== path))));
+    const toggle = (path: string) =>
+      setOpen((now) => (now.has(path) ? new Set([...now].filter((p) => p !== path)) : new Set(now).add(path)));
     const rows = visibleTreeRows(tree, open);
+    const [focused, setFocused] = useState("");
+    const active =
+      rows.find((row) => row.path === focused) ??
+      rows.find(({ node }) => selection.is(node.item ?? { path: node.path })) ??
+      rows[0];
     const f = view.props.format ?? "number";
     return (
       <ul className="view-tree" role="tree" aria-label="tree">
-        {rows.map(({ node, depth }) => {
+        {rows.map(({ node, depth, position, siblings }, index) => {
           const folder = node.children.size > 0;
           const { count, text } = treeSummary(node, f);
           const target = node.item ?? { path: node.path };
@@ -305,16 +319,23 @@ export const display: Renderers<typeof schemas> = {
             <li
               key={node.path}
               role="treeitem"
-              tabIndex={0}
+              tabIndex={active?.path === node.path ? 0 : -1}
+              onFocus={() => setFocused(node.path)}
+              aria-posinset={position}
+              aria-setsize={siblings}
               aria-level={depth + 1}
               aria-expanded={folder ? open.has(node.path) : undefined}
               aria-selected={selection.is(target)}
               style={{ "--depth": depth } as CSSProperties}
               onClick={() => press()}
               onKeyDown={(e) => {
-                if (folder && (e.key === "ArrowRight" || e.key === "ArrowLeft"))
-                  toggle(node.path, e.key === "ArrowRight");
-                rowKeys(press)(e);
+                if (e.target !== e.currentTarget) return;
+                if (e.key === "Enter" || e.key === " ") return rowKeys(press)(e);
+                const action = treeAction(e.key, index, rows, open);
+                if (!action) return;
+                e.preventDefault();
+                if ("toggle" in action) toggle(action.toggle);
+                else (e.currentTarget.parentElement?.children[action.go] as HTMLElement | undefined)?.focus();
               }}
             >
               <span className="tree-summary">

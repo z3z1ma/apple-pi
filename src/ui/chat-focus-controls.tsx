@@ -1,6 +1,6 @@
 import { useContext, useRef, useId, useState, useEffect, type ReactNode, type Ref } from "react";
 import { bareName, isHumanName } from "../core/trajectory-name.ts";
-import { chatDetailPreference } from "../core/desktop-preferences.ts";
+import { z } from "zod";
 import { personalKey } from "./identity.ts";
 import { decodePreference, savePreference } from "./preferences.ts";
 import { go, paths } from "./route.ts";
@@ -12,16 +12,17 @@ import { ActivityWindow, TimeJump } from "./record-score.tsx";
 import "./chat-focus.css";
 import { LedgerMemory, ToolLedger, ledgerOf, duration, type LedgerFilter } from "./tool-ledger.tsx";
 
-export type ChatDetail = ReturnType<typeof chatDetailPreference.parse>;
-const preference = "apple-pi-chat-detail";
-export function preferredChatDetail(): ChatDetail {
-  return decodePreference(localStorage.getItem(personalKey(preference)), chatDetailPreference, "conversation");
+const widthKey = "apple-pi-chat-wide";
+export function useChatWidth() {
+  const [wide, setWide] = useState(() =>
+    decodePreference(localStorage.getItem(personalKey(widthKey)), z.boolean(), false),
+  );
+  function toggle() {
+    setWide(!wide);
+    savePreference(widthKey, !wide);
+  }
+  return { wide, toggle };
 }
-const modes = {
-  conversation: { label: "Conversation", next: "tools", rows: [] },
-  tools: { label: "Tools", next: "full", rows: [6.5, 9.5] },
-  full: { label: "Full", next: "conversation", rows: [5, 8, 11] },
-} as const;
 
 export function ChatFullscreen() {
   const [expanded, setExpanded] = useState(false);
@@ -69,36 +70,35 @@ export function ChatFullscreen() {
   );
 }
 
-export function ChatMode({ detail, onChange }: { detail: ChatDetail; onChange: (detail: ChatDetail) => void }) {
-  const { label, next, rows } = modes[detail];
-  const hint = `Record detail: ${label}. Switch to ${modes[next].label}`;
+export function ChatWidth({ wide, toggle }: ReturnType<typeof useChatWidth>) {
+  const hint = wide ? "Restore reading width" : "Use full chat width";
   return (
     <button
-      className="chat-mode"
+      className="chat-width"
       type="button"
-      value={detail}
-      aria-label={hint}
+      aria-label="Full chat width"
+      aria-pressed={wide}
       title={hint}
-      onClick={() => {
-        onChange(next);
-        savePreference(preference, next);
-      }}
+      onClick={toggle}
     >
       <svg
-        width="18"
-        height="18"
-        viewBox="0 0 18 18"
+        width="19"
+        height="19"
+        viewBox="0 0 20 20"
         fill="none"
         stroke="currentColor"
-        strokeWidth="1.2"
+        strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
       >
-        <path d="M3.5 2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7l-4 3v-3a2 2 0 0 1-1.5-2V4a2 2 0 0 1 2-2Z" />
-        {rows.map((y, i) => (
-          <line key={y} x1="5" x2={i === rows.length - 1 ? 10.5 : 13} y1={y} y2={y} />
-        ))}
+        <path
+          d={
+            wide
+              ? "M1 10h6.5M4 6.5 7.5 10 4 13.5M19 10h-6.5M16 6.5 12.5 10l3.5 3.5"
+              : "M8 10H1.5M5 6.5 1.5 10 5 13.5M12 10h6.5M15 6.5l3.5 3.5-3.5 3.5"
+          }
+        />
       </svg>
     </button>
   );

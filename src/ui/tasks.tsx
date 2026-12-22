@@ -19,7 +19,7 @@ import { taskViewQueue } from "./task-view-queue.ts";
 import { session } from "./identity.ts";
 import { TaskDecisions } from "./task-decisions.tsx";
 import { quiescenceWakeEstimate } from "./attentiveness.tsx";
-import { Coordination } from "./task-coordination.tsx";
+import { ActiveWork, TaskRecords } from "./task-coordination.tsx";
 import { BlockTaskDialog, BlockerDetails } from "./task-blocker.tsx";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import { DeadlineForm } from "./deadline.tsx";
@@ -505,6 +505,25 @@ function workLabel(execution: TaskSummary["execution"]) {
       .join(" · ") || "Consultation in progress"
   );
 }
+function revealControls(view: HTMLElement | null) {
+  const controls = view?.querySelector<HTMLElement>(".coord-limits");
+  if (!controls || !view) return false;
+  controls.focus({ preventScroll: true });
+  const tabs = view.querySelector(".tabs")?.clientHeight ?? 0;
+  view.scrollTop += controls.getBoundingClientRect().top - view.getBoundingClientRect().top - tabs - 12;
+  return true;
+}
+function useTaskViewport(part: string | null, folder: string | null, ready: boolean) {
+  const view = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (view.current) view.current.scrollTop = 0;
+  }, [part, folder]);
+  const showControls = part === "execution" && folder === null && ready;
+  useLayoutEffect(() => {
+    if (showControls) revealControls(view.current);
+  }, [showControls]);
+  return view;
+}
 function AdmissionNotice({ task, summary }: { task: TaskInfo; summary: TaskSummary }) {
   const { execution } = summary;
   if (execution.mode === "enabled" && execution.idle) return null;
@@ -512,7 +531,9 @@ function AdmissionNotice({ task, summary }: { task: TaskInfo; summary: TaskSumma
     <button
       className="link task-admission"
       data-mode={execution.mode}
-      onClick={() => go(taskPartPath(task, "execution"))}
+      onClick={(event) => {
+        if (!revealControls(event.currentTarget.closest(".task-view"))) go(taskPartPath(task, "execution"));
+      }}
     >
       {execution.mode === "enabled" ? workLabel(summary.execution) : `Admission ${execution.mode}`}
     </button>
@@ -610,16 +631,12 @@ export function TaskView({
   };
 
   const { folder, part } = taskPart(instrument);
-  const view = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    if (view.current) view.current.scrollTop = 0;
-  }, [part, folder]);
+  const view = useTaskViewport(part, folder, !!summary);
   const toPart = (path: string | null) => go(taskPartPath(task, path));
   const tabs = (
     <Tabs
       list={list}
-      current={open ? open.path : folder !== null ? "files" : part}
-
+      current={open ? open.path : folder !== null ? "files" : part === "execution" ? null : part}
       onOpen={toPart}
     />
   );
@@ -683,19 +700,13 @@ type TaskPageProps = {
   list: Instrument[];
 };
 function TaskBody(props: TaskPageProps & { folder: string | null; part: string | null }) {
-  const { part, folder, task, state, summary } = props;
+  const { part, folder, task, state } = props;
   if (folder !== null) return <Files key={task.id} task={task} at={folder} />;
   if (part === "restricted")
     return (
       <p className="task-record" role="status">
         Only a host owner can open task artifacts and instrument views.
       </p>
-    );
-  if (part === "execution")
-    return (
-      <div className="task-body">
-        <Coordination summary={summary} state={state} />
-      </div>
     );
   if (part === "decisions")
     return (
@@ -713,7 +724,7 @@ function TaskBody(props: TaskPageProps & { folder: string | null; part: string |
 }
 function Overview({ task, state, summary, list }: TaskPageProps) {
   return (
-    <div className="task-overview">
+    <div className="task-overview task-coordination">
       {summary && <Pulse summary={summary} />}
       <div className="task-paper">
         {hostOwner() ? (
@@ -724,42 +735,13 @@ function Overview({ task, state, summary, list }: TaskPageProps) {
         {hostOwner() && <Outputs task={task} list={list} />}
         <Subtasks task={task.id} state={state} />
         <Links task={task.id} state={state} />
+        {summary && <TaskRecords summary={summary} />}
       </div>
       <aside className="task-desk" aria-label="Task activity">
-        {summary && <ActiveRuns summary={summary} state={state} />}
+        {summary && <ActiveWork execution={summary.execution} state={state} />}
         {task.participants.length > 0 && <Participants task={task} state={state} />}
       </aside>
     </div>
-  );
-}
-function ActiveRuns({ summary, state }: { summary: TaskSummary; state: HostState | undefined }) {
-  const [all, expand] = useState(false);
-  const { runs } = summary.execution;
-  const roster = state && indexOf(state).byId;
-  if (!runs.length) return null;
-  return (
-    <section className="task-live-runs">
-      <header className="task-section-head">
-        <h2>Active runs</h2>
-        <span className="count">{runs.length}</span>
-        {runs.length > 5 && (
-          <button className="link" aria-expanded={all} onClick={() => expand(!all)}>
-            {all ? "Show fewer" : `Show all ${runs.length}`}
-          </button>
-        )}
-      </header>
-      {runs.slice(0, all ? runs.length : 5).map(({ runId, trajectoryId: id }) => {
-        const name = roster?.get(id)?.name;
-        return (
-          <button key={runId} className="task-running" onClick={() => go(paths.trajectory(id))}>
-            {name && <Mark state={state} name={name} id={id} size="sm" />}
-            <bdi>{name ?? id}</bdi>
-            <span>#{runId}</span>
-            <i />
-          </button>
-        );
-      })}
-    </section>
   );
 }
 function Outputs({ task, list }: { task: TaskInfo; list: Instrument[] }) {
@@ -1099,7 +1081,7 @@ function Tabs({
           aria-current={current === "messages"}
           onClick={() => onOpen("messages")}
         >
-          Message board
+          Channel
         </button>
         <button
           className="btn"
@@ -1127,15 +1109,6 @@ function Tabs({
             </button>
           )
         )}
-        <button
-          className="btn"
-          role="tab"
-          aria-selected={current === "execution"}
-          aria-current={current === "execution"}
-          onClick={() => onOpen("execution")}
-        >
-          Execution
-        </button>
       </div>
       <div className="tabs-extra" hidden={!list.length}>
         <div className="tabs-line" ref={line}>

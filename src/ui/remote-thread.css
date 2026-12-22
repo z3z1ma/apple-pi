@@ -208,22 +208,22 @@
 
 /* Unlike a local record, the shared header has a second line for the owner
    and machine. Keep Find and fullscreen in the toolbar, not over those facts. */
-.remote-thread.record-view[data-detail] .record-head {
+.remote-thread.record-view.conversation .record-head {
   height: auto;
   padding-block: var(--s1);
   row-gap: var(--s1);
 }
-.remote-thread.record-view[data-detail] .record-head .actions:not(:has(.head-more)) {
+.remote-thread.record-view.conversation .record-head .actions:not(:has(.head-more)) {
   gap: var(--s2);
   padding-inline-end: 0;
 }
-.remote-thread.record-view[data-detail]
+.remote-thread.record-view.conversation
   .record-toolbar
   :is(.record-find-toggle, .chat-fullscreen[aria-expanded="false"]) {
   position: static;
   margin-inline-start: 0;
 }
-.remote-thread.record-view[data-detail] .record-toolbar .record-find-toggle.btn {
+.remote-thread.record-view.conversation .record-toolbar .record-find-toggle.btn {
   margin-inline-start: auto;
   width: auto;
   padding-inline: var(--s2);
@@ -260,7 +260,7 @@
   max-width: 80ch;
 }
 @container record (max-width: 30rem) {
-  .remote-thread.record-view[data-detail] .record-toolbar {
+  .remote-thread.record-view.conversation .record-toolbar {
     padding-inline: var(--s3);
   }
   .remote-thread .remote-loaded {

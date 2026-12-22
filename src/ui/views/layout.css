@@ -362,14 +362,24 @@
   display: block;
   max-width: 100%;
   padding-block: var(--s1);
-  font: 400 var(--mono)/1.4 var(--f-mono);
+  font: 520 var(--sans)/1.45 var(--f-sans);
   color: var(--fg-2);
 }
+.view-disclosure[open] > summary,
 .view-disclosure > summary:hover {
   color: var(--fg);
 }
 .view-disclosure > .stack {
-  padding: var(--s2) 0 0 calc(var(--s4) + var(--s3));
+  margin-inline-start: var(--s3);
+  padding: var(--s1) 0 var(--s1) calc(var(--s4) - 1px);
+  border-inline-start: 1px solid var(--line);
+}
+@container (width < 30rem) {
+  .view-disclosure > .stack {
+    margin-inline-start: 0;
+    padding-inline-start: 0;
+    border: none;
+  }
 }
 
 .view-scroll {

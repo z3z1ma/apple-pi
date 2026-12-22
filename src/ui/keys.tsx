@@ -89,6 +89,10 @@ export const KEYS = {
     pin: { keys: [["p"]], does: "pin or unpin the agent" },
     done: { keys: [["d"]], does: "put the agent and eligible descendants on leave, or restore the agent" },
   },
+  git: {
+    title: "Git",
+    layout: { keys: [["v"]], does: "cycle Diff, Log, Side by side and Stacked on a wide canvas" },
+  },
   codebase: {
     title: "Codebase",
     quickFile: { keys: [[`${mod}P`]], does: "fuzzy find a file or reopen a recent one" },

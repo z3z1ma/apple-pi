@@ -1,24 +1,4 @@
-/* Use the brief's reading edge. Keep the controls beside the work, not below the state log. */
-.task-body > .task-coordination:first-child {
-  max-width: calc(1190px + 2 * var(--task-inline));
-  padding: clamp(22px, 3.5cqi, 38px) var(--task-inline) 64px;
-  display: grid;
-  align-items: start;
-  grid-template-columns: minmax(0, 1fr) clamp(330px, 33%, 376px);
-  gap: 22px clamp(30px, 5cqi, 74px);
-  grid-template-rows: auto auto 1fr;
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-.coord-limits {
-  grid-area: 2 / 2 / span 2;
-}
-.coord-log {
-  border-top: 1px solid var(--line);
-  padding-top: 18px;
-}
 .coord-log,
-.coord-limits,
 .coord-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -32,8 +12,8 @@
     padding-top: 18px;
   }
 }
-.task-coordination {
-  & :is(.coord-section, .coord-consumption) > header {
+.task-coordination :is(.task-desk, .coord-log) {
+  & .coord-section > header {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -75,51 +55,7 @@
     color: var(--fg-2);
   }
 }
-.coord-consumption.task-pulse {
-  grid-column: 1/-1;
-  padding: 14px 22px 20px;
-  gap: 12px;
-  grid-template-columns: minmax(0, 1fr);
-  & .task-token {
-    display: grid;
-    gap: 8px;
-    border-top: 0;
-    padding: 0;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  & .task-token-bar {
-    margin: 0;
-    height: 8px;
-  }
-  & .task-token dl {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  & .task-token dd {
-    font-size: 13px;
-    font-weight: 510;
-  }
-  & .task-readings dd {
-    font-size: clamp(22px, 2.6cqi, 32px);
-  }
-}
-.coord-totals {
-  display: grid;
-  align-items: center;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: 18px;
-}
-.coord-metrics {
-  margin: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
-  gap: var(--s3);
-  & dd {
-    margin: 4px 0 0;
-    font: 480 var(--sans)/1.45 var(--f-sans);
-    font-variant-numeric: tabular-nums;
-  }
-}
-.coord-section [data-admission],
+.coord-bar [data-admission],
 .coord-counts {
   display: inline-flex;
   align-items: center;
@@ -136,9 +72,8 @@
     flex: none;
   }
 }
-.coord-section [data-admission] {
-  text-transform: capitalize;
-  margin-inline-start: auto;
+.coord-bar [data-admission] {
+  margin-inline-end: 14px;
   &:not([data-admission="enabled"]) {
     color: var(--attn);
   }
@@ -213,22 +148,45 @@
     color: var(--fg);
   }
 }
+.coord-limits {
+  grid-column: 1/-1;
+  padding: 12px clamp(18px, 2.5cqi, 34px);
+  min-width: 0;
+  &:not(:first-child) {
+    border-top: 1px solid var(--line);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: -2px;
+    border-radius: 10px;
+  }
+}
+.coord-bar,
 .coord-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s2);
+  align-items: center;
+  gap: 8px;
+}
+.coord-bar {
+  justify-content: space-between;
 }
 .coord-actions .btn {
-  height: 28px;
+  min-height: 32px;
 }
-.coord-actions .btn:last-child {
-  margin-inline-start: auto;
-}
-.coord-actions .btn:last-child:not(:disabled) {
+.coord-actions .coord-cancel:not(:disabled) {
   color: var(--fail);
+  background: none;
+  border-color: transparent;
+}
+.coord-actions .coord-cancel:not(:disabled):hover {
+  background: color-mix(in srgb, var(--fail) 8%, transparent);
 }
 .coord-usage {
   min-width: 0;
+  flex-basis: 100%;
+  padding-bottom: 8px;
+  color: var(--fg);
 }
 .coord-usage table {
   width: 100%;
@@ -262,6 +220,7 @@
 .coord-budget {
   display: grid;
   gap: var(--s2);
+  margin-top: 12px;
   padding-block-start: var(--s3);
   border-top: 1px solid var(--line);
 }
@@ -280,13 +239,13 @@
   background: var(--task-tint);
 }
 .coord-budget h3 {
+  color: var(--fg);
   font: 550 var(--sans)/1.4 var(--f-sans);
 }
 .coord-budget h3 .link {
   white-space: normal;
   text-align: start;
 }
-.coord-budget dl,
 .coord-claims,
 .coord-state {
   grid-template-columns: minmax(0, 1fr);
@@ -305,6 +264,7 @@
   align-items: baseline;
 }
 .coord-budget dd {
+  color: var(--fg);
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -394,6 +354,10 @@
   content-visibility: auto;
   contain-intrinsic-block-size: auto 48px;
 }
+.coord-budget dl {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 8px 24px;
+}
 .coord-budget dl > div {
   display: grid;
   gap: 5px;
@@ -402,43 +366,21 @@
 .coord-budget h3 button {
   max-width: 100%;
 }
-@container (width < 800px) {
-  .task-body > .task-coordination:first-child {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto;
-  }
-  .coord-limits {
-    grid-area: auto;
-    padding-top: 18px;
-    border-top: 1px solid var(--line);
-  }
-  .coord-totals {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 @container (width < 510px) {
-  .coord-consumption.task-pulse {
-    padding: 12px 14px 16px;
-    & .task-token dl {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    & .task-token dl > div {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      gap: 0 5px;
-    }
-    & .task-token dd {
-      margin: 0;
-    }
+  .coord-limits {
+    padding-inline: 12px;
+  }
+  .coord-actions {
+    gap: 5px;
+  }
+  .coord-actions .btn {
+    font-size: 12px;
+    padding-inline: 8px;
   }
   .coord-state > div {
     grid-template-columns: minmax(0, 1fr);
   }
   .coord-command {
-    margin-inline-start: 0;
-  }
-  .coord-actions .btn:last-child {
     margin-inline-start: 0;
   }
 }

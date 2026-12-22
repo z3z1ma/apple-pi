@@ -30,10 +30,8 @@ import { agentSettingsId, AttentivenessControl } from "./attentiveness.tsx";
 import { DeadlineForm } from "./deadline.tsx";
 import {
   conversationTurns,
-  conversationItems,
   conversationGaps,
   conversationTurnWork,
-  visibleWork,
   type ConversationGapPart,
   humanFacing,
   conversationalHuman,
@@ -44,12 +42,11 @@ import {
 } from "./chat-focus.ts";
 import {
   ChatFullscreen,
-  ChatMode,
-  preferredChatDetail,
+  ChatWidth,
+  useChatWidth,
   CoordinationFold,
   ToolActivityFold,
   backgroundLabel,
-  type ChatDetail,
 } from "./chat-focus-controls.tsx";
 import { splitRefs } from "../references.ts";
 import { SendForm } from "./send-form.tsx";
@@ -2576,21 +2573,12 @@ function arrivalsSince(items: Item[], away: number | null) {
   return arrivals;
 }
 // While reading above the tail, distinguish coordination from messages/work the conversation actually shows.
-function compactItems(
-  part: ReturnType<typeof conversationTurns>[number],
-  records: Map<string, CommandRecord>,
-  detail: ChatDetail,
-) {
+function compactItems(part: ReturnType<typeof conversationTurns>[number], records: Map<string, CommandRecord>) {
   if (part.kind === "coordination") return part.turns.flatMap((turn) => turn.items);
   const { turn } = part;
   const background = backgroundContext(turn);
-  if (detail === "conversation") {
-    return conversationGaps(conversationTurnWork(turn), background, records).flatMap((piece) =>
-      piece.kind === "activity" ? piece.items : [],
-    );
-  }
-  return conversationItems(turn.items, background, records).flatMap((piece) =>
-    piece.kind === "coordination" ? piece.items : [],
+  return conversationGaps(conversationTurnWork(turn), background, records).flatMap((piece) =>
+    piece.kind === "activity" ? piece.items : [],
   );
 }
 
@@ -2598,12 +2586,9 @@ function arrivalSummary(
   arrivals: Item[],
   projected: ReturnType<typeof conversationTurns>,
   records: Map<string, CommandRecord>,
-  detail: ChatDetail,
   preview: Item | null,
 ) {
-  const compact = new Set(
-    detail === "full" || !arrivals.length ? [] : projected.flatMap((part) => compactItems(part, records, detail)),
-  );
+  const compact = new Set(!arrivals.length ? [] : projected.flatMap((part) => compactItems(part, records)));
   if (preview) compact.delete(preview);
   const visible = arrivals.filter((item) => !compact.has(item));
   const coordination = arrivals.length - visible.length;
@@ -2992,8 +2977,7 @@ function RecordHeader({
   toTurn,
   previousTurn,
   coordination,
-  detail,
-  changeMode,
+  width,
   jumpToHit,
   panel,
 }: {
@@ -3010,8 +2994,7 @@ function RecordHeader({
   toTurn: (index: number, at?: StoredEntry) => void;
   previousTurn: () => void;
   coordination: Map<number, BackgroundSection>;
-  detail: ChatDetail;
-  changeMode: (next: ChatDetail) => void;
+  width: ReturnType<typeof useChatWidth>;
   jumpToHit: (hit: RecordHit, replace: boolean) => void;
   panel: string | null;
 }) {
@@ -3050,7 +3033,7 @@ function RecordHeader({
     const scope = findScope(retired, info);
     return (
       <div className="record-toolbar">
-        <ChatMode detail={detail} onChange={changeMode} />
+        <ChatWidth {...width} />
         <RecordFind entries={entries} trajectory={scope} onJump={jumpToHit} />
         <DecisionHistory state={state} requesterId={scope} />
         <TurnBar
@@ -3063,7 +3046,6 @@ function RecordHeader({
           toTurn={toTurn}
           previousTurn={previousTurn}
           coordination={coordination}
-          focused={detail !== "full"}
         />
         <ChatFullscreen key={panel} />
       </div>
@@ -3158,26 +3140,18 @@ function RecordHeaderFacts({
     </div>
   );
 }
-function conversationHead(turn: Turn, focused: boolean) {
-  return focused && backgroundHead(turn.head) ? turn.items.find(conversationalHuman) : turn.head;
+function conversationHead(turn: Turn) {
+  return backgroundHead(turn.head) ? turn.items.find(conversationalHuman) : turn.head;
 }
 type BackgroundSection = { count: number; label: string };
-function TurnName({
-  turn,
-  grouped,
-  focused,
-}: {
-  turn: Turn;
-  grouped: BackgroundSection | undefined;
-  focused: boolean;
-}) {
+function TurnName({ turn, grouped }: { turn: Turn; grouped: BackgroundSection | undefined }) {
   if (grouped)
     return (
       <span>
         {grouped.label} · {grouped.count} {grouped.count === 1 ? "turn" : "turns"}
       </span>
     );
-  const head = conversationHead(turn, focused);
+  const head = conversationHead(turn);
   if (!head) return <span>{turn.head ? backgroundLabel(backgroundKind([turn.head])) : "Earlier activity"}</span>;
   return (
     <>
@@ -3202,7 +3176,6 @@ function TurnBar({
   toTurn,
   previousTurn,
   coordination,
-  focused,
 }: {
   turns: Turn[];
   reading: number;
@@ -3210,7 +3183,6 @@ function TurnBar({
   toTurn: (index: number) => void;
   previousTurn: () => void;
   coordination: Map<number, BackgroundSection>;
-  focused: boolean;
   name: string;
   scope: string | undefined;
   first: number;
@@ -3220,10 +3192,9 @@ function TurnBar({
   if (!current) return null;
   const next =
     reading + 1 < turns.length ? { label: "Next turn", text: "Next" } : { label: "End of record", text: "End" };
-  const prior =
-    focused && coordination.has(current.key)
-      ? turns.slice(0, index).findLast((t) => t.head && conversationalHuman(t.head))
-      : undefined;
+  const prior = coordination.has(current.key)
+    ? turns.slice(0, index).findLast((t) => t.head && conversationalHuman(t.head))
+    : undefined;
   return (
     <nav className="turn-bar" aria-label="Turns">
       <Contents
@@ -3243,7 +3214,7 @@ function TurnBar({
             <span className="turn-followup">{coordination.get(current.key)?.label}</span>
           </>
         ) : (
-          <TurnName turn={current} grouped={coordination.get(current.key)} focused={focused} />
+          <TurnName turn={current} grouped={coordination.get(current.key)} />
         )}
       </button>
       <button className="turn-step" title="Previous turn · [" aria-label="Previous turn" onClick={previousTurn}>
@@ -3271,9 +3242,8 @@ function TurnBar({
   );
 }
 
-function conversationNavigation(turns: Turn[], full: boolean, projected: ReturnType<typeof conversationTurns>) {
+function conversationNavigation(projected: ReturnType<typeof conversationTurns>) {
   const coordination = new Map<number, BackgroundSection>();
-  if (full) return { navigation: turns, coordination };
   const navigation = projected.map((part) => {
     if (part.kind === "turn") return part.turn;
     const items = part.turns.flatMap((turn) => turn.items);
@@ -3395,19 +3365,13 @@ export function TrajectoryView({
     readingKey.current = seq;
     cursor.current?.(seq);
   }
-  const [detail, setDetail] = useState<ChatDetail>(() => (highlight ? "full" : preferredChatDetail()));
-  const full = detail === "full";
+  const { wide, toggle } = useChatWidth();
   const [findJump, setFindJump] = useState<{ hit: RecordHit } | null>(null);
   function jumpToHit(hit: RecordHit, replace: boolean) {
     setFindJump({ hit });
-    setDetail("full");
     go(paths.trajectory(key, hit.entry, hitLine(hit)), replace);
   }
   const projectionPlace = useRef<Place | null>(null);
-  // Explicit links always open the lossless record, even when the agent was already open in conversation mode.
-  useEffect(() => {
-    if (highlight) setDetail("full");
-  }, [highlight]);
   const [menu, setMenu] = useState<{ item: Item; owner: string } | null>(null);
   const [quote, setQuote] = useState<SelectedQuote | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
@@ -3468,23 +3432,19 @@ export function TrajectoryView({
   );
   const projected = useMemo(() => conversationTurns(turns, byCall), [turns, byCall]);
   const latestWorkerReply = useMemo(() => workerReply(info, turns, projected), [info, turns, projected]);
-  const { navigation, coordination } = useMemo(
-    () => conversationNavigation(turns, full, projected),
-    [turns, full, projected],
-  );
+  const { navigation, coordination } = useMemo(() => conversationNavigation(projected), [projected]);
   const turnIndex = useMemo(() => new Map(turns.map((turn, index) => [turn.key, index])), [turns]);
   // Streaming text, cursor motion and roster updates should not reclassify
   // the entire transcript, or replace the item lists under each disclosure.
   const gaps = useMemo(() => {
     const index = new Map<Turn, ConversationGapPart[]>();
-    if (detail === "conversation")
-      for (const part of projected) {
-        if (part.kind !== "turn") continue;
-        const { turn } = part;
-        index.set(turn, conversationGaps(conversationTurnWork(turn), backgroundContext(turn), byCall));
-      }
+    for (const part of projected) {
+      if (part.kind !== "turn") continue;
+      const { turn } = part;
+      index.set(turn, conversationGaps(conversationTurnWork(turn), backgroundContext(turn), byCall));
+    }
     return index;
-  }, [detail, projected, byCall]);
+  }, [projected, byCall]);
   const sought = useRef<{ key: number; top: number } | null>(null);
 
   const { forks, openStack, streaming, people, ownerAt, edits } = useRecordContext(
@@ -3497,34 +3457,27 @@ export function TrajectoryView({
     entries,
     stackEdits,
   );
-  const {
-    newFrom,
-    newCount,
-    highlightItem,
-    turnOf,
-    working,
-    lastTurn,
-    opened,
-    isOpen,
-    turnOpen,
-    fold,
-    folds,
-    setFolds,
-  } = useRecordFolds(name, items, entries, turns, itemOf, since, highlight, info, partial);
-  function changeMode(next: ChatDetail) {
-    if (next === detail) return;
-    sought.current = null;
+  const { newFrom, newCount, highlightItem, working, lastTurn, isOpen, fold, folds, setFolds } = useRecordFolds(
+    name,
+    items,
+    entries,
+    turns,
+    itemOf,
+    since,
+    highlight,
+    info,
+    partial,
+  );
+  function changeWidth() {
     const log = logRef.current;
-    const top = log && firstVisible(log);
-    if (!follow.current && top)
+    const top = log && !follow.current && firstVisible(log);
+    if (top)
       projectionPlace.current = {
         seq: Number(top.element.dataset.seq),
         offset: top.element.getBoundingClientRect().top - top.top,
         follow: false,
       };
-    choose(null);
-    select(null);
-    setDetail(next);
+    toggle();
   }
   useLayoutEffect(() => {
     const log = logRef.current;
@@ -3539,7 +3492,7 @@ export function TrajectoryView({
     projectionPlace.current = null;
     rememberScroll(log);
     saveReading(log);
-  }, [detail, folds]);
+  }, [wide, folds]);
   function choose(item: Item | null) {
     setChosen(item ? item.entries[0].seq : null);
     const last = item?.entries.at(-1);
@@ -3679,7 +3632,7 @@ export function TrajectoryView({
   );
 
   // Inspecting a deep link is a detour. Back restores the original reading
-  // mode and place, not the last excerpt inspected in the full record.
+  // place, not the last excerpt inspected via a link.
   const linked = useRef(Boolean(highlight));
   useLayoutEffect(() => {
     if (linked.current && !highlight) {
@@ -3687,7 +3640,6 @@ export function TrajectoryView({
       frame.current = 0;
       placed.current = false;
       where.current = null;
-      setDetail(preferredChatDetail());
       setFindJump(null);
     }
     linked.current = Boolean(highlight);
@@ -3721,21 +3673,14 @@ export function TrajectoryView({
   useLayoutEffect(() => {
     toHighlight.current = highlight;
   }, [highlight, findJump]);
-  useEffect(() => {
-    const turn = turnOf(highlightItem);
-    if (!highlightItem || !turn) return;
-    const work = turnSummary(turn, lastTurn, working, byCall, now).work;
-    const group = partsOf(work).find((part) => "group" in part && part.group.includes(highlightItem));
-    setFolds((all) => ({
-      ...all,
-      [`t${turn.key}`]: true,
-      ...(group && "group" in group ? { [`g${group.group[0]!.entries[0].seq}`]: true } : {}),
-    }));
+  // Reveal only the path to an explicit link or search hit, never unrelated work.
+  useLayoutEffect(() => {
+    if (highlightItem) setSeekEntry(highlightItem.entries[0]);
   }, [highlight, findJump, Boolean(highlightItem)]);
   useLayoutEffect(() => {
     const log = logRef.current;
     const element = log && highlightedArticle(log, toHighlight.current);
-    if (!log || !element || since === undefined || !full) return;
+    if (!log || !element || since === undefined) return;
     toHighlight.current = null;
     placed.current = true;
     lastSeq.current = Math.max(lastSeq.current, info?.last_seq ?? -1, entries.at(-1)?.seq ?? -1);
@@ -3827,7 +3772,7 @@ export function TrajectoryView({
       resize.disconnect();
     };
   }, []);
-  useVisibleReplies(logRef, info, items, detail, folds);
+  useVisibleReplies(logRef, info, items, highlight, folds);
   // Seeing an entry moves the point forward, only while the page is visible.
   useEffect(() => {
     const log = logRef.current;
@@ -3845,7 +3790,7 @@ export function TrajectoryView({
     );
     log.querySelectorAll("[data-last]").forEach((element) => observer.observe(element));
     return () => observer.disconnect();
-  }, [items, folds, detail, info?.id]);
+  }, [items, folds, highlight, info?.id]);
 
   // Paint one page first. Fill a few screens in the background, one request at a time.
   // The scroll edge always outranks idle work, even with an activity ledger open.
@@ -3859,7 +3804,7 @@ export function TrajectoryView({
     if (earlierIntent.current && nearStart(log)) return true;
     if (log.scrollHeight <= log.clientHeight + 2 || entries.length < RECORD_DEPTH) return true;
     // Local runs can span thousands of tool calls. Fill until there's conversational context.
-    return entries.length < RECORD_CONTEXT && !full && navigation.length < 5;
+    return entries.length < RECORD_CONTEXT && !highlight && navigation.length < 5;
   }
   function approachStart(log: HTMLElement) {
     if (!live || !placed.current || !windowReady || olderFailed || !nearStart(log)) return;
@@ -3906,11 +3851,11 @@ export function TrajectoryView({
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", start);
     };
-  }, [entries[0], windowReady, full, loadingOlder, olderFailed, live, !!older]);
+  }, [entries[0], windowReady, highlight, loadingOlder, olderFailed, live, !!older]);
 
   useLayoutEffect(() => {
     pagePin.current = null;
-  }, [detail, folds, highlight, windowReady]);
+  }, [wide, folds, highlight, windowReady]);
 
   // Restoring a folded conversation away from the tail can leave no
   // scrollbar at all. Page forward until the viewport has a reading margin;
@@ -3930,7 +3875,7 @@ export function TrajectoryView({
         newer();
     }, 180);
     return () => clearTimeout(timer);
-  }, [lastLoaded, live, windowReady, !!newer, newerFailed, detail, folds]);
+  }, [lastLoaded, live, windowReady, !!newer, newerFailed, highlight, folds]);
 
   function anchored(log: HTMLDivElement, row: HTMLElement) {
     if (!placed.current || follow.current) return;
@@ -4007,6 +3952,8 @@ export function TrajectoryView({
   // this render, then retain them on commit like manually opened disclosures.
   const [seekEntry, setSeekEntry] = useState<StoredEntry | null>(null);
   const seekItem = seekEntry && itemOf.get(seekEntry.entry.id);
+  const target = seekItem?.entries[0].entry.id;
+  const ledgerMemory = useMemo(() => ({ ...inspection, target }), [inspection, target]);
   const revealed: Record<string, boolean> = {};
   function reveal(key: string, list: Item[]) {
     if (!seekItem || !list.includes(seekItem)) return false;
@@ -4018,7 +3965,7 @@ export function TrajectoryView({
     setSeekEntry(null);
     if (!seekItem) return;
     if (Object.keys(revealed).length) setFolds((all) => ({ ...all, ...revealed }));
-    land(seekEntry.seq, seekItem === navigation.at(-1)?.items.at(-1));
+    if (seekItem !== highlightItem) land(seekEntry.seq, seekItem === navigation.at(-1)?.items.at(-1));
   }, [seekEntry]);
   const priorPage = useRef<{ seq: number; top: number; first: number } | null>(null);
   useLayoutEffect(() => {
@@ -4039,7 +3986,7 @@ export function TrajectoryView({
   function seekTurnEntry(log: HTMLElement, target: StoredEntry, latestTurn: boolean, turn: Turn) {
     follow.current = false;
     const row = drawnAt(log, target.seq);
-    if (!row || row.classList.contains("activity-summary") || Number(row.dataset.seq) !== target.seq) {
+    if (!row || row.matches(".activity-summary,.ledger-entry") || Number(row.dataset.seq) !== target.seq) {
       setSeekEntry(target);
       return;
     }
@@ -4163,13 +4110,13 @@ export function TrajectoryView({
   const arrivals = useMemo(() => arrivalsSince(items, away), [items, away]);
   const asking = arrivals.filter(asksHuman).length;
   const arrival = useMemo(
-    () => arrivalSummary(arrivals, projected, byCall, detail, latestWorkerReply),
-    [arrivals, projected, byCall, detail, latestWorkerReply],
+    () => arrivalSummary(arrivals, projected, byCall, latestWorkerReply),
+    [arrivals, projected, byCall, latestWorkerReply],
   );
 
   function itemHighlight(item: Item) {
     const highlighted = highlight !== null && item.entries.some((e) => e.entry.id === highlight);
-    const match = full && highlight && findJump?.hit.entry === highlight && highlighted ? findJump : null;
+    const match = highlight && findJump?.hit.entry === highlight && highlighted ? findJump : null;
     return { highlighted, match };
   }
   const draw = (item: Item, turn: number | null = null, concise = false) => {
@@ -4207,7 +4154,7 @@ export function TrajectoryView({
         discarded={rewinds.findLast(({ cut, end }) => first.seq > cut && first.seq <= end)?.cut ?? null}
         rewindPoint={rewinds.some(({ cut }) => first.seq === cut)}
         fresh={item === newFrom ? newCount : 0}
-        concise={concise}
+        concise={concise && !highlighted}
         turn={turn}
         act={act}
       />
@@ -4288,7 +4235,7 @@ export function TrajectoryView({
     const inspected = items.some(
       (item) => inspection.rows.has(item.entries[0].entry.id) || inspection.filters.has(item.entries[0].entry.id),
     );
-    const open = seeking || isOpen(`w${key}`, inspected || (ledger && items.length <= 8));
+    const open = seeking || isOpen(`w${key}`, inspected);
     return { ledger, seeking, open };
   }
   function drawConversationActivity(
@@ -4344,68 +4291,24 @@ export function TrajectoryView({
           : draw(part.item, part.item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null, true),
       );
   }
-  function drawToolsWork(turn: Turn, list: Item[], open: boolean, background: boolean, active: boolean) {
-    const pieces = conversationItems(list, background, byCall);
-    const nodes: ReactNode[] = [];
-    let ordinary: Item[] = [];
-    const flush = () => {
-      if (!ordinary.length) return;
-      const items = ordinary;
-      ordinary = [];
-      nodes.push(drawWork(open, items, factsOf(items, byCall, now), (key) => isOpen(`g${key}`, turn.key >= opened)));
-    };
-    for (const part of pieces) {
-      if (part.kind === "coordination") {
-        flush();
-        const streamingHere = background && active && part.items.at(-1) === turn.items.at(-1);
-        nodes.push(
-          drawCoordination(
-            part.key,
-            part.items,
-            () => (
-              <>
-                {part.items.map((item) => draw(item, item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null))}
-                {streamingHere && streamRow}
-              </>
-            ),
-            streamingHere,
-            undefined,
-            turn.head?.entries[0].source === "watcher" ? "monitor" : "peer",
-          ),
-        );
-      } else if (visibleWork(part.item, byCall, false)) {
-        flush();
-        nodes.push(draw(part.item, part.item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null, false));
-      } else ordinary.push(part.item);
-    }
-    flush();
-    return nodes;
-  }
-  function drawFocusedWork(turn: Turn, list: Item[], open: boolean, background: boolean, active: boolean) {
-    return detail === "conversation"
-      ? drawConversationWork(turn, background, active)
-      : drawToolsWork(turn, list, open, background, active);
-  }
   function drawBackgroundTurn(turn: Turn, index: number) {
     const inProgress = turn === lastTurn && working;
     return (
       <section key={turn.key} className={turnClass(inProgress, true, turn === lastTurn)} data-turn={index}>
-        {drawFocusedWork(turn, turn.items, true, true, inProgress)}
+        {drawConversationWork(turn, true, inProgress)}
       </section>
     );
   }
   function drawTurnHead(turn: Turn, index: number, focused: boolean) {
     const head = turn.head;
     if (!head) return null;
-    if (focused && backgroundHead(head))
-      return detail === "conversation" ? null : drawCoordination(turn.key, [head], () => draw(head, index + 1), false);
-    return draw(head, index + 1, focused && detail === "conversation");
+    if (focused && backgroundHead(head)) return null;
+    return draw(head, index + 1, focused);
   }
   function drawTurn(turn: Turn, index: number, expanded = false) {
-    const focused = !full && !expanded;
-    return focused && backgroundContext(turn)
+    return !expanded && backgroundContext(turn)
       ? drawBackgroundTurn(turn, index)
-      : drawOrdinaryTurn(turn, index, focused, expanded);
+      : drawOrdinaryTurn(turn, index, expanded);
   }
   function drawTurnFold(
     turn: Turn,
@@ -4427,19 +4330,18 @@ export function TrajectoryView({
       />
     );
   }
-  function drawOrdinaryTurn(turn: Turn, index: number, focused: boolean, expanded: boolean) {
-    const concise = focused && detail === "conversation";
-    const open =
-      (!concise && reveal(`t${turn.key}`, turn.items)) || (expanded ? isOpen(`t${turn.key}`, true) : turnOpen(turn));
+  function drawOrdinaryTurn(turn: Turn, index: number, expanded: boolean) {
+    const concise = !expanded;
+    const open = concise || reveal(`t${turn.key}`, turn.items) || isOpen(`t${turn.key}`, true);
     const { final, work, inProgress, facts, end } = turnSummary(turn, lastTurn, working, byCall, now, !concise);
     const answers = turnAnswers(turn, open && !concise, byResponse);
-    const groupOpen = (key: number) => isOpen(`g${key}`, expanded || turn.key >= opened);
+    const groupOpen = (key: number) => isOpen(`g${key}`, true);
     return (
       <section key={turn.key} className={turnClass(inProgress, open, turn === lastTurn)} data-turn={index}>
-        {drawTurnHead(turn, index, focused)}
+        {drawTurnHead(turn, index, concise)}
         {drawTurnFold(turn, concise, facts, open, inProgress, end)}
         {answers.length > 0 && <TurnReadings answered={answers} openStack={openStack} />}
-        {focused ? drawFocusedWork(turn, work, open, false, inProgress) : drawWork(open, work, facts, groupOpen)}
+        {concise ? drawConversationWork(turn, false, inProgress) : drawWork(open, work, facts, groupOpen)}
         {final && draw(final, null, concise)}
         {inProgress && streamRow}
       </section>
@@ -4461,7 +4363,7 @@ export function TrajectoryView({
             part.turns.includes(lastTurn!) && working,
             part.turns.length,
           )}
-          {preview && draw(preview, null, detail === "conversation")}
+          {preview && draw(preview, null, true)}
         </Fragment>
       );
     });
@@ -4469,7 +4371,6 @@ export function TrajectoryView({
 
   function drawSetup() {
     const setupDecisions = anchors.filter((row) => row.seq === -1 || setup.some((e) => e.seq === row.seq));
-    if (detail === "conversation") return <DecisionAnchors rows={setupDecisions} state={state} />;
     return (
       <>
         {calls
@@ -4521,7 +4422,7 @@ export function TrajectoryView({
             </button>
           </div>
         )}
-        {full ? turns.map((turn, index) => drawTurn(turn, index)) : drawConversation()}
+        {drawConversation()}
         {!turns.length && windowReady && !newer && streamRow}
         {newer && newerFailed && (
           <div className="history-failed" role="status">
@@ -4547,7 +4448,6 @@ export function TrajectoryView({
     savePlace(key, { seq: 0, offset: 0, follow: true });
     if (highlight) {
       go(paths.trajectory(key));
-      setDetail(preferredChatDetail());
     }
     if (newer) jumpToLatest();
     else followEnd(log);
@@ -4650,6 +4550,15 @@ export function TrajectoryView({
             >
               <span>{fromHuman(menu.item) ? "Edit and fork" : "Fork"}</span>
             </button>
+            <button
+              role="menuitem"
+              onClick={() => {
+                closeMenu();
+                go(paths.trajectory(key, menu.item.entries[0].entry.id));
+              }}
+            >
+              <span>Inspect entry</span>
+            </button>
             <FollowWork entry={menu.item.entries[0].entry} source={menu.item.entries[0].source} close={closeMenu} />
             <RewindMenuItem
               point={point}
@@ -4719,8 +4628,7 @@ export function TrajectoryView({
           toTurn={toTurn}
           previousTurn={previousTurn}
           coordination={coordination}
-          detail={detail}
-          changeMode={changeMode}
+          width={{ wide, toggle: changeWidth }}
           jumpToHit={jumpToHit}
           panel={panel}
         />
@@ -4751,7 +4659,11 @@ export function TrajectoryView({
     );
   }
   return (
-    <section className="record-view" data-detail={detail} style={agentStyle(state, name, retired?.id)}>
+    <section
+      className="record-view conversation"
+      data-wide={wide || undefined}
+      style={agentStyle(state, name, retired?.id)}
+    >
       {drawHeader()}
       <div className="log-frame">
         <Glyph className="chat-watermark">
@@ -4796,7 +4708,7 @@ export function TrajectoryView({
           }
         >
           <PageBoundary entries={entries} log={logRef} anchored={anchored}>
-            <LedgerMemory.Provider value={inspection}>{drawLog()}</LedgerMemory.Provider>
+            <LedgerMemory.Provider value={ledgerMemory}>{drawLog()}</LedgerMemory.Provider>
           </PageBoundary>
         </div>
         {drawLogStatus()}

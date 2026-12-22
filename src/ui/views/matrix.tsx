@@ -3,7 +3,8 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEve
 import type { data as schemas } from "../../instruments/components/data.ts";
 import { field, formatted, useSelection, type Format } from "./common.tsx";
 import type { Renderers } from "./registry.tsx";
-import { useWindow } from "./window.ts";
+import { treeAction } from "./tree-keys.ts";
+import { useBoundedRows, useWindow } from "./window.ts";
 import "./parts.css";
 
 const nameOf = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
@@ -36,6 +37,9 @@ const gridKeys = (act: (press: boolean) => void) => (e: KeyboardEvent<HTMLElemen
   }
 };
 
+// A key containing a slash is not a nested path. Use JSON Pointer escaping for row identity.
+const encodeKey = (key: string) => key.replaceAll("~", "~0").replaceAll("/", "~1");
+
 type Line = { path: string; depth: number; key: string | null; value: unknown; size: number | null };
 
 function lines(value: unknown, open: Set<string>): Line[] {
@@ -43,7 +47,7 @@ function lines(value: unknown, open: Set<string>): Line[] {
   const walk = (value: unknown, path: string, depth: number, key: string | null) => {
     const entries = value !== null && typeof value === "object" ? Object.entries(value) : null;
     out.push({ path, depth, key, value, size: entries ? entries.length : null });
-    if (entries && open.has(path)) for (const [k, v] of entries) walk(v, `${path}/${k}`, depth + 1, k);
+    if (entries && open.has(path)) for (const [k, v] of entries) walk(v, `${path}/${encodeKey(k)}`, depth + 1, k);
   };
   walk(value, "", 0, null);
   return out;
@@ -54,43 +58,10 @@ function opened(value: unknown, depth: number) {
   const walk = (value: unknown, path: string, level: number) => {
     if (value === null || typeof value !== "object" || level >= depth) return;
     open.add(path);
-    for (const [k, v] of Object.entries(value)) walk(v, `${path}/${k}`, level + 1);
+    for (const [k, v] of Object.entries(value)) walk(v, `${path}/${encodeKey(k)}`, level + 1);
   };
   walk(value, "", 0);
   return open;
-}
-
-type TreeAction = { go: number } | { toggle: string };
-
-// Navigation follows the visible tree rather than the complete JSON value.
-function treeAction(key: string, i: number, all: Line[], open: Set<string>): TreeAction | undefined {
-  const line = all[i];
-  if (!line) return undefined;
-  const next = new Map([
-    ["ArrowDown", i + 1],
-    ["ArrowUp", i - 1],
-    ["Home", 0],
-    ["End", all.length - 1],
-  ]).get(key);
-  if (next !== undefined) return { go: next };
-  switch (key) {
-    case "ArrowRight":
-      if (!line.size) return undefined;
-      return open.has(line.path) ? { go: i + 1 } : { toggle: line.path };
-    case "ArrowLeft":
-      return collapseOrParent(line, i, all, open);
-    case "Enter":
-    case " ":
-      return line.size ? { toggle: line.path } : undefined;
-    default:
-      return undefined;
-  }
-}
-
-function collapseOrParent(line: Line, i: number, all: Line[], open: Set<string>): TreeAction | undefined {
-  if (line.size && open.has(line.path)) return { toggle: line.path };
-  const parent = all.findLastIndex((l, j) => j < i && l.depth < line.depth);
-  return parent >= 0 ? { go: parent } : undefined;
 }
 
 function Scalar({ value }: { value: unknown }) {
@@ -220,7 +191,8 @@ export const matrix: MatrixRenderers = {
     const [open, setOpen] = useState(() => opened(props.value, props.open ?? 1));
     const [focus, setFocus] = useState(0);
     const all = lines(props.value, open);
-    const drawn = useWindow<HTMLUListElement>(all.length);
+    // Wrapped values and branch rows are taller. Only estimate the lines outside the window.
+    const drawn = useBoundedRows<HTMLUListElement>(all.length, 20);
     const list = drawn.ref;
     const moved = useRef(false);
     useLayoutEffect(() => {
@@ -236,44 +208,54 @@ export const matrix: MatrixRenderers = {
       e.preventDefault();
       if ("toggle" in action) toggle(action.toggle);
       else {
+        const target = Math.max(0, Math.min(all.length - 1, action.go));
+        if (target === i) return;
         moved.current = true;
-        setFocus(Math.max(0, Math.min(all.length - 1, action.go)));
+        drawn.reveal(target);
+        setFocus(target);
       }
     };
     return (
-      <ul className="json" role="tree" ref={list}>
-        {drawn.before > 0 && <li aria-hidden="true" style={{ height: drawn.before }} />}
-        {all.slice(drawn.start, drawn.end).map((line, k) => {
-          const i = drawn.start + k;
-          const array = Array.isArray(line.value);
-          return (
-            <li
-              key={line.path}
-              data-row=""
-              data-at={i}
-              role="treeitem"
-              aria-level={line.depth + 1}
-              aria-expanded={line.size ? open.has(line.path) : undefined}
-              tabIndex={i === Math.min(focus, all.length - 1) ? 0 : -1}
-              style={{ "--depth": line.depth } as CSSProperties}
-              onClick={() => (setFocus(i), line.size && toggle(line.path))}
-              onKeyDown={(e) => keys(e, i)}
-            >
-              {line.key !== null && <span className="json-key">{line.key}</span>}
-              {line.size === null ? (
-                <Scalar value={line.value} />
-              ) : (
-                <span className="json-size">
-                  {array ? "[" : "{"}
-                  {line.size}
-                  {array ? "]" : "}"}
-                </span>
-              )}
-            </li>
-          );
-        })}
-        {drawn.after > 0 && <li aria-hidden="true" style={{ height: drawn.after }} />}
-      </ul>
+      <div className="json-port" ref={drawn.box}>
+        <ul className="json" role="tree" ref={list}>
+          {drawn.before > 0 && <li aria-hidden="true" style={{ height: drawn.before }} />}
+          {all.slice(drawn.start, drawn.end).map((line, k) => {
+            const i = drawn.start + k;
+            const array = Array.isArray(line.value);
+            return (
+              <li
+                key={line.path}
+                data-row=""
+                data-at={i}
+                role="treeitem"
+                aria-level={line.depth + 1}
+                aria-expanded={line.size ? open.has(line.path) : undefined}
+                tabIndex={i === Math.max(drawn.start, Math.min(focus, drawn.end - 1)) ? 0 : -1}
+                style={{ "--depth": line.depth } as CSSProperties}
+                onFocus={() => setFocus(i)}
+                onClick={() => line.size && toggle(line.path)}
+                onKeyDown={(e) => keys(e, i)}
+              >
+                {line.key !== null && (
+                  <span className="json-key" title={line.key}>
+                    {line.key}
+                  </span>
+                )}
+                {line.size === null ? (
+                  <Scalar value={line.value} />
+                ) : (
+                  <span className="json-size">
+                    {array ? "[" : "{"}
+                    {line.size}
+                    {array ? "]" : "}"}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+          {drawn.after > 0 && <li aria-hidden="true" style={{ height: drawn.after }} />}
+        </ul>
+      </div>
     );
   },
 };

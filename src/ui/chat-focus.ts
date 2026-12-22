@@ -16,8 +16,6 @@ import {
 
 type Records = ReadonlyMap<string, CommandRecord>;
 export type ConversationTurnPart = { kind: "turn"; turn: Turn } | { kind: "coordination"; key: number; turns: Turn[] };
-export type ConversationItemPart = { kind: "item"; item: Item } | { kind: "coordination"; key: number; items: Item[] };
-
 const humanName = (name: unknown) =>
   typeof name === "string" && (isHumanName(bareName(name)) || bareName(name).startsWith("person:"));
 
@@ -147,34 +145,17 @@ function coordinationItem(item: Item, records?: Records) {
   return calls.length > 0 && calls.every((call) => call.name === "send");
 }
 
-export function conversationItems(items: Item[], inBackground = false, records?: Records): ConversationItemPart[] {
-  const parts: ConversationItemPart[] = [];
-  for (const item of items) {
-    const compact = inBackground
-      ? !humanFacing(item) && !conversationSignal(item, records)
-      : coordinationItem(item, records);
-    if (!compact) parts.push({ kind: "item", item });
-    else {
-      const last = parts.at(-1);
-      if (last?.kind === "coordination") last.items.push(item);
-      else parts.push({ kind: "coordination", key: item.entries[0].seq, items: [item] });
-    }
-  }
-  return parts;
-}
-
-// A conversation gap joins *all* adjacent hidden work, regardless of why it would have been
-// folded in Tools mode. Visible human-facing words (and critical non-tool signals) are the boundaries.
+// Fold adjacent background work together, leaving human-facing words and critical signals visible.
 type ActivityKind = "coordination" | "tools" | "mixed";
 export type ConversationGapPart =
   | { kind: "item"; item: Item }
   | { kind: "activity"; activity: ActivityKind; key: number; items: Item[] };
 
-export function visibleWork(item: Item, records: Records | undefined, concise: boolean) {
+function visibleWork(item: Item, records: Records | undefined) {
   return (
     humanFacing(item) ||
-    (concise && Boolean(wordsOf(assistantOf(item)))) ||
-    (conversationSignal(item, records) && (!concise || !callsOf(assistantOf(item)).length))
+    Boolean(wordsOf(assistantOf(item))) ||
+    (conversationSignal(item, records) && !callsOf(assistantOf(item)).length)
   );
 }
 
@@ -182,7 +163,7 @@ function gapKind(item: Item, inBackground: boolean, records?: Records): Activity
   const coordinated = inBackground
     ? !humanFacing(item) && !conversationSignal(item, records)
     : coordinationItem(item, records);
-  return coordinated ? "coordination" : visibleWork(item, records, true) ? null : "tools";
+  return coordinated ? "coordination" : visibleWork(item, records) ? null : "tools";
 }
 
 export function conversationGaps(items: Item[], inBackground = false, records?: Records): ConversationGapPart[] {

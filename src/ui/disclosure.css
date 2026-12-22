@@ -1,8 +1,7 @@
-/* A fixed leading gutter keeps wrapped labels aligned without turning inline prose,
-   links or counts into separate flex items. Compound headers with their own indicator
-   (transcript and graph inspector) retain their layouts. */
+/* The row is the target. Keep a fixed gutter for wrapped labels without splitting
+   inline prose into flex items. Peer and usage headers carry their own status. */
 :root {
-  --disclosure-mark: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="m6 4 4 4-4 4" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>');
+  --disclosure-mark: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="m5.75 3.5 4.5 4.5-4.5 4.5" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>');
 }
 details > summary::-webkit-details-marker {
   display: none;
@@ -10,10 +9,15 @@ details > summary::-webkit-details-marker {
 :is(details:not(.nu-peer, .nu-usage) > summary:not(.fold-summary), button.disclosure-toggle) {
   position: relative;
   list-style: none;
-  min-height: var(--s6);
+  min-height: 36px;
   align-content: center;
   padding-inline-start: calc(var(--s4) + var(--s3));
+  padding-inline-end: var(--s2);
   overflow-wrap: anywhere;
+  border-radius: 6px;
+  transition:
+    background-color var(--fade),
+    color var(--fade);
 
   &::before {
     content: "";
@@ -21,36 +25,56 @@ details > summary::-webkit-details-marker {
     inset-inline-start: var(--s1);
     top: 50%;
     translate: 0 -50%;
-    width: var(--s4);
-    height: var(--s4);
-    background: currentColor;
-    mask: var(--disclosure-mark) center / contain no-repeat;
-    transition: rotate var(--fade) ease-out;
-    forced-color-adjust: none;
-  }
-  &:is(details[open] > summary, [aria-expanded="true"])::before {
-    rotate: 90deg;
   }
   @media (hover: hover) {
     &:hover {
       background-color: var(--select);
     }
   }
+  &:active {
+    background-color: var(--bg-3);
+  }
+  &:focus-visible {
+    outline-offset: -2px;
+  }
   @media (pointer: coarse) {
     min-height: 44px;
   }
 }
-/* For flex rows with a separately placed indicator, e.g. after a comparison. */
+/* Dense rows reserve a real grid track or a flex item instead of a gutter. */
+:is(.turn-fold, .group-fold, .activity-label, .fold-summary, .rv-more, .d-toggle, .disclosure-toggle)::before,
+:is(.json, .view-tree) li[aria-expanded]::before,
+details:not(.nu-peer, .nu-usage) > summary::before,
 .disclosure-chevron {
+  content: "";
   display: inline-block;
   flex: none;
   width: var(--s4);
   height: var(--s4);
   background: currentColor;
   mask: var(--disclosure-mark) center / contain no-repeat;
-  transition: rotate var(--fade) ease-out;
   forced-color-adjust: none;
+  @media (prefers-reduced-motion: no-preference) {
+    transition: rotate var(--fade) ease-out;
+  }
 }
+:is(.json, .view-tree) li[aria-expanded]::before {
+  color: var(--fg-3);
+}
+:is(.json, .view-tree) li[aria-expanded="true"]::before,
+details[open]:not(.nu-peer, .nu-usage) > summary::before,
+:is(.turn-fold, .group-fold, .rv-more, .d-toggle, .disclosure-toggle)[aria-expanded="true"]::before,
+.activity-fold[aria-expanded="true"] .activity-label::before,
 [aria-expanded="true"] > .disclosure-chevron {
   rotate: 90deg;
+}
+@media (pointer: coarse) {
+  .authored :is(.json, .view-tree) li[aria-expanded],
+  .authored .rv-tests button.rv-more,
+  .authored .d-toggle {
+    min-height: 44px;
+  }
+  .authored .d-toggle {
+    width: 44px;
+  }
 }

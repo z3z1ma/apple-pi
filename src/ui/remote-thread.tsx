@@ -331,11 +331,7 @@ function Conversation({ target, self, refresh }: { target: Target; self: string;
     refresh();
   }
   return (
-    <section
-      className="remote-thread record-view"
-      data-detail="conversation"
-      style={agentStyle(undefined, agent.name, address)}
-    >
+    <section className="remote-thread record-view conversation" style={agentStyle(undefined, agent.name, address)}>
       <Heading {...target} refresh={reload} orbit={isOrbit} />
       {log.error && <ConversationError error={log.error} isOrbit={isOrbit} reload={reload} />}
       {isOrbit ? (

@@ -90,12 +90,13 @@
 }
 .canvas .view-tree li {
   display: grid;
-  grid-template-columns: 8px minmax(0, 1fr) fit-content(40%);
+  grid-template-columns: var(--s4) minmax(0, 1fr) fit-content(40%);
   padding-left: min(25%, calc(var(--depth) * var(--s4) + var(--s2)));
   row-gap: var(--s1);
   padding-block: var(--s1);
 }
 .view-tree .tree-summary {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--s2);
@@ -119,7 +120,7 @@
 }
 @container (width < 30rem) {
   .canvas .view-tree li {
-    grid-template-columns: 8px minmax(0, 1fr);
+    grid-template-columns: var(--s4) minmax(0, 1fr);
   }
   .view-tree .item-end {
     grid-column: 2;

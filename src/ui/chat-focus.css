@@ -1,5 +1,5 @@
-/* Reading modes change only the presentation of the agent's record. */
-.chat-mode {
+/* Width and fullscreen are independent: width never hides the surrounding workspace. */
+.chat-width {
   display: grid;
   place-items: center;
   flex: none;
@@ -11,11 +11,15 @@
   background: transparent;
   color: var(--fg-2);
 }
-.chat-mode:is(:hover, :focus-visible) {
+.chat-width:is(:hover, :focus-visible) {
   background: var(--bg-3);
   color: var(--fg);
 }
-.chat-mode:active {
+.chat-width[aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--select);
+}
+.chat-width:active {
   background: var(--line);
 }
 .history-failed {
@@ -232,7 +236,7 @@
     min-height: 44px;
     min-width: 44px;
   }
-  .chat-mode {
+  .chat-width {
     width: 44px;
   }
   .record-toolbar button,

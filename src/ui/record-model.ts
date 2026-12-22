@@ -254,21 +254,6 @@ function firstUnread(items: Item[], since: number | null | undefined) {
     ? null
     : (items.find((item) => !myMessage(item.entries[0]) && item.entries.at(-1)!.seq > since) ?? null);
 }
-function isTurnOpen(
-  turn: Turn,
-  opened: number,
-  folds: Record<string, boolean>,
-  highlighted: Turn | undefined,
-  unread: Turn | undefined,
-  last: Turn | undefined,
-  working: boolean,
-) {
-  return (
-    !turn.head ||
-    (folds[`t${turn.key}`] ??
-      (turn.key >= opened || turn === highlighted || turn === unread || (turn === last && working)))
-  );
-}
 function useRecordActivity(name: string, key: string, info: TrajectoryInfo | undefined, revision: number) {
   const [inferences, setInferences] = useState<Inference[]>([]);
   const [calls, setCalls] = useState<ScriptCall[]>([]);
@@ -373,13 +358,6 @@ export function useRecordData(
     refresh,
   };
 }
-function openingTurnKey(original: number, entries: StoredEntry[], turns: Turn[]) {
-  // A page can start halfway through a turn. Keep that turn open when its real
-  // head arrives, rather than treating it as an older, completed turn.
-  return original <= (entries.at(-1)?.seq ?? -1)
-    ? (turns.findLast((turn) => turn.key <= original)?.key ?? original)
-    : original;
-}
 export function useRecordFolds(
   name: string,
   items: Item[],
@@ -392,36 +370,23 @@ export function useRecordFolds(
   partial: AgentSessionEvent | null,
 ) {
   const [folds, setFolds] = useState<Record<string, boolean>>(() => stored(FOLDS, folded)[name] ?? {});
-  const openedAt = useRef<number | null>(null);
   useEffect(() => store(FOLDS, folded, name, folds), [folds]);
 
-  if (openedAt.current === null && turns.length) openedAt.current = turns.at(-1)!.key;
   const newFrom = firstUnread(items, since);
   const newCount = newFrom ? entries.filter((e) => e.seq > since! && !myMessage(e)).length : 0;
   const highlightItem = highlight ? itemOf.get(highlight) : undefined;
-  const turnOf = (item: Item | null | undefined) =>
-    item ? turns.findLast((turn) => turn.key <= item.entries[0].seq) : undefined;
   const working = info?.state === "running" || Boolean(partial);
   const lastTurn = turns.at(-1);
-  const opened = openingTurnKey(openedAt.current ?? 0, entries, turns);
-
-  // A turn or group is open as the human left it; otherwise what was finished before the record opened is folded.
   const isOpen = (key: string, base: boolean) => folds[key] ?? base;
-  const highlightedTurn = turnOf(highlightItem);
-  const unreadTurn = turnOf(newFrom);
-  const turnOpen = (turn: Turn) => isTurnOpen(turn, opened, folds, highlightedTurn, unreadTurn, lastTurn, working);
   const fold = (key: string, open: boolean) => setFolds((all) => ({ ...all, [key]: open }));
 
   return {
     newFrom,
     newCount,
     highlightItem,
-    turnOf,
     working,
     lastTurn,
-    opened,
     isOpen,
-    turnOpen,
     fold,
     folds,
     setFolds,

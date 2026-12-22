@@ -448,7 +448,7 @@
 }
 .canvas .json li[role="treeitem"] {
   --indent: min(calc(var(--depth) * min(3cqw, var(--s4))), 48cqw);
-  padding-left: calc(var(--indent) + var(--s2) + 12px);
+  padding-left: calc(var(--indent) + var(--s2) + var(--s5));
 }
 .canvas .json li[aria-expanded]::before {
   left: calc(var(--indent) + var(--s2));
@@ -1048,22 +1048,16 @@
   font: 400 var(--mono)/1.3 var(--f-mono);
   cursor: pointer;
 }
-.view-tree li::before {
+.view-tree li:not([aria-expanded])::before {
   content: "";
-  width: 0;
-  height: 0;
-  flex: none;
-  margin: 0 2px;
-  border: 4px solid transparent;
-  border-left-color: var(--fg-3);
-  border-right-width: 0;
-  visibility: hidden;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  justify-self: center;
+  background: var(--line-2);
 }
-.view-tree li[aria-expanded]::before {
-  visibility: visible;
-}
-.view-tree li[aria-expanded="true"]::before {
-  transform: rotate(90deg);
+.view-tree li[aria-expanded] {
+  min-height: 34px;
 }
 .view-tree li[aria-expanded] .tree-name {
   font-weight: 500;

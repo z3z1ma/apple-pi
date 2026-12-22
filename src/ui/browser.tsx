@@ -355,11 +355,22 @@ function controlInfo({ control, driver }: Status) {
   return {
     label: "Available",
     detail: "Input takes control",
-    hint: "Clicking, scrolling or navigating also takes control",
+    hint: "Click, scroll or navigate to control this tab",
   };
 }
 
-function Handoff({ browser }: { browser: Browser }) {
+// An idle, human-opened tab is usable immediately: input claims it atomically.
+// Keep explicit takeover when somebody else is driving, regardless of who opened it.
+function useControlButton(id: string, status: Status | undefined) {
+  const { state } = useContext(Workspace);
+  if (!status) return false;
+  if (status.control || status.driver) return true;
+  const opener = state?.browsers?.find((tab) => tab.id === id)?.opened_by;
+  return opener !== undefined && opener !== "human";
+}
+
+function Handoff({ browser, id }: { browser: Browser; id: string }) {
+  const showControl = useControlButton(id, browser.status);
   const { status, control, connection, input, field } = browser;
   if (!status) return <span role="status">{connection}</span>;
   const { label, detail, hint } = controlInfo(status);
@@ -370,20 +381,22 @@ function Handoff({ browser }: { browser: Browser }) {
         {detail && <small>{detail}</small>}
       </span>
       {status.control && <PassControl browser={browser} />}
-      <button
-        className={status.control || status.driver ? "btn" : "btn primary"}
-        title={hint}
-        aria-description={hint}
-        onClick={async () => {
-          if (status.control) return void control.current("release");
-          const focused = document.activeElement;
-          if (!(await control.current("take")) || document.activeElement !== focused) return;
-          const target = status.url === "about:blank" ? input : field;
-          target.current?.focus({ preventScroll: true });
-        }}
-      >
-        {status.control ? "Release control" : "Take control"}
-      </button>
+      {showControl && (
+        <button
+          className={status.control || status.driver ? "btn" : "btn primary"}
+          title={hint}
+          aria-description={hint}
+          onClick={async () => {
+            if (status.control) return void control.current("release");
+            const focused = document.activeElement;
+            if (!(await control.current("take")) || document.activeElement !== focused) return;
+            const target = status.url === "about:blank" ? input : field;
+            target.current?.focus({ preventScroll: true });
+          }}
+        >
+          {status.control ? "Release control" : "Take control"}
+        </button>
+      )}
     </>
   );
 }
@@ -591,7 +604,7 @@ function SharedBrowser({ id, onClose }: Props) {
       <header className="browser-bar">
         <TabSwitcher id={id} status={status} />
         <div className="browser-control">
-          <Handoff browser={browser} />
+          <Handoff browser={browser} id={id} />
         </div>
         <button
           className="browser-hide"
@@ -671,7 +684,7 @@ function BrowserFooter({ browser }: { browser: Browser }) {
           {status.width} × {status.height}
         </span>
       )}
-      {!blank && status?.control && (
+      {!blank && canDrive(status) && (
         <button
           className="browser-icon browser-keyboard"
           aria-label="Show page keyboard"

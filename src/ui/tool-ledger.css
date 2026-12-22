@@ -10,13 +10,6 @@
 .activity-summary .activity-label {
   gap: 8px;
 }
-.activity-summary .activity-label::before {
-  width: 7px;
-  height: 7px;
-  margin-inline: 4px;
-  border-width: 0 1.5px 1.5px 0;
-  color: var(--fg-2);
-}
 .activity-action {
   order: 2;
   color: var(--fg-2);

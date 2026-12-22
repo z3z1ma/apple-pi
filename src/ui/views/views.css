@@ -1090,24 +1090,14 @@
 }
 .d-toggle {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
   padding: 0;
   border: 0;
   background: none;
   display: grid;
   place-items: center;
-}
-.d-toggle::before {
-  content: "";
-  width: 5px;
-  height: 5px;
-  border-right: 1px solid var(--fg-2);
-  border-bottom: 1px solid var(--fg-2);
-  transform: translateY(-2px) rotate(45deg);
-}
-.d-toggle[aria-expanded="false"]::before {
-  transform: rotate(-45deg);
 }
 .d-toggle:hover {
   background: var(--bg-3);

@@ -739,10 +739,11 @@ function TerminalHandoff({ id, status }: { id: string; status: Status }) {
   if (!status.active) return null;
   const { controlling, t } = status;
   const returnsTo = t?.returns_to?.name;
-  const label = controlling ? (returnsTo ? `Give control back to ${returnsTo}` : "Give control back") : "Take control";
+  if (controlling && !returnsTo) return null;
+  const label = controlling ? `Give control back to ${returnsTo}` : "Take control";
   return (
     <button
-      className={`btn term-handoff${!controlling || returnsTo ? " primary" : ""}`}
+      className="btn term-handoff primary"
       title={label}
       onClick={() => act(id, controlling ? "release" : "take")}
     >
@@ -808,6 +809,15 @@ function TerminalNotices({
 }
 
 type Quote = (to: string | null, text: string) => void;
+function PrivateInputNotice({ status }: { status: Status }) {
+  return (
+    <p className="banner" role="status">
+      Not recorded or sent to agents. A tab that takes control can see this screen.
+      {status.t?.returns_to && " New output is shared after release."}
+    </p>
+  );
+}
+
 function TerminalActions({
   id,
   status,
@@ -836,10 +846,7 @@ function TerminalActions({
     <div className="terminal-actions">
       {canInterrupt && (
         <>
-          <p className="banner" role="status">
-            Not recorded or sent to agents. A tab that takes control can see this screen. New output is shared after
-            release.
-          </p>
+          <PrivateInputNotice status={status} />
           <button className="btn" onClick={interrupt}>
             Send Ctrl-C
           </button>
