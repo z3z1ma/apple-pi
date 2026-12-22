@@ -13,6 +13,7 @@ import { Fragment, type KeyboardEvent as ReactKeyboardEvent, useContext, useEffe
 import * as api from "./api.ts";
 import type { HostState, Instrument } from "./api.ts";
 import { isArchived, openNeeds, useTiers, type Need, type Tiers } from "./attention.ts";
+import { releaseComposer } from "./composer-anchor.tsx";
 import { choosePrompt, startAgentIn, writeTo } from "./composer.tsx";
 import { listDrafts } from "./drafts.ts";
 import { activity, indexOf, stops, stopsAll, type Ring } from "./facts.ts";
@@ -296,6 +297,7 @@ type Order = ReturnType<typeof roster>[number]["t"][];
 type TaskView = Instrument & { task: number };
 
 function reopenDraft(kind: string, value: string) {
+  releaseComposer();
   if (kind === "agent") return writeTo(value);
   if (kind === "codebase" || kind === "changes") go(`${paths[kind]}?${value}`);
   else go(kind === "task" ? paths.task(Number(value)) : paths.floor);

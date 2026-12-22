@@ -4040,7 +4040,7 @@ export function TrajectoryView({
               disabled={rewinding}
               onRewind={(point) => (closeMenu(), void rewindTo(point))}
             />
-            <button role="menuitem" className="narrow" onClick={() => (pick(menuReference), closeMenu())}>
+            <button role="menuitem" onClick={() => (pick(menuReference), closeMenu())}>
               <span>Attach</span>
             </button>
             {codebaseActions(menu.item, closeMenu).map(({ label, run }) => (

@@ -35,6 +35,7 @@ import { CodebaseComposerFloat } from "./codebase-composer-float.tsx";
 import { revealCodebaseComposer } from "./codebase-compose-events.ts";
 import { OrbitScope } from "./orbit-room.tsx";
 import { OwnerLiveChat } from "./live-chat.tsx";
+import { releaseComposer, useComposerAnchor, type ComposerAnchor } from "./composer-anchor.tsx";
 import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live, primaryAgents } from "./facts.ts";
 import { CatchUpSummary, useCatchUpSummary } from "./catch-up-mark.ts";
@@ -489,6 +490,7 @@ type AppRenderProps = {
   view: React.ReactNode;
   refusal: string;
   setRefusal: (message: string) => void;
+  anchor: ComposerAnchor | null;
   to: Addressee | null;
   task: PlaceViewProps["task"];
   owner: string | null;
@@ -547,6 +549,18 @@ function liveConversation(place: Place, owner: string | null, state: HostState |
   if (!state?.network || (place.view !== "trajectory" && place.view !== "nucleus")) return null;
   return <OwnerLiveChat name={owner} orbit={place.view === "nucleus"} />;
 }
+// Only delivery and draft ownership follow the anchor. The page, shared chat,
+// project browser and agent controls still belong to the place being read.
+function composerTarget({ place, task, owner, state, anchor, to }: AppRenderProps) {
+  if (!anchor) return { to, context: draftContext(place, task, owner, state), anchor, away: false, unavailable: null };
+  return {
+    anchor,
+    context: anchor.context,
+    to: { kind: "trajectory" as const, name: anchor.name },
+    away: place.view !== "trajectory" || place.name !== anchor.name,
+    unavailable: state?.trajectories.some((t) => t.id === anchor.id && t.name === anchor.name) ? null : anchor.name,
+  };
+}
 function renderMain({
   state,
   lost,
@@ -555,8 +569,7 @@ function renderMain({
   refusal,
   setRefusal,
   place,
-  to,
-  task,
+  target,
   owner,
   composer,
   handle,
@@ -571,32 +584,41 @@ function renderMain({
   | "refusal"
   | "setRefusal"
   | "place"
-  | "to"
-  | "task"
   | "owner"
   | "composer"
   | "handle"
   | "connected"
   | "setActs"
->) {
+> & { target: ReturnType<typeof composerTarget> }) {
   const composeDock = (
     <>
       {liveConversation(place, owner, state)}
-      {hasComposer(place) && state && (
-        <Composer
-          state={state}
-          to={to}
-          context={draftContext(place, task, owner, state)}
-          input={composer}
-          handle={handle}
-          live={connected}
-          onActs={setActs}
-          codebase={place.view === "codebase"}
-          {...(place.view === "codebase"
-            ? { onAdvance: (name: string) => advanceInCodebase(state, name, composer) }
-            : {})}
-        />
-      )}
+      {hasComposer(place) &&
+        state &&
+        (target.unavailable ? (
+          <p role="alert">
+            {target.unavailable} is no longer available.{" "}
+            <button className="btn" onClick={releaseComposer}>
+              Unanchor composer
+            </button>
+          </p>
+        ) : (
+          <Composer
+            state={state}
+            to={target.to}
+            context={target.context}
+            anchor={target.anchor}
+            away={target.away}
+            input={composer}
+            handle={handle}
+            live={connected}
+            onActs={setActs}
+            codebase={place.view === "codebase"}
+            {...(place.view === "codebase"
+              ? { onAdvance: (name: string) => advanceInCodebase(state, name, composer) }
+              : {})}
+          />
+        ))}
     </>
   );
   const refusalBanner = refusal && <Refusal message={refusal} onDismiss={() => setRefusal("")} />;
@@ -657,6 +679,7 @@ const notificationsEnabled = (state: HostState | undefined) => !networkFrame && 
 const bodyClass = (panel: string | null) => (pane ? "body embedded" : panel ? "body with-panel" : "body");
 const codeOnly = (place: Place) => (place.view === "codebase" && codebaseOnly()) || undefined;
 function renderApp(props: AppRenderProps) {
+  const target = composerTarget(props);
   const {
     connected,
     workspace,
@@ -670,8 +693,6 @@ function renderApp(props: AppRenderProps) {
     view,
     refusal,
     setRefusal,
-    to,
-    task,
     owner,
     composer,
     handle,
@@ -686,7 +707,7 @@ function renderApp(props: AppRenderProps) {
         <ViewRegistry.Provider value={registry}>
           <Workspace.Provider value={workspace}>
             <AnnotationProvider
-              context={draftContext(place, task, owner, state)}
+              context={target.context}
               live={connected && Boolean(state) && hasComposer(place)}
               onSave={(text, ref) => {
                 const accepted = handle.current?.annotate(text, ref);
@@ -713,8 +734,7 @@ function renderApp(props: AppRenderProps) {
                     refusal,
                     setRefusal,
                     place,
-                    to,
-                    task,
+                    target,
                     owner,
                     composer,
                     handle,
@@ -835,6 +855,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const stateRef = useRef(state);
   stateRef.current = state;
   const nucleus = useNucleusRecipient(stateRef);
+  const anchor = useComposerAnchor();
   const composer = useRef<HTMLTextAreaElement>(null);
   const handle = useRef<ComposerHandle>(null);
   const { place: address, panel, entry, instrument } = useRoute();
@@ -873,6 +894,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
 
   const openRef = (ref: string, from?: string) => openReference(place, setRefusal, ref, from);
   function writeTo(task: number) {
+    releaseComposer();
     if (place.view !== "task" || place.id !== task) go(paths.task(task));
     requestAnimationFrame(() => handle.current?.toParticipants(task));
   }
@@ -959,6 +981,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
         view,
         refusal,
         setRefusal,
+        anchor,
         to,
         task,
         owner,

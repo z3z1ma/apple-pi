@@ -1,3 +1,4 @@
+import { AnchorRecipient, composerAnchor, releaseComposer, type ComposerAnchor } from "./composer-anchor.tsx";
 import { focusDraft, followSend } from "./reading-composer.ts";
 import { useNetworkAdvance } from "./network-keys.ts";
 import { networkPeer } from "./network-scope.ts";
@@ -319,6 +320,7 @@ export function choosePrompt(id: string, root: string) {
 
 // Opens an agent's record with the composer focused and addressed to that agent; a draft already there stays.
 export function writeTo(name: string) {
+  releaseComposer();
   document.querySelectorAll("dialog[open]").forEach((dialog) => (dialog as HTMLDialogElement).close());
   focusFor = `agent:${name}`;
   go(paths.trajectory(name));
@@ -519,7 +521,28 @@ function DraftSize({ expanded, toggle }: { expanded: boolean; toggle: () => void
   );
 }
 
+function useDraftRoot(anchor: ComposerAnchor | null) {
+  const root = useViewRoot();
+  return anchor?.root ?? root;
+}
+
+function anchorable(context: string, base: Addressee | null, name: string, placed: Placed | null) {
+  return (
+    base?.kind === "trajectory" &&
+    base.name === name &&
+    !placed?.to &&
+    (context.startsWith("agent:") || context.startsWith("codebase:"))
+  );
+}
+
+function recallHistory(context: string, anchor: ComposerAnchor | null) {
+  const sent = read<Message[]>(SENT + context, []);
+  return anchor ? sent.filter((m) => !m.fresh && !m.portable) : sent;
+}
+
 type ComposerProps = {
+  anchor: ComposerAnchor | null;
+  away: boolean;
   state?: HostState | undefined;
   to: Addressee | null;
   context: string;
@@ -531,8 +554,20 @@ type ComposerProps = {
   codebase?: boolean;
 };
 
-export function Composer({ state, to, context, input, handle, live, onActs, onAdvance, codebase }: ComposerProps) {
-  const viewRoot = useViewRoot();
+export function Composer({
+  anchor,
+  away,
+  state,
+  to,
+  context,
+  input,
+  handle,
+  live,
+  onActs,
+  onAdvance,
+  codebase,
+}: ComposerProps) {
+  const viewRoot = useDraftRoot(anchor);
   const [message, setMessage] = useState<Message>(() => readDraft(context));
   const [shownFor, setShownFor] = useState(context);
   const [placed, setPlaced] = useState<Placed | null>(null);
@@ -635,6 +670,7 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
   }
 
   function pickFresh(name: string) {
+    if (anchor) return void api.showRefusal(`Unanchor from ${anchor.name} before starting a new agent.`);
     setMessage((m) => ({ ...m, text: replaceToken(""), fresh: { cwd: viewRoot, name, model: "", effort: "" } }));
   }
 
@@ -732,6 +768,7 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
 
   // The draft keeps the references it brought, so Discard takes away those and no reference the human picked.
   function acceptDraft(next: Placed) {
+    if (anchor && next.to) return void api.showRefusal(`Unanchor from ${anchor.name} before using an addressed draft.`);
     const refs = [...(next.refs ?? []), reference(next)];
     addRefs(refs, { text: next.text });
     setPlaced({ ...next, refs: refs.filter((ref) => !message.refs.includes(ref)) });
@@ -752,6 +789,8 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
     writeOrigin(() => after);
     setPlaced(null);
     offerUndo("Discarded view draft", () => {
+      // An Undo offered before anchoring must not replace the new recipient.
+      if (attribution?.to && composerAnchor()) return api.showRefusal("Unanchor before restoring an addressed draft.");
       // Never overwrite newer words, recipients, attachments or acts.
       if (JSON.stringify(readDraft(shownFor)) !== JSON.stringify(after)) return;
       writeOrigin(() => before);
@@ -774,7 +813,7 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
     handle.current = {
       draft: (next) => {
         if (!mine(next)) return;
-        if (message.text.trim()) setOffered(next);
+        if (message.text.trim() || (anchor && next.to)) setOffered(next);
         else acceptDraft(next);
       },
       propose: (act) => {
@@ -834,6 +873,7 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
       },
     };
     newAgent = ({ cwd, suggested }) => {
+      if (anchor) return void api.showRefusal(`Unanchor from ${anchor.name} before starting a new agent.`);
       if (sending) return;
       setMessage((m) => ({
         ...m,
@@ -863,13 +903,16 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
       const end = area.selectionEnd;
       expandPrompt(id, start, end);
     };
-    return () => void (newAgent = focusNow = insertPrompt = null);
+    return () => {
+      handle.current = null;
+      newAgent = focusNow = insertPrompt = null;
+    };
   });
 
   // Wait until the new, project-specific draft and its composer handle are installed.
   useEffect(() => {
-    if (codebase && codebaseAgent() === "new") newAgent?.({ suggested: viewRoot });
-  }, [shownFor, codebase, viewRoot]);
+    if (!anchor && codebase && codebaseAgent() === "new") newAgent?.({ suggested: viewRoot });
+  }, [shownFor, codebase, viewRoot, anchor]);
 
   // Runs each pending act in order as the human; a refused one stays with the host's refusal and the rest still run.
   async function commit(acts: Act[]) {
@@ -947,7 +990,7 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
   // Commits the pending acts, then sends the words, if any, with the records the acts made; words wait while an act is refused.
   function afterSend(advance: boolean) {
     if (message.fresh) return;
-    if (!advance) return followSend(soleRecipient(state, reached));
+    if (anchor || !advance) return followSend(soleRecipient(state, reached));
     if (prepareAdvance) return prepareAdvance();
     const target = nextName();
     return target ? () => (onAdvance ?? writeTo)(target) : undefined;
@@ -1053,7 +1096,8 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
     const result = await operation("send", {
       message: body,
       ...attachmentParams(sent),
-      to: agents,
+      // Pin the identity through host acceptance, even if a name is recycled in flight.
+      to: agents.map((name) => (anchor?.name === name ? anchor.id : name)),
       ...(task !== null && { task, broadcast }),
     });
     if (!result) return false;
@@ -1144,14 +1188,9 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
     return false;
   }
   function recallKey(event: KeyboardEvent<HTMLTextAreaElement>) {
-    const sent = read<Message[]>(SENT + shownFor, []);
+    const sent = recallHistory(shownFor, anchor);
     const wasRecalled = matchesRecall(recall, message, sent);
-    if (
-      event.key === "ArrowUp" &&
-      !event.shiftKey &&
-      ((message.text === "" && !message.attachments.length) || wasRecalled) &&
-      sent.length
-    ) {
+    if (event.key === "ArrowUp" && !event.shiftKey && (emptyForRecall(message) || wasRecalled) && sent.length) {
       const next = recall === null ? sent.length - 1 : Math.max(0, recall - 1);
       event.preventDefault();
       setRecall(next);
@@ -1503,10 +1542,38 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
       />
     );
   }
+  function recipient(name: string) {
+    if (state && anchorable(context, base, name, placed)) {
+      return (
+        <AnchorRecipient
+          state={state}
+          name={name}
+          context={context}
+          root={viewRoot}
+          anchored={Boolean(anchor)}
+          away={away}
+        />
+      );
+    }
+    return (
+      <span className="addr" tabIndex={0} data-agent={name.startsWith("person:") ? undefined : name}>
+        {!name.startsWith("person:") && <Mark state={state} name={name} size="sm" />}
+        {recipientLabel(name)}
+      </span>
+    );
+  }
+  function renderAnchorHint() {
+    if (!anchor || !away || message.refs.length) return null;
+    return (
+      <span className="anchor-hint">
+        Select a message and press <kbd>A</kbd> to attach
+      </span>
+    );
+  }
   function renderRecipients() {
     return (
       <>
-        <div className="to" hidden={!codebase && !addressing && acts > 0}>
+        <div className="to" hidden={!anchor && !codebase && !addressing && acts > 0}>
           <span className="label">To</span>
           {codebase && !addressed && (
             <span className="composer-no-recipient" id="codebase-no-recipient">
@@ -1515,10 +1582,7 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
           )}
           {reached.map((name) => (
             <span key={name} className="picked recipient" data-name={name}>
-              <span className="addr" tabIndex={0} data-agent={name.startsWith("person:") ? undefined : name}>
-                {!name.startsWith("person:") && <Mark state={state} name={name} size="sm" />}
-                {recipientLabel(name)}
-              </span>
+              {recipient(name)}
               {(message.to.includes(name) || message.fixedTo?.includes(name) || placed?.to?.includes(name)) && (
                 <button
                   type="button"
@@ -1542,6 +1606,7 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
           {renderFreshChip()}
           {renderDirectory()}
           {renderMentionButton()}
+          {renderAnchorHint()}
           {!addressed && !codebase && (
             <button
               className="composer-attach new-recipient"
@@ -1597,7 +1662,9 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
       <>
         {message.refs.length > 0 && (
           <div className="refs-row">
-            <span className="label">References</span>
+            <span className="label" role="status">
+              References{anchor && ` · ${message.refs.length} for ${anchor.name}`}
+            </span>
             {message.refs.map((ref) => (
               <span key={ref} className="picked">
                 <RefChip value={ref} />
@@ -1718,7 +1785,7 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
     );
   }
   function shouldOfferAdvance() {
-    return (!codebase || saying) && Boolean(message.fresh || afterSend(true));
+    return !anchor && (!codebase || saying) && Boolean(message.fresh || afterSend(true));
   }
   function renderAdvanceButton() {
     if (!shouldOfferAdvance()) return null;
@@ -1906,7 +1973,13 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
                   </p>
                 </div>
                 <div className="parked-actions">
-                  <button type="button" className="btn small" onClick={() => restoreParked(record, false)}>
+                  <button
+                    type="button"
+                    className="btn small"
+                    disabled={Boolean(anchor)}
+                    title={anchor ? "Unanchor to restore other recipients" : undefined}
+                    onClick={() => restoreParked(record, false)}
+                  >
                     Restore as addressed
                   </button>
                   <button type="button" className="link" onClick={() => restoreParked(record, true)}>
@@ -1973,7 +2046,7 @@ export function Composer({ state, to, context, input, handle, live, onActs, onAd
         className="composer"
         {...composerSurface(codebase)}
         data-expanded={expanded}
-        data-empty={emptyDraft(message, offered) || undefined}
+        data-empty={emptyDraft(message, offered, anchor) || undefined}
         onSubmit={(event) => (event.preventDefault(), void send())}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes("Files")) return;
@@ -2250,8 +2323,8 @@ function attachmentParams(message: Message) {
   return message.attachments.length ? { attachments: message.attachments.map((file) => file.id) } : {};
 }
 
-function emptyDraft(message: Message, offered: Placed | null) {
-  return !hasWords(message) && !message.acts.length && !offered;
+function emptyDraft(message: Message, offered: Placed | null, anchor: ComposerAnchor | null) {
+  return !anchor && !hasWords(message) && !message.acts.length && !offered;
 }
 
 function hasWords(message: Message) {
@@ -2420,6 +2493,10 @@ function unusedName(named: string, state: HostState) {
 
 function matchesFile(name: string, leaf: string) {
   return name.toLowerCase().startsWith(leaf) && (leaf.startsWith(".") || !name.startsWith("."));
+}
+
+function emptyForRecall(message: Message) {
+  return message.text === "" && !message.refs.length && !message.attachments.length;
 }
 
 function matchesRecall(recall: number | null, message: Message, sent: Message[]) {
