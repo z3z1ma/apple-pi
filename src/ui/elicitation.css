@@ -442,3 +442,42 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* Writers need a stable starting size even when field-sizing ignores rows. */
+:is(.collaborative-decision, .decision-page)
+  :is(.elicit-field, .decision-rationale, .decision-field-feedback, .voice-editor, .contribution-editor)
+  textarea {
+  field-sizing: content;
+  width: 100%;
+  min-width: 0;
+  min-height: calc(2lh + var(--s5));
+  max-height: calc(var(--app-height, 100dvh) * 0.4);
+  font: 400 var(--sans-l)/1.55 var(--f-sans);
+  resize: vertical;
+}
+:is(.collaborative-decision, .decision-page) .elicit-field > textarea {
+  padding: var(--s3);
+}
+:is(.collaborative-decision, .decision-page) .elicit-reply .elicit-field > textarea {
+  min-height: 5lh;
+}
+:is(.collaborative-decision, .decision-page) textarea:focus {
+  border-color: var(--ink);
+}
+:is(.elicit-rationale, .decision-field-feedback) > summary {
+  cursor: pointer;
+  min-width: 0;
+}
+.folded-note {
+  flex: 1 1 0;
+  font-weight: 400;
+  color: var(--fg-2);
+}
+[open] > summary .folded-note {
+  display: none;
+}
+.elicit-preview dt .link {
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

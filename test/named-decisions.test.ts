@@ -267,6 +267,7 @@ test("people can weigh in without acquiring authority, forging another signer or
 
 test("an invited member can suggest values from Needs you without taking the decision", async () => {
   const { host, server } = await setup();
+  await host.call("Mira", "observe", { body: "The smaller trial met the budget." });
   await host.call("Mira", "elicit", { ...spec, to: "person:alex" });
   const browser = await launchBrowser();
   const owner = await browser.newPage();
@@ -290,6 +291,9 @@ test("an invited member can suggest values from Needs you without taking the dec
   await sheet.getByRole("textbox", { name: "What next?", exact: true }).fill("Test first");
   await sheet.getByRole("button", { name: "Add perspective" }).click();
   await sheet.getByLabel("Your perspective").fill("Use a smaller trial.");
+  const evidence = sheet.getByRole("combobox", { name: "Search evidence" });
+  await evidence.fill("budget");
+  await sheet.getByRole("option", { name: /smaller trial met/ }).click();
   await sheet.getByText("Attach draft values").click();
   await sheet.getByRole("button", { name: "Post perspective" }).click();
   await ownerRoom.getByText("Use a smaller trial.", { exact: true }).waitFor();
@@ -297,6 +301,7 @@ test("an invited member can suggest values from Needs you without taking the dec
   const room = host.store.rooms.get(1);
   assert.deepEqual(room.invitations[0]?.to, { kind: "person", ...sam });
   assert.deepEqual(room.contributions[0]?.author, { kind: "person", ...sam });
+  assert.deepEqual(room.contributions[0]?.refs, ["observation:1"]);
   assert.deepEqual(room.contributions[0]?.answer, { plan: "Test first" });
   assert.equal(host.store.elicitations.get(1).status, "pending");
 });

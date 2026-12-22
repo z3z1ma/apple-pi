@@ -4,6 +4,7 @@ import { validateElicitationAnswer, type Elicitation, type ElicitationAnswer } f
 import { AgentPicker } from "./agent-picker.tsx";
 import { operation, type HostState } from "./api.ts";
 import { useDecisionDraft } from "./decision-drafts.ts";
+import { DecisionEvidence } from "./decision-evidence.tsx";
 import { ExactAnswer } from "./decision-review.tsx";
 import { Live } from "./facts.ts";
 import { personAddress, session } from "./identity.ts";
@@ -175,22 +176,11 @@ function Editor(props: EditorProps) {
     </fieldset>
   );
 }
-function Extras({ record, draft, stateData }: EditorProps & { stateData: ReturnType<typeof useEditor> }) {
+function Extras({ record, state, draft, stateData }: EditorProps & { stateData: ReturnType<typeof useEditor> }) {
   const { note, update } = stateData;
   return (
     <>
-      <details>
-        <summary>Supporting references{note.feedback.refs ? " · added" : ""}</summary>
-        <label>
-          One reference per line
-          <textarea
-            rows={2}
-            placeholder="task:12"
-            value={note.feedback.refs ?? ""}
-            onChange={(e) => update({ feedback: { refs: e.target.value } })}
-          />
-        </label>
-      </details>
+      <DecisionEvidence record={record} state={state} refs={note.refs ?? []} set={(refs) => update({ refs })} />
       <Attachment record={record} draft={draft} value={note.answer} set={(answer) => update({ answer })} />
     </>
   );
@@ -200,11 +190,7 @@ function editorLabel(invite: boolean, entry: DecisionContribution | undefined) {
   return `${invite ? "Question for" : "Reply to"} ${entry.author.name} · #${entry.id}`;
 }
 function postData(note: ReturnType<typeof useDecisionDraft>["draft"]) {
-  const refs = (note.feedback.refs ?? "")
-    .split("\n")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return { refs, ...(Object.keys(note.answer).length ? { answer: note.answer } : {}) };
+  return { refs: note.refs ?? [], ...(Object.keys(note.answer).length ? { answer: note.answer } : {}) };
 }
 
 export function VoiceActions(props: Props) {

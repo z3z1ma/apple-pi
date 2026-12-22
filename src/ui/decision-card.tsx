@@ -13,6 +13,7 @@ import { Workspace } from "./instruments.tsx";
 import { DecisionContent, DecisionReceipt } from "./decision-content.tsx";
 import { useDecisionRecord } from "./decision-record.ts";
 import { AskRequester, RequesterView, DecisionBrief, DecisionDiscussion } from "./decision-brief.tsx";
+import { DecisionOutline, focusQuestion } from "./decision-outline.tsx";
 import "./decision-card.css";
 
 interface DecisionCardProps {
@@ -413,7 +414,7 @@ export function DecisionPage({
               Permalink <Copy value={url.href} label="Copy decision link" />
             </span>
           </div>
-          <h1>{row?.title ?? `Decision #${id}`}</h1>
+          <DecisionTitle as="h1" text={row?.title ?? `Decision #${id}`} />
           <RevisionNotice revision={revision} detail={record.detail} />
           {receipt && (
             <p className="decision-card-meta" role="status">
@@ -486,7 +487,7 @@ function DecisionWorkspace({
                   </>
                 )}
               </div>
-              <h2 id={titleId}>{row?.title ?? "Decision"}</h2>
+              <DecisionTitle as="h2" id={titleId} text={row?.title ?? "Decision"} />
             </div>
             {detail?.type === "consultation" && <Participants consultation={detail.record} state={state} />}
             <button className="btn" onClick={close}>
@@ -536,11 +537,32 @@ function UpdateCount({ row }: { row: DecisionHistoryRow }) {
   );
 }
 
+// Older requests often put all the context in the title. Keep the exact text,
+// but give only a short opening question headline weight, never the whole paragraph.
+function DecisionTitle({ as: Heading, text, id }: { as: "h1" | "h2" | "h3"; text: string; id?: string }) {
+  const prose = text.length > 90 || text.includes("\n");
+  const question = prose && /^.{1,89}?[?？](?=\s)/u.exec(text)?.[0];
+  return (
+    <Heading id={id} data-prose={prose || undefined}>
+      {question ? (
+        <>
+          <strong>{question}</strong>
+          {text.slice(question.length)}
+        </>
+      ) : (
+        text
+      )}
+    </Heading>
+  );
+}
+
 function DecisionCardHeader({
+  folded,
   row,
   state,
   surface,
 }: {
+  folded: boolean;
   row: DecisionHistoryRow;
   state: HostState | undefined;
   surface: DecisionCardProps["surface"];
@@ -552,26 +574,44 @@ function DecisionCardHeader({
           <DecisionPermalink row={row} />
           <DecisionCounts row={row} />
         </div>
-        <h2>{row.title}</h2>
+        <DecisionTitle as="h2" text={row.title} />
         <DecisionPeople row={row} />
       </header>
     );
-  const elsewhere = surface !== "task";
-  const task = state?.tasks.find((t) => t.id === row.task);
+
   return (
     <header className="decision-card-heading">
       <div className="decision-card-kicker">
         <DecisionPermalink row={row} />
         <DecisionCounts row={row} />
         <DecisionStatus row={row} />
+        {folded && row.resolvedBy && <span className="decision-author">by {row.resolvedBy.name}</span>}
       </div>
-      <h3>{row.title}</h3>
-      <DecisionPeople row={row} />
-      <p className="decision-card-meta">
-        {elsewhere && row.task !== null && <span>{task?.title ?? `Task ${row.task}`} ·</span>}
-        <When at={row.createdAt} />
-      </p>
+      <DecisionTitle as="h3" text={row.title} />
+      {!folded && <CardMetadata row={row} state={state} surface={surface} />}
     </header>
+  );
+}
+function CardMetadata({
+  row,
+  state,
+  surface,
+}: {
+  row: DecisionHistoryRow;
+  state: HostState | undefined;
+  surface: DecisionCardProps["surface"];
+}) {
+  const task = state?.tasks.find((t) => t.id === row.task);
+  return (
+    <>
+      <DecisionPeople row={row} />
+      {(surface !== "inline" || row.task !== null) && (
+        <p className="decision-card-meta">
+          {surface !== "task" && row.task !== null && <span>{task?.title ?? `Task ${row.task}`} ·</span>}
+          <When at={row.createdAt} />
+        </p>
+      )}
+    </>
   );
 }
 function decisionAction(row: DecisionHistoryRow, open: boolean) {
@@ -606,8 +646,8 @@ function CardActions({
           aria-controls={bodyId}
           onClick={toggle}
         >
+          <span className="decision-fold" aria-hidden="true" />
           {action}
-          {!open && <span aria-hidden="true">→</span>}
         </button>
       )}
       {enlarge && (
@@ -660,15 +700,28 @@ function CardPreview({
   surface,
   state,
   controls,
+  edit,
 }: {
   detail: DecisionDetail | undefined;
   open: boolean;
   surface: DecisionCardProps["surface"];
   state: HostState | undefined;
   controls: ReactNode;
+  edit: (index: number) => void;
 }) {
   if (!detail) return controls;
   const ask = open && <AskRequester detail={detail} />;
+  if (surface === "inline" && detail.type === "elicitation" && detail.record.status === "pending") {
+    return (
+      <>
+        {!open && <DecisionOutline record={detail.record} edit={edit} />}
+        <div className="inline-decision-tools">
+          {ask}
+          {controls}
+        </div>
+      </>
+    );
+  }
   return (
     <>
       <DecisionOverview detail={detail} state={state} workspace={surface === "sheet"} />
@@ -701,12 +754,49 @@ function cardActions(surface: DecisionCardProps["surface"], toggle: () => void, 
   return { ...(surface !== "sheet" && { toggle }), ...(surface !== "history" && { enlarge }) };
 }
 // In Needs you the form is already open. Lead with its description before presenting advice.
-function placePreview(surface: DecisionCardProps["surface"], preview: ReactNode) {
-  return surface === "sheet" ? { evidence: preview } : { before: preview };
+function placePreview(
+  surface: DecisionCardProps["surface"],
+  preview: ReactNode,
+  controls: ReactNode,
+  open: boolean,
+  row?: DecisionHistoryRow,
+) {
+  if (isRecordPreview(surface, open, row)) return { folded: true, before: controls };
+  const inlineForm = surface === "inline" && open && row?.type === "elicitation" && row.status === "pending";
+  return surface === "sheet" || inlineForm ? { evidence: preview } : { before: preview };
+}
+function useCardDisclosure(props: DecisionCardProps) {
+  const [open, setOpen] = useState(() => initiallyExpanded(props));
+  const card = useRef<HTMLElement>(null);
+  const target = useRef<number | "toggle" | null>(null);
+  function edit(index: number) {
+    target.current = index;
+    setOpen(true);
+  }
+  function toggle() {
+    target.current = "toggle";
+    setOpen(!open);
+  }
+  useLayoutEffect(() => {
+    const root = card.current;
+    const focus = target.current;
+    target.current = null;
+    if (!root || focus === null) return;
+    if (focus === "toggle") {
+      // The toolbar moves below the full description on expansion. Restore
+      // keyboard focus without pulling the reader past that description.
+      root.querySelector<HTMLElement>(".decision-card-actions [aria-expanded]")?.focus({ preventScroll: true });
+      if (root.dataset.surface === "inline") root.scrollIntoView({ block: "start" });
+    } else focusQuestion(root, focus);
+  }, [open]);
+  return { card, open, edit, toggle };
+}
+function isRecordPreview(surface: DecisionCardProps["surface"], open: boolean, row?: DecisionHistoryRow) {
+  return surface === "inline" && !open && row?.type === "elicitation" && row.status !== "pending";
 }
 function DecisionCardInstance(props: DecisionCardProps) {
   const { type, id, state, summary, compact = false, surface = "inline", onDone } = props;
-  const [open, setOpen] = useState(() => initiallyExpanded(props));
+  const { card, open, edit, toggle } = useCardDisclosure(props);
   const [workspace, setWorkspace] = useState(false);
   const bodyId = useId();
   const { detail, row, error, retry } = useDecisionRecord(type, id, state, summary, open || workspace);
@@ -714,28 +804,29 @@ function DecisionCardInstance(props: DecisionCardProps) {
     setWorkspace(false);
     onDone?.(receipt);
   };
-  const actions = cardActions(
-    surface,
-    () => setOpen((v) => !v),
-    () => setWorkspace(true),
-  );
+  const actions = cardActions(surface, toggle, () => setWorkspace(true));
 
   const controls = row && <CardActions row={row} open={open} bodyId={bodyId} {...actions} />;
-  const { before, evidence } = placePreview(
+  const { before, evidence, folded } = placePreview(
     surface,
-    <CardPreview detail={detail} open={open} surface={surface} state={state} controls={controls} />,
+    <CardPreview detail={detail} open={open} surface={surface} state={state} controls={controls} edit={edit} />,
+    controls,
+    open,
+    row,
   );
   return (
     <article
+      ref={card}
       className="collaborative-decision"
       data-decision-type={type}
       data-decision-id={id}
       data-status={row?.status}
       data-surface={surface}
       data-compact={compact || undefined}
+      data-record-preview={folded}
     >
       {row ? (
-        <DecisionCardHeader row={row} state={state} surface={surface} />
+        <DecisionCardHeader folded={!!folded} row={row} state={state} surface={surface} />
       ) : (
         <p role="status">Decision #{id} · Loading…</p>
       )}

@@ -9,6 +9,8 @@ test("perspectives compare partial proposals, invite, reply with a snapshot and 
     scriptedProvider({ Mira: [], Kit: [say("I will check the evidence.")] }).faux,
   );
   await host.call(null, "spawn", { name: "Kit", message: "" });
+  await host.call(null, "task_create", { title: "Pilot readiness review" });
+  await host.call("Kit", "observe", { body: "The overnight pilot passed all checks." });
   const fields = [
     { kind: "number", id: "hours", label: "Hours" },
     { kind: "boolean", id: "automatic", label: "Automatic" },
@@ -29,7 +31,7 @@ test("perspectives compare partial proposals, invite, reply with a snapshot and 
   const server = await serve(host, 0, () => {});
   const page = await (
     await launchBrowser()
-  ).newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  ).newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
   page.setDefaultTimeout(8000);
   await page.goto(server.launch());
   await page.locator("nav .need", { hasText: "Original schedule" }).waitFor({ state: "attached" });
@@ -51,8 +53,26 @@ test("perspectives compare partial proposals, invite, reply with a snapshot and 
   assert.equal(await hours.inputValue(), "8");
   await entry.getByText("Reply", { exact: true }).click();
   await entry.getByLabel(/Reply to Kit/).fill("Start at eight hours.");
-  await entry.getByText("Supporting references").click();
-  await entry.getByLabel("One reference per line").fill("https://example.org/pilot");
+  const search = entry.getByRole("combobox", { name: "Search evidence" });
+  await search.tap();
+  await entry.getByRole("option", { name: /overnight pilot/ }).waitFor();
+  await search.fill("pilot");
+  await entry.getByRole("option", { name: /overnight pilot/ }).waitFor();
+  await search.press("ArrowDown");
+  await search.press("Enter");
+  await entry.getByRole("button", { name: "Remove observation:1" }).waitFor();
+  await search.fill("pilot");
+  await entry.getByRole("option", { name: /Pilot readiness/ }).tap();
+  await entry.getByRole("button", { name: "Remove task:1" }).tap();
+  await search.fill("https://example.org/pilot");
+  await search.press("Enter");
+  await search.fill("nopezz");
+  await entry.getByText(/No matches/).waitFor();
+  await search.press("Escape");
+  assert.equal(await search.getAttribute("aria-expanded"), "false");
+  await entry.getByText("Reply", { exact: true }).click();
+  await entry.getByText("Reply", { exact: true }).click();
+  await entry.getByRole("button", { name: "Remove observation:1" }).waitFor();
   await entry.getByText("Attach draft values").click();
   await hours.fill("10");
   assert.ok(await voices.evaluate((el) => el.scrollWidth <= el.clientWidth));
@@ -78,7 +98,7 @@ test("perspectives compare partial proposals, invite, reply with a snapshot and 
   const contribution = host.store.rooms.get(1).contributions.at(-1)!;
   assert.equal(contribution.author.kind, "person");
   assert.deepEqual(contribution.answer, { hours: 8 });
-  assert.deepEqual(contribution.refs, ["https://example.org/pilot"]);
+  assert.deepEqual(contribution.refs, ["observation:1", "https://example.org/pilot"]);
   assert.equal(contribution.replyTo, 1);
   await entry.getByText("Ask follow-up").click();
   await entry.getByLabel(/Question for Kit/).fill("How long should the pilot run?");

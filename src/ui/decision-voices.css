@@ -214,3 +214,61 @@
     min-height: var(--s6);
   }
 }
+.voice-evidence {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s1);
+}
+.voice-evidence input {
+  min-width: 0;
+  padding: var(--s2);
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--line-2);
+  font: inherit;
+}
+.voice-citation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s2);
+}
+.voice-citation .ref {
+  justify-self: start;
+  max-width: 100%;
+}
+.voice-results {
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  max-height: min(15rem, 32dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.voice-results [role="option"],
+.voice-results > small {
+  display: grid;
+  padding: var(--s1) var(--s2);
+}
+.voice-results [role="option"] {
+  cursor: pointer;
+  color: var(--fg);
+  min-height: 44px;
+}
+.voice-results [role="option"] span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.voice-results [aria-selected="true"],
+.voice-results [role="option"]:hover {
+  background: var(--bg-2);
+  box-shadow: inset 2px 0 var(--fg);
+}
+.voice-results mark {
+  color: inherit;
+  background: transparent;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

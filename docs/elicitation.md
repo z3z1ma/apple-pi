@@ -8,6 +8,10 @@ Try `npm run demo:decision` from the repository. Open the printed link and explo
 
 Open a decision in **Needs you** (`n`), its requesting conversation, its task or decision history. These are views of one record. Closing a view doesn’t decide anything. Check the revision, the evidence and any disagreement. If someone has proposed a configuration, review its actual values in the host form. You can change them or use the form without opening a presentation. A simulation, recommendation, response in chat or saved contribution is **not** a submitted answer.
 
+In the requesting conversation, a folded form shows its questions and any draft values. Select a question to jump straight to its input, or use **Review & decide** to start at the top. You can also jump back from **Draft summary**. Folding a note keeps its text; folding the card keeps your draft on this page, not across reloads.
+
+In **Add perspective** or **Reply**, focus **Search evidence** to see suggestions, then type a title or a few words. Tap a match or use ↑/↓ and Enter. You can also paste links or references, one per line. Only the attached items go with your post.
+
 Other people can offer advice even if the question is directed to you. Use an invitation to ask for a perspective, or reply to a specific contribution. Check the author: a contributor can describe a colleague’s view but cannot publish under the colleague’s name. Earlier versions and their advice remain available when the requester changes the question. Recheck a changed specification before submitting; an old tab cannot answer a new revision.
 
 Once you submit, the answer is final for this record. Optional rationale and field comments travel alongside it, not inside the typed values. Answering does not itself execute a rollout or run code in a presentation. The requesting agent may resume work in response. Explain any limits on authorization in the question and answer, not just in a simulator.

@@ -227,6 +227,23 @@ test("a team trade-off opens immediately; voluntary advice neither blocks nor an
     answer: { plan: "a" },
   });
   await card.getByText("Keep rollback possible.", { exact: true }).waitFor();
+  await card.getByRole("button", { name: "Add perspective" }).click();
+  await card.getByLabel("Your perspective").fill("See the release review.");
+  const search = card.getByRole("combobox", { name: "Search evidence" });
+  await search.fill("Ready for the release");
+  await card.getByRole("option", { name: /Mira · Entry/ }).click();
+  const mira = host.store.requireTrajectory("Mira");
+  const source = host.entries("Mira").find((e) => JSON.stringify(e.entry).includes("Ready for the release review."))!;
+  const ref = `entry:${mira.id}/${source.entry.id}`;
+  await card.getByRole("button", { name: `Remove ${ref}` }).waitFor();
+  await search.evaluate((el) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "task:1\nhttps://example.org/notes\ntask:1");
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await card.getByRole("button", { name: "Post perspective" }).click();
+  await card.getByText("Perspective posted").waitFor();
+  assert.deepEqual(host.store.rooms.get(1).contributions.at(-1)?.refs, [ref, "task:1", "https://example.org/notes"]);
   assert.equal(await beta.isChecked(), true);
   assert.equal(host.store.elicitations.get(1).answer, null);
   assert.deepEqual(Object.keys(provider.requests), ["Mira"]);
@@ -235,4 +252,149 @@ test("a team trade-off opens immediately; voluntary advice neither blocks nor an
   await until(() => host.store.elicitations.get(1).status === "answered", "decision recorded");
   assert.deepEqual(host.store.elicitations.get(1).answer, { plan: "b" });
   assert.equal(await page.locator(".log [data-decision-anchor]").count(), 1);
+});
+
+test("a folded decision is a live draft index, independent of the chat composer", async () => {
+  const host = await startHost(
+    tempDir("outline-state-"),
+    tempDir("outline-work-"),
+    scriptedProvider({ Mira: [say("Ready."), say("Thanks.")], Kit: [say("Standing by.")] }).faux,
+  );
+  await host.call(null, "spawn", { name: "Kit", message: "Stand by." });
+  await send(host, "Mira", "Check the launch.");
+  await settled(host);
+  await host.call("Mira", "elicit", {
+    ...tradeoff,
+    description: "Decide before launch.",
+    fields: [
+      { ...tradeoff.fields[0], default: "a", recommended: "b" },
+      { kind: "text", id: "memo", label: "Customer message" },
+    ],
+  });
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1240, height: 900 } });
+    page.setDefaultTimeout(6000);
+    const reads: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/decisions/elicitation/1")) reads.push(request.url());
+    });
+    await page.goto(server.launch());
+    await page.locator('nav button.trajectory[data-name="Kit"]').click();
+    const composer = page.locator("form.composer");
+    const message = composer.locator("textarea");
+    await message.fill("Private message draft");
+    await composer.getByRole("button", { name: "Anchor composer to Kit" }).click();
+    await page.locator('nav button.trajectory[data-name="Mira"]').click();
+    const card = page.locator(`.log ${anchor}`);
+    const row = card.getByRole("button", { name: /Customer message/ });
+    await row.waitFor();
+    assert.match(await card.getByRole("button", { name: /Plan/ }).innerText(), /Default\s+Alpha/);
+    assert.doesNotMatch(await card.innerText(), /Draft/);
+    assert.equal(reads.length, 0);
+    assert.equal(await card.locator(".elicit-form").count(), 0);
+    await row.click();
+    const memo = card.getByRole("textbox", { name: "Customer message", exact: true });
+    await memo.waitFor();
+    assert.equal(await memo.evaluate((el) => el === document.activeElement), true);
+    const height = (await memo.boundingBox())!.height;
+    await page.keyboard.press("a");
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText("Second\nThird\nFourth");
+    assert.equal(await memo.inputValue(), "a\nSecond\nThird\nFourth");
+    assert.ok((await memo.boundingBox())!.height > height);
+    assert.equal(await message.inputValue(), "Private message draft");
+    assert.equal(await composer.locator(".ref").count(), 0);
+    const feedback = card.locator(".decision-field-feedback").last();
+    const summary = feedback.locator("summary");
+    await summary.click();
+    const note = feedback.getByRole("textbox");
+    await note.fill("Scratch");
+    await note.fill("");
+    assert.equal(await note.isVisible(), true);
+    await note.fill("After beta");
+    await summary.click();
+    assert.match(await summary.innerText(), /After beta/);
+    await card.getByRole("button", { name: "Hide details" }).click();
+    assert.match(await row.innerText(), /Second/);
+    assert.equal(host.store.elicitations.get(1).answer, null);
+    await page.setViewportSize({ width: 375, height: 810 });
+    assert.ok(await card.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await card.getByRole("button", { name: /Plan/ }).click();
+    assert.equal(await card.getByRole("radio", { name: /Alpha/ }).isChecked(), true);
+    assert.equal(await card.getByRole("radio", { name: /Beta/ }).isChecked(), false);
+    await card.getByRole("radio", { name: /Beta/ }).check();
+    await card.getByRole("button", { name: "Hide details" }).click();
+    const plan = card.getByRole("button", { name: /Plan/ });
+    assert.doesNotMatch(await plan.innerText(), /Default/);
+    assert.match(await plan.innerText(), /Beta/);
+    await plan.click();
+    await card.locator(".elicit-preview summary").click();
+    await card.getByRole("button", { name: "Customer message" }).click();
+    assert.equal(await memo.evaluate((el) => el === document.activeElement), true);
+    await card.getByRole("button", { name: "Submit answer" }).click();
+    await until(() => host.store.elicitations.get(1).status === "answered", "decision recorded");
+    assert.deepEqual(host.store.elicitations.get(1).answer, { plan: "b", memo: "a\nSecond\nThird\nFourth" });
+    assert.deepEqual(host.store.elicitations.get(1).feedback, { fields: { memo: "After beta" } });
+    assert.equal(await message.inputValue(), "Private message draft");
+  } finally {
+    await browser.close();
+    await server.close();
+    await host.stop();
+  }
+});
+
+test("a long authorization is prose; only its settled transcript preview is shortened", async () => {
+  const question = "Approve the release candidate?";
+  const title = `${question} ${"This includes all three regions and the original conditions. ".repeat(5)}Do not deploy.`;
+  const host = await startHost(
+    tempDir("prose-state-"),
+    tempDir("prose-work-"),
+    scriptedProvider({ Mira: [say("Ready."), say("Recorded.")] }).faux,
+  );
+  await send(host, "Mira", "Review.");
+  await settled(host);
+  await host.call("Mira", "elicit", { title, fields: [{ kind: "boolean", id: "ok", label: "Approve" }] });
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1760, height: 900 }, colorScheme: "dark" });
+    page.setDefaultTimeout(6000);
+    await page.goto(server.launch());
+    await page.locator('nav button.trajectory[data-name="Mira"]').click();
+    const card = page.locator(`.log ${anchor}`);
+    const heading = card.locator(".decision-card-heading h3");
+    assert.equal(await heading.textContent(), title);
+    assert.equal(await heading.locator("strong").textContent(), question);
+    const metrics = () =>
+      heading.evaluate((el) => ({
+        height: el.clientHeight,
+        full: el.scrollHeight,
+        line: parseFloat(getComputedStyle(el).lineHeight),
+        size: parseFloat(getComputedStyle(el).fontSize),
+      }));
+    const pending = await metrics();
+    assert.ok(pending.size <= 16 && pending.height === pending.full);
+    await host.call(null, "elicitation_answer", { id: 1, answer: { ok: true } });
+    await settled(host);
+    await page.reload();
+    await card.getByRole("button", { name: "Show details" }).waitFor();
+    for (const width of [1760, 375]) {
+      await page.setViewportSize({ width, height: 850 });
+      const closed = await metrics();
+      assert.ok(closed.height <= 2 * closed.line + 1 && closed.height < closed.full);
+      await card.getByRole("button", { name: "Show details" }).click();
+      await card.getByText("Recorded decision", { exact: true }).waitFor();
+      const expanded = await metrics();
+      assert.equal(expanded.height, expanded.full);
+      assert.equal(await heading.textContent(), title);
+      await card.getByRole("button", { name: "Hide details" }).click();
+      assert.equal((await metrics()).height, closed.height);
+    }
+  } finally {
+    await browser.close();
+    await server.close();
+    await host.stop();
+  }
 });

@@ -598,3 +598,196 @@
     display: none;
   }
 }
+
+/* A folded question is also a way back into the draft. Keep the index cheap
+   even for a 32-field spec, with a bounded footprint in the transcript. */
+.decision-outline {
+  display: grid;
+  gap: var(--s2);
+  min-width: 0;
+}
+.decision-outline > p {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.outline-heading,
+.outline-rows button > span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2);
+  color: var(--fg-2);
+  font: 400 var(--sans)/1.5 var(--f-sans);
+}
+.outline-heading {
+  flex-wrap: wrap;
+}
+.outline-rows {
+  max-height: min(32dvh, 16rem);
+  overflow: auto;
+  border-block: 1px solid var(--line);
+}
+.outline-rows button {
+  display: grid;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 38%) auto;
+  align-items: baseline;
+  gap: 0 var(--s3);
+  padding: var(--s3) var(--s1);
+  font: 550 var(--sans-l)/1.4 var(--f-sans);
+  text-align: left;
+  white-space: normal;
+  outline-offset: -2px;
+}
+.outline-rows button + button {
+  border-top: 1px solid var(--line);
+}
+.outline-rows button:is(:hover, :focus-visible) {
+  background: var(--bg-2);
+}
+.outline-rows button > span:first-child {
+  font: 400 var(--mono)/1.5 var(--f-mono);
+}
+.outline-rows button > span:nth-child(3) {
+  justify-content: end;
+}
+.outline-rows button > [data-filled] {
+  color: var(--fg);
+}
+.outline-rows small {
+  flex: none;
+  font: inherit;
+}
+.outline-rows button > bdi {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.outline-rows span bdi,
+.folded-note {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.inline-decision-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  min-width: 0;
+}
+.inline-decision-tools .decision-requester[open] {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.inline-decision-tools .decision-card-actions {
+  margin-inline-start: auto;
+}
+.inline-decision-tools .btn:not(.primary) {
+  border-color: transparent;
+  color: var(--fg-2);
+}
+.decision-fold {
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(-45deg);
+}
+[aria-expanded="true"] > .decision-fold {
+  transform: rotate(45deg) translateY(-2px);
+}
+.collaborative-decision[data-surface="inline"][data-compact] {
+  --decision-inset: clamp(var(--s3), 2vw, var(--s5));
+  gap: var(--s3);
+  font: 400 var(--sans-l)/1.5 var(--f-sans);
+}
+@container decision-card (width > 0) {
+  .decision-card-body:has(> .inline-decision-tools) {
+    padding: 0;
+    border: 0;
+    gap: var(--s3);
+  }
+  .decision-card-heading .decision-status,
+  .decision-card-heading .decision-permalink,
+  .decision-card-heading .decision-revision {
+    font: 500 var(--sans)/1.5 var(--f-sans);
+  }
+  .decision-card-heading h3 {
+    font-size: clamp(var(--sans-l), calc(var(--sans) + 1cqi), 1.2em);
+    line-height: 1.3;
+    text-wrap: pretty;
+  }
+  .elicit-description,
+  .df-description {
+    max-width: var(--prose);
+    font: 400 var(--sans-l)/1.55 var(--f-sans);
+    text-wrap: pretty;
+  }
+  .decision-card-body .elicit-option-text > small {
+    font-size: var(--sans);
+  }
+  .decision-card-body .elicit-actions .send {
+    min-height: calc(var(--s6) + var(--s2));
+    padding-inline: var(--s4);
+  }
+}
+@container decision-card (width < 30rem) {
+  .outline-rows button {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .outline-rows button > span:nth-child(3) {
+    grid-column: 2;
+    justify-content: start;
+  }
+  .outline-rows button > span:last-child {
+    grid-area: 1 / 3;
+  }
+  .inline-decision-tools .decision-card-actions {
+    margin-inline-start: 0;
+  }
+}
+
+/* A chat record is a reference, not a second review screen. Only settled
+   previews truncate. Open requests always show the entire authorization. */
+.collaborative-decision[data-surface="inline"][data-record-preview="true"] {
+  --decision-inset: var(--s3);
+  gap: var(--s1);
+}
+[data-record-preview="true"] .decision-card-heading {
+  gap: var(--s1);
+}
+[data-record-preview="true"] .decision-card-heading h3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font: 550 var(--sans-l)/1.45 var(--f-sans);
+  letter-spacing: normal;
+}
+[data-record-preview="true"] .decision-card-actions .btn {
+  border-color: transparent;
+  color: var(--fg-2);
+  padding-inline: var(--s1);
+}
+.decision-author {
+  color: var(--fg-2);
+  font: 400 var(--sans)/1.5 var(--f-sans);
+}
+.collaborative-decision .decision-card-heading [data-prose],
+.decision-workspace-header :is(h1, h2)[data-prose] {
+  font: 400 var(--sans-l)/1.5 var(--f-sans);
+  letter-spacing: normal;
+  text-wrap: pretty;
+  white-space: pre-line;
+  max-width: 92ch;
+}
+:is(.decision-card-heading, .decision-workspace-header) [data-prose] strong {
+  font-weight: 600;
+}

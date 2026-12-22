@@ -17,6 +17,7 @@ import { operation, showRefusal } from "./api.ts";
 import { Live } from "./facts.ts";
 import { ReplyDraft } from "./views/decision-context.ts";
 import { RefChip, Linked } from "./instruments.tsx";
+import { focusQuestion } from "./decision-outline.tsx";
 import "./elicitation.css";
 
 type Value = string | string[] | number | boolean;
@@ -273,7 +274,8 @@ function Scalar({ field, value, set }: FieldProps) {
           aria-label={field.label}
           required={required}
           maxLength={12000}
-          rows={1}
+          rows={3}
+          placeholder="Write your answer…"
           value={typeof value === "string" ? value : ""}
           onChange={(event) => set(event.target.value || undefined)}
         />
@@ -339,6 +341,31 @@ function FieldControls({ disabled, ...props }: FieldProps & { disabled: boolean 
   );
 }
 
+// The disclosure belongs to the writer. Deriving `open` from its text folds the
+// editor (and loses focus) on deleting the last character.
+function DraftDisclosure({
+  className,
+  value,
+  title,
+  children,
+}: {
+  className: string;
+  value: string;
+  title: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const [initiallyOpen] = useState(() => Boolean(value.trim()));
+  return (
+    <details className={className} open={initiallyOpen}>
+      <summary>
+        {title}
+        {value.trim() && <bdi className="folded-note">{value}</bdi>}
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 function FieldFeedback({
   field,
   value,
@@ -349,8 +376,11 @@ function FieldFeedback({
   set: (value: string) => void;
 }) {
   return (
-    <details className="decision-field-feedback" open={value.trim() ? true : undefined}>
-      <summary>Add a condition or note</summary>
+    <DraftDisclosure
+      className="decision-field-feedback"
+      value={value}
+      title={value.trim() ? "Condition or note" : "Add a condition or note"}
+    >
       <textarea
         aria-label={`Feedback on ${field.label}`}
         rows={2}
@@ -359,7 +389,7 @@ function FieldFeedback({
         onChange={(event) => set(event.target.value)}
         placeholder="Why, a constraint, or a note for the agents…"
       />
-    </details>
+    </DraftDisclosure>
   );
 }
 
@@ -559,9 +589,22 @@ function DraftReceipt({ form, spec }: { form: FormState; spec: Elicitation["spec
         Draft summary <span className="count">{remaining ? `${remaining} required left` : "Not submitted"}</span>
       </summary>
       <dl>
-        {spec.fields.map((field) => (
+        {spec.fields.map((field, index) => (
           <div key={field.id}>
-            <dt>{field.label}</dt>
+            <dt>
+              <button
+                type="button"
+                className="link"
+                onClick={(event) => {
+                  const button = event.currentTarget;
+                  const details = button.closest("details");
+                  if (details) details.open = false;
+                  if (button.form) focusQuestion(button.form, index);
+                }}
+              >
+                {field.label}
+              </button>
+            </dt>
             <dd>
               {Object.hasOwn(answer, field.id) ? displayElicitationValue(field, answer[field.id]!) : "Not answered"}
             </dd>
@@ -779,10 +822,16 @@ function NativeEditor({ form, elicitation, consultation, state, compact }: Elici
         </header>
       )}
       {inputs}
-      <details className="elicit-rationale" open={form.draft.rationale ? true : undefined}>
-        <summary>
-          Why this decision? <span className="count">optional · shared with the agents</span>
-        </summary>
+      <DraftDisclosure
+        className="elicit-rationale"
+        value={form.draft.rationale}
+        title={
+          <>
+            Why this decision?{" "}
+            {!form.draft.rationale.trim() && <span className="count">optional · shared with the agents</span>}
+          </>
+        }
+      >
         <label className="decision-rationale">
           <span className="decision-sr-only">Why this decision?</span>
           <textarea
@@ -794,7 +843,7 @@ function NativeEditor({ form, elicitation, consultation, state, compact }: Elici
             placeholder="What should the agents understand about your choice?"
           />
         </label>
-      </details>
+      </DraftDisclosure>
       <FormActions form={form} consultation={consultation} spec={spec} />
     </form>
   );

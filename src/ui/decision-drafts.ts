@@ -6,6 +6,7 @@ import type { ElicitationAnswer, ElicitationSpec } from "../core/elicitation.ts"
 export interface DecisionDraft {
   answer: ElicitationAnswer;
   imported?: boolean;
+  refs?: string[];
   rationale: string;
   feedback: Record<string, string>;
 }
@@ -41,7 +42,7 @@ export function useDecisionDraft(key: string, spec?: ElicitationSpec) {
   );
   const draft = useSyncExternalStore(subscribe, () => drafts.get(key) ?? base);
   const update = (patch: Partial<DecisionDraft>) => publish(key, { ...(drafts.get(key) ?? base), ...patch });
-  return { draft, update, clear: () => publish(key) };
+  return { draft, initialAnswer: base.answer, update, clear: () => publish(key) };
 }
 
 export function decisionFeedback(draft: DecisionDraft) {
