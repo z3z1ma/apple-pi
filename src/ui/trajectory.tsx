@@ -138,7 +138,8 @@ import { Kbd, KEYS, pickedLines, sideTabKey, typing } from "./keys.tsx";
 import { workspaceHref, go, mainCovered, paths, setParam, useRoute } from "./route.ts";
 import { ask } from "./controls.tsx";
 import { copyEvidence, isMenuKey, menuPoint, selectionContainsPoint, useEvidenceMenu } from "./evidence-menu.tsx";
-import { clearMenuPoint, showMenu, type MenuPoint } from "./context-menu.ts";
+import { flushSync } from "react-dom";
+import { clearMenuPoint, menuItems, onMenuKeys, showMenu, type MenuPoint } from "./context-menu.ts";
 import { Copy, Glyph, When } from "./shell.tsx";
 import { CommandBar, TurnScore, TimeJump } from "./record-score.tsx";
 import { InferenceRim } from "./inference-rim.tsx";
@@ -3868,12 +3869,15 @@ export function TrajectoryView({
       more: (item, button, point) => {
         getSelection()?.removeAllRanges();
         setQuote(null);
-        setMenu({ item, owner: latest.current.ownerAt(item.entries[0].seq) });
+        // Mount the actions before moving focus. A later frame could target another tab.
+        flushSync(() => setMenu({ item, owner: latest.current.ownerAt(item.entries[0].seq) }));
+        const menu = menuRef.current;
+        if (!menu || !button.isConnected) return;
         document.querySelector(".more[aria-expanded]")?.removeAttribute("aria-expanded");
         button.setAttribute("aria-expanded", "true");
-        requestAnimationFrame(() => {
-          if (menuRef.current) showMenu(menuRef.current, button, point);
-        });
+        showMenu(menu, button, point);
+        menu.scrollTop = 0;
+        menuItems(menu)[0]?.focus({ preventScroll: true });
       },
     }),
     [],
@@ -4922,6 +4926,11 @@ export function TrajectoryView({
         className="entry-menu"
         ref={menuRef}
         role="menu"
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === "Tab") closeMenu();
+          else onMenuKeys(event);
+        }}
         onToggle={(e) => {
           if (e.newState !== "closed") return;
           clearMenuPoint(e.currentTarget);
