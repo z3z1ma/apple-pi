@@ -70,7 +70,19 @@ export function readDraft(context: string): Message {
   return { ...EMPTY, ...saved };
 }
 
+// Coordinates belong to one version of a tab-local draft. A background
+// send, stash or replacement invalidates them, without caching its words.
+export const draftRanges = new Map<
+  string,
+  {
+    start: number;
+    end: number;
+    direction: HTMLTextAreaElement["selectionDirection"];
+    top: number;
+  }
+>();
 export function saveDraft(context: string, message: Message): boolean {
+  draftRanges.delete(context);
   const json = JSON.stringify(message);
   try {
     if (json === JSON.stringify(EMPTY)) sessionStorage.removeItem(personalKey(PREFIX + context));

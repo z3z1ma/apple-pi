@@ -171,6 +171,7 @@ function TurnLens({
 }
 
 export function TurnScore({
+  partial,
   mark,
   turns,
   reading,
@@ -179,6 +180,7 @@ export function TurnScore({
   onSeek,
 }: {
   mark: ReactNode;
+  partial: boolean;
   turns: Turn[];
   reading: number | null;
   preview: number | undefined;
@@ -231,7 +233,7 @@ export function TurnScore({
     const target = stops[Math.max(0, Math.min(stops.length - 1, index))]!;
     onSeek(target.turn, sections[target.turn]!.detailed ? target.at : undefined);
   }
-  const label = `Section ${stop.turn + 1} of ${turns.length}`;
+  const label = `Section ${stop.turn + 1} of ${turns.length}${partial ? " loaded" : ""}`;
   const summary = `${label} · #${stop.at.seq} · ${clock(stop.at.entry.timestamp)} · ${section.calls} tool ${section.calls === 1 ? "call" : "calls"}`;
   return (
     <div

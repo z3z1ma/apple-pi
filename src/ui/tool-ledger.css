@@ -65,7 +65,7 @@
   grid-column: 2;
   container-type: inline-size;
 }
-.ledger-row,
+.ledger-cells,
 .ledger-axis {
   width: 100%;
   display: grid;
@@ -79,19 +79,36 @@
   background: none;
   height: 33px;
 }
-.ledger-row:hover {
+.tool-ledger .ledger-row {
+  --inset: 0px;
+  display: block;
+  container-type: inline-size;
+  padding: 0;
+  width: calc(100% - var(--inset));
+  margin-inline-start: var(--inset);
+  height: 33px;
+  background: transparent;
+  border: none;
+  color: var(--fg-3);
+}
+@container record (width > 40rem) {
+  .tool-ledger .ledger-row {
+    --inset: calc(var(--margin) + var(--s5) + var(--s6));
+  }
+}
+.ledger-row:is(:hover, :focus-visible) {
   background: var(--bg-2);
 }
-.ledger-row::before {
+.ledger-cells::before {
   content: "";
   border: solid currentColor;
-  border-width: 0 1px 1px 0;
-  width: 5px;
-  height: 5px;
-  margin-left: 4px;
+  width: 7px;
+  height: 7px;
+  margin-left: 5px;
+  border-width: 0 1.5px 1.5px 0;
   transform: rotate(-45deg);
 }
-.ledger-row[aria-expanded="true"]::before {
+.ledger-row[aria-expanded="true"] .ledger-cells::before {
   transform: rotate(45deg);
 }
 .ledger-id,
@@ -166,8 +183,8 @@
   .ledger-track {
     display: none;
   }
-  .ledger-row {
-    grid-template-columns: 18px 42px minmax(0, 1fr) 56px 51px;
+  .ledger-cells {
+    grid-template-columns: 22px 51px minmax(0, 1fr) 56px 51px;
   }
 }
 @container record (width <= 40rem) {
@@ -191,6 +208,7 @@
 
 @media (pointer: coarse) {
   .ledger-row,
+  .ledger-cells,
   .activity-summary .activity-fold,
   .activity-summary .fail-fact {
     min-height: 44px;
@@ -200,6 +218,7 @@
   position: sticky;
   top: 0;
   z-index: 3;
+  box-shadow: 0 -12px var(--bg);
   background: var(--bg);
 }
 .ledger-tabs {
@@ -230,10 +249,10 @@
 .ledger-tabs button:hover {
   color: var(--fg);
 }
-.ledger-row[data-message] .ledger-title {
+.ledger-row[data-message="true"] .ledger-title {
   color: var(--a, var(--fg));
 }
-.ledger-row[data-expected]:not([data-failed="true"]) .ledger-status {
+.ledger-row[data-expected="true"]:not([data-failed="true"]) .ledger-status {
   color: var(--fg-2);
 }
 .activity-summary .fail-fact {
@@ -246,8 +265,8 @@
   .ledger-tabs {
     column-gap: 12px;
   }
-  .ledger-row {
-    grid-template-columns: 16px 42px minmax(0, 1fr) 52px 54px;
+  .ledger-cells {
+    grid-template-columns: 22px 49px minmax(0, 1fr) 52px 54px;
     padding-right: 0;
   }
   .ledger-title {
@@ -270,4 +289,14 @@
 }
 .ledger-row {
   scroll-margin-block-start: 5rem;
+}
+
+.ledger-row[data-compact="true"] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font: 400 13px var(--f-sans);
+  padding-inline: var(--s2);
 }

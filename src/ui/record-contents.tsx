@@ -528,14 +528,18 @@ type Props = {
   name: string;
   seek: (index: number) => void;
 };
-export function Contents(props: Props & { position: number }) {
+export function Contents(props: Props & { position: number; partial: boolean }) {
   const [show, setShow] = useState(false);
   return (
     <>
       <button
         className="turn-contents"
         aria-label="Conversation contents"
-        title="Browse requests and replies"
+        title={
+          props.partial
+            ? `Browse requests and replies · ${props.turns.length} sections loaded`
+            : "Browse requests and replies"
+        }
         aria-haspopup="dialog"
         onClick={() => setShow(true)}
       >
@@ -553,6 +557,7 @@ export function Contents(props: Props & { position: number }) {
         <span>Contents</span>
         <small>
           {props.position + 1} / {props.turns.length}
+          {props.partial && "+"}
         </small>
       </button>
       {show && <Index {...props} close={() => setShow(false)} />}

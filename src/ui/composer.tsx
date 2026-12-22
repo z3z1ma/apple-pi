@@ -10,7 +10,7 @@ import {
   releaseComposer,
   type ComposerAnchor,
 } from "./composer-anchor.tsx";
-import { focusDraft, followSend } from "./reading-composer.ts";
+import { focusDraft, followSend, useDraftRange } from "./reading-composer.ts";
 import { useNetworkAdvance } from "./network-keys.ts";
 import { networkPeer } from "./network-scope.ts";
 import { networkNew } from "./pane.ts";
@@ -716,6 +716,7 @@ export function Composer({
   const [allDone, setAllDone] = useState(false);
   const [recall, setRecall] = useState<{ index: number; original: Message; shown: Message } | null>(null);
   const [caret, setCaret] = useState(0);
+  const rememberRange = useDraftRange(shownFor, input, setCaret);
   const [closedAt, setClosedAt] = useState(-1);
   const [active, setActive] = useState(0);
   const [models, setModels] = useState<Awaited<ReturnType<typeof api.models>>>([]);
@@ -765,6 +766,7 @@ export function Composer({
 
   useEffect(() => {
     setDraftStored(saveDraft(shownFor, message));
+    rememberRange();
   }, [message, shownFor]);
 
   useLayoutEffect(() => {

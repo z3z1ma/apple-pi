@@ -1,3 +1,4 @@
+import { pane, networkSplit } from "./pane.ts";
 import { networkPeer } from "./network-scope.ts";
 import { useMarkRoster } from "./facts.ts";
 import { commandActivity, recordTail } from "./record-tail.ts";
@@ -22,8 +23,9 @@ import { booleanMap, decodePreference, readingPlace } from "./preferences.ts";
 import { itemsOf, turnsOf, setupEntry, streamingText, type Item, type Turn, type Edit } from "./record-facts.ts";
 
 // Earlier versions persisted automatic jumps to unread entries as reading positions.
-const PLACES = "apple-pi-reading-v2";
-const FOLDS = "apple-pi-folds";
+const lane = pane || networkSplit ? "-split" : "";
+const PLACES = `apple-pi-reading-v2${lane}`;
+const FOLDS = `apple-pi-folds${lane}`;
 export type Place = { seq: number; offset: number; follow: boolean };
 const places = z.record(z.string(), readingPlace);
 const folded = z.record(z.string(), booleanMap);
@@ -90,7 +92,7 @@ function useRecordWindow(
     // Keep the current window when stepping to a link it already contains.
     // Re-fetching around a mounted entry would discard the preceding rows
     // *after* the reader positioned the target, shifting it out of view.
-    if (from?.around && loaded?.key === key && entries.some((e) => e.entry.id === from.around)) {
+    if (from && loaded?.key === key && entries.some((e) => e.entry.id === from.around || e.seq === from.at)) {
       setLoaded({ key, opening: opened });
       return;
     }
@@ -368,14 +370,23 @@ export function useRecordFolds(
   highlight: string | null,
   info: TrajectoryInfo | undefined,
   partial: AgentSessionEvent | null,
+  atEnd: boolean,
 ) {
-  const [folds, setFolds] = useState<Record<string, boolean>>(() => stored(FOLDS, folded)[name] ?? {});
-  useEffect(() => store(FOLDS, folded, name, folds), [folds]);
+  // A deep link opens only its own path. Back restores manual disclosures.
+  const [manual, setManual] = useState<Record<string, boolean>>(() => stored(FOLDS, folded)[name] ?? {});
+  const [linked, setLinked] = useState(manual);
+  const [detour, setDetour] = useState(Boolean(highlight));
+  if (detour !== Boolean(highlight)) {
+    setDetour(Boolean(highlight));
+    setLinked(manual);
+  }
+  const [folds, setFolds] = highlight ? ([linked, setLinked] as const) : ([manual, setManual] as const);
+  useEffect(() => store(FOLDS, folded, name, manual), [manual]);
 
   const newFrom = firstUnread(items, since);
   const newCount = newFrom ? entries.filter((e) => e.seq > since! && !myMessage(e)).length : 0;
   const highlightItem = highlight ? itemOf.get(highlight) : undefined;
-  const working = info?.state === "running" || Boolean(partial);
+  const working = atEnd && (info?.state === "running" || Boolean(partial));
   const lastTurn = turns.at(-1);
   const isOpen = (key: string, base: boolean) => folds[key] ?? base;
   const fold = (key: string, open: boolean) => setFolds((all) => ({ ...all, [key]: open }));

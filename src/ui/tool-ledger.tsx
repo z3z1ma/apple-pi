@@ -1,5 +1,5 @@
 import { actionTitle } from "./action-title.ts";
-import { createContext, useContext, Fragment, useState, type ReactNode } from "react";
+import { createContext, useContext, Fragment, useState, useEffect, useRef, type ReactNode } from "react";
 import { clock, type DeliveryDetails, type CommandRecord } from "./api.ts";
 import { assistantOf, callsOf, endOf, lasted, type Item } from "./record-facts.ts";
 import "./tool-ledger.css";
@@ -202,13 +202,19 @@ function useLedgerRow(rows: Ledger["rows"]) {
   }
   return { expanded, toggle };
 }
+function rowSummary(row: Ledger["rows"][number], end: number, title: string) {
+  const detail = row.running ? "Working" : row.call ? duration(end - row.start) : "Received";
+  return `#${row.first.seq}  ${title} · ${row.failed ?? row.expected ?? detail}`;
+}
 function LedgerRow({
+  detailed,
   rows,
   start,
   span,
   ticks,
   renderItem,
 }: Pick<Ledger, "start" | "span"> & {
+  detailed: boolean;
   rows: Ledger["rows"];
   ticks: number[];
   renderItem: (item: Item) => ReactNode;
@@ -220,25 +226,27 @@ function LedgerRow({
   const end = last.end;
   const title = rows.length > 1 ? `${row.title} · ${rows.length} lines` : row.title;
   if (!call && assistantOf(item)) return renderItem(item);
+  const compact = !detailed && !expanded;
   const x = ((row.start - start) / span) * 100;
   const width = ((end - row.start) / span) * 100;
   return (
     <>
-      <article
-        className="entry ledger-entry"
+      <button
+        type="button"
+        className="ledger-row ledger-entry"
         data-seq={expanded ? undefined : first.seq}
         data-last={expanded ? undefined : last.item.entries.at(-1)!.seq}
+        data-failed={!!failed}
+        data-message={row.message}
+        data-expected={!!expected}
+        data-compact={compact}
+        aria-expanded={expanded}
+        onClick={toggle}
       >
-        <div className="activity-controls">
-          <button
-            type="button"
-            className="ledger-row"
-            data-failed={!!failed}
-            data-message={row.message || undefined}
-            data-expected={!!expected || undefined}
-            aria-expanded={expanded}
-            onClick={toggle}
-          >
+        {compact ? (
+          rowSummary(row, end, title)
+        ) : (
+          <span className="ledger-cells">
             <span className="ledger-id">#{first.seq}</span>
             <span className="ledger-title" title={title}>
               {title}
@@ -251,11 +259,53 @@ function LedgerRow({
             </span>
             <span>{call ? duration(end - row.start) : clock(first.entry.timestamp)}</span>
             <LedgerStatus row={row} />
-          </button>
-        </div>
-      </article>
+          </span>
+        )}
+      </button>
       {expanded && rows.map((r) => <Fragment key={r.first.seq}>{renderItem(r.item)}</Fragment>)}
     </>
+  );
+}
+
+// Keep every row's real button, search text and scroll anchor. Only mount
+// the timing graphics and status icons near the viewport. Stable sequence
+// bands keep focus and expanded contents intact across prepends and filtering.
+function bands(rows: Ledger["rows"]) {
+  const groups = new Map<number, Ledger["rows"][]>();
+  for (const group of batches(rows)) {
+    const key = Math.floor(group[0]!.first.seq / 64);
+    const band = groups.get(key);
+    if (band) band.push(group);
+    else groups.set(key, [group]);
+  }
+  return groups;
+}
+function LedgerBand({
+  groups,
+  small,
+  ...props
+}: Omit<Parameters<typeof LedgerRow>[0], "rows" | "detailed"> & {
+  groups: Ledger["rows"][];
+  small: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (small || !node) return;
+    const observer = new IntersectionObserver(([entry]) => setNear(Boolean(entry?.isIntersecting)), {
+      root: node.closest(".log"),
+      rootMargin: "800px 0px",
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [small]);
+  return (
+    <div ref={ref}>
+      {groups.map((group) => (
+        <LedgerRow key={group[0]!.first.seq} rows={group} detailed={small || near} {...props} />
+      ))}
+    </div>
   );
 }
 
@@ -274,6 +324,11 @@ export function ToolLedger({
   onCollapse: () => void;
 }) {
   const { start, rows } = ledger;
+  const memory = useContext(LedgerMemory);
+  useEffect(() => {
+    const target = memory?.target;
+    if (target && rows.some((row) => row.first.entry.id === target)) memory.rows.add(target);
+  }, [memory, rows]);
   const span = Math.max(1, ledger.span);
   const [unit, scale]: [string, number] =
     span < 1000 ? ["ms", 1] : span < 180000 ? ["s", 1000] : span < 7200000 ? ["m", 60000] : ["h", 3600000];
@@ -342,8 +397,13 @@ export function ToolLedger({
           </div>
         </div>
       </div>
-      {batches(sections[active]).map((group) => (
-        <LedgerRow key={group[0]!.first.seq} {...{ rows: group, start, span, ticks, renderItem }} />
+      {[...bands(sections[active])].map(([key, groups]) => (
+        <LedgerBand
+          key={key}
+          groups={groups}
+          small={sections[active].length <= 100}
+          {...{ start, span, ticks, renderItem }}
+        />
       ))}
       <div className="entry ledger-entry">
         <div className="activity-controls ledger-bottom" />

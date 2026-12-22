@@ -1,4 +1,5 @@
-import { useEffectEvent, useLayoutEffect, useState } from "react";
+import { draftRanges } from "./drafts.ts";
+import { useEffectEvent, useLayoutEffect, useState, type RefObject } from "react";
 
 const reveal = "reading-composer-reveal";
 
@@ -60,4 +61,42 @@ export function followSend(target: { name: string; last_text_id?: string } | und
   return () => {
     if (reader === current) current.follow({ before });
   };
+}
+
+// The same textarea can serve several drafts without ever losing focus. Read
+// selection changes while the *old* value is still in the field, not in an
+// effect cleanup after React has replaced it. Never refocus on navigation.
+export function useDraftRange(
+  context: string,
+  input: RefObject<HTMLTextAreaElement | null>,
+  setCaret: (at: number) => void,
+) {
+  function remember() {
+    const area = input.current;
+    draftRanges.delete(context);
+    if (!area?.value) return;
+    draftRanges.set(context, {
+      start: area.selectionStart,
+      end: area.selectionEnd,
+      direction: area.selectionDirection,
+      top: area.scrollTop,
+    });
+    if (draftRanges.size > 24) draftRanges.delete(draftRanges.keys().next().value!);
+  }
+  useLayoutEffect(() => {
+    const area = input.current;
+    if (!area) return;
+    const saved = draftRanges.get(context);
+    if (saved && saved.end <= area.value.length) {
+      area.setSelectionRange(saved.start, saved.end, saved.direction);
+      area.scrollTop = saved.top;
+    }
+    setCaret(area.selectionStart);
+    const events = ["selectionchange", "select", "blur", "input", "scroll"];
+    for (const event of events) area.addEventListener(event, remember);
+    return () => {
+      for (const event of events) area.removeEventListener(event, remember);
+    };
+  }, [context]);
+  return remember;
 }

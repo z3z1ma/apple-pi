@@ -150,8 +150,10 @@ const lineRef = (name: string, s: LineSelection) =>
   `entry:${name}/${s.entry}#${s.stream ? `${s.stream}:` : ""}L${s.from}-L${s.to}`;
 
 // The address of an entry, or of lines picked in it, that opens the record there.
+const selectedLine = (s?: LineSelection | null) =>
+  s ? `${s.stream ? `${s.stream}:` : ""}${s.from}${s.to !== s.from ? `-${s.to}` : ""}` : undefined;
 const linkOf = (owner: string, entry: string, s?: LineSelection | null) =>
-  `${location.origin}${workspaceHref(paths.trajectory(owner, entry, s ? `${s.stream ? `${s.stream}:` : ""}${s.from}${s.to !== s.from ? `-${s.to}` : ""}` : undefined))}`;
+  `${location.origin}${workspaceHref(paths.trajectory(owner, entry, selectedLine(s)))}`;
 
 function CopyLink({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
@@ -1192,7 +1194,8 @@ function ItemBody({ item, ctx }: { item: Item; ctx: Context }) {
   );
 }
 
-function Setup({ entries }: { entries: StoredEntry[] }) {
+function Setup({ entries, highlight }: { entries: StoredEntry[]; highlight: string | null }) {
+  const linked = entries.some(({ entry }) => entry.id === highlight);
   const first = entries[0];
   if (!first) return null;
   const parts = entries.map(({ entry }) => {
@@ -1202,7 +1205,11 @@ function Setup({ entries }: { entries: StoredEntry[] }) {
     return `system prompt and ${e.message.toolsAdded?.length ?? 0} tools`;
   });
   return (
-    <article className="entry setup" data-seq={first.seq} data-last={entries.at(-1)!.seq}>
+    <article
+      className={`entry setup${linked ? " arrived highlight" : ""}`}
+      data-seq={first.seq}
+      data-last={entries.at(-1)!.seq}
+    >
       <div className="mg">
         <b>setup</b>
         <When at={first.entry.timestamp} />
@@ -2308,7 +2315,9 @@ function sentExchange(item: Item, owner: string) {
 // Where the human was reading each record and which turns and groups they opened or folded, for this tab's session.
 
 // The items drawn in the log, top to bottom.
-const drawn = (log: HTMLElement) => [...log.querySelectorAll<HTMLElement>("article.entry[data-seq]")];
+const drawn = (log: HTMLElement) => [
+  ...log.querySelectorAll<HTMLElement>("article.entry[data-seq], button.ledger-row[data-seq]"),
+];
 function movedToOldEnd(top: number, previous: number, oldEnd: number) {
   return oldEnd > 0 && top > previous + 1 && top >= oldEnd - 8;
 }
@@ -2351,8 +2360,27 @@ const placeAt = (log: HTMLElement, at: { seq: number; offset: number }) => {
   return true;
 };
 
+// Keep the full index for the waveform, search, and instant return trips. Move the
+// mounted span by whole conversations, never through a call/result or a disclosure.
+const mountedTurns = 36;
+function turnWindow(parts: ReturnType<typeof conversationTurns>, center: number | null, entries: StoredEntry[]) {
+  const key = (part: (typeof parts)[number]) => (part.kind === "turn" ? part.turn.key : part.key);
+  const index = center === null ? parts.length : parts.findLastIndex((part) => key(part) <= center);
+  const start = Math.max(0, Math.min(parts.length - mountedTurns, index - mountedTurns / 2));
+  const end = start + mountedTurns;
+  const first = parts[start] ? key(parts[start]) : 0;
+  const after = parts[end] ? key(parts[end]) : Infinity;
+  return {
+    parts: parts.slice(start, end),
+    origin: start ? first : (entries[0]?.seq ?? 0),
+    includes: (seq: number) => seq >= first && seq < after,
+    earlier: start > 0,
+    later: end < parts.length,
+  };
+}
+
 type PageProps = {
-  entries: StoredEntry[];
+  first: number;
   log: { current: HTMLDivElement | null };
   anchored: (log: HTMLDivElement, row: HTMLElement) => void;
   children: ReactNode;
@@ -2360,13 +2388,12 @@ type PageProps = {
 type PageAnchor = { seq: number; offset: number };
 
 // Measure just before React changes the DOM, not at request time: a fast reader may
-// have moved several screens in the meantime. Only a prepend retains the previous
-// first entry behind new rows. Reopening, linking and live appends have their own rules.
+// have moved several screens in the meantime. A slide in either direction can move
+// the same row; explicit jumps position their own destination after this correction.
 class PageBoundary extends Component<PageProps, Record<string, never>, PageAnchor[] | null> {
   override getSnapshotBeforeUpdate(previous: PageProps) {
-    const { entries, log } = this.props;
-    const first = previous.entries[0];
-    if (!first || first === entries[0] || !log.current || !entries.includes(first)) return null;
+    const { first, log } = this.props;
+    if (previous.first === first || !log.current) return null;
     const top = log.current.getBoundingClientRect().top;
     // The first group may coalesce with older work. Prefer a surviving row nearby.
     const candidates: PageAnchor[] = [];
@@ -2383,7 +2410,8 @@ class PageBoundary extends Component<PageProps, Record<string, never>, PageAncho
     const log = this.props.log.current;
     if (!log || !snapshot?.length) return;
     const rows = drawn(log);
-    const at = snapshot.find(({ seq }) => rows.some((row) => Number(row.dataset.seq) === seq)) ?? snapshot[0]!;
+    const at = snapshot.find(({ seq }) => rows.some((row) => Number(row.dataset.seq) === seq));
+    if (!at) return;
     // Correct the remaining displacement only; some browsers already anchor part of it.
     const row = rows.findLast((element) => Number(element.dataset.seq) <= at.seq);
     if (!row) return;
@@ -2803,8 +2831,8 @@ function ActiveFacts({
     </>
   );
 }
-function turnClass(inProgress: boolean, open: boolean, last: boolean) {
-  return `turn${inProgress ? " working" : ""}${open ? "" : " folded"}${last ? " last" : ""}`;
+function turnClass(inProgress: boolean, open: boolean) {
+  return `turn${inProgress ? " working" : ""}${open ? "" : " folded"}`;
 }
 function turnSummary(
   turn: Turn,
@@ -2964,6 +2992,7 @@ function readingEntry(chapter: Turn | undefined, readingKey: number | null) {
 }
 
 function RecordHeader({
+  hasNewer,
   first,
   state,
   info,
@@ -2981,6 +3010,7 @@ function RecordHeader({
   jumpToHit,
   panel,
 }: {
+  hasNewer: boolean;
   first: number;
   state: HostState | undefined;
   info: TrajectoryInfo | undefined;
@@ -3009,6 +3039,7 @@ function RecordHeader({
   const fallbackId = useId();
   const facts = info ? agentSettingsId(info) : fallbackId;
   const at = readingEntry(turns[reading], readingKey);
+  const partialHistory = first > 0 || hasNewer;
   function drawTitle() {
     return (
       <div className="titles">
@@ -3019,6 +3050,7 @@ function RecordHeader({
           </span>
         )}
         <TurnScore
+          partial={partialHistory}
           mark={<Mark state={state} name={name} id={retired?.id} size="sm" />}
           turns={turns}
           reading={readingKey}
@@ -3037,6 +3069,7 @@ function RecordHeader({
         <RecordFind entries={entries} trajectory={scope} onJump={jumpToHit} />
         <DecisionHistory state={state} requesterId={scope} />
         <TurnBar
+          partial={partialHistory}
           first={first}
           name={retired?.id ?? name}
           scope={scope}
@@ -3167,6 +3200,7 @@ function TurnName({ turn, grouped }: { turn: Turn; grouped: BackgroundSection | 
   );
 }
 function TurnBar({
+  partial,
   name,
   scope,
   first,
@@ -3186,6 +3220,7 @@ function TurnBar({
   name: string;
   scope: string | undefined;
   first: number;
+  partial: boolean;
 }) {
   const index = preview < 0 ? reading : preview;
   const current = turns[index];
@@ -3198,6 +3233,7 @@ function TurnBar({
   return (
     <nav className="turn-bar" aria-label="Turns">
       <Contents
+        partial={partial}
         first={first}
         name={name}
         scope={scope}
@@ -3286,7 +3322,48 @@ function workerReply(info: TrajectoryInfo | undefined, turns: Turn[], projected:
 
 function recordIdentity(name: string, retired: Retired | undefined, state: HostState | undefined) {
   const info = retired ? undefined : state?.trajectories.find((t) => t.name === name);
-  return { info, key: retired?.id ?? name };
+  const key = retired?.id ?? name;
+  return { info, key, identity: info?.id ?? key };
+}
+
+// A detour to Codebase or another agent unmounts the record. Remember only
+// coordinates and filters in this document, never entry bodies or DOM nodes.
+function freshInspection() {
+  return {
+    rows: new Set<string>(),
+    filters: new Map<string, LedgerFilter>(),
+    chosen: null as { first: number; last: ChosenEntry } | null,
+    selection: null as LineSelection | null,
+  };
+}
+const inspections = new Map<string, ReturnType<typeof freshInspection>>();
+function useInspection(identity: string, linked: boolean, onChoose: (entry: ChosenEntry | null) => void) {
+  const inspection = useMemo(() => {
+    const prior = inspections.get(identity);
+    if (!prior) return freshInspection();
+    if (!linked) return prior;
+    return { ...freshInspection(), rows: new Set(prior.rows), filters: new Map(prior.filters) };
+  }, [identity, linked]);
+  const [current, setCurrent] = useState(inspection);
+  const [chosen, setChosen] = useState(inspection.chosen);
+  const [selection, select] = useState(inspection.selection);
+  if (inspection !== current) {
+    setCurrent(inspection);
+    setChosen(inspection.chosen);
+    select(inspection.selection);
+  }
+  useLayoutEffect(() => {
+    if (linked) return;
+    inspections.delete(identity);
+    inspections.set(identity, inspection);
+    if (inspections.size > 24) inspections.delete(inspections.keys().next().value!);
+  }, [identity, inspection, linked]);
+  useLayoutEffect(() => {
+    inspection.chosen = chosen;
+    inspection.selection = selection;
+  }, [inspection, chosen, selection]);
+  useLayoutEffect(() => onChoose(chosen?.last ?? null), [chosen, onChoose]);
+  return { inspection, chosen: chosen?.first, setChosen, selection, select };
 }
 
 export function TrajectoryView({
@@ -3316,7 +3393,7 @@ export function TrajectoryView({
   const { pick } = useContext(Workspace);
   const live = useContext(Live);
   const now = useNow();
-  const { info, key } = recordIdentity(name, retired, state);
+  const { info, key, identity } = recordIdentity(name, retired, state);
   const selectionLive = selectionContextAvailable(info, live);
   const {
     entries,
@@ -3356,8 +3433,8 @@ export function TrajectoryView({
   );
   const [forkAt, setForkAt] = useState<ForkPoint | null>(null);
   const [sendRef, setSendRef] = useState<string | null>(null);
-  const [chosen, setChosen] = useState<number | null>(null);
-  const [selection, select] = useState<LineSelection | null>(null);
+  const { inspection, chosen, setChosen, selection, select } = useInspection(identity, Boolean(highlight), onChoose);
+  const [center, setCenter] = useState<number | null>(null);
   const [away, setAway] = useState<number | null>(null);
   const readingKey = useRef<number | null>(null);
   const cursor = useRef<((seq: number | null) => void) | null>(null);
@@ -3403,6 +3480,7 @@ export function TrajectoryView({
   const resumeFollowing = (log: HTMLDivElement) => {
     sought.current = null;
     follow.current = true;
+    setCenter(null);
     setAway(null);
     followEnd(log);
     saveReading(log);
@@ -3431,6 +3509,7 @@ export function TrajectoryView({
     anchors,
   );
   const projected = useMemo(() => conversationTurns(turns, byCall), [turns, byCall]);
+  const span = useMemo(() => turnWindow(projected, center, entries), [projected, center, entries]);
   const latestWorkerReply = useMemo(() => workerReply(info, turns, projected), [info, turns, projected]);
   const { navigation, coordination } = useMemo(() => conversationNavigation(projected), [projected]);
   const turnIndex = useMemo(() => new Map(turns.map((turn, index) => [turn.key, index])), [turns]);
@@ -3438,13 +3517,13 @@ export function TrajectoryView({
   // the entire transcript, or replace the item lists under each disclosure.
   const gaps = useMemo(() => {
     const index = new Map<Turn, ConversationGapPart[]>();
-    for (const part of projected) {
+    for (const part of span.parts) {
       if (part.kind !== "turn") continue;
       const { turn } = part;
       index.set(turn, conversationGaps(conversationTurnWork(turn), backgroundContext(turn), byCall));
     }
     return index;
-  }, [projected, byCall]);
+  }, [span, byCall]);
   const sought = useRef<{ key: number; top: number } | null>(null);
 
   const { forks, openStack, streaming, people, ownerAt, edits } = useRecordContext(
@@ -3467,6 +3546,7 @@ export function TrajectoryView({
     highlight,
     info,
     partial,
+    !newer,
   );
   function changeWidth() {
     const log = logRef.current;
@@ -3494,9 +3574,12 @@ export function TrajectoryView({
     saveReading(log);
   }, [wide, folds]);
   function choose(item: Item | null) {
-    setChosen(item ? item.entries[0].seq : null);
     const last = item?.entries.at(-1);
-    onChoose(last ? { trajectory: name, id: last.entry.id, seq: last.seq } : null);
+    setChosen(
+      item && last
+        ? { first: item.entries[0].seq, last: { trajectory: name, id: last.entry.id, seq: last.seq } }
+        : null,
+    );
   }
   // A form for one entry opens beside it: the record first brings the entry into view and gives it focus, so the
   // form never floats away from it and Escape returns there.
@@ -3641,6 +3724,9 @@ export function TrajectoryView({
       placed.current = false;
       where.current = null;
       setFindJump(null);
+      const saved = savedPlace(key);
+      setCenter(saved && !saved.follow ? saved.seq : null);
+      arriving.current = null;
     }
     linked.current = Boolean(highlight);
   }, [highlight]);
@@ -3653,6 +3739,7 @@ export function TrajectoryView({
     lastSeq.current = Math.max(entries.at(-1)!.seq, info?.last_seq ?? -1);
     if (!restorePlace(log, key, entries)) {
       follow.current = true;
+      setCenter(null);
       setAway(null);
       followEnd(log);
       saveReading(log);
@@ -3675,8 +3762,12 @@ export function TrajectoryView({
   }, [highlight, findJump]);
   // Reveal only the path to an explicit link or search hit, never unrelated work.
   useLayoutEffect(() => {
-    if (highlightItem) setSeekEntry(highlightItem.entries[0]);
-  }, [highlight, findJump, Boolean(highlightItem)]);
+    if (!toHighlight.current) return;
+    if (highlightItem) {
+      setCenter(highlightItem.entries[0].seq);
+      setSeek({ entry: highlightItem.entries[0], viaLink: true });
+    } else if (highlight && setup.some((row) => row.entry.id === highlight)) setCenter(0);
+  }, [highlight, findJump, Boolean(highlightItem), setup.length]);
   useLayoutEffect(() => {
     const log = logRef.current;
     const element = log && highlightedArticle(log, toHighlight.current);
@@ -3698,7 +3789,7 @@ export function TrajectoryView({
   useEffect(() => {
     const [, stream = "", from, to = from] = /^(?:(stdout|stderr):)?(\d+)(?:-(\d+))?$/.exec(line ?? "") ?? [];
     if (!highlight || !from) {
-      if (findJump) {
+      if (highlight) {
         arriving.current = null;
         select(null);
       }
@@ -3736,7 +3827,8 @@ export function TrajectoryView({
     if (!log || !placed.current) return;
     // A scroll to the old bottom may still be queued when the next chunk arrives.
     if (follow.current) pinIfFollowing(log);
-    else if (!newer && movedToOldEnd(log.scrollTop, lastTop.current, lastEnd.current)) resumeFollowing(log);
+    else if (!span.later && !newer && movedToOldEnd(log.scrollTop, lastTop.current, lastEnd.current))
+      resumeFollowing(log);
     else lastEnd.current = scrollEnd(log);
   });
   // At the end the record follows what is written; above it nothing moves. When the log's width changes (the side
@@ -3772,7 +3864,7 @@ export function TrajectoryView({
       resize.disconnect();
     };
   }, []);
-  useVisibleReplies(logRef, info, items, highlight, folds);
+  useVisibleReplies(logRef, info, span.parts, highlight, folds);
   // Seeing an entry moves the point forward, only while the page is visible.
   useEffect(() => {
     const log = logRef.current;
@@ -3790,24 +3882,24 @@ export function TrajectoryView({
     );
     log.querySelectorAll("[data-last]").forEach((element) => observer.observe(element));
     return () => observer.disconnect();
-  }, [items, folds, highlight, info?.id]);
+  }, [items, span, folds, highlight, info?.id]);
 
   // Paint one page first. Fill a few screens in the background, one request at a time.
   // The scroll edge always outranks idle work, even with an activity ledger open.
-  const inspection = useMemo(
-    () => ({ rows: new Set<string>(), filters: new Map<string, LedgerFilter>() }),
-    [key, info?.id],
-  );
   const earlierIntent = useRef(false);
   const nearStart = (log: HTMLElement) => log.scrollTop < 2 * log.clientHeight;
   function needsEarlierContext(log: HTMLElement) {
+    if (span.earlier) return false;
     if (earlierIntent.current && nearStart(log)) return true;
+    if (projected.length >= 12 && log.scrollHeight > 6 * log.clientHeight) return false;
     if (log.scrollHeight <= log.clientHeight + 2 || entries.length < RECORD_DEPTH) return true;
     // Local runs can span thousands of tool calls. Fill until there's conversational context.
     return entries.length < RECORD_CONTEXT && !highlight && navigation.length < 5;
   }
   function approachStart(log: HTMLElement) {
-    if (!live || !placed.current || !windowReady || olderFailed || !nearStart(log)) return;
+    if (!placed.current || !windowReady || !nearStart(log)) return;
+    moveSpan(log);
+    if (span.earlier || !live || olderFailed) return;
     earlierIntent.current = true;
     if (!loadingOlder) older?.();
   }
@@ -3862,7 +3954,7 @@ export function TrajectoryView({
   // don't let an older prepend or an error trigger a retry loop.
   const lastLoaded = entries.at(-1)?.seq;
   useEffect(() => {
-    if (!live || !windowReady || !newer || newerFailed) return;
+    if (span.later || !live || !windowReady || !newer || newerFailed) return;
     const timer = window.setTimeout(() => {
       const log = logRef.current;
       if (
@@ -3875,7 +3967,7 @@ export function TrajectoryView({
         newer();
     }, 180);
     return () => clearTimeout(timer);
-  }, [lastLoaded, live, windowReady, !!newer, newerFailed, highlight, folds]);
+  }, [lastLoaded, span.later, live, windowReady, !!newer, newerFailed, highlight, folds]);
 
   function anchored(log: HTMLDivElement, row: HTMLElement) {
     if (!placed.current || follow.current) return;
@@ -3904,12 +3996,24 @@ export function TrajectoryView({
     } else if (
       !follow.current &&
       !sought.current &&
+      !span.later &&
       !newer &&
       (end - log.scrollTop < 8 || movedToOldEnd(log.scrollTop, lastTop.current, lastEnd.current))
     ) {
       follow.current = true;
+      setCenter(null);
       setAway(null);
     }
+  }
+  function moveSpan(log: HTMLElement) {
+    const range = getSelection();
+    if (range && !range.isCollapsed && log.contains(range.anchorNode)) return;
+    const top = firstVisible(log);
+    if (top) setCenter(Number(top.element.dataset.seq));
+  }
+  function approachEnd(log: HTMLElement) {
+    if (!follow.current) moveSpan(log);
+    if (!span.later && !newerFailed) newer?.();
   }
   function onScroll() {
     const log = logRef.current!;
@@ -3921,7 +4025,8 @@ export function TrajectoryView({
     if (follow.current && end - log.scrollTop > 1) followEnd(log);
     else rememberScroll(log);
     if (!nearStart(log)) earlierIntent.current = false;
-    if (windowReady) readAtEdges(log, towardStart ? () => approachStart(log) : null, newerFailed ? null : newer);
+    if (!follow.current && center === null) moveSpan(log);
+    if (windowReady) readAtEdges(log, towardStart ? () => approachStart(log) : null, () => approachEnd(log));
     saveReading(log);
   }
 
@@ -3950,10 +4055,14 @@ export function TrajectoryView({
 
   // Reveal just the disclosures on the target's path. Collect their keys during
   // this render, then retain them on commit like manually opened disclosures.
-  const [seekEntry, setSeekEntry] = useState<StoredEntry | null>(null);
+  const [seek, setSeek] = useState<{ entry: StoredEntry; viaLink?: boolean } | null>(null);
+  const seekEntry = seek?.entry;
   const seekItem = seekEntry && itemOf.get(seekEntry.entry.id);
   const target = seekItem?.entries[0].entry.id;
-  const ledgerMemory = useMemo(() => ({ ...inspection, target }), [inspection, target]);
+  const ledgerMemory = useMemo(
+    () => ({ ...inspection, target, lane: highlight ? "linked" : "reading" }),
+    [inspection, target, Boolean(highlight)],
+  );
   const revealed: Record<string, boolean> = {};
   function reveal(key: string, list: Item[]) {
     if (!seekItem || !list.includes(seekItem)) return false;
@@ -3962,11 +4071,11 @@ export function TrajectoryView({
   }
   useLayoutEffect(() => {
     if (!seekEntry) return;
-    setSeekEntry(null);
+    setSeek(null);
     if (!seekItem) return;
     if (Object.keys(revealed).length) setFolds((all) => ({ ...all, ...revealed }));
-    if (seekItem !== highlightItem) land(seekEntry.seq, seekItem === navigation.at(-1)?.items.at(-1));
-  }, [seekEntry]);
+    if (!seek?.viaLink) land(seekEntry.seq, seekItem === navigation.at(-1)?.items.at(-1));
+  }, [seek]);
   const priorPage = useRef<{ seq: number; top: number; first: number } | null>(null);
   useLayoutEffect(() => {
     const request = priorPage.current;
@@ -3987,7 +4096,7 @@ export function TrajectoryView({
     follow.current = false;
     const row = drawnAt(log, target.seq);
     if (!row || row.matches(".activity-summary,.ledger-entry") || Number(row.dataset.seq) !== target.seq) {
-      setSeekEntry(target);
+      setSeek({ entry: target });
       return;
     }
     land(target.seq, latestTurn && target === turn.items.at(-1)?.entries[0]);
@@ -4000,6 +4109,13 @@ export function TrajectoryView({
     sought.current = null;
     if (!turn) return newer ? latestRecord() : resumeFollowing(log);
     const target = at ?? humanTurnStart(turn);
+    const seq = target?.seq ?? turn.key;
+    if (!span.includes(seq)) {
+      follow.current = false;
+      setCenter(seq);
+      setSeek({ entry: target ?? turn.items[0]!.entries[0] });
+      return;
+    }
     const latestTurn = index === navigation.length - 1;
     if (target) seekTurnEntry(log, target, latestTurn, turn);
     else land(turn.key, latestTurn);
@@ -4009,7 +4125,8 @@ export function TrajectoryView({
     const head = drawnAt(log, seq);
     if (!head) return;
     head.scrollIntoView({ block: "start" });
-    follow.current = latest && scrollEnd(log) - log.scrollTop < 8;
+    follow.current = latest && !newer && !span.later && scrollEnd(log) - log.scrollTop < 8;
+    if (follow.current) setCenter(null);
     if (!follow.current) sought.current = { key: seq, top: log.scrollTop };
     setReading(follow.current ? null : seq);
     setAway(follow.current ? null : lastSeq.current);
@@ -4047,6 +4164,20 @@ export function TrajectoryView({
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   });
+  // A selected row can be behind a fold, filter or window boundary. The
+  // first shortcut reveals that exact row; never act on an unrelated entry.
+  function revealPicked(log: HTMLElement) {
+    const id = selection?.entry ?? inspection.chosen?.last.id;
+    if (!id || log.querySelector(selection ? "article.has-lines" : "article.chosen")) return false;
+    const item = itemOf.get(id);
+    if (!item) go(paths.trajectory(key, id, selectedLine(selection)));
+    else {
+      follow.current = false;
+      setCenter(item.entries[0].seq);
+      setSeek({ entry: item.entries[0] });
+    }
+    return true;
+  }
   // On a record page the record's keys win wherever focus is outside a field: they go to the entry with picked lines,
   // else the chosen entry, else the latest; the first j or k only chooses the latest.
   useEffect(() => {
@@ -4054,6 +4185,11 @@ export function TrajectoryView({
       const target = event.target as HTMLElement;
       const log = logRef.current;
       if (!log || !recordKey(event, target)) return;
+      if (revealPicked(log)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       const { picked, article } = keyboardArticle(log);
       if (!article) return;
       event.preventDefault();
@@ -4064,7 +4200,7 @@ export function TrajectoryView({
     }
     addEventListener("keydown", onKey, true);
     return () => removeEventListener("keydown", onKey, true);
-  }, []);
+  });
 
   // Text selected inside one entry can be quoted into the human's message with the entry's exact reference.
   useEffect(() => {
@@ -4294,7 +4430,7 @@ export function TrajectoryView({
   function drawBackgroundTurn(turn: Turn, index: number) {
     const inProgress = turn === lastTurn && working;
     return (
-      <section key={turn.key} className={turnClass(inProgress, true, turn === lastTurn)} data-turn={index}>
+      <section key={turn.key} className={turnClass(inProgress, true)} data-turn={index}>
         {drawConversationWork(turn, true, inProgress)}
       </section>
     );
@@ -4337,7 +4473,7 @@ export function TrajectoryView({
     const answers = turnAnswers(turn, open && !concise, byResponse);
     const groupOpen = (key: number) => isOpen(`g${key}`, true);
     return (
-      <section key={turn.key} className={turnClass(inProgress, open, turn === lastTurn)} data-turn={index}>
+      <section key={turn.key} className={turnClass(inProgress, open)} data-turn={index}>
         {drawTurnHead(turn, index, concise)}
         {drawTurnFold(turn, concise, facts, open, inProgress, end)}
         {answers.length > 0 && <TurnReadings answered={answers} openStack={openStack} />}
@@ -4348,7 +4484,7 @@ export function TrajectoryView({
     );
   }
   function drawConversation() {
-    return projected.map((part) => {
+    return span.parts.map((part) => {
       if (part.kind === "turn") return drawTurn(part.turn, turnIndex.get(part.turn.key) ?? 0);
       const all = part.turns.flatMap((turn) => turn.items);
       const open = reveal(`p${part.key}`, all) || isOpen(`p${part.key}`, false);
@@ -4379,7 +4515,7 @@ export function TrajectoryView({
             <ScriptCallRow key={`c${call.id}`} call={call} />
           ))}
         <DecisionAnchors rows={setupDecisions.filter((row) => row.seq === -1)} state={state} />
-        {setup.length > 0 && <Setup entries={setup} />}
+        {setup.length > 0 && <Setup entries={setup} highlight={highlight} />}
         {setup.map(({ seq }) => (
           <Fragment key={seq}>
             {calls
@@ -4409,34 +4545,61 @@ export function TrajectoryView({
       )
     );
   }
+  function pageError(earlier: boolean) {
+    const retry = earlier ? older : newer;
+    if (!retry || !(earlier ? olderFailed : newerFailed)) return null;
+    return (
+      <div className="history-failed" role="status">
+        Couldn’t fetch {earlier ? "earlier history" : "newer entries"}.{" "}
+        <button className="btn small" type="button" onClick={() => retry()} disabled={!live}>
+          Retry
+        </button>
+      </div>
+    );
+  }
   function drawLog() {
     return (
       <div className="log-in" ref={innerRef}>
         <RecordPreview preview={preview} empty={!entries.length} live={live} />
-        {drawSetup()}
-        {older && olderFailed && (
-          <div className="history-failed" role="status">
-            Couldn’t fetch earlier history.{" "}
-            <button className="btn small" type="button" onClick={() => older()} disabled={!live}>
-              Retry
-            </button>
-          </div>
-        )}
+        {!span.earlier && drawSetup()}
+        {!span.earlier && pageError(true)}
         {drawConversation()}
         {!turns.length && windowReady && !newer && streamRow}
-        {newer && newerFailed && (
-          <div className="history-failed" role="status">
-            Couldn’t fetch newer entries.{" "}
-            <button className="btn small" type="button" onClick={newer} disabled={!live}>
-              Retry
-            </button>
-          </div>
-        )}
-        {drawEndState()}
+        {!span.later && pageError(false)}
+        {!span.later && drawEndState()}
       </div>
     );
   }
+  // Home on the log means the start of the record, not the start of the
+  // mounted span. Use a link so Back returns to the exact place we left.
+  const firstRequest = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => firstRequest.current?.abort(), [identity, highlight]);
+  async function firstRecord(log: HTMLDivElement) {
+    firstRequest.current?.abort();
+    const request = new AbortController();
+    firstRequest.current = request;
+    const path = location.href;
+    const top = log.scrollTop;
+    const current = () => !request.signal.aborted && path === location.href && log.scrollTop === top;
+    try {
+      const list =
+        entries[0]?.seq === 0 ? entries : await api.entriesWindow(identity, { before: 1 }, api.PAGE, request.signal);
+      if (!current()) return;
+      const id = list[0]?.entry.id;
+      if (!id) return;
+      if (id !== highlight) go(paths.trajectory(key, id));
+      else {
+        follow.current = false;
+        toHighlight.current = id;
+        setCenter(0);
+        log.scrollTop = 0;
+      }
+    } catch {
+      if (current()) api.showRefusal("Couldn’t load the beginning of this conversation. Try Home again.");
+    }
+  }
   function latestRecord() {
+    firstRequest.current?.abort();
     const log = logRef.current;
     if (!log) return;
     if (frame.current) cancelAnimationFrame(frame.current);
@@ -4444,6 +4607,7 @@ export function TrajectoryView({
     where.current = null;
     sought.current = null;
     follow.current = true;
+    setCenter(null);
     setAway(null);
     savePlace(key, { seq: 0, offset: 0, follow: true });
     if (highlight) {
@@ -4453,7 +4617,7 @@ export function TrajectoryView({
     else followEnd(log);
   }
   function drawArrivals() {
-    if (away !== null && (newer || (!arrivals.length && highlight)))
+    if (away !== null && (span.later || newer || (!arrivals.length && highlight)))
       return (
         <button className="arrivals record-latest" onClick={latestRecord}>
           Latest <span aria-hidden="true">↓</span>
@@ -4615,6 +4779,7 @@ export function TrajectoryView({
     return (
       <>
         <RecordHeader
+          hasNewer={Boolean(newer)}
           first={entries[0]?.seq ?? 0}
           state={state}
           info={info}
@@ -4680,7 +4845,13 @@ export function TrajectoryView({
             if (event.deltaY < 0) {
               noteScrollInput();
               approachStart(log);
-            } else if (event.deltaY > 0 && !newer && !follow.current && scrollEnd(log) - log.scrollTop < 8)
+            } else if (
+              event.deltaY > 0 &&
+              !span.later &&
+              !newer &&
+              !follow.current &&
+              scrollEnd(log) - log.scrollTop < 8
+            )
               resumeFollowing(log);
           }}
           onTouchMove={(event) => {
@@ -4692,7 +4863,10 @@ export function TrajectoryView({
           }}
           onKeyDown={(event) => {
             if (event.defaultPrevented || typing(event.target)) return;
-            if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.shiftKey && event.key === " ")) {
+            if (event.key === "Home" && event.target === event.currentTarget) {
+              event.preventDefault();
+              void firstRecord(event.currentTarget);
+            } else if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.shiftKey && event.key === " ")) {
               noteScrollInput();
               approachStart(event.currentTarget);
             } else if (event.key === "End" && event.target === event.currentTarget) {
@@ -4707,8 +4881,10 @@ export function TrajectoryView({
             choose(null)
           }
         >
-          <PageBoundary entries={entries} log={logRef} anchored={anchored}>
-            <LedgerMemory.Provider value={ledgerMemory}>{drawLog()}</LedgerMemory.Provider>
+          <PageBoundary first={span.origin} log={logRef} anchored={anchored}>
+            <LedgerMemory.Provider key={ledgerMemory.lane} value={ledgerMemory}>
+              {drawLog()}
+            </LedgerMemory.Provider>
           </PageBoundary>
         </div>
         {drawLogStatus()}
