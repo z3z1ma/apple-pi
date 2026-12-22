@@ -688,7 +688,7 @@ function TaskBody(props: TaskPageProps & { folder: string | null; part: string |
   if (part === "restricted")
     return (
       <p className="task-record" role="status">
-        Only a host owner can open task files and instrument views.
+        Only a host owner can open task artifacts and instrument views.
       </p>
     );
   if (part === "execution")
@@ -714,6 +714,7 @@ function TaskBody(props: TaskPageProps & { folder: string | null; part: string |
 function Overview({ task, state, summary, list }: TaskPageProps) {
   return (
     <div className="task-overview">
+      {summary && <Pulse summary={summary} />}
       <div className="task-paper">
         {hostOwner() ? (
           <Description dir={task.dir} title={task.title} />
@@ -725,7 +726,6 @@ function Overview({ task, state, summary, list }: TaskPageProps) {
         <Links task={task.id} state={state} />
       </div>
       <aside className="task-desk" aria-label="Task activity">
-        {summary && <Pulse summary={summary} />}
         {summary && <ActiveRuns summary={summary} state={state} />}
         {task.participants.length > 0 && <Participants task={task} state={state} />}
       </aside>
@@ -769,7 +769,7 @@ function Outputs({ task, list }: { task: TaskInfo; list: Instrument[] }) {
       <header className="task-section-head">
         <h2>Workspace</h2>
         <button className="link" onClick={() => go(taskPartPath(task, "files"))}>
-          Browse files →
+          Browse artifacts →
         </button>
       </header>
       <div>
@@ -1045,6 +1045,21 @@ function Tabs({
 }) {
   const menu = useFileMenu();
   const [line, over] = useFit(list.length, current);
+  const builtins = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = builtins.current!;
+    const tab = row.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!tab) return;
+    const reveal = () => {
+      const box = row.getBoundingClientRect(),
+        active = tab.getBoundingClientRect();
+      row.scrollLeft += Math.min(0, active.left - box.left) + Math.max(0, active.right - box.right);
+    };
+    const resize = new ResizeObserver(reveal);
+    resize.observe(row);
+    reveal();
+    return () => resize.disconnect();
+  }, [current]);
   const id = `tabs-${useId()}`;
   const fit = Math.max(1, list.length - over);
   const active = list.find((view) => view.path === current);
@@ -1067,7 +1082,7 @@ function Tabs({
   );
   return (
     <div className="tabs instruments" role="tablist" aria-label="Task views" onKeyDown={moveView}>
-      <div className="tabs-builtins">
+      <div className="tabs-builtins" ref={builtins}>
         <button
           className="btn"
           role="tab"
@@ -1084,7 +1099,7 @@ function Tabs({
           aria-current={current === "messages"}
           onClick={() => onOpen("messages")}
         >
-          Messages
+          Message board
         </button>
         <button
           className="btn"
@@ -1103,7 +1118,7 @@ function Tabs({
             aria-current={current === "files"}
             onClick={() => onOpen("files")}
           >
-            Files
+            Artifacts
           </button>
         ) : (
           current === "restricted" && (

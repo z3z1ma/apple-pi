@@ -5,6 +5,7 @@ import * as api from "./api.ts";
 import { isArchived, type Tiers } from "./attention.ts";
 import { ask } from "./controls.tsx";
 import { Live } from "./facts.ts";
+import { agentStyle } from "./marks.tsx";
 import { personalKey } from "./identity.ts";
 import { preferenceId } from "./preferences.ts";
 import "./leave-cleanup.css";
@@ -74,22 +75,28 @@ function useCleanup(state: api.HostState, tiers: Tiers) {
 }
 
 function policyLabel(automatic: number | null, legacy: boolean) {
-  if (!automatic) return "Auto off";
-  return `Auto after ${duration(automatic)}${legacy ? " (older rule)" : ""}`;
+  if (!automatic) return "Automatic retirement is off";
+  return `Auto-retire after ${duration(automatic)}${legacy ? " (older rule)" : ""}`;
 }
-
-const emptyPreview = { eligible: [], skipped: new Map<string, string[]>() };
 
 export function LeaveCleanup({ state, tiers, visible }: { state: api.HostState; tiers: Tiers; visible: boolean }) {
   const cleanup = useCleanup(state, tiers);
   const { automatic, legacy, configure, candidates, submit, live } = cleanup;
-  const { unit, setUnit, amount, setAmount, hours, valid } = useThreshold(automatic);
-  const [expanded, setExpanded] = useState(false);
-  const reviewing = visible && expanded;
+  const threshold = useThreshold(automatic);
+  const { hours, valid } = threshold;
+  if (!visible)
+    return automatic ? (
+      <div className="cleanup-running">
+        <strong>{policyLabel(automatic, legacy)}</strong>
+        <button className="btn" onClick={() => configure(null)}>
+          Turn off
+        </button>
+      </div>
+    ) : null;
   const ready = valid && live;
-  const { eligible: batch, skipped } = reviewing ? candidates(hours) : emptyPreview;
+  const { eligible: batch, skipped } = candidates(hours);
   async function confirm(auto: boolean) {
-    if (!ready || !reviewing) return;
+    if (!ready) return;
     const title = auto
       ? `Automatically retire after ${duration(hours)}?`
       : `Retire ${batch.length} inactive agent${batch.length === 1 ? "" : "s"}?`;
@@ -103,7 +110,10 @@ export function LeaveCleanup({ state, tiers, visible }: { state: api.HostState; 
       "Quiet mail is not counted in the flags. All undelivered mail, including quiet mail, is lost. Local agent senders are notified of undelivered direct messages.",
       consequence,
       batch.length
-        ? `Eligible now (${batch.length}): ${batch.map((t) => reviewName(t, tiers)).join("; ")}.`
+        ? {
+            heading: `Eligible now · ${batch.length}`,
+            items: batch.map((t) => ({ name: t.name, detail: reviewFlags(t, tiers) })),
+          }
         : "No agents qualify yet.",
     ];
     if (!(await ask(title, facts, auto ? "Enable" : "Retire"))) return;
@@ -111,44 +121,21 @@ export function LeaveCleanup({ state, tiers, visible }: { state: api.HostState; 
     configure(hours);
   }
   return (
-    <details className="leave-cleanup" hidden={!visible} onToggle={(e) => setExpanded(e.currentTarget.open)}>
-      <summary>
-        <span>Clean up inactive agents</span>
-        <span>{policyLabel(automatic, legacy)}</span>
-      </summary>
-      <div className="cleanup-controls">
-        <label>
-          Inactive for{" "}
-          <input
-            type="number"
-            min="1"
-            aria-invalid={!valid}
-            max={87600 / unit}
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-          />
-        </label>
-        <select aria-label="Inactivity unit" value={unit} onChange={(e) => setUnit(Number(e.target.value))}>
-          <option value="1">hours</option>
-          <option value="24">days</option>
-        </select>
-      </div>
-      {valid ? (
-        <CleanupPreview batch={batch} tiers={tiers} skipped={skipped} />
-      ) : (
-        <p className="cleanup-error" role="alert">
-          Enter 1–{87600 / unit} whole {unit === 24 ? "days" : "hours"}.
-        </p>
-      )}
+    <section className="leave-cleanup" aria-label="Clean up inactive agents">
+      <ThresholdControls {...threshold} />
+      {valid && <CleanupPreview state={state} batch={batch} tiers={tiers} skipped={skipped} />}
       {!live && <p role="status">Disconnected. Reconnect to review current eligibility.</p>}
-      <div className="cleanup-controls">
-        <button className="btn small" disabled={!ready || !batch.length} onClick={() => void confirm(false)}>
-          Retire {batch.length}…
+      <div className="cleanup-once">
+        <p>
+          <strong>Permanent for everyone.</strong> Retirement deletes private directories and all undelivered mail,
+          including quiet mail. Transcripts stay searchable.
+        </p>
+        <button className="btn" disabled={!ready || !batch.length} onClick={() => void confirm(false)}>
+          {ready && batch.length ? `Review ${batch.length} for retirement…` : "Review retirement…"}
         </button>
-        <span>One-time action · permanent for everyone</span>
       </div>
-      {reviewing && <AutomaticRule cleanup={cleanup} hours={hours} ready={ready} onReview={() => void confirm(true)} />}
-    </details>
+      <AutomaticRule cleanup={cleanup} hours={hours} ready={ready} onReview={() => void confirm(true)} />
+    </section>
   );
 }
 
@@ -171,16 +158,18 @@ function AutomaticRule({
       <div className="cleanup-controls">
         <strong>{policyLabel(automatic, legacy)}</strong>
         {automatic && (
-          <button className="link" onClick={() => configure(null)}>
+          <button className="btn" onClick={() => configure(null)}>
             Turn off
           </button>
         )}
       </div>
-      {automatic && (
+      {automatic ? (
         <p>
           Saved across tabs and reloads in this browser. Checks every minute while connected. Matches retire without
           another prompt.
         </p>
+      ) : (
+        <p>Apply this threshold to current and future matches without asking again.</p>
       )}
       {legacy && (
         <p>
@@ -190,8 +179,8 @@ function AutomaticRule({
       )}
       {current && <CurrentMatches agents={current} />}
       {changed && (
-        <button className="btn small" disabled={!ready} onClick={onReview}>
-          {automatic ? "Update" : "Enable"} automatic retirement…
+        <button className="btn" disabled={!ready} onClick={onReview}>
+          {automatic ? "Update" : "Set up"} automatic retirement…
         </button>
       )}
     </div>
@@ -215,51 +204,63 @@ function reviewFlags(t: api.TrajectoryInfo, tiers: Tiers) {
   return flags.join(" · ");
 }
 
-function reviewName(t: api.TrajectoryInfo, tiers: Tiers) {
-  const flags = reviewFlags(t, tiers);
-  return flags ? `${t.name} (${flags})` : t.name;
-}
-
 function CleanupPreview({
+  state,
   batch,
   tiers,
   skipped,
 }: {
+  state: api.HostState;
   batch: api.TrajectoryInfo[];
   tiers: Tiers;
   skipped: Map<string, string[]>;
 }) {
   const excluded = Array.from(skipped.values()).reduce((total, names) => total + names.length, 0);
+  const [view, setView] = useState<"eligible" | "skipped" | null>(null);
+  const showSkipped = !!excluded && (view === "skipped" || (!view && !batch.length));
   return (
     <div className="cleanup-preview">
-      <p role="status">
-        <strong>
-          {batch.length} eligible · {excluded} skipped
-        </strong>{" "}
-        · All of Leave, regardless of search. Flags omit quiet mail. All undelivered mail is lost on retirement.
+      <div className="cleanup-totals" role="group" aria-label="Review agents">
+        <button aria-pressed={!showSkipped} onClick={() => setView("eligible")}>
+          <strong>{batch.length}</strong> eligible
+        </button>
+        <button aria-pressed={showSkipped} disabled={!excluded} onClick={() => setView("skipped")}>
+          <strong>{excluded}</strong> skipped
+        </button>
+      </div>
+      <p role="status" className="cleanup-caption">
+        {showSkipped
+          ? "One reason per agent. Skipped agents won’t be retired."
+          : "Flags omit quiet mail. Restore or pin an agent to keep it."}
       </p>
-      {batch.length > 0 && (
-        <ul className="cleanup-matches" aria-label="Eligible for retirement" tabIndex={0}>
+      {showSkipped ? (
+        <ul className="cleanup-matches" aria-label="Skipped agents" tabIndex={0} key="skipped">
+          {Array.from(skipped, ([reason, names]) => (
+            <li key={reason} className="cleanup-reason">
+              <strong>
+                {reason} · {names.length}
+              </strong>
+              <ul>
+                {names.map((name) => (
+                  <li key={name} style={agentStyle(state, name)}>
+                    {name}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      ) : batch.length ? (
+        <ul className="cleanup-matches" aria-label="Eligible for retirement" tabIndex={0} key="eligible">
           {batch.map((t) => (
-            <li key={t.id}>
+            <li key={t.id} style={agentStyle(state, t.name, t.id)}>
               <span>{t.name}</span>
               <span>{reviewFlags(t, tiers)}</span>
             </li>
           ))}
         </ul>
-      )}
-      {skipped.size > 0 && (
-        <details>
-          <summary>Skipped · one reason per agent</summary>
-          {Array.from(skipped, ([reason, names]) => (
-            <details key={reason}>
-              <summary>
-                {reason} · {names.length}
-              </summary>
-              {names.join(", ")}
-            </details>
-          ))}
-        </details>
+      ) : (
+        <p className="cleanup-none">No agents qualify.</p>
       )}
       <details>
         <summary>What counts as inactive?</summary>
@@ -268,10 +269,9 @@ function CleanupPreview({
           stopped agents with queued mail can qualify.
         </p>
         <p>
-          Restore or pin an agent to keep it. Retirement cancels waits and periodic wakes. Local agent senders are
-          notified of undelivered direct messages.
+          Retirement cancels waits and periodic wakes. Local agent senders are notified of undelivered direct messages.
+          Names become reusable.
         </p>
-        <p>{consequence}</p>
       </details>
     </div>
   );
@@ -283,4 +283,35 @@ function useThreshold(automatic: number | null) {
   const hours = Number.isInteger(Number(amount)) ? Number(amount) * unit : 0;
   const valid = validHours(hours);
   return { unit, setUnit, amount, setAmount, hours, valid };
+}
+
+function ThresholdControls({ unit, setUnit, amount, setAmount, valid }: ReturnType<typeof useThreshold>) {
+  return (
+    <>
+      {" "}
+      <div className="cleanup-controls">
+        <label>
+          Inactive for at least
+          <input
+            type="number"
+            min="1"
+            aria-invalid={!valid}
+            max={87600 / unit}
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+        </label>
+        <select aria-label="Inactivity unit" value={unit} onChange={(e) => setUnit(Number(e.target.value))}>
+          <option value="1">{amount === "1" ? "hour" : "hours"}</option>
+          <option value="24">{amount === "1" ? "day" : "days"}</option>
+        </select>
+      </div>
+      <p>Checks everyone on Leave, regardless of search.</p>
+      {!valid && (
+        <p className="cleanup-error" role="alert">
+          Enter 1–{87600 / unit} whole {unit === 24 ? "days" : "hours"}.
+        </p>
+      )}
+    </>
+  );
 }

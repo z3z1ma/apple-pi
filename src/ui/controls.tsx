@@ -1,7 +1,32 @@
 import { useEffect, useState } from "react";
 
+type ReviewGroup = { heading: string; items: { name: string; detail: string }[] };
+
+function reviewFact(fact: string | ReviewGroup) {
+  const item = document.createElement("li");
+  if (typeof fact === "string") {
+    item.textContent = fact;
+    return item;
+  }
+  item.className = "confirm-review";
+  const heading = document.createElement("h3");
+  heading.textContent = fact.heading;
+  const list = document.createElement("dl");
+  for (const { name, detail } of fact.items) {
+    const row = document.createElement("div");
+    const term = document.createElement("dt");
+    const description = document.createElement("dd");
+    term.textContent = name;
+    description.textContent = detail;
+    row.append(term, description);
+    list.append(row);
+  }
+  item.append(heading, list);
+  return item;
+}
+
 // A modal confirmation; resolves true only for the named action. A list body prints each consequence as a fact.
-export function ask(title: string, body: string | string[], verb: string) {
+export function ask(title: string, body: string | (string | ReviewGroup)[], verb: string) {
   return new Promise<boolean>((resolve) => {
     const dialog = document.createElement("dialog");
     dialog.className = "confirm";
@@ -15,7 +40,8 @@ export function ask(title: string, body: string | string[], verb: string) {
     if (typeof body === "string") text.textContent = body;
     else {
       text.className = "facts";
-      text.append(...body.map((fact) => Object.assign(document.createElement("li"), { textContent: fact })));
+      text.append(...body.map(reviewFact));
+      text.tabIndex = 0;
     }
     const row = document.createElement("div");
     row.className = "row";

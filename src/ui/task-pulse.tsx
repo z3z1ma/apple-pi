@@ -11,140 +11,217 @@ function money(usd: number) {
   );
 }
 type Activity = NonNullable<TaskSummary["activity"]>;
-const stamp = (at: number) =>
-  new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-function History({ activity }: { activity: Activity }) {
-  const [position, select] = useState<number>();
-  const [cost, showCost] = useState(false);
-  const { first, last, bins } = activity;
-  const start = Date.parse(first),
-    end = Date.parse(last);
-  const width = (end - start) / bins.length;
-  const series = bins.map((b) => (cost ? b.usd : b.responses));
-  const max = Math.max(...series);
-  const index = Math.min(position ?? series.length - 1, series.length - 1);
-  const amount = cost ? money(series[index]!) : numbers.format(series[index]!);
+type Scope = TaskSummary["usage"]["direct"];
+function stamp(at: number, width: number) {
+  return new Date(at).toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: width < 60000 ? "2-digit" : undefined,
+    fractionalSecondDigits: width < 1000 ? 3 : undefined,
+  });
+}
+function Figures({
+  scope,
+  point,
+  bins,
+}: {
+  scope: Scope;
+  point?: Activity["bins"][number] | undefined;
+  bins?: Activity["bins"];
+}) {
+  const value = point ?? scope;
   return (
-    <section className="task-chart">
-      <div className="task-chart-head">
-        <div role="group" aria-label="Activity measure">
-          <button aria-pressed={!cost} onClick={() => showCost(false)}>
-            Responses
-          </button>
-          <button aria-pressed={cost} onClick={() => showCost(true)}>
-            Cost
-          </button>
-        </div>
-        <span>{position === undefined ? `Peak ${cost ? money(max) : numbers.format(max)}` : amount}</span>
+    <dl className="pulse-figures">
+      <div>
+        <dt>Responses</dt>
+        <dd data-width={numbers.format(scope.responses)}>
+          <span>{numbers.format(value.responses)}</span>
+        </dd>
+        {bins && <small>Peak {numbers.format(Math.max(...bins.map((b) => b.responses)))}</small>}
       </div>
-      <div
-        className="task-plot"
-        onPointerLeave={() => select(undefined)}
-        onPointerMove={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          select(Math.max(0, Math.floor(((e.clientX - rect.x) / rect.width) * series.length)));
-        }}
-      >
-        {series.map((n, i) => (
+      <div>
+        <dt>Recorded cost</dt>
+        <dd data-width={money(scope.usd)}>
+          <span>{money(value.usd)}</span>
+        </dd>
+        {bins && <small>Peak {money(Math.max(...bins.map((b) => b.usd)))}</small>}
+      </div>
+    </dl>
+  );
+}
+function Trace({ bins, index }: { bins: Activity["bins"]; index: number | undefined }) {
+  const peak = Math.max(1, ...bins.map((b) => b.responses));
+  const max = Math.max(...bins.map((b) => b.usd)) || 1;
+  const line = bins.map((b, i) => `${i + 0.5},${100 - (100 * b.usd) / max}`).join(" ");
+  return (
+    <div aria-hidden="true" className="pulse-trace">
+      <div>
+        {bins.map((b, i) => (
           <i
             key={i}
-            data-inspect={position !== undefined && i === index}
-            style={{ height: n ? `${Math.max(4, (n / max) * 100)}%` : "1px" }}
+            data-picked={index === i}
+            style={{ height: b.responses ? `${Math.max(3, (100 * b.responses) / peak)}%` : 0 }}
           />
         ))}
+      </div>
+      <svg viewBox={`0 0 ${bins.length} 100`} preserveAspectRatio="none">
+        <polygon points={`0.5,100 ${line} ${bins.length - 0.5},100`} fill="currentColor" opacity=".15" />
+        <polyline
+          points={line}
+          stroke="currentColor"
+          fill="none"
+          vectorEffect="non-scaling-stroke"
+          strokeWidth="1.8"
+          strokeLinejoin="round"
+        />
+      </svg>
+      {index !== undefined && <b style={{ left: `${(100 * (index + 0.5)) / bins.length}%` }} />}
+    </div>
+  );
+}
+function History({ activity, scope }: { activity: Activity; scope: Scope }) {
+  const [hover, inspect] = useState<number>();
+  const [selected, select] = useState<number>();
+  const { first, last, bins } = activity;
+  const start = Date.parse(first),
+    end = Date.parse(last),
+    width = (end - start) / bins.length;
+  const position = hover ?? selected;
+  const index = Math.min(position ?? bins.length - 1, bins.length - 1);
+  const value = bins[index]!;
+  const from = stamp(start + width * index, width),
+    to = stamp(start + width * (index + 1), width);
+  return (
+    <div className="pulse-history">
+      <Figures scope={scope} bins={bins} point={position === undefined ? undefined : value} />
+      <div
+        className="pulse-plot"
+        onPointerLeave={() => inspect(undefined)}
+        onPointerMove={(e) => {
+          if (e.pointerType !== "mouse") return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          inspect(Math.max(0, Math.floor(((e.clientX - rect.x) / rect.width) * bins.length)));
+        }}
+      >
+        <Trace bins={bins} index={position === undefined ? undefined : index} />
         <input
           type="range"
           min={0}
-          max={series.length - 1}
+          max={bins.length - 1}
           value={index}
-          aria-label={cost ? "Recorded cost by interval" : "Responses by interval"}
-          aria-valuetext={`${stamp(start + width * index)} · ${amount}`}
+          aria-label="Responses and recorded cost by interval"
+          aria-valuetext={`${from} to ${to}: ${value.responses} responses, ${money(value.usd)}`}
           onFocus={() => select(index)}
           onBlur={() => select(undefined)}
-          onChange={(e) => select(Number(e.target.value))}
+          onKeyDown={() => inspect(undefined)}
+          onChange={(e) => {
+            inspect(undefined);
+            select(Number(e.target.value));
+          }}
         />
       </div>
-      <div className="task-axis">
-        <span>{stamp(position === undefined ? start : start + index * width)}</span>
-        <span>{stamp(position === undefined ? end : start + (index + 1) * width)}</span>
+      <div className="pulse-axis">
+        <span>{position === undefined ? "Task total" : `Interval ${index + 1}/${bins.length}`}</span>
+        <span>{position === undefined ? stamp(start, end - start) : from}</span>
+        <span>{position === undefined ? stamp(end, end - start) : to}</span>
       </div>
-    </section>
+    </div>
   );
 }
-function Tokens({ scope }: { scope: TaskSummary["usage"]["direct"] }) {
+function Tokens({ scope }: { scope: Scope }) {
   const entries = [
+    ["Cache read", scope.cache_read_tokens],
     ["Input", scope.input_tokens],
-    ["Written", scope.cache_write_tokens],
-    ["Read", scope.cache_read_tokens],
     ["Output", scope.output_tokens],
+    ["Cache write", scope.cache_write_tokens],
   ] as const;
   const total = entries.reduce((sum, [, n]) => sum + n, 0);
   if (!total) return null;
+  const ratio = scope.cache_read_tokens / total;
+  const share =
+    ratio > 0.999 && ratio < 1
+      ? ">99.9%"
+      : new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 }).format(ratio);
   return (
-    <details className="task-token">
-      <summary>{small.format(total)} tokens · including cache</summary>
-      <div className="task-token-bar" aria-hidden="true">
-        {entries.map(([name, n]) => (
-          <i key={name} style={{ flex: n }} />
-        ))}
+    <section className="pulse-tokens">
+      <h2 title={numbers.format(total)}>{small.format(total)} tokens</h2>
+      <div className="pulse-wheel">
+        <svg viewBox="0 0 112 112" aria-hidden="true">
+          {entries.map(([label, n], i) => {
+            const offset = entries.slice(0, i).reduce((sum, [, count]) => sum + count, 0);
+            return (
+              <circle
+                key={label}
+                cx={56}
+                cy={56}
+                r={49}
+                pathLength={100}
+                strokeDasharray={`${(100 * n) / total} 100`}
+                strokeDashoffset={(-100 * offset) / total}
+              />
+            );
+          })}
+        </svg>
+        <strong>{share}</strong>Cache read
       </div>
       <dl>
-        {entries.map(([name, n]) => (
-          <div key={name}>
-            <dt>{name === "Read" || name === "Written" ? `Cache ${name.toLowerCase()}` : name}</dt>
+        {entries.map(([label, n]) => (
+          <div key={label}>
+            <dt>{label}</dt>
             <dd>{numbers.format(n)}</dd>
           </div>
         ))}
       </dl>
-    </details>
+    </section>
   );
 }
-function Meter({ summary }: { summary: TaskSummary }) {
-  const budget = summary.budgets.find((b) => b.task_id === summary.execution.task);
-  if (!budget || budget.usd === null) return null;
+function Work({ scope, id }: { scope: Scope; id: number }) {
+  const entries = [
+    ["Runs", scope.runs, scope.active_runs],
+    ["Commands", scope.commands, scope.active_commands],
+    ["Terminals", scope.terminals, scope.active_terminals],
+  ] as const;
   return (
-    <div className="task-spend">
-      <span>With subtasks · advisory</span>
-      <strong>
-        {money(budget.spent)} / {money(budget.usd)}
-      </strong>
-      {budget.usd > 0 && <meter min={0} max={budget.usd} value={budget.spent} aria-label="Cost relative to target" />}
-    </div>
+    <footer className="pulse-work">
+      {entries.map(([label, total, n]) => (
+        <span key={label}>
+          {label} <strong>{numbers.format(total)}</strong>
+          {n > 0 && <em>{n} active</em>}
+        </span>
+      ))}
+      <button className="link" onClick={() => go(`${paths.task(id)}?part=execution`)}>
+        Execution →
+      </button>
+    </footer>
   );
 }
 export function Pulse({ summary }: { summary: TaskSummary }) {
   const { usage, activity } = summary;
-  const value = usage.direct;
+  const scope = usage.direct;
+  const budget = summary.budgets.find((b) => b.task_id === usage.task_id);
+  if (!(scope.runs + scope.responses + scope.commands + scope.terminals) && !budget) return null;
   return (
-    <section className="task-pulse">
-      <header className="task-section-head">
-        <h2>This task</h2>
-        <button className="link" onClick={() => go(`${paths.task(usage.task_id)}?part=execution`)}>
-          Execution →
-        </button>
-      </header>
-      <dl className="task-readings">
-        <div>
-          <dt>Recorded cost</dt>
-          <dd>{money(value.usd)}</dd>
+    <section className="pulse" aria-label="This task’s activity">
+      <div className="pulse-model">
+        {activity && activity.bins.length > 1 ? (
+          <History scope={scope} activity={activity} />
+        ) : (
+          <Figures scope={scope} />
+        )}
+        {scope.unknown_cost > 0 && <span>{scope.unknown_cost} responses without recorded cost</span>}
+      </div>
+      <Tokens scope={scope} />
+      {budget && budget.usd !== null && (
+        <div className="pulse-budget">
+          With subtasks · {money(budget.spent)} of {money(budget.usd)} advisory target{" "}
+          {budget.usd > 0 && (
+            <meter min={0} max={budget.usd} value={budget.spent} aria-label="Cost relative to target" />
+          )}
         </div>
-        <div>
-          <dt>Responses</dt>
-          <dd>{numbers.format(value.responses)}</dd>
-        </div>
-        <div>
-          <dt>Runs</dt>
-          <dd>{numbers.format(value.runs)}</dd>
-        </div>
-        <div>
-          <dt>Commands</dt>
-          <dd>{numbers.format(value.commands)}</dd>
-        </div>
-      </dl>
-      {value.unknown_cost > 0 && <p>{value.unknown_cost} without recorded cost</p>}
-      {activity && activity.bins.length > 1 && <History activity={activity} />}
-      <Meter summary={summary} />
-      <Tokens scope={value} />
+      )}
+      <Work scope={scope} id={usage.task_id} />
     </section>
   );
 }

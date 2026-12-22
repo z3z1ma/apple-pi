@@ -20,7 +20,7 @@ export function Files({ task, at }: { task: TaskInfo; at: string }) {
       <p className="task-files" role="alert">
         Not a folder in this task.{" "}
         <button className="link" onClick={() => into(task.dir)}>
-          Open task files
+          Open task artifacts
         </button>
       </p>
     );
@@ -28,7 +28,7 @@ export function Files({ task, at }: { task: TaskInfo; at: string }) {
     <Suspense
       fallback={
         <p className="empty" role="status">
-          Opening files…
+          Opening artifacts…
         </p>
       }
     >

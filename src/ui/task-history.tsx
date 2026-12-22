@@ -445,7 +445,7 @@ function MailHeading({ first }: { first: Batch | undefined }) {
   const exact = first?.local !== undefined || !first?.top.more;
   return (
     <div>
-      <h2>Messages{exact && n !== undefined && <span>{n.toLocaleString()}</span>}</h2>
+      <h2>Message board{exact && n !== undefined && <span>{n.toLocaleString()}</span>}</h2>
       <span>Newest first</span>
     </div>
   );
@@ -461,7 +461,7 @@ export function TaskHistory({ task, state }: Source) {
   const first = useMemo(() => data && batch(data, ""), [data]);
 
   return (
-    <section className="task-record task-conversation" aria-label="Messages">
+    <section className="task-record task-conversation" aria-label="Message board">
       <header className="mail-tools">
         <MailHeading first={first} />
         <SearchMail value={filter} change={search} />

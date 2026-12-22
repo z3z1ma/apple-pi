@@ -1,5 +1,5 @@
 // The roster keeps resumable agents; this library also keeps records of retired agents, addressed by immutable id.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import { isArchived, notDone, type Tiers } from "./attention.ts";
 import { Mark } from "./marks.tsx";
@@ -13,7 +13,7 @@ import { networkPeer } from "./network-scope.ts";
 import "./disclosure.css";
 import "./agent-library.css";
 
-type Tab = "archive" | "retired";
+type Tab = "archive" | "retired" | "cleanup";
 const closeLibrary = () => document.getElementById("archive-list")?.hidePopover();
 
 function RecordLink({
@@ -201,6 +201,11 @@ function Retired({ state }: { state: api.HostState }) {
 export function AgentLibrary({ state, tiers }: { state: api.HostState; tiers: Tiers }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("archive");
+  const scroller = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [tab, open]);
+  const owner = !networkPeer && state.workspaceCreatedAt && session()?.person.role === "owner";
   const count = state.trajectories.filter((t) => isArchived(tiers, t)).length;
   return (
     <>
@@ -243,7 +248,7 @@ export function AgentLibrary({ state, tiers }: { state: api.HostState; tiers: Ti
         id="archive-list"
         className="archive-list agent-library"
         role="region"
-        aria-label={tab === "archive" ? "Agents on leave" : "Retired agents"}
+        aria-label={{ archive: "Agents on leave", retired: "Retired agents", cleanup: "Clean up inactive agents" }[tab]}
         onToggle={(event) => setOpen(event.newState === "open")}
       >
         <div className="library-tabs" role="group" aria-label="Agent history">
@@ -253,11 +258,21 @@ export function AgentLibrary({ state, tiers }: { state: api.HostState; tiers: Ti
           <button aria-pressed={tab === "retired"} onClick={() => setTab("retired")}>
             Retired
           </button>
+          {owner && (
+            <button aria-pressed={tab === "cleanup"} onClick={() => setTab("cleanup")}>
+              Cleanup
+            </button>
+          )}
         </div>
-        {!networkPeer && state.workspaceCreatedAt && session()?.person.role === "owner" && (
-          <LeaveCleanup key={state.host.id} state={state} tiers={tiers} visible={open && tab === "archive"} />
-        )}
-        {tab === "archive" ? <Archive state={state} tiers={tiers} open={open} /> : open && <Retired state={state} />}
+        <div className="library-body" ref={scroller}>
+          {owner && (
+            <LeaveCleanup key={state.host.id} state={state} tiers={tiers} visible={open && tab === "cleanup"} />
+          )}
+          <div hidden={tab !== "archive"}>
+            <Archive state={state} tiers={tiers} open={open && tab === "archive"} />
+          </div>
+          {tab === "retired" && open && <Retired state={state} />}
+        </div>
       </div>
     </>
   );

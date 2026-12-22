@@ -844,3 +844,43 @@ dialog.confirm .form .row {
     padding-block: var(--s2);
   }
 }
+/* Keep the scope of a batch action inspectable, even with hundreds of long names. */
+dialog.confirm .facts {
+  font: 400 var(--sans)/1.5 var(--f-sans);
+  gap: var(--s3);
+}
+dialog.confirm .facts .confirm-review {
+  display: block;
+  min-width: 0;
+}
+dialog.confirm .confirm-review::before {
+  display: none;
+}
+.confirm-review h3 {
+  font-weight: 580;
+  color: var(--fg);
+  padding-block: var(--s2);
+  position: sticky;
+  top: 0;
+  background: var(--bg-float);
+}
+.confirm-review dl,
+.confirm-review dd {
+  margin: 0;
+}
+.confirm-review dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px var(--s3);
+  border-top: 1px solid var(--line);
+  padding-block: var(--s2);
+}
+.confirm-review dt {
+  font: 500 var(--mono)/1.5 var(--f-mono);
+  color: var(--fg);
+}
+.confirm-review dd {
+  font-size: var(--sans-s);
+}
