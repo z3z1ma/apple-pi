@@ -20,7 +20,7 @@ import { startAgentIn } from "./composer.tsx";
 import { CodeIcon, SearchTools } from "./codebase-tools.tsx";
 import { CodebaseTree } from "./codebase-tree.tsx";
 import { primaryAgents } from "./facts.ts";
-import { Kbd, KEYS } from "./keys.tsx";
+import { Kbd, KEYS, sideTabKey } from "./keys.tsx";
 import {
   clearCodebaseAgent,
   codebaseAgent,
@@ -121,7 +121,13 @@ function useFinder() {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       const next = finderForKey(event);
-      if (!next || document.querySelector("dialog[open]:not(.codebase-finder)")) return;
+      if (
+        !next ||
+        event.defaultPrevented ||
+        sideTabKey(event) ||
+        document.querySelector("dialog[open]:not(.codebase-finder)")
+      )
+        return;
       event.preventDefault();
       event.stopPropagation();
       if (isReadingBeside()) setParam("code", "1");

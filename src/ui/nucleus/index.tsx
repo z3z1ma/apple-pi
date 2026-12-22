@@ -269,7 +269,24 @@ function bearingText(agent: Agent, state: HostState) {
   const project = agent.t.cwd.split("/").filter(Boolean).at(-1);
   const caption = agent.network?.label ?? [state.host.hostname, project].filter(Boolean).join(" / ");
   const note = agent.task?.title || summary(agent.t.last_text ?? "") || caption;
-  return { caption, note };
+  return { caption, note, project };
+}
+function firstMessageHint(agent: Agent, state: HostState, project: string | undefined) {
+  if (agent.network || agent.t.last_seq !== null || state.trajectories.length !== 1) return {};
+  const model = agent.t.model || state.model;
+  return {
+    heading: (
+      <span className="nu-first">
+        Ready<span className="nu-first-tail"> for your first message</span>
+      </span>
+    ),
+    detail: (
+      <span className="nu-bearing-line nu-first" title={`${agent.t.cwd} · ${model}`}>
+        {project || agent.t.cwd}
+        <span className="nu-first-model"> · {model}</span>
+      </span>
+    ),
+  };
 }
 function Compass({
   agent,
@@ -288,7 +305,8 @@ function Compass({
   relation: string | undefined;
   last: number | undefined;
 }) {
-  const { caption, note } = bearingText(agent, state);
+  const { caption, note, project } = bearingText(agent, state);
+  const { heading, detail } = firstMessageHint(agent, state, project);
   const pair = !center.network && center.id !== agent.id ? center : null;
   const names = pair ? `${pair.name},${agent.name}` : agent.name;
   return (
@@ -303,12 +321,14 @@ function Compass({
         <span className="nu-bearing-head">
           <i className="nu-dot" data-status={agent.status} />
           <strong>{agent.name}</strong>
-          <span>
+          {heading}
+          <span className="nu-status">
             {agent.activity.replace(/ · run \d+/i, "")}
             {pair && relation ? ` · ${relation}` : ""}
           </span>
         </span>
-        <span className="nu-bearing-line">{note}</span>
+        {detail}
+        <span className="nu-bearing-line nu-status">{note}</span>
       </button>
       {!agent.network && (
         <button

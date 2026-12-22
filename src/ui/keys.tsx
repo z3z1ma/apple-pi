@@ -241,9 +241,32 @@ export function KeyHint({ of }: { of: Binding }) {
   );
 }
 
+// Record and filter shortcuts listen during window capture, before the tab bar
+// can handle its own keys. The selected Main tab on a phone belongs to Main.
+export function sideTabKey(event: KeyboardEvent) {
+  const path = event.composedPath();
+  return (
+    path.some((node) => node instanceof Element && node.matches(".side-tabbar")) &&
+    !path.some((node) => node instanceof Element && node.matches('.main-tab [aria-selected="true"]'))
+  );
+}
+
 export const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.closest("input, textarea, select, .xterm, .codebase-editor") !== null || target.isContentEditable);
+
+export function plainFilterKey(event: KeyboardEvent) {
+  return (
+    event.key === "f" &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.defaultPrevented &&
+    !event.isComposing &&
+    !typing(event.target) &&
+    !sideTabKey(event)
+  );
+}
 
 export function openKeySheet() {
   const dialog = document.querySelector<HTMLDialogElement>(".key-sheet");

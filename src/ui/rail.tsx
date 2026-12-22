@@ -18,6 +18,7 @@ import {
   type ReactNode,
 } from "react";
 import * as api from "./api.ts";
+import { actionTitle } from "./action-title.ts";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
 import {
@@ -93,6 +94,7 @@ import { go, chooseSplit, mainCovered, openSplit, paths, type Place } from "./ro
 import { useGrowing } from "./windowing.ts";
 import "./rail.css";
 import "./rail-compact.css";
+import "./live-commands.css";
 
 // Each agent followed by the agents it forked or started, in creation order.
 export const roster = (state: HostState) => indexOf(state).roster;
@@ -1667,67 +1669,221 @@ function RailMenu({
 }
 
 type DragProps = ReturnType<ReturnType<typeof useRailList>["drag"]>;
-function CommandRow({
-  c,
-  now,
-  lost,
-  drag,
-}: {
-  drag: DragProps;
-  c: HostState["commands"][number];
-  now: number;
-  lost: boolean;
-}) {
-  const menu = useRef<HTMLDivElement>(null);
-  const readonly = lost || viewer()?.person.role === "member";
-  const cancel = () => !readonly && api.cancelCommand(c.id);
+type LiveCommand = HostState["commands"][number];
+
+function CommandCapacity({ state, lost }: { state: HostState; lost: boolean }) {
+  const { reserved, total, queued } = state.bash;
+  const fill = total > 0 ? Math.min(1, reserved / total) : 0;
+  const jump = queued > 0 && state.commands.some((c) => c.state === "queued");
   return (
-    <>
+    <div className="command-capacity">
+      <span>
+        <strong>
+          {reserved} / {total}
+        </strong>{" "}
+        Bash units reserved
+      </span>
+      {jump ? (
+        <button
+          onClick={(e) => {
+            const next = e.currentTarget
+              .closest(".session-page")
+              ?.querySelector<HTMLButtonElement>('.command-line[data-state="queued"] .command-reveal');
+            next?.focus({ preventScroll: true });
+            next?.scrollIntoView({ block: "center" });
+          }}
+        >
+          {queued} queued <span aria-hidden="true">↓</span>
+        </button>
+      ) : (
+        <span>{queued} queued</span>
+      )}
+      <div aria-hidden="true" data-over={reserved > total}>
+        <i style={{ width: `${fill * 100}%` }} />
+      </div>
+      {lost && <p role="status">Disconnected · Last known commands</p>}
+    </div>
+  );
+}
+
+function CommandCheck({ c, title, keep, stop }: { c: LiveCommand; title: string; keep: () => void; stop: () => void }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const description = useId();
+  const heading = useId();
+  const [armed, setArmed] = useState(false);
+  useLayoutEffect(() => {
+    // The row can scroll under a second tap as the question appears.
+    const arm = window.setTimeout(() => setArmed(true), 400);
+    const el = panel.current!;
+    el.querySelector("button")!.focus({ preventScroll: true });
+    el.scrollIntoView({ block: "nearest" });
+    return () => clearTimeout(arm);
+  }, []);
+  return (
+    <div ref={panel} className="command-check" role="group" aria-labelledby={heading} aria-describedby={description}>
+      <strong id={heading}>
+        Stop #{c.id} · <bdi>{c.trajectory}</bdi> · {title}?
+      </strong>
+      <p id={description}>
+        Targets the current command with this ID, even if it restarted. Removes it from the queue or force-stops it if
+        running. Changes remain. The agent can continue.
+      </p>
+      <div>
+        <button className="btn" onClick={keep}>
+          Keep
+        </button>
+        <button
+          className="btn primary stop"
+          disabled={!armed}
+          onClick={(e) => {
+            if (e.detail <= 1) stop();
+          }}
+        >
+          Stop command
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const commandOwner = () => viewer()?.person.role === "owner";
+function useCommandStop(c: LiveCommand, lost: boolean) {
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState<"sending" | "requested" | "refused" | "unknown">();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const readonly = lost || !commandOwner();
+  const busy = result === "sending" || result === "requested";
+  // A queued command may start while the human is reading the question.
+  useLayoutEffect(() => setChecking(false), [c.command, c.state, c.started_at, readonly]);
+  function keep() {
+    setChecking(false);
+    trigger.current?.focus({ preventScroll: true });
+  }
+  function review() {
+    if (lost || !commandOwner() || busy) return;
+    setResult(undefined);
+    setChecking(true);
+  }
+  async function stop() {
+    keep();
+    if (!checking || lost || !commandOwner() || busy) return;
+    setResult("sending");
+    try {
+      // An acknowledgement is not evidence of exit. Only the stream removes the row.
+      setResult((await api.cancelCommand(c.id)) === null ? "refused" : "requested");
+    } catch {
+      setResult("unknown");
+    }
+  }
+  return { checking, trigger, readonly, busy, review, keep, stop, result };
+}
+const commandFeedback = {
+  sending: "Sending stop request…",
+  requested: "Stop requested · Waiting for the host to report exit",
+  refused: "Stop not confirmed. Check the host response before retrying.",
+  unknown: "Could not confirm the stop. Check the command before retrying.",
+};
+
+function CommandSummary({ c, now, drag }: { c: LiveCommand; now: number; drag: DragProps }) {
+  const queued = c.state === "queued";
+  return (
+    <span className="command-clock" {...drag} title={`Drag to reorder commands for ${c.trajectory}`}>
+      <span>{queued ? "Queued" : "Running"}</span>
+      <span>{elapsed(queued ? c.queued_at : (c.started_at ?? c.queued_at), now)}</span>
+    </span>
+  );
+}
+function commandMode(c: LiveCommand) {
+  return [c.background && "monitor", c.steer_lines && "line watcher"].filter(Boolean).join(" · ");
+}
+function CommandRow({ c, now, lost, drag }: { drag: DragProps; c: LiveCommand; now: number; lost: boolean }) {
+  const menu = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const meta = useId();
+  const [shown, setShown] = useState<string>();
+  const open = shown === c.command;
+  useLayoutEffect(() => setShown(undefined), [c.command]);
+  const title = actionTitle({ name: "bash", arguments: { command: c.command } });
+  const mode = commandMode(c);
+  const stop = useCommandStop(c, lost);
+  useLayoutEffect(() => {
+    const el = row.current!;
+    return () => {
+      if (!el.contains(document.activeElement)) return;
+      const heading = el.closest(".session-page")?.querySelector("h1");
+      queueMicrotask(() => {
+        if (document.activeElement === document.body) heading?.focus({ preventScroll: true });
+      });
+    };
+  }, []);
+  return (
+    <div
+      className="command-line"
+      ref={row}
+      data-state={c.state}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && stop.checking) {
+          e.preventDefault();
+          e.stopPropagation();
+          stop.keep();
+        }
+      }}
+    >
       <div
-        className="proc command"
-        {...drag}
-        data-state={c.state}
-        title={`#${c.id} · ${c.trajectory} · ${c.command}`}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          showMenu(menu.current!, event.currentTarget, { x: event.clientX, y: event.clientY });
+        className="command-bar"
+        onContextMenu={(e) => {
+          e.preventDefault();
+          showMenu(menu.current!, e.currentTarget, { x: e.clientX, y: e.clientY });
         }}
       >
-        <span className={`g ${c.state === "queued" ? "queue" : c.steer_lines ? "watch" : "run"}`} />
-        <code className="c" id={`rail-command-${c.id}`}>
-          {c.command}
-        </code>
-        <span className="x">
-          #{c.id} · load {c.load}
-        </span>
-        <span className="m">
-          {c.state === "queued" ? (
-            <>
-              queued <When at={c.queued_at} />
-            </>
-          ) : (
-            `${c.background ? "monitor" : c.steer_lines ? "watcher" : "running"} · ${elapsed(c.started_at ?? c.queued_at, now)}`
-          )}
-        </span>
+        <CommandSummary c={c} now={now} drag={drag} />
         <button
-          className="btn small cancel"
-          disabled={readonly}
-          aria-label={`Cancel command ${c.id}`}
-          aria-describedby={`rail-command-${c.id}`}
-          onClick={cancel}
+          className="command-reveal"
+          aria-expanded={open}
+          aria-describedby={meta}
+          aria-label={`${open ? "Hide" : "Show"} command #${c.id} · ${c.trajectory} · ${title}`}
+          onClick={() => setShown(open ? undefined : c.command)}
         >
-          <span className="rail-label">Cancel</span>
-          <span className="rail-symbol" aria-hidden="true">
-            ×
-          </span>
+          <span>{title}</span>
+          <small id={meta}>
+            <span>
+              #{c.id} · load {c.load}
+            </span>
+            {mode && <span>{mode}</span>}
+          </small>
+        </button>
+        <button
+          className="btn command-stop"
+          ref={stop.trigger}
+          disabled={stop.readonly}
+          aria-disabled={stop.busy || stop.readonly}
+          aria-label={`Stop command #${c.id} · ${c.trajectory} · ${title}`}
+          aria-expanded={stop.checking}
+          onClick={stop.checking ? stop.keep : stop.review}
+        >
+          Stop…
         </button>
       </div>
       <RailMenu menu={menu} label={`Actions for command ${c.id}`}>
-        <button role="menuitem" disabled={readonly} onClick={() => (menu.current!.hidePopover(), cancel())}>
-          <span>Cancel command #{c.id}</span>
+        <button
+          role="menuitem"
+          disabled={stop.readonly || stop.busy}
+          onClick={() => {
+            menu.current!.hidePopover();
+            stop.review();
+          }}
+        >
+          <span>Stop command #{c.id}…</span>
         </button>
       </RailMenu>
-    </>
+      {stop.checking && <CommandCheck c={c} title={title} keep={stop.keep} stop={stop.stop} />}
+      {stop.result && (
+        <p className="command-feedback" role="status">
+          #{c.id} · {commandFeedback[stop.result]}
+        </p>
+      )}
+      {open && <pre tabIndex={0}>{c.command}</pre>}
+    </div>
   );
 }
 
@@ -1742,52 +1898,48 @@ export function LiveCommands({ state }: { state: HostState }) {
   const owners = useRailList("owners", [...new Set(state.commands.map((c) => c.trajectory))], (owner) => owner);
   return (
     <section className="session-index">
-      <div className="session-page">
+      <div className="session-page command-page">
         <header>
-          <h1>Live commands</h1>
+          <h1 tabIndex={-1}>Live commands</h1>
           <button className="btn" onClick={visit(paths.terminals)}>
             Terminals
           </button>
         </header>
-        <div className="session-meta">
-          {state.bash.reserved} of {state.bash.total} Bash units reserved · {state.bash.queued} queued
-        </div>
-        <div className="machine">
-          {owners.rows.map((owner) => (
-            <div className="owner" key={owner}>
-              <div className="owner-h" {...owners.drag(owner)}>
-                <OwnerMark state={state} owner={owner} />
-                <span className="nm">{owner}</span>
-              </div>
-              <CommandRows
-                owner={owner}
-                rows={state.commands.filter((c) => c.trajectory === owner)}
-                now={now}
-                lost={lost}
-              />
-            </div>
-          ))}
-        </div>
-        {!state.commands.length && (
-          <p className="session-empty">{lost ? "Disconnected" : "No commands running or queued"}</p>
-        )}
+        <CommandCapacity state={state} lost={lost} />
+        {owners.rows.map((owner) => (
+          <CommandRows key={owner} state={state} owner={owner} drag={owners.drag(owner)} now={now} lost={lost} />
+        ))}
+        {!state.commands.length && !lost && <p className="session-empty">No commands running or queued</p>}
       </div>
     </section>
   );
 }
 function CommandRows({
   owner,
-  rows,
+  state,
+  drag,
   now,
   lost,
 }: {
   owner: string;
-  rows: HostState["commands"];
+  state: HostState;
+  drag: DragProps;
   now: number;
   lost: boolean;
 }) {
+  const rows = state.commands.filter((c) => c.trajectory === owner);
   const list = useRailList(`machine:${owner}`, rows, (c) => `command:${c.id}`);
-  return list.rows.map((c) => <CommandRow key={c.id} c={c} now={now} lost={lost} drag={list.drag(c)} />);
+  return (
+    <section className="command-owner">
+      <h2 {...drag} title="Drag to reorder owners">
+        <OwnerMark state={state} owner={owner} />
+        <bdi>{owner}</bdi> <span>{rows.length}</span>
+      </h2>
+      {list.rows.map((c) => (
+        <CommandRow key={`${c.id}:${c.queued_at}`} c={c} now={now} lost={lost} drag={list.drag(c)} />
+      ))}
+    </section>
+  );
 }
 
 function Destination({

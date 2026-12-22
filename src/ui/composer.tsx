@@ -1,6 +1,6 @@
 import { checking, commitViewAct, grants } from "./view-commit.ts";
 import { PromptStash, draftTarget } from "./prompt-stash.tsx";
-import { NewSpawn, spawnIssues } from "./new-spawn.tsx";
+import { NewSpawn, spawnIssues, useLaunchCatalog } from "./new-spawn.tsx";
 import { ContextFinder } from "./context-finder.tsx";
 import { ReplyChip, includeRefs, replyTo, useReplyDestination } from "./entry-reply.tsx";
 import { AnchorReview } from "./anchor-review.tsx";
@@ -14,7 +14,7 @@ import {
 import { focusDraft, followSend, useDraftRange } from "./reading-composer.ts";
 import { useNetworkAdvance } from "./network-keys.ts";
 import { networkPeer } from "./network-scope.ts";
-import { networkNew } from "./pane.ts";
+import { pane, networkNew } from "./pane.ts";
 import { chooseMachine } from "./remote-start.tsx";
 import { personalKey, namedViewer, personAddress, recipientLabel, session } from "./identity.ts";
 // The one place a human writes: to agents, on a task, or to a new agent, with the exact references picked anywhere.
@@ -593,7 +593,7 @@ function draftFor(context: string, root: string, draft = readDraft(context)) {
     return { ...draft, pageId: "" };
   if (context !== LAUNCH || draft.fresh || draft.portable) return draft;
   // An empty launch URL is safe to revisit, including after a successful send.
-  return { ...draft, fresh: { name: "", model: "", effort: "", cwd: root } };
+  return { ...draft, fresh: { name: "", model: "", effort: "", cwd: root, suggested: true } };
 }
 function openProjectLaunch(context: string, cwd: string | undefined) {
   // Let the project switch to its own new-agent draft before touching the message.
@@ -612,17 +612,36 @@ function openProjectLaunch(context: string, cwd: string | undefined) {
 function hasModelSettings(fresh: Fresh | null) {
   return fresh && (fresh.name || fresh.model || fresh.effort || fresh.additionalModels?.length);
 }
-function hasLaunchSetup(draft: Message, fresh: Fresh) {
+function untouchedLaunch(draft: Message, fresh: Fresh) {
   return (
-    !emptyForRecall(draft) || hasModelSettings(fresh) || draft.task !== null || draft.to.length || draft.fixedTo?.length
+    fresh.suggested &&
+    !fresh.partial &&
+    !hasModelSettings(fresh) &&
+    emptyForRecall(draft) &&
+    !draft.launchCheck &&
+    !draft.deliveryCheck &&
+    noLaunchAudience(draft)
+  );
+}
+function noLaunchAudience(draft: Message) {
+  return (
+    !draft.portable &&
+    !draft.placed &&
+    !draft.acts.length &&
+    draft.task === null &&
+    draft.broadcast === null &&
+    !draft.to.length &&
+    !draft.fixedTo?.length
   );
 }
 function openLaunch(cwd: string | undefined, fallback: string) {
-  const draft = draftFor(LAUNCH, cwd ?? fallback);
-  if (cwd && draft.fresh && cwd !== draft.fresh.cwd) {
-    if (hasLaunchSetup(draft, draft.fresh))
-      api.showRefusal("Your new-agent draft uses a different directory. Park it or change its directory here.");
-    else draft.fresh = { ...draft.fresh, cwd };
+  const root = cwd ?? fallback;
+  const draft = draftFor(LAUNCH, root);
+  const fresh = draft.fresh;
+  if (fresh && untouchedLaunch(draft, fresh)) {
+    draft.fresh = { ...fresh, cwd: root, suggested: !cwd, reviewRoot: undefined };
+  } else if (fresh && root) {
+    draft.fresh = { ...fresh, reviewRoot: root === fresh.cwd ? undefined : root };
   }
   draftStore(LAUNCH).save(draft);
   setParam("compose", "new");
@@ -645,6 +664,20 @@ type ComposerProps = {
   onAdvance?: (name: string) => void;
   codebase?: boolean;
 };
+
+// A host can start with one idle agent already selected. This is a hint for
+// that unused recipient, not evidence that the person or workspace is new.
+function unusedRoot(t: api.TrajectoryInfo) {
+  if (t.sideThread || t.parent || t.started_by || t.starterRetired || t.detached) return false;
+  return t.state === "idle" && t.last_seq === null && !t.inference && !t.addressed && !t.pending;
+}
+function readyForFirstMessage(state: HostState, t: api.TrajectoryInfo) {
+  if (t.held || t.interrupted || t.directoryError || t.last_completion || t.select_wait) return false;
+  return unusedRoot(t) && !state.tasks.length && needOf(state, t) === 4;
+}
+function localNucleusHome() {
+  return !networkPeer && !pane && !location.search && [paths.home, paths.nucleus()].includes(location.pathname);
+}
 
 function stalePage(message: Message, pageName: string | null, pageId: string | undefined) {
   return Boolean(pageName && needsPagePin(message) && (!pageId || message.pageId !== pageId));
@@ -1214,22 +1247,41 @@ export function Composer({
     const target = nextName();
     return target ? () => (onAdvance ?? writeTo)(target) : undefined;
   }
+  const catalog = useLaunchCatalog(spawnPage);
+  const idleLaunch = isIdleLaunch();
+  function isIdleLaunch() {
+    return Boolean(
+      spawnPage &&
+      message.fresh &&
+      !message.text.trim() &&
+      !message.attachments.length &&
+      !message.refs.length &&
+      !message.acts.length,
+    );
+  }
   const invalidLaunch = launchInvalid();
   function launchInvalid() {
-    return Boolean(spawnPage && state && Object.values(spawnIssues(state, message.fresh, task)).some(Boolean));
+    return Boolean(
+      spawnPage &&
+      state &&
+      (Object.values(spawnIssues(state, message.fresh, task, catalog)).some(Boolean) ||
+        (idleLaunch && (agents.length || task !== null))),
+    );
   }
   // The other pane may have restored a parked draft with its own audience.
   // Don't let a still-anchored editor silently send somewhere else.
   function displacedAnchor() {
     return anchor && (message.fresh || message.portable || placed?.to);
   }
-  function deliveryBlocked() {
+  function deliveryBlocked(explicitIdle = idleLaunch) {
+    if (idleLaunch !== explicitIdle) return true;
     return Boolean(displacedAnchor() || message.launchCheck || invalidLaunch || pageStale || delivery.stale.length);
   }
-  async function send(advance = false) {
+  async function send(advance = false, explicitIdle = false) {
+    if (deliveryBlocked(explicitIdle)) return;
     const words = message.text.trim();
     const saying = hasPayload(message);
-    if (deliveryBlocked() || !canSend(live, message.acts.length, addressed, saying)) return;
+    if (!canSend(live, message.acts.length, addressed, saying)) return;
     const field = input.current!;
     const form = field.form!;
     if (sendBlocked(form, loadingPrompt, attachments.busy())) return;
@@ -1241,7 +1293,7 @@ export function Composer({
     try {
       field.focus({ preventScroll: true });
       const succeeded = await performSend(words, saying, advance);
-      if (succeeded && form.isConnected && location.href === origin) jump?.();
+      if (succeeded && stillHere(form, origin)) jump?.();
     } finally {
       attempt.finish();
     }
@@ -1307,6 +1359,7 @@ export function Composer({
             ? null
             : {
                 name: "",
+                partial: true,
                 effort,
                 cwd,
                 model: choices[i + 1]!,
@@ -1321,11 +1374,25 @@ export function Composer({
     return true;
   }
 
+  function stillHere(form: HTMLElement | null, origin: string) {
+    return currentContext.current === shownFor && form?.isConnected && location.href === origin;
+  }
   function navigateAfterLaunch(started: string[], advance: boolean, launched: unknown, origin: string) {
-    if (currentContext.current === shownFor && location.href === origin) {
-      if (launching && !advance) closeLaunch();
-      else followLaunch(started, advance, codebase ? launched : undefined);
-    }
+    if (!stillHere(input.current, origin)) return;
+    if (!launching || advance) return followLaunch(started, advance, codebase ? launched : undefined);
+    if (started.length === 1 && typeof launched === "string" && followNewAgent()) go(paths.trajectory(launched), true);
+    else closeLaunch();
+  }
+  function followNewAgent() {
+    return (
+      launching &&
+      !networkPeer &&
+      !pane &&
+      !message.portable &&
+      singleLaunch(message.fresh) &&
+      !agents.length &&
+      task === null
+    );
   }
   function reportLaunches(started: string[]) {
     if (currentContext.current !== shownFor) return;
@@ -1527,7 +1594,7 @@ export function Composer({
         return;
       }
       setStashError("");
-      writeOrigin(() => (spawnPage ? { ...EMPTY, fresh: { name: "", model: "", effort: "", cwd: project } } : EMPTY));
+      writeOrigin(() => afterStash());
       setExpanded(false);
       setPasteOffer(null);
       setStash(listStash());
@@ -1540,6 +1607,11 @@ export function Composer({
     }
   }
 
+  function afterStash(): Message {
+    if (!spawnPage) return EMPTY;
+    const cwd = message.fresh?.reviewRoot ?? project;
+    return { ...EMPTY, fresh: { name: "", model: "", effort: "", cwd, suggested: message.fresh?.suggested } };
+  }
   const restorationBlocked = cannotRestore();
   function cannotRestore() {
     return Boolean((spawnPage ? !emptyForRecall(message) : hasWords(message)) || stashBlocked());
@@ -1894,7 +1966,7 @@ export function Composer({
         cwd={fresh.cwd ?? ""}
         root={viewRoot}
         disabled={!live || sending}
-        choose={(cwd) => update({ fresh: { ...fresh, cwd } })}
+        choose={(cwd) => update({ fresh: { ...fresh, cwd, suggested: false, reviewRoot: undefined } })}
       />
     );
   }
@@ -1966,8 +2038,21 @@ export function Composer({
     return true;
   });
   const inlineReply = canReplyInline();
+  function pristineDraft() {
+    if (justSaved || pasteOffer || !compactDraft() || message.text) return false;
+    // Match the draft store's exact blank record, including the absence of overrides.
+    return JSON.stringify(message) === JSON.stringify(EMPTY);
+  }
+  function firstMessageRecipient() {
+    if (!localNucleusHome() || !state || state.network || state.trajectories.length !== 1) return;
+    const agent = state.trajectories[0]!;
+    if (!readyForFirstMessage(state, agent) || !tiers || tiers.snoozed.has(agent.name)) return;
+    if (!pristineDraft() || replyDestination() !== agent.id) return;
+    return agent;
+  }
+  const seed = firstMessageRecipient();
   function resting() {
-    return compactDraft() && !message.text && !hasWords(message);
+    return !seed && compactDraft() && !message.text && !hasWords(message);
   }
   function recipient(name: string) {
     if (otherChat && anchor?.name === name)
@@ -2253,6 +2338,7 @@ export function Composer({
   function placeholder() {
     if (!live) return why;
     if (justSaved) return "Draft parked in this tab";
+    if (seed) return `What should ${seed.name} work on?`;
     if (inlineReply) return "Write a message…";
     if (message.fresh) return spawnPage ? "What would you like to get done?" : "First message";
     return addressPlaceholder();
@@ -2269,24 +2355,27 @@ export function Composer({
   function sendCaption() {
     if (posting()) return `Post to ${reached.length}`;
     if (inlineReply) return "Send";
-    if (
-      spawnPage &&
-      message.fresh &&
-      !message.fresh.name &&
-      !message.fresh.additionalModels?.length &&
-      !agents.length &&
-      !acts
-    )
-      return "Start agent";
+    if (idleLaunch) {
+      const count = 1 + (message.fresh?.additionalModels?.length ?? 0);
+      return count > 1 ? `Create ${count} idle agents` : "Create idle agent";
+    }
+    if (!acts && followNewAgent()) return "Start and open";
     return label;
+  }
+  function sendTitle() {
+    if (why) return why;
+    if (idleLaunch) return "Create without sending a message";
+    return inlineReply ? `${label} (Enter) · Shift+Enter for a new line` : label;
   }
   function renderSendButton() {
     return (
       <button
+        type={idleLaunch ? "button" : "submit"}
+        onClick={idleLaunch ? () => void send(false, true) : undefined}
         className={`btn send${reached.length || message.fresh || acts ? " primary" : ""}`}
         disabled={sendDisabled() || !canSend(live, acts, addressed, saying)}
         aria-label={inlineReply ? label : undefined}
-        title={why || (inlineReply ? `${label} (Enter) · Shift+Enter for a new line` : label)}
+        title={sendTitle()}
       >
         <span>{sending ? "Sending…" : sendCaption()}</span>
         <svg
@@ -2328,8 +2417,8 @@ export function Composer({
     return !anchor && (!codebase || saying) && Boolean(message.fresh || afterSend(true));
   }
   function renderAdvanceButton() {
-    if (!shouldOfferAdvance()) return null;
-    const advanceLabel = message.fresh ? "Start and continue" : "Send and next";
+    if (idleLaunch || !shouldOfferAdvance()) return null;
+    const advanceLabel = message.fresh ? "Start and draft another" : "Send and next";
     return (
       <button
         type="button"
@@ -2377,7 +2466,9 @@ export function Composer({
           <span className="spawn-audience">
             {message.fresh?.additionalModels?.length
               ? `${message.fresh.additionalModels.length + 1} agents · Shared effort`
-              : "New conversation"}
+              : idleLaunch
+                ? "No first message"
+                : "Shift + Enter for a new line"}
           </span>
         )}
         {renderAdvanceButton()}
@@ -2670,6 +2761,10 @@ export function Composer({
     return spawnPage && state ? (
       <NewSpawn
         toolbar={renderWritingControls()}
+        catalog={catalog}
+        stashCount={stash.length}
+        blankCopy={idleLaunch && Boolean(agents.length || task !== null)}
+        broadcast={broadcast}
         state={state}
         fresh={message.fresh}
         change={(fresh) => update({ fresh })}
@@ -2680,10 +2775,6 @@ export function Composer({
         park={stashBlocked() || (!protectSetup && emptyForRecall(message)) ? undefined : stashAction}
         separate={launching}
         close={() => (launching ? closeLaunch() : update({ fresh: null }))}
-        back={() => {
-          if (!launching) update({ fresh: null });
-          go(paths.home);
-        }}
       >
         {renderBody()}
       </NewSpawn>
@@ -2720,6 +2811,7 @@ export function Composer({
         data-inline-reply={inlineReply || undefined}
         data-empty={emptyDraft(message, offered, anchor) || undefined}
         data-resting={resting() || undefined}
+        data-seed={seed ? true : undefined}
         onSubmit={(event) => (event.preventDefault(), void send())}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes("Files")) return;
@@ -3037,6 +3129,9 @@ function stashKey(event: KeyboardEvent) {
 }
 function sendKey(event: KeyboardEvent) {
   return event.key === "Enter" && (!event.shiftKey || event.metaKey || event.ctrlKey);
+}
+function singleLaunch(fresh: Fresh | null) {
+  return fresh && !fresh.partial && !fresh.additionalModels?.length;
 }
 function followLaunch(started: string[], advance: boolean, pair: unknown) {
   if (advance || started.length !== 1) return;

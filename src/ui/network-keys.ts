@@ -3,7 +3,7 @@
 // agent-authored frame events or arbitrary keyboard input.
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import type { HostState } from "./api.ts";
-import { typing } from "./keys.tsx";
+import { plainFilterKey, sideTabKey, typing } from "./keys.tsx";
 import { networkFrame, pane } from "./pane.ts";
 import { go, paths, isAgentId, mainCovered, place } from "./route.ts";
 
@@ -131,12 +131,8 @@ function forwardToShell(event: KeyboardEvent) {
 }
 function filterKey(event: KeyboardEvent) {
   return (
-    event.key === "f" &&
-    !typing(event.target) &&
+    plainFilterKey(event) &&
     !blocked(event) &&
-    !event.altKey &&
-    !event.ctrlKey &&
-    !event.metaKey &&
     !document.querySelector("article.entry.chosen,article.entry:focus,article.entry.has-lines")
   );
 }
@@ -149,7 +145,7 @@ function globalKey(event: KeyboardEvent) {
   if (frame && !frame.closest("[hidden],[inert]")) sendKey(event, frame);
 }
 function recordKey(event: KeyboardEvent) {
-  if (blocked(event) || typing(event.target) || !event.isTrusted || mainCovered()) return;
+  if (blocked(event) || typing(event.target) || !event.isTrusted || mainCovered() || sideTabKey(event)) return;
   const frame = mainWorkspace();
   const target = frame?.contentDocument?.querySelector<HTMLElement>("main.main[data-place=trajectory]");
   if (!target) return;

@@ -1730,6 +1730,9 @@
   font-size: 12px;
   gap: 6px;
 }
+.main[data-place="nucleus"] > .composer[data-seed] textarea::placeholder {
+  color: var(--fg-2);
+}
 .main[data-place="nucleus"] > .composer[data-resting] {
   grid-template-columns: fit-content(31%) minmax(0, 1fr);
   align-items: center;

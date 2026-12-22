@@ -1,3 +1,4 @@
+import { networkTarget } from "./network-routes.ts";
 import { NetworkSurface } from "./network-window.tsx";
 import { networkPeer } from "./network-scope.ts";
 import { session } from "./identity.ts";
@@ -22,6 +23,33 @@ export function WorkspacePane(props: WorkspaceProps) {
       {local}
     </NetworkSurface>
   );
+}
+
+// Only a direct workspace in this panel is eligible. Peer documents stay
+// mounted in hidden sections; neither those nor an instrument are candidates.
+export function focusSplitWriting(path: string) {
+  const content = document.getElementById("active-side-view");
+  const frames = content?.querySelectorAll<PaneFrame>(
+    ":scope > iframe.workspace-pane, :scope > .network-window:not([hidden]) > iframe[data-network-split]",
+  );
+  if (frames?.length !== 1) return false;
+  const frame = frames[0]!;
+  if (
+    frame.closest("[hidden],[inert]") ||
+    !frame.getClientRects().length ||
+    getComputedStyle(frame).visibility !== "visible"
+  )
+    return false;
+  const expected = splitTarget(frame, path);
+  return !!expected && !!frame.focusWriting?.(expected);
+}
+
+function splitTarget(frame: PaneFrame, path: string) {
+  if (frame.workspace) return frame.workspace.path === path ? path : null;
+  const url = new URL(path, location.origin);
+  const route = place(url.pathname);
+  if (route.view !== "network" || route.address.split("/")[0] !== frame.dataset.network) return null;
+  return networkTarget(route.address, url.searchParams);
 }
 
 function SharedPane({ path, title }: WorkspaceProps) {

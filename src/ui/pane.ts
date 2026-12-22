@@ -31,6 +31,7 @@ type Pane = {
 };
 export type PaneFrame = HTMLIFrameElement & {
   workspace?: Pane;
+  focusWriting?: (expected: string) => boolean;
   remoteBuffers?: (root: string, split: boolean) => BufferStore;
 };
 export const pane = typeof window === "undefined" ? undefined : (window.frameElement as PaneFrame | null)?.workspace;

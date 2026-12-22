@@ -1236,11 +1236,12 @@ function TaskContextMenu({
   // The register can move a task to another group, or fold it out of sight.
   useLayoutEffect(() => {
     const row = document.getElementById(id)?.closest(".task-line");
-    const page = row?.closest(".tasks-page");
+    const list = row?.closest(".task-list");
+    const page = list?.closest(".tasks-page");
     return () => {
-      if (!page || !row?.contains(document.activeElement)) return;
+      if (!page || !list || !row?.contains(document.activeElement)) return;
       queueMicrotask(() => {
-        if (!page.isConnected || document.activeElement !== document.body) return;
+        if (!list.isConnected || document.activeElement !== document.body) return;
         const moved = page.querySelector<HTMLElement>(`.task-line[data-id="${task.id}"] > .t`);
         const fold = page.querySelector<HTMLElement>(".ended > .fold");
         (moved ?? fold ?? page.querySelector<HTMLElement>(".filter input"))?.focus();
@@ -1553,14 +1554,47 @@ function TaskGroup({
   );
 }
 
-export function TasksPage({ state, needs }: { state: HostState; needs: Need[] }) {
+// Panel navigation can change the document URL without changing this register.
+function registerAddress(params: URLSearchParams) {
+  return JSON.stringify(["q", "layout", "scope", "at", "closed"].map((key) => params.get(key)));
+}
+
+type RegisterChange = { layout?: string; scope?: TaskScope | ""; q?: string; at?: number | null; closed?: boolean };
+
+// App renders us on route/popstate (including a reused split frame). Our own
+// replace doesn't emit either event. Keep the same visit while typing or moving
+// between rows; only external navigation resets the list, its menus and scroll.
+function useRegisterRoute() {
   const params = new URLSearchParams(location.search);
+  const address = registerAddress(params);
+  const [visit, setVisit] = useState({ address, id: 0 });
+  if (address !== visit.address) setVisit({ address, id: visit.id + 1 });
+  const remember = useCallback((next: RegisterChange) => {
+    if (location.pathname !== paths.tasks) return;
+    const url = new URL(location.href);
+    const previous = registerAddress(url.searchParams);
+    for (const [key, value] of Object.entries(next))
+      value ? url.searchParams.set(key, value === true ? "1" : String(value)) : url.searchParams.delete(key);
+    const address = registerAddress(url.searchParams);
+    if (address === previous) return;
+    writeRoute(url, true);
+    setVisit((old) => ({ ...old, address }));
+  }, []);
+  return {
+    board: params.get("layout") !== "list",
+    filter: params.get("q") ?? "",
+    at: Number(params.get("at")) || null,
+    scope: taskScope(params.get("scope")),
+    closedOpen: params.get("closed") === "1",
+    visit: visit.id,
+    remember,
+  };
+}
+
+export function TasksPage({ state, needs }: { state: HostState; needs: Need[] }) {
+  const { board, filter, at, scope, closedOpen, visit, remember } = useRegisterRoute();
+  // Keep the open form (and its original task) independent of the register below it.
   const [edit, begin] = useState<RegisterEdit | null>(null);
-  const [board, setBoard] = useState(params.get("layout") !== "list");
-  const [filter, setFilter] = useState(() => params.get("q") ?? "");
-  const [at, setAt] = useState(() => Number(params.get("at")) || null);
-  const [scope, setScope] = useState(() => taskScope(params.get("scope")));
-  const [closedOpen, setClosedOpen] = useState(params.get("closed") === "1");
   const list = useRef<HTMLDivElement>(null);
   const closedToggle = useRef<HTMLButtonElement>(null);
   const words = useMemo(() => taskWords(filter), [filter]);
@@ -1587,19 +1621,16 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   const views = useTaskViews(state, viewTasks);
   const viewsOf = (task: TaskInfo) => views.get(task.id) ?? noViews;
 
-  function remember(next: { layout?: string; scope?: string; q?: string; at?: number | null; closed?: boolean }) {
-    const url = new URL(location.href);
-    for (const [key, value] of Object.entries(next))
-      value ? url.searchParams.set(key, value === true ? "1" : String(value)) : url.searchParams.delete(key);
-    writeRoute(url, true);
-  }
-  const select = useCallback((id: number | null) => (setAt(id), remember({ at: id })), []);
+  const select = useCallback((id: number | null) => remember({ at: id }), [remember]);
   const rows = () => [...list.current!.querySelectorAll<HTMLButtonElement>(".task-line > .t")];
 
-  useEffect(() => {
-    if (at) list.current?.querySelector<HTMLElement>(`.task-line[data-id="${at}"] > .t`)?.focus();
-    list.current?.querySelector(`.task-line[data-id="${at}"]`)?.scrollIntoView({ block: "center" });
-  }, []);
+  useLayoutEffect(() => {
+    if (!at) return;
+    const row = list.current?.querySelector<HTMLElement>(`.task-line[data-id="${at}"] > .t`);
+    // Don't pull focus away from the parent tab strip, another pane or a draft.
+    if (document.hasFocus() && document.activeElement === document.body) row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [visit]);
 
   function onKeyDown(event: KeyEvent) {
     if (!isTaskListKey(event)) return;
@@ -1654,18 +1685,15 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   const displayed = visible.filter(([name, tasks]) => tasks.length && !(name === "closed" && showFold));
   if (board) displayed.sort(([a], [b]) => laneOrder(a) - laneOrder(b));
   function changeLayout(next: boolean) {
-    setBoard(next);
     remember({ layout: next ? "" : "list" });
-    list.current?.scrollTo(0, 0);
-    requestAnimationFrame(() =>
-      list.current
-        ?.querySelector(`.task-line[data-id="${at}"]`)
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" }),
-    );
+    const current = list.current;
+    current?.scrollTo(0, 0);
+    requestAnimationFrame(() => {
+      if (current?.isConnected)
+        current.querySelector(`.task-line[data-id="${at}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
   }
   function chooseScope(next: TaskScope) {
-    setScope(next);
-    setAt(null);
     remember({ scope: next === "all" ? "" : next, at: null });
     list.current?.scrollTo(0, 0);
   }
@@ -1678,7 +1706,6 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
     }
   }
   function updateFilter(value: string) {
-    setFilter(value);
     remember({ q: value });
     list.current?.scrollTo(0, 0);
   }
@@ -1708,6 +1735,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
         </div>
         <TaskLayout board={board} change={changeLayout} />
         <RegisterFilter
+          key={visit}
           place="tasks"
           placeholder="Name, agent, view or ID…"
           value={filter}
@@ -1718,7 +1746,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
         <TaskEditor />
         <TaskScopes legacy={!state.taskRuns} scope={scope} counts={counts} choose={chooseScope} />
       </header>
-      <div className="task-list" ref={list}>
+      <div key={visit} className="task-list" ref={list}>
         <TaskListEmpty visible={count} total={state.tasks.length} />
         {displayed.map(([name, group]) => (
           <TaskGroup key={name} name={name} group={group} lines={lines} board={board} />
@@ -1729,7 +1757,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
               className="fold"
               ref={closedToggle}
               aria-expanded={closedOpen}
-              onClick={() => (setClosedOpen(!closedOpen), remember({ closed: !closedOpen }))}
+              onClick={() => remember({ closed: !closedOpen })}
             >
               <svg className="archive-chevron" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="m6 3 5 5-5 5" />
@@ -1746,7 +1774,9 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
           </div>
         )}
       </div>
-      {edit && <RegisterDialog edit={edit} tasks={state.tasks} close={() => begin(null)} />}
+      {edit && (
+        <RegisterDialog edit={edit} tasks={state.tasks} close={() => begin((open) => (open === edit ? null : open))} />
+      )}
     </section>
   );
 }

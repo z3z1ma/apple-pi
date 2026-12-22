@@ -19,6 +19,12 @@ const labels: Record<TaskScope, string> = {
   closed: "Closed",
 };
 
+export function taskRegisterLabel(params: URLSearchParams) {
+  const scope = taskScope(params.get("scope"));
+  const query = params.get("q")?.trim();
+  return ["Tasks", scope !== "all" && labels[scope], query && `“${query}”`].filter(Boolean).join(" · ");
+}
+
 type Group = readonly [Exclude<TaskScope, "all" | "needs" | "running">, TaskInfo[]];
 
 // Count within the search, not the scope: the other buttons are exits from a narrow result set.

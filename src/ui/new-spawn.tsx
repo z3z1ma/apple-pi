@@ -1,4 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { bareName, isAgentId, isHumanName, isNameWord, isSideThreadName } from "../core/trajectory-name.ts";
+import { Folder } from "./directory-picker.tsx";
 import { models, type HostState } from "./api.ts";
 import type { Fresh } from "./drafts.ts";
 import { EFFORTS } from "./model-efforts.ts";
@@ -15,10 +17,24 @@ function modelTitle(id: string) {
   );
 }
 
-// Restored values must not look like (or silently fall back to) the first option.
-// Model IDs are free text: the catalog is a list of suggestions, not an allowlist.
-export function spawnIssues(state: HostState, fresh: Fresh | null, task: number | null) {
+function nameIssue(state: HostState, value: string) {
+  if (!value.trim()) return;
+  const name = bareName(value);
+  if (!isNameWord(name)) return "Use letters, numbers, periods, underscores or hyphens, without spaces.";
+  if (isHumanName(name) || isAgentId(name) || isSideThreadName(name) || name.toLowerCase() === "workspace")
+    return "That name is reserved. Choose a different name.";
+  return state.trajectories.some((t) => t.name === name)
+    ? "That name is in use. Try another or leave it blank."
+    : undefined;
+}
+
+// The catalog is a list of suggestions, not an allowlist. Block only known ambiguities.
+export function spawnIssues(state: HostState, fresh: Fresh | null, task: number | null, catalog: Catalog) {
+  const ids = fresh ? [fresh.model, ...(fresh.additionalModels ?? [])] : [];
   return {
+    name: nameIssue(state, fresh?.name ?? ""),
+    ambiguous: ids.some((id) => id && matching(catalog, id).length > 1),
+    review: Boolean(fresh?.reviewRoot),
     task: task !== null && !state.tasks.some((t) => t.id === task),
     effort: Boolean(fresh?.effort && !EFFORTS.includes(fresh.effort)),
     directory: Boolean(fresh && !fresh.cwd),
@@ -38,7 +54,10 @@ type SpawnProps = {
   stash: ReactNode;
   park: (() => void) | undefined;
   close: () => void;
-  back: () => void;
+  catalog: Catalog;
+  stashCount: number;
+  blankCopy: boolean;
+  broadcast: boolean;
 };
 
 function isSetupKey(e: KeyboardEvent<HTMLElement>) {
@@ -60,27 +79,23 @@ export function NewSpawn({
   stash,
   park,
   close,
-  back,
+  catalog,
+  stashCount,
+  blankCopy,
+  broadcast,
   separate,
 }: SpawnProps) {
   const modelFields = useSpawnModels(fresh);
-  const issues = spawnIssues(state, fresh, task);
+  const issues = spawnIssues(state, fresh, task, catalog);
   const id = useId();
   const closeLabel = separate ? "Close and keep this draft" : "Remove new agent from this draft";
   return (
     <>
-      <aside className="spawn-stash">
-        <h1>{fresh ? "New agent" : "Saved prompt"}</h1>
-        {stash}
-        <button type="button" onClick={back}>
-          ← Back to Nucleus
-        </button>
-      </aside>
       <header className="spawn-heading">
-        <h2>
-          {fresh ? "Start a conversation" : "Send without starting an agent"}
-          {separate && <small>Kept in this tab · Reopen with +</small>}
-        </h2>
+        <h1>
+          {fresh ? "New agent" : "Saved prompt"}
+          {separate && <small>Draft kept in this tab</small>}
+        </h1>
         <button
           type="button"
           className="btn"
@@ -120,8 +135,10 @@ export function NewSpawn({
         }}
       >
         <div className="spawn-content">
-          <details className="spawn-compact-stash">
-            <summary>Prompt stash</summary>
+          <details className="spawn-compact-stash" hidden={!stashCount}>
+            <summary>
+              Prompt stash <span>{stashCount}</span>
+            </summary>
             {stash}
           </details>
           {issues.task && (
@@ -136,21 +153,21 @@ export function NewSpawn({
               )}
             </p>
           )}
+          {fresh && <Destination state={state} fresh={fresh} directory={directory} change={change} />}
           {fresh && (
-            <>
-              <SpawnDetails
+            <Setup state={state} fresh={fresh} change={change} task={task} setTask={setTask} id={id} issues={issues}>
+              <SpawnModels
                 state={state}
                 fresh={fresh}
                 change={change}
-                directory={directory}
-                task={task}
-                setTask={setTask}
                 id={id}
                 issues={issues}
+                catalog={catalog}
+                {...modelFields}
               />
-              <SpawnModels state={state} fresh={fresh} change={change} id={id} issues={issues} {...modelFields} />
-            </>
+            </Setup>
           )}
+          <CopyNotice fresh={fresh} task={task} unavailable={issues.task} broadcast={broadcast} blankCopy={blankCopy} />
           <h3>{fresh ? "First message" : "Message"}</h3>
           {children}
         </div>
@@ -158,6 +175,29 @@ export function NewSpawn({
       <footer className="spawn-footer">
         <div className="spawn-content">{toolbar}</div>
       </footer>
+    </>
+  );
+}
+
+function CopyNotice({
+  fresh,
+  task,
+  unavailable,
+  broadcast,
+  blankCopy,
+}: Pick<SpawnProps, "fresh" | "task" | "broadcast" | "blankCopy"> & { unavailable: boolean }) {
+  return (
+    <>
+      {" "}
+      {fresh && task !== null && !unavailable && (
+        <p className="spawn-model-note">
+          {broadcast ? `Also send to participants of task #${task}` : `Record a copy on task #${task}`} after all agents
+          start. This does not assign runs to the task.
+        </p>
+      )}
+      {blankCopy && (
+        <p role="alert">Write a message or remove the extra recipients and task to create an idle agent.</p>
+      )}
     </>
   );
 }
@@ -191,68 +231,163 @@ function SpawnTask({ state, task, setTask, issues, id }: Pick<SpawnProps, "state
   );
 }
 
-function SpawnDetails({
+type LaunchSetup = Pick<SpawnProps, "state" | "change"> & { fresh: Fresh };
+function Destination({ state, fresh, directory, change }: LaunchSetup & Pick<SpawnProps, "directory">) {
+  const machine = state.host.hostname;
+  return (
+    <>
+      <div className="spawn-destination">
+        <div className="spawn-directory">
+          <Folder />
+          <div>
+            <span>
+              Working directory
+              {(!state.network || networkPeer) && (
+                <>
+                  {" "}
+                  · <bdi>{machine}</bdi>
+                </>
+              )}
+            </span>
+            <bdi className="spawn-path">{fresh.cwd || "Choose directory"}</bdi>
+          </div>
+          <span aria-hidden="true">Change</span>
+          {directory}
+        </div>
+        {state.network && !networkPeer && (
+          <button
+            type="button"
+            className="btn"
+            aria-label={`Machine: ${machine}`}
+            aria-haspopup="dialog"
+            onClick={() => chooseMachine(() => undefined)}
+          >
+            {machine} ▾
+          </button>
+        )}
+      </div>
+      {!fresh.cwd && (
+        <p className="spawn-issue" role="alert">
+          Choose a working directory to start the agent.
+        </p>
+      )}
+      {fresh.reviewRoot && (
+        <div className="spawn-review" role="alert">
+          <strong>This draft belongs to another folder</strong>
+          <span>
+            You opened New agent from <bdi>{fresh.reviewRoot}</bdi>. Keep the draft folder above, or use Change to
+            choose a different one.
+          </span>
+          <button
+            className="btn"
+            type="button"
+            onClick={() => change({ ...fresh, suggested: false, reviewRoot: undefined })}
+          >
+            Keep draft folder
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function SetupToggle({
+  state,
+  fresh,
+  expanded,
+  toggle,
+  id,
+}: Pick<LaunchSetup, "state" | "fresh"> & { expanded: boolean; toggle: () => void; id: string }) {
+  const extras = fresh.additionalModels?.length ?? 0;
+  return (
+    <button
+      type="button"
+      className="spawn-toggle"
+      aria-label="Agent setup"
+      aria-expanded={expanded}
+      aria-controls={`${id}-settings`}
+      onClick={toggle}
+    >
+      <span>
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          aria-hidden="true"
+        >
+          <path d="m6 3 5 5-5 5" />
+        </svg>
+        Setup
+      </span>
+      <span>
+        {fresh.name && <bdi>{fresh.name}</bdi>}
+        <bdi>{fresh.model || state.model}</bdi>
+        {fresh.effort && <bdi>{fresh.effort}</bdi>}
+        {extras > 0 && <strong>{1 + extras} agents</strong>}
+      </span>
+    </button>
+  );
+}
+function setupIssue(issues: SetupProps["issues"]) {
+  return Boolean(issues.name || issues.effort || issues.ambiguous || issues.task);
+}
+function Setup({
   state,
   fresh,
   change,
-  directory,
   task,
   setTask,
   issues,
   id,
-}: Pick<SpawnProps, "state" | "change" | "directory" | "task" | "setTask"> & SetupProps & { fresh: Fresh }) {
+  children,
+}: LaunchSetup & SetupProps & Pick<SpawnProps, "task" | "setTask" | "children">) {
+  const [expanded, expand] = useState(false);
+  const extras = fresh.additionalModels?.length ?? 0;
+  const invalid = setupIssue(issues);
+  // Don't collapse the controls while someone is correcting the last error.
+  useLayoutEffect(() => {
+    if (invalid) expand(true);
+  }, [invalid]);
   return (
-    <>
-      <div className="spawn-details">
-        <label>
-          {fresh.additionalModels?.length ? "Name for first agent" : "Name"}
-          <input
-            name="name"
-            value={fresh.name}
-            placeholder="Choose automatically"
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            onChange={(e) => change({ ...fresh, name: e.target.value })}
-          />
-        </label>
-        <div>
-          Machine
-          <button
-            type="button"
-            className="spawn-select"
-            aria-label={`Machine: ${state.host.hostname}`}
-            aria-haspopup="dialog"
-            title={state.host.hostname}
-            disabled={!state.network || Boolean(networkPeer)}
-            onClick={() => chooseMachine(() => undefined)}
-          >
-            <span>{state.host.hostname}</span>
-          </button>
+    <div className="spawn-setup">
+      <SetupToggle state={state} fresh={fresh} expanded={expanded} toggle={() => expand(!expanded)} id={id} />
+      <div id={`${id}-settings`} hidden={!expanded}>
+        <div className="spawn-details">
+          <label>
+            {extras ? "Name for first agent" : "Name"}
+            <input
+              name="name"
+              value={fresh.name}
+              placeholder="Automatic"
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-invalid={Boolean(issues.name)}
+              aria-describedby={issues.name ? `${id}-name` : undefined}
+              onChange={(e) => change({ ...fresh, name: e.target.value })}
+            />
+            {issues.name && (
+              <span id={`${id}-name`} role="alert">
+                {issues.name}
+              </span>
+            )}
+          </label>
+          <SpawnTask state={state} task={task} setTask={setTask} issues={issues} id={id} />
         </div>
-        <div>
-          Working directory
-          <div className="spawn-select spawn-directory">
-            <span>{fresh.cwd?.split("/").pop() || fresh.cwd || "Choose directory"}</span>
-            {directory}
-          </div>
-        </div>
-        <SpawnTask state={state} task={task} setTask={setTask} issues={issues} id={id} />
+        {children}
       </div>
-      {issues.directory ? (
-        <p className="spawn-issue" role="alert">
-          Choose a working directory to start the agent.
-        </p>
-      ) : (
-        <p className="spawn-path">
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" aria-hidden="true">
-            <path d="M1.5 3h5l2 2h6v8h-13z" />
-          </svg>
-          <bdi>{fresh.cwd}</bdi>
+      {invalid && !expanded && <p role="alert">Review agent setup before starting.</p>}
+      {extras > 0 && (
+        <p className="spawn-model-note" role="status">
+          {extras + 1} agents start in order with the same message, references and files. If one fails, earlier agents
+          keep running.
         </p>
       )}
-    </>
+    </div>
   );
 }
 
@@ -267,13 +402,16 @@ function modelSpecs(m: Catalog[number]) {
   return `${m.context_window.toLocaleString()} context · ${rates}`;
 }
 
-// Mirror findModel's exact-first, unique-suffix lookup for display only.
+// Mirror findModel's exact-first, unique-suffix lookup for display and ambiguity checks.
 // The host still resolves the original free-text ID at launch.
-function modelInfo(catalog: Catalog, model: string, fallback: string) {
-  const wanted = (model || fallback).trim().toLowerCase();
+function matching(catalog: Catalog, model: string) {
+  const wanted = model.trim().toLowerCase();
   const exact = catalog.find((m) => m.model.toLowerCase() === wanted);
-  const matches = exact ? [exact] : catalog.filter((m) => m.model.toLowerCase().endsWith(`/${wanted}`));
-  if (matches.length > 1) return "Multiple matches · Include the provider in the model ID.";
+  return exact ? [exact] : catalog.filter((m) => m.model.toLowerCase().endsWith(`/${wanted}`));
+}
+function modelInfo(catalog: Catalog, model: string, fallback: string) {
+  const matches = matching(catalog, model || fallback);
+  if (matches.length > 1) return <span role="alert">Multiple matches · Include the provider in the model ID.</span>;
   const match = matches[0];
   return (
     <>
@@ -282,7 +420,7 @@ function modelInfo(catalog: Catalog, model: string, fallback: string) {
           Host default · <bdi>{fallback}</bdi>
         </strong>
       )}
-      {model && match && !exact && (
+      {model && match && match.model !== model && (
         <strong>
           <bdi>{match.model}</bdi>
         </strong>
@@ -292,11 +430,26 @@ function modelInfo(catalog: Catalog, model: string, fallback: string) {
   );
 }
 
-function useSpawnModels(fresh: Fresh | null) {
+export function useLaunchCatalog(active: boolean) {
   const [catalog, setCatalog] = useState<Catalog>([]);
   useEffect(() => {
-    void models().then(setCatalog, () => setCatalog([]));
-  }, []);
+    if (!active) return;
+    let current = true;
+    void models().then(
+      (rows) => {
+        if (current) setCatalog(rows);
+      },
+      () => {
+        if (current) setCatalog([]);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [active]);
+  return catalog;
+}
+function useSpawnModels(fresh: Fresh | null) {
   const extras = fresh?.additionalModels ?? [];
   const modelRows = useRef<HTMLDivElement>(null);
   const focusRow = useRef<number | null>(null);
@@ -307,7 +460,7 @@ function useSpawnModels(fresh: Fresh | null) {
     focusRow.current = null;
     if (index !== null) modelRows.current?.querySelectorAll<HTMLInputElement>(".spawn-model input")[index]?.focus();
   }, [extras.length]);
-  return { catalog, extras, modelRows, focusRow };
+  return { extras, modelRows, focusRow };
 }
 
 function SpawnModels({
@@ -320,7 +473,9 @@ function SpawnModels({
   extras,
   modelRows,
   focusRow,
-}: Pick<SpawnProps, "state" | "change"> & { fresh: Fresh } & SetupProps & ReturnType<typeof useSpawnModels>) {
+}: Pick<SpawnProps, "state" | "change"> & { fresh: Fresh } & SetupProps & { catalog: Catalog } & ReturnType<
+    typeof useSpawnModels
+  >) {
   return (
     <div className="spawn-models" ref={modelRows}>
       <div>
@@ -355,15 +510,9 @@ function SpawnModels({
             change({ ...fresh, additionalModels: [...extras, ""] });
           }}
         >
-          ＋ Add model
+          ＋ Add another agent
         </button>
       </div>
-      {extras.length > 0 && (
-        <p className="spawn-model-note" role="status">
-          {extras.length + 1} agents start in order with the same message, references and files. If one fails, earlier
-          agents keep running.
-        </p>
-      )}
       <datalist id={`${id}-models`}>
         {catalog.map((m) => (
           <option key={m.model} value={m.model} label={modelSpecs(m)} />
@@ -376,6 +525,7 @@ function SpawnModels({
             name={i ? "additional-model" : "model"}
             aria-label={i ? `Model ${i + 1}` : "Model"}
             aria-describedby={`${id}-model-${i}`}
+            aria-invalid={Boolean(model && matching(catalog, model).length > 1)}
             list={`${id}-models`}
             autoComplete="off"
             autoCapitalize="none"

@@ -823,6 +823,31 @@
   color: var(--fg-3);
   font: 400 12px/1.5 var(--f-sans);
 }
+.nu-bearing .nu-first {
+  display: none;
+}
+.nu-bearing-head .nu-first-tail {
+  display: inline;
+}
+@container nucleus (width < 740px) {
+  .nu-bearing-head .nu-first-tail {
+    display: none;
+  }
+}
+/* The actual draft decides when the first-message invitation is safe to show. */
+.main[data-place="nucleus"]:has(> .composer[data-seed]:not([hidden])) .nucleus:not(:has(.nu-reading, .nu-replay)) {
+  & .nu-first {
+    display: block;
+  }
+  & .nu-bearing:has(.nu-first) .nu-status {
+    display: none;
+  }
+}
+@container nucleus (width < 370px) {
+  .nu-first-model {
+    display: none;
+  }
+}
 .nu-compass[data-aim] .nu-bearing-head strong {
   color: var(--nu-accent);
 }

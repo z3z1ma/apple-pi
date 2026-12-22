@@ -1,5 +1,5 @@
 // History is a bounded reader of durable decisions, separate from the attention queue and the conversation.
-import { Kbd, KEYS, typing } from "./keys.tsx";
+import { Kbd, KEYS, plainFilterKey } from "./keys.tsx";
 import { Activity, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { decisionHistory, type HostState, type DecisionHistoryPage, type DecisionHistoryRow } from "./api.ts";
 import { go, paths, workspaceHref, type Place } from "./route.ts";
@@ -123,7 +123,7 @@ function DecisionFilters({
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     function find(e: KeyboardEvent) {
-      if (e.key !== "f" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || typing(e.target)) return;
+      if (!plainFilterKey(e)) return;
       if (!ref.current?.getClientRects().length || document.querySelector("dialog[open], [popover]:popover-open"))
         return;
       e.preventDefault();

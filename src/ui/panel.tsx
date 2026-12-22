@@ -12,7 +12,9 @@ import { BrowserView } from "./browser.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { useDirectory } from "./remote-directory.tsx";
 import type { NetworkDirectory } from "../core/network.ts";
-import { WorkspacePane } from "./workspace-pane.tsx";
+import { sideTabKey, typing } from "./keys.tsx";
+import { taskRegisterLabel } from "./task-register-scopes.tsx";
+import { focusSplitWriting, WorkspacePane } from "./workspace-pane.tsx";
 import {
   chooseSplit,
   closeSide,
@@ -762,11 +764,17 @@ function networkLabel(address: string, directory?: NetworkDirectory) {
   return `${agent?.name ?? id.slice(0, 8)} on ${peer}`;
 }
 
+function taskTabLabel(id: number, state?: HostState) {
+  return state?.tasks.find((t) => t.id === id)?.title ?? `Task ${id}`;
+}
+
 function routeTab(path: string, state?: HostState, directory?: NetworkDirectory) {
   const target = readPlace(path.split("?")[0]);
   switch (target.view) {
+    case "tasks":
+      return taskRegisterLabel(new URL(path, location.origin).searchParams);
     case "task":
-      return state?.tasks.find((t) => t.id === target.id)?.title ?? `Task ${target.id}`;
+      return taskTabLabel(target.id, state);
     case "place":
       return viewTitle(target.name);
     case "trajectory":
@@ -785,7 +793,6 @@ function routeTab(path: string, state?: HostState, directory?: NetworkDirectory)
         commands: "Live commands",
         nucleus: "Nucleus",
         timeline: "Time",
-        tasks: "Tasks",
         decisions: "Decisions",
         observations: "Observations",
         supervisor: "Supervisor",
@@ -818,7 +825,12 @@ function renderWorkspace(panel: string, path: string, title: string, state?: Hos
   );
 }
 
+function commandModifier(event: KeyboardEvent) {
+  return event.ctrlKey || event.metaKey || event.altKey;
+}
+
 function moveTab(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.defaultPrevented || event.nativeEvent.isComposing || event.shiftKey || commandModifier(event)) return;
   const shift = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
   if (!shift || !(event.target instanceof HTMLButtonElement)) return;
   const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]"));
@@ -827,13 +839,40 @@ function moveTab(event: KeyboardEvent<HTMLDivElement>) {
   event.preventDefault();
   const next = tabs[(index + shift + tabs.length) % tabs.length]!;
   next.click();
-  next.focus({ preventScroll: true });
 }
 
 function focusSelectedTab() {
   const active = document.querySelector<HTMLButtonElement>(".side-tabs [role=tab][aria-selected=true]");
   const target = active ?? record() ?? document.getElementById("main");
   target?.focus({ preventScroll: true });
+}
+
+function globalTabKey(event: KeyboardEvent) {
+  if (["Escape", "Tab", "F6", "?"].includes(event.key)) return true;
+  return (event.metaKey || event.ctrlKey) && ["k", "b", "=", "+", "-", "0"].includes(event.key);
+}
+
+function tabBarKey(event: KeyboardEvent<HTMLDivElement>, panel: string) {
+  if (!sideTabKey(event.nativeEvent) || globalTabKey(event)) return;
+  // Keep record, rail and navigation shortcuts in their own area. Native
+  // activation of buttons still works; only the write command crosses panes.
+  event.stopPropagation();
+  if (event.key !== "/" || commandModifier(event) || event.defaultPrevented || event.nativeEvent.isComposing) return;
+  if (typing(event.target) || document.querySelector("dialog[open], :popover-open")) return;
+  event.preventDefault();
+  focusTabWriting(event.target, panel);
+}
+
+function focusTabWriting(target: EventTarget, panel: string) {
+  const selected =
+    target === document.activeElement &&
+    target instanceof HTMLButtonElement &&
+    target.matches("[role=tab][aria-selected=true]");
+  if (!selected) return api.showRefusal("Select a side tab to focus its composer.");
+  const path = workspacePath(panel);
+  if (path && !sideCovered() && new URLSearchParams(location.search).get("panel") === panel && focusSplitWriting(path))
+    return;
+  api.showRefusal("No composer is available in this side view.");
 }
 
 function SideTabBar({
@@ -861,7 +900,7 @@ function SideTabBar({
     return () => observer.disconnect();
   }, [active, phone]);
   return (
-    <div className="side-tabbar">
+    <div className="side-tabbar" onKeyDown={(event) => tabBarKey(event, panel)}>
       <div
         role="tablist"
         aria-label={phone ? "Workspace views" : "Side views"}
@@ -879,7 +918,7 @@ function SideTabBar({
                 revealMain();
                 event.currentTarget.focus({ preventScroll: true });
               }}
-              title={routeTab(location.pathname, state, directory)}
+              title={routeTab(location.pathname + location.search, state, directory)}
             >
               Main
             </button>
@@ -895,7 +934,7 @@ function SideTabBar({
               tabIndex={tab === active ? 0 : -1}
               onClick={(event) => {
                 openSide(tab);
-                if (phone) event.currentTarget.focus({ preventScroll: true });
+                event.currentTarget.focus({ preventScroll: true });
               }}
             >
               {tab.startsWith("agent:") && (

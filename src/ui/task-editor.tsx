@@ -66,6 +66,7 @@ function TaskEditorDialog({ task, close }: { task: TaskInfo | undefined; close: 
   const disabled = !live || saving || !validTitle(title, original, current);
   async function save() {
     if (disabled) return;
+    const submittedFrom = location.href;
     setSaving(true);
     setError("");
     try {
@@ -75,7 +76,8 @@ function TaskEditorDialog({ task, close }: { task: TaskInfo | undefined; close: 
       if (!result) return setError("Task not saved.");
       if (!dialog.current?.open) return;
       dialog.current.close();
-      if (!task && typeof result.id === "number") go(paths.task(result.id));
+      // A different Tasks tab may now occupy this same pane.
+      if (!task && typeof result.id === "number" && location.href === submittedFrom) go(paths.task(result.id));
     } catch (error) {
       setError(String(error));
     } finally {

@@ -133,7 +133,7 @@ import { Output, lineOf, type LineSelection, type Selecting, type End } from "./
 export { Output, type LineSelection } from "./output.tsx";
 import { FocusViews, Path, Workspace } from "./instruments.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
-import { Kbd, KEYS, pickedLines, typing } from "./keys.tsx";
+import { Kbd, KEYS, pickedLines, sideTabKey, typing } from "./keys.tsx";
 import { workspaceHref, go, mainCovered, paths, setParam, useRoute } from "./route.ts";
 import { ask } from "./controls.tsx";
 import { copyEvidence, isMenuKey, menuPoint, selectionContainsPoint, useEvidenceMenu } from "./evidence-menu.tsx";
@@ -2725,6 +2725,7 @@ function recordKey(event: globalThis.KeyboardEvent, target: HTMLElement) {
     event.key.length === 1 &&
     "jkfaswc.".includes(event.key) &&
     plainRecordKey(event) &&
+    !sideTabKey(event) &&
     !typing(target) &&
     !target.closest?.("dialog, [popover], .log article.entry[tabindex], .ledger-row, [data-decision-anchor]")
   );

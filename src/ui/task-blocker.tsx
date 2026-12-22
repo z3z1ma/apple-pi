@@ -63,7 +63,7 @@ export function BlockTaskDialog({ task, close }: { task: TaskInfo; close: () => 
         }}
       >
         <h2 id={title}>
-          {task.status === "blocked" ? "Edit blocker" : "Block task"} · {task.title}
+          {task.status === "blocked" ? "Edit blocker" : "Block task"} #{task.id} · {task.title}
         </h2>
         <label>
           Blocker reason

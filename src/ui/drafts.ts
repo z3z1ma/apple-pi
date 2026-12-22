@@ -5,7 +5,17 @@ import type { Attachment } from "../core/attachments.ts";
 import type { Draft, Proposal } from "./views/host.tsx";
 
 // The composer writes these tab-local drafts; the palette reads the same records by place.
-export type Fresh = { cwd: string; name: string; model: string; effort: string; additionalModels?: string[] };
+export type Fresh = {
+  // Only an untouched suggestion can follow a change of project automatically.
+  suggested?: boolean | undefined;
+  reviewRoot?: string | undefined;
+  partial?: boolean;
+  cwd: string;
+  name: string;
+  model: string;
+  effort: string;
+  additionalModels?: string[];
+};
 export type Act = Proposal & { id: string; refused?: string; uncertain?: boolean };
 // Persist the view override with its words, including an intentional empty audience.
 // Keep only attribution, not another copy of the text or the entire source view.

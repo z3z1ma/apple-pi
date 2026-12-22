@@ -34,6 +34,7 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { isSideThreadName } from "../core/trajectory-name.ts";
@@ -65,7 +66,7 @@ import { Layout, loadLayout } from "./layout.tsx";
 import { Palette, useActivityStrip } from "./palette.tsx";
 import { NetworkSurface, NetworkFrame, RemoteApp } from "./network-window.tsx";
 import { networkPeer } from "./network-scope.ts";
-import { networkFrame, networkNew, pane, type HostSnapshot } from "./pane.ts";
+import { networkFrame, networkNew, networkSplit, pane, type PaneFrame, type HostSnapshot } from "./pane.ts";
 import { SharedHost } from "./workspace-pane.tsx";
 import { Panel } from "./panel.tsx";
 import { Rail, LiveCommands } from "./rail.tsx";
@@ -195,6 +196,32 @@ function focusWriting(input: RefObject<HTMLTextAreaElement | null>) {
   focusDraft(field, { preventScroll: true });
 }
 
+// Only the document that owns the draft can reveal it. Keep this synchronous:
+// a late mount or a pending route must never take focus from another tab.
+function useSplitWriting(composer: RefObject<HTMLTextAreaElement | null>, connected: boolean) {
+  const rendered = location.pathname + location.search;
+  useLayoutEffect(() => {
+    if (!(pane || networkSplit) || !connected) return;
+    const frame = window.frameElement as PaneFrame;
+    frame.focusWriting = (expected) => {
+      if (
+        frame.contentDocument !== document ||
+        rendered !== workspaceHref(expected) ||
+        rendered !== location.pathname + location.search
+      )
+        return false;
+      if (mainCovered() || document.querySelector("dialog[open], :popover-open, .downbar")) return false;
+      const field = composer.current;
+      if (!field?.isConnected || field.matches(":disabled, [readonly], [inert] *")) return false;
+      flushSync(() => focusWriting(composer));
+      return document.activeElement === field && document.hasFocus();
+    };
+    return () => {
+      delete frame.focusWriting;
+    };
+  }, [composer, connected, rendered]);
+}
+
 function useShortcuts(
   current: string,
   connected: boolean,
@@ -204,6 +231,7 @@ function useShortcuts(
 ) {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing) return;
       if (paletteKey(event)) {
         event.preventDefault();
         togglePalette();
@@ -1015,6 +1043,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   useTabSignals(allNeeds.length);
   useNotifications(allNeeds, notificationsEnabled(state), useRemoteStatus(state, current, connected));
 
+  useSplitWriting(composer, connected);
   useShortcuts(current, connected, allNeeds.length, composer, () => setPalette((open) => (open ? null : "main")));
 
   if (signedIn === false) return <SignedOut />;

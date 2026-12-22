@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Kbd, KEYS, typing } from "./keys.tsx";
+import { Kbd, KEYS, plainFilterKey } from "./keys.tsx";
 
 export function RegisterFilter({
   place,
@@ -25,14 +25,9 @@ export function RegisterFilter({
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (
-        event.key !== "f" ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        typing(event.target) ||
+        !plainFilterKey(event) ||
         document.querySelector("dialog[open], [popover]:popover-open") ||
-        !field.current?.getClientRects().length ||
-        event.defaultPrevented
+        !field.current?.getClientRects().length
       )
         return;
       event.preventDefault();
