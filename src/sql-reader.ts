@@ -75,6 +75,7 @@ export function openReader(path: string) {
   return { query, close: () => db.close() };
 }
 
+/** @public Re-exported by store.ts for standalone readers. */
 export function queryReadOnly(path: string, query: string, params: SQLInputValue[] = []) {
   const reader = openReader(path);
   try {

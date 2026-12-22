@@ -3,8 +3,6 @@ import { idleWakeDue, quiescenceWakeDue } from "./core/idle-timing.ts";
 import { defineOperation } from "./operations.ts";
 import { WORKSPACE, type Store, type Trajectory } from "./store.ts";
 
-export { QUIESCENCE_DELAY_MS, QUIESCENCE_COOLDOWN_MS } from "./core/idle-timing.ts";
-
 export function attentivenessOperation(store: Store, changed: () => void) {
   return defineOperation({
     name: "attentiveness",
@@ -39,7 +37,7 @@ function intervalText(ms: number) {
 
 // Stable identity order, not display names (which may be reused). Continue after the previous
 // recipient even if it has left or is currently ineligible.
-export function nextQuiescenceRecipient<T extends { id: string }>(candidates: T[], last: string | null): T | undefined {
+function nextQuiescenceRecipient<T extends { id: string }>(candidates: T[], last: string | null): T | undefined {
   const ordered = [...candidates].sort((a, b) => a.id.localeCompare(b.id));
   return ordered.find((t) => last === null || t.id.localeCompare(last) > 0) ?? ordered[0];
 }

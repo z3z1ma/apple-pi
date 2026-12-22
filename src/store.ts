@@ -57,7 +57,8 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { authorizeRead } from "./sql-reader.ts";
-export { openReader, queryReadOnly } from "./sql-reader.ts";
+/** @public Used by the external workspace harness. */
+export { queryReadOnly } from "./sql-reader.ts";
 import type { Message } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { validateBudget, type BudgetTarget, type BudgetReading } from "./budgets.ts";
@@ -835,7 +836,7 @@ const beforeCanonicalWaits = 990866695;
 const beforeDetach = -1072624592;
 const beforeDecisionRequests = -1206185588;
 // Used by startup migration and the generated operator reference.
-export const recordSchemaVersions = {
+const recordSchemaVersions = {
   current: schemaId,
   legacy: [
     beforeMessageRefs,
@@ -1116,7 +1117,7 @@ const outputPaths = (dir: string, id: number) => ({
 });
 
 // Bound both ends of the sequence index; its implicit rowid orders attempts at the same entry.
-export const retainedReadingsSql = `SELECT i.id, i.through_seq, i.readings FROM inferences i
+const retainedReadingsSql = `SELECT i.id, i.through_seq, i.readings FROM inferences i
   JOIN retained_readings r ON r.inference_id = i.id
   WHERE i.trajectory_id = ? AND i.id < ? AND i.through_seq BETWEEN ? AND ?
     AND (i.through_seq != ? OR i.stack_version_id >= ?) ORDER BY i.through_seq, i.id`;

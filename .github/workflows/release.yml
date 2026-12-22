@@ -99,7 +99,7 @@ jobs:
           if [[ "$SIGNED" == true ]]; then mac='macOS builds are Developer ID signed and notarized.'; fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --generate-notes \
             --title "Apple Pi $GITHUB_REF_NAME" \
-            --notes "$mac Windows binaries are unsigned. [Installation and checksums](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/releases.md)." \
+            --notes "$mac Windows binaries are unsigned." \
             ./*
           echo "checksums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 

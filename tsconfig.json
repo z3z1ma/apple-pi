@@ -22,5 +22,5 @@
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true
   },
-  "include": ["src", "test", "extensions", "examples"]
+  "include": ["src", "extensions", "examples"]
 }

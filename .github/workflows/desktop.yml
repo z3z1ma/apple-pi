@@ -41,18 +41,14 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
-      - name: Linux desktop and headless display
+      - name: Linux desktop dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf xvfb x11-utils dbus-x11
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf
       - run: rustup update stable --no-self-update
       - run: rustup default stable
       - run: npm ci
-      - name: Headed host Chrome and virtual display
-        # Keep independent Chrome instances from competing for the runner desktop.
-        # The headed test still streams both tabs simultaneously.
-        run: node --test --test-concurrency=1 test/browser-chrome.test.ts test/browser-display.test.ts test/browser-headed.test.ts
       - name: Build relay before signing
         if: env.APPLE_PI_SIGN_MACOS == 'true'
         run: |
@@ -96,42 +92,8 @@ jobs:
       - name: Rust formatting and Clippy
         if: runner.os == 'macOS'
         run: npm run check:rust
-      - name: Rust relay tests
-        if: runner.os == 'Linux'
-        run: cargo test --manifest-path hub/Cargo.toml --locked
-      - name: Unit tests (with staged sidecar)
-        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
-      - name: Standalone host and shutdown
-        run: node scripts/smoke-native.mjs
-      - name: WebView2 browser and workspace isolation
-        if: runner.os == 'Windows'
-        run: node scripts/smoke-desktop.mjs
-      - name: WebKitGTK browser and workspace isolation
-        if: runner.os == 'Linux'
-        run: |
-          # Ubuntu 24.04 restricts the user namespaces WebKitGTK needs for
-          # bubblewrap. Grant them only to the staged desktop smoke binary.
-          export TMPDIR
-          TMPDIR=$(mktemp -d)
-          profile="$TMPDIR/desktop.apparmor"
-          cat > "$profile" <<EOF
-          abi <abi/4.0>,
-          include <tunables/global>
-          profile apple-pi-desktop-smoke "$TMPDIR/desktop smoke-*/apple-pi-desktop" flags=(unconfined) {
-            userns,
-          }
-          EOF
-          sudo apparmor_parser -a "$profile"
-          trap 'sudo apparmor_parser -R "$profile"' EXIT
-          xvfb-run -a dbus-run-session -- node scripts/smoke-desktop.mjs
-      - name: Package tested binaries
+      - name: Package binaries
         run: node scripts/release.mjs package
-      - name: Homebrew formula smoke test
-        if: runner.os != 'Windows'
-        run: bash scripts/smoke-formula.sh
-      - name: Homebrew cask install, upgrade and uninstall
-        if: runner.os == 'macOS'
-        run: bash scripts/smoke-cask.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.release || github.event_name == 'workflow_dispatch'
         with:

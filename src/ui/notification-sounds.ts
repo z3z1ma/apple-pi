@@ -19,7 +19,7 @@ const KEY = "apple-pi-notification-sound";
 const defaults: NotificationSoundPreferences = { muted: false, sound: "chime" };
 let fallback: NotificationSoundPreferences | undefined;
 
-export function getSoundPreferences(): NotificationSoundPreferences {
+function getSoundPreferences(): NotificationSoundPreferences {
   if (fallback) return fallback;
   try {
     return decodePreference(window.localStorage.getItem(personalKey(KEY)), schema, defaults);

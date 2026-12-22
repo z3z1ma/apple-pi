@@ -54,7 +54,7 @@ function fullSession(store: Store, trajectory: Trajectory) {
   return { history, entries, manager: managerFor(trajectory, entries) };
 }
 
-export function restoreSession(store: Store, trajectory: Trajectory, full: boolean, seed?: Row[]) {
+function restoreSession(store: Store, trajectory: Trajectory, full: boolean, seed?: Row[]) {
   const { history, entries, manager } = restore(store, trajectory, full, seed);
   const last = history.at(-1)?.seq ?? -1;
   const cut = trajectory.parent_seq ?? -1;

@@ -19,6 +19,5 @@
       "rules": { "react/rules-of-hooks": "error", "react/jsx-key": "error" }
     }
   ],
-  "ignorePatterns": ["test/fixtures/**"],
   "env": { "builtin": true, "node": true, "browser": true }
 }

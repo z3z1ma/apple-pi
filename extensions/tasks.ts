@@ -126,7 +126,7 @@ const now = () => new Date().toISOString();
 const lineCount = (text: string) => (text ? text.replace(/\n$/, "").split("\n").length : 0);
 const text = (value: string, details?: unknown) => ({ content: [{ type: "text" as const, text: value }], details });
 
-export function tasksRoot(group: Group): string {
+function tasksRoot(group: Group): string {
   return join(group.dir, "tasks");
 }
 function metadataFile(group: Group, id: number): string {

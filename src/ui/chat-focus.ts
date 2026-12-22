@@ -91,7 +91,7 @@ function criticalNote({ source, entry }: StoredEntry) {
 }
 
 // Signal-bearing rows stay outside the coordination fold so the reader sees the fault or stop.
-export function conversationSignal(item: Item, records?: Records) {
+function conversationSignal(item: Item, records?: Records) {
   const message = assistantOf(item);
   if (message?.errorMessage || (message?.stopReason && !["stop", "toolUse"].includes(message.stopReason))) return true;
   if (callsOf(message).some((call) => records && endOf(records.get(call.id))?.ok === false)) return true;
@@ -119,7 +119,7 @@ export function backgroundKind(items: Item[], fallback: "peer" | "monitor" = "pe
   return monitor && peer ? "mixed" : monitor ? "monitor" : peer ? "peer" : fallback;
 }
 
-export function coordinationItem(item: Item, records?: Records) {
+function coordinationItem(item: Item, records?: Records) {
   if (humanFacing(item) || conversationSignal(item, records)) return false;
   if (backgroundHead(item)) return true;
   // Mixed assistant items are indivisible. Never hide other work just because it includes a send.

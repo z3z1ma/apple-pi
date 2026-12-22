@@ -7,12 +7,12 @@ function horizontal(x: number, y: number) {
 }
 
 // Once a scroll starts vertically, crossing into a diagonal must not turn the page.
-export function dragAxis(x: number, y: number) {
+function dragAxis(x: number, y: number) {
   if (Math.max(Math.abs(x), Math.abs(y)) < 8) return "pending";
   return horizontal(x, y) ? "pull" : "scroll";
 }
 
-export function release(x: number, y: number, ms: number, width: number): Step | undefined {
+function release(x: number, y: number, ms: number, width: number): Step | undefined {
   if (!horizontal(x, y)) return;
   const distance = Math.abs(x);
   const threshold = Math.max(44, Math.min(88, width * 0.16));
@@ -22,7 +22,7 @@ export function release(x: number, y: number, ms: number, width: number): Step |
 
 // Wheel has no gesture-end event. Keep the latch through the entire momentum
 // tail, including direction reversals and events landing over the new card.
-export function wheelGesture(turn: Turn) {
+function wheelGesture(turn: Turn) {
   let last = -Infinity;
   let sum = 0;
   let vertical = 0;

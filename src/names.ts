@@ -16,7 +16,7 @@ const NEXT = BigInt((CONSONANTS.length - 1) * (VOWELS.length - 1));
 const ENDS = BigInt(FINALS.length);
 
 // How many built names have this many syllables.
-export const builtCount = (syllables: number) => FIRST * ENDS * NEXT ** BigInt(syllables - 1);
+const builtCount = (syllables: number) => FIRST * ENDS * NEXT ** BigInt(syllables - 1);
 
 // The digit-th letter of letters other than the one at skip.
 const other = (letters: string, digit: number, skip: number) => letters.charAt(digit < skip ? digit : digit + 1);

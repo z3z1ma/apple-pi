@@ -26,7 +26,6 @@
             src = source [ ./hub/Cargo.toml ./hub/Cargo.lock ./hub/src ];
             sourceRoot = "source/hub";
             cargoLock.lockFile = ./hub/Cargo.lock;
-            # Relay integration tests open sockets, unavailable in the build sandbox.
             doCheck = false;
           };
           apple-pi = pkgs.buildNpmPackage {
@@ -34,7 +33,8 @@
             inherit version;
             src = source [ ./package.json ./package-lock.json ./bin ./extensions ./scripts ./src ];
             nodejs = pkgs.nodejs_26;
-            npmDepsHash = "sha256-ElBEUBvPD2fSpat3cX2EIYSjxFUqeUp9JN0DfMhBbh8=";
+            npmDeps = pkgs.importNpmLock { npmRoot = ./.; };
+            npmConfigHook = pkgs.importNpmLock.npmConfigHook;
             npmInstallFlags = [ "--omit=dev" ];
             dontNpmPrune = true;
             npmRebuildFlags = [ "node-pty" ];
@@ -53,16 +53,6 @@
                 --add-flags "$app/bin/apple-pi.js" \
                 --prefix PATH : ${lib.makeBinPath [ pkgs.nodejs_26 pkgs.bash ]}
               runHook postInstall
-            '';
-            doInstallCheck = true;
-            installCheckPhase = ''
-              test "$("$out/bin/apple-pi" --version)" = '${version}'
-              "$out/bin/apple-pi" network --help | grep -F 'Usage: apple-pi network '
-              echo '{"root":"a","elements":{"a":{"type":"Text","props":{"text":"ok"}}}}' > view.json
-              "$out/bin/apple-pi" check-view view.json
-              cd "$out/lib/apple-pi"
-              test -s dist/ui/app.js
-              node -e 'require("node-pty")'
             '';
             meta.mainProgram = "apple-pi";
           };

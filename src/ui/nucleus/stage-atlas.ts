@@ -6,7 +6,7 @@ const turn = Math.PI * 2;
 
 // Prim's tree joins the visible orbit centers with minimum total ink. This
 // dotted guide is purely geometric: not a delivery, wait or inferred access.
-export function proximity(tracks: Track[]) {
+function proximity(tracks: Track[]) {
   const lines: [Track, Track][] = [];
   const cost = tracks.map(() => Infinity),
     from = tracks.map(() => tracks[0]!);

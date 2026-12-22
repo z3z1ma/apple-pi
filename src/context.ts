@@ -37,12 +37,11 @@ function addReading(message: Message, readings: string): Message {
   return { ...message, content: [{ type: "text", text: readings }, ...content] } as Message;
 }
 
-export function withReadings(stack: Message[], readings: string) {
+function withReadings(stack: Message[], readings: string) {
   return [...stack.slice(0, -1), addReading(stack.at(-1)!, readings)];
 }
 
-export const requestSha256 = (messages: Message[]) =>
-  createHash("sha256").update(JSON.stringify(messages)).digest("hex");
+const requestSha256 = (messages: Message[]) => createHash("sha256").update(JSON.stringify(messages)).digest("hex");
 
 // The file's bytes. A missing file, or anything but a regular file such as a link, is refused.
 function readRegular(file: string) {

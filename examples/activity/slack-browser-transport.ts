@@ -5,19 +5,19 @@ import { lstatSync } from "node:fs";
 import { SourceError } from "./adapter.ts";
 import { validSlackSession, type SlackSession } from "./slack-session.ts";
 
-export interface BrowserPage {
+interface BrowserPage {
   goto(url: string, options?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
   evaluate<T>(fn: (arg: any) => Promise<T>, arg: unknown): Promise<T>;
   waitForTimeout(ms: number): Promise<void>;
 }
-export interface BrowserContext {
+interface BrowserContext {
   cookies?(url: string): Promise<{ name: string; value: string }[]>;
   addCookies(cookies: { name: string; value: string; domain?: string; path?: string; url?: string }[]): Promise<void>;
   newPage(): Promise<BrowserPage>;
   pages(): BrowserPage[];
   close(): Promise<void>;
 }
-export interface BrowserTransportHost {
+interface BrowserTransportHost {
   launch(): Promise<BrowserContext>;
 }
 export interface BrowserFetch {
@@ -28,10 +28,7 @@ export interface BrowserFetch {
 /** Creates a fetch-compatible function backed by one persistent browser page.
  * Only Slack's fixed API origin is accepted; arbitrary URLs are never navigated.
  */
-export async function createSlackBrowserFetch(
-  session: SlackSession,
-  host: BrowserTransportHost,
-): Promise<BrowserFetch> {
+async function createSlackBrowserFetch(session: SlackSession, host: BrowserTransportHost): Promise<BrowserFetch> {
   if (!validSlackSession(session)) throw new Error("session_invalid");
   const context = await host.launch();
   try {

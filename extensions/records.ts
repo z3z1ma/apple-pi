@@ -10,7 +10,7 @@ import { taskExecution } from "./task-execution.ts";
 import { profileProblem } from "./profile.ts";
 
 /** The native counterpart of a harness reference. Agent identity is the group's canonical name. */
-export interface NativeReference {
+interface NativeReference {
   ref: string;
   kind: string;
   key: string;
@@ -21,7 +21,7 @@ export interface NativeReference {
   fragment: string | null;
 }
 
-export interface NativeLink {
+interface NativeLink {
   id: number;
   from_ref: string;
   relation: string;
@@ -277,7 +277,7 @@ function memberSessionId(group: Group, member: Member): string | null {
 }
 
 /** Parse and canonicalize the harness reference grammar without resolving or opening its target. */
-export function nativeReference(written: string, group: Group): NativeReference {
+function nativeReference(written: string, group: Group): NativeReference {
   const parsed = parseReference(written);
   const { kind, key, revision, fragment } = parsed;
   if (kind !== "trajectory" && kind !== "entry") return { ...parsed, agent: null, session_id: null };
@@ -306,7 +306,7 @@ function memberReference(
   };
 }
 
-export function linksPath(group: Group): string {
+function linksPath(group: Group): string {
   return join(group.dir, "records", "links.jsonl");
 }
 

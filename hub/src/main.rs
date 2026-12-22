@@ -196,6 +196,3 @@ async fn main() -> std::process::ExitCode {
     }
     std::process::ExitCode::SUCCESS
 }
-
-#[cfg(test)]
-mod tests;

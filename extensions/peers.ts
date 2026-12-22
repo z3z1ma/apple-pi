@@ -35,7 +35,7 @@ import { notifyWaiters, selectEvents, SELECT_PARAMETERS } from "./select.ts";
 /**
  * Peer agents: independent native SDK sessions in this process, one live group per foreground
  * session generation. No database, no scheduler: a per-member FIFO mailbox that is drained only
- * when its owner is idle (level-triggered; see docs/research/plugin-lifecycle.md).
+ * when its owner is idle (level-triggered).
  */
 export interface PeerOptions {
   /** Model/auth runtime for peers. Default: Pi's configured credentials and models. */

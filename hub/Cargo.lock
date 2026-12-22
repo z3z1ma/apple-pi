@@ -16,7 +16,6 @@ dependencies = [
  "sha2",
  "subtle",
  "tokio",
- "tokio-tungstenite",
  "uuid",
 ]
 
