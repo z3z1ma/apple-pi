@@ -2,13 +2,19 @@ import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { request as secureRequest } from "node:https";
+import { createServer } from "node:net";
+import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { openStore } from "../src/store.ts";
 import { deviceAlerts } from "../src/device-alerts.ts";
 import { serve } from "../src/server.ts";
-import { issueLinks } from "../src/profile.ts";
+import { createHash } from "node:crypto";
+import { spawn } from "node-pty";
+import decodeQR from "qr/decode.js";
+import { issueLinks, openProfile } from "../src/profile.ts";
 
 const origin = "https://phone.example:9443";
 const remote = { host: new URL(origin).host };
@@ -19,9 +25,14 @@ const secret = /^[\w-]{43}$/;
 
 // Real HTTP on an ephemeral loopback port. Simulate the TLS terminator's Host;
 // no Tailscale, filesystem profile, agent engines or live workspace required.
-async function fixture(t, store = {}) {
+async function fixture(t, store = {}, tls = {}) {
   const dir = mkdtempSync(join(tmpdir(), "paired-"));
-  const previous = process.env.APPLE_PI_PUBLIC_ORIGIN;
+  const previous = {};
+  for (const key of ["APPLE_PI_PUBLIC_ORIGIN", "APPLE_PI_TLS_BIND", "APPLE_PI_TLS_KEY", "APPLE_PI_TLS_CERT"]) {
+    previous[key] = process.env[key];
+    if (tls[key]) process.env[key] = tls[key];
+    else delete process.env[key];
+  }
   let server;
   let peer;
   const changes = new EventEmitter();
@@ -51,8 +62,10 @@ async function fixture(t, store = {}) {
   };
   t.after(async () => {
     await server?.close();
-    if (previous === undefined) delete process.env.APPLE_PI_PUBLIC_ORIGIN;
-    else process.env.APPLE_PI_PUBLIC_ORIGIN = previous;
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     rmSync(dir, { recursive: true, force: true });
   });
   async function restart(publicOrigin = origin) {
@@ -378,5 +391,170 @@ test(
     assert.equal(output[2].count, 2);
     response.emit("close");
     assert.equal(refresh, null);
+  },
+);
+
+test("direct HTTPS pairs and reconnects with a trusted private certificate; spoofing loopback never grants management", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "device-tls-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cert = join(dir, "cert.pem");
+  const key = join(dir, "key.pem");
+  writeFileSync(
+    join(dir, "cert.cnf"),
+    "[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n[ext]\nsubjectAltName=DNS:phone.example\n",
+  );
+  execFileSync(
+    "openssl",
+    [
+      "req",
+      "-new",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-days",
+      "1",
+      "-subj",
+      "/CN=phone.example",
+      "-config",
+      join(dir, "cert.cnf"),
+      "-keyout",
+      key,
+      "-out",
+      cert,
+    ],
+    { stdio: "pipe" },
+  );
+  const probe = createServer().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const { port } = probe.address();
+  await new Promise((resolve) => probe.close(resolve));
+  const { manage, token, server, restart } = await fixture(
+    t,
+    {},
+    {
+      APPLE_PI_TLS_BIND: `127.0.0.1:${port}`,
+      APPLE_PI_TLS_CERT: cert,
+      APPLE_PI_TLS_KEY: key,
+    },
+  );
+  const ca = readFileSync(cert);
+  async function tls(path, body, headers = {}, expected = 200) {
+    const response = await new Promise((resolve, reject) => {
+      const req = secureRequest(
+        {
+          hostname: "127.0.0.1",
+          port,
+          path: `/api/${path}`,
+          servername: "phone.example",
+          ca,
+          agent: false,
+          method: body ? "POST" : "GET",
+          headers: { ...remote, ...headers },
+        },
+        resolve,
+      );
+      req.on("error", reject);
+      req.end(JSON.stringify(body));
+    });
+    const chunks = [];
+    for await (const chunk of response) chunks.push(chunk);
+    assert.equal(response.statusCode, expected, path);
+    return JSON.parse(Buffer.concat(chunks));
+  }
+  const authorization = `Bearer ${token}`;
+  const local = new URL(server.url).host;
+  await tls("devices", undefined, { authorization }, 403);
+  await tls("devices", undefined, { authorization, host: local }, 403);
+  await tls("session", undefined, { authorization, host: local }, 403);
+  await tls("session", undefined, { authorization }, 401);
+  const { id, uri } = await manage("/invite", {});
+  const code = new URL(uri).searchParams.get("code");
+  const { claim } = await tls("devices/pair", { code, name: "Private phone" });
+  await manage("/approve", { id });
+  const { credential } = await tls("devices/claim", { claim });
+  const launch = async () => tls("session", await tls("devices/launch", { credential }), { origin });
+  assert.equal((await launch()).person.id, "solo");
+  await restart();
+  assert.equal((await launch()).person.id, "solo");
+});
+
+// Reconstruct the terminal's white half-blocks as pixels and scan them, not just
+// the text URI. This catches polarity, line-break and wrong-payload regressions.
+function scanTerminal(output) {
+  const rows = [...output.matchAll(/\x1b\[97;40m([█▀▄ ]+)\x1b\[0m/g)].map((match) => match[1]);
+  const width = rows[0].length * 4;
+  const height = rows.length * 8;
+  const data = new Uint8Array(width * height * 3);
+  for (let y = 0; y < height; y++) {
+    const white = y % 8 < 4 ? "█▀" : "█▄";
+    for (let x = 0; x < width; x++) {
+      const pixel = (y * width + x) * 3;
+      if (white.includes(rows[y >> 3][x >> 2])) data.fill(255, pixel, pixel + 3);
+    }
+  }
+  return decodeQR({ width, height, data });
+}
+
+function terminal(t, dir, ...args) {
+  const proc = spawn(process.execPath, ["src/pair-cli.ts", "pair", ...args], {
+    env: { APPLE_PI_STATE_DIR: dir, HOME: dir },
+    cols: 160,
+    rows: 60,
+  });
+  const events = new EventEmitter();
+  let text = "";
+  proc.onData((data) => {
+    text += data;
+    events.emit("data");
+  });
+  const exit = new Promise((resolve) => proc.onExit(({ exitCode }) => resolve(exitCode)));
+  t.after(() => proc.kill());
+  async function waitFor(pattern) {
+    while (!pattern.test(text)) await once(events, "data");
+    return text;
+  }
+  return { waitFor, exit, write: (answer) => proc.write(answer + "\r") };
+}
+
+const manualSecret = (manual) => createHash("sha256").update(`apple-pi/pair/v1:${manual}`).digest("base64url");
+test(
+  "private headless terminal: QR, URI and device code share a one-use invitation; compare before approval",
+  { skip: process.platform === "win32", timeout: 15000 },
+  async (t) => {
+    const { dir, server, native, manage, api } = await fixture(t);
+    const listen = await openProfile(dir);
+    const stop = await listen(() => assert.fail("must not issue a browser launch"), server.pair);
+    t.after(stop);
+    const redirected = spawnSync(process.execPath, ["src/pair-cli.ts", "pair"], { env: { APPLE_PI_STATE_DIR: dir } });
+    assert.equal(redirected.status, 1);
+    assert.equal(redirected.stdout.length, 0);
+    const member = terminal(t, dir, "three");
+    assert.equal(await member.exit, 1);
+    assert.doesNotMatch(await member.waitFor(/valid owner ID/), /applepi:\/\/pair/);
+    assert.equal(manualSecret("0123456789ABCDEFGHJK"), "OzEWBGNtJqOi0WacnB8KGkFphqsHhICetZbgQrFn6Oo");
+    for (const approve of [false, true]) {
+      const cli = terminal(t, dir);
+      const output = await cli.waitFor(/Device code: [A-Z0-9-]{24}/);
+      const manual = output.match(/Device code: ((?:[0-9A-HJKMNP-TV-Z]{4}-){4}[0-9A-HJKMNP-TV-Z]{4})/)[1];
+      assert(output.includes(`Host: ${origin}`));
+      const code = manualSecret(manual.replaceAll("-", ""));
+      const uri = output.match(/applepi:\/\/pair\?\S+/)[0];
+      assert.equal(uri, `applepi://pair?origin=${encodeURIComponent(origin)}&code=${code}`);
+      assert.equal(scanTerminal(output), uri);
+      const { id, claim, match } = await native("pair", { code, name: "Android" });
+      await native("pair", { code, name: "Android" }, 401);
+      await manage("/approve", { id }, 404);
+      assert.equal((await native("claim", { claim })).status, "pending");
+      assert((await cli.waitFor(/approve owner access:/)).includes(`Compare with your phone: ${match}`));
+      cli.write(approve ? match : "no");
+      assert.equal(await cli.exit, approve ? 0 : 1);
+      if (!approve) await native("claim", { claim }, 401);
+      else {
+        const { credential } = await native("claim", { claim });
+        const session = await api("session", await native("launch", { credential }), remote);
+        assert.equal(session.person.id, "solo");
+      }
+    }
   },
 );

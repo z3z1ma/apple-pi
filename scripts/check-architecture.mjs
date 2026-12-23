@@ -103,6 +103,7 @@ const packagePolicy = {
     ...sdkPackages,
     ...purePackages,
     "node-pty",
+    "qr",
     "ws",
     "jiti",
     "@xterm/headless",

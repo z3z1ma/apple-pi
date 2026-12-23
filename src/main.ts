@@ -115,7 +115,7 @@ const server = await (async () => {
   }
 })();
 
-const stopAccepting = await listen((request) => issueLinks(server, publicOrigin, request)).catch(
+const stopAccepting = await listen((request) => issueLinks(server, publicOrigin, request), server.pair).catch(
   async (error: unknown) => {
     await server.close();
     await host.stop({ startupFailed: true });

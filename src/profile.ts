@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { lstatSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, rmSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
 import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -92,10 +92,10 @@ export function showLinks(result: Launch, desktop: boolean) {
   }
 }
 
-function readLine(socket: Socket, receive: (value: unknown) => void) {
+function readLine(socket: Socket, receive: (value: unknown) => void, timeout = 5000) {
   let line = "";
   socket.setEncoding("utf8");
-  socket.setTimeout(5000, () => socket.destroy());
+  socket.setTimeout(timeout, () => socket.destroy());
   const read = (chunk: string) => {
     line += chunk;
     if (line.length > 1024 * 1024) return void socket.destroy();
@@ -109,6 +109,52 @@ function readLine(socket: Socket, receive: (value: unknown) => void) {
     }
   };
   socket.on("data", read);
+}
+
+type Pair = Awaited<ReturnType<typeof serve>>["pair"];
+
+// Only the private launch socket grants local owner authority. Never issue
+// browser links to the terminal or make approval available over HTTP.
+export function pairingSocket(stateDir: string, ownerId: string) {
+  if (process.platform === "win32" || !existsSync(join(stateDir, "installation.json")))
+    throw new Refusal("Pairing requires a running Apple Pi host on macOS or Linux.");
+  const socket = connect(launchSocket(installationId(stateDir)), () =>
+    socket.write(JSON.stringify({ pair: ownerId }) + "\n"),
+  );
+  return socket;
+}
+
+async function pairTerminal(socket: Socket, ownerId: string, pair: Pair) {
+  let match: string | undefined;
+  const result = await pair(ownerId, (code) => {
+    match = code;
+    socket.write(JSON.stringify({ match }) + "\n");
+  });
+  if ("error" in result) return void socket.end(JSON.stringify(result) + "\n");
+  let approved = false;
+  const cancel = () => {
+    if (approved) return;
+    try {
+      result.decide(false);
+    } catch {
+      // Expired or replaced by another invitation.
+    }
+  };
+  if (socket.destroyed) return cancel();
+  socket.once("close", cancel);
+  const timeout = setTimeout(() => socket.destroy(), result.invite.expiresAt - Date.now());
+  socket.once("close", () => clearTimeout(timeout));
+  socket.write(JSON.stringify({ uri: result.invite.uri, origin: result.origin, manual: result.manual }) + "\n");
+  readLine(
+    socket,
+    (answer) => {
+      if (!match || answer !== match) return void socket.destroy();
+      result.decide(true);
+      approved = true;
+      socket.end(JSON.stringify({ approved }) + "\n");
+    },
+    0,
+  );
 }
 
 function exchange(path: string, view: View) {
@@ -170,10 +216,12 @@ export async function openProfile(stateDir: string, view: View | undefined) {
   }
   // Only the lock owner may clear a socket left after a crash.
   rmSync(path, { force: true });
-  return async (issue: (view: View) => Launch) => {
+  return async (issue: (view: View) => Launch, pair: Pair) => {
     const server = createServer((socket) => {
       socket.on("error", () => socket.destroy());
       readLine(socket, (value) => {
+        const pairing = z.strictObject({ pair: z.string() }).safeParse(value);
+        if (pairing.success) return void pairTerminal(socket, pairing.data.pair, pair).catch(() => socket.destroy());
         const view = request.parse(value);
         socket.write(JSON.stringify(issue(view)) + "\n");
         if (!view.desktop) socket.end();

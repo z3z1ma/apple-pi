@@ -8,10 +8,10 @@ import { presenceRoom } from "./presence.ts";
 import { checkProject, viewRoot } from "./view-root.ts";
 import { browserAccess, checkMemberAccess } from "./browser-access.ts";
 import { currentPerson, currentSession, withSession } from "./people.ts";
-import { isCommandGeneration, type BrowserSession, type Person } from "./browser-contract.ts";
+import { isCommandGeneration, type BrowserSession } from "./browser-contract.ts";
 import { browseDirectories, directoryIdentity } from "./base-directory.ts";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { hostListeners } from "./host-listeners.ts";
 import { join } from "node:path";
 import { hostPerformance } from "./host-performance.ts";
 import { eventEncoder } from "./event-encoder.ts";
@@ -163,14 +163,14 @@ function decisionHistoryFilter(params: URLSearchParams): DecisionHistoryFilter {
 }
 
 // The page exchanges a person-bound launch code once; trajectories hold independent bearer tokens.
-export function serve(host: Host, port: number, onStopRequested: () => void) {
+export async function serve(host: Host, port: number, onStopRequested: () => void) {
   const desktop = process.env.APPLE_PI_DESKTOP === "1";
   const people = host.store.people;
   const access = browserAccess(people);
   const sessionDetails = (session: BrowserSession) =>
     access.desktop(session) ? { ...session, preferences: readDesktopPreferences(host.stateDir) } : session;
   let origin = "";
-  // Explicit HTTPS reverse-proxy origin, e.g. Tailscale Serve. Never trust forwarded headers.
+  // Never trust forwarded headers to establish the public authority.
   const explicit = readPublicOrigin();
   let publicOrigin: ReturnType<typeof createPublicOrigin>;
   const devices = deviceRegistry(host);
@@ -1034,16 +1034,21 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     return refuse(401, "No valid identity: open a view from the host's terminal, or present a trajectory token.");
   }
 
-  async function checkOrigin(request: IncomingMessage) {
-    // Never discover the machine's name from forwarded headers or arbitrary Host values.
-    const name = request.headers.host;
-    let source: string | undefined;
-    if (`http://${name}` === origin) source = origin;
-    else if (`https://${name}` === explicit || /\.ts\.net(?::\d+)?$/.test(name ?? "")) {
-      const remote = await publicOrigin.refresh();
-      if (remote && new URL(remote).host === name) source = remote;
-    }
-    if (!source) return refuse(403, `This server answers only to ${origin}.`);
+  async function requestOrigin(name: string | undefined, direct: boolean) {
+    // Only the loopback listener can ever issue a local session, regardless of Host.
+    if (!direct && `http://${name}` === origin) return origin;
+    const remote = await publicOrigin.refresh();
+    if (!remote) return;
+    // A discovered proxy is not an authority on the independent TLS listener.
+    if (direct && remote !== (explicit ?? listeners.fallback)) return;
+    const url = new URL(remote);
+    if (name === url.host || (!url.port && name === `${url.host}:443`)) return remote;
+    return;
+  }
+
+  async function checkOrigin(request: IncomingMessage, direct: boolean) {
+    const source = await requestOrigin(request.headers.host, direct);
+    if (!source) return refuse(403, "Unrecognized host.");
     if (request.headers.origin !== undefined && request.headers.origin !== source)
       refuse(403, `Requests from ${request.headers.origin} are refused.`);
     return source;
@@ -1139,7 +1144,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     refuse(404, "Not found.");
   }
 
-  const server = createServer(async (request, response) => {
+  const listeners = await hostListeners(port, async (request, response, direct) => {
+    if (!origin) return sendJson(response, 503, { error: "Host starting." });
     const url = URL.parse(request.url ?? "/", origin);
     if (!url) return sendJson(response, 400, { error: "Invalid request URL." });
     const path = url.pathname;
@@ -1147,7 +1153,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     // Both discovery and invocation default to plain text for shell callers.
     const plain = /^\/api\/(?:tools|ops)(\/|$)/.test(path) && !acceptsJson(request);
     try {
-      const source = await checkOrigin(request);
+      const source = await checkOrigin(request, direct);
       if (/^\/api\/devices(?:\/|$)/.test(path)) return await deviceRequest(request, response, url, source);
       if (await serveStatic(request, response, path)) return;
       if (request.method === "POST" && path === "/api/session")
@@ -1158,41 +1164,31 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     }
   });
 
-  return new Promise<{
-    url: string;
-    people: Person[];
-    launch: (cwd?: string, personId?: string, desktopView?: boolean, launchOrigin?: string) => string;
-    close: () => Promise<void>;
-  }>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, "127.0.0.1", () => {
-      origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-      publicOrigin = createPublicOrigin(explicit, (server.address() as AddressInfo).port);
-      server.removeListener("error", reject);
-      metrics = hostPerformance(host);
-      server.once("close", metrics.close);
-      try {
-        if (host.network) {
-          const { token } = access.exchange(access.issue(host.cwd, "solo", false, origin), origin);
-          host.network.start(ownerApi(origin, token));
-        }
-        host.serving(origin);
-      } catch (error) {
-        server.closeAllConnections();
-        server.close(() => reject(error));
-        return;
-      }
-      resolve({
-        url: `${origin}/`,
-        people,
-        // The code is in the fragment, which browsers never send to a server; the page exchanges it once for a token.
-        launch: (cwd = host.cwd, personId = "solo", desktopView = desktop, launchOrigin = origin) =>
-          `${origin}/#code=${access.issue(cwd, personId, desktopView, launchOrigin)}`,
-        close: () => {
-          server.closeAllConnections();
-          return new Promise((done) => server.close(() => done()));
-        },
-      });
-    });
-  });
+  origin = `http://127.0.0.1:${listeners.port}`;
+  publicOrigin = createPublicOrigin(explicit, listeners.port, listeners.fallback);
+  metrics = hostPerformance(host);
+  async function close() {
+    await listeners.close();
+    metrics.close();
+  }
+  try {
+    if (host.network) {
+      const { token } = access.exchange(access.issue(host.cwd, "solo", false, origin), origin);
+      host.network.start(ownerApi(origin, token));
+    }
+    host.serving(origin);
+  } catch (error) {
+    await close();
+    throw error;
+  }
+  return {
+    url: `${origin}/`,
+    people,
+    pair: async (ownerId: string, notify: (match: string) => void) =>
+      devices.terminal(ownerId, await publicOrigin.refresh(), notify),
+    // The code is in the fragment, which browsers never send to a server; the page exchanges it once for a token.
+    launch: (cwd = host.cwd, personId = "solo", desktopView = desktop, launchOrigin = origin) =>
+      `${origin}/#code=${access.issue(cwd, personId, desktopView, launchOrigin)}`,
+    close,
+  };
 }

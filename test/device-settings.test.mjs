@@ -14,7 +14,7 @@ bindViewer({person:{id:'solo',role:location.pathname === '/guest' ? 'guest' : 'o
 createRoot(document.body).render(<><button onClick={()=>openSettings('device-settings')}>Settings</button><Settings/></>);
 `;
 
-const origin = "https://work.example.ts.net";
+const origin = "https://10.0.0.7:8443";
 const code = "A".repeat(43);
 const uri = `applepi://pair?origin=${encodeURIComponent(origin)}&code=${code}`;
 
@@ -113,6 +113,7 @@ test("only a local owner can start, compare, approve and revoke a device", async
   });
   await open(host);
   await page.locator(".device-setup summary").click();
+  await page.getByText("APPLE_PI_PUBLIC_ORIGIN=https://work.example:8443").waitFor();
   await page.getByText(`tailscale serve ${host}`).waitFor();
   list.origin = origin;
   await click("Refresh");

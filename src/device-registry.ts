@@ -59,7 +59,9 @@ type Invitation = {
   origin: string;
   owner: BrowserSession;
   expiresAt: number;
-  stage: { code: string } | { claim: string; name: string; match: string; approved: boolean };
+  stage:
+    | { code: string; notify: ((match: string) => void) | undefined }
+    | { claim: string; name: string; match: string; approved: boolean };
 };
 
 function invitations() {
@@ -68,20 +70,26 @@ function invitations() {
     for (const [key, item] of active) if (item.expiresAt <= Date.now()) active.delete(key);
     return [...active.values()];
   }
-  function invite(owner: BrowserSession, origin: string | undefined): DeviceInvite {
+  function invite(
+    owner: BrowserSession,
+    origin: string | undefined,
+    notify?: (match: string) => void,
+    code = secret(),
+  ): DeviceInvite {
     if (!origin) return refuse(409, "Configure an HTTPS origin before pairing.");
     const id = randomUUID();
-    const code = secret();
     const expiresAt = Date.now() + 5 * 60_000;
-    active.set(owner.person.id, { id, origin, owner, expiresAt, stage: { code } });
+    active.set(owner.person.id, { id, origin, owner, expiresAt, stage: { code, notify } });
     return { id, uri: `applepi://pair?origin=${encodeURIComponent(origin)}&code=${code}`, expiresAt };
   }
   function pair(origin: string, code: string, name: string) {
     const item = live().find((i) => i.origin === origin && "code" in i.stage && i.stage.code === code);
-    if (!item) return invalid();
+    if (!item || !("code" in item.stage)) return invalid();
+    const { notify } = item.stage;
     const claim = secret();
     const match = String(randomInt(1_000_000)).padStart(6, "0");
     item.stage = { claim, name, match, approved: false };
+    notify?.(match);
     return { id: item.id, expiresAt: item.expiresAt, claim, match };
   }
   function pending(owner: BrowserSession) {
@@ -179,6 +187,20 @@ export function deviceRegistry(host: Host) {
       .map(({ id, name, createdAt, lastUsedAt }) => ({ id, name, createdAt, lastUsedAt }));
     return { devices, origin: origin ?? null, port, pending: invites.pending(owner) };
   }
+  // Private profile socket only. As in Settings, a separate session for each
+  // invitation means one terminal cannot approve a different terminal's scan.
+  function terminal(ownerId: string, origin: string | undefined, notify: (match: string) => void) {
+    const person = people.find((p) => p.id === ownerId && p.role === "owner");
+    if (!person) return { error: "Specify a valid owner ID: apple-pi pair <owner-id>." };
+    if (!origin) return { error: "Configure an HTTPS origin on the host before pairing." };
+    const owner = { person, people, cwd, sessionId: randomUUID() };
+    // Twenty independent Crockford symbols (100 bits), never a short PIN.
+    const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    const manual = Array.from(randomBytes(20), (byte) => alphabet[byte & 31]).join("");
+    const code = createHash("sha256").update(`apple-pi/pair/v1:${manual}`).digest("base64url");
+    const invite = invites.invite(owner, origin, notify, code);
+    return { invite, manual, origin, decide: (approve: boolean) => invites.decide(owner, invite.id, approve) };
+  }
   function revoke(personId: string, id: string) {
     const next = file.read().filter((d) => d.personId !== personId || d.id !== id);
     if (next.length === file.read().length) return refuse(404, "No such device.");
@@ -200,6 +222,7 @@ export function deviceRegistry(host: Host) {
   }
   return {
     list,
+    terminal,
     invite: invites.invite,
     decide: invites.decide,
     pair: invites.pair,

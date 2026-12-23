@@ -12,17 +12,23 @@ function Setup({ port }: { port: number }) {
     <details className="device-setup">
       <summary>Set up private HTTPS to pair a phone</summary>
       <p>
-        Connect both devices to your tailnet. Tailscale Serve makes this host reachable to others allowed by your
-        tailnet policy. Check that policy first. Never use Funnel.
+        Connect both devices to the same private network or VPN. Use a dedicated HTTPS address with a certificate your
+        phone trusts. Limit access to trusted devices. Pairing is still required.
+      </p>
+      <p>
+        Forward HTTPS to <code>http://127.0.0.1:{port}</code> with a reverse proxy that preserves the original Host
+        header and streams responses. Restart Apple Pi with the exact external origin, for example:
+      </p>
+      <code>APPLE_PI_PUBLIC_ORIGIN=https://work.example:8443</code>
+      <p>
+        Or use direct HTTPS with APPLE_PI_TLS_BIND, APPLE_PI_TLS_CERT and APPLE_PI_TLS_KEY. Desktop ports may change on
+        restart.
+      </p>
+      <p>
+        Using Tailscale? Check <strong>tailscale serve status</strong> first. If the address is unused, run this command
+        here, wait five seconds and choose Refresh. Never use Funnel. Stop Serve with Ctrl-C before stopping the host.
       </p>
       <code>tailscale serve http://127.0.0.1:{port}</code>
-      <p>
-        Check <strong>tailscale serve status</strong> first: use a dedicated origin, not one serving other apps. Run the
-        command here, leave it running, then wait five seconds and choose Refresh. Stop Serve with Ctrl-C before
-        stopping the host. Desktop ports may change on restart.
-      </p>
-      <p>Already using a dedicated, trusted HTTPS proxy? Restart the host with its exact origin, for example:</p>
-      <code>APPLE_PI_PUBLIC_ORIGIN=https://my-mac.example-tailnet.ts.net</code>
     </details>
   );
 }

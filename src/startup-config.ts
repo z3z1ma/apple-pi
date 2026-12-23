@@ -17,7 +17,7 @@ export function readPort(value = process.env.PORT): number {
   return port;
 }
 
-// Only an explicitly configured canonical HTTPS origin is allowed. Never trust forwarded headers.
+// Require a canonical HTTPS origin for the explicit override. Never trust forwarded headers.
 export function readPublicOrigin(value = process.env.APPLE_PI_PUBLIC_ORIGIN): string | undefined {
   if (!value) return undefined;
   const url = URL.parse(value);

@@ -73,11 +73,11 @@ async function discover(port: number, read: typeof status) {
     if (!snapshot) return;
     const node = running.parse(snapshot.node);
     const host = node.Self.DNSName.replace(/\.$/, "");
-    if (!/^[a-z0-9-]{1,63}\.[a-z0-9-]{1,63}\.ts\.net$/.test(host) || !node.CertDomains.includes(host)) return;
+    if (!node.CertDomains.includes(host) || URL.parse(`https://${host}`)?.hostname !== host || !host) return;
     const main = serveConfig.parse(snapshot.serve);
     return matchingOrigin([main, ...Object.values(main.Foreground)], host, port);
   } catch {
-    // Missing/older CLI, timeout, malformed data or Funnel: remain loopback only.
+    // Missing/older CLI, timeout, malformed data or Funnel: no inferred origin.
     return undefined;
   }
 }
@@ -87,6 +87,7 @@ async function discover(port: number, read: typeof status) {
 export function createPublicOrigin(
   explicit: string | undefined,
   port: number,
+  fallback?: string,
   read = status,
   now = () => performance.now(),
 ) {
@@ -96,9 +97,11 @@ export function createPublicOrigin(
     refresh() {
       if (!explicit && now() >= expires) {
         expires = Infinity;
-        result = discover(port, read).finally(() => {
-          expires = now() + 5000;
-        });
+        result = discover(port, read)
+          .then((found) => found ?? fallback)
+          .finally(() => {
+            expires = now() + 5000;
+          });
       }
       return result;
     },

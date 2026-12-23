@@ -5,6 +5,7 @@
     "src/instruments/check.ts",
     "src/instruments/preview.ts",
     "src/network-cli.ts",
+    "src/pair-cli.ts",
     "src/network-hub.ts",
     "src/ui/main.tsx",
     "src/ui/preview.tsx",
@@ -17,7 +18,7 @@
     "examples/activity/{collect,install,retention,view-data,review-queue}.{ts,mjs}"
   ],
   "project": ["src/**/*.{ts,tsx}", "extensions/**/*.ts", "scripts/*.{ts,mjs}", "examples/**/*.{ts,mjs}"],
-  "ignoreBinaries": ["rustc", "shellcheck", "Xvfb"],
+  "ignoreBinaries": ["openssl", "rustc", "shellcheck", "Xvfb"],
   "rules": {
     "cycles": "error"
   }

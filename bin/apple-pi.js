@@ -6,13 +6,14 @@ import { spawnSync } from "node:child_process";
 const args = process.argv.slice(2);
 if (args[0] === "--help" || args[0] === "-h") {
   console.log(
-    "Usage: apple-pi [--help | --version | --headless | network <command> | hub <config-path> | check-view [--inline] <file> | preview-view <file> <new-directory> [--fixture file.json] [--width 240..3840] [--theme light|dark]]\nStarts or attaches to your Apple Pi host (~/.apple-pi), opening a view for this directory.\nUse --headless for a server account (no view, automatic port). Run apple-pi network --help to set up or join a network.\nOptional network: ~/.config/apple-pi/network.json for the default profile. APPLE_PI_NETWORK_FILE=off disables it.\nEnvironment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, APPLE_PI_USERS_FILE, APPLE_PI_NETWORK_FILE, PORT, APPLE_PI_PUBLIC_ORIGIN, APPLE_PI_RUNTIME=node|bun.",
+    "Usage: apple-pi [--help | --version | --headless | pair [owner-id] | network <command> | hub <config-path> | check-view [--inline] <file> | preview-view <file> <new-directory> [--fixture file.json] [--width 240..3840] [--theme light|dark]]\nStarts or attaches to your Apple Pi host (~/.apple-pi), opening a view for this directory.\nUse --headless for a server account (no view, automatic port). Run apple-pi pair in a private terminal to pair a phone with a running host. Run apple-pi network --help to set up or join a network.\nOptional network: ~/.config/apple-pi/network.json for the default profile. APPLE_PI_NETWORK_FILE=off disables it.\nEnvironment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, APPLE_PI_USERS_FILE, APPLE_PI_NETWORK_FILE, PORT, APPLE_PI_TLS_BIND, APPLE_PI_TLS_CERT, APPLE_PI_TLS_KEY, APPLE_PI_PUBLIC_ORIGIN, APPLE_PI_RUNTIME=node|bun.",
   );
 } else if (args[0] === "--version") {
   console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
 } else {
   let entry = "main";
-  if (args[0] === "network") entry = "network-cli";
+  if (args[0] === "pair") entry = "pair-cli";
+  else if (args[0] === "network") entry = "network-cli";
   else if (args[0] === "hub") entry = "network-hub";
   else if (args[0] === "check-view" || args[0] === "preview-view") {
     entry = args[0] === "check-view" ? "instruments/check" : "instruments/preview";
