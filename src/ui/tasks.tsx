@@ -14,7 +14,8 @@ import {
   stageOf,
   type CardFacts,
 } from "./task-board.tsx";
-import { GROUPS, matches, moveTask, taskWords, TaskNavigator, taskTree } from "./task-navigator.tsx";
+import { GROUPS, taskLane } from "./task-lane.ts";
+import { matches, moveTask, taskWords, TaskNavigator, taskTree } from "./task-navigator.tsx";
 import { TaskEditor } from "./task-editor.tsx";
 import { taskViewQueue } from "./task-view-queue.ts";
 import { paneGeneration } from "./pane.ts";
@@ -1679,16 +1680,11 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
     ));
   };
   const closed = tree.filter((task) => task.status === "closed" && matches(task, "closed", viewsOf(task), words));
-  // Dispatch ownership is fixed for the run. A worker can be busy on a ready or draft
-  // task that nobody has joined. Never override an explicit block or closure.
   const groups = GROUPS.map(
-    ([name, holds]) =>
+    (name) =>
       [
         name,
-        tree.filter((task) => {
-          const dispatched = (task.status === "draft" || task.status === "ready") && running(task);
-          return (dispatched ? name === "in work" : holds(task)) && matches(task, name, viewsOf(task), words);
-        }),
+        tree.filter((task) => taskLane(task, running(task)) === name && matches(task, name, viewsOf(task), words)),
       ] as const,
   );
   const { visible, counts, count } = scopeResults([...groups, ["closed", closed]], waiting, scope, running);

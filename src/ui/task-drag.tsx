@@ -55,7 +55,7 @@ function highlight(page: HTMLElement, event: PointerEvent, gesture: Gesture, pre
   if (over?.status) {
     over.target.setAttribute("data-drop", "");
     preview.dataset.action = `→ ${over.status}`;
-  } else preview.dataset.action = over?.target.dataset.group === "in work" ? "Auto · joined or running" : "";
+  } else preview.dataset.action = over?.target.dataset.group === "in work" ? "Auto · active runs only" : "";
 }
 
 // Wrapped lanes share one vertical scroller. Re-hit-test only after an intentional
@@ -217,7 +217,7 @@ export function useTaskDrag(
         <span ref={preview} aria-hidden="true" className="task-drag-preview" hidden={!moving}>
           {moving && `#${moving.id} · ${moving.title}`}
         </span>
-        {moving && <DropStrip task={moving} working={!!moving.participants.length || running(moving)} />}
+        {moving && <DropStrip task={moving} working={running(moving)} />}
       </>
     ),
   };

@@ -1,7 +1,7 @@
 import type { TaskInfo } from "./api.ts";
-import { GROUPS } from "./task-navigator.tsx";
+import { GROUPS } from "./task-lane.ts";
 
-const scopes = ["all", "needs", "running", ...GROUPS.map(([name]) => name), "closed"] as const;
+const scopes = ["all", "needs", "running", ...GROUPS, "closed"] as const;
 export type TaskScope = (typeof scopes)[number];
 
 export function taskScope(value: string | null) {
@@ -58,9 +58,9 @@ export function scopeResults(
 
 const hints: Partial<Record<TaskScope, string>> = {
   running: "Tasks that directly own active runs, including blocked and closed tasks",
-  "in work": "Ready tasks and drafts with participants or active runs",
-  ready: "Ready for pickup · no participants",
-  draft: "Drafts without participants",
+  "in work": "Ready tasks and drafts with active runs",
+  ready: "Ready tasks without active runs",
+  draft: "Drafts without active runs",
 };
 
 export function TaskScopes({

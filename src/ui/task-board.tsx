@@ -99,7 +99,7 @@ export function CardHeading({ task, facts }: { task: TaskInfo; facts: CardFacts 
     <>
       <span className="card-key">
         <b>#{task.id}</b>
-        {task.status === "draft" && (task.participants.length > 0 || facts.running > 0) && <b>Draft</b>}
+        {task.status === "draft" && facts.running > 0 && <b>Draft</b>}
         {facts.parent && (
           <span title={facts.parent}>
             in #{task.parent_id} {facts.parent}

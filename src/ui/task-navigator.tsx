@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import type { HostState, Instrument, TaskInfo } from "./api.ts";
 import { viewTitle } from "./marks.tsx";
 import { typing } from "./keys.tsx";
-import { StageIcon } from "./task-board.tsx";
+import { GROUPS, taskLane } from "./task-lane.ts";
+import { StageIcon, useCardFacts } from "./task-board.tsx";
 import { go, paths } from "./route.ts";
 import { TaskEditor } from "./task-editor.tsx";
 
@@ -23,13 +24,6 @@ export function taskTree(tasks: TaskInfo[]): TaskInfo[] {
   walk(null);
   return ordered;
 }
-
-export const GROUPS = [
-  ["in work", (task: TaskInfo) => (task.status === "draft" || task.status === "ready") && task.participants.length > 0],
-  ["ready", (task: TaskInfo) => task.status === "ready" && !task.participants.length],
-  ["blocked", (task: TaskInfo) => task.status === "blocked"],
-  ["draft", (task: TaskInfo) => task.status === "draft" && !task.participants.length],
-] as const;
 
 // Keep task references intact while accepting pasted punctuation in ordinary titles.
 export function taskWords(filter: string) {
@@ -116,16 +110,14 @@ export function TaskNavigator({ state, current }: SwitchProps) {
     </>
   );
 }
-function taskGroups(state: HostState, filter: string) {
+function taskGroups(tasks: TaskInfo[], facts: ReturnType<typeof useCardFacts>, filter: string) {
   const words = taskWords(filter);
-  const active = new Set(state.taskRuns?.map((t) => t.id));
-  const tree = taskTree(state.tasks);
-  const groups = GROUPS.map(([name, holds]) => ({
+  const tree = taskTree(tasks);
+  const groups = GROUPS.map((name) => ({
     name,
-    items: tree.filter((task) => {
-      const working = active.has(task.id) && (task.status === "draft" || task.status === "ready");
-      return (working ? name === "in work" : holds(task)) && matches(task, name, [], words);
-    }),
+    items: tree.filter(
+      (task) => taskLane(task, !!facts.get(task.id)?.running) === name && matches(task, name, [], words),
+    ),
   }));
   const closed = tree.filter((t) => t.status === "closed" && matches(t, "closed", [], words)).reverse();
   return { groups, closed };
@@ -134,7 +126,8 @@ function Chooser({ state, current, close }: SwitchProps & { close: () => void })
   const modal = useRef<HTMLDialogElement>(null);
   const [filter, search] = useState("");
   const [expanded, expand] = useState(current.status === "closed");
-  const { groups, closed } = useMemo(() => taskGroups(state, filter), [state.tasks, state.taskRuns, filter]);
+  const facts = useCardFacts(state, state.tasks);
+  const { groups, closed } = useMemo(() => taskGroups(state.tasks, facts, filter), [state.tasks, facts, filter]);
   const matched = groups.reduce((n, g) => n + g.items.length, closed.length);
   const visible = expanded || !!filter.trim();
   useLayoutEffect(() => {
