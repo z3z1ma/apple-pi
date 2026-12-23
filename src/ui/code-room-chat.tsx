@@ -1,3 +1,4 @@
+import { messageEnterHint, tapToSend } from "./mobile-writing.ts";
 import { memo, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { roomChatCapacity, roomChatLimit, type RoomMessage } from "../core/code-room.ts";
 import type { RoomClient } from "./code-room-client.ts";
@@ -174,6 +175,7 @@ function Composer({ client }: Props) {
       {chat.error && <p role="alert">{chat.error}</p>}
       <textarea
         className="room-chat-input"
+        enterKeyHint={messageEnterHint}
         ref={input}
         rows={2}
         aria-label="Message everyone in the session"
@@ -183,7 +185,14 @@ function Composer({ client }: Props) {
         value={chat.draft}
         onChange={(event) => edit(event.target.value, chat.place)}
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (
+            tapToSend ||
+            event.key !== "Enter" ||
+            event.shiftKey ||
+            event.nativeEvent.isComposing ||
+            event.keyCode === 229
+          )
+            return;
           event.preventDefault();
           submit();
         }}
@@ -198,7 +207,7 @@ function Composer({ client }: Props) {
         />
         <button
           className="btn small primary"
-          title="Enter to send · Shift+Enter for a new line"
+          title={tapToSend ? undefined : "Enter to send · Shift+Enter for a new line"}
           disabled={!canSend(client)}
           onClick={submit}
         >

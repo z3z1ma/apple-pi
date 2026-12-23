@@ -97,7 +97,11 @@ export function settingsSections() {
     { id: "settings-appearance", label: "Theme and color palette", jump: "Theme" },
     { id: "spell-language", label: "Spellbook language", jump: "Spells" },
     { id: "settings-sounds", label: "Notification sounds", jump: "Sounds" },
-    { id: "settings-desktop", label: "Desktop notifications", jump: "Alerts" },
+    {
+      id: "settings-desktop",
+      label: showBackgroundAlerts ? "Background alerts" : "Desktop notifications",
+      jump: "Alerts",
+    },
     ...(quickKey ? [{ id: "settings-shortcut", label: "Global shortcut", jump: "Keys" }] : []),
     ...(canManageDevices() ? [{ id: "device-settings", label: "Paired devices and QR pairing", jump: "Devices" }] : []),
     ...(!networkPeer && session()?.person.role === "owner"
@@ -349,6 +353,47 @@ function QuickPanelSettings() {
   );
 }
 
+function AlertPreferences() {
+  const { native, permission, ask } = useNotifyPermission();
+  return (
+    <section id="settings-desktop" className="settings-desktop">
+      {showBackgroundAlerts ? (
+        <>
+          <h3>Background alerts</h3>
+          <div className="settings-notifications">
+            <p>Get notified on Android when a saved computer needs you, even when the app is in the background.</p>
+            <button className="btn" type="button" onClick={showBackgroundAlerts}>
+              Manage alerts
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <h3>Desktop notifications</h3>
+          <div className="settings-notifications">
+            <p>
+              {!permission
+                ? "Unavailable"
+                : permission === "granted"
+                  ? "Allowed"
+                  : permission === "denied"
+                    ? native
+                      ? "Blocked in System Settings → Notifications → Apple Pi"
+                      : "Blocked in browser settings"
+                    : "Not enabled"}
+            </p>
+            {permission === "default" && (
+              <button className="btn" type="button" onClick={ask}>
+                Enable notifications
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function Settings() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
@@ -379,7 +424,6 @@ export function Settings() {
     setSelected(id);
   }
   const sounds = useSoundPreferences();
-  const { native, permission, ask } = useNotifyPermission();
   const [previewFailed, setPreviewFailed] = useState(false);
   async function preview() {
     setPreviewFailed(!(await previewNotificationSound(sounds.sound)));
@@ -477,27 +521,7 @@ export function Settings() {
             </div>
             {previewFailed && <p role="status">Sound playback is unavailable in this browser.</p>}
           </section>
-          <section id="settings-desktop" className="settings-desktop">
-            <h3>Desktop notifications</h3>
-            <div className="settings-notifications">
-              <p>
-                {!permission
-                  ? "Unavailable"
-                  : permission === "granted"
-                    ? "Allowed"
-                    : permission === "denied"
-                      ? native
-                        ? "Blocked in System Settings → Notifications → Apple Pi"
-                        : "Blocked in browser settings"
-                      : "Not enabled"}
-              </p>
-              {permission === "default" && (
-                <button className="btn" type="button" onClick={ask}>
-                  Enable notifications
-                </button>
-              )}
-            </div>
-          </section>
+          <AlertPreferences />
           {quickKey && <QuickPanelSettings />}
           {open && (
             <>

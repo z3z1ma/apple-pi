@@ -1,3 +1,4 @@
+import { messageEnterHint, tapToSend } from "./mobile-writing.ts";
 import { useSyncExternalStore, type FormEvent } from "react";
 import { withReferences } from "../references.ts";
 import { operation, type WorkResult } from "./api.ts";
@@ -245,12 +246,13 @@ export function QuickReply({ row, active = true }: { row: WorkResult; active?: b
         rows={1}
         aria-label={`Reply to ${row.agent}`}
         placeholder={`Reply to ${row.agent}…`}
+        enterKeyHint={messageEnterHint}
         value={text}
         readOnly={busy}
         onChange={(event) => edit(replies, key, reply, event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-          if (event.key !== "Enter" || event.shiftKey) return;
+          if (tapToSend || event.key !== "Enter" || event.shiftKey) return;
           event.preventDefault();
           if (!event.repeat) event.currentTarget.form?.requestSubmit();
         }}

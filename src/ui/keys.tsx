@@ -1,3 +1,4 @@
+import { tapToSend } from "./mobile-writing.ts";
 // Every key the interface answers, by place. The help sheet lists them all; each place prints its own hints from
 // the same entries, so a hint and the sheet cannot disagree.
 import { paneGeneration } from "./pane.ts";
@@ -159,11 +160,11 @@ export const KEYS = {
     send: { keys: [["Enter"]], does: "send the message" },
     advance: { keys: [[`${mod}Enter`]], does: "send and next unread, or start and continue" },
     stash: { keys: [[`${mod}S`]], does: "park or restore a prompt" },
-    line: { keys: [["⇧Enter"]], does: "insert a new line without sending" },
+    line: { keys: [[tapToSend ? "Enter" : "⇧Enter"]], does: "insert a new line without sending" },
     mention: { keys: [["@"]], does: "mention an agent or task" },
     prompt: { keys: [["/"]], does: "insert a spell" },
     choose: { keys: [["↑", "↓"]], does: "move in the list" },
-    pick: { keys: [["Enter"], ["Tab"]], does: "pick from it" },
+    pick: { keys: tapToSend ? [["Tab"]] : [["Enter"], ["Tab"]], does: "pick from it" },
     close: { keys: [["Esc"]], does: "close it" },
     recall: { keys: [["↑"]], does: "last message, in an empty field" },
     leave: { keys: [["Esc"]], does: "leave the field" },
@@ -287,7 +288,9 @@ const ownerOnly = new Set([
   KEYS.agentMenu.done,
 ]);
 
+const hiddenBindings = new Set(tapToSend ? [KEYS.composer.send, KEYS.composer.advance, KEYS.needs.answer] : []);
 function sheetBinding(binding: Binding) {
+  if (hiddenBindings.has(binding)) return;
   if (session()?.person.role !== "owner") {
     if (ownerOnly.has(binding)) return;
     if (binding === KEYS.record.find) return { ...binding, does: "find in loaded entries" };

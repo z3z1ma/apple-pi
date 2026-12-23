@@ -1,3 +1,4 @@
+import { messageEnterHint, tapToSend } from "./mobile-writing.ts";
 // The host owns the schema and final validation. Inputs hold typed values locally, never infer an answer from prose.
 import { viewBlocks } from "../instruments/validate.ts";
 import { DecisionStudio } from "./decision-studio.tsx";
@@ -861,6 +862,7 @@ function ReplyEditor({ form, elicitation }: { form: FormState; elicitation: Elic
       <div className="elicit-field">
         <textarea
           aria-label="Your answer"
+          enterKeyHint={messageEnterHint}
           rows={3}
           required
           maxLength={12000}
@@ -869,13 +871,13 @@ function ReplyEditor({ form, elicitation }: { form: FormState; elicitation: Elic
           value={typeof value === "string" ? value : ""}
           onChange={(event) => form.set("answer", event.target.value || undefined)}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+            if (tapToSend || event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
             if (!event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey)
               event.currentTarget.form?.requestSubmit();
           }}
         />
-        <small>Enter to submit · Shift+Enter for a new line</small>
+        {!tapToSend && <small>Enter to submit · Shift+Enter for a new line</small>}
       </div>
       <FormActions form={form} spec={elicitation.spec} />
     </form>

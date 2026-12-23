@@ -80,6 +80,7 @@ test("only a local owner can start, compare, approve and revoke a device", async
     window.ApplePiMobile = { postMessage: (text) => window.messages.push(text) };
   });
   await open(origin);
+  await page.getByRole("heading", { name: "Desktop notifications" }).waitFor();
   await click("Saved hosts");
   assert.deepEqual(await page.evaluate(() => window.messages), ["hosts"]);
   assert.equal(await page.evaluate(() => window.applePiBack()), true);
@@ -92,9 +93,13 @@ test("only a local owner can start, compare, approve and revoke a device", async
     window.addEventListener("needs", () => window.messages.push("needs"));
   });
   await open(origin);
+  assert.equal(await page.getByText("Desktop notifications").count(), 0);
   await click("Background alerts");
+  await click("Alerts");
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Background alerts");
+  await click("Manage alerts");
   assert.equal(await page.evaluate(() => window.applePiNeeds()), true);
-  assert.deepEqual(await page.evaluate(() => window.messages), ["settings", "needs"]);
+  assert.deepEqual(await page.evaluate(() => window.messages), ["settings", "settings", "needs"]);
   await page.addInitScript(() => {
     window.clipboardWrites = [];
     Object.defineProperty(navigator, "clipboard", {

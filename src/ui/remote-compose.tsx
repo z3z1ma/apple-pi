@@ -1,3 +1,4 @@
+import { messageEnterHint, tapToSend } from "./mobile-writing.ts";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { NetworkDecision } from "../core/network.ts";
 import { personalKey } from "./identity.ts";
@@ -138,10 +139,12 @@ function write(event: KeyboardEvent<HTMLTextAreaElement>, submit: (advance: bool
     event.preventDefault();
     event.currentTarget.blur();
   }
-  if (event.key !== "Enter" || event.shiftKey) return;
+  if (tapToSend || event.key !== "Enter" || event.shiftKey) return;
   event.preventDefault();
   if (!event.repeat) submit(event.ctrlKey || event.metaKey);
 }
+
+const sendHint = tapToSend ? null : <Kbd of={KEYS.composer.send} />;
 
 export function RemoteCompose({
   to,
@@ -207,6 +210,7 @@ export function RemoteCompose({
           <textarea
             ref={input}
             value={draft.message}
+            enterKeyHint={messageEnterHint}
             onChange={(event) => draft.edit(event.currentTarget.value)}
             readOnly={draft.sending}
             rows={2}
@@ -222,7 +226,7 @@ export function RemoteCompose({
             </span>
             <button className="btn primary send" disabled={draft.disabled}>
               {draft.sending ? "Sending…" : draft.uncertain ? "Retry" : "Send"}
-              <Kbd of={KEYS.composer.send} />
+              {sendHint}
             </button>
           </div>
         </div>

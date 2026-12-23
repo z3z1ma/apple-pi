@@ -1,3 +1,4 @@
+import { messageEnterHint, tapToSend } from "./mobile-writing.ts";
 import { checking, commitViewAct, grants } from "./view-commit.ts";
 import { PromptStash, draftTarget } from "./prompt-stash.tsx";
 import { NewSpawn, spawnIssues, useLaunchCatalog } from "./new-spawn.tsx";
@@ -2396,13 +2397,14 @@ export function Composer({
   function sendTitle() {
     if (why) return why;
     if (idleLaunch) return "Create without sending a message";
-    return inlineReply ? `${label} (Enter) · Shift+Enter for a new line` : label;
+    return inlineReply && !tapToSend ? `${label} (Enter) · Shift+Enter for a new line` : label;
   }
   function renderSendButton() {
+    const explicit = idleLaunch || tapToSend;
     return (
       <button
-        type={idleLaunch ? "button" : "submit"}
-        onClick={idleLaunch ? () => void send(false, true) : undefined}
+        type={explicit ? "button" : "submit"}
+        onClick={explicit ? () => void send(false, idleLaunch) : undefined}
         className={`btn send${reached.length || message.fresh || acts ? " primary" : ""}`}
         disabled={sendDisabled() || !canSend(live, acts, addressed, saying)}
         aria-label={inlineReply ? label : undefined}
@@ -2455,7 +2457,7 @@ export function Composer({
         type="button"
         className="btn send-advance"
         disabled={sendDisabled() || !saying}
-        title={`${advanceLabel} (Ctrl/⌘+Enter)`}
+        title={tapToSend ? advanceLabel : `${advanceLabel} (Ctrl/⌘+Enter)`}
         onClick={() => void send(true)}
       >
         {advanceLabel}
@@ -2499,7 +2501,9 @@ export function Composer({
               ? `${message.fresh.additionalModels.length + 1} agents · Shared effort`
               : idleLaunch
                 ? "No first message"
-                : "Shift + Enter for a new line"}
+                : tapToSend
+                  ? "Enter for a new line"
+                  : "Shift + Enter for a new line"}
           </span>
         )}
         {renderAdvanceButton()}
@@ -2530,6 +2534,11 @@ export function Composer({
       </div>
     );
   }
+  function writingHint() {
+    if (tapToSend) return "Enter for a new line. Tap the send button to send.";
+    if (inlineReply) return `${label}. Enter to send, Shift+Enter for a new line. Type @ to mention or / for spells.`;
+    return undefined;
+  }
   function renderWriting(toolbar: ReactNode) {
     const showOptions = open && rows.length;
     return (
@@ -2538,6 +2547,7 @@ export function Composer({
           <textarea
             ref={input}
             name="text"
+            enterKeyHint={messageEnterHint}
             className={folded ? "folded" : undefined}
             rows={1}
             disabled={!live && !sending}
@@ -2549,11 +2559,7 @@ export function Composer({
             aria-label={codebase ? "Codebase draft" : "Message draft"}
             aria-describedby={codebase && !addressed ? "codebase-no-recipient" : undefined}
             placeholder={placeholder()}
-            aria-description={
-              inlineReply
-                ? `${label}. Enter to send, Shift+Enter for a new line. Type @ to mention or / for spells.`
-                : undefined
-            }
+            aria-description={writingHint()}
             onChange={(e) => edit(e.target.value, e.target.selectionStart)}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onKeyDown={onKey}
@@ -2843,7 +2849,10 @@ export function Composer({
         data-empty={emptyDraft(message, offered, anchor) || undefined}
         data-resting={resting() || undefined}
         data-seed={seed ? true : undefined}
-        onSubmit={(event) => (event.preventDefault(), void send())}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!tapToSend) void send();
+        }}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes("Files")) return;
           event.preventDefault();
@@ -3166,7 +3175,7 @@ function skipDraftShortcut(event: KeyboardEvent<HTMLTextAreaElement>) {
   // Shift+Enter stays a newline even over a highlighted @ recipient. A held
   // Enter must not pick a recipient then send, or send the next unread draft.
   if (event.key !== "Enter") return false;
-  if (!sendKey(event)) return true;
+  if (tapToSend || !sendKey(event)) return true;
   if (event.repeat) event.preventDefault();
   return event.repeat;
 }
