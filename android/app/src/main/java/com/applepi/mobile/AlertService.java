@@ -162,7 +162,10 @@ public final class AlertService extends Service {
             .putExtra(EXTRA_ACCOUNT_ID, key)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
     var open = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE);
+    // Only this generic prompt may appear on a lock screen. Keep the ongoing
+    // service and its Stop action secret; never add a host or question here.
     return notification(NEEDS)
+        .setVisibility(Notification.VISIBILITY_PUBLIC)
         .setContentTitle("Apple Pi needs you")
         .setContentText("Open to review")
         .setContentIntent(open)
