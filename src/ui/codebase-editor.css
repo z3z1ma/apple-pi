@@ -50,10 +50,6 @@
   font: var(--mono)/1.5 var(--f-mono);
 }
 
-.codebase-editor[data-can-attach="false"] {
-  --codebase-selection-action-display: none;
-}
-
 .codebase-editor[data-virtualized] {
   display: flex;
   flex-direction: column;

@@ -2,19 +2,11 @@ import { useLineQuestions } from "./codebase-questions.tsx";
 import { useSharedPointer } from "./presence-cursor.ts";
 import { useViewRoot } from "./view-root.ts";
 import { parseDiffFromFile, type FileContents, type SelectedLineRange, type ThemeTypes } from "@pierre/diffs";
-import {
-  Editor,
-  EditStateManager,
-  type EditorChange,
-  type EditorFactory,
-  type EditorOptions,
-  type TextDocument,
-} from "@pierre/diffs/edit";
+import { Editor, EditStateManager, type EditorChange, type EditorFactory, type TextDocument } from "@pierre/diffs/edit";
 import { EditProvider, File, FileDiff, Virtualizer } from "@pierre/diffs/react";
 import {
   Component,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -63,7 +55,6 @@ const baseOptions = {
   overflow: "scroll",
   preferredHighlighter: "shiki-js",
   theme: { light: "github-light-default", dark: "github-dark-default" },
-  // Selection actions are created inside a shadow root, so light-DOM selectors cannot reach them.
   unsafeCSS: `
     [data-file] [data-code] { min-height: var(--codebase-viewport, auto); align-content: start; }
     [data-peer-cursor] { box-shadow: inset 3px 0 var(--ink); }
@@ -82,37 +73,6 @@ const baseOptions = {
     [data-diff-span], [data-separator-content] { border-radius: 0; }
     [data-gutter] { font-size: var(--mono-s); box-shadow: inset -1px 0 var(--line); }
     [data-gutter] [data-editor-active-line] { color: var(--fg); font-weight: 600; }
-    /* Pierre's unlayered widget CSS outranks this injected layer. */
-    [data-selection-action-popover] {
-      display: var(--codebase-selection-action-display, flex) !important;
-      padding: 0 !important;
-      --diffs-widget-shadow: var(--shadow) !important;
-      --diffs-widget-border: var(--line) !important;
-      --diffs-widget-bg: var(--bg-float) !important;
-      border-radius: 6px !important;
-    }
-    .codebase-selection-action {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--s1);
-      min-height: var(--s6);
-      font: 500 var(--sans-s)/1 var(--f-sans);
-      color: var(--fg-2);
-      background: transparent;
-      border: 0;
-      border-radius: inherit;
-      padding: 0 var(--s2);
-      cursor: pointer;
-    }
-    .codebase-selection-action:focus-visible {
-      outline: 2px solid var(--ink);
-      outline-offset: -2px;
-    }
-    .codebase-selection-action:hover,
-    .codebase-selection-action:focus-visible {
-      color: var(--fg);
-      background: var(--bg-3);
-    }
   `,
 } as const;
 
@@ -217,30 +177,12 @@ function mixedEndings(doc: TextDocument<"file", undefined>, input: string) {
 
 // Retain Pierre's document, selection and history by path. A truly new external
 // draft must not resume an older retained editor, even when the path is unchanged.
-function createFileEditor(
-  file: FileContents,
-  openSelection: (source: HTMLElement) => void,
-): EditorFactory<undefined, undefined> {
+function createFileEditor(file: FileContents): EditorFactory<undefined, undefined> {
   return (type, options, key) => {
     const retained = key === undefined ? undefined : EditStateManager.get<"file", undefined>("file", key);
     if (retained && exactText(retained.document) !== file.contents && key !== undefined)
       EditStateManager.clear("file", key);
-    const editorOptions: EditorOptions<"file", undefined, undefined> = {
-      enabledSelectionAction: true,
-      renderSelectionAction() {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "codebase-selection-action";
-        button.setAttribute("aria-haspopup", "menu");
-        button.setAttribute("aria-label", "Selected line actions");
-        button.title = "Selected line actions (Shift+F10)";
-        button.textContent = "Lines ⋯";
-        button.addEventListener("mousedown", (event) => event.preventDefault());
-        button.addEventListener("click", () => openSelection(button));
-        return button;
-      },
-    };
-    return new Editor(type, { ...options, ...editorOptions } as EditorOptions<typeof type, undefined, undefined>, key);
+    return new Editor(type, options, key);
   };
 }
 
@@ -436,23 +378,12 @@ function FilePane({
   const virtualized = useMemo(() => lineEndings(source.input).length > VIRTUALIZE_AT, [source.input]);
   const actions = { onAttach, onAsk, onDiscuss, lineReference, canAttach };
   const lineMenu = useCodebaseLineMenu(text, revision, canAttach);
-  const openSelection = (source: HTMLElement) => {
-    const instance = editor.current;
-    if (!instance) return;
-    const scope = fileLineActions(instance, undefined, actions);
-    if (scope) lineMenu.open(source, menuPoint(source), scope.label, scope.groups);
-  };
-  const selectionAction = useRef(openSelection);
-  useLayoutEffect(() => {
-    selectionAction.current = openSelection;
-  });
-  const createEditor = createFileEditor(file, (source) => selectionAction.current(source));
+  const createEditor = createFileEditor(file);
 
   return (
     <div
       className="codebase-editor"
       ref={root}
-      data-can-attach={canAttach}
       data-virtualized={virtualized || undefined}
       onScrollCapture={lineMenu.close}
       onContextMenu={(event) => {
