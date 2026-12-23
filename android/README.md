@@ -1,12 +1,12 @@
 # Apple Pi for Android
 
-The Android companion connects to a running Apple Pi host. It doesn't run agents on the phone or bundle a separate copy of the workspace UI. Android 9 (API 28) or newer, an up-to-date Android System WebView, and a trusted HTTPS route to the host are required. Use the same private network as the host or connect through a VPN.
+The Android companion connects to a running Apple Pi host. It doesn't run agents on the phone or bundle a separate copy of the workspace UI. Android 9 (API 28) or newer, an up-to-date Android System WebView, and a network route to the host are required. Use the same private network as the host or connect through a VPN.
 
 ## Install and pair
 
 1. Download **`apple-pi-android.apk`** and `apple-pi-android.apk.sha256` (or `SHA256SUMS` for CI-signed packages) from the same [GitHub release](https://github.com/z3z1ma/apple-pi/releases/latest). This is a direct install, not a Play Store package.
 2. Verify the download, then open the APK on your phone. If Android prompts, allow installation from that source just for this install. Alternatively use `adb install -r apple-pi-android.apk` on a trusted computer with USB debugging enabled.
-3. [Set up HTTPS](#give-the-host-a-private-https-address) if needed. [Pair over SSH](#pair-over-ssh) or, on your trusted host, open **Settings → Devices → Pair phone**. Scan the QR code in Apple Pi on the phone, compare the codes on the two screens, then choose **Codes match · Approve** on the host. Don't share the pairing link or approve an unexpected request. If the codes differ, cancel.
+3. Use the [private IP shortcut](#private-ip-without-certificate-setup) or [existing HTTPS](#give-the-host-a-private-https-address). [Pair over SSH](#pair-over-ssh) or, on your trusted host, open **Settings → Devices → Pair phone**. Scan the QR code in Apple Pi on the phone, compare the codes on the two screens, then choose **Codes match · Approve** on the host. Don't share the pairing link or approve an unexpected request. If the codes differ, cancel.
 4. To disconnect a lost or retired phone, use **Settings → Devices → Revoke… → Revoke access** on the host. Uninstalling the app isn't a substitute for revocation.
 
 To verify the file on Linux (replace `sha256sum` with `shasum -a 256` instead on macOS):
@@ -19,9 +19,24 @@ grep '  apple-pi-android.apk$' SHA256SUMS | sha256sum -c -
 
 The checksum detects a corrupted download. To check publisher continuity independently, compare the SHA-256 certificate digest from the SDK's `apksigner verify --print-certs apple-pi-android.apk` with a known-good copy or a fingerprint from the publisher over another trusted channel. Android requires the same signing identity for in-place updates.
 
+## Private IP without certificate setup
+
+Use v0.3.1 or later on **both** Android and the host. For example, if the host’s WireGuard address is `10.8.0.1`, start it with:
+
+```sh
+apple-pi --headless --bind 10.8.0.1:4740
+```
+
+In another terminal on that computer run `apple-pi pair`. On Android, choose **Enter code**, type `10.8.0.1:4740` and the six groups of four characters, then [compare and approve](#pair-over-ssh). Scanning the QR or pasting the link works too. No CA installation, DNS entry, reverse proxy or Tailscale account is needed.
+
+- Use the host’s own stable private address, not the phone’s: RFC 1918, CGNAT (`100.64.0.0/10`) or IPv6 ULA (e.g. `[fd42::1]:4740`). Allow the chosen TCP port only from trusted devices. This does not create a tunnel or change firewall rules.
+- `--bind` sets the pairing address explicitly; do not combine it with `APPLE_PI_PUBLIC_ORIGIN` or `APPLE_PI_TLS_*`. Include it on every host start. Restart an existing host to change its listener. Omit `--headless` for a local browser view and Settings QR. For iPhone or browser access over the network use the normal HTTPS options below instead.
+- Apple Pi creates a self-signed certificate and private key per IP in the host profile (`private-tls-*.pem`). Keep these files private. The phone uses the invitation to authenticate the certificate and saves its fingerprint with that pairing. It never silently accepts a replacement. If the identity changes unexpectedly, check the address, network and host first. After a deliberate replacement, expiry (ten years) or address change, revoke the old pairing, remove the saved host and pair again.
+- The workspace uses a separate WebView profile for each such pairing. A short-lived loopback connection stays on the phone; the app checks the saved certificate before forwarding traffic over TLS. This needs a WebView with multiple-profile support. The local port can change on reopen, so browser preferences and drafts may not carry over. Saved hosts and credentials are independent of that port.
+
 ## Give the host a private HTTPS address
 
-Apple Pi advertises **one origin per host** for mobile pairing, in this order: `APPLE_PI_PUBLIC_ORIGIN` → an active, dedicated Tailscale Serve route to this host → an explicitly configured direct TLS listener. Set environment variables on the **host process at startup**, not just in the pairing terminal. Use a different address per host. Allow only trusted devices through your firewall or VPN policy. Never expose the host publicly or share its origin with another app.
+Without `--bind`, Apple Pi advertises **one origin per host** for mobile pairing, in this order: `APPLE_PI_PUBLIC_ORIGIN` → an active, dedicated Tailscale Serve route to this host → an explicitly configured direct TLS listener. Set environment variables on the **host process at startup**, not just in the pairing terminal. Use a different address per host. Allow only trusted devices through your firewall or VPN policy. Never expose the host publicly or share its origin with another app.
 
 Choose one setup:
 
@@ -48,7 +63,7 @@ Choose one setup:
 
   Use a certificate with that IP in its IP subject alternative names, or advertise a matching DNS name resolving to it. Omit the first variable to use the bind address as a fallback after Serve. Restart after replacing certificates. Plain HTTP remains loopback-only.
 
-Android accepts system and user-installed CA certificates. For Caddy internal or mkcert, verify and install **only the public root certificate** from a trusted source on your phone. A user CA can vouch for every host in this app, not just one pairing. There’s no per-host trust override: an untrusted self-signed leaf, expired certificate or wrong hostname fails closed in both native requests and WebView.
+Android accepts system and user-installed CA certificates. For Caddy internal or mkcert, verify and install **only the public root certificate** from a trusted source on your phone. A user CA can vouch for every host in this app, not just one pairing. For these conventional HTTPS routes, an untrusted self-signed leaf, expired certificate or wrong hostname fails closed in both native requests and WebView.
 
 ## Pair over SSH
 
@@ -64,7 +79,7 @@ ssh -t user@host 'apple-pi pair'
 
 ## Switch networks and hosts
 
-Open **Settings → Saved hosts**, then pair another computer or tap a saved address. Under **Manage saved hosts → Network/VPN**, choose an optional Tailscale, WireGuard or Other shortcut for each address. If a host is unreachable, open that VPN app or Android VPN settings, switch networks and return. Apple Pi retries on network changes and resume; **Retry** is also available. It doesn’t switch VPNs itself. An outage never removes a pairing. Each address has its own credential and last route in Android Keystore-backed encrypted storage.
+Open **Settings → Saved hosts**, then pair another computer or tap a saved address. Under **Manage saved hosts → Network/VPN**, choose an optional Tailscale, WireGuard or Other shortcut for each address. If a host is unreachable, open that VPN app or Android VPN settings, switch networks and return. Apple Pi retries on network changes and resume; **Retry** is also available. It doesn’t switch VPNs itself. An outage never removes a pairing. Each address has its own credential, optional certificate pin and last route in Android Keystore-backed encrypted storage.
 
 ## Background alerts
 
