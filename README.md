@@ -83,6 +83,18 @@ You can also download [standalone executables and desktop packages](https://gith
 
 Running `apple-pi` in another directory opens another view of the same host. The default profile, `~/.apple-pi`, is shared across projects. Closing the browser tab leaves the host running. Ctrl-C in the terminal that started it stops the host and its work.
 
+## Take the workspace with you
+
+[Android](android/README.md) and [iPhone](ios/README.md) are native companions for a **running** Apple Pi host. The app handles pairing, saved computers and reconnection. The workspace itself comes from the host, so an update there updates the phone UI too. Agents, terminals and files stay on the computer. Keep it awake and connected. There are no background push notifications.
+
+1. Install the companion and connect both devices to your tailnet. On the computer, open a **local owner** view of Apple Pi and go to **Settings → Devices**. If it already shows the right private HTTPS address, skip to pairing.
+2. Check your tailnet access policy and `tailscale serve status`. Use a dedicated HTTPS origin, never Funnel or a port shared with another app. If free, run `tailscale serve http://127.0.0.1:4740` on the computer, **using the port shown in Settings**. Keep that terminal open. Wait five seconds and click **Refresh**. Stop Serve with Ctrl-C **before** stopping Apple Pi so it can’t forward to a different program. Desktop can choose a new port each start; start the CLI first for a stable port.
+3. Choose **Pair phone**, then scan the QR in the app or use **Can’t scan?** to copy a private pairing link. Check the address and compare the six digits on both screens. Choose **Codes match · Approve** only for your own phone. The invitation expires in five minutes. Next time the app opens your last computer automatically; use **Settings → Saved hosts** to switch.
+
+**Pairing grants your owner access**, including the ability to run commands. Use a trusted, locked phone. In the local view, **Settings → Devices → Revoke… → Revoke access** disconnects a device and blocks future launches. It doesn’t erase downloaded data or undo work already started. Revoke before retiring a phone or reusing a hostname. The phone protects its credential with Android Keystore or iOS Keychain; the host keeps a verifier in the profile’s private `devices.json`.
+
+Apple Pi reads Tailscale status on demand. It only infers an address from a single matching, dedicated HTTPS Serve route to this host’s loopback port. It doesn’t configure Tailscale, change permissions or make a public link. If discovery is unavailable, start the host with `APPLE_PI_PUBLIC_ORIGIN=https://your-host.your-tailnet.ts.net` (no trailing slash). This overrides discovery and also enables remote browser sign-in links in the CLI. Your trusted HTTPS proxy must preserve the original `Host` header and stream responses; setting the variable doesn’t create a proxy.
+
 ## Freehand meets Unix
 
 [Freehand](https://arxiv.org/abs/2612.02442) asks how far you can get by taking things away. Give the model Bash, make its working context a file it can edit, and put it in a loop. How to explore a codebase, when to make a plan, what to remember, even how to deal with a filling context window: these are problems a model can reason about.

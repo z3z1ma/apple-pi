@@ -8,7 +8,8 @@ type SaveWindow = Window & { ApplePiSave?: { postMessage(frame: ArrayBuffer): vo
 
 async function saveDocument(blob: Blob, name: string) {
   const shell = window.top as SaveWindow | null;
-  const save = shell && shell.location.origin === location.origin && shell.ApplePiSave;
+  // Cross-origin embedders must never be consulted for a workspace download.
+  const save = (window as SaveWindow).ApplePiSave && shell?.ApplePiSave;
   if (!save) return false;
   const label = new TextEncoder().encode(name);
   if (!label.length || label.length > 1024 || label.includes(0) || blob.size > MAX_ATTACHMENT_BYTES)

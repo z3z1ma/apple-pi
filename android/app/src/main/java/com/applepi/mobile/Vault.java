@@ -35,9 +35,13 @@ final class Vault {
     SecretKey key = (SecretKey) store().getKey(ALIAS, null);
     if (key != null || !create) return key;
     KeyGenerator gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-    gen.init(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-        .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-        .setKeySize(256).build());
+    gen.init(
+        new KeyGenParameterSpec.Builder(
+                ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build());
     return gen.generateKey();
   }
 
@@ -47,7 +51,9 @@ final class Vault {
     byte[] data = file.readFully();
     Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
     cipher.init(Cipher.DECRYPT_MODE, key(false), new GCMParameterSpec(128, data, 0, 12));
-    JSONArray items = new JSONArray(new String(cipher.doFinal(data, 12, data.length - 12), StandardCharsets.UTF_8));
+    JSONArray items =
+        new JSONArray(
+            new String(cipher.doFinal(data, 12, data.length - 12), StandardCharsets.UTF_8));
     for (int i = 0; i < items.length(); ++i) hosts.add(Host.decode(items.getJSONObject(i)));
     return hosts;
   }

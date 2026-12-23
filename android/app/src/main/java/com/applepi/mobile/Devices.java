@@ -13,18 +13,29 @@ import org.json.JSONObject;
 
 /** Native exchanges never enter WebView storage or history. */
 final class Devices {
-  private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
-      .callTimeout(15, TimeUnit.SECONDS).retryOnConnectionFailure(false)
-      .followRedirects(false).followSslRedirects(false).build();
+  private static final OkHttpClient CLIENT =
+      new OkHttpClient.Builder()
+          .callTimeout(15, TimeUnit.SECONDS)
+          .retryOnConnectionFailure(false)
+          .followRedirects(false)
+          .followSslRedirects(false)
+          .build();
 
   static final class Refused extends IOException {
     final int status;
-    Refused(int status) { this.status = status; }
+
+    Refused(int status) {
+      this.status = status;
+    }
   }
 
-  private static JSONObject post(String origin, String endpoint, JSONObject body) throws IOException, JSONException {
-    Request request = new Request.Builder().url(origin + "/api/devices/" + endpoint)
-        .post(RequestBody.create(body.toString(), MediaType.get("application/json"))).build();
+  private static JSONObject post(String origin, String endpoint, JSONObject body)
+      throws IOException, JSONException {
+    Request request =
+        new Request.Builder()
+            .url(origin + "/api/devices/" + endpoint)
+            .post(RequestBody.create(body.toString(), MediaType.get("application/json")))
+            .build();
     try (Response response = CLIENT.newCall(request).execute()) {
       if (!response.isSuccessful()) throw new Refused(response.code());
       BufferedSource source = response.body().source();
@@ -36,6 +47,7 @@ final class Devices {
   static final class Pending {
     final String origin, claim, match, id;
     final long expiresAt;
+
     Pending(String origin, JSONObject response) throws JSONException {
       this.origin = origin;
       claim = Host.secret(response.getString("claim"));
@@ -59,15 +71,19 @@ final class Devices {
   }
 
   static Pending pair(Host.Invite invite, String name) throws Exception {
-    return new Pending(invite.origin, post(invite.origin, "pair", new JSONObject().put("code", invite.code).put("name", name)));
+    return new Pending(
+        invite.origin,
+        post(invite.origin, "pair", new JSONObject().put("code", invite.code).put("name", name)));
   }
 
   static String launch(Host host) throws Exception {
-    return Host.secret(post(host.origin, "launch", new JSONObject().put("credential", host.credential)).getString("code"));
+    return Host.secret(
+        post(host.origin, "launch", new JSONObject().put("credential", host.credential))
+            .getString("code"));
   }
 
   static void forget(Host host) throws Exception {
-    if (!post(host.origin, "forget", new JSONObject().put("credential", host.credential)).getBoolean("ok"))
-      throw new IOException();
+    if (!post(host.origin, "forget", new JSONObject().put("credential", host.credential))
+        .getBoolean("ok")) throw new IOException();
   }
 }

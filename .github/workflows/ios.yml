@@ -1,0 +1,33 @@
+name: iOS
+on:
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test pairing links and workspace navigation
+        working-directory: ios
+        run: |
+          xcrun swiftc -enable-bare-slash-regex ApplePi/Origin.swift Tests/main.swift -o "$RUNNER_TEMP/check-origin"
+          "$RUNNER_TEMP/check-origin"
+      - name: Build iPhone app without signing
+        working-directory: ios
+        run: |
+          xcodebuild -project ApplePi.xcodeproj -scheme ApplePi -configuration Release \
+            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build

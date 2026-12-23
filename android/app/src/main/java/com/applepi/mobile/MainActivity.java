@@ -9,8 +9,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.view.Gravity;
-import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.ValueCallback;
@@ -35,46 +33,67 @@ import java.util.function.Consumer;
 import javax.net.ssl.SSLException;
 
 public final class MainActivity extends ComponentActivity {
-  static final String OFFLINE = "Make sure Apple Pi is running on your computer. If you use Tailscale, connect both devices to the same tailnet.";
+  static final String OFFLINE =
+      "Make sure Apple Pi is running on your computer. If you use Tailscale, connect both devices"
+          + " to the same tailnet.";
   private static final ExecutorService STORAGE = Executors.newSingleThreadExecutor();
   private final ExecutorService network = Executors.newFixedThreadPool(2);
   private final Handler main = new Handler(Looper.getMainLooper());
   private final List<Host> hosts = new ArrayList<>();
   private final Documents documents = new Documents(this);
-  private final ActivityResultLauncher<Intent> scan = registerForActivityResult(
-      new ActivityResultContracts.StartActivityForResult(), result -> {
-        if (result.getResultCode() == RESULT_OK && result.getData() != null)
-          confirm(result.getData().getStringExtra("uri"));
-      });
+  // A scanner result can arrive while a recreated activity is still opening its vault.
+  private boolean atHome, saving, foreground;
+  private String pendingScan;
+  private AlertDialog leaveDialog;
+  private final ActivityResultLauncher<Intent> scan =
+      registerForActivityResult(
+          new ActivityResultContracts.StartActivityForResult(),
+          result -> {
+            if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+              String uri = result.getData().getStringExtra("uri");
+              if (saving) pendingScan = uri;
+              else confirm(uri);
+            }
+          });
   private Vault vault;
   private FrameLayout root;
   private Workspace workspace;
-  private boolean atHome, saving, foreground;
   private int generation;
   private long lastReconnect;
   private Runnable resumePoll;
 
-  @Override protected void onCreate(Bundle state) {
+  @Override
+  protected void onCreate(Bundle state) {
     super.onCreate(state);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
     root = new FrameLayout(this);
     root.setSaveFromParentEnabled(false);
     root.setBackgroundColor(Page.INK);
-    ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
-      var safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
-      v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
-      return WindowInsetsCompat.CONSUMED;
-    });
+    ViewCompat.setOnApplyWindowInsetsListener(
+        root,
+        (v, insets) -> {
+          var safe =
+              insets.getInsets(
+                  WindowInsetsCompat.Type.systemBars()
+                      | WindowInsetsCompat.Type.displayCutout()
+                      | WindowInsetsCompat.Type.ime());
+          v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+          return WindowInsetsCompat.CONSUMED;
+        });
     setContentView(root);
-    getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
-      @Override public void handleOnBackPressed() {
-        if (saving) return;
-        if (workspace != null) workspace.back();
-        else if (atHome) finish();
-        else home();
-      }
-    });
+    getOnBackPressedDispatcher()
+        .addCallback(
+            this,
+            new OnBackPressedCallback(true) {
+              @Override
+              public void handleOnBackPressed() {
+                if (saving) return;
+                if (workspace != null) workspace.back();
+                else if (atHome) finish();
+                else home();
+              }
+            });
     vault = new Vault(this);
     read(state == null || state.getBoolean("resume"));
   }
@@ -82,215 +101,370 @@ public final class MainActivity extends ComponentActivity {
   private void read(boolean autoOpen) {
     saving = true;
     busy("Opening Apple Pi", "");
-    task(STORAGE, vault::read, saved -> {
-      saving = false;
-      hosts.clear(); hosts.addAll(saved);
-      if (autoOpen && !hosts.isEmpty()) open(hosts.get(0));
-      else home();
-    }, error -> locked());
+    task(
+        STORAGE,
+        vault::read,
+        saved -> {
+          saving = false;
+          hosts.clear();
+          hosts.addAll(saved);
+          if (pendingScan != null) {
+            String scanned = pendingScan;
+            pendingScan = null;
+            confirm(scanned);
+          } else if (autoOpen && !hosts.isEmpty()) open(hosts.get(0));
+          else home();
+        },
+        error -> locked());
   }
 
   private void locked() {
-    Page page = page("Can’t unlock saved hosts", "Unlock your phone and try again. If Android lost the encryption key, reset saved hosts and revoke this phone on each computer before pairing again.");
-    page.action("Try again",true,() -> read(false));
-    page.action("Reset saved hosts…",false,() -> new AlertDialog.Builder(this)
-        .setTitle("Erase all saved hosts?").setMessage("This does not revoke access on your computers.")
-        .setNegativeButton("Cancel",null).setPositiveButton("Erase",(d,w) -> {
-          busy("Resetting", "");
-          task(STORAGE, () -> { vault.reset(); return null; }, ignored -> read(false), error -> locked());
-        }).show());
-    page.action("Close",false,this::finish);
+    Page page =
+        page(
+            "Can’t unlock saved hosts",
+            "Unlock your phone and try again. If Android lost the encryption key, reset saved hosts"
+                + " and revoke this phone on each computer before pairing again.");
+    page.action("Try again", true, () -> read(false));
+    page.action(
+        "Reset saved hosts…",
+        false,
+        () ->
+            new AlertDialog.Builder(this)
+                .setTitle("Erase all saved hosts?")
+                .setMessage("This does not revoke access on your computers.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton(
+                    "Erase",
+                    (d, w) -> {
+                      busy("Resetting", "");
+                      task(
+                          STORAGE,
+                          () -> {
+                            vault.reset();
+                            return null;
+                          },
+                          ignored -> read(false),
+                          error -> locked());
+                    })
+                .show());
+    page.action("Close", false, this::finish);
   }
 
-  private <T> void task(ExecutorService executor, Callable<T> work, Consumer<T> done, Consumer<Exception> fail) {
+  private <T> void task(
+      ExecutorService executor, Callable<T> work, Consumer<T> done, Consumer<Exception> fail) {
     int active = generation;
-    executor.execute(() -> {
-      try {
-        T result = work.call();
-        main.post(() -> { if (active == generation) done.accept(result); });
-      } catch (Exception error) {
-        main.post(() -> { if (active == generation) fail.accept(error); });
-      }
-    });
+    executor.execute(
+        () -> {
+          try {
+            T result = work.call();
+            main.post(
+                () -> {
+                  if (active == generation) done.accept(result);
+                });
+          } catch (Exception error) {
+            main.post(
+                () -> {
+                  if (active == generation) fail.accept(error);
+                });
+          }
+        });
   }
 
   private Page page(String title, String detail) {
     generation++;
     resumePoll = null;
     atHome = false;
-    if (getCurrentFocus() != null) getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(),0);
+    if (getCurrentFocus() != null)
+      getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
     closeWorkspace();
     root.removeAllViews();
-    Page page = new Page(this,title,detail);
+    Page page = new Page(this, title, detail);
     root.addView(page);
     return page;
   }
 
   private void busy(String title, String detail) {
-    Page page = page(title,detail);
+    Page page = page(title, detail);
     ProgressBar spinner = new ProgressBar(this);
-    page.add(spinner,24);
-    if (!saving) page.action("Back to hosts",false,this::home);
+    page.add(spinner, 24);
+    if (!saving) page.action("Back to hosts", false, this::home);
+  }
+
+  void confirmLeave() {
+    if (leaveDialog != null && leaveDialog.isShowing()) return;
+    leaveDialog =
+        new AlertDialog.Builder(this)
+            .setTitle("Go to saved hosts?")
+            .setMessage("This closes the current workspace. Unsaved changes may be lost.")
+            .setNegativeButton("Stay", null)
+            .setPositiveButton("Leave", (d, w) -> home())
+            .show();
   }
 
   void home() {
     lastReconnect = 0;
-    Page page = page(hosts.isEmpty() ? "Pair a computer" : "Your computers", hosts.isEmpty()
-        ? "On your computer, open Apple Pi → Settings → Devices → Pair phone. Then scan the QR code here." : "Choose a host to pick up where you left off.");
+    Page page =
+        page(
+            hosts.isEmpty() ? "Pair a computer" : "Your computers",
+            hosts.isEmpty()
+                ? "On your computer, open Apple Pi → Settings → Devices → Pair phone. Then scan the"
+                      + " QR code here."
+                : "Choose a host to pick up where you left off.");
     atHome = true;
     for (Host host : hosts) {
-      page.action(host.origin.substring(8),false,() -> open(host));
+      page.action(host.origin.substring(8), false, () -> open(host));
     }
-    page.action("Scan pairing code",true,() -> scan.launch(new Intent(this,ScanActivity.class)));
-    page.action("Enter pairing link",false,this::paste);
-    if (!hosts.isEmpty()) page.action("Manage saved hosts",false,this::manage);
-    else page.note("Your computer runs the workspace. Keep it online and reachable from this phone.");
+    page.action("Scan pairing code", true, () -> scan.launch(new Intent(this, ScanActivity.class)));
+    page.action("Enter pairing link", false, this::paste);
+    if (!hosts.isEmpty()) page.action("Manage saved hosts", false, this::manage);
+    else
+      page.note("Your computer runs the workspace. Keep it online and reachable from this phone.");
   }
 
   private void paste() {
-    Page page = page("Enter pairing link", "Under the QR code on your computer, choose Can’t scan? → Copy pairing link. Paste that private link below.");
+    Page page =
+        page(
+            "Enter pairing link",
+            "Under the QR code on your computer, choose Can’t scan? → Copy pairing link. Paste that"
+                + " private link below.");
     var entry = page.field("Pairing link", "", true);
-    page.action("Review host",true,() -> confirm(entry.getText().toString()));
-    page.action("Cancel",false,this::home);
+    page.action("Review host", true, () -> confirm(entry.getText().toString()));
+    page.action("Cancel", false, this::home);
   }
 
   private void confirm(String text) {
     Host.Invite invite;
-    try { invite = new Host.Invite(text); }
-    catch (IllegalArgumentException invalid) {
-      page("Invalid pairing link", "Use the QR code or pairing link from Settings → Devices, not a browser sign-in link.")
-          .action("Back to hosts",true,this::home);
+    try {
+      invite = new Host.Invite(text);
+    } catch (IllegalArgumentException invalid) {
+      page(
+              "Invalid pairing link",
+              "Use the QR code or pairing link from Settings → Devices, not a browser sign-in"
+                  + " link.")
+          .action("Back to hosts", true, this::home);
       return;
     }
-    for (Host host : hosts) if (host.origin.equals(invite.origin)) {
-      Page page = page("Already paired", "To pair again, forget this host first.");
-      page.address(host.origin);
-      page.action("Open workspace",true,() -> open(host));
-      page.action("Manage saved hosts",false,this::manage);
-      return;
-    }
-    Page page = page("Trust this computer?", "Check the full address against Apple Pi on your computer before continuing.");
+    for (Host host : hosts)
+      if (host.origin.equals(invite.origin)) {
+        Page page = page("Already paired", "To pair again, forget this host first.");
+        page.address(host.origin);
+        page.action("Open workspace", true, () -> open(host));
+        page.action("Manage saved hosts", false, this::manage);
+        return;
+      }
+    Page page =
+        page(
+            "Trust this computer?",
+            "Check the full address against Apple Pi on your computer before continuing.");
     page.address(invite.origin);
     page.note("Name shown on the computer");
-    var name = page.field("Phone name",Build.MODEL,false);
-    page.action("Request pairing",true,() -> {
-      String label = name.getText().toString().trim();
-      if (label.isEmpty() || label.matches(".*[\\p{Cc}\\p{Cf}].*")) {name.setError("Enter a phone name"); return;}
-      busy("Requesting pairing",invite.origin);
-      task(network, () -> Devices.pair(invite,label), this::approval, this::pairFailed);
-    });
-    page.action("Cancel",false,this::home);
+    var name = page.field("Phone name", Build.MODEL, false);
+    page.action(
+        "Request pairing",
+        true,
+        () -> {
+          String label = name.getText().toString().trim();
+          if (label.isEmpty() || label.matches(".*[\\p{Cc}\\p{Cf}].*")) {
+            name.setError("Enter a phone name");
+            return;
+          }
+          busy("Requesting pairing", invite.origin);
+          task(network, () -> Devices.pair(invite, label), this::approval, this::pairFailed);
+        });
+    page.action("Cancel", false, this::home);
   }
 
   private void approval(Devices.Pending pending) {
-    Page page = page("Compare the codes", "Only approve on your computer if all six digits match. Otherwise cancel there and start over.");
+    Page page =
+        page(
+            "Compare the codes",
+            "Only approve on your computer if all six digits match. Otherwise cancel there and"
+                + " start over.");
     page.match(pending.match);
     page.address(pending.origin);
     var countdown = page.note("Waiting for approval…");
-    page.action("Back to hosts",false,this::home);
+    page.action("Back to hosts", false, this::home);
     int active = generation;
-    Runnable poll = new Runnable() {
-      @Override public void run() {
-        if (active != generation) return;
-        if (!foreground) { resumePoll = this; return; }
-        long left = pending.expiresAt - System.currentTimeMillis();
-        if (left <= 0) { pairFailed(new Devices.Refused(401)); return; }
-        countdown.setText("Waiting for approval · " + ((left+999)/1000) + "s");
-        task(network,pending::poll, host -> {
-          if (host == null) main.postDelayed(this,2000);
-          else savePair(host);
-        }, error -> {
-          if (error instanceof java.io.IOException && !(error instanceof Devices.Refused) && !(error instanceof SSLException)) {
-            countdown.setText("Connection interrupted. Trying again…");
-            main.postDelayed(this,2000);
-          } else pairFailed(error);
-        });
-      }
-    };
-    main.postDelayed(poll,2000);
+    Runnable poll =
+        new Runnable() {
+          @Override
+          public void run() {
+            if (active != generation) return;
+            if (!foreground) {
+              resumePoll = this;
+              return;
+            }
+            long left = pending.expiresAt - System.currentTimeMillis();
+            if (left <= 0) {
+              pairFailed(new Devices.Refused(401));
+              return;
+            }
+            countdown.setText("Waiting for approval · " + ((left + 999) / 1000) + "s");
+            task(
+                network,
+                pending::poll,
+                host -> {
+                  if (host == null) main.postDelayed(this, 2000);
+                  else savePair(host);
+                },
+                error -> {
+                  if (error instanceof java.io.IOException
+                      && !(error instanceof Devices.Refused)
+                      && !(error instanceof SSLException)) {
+                    countdown.setText("Connection interrupted. Trying again…");
+                    main.postDelayed(this, 2000);
+                  } else pairFailed(error);
+                });
+          }
+        };
+    main.postDelayed(poll, 2000);
   }
 
   private void pairFailed(Exception error) {
-    page("Couldn’t pair", refused(error) ? "This request expired, was cancelled or was already used. Create a new pairing code on the computer." : explain(error))
-        .action("Back to hosts",true,this::home);
+    page(
+            "Couldn’t pair",
+            refused(error)
+                ? "This request expired, was cancelled or was already used. Create a new pairing"
+                      + " code on the computer."
+                : explain(error))
+        .action("Back to hosts", true, this::home);
   }
 
   private void savePair(Host host) {
     List<Host> next = new ArrayList<>(hosts);
-    next.add(0,host);
-    persist(next,() -> open(host));
+    next.add(0, host);
+    persist(next, () -> open(host));
   }
 
   private void persist(List<Host> next, Runnable done) {
     saving = true;
     busy("Saving hosts", "");
-    task(STORAGE, () -> { vault.write(next); return null; }, ignored -> {
-      hosts.clear(); hosts.addAll(next);
-      saving = false;
-      done.run();
-    }, error -> {
-      saving = false;
-      Page page = page("Couldn’t save hosts", "Check local storage and unlock your phone. If you leave without saving a new pairing, revoke it on the computer.");
-      page.action("Retry",true,() -> persist(next,done));
-      page.action("Back to hosts",false,this::home);
-    });
+    task(
+        STORAGE,
+        () -> {
+          vault.write(next);
+          return null;
+        },
+        ignored -> {
+          hosts.clear();
+          hosts.addAll(next);
+          saving = false;
+          done.run();
+        },
+        error -> {
+          saving = false;
+          Page page =
+              page(
+                  "Couldn’t save hosts",
+                  "Check local storage and unlock your phone. If you leave without saving a new"
+                      + " pairing, revoke it on the computer.");
+          page.action("Retry", true, () -> persist(next, done));
+          page.action("Back to hosts", false, this::home);
+        });
   }
 
   private void manage() {
-    Page page = page("Manage saved hosts", "Forgetting a host revokes this phone’s access and removes the saved connection.");
+    Page page =
+        page(
+            "Manage saved hosts",
+            "Forgetting a host revokes this phone’s access and removes the saved connection.");
     for (Host host : hosts) {
       page.address(host.origin);
-      page.action("Forget host…",false,() -> new AlertDialog.Builder(this).setTitle("Forget this host?")
-          .setMessage(host.origin + "\n\nYou’ll need a new pairing code to return.")
-          .setNegativeButton("Cancel",null).setPositiveButton("Forget",(d,w) -> forget(host)).show());
+      page.action(
+          "Forget host…",
+          false,
+          () ->
+              new AlertDialog.Builder(this)
+                  .setTitle("Forget this host?")
+                  .setMessage(host.origin + "\n\nYou’ll need a new pairing code to return.")
+                  .setNegativeButton("Cancel", null)
+                  .setPositiveButton("Forget", (d, w) -> forget(host))
+                  .show());
     }
-    page.action("Done",true,this::home);
+    page.action("Done", true, this::home);
   }
 
   private void forget(Host host) {
-    busy("Revoking access",host.origin);
-    task(network, () -> { Devices.forget(host); return null; }, ignored -> remove(host), error -> {
-      if (refused(error)) { remove(host); return; }
-      Page page = page("Couldn’t confirm revocation", explain(error) + " If you remove this host locally, revoke this phone in Settings → Devices on the computer too.");
-      page.address(host.origin);
-      page.action("Try again",true,() -> forget(host));
-      page.action("Remove locally",false,() -> remove(host));
-      page.action("Cancel",false,this::home);
-    });
+    busy("Revoking access", host.origin);
+    task(
+        network,
+        () -> {
+          Devices.forget(host);
+          return null;
+        },
+        ignored -> remove(host),
+        error -> {
+          if (refused(error)) {
+            remove(host);
+            return;
+          }
+          Page page =
+              page(
+                  "Couldn’t confirm revocation",
+                  explain(error)
+                      + " If you remove this host locally, revoke this phone in Settings → Devices"
+                      + " on the computer too.");
+          page.address(host.origin);
+          page.action("Try again", true, () -> forget(host));
+          page.action("Remove locally", false, () -> remove(host));
+          page.action("Cancel", false, this::home);
+        });
   }
 
   private void remove(Host host) {
     List<Host> next = new ArrayList<>(hosts);
     next.removeIf(item -> item.origin.equals(host.origin));
-    persist(next,() -> { WebStorage.getInstance().deleteOrigin(host.origin); home(); });
+    persist(
+        next,
+        () -> {
+          WebStorage.getInstance().deleteOrigin(host.origin);
+          home();
+        });
   }
 
-  private boolean refused(Exception error) { return error instanceof Devices.Refused r && r.status == 401; }
+  private boolean refused(Exception error) {
+    return error instanceof Devices.Refused r && r.status == 401;
+  }
 
   private String explain(Exception error) {
-    if (error instanceof SSLException) return "Check the host’s HTTPS certificate and your phone’s date and time.";
-    if (error instanceof Devices.Refused r) return "The host replied with HTTP " + r.status + ". Check its HTTPS setup and Apple Pi version.";
+    if (error instanceof SSLException)
+      return "Check the host’s HTTPS certificate and your phone’s date and time.";
+    if (error instanceof Devices.Refused r)
+      return "The host replied with HTTP "
+          + r.status
+          + ". Check its HTTPS setup and Apple Pi version.";
     return OFFLINE;
   }
 
   private void open(Host host) {
     if (!Workspace.supported()) {
-      page("Update Android System WebView", "Opening a workspace needs a current Android System WebView or Chrome installation.").action("Back to hosts",true,this::home);
+      page(
+              "Update Android System WebView",
+              "Opening a workspace needs a current Android System WebView or Chrome installation.")
+          .action("Back to hosts", true, this::home);
       return;
     }
-    busy("Opening workspace",host.origin);
-    task(network, () -> Devices.launch(host), code -> {
-      workspace = new Workspace(this, host);
-      root.addView(workspace.view,0);
-      workspace.load(code);
-    }, error -> {
-      if (refused(error)) {
-        Page page = page("Access ended", "Your computer no longer accepts this pairing. Remove it here, then pair again from Settings → Devices.");
-        page.address(host.origin);
-        page.action("Remove host",true,() -> remove(host));
-        page.action("Back to hosts",false,this::home);
-      } else offline(host,explain(error));
-    });
+    busy("Opening workspace", host.origin);
+    task(
+        network,
+        () -> Devices.launch(host),
+        code -> {
+          workspace = new Workspace(this, host);
+          root.addView(workspace.view, 0);
+          workspace.load(code);
+        },
+        error -> {
+          if (refused(error)) {
+            Page page =
+                page(
+                    "Access ended",
+                    "Your computer no longer accepts this pairing. Remove it here, then pair again"
+                        + " from Settings → Devices.");
+            page.address(host.origin);
+            page.action("Remove host", true, () -> remove(host));
+            page.action("Back to hosts", false, this::home);
+          } else offline(host, explain(error));
+        });
   }
 
   void connected() {
@@ -301,70 +475,113 @@ public final class MainActivity extends ComponentActivity {
 
   void reconnect() {
     long now = SystemClock.elapsedRealtime();
-    if (lastReconnect != 0 && now - lastReconnect < 30000) { webError("The session ended again. Check access on your computer."); return; }
+    if (lastReconnect != 0 && now - lastReconnect < 30000) {
+      webError("The session ended again. Check access on your computer.");
+      return;
+    }
     lastReconnect = now;
     open(workspace.current());
   }
 
-  void webError(String message) { offline(workspace.current(),message); }
+  void webError(String message) {
+    offline(workspace.current(), message);
+  }
 
   private void offline(Host host, String detail) {
-    Page page = page("Couldn’t open workspace",detail);
+    Page page = page("Couldn’t open workspace", detail);
     page.address(host.origin);
-    page.action("Reconnect",true,() -> open(host));
-    page.action("Back to hosts",false,this::home);
+    page.action("Reconnect", true, () -> open(host));
+    page.action("Back to hosts", false, this::home);
   }
 
   void external(Uri uri) {
     if (uri.getHost() == null || uri.getUserInfo() != null) return;
-    new AlertDialog.Builder(this).setTitle("Open in browser?").setMessage(uri.getHost())
-        .setNegativeButton("Cancel",null).setPositiveButton("Open",(d,w) -> {
-          try { startActivity(new Intent(Intent.ACTION_VIEW,uri).addCategory(Intent.CATEGORY_BROWSABLE)); }
-          catch (ActivityNotFoundException missing) { note("No browser available"); }
-        }).show();
+    new AlertDialog.Builder(this)
+        .setTitle("Open in browser?")
+        .setMessage(uri.getHost())
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton(
+            "Open",
+            (d, w) -> {
+              try {
+                startActivity(
+                    new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
+              } catch (ActivityNotFoundException missing) {
+                note("No browser available");
+              }
+            })
+        .show();
   }
 
-  void note(String text) { Toast.makeText(this,text,Toast.LENGTH_LONG).show(); }
+  void note(String text) {
+    Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+  }
 
-  void pickFiles(ValueCallback<Uri[]> callback, FileChooserParams params) { documents.pick(callback,params); }
-  void saveFile(byte[] frame) { documents.save(frame); }
+  void pickFiles(ValueCallback<Uri[]> callback, FileChooserParams params) {
+    documents.pick(callback, params);
+  }
+
+  void saveFile(byte[] frame) {
+    documents.save(frame);
+  }
 
   private void remember() {
     Host latest = workspace.current();
-    if (!hosts.isEmpty() && hosts.get(0).origin.equals(latest.origin) && hosts.get(0).route.equals(latest.route)) return;
+    if (!hosts.isEmpty()
+        && hosts.get(0).origin.equals(latest.origin)
+        && hosts.get(0).route.equals(latest.route)) return;
     hosts.removeIf(host -> host.origin.equals(latest.origin));
-    hosts.add(0,latest);
+    hosts.add(0, latest);
     List<Host> snapshot = new ArrayList<>(hosts);
-    task(STORAGE, () -> { vault.write(snapshot); return null; }, ignored -> {}, error -> note("Couldn’t remember your last page"));
+    task(
+        STORAGE,
+        () -> {
+          vault.write(snapshot);
+          return null;
+        },
+        ignored -> {},
+        error -> note("Couldn’t remember your last page"));
   }
 
   private void closeWorkspace() {
     if (workspace == null) return;
     remember();
+    if (leaveDialog != null) leaveDialog.dismiss();
     documents.cancel();
     workspace.close();
     workspace = null;
   }
 
-  @Override protected void onSaveInstanceState(Bundle state) {
+  @Override
+  protected void onSaveInstanceState(Bundle state) {
     super.onSaveInstanceState(state);
-    state.putBoolean("resume",workspace != null);
+    state.putBoolean("resume", workspace != null);
   }
 
-  @Override protected void onResume() {
+  @Override
+  protected void onResume() {
     super.onResume();
     foreground = true;
     if (workspace != null) workspace.view.onResume();
-    if (resumePoll != null) { Runnable poll = resumePoll; resumePoll = null; poll.run(); }
+    if (resumePoll != null) {
+      Runnable poll = resumePoll;
+      resumePoll = null;
+      poll.run();
+    }
   }
 
-  @Override protected void onPause() {
+  @Override
+  protected void onPause() {
     foreground = false;
-    if (workspace != null) { remember(); workspace.view.onPause(); }
+    if (workspace != null) {
+      remember();
+      workspace.view.onPause();
+    }
     super.onPause();
   }
 
-  @Override protected void onDestroy() {
+  @Override
+  protected void onDestroy() {
     closeWorkspace();
     generation++;
     network.shutdownNow();

@@ -29,12 +29,16 @@ final class Page extends ScrollView {
     column = new LinearLayout(context);
     column.setOrientation(LinearLayout.VERTICAL);
     column.setPadding(dp(26), dp(24), dp(26), dp(32));
-    frame.addView(column, new FrameLayout.LayoutParams(-1,-2, Gravity.CENTER));
-    frame.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
-      int width = Math.min(r-l, dp(528));
-      var layout = column.getLayoutParams();
-      if (layout.width != width) { layout.width = width; column.setLayoutParams(layout); }
-    });
+    frame.addView(column, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+    frame.addOnLayoutChangeListener(
+        (v, l, t, r, b, ol, ot, or, ob) -> {
+          int width = Math.min(r - l, dp(528));
+          var layout = column.getLayoutParams();
+          if (layout.width != width) {
+            layout.width = width;
+            column.setLayoutParams(layout);
+          }
+        });
     LinearLayout brand = new LinearLayout(context);
     brand.setGravity(Gravity.CENTER_VERTICAL);
     ImageView glyph = new ImageView(context);
@@ -43,17 +47,19 @@ final class Page extends ScrollView {
     glyph.setScaleY(1.75f);
     brand.addView(glyph, dp(28), dp(28));
     TextView mark = label("Apple Pi", 18, PAPER);
-    mark.setPadding(dp(9),0,0,0);
+    mark.setPadding(dp(9), 0, 0, 0);
     brand.addView(mark);
-    add(brand,0);
+    add(brand, 0);
     TextView heading = label(title, 30, PAPER);
     heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
     heading.setAccessibilityHeading(true);
-    add(heading,32);
+    add(heading, 32);
     if (!description.isEmpty()) note(description);
   }
 
-  int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+  int dp(int value) {
+    return Math.round(value * getResources().getDisplayMetrics().density);
+  }
 
   void add(View item, int gap) {
     LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
@@ -66,30 +72,30 @@ final class Page extends ScrollView {
     label.setText(text);
     label.setTextSize(size);
     label.setTextColor(color);
-    label.setLineSpacing(0,1.12f);
+    label.setLineSpacing(0, 1.12f);
     return label;
   }
 
   TextView note(String text) {
-    TextView label = label(text,16,MUTED);
-    add(label,12);
+    TextView label = label(text, 16, MUTED);
+    add(label, 12);
     return label;
   }
 
   void address(String origin) {
-    TextView label = label(origin,17,PAPER);
+    TextView label = label(origin, 17, PAPER);
     label.setTypeface(Typeface.MONOSPACE);
-    add(label,20);
+    add(label, 20);
   }
 
   void match(String code) {
-    TextView match = label(code.substring(0,3) + " " + code.substring(3),38,MINT);
+    TextView match = label(code.substring(0, 3) + " " + code.substring(3), 38, MINT);
     match.setLetterSpacing(.08f);
     match.setTypeface(Typeface.MONOSPACE);
     match.setGravity(Gravity.CENTER);
     match.setBackground(rect(0xff13251e));
-    match.setPadding(0, dp(18),0,dp(18));
-    add(match,24);
+    match.setPadding(0, dp(18), 0, dp(18));
+    add(match, 24);
   }
 
   EditText field(String hint, String value, boolean secret) {
@@ -97,13 +103,17 @@ final class Page extends ScrollView {
     input.setSingleLine(true);
     input.setSaveEnabled(false);
     input.setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
-    input.setInputType(InputType.TYPE_CLASS_TEXT | (secret ? InputType.TYPE_TEXT_VARIATION_PASSWORD : InputType.TYPE_TEXT_FLAG_CAP_WORDS));
-    input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(secret ? 2048 : 100)});
+    input.setInputType(
+        InputType.TYPE_CLASS_TEXT
+            | (secret
+                ? InputType.TYPE_TEXT_VARIATION_PASSWORD
+                : InputType.TYPE_TEXT_FLAG_CAP_WORDS));
+    input.setFilters(new InputFilter[] {new InputFilter.LengthFilter(secret ? 2048 : 100)});
     input.setHint(hint);
     input.setText(value);
     input.setMinHeight(dp(52));
     input.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-    add(input,16);
+    add(input, 16);
     return input;
   }
 
@@ -124,9 +134,9 @@ final class Page extends ScrollView {
     button.setTextColor(primary ? INK : PAPER);
     button.setOnClickListener(v -> run.run());
     StateListDrawable states = new StateListDrawable();
-    for (int state : new int[]{android.R.attr.state_pressed,android.R.attr.state_focused})
-      states.addState(new int[]{state},rect(primary ? 0xff5cc89c : 0xff454545));
-    states.addState(new int[0],rect(primary ? MINT : 0xff242424));
+    for (int state : new int[] {android.R.attr.state_pressed, android.R.attr.state_focused})
+      states.addState(new int[] {state}, rect(primary ? 0xff5cc89c : 0xff454545));
+    states.addState(new int[0], rect(primary ? MINT : 0xff242424));
     button.setBackground(states);
     add(button, primary ? 26 : 10);
   }
