@@ -65,7 +65,7 @@ export function issueLinks(
   const links = server.people.map(({ id }) => ({
     id,
     url: server.launch(cwd, id, desktop),
-    ...(origin && !desktop ? { remote: `${origin}/${new URL(server.launch(cwd, id, false)).hash}` } : {}),
+    ...(origin && !desktop ? { remote: `${origin}/${new URL(server.launch(cwd, id, false, origin)).hash}` } : {}),
   }));
   return { pid: process.pid, links };
 }

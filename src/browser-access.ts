@@ -8,35 +8,38 @@ const lifetime = 15 * 60_000;
 
 // One registry per listening server. Closing it revokes all credentials and drops every live stream.
 export function browserAccess(people: Person[]) {
-  type Grant = { person: Person; cwd: string; desktop: boolean };
+  type Grant = { person: Person; cwd: string; desktop: boolean; origin: string };
   const codes = new Map<string, Grant & { expires: number }>();
-  const sessions = new Map<string, BrowserSession>();
+  const sessions = new Map<string, { session: BrowserSession; origin: string }>();
   const desktops = new WeakSet<BrowserSession>();
-  function issue(cwd: string, personId: string, desktop: boolean) {
+  function issue(cwd: string, personId: string, desktop: boolean, origin: string) {
     const person = people.find((p) => p.id === personId);
     if (!person) throw new Error(`Unknown person: ${personId}`);
     if (desktop && person.id !== "solo") throw new Error("Desktop requires solo mode.");
     const now = Date.now();
     for (const [key, grant] of codes) if (grant.expires <= now) codes.delete(key);
     const code = secret();
-    codes.set(code, { person, cwd, desktop, expires: now + lifetime });
+    codes.set(code, { person, cwd, desktop, origin, expires: now + lifetime });
     return code;
   }
-  function exchange(code: unknown) {
+  function exchange(code: unknown, origin: string) {
     const grant = typeof code === "string" ? codes.get(code) : undefined;
     if (typeof code === "string") codes.delete(code);
-    if (!grant || grant.expires <= Date.now())
+    if (!grant || grant.origin !== origin || grant.expires <= Date.now())
       return refuse(401, "This launch code is expired, used or unknown; request a new link from the host.");
     const token = secret();
     const session = { person: grant.person, people, cwd: grant.cwd, sessionId: randomUUID() };
-    sessions.set(token, session);
+    sessions.set(token, { session, origin });
     if (grant.desktop) desktops.add(session);
     return { token, session };
   }
   return {
     issue,
     exchange,
-    lookup: (token: string) => sessions.get(token),
+    lookup(token: string, origin: string) {
+      const entry = sessions.get(token);
+      return entry?.origin === origin ? entry.session : undefined;
+    },
     desktop: (session: BrowserSession) => desktops.has(session),
   };
 }

@@ -15,6 +15,9 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { hostPerformance } from "./host-performance.ts";
 import { eventEncoder } from "./event-encoder.ts";
+import { deviceRegistry } from "./device-registry.ts";
+import { deviceApi, privateBody } from "./device-api.ts";
+import { createPublicOrigin } from "./tailscale.ts";
 import { readPublicOrigin } from "./startup-config.ts";
 import type { Host } from "./host.ts";
 import type { DecisionHistoryFilter, HostEvent, HostState } from "./browser-contract.ts";
@@ -63,6 +66,8 @@ const supervisorSettings = z.strictObject({
   model: z.string(),
   effort: z.string(),
 });
+
+const bearer = (request: IncomingMessage) => /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
 
 const sendJson = (response: ServerResponse, status: number, value: unknown) =>
   send(response, status, "application/json", JSON.stringify(value));
@@ -166,7 +171,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     access.desktop(session) ? { ...session, preferences: readDesktopPreferences(host.stateDir) } : session;
   let origin = "";
   // Explicit HTTPS reverse-proxy origin, e.g. Tailscale Serve. Never trust forwarded headers.
-  const publicOrigin = readPublicOrigin();
+  const explicit = readPublicOrigin();
+  let publicOrigin: ReturnType<typeof createPublicOrigin>;
+  const devices = deviceRegistry(host.stateDir, people, host.cwd);
+  const managers = new WeakSet<BrowserSession>();
 
   const presence = presenceRoom();
   // Only a local desktop launch can mint these sessions. In particular, the
@@ -859,7 +867,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       /^\/api\/browser-agent$/,
       ({ request, body }) => {
         // A token can be retired while the request body is streaming.
-        const { caller } = identify(request);
+        const caller = host.trajectoryOf(bearer(request)!);
         return caller ? host.browsers.agent(caller, body) : refuse(403, "An agent identity is required.");
       },
     ],
@@ -1015,10 +1023,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ["POST", /^\/api\/host\/stop$/, () => (setImmediate(onStopRequested), {})],
   ];
 
-  function identify(request: IncomingMessage) {
-    const token = /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
+  function identify(request: IncomingMessage, response: ServerResponse, source: string) {
+    const token = bearer(request);
     if (token) {
-      const session = access.lookup(token);
+      const session = access.lookup(token, source) ?? devices.lookup(token, source, response);
       if (session) return { caller: null, session };
       const caller = host.trajectoryOf(token);
       if (caller !== undefined) return { caller, session };
@@ -1026,23 +1034,36 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     return refuse(401, "No valid identity: open a view from the host's terminal, or present a trajectory token.");
   }
 
-  function checkOrigin(request: IncomingMessage) {
-    // A page on another site or port, or a rebound DNS name, never reaches past this.
-    const requestOrigin =
-      `http://${request.headers.host}` === origin
-        ? origin
-        : publicOrigin && request.headers.host === new URL(publicOrigin).host
-          ? publicOrigin
-          : null;
-    if (!requestOrigin) refuse(403, `This server answers only to ${origin}.`);
-    if (request.headers.origin !== undefined && request.headers.origin !== requestOrigin)
+  async function checkOrigin(request: IncomingMessage) {
+    // Never discover the machine's name from forwarded headers or arbitrary Host values.
+    const name = request.headers.host;
+    let source: string | undefined;
+    if (`http://${name}` === origin) source = origin;
+    else if (`https://${name}` === explicit || /\.ts\.net(?::\d+)?$/.test(name ?? "")) {
+      const remote = await publicOrigin.refresh();
+      if (remote && new URL(remote).host === name) source = remote;
+    }
+    if (!source) return refuse(403, `This server answers only to ${origin}.`);
+    if (request.headers.origin !== undefined && request.headers.origin !== source)
       refuse(403, `Requests from ${request.headers.origin} are refused.`);
+    return source;
   }
 
-  async function exchangeLaunchCode(request: IncomingMessage, response: ServerResponse) {
-    const { token, session } = access.exchange((await readJson(request, 4096))?.code);
+  async function exchangeLaunchCode(request: IncomingMessage, response: ServerResponse, source: string) {
     response.setHeader("cache-control", "no-store");
+    const code = (await privateBody(request))?.code;
+    const { token, session } = devices.exchange(code, source) ?? access.exchange(code, source);
+    if (source === origin) managers.add(session);
     sendJson(response, 200, { token, ...sessionDetails(session) });
+  }
+
+  async function deviceRequest(request: IncomingMessage, response: ServerResponse, url: URL, source: string) {
+    response.setHeader("cache-control", "no-store");
+    const lookup = () => {
+      const { session } = identify(request, response, source);
+      return session && managers.has(session) ? session : undefined;
+    };
+    sendJson(response, 200, await deviceApi(devices, request, url, source, lookup, () => publicOrigin.refresh()));
   }
 
   function checkRouteAccess(session: BrowserSession | undefined, method: string, url: URL) {
@@ -1059,6 +1080,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   }
 
   function routeBody(request: IncomingMessage, path: string) {
+    if (request.method !== "POST") return undefined;
     // JSON parser diagnostics may quote submitted credentials.
     if (path === "/api/provider-login")
       return readJson(request, 32 * 1024).catch(() => refuse(400, "Invalid login request."));
@@ -1078,9 +1100,15 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   }
 
   const ownerSession = (session: BrowserSession | undefined) => session?.person.id === "solo";
-  async function dispatchRoute(request: IncomingMessage, response: ServerResponse, url: URL, plain: boolean) {
+  async function dispatchRoute(
+    request: IncomingMessage,
+    response: ServerResponse,
+    url: URL,
+    plain: boolean,
+    source: string,
+  ) {
     const path = url.pathname;
-    const { caller, session } = identify(request);
+    const { caller, session } = identify(request, response, source);
     response.setHeader("cache-control", "private, no-store");
     if (/^\/api\/network(?:\/|$)/.test(path)) {
       if (!ownerSession(session)) return refuse(403, "A local owner browser session is required.");
@@ -1090,7 +1118,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       const match = request.method === method && pattern.exec(path);
       if (!match) continue;
       checkRouteAccess(session, method, url);
-      const body = method === "POST" ? await routeBody(request, path) : undefined;
+      const body = await routeBody(request, path);
+      if (response.destroyed) return; // The device may have been revoked during upload.
       const value = await withSession(session, () =>
         handle({
           request,
@@ -1117,10 +1146,12 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     // Both discovery and invocation default to plain text for shell callers.
     const plain = /^\/api\/(?:tools|ops)(\/|$)/.test(path) && !acceptsJson(request);
     try {
-      checkOrigin(request);
+      const source = await checkOrigin(request);
+      if (/^\/api\/devices(?:\/|$)/.test(path)) return await deviceRequest(request, response, url, source);
       if (await serveStatic(request, response, path)) return;
-      if (request.method === "POST" && path === "/api/session") return await exchangeLaunchCode(request, response);
-      await dispatchRoute(request, response, url, plain);
+      if (request.method === "POST" && path === "/api/session")
+        return await exchangeLaunchCode(request, response, source);
+      await dispatchRoute(request, response, url, plain, source);
     } catch (error) {
       sendError(response, error, plain);
     }
@@ -1129,18 +1160,19 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   return new Promise<{
     url: string;
     people: Person[];
-    launch: (cwd?: string, personId?: string, desktopView?: boolean) => string;
+    launch: (cwd?: string, personId?: string, desktopView?: boolean, launchOrigin?: string) => string;
     close: () => Promise<void>;
   }>((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => {
       origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      publicOrigin = createPublicOrigin(explicit, (server.address() as AddressInfo).port);
       server.removeListener("error", reject);
       metrics = hostPerformance(host);
       server.once("close", metrics.close);
       try {
         if (host.network) {
-          const { token } = access.exchange(access.issue(host.cwd, "solo", false));
+          const { token } = access.exchange(access.issue(host.cwd, "solo", false, origin), origin);
           host.network.start(ownerApi(origin, token));
         }
         host.serving(origin);
@@ -1153,8 +1185,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         url: `${origin}/`,
         people,
         // The code is in the fragment, which browsers never send to a server; the page exchanges it once for a token.
-        launch: (cwd = host.cwd, personId = "solo", desktopView = desktop) =>
-          `${origin}/#code=${access.issue(cwd, personId, desktopView)}`,
+        launch: (cwd = host.cwd, personId = "solo", desktopView = desktop, launchOrigin = origin) =>
+          `${origin}/#code=${access.issue(cwd, personId, desktopView, launchOrigin)}`,
         close: () => {
           server.closeAllConnections();
           return new Promise((done) => server.close(() => done()));
