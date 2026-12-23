@@ -61,7 +61,7 @@ brew install --cask z3z1ma/tap/apple-pi
 brew install z3z1ma/tap/apple-pi
 ```
 
-Both Homebrew packages follow [GitHub prereleases](https://github.com/z3z1ma/apple-pi/releases). On macOS, the CLI formula works without Developer ID signing. Gatekeeper may block the desktop cask if the app isn’t notarized.
+Both Homebrew packages follow [GitHub releases](https://github.com/z3z1ma/apple-pi/releases). On macOS, the CLI formula works without Developer ID signing. Gatekeeper may block the desktop cask if the app isn’t notarized.
 
 **npm** · Install from `main` with Node.js 26+.
 
@@ -87,15 +87,13 @@ Running `apple-pi` in another directory opens another view of the same host. The
 
 [Android](android/README.md) and [iPhone](ios/README.md) are native companions for a **running** Apple Pi host. The app handles pairing, saved computers and reconnection. The workspace itself comes from the host, so an update there updates the phone UI too. Agents, terminals and files stay on the computer. Keep it awake and connected.
 
-On Android, open **Settings → Background alerts → Turn on** in the paired app and allow notifications. Tap **Apple Pi needs you** to open the pending requests. This optional service listens directly to all saved hosts, without a cloud push provider. It uses battery and data and shows an ongoing notification with a **Stop** action. Keep Tailscale connected; Android power management or network outages can delay alerts. Reopen the app after restarting or force-stopping it. iPhone currently receives updates only while connected in the app.
+Use a **dedicated private HTTPS address** reachable from the phone. Tailscale Serve works automatically when a dedicated route is already active. Headscale, WireGuard, LAN and other private networks work too. [Configure a proxy or direct TLS](android/README.md#give-the-host-a-private-https-address) if needed. The VPN provides a route, not permission to use the workspace.
 
-1. Install the companion and connect both devices to your tailnet. On the computer, open a **local owner** view of Apple Pi and go to **Settings → Devices**. If it already shows the right private HTTPS address, skip to pairing.
-2. Check your tailnet access policy and `tailscale serve status`. Use a dedicated HTTPS origin, never Funnel or a port shared with another app. If free, run `tailscale serve http://127.0.0.1:4740` on the computer, **using the port shown in Settings**. Keep that terminal open. Wait five seconds and click **Refresh**. Stop Serve with Ctrl-C **before** stopping Apple Pi so it can’t forward to a different program. Desktop can choose a new port each start; start the CLI first for a stable port.
-3. Choose **Pair phone**, then scan the QR in the app or use **Can’t scan?** to copy a private pairing link. Check the address and compare the six digits on both screens. Choose **Codes match · Approve** only for your own phone. The invitation expires in five minutes. Next time the app opens your last computer automatically; use **Settings → Saved hosts** to switch.
+- **At the computer:** In a local owner view, open **Settings → Devices → Pair phone**. Scan the QR in the app or use **Can’t scan?** to copy the private pairing link. Check the address and compare the six digits. Choose **Codes match · Approve** only for your phone.
+- **Over SSH (Linux or macOS):** Run `ssh -t user@host 'apple-pi pair'` as the running host’s OS user. On Android choose **Enter code** and type the host address and five groups of four characters. Request pairing, then type the phone’s six digits in the terminal **only if they match**. No camera or desktop needed. [Headless setup](android/README.md#pair-over-ssh)
+- **On Android:** Use **Settings → Saved hosts** to switch computers or set a VPN shortcut. Enable **Settings → Background alerts** for generic *Needs you* notifications from reachable hosts, including on the lock screen if Android allows them. This optional service uses battery and data, not a cloud push provider. iPhone currently receives updates only while connected in the app.
 
 **Pairing grants your owner access**, including the ability to run commands. Use a trusted, locked phone. In the local view, **Settings → Devices → Revoke… → Revoke access** disconnects a device and blocks future launches. It doesn’t erase downloaded data or undo work already started. Revoke before retiring a phone or reusing a hostname. The phone protects its credential with Android Keystore or iOS Keychain; the host keeps a verifier in the profile’s private `devices.json`.
-
-Apple Pi reads Tailscale status on demand. It only infers an address from a single matching, dedicated HTTPS Serve route to this host’s loopback port. It doesn’t configure Tailscale, change permissions or make a public link. If discovery is unavailable, start the host with `APPLE_PI_PUBLIC_ORIGIN=https://your-host.your-tailnet.ts.net` (no trailing slash). This overrides discovery and also enables remote browser sign-in links in the CLI. Your trusted HTTPS proxy must preserve the original `Host` header and stream responses; setting the variable doesn’t create a proxy.
 
 ## Freehand meets Unix
 

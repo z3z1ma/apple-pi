@@ -24,6 +24,7 @@ function check(requested) {
   assert.equal(lock.version, version);
   assert.equal(lock.packages[""].version, version);
   assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, version);
+  assert.equal(read("ios/App.xcconfig").match(/^MARKETING_VERSION = (.+)$/m)?.[1], version, "iOS version");
   for (const dir of ["hub", "src-tauri"]) {
     const manifest = read(`${dir}/Cargo.toml`);
     assert.equal(manifest.match(/^version = "(.+)"/m)?.[1], version, `${dir}/Cargo.toml version`);
