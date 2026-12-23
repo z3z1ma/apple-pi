@@ -2625,6 +2625,16 @@ export function openStore(path: string, writer?: DatabaseSync) {
     setScriptCallCommand: (id: number, commandId: number) =>
       db.prepare("UPDATE script_calls SET command_id = ? WHERE id = ?").run(commandId, id),
 
+    // The decision epoch includes invitations, contributions, revisions and settlements.
+    alertEpoch() {
+      const row = db
+        .prepare(`SELECT revision, (SELECT json_group_array(path) FROM (
+        SELECT path FROM extension_files WHERE kind='service' AND state='waiting' ORDER BY path
+      )) AS services FROM decision_history_epoch WHERE id=1`)
+        .get()!;
+      return { revision: Number(row.revision), services: String(row.services) };
+    },
+
     extensionFiles: () => db.prepare("SELECT * FROM extension_files ORDER BY id").all() as unknown as ExtensionFile[],
 
     addExtensionFile: (file: Pick<ExtensionFile, "kind" | "name" | "path" | "owner_id" | "task_id" | "revision">) =>

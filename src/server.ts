@@ -173,7 +173,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   // Explicit HTTPS reverse-proxy origin, e.g. Tailscale Serve. Never trust forwarded headers.
   const explicit = readPublicOrigin();
   let publicOrigin: ReturnType<typeof createPublicOrigin>;
-  const devices = deviceRegistry(host.stateDir, people, host.cwd);
+  const devices = deviceRegistry(host);
   const managers = new WeakSet<BrowserSession>();
 
   const presence = presenceRoom();
@@ -1063,7 +1063,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       const { session } = identify(request, response, source);
       return session && managers.has(session) ? session : undefined;
     };
-    sendJson(response, 200, await deviceApi(devices, request, url, source, lookup, () => publicOrigin.refresh()));
+    const value = await deviceApi(devices, request, response, url, source, lookup, () => publicOrigin.refresh());
+    if (value !== undefined) sendJson(response, 200, value);
   }
 
   function checkRouteAccess(session: BrowserSession | undefined, method: string, url: URL) {

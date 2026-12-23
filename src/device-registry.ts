@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { BrowserSession, Person } from "./browser-contract.ts";
 import type { DeviceInvite, DeviceList } from "./core/devices.ts";
+import { deviceAlerts } from "./device-alerts.ts";
+import type { Host } from "./host.ts";
 import { refuse } from "./server-http.ts";
 
 const secret = () => randomBytes(32).toString("base64url");
@@ -131,9 +133,7 @@ function deviceSessions(people: Person[], cwd: string) {
     sessions.delete(id);
     if (current) for (const response of current.responses) response.destroy();
   }
-  function launch(record: Device) {
-    const person = people.find((p) => p.id === record.personId && p.role === "owner");
-    if (!person) return invalid();
+  function launch(record: Device, person: Person) {
     const code = secret();
     grants.set(record.id, { code, origin: record.origin, person, expires: Date.now() + 60_000 });
     return { code };
@@ -162,7 +162,13 @@ function deviceSessions(people: Person[], cwd: string) {
   return { close, launch, exchange, lookup };
 }
 
-export function deviceRegistry(stateDir: string, people: Person[], cwd: string) {
+export function deviceRegistry(host: Host) {
+  const {
+    stateDir,
+    cwd,
+    store: { people },
+  } = host;
+  const alerts = deviceAlerts(host);
   const file = deviceFile(stateDir);
   const invites = invitations();
   const sessions = deviceSessions(people, cwd);
@@ -178,15 +184,19 @@ export function deviceRegistry(stateDir: string, people: Person[], cwd: string) 
     if (next.length === file.read().length) return refuse(404, "No such device.");
     file.save(next);
     sessions.close(id);
+    alerts.close(id);
     return { ok: true };
   }
-  function authenticate(origin: string, credential: string, forget: boolean) {
+  function authenticate(origin: string, credential: string, action: string, response: ServerResponse) {
     const hash = digest(credential);
     const record = file.read().find((d) => d.origin === origin && d.hash === hash);
     if (!record) return invalid();
-    if (forget) return revoke(record.personId, record.id);
+    if (action === "/api/devices/forget") return revoke(record.personId, record.id);
+    const person = people.find((p) => p.id === record.personId && p.role === "owner");
+    if (!person) return invalid();
+    if (action === "/api/devices/alerts") return alerts.open(record, response);
     file.save(file.read().map((d) => (d === record ? { ...record, lastUsedAt: Date.now() } : d)));
-    return sessions.launch(record);
+    return sessions.launch(record, person);
   }
   return {
     list,

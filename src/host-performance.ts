@@ -28,7 +28,7 @@ interface QueueMetrics extends Record<string, number> {
 const categories = [
   [
     "stream",
-    /^(?:\/api\/network\/owner\/[^/]+)?\/api\/(?:events|watch|views\/data|(?:terminals|browsers)\/[^/]+\/stream|local-browser\/(?:desktop|[^/]+\/commands)|network\/owners)$/,
+    /^(?:\/api\/network\/owner\/[^/]+)?\/api\/(?:events|devices\/alerts|watch|views\/data|(?:terminals|browsers)\/[^/]+\/stream|local-browser\/(?:desktop|[^/]+\/commands)|network\/owners)$/,
   ],
   ["state", /^\/api\/state$/],
   ["transcript", /^\/api\/trajectories\/[^/]+\/(?:entries|entry-mentions|decision-anchors|replies)$/],

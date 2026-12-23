@@ -1,4 +1,4 @@
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import type { BrowserSession } from "./browser-contract.ts";
 import type { deviceRegistry } from "./device-registry.ts";
@@ -30,7 +30,13 @@ function validate<T>(schema: z.ZodType<T>, input: unknown) {
   const result = schema.safeParse(input);
   return result.success ? result.data : refuse(400, "Invalid device request.");
 }
-async function native(registry: Registry, request: IncomingMessage, path: string, origin: string) {
+async function native(
+  registry: Registry,
+  request: IncomingMessage,
+  path: string,
+  origin: string,
+  response: ServerResponse,
+) {
   if (!origin.startsWith("https://")) return refuse(403, "Use the configured HTTPS origin.");
   const input = await privateBody(request);
   if (path === "/api/devices/pair") {
@@ -38,7 +44,7 @@ async function native(registry: Registry, request: IncomingMessage, path: string
     return registry.pair(origin, code, name);
   }
   if (path === "/api/devices/claim") return registry.claim(origin, validate(claim, input).claim);
-  return registry.authenticate(origin, validate(device, input).credential, path === "/api/devices/forget");
+  return registry.authenticate(origin, validate(device, input).credential, path, response);
 }
 
 // Forwarding headers can only disqualify a request. The token must also come
@@ -54,14 +60,15 @@ function managementSession(request: IncomingMessage, origin: string, lookup: () 
 export async function deviceApi(
   registry: Registry,
   request: IncomingMessage,
+  response: ServerResponse,
   url: URL,
   origin: string,
   lookup: () => BrowserSession | undefined,
   refresh: () => Promise<string | undefined>,
 ) {
   const path = url.pathname;
-  if (request.method === "POST" && /^\/api\/devices\/(pair|claim|launch|forget)$/.test(path))
-    return native(registry, request, path, origin);
+  if (request.method === "POST" && /^\/api\/devices\/(pair|claim|launch|forget|alerts)$/.test(path))
+    return native(registry, request, path, origin, response);
   const owner = managementSession(request, origin, lookup);
   if (request.method === "GET" && path === "/api/devices")
     return registry.list(owner, await refresh(), Number(new URL(origin).port));
