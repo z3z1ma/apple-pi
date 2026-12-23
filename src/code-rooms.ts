@@ -284,10 +284,23 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
     if (room.publicAccess) return refuse(409, "Make the session invite-only first.");
     revoke(room, peer);
   }
-  async function browser(data: unknown) {
+  async function joinFrom(source: string, body: z.infer<typeof control>) {
+    if (body.type !== "sync" && body.type !== "browse" && body.type !== "leave")
+      return refuse(403, "Only participation is available in a remote workspace.");
+    if (body.host.id !== source || !body.access)
+      return refuse(403, "Join a session offered by the originating machine.");
+    // Sync and browse validate their tickets in exchange and catalog. Leave is normally best-effort.
+    if (body.type === "leave") await checkOffer(body.host, body).catch(() => refuse(409, "Session unavailable."));
+    return participant(body);
+  }
+  async function browser(data: unknown, source?: string) {
     const body = control.parse(data);
+    if (source !== undefined) return joinFrom(source, body);
     if (body.type === "create") return create(body);
     if ("host" in body) return participant(body);
+    return manage(body);
+  }
+  function manage(body: Exclude<z.infer<typeof control>, { host: Peer } | Creation>) {
     const room = owned(body.id);
     switch (body.type) {
       case "end":

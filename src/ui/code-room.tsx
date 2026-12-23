@@ -7,7 +7,6 @@ import { RoomClient, postRoom, scope } from "./code-room-client.ts";
 import { RepositoryBrowser } from "./code-room-browser.tsx";
 import { RoomControls } from "./code-room-controls.tsx";
 import { ask } from "./controls.tsx";
-import { networkPeer } from "./network-scope.ts";
 import { useDirectory } from "./remote-directory.tsx";
 import "./code-room.css";
 
@@ -252,9 +251,6 @@ function savedFiles(root: string, snapshot: Buffers) {
 function directoryFiles(current: RoomEntry | undefined, root: string, snapshot: Buffers) {
   return current?.root && root !== current.root ? [] : savedFiles(root, snapshot);
 }
-function controlsEnabled(client: RoomClient | undefined) {
-  return !networkPeer && !client?.ended;
-}
 function controlsFor(client: RoomClient | undefined) {
   return { agents: client?.agents ?? [], files: client?.doc?.view.files.map((f) => f.path) ?? [] };
 }
@@ -327,7 +323,7 @@ export function useCodeRoom(state: HostState, root: string, snapshot: Buffers, c
       render();
     }
   }, [data, client]);
-  const controls = data && controlsEnabled(client) && (
+  const controls = data && !client?.ended && (
     <RoomControls
       state={state}
       directory={data}

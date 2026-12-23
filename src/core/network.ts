@@ -41,6 +41,8 @@ export interface NetworkPeer extends Peer {
 export interface NetworkDirectory {
   /** Local browser only: recent accepted agent mail across this machine's boundary. */
   contacts?: { sender: string; recipient: string; at: number }[];
+  /** A tunneled workspace can only join sessions offered by this machine. */
+  codeRoomSource?: string;
   codeRooms?: import("./code-room.ts").RoomEntry[];
   relayIssue?: string;
   self: Peer;

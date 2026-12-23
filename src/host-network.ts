@@ -32,7 +32,12 @@ interface Hooks {
   insert: Parameters<typeof networkSpawn>[4]["insert"];
 }
 
-type OwnerRequest = (input: unknown, signal: AbortSignal, binary?: boolean) => AsyncIterable<string | Buffer>;
+type OwnerRequest = (
+  input: unknown,
+  signal: AbortSignal,
+  binary: boolean | undefined,
+  from: Peer,
+) => AsyncIterable<string | Buffer>;
 const envelope = z.strictObject({
   kind: z.enum(["code-room", "mail", "directory-stream", "spawn", "decisions", "owner", "runs", "operations"]),
   body: z.unknown(),
@@ -132,7 +137,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     if (kind === "owner") {
       if (!ownerApi || from.owner !== network().self.owner)
         throw new Error("This workspace belongs to a different human.");
-      yield* ownerApi(body, signal, binary);
+      yield* ownerApi(body, signal, binary, from);
       return;
     }
     const handlers = {

@@ -6,7 +6,7 @@ import { request as httpRequest, type IncomingMessage, type ServerResponse } fro
 import { z } from "zod";
 import { browserMediaType } from "./browser-contract.ts";
 import { liveRequest } from "./core/collaboration.ts";
-import { visibilityModes } from "./core/network.ts";
+import { visibilityModes, type Peer } from "./core/network.ts";
 import { peerIdentity } from "./network-link.ts";
 import { offlineHint } from "./network-health.ts";
 import type { HostNetwork } from "./host-network.ts";
@@ -44,10 +44,10 @@ function localPath(origin: string, path: string, method: string) {
   const url = new URL(path, origin);
   if (url.origin !== origin || !url.pathname.startsWith("/api/") || url.pathname + url.search !== path)
     throw new Error("Invalid workspace path.");
-  // The owner tunnel terminates here. No session exchanges or further tunnels.
+  // No further tunnels. Code-room participation is bound to the authenticated caller below.
   if (
     url.pathname.startsWith("/api/network") &&
-    !["/api/network", "/api/network/share", "/api/network/live-local"].includes(url.pathname)
+    !["/api/network", "/api/network/share", "/api/network/live-local", "/api/network/code-room"].includes(url.pathname)
   )
     throw new Error("Nested network routing is disabled.");
   if (url.pathname.startsWith("/api/supervisor")) throw new Error("Supervisor is local only.");
@@ -61,7 +61,14 @@ function browserStream(method: string, path: string) {
   return method === "GET" && /^\/api\/browsers\/[^/]+\/stream$/.test(path.split("?", 1)[0]!);
 }
 
-function loopback(url: URL, input: z.infer<typeof workspace>, token: string, signal: AbortSignal, packed: boolean) {
+function loopback(
+  url: URL,
+  input: z.infer<typeof workspace>,
+  token: string,
+  signal: AbortSignal,
+  packed: boolean,
+  from: Peer,
+) {
   return new Promise<IncomingMessage>((resolve, reject) => {
     const request = httpRequest(
       url,
@@ -71,6 +78,7 @@ function loopback(url: URL, input: z.infer<typeof workspace>, token: string, sig
         signal,
         headers: {
           authorization: `Bearer ${token}`,
+          "x-apple-pi-room-source": from.id,
           accept: packed ? browserMediaType : input.json ? "application/json" : "*/*",
           "content-type": "application/json",
         },
@@ -83,13 +91,13 @@ function loopback(url: URL, input: z.infer<typeof workspace>, token: string, sig
 }
 
 export function ownerApi(origin: string, token: string) {
-  return async function* serve(input: unknown, signal: AbortSignal, binary = false) {
+  return async function* serve(input: unknown, signal: AbortSignal, binary = false, from: Peer) {
     const parsed = workspace.safeParse(input);
     if (!parsed.success) throw new Error("Invalid workspace request.");
     const url = localPath(origin, parsed.data.path, parsed.data.method);
     if (url.pathname === "/api/network") url.searchParams.set("local", "1");
     const media = browserStream(parsed.data.method, url.pathname);
-    const response = await loopback(url, parsed.data, token, signal, media && binary);
+    const response = await loopback(url, parsed.data, token, signal, media && binary, from);
     try {
       const headers = Object.fromEntries(
         responseFields.flatMap((key) =>
@@ -201,21 +209,28 @@ async function live(connection: HostNetwork, request: IncomingMessage, local: bo
     return refuse(409, "Shared conversation unavailable or changed.");
   }
 }
+// A workspace opened from A on B may participate as B in sessions offered by A.
+// The owner tunnel constructs its own headers; no client-selected onward target.
+async function directory(connection: HostNetwork, url: URL, source: string | undefined) {
+  const local = url.searchParams.has("local");
+  const rooms = connection.rooms.list();
+  return {
+    ...(await connection.mail.browserDirectory(local)),
+    codeRooms: source ? rooms.filter((room) => room.host.id === source && "access" in room) : local ? [] : rooms,
+    ...(source && { codeRoomSource: source }),
+    sharing: connection.mail.sharing(),
+    relayIssue: offlineHint(connection.network()),
+  };
+}
 async function resource(connection: HostNetwork | undefined, url: URL, request: IncomingMessage) {
   const route = `${request.method} ${url.pathname}`;
-  if (route === "GET /api/network")
-    return connection
-      ? {
-          ...(await connection.mail.browserDirectory(url.searchParams.has("local"))),
-          codeRooms: url.searchParams.has("local") ? [] : connection.rooms.list(),
-          sharing: connection.mail.sharing(),
-          relayIssue: offlineHint(connection.network()),
-        }
-      : null;
+  const source = peerIdentity.id.optional().parse(request.headers["x-apple-pi-room-source"]);
+  if (route === "GET /api/network") return connection ? directory(connection, url, source) : null;
   if (!connection) return refuse(404, "Standalone Apple Pi.");
   if (route === "POST /api/network/live-local") return live(connection, request, true);
   if (route === "POST /api/network/live") return live(connection, request, false);
-  if (route === "POST /api/network/code-room") return connection.rooms.browser(await readJson(request, 1024 * 1024));
+  if (route === "POST /api/network/code-room")
+    return connection.rooms.browser(await readJson(request, 1024 * 1024), source);
   if (route === "POST /api/network/share") {
     const { id, visibility: access, audience } = visibility.parse(await readJson(request, 8192));
     connection.mail.share(id, access, audience);

@@ -3,6 +3,7 @@ import { useId, useRef, useState } from "react";
 import type { RoomAction, RoomEntry } from "../core/code-room.ts";
 import type { NetworkDirectory } from "../core/network.ts";
 import type { HostState } from "./api.ts";
+import { networkPeer } from "./network-scope.ts";
 import { ask } from "./controls.tsx";
 import { primaryAgents } from "./facts.ts";
 import { Start, Machine, HostAccess } from "./code-room-share.tsx";
@@ -94,10 +95,32 @@ function End({ room, act }: { room: RoomEntry; act: Props["act"] }) {
   );
 }
 
+function RemoteLobby({ directory }: Pick<Props, "directory">) {
+  const source = directory.codeRoomSource;
+  return (
+    <section>
+      <h3>
+        Join as <bdi>{directory.self.id}</bdi>
+      </h3>
+      {source ? (
+        <p>
+          Only sessions hosted by <bdi>{source}</bdi> appear here. In that workspace, open Codebase → Sessions and
+          invite this machine or open a session to the network.
+        </p>
+      ) : (
+        <p>
+          Update Apple Pi on <bdi>{directory.self.id}</bdi> to join sessions from this workspace.
+        </p>
+      )}
+    </section>
+  );
+}
+
 function Lobby(props: Props) {
   const { active, rooms, directory, join, act } = props;
   return (
     <>
+      {networkPeer && <RemoteLobby directory={directory} />}
       {rooms.length > 0 && (
         <section>
           <h3>
@@ -137,6 +160,7 @@ function Lobby(props: Props) {
                     {local ? (
                       <End room={room} act={act} />
                     ) : (
+                      !networkPeer &&
                       !room.open && (
                         <button className="btn small" onClick={() => act({ type: "dismiss", room })}>
                           Dismiss
@@ -151,7 +175,7 @@ function Lobby(props: Props) {
           <p>Joining shares your presence and edits with participants and their authorized agents.</p>
         </section>
       )}
-      <Start {...props} key={JSON.stringify([props.root, active])} />
+      {!networkPeer && <Start {...props} key={JSON.stringify([props.root, active])} />}
     </>
   );
 }
@@ -273,7 +297,7 @@ function Manage(props: Props & { current: RoomEntry }) {
       </section>
       {!current.repository && <SharedFiles {...props} local={local} />}
       {local && <HostAccess {...props} />}
-      <AgentAccess {...props} />
+      {!networkPeer && <AgentAccess {...props} />}
     </>
   );
 }
