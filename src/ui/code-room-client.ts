@@ -2,10 +2,15 @@ import type { RoomEntry, RoomView } from "../core/code-room.ts";
 import { EditBuffer, type Selection } from "../core/shared-edit.ts";
 import { request } from "./api.ts";
 
+import { scopedPath, networkPeer } from "./network-scope.ts";
+import { RoomChatState } from "./code-room-chat-state.ts";
+
 class AccessEnded extends Error {}
 
-export async function postRoom<T>(body: unknown, keepalive = false): Promise<T> {
-  const response = await request("/api/network/code-room", {
+export async function postRoom<T>(body: unknown, keepalive = false, peer?: string): Promise<T> {
+  if (peer && networkPeer) throw new Error("Cannot forward through another workspace.");
+  const endpoint = "/api/network/code-room";
+  const response = await request(peer ? scopedPath(peer, endpoint) : endpoint, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -34,6 +39,7 @@ export class RoomClient {
   #original = new Map<string, string>();
   ended = false;
   composing = false;
+  away = false;
   error = "";
   notice = "";
   saving = false;
@@ -41,7 +47,13 @@ export class RoomClient {
   #busy = false;
   #path = "";
   #changed: (() => void) | undefined;
-  constructor(entry: RoomEntry) {
+  readonly chat = new RoomChatState(() => this.#changed?.());
+  readonly #peer: string | undefined;
+  #jump: number | undefined;
+  focusRequest = 0;
+  focused = 0;
+  constructor(entry: RoomEntry, peer?: string) {
+    this.#peer = peer;
     this.entry = entry;
     this.scope = scope(entry);
   }
@@ -55,9 +67,9 @@ export class RoomClient {
     this.#changed = change;
     this.wake();
     const guard = (event: BeforeUnloadEvent) => {
-      if (this.doc?.buffer.dirty) event.preventDefault();
+      if (this.doc?.buffer.dirty || this.chat.draft) event.preventDefault();
     };
-    const depart = () => void postRoom({ type: "leave", ...this.scope }, true).catch(() => {});
+    const depart = () => void postRoom({ type: "leave", ...this.scope }, true, this.#peer).catch(() => {});
     window.addEventListener("beforeunload", guard);
     window.addEventListener("pagehide", depart);
     return () => {
@@ -75,11 +87,36 @@ export class RoomClient {
   }
   select(path: string, follow: string | null = null) {
     if (this.blocked) return;
+    this.#jump = undefined;
     this.follow = follow;
     this.#path = path;
     this.notice = "";
     this.#changed?.();
     this.wake();
+  }
+  async sendChat(message: { text: string; nonce: string; path?: string; line?: number }) {
+    await postRoom({ type: "chat", ...this.scope, ...message }, false, this.#peer);
+    this.wake();
+  }
+  jump(path: string, line: number) {
+    if (this.blocked) return;
+    this.select(path);
+    this.#jump = line;
+    if (!this.switching) this.#locate();
+  }
+  #locate() {
+    if (this.#jump === undefined || !this.doc) return;
+    const text = this.doc.buffer.text;
+    let offset = 0;
+    for (let i = 1; i < this.#jump; i++) {
+      const end = text.indexOf("\n", offset);
+      if (end < 0) break;
+      offset = end + 1;
+    }
+    this.#jump = undefined;
+    this.selection = { anchor: offset, head: offset };
+    this.focusRequest++;
+    this.#changed?.();
   }
   limit() {
     this.notice = "That edit would exceed the shared file limit (128K UTF-16 units).";
@@ -94,7 +131,7 @@ export class RoomClient {
         this.comparison !== undefined
           ? undefined
           : this.entry.root
-            ? (await postRoom<{ base: string }>({ type: "base", id: this.entry.id, path })).base
+            ? (await postRoom<{ base: string }>({ type: "base", id: this.entry.id, path }, false, this.#peer)).base
             : this.#original.get(path);
       if (this.doc === doc) this.comparison = base;
     } catch (e) {
@@ -131,6 +168,7 @@ export class RoomClient {
       if (Math.max(this.selection.anchor, this.selection.head) > this.doc.buffer.text.length) this.selection = start();
       this.doc.view = view;
     }
+    this.#locate();
     const target = view.members.find((m) => m.key === this.follow);
     if (!target) this.follow = null;
     this.#path = this.blocked ? view.path : (target?.path ?? view.path);
@@ -138,7 +176,9 @@ export class RoomClient {
     this.#changed?.();
   }
   #delay() {
-    return this.error ? 1600 : this.switching || this.doc?.buffer.dirty ? 0 : 200;
+    if (this.error) return 1600;
+    if (this.switching || this.doc?.buffer.dirty) return 0;
+    return this.away || document.hidden ? 1200 : 200;
   }
   #next() {
     if (this.switching || !this.doc?.view.path) return {};
@@ -153,13 +193,19 @@ export class RoomClient {
     const path = this.#path;
 
     try {
-      const { view, agents } = await postRoom<{ view: RoomView; agents: Agents }>({
-        type: "sync",
-        ...this.scope,
-        path: path || undefined,
-        ...this.#next(),
-      });
+      const { view, agents, chat } = await postRoom<{ view: RoomView; agents: Agents; chat?: boolean }>(
+        {
+          type: "sync",
+          ...this.scope,
+          path: path || undefined,
+          ...this.#next(),
+          ...this.chat.request(),
+        },
+        false,
+        this.#peer,
+      );
       if (this.#changed && !this.composing && path === this.#path) {
+        this.chat.receive(view, chat);
         this.agents = agents;
         this.#receive(view);
       }
@@ -176,6 +222,7 @@ export class RoomClient {
       this.ended = true;
       this.agents = [];
     } else if (this.switching && this.doc) {
+      this.#jump = undefined;
       // A tracked name may not be an editable file. Keep the current buffer live.
       this.#path = this.doc.view.path;
       this.follow = null;
@@ -198,7 +245,11 @@ export class RoomClient {
     this.notice = "";
     this.#changed?.();
     try {
-      await postRoom({ type: "save", id: this.entry.id, path: view.path, revision: view.draft.revision });
+      await postRoom(
+        { type: "save", id: this.entry.id, path: view.path, revision: view.draft.revision },
+        false,
+        this.#peer,
+      );
       this.comparison = undefined;
     } catch (e) {
       this.notice = String(e);

@@ -13,12 +13,13 @@ export type RoomEntry = {
   root?: string;
   access?: string;
 };
+export type FilePin = { path: string; identity: string; revision: string; root: string };
 export type RoomAction =
   | { type: "create"; repository: boolean; path?: string; open: boolean; peers: Peer[] }
   | { type: "invite"; peers: Peer[] }
   | { type: "visibility"; open: boolean }
   | { type: "revoke"; peer: Peer }
-  | { type: "add"; path: string }
+  | { type: "add"; path: string; file?: FilePin }
   | { type: "grant" | "remove"; agent: string }
   | { type: "dismiss" | "end"; room: RoomEntry };
 
@@ -39,6 +40,7 @@ export const roomSync = z.strictObject({
   path: path.optional(),
   browse: roomBrowse.optional(),
   update: codeUpdate.optional(),
+  chatAfter: seq.optional(),
   viewport,
 });
 export type RoomSync = z.infer<typeof roomSync>;
@@ -54,10 +56,38 @@ const member = z.strictObject({
   line: seq,
   viewport,
 });
+export const roomChatLimit = 2000;
+export const roomChatCapacity = 100;
+const content = {
+  text: z
+    .string()
+    .max(roomChatLimit)
+    .trim()
+    .min(1)
+    .refine((text) => text.isWellFormed()),
+  path: path.optional(),
+  line: z.int().positive().optional(),
+};
+export const roomPost = z.strictObject({
+  type: z.literal("chat"),
+  id: z.uuid(),
+  tab: z.uuid(),
+  access: z.uuid().optional(),
+  nonce: z.uuid(),
+  ...content,
+});
+export type RoomPost = z.infer<typeof roomPost>;
+export const roomMessage = member.pick({ key: true, name: true, peer: true, color: true }).extend({
+  id: z.int().positive(),
+  time: seq,
+  ...content,
+});
+export type RoomMessage = z.infer<typeof roomMessage>;
 export const roomView = z.strictObject({
   key: z.string().regex(/^[a-f0-9]{64}$/),
   files: z.array(z.strictObject({ path, revision: seq, saved: z.boolean() })).max(roomCapacity),
   catalog: roomCatalog.optional(),
+  chat: z.array(roomMessage).max(roomChatCapacity).optional(),
   members: z.array(member).max(48),
   path: location,
   draft: codeSnapshot,

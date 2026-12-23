@@ -54,13 +54,9 @@ dialog.room-controls {
   color: var(--fg-2);
   text-wrap: pretty;
 }
-.room-controls code,
-.room-controls .room-control-detail {
+.room-controls code {
   font: 400 var(--mono-s)/1.5 var(--f-mono);
   white-space: pre-wrap;
-}
-.room-control-detail {
-  margin-top: var(--s1);
 }
 .room-controls .room-control-row {
   display: flex;
@@ -68,8 +64,7 @@ dialog.room-controls {
   flex-wrap: wrap;
   gap: var(--s2);
 }
-.room-control-item,
-.room-control-row select {
+.room-control-item {
   flex: 1 1 12rem;
   min-width: 0;
 }
@@ -81,33 +76,9 @@ dialog.room-controls {
   color: var(--fail);
 }
 @media (pointer: coarse) {
-  .room-controls :is(button.btn, select) {
+  .room-controls :is(button.btn, .room-add-options button) {
     min-height: 44px;
   }
-}
-.room-browser {
-  height: min(680px, 85dvh);
-}
-.room-browser > footer {
-  margin-top: auto;
-}
-.room-browser input {
-  min-width: 0;
-}
-.room-browser .room-path {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: var(--s2) var(--dialog-pad);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: 400 var(--mono-s)/1.5 var(--f-mono);
-  color: var(--fg);
-  background: transparent;
-  border: 0;
-}
-.room-browser .room-path:is(:hover, [aria-current="true"]) {
-  background: var(--select);
 }
 .room-commit > .btn.primary {
   margin-inline-start: auto;
@@ -299,4 +270,60 @@ dialog.room-controls {
 }
 .room-sessions .room-control-row > .room-actions {
   margin-inline-start: auto;
+}
+
+.room-add-options button {
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg);
+  padding: var(--s1) var(--s2);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.room-add-options button:hover {
+  background: var(--select);
+}
+.room-disclosure code,
+.room-disclosure p,
+.room-machine-list label {
+  overflow-wrap: anywhere;
+}
+.room-agent-visibility {
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+}
+.room-controls section > input[type="text"] {
+  min-width: 0;
+}
+
+.room-message-preview {
+  white-space: pre-wrap;
+  background: var(--bg-2);
+  padding: var(--s2) var(--s3);
+}
+.room-machine-list label:has(.room-agent-visibility) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+@media (max-width: 520px) {
+  .room-machine-list label:has(.room-agent-visibility) {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 0;
+  }
+  .room-agent-visibility {
+    grid-column: 2;
+  }
+}
+.room-shared-chats {
+  padding-block: var(--s2);
+  border-block: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.room-shared-chats summary {
+  color: var(--ink);
+  font-weight: 550;
+}
+.room-shared-chats > :is(input, div) {
+  margin-top: var(--s2);
 }

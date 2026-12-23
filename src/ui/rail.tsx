@@ -1,3 +1,4 @@
+import { useRoomStatus } from "./workspace-rooms.ts";
 import { useDirectory } from "./remote-directory.tsx";
 import { CatchUpSummary } from "./catch-up-mark.ts";
 import { canReadUnderstanding, session as viewer } from "./identity.ts";
@@ -2455,8 +2456,20 @@ export function Rail({ state, place, needs }: { state?: HostState | undefined; p
 }
 
 function SessionCount() {
+  const status = useRoomStatus();
   const { data } = useDirectory();
   const count = data?.codeRooms?.filter((room) => room.host.id !== data.self.id).length;
+  if (status)
+    return (
+      <span
+        className="code-session-status"
+        data-status={status}
+        title="Code session"
+        aria-label={`Code session: ${status}`}
+      >
+        {status}
+      </span>
+    );
   return count ? (
     <span aria-hidden="true" className="count" title="Available code sessions">
       {count}

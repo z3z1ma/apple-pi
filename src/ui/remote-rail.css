@@ -305,3 +305,14 @@
 .rollup [aria-expanded="true"] .chev:empty::before {
   transform: rotate(135deg);
 }
+.rail-machine .machine-session {
+  grid-area: 4 / 1 / auto / -1;
+  justify-content: start;
+  margin-inline-start: var(--s5);
+  font: 500 var(--sans-s)/1.4 var(--f-sans);
+}
+.rail-machine .machine-session {
+  color: var(--ink);
+  box-shadow: inset 2px 0 var(--ink);
+  padding-inline: var(--s2);
+}

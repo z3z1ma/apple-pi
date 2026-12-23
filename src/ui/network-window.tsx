@@ -1,3 +1,4 @@
+import { bindRoomFrame } from "./workspace-rooms.ts";
 import { sideVisit, inSideVisit, refreshSide } from "./side-slots.ts";
 import { activatePane, paneGeneration, type PaneVisit } from "./pane.ts";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -29,6 +30,7 @@ function PeerWindow({ peer, target, split }: { peer: Peer; target: string | null
   const [shown, show] = useState<string | null>(null);
   const [attempt, retry] = useState(0);
   const { id } = peer;
+  useLayoutEffect(() => bindRoomFrame(frame.current!, id), [id, attempt]);
   const navigate = split ? navigateSplit : go;
   const { slot, generation } = split ? sideVisit() : { slot: "", generation: 0 };
   useLayoutEffect(() => {

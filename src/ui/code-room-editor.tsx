@@ -44,6 +44,9 @@ type Props = {
   onUnfollow: () => void;
   readOnly: boolean;
   selection: Selection;
+  focusRequest: number;
+  onFocus: () => void;
+  firstLine: number;
 };
 
 // Keep presence out of the editable DOM (including clipboard text, IME and
@@ -234,6 +237,8 @@ function editor(parent: HTMLElement, initial: Props) {
     },
     () => {},
   );
+  const first = Math.max(1, Math.min(props.firstLine, view.state.doc.lines));
+  if (first > 1) view.dispatch({ effects: EditorView.scrollIntoView(view.state.doc.line(first).from, { y: "start" }) });
   let lastFollow: number | undefined;
   function sync(next: Props) {
     const previous = props;
@@ -260,6 +265,15 @@ function editor(parent: HTMLElement, initial: Props) {
               })),
             }),
       });
+    if (props.focusRequest) {
+      props.onFocus();
+      view.dispatch({
+        selection: props.selection,
+        effects: EditorView.scrollIntoView(props.selection.head, { y: "center" }),
+        annotations: Transaction.remote.of(true),
+      });
+      view.focus();
+    }
     follow(previous.follow);
   }
   function follow(previous: string | null) {

@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { codeRooms } from "../src/code-rooms.ts";
+import { roomChatCapacity, roomChatLimit } from "../src/core/code-room.ts";
+import { RemoteRefusal } from "../src/network-rpc.ts";
 import { networkBrowser, ownerApi } from "../src/network-browser.ts";
 
 const path = "story.txt";
@@ -165,6 +167,7 @@ test("owner tunnel joins network-open offers but cannot route onward or control 
   const before = calls.length;
   for (const body of [
     sync(third),
+    { ...third, type: "chat", nonce: randomUUID(), text: "No relay" },
     { ...third, type: "browse", query: "", offset: 0 },
     { ...third, type: "leave" },
     sync(scope(own)),
@@ -180,4 +183,120 @@ test("owner tunnel joins network-open offers but cannot route onward or control 
     await remote(body, 403);
   await remote({ ...guest, type: "leave", access: randomUUID() }, 409);
   assert.equal(calls.length, before);
+});
+
+const chat = (scope, text) => ({ ...scope, type: "chat", text, nonce: randomUUID() });
+
+test("chat over owner tunnel: authenticated attribution, retry, delta delivery, leave and revoke", async (t) => {
+  const { alpha, beta, remote, calls } = await fixture(t);
+  const { id } = await alpha.create(beta.self);
+  const host = { host: alpha.self, id, tab: randomUUID() };
+  const guest = { ...host, access: beta.rooms.list()[0].access };
+  const message = { ...chat(guest, " Check this "), path, line: 2 };
+  await remote(message, 409);
+  const [a, b] = await Promise.all([alpha.rooms.browser(sync(host)), remote(sync(guest))]);
+  assert.equal(a.chat, true);
+  assert.equal(b.chat, true);
+  const sent = await remote(message);
+  assert.equal(sent.text, "Check this");
+  assert.equal(sent.key, b.view.key);
+  assert.equal(sent.peer, beta.self.id);
+  assert.equal(sent.name, beta.self.owner);
+  assert.equal(sent.path, path);
+  assert.equal(sent.line, 2);
+  assert.deepEqual(await remote(message), sent);
+  const reply = await alpha.rooms.browser({ ...chat(host, "Thanks"), nonce: message.nonce });
+  assert.equal(reply.key, a.view.key);
+  assert.equal(reply.id, sent.id + 1);
+  assert.deepEqual((await alpha.rooms.browser({ ...sync(host), chatAfter: 0 })).view.chat, [sent, reply]);
+  assert.equal((await remote(sync(guest))).view.chat, undefined);
+  assert.deepEqual((await remote({ ...sync(guest), chatAfter: sent.id })).view.chat, [reply]);
+  const before = calls.length;
+  assert.equal((await remote({ ...sync(guest), chatAfter: reply.id })).view.chat, undefined);
+  assert.deepEqual(calls.slice(before), ["sync"]);
+  const { host: _host, ...wire } = message;
+  for (const invalid of [
+    { name: "spoof" },
+    { key: a.view.key },
+    { text: "  " },
+    { text: "x".repeat(roomChatLimit + 1) },
+    { access: randomUUID() },
+    { path: "other" },
+    { line: 4 },
+    { line: undefined },
+  ])
+    assert.throws(() => alpha.rooms.receive(beta.self, { ...wire, nonce: randomUUID(), ...invalid }), RemoteRefusal);
+  assert.throws(() => alpha.rooms.receive({ ...beta.self, owner: "spoof" }, wire), RemoteRefusal);
+  await remote({ ...guest, type: "leave" });
+  await remote(message, 409);
+  await remote(sync(guest));
+  await alpha.rooms.browser({ type: "revoke", id, peer: beta.self });
+  assert.throws(() => alpha.rooms.receive(beta.self, wire), RemoteRefusal);
+  await remote(message, 409);
+  await remote(sync(guest), 410);
+  await alpha.rooms.browser({ type: "invite", id, peers: [beta.self] });
+  const renewed = { ...guest, access: beta.rooms.list()[0].access };
+  assert.equal((await remote({ ...sync(renewed), chatAfter: 0 })).view.chat, undefined);
+  assert.throws(() => alpha.rooms.receive(beta.self, wire), RemoteRefusal);
+  assert.notEqual((await remote({ ...message, access: renewed.access })).key, sent.key);
+});
+
+test("chat works without a file and retains only recent messages; no agent or pre-invite history", async (t) => {
+  const { alpha, beta, machine } = await fixture(t);
+  const { id } = await alpha.create(beta.self);
+  const host = { host: alpha.self, id, tab: randomUUID() };
+  await alpha.rooms.browser({ ...host, type: "sync" });
+  for (let i = 0; i < roomChatCapacity + 5; ++i) await alpha.rooms.browser(chat(host, String(i)));
+  const { view } = await alpha.rooms.browser({ ...host, type: "sync", chatAfter: 0 });
+  assert.equal(view.path, "");
+  assert.equal(view.chat.length, roomChatCapacity);
+  assert.equal(view.chat[0].text, "5");
+  const makeRequest = (machine) => ({
+    type: "sync",
+    id,
+    tab: randomUUID(),
+    access: machine.rooms.list()[0].access,
+    chatAfter: 0,
+  });
+  assert.equal(alpha.rooms.receive(beta.self, { ...makeRequest(beta), agent: "Reader" }).chat, undefined);
+  const third = await machine("gamma", "another owner");
+  await alpha.rooms.browser({ type: "invite", id, peers: [third.self] });
+  const fresh = await alpha.rooms.browser(chat(host, "hello"));
+  assert.deepEqual(alpha.rooms.receive(third.self, makeRequest(third)).chat, [fresh]);
+});
+
+test("legacy offer fallback never replays sync or sends chat fields to a legacy host", async (t) => {
+  const { alpha, beta, remote, calls } = await fixture(t);
+  const receive = beta.rooms.receive;
+  beta.rooms.receive = (from, body) => {
+    if (body.chat) throw new RemoteRefusal("Unknown field");
+    return receive(from, body);
+  };
+  const { id } = await alpha.create(beta.self);
+  assert.deepEqual(calls, ["offer", "offer"]);
+  const guest = { host: alpha.self, id, tab: randomUUID(), access: beta.rooms.list()[0].access };
+  const legacy = alpha.rooms.receive;
+  alpha.rooms.receive = (from, body) => {
+    assert.ok(!("chatAfter" in body));
+    return legacy(from, body);
+  };
+  assert.equal((await remote({ ...sync(guest), chatAfter: 0 })).chat, false);
+  await remote(chat(guest, "not supported"), 409);
+  assert.deepEqual(calls, ["offer", "offer", "sync"]);
+});
+
+test("a withdrawal overtaking a sync response discards its chat and draft", async (t) => {
+  const { alpha, beta, remote } = await fixture(t);
+  const { id } = await alpha.create(beta.self);
+  const host = { host: alpha.self, id, tab: randomUUID() };
+  const guest = { ...host, access: beta.rooms.list()[0].access };
+  await alpha.rooms.browser(sync(host));
+  await alpha.rooms.browser(chat(host, "in flight"));
+  const receive = alpha.rooms.receive;
+  alpha.rooms.receive = (from, body) => {
+    const reply = receive(from, body);
+    beta.rooms.receive(alpha.self, { type: "withdraw", id, access: guest.access });
+    return reply;
+  };
+  await remote({ ...sync(guest), chatAfter: 0 }, 410);
 });

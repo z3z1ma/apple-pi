@@ -5,7 +5,8 @@ import type { NetworkDirectory } from "../core/network.ts";
 import type { HostState } from "./api.ts";
 import { networkPeer } from "./network-scope.ts";
 import { ask } from "./controls.tsx";
-import { primaryAgents } from "./facts.ts";
+import { AgentAccess } from "./code-room-loop.tsx";
+import { AddFile } from "./code-room-add.tsx";
 import { Start, Machine, HostAccess } from "./code-room-share.tsx";
 import "./code-room-controls.css";
 
@@ -19,63 +20,13 @@ type Props = {
   current: RoomEntry | undefined;
   agents: { id: string; name: string }[];
   files: string[];
+  sessionPath?: string | undefined;
+  sessionPeers?: string[];
+  close?: () => void;
   join: (room: RoomEntry) => void;
   chat: (id: string) => void;
   act: (action: RoomAction) => Promise<void>;
 };
-
-function Choose({
-  label,
-  options,
-  verb,
-  empty,
-  apply,
-}: {
-  label: string;
-  options: { id: string; name: string }[];
-  verb: string;
-  empty: string;
-  apply: (id: string) => Promise<void>;
-}) {
-  const [selection, select] = useState<{ id: string; name: string }>();
-  const option = options.find((item) => item.id === selection?.id && item.name === selection.name);
-  if (!options.length) return <p>{empty}</p>;
-  return (
-    <div>
-      <div className="room-control-row">
-        <select
-          aria-label={label}
-          value={option?.id ?? ""}
-          onChange={(event) => select(options.find((item) => item.id === event.currentTarget.value))}
-        >
-          <option value="" disabled>
-            {label}…
-          </option>
-          {options.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
-        <button
-          className="btn primary"
-          disabled={!option}
-          onClick={async () => {
-            if (option) await apply(option.id);
-            select(undefined);
-          }}
-        >
-          {verb}
-        </button>
-      </div>
-      {option && (
-        <p className="room-control-detail">
-          <bdi>{option.name}</bdi>
-        </p>
-      )}
-    </div>
-  );
-}
 
 function End({ room, act }: { room: RoomEntry; act: Props["act"] }) {
   async function end() {
@@ -172,7 +123,10 @@ function Lobby(props: Props) {
               );
             })}
           </div>
-          <p>Joining shares your presence and edits with participants and their authorized agents.</p>
+          <p>
+            Joining shares your presence and edits with participants and their authorized agents. Switching tabs keeps
+            you connected until you choose Leave session or close this page.
+          </p>
         </section>
       )}
       {!networkPeer && <Start {...props} key={JSON.stringify([props.root, active])} />}
@@ -180,7 +134,7 @@ function Lobby(props: Props) {
   );
 }
 
-function SharedFiles({ act, available, files, local }: Props & { local: boolean }) {
+function SharedFiles({ act, available, files, local, current }: Props & { local: boolean }) {
   return (
     <section>
       <h3>
@@ -194,71 +148,9 @@ function SharedFiles({ act, available, files, local }: Props & { local: boolean 
           </code>
         ))}
       </div>
-      {local && (
-        <>
-          <p>Every participant and their authorized agents can read and edit each file you add.</p>
-          <Choose
-            label="Saved file"
-            verb="Add file"
-            empty="No other saved tabs available."
-            options={available.filter((path) => !files.includes(path)).map((path) => ({ id: path, name: path }))}
-            apply={(path) => act({ type: "add", path })}
-          />
-        </>
+      {local && current?.root && !networkPeer && (
+        <AddFile key={current.root} root={current.root} available={available} files={files} act={act} />
       )}
-    </section>
-  );
-}
-
-function AgentAccess({ agents, state, act, chat, current }: Props) {
-  const choices = primaryAgents(state).filter((agent) => !agents.some((item) => item.id === agent.id));
-  return (
-    <section>
-      <h3>
-        Your local agents <span className="count">{agents.length}</span>
-      </h3>
-      <p>
-        Agents can see participants{current?.repository && ", browse the entire repository"} and edit all current and
-        future drafts. Participants see agent names. Agents can’t save through the session. Shell permissions don’t
-        change.
-      </p>
-      <p>
-        <strong>Access lasts up to one hour.</strong> It ends sooner if you leave or remove access. Granting access
-        doesn’t send a message.
-      </p>
-      {agents.length > 0 && (
-        <div className="room-access-list">
-          {agents.map((agent) => (
-            <div key={agent.id} className="room-control-row" role="group" aria-label={agent.name}>
-              <strong className="room-control-item">
-                <bdi>{agent.name}</bdi>
-              </strong>
-              <div className="room-actions">
-                <button className="btn small" onClick={() => chat(agent.id)}>
-                  Open chat
-                </button>
-                <button className="btn small" onClick={() => act({ type: "remove", agent: agent.id })}>
-                  Remove access
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-      <Choose
-        label="Local agent"
-        verb="Grant access"
-        options={choices}
-        empty="No other local agents available."
-        apply={(agent) => act({ type: "grant", agent })}
-      />
-      <details>
-        <summary>How to start working with an agent</summary>
-        <p>
-          Open chat beside the editor and ask the agent to send <code>POST /api/ops/code_room</code> with{" "}
-          <code>{"{}"}</code> to list its grants.
-        </p>
-      </details>
     </section>
   );
 }
@@ -297,7 +189,13 @@ function Manage(props: Props & { current: RoomEntry }) {
       </section>
       {!current.repository && <SharedFiles {...props} local={local} />}
       {local && <HostAccess {...props} />}
-      {!networkPeer && <AgentAccess {...props} />}
+      {networkPeer ? (
+        <section>
+          <p>To grant agent access, join the session from your local workspace.</p>
+        </section>
+      ) : (
+        <AgentAccess {...props} />
+      )}
     </>
   );
 }
@@ -310,33 +208,20 @@ const actionNotices: Partial<Record<RoomAction["type"], string>> = {
   add: "File shared with the session.",
 };
 
-export function RoomControls(props: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const title = useId();
-  const [open, show] = useState(false);
-  const [pending, wait] = useState(false);
-  const [error, fail] = useState("");
-  const [notice, notify] = useState("");
-  const { current, rooms } = props;
-  const availableCount = rooms.length;
-  function close() {
-    dialog.current?.close();
-  }
-  async function act(action: RoomAction) {
-    wait(true);
-    notify("");
-    fail("");
-    try {
-      await props.act(action);
-      const message = actionNotices[action.type];
-      if (message) notify(message);
-      if (action.type === "create" || (action.type === "end" && current)) close();
-    } catch (reason) {
-      fail(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      wait(false);
-    }
-  }
+type Mode = "agents" | "sessions";
+function Triggers({
+  current,
+  mode,
+  launch,
+  count,
+  availableCount,
+}: {
+  current: Props["current"];
+  mode: Mode | undefined;
+  launch: (mode: Mode) => void;
+  count: number;
+  availableCount: number;
+}) {
   return (
     <>
       <button
@@ -344,14 +229,9 @@ export function RoomControls(props: Props) {
         aria-label="Sessions"
         aria-description={current ? "Manage session" : `${availableCount} available sessions`}
         aria-haspopup="dialog"
-        aria-expanded={open}
+        aria-expanded={mode === "sessions"}
         title={current ? "Manage session" : `Code sessions · ${availableCount} available`}
-        onClick={() => {
-          fail("");
-          notify("");
-          show(true);
-          dialog.current?.showModal();
-        }}
+        onClick={() => launch("sessions")}
       >
         <CodeIcon name="sessions" />
         <span>Sessions</span>
@@ -361,18 +241,91 @@ export function RoomControls(props: Props) {
           </span>
         )}
       </button>
+      {current && !networkPeer && (
+        <button
+          className="btn small room-control-trigger"
+          aria-label="Loop in agent"
+          aria-description={`${count} agents with access`}
+          aria-haspopup="dialog"
+          aria-expanded={mode === "agents"}
+          title="Loop in agent · Manage access"
+          onClick={() => launch("agents")}
+        >
+          <CodeIcon name="attach" />
+          <span>Loop in agent</span>
+          {count > 0 && (
+            <span className="count" aria-hidden="true">
+              {count}
+            </span>
+          )}
+        </button>
+      )}
+    </>
+  );
+}
+
+export function RoomControls(props: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  const [mode, show] = useState<Mode>();
+  const open = !!mode;
+  const [pending, wait] = useState(false);
+  const [error, fail] = useState("");
+  const [notice, notify] = useState("");
+  const { current, rooms } = props;
+
+  function close() {
+    dialog.current?.close();
+  }
+  function launch(next: Mode) {
+    fail("");
+    notify("");
+    show(next);
+    dialog.current?.showModal();
+    if (next === "agents" && matchMedia("(pointer: fine)").matches) {
+      requestAnimationFrame(() =>
+        dialog.current?.querySelector<HTMLInputElement>("section > input[type=text]")?.focus({ preventScroll: true }),
+      );
+    }
+  }
+  async function act(action: RoomAction, success?: () => void) {
+    wait(true);
+    notify("");
+    fail("");
+    try {
+      await props.act(action);
+      success?.();
+      const message = actionNotices[action.type];
+      if (message) notify(message);
+      if (action.type === "create" || (action.type === "end" && current)) close();
+    } catch (reason) {
+      fail(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      wait(false);
+    }
+  }
+  const CurrentPanel = mode === "agents" && !networkPeer ? AgentAccess : Manage;
+  return (
+    <>
+      <Triggers
+        current={current}
+        mode={mode}
+        launch={launch}
+        count={props.agents.length}
+        availableCount={rooms.length}
+      />
       <dialog
         className="room-controls room-sessions"
         ref={dialog}
         aria-labelledby={title}
-        onClose={() => show(false)}
+        onClose={() => show(undefined)}
         onCancel={(event) => {
           if (pending) event.preventDefault();
         }}
         onKeyDown={(event) => event.stopPropagation()}
       >
         <header>
-          <h2 id={title}>Code sessions</h2>
+          <h2 id={title}>{mode === "agents" ? "Loop in agent" : "Code sessions"}</h2>
           <button className="btn small" disabled={pending} onClick={close}>
             Close
           </button>
@@ -382,9 +335,10 @@ export function RoomControls(props: Props) {
             <div className="room-control-body" key={current?.id}>
               <fieldset disabled={pending}>
                 {current ? (
-                  <Manage
+                  <CurrentPanel
                     {...props}
                     key={current.id}
+                    close={close}
                     current={current}
                     act={act}
                     chat={(id) => {

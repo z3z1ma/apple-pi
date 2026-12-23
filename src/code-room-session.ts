@@ -2,7 +2,16 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import { directoryIdentity } from "./base-directory.ts";
 import { codebaseFile, saveCodebaseFile } from "./codebase-files.ts";
-import { roomPageSize, roomCapacity, type RoomSync, type RoomView } from "./core/code-room.ts";
+import {
+  roomChatCapacity,
+  type FilePin,
+  type RoomMessage,
+  type RoomPost,
+  roomPageSize,
+  roomCapacity,
+  type RoomSync,
+  type RoomView,
+} from "./core/code-room.ts";
 import type { Peer } from "./core/network.ts";
 import { codeLimit } from "./core/shared-edit.ts";
 import { SharedEdit } from "./shared-edit.ts";
@@ -10,8 +19,7 @@ import { refuse } from "./server-http.ts";
 
 export const samePeer = (a: Peer, b: Peer) =>
   a.id === b.id && a.owner === b.owner && a.user === b.user && a.host === b.host;
-export type FilePin = { path: string; identity: string; revision: string; root: string };
-type Invitation = { peer: Peer; access: string; since: Map<string, number> };
+type Invitation = { peer: Peer; access: string; chatSince: number; since: Map<string, number> };
 type Seed = { root: string; identity: string; path?: string; revision?: string };
 type Document = { editor: SharedEdit; revision: string; base: string; ending: string };
 type Member = {
@@ -43,6 +51,8 @@ export class CodeSession {
   readonly members = new Map<string, Member>();
   readonly tracked: ReadonlySet<string> | undefined;
   readonly nextRevision = new Map<string, number>();
+  private readonly chat = new Map<string, RoomMessage>();
+  private lastMessage = 0;
   touched = Date.now();
   constructor(host: Peer, seed: Seed, stateDir: string, tracked?: ReadonlySet<string>) {
     this.host = host;
@@ -150,7 +160,7 @@ export class CodeSession {
   invite(peer: Peer, access: string, grants = this.invited) {
     // History may contain deleted source from before this invitation.
     const since = new Map(Array.from(this.documents, ([path, d]) => [path, d.editor.revision] as const));
-    grants.set(peer.id, { peer, access, since });
+    grants.set(peer.id, { peer, access, since, chatSince: this.lastMessage });
   }
   revoke(peer: Peer, grants = this.invited) {
     const invitation = grants.get(peer.id);
@@ -167,6 +177,44 @@ export class CodeSession {
     const grant = this.visitors.get(from.id) ?? this.invited.get(from.id);
     if (!grant || grant.access !== access || !samePeer(from, grant.peer)) throw new Error("Session unavailable.");
     return grant;
+  }
+  private attachment(member: Member, { path, line }: RoomPost) {
+    if (path === undefined && line === undefined) return {};
+    if (!path || !line || path !== member.path) throw new Error("Select a line in the shared file.");
+    const draft = this.documents.get(path);
+    if (!draft || line > draft.editor.text.split("\n").length) throw new Error("Unknown line.");
+    return { path, line };
+  }
+  post(from: Peer, body: RoomPost) {
+    this.authorize(from, body.access);
+    const member = this.members.get(token(from, body.tab));
+    const time = Date.now();
+    if (!member || member.agent || member.expires <= time) throw new Error("Join the session first.");
+    // Retries are scoped to this tab and ticket, not the caller's nonce alone.
+    const nonce = `${member.key}:${body.nonce}`;
+    const previous = this.chat.get(nonce);
+    if (previous) return previous;
+    const attachment = this.attachment(member, body);
+    const message = {
+      id: ++this.lastMessage,
+      time,
+      key: member.key,
+      name: from.owner,
+      peer: from.id,
+      color: member.color,
+      text: body.text,
+      ...attachment,
+    };
+    this.chat.set(nonce, message);
+    if (this.chat.size > roomChatCapacity) this.chat.delete(this.chat.keys().next().value!);
+    this.touched = time;
+    return message;
+  }
+  private messages(body: RoomSync, grant?: Invitation) {
+    if (body.agent || body.chatAfter === undefined) return {};
+    const after = Math.max(body.chatAfter, grant?.chatSince ?? 0);
+    if (after >= this.lastMessage) return {};
+    return { chat: [...this.chat.values()].filter((m) => m.id > after) };
   }
   join(from: Peer, body: RoomSync, path: string): Member {
     const key = token(from, body.tab);
@@ -212,18 +260,18 @@ export class CodeSession {
     const path = this.location(from, body);
     if (!path) {
       if (body.update) throw new Error("Choose a shared file first.");
-      return { editor: new SharedEdit(), path };
+      return { editor: new SharedEdit(), path, grant };
     }
     if (body.update && body.update.revision < (grant?.since.get(path) ?? 0)) throw new Error("Invalid revision.");
     if (body.browse && !this.tracked) throw new Error("Only selected files are shared.");
     const editor = this.editor(path);
     checkAgent(body, editor);
-    return { editor, path };
+    return { editor, path, grant };
   }
   sync(from: Peer, body: RoomSync): RoomView {
     const now = Date.now();
     for (const [key, m] of this.members) if (m.expires <= now) this.remove(key);
-    const { editor, path } = this.document(from, body);
+    const { editor, path, grant } = this.document(from, body);
     const member = this.join(from, body, path);
     if (body.update) editor.apply(member.key, body.update);
     if (member.path !== path) this.documents.get(member.path)?.editor.remove(member.key);
@@ -231,7 +279,7 @@ export class CodeSession {
     member.viewport = body.viewport;
     member.expires = now + (body.agent ? 60000 : 20000);
     this.touched = now;
-    return this.view(member.key, path, editor, body);
+    return { ...this.view(member.key, path, editor, body), ...this.messages(body, grant) };
   }
   view(key: string, path: string, editor: SharedEdit, body: RoomSync) {
     const files = Array.from(this.documents, ([path, d]) => ({

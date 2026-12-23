@@ -20,7 +20,7 @@ type Props = {
   revealRequest?: { path: string; request: number };
 };
 const pageSize = 500;
-const parentPaths = (path: string) => {
+export const parentPaths = (path: string) => {
   const parts = path.replace(/\/$/, "").split("/");
   return parts.slice(0, -1).map((_, i) => `${parts.slice(0, i + 1).join("/")}/`);
 };
@@ -48,6 +48,14 @@ async function readDirectory(root: string, path: string, current: () => boolean)
       throw new Error("Directory changed during reading; refresh to retry.");
   }
   return { paths: [...paths], unloadedDirectories: [...unloadedDirectories] };
+}
+
+export function selectTreePath(model: TreeModel, path: string | null) {
+  for (const selected of model.getSelectedPaths()) {
+    if (selected !== path) model.getItem(selected)?.deselect();
+  }
+  const item = path && model.getItem(path);
+  if (item && !item.isDirectory()) item.select();
 }
 
 type OnVisible = (paths: ReadonlySet<string>) => void;
@@ -274,11 +282,7 @@ class TreeSession {
   }
 
   select(path: string | null) {
-    for (const selected of this.model.getSelectedPaths()) {
-      if (selected !== path) this.model.getItem(selected)?.deselect();
-    }
-    const item = path && this.model.getItem(path);
-    if (item && !item.isDirectory()) item.select();
+    selectTreePath(this.model, path);
   }
 
   dispose() {
@@ -415,6 +419,17 @@ export function useDirectoryTree(
   };
 }
 
+// Pierre sets `color-scheme: light dark` on the shadow host. The app's
+// explicit theme must win even when it differs from the OS preference.
+export const directoryTreeCSS = `
+      :host { color-scheme: inherit; }
+      [data-item-section="icon"] > svg { width: var(--trees-icon-width); height: var(--trees-icon-width); }
+      [data-item-section="spacing-item"] + [data-item-section="spacing-item"] { margin-left: 0; }
+      [data-item-type="folder"] [data-item-section="content"] { font-weight: 500; }
+      button[data-type="item"][data-item-selected] { font-weight: 550; }
+      button[data-type="item"]:not(:focus-visible)::before { outline: none; }
+`;
+
 export function directoryTreeOptions() {
   return {
     paths: [],
@@ -457,10 +472,7 @@ function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
         : { text: "?", title: "Ask about this path" };
     },
     ...directoryTreeOptions(),
-    // Pierre sets `color-scheme: light dark` on the shadow host. The app's
-    // explicit theme must win even when it differs from the OS preference.
-    unsafeCSS: `
-      :host { color-scheme: inherit; }
+    unsafeCSS: `${directoryTreeCSS}
       [data-item-section="decoration"] > span[title] {pointer-events:auto;cursor:pointer;padding:2px 5px;border-radius:4px;font:500 var(--mono-s)/1.2 var(--f-mono);color:var(--fg-2);}
       [data-item-section="decoration"] > span[title]:hover {background:var(--select);color:var(--fg);}
       @media (pointer:coarse) {
@@ -469,11 +481,6 @@ function ProjectTree({ root, active, refresh, onOpen, revealRequest }: Props) {
       @media (hover:hover) {
         [data-type="item"]:not(:hover,:focus-visible) [title="Ask about this path"] {visibility:hidden;}
       }
-      [data-item-section="icon"] > svg { width: var(--trees-icon-width); height: var(--trees-icon-width); }
-      [data-item-section="spacing-item"] + [data-item-section="spacing-item"] { margin-left: 0; }
-      [data-item-type="folder"] [data-item-section="content"] { font-weight: 500; }
-      button[data-type="item"][data-item-selected] { font-weight: 550; }
-      button[data-type="item"]:not(:focus-visible)::before { outline: none; }
     `,
   });
   useLayoutEffect(() => {

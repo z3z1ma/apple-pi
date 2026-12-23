@@ -87,20 +87,35 @@ footer.code-room-row {
   padding-inline-end: 80px;
 }
 
-.code-room .room-landing {
+.code-room-work {
+  position: relative;
+  container: room-work / inline-size;
+  display: flex;
+  min-height: min(240px, 55vh);
+  flex: 1;
+}
+.code-room-document {
   display: flex;
   flex-direction: column;
   flex: 1;
-  min-height: 0;
-  height: auto;
+  min-width: 0;
   overflow: auto;
-  --dialog-pad: var(--s4);
 }
-.code-room .room-landing .room-control-body {
-  min-height: 6rem;
+.room-tabs {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding-inline-start: var(--s2);
+  border-bottom: 1px solid var(--line);
 }
-.code-room .room-landing > footer {
-  padding-inline-end: 80px;
+.room-tabs .code-room-files {
+  flex: 1;
+  border-bottom: 0;
+  padding-inline-start: var(--s1);
+}
+.room-ready p {
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.55 var(--f-sans);
 }
 .room-last-copy {
   display: flex;
@@ -117,9 +132,42 @@ footer.code-room-row {
 }
 
 @media (pointer: coarse) {
-  .code-room :is(.btn, .link, .room-path),
+  .code-room :is(.btn, .link),
   .code-room-files button,
   .code-room-people button {
     min-height: 44px;
   }
+}
+.room-heading {
+  flex: 1 1 94px;
+  padding: var(--s1) var(--s3);
+  min-width: 0;
+}
+.room-heading > * {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.room-heading strong {
+  font: 580 var(--sans)/1.35 var(--f-sans);
+  letter-spacing: -0.015em;
+}
+.room-heading span {
+  color: var(--fg-2);
+  font: 450 var(--sans-s)/1.35 var(--f-sans);
+}
+.code-room-row .code-room-people {
+  flex: 1 1 75px;
+  min-width: 0;
+  padding: 0;
+  min-height: 28px;
+  border: 0;
+}
+.code-room-people button {
+  padding-inline: var(--s1);
+}
+/* Keep Send clear of the draggable agent launcher at its default position. */
+.code-room .room-chat-compose {
+  margin-inline-end: 72px;
 }

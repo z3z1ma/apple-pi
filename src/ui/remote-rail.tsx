@@ -1,3 +1,4 @@
+import { useRoomStatus } from "./workspace-rooms.ts";
 import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { NetworkAgent as Agent, NetworkDirectory, NetworkPeer } from "../core/network.ts";
 import { isSideThreadName } from "../core/trajectory-name.ts";
@@ -327,6 +328,18 @@ function useMachineLabel(host: Machine | undefined, count: number, open: boolean
   return { name: host?.shortName ?? name, label, status, activity, connected };
 }
 
+function MachineSession({ id }: { id: string }) {
+  const status = useRoomStatus(id);
+  if (!status) return null;
+  return (
+    <button
+      className="machine-session rail-label"
+      onClick={(event) => (event.shiftKey ? openSplit : go)(paths.remote(id, paths.codebase))}
+    >
+      Code session · {status}
+    </button>
+  );
+}
 function MachineHeading({
   host,
   hostname,
@@ -366,32 +379,35 @@ function MachineHeading({
       <MachineStatus id={host?.id} status={status} connected={connected} />
       {activity && <span className="machine-activity rail-label">{activity}</span>}
       {host?.owned && (
-        <div className="machine-actions">
-          <button
-            ref={ref}
-            title={`Open ${host.id} workspace · Shift-click for split`}
-            aria-label={`Open ${host.id}`}
-            aria-current={workspace}
-            disabled={!host.connected}
-            onClick={visit(host.id)}
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M7 3H2v11h11V9M6 10l8-8M8 2h6v6" />
-            </svg>
-            <span>Workspace</span>
-          </button>
-          <button
-            title={`New agent on ${host.id}`}
-            aria-label={`New agent on ${host.id}`}
-            disabled={!host.connected}
-            onClick={() => startRemote(host.id)}
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M8 2v12M2 8h12" />
-            </svg>
-            <span>New</span>
-          </button>
-        </div>
+        <>
+          <MachineSession id={host.id} />
+          <div className="machine-actions">
+            <button
+              ref={ref}
+              title={`Open ${host.id} workspace · Shift-click for split`}
+              aria-label={`Open ${host.id}`}
+              aria-current={workspace}
+              disabled={!host.connected}
+              onClick={visit(host.id)}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M7 3H2v11h11V9M6 10l8-8M8 2h6v6" />
+              </svg>
+              <span>Workspace</span>
+            </button>
+            <button
+              title={`New agent on ${host.id}`}
+              aria-label={`New agent on ${host.id}`}
+              disabled={!host.connected}
+              onClick={() => startRemote(host.id)}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 2v12M2 8h12" />
+              </svg>
+              <span>New</span>
+            </button>
+          </div>
+        </>
       )}
     </div>
   );

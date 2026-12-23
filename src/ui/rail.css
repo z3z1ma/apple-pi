@@ -2805,3 +2805,24 @@ button.proc:active {
     }
   }
 }
+.rail .code-session-status {
+  flex: none;
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--attn-mark);
+  overflow: hidden;
+  font-size: 0;
+  outline: 2px solid var(--bg);
+}
+.rail .code-session-status[data-status="Live"] {
+  background: var(--ok);
+}
+@media (width > 760px) {
+  .rail-spine .code-session-status {
+    position: absolute;
+    right: 3px;
+    top: 3px;
+  }
+}

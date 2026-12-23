@@ -7,6 +7,9 @@ import { trackedCodebaseFiles } from "./codebase-files.ts";
 import {
   roomInviteLimit,
   roomBrowse,
+  roomMessage,
+  roomPost,
+  type RoomPost,
   roomCatalog,
   roomSync,
   roomView,
@@ -28,9 +31,18 @@ const browse = leave.extend({ type: z.literal("browse"), ...roomBrowse.shape });
 const repository = z.boolean().optional();
 const incoming = z.discriminatedUnion("type", [
   roomSync,
+  roomPost,
   leave,
   browse,
-  z.strictObject({ type: z.literal("offer"), id, access: id, title: path, repository, open: z.boolean().optional() }),
+  z.strictObject({
+    type: z.literal("offer"),
+    id,
+    access: id,
+    title: path,
+    repository,
+    chat: z.literal(true).optional(),
+    open: z.boolean().optional(),
+  }),
   z.strictObject({ type: z.literal("withdraw"), id, access: id }),
   z.strictObject({ type: z.literal("check"), id, access: id }),
 ]);
@@ -58,6 +70,7 @@ const control = z.discriminatedUnion("type", [
   z.strictObject({ type: z.enum(["leave", "dismiss"]), ...scope }),
   z.strictObject({ type: z.enum(["grant", "remove"]), ...scope, agent: id }),
   browse.extend({ host: peer }),
+  roomPost.extend({ host: peer }),
   roomSync.omit({ agent: true, browse: true }).extend({ host: peer }),
 ]);
 const address = (host: Peer, id: string) => `${host.id}/${id}`;
@@ -78,6 +91,7 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
   const rooms = new Map<string, CodeSession>();
   type Offer = {
     entry: RoomEntry & { access: string };
+    chat: boolean;
     received: number;
     connection: Peer | undefined;
     checking?: Promise<void>;
@@ -107,6 +121,7 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
   function acceptOffer(key: string, from: Peer, body: Extract<z.infer<typeof incoming>, { type: "offer" }>) {
     if (offers.size >= 128 && !offers.has(key)) throw new Error("Inbox full.");
     offers.set(key, {
+      chat: !!body.chat,
       received: Date.now(),
       connection: network().peer?.(from.id),
       entry: {
@@ -130,6 +145,7 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
       if (body.type === "withdraw") return withdraw(key, from, body.access);
       const room = owned(body.id);
       if (body.type === "sync") return room.sync(from, body);
+      if (body.type === "chat") return room.post(from, body);
       room.authorize(from, body.access);
       if (body.type === "browse") return room.browse(body);
       room.leave(from, body.tab);
@@ -161,24 +177,41 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
     const key = address(host, body.id);
     const previous = offers.get(key);
     if (previous) await revalidate(key, previous);
-    const offer = offers.get(key);
+    requireOffer(host, body);
+  }
+  function requireOffer(host: Peer, body: { id: string; access?: string | undefined }) {
+    const offer = offers.get(address(host, body.id));
     if (!offer || !samePeer(offer.entry.host, host) || offer.entry.access !== body.access)
       throw new Error("Invitation expired.");
     if (!offer.connection || offer.connection !== network().peer?.(host.id)) throw new Error("Peer offline.");
   }
+  async function guestRequest(host: Peer, body: RoomSync | RoomPost | z.infer<typeof browse>) {
+    await checkOffer(host, body);
+    if (body.type === "chat" && !supportsChat(host, body.id)) throw new Error("Chat unavailable.");
+    const result = await rpc(network(), host, body);
+    // A withdrawal or replacement invitation may have overtaken the response.
+    requireOffer(host, body);
+    return result;
+  }
   async function catalog(host: Peer, body: z.infer<typeof browse>) {
     const net = network();
     if (samePeer(net.self, host)) return owned(body.id).browse(body);
-    await checkOffer(host, body);
-    return roomCatalog.parse(await rpc(net, host, body));
+    return roomCatalog.parse(await guestRequest(host, body));
   }
   async function exchange(host: Peer, body: RoomSync) {
     const net = network();
     if (samePeer(net.self, host)) return owned(body.id).sync(net.self, body);
-    await checkOffer(host, body);
-    const result = roomView.parse(await rpc(net, host, body));
+    const result = roomView.parse(await guestRequest(host, body));
     if (body.path && result.path !== body.path) throw new Error("Wrong shared file.");
     return result;
+  }
+  function supportsChat(host: Peer, id: string) {
+    return samePeer(network().self, host) || !!offers.get(address(host, id))?.chat;
+  }
+  async function post(host: Peer, body: RoomPost) {
+    const net = network();
+    if (samePeer(net.self, host)) return owned(body.id).post(net.self, body);
+    return roomMessage.parse(await guestRequest(host, body));
   }
   const agents = codeRoomAgents(store, exchange);
   function revoke(room: CodeSession, peer: Peer, grants = room.invited) {
@@ -194,15 +227,23 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
     restrict(room);
     for (const { peer } of room.invited.values()) revoke(room, peer);
   }
-  function offer(room: CodeSession, peer: Peer, access: string) {
-    return rpc(network(), peer, {
-      type: "offer",
+  async function offer(room: CodeSession, peer: Peer, access: string) {
+    const body = {
+      type: "offer" as const,
       id: room.id,
       title: room.title,
       access,
       ...(room.publicAccess && { open: true }),
       ...(room.tracked && { repository: true }),
-    });
+    };
+    // Legacy peers reject unknown fields. Negotiate once at invitation time,
+    // never by replaying a sync that may contain an edit.
+    try {
+      return await rpc(network(), peer, { ...body, chat: true });
+    } catch (error) {
+      if (!(error instanceof RemoteRefusal) || !validTicket(peer, room.id, access)) throw error;
+      return rpc(network(), peer, body);
+    }
   }
   async function invite(room: CodeSession, peer: Peer) {
     if (room.invited.has(peer.id)) return false;
@@ -285,11 +326,11 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
     revoke(room, peer);
   }
   async function joinFrom(source: string, body: z.infer<typeof control>) {
-    if (body.type !== "sync" && body.type !== "browse" && body.type !== "leave")
+    if (body.type !== "sync" && body.type !== "browse" && body.type !== "leave" && body.type !== "chat")
       return refuse(403, "Only participation is available in a remote workspace.");
     if (body.host.id !== source || !body.access)
       return refuse(403, "Join a session offered by the originating machine.");
-    // Sync and browse validate their tickets in exchange and catalog. Leave is normally best-effort.
+    // Sync, chat and browse validate their tickets before forwarding. Leave is normally best-effort.
     if (body.type === "leave") await checkOffer(body.host, body).catch(() => refuse(409, "Session unavailable."));
     return participant(body);
   }
@@ -331,24 +372,32 @@ export function codeRooms(network: () => Network, store: Store, stateDir: string
     const offer = offers.get(key)?.entry;
     return access && (withdrawn.get(key) === access || (offer && offer.access !== access));
   }
+  async function browserSync(body: Extract<z.infer<typeof control>, { type: "sync" }>) {
+    const { host, id, tab, access } = body;
+    const { host: _host, ...sync } = body;
+    try {
+      const chat = supportsChat(host, id);
+      if (!chat) delete sync.chatAfter;
+      return { view: await exchange(host, sync), agents: agents.list(host, id, tab), chat };
+    } catch {
+      if (ended(host, id, access)) {
+        agents.revoke(host, id, tab);
+        return refuse(410, "Session ended or access removed.");
+      }
+      return refuse(409, "Session unavailable or edit could not merge. Check access and connection.");
+    }
+  }
   async function participant(body: Extract<z.infer<typeof control>, { host: Peer }>) {
     const { host, id, tab, access } = body;
+    if (body.type === "chat") {
+      const { host: _host, ...message } = body;
+      return post(host, message).catch(() => refuse(409, "Could not confirm message. Check session and line."));
+    }
     if (body.type === "browse") {
       const { host: _host, ...request } = body;
       return catalog(host, request).catch(() => refuse(409, "Shared repository unavailable."));
     }
-    if (body.type === "sync") {
-      const { host: _host, ...sync } = body;
-      try {
-        return { view: await exchange(host, sync), agents: agents.list(host, id, tab) };
-      } catch {
-        if (ended(host, id, access)) {
-          agents.revoke(host, id, tab);
-          return refuse(410, "Session ended or access removed.");
-        }
-        return refuse(409, "Session unavailable or edit could not merge. Check access and connection.");
-      }
-    }
+    if (body.type === "sync") return browserSync(body);
     if (body.type === "grant") agents.grant(host, id, tab, body.agent, access);
     else if (body.type === "remove") agents.revoke(host, id, tab, body.agent);
     else {

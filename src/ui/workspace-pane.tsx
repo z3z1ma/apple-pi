@@ -1,3 +1,4 @@
+import { bindRoomFrame } from "./workspace-rooms.ts";
 import { sideState, sideVisit, inSideVisit } from "./side-slots.ts";
 import { networkTarget } from "./network-routes.ts";
 import { NetworkSurface } from "./network-window.tsx";
@@ -55,6 +56,7 @@ function splitTarget(frame: PaneFrame, path: string) {
 
 function SharedPane({ path, title }: WorkspaceProps) {
   const frame = useRef<PaneFrame>(null);
+  useLayoutEffect(() => bindRoomFrame(frame.current!), []);
   const host = useContext(SharedHost)!;
   const workspace = useContext(Workspace);
   const visit = sideVisit();

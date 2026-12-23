@@ -1,3 +1,5 @@
+import { useRoomChanges } from "./workspace-rooms.ts";
+import { RoomTree } from "./code-room-tree.tsx";
 import { useCodeRoom } from "./code-room.tsx";
 import { ProjectFolder } from "./project-folder.tsx";
 import { projectRoot, projectPath, useViewRoot } from "./view-root.ts";
@@ -84,7 +86,7 @@ function focusBufferTabs(active: boolean, filesVisible: boolean) {
   });
 }
 
-function Team({ state }: { state: HostState }) {
+function Team({ state, inSession }: { state: HostState; inSession: boolean }) {
   const root = useViewRoot();
   const selected = codebaseAgent();
   const agents = primaryAgents(state);
@@ -93,7 +95,7 @@ function Team({ state }: { state: HostState }) {
     <AgentPicker
       label="Choose chat beside editor"
       icon={selected ? undefined : <CodeIcon name="chat" />}
-      placeholder={fresh ? "New agent" : "Chat"}
+      placeholder={fresh ? "New agent" : inSession ? "Agent chat" : "Chat"}
       clearLabel="Clear agent beside editor"
       onNew={() => (fresh ? startAgentIn({ suggested: root }) : setParam("agent", "new"))}
       state={state}
@@ -116,7 +118,7 @@ function finderForKey(event: KeyboardEvent): Finder | undefined {
   return key === "f" && event.shiftKey ? "grep" : undefined;
 }
 
-function useFinder() {
+function useFinder(inSession: boolean, sessionSearch: () => void) {
   const [finder, setFinder] = useState<Finder | null>(null);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -131,11 +133,12 @@ function useFinder() {
       event.preventDefault();
       event.stopPropagation();
       if (isReadingBeside()) setParam("code", "1");
+      if (inSession) return sessionSearch();
       setFinder((current) => (current === next ? null : next));
     };
     addEventListener("keydown", key, true);
     return () => removeEventListener("keydown", key, true);
-  }, []);
+  }, [sessionSearch, inSession]);
   return { finder, setFinder };
 }
 
@@ -202,7 +205,7 @@ function ExplorerTools({
   return (
     <>
       <header className="codebase-explorer-head">
-        <h1 className="codebase-heading">Codebase</h1>
+        <h1 className="codebase-heading">{inSession ? "Shared files" : "Codebase"}</h1>
         <button
           type="button"
           className="codebase-tree-refresh"
@@ -214,11 +217,12 @@ function ExplorerTools({
         </button>
         {!filesFolded && !narrow && toggle}
       </header>
-      {!filesFolded && <SearchTools find={setFinder} />}
-      <div className="codebase-project">
-        {inSession && <span className="label">Local files</span>}
-        <ProjectFolder state={state} />
-      </div>
+      {!inSession && !filesFolded && <SearchTools find={setFinder} />}
+      {!inSession && (
+        <div className="codebase-project">
+          <ProjectFolder state={state} />
+        </div>
+      )}
     </>
   );
 }
@@ -231,27 +235,30 @@ function EditorBar({
   inSession,
   controls,
   hasTabs,
+  heading,
   children,
-}: CodebaseTools & { controls: ReactNode; hasTabs: boolean; children: ReactNode }) {
+}: CodebaseTools & { controls: ReactNode; heading: ReactNode; hasTabs: boolean; children: ReactNode }) {
   const root = useViewRoot();
   const panel = new URLSearchParams(location.search).get("panel");
   return (
     <header className="codebase-bar">
       {(filesFolded || narrow) && toggle}
-      {filesFolded && <SearchTools find={setFinder} />}
-      {!inSession && hasTabs && children}
+      {!inSession && filesFolded && <SearchTools find={setFinder} />}
+      {heading ?? (hasTabs && children)}
       <div className="codebase-toolbar-side" role="group" aria-label="Side panel">
         {controls}
-        <button
-          className="btn small codebase-changes"
-          aria-label="Changes"
-          title="Changes"
-          onClick={() => showBeside(`route:${projectPath(paths.changes, root)}`)}
-        >
-          <CodeIcon name="changes" />
-          <span>Changes</span>
-        </button>
-        <Team state={state} />
+        {!inSession && (
+          <button
+            className="btn small codebase-changes"
+            aria-label="Changes"
+            title="Changes"
+            onClick={() => showBeside(`route:${projectPath(paths.changes, root)}`)}
+          >
+            <CodeIcon name="changes" />
+            <span>Changes</span>
+          </button>
+        )}
+        <Team state={state} inSession={inSession} />
         {panel && codebaseOnly() && (
           <button className="btn small codebase-return-to-panel" onClick={() => showBeside(panel)}>
             Return to side panel
@@ -268,6 +275,54 @@ function discardStillValid(closing: PendingDiscard, snapshot: Buffers) {
   return closing.active === snapshot.active && snapshot.tabs.includes(closing.tab);
 }
 
+function ExplorerTree({
+  client,
+  layout,
+  presentation,
+  refresh,
+  root,
+  snapshot,
+  openBuffer,
+}: {
+  client: ReturnType<typeof useCodeRoom>["client"];
+  layout: ReturnType<typeof useCodebaseLayout>;
+  presentation: ReturnType<typeof useExplorerPresentation>;
+  refresh: number;
+  root: string;
+  snapshot: Buffers;
+  openBuffer: (path: string, pin: boolean) => void;
+}) {
+  useRoomChanges();
+  const { page, editor, narrow } = layout;
+  const { setFilesFolded, revealRequest } = presentation;
+  return client ? (
+    <RoomTree
+      client={client}
+      refresh={refresh}
+      {...(revealRequest ? { revealRequest } : {})}
+      onOpen={(path) => {
+        const drawer = page.current?.querySelector<HTMLElement>(".room-chat");
+        if (drawer && getComputedStyle(drawer).position === "absolute") client.chat.toggle();
+        client.select(path);
+        if (narrow) {
+          setFilesFolded(true);
+          requestAnimationFrame(() => editor.current?.focus({ preventScroll: true }));
+        }
+      }}
+    />
+  ) : (
+    <CodebaseTree
+      root={root}
+      active={snapshot.active}
+      onOpen={(path, pin) => {
+        openBuffer(path, pin);
+        if (narrow) requestAnimationFrame(() => editor.current?.focus({ preventScroll: true }));
+      }}
+      refresh={refresh}
+      {...(revealRequest ? { revealRequest } : {})}
+    />
+  );
+}
 const workspaceBuffers = pane?.buffers ?? buffers;
 
 export default function Codebase({ state }: { state: HostState }) {
@@ -279,22 +334,28 @@ export default function Codebase({ state }: { state: HostState }) {
     if (agent) showBeside(`agent:${agent.name}`, id);
   });
   const [refresh, setRefresh] = useState(0);
-  const { page, editor, narrow } = useCodebaseLayout();
-  const { filesFolded, setFilesFolded, setNarrowFolded, reveal, revealRequest } = useExplorerPresentation(
-    narrow,
-    Boolean(snapshot.active),
-    Boolean(room.pane),
-  );
+  const layout = useCodebaseLayout();
+  const { page, editor, narrow } = layout;
+  const presentation = useExplorerPresentation(narrow, Boolean(snapshot.active), Boolean(room.client));
+  const { filesFolded, setFilesFolded, setNarrowFolded, reveal } = presentation;
   const questions = useCodeQuestions(state, root, store, showBeside);
   const explorer = useId();
-  const { finder, setFinder } = useFinder();
+  const searchShared = () => {
+    setFilesFolded(false);
+    requestAnimationFrame(() => {
+      const search = page.current?.querySelector<HTMLInputElement>(".room-tree-search");
+      search?.focus();
+      search?.select();
+    });
+  };
+  const { finder, setFinder } = useFinder(Boolean(room.client), searchShared);
   const [focusTarget, setFocusTarget] = useState<{ path: string; request: number; location?: EditorLocation }>();
   const focusSequence = useRef(0);
   // BufferStore replaces a tab on every edit, save or change of base. Never carry
   // consent to discard across those changes, even if the path is reused.
   const [closing, setClosing] = useState<PendingDiscard | null>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
-  if (closing && (room.pane || !discardStillValid(closing, snapshot))) setClosing(null);
+  if (closing && (room.client || !discardStillValid(closing, snapshot))) setClosing(null);
   useEffect(() => {
     if (closing) cancelButton.current?.focus();
   }, [closing]);
@@ -310,6 +371,7 @@ export default function Codebase({ state }: { state: HostState }) {
   useBufferWatches(root, store, snapshot.tabs);
   const refreshFiles = () => {
     setRefresh((n) => n + 1);
+    if (room.client) return room.client.wake();
     snapshot.tabs.forEach((tab) => void store.refresh(tab.path));
   };
   const openBuffer = (path: string, pin: boolean) => {
@@ -345,7 +407,7 @@ export default function Codebase({ state }: { state: HostState }) {
       <CodeIcon name="files" />
     </button>
   );
-  const tools = { state, filesFolded, narrow, toggle, setFinder, inSession: Boolean(room.pane) };
+  const tools = { state, filesFolded, narrow, toggle, setFinder, inSession: Boolean(room.client) };
   return (
     <section ref={page} className="codebase-page" aria-label="Codebase">
       <Questions.Provider value={questions.value}>
@@ -361,21 +423,20 @@ export default function Codebase({ state }: { state: HostState }) {
           onFoldChange={setFilesFolded}
           stackBelow={STACK_CODEBASE_BELOW}
         >
-          <section id={explorer} className="codebase-explorer" aria-label="Project files">
+          <section id={explorer} className="codebase-explorer" aria-label="File explorer">
             <ExplorerTools {...tools} refreshFiles={refreshFiles} />
-            <CodebaseTree
-              root={root}
-              active={snapshot.active}
-              onOpen={(path, pin) => {
-                openBuffer(path, pin);
-                if (narrow) requestAnimationFrame(() => editor.current?.focus({ preventScroll: true }));
-              }}
+            <ExplorerTree
+              client={room.client}
+              layout={layout}
+              presentation={presentation}
               refresh={refresh}
-              {...(revealRequest ? { revealRequest } : {})}
+              root={root}
+              snapshot={snapshot}
+              openBuffer={openBuffer}
             />
           </section>
           <section ref={editor} className="codebase-buffers" aria-label="File buffers" tabIndex={-1}>
-            <EditorBar {...tools} controls={room.controls} hasTabs={snapshot.tabs.length > 0}>
+            <EditorBar {...tools} controls={room.controls} heading={room.heading} hasTabs={snapshot.tabs.length > 0}>
               <BufferTabs
                 state={snapshot}
                 store={store}
@@ -390,7 +451,7 @@ export default function Codebase({ state }: { state: HostState }) {
               />
             </EditorBar>
             {room.recovery}
-            {room.pane ?? (
+            {room.pane((path) => (path ? reveal(path) : searchShared())) ?? (
               <>
                 {closing && (
                   <div
@@ -447,13 +508,15 @@ export default function Codebase({ state }: { state: HostState }) {
         </SplitPanes>
       </Questions.Provider>
       {questions.dialog}
-      <CodebaseFinder
-        mode={finder}
-        select={setFinder}
-        recent={store.recent()}
-        openFile={openMatch}
-        openMatch={(match) => openMatch(match.path, match)}
-      />
+      {!room.client && (
+        <CodebaseFinder
+          mode={finder}
+          select={setFinder}
+          recent={store.recent()}
+          openFile={openMatch}
+          openMatch={(match) => openMatch(match.path, match)}
+        />
+      )}
     </section>
   );
 }

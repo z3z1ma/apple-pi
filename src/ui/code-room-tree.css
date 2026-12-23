@@ -1,0 +1,46 @@
+.room-tree-find {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  min-height: 32px;
+  margin: var(--s2);
+  padding-inline: var(--s2);
+  color: var(--fg-2);
+  background: var(--bg);
+}
+.room-tree-find:focus-within {
+  border-color: var(--ink);
+}
+.room-tree .room-tree-search {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--fg);
+  padding: 0;
+  font: 450 var(--sans-s)/1.4 var(--f-sans);
+  outline: none;
+}
+.room-tree-drafts {
+  margin: 0 var(--s2) var(--s2);
+}
+.room-tree-drafts[aria-pressed="true"] {
+  background: var(--select);
+  color: var(--ink);
+}
+.room-tree .codebase-tree-notice {
+  order: 0;
+  padding: var(--s2);
+  flex-wrap: wrap;
+}
+@media (pointer: coarse) {
+  .room-tree-find,
+  .room-tree .room-tree-drafts {
+    min-height: 44px;
+  }
+  .room-tree .room-tree-search {
+    font-size: 16px;
+  }
+}
