@@ -1,0 +1,90 @@
+#device-settings {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+#device-settings [role="alert"] {
+  color: var(--fail);
+}
+#device-settings .btn {
+  height: auto;
+  min-height: var(--s6);
+  justify-content: center;
+  white-space: normal;
+  line-height: 1.3;
+  padding-block: var(--s1);
+}
+.device-head,
+.device-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.device-head {
+  justify-content: space-between;
+}
+.device-actions .btn {
+  flex: auto;
+}
+.device-copy summary,
+.device-setup summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 500;
+}
+.device-copy :is(p, button),
+.device-setup :is(p, code) {
+  margin-top: var(--s2);
+}
+.device-setup code,
+.device-origin {
+  display: block;
+  font: var(--mono-s)/1.5 var(--f-mono);
+  user-select: all;
+}
+.device-setup code,
+.device-pair {
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg-2);
+}
+.device-pair,
+#device-settings li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+}
+.device-pair {
+  text-align: center;
+  scroll-margin-block: var(--s3);
+}
+.device-pair svg {
+  justify-self: center;
+  max-width: 100%;
+  height: auto;
+  forced-color-adjust: none;
+}
+.device-match {
+  font: 600 30px/1.4 var(--f-mono);
+  letter-spacing: 0.16em;
+  color: var(--ink);
+}
+.device-time,
+.device-empty,
+#device-settings li p:first-of-type {
+  color: var(--fg-2);
+  font-size: var(--sans-s);
+  font-variant-numeric: tabular-nums;
+}
+#device-settings ul {
+  margin: 0;
+  padding: 0;
+}
+#device-settings li {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s3);
+}
+#device-settings li + li {
+  margin-top: var(--s3);
+}

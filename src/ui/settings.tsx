@@ -1,3 +1,5 @@
+import { showSavedHosts } from "./mobile-shell.ts";
+import { DeviceSettings } from "./device-settings.tsx";
 import { ProviderSettings, type SignInGuard } from "./provider-settings.tsx";
 import { personalKey, session } from "./identity.ts";
 import { networkPeer } from "./network-scope.ts";
@@ -62,6 +64,27 @@ export function setPalette(id: PaletteId) {
 }
 export const toggleTheme = () => setTheme(isDark() ? "light" : "dark");
 
+function SavedHosts() {
+  if (!showSavedHosts) return null;
+  return (
+    <section aria-label="Connection">
+      <span className="device-origin">{location.host}</span>
+      <button type="button" className="btn" onClick={showSavedHosts}>
+        Saved hosts
+      </button>
+    </section>
+  );
+}
+
+function canManageDevices() {
+  return (
+    !networkPeer &&
+    session()?.person.role === "owner" &&
+    location.protocol === "http:" &&
+    location.hostname === "127.0.0.1"
+  );
+}
+
 export function settingsSections() {
   return [
     { id: "settings-appearance", label: "Theme and color palette", jump: "Theme" },
@@ -69,6 +92,7 @@ export function settingsSections() {
     { id: "settings-sounds", label: "Notification sounds", jump: "Sounds" },
     { id: "settings-desktop", label: "Desktop notifications", jump: "Alerts" },
     ...(quickKey ? [{ id: "settings-shortcut", label: "Global shortcut", jump: "Keys" }] : []),
+    ...(canManageDevices() ? [{ id: "device-settings", label: "Paired devices and QR pairing", jump: "Devices" }] : []),
     ...(!networkPeer && session()?.person.role === "owner"
       ? [{ id: "provider-settings", label: "Model providers", jump: "Providers" }]
       : []),
@@ -91,7 +115,7 @@ export function openSettings(id?: string | MouseEvent) {
   const destination = settingsSections().find((section) => section.id === id);
   dialog.showModal();
   dialog.querySelector(".settings-body")?.scrollTo(0, 0);
-  // Providers mount only after the dialog's opening toggle.
+  // Devices and providers mount only after the dialog's opening toggle.
   if (destination && !document.getElementById(destination.id)) dialog.dataset.jump = destination.id;
   else {
     delete dialog.dataset.jump;
@@ -389,6 +413,7 @@ export function Settings() {
       </header>
       <div className="form settings-body">
         <div className="settings-column">
+          <SavedHosts />
           <section id="settings-appearance" className="settings-appearance">
             <label className="theme-mode">
               <span id="settings-theme-label">Theme</span>
@@ -467,7 +492,12 @@ export function Settings() {
             </div>
           </section>
           {quickKey && <QuickPanelSettings />}
-          {open && <ProviderSettings guard={guard} />}
+          {open && (
+            <>
+              {canManageDevices() && <DeviceSettings />}
+              <ProviderSettings guard={guard} />
+            </>
+          )}
         </div>
       </div>
     </dialog>

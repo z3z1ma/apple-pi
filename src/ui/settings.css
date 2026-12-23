@@ -55,6 +55,7 @@
 #settings:has(.settings-sounds:focus-within) .settings-jump [aria-controls="settings-sounds"],
 #settings:has(.settings-desktop:focus-within) .settings-jump [aria-controls="settings-desktop"],
 #settings:has(.settings-shortcut:focus-within) .settings-jump [aria-controls="settings-shortcut"],
+#settings:has(#device-settings:focus-within) .settings-jump [aria-controls="device-settings"],
 #settings:has(.provider-settings:focus-within) .settings-jump-provider {
   background: var(--select);
   color: var(--ink);

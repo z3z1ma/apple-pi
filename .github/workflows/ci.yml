@@ -30,3 +30,4 @@ jobs:
       - run: npm ci
       - run: npm run quality
       - run: npm run check:shell
+      - run: node --test test/devices.test.mjs test/tailscale.test.ts test/device-settings.test.mjs

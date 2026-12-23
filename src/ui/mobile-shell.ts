@@ -5,7 +5,7 @@ import { dismissLayer } from "./keys.tsx";
 // send a URL, launch code or tab token over this channel. In particular, a 401
 // from an embedded network workspace must not relaunch the enclosing host.
 type MobileWindow = Window & {
-  ApplePiMobile?: { postMessage(message: "reconnect" | "ready"): void };
+  ApplePiMobile?: { postMessage(message: "reconnect" | "ready" | "hosts"): void };
   applePiBack?: () => boolean;
 };
 
@@ -22,6 +22,7 @@ function back() {
 const shell = window as MobileWindow;
 const bridge = shell.ApplePiMobile;
 if (bridge) shell.applePiBack = back;
+export const showSavedHosts = window === window.top && bridge ? () => bridge.postMessage("hosts") : undefined;
 
 export function useMobileShell(signedIn: boolean | undefined, loaded: boolean, retry: boolean | undefined) {
   // Only a failed, non-repeatable session exchange needs a new launch.

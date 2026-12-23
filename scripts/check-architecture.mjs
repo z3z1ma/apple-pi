@@ -23,6 +23,7 @@ const engineModules = new Set(["src/verify.ts", "src/shell.ts", "src/layout.ts"]
 const browserPackages = new Set([
   "react",
   "react-dom",
+  "qrcode.react",
   "react-markdown",
   "remark-gfm",
   "remark-math",
