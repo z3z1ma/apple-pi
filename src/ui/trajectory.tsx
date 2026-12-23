@@ -3083,36 +3083,6 @@ function useRevealOrbit(info: TrajectoryInfo | undefined) {
   }, [id]);
   return id;
 }
-function RecordMark({
-  state,
-  id,
-  name,
-  retired,
-  status,
-}: {
-  state: HostState | undefined;
-  id: string | undefined;
-  name: string;
-  retired: Retired | undefined;
-  status: ReturnType<typeof recordStatus>;
-}) {
-  if (!state) return null;
-  const mark = <Mark state={state} name={name} id={retired?.id} size="lg" ring={status.ring} needs={status.needs} />;
-  if (!id) return mark;
-  const label = `Center ${name} in Nucleus`;
-  return (
-    <button
-      className="record-nucleus"
-      aria-label={label}
-      title={`${label} · O`}
-      aria-keyshortcuts="o"
-      onClick={() => changeDepth(paths.nucleus(id))}
-    >
-      {mark}
-      <Icon name="orbit" />
-    </button>
-  );
-}
 // Track the entry in the header, not the entire transcript: crossing a row
 // should move the caret without repainting hundreds of entries.
 function readingIndex(turns: Turn[], seq: number | null) {
@@ -3254,7 +3224,7 @@ function RecordHeader({
   return (
     <>
       <header className="viewhead record-head">
-        <RecordMark state={state} id={orbit} name={name} retired={retired} status={status} />
+        {state && <Mark state={state} name={name} id={retired?.id} size="lg" ring={status.ring} needs={status.needs} />}
         {drawTitle()}
         <div className="actions">
           {drawJumps()}

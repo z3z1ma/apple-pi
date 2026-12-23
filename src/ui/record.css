@@ -99,17 +99,6 @@
   display: flex;
   border-radius: var(--s1);
 }
-.record-nucleus > svg {
-  position: absolute;
-  inset: auto -5px -4px auto;
-  color: var(--fg-2);
-  padding: 1px;
-  border-radius: 50%;
-  background: var(--bg-2);
-}
-.record-nucleus:is(:hover, :focus-visible) > svg {
-  color: var(--a);
-}
 .record-nucleus:hover {
   outline: 1px solid var(--fg-2);
   outline-offset: 2px;
