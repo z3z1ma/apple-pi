@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { request as secureRequest } from "node:https";
+import { request as secureRequest, Server as SecureServer } from "node:https";
 import { createServer } from "node:net";
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -11,7 +11,8 @@ import { test } from "node:test";
 import { openStore } from "../src/store.ts";
 import { deviceAlerts } from "../src/device-alerts.ts";
 import { serve } from "../src/server.ts";
-import { createHash } from "node:crypto";
+import { checkServerIdentity } from "node:tls";
+import { createHash, createHmac, X509Certificate } from "node:crypto";
 import { spawn } from "node-pty";
 import decodeQR from "qr/decode.js";
 import { issueLinks, openProfile } from "../src/profile.ts";
@@ -25,7 +26,7 @@ const secret = /^[\w-]{43}$/;
 
 // Real HTTP on an ephemeral loopback port. Simulate the TLS terminator's Host;
 // no Tailscale, filesystem profile, agent engines or live workspace required.
-async function fixture(t, store = {}, tls = {}) {
+async function fixture(t, store = {}, tls = {}, managedBind) {
   const dir = mkdtempSync(join(tmpdir(), "paired-"));
   const previous = {};
   for (const key of ["APPLE_PI_PUBLIC_ORIGIN", "APPLE_PI_TLS_BIND", "APPLE_PI_TLS_KEY", "APPLE_PI_TLS_CERT"]) {
@@ -34,6 +35,17 @@ async function fixture(t, store = {}, tls = {}) {
     else delete process.env[key];
   }
   let server;
+  let secure;
+  if (managedBind) {
+    // Exercise the real TLS listener without exposing the test to a network or
+    // requiring this machine to have any particular private address assigned.
+    const listen = SecureServer.prototype.listen;
+    t.mock.method(SecureServer.prototype, "listen", function (port, address, ready) {
+      assert.equal(`${address}:${port}`, managedBind);
+      secure = this;
+      return listen.call(this, 0, "127.0.0.1", ready);
+    });
+  }
   let peer;
   const changes = new EventEmitter();
   const host = {
@@ -70,8 +82,8 @@ async function fixture(t, store = {}, tls = {}) {
   });
   async function restart(publicOrigin = origin) {
     await server?.close();
-    process.env.APPLE_PI_PUBLIC_ORIGIN = publicOrigin;
-    server = await serve(host, 0, () => {});
+    if (!managedBind) process.env.APPLE_PI_PUBLIC_ORIGIN = publicOrigin;
+    server = await serve(host, 0, () => {}, managedBind);
   }
   await restart();
   function http(path, body, headers) {
@@ -122,7 +134,23 @@ async function fixture(t, store = {}, tls = {}) {
     await manage("/approve", { id });
     return native("claim", { claim });
   }
-  return { login, manage, local, native, api, http, pair, register, restart, token, server, dir, peer, changes };
+  return {
+    login,
+    manage,
+    local,
+    native,
+    api,
+    http,
+    pair,
+    register,
+    restart,
+    token,
+    server,
+    dir,
+    peer,
+    changes,
+    securePort: () => secure.address().port,
+  };
 }
 
 test("only the issuing local owner can approve a single-use invitation; credential is not stored or listed", async (t) => {
@@ -394,6 +422,31 @@ test(
   },
 );
 
+function tlsClient(host, options) {
+  return async function tls(path, body, headers = {}, expected = 200) {
+    const response = await new Promise((resolve, reject) => {
+      const req = secureRequest(
+        {
+          hostname: "127.0.0.1",
+          ...options(),
+          path: `/api/${path}`,
+          agent: false,
+          method: body ? "POST" : "GET",
+          headers: { host, ...headers },
+        },
+        resolve,
+      );
+      req.on("error", reject);
+      req.end(JSON.stringify(body));
+    });
+    const chunks = [];
+    for await (const chunk of response) chunks.push(chunk);
+    const result = JSON.parse(Buffer.concat(chunks));
+    assert.equal(response.statusCode, expected, `${path}: ${result.error ?? "unexpected success"}`);
+    return result;
+  };
+}
+
 test("direct HTTPS pairs and reconnects with a trusted private certificate; spoofing loopback never grants management", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "device-tls-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -439,29 +492,7 @@ test("direct HTTPS pairs and reconnects with a trusted private certificate; spoo
     },
   );
   const ca = readFileSync(cert);
-  async function tls(path, body, headers = {}, expected = 200) {
-    const response = await new Promise((resolve, reject) => {
-      const req = secureRequest(
-        {
-          hostname: "127.0.0.1",
-          port,
-          path: `/api/${path}`,
-          servername: "phone.example",
-          ca,
-          agent: false,
-          method: body ? "POST" : "GET",
-          headers: { ...remote, ...headers },
-        },
-        resolve,
-      );
-      req.on("error", reject);
-      req.end(JSON.stringify(body));
-    });
-    const chunks = [];
-    for await (const chunk of response) chunks.push(chunk);
-    assert.equal(response.statusCode, expected, path);
-    return JSON.parse(Buffer.concat(chunks));
-  }
+  const tls = tlsClient(remote.host, () => ({ port, servername: "phone.example", ca }));
   const authorization = `Bearer ${token}`;
   const local = new URL(server.url).host;
   await tls("devices", undefined, { authorization }, 403);
@@ -558,3 +589,84 @@ test(
     }
   },
 );
+
+test("managed TLS binds pairing to the leaf, isolates mobile loopback sessions, and reconnects after restart", async (t) => {
+  const ip = "100.64.0.7";
+  const bind = `${ip}:8443`;
+  const address = `https://${bind}`;
+  const { manage, local, login, token, api, server, restart, dir, securePort } = await fixture(t, {}, {}, bind);
+  const leaf = new X509Certificate(readFileSync(join(dir, `private-tls-${ip}.pem`)));
+  const pin = createHash("sha256").update(leaf.raw).digest("base64url");
+  const tls = tlsClient(bind, () => ({
+    port: securePort(),
+    ca: leaf.toString(),
+    checkServerIdentity: (_, peer) => checkServerIdentity(ip, peer),
+  }));
+  assert.equal((await manage()).origin, address);
+  let comparison;
+  const terminal = await server.pair("solo", (value) => {
+    comparison = value;
+  });
+  assert.match(terminal.manual, /^[0-9A-HJKMNP-TV-Z]{24}$/);
+  const manualKey = createHash("sha256").update(`apple-pi/pair/v2:${terminal.manual}`).digest("base64url");
+  assert.equal(terminal.invite.uri, `applepi://pair?origin=${encodeURIComponent(address)}&key=${manualKey}`);
+  const manualCode = createHmac("sha256", manualKey)
+    .update(`apple-pi/request/v2:${address}:${pin}`)
+    .digest("base64url");
+  const manualPair = await tls("devices/pair", { code: manualCode, name: "Terminal phone" });
+  assert.equal(manualPair.match, comparison);
+  terminal.decide(false);
+  await tls("devices/claim", { claim: manualPair.claim }, {}, 401);
+
+  const { id, uri } = await manage("/invite", {});
+  const key = new URL(uri).searchParams.get("key");
+  assert.match(key, secret);
+  assert.equal(uri, `applepi://pair?origin=${encodeURIComponent(address)}&key=${key}`);
+  const mac = (text) => createHmac("sha256", key).update(text).digest("base64url");
+  const code = mac(`apple-pi/request/v2:${address}:${pin}`);
+  const name = "Private phone";
+  await api("devices/pair", { code, name }, { host: bind }, 403);
+  await tls("devices/pair", { code: key, name }, {}, 401);
+  await tls("devices/pair", { code: mac(`apple-pi/request/v2:${address}:${"a".repeat(43)}`), name }, {}, 401);
+  const response = await tls("devices/pair", { code, name });
+  assert.equal(response.id, id);
+  const { claim, match, proof } = response;
+  assert.equal(proof, mac(`apple-pi/response/v2:${address}:${pin}:${id}:${claim}:${match}`));
+  await tls("devices/pair", { code, name }, {}, 401);
+  await manage("/approve", { id });
+  const { credential } = await tls("devices/claim", { claim });
+  await tls("devices/launch", { credential }, {}, 400);
+  await tls("devices/launch", { credential, webPort: 80 }, {}, 400);
+
+  // Even a phone choosing the real host's own loopback port must not gain
+  // management privileges or redeem a CLI session. Same Host, different scopes.
+  const host = new URL(server.url).host;
+  const webPort = Number(new URL(server.url).port);
+  const web = { host, origin: `http://${host}` };
+  const launch = () => tls("devices/launch", { credential, webPort });
+  const grant = await launch();
+  await api("session", grant, {}, 401);
+  await tls("session", grant, {}, 401);
+  await tls("session", grant, { host: `127.0.0.1:${webPort === 1234 ? 1235 : 1234}` }, 401);
+  const cli = { code: server.launch(dir, "solo", false).split("#code=")[1] };
+  await tls("session", cli, web, 401);
+  await tls("session", grant, { host, origin: address }, 403);
+  await tls("session", undefined, { ...web, authorization: `Bearer ${token}` }, 401);
+  await tls("session", undefined, { ...web, authorization: "Bearer agent" }, 401);
+  await tls("devices", undefined, { ...web, authorization: `Bearer ${token}` }, 403);
+  const mobile = await tls("session", grant, web);
+  assert.equal(mobile.person.id, "solo");
+  const authorized = { ...web, authorization: `Bearer ${mobile.token}` };
+  await tls("session", undefined, authorized);
+  await tls("devices/invite", {}, authorized, 403);
+  await api("session", undefined, authorized, 401);
+  await restart();
+  await tls("session", undefined, authorized, 401);
+  const fresh = await tls("session", await launch(), web);
+  assert.equal(fresh.person.id, "solo");
+  const unused = await launch();
+  await local(await login())("/revoke", { id });
+  await tls("session", undefined, { ...web, authorization: `Bearer ${fresh.token}` }, 401);
+  await tls("session", unused, web, 401);
+  await tls("devices/launch", { credential, webPort }, {}, 401);
+});

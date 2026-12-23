@@ -1,3 +1,4 @@
+import { shareOrigin } from "./route.ts";
 import { showBackgroundAlerts, showSavedHosts } from "./mobile-shell.ts";
 import { DeviceSettings } from "./device-settings.tsx";
 import { ProviderSettings, type SignInGuard } from "./provider-settings.tsx";
@@ -68,9 +69,7 @@ function SavedHosts() {
   if (!showSavedHosts) return null;
   return (
     <section aria-label="Connection">
-      <span className="device-origin">
-        {new URL((window as Window & { applePiPrivateOrigin?: string }).applePiPrivateOrigin ?? location.origin).host}
-      </span>
+      <span className="device-origin">{new URL(shareOrigin()).host}</span>
       <div className="device-actions">
         <button type="button" className="btn" onClick={showSavedHosts}>
           Saved hosts

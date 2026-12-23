@@ -6,7 +6,7 @@ import { Copy } from "./controls.tsx";
 import { dollars, elapsed, indexOf, Live, primaryAgents } from "./facts.ts";
 import { canReadUnderstanding } from "./identity.ts";
 import { Mark, SupervisorGlyph } from "./marks.tsx";
-import { go, paths } from "./route.ts";
+import { shareOrigin, go, paths } from "./route.ts";
 import { fullTime } from "./time.tsx";
 import { useReadReport } from "./workspace-report.ts";
 import { useReviewInbox, useReviewDetail } from "./use-review-inbox.ts";
@@ -585,7 +585,7 @@ function Reading({ state, review: r, refresh }: Selected & { refresh: () => void
             {day.format(at(r))} · {minute.format(at(r))}
           </time>
           <span>{trigger[r.trigger]}</span>
-          <Copy label="Copy review link" value={new URL(reviewPath(r.id, page), location.origin).href} />
+          <Copy label="Copy review link" value={new URL(reviewPath(r.id, page), shareOrigin()).href} />
         </div>
         <h2>
           {r.agent && <Mark state={state} name={subject(r)} id={r.agent} size="sm" />}

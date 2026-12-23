@@ -111,8 +111,18 @@ test("only a local owner can start, compare, approve and revoke a device", async
       },
     });
   });
+  await page.addInitScript((address) => {
+    if (location.pathname !== "/mobile") return;
+    window.applePiPrivateOrigin = address;
+    window.ApplePiMobile = { postMessage() {} };
+  }, origin);
+  await open(host + "/mobile");
+  assert.equal(await page.locator("#device-settings").count(), 0);
+  assert.equal(await page.locator(".device-origin").textContent(), new URL(origin).host);
+  assert.equal(reads, 0);
   await open(host);
   await page.locator(".device-setup summary").click();
+  await page.getByText("apple-pi --bind 10.8.0.1:4740").waitFor();
   await page.getByText("APPLE_PI_PUBLIC_ORIGIN=https://work.example:8443").waitFor();
   await page.getByText(`tailscale serve ${host}`).waitFor();
   list.origin = origin;

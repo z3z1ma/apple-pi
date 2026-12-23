@@ -9,7 +9,7 @@ import { indexOf } from "./facts.ts";
 import { namedViewer } from "./identity.ts";
 import { useOwners, type OwnerSnapshot } from "./owner-snapshots.tsx";
 import { remoteAttention } from "./remote-attention.ts";
-import { openSplit, paths } from "./route.ts";
+import { shareOrigin, openSplit, paths } from "./route.ts";
 
 export { agentContextMenu as remoteContextMenu, agentMenuKey as remoteMenuKey } from "./agent-menu.tsx";
 
@@ -71,7 +71,7 @@ function RemoteItems({ peer, agent, live, origin, close }: Row & { close: () => 
       <button role="menuitem" onClick={() => (close(), copyEvidence(address))}>
         <span>Copy agent address</span>
       </button>
-      <button role="menuitem" onClick={() => (close(), copyEvidence(new URL(path, location.origin).href))}>
+      <button role="menuitem" onClick={() => (close(), copyEvidence(new URL(path, shareOrigin()).href))}>
         <span>Copy link</span>
       </button>
       {target && (

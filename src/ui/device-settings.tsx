@@ -10,14 +10,17 @@ type Model = ReturnType<typeof useDevices>;
 function Setup({ port }: { port: number }) {
   return (
     <details className="device-setup">
-      <summary>Set up private HTTPS to pair a phone</summary>
+      <summary>Connect a phone over a private network</summary>
       <p>
-        Connect both devices to the same private network or VPN. Use a dedicated HTTPS address with a certificate your
-        phone trusts. Limit access to trusted devices. Pairing is still required.
+        On Android, restart the host with its own private IP and port. Apple Pi sets up encryption automatically.
+        Connect your phone to the same network or VPN, then pair here or run <code>apple-pi pair</code> in another
+        terminal.
       </p>
+      <code>apple-pi --bind 10.8.0.1:4740</code>
       <p>
-        Forward HTTPS to <code>http://127.0.0.1:{port}</code> with a reverse proxy that preserves the original Host
-        header and streams responses. Restart Apple Pi with the exact external origin, for example:
+        For iPhone or existing HTTPS setups, use a dedicated address with a certificate your phone trusts. Forward HTTPS
+        to <code>http://127.0.0.1:{port}</code> with a reverse proxy that preserves the original Host header and streams
+        responses. Restart Apple Pi with the exact external origin, for example:
       </p>
       <code>APPLE_PI_PUBLIC_ORIGIN=https://work.example:8443</code>
       <p>

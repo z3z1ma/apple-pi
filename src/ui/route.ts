@@ -10,6 +10,10 @@ import type { HostState } from "./api.ts";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 
+// For display and copying only. Keep navigation, fetch and session checks on the actual document origin.
+export const shareOrigin = () =>
+  (window as Window & { applePiPrivateOrigin?: string }).applePiPrivateOrigin ?? location.origin;
+
 export type Place =
   | { view: "terminals" }
   | { view: "browsers" }

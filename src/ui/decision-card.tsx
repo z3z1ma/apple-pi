@@ -1,7 +1,7 @@
 // One durable decision, presented as a live conversation card, task card, history row, or focused workspace.
 import { hasDecisionVoices } from "./decision-voices.tsx";
 import { Copy } from "./controls.tsx";
-import { go, paths, workspaceHref } from "./route.ts";
+import { shareOrigin, go, paths, workspaceHref } from "./route.ts";
 import { forMe } from "./identity.ts";
 import { Kbd, KEYS } from "./keys.tsx";
 import { type ReactNode, useContext, useId, useLayoutEffect, useRef, useState } from "react";
@@ -617,7 +617,7 @@ export function DecisionPage({
     target.focus({ preventScroll: true });
     target.scrollIntoView({ block: "start" });
   }, [receipt, row?.status]);
-  const url = new URL(workspaceHref(paths.decision(type, id, revision)), location.origin);
+  const url = new URL(workspaceHref(paths.decision(type, id, revision)), shareOrigin());
   const address = `${originRef({ type, id })}${revision ? `@${revision}` : ""}`;
   return (
     <section ref={page} className="decision-workspace decision-page">

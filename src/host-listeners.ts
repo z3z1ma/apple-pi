@@ -94,6 +94,10 @@ export async function hostListeners(
     if (tls && secure) await listen(secure, tls.port, tls.host);
   } catch (error) {
     await stop(local);
+    if (bind)
+      throw new Error(`Cannot listen on ${bind}. Check that this IP belongs to the host and the port is available.`, {
+        cause: error,
+      });
     throw error;
   }
   return {

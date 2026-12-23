@@ -135,7 +135,7 @@ export { Output, type LineSelection } from "./output.tsx";
 import { FocusViews, Path, Workspace } from "./instruments.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { Kbd, KEYS, pickedLines, sideTabKey, typing } from "./keys.tsx";
-import { workspaceHref, go, mainCovered, paths, setParam, useRoute } from "./route.ts";
+import { shareOrigin, workspaceHref, go, mainCovered, paths, setParam, useRoute } from "./route.ts";
 import { ask } from "./controls.tsx";
 import { copyEvidence, isMenuKey, menuPoint, selectionContainsPoint, useEvidenceMenu } from "./evidence-menu.tsx";
 import { flushSync } from "react-dom";
@@ -159,7 +159,7 @@ const lineRef = (name: string, s: LineSelection) =>
 const selectedLine = (s?: LineSelection | null) =>
   s ? `${s.stream ? `${s.stream}:` : ""}${s.from}${s.to !== s.from ? `-${s.to}` : ""}` : undefined;
 const linkOf = (owner: string, entry: string, s?: LineSelection | null) =>
-  `${location.origin}${workspaceHref(paths.trajectory(owner, entry, selectedLine(s)))}`;
+  `${shareOrigin()}${workspaceHref(paths.trajectory(owner, entry, selectedLine(s)))}`;
 
 function CopyLink({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
