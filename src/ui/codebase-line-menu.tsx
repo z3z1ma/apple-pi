@@ -30,12 +30,17 @@ export function lineLabel(lines: Lines) {
 export function useCodebaseLineMenu(text: string, revision: string, canAttach: boolean, baseText?: string) {
   const ref = useRef<HTMLDivElement>(null);
   const [target, setTarget] = useState<LineInvocation | null>(null);
+  const pending = useRef<AbortController | null>(null);
   const isOpen = () => ref.current?.matches(":popover-open") ?? false;
   const close = () => {
+    pending.current?.abort();
     if (isOpen()) ref.current?.hidePopover();
   };
   // A menu always describes the buffer as it was opened, not a renamed or edited replacement.
-  useLayoutEffect(close, [text, revision, canAttach, baseText]);
+  useLayoutEffect(() => {
+    close();
+    return () => pending.current?.abort();
+  }, [text, revision, canAttach, baseText]);
   const open = (source: HTMLElement, point: MenuPoint, label: string, groups: Group[]) => {
     const available = groups.filter(({ actions }) => actions.length);
     if (!available.length) return;
@@ -49,7 +54,21 @@ export function useCodebaseLineMenu(text: string, revision: string, canAttach: b
     if (event.defaultPrevented || !groups.some(({ actions }) => actions.length)) return;
     event.preventDefault();
     event.stopPropagation();
-    open(event.currentTarget, { x: event.clientX, y: event.clientY }, label, groups);
+    const source = event.currentTarget;
+    const point = { x: event.clientX, y: event.clientY };
+    const show = () => open(source, point, label, groups);
+    // WebKit can dispatch contextmenu on press, then dismiss the new popover
+    // on release. Keep the original selection but wait for that release.
+    if (!event.buttons) return show();
+    close();
+    const controller = new AbortController();
+    pending.current = controller;
+    const options = { capture: true, signal: controller.signal };
+    window.addEventListener("pointerup", show, options);
+    const cancel = () => controller.abort();
+    window.addEventListener("pointercancel", cancel, options);
+    window.addEventListener("pointerdown", cancel, options);
+    window.addEventListener("blur", cancel, { signal: controller.signal });
   };
   const menu = (
     <div
