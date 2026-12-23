@@ -1,3 +1,4 @@
+import { useMobileShell } from "./mobile-shell.ts";
 import { focusDraft, revealReadingComposer } from "./reading-composer.ts";
 import { useNetworkDrop } from "./network-drop.ts";
 import { OwnerSnapshots, useOwners } from "./owner-snapshots.tsx";
@@ -1201,6 +1202,7 @@ function Startup({
 
 function Shell() {
   const { host, issue, retry, attempt } = useHost();
+  useMobileShell(host.signedIn, !!host.state, issue?.retry);
   // Mount preference consumers only after a desktop launch has restored storage.
   if (host.signedIn === undefined || (host.signedIn && !host.state && !networkFrame))
     return <Startup key={attempt} signedIn={!!host.signedIn} issue={issue} retry={retry} />;

@@ -590,6 +590,19 @@ addEventListener(
   true,
 );
 
+// Android Back has no trusted Escape event or browser default action. Respect
+// cancel handlers (including unsaved-change guards) before WebView history.
+export function dismissLayer() {
+  const layer =
+    open.findLast((l) => shown(l.layer))?.layer ?? document.querySelector<HTMLElement>("dialog[open], :popover-open");
+  if (!layer) return dismissCodebaseComposer();
+  if (layer instanceof HTMLDialogElement) {
+    if (typeof layer.requestClose === "function") layer.requestClose();
+    else if (layer.dispatchEvent(new Event("cancel", { cancelable: true }))) layer.close();
+  } else layer.hidePopover();
+  return true;
+}
+
 function closeLayer(event: KeyboardEvent, layer: HTMLElement, target: HTMLElement) {
   if (layer.id === "mention-list" || layer.contains(target)) return;
   event.stopPropagation();
