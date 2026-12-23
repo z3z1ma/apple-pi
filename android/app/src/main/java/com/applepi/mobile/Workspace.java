@@ -111,13 +111,10 @@ final class Workspace extends WebViewClient {
   }
 
   void load(String code) {
-    view.loadUrl(host.origin + route + "#code=" + code);
+    view.loadUrl(host.launchUrl(code));
     view.postDelayed(
         () -> {
-          if (!closed && !ready)
-            activity.webError(
-                "The workspace took too long to open. Check the host and update Android System"
-                    + " WebView.");
+          if (!closed && !ready) activity.unreachable();
         },
         35000);
   }
@@ -137,7 +134,7 @@ final class Workspace extends WebViewClient {
   }
 
   Host current() {
-    return new Host(host.origin, host.credential, route);
+    return host.withRoute(route);
   }
 
   @Override
@@ -168,11 +165,10 @@ final class Workspace extends WebViewClient {
 
   @Override
   public void onReceivedError(WebView browser, WebResourceRequest request, WebResourceError error) {
-    if (!closed && request.isForMainFrame())
-      activity.webError(
-          error.getErrorCode() == ERROR_FAILED_SSL_HANDSHAKE
-              ? "The secure connection failed. Check the host’s HTTPS certificate."
-              : MainActivity.OFFLINE);
+    if (closed || !request.isForMainFrame()) return;
+    if (error.getErrorCode() == ERROR_FAILED_SSL_HANDSHAKE)
+      activity.webError("The secure connection failed. Check the host’s HTTPS certificate.");
+    else activity.unreachable();
   }
 
   @Override

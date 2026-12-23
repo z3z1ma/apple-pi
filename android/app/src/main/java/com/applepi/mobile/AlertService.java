@@ -11,6 +11,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.Icon;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -32,6 +34,29 @@ public final class AlertService extends Service {
   private final Handler main = new Handler(Looper.getMainLooper());
   private final Map<String, Subscription> subscriptions = new HashMap<>();
   private int generation;
+  private ConnectivityManager connectivity;
+  private final ConnectivityManager.NetworkCallback networkChanges =
+      new ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onAvailable(Network network) {
+          // A new default route can make an unreachable host reachable immediately.
+          // Don't wait for the old VPN's socket timeout or reconnect backoff.
+          if (running != AlertService.this || subscriptions.isEmpty()) return;
+          clearStreams();
+          reload();
+        }
+      };
+
+  private void watchNetwork() {
+    if (connectivity != null) return;
+    try {
+      ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+      manager.registerDefaultNetworkCallback(networkChanges, main);
+      connectivity = manager;
+    } catch (RuntimeException unavailable) {
+      // Each stream still retries independently if Android rejects the callback.
+    }
+  }
 
   private static SharedPreferences prefs(Context context) {
     return context.getSharedPreferences("alerts", MODE_PRIVATE);
@@ -110,6 +135,7 @@ public final class AlertService extends Service {
         stop(this);
         return START_NOT_STICKY;
       }
+      watchNetwork();
       reload();
       return START_STICKY;
     } catch (RuntimeException denied) {
@@ -272,9 +298,17 @@ public final class AlertService extends Service {
   private void disconnect() {
     running = null;
     generation++;
+    if (connectivity != null) {
+      connectivity.unregisterNetworkCallback(networkChanges);
+      connectivity = null;
+    }
+    clearStreams();
+    main.removeCallbacksAndMessages(null);
+  }
+
+  private void clearStreams() {
     for (Subscription subscription : subscriptions.values()) subscription.stream.stop();
     subscriptions.clear();
-    main.removeCallbacksAndMessages(null);
   }
 
   @Override

@@ -3,12 +3,18 @@ package com.applepi.mobile;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.ValueCallback;
@@ -33,9 +39,8 @@ import java.util.function.Consumer;
 import javax.net.ssl.SSLException;
 
 public final class MainActivity extends ComponentActivity {
-  static final String OFFLINE =
-      "Make sure Apple Pi is running on your computer. If you use Tailscale, connect both devices"
-          + " to the same tailnet.";
+  private static final String OFFLINE =
+      "Host unreachable. Check your VPN or network connection and make sure Apple Pi is running.";
   static final ExecutorService STORAGE = Executors.newSingleThreadExecutor();
   private final ExecutorService network = Executors.newFixedThreadPool(2);
   private final Handler main = new Handler(Looper.getMainLooper());
@@ -62,6 +67,27 @@ public final class MainActivity extends ComponentActivity {
   private int generation;
   private long lastReconnect;
   private Runnable resumePoll;
+  private final Reconnect recovery = new Reconnect(this::open);
+  private final Runnable networkRetry = recovery::retry;
+  private final ConnectivityManager.NetworkCallback changes =
+      new ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onAvailable(Network network) {
+          changed();
+        }
+
+        @Override
+        public void onLinkPropertiesChanged(Network network, LinkProperties properties) {
+          changed();
+        }
+
+        private void changed() {
+          // A VPN can change DNS/routes without changing the default Network. Coalesce the burst.
+          main.removeCallbacks(networkRetry);
+          if (foreground && recovery.active()) main.postDelayed(networkRetry, 350);
+        }
+      };
+  private boolean watching;
 
   @Override
   protected void onCreate(Bundle state) {
@@ -97,7 +123,15 @@ public final class MainActivity extends ComponentActivity {
             });
     vault = new Vault(this);
     queuedAlert = state == null ? alertAccount(getIntent()) : state.getString("alert");
-    read(state == null || state.getBoolean("resume"));
+    try {
+      getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(changes, main);
+      watching = true;
+    } catch (RuntimeException unavailable) {
+      // Android limits callback registrations per UID. Resume and manual Retry still work.
+    }
+    read(
+        state == null || state.getBoolean("resume"),
+        state == null ? null : state.getString("recover"));
   }
 
   private static String alertAccount(Intent intent) {
@@ -166,7 +200,7 @@ public final class MainActivity extends ComponentActivity {
     if (foreground && !hosts.isEmpty()) alertSettings.show();
   }
 
-  private void read(boolean autoOpen) {
+  private void read(boolean autoOpen, String recover) {
     saving = true;
     busy("Opening Apple Pi", "");
     task(
@@ -181,7 +215,9 @@ public final class MainActivity extends ComponentActivity {
             pendingScan = null;
             confirm(scanned);
           } else if (!handleAlert(true)) {
-            if (autoOpen && !hosts.isEmpty()) open(hosts.get(0));
+            Host selected = Reconnect.restore(recover, hosts);
+            if (selected != null) open(selected);
+            else if (recover == null && autoOpen && !hosts.isEmpty()) open(hosts.get(0));
             else home();
           }
         },
@@ -194,7 +230,7 @@ public final class MainActivity extends ComponentActivity {
             "Can’t unlock saved hosts",
             "Unlock your phone and try again. If Android lost the encryption key, reset saved hosts"
                 + " and revoke this phone on each computer before pairing again.");
-    page.action("Try again", true, () -> read(false));
+    page.action("Try again", true, () -> read(false, null));
     page.action(
         "Reset saved hosts…",
         false,
@@ -214,7 +250,7 @@ public final class MainActivity extends ComponentActivity {
                             vault.reset();
                             return null;
                           },
-                          ignored -> read(false),
+                          ignored -> read(false, null),
                           error -> locked());
                     })
                 .show());
@@ -245,6 +281,7 @@ public final class MainActivity extends ComponentActivity {
     alertSettings.dismiss();
     if (leaveDialog != null) leaveDialog.dismiss();
     generation++;
+    recovery.clear();
     resumePoll = null;
     atHome = false;
     if (getCurrentFocus() != null)
@@ -281,15 +318,16 @@ public final class MainActivity extends ComponentActivity {
         page(
             hosts.isEmpty() ? "Pair a computer" : "Your computers",
             hosts.isEmpty()
-                ? "On your computer, open Apple Pi → Settings → Devices → Pair phone. Then scan the"
-                    + " QR code here."
+                ? "Open Settings → Devices → Pair phone on your computer, or run apple-pi pair in"
+                    + " your host’s terminal."
                 : "Choose a host to pick up where you left off.");
     atHome = true;
     if (!hosts.isEmpty()) page.action("Background alerts…", false, this::alerts);
     for (Host host : hosts) {
-      page.action(host.origin.substring(8), false, () -> open(host));
+      page.action(host.origin, false, () -> open(host));
     }
     page.action("Scan pairing code", true, () -> scan.launch(new Intent(this, ScanActivity.class)));
+    page.action("Enter code", false, this::enterCode);
     page.action("Enter pairing link", false, this::paste);
     if (!hosts.isEmpty()) page.action("Manage saved hosts", false, this::manage);
     else
@@ -298,12 +336,37 @@ public final class MainActivity extends ComponentActivity {
               + " notifications in Settings → Background alerts.");
   }
 
+  private void enterCode() {
+    Page page =
+        page(
+            "Enter code",
+            "Run apple-pi pair on the host. Enter the address and private 20-character code it"
+                + " prints.");
+    var origin = page.field("Host address (https://host:port)", "", false);
+    origin.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+    origin.setFilters(new InputFilter[] {new InputFilter.LengthFilter(2048)});
+    var code = page.field("Device code", "", true);
+    page.action(
+        "Review host",
+        true,
+        () -> {
+          Host.Invite invite;
+          try {
+            invite = Host.inviteFromCode(origin.getText().toString(), code.getText().toString());
+          } catch (IllegalArgumentException invalid) {
+            code.setError("Check the HTTPS address and 20-character device code");
+            return;
+          }
+          review(invite);
+        });
+    page.action("Cancel", false, this::home);
+  }
+
   private void paste() {
     Page page =
         page(
             "Enter pairing link",
-            "Under the QR code on your computer, choose Can’t scan? → Copy pairing link. Paste that"
-                + " private link below.");
+            "Paste the private pairing link from your host’s terminal or Settings → Devices.");
     var entry = page.field("Pairing link", "", true);
     page.action("Review host", true, () -> confirm(entry.getText().toString()));
     page.action("Cancel", false, this::home);
@@ -316,11 +379,15 @@ public final class MainActivity extends ComponentActivity {
     } catch (IllegalArgumentException invalid) {
       page(
               "Invalid pairing link",
-              "Use the QR code or pairing link from Settings → Devices, not a browser sign-in"
-                  + " link.")
+              "Use a pairing link from the host terminal or Settings → Devices, not a browser"
+                  + " sign-in link.")
           .action("Back to hosts", true, this::home);
       return;
     }
+    review(invite);
+  }
+
+  private void review(Host.Invite invite) {
     for (Host host : hosts)
       if (host.origin.equals(invite.origin)) {
         Page page = page("Already paired", "To pair again, forget this host first.");
@@ -346,7 +413,7 @@ public final class MainActivity extends ComponentActivity {
             return;
           }
           busy("Requesting pairing", invite.origin);
-          task(network, () -> Devices.pair(invite, label), this::approval, this::pairFailed);
+          task(network, () -> Devices.CLIENT.pair(invite, label), this::approval, this::pairFailed);
         });
     page.action("Cancel", false, this::home);
   }
@@ -355,8 +422,8 @@ public final class MainActivity extends ComponentActivity {
     Page page =
         page(
             "Compare the codes",
-            "Only approve on your computer if all six digits match. Otherwise cancel there and"
-                + " start over.");
+            "In the host terminal, enter these six digits to approve. In Settings → Devices,"
+                + " approve only if all six digits match.");
     page.match(pending.match);
     page.address(pending.origin);
     var countdown = page.note("Waiting for approval…");
@@ -385,9 +452,7 @@ public final class MainActivity extends ComponentActivity {
                   else savePair(host);
                 },
                 error -> {
-                  if (error instanceof java.io.IOException
-                      && !(error instanceof Devices.Refused)
-                      && !(error instanceof SSLException)) {
+                  if (Reconnect.interrupted(error)) {
                     countdown.setText("Connection interrupted. Trying again…");
                     main.postDelayed(this, 2000);
                   } else pairFailed(error);
@@ -447,9 +512,11 @@ public final class MainActivity extends ComponentActivity {
     Page page =
         page(
             "Manage saved hosts",
-            "Forgetting a host revokes this phone’s access and removes the saved connection.");
+            "Choose an optional shortcut for when a host is unreachable. Forgetting a host revokes"
+                + " this phone’s access and removes the saved connection.");
     for (Host host : hosts) {
       page.address(host.origin);
+      page.action("Network/VPN: " + host.hint.label, false, () -> chooseNetwork(host));
       page.action(
           "Forget host…",
           false,
@@ -464,12 +531,52 @@ public final class MainActivity extends ComponentActivity {
     page.action("Done", true, this::home);
   }
 
+  private void chooseNetwork(Host host) {
+    NetworkHint[] choices = NetworkHint.values();
+    String[] labels = new String[choices.length];
+    for (int i = 0; i < choices.length; i++) labels[i] = choices[i].label;
+    leaveDialog =
+        new AlertDialog.Builder(this)
+            .setTitle("Network/VPN shortcut")
+            .setSingleChoiceItems(
+                labels,
+                host.hint.ordinal(),
+                (dialog, index) -> {
+                  dialog.dismiss();
+                  if (host.hint == choices[index]) return;
+                  List<Host> next = new ArrayList<>(hosts);
+                  next.set(hosts.indexOf(host), host.withHint(choices[index]));
+                  persist(next, this::manage);
+                })
+            .setNegativeButton("Cancel", null)
+            .show();
+  }
+
+  private void openNetwork(NetworkHint hint) {
+    if (hint.packageName != null) {
+      try {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(hint.packageName);
+        if (launch != null) {
+          startActivity(launch);
+          return;
+        }
+      } catch (ActivityNotFoundException | SecurityException absent) {
+        // Fall through to Android settings.
+      }
+    }
+    try {
+      startActivity(new Intent(Settings.ACTION_VPN_SETTINGS));
+    } catch (ActivityNotFoundException | SecurityException absent) {
+      note("Open your VPN app, then return to Apple Pi");
+    }
+  }
+
   private void forget(Host host) {
     busy("Revoking access", host.origin);
     task(
         network,
         () -> {
-          Devices.forget(host);
+          Devices.CLIENT.forget(host);
           return null;
         },
         ignored -> remove(host),
@@ -524,10 +631,14 @@ public final class MainActivity extends ComponentActivity {
           .action("Back to hosts", true, this::home);
       return;
     }
+    // Leave queued changes intact across an in-flight → unreachable transition, but never
+    // carry one into another launch. Navigation and ready both disarm recovery.
+    main.removeCallbacks(networkRetry);
     busy("Opening workspace", host.origin);
+    recovery.select(host);
     task(
         network,
-        () -> Devices.launch(host),
+        () -> Devices.CLIENT.launch(host),
         code -> {
           workspace = new Workspace(this, host);
           root.addView(workspace.view, 0);
@@ -543,11 +654,14 @@ public final class MainActivity extends ComponentActivity {
             page.address(host.origin);
             page.action("Remove host", true, () -> remove(host));
             page.action("Back to hosts", false, this::home);
+          } else if (Reconnect.interrupted(error)) {
+            unreachable(host);
           } else offline(host, explain(error));
         });
   }
 
   void connected() {
+    recovery.clear();
     if (root.getChildCount() > 1) root.removeViewAt(1);
     workspace.view.requestFocus();
     showNeeds();
@@ -568,10 +682,23 @@ public final class MainActivity extends ComponentActivity {
     offline(workspace.current(), message);
   }
 
+  void unreachable() {
+    unreachable(workspace.current());
+  }
+
+  private void unreachable(Host host) {
+    offline(host, OFFLINE);
+    recovery.select(host);
+  }
+
   private void offline(Host host, String detail) {
     Page page = page("Couldn’t open workspace", detail);
     page.address(host.origin);
-    page.action("Reconnect", true, () -> open(host));
+    page.action("Retry", true, () -> open(host));
+    if (host.hint != NetworkHint.NONE) {
+      String label = host.hint == NetworkHint.OTHER ? "VPN settings" : host.hint.label;
+      page.action("Open " + label, false, () -> openNetwork(host.hint));
+    }
     page.action("Back to hosts", false, this::home);
   }
 
@@ -636,6 +763,7 @@ public final class MainActivity extends ComponentActivity {
   protected void onSaveInstanceState(Bundle state) {
     super.onSaveInstanceState(state);
     state.putBoolean("resume", workspace != null);
+    state.putString("recover", recovery.account());
     state.putString("alert", queuedAlert != null ? queuedAlert : needsAccount);
   }
 
@@ -643,6 +771,7 @@ public final class MainActivity extends ComponentActivity {
   protected void onResume() {
     super.onResume();
     foreground = true;
+    recovery.resume();
     alertSettings.resume();
     if (workspace != null) {
       workspace.view.onResume();
@@ -658,6 +787,8 @@ public final class MainActivity extends ComponentActivity {
   @Override
   protected void onPause() {
     foreground = false;
+    main.removeCallbacks(networkRetry);
+    recovery.pause();
     if (workspace != null) {
       remember();
       workspace.view.onPause();
@@ -669,6 +800,7 @@ public final class MainActivity extends ComponentActivity {
   protected void onDestroy() {
     alertSettings.dismiss();
     if (leaveDialog != null) leaveDialog.dismiss();
+    if (watching) getSystemService(ConnectivityManager.class).unregisterNetworkCallback(changes);
     closeWorkspace();
     generation++;
     network.shutdownNow();

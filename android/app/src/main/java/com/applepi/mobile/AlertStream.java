@@ -1,10 +1,6 @@
 package com.applepi.mobile;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.Base64;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import okhttp3.Call;
@@ -26,16 +22,6 @@ final class AlertStream {
           .retryOnConnectionFailure(false)
           .readTimeout(60, TimeUnit.SECONDS) // Server sends a heartbeat every 25s.
           .build();
-
-  static String digest(String value) {
-    try {
-      byte[] bytes =
-          MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
-      return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    } catch (NoSuchAlgorithmException impossible) {
-      throw new AssertionError(impossible);
-    }
-  }
 
   enum Change {
     NONE,
@@ -60,7 +46,7 @@ final class AlertStream {
           || count < 0) {
         throw new JSONException("Invalid alert snapshot");
       }
-      revision = digest(token);
+      revision = Host.digest(token);
       pending = count > 0;
     }
   }

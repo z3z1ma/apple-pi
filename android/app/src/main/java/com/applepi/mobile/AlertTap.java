@@ -20,7 +20,7 @@ final class AlertTap {
 
   // Bind to this pairing (not a route). Forgetting then re-pairing invalidates old taps.
   static String id(Host host) {
-    return AlertStream.digest("alerts:" + host.origin + "\n" + host.credential);
+    return Host.digest("alerts:" + host.origin + "\n" + host.credential);
   }
 
   static AlertTap resolve(String account, List<Host> hosts, Host current, boolean home) {
