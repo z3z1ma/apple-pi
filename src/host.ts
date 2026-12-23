@@ -1,6 +1,8 @@
 import { providerLogin } from "./provider-login.ts";
 import { installationId } from "./installation.ts";
 import { maintenanceReminders } from "./core/maintenance.ts";
+import { isDeepStrictEqual } from "node:util";
+import { estimateStackTokens } from "./stack-validation.ts";
 import { supervisorPrompt } from "./supervisor.ts";
 import { hostRoster } from "./host-roster.ts";
 import { createProviderTransport } from "./provider-transport.ts";
@@ -82,7 +84,7 @@ import {
 import type { CompletionInput } from "./diagnostics.ts";
 import { taskExecutionOperation } from "./task-execution-operation.ts";
 import { attentivenessOperation, createIdleAttention } from "./idle-attention.ts";
-import type { AttentionEvent, HostEvent, HostState } from "./browser-contract.ts";
+import type { AttentionEvent, HostEvent, HostState, SupervisorSettings } from "./browser-contract.ts";
 
 interface HostOptions {
   automaticSupervisor?: boolean;
@@ -277,12 +279,22 @@ export async function createHost({
   const browserCli = browserShell();
   const reader = createReader(store.path, hostEnv);
   let supervisorId = store.supervisorId();
+  let schedule = store.supervisorSchedule();
+  const automaticEnabled = () => automaticSupervisor !== false && schedule.enabled;
+  const currentSupervisor = () => (supervisorId ? store.trajectoryById(supervisorId) : undefined);
+  function supervisorSettings(): SupervisorSettings {
+    const peer = currentSupervisor();
+    return { ...schedule, model: peer?.model ?? "", effort: peer?.effort ?? "" };
+  }
   function supervisor() {
-    const current = supervisorId && store.trajectoryById(supervisorId);
+    const current = currentSupervisor();
     if (current && !current.retired_at) return current;
     const name = store.trajectory("Supervisor") ? `Supervisor-${randomUUID().slice(0, 8)}` : "Supervisor";
     const peer = store.transaction(() => {
-      const t = insertFresh(name, cwd, null, {});
+      const t = insertFresh(name, cwd, null);
+      // Preserve the owner's choice across replacement, even if credentials
+      // have changed. They can still switch away from an unavailable model.
+      if (current) store.setTrajectoryModel(t.id, current.model, current.effort);
       store.registerSupervisor(t.id);
       return t;
     });
@@ -319,7 +331,7 @@ export async function createHost({
   let patrolDue = false;
   function checkSupervisor() {
     if (closed || paused) return;
-    const automatic = automaticSupervisor !== false;
+    const automatic = automaticEnabled();
     if (patrolDue && !store.workerRunning()) patrolDue = false;
     if (!patrolDue && !store.reviewDue(automatic)) return;
     const peer = supervisor();
@@ -338,17 +350,18 @@ export async function createHost({
   }
   // One clock across overlapping runs. A foreground command keeps its worker running even in complete silence.
   let patrol: ReturnType<typeof setInterval> | undefined;
+  function resetPatrol() {
+    clearInterval(patrol);
+    patrol = undefined;
+    patrolDue = false;
+  }
   function trackWork() {
-    if (!closed && !paused && automaticSupervisor !== false && store.workerRunning()) {
+    if (!closed && !paused && automaticEnabled() && schedule.intervalMinutes && store.workerRunning()) {
       patrol ??= setInterval(() => {
         patrolDue = true;
         checkSupervisor();
-      }, 10 * 60_000);
-    } else {
-      clearInterval(patrol);
-      patrol = undefined;
-      patrolDue = false;
-    }
+      }, schedule.intervalMinutes * 60_000);
+    } else resetPatrol();
   }
   const writer = createWriter(store, identity.id, hostEnv);
   const coordination = {
@@ -448,6 +461,7 @@ export async function createHost({
       host: identity,
       workspaceCreatedAt,
       supervisorPaused: paused,
+      supervisorSettings: supervisorSettings(),
       supervisorRevision: store.supervisorRevision(),
       workspaceReport: store.workspaceReport(),
       ...(networkConfig && { network: true }),
@@ -1605,19 +1619,66 @@ export async function createHost({
     return { model: found ? `${found.provider}/${found.id}` : null, effort: level || null };
   }
 
-  // Changes the model and effort of the trajectory's next inferences.
-  async function setModel(name: string, choice: ModelChoice) {
-    const trajectory = store.requireTrajectory(name);
-    const chosen = modelChoice(choice);
+  async function applyLiveModel(trajectory: Trajectory, chosen: ReturnType<typeof modelChoice>) {
     const live = await liveOf(trajectory.id);
     if (live) {
       const { session } = live;
       await session.setModel(chosen.model ? resolveModel(chosen.model) : model);
       session.setThinkingLevel(chosen.effort ?? defaultEffort);
     }
+  }
+
+  // Changes the model and effort of the trajectory's next inferences.
+  async function setModel(name: string, choice: ModelChoice) {
+    const trajectory = store.requireTrajectory(name);
+    const chosen = modelChoice(choice);
+    await applyLiveModel(trajectory, chosen);
     store.setTrajectoryModel(trajectory.id, chosen.model, chosen.effort);
     contexts.writeModel(trajectory);
     emitState();
+  }
+
+  async function prepareSupervisorModel(settings: SupervisorSettings) {
+    const choice = modelChoice({ model: settings.model, effort: settings.effort as Effort });
+    const peer = supervisor();
+    const window = (choice.model ? resolveModel(choice.model) : model).contextWindow;
+    const tokens = estimateStackTokens(contexts.current(peer).stack);
+    if (tokens >= window)
+      throw new Error(
+        `Supervisor already uses about ${tokens} tokens. Choose a model with a larger context than ${window} tokens.`,
+      );
+    await applyLiveModel(peer, choice);
+    return { peer, choice };
+  }
+
+  // Keep concurrent owner tabs from overwriting one another while the SDK
+  // changes a live session. The schedule and trajectory choice commit together.
+  let configuring = false;
+  async function configureSupervisor(expected: SupervisorSettings, settings: SupervisorSettings) {
+    if (configuring || !isDeepStrictEqual(expected, supervisorSettings()))
+      throw Object.assign(new Error("Supervisor settings changed. Close and reopen settings to try again."), {
+        status: 409,
+      });
+    configuring = true;
+    try {
+      const change =
+        expected.model !== settings.model || expected.effort !== settings.effort
+          ? await prepareSupervisorModel(settings)
+          : undefined;
+      store.transaction(() => {
+        store.setSupervisorSchedule(settings);
+        if (change) store.setTrajectoryModel(change.peer.id, change.choice.model, change.choice.effort);
+      });
+      if (schedule.intervalMinutes !== settings.intervalMinutes) resetPatrol();
+      schedule = store.supervisorSchedule();
+      trackWork();
+      checkSupervisor();
+      emitState();
+      if (change) contexts.writeModel(change.peer);
+      return supervisorSettings();
+    } finally {
+      configuring = false;
+    }
   }
 
   function newName(name: string) {
@@ -2208,6 +2269,7 @@ export async function createHost({
   async function stopAll() {
     paused = true;
     store.pauseSupervisor(true);
+    resetPatrol();
     consultations.suspendAll();
     const live = terminals.list().map((t) => `${t.id} (opened by ${t.opened_by})`);
     await made!.pause();
@@ -2228,7 +2290,7 @@ export async function createHost({
   function stop({ startupFailed = false }: { startupFailed?: boolean } = {}) {
     stopping ??= (async () => {
       closed = true;
-      clearInterval(patrol);
+      resetPatrol();
       login.cancel();
       selectShutdown.abort();
       await network.connection?.close();
@@ -2314,6 +2376,7 @@ export async function createHost({
   return {
     state,
     review,
+    configureSupervisor,
     cwd,
     stateDir,
     // A record by the agent's id, retired or not, or by the name it holds now.

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import type { SupervisorSettings } from "./browser-contract.ts";
 import { installReviews, reviews } from "./supervisor-reviews.ts";
 
 type Progress = { output: number; settled: number };
@@ -16,6 +17,30 @@ export function progress(db: DatabaseSync) {
   return {
     workerRunning: () => !!running.get(),
     supervisorProgress: () => read.get() as Progress,
+    supervisorSchedule() {
+      const row = db.prepare("SELECT * FROM supervisor_schedule").get()!;
+      return {
+        enabled: !!row.enabled,
+        intervalMinutes: Number(row.minutes),
+        outputTokens: Number(row.tokens),
+        settled: !!row.settled,
+      };
+    },
+    // In the settings transaction. Disabled triggers start fresh on re-enable;
+    // leave manual requests, active reviews and the Stop All hold alone.
+    setSupervisorSchedule({ enabled, intervalMinutes, outputTokens, settled }: SupervisorSettings) {
+      db.prepare("UPDATE supervisor_schedule SET enabled=?, minutes=?, tokens=?, settled=?").run(
+        +enabled,
+        intervalMinutes,
+        outputTokens,
+        +settled,
+      );
+      if (!enabled || !outputTokens) db.exec("UPDATE supervisor_progress SET output=0");
+      if (!enabled || !settled)
+        db.exec(`DELETE FROM supervisor_pending;
+        UPDATE supervisor_reviews SET status='interrupted', ended=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+          WHERE status='queued' AND trigger='settled';`);
+    },
     supervisorPaused: () => !!db.prepare("SELECT paused FROM supervisor_progress").get()!.paused,
     pauseSupervisor: (paused: boolean) => db.prepare("UPDATE supervisor_progress SET paused=?").run(+paused),
     ...reviews(db),
@@ -52,8 +77,15 @@ export function installProgress(db: DatabaseSync) {
       id INTEGER PRIMARY KEY CHECK(id=1), output INTEGER NOT NULL, settled INTEGER NOT NULL, paused INTEGER NOT NULL
     );
     INSERT OR IGNORE INTO supervisor_progress VALUES (1,0,0,0);
-    CREATE TRIGGER IF NOT EXISTS supervisor_worker_output AFTER UPDATE OF output_tokens ON usage_totals
+    CREATE TABLE IF NOT EXISTS supervisor_schedule (
+      id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, minutes INTEGER NOT NULL,
+      tokens INTEGER NOT NULL, settled INTEGER NOT NULL
+    );
+    INSERT OR IGNORE INTO supervisor_schedule VALUES (1,1,10,16000,1);
+    DROP TRIGGER IF EXISTS supervisor_worker_output;
+    CREATE TRIGGER supervisor_worker_output AFTER UPDATE OF output_tokens ON usage_totals
     WHEN NEW.trajectory_id!='workspace' AND NEW.output_tokens>OLD.output_tokens
+      AND (SELECT enabled AND tokens>0 FROM supervisor_schedule)
       AND NEW.trajectory_id NOT IN (SELECT trajectory_id FROM supervisors) BEGIN
       UPDATE supervisor_progress SET output=output+(NEW.output_tokens-OLD.output_tokens);
     END;
@@ -62,8 +94,10 @@ export function installProgress(db: DatabaseSync) {
     -- Count consumption rather than dispatch: mail can wait for admission or
     -- arrive during a run. Multiple messages can settle together.
     CREATE TABLE IF NOT EXISTS supervisor_pending (trajectory_id TEXT PRIMARY KEY) WITHOUT ROWID;
-    CREATE TRIGGER IF NOT EXISTS supervisor_worker_addressed AFTER INSERT ON entries
+    DROP TRIGGER IF EXISTS supervisor_worker_addressed;
+    CREATE TRIGGER supervisor_worker_addressed AFTER INSERT ON entries
     WHEN NEW.source='human' AND NEW.trajectory_id!='workspace'
+      AND (SELECT enabled AND settled FROM supervisor_schedule)
       AND NEW.trajectory_id NOT IN (SELECT trajectory_id FROM supervisors) BEGIN
       INSERT OR IGNORE INTO supervisor_pending VALUES (NEW.trajectory_id);
     END;

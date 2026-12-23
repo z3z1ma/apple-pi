@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { ReportArgs } from "./reports.ts";
 import type { inspectionReports } from "./inspection-reports.ts";
 import { retireBatch } from "./batch-retirement.ts";
@@ -53,6 +54,15 @@ import {
 } from "./codebase-files.ts";
 import { maxPreferenceBytes, readDesktopPreferences, saveDesktopPreferences } from "./desktop-preferences.ts";
 import { codebaseGrep } from "./codebase-grep.ts";
+
+const supervisorSettings = z.strictObject({
+  enabled: z.boolean(),
+  intervalMinutes: z.int().min(0).max(1440),
+  outputTokens: z.int().min(0).max(100_000_000),
+  settled: z.boolean(),
+  model: z.string(),
+  effort: z.string(),
+});
 
 const sendJson = (response: ServerResponse, status: number, value: unknown) =>
   send(response, status, "application/json", JSON.stringify(value));
@@ -222,6 +232,17 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         if (currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
         host.review(agent);
         return { ok: true };
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/supervisor\/settings$/,
+      ({ caller, body }) => {
+        if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
+        return host.configureSupervisor(
+          supervisorSettings.parse(body.expected),
+          supervisorSettings.parse(body.settings),
+        );
       },
     ],
     ["POST", /^\/api\/presence$/, ({ body }) => presence(currentSession(), body)],

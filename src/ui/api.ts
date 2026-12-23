@@ -31,6 +31,7 @@ import type {
   Supervision,
   SupervisorInbox,
   SupervisorReview,
+  SupervisorSettings,
   StoredEntry,
   ViewerEvent,
 } from "../browser-contract.ts";
@@ -946,6 +947,13 @@ export function bytes(size: number) {
 export function clock(iso: string) {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 }
+
+export const saveSupervisorSettings = (expected: SupervisorSettings, settings: SupervisorSettings) =>
+  get<SupervisorSettings>("/api/supervisor/settings", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ expected, settings }),
+  });
 
 export const reviewWork = (id?: string) =>
   get(`/api/supervisor${id ? `/${enc(id)}` : ""}`, {

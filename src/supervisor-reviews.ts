@@ -125,7 +125,9 @@ export function reviews(db: DatabaseSync) {
   const settled = db.prepare(
     `SELECT * FROM supervisor_reviews WHERE status='queued' AND trigger='settled' ORDER BY id LIMIT 1`,
   );
-  const output = db.prepare("SELECT 1 FROM supervisor_progress WHERE output>=16000");
+  const output = db.prepare(
+    "SELECT 1 FROM supervisor_progress,supervisor_schedule WHERE enabled AND tokens>0 AND output>=tokens",
+  );
   const active = db.prepare("SELECT 1 FROM supervisor_reviews WHERE status='running'");
   const previous = db.prepare(`SELECT agent FROM supervisor_review_runs r JOIN supervisor_reviews q ON q.id=r.review_id
     ORDER BY run_id DESC LIMIT 1`);

@@ -12,6 +12,7 @@ import { useReadReport } from "./workspace-report.ts";
 import { useReviewInbox, useReviewDetail } from "./use-review-inbox.ts";
 import { summary } from "./reply-summary.ts";
 import { RefChip, Words } from "./words.tsx";
+import { ReviewSettings } from "./supervisor-settings.tsx";
 import "./supervisor.css";
 
 type Selected = { state: HostState; review: Review };
@@ -95,7 +96,9 @@ function NewReview({ state, refresh }: { state: HostState; refresh: () => void }
         <div className="form">
           <h2>{title}</h2>
           {resume ? (
-            <p>Resume automatic reviews and request a workspace review.</p>
+            <p>
+              Lift the Stop All pause and request a workspace review. This won’t change your automatic review setting.
+            </p>
           ) : (
             <AgentPicker
               state={state}
@@ -694,26 +697,42 @@ function ReviewDesk({
     </div>
   );
 }
+function ReviewStatus({ state, active }: { state: HostState; active: SupervisorSummary | undefined }) {
+  const settings = state.supervisorSettings;
+  const automatic = settings?.enabled && !!(settings.intervalMinutes || settings.outputTokens || settings.settled);
+  return (
+    <>
+      {settings && (
+        <span className="sv-auto" data-enabled={automatic}>
+          Auto {automatic ? "on" : "off"}
+        </span>
+      )}
+      {state.supervisorPaused ? (
+        <span className="attn-fact">Paused</span>
+      ) : (
+        active && (
+          <button className="link" onClick={() => go(paths.supervisor(active.id))}>
+            <i className="dot run" /> {status[active.status]} · {subject(active)}
+          </button>
+        )
+      )}
+    </>
+  );
+}
 export function Supervisor({ state, id }: { state: HostState; id?: string | undefined }) {
   const inbox = useReviewInbox(state);
   const { data, error, refresh } = inbox;
   if (!canReadUnderstanding()) return <p className="empty">Supervisor reports are private to the workspace owner.</p>;
-  const active = data?.active;
   return (
     <section className="supervisor-page">
       <header className="sv-head">
         <SupervisorGlyph />
         <h1>Supervisor</h1>
-        {state.supervisorPaused ? (
-          <span className="attn-fact">Paused</span>
-        ) : (
-          active && (
-            <button className="link" onClick={() => go(paths.supervisor(active.id))}>
-              <i className="dot run" /> {status[active.status]} · {subject(active)}
-            </button>
-          )
-        )}
-        <NewReview state={state} refresh={refresh} />
+        <ReviewStatus state={state} active={data?.active} />
+        <div className="sv-actions">
+          {state.supervisorSettings && <ReviewSettings settings={state.supervisorSettings} state={state} />}
+          <NewReview state={state} refresh={refresh} />
+        </div>
       </header>
       {error && (
         <p className="sv-notice fail-fact" role="alert">

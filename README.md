@@ -14,6 +14,8 @@ The experiment is to see how much of the harness can be left unwritten. If a mod
 
 Use a project you trust and can share with your model provider. **Agents run with your OS permissions.** They can read files, use the network and run commands. Supervisor can review work and start billable activity in the background, even with the browser closed. Keep sign-in links private.
 
+In **Supervisor → Settings**, owners can turn off automatic reviews, adjust the active-work interval and worker output threshold, choose whether to review completed human requests, and select a model and effort. Turning automation off leaves current and manually requested reviews running.
+
 From the root of this checkout, with Node.js 26+, npm, Bash and a browser:
 
 ```sh

@@ -333,7 +333,17 @@ export interface Supervision {
   cursor?: string;
 }
 
+export interface SupervisorSettings {
+  enabled: boolean;
+  intervalMinutes: number;
+  outputTokens: number;
+  settled: boolean;
+  model: string;
+  effort: string;
+}
+
 export interface HostState {
+  supervisorSettings?: SupervisorSettings;
   workspaceReport?: string | null;
   supervisorRevision?: string;
   supervisorPaused?: boolean;
