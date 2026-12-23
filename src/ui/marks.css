@@ -26,7 +26,7 @@
   height: 44px;
 }
 
-/* an inference in flight: the only moving ring */
+/* Keep the bright inference arc in place, even in a long column of agents. */
 .mark.inferring::before,
 .mark.inferring::after {
   content: "";
@@ -40,7 +40,9 @@
 }
 .mark.inferring::after {
   border-top-color: var(--a);
-  animation: spin 1.1s linear infinite;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: inference-light 3.2s ease-in-out infinite;
+  }
 }
 .mark.sm.inferring::before,
 .mark.sm.inferring::after,
@@ -87,9 +89,9 @@
   --ring: var(--bg-2);
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
+@keyframes inference-light {
+  50% {
+    opacity: 0.52;
   }
 }
 

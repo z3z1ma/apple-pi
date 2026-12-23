@@ -15,7 +15,6 @@ import type { Lens, Scene, SceneEvent } from "./model.ts";
 import { field, Formation, unit, type Body, type Field, type Point } from "./orbital.ts";
 import { anchor, drawPointers, registerStage } from "./pointers.ts";
 import { Labels } from "./stage-labels.ts";
-import { stateRim } from "./state-rim.ts";
 import { Bond } from "./bond.tsx";
 import { connections, type Connection } from "./connections.ts";
 import { Strata, includes, quiet, type Layer } from "./strata.tsx";
@@ -97,9 +96,8 @@ class Signals {
     const changed = this.previous?.focus.name !== name;
     if (changed) {
       this.packets = [];
-      core.react("focus");
+      if (this.previous) core.react("focus");
     }
-    if (!still && scene.focus.pulseAt !== this.previous?.focus.pulseAt && scene.focus.pulseAt) core.react("tool");
     const fresh = scene.events.filter((e) => !this.seen.has(e.id) && Date.now() - e.at < 5000);
     this.seen = new Set(scene.events.map((e) => e.id));
     this.previous = scene;
@@ -238,9 +236,8 @@ class StagePainter {
     ctx.save();
     pinch(ctx, b, this.poses);
     ctx.globalAlpha = b.alpha;
-    const phase = a.id.charCodeAt(0) + a.name.charCodeAt(0) * 0.17;
+    const phase = a.crystal.phase;
     gem(ctx, a, b.x, b.y, b.radius, this.time + phase, lit ? 1 : this.signals.flash(a.name), ink);
-    stateRim(ctx, b, this.time, ink);
     halo(ctx, b, ink.status[a.status], this.time, lit);
     ctx.restore();
   }
@@ -265,7 +262,6 @@ class StagePainter {
       lightMode: p.ink.lightMode,
       context: size?.window ? unit(size.used / size.window) : 0.36,
     });
-    stateRim(ctx, b, this.time, p.ink);
     ctx.translate(b.x, b.y);
     if (a.commands.length)
       companions(ctx, Math.min(6, a.commands.length), b.radius, this.time, p.ink.status[a.status], b.alpha);

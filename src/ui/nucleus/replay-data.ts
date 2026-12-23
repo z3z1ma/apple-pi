@@ -51,7 +51,6 @@ function historical(a: Agent, frame: Frame): Agent {
     commands: [],
     task: null,
     needs: 0,
-    pulseAt: 0,
     recession: 0,
     t: { ...a.t, inference: null, select_wait: null },
   };

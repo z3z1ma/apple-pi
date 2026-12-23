@@ -85,13 +85,12 @@ export class Gestures {
     const { tumble, stretch, peek, doze } = this.fidgets.step(dt, quiet);
     const success = this.pulse("success");
     return {
-      t: this.now,
       tumble,
       welcome,
       fold: this.pulse("checkpoint"),
       error: this.pulse("error"),
       focus: this.pulse("focus"),
-      spark: Math.max(this.pulse("tool"), pop, welcome, curious, success),
+      spark: Math.max(0.32 * this.pulse("tool"), pop, welcome, curious, success),
       smile: Math.max(success, beat(human, 0.15, 0.44, 0.96)),
       // A friendly hop for the composer; a cocked head and nod for a peer.
       lift: 10 * welcome + 7 * stretch - 5 * doze + 4 * pop - 3 * tuck,

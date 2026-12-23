@@ -4,7 +4,7 @@ import { useTheme } from "../views/host.tsx";
 import { activity, indexOf, contextOf } from "../facts.ts";
 import type { HostState, TrajectoryInfo } from "../api.ts";
 import { acquireCore, releaseCore } from "./depth.ts";
-import { phaseOf, mood, heat, type Status } from "./model.ts";
+import { canStream, phaseOf, mood, heat, type Status } from "./model.ts";
 import { chart, space } from "./stage-ink.ts";
 import { field, type Point } from "./orbital.ts";
 import { paths, sky } from "./stage-sky.ts";
@@ -55,28 +55,24 @@ function illuminate(canvas: HTMLCanvasElement, id: string, creation: number | un
     frame = 0,
     last = 0,
     next = 0;
-  let previous = read().mood;
   function schedule() {
     if (visible && !frame && !document.hidden) frame = requestAnimationFrame(draw);
   }
-  function react(mood: Status) {
-    if (mood !== previous) {
-      if (mood === "tool" || mood === "error") core.react(mood);
-      else if (mood === "done") core.react("success");
-      previous = mood;
-    }
-  }
+  let settling = 0;
   function draw(now: number) {
     frame = 0;
     if (!visible || document.hidden) return;
     const reduced = motion.matches;
-    if (!reduced) schedule();
-    if (!reduced && now < next) return;
+    const { day, mood, context } = read();
+    if (mood !== "held") settling = 0;
+    const asleep = settling >= 1.5;
+    const still = reduced || asleep;
+    if (!still) schedule();
+    if (!still && now < next) return;
     const dt = Math.min(0.06, (now - last) / 1000);
     last = now;
     next = now + (now < glancing ? 30 : 48);
-    const { day, mood, context } = read();
-    react(mood);
+    if (mood === "held") settling += dt;
     const center = canvas.width / 2;
     const radius = center / 2.2;
     pen!.clearRect(0, 0, canvas.width, canvas.height);
@@ -91,7 +87,7 @@ function illuminate(canvas: HTMLCanvasElement, id: string, creation: number | un
       context,
       listening: false,
       pointer: cursor,
-      reduced,
+      reduced: still,
       lightMode: day,
     });
   }
@@ -168,7 +164,7 @@ export function LocalAfterglow({
 }) {
   if (!info || !state) return null;
   const status = needs && !info.held ? "needs" : mood(info, activity(state, info, Date.now()));
-  const working = info.state === "running" && !["needs", "held"].includes(status);
+  const working = canStream(info, status);
   return (
     <Afterglow
       id={info.id}

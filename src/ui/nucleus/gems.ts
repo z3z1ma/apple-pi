@@ -1,6 +1,7 @@
+import { expression } from "./expression.ts";
 import { corner, type Crystal } from "./crystal.ts";
 import type { Ink } from "./stage-ink.ts";
-import { glint, light, type Tint } from "./core-mesh.ts";
+import { light, type Tint } from "./core-mesh.ts";
 import type { Agent } from "./model.ts";
 import { turn, unit } from "./orbital.ts";
 
@@ -28,10 +29,10 @@ function cut(sides: number): Cut {
 const cuts = new Map<number, Cut>();
 
 function spin(cut: Crystal, points: Point[], time: number, r: number) {
-  const pitch = 0.38 + 0.45 * Math.sin(time * 0.29);
+  const pitch = 0.38 + 0.45 * Math.sin(time * 0.17);
   const s = Math.sin(pitch),
     c = Math.cos(pitch);
-  const yaw = time * 0.56,
+  const yaw = time * 0.22,
     u = Math.cos(yaw),
     v = Math.sin(yaw);
   for (const [i, p] of points.entries()) {
@@ -141,7 +142,7 @@ export function gem(
   const color = tint.rim;
   const alpha = ctx.globalAlpha;
   const pulse = 0.5 + 0.5 * Math.sin(time * 2.7);
-  const power = 0.13 + 0.12 * agent.heat + 0.24 * highlight + (agent.needs ? 0.21 : 0.04) * pulse;
+  const power = 0.13 + 0.12 * agent.heat + 0.24 * highlight + 0.035 * pulse * agent.heat;
   ctx.save();
   ctx.translate(x, y);
   light(ctx, 0, 0, radius * (ink.lightMode ? 2.55 : 2.15), color, alpha * power);
@@ -154,14 +155,8 @@ export function gem(
     facets(ctx, body, radius, color, alpha);
     wires(ctx, body, radius, tint, alpha);
   }
-  if (agent.status === "thinking") {
-    const x = radius * 0.48,
-      y = -radius * 0.58;
-    const size = Math.min(8, 2.8 + radius * 0.2) * (0.62 + 0.5 * pulse);
-    light(ctx, x, y, size * 2.2, color, alpha);
-    ctx.globalAlpha = alpha;
-    glint(ctx, x, y, size);
-  }
   companions(ctx, agent.commands.length, radius, time, ink.status[agent.status], alpha);
+  ctx.globalAlpha = alpha;
+  expression(ctx, agent.status, radius, time, ink);
   ctx.restore();
 }

@@ -1,6 +1,8 @@
 import type { Crystal } from "./crystal.ts";
 import { Gestures, type Cue } from "./core-gestures.ts";
 import { light, mesh, shell, type Tint } from "./core-mesh.ts";
+import { expression, press } from "./expression.ts";
+import { chart, space } from "./stage-ink.ts";
 import { lunar } from "./lunar-core.ts";
 import type { Status } from "./model.ts";
 
@@ -71,9 +73,32 @@ class Attention {
     }
   }
 
-  private target(f: Frame) {
+  private rest(f: Frame, t: number) {
+    switch (f.mood) {
+      case "thinking":
+        return { x: 0.38 + 0.19 * Math.sin(t * 1.1), y: -0.66 };
+      case "running":
+        return { x: 0.45, y: 0 };
+      case "tool":
+        return { x: 0.34, y: 0.61 };
+      case "needs":
+        return { x: 0, y: -0.16 };
+      case "waiting":
+        return { x: -0.28, y: 0.12 };
+      case "error":
+        return { x: -0.15, y: 0.46 };
+      case "cancelled":
+        return { x: 0, y: 0.38 };
+      case "idle":
+        return f.reduced ? { x: 0, y: 0 } : this.wander;
+      default:
+        return { x: 0, y: 0 };
+    }
+  }
+  private target(f: Frame, t: number) {
+    if (f.mood === "held") return { x: 0, y: 0 };
     if (f.listening) return { x: 0, y: 0.86 };
-    if (f.reduced) return { x: 0, y: 0 };
+    if (f.reduced) return this.rest(f, 0);
     const p = this.hold > 0 ? this.event : this.pointer;
     if (p && (this.hold > 0 || this.interest > 0)) {
       const x = p.x - f.x,
@@ -81,16 +106,19 @@ class Attention {
       const distance = Math.hypot(x, y, f.radius * 0.88);
       return { x: x / distance, y: y / distance };
     }
-    if (f.mood === "needs") return { x: 0.64, y: -0.36 };
-    return this.wander;
+    return this.rest(f, t);
   }
 
-  look(frame: Frame, dt: number) {
+  get engaged() {
+    return !!this.pointer && this.interest > 0;
+  }
+
+  look(frame: Frame, dt: number, t: number, snap: boolean) {
     this.observe(frame, dt);
-    const p = this.target(frame);
+    const p = this.target(frame, t);
     const speed = p === this.wander ? 10 : 22;
-    this.x.step(p.x, speed, dt, frame.reduced);
-    this.y.step(p.y, speed, dt, frame.reduced);
+    this.x.step(p.x, speed, dt, snap);
+    this.y.step(p.y, speed, dt, snap);
   }
 }
 
@@ -117,7 +145,9 @@ class Eyelids {
   }
 }
 
-function face(ctx: Context, tint: Tint, open: number, tilt: number, smile: number, alpha: number, day: boolean) {
+type Look = { open: number; tilt: number; smile: number; worry: number; intent: number; ask: number };
+function face(ctx: Context, tint: Tint, look: Look, alpha: number, day: boolean) {
+  const { tilt, smile, worry, intent, ask } = look;
   ctx.rotate(tilt);
   ctx.save();
   ctx.scale(1, 0.82);
@@ -132,17 +162,21 @@ function face(ctx: Context, tint: Tint, open: number, tilt: number, smile: numbe
   ctx.fillRect(-64, -64, 128, 128);
   ctx.restore();
   for (const x of [-19, 19]) {
+    const side = x / 19;
+    const open = look.open * (1 + side * 0.16 * ask);
     // Compress first, then unfold sideways into two arches. Never sweep
     // through a diagonal slash in the middle of a blink.
     const h = ((11 * Math.max(0, open - 0.15)) / 0.85) * (1 + tilt * x * 0.065) * clamp(1 - 2 * smile);
     const arch = clamp(smile * 2 - 1);
-    const w = 0.02 + arch * 8 + 4 * clamp(1 - open / 0.15);
-    const width = lerp(3.5, 11, open) * (1 - 0.38 * smile);
+    const w = 0.02 + arch * 8 + 6 * clamp(1 - open / 0.15) * (1 - arch);
+    const width = lerp(4.5, 11, open) * (1 - 0.38 * smile);
     light(ctx, x, 0, 32, day ? "#ffffff" : tint.rim, alpha * (0.21 + 0.31 * open));
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(x - w, h + arch * 2);
-    ctx.quadraticCurveTo(x, -arch * 12, x + w, -h + arch * 2);
+    // Let the tops tip in toward one another when concerned, out when focused.
+    const slant = side * h * (0.39 * worry - 0.22 * intent);
+    ctx.moveTo(x - w + slant, h + arch * 2);
+    ctx.quadraticCurveTo(x, -arch * 12, x + w - slant, -h + arch * 2);
     ctx.strokeStyle = day ? "#ffffff" : tint.rim;
     ctx.globalAlpha = alpha * 0.22;
     ctx.lineWidth = width + 6;
@@ -166,6 +200,10 @@ function ring(ctx: Context, r: number, color: string, alpha: number, aspect = 1)
   ctx.stroke();
 }
 
+function lighting(f: Frame) {
+  return f.lightMode ? { tint: f.crystal.day, ink: chart } : { tint: f.crystal.night, ink: space };
+}
+
 export class NucleusCore {
   private body?: ReturnType<typeof mesh>;
   private gaze = new Attention();
@@ -181,7 +219,28 @@ export class NucleusCore {
   private detail = new Spring();
   private gestures = new Gestures();
   private yaw = 0.32;
-  private fresh = true;
+  private content = new Spring();
+  private held = new Spring();
+  private stopped = new Spring();
+  private previous?: Status;
+  private seed?: string;
+  private age = 0;
+  private clock = 0;
+
+  // A state change is a single gesture, not one per tool delta. Don't replay
+  // the celebration when opening an already-finished conversation.
+  private enter(f: Frame, dt: number, snap: boolean) {
+    if (snap) this.age = 1;
+    else if (this.previous !== f.mood) {
+      this.age = 0;
+      if (f.mood === "done") this.react("success");
+    }
+    this.previous = f.mood;
+    this.seed = f.crystal.seed;
+    this.age += dt;
+    const a = clamp(this.age / 0.47);
+    return a * a * (3 - 2 * a);
+  }
 
   react(cue: Cue) {
     if (this.gestures.react(cue) && (cue === "human" || cue === "focus")) this.eyes.blink();
@@ -190,11 +249,14 @@ export class NucleusCore {
     const still = !!f.reduced;
     const dt = still ? 0 : Math.min(0.06, Math.max(0, f.dt));
 
-    const snap = this.fresh || still;
-    this.fresh = false;
-    this.gaze.look(f, dt);
+    const snap = this.seed !== f.crystal.seed || still;
+    const entrance = this.enter(f, dt, snap);
+    const held = this.held.step(+(f.mood === "held"), 10, dt, snap);
+    this.gaze.look(f, dt, this.clock, snap);
+    const resting = f.mood === "done" && !f.listening && (still || !this.gaze.engaged);
+    const content = this.content.step(+resting, 10, dt, snap);
     const heat = this.heat.step(clamp(f.heat), 3.3, dt, snap);
-    const listen = this.listen.step(+f.listening, 9, dt, snap);
+    const listen = this.listen.step(+f.listening * (1 - held), 9, dt, snap);
     const thought = this.thought.step(+(f.mood === "thinking"), 7, dt, snap);
     const running = this.running.step(+(f.mood === "running"), 7, dt, snap);
     const tool = this.tool.step(+(f.mood === "tool"), 8, dt, snap);
@@ -202,10 +264,18 @@ export class NucleusCore {
     const beacon = this.beacon.step(+(f.mood === "needs"), 7, dt, snap);
     const alarm = this.alarm.step(+(f.mood === "error"), 5, dt, snap);
     const detail = this.detail.step(clamp(0.45 + 0.49 * (f.context ?? 0.36) + heat * 0.35), 4, dt, snap);
-    this.yaw += dt * (0.095 + heat * 0.36) * (1 - listen * 0.96) * (1 - 0.56 * waiting);
-    const idle = (f.mood === "idle" || f.mood === "done") && !f.listening;
-    const pose = this.gestures.step(dt, idle, still);
+    const stopped = this.stopped.step(+(f.mood === "cancelled"), 8, dt, snap);
+    const pace = clamp(1 - held - 0.8 * stopped - 0.64 * waiting - 0.69 * alarm - 0.7 * beacon) * (1 - 0.9 * listen);
+    const elapsed = dt * pace;
+    this.clock += elapsed;
+    this.yaw += elapsed * (0.059 + heat * 0.22);
+    const idle = f.mood === "idle" && !f.listening;
+    const pose = this.gestures.step(dt, idle, still || f.mood === "held");
     return {
+      held,
+      content,
+      stopped,
+      entrance,
       heat,
       listen,
       waiting,
@@ -216,7 +286,7 @@ export class NucleusCore {
       running,
       tool,
       pose,
-      open: this.eyes.openness(dt, still),
+      open: this.eyes.openness(dt, still || resting),
     };
   }
 
@@ -227,10 +297,31 @@ export class NucleusCore {
 
   draw(ctx: Context, f: Frame) {
     if (f.radius <= 0) return;
-    const { heat, listen, waiting, beacon, alarm, detail, thought, running, tool, pose, open } = this.motion(f);
-    const { t, tumble, fold, spark, smile } = pose;
+    const {
+      held,
+      content,
+      stopped,
+      entrance,
+      heat,
+      listen,
+      waiting,
+      beacon,
+      alarm,
+      detail,
+      thought,
+      running,
+      tool,
+      pose,
+      open,
+    } = this.motion(f);
+    const { tumble, fold, spark } = pose;
+    const smile = Math.max(pose.smile, 0.92 * content) * (1 - held) * (1 - alarm);
+    const t = this.clock;
+    const tap = press(t) * tool;
+    const ask = beacon * (1 - entrance);
+    const stride = running * Math.sin(2.4 * t);
     const concern = Math.max(alarm, pose.error);
-    const tint = f.lightMode ? f.crystal.day : f.crystal.night;
+    const { tint, ink } = lighting(f);
     const x = this.gaze.x.value,
       y = this.gaze.y.value;
     const wave = 0.5 + 0.5 * Math.sin(t * 2.65);
@@ -239,21 +330,31 @@ export class NucleusCore {
     ctx.save();
     ctx.translate(f.x, f.y);
     ctx.scale(r, r);
-    ctx.translate(0, Math.sin(t * 1.44) * 1.9 + listen * 3 - pose.lift);
+    ctx.translate(
+      0,
+      Math.sin(t * 1.44) * 1.55 + listen * 3 - pose.lift + 5 * held + 3 * waiting - 4 * thought - 7 * ask + 2 * tap,
+    );
     if (f.lightMode) light(ctx, 4, 34, 136, tint.base, alpha * 0.54);
     light(ctx, 0, 0, 219, tint.base, alpha * (0.28 + spark * 0.14 + running * 0.12));
     light(ctx, 0, 0, 143, tint.rim, alpha * (0.28 + 0.08 * wave + heat * 0.06 + 0.1 * Math.max(listen, pose.welcome)));
-    if (concern > 0.01) ring(ctx, 116, "#ff738d", alpha * concern * (0.5 + wave * 0.32));
-    if (beacon > 0.01) {
-      light(ctx, 0, 0, 191, "#ffac55", alpha * beacon * (0.19 + 0.34 * wave));
-      ring(ctx, 110 + wave * 7, "#ffd583", alpha * beacon * (0.3 + 0.44 * wave));
-    }
+    if (concern > 0.01) light(ctx, 0, 56, 108, "#ff738d", alpha * concern * 0.48);
+    if (beacon > 0.01) light(ctx, 52, -54, 108, "#ffac55", alpha * beacon * 0.42);
     if (fold > 0) ring(ctx, 130 - 124 * fold, tint.light, alpha * Math.sqrt(fold), 0.31);
     ctx.save();
     const size = (1 + 0.013 * Math.sin(t * 2) + 0.04 * spark + 0.06 * pose.focus) * (1 - 0.97 * fold);
     const stretch = f.lightMode ? 0 : pose.stretch;
     ctx.scale(size * (1 - stretch * 0.58), size * (1 + stretch));
-    ctx.rotate(0.21 + 0.055 * Math.sin(t * 0.47) + tumble * 0.45 + 0.08 * x + pose.sideways * 0.012);
+    ctx.rotate(
+      0.21 +
+        0.055 * Math.sin(t * 0.47) +
+        0.12 * running -
+        0.13 * thought +
+        0.035 * stride +
+        0.045 * tap +
+        tumble * 0.45 +
+        0.08 * x +
+        pose.sideways * 0.012,
+    );
     const surface = {
       time: t,
       thought,
@@ -269,11 +370,42 @@ export class NucleusCore {
     else shell(ctx, this.geometry(f.crystal), tint, surface, f.radius);
     ctx.restore();
     // A warm reflection signals tool use without recoloring the whole agent.
-    if (tool > 0.01) light(ctx, 42, 64, 76, "#ff993d", alpha * tool * 0.72);
-    ctx.translate(x * 20 + pose.sideways, y * 15 - 2 + pose.nod);
-    const tilt = -0.19 * concern + 0.048 * x + pose.tilt;
-    const aperture = 1 + listen * 0.12 + beacon * 0.1 + spark * 0.07 - concern * 0.18 - fold * 0.46 - pose.squint;
-    face(ctx, tint, open * Math.max(0, aperture), tilt, smile, alpha, f.lightMode);
+    if (tool > 0.01) light(ctx, 42, 64, 76, "#ff993d", alpha * (tool * 0.47 + tap * 0.35));
+    ctx.save();
+    ctx.translate(x * 20 + pose.sideways + stride * 2, y * 15 - 2 + pose.nod + tap * 3 - 3 * beacon);
+    const tilt =
+      -0.12 * concern + 0.048 * x + pose.tilt - 0.16 * thought + 0.17 * beacon + 0.09 * tool - 0.08 * waiting;
+    const aperture =
+      1 +
+      listen * 0.12 +
+      beacon * 0.13 +
+      spark * 0.07 -
+      concern * 0.24 -
+      fold * 0.46 -
+      pose.squint -
+      0.46 * waiting -
+      0.3 * stopped -
+      0.22 * tool -
+      0.13 * tap -
+      0.09 * running;
+    face(
+      ctx,
+      tint,
+      {
+        open: open * Math.max(0, aperture) * (1 - held),
+        tilt,
+        smile,
+        worry: concern,
+        intent: tool + 0.58 * running,
+        ask: beacon,
+      },
+      alpha,
+      f.lightMode,
+    );
+    ctx.restore();
+    ctx.globalAlpha = alpha;
+    ctx.scale(1 / r, 1 / r);
+    expression(ctx, f.mood, f.radius, t, ink, entrance);
     ctx.restore();
   }
 }

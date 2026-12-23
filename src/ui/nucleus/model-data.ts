@@ -6,7 +6,17 @@ import { population, working, type Seating } from "./grouping.ts";
 import type { Command, DeliveryDetails, HostEvent, TaskInfo, TrajectoryInfo } from "../api.ts";
 
 export type Lens = "orbit" | "gravity" | "constellation";
-export type Status = "running" | "thinking" | "tool" | "waiting" | "needs" | "held" | "idle" | "error" | "done";
+export type Status =
+  | "running"
+  | "thinking"
+  | "tool"
+  | "waiting"
+  | "needs"
+  | "held"
+  | "idle"
+  | "error"
+  | "cancelled"
+  | "done";
 export type Agent = {
   crystal: Crystal;
   network?: { host: string; label: string; name: string; address: string; owned?: boolean };
@@ -22,7 +32,6 @@ export type Agent = {
   commands: Command[];
   needs: number;
   task: TaskInfo | null;
-  pulseAt: number;
   onLeave?: boolean;
   recession?: number;
 };

@@ -31,6 +31,7 @@ export const heat: Record<Status, number> = {
   waiting: 0.14,
   needs: 0.22,
   idle: 0,
+  cancelled: 0,
   held: 0,
   error: 0.08,
   done: 0.04,
@@ -43,7 +44,12 @@ export function mood(t: TrajectoryInfo, doing: Doing): Status {
   if (doing.foreground) return "tool";
   if (doing.ring === "inferring") return "thinking";
   if (t.state === "running") return "running";
-  if (doing.failed || t.interrupted) return "error";
+  return outcome(doing);
+}
+
+function outcome(doing: Doing) {
+  if (doing.word === "cancelled") return "cancelled";
+  if (doing.failed || doing.word === "interrupted") return "error";
   return doing.word === "finished" ? "done" : "idle";
 }
 
@@ -86,7 +92,6 @@ function roster(state: HostState, now: number, needs: Need[], tiers: Tiers) {
       commands: commandsOf.get(t.name) ?? [],
       needs: counts.get(t.name) ?? 0,
       task: tasks.get(t.id) ?? null,
-      pulseAt: 0,
     };
     agent.recession = recession(agent, now);
     return agent;
@@ -135,7 +140,6 @@ function useContacts() {
 
 function useSignals() {
   const [signals, setSignals] = useState<SceneEvent[]>([]);
-  const [pulses, setPulses] = useState(() => new Map<string, number>());
   useEffect(
     () =>
       onHostEvent((event) => {
@@ -144,24 +148,10 @@ function useSignals() {
           if (signal)
             setSignals((previous) => [signal, ...previous.filter((item) => item.id !== signal.id).slice(0, 95)]);
         }
-        if (event.type !== "partial") return;
-        if (!event.event)
-          setPulses((previous) => {
-            if (!previous.has(event.trajectory)) return previous;
-            const remaining = new Map(previous);
-            remaining.delete(event.trajectory);
-            return remaining;
-          });
-        if (event.event?.type === "tool_execution_update") {
-          const now = Date.now();
-          setPulses((previous) =>
-            now - (previous.get(event.trajectory) ?? 0) < 180 ? previous : new Map(previous).set(event.trajectory, now),
-          );
-        }
       }),
     [],
   );
-  return { signals, pulses };
+  return signals;
 }
 
 // Key on *phase*, not output. Thousands of token deltas in one response should
@@ -179,12 +169,15 @@ function phaseKey(partials: Partials) {
     }),
   );
 }
-function streamed(agents: Agent[], key: string, pulses: Map<string, number>) {
+export function canStream(t: TrajectoryInfo, status: Status) {
+  return t.state === "running" && (status === "running" || status === "thinking");
+}
+function streamed(agents: Agent[], key: string) {
   const phases = new Map(JSON.parse(key) as [string, Status][]);
   return agents.map((a) => {
     const status = phases.get(a.name);
-    if (!status || a.t.state !== "running" || a.needs || a.t.held) return a;
-    return { ...a, status, heat: heat[status], pulseAt: pulses.get(a.name) ?? 0 };
+    if (!status || !canStream(a.t, a.status)) return a;
+    return { ...a, status, heat: heat[status] };
   });
 }
 
@@ -200,7 +193,7 @@ export function useScene(
   const now = useNow();
   const tiers = useTiers(state, needs)!;
   const { agents, asks } = useMemo(() => roster(state, now, needs, tiers), [state, now, needs, tiers]);
-  const { signals, pulses } = useSignals();
+  const signals = useSignals();
   const contacts = useContacts();
   const { data, error } = useDirectory();
   const directory = lens === "constellation" && !error ? data : undefined;
@@ -214,7 +207,7 @@ export function useScene(
     [directory, owners],
   );
   const phases = phaseKey(partials);
-  const all = useMemo(() => streamed(agents, phases, pulses), [agents, phases, pulses]);
+  const all = useMemo(() => streamed(agents, phases), [agents, phases]);
   const [initial, setInitial] = useState(() => defaultFocus(agents)?.id);
   const focus =
     all.find((a) => a.name === focusName) ?? all.find((a) => a.id === initial) ?? defaultFocus(all) ?? network[0];

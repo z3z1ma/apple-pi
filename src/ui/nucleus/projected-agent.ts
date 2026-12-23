@@ -22,7 +22,6 @@ export function projectedAgent(
     commands: [],
     needs: 0,
     task: null,
-    pulseAt: 0,
     t: {
       id,
       name,

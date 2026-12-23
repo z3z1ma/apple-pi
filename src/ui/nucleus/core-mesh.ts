@@ -171,7 +171,7 @@ function jewels(ctx: Context, body: Mesh, tint: Tint, pose: Pose, weight: number
 }
 
 // Four tapered rays, with no hard stroke or rotating indicator.
-export function glint(ctx: Context, x: number, y: number, size: number) {
+function glint(ctx: Context, x: number, y: number, size: number) {
   ctx.fillStyle = "#ffffff";
   ctx.beginPath();
   ctx.moveTo(x, y - size);
