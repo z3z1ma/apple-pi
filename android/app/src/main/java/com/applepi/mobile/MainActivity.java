@@ -36,14 +36,15 @@ public final class MainActivity extends ComponentActivity {
   static final String OFFLINE =
       "Make sure Apple Pi is running on your computer. If you use Tailscale, connect both devices"
           + " to the same tailnet.";
-  private static final ExecutorService STORAGE = Executors.newSingleThreadExecutor();
+  static final ExecutorService STORAGE = Executors.newSingleThreadExecutor();
   private final ExecutorService network = Executors.newFixedThreadPool(2);
   private final Handler main = new Handler(Looper.getMainLooper());
   private final List<Host> hosts = new ArrayList<>();
   private final Documents documents = new Documents(this);
   // A scanner result can arrive while a recreated activity is still opening its vault.
   private boolean atHome, saving, foreground;
-  private String pendingScan;
+  private final AlertSettings alertSettings = new AlertSettings(this);
+  private String pendingScan, queuedAlert, needsAccount;
   private AlertDialog leaveDialog;
   private final ActivityResultLauncher<Intent> scan =
       registerForActivityResult(
@@ -95,7 +96,74 @@ public final class MainActivity extends ComponentActivity {
               }
             });
     vault = new Vault(this);
+    queuedAlert = state == null ? alertAccount(getIntent()) : state.getString("alert");
     read(state == null || state.getBoolean("resume"));
+  }
+
+  private static String alertAccount(Intent intent) {
+    if (!AlertService.ACTION_NEEDS.equals(intent.getAction())
+        || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null;
+    return intent.getStringExtra(AlertService.EXTRA_ACCOUNT_ID);
+  }
+
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    String account = alertAccount(intent);
+    if (account == null) return;
+    queuedAlert = account;
+    if (!saving) handleAlert(false);
+  }
+
+  private boolean handleAlert(boolean startup) {
+    AlertTap tap =
+        AlertTap.resolve(
+            queuedAlert, hosts, workspace == null ? null : workspace.host, startup || atHome);
+    queuedAlert = null;
+    if (tap == null) return false;
+    alertSettings.dismiss();
+    if (leaveDialog != null) leaveDialog.dismiss();
+    switch (tap.action) {
+      case SHOW -> {
+        needsAccount = AlertTap.id(tap.target);
+        showNeeds();
+      }
+      case OPEN -> openAlert(tap.target);
+      case CONFIRM -> {
+        int active = generation;
+        leaveDialog =
+            new AlertDialog.Builder(this)
+                .setTitle("Open Needs you?")
+                .setMessage(
+                    tap.target.origin
+                        + "\n\nThis leaves the current screen. Unsaved changes may be lost.")
+                .setNegativeButton("Stay", null)
+                .setPositiveButton(
+                    "Open",
+                    (d, w) -> {
+                      if (active == generation) openAlert(tap.target);
+                    })
+                .show();
+      }
+    }
+    return true;
+  }
+
+  private void openAlert(Host host) {
+    needsAccount = AlertTap.id(host);
+    lastReconnect = 0;
+    open(host);
+  }
+
+  private void showNeeds() {
+    if (foreground
+        && needsAccount != null
+        && needsAccount.equals(AlertTap.id(workspace.host))
+        && workspace.showNeeds()) needsAccount = null;
+  }
+
+  void alerts() {
+    if (foreground && !hosts.isEmpty()) alertSettings.show();
   }
 
   private void read(boolean autoOpen) {
@@ -112,8 +180,10 @@ public final class MainActivity extends ComponentActivity {
             String scanned = pendingScan;
             pendingScan = null;
             confirm(scanned);
-          } else if (autoOpen && !hosts.isEmpty()) open(hosts.get(0));
-          else home();
+          } else if (!handleAlert(true)) {
+            if (autoOpen && !hosts.isEmpty()) open(hosts.get(0));
+            else home();
+          }
         },
         error -> locked());
   }
@@ -136,6 +206,7 @@ public final class MainActivity extends ComponentActivity {
                 .setPositiveButton(
                     "Erase",
                     (d, w) -> {
+                      AlertService.stop(this);
                       busy("Resetting", "");
                       task(
                           STORAGE,
@@ -171,6 +242,8 @@ public final class MainActivity extends ComponentActivity {
   }
 
   private Page page(String title, String detail) {
+    alertSettings.dismiss();
+    if (leaveDialog != null) leaveDialog.dismiss();
     generation++;
     resumePoll = null;
     atHome = false;
@@ -202,15 +275,17 @@ public final class MainActivity extends ComponentActivity {
   }
 
   void home() {
+    needsAccount = null;
     lastReconnect = 0;
     Page page =
         page(
             hosts.isEmpty() ? "Pair a computer" : "Your computers",
             hosts.isEmpty()
                 ? "On your computer, open Apple Pi → Settings → Devices → Pair phone. Then scan the"
-                      + " QR code here."
+                    + " QR code here."
                 : "Choose a host to pick up where you left off.");
     atHome = true;
+    if (!hosts.isEmpty()) page.action("Background alerts…", false, this::alerts);
     for (Host host : hosts) {
       page.action(host.origin.substring(8), false, () -> open(host));
     }
@@ -218,7 +293,9 @@ public final class MainActivity extends ComponentActivity {
     page.action("Enter pairing link", false, this::paste);
     if (!hosts.isEmpty()) page.action("Manage saved hosts", false, this::manage);
     else
-      page.note("Your computer runs the workspace. Keep it online and reachable from this phone.");
+      page.note(
+          "Keep your computer online and reachable. After pairing, you can turn on private"
+              + " notifications in Settings → Background alerts.");
   }
 
   private void paste() {
@@ -325,7 +402,7 @@ public final class MainActivity extends ComponentActivity {
             "Couldn’t pair",
             refused(error)
                 ? "This request expired, was cancelled or was already used. Create a new pairing"
-                      + " code on the computer."
+                    + " code on the computer."
                 : explain(error))
         .action("Back to hosts", true, this::home);
   }
@@ -349,7 +426,10 @@ public final class MainActivity extends ComponentActivity {
           hosts.clear();
           hosts.addAll(next);
           saving = false;
+          if (hosts.isEmpty()) AlertService.stop(this);
+          else AlertService.refreshIfRunning(this);
           done.run();
+          handleAlert(false);
         },
         error -> {
           saving = false;
@@ -470,6 +550,7 @@ public final class MainActivity extends ComponentActivity {
   void connected() {
     if (root.getChildCount() > 1) root.removeViewAt(1);
     workspace.view.requestFocus();
+    showNeeds();
     remember();
   }
 
@@ -546,7 +627,6 @@ public final class MainActivity extends ComponentActivity {
   private void closeWorkspace() {
     if (workspace == null) return;
     remember();
-    if (leaveDialog != null) leaveDialog.dismiss();
     documents.cancel();
     workspace.close();
     workspace = null;
@@ -556,13 +636,18 @@ public final class MainActivity extends ComponentActivity {
   protected void onSaveInstanceState(Bundle state) {
     super.onSaveInstanceState(state);
     state.putBoolean("resume", workspace != null);
+    state.putString("alert", queuedAlert != null ? queuedAlert : needsAccount);
   }
 
   @Override
   protected void onResume() {
     super.onResume();
     foreground = true;
-    if (workspace != null) workspace.view.onResume();
+    alertSettings.resume();
+    if (workspace != null) {
+      workspace.view.onResume();
+      showNeeds();
+    }
     if (resumePoll != null) {
       Runnable poll = resumePoll;
       resumePoll = null;
@@ -582,6 +667,8 @@ public final class MainActivity extends ComponentActivity {
 
   @Override
   protected void onDestroy() {
+    alertSettings.dismiss();
+    if (leaveDialog != null) leaveDialog.dismiss();
     closeWorkspace();
     generation++;
     network.shutdownNow();

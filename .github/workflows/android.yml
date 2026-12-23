@@ -53,8 +53,15 @@ jobs:
           version=$(node -p 'require("../package.json").version')
           grep -F "versionName='$version'" "$RUNNER_TEMP/badging"
           if grep -q '^application-debuggable' "$RUNNER_TEMP/badging"; then exit 1; fi
+          {
+            echo '### Unsigned Android release (not installable until signed)'
+            printf 'Commit: %s\n\n' "$GITHUB_SHA"
+            echo '```'
+            (cd "$(dirname "$apk")" && sha256sum app-release-unsigned.apk)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && !inputs.release
+        if: github.event_name == 'workflow_dispatch' && !inputs.release
         with:
           name: android-debug
           overwrite: true
@@ -62,13 +69,13 @@ jobs:
           if-no-files-found: error
           retention-days: 5
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.policy.outputs.sign == 'true'
+        if: steps.policy.outputs.sign == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         with:
           name: android-unsigned
           path: android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           overwrite: true
-          retention-days: 1
+          retention-days: ${{ steps.policy.outputs.sign == 'true' && 1 || 5 }}
 
   sign:
     needs: build

@@ -82,6 +82,18 @@ final class Workspace extends WebViewClient {
         });
     WebViewCompat.addWebMessageListener(
         view,
+        "ApplePiAlerts",
+        Collections.singleton(host.origin),
+        (browser, message, source, mainFrame, reply) -> {
+          if (!closed
+              && ready
+              && mainFrame
+              && host.origin.equals(source.toString())
+              && message.getType() == WebMessageCompat.TYPE_STRING
+              && "settings".equals(message.getData())) activity.alerts();
+        });
+    WebViewCompat.addWebMessageListener(
+        view,
         "ApplePiSave",
         Collections.singleton(host.origin),
         (browser, message, source, mainFrame, reply) -> {
@@ -108,6 +120,16 @@ final class Workspace extends WebViewClient {
                     + " WebView.");
         },
         35000);
+  }
+
+  boolean showNeeds() {
+    if (!ready || !host.owns(view.getUrl())) return false;
+    view.evaluateJavascript(
+        "window.applePiNeeds?.() === true",
+        result -> {
+          if (!closed && !"true".equals(result)) activity.note("Open Needs you in this workspace");
+        });
+    return true;
   }
 
   private void remember(String url) {

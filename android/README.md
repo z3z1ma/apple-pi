@@ -17,19 +17,43 @@ grep '  apple-pi-android.apk$' SHA256SUMS | sha256sum -c -
 
 The checksum detects a corrupted download. To check publisher continuity independently, compare the SHA-256 certificate digest from the SDK's `apksigner verify --print-certs apple-pi-android.apk` with a known-good copy or a fingerprint from the publisher over another trusted channel. Android requires the same signing identity for in-place updates.
 
+## Background alerts
+
+In the paired app, open **Agents and tasks → Settings → Background alerts → Turn on** and allow Android notifications. Alerts are off by default. The ongoing notification’s **Stop** action turns them off for all computers. Tap **Apple Pi needs you** to open the relevant computer’s pending requests. If Android blocks notifications, allow them in system settings and then turn alerts on again.
+
+The phone keeps a direct HTTPS stream to each saved computer (including future pairings). No cloud push account is required. Only a pending count and an opaque change identifier travel over the alert stream; the notification shows neither the computer nor the question. Each host reports its current local **Needs you** items, not browser deferrals or a history of resolved requests. Revocation closes that phone’s stream.
+
+Keeping connections open costs battery and data. Keep the host awake and Tailscale connected. Android power management and connectivity can delay delivery. Reopen the app after restarting or force-stopping it.
+
 ## Build and test
 
 Use JDK 17, Android SDK Platform 36 and Build Tools 35.0.0. Set `ANDROID_HOME` to the SDK directory or set `sdk.dir` in an untracked `android/local.properties`. Open `android/` as a project in Android Studio, or from this directory run:
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease
-adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 On Windows use `gradlew.bat`. The Gradle 8.13 wrapper verifies its distribution checksum on download. You need the repository's root `package.json`, but no Node, npm install, or desktop toolchain for the Android build. `app/release.gradle` maps `major.minor.patch` to `major × 1,000,000 + minor × 1,000 + patch` (minor and patch each below 1,000). Keep this value increasing across releases.
 
-- **Debug** (`com.applepi.mobile.debug`) can coexist with release and has its own pairing. To try it without a local SDK, open a successful [Android build on main](https://github.com/z3z1ma/apple-pi/actions/workflows/android.yml?query=branch%3Amain+event%3Apush) while signed in to GitHub (or dispatch it manually), download `android-debug` within five days and extract `app-debug.apk`. This is a debuggable test build; use a disposable test workspace. Each fresh runner has a different debug key. Revoke the old debug pairing and uninstall that debug app before switching keys. Never distribute debug builds as releases.
-- **Release** (`com.applepi.mobile`) produces `app/build/outputs/apk/release/app-release-unsigned.apk`. This is not installable until signed. Pull requests and pushes to `main` run the unit tests, lint and both builds. The **Release** workflow runs these checks too; manually dispatching it never signs Android packages.
+- **Release** (`com.applepi.mobile`) produces `app/build/outputs/apk/release/app-release-unsigned.apk`. Pull requests and pushes to `main` run unit tests, lint and both builds. Pushes to `main` upload **only the unsigned release APK** for local signing. The **Release** workflow runs the same checks; manually dispatching it never signs Android packages.
+- **Debug** (`com.applepi.mobile.debug`) is a separate, debuggable test package with its own pairing. Only an explicit manual **Android** workflow dispatch uploads `android-debug` (`app-debug.apk`, five days). Use a disposable test workspace; never distribute this build as a release. Each fresh runner has a different debug key. Revoke the old debug pairing and uninstall the debug app before switching keys.
+
+## Sign a production build locally (maintainers)
+
+Open the [Android runs on main](https://github.com/z3z1ma/apple-pi/actions/workflows/android.yml?query=branch%3Amain+event%3Apush). Choose a successful push for the exact commit you reviewed. Download the **`android-unsigned`** artifact within five days and extract **`app-release-unsigned.apk`** from the ZIP root into an empty directory. GitHub's artifact download requires sign-in. If you built locally instead, copy `app/build/outputs/apk/release/app-release-unsigned.apk` into that directory.
+
+For CI builds, run `sha256sum app-release-unsigned.apk` (macOS: `shasum -a 256 app-release-unsigned.apk`). Compare the result with the **unsigned APK SHA-256** in that run's job summary, not the ZIP digest. Stop if it differs. The unsigned file cannot be installed.
+
+From that directory, use your existing production keystore and alias (example below). Keep the keystore outside the checkout, enter passwords only at the prompts, and use the same key for all subsequent releases, including GitHub signing. For a first release see the key setup below.
+
+```sh
+signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+"$signer" sign --ks /secure/path/apple-pi.p12 --ks-key-alias apple-pi \
+  --out apple-pi-android.apk app-release-unsigned.apk
+"$signer" verify --verbose --print-certs apple-pi-android.apk
+```
+
+Check the printed SHA-256 certificate fingerprint against your production signing certificate. Only install **`apple-pi-android.apk`**: transfer it to the phone and open it, or run `adb install -r apple-pi-android.apk`. Signing changes the APK digest; calculate a fresh checksum for any file you distribute.
 
 Before shipping, test on a phone: deny then allow camera access, pair over private HTTPS, restart the app, reconnect after a network interruption, and verify that host revocation blocks further access. Test an in-place update from the previous signed release without uninstalling.
 

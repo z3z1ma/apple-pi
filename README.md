@@ -85,7 +85,9 @@ Running `apple-pi` in another directory opens another view of the same host. The
 
 ## Take the workspace with you
 
-[Android](android/README.md) and [iPhone](ios/README.md) are native companions for a **running** Apple Pi host. The app handles pairing, saved computers and reconnection. The workspace itself comes from the host, so an update there updates the phone UI too. Agents, terminals and files stay on the computer. Keep it awake and connected. There are no background push notifications.
+[Android](android/README.md) and [iPhone](ios/README.md) are native companions for a **running** Apple Pi host. The app handles pairing, saved computers and reconnection. The workspace itself comes from the host, so an update there updates the phone UI too. Agents, terminals and files stay on the computer. Keep it awake and connected.
+
+On Android, open **Settings → Background alerts → Turn on** in the paired app and allow notifications. Tap **Apple Pi needs you** to open the pending requests. This optional service listens directly to all saved hosts, without a cloud push provider. It uses battery and data and shows an ongoing notification with a **Stop** action. Keep Tailscale connected; Android power management or network outages can delay alerts. Reopen the app after restarting or force-stopping it. iPhone currently receives updates only while connected in the app.
 
 1. Install the companion and connect both devices to your tailnet. On the computer, open a **local owner** view of Apple Pi and go to **Settings → Devices**. If it already shows the right private HTTPS address, skip to pairing.
 2. Check your tailnet access policy and `tailscale serve status`. Use a dedicated HTTPS origin, never Funnel or a port shared with another app. If free, run `tailscale serve http://127.0.0.1:4740` on the computer, **using the port shown in Settings**. Keep that terminal open. Wait five seconds and click **Refresh**. Stop Serve with Ctrl-C **before** stopping Apple Pi so it can’t forward to a different program. Desktop can choose a new port each start; start the CLI first for a stable port.
