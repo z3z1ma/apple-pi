@@ -1,6 +1,24 @@
 import { useState } from "react";
-import type { Attachment } from "../core/attachments.ts";
+import { MAX_ATTACHMENT_BYTES, type Attachment } from "../core/attachments.ts";
 import { attachmentBlob, bytes } from "./api.ts";
+
+// Android WebView cannot hand blob: URLs to the system download manager. Only
+// the paired, top-level shell can ask for a user-selected document destination.
+type SaveWindow = Window & { ApplePiSave?: { postMessage(frame: ArrayBuffer): void } };
+
+async function saveDocument(blob: Blob, name: string) {
+  const shell = window.top as SaveWindow | null;
+  const save = shell && shell.location.origin === location.origin && shell.ApplePiSave;
+  if (!save) return false;
+  const label = new TextEncoder().encode(name);
+  if (!label.length || label.length > 1024 || label.includes(0) || blob.size > MAX_ATTACHMENT_BYTES)
+    throw new Error("Invalid attachment");
+  const frame = new Uint8Array(label.length + 1 + blob.size);
+  frame.set(label);
+  frame.set(new Uint8Array(await blob.arrayBuffer()), label.length + 1);
+  save.postMessage(frame.buffer);
+  return true;
+}
 
 export function AttachmentDownload({ attachment }: { attachment: Attachment }) {
   const [busy, setBusy] = useState(false);
@@ -10,6 +28,7 @@ export function AttachmentDownload({ attachment }: { attachment: Attachment }) {
     setError(false);
     try {
       const blob = await attachmentBlob(attachment.id);
+      if (await saveDocument(blob, attachment.name)) return;
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;

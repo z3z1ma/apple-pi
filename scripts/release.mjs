@@ -147,7 +147,9 @@ end
 }
 
 async function assemble(repository) {
-  const names = Object.values(assets).flat().sort();
+  const names = Object.values(assets).flat();
+  if (process.env.APPLE_PI_INCLUDE_APK === "true") names.push("apple-pi-android.apk");
+  names.sort();
   assert.deepEqual(readdirSync(output).sort(), names, "Unexpected or missing release assets");
   const sums = new Map();
   for (const name of names) sums.set(name, await sha256(name));

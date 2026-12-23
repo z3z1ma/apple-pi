@@ -1,0 +1,114 @@
+name: Android
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+    outputs:
+      include_apk:
+        value: ${{ jobs.build.outputs.sign }}
+
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      sign: ${{ steps.policy.outputs.sign }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check signing policy
+        id: policy
+        env:
+          SIGN: ${{ inputs.release && github.event_name == 'push' && github.ref_type == 'tag' && vars.APPLE_PI_SIGN_ANDROID == 'true' }}
+        run: |
+          if [[ $SIGN == true ]]; then
+            [[ $GITHUB_REF_PROTECTED == true ]]
+            node scripts/release.mjs check "$GITHUB_REF_NAME"
+          fi
+          echo "sign=$SIGN" >> "$GITHUB_OUTPUT"
+      - name: Check wrapper and build both variants
+        working-directory: android
+        run: |
+          echo '81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleDebug :app:assembleRelease
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.applepi.mobile'" "$RUNNER_TEMP/badging"
+          version=$(node -p 'require("../package.json").version')
+          grep -F "versionName='$version'" "$RUNNER_TEMP/badging"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging"; then exit 1; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch' && !inputs.release
+        with:
+          name: android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.policy.outputs.sign == 'true'
+        with:
+          name: android-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  sign:
+    needs: build
+    if: needs.build.outputs.sign == 'true' && github.ref_protected && github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: android-signing
+      deployment: false
+    steps:
+      # No checkout or Gradle on the runner with access to the release key.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-unsigned
+      - name: Sign and verify release identity
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE:?}" "${STORE_PASSWORD:?}" "${KEY_ALIAS:?}" "${KEY_PASSWORD:?}"
+          [[ $CERT_SHA256 =~ ^[a-f0-9]{64}$ ]]
+          key=$(mktemp "$RUNNER_TEMP/android-key.XXXXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$key"
+          unset KEYSTORE
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          apk=apple-pi-android.apk
+          "$signer" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD --out "$apk" app-release-unsigned.apk
+          unset KEY_PASSWORD STORE_PASSWORD KEY_ALIAS
+          "$signer" verify --verbose --print-certs "$apk" > cert.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $CERT_SHA256" cert.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-android
+          path: apple-pi-android.apk
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 5

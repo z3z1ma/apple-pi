@@ -43,8 +43,14 @@ jobs:
     with:
       release: true
 
+  android:
+    needs: version
+    uses: ./.github/workflows/android.yml
+    with:
+      release: true
+
   assemble:
-    needs: [ci, desktop, linux-arm]
+    needs: [ci, desktop, linux-arm, android]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -57,6 +63,8 @@ jobs:
           merge-multiple: true
           path: dist/release
       - run: node scripts/release.mjs assemble "$GITHUB_REPOSITORY"
+        env:
+          APPLE_PI_INCLUDE_APK: ${{ needs.android.outputs.include_apk }}
       - working-directory: dist/release
         run: |
           ruby -c apple-pi.rb
@@ -97,9 +105,11 @@ jobs:
           test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
           mac='The macOS app and CLI are ad-hoc signed, not Developer ID signed or notarized. Gatekeeper may block the desktop app or browser downloads. For the CLI, use the Homebrew formula.'
           if [[ "$SIGNED" == true ]]; then mac='macOS builds are Developer ID signed and notarized.'; fi
+          android=''
+          if [[ -s apple-pi-android.apk ]]; then android=' The Android APK is release-signed for direct installation.'; fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --generate-notes \
             --title "Apple Pi $GITHUB_REF_NAME" \
-            --notes "$mac Windows binaries are unsigned." \
+            --notes "$mac Windows binaries are unsigned.$android" \
             ./*
           echo "checksums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 

@@ -1,0 +1,14 @@
+// Keep the APK, CLI and desktop releases on one version. Signing is separate.
+def releaseVersion = new groovy.json.JsonSlurper().parse(rootProject.file('../package.json')).version
+if (!(releaseVersion ==~ /(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})/)) {
+    throw new GradleException("Expected major.minor.patch with minor and patch below 1000: ${releaseVersion}")
+}
+def (major, minor, patch) = releaseVersion.tokenize('.').collect { it.toLong() }
+def releaseCode = major * 1_000_000 + minor * 1_000 + patch
+if (releaseCode < 1 || releaseCode > 2_100_000_000) {
+    throw new GradleException("Android version code out of range: ${releaseCode}")
+}
+android.defaultConfig {
+    versionName releaseVersion
+    versionCode releaseCode.toInteger()
+}
