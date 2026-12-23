@@ -151,7 +151,7 @@
   gap: var(--s1);
   background: none;
   min-width: 0;
-  color: color-mix(in srgb, var(--sv-ink) 55%, var(--bg));
+  color: light-dark(#355cff, #579aff);
 }
 .sv-bars button span {
   width: 62%;
@@ -168,7 +168,7 @@
   color: var(--attn);
 }
 .sv-bars button:is(:hover, :focus-visible, [aria-current="true"]) {
-  color: var(--sv-ink);
+  color: var(--fg);
   background: color-mix(in srgb, currentColor 9%, transparent);
   border-radius: 0;
   box-shadow: inset 0 -2px currentColor;

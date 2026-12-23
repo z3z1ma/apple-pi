@@ -1,6 +1,6 @@
 import { unchangedTask, useTaskDrag } from "./task-drag.tsx";
 import { Files } from "./task-files.tsx";
-import { Pulse } from "./task-pulse.tsx";
+import { TaskUsage } from "./task-usage.tsx";
 import { useTaskRead } from "./task-read.ts";
 import type { TaskCompletion } from "../core/task-outcome.ts";
 import { scopeResults, taskScope, TaskScopes, type TaskScope } from "./task-register-scopes.tsx";
@@ -22,7 +22,7 @@ import { paneGeneration } from "./pane.ts";
 import { session } from "./identity.ts";
 import { TaskDecisions } from "./task-decisions.tsx";
 import { quiescenceWakeEstimate } from "./attentiveness.tsx";
-import { ActiveWork, TaskRecords } from "./task-coordination.tsx";
+import { ActiveWork, TaskControls as AdmissionControls, TaskRecords } from "./task-coordination.tsx";
 import { BlockTaskDialog, BlockerDetails } from "./task-blocker.tsx";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import { DeadlineForm } from "./deadline.tsx";
@@ -730,7 +730,8 @@ function TaskBody(props: TaskPageProps & { folder: string | null; part: string |
 function Overview({ task, state, summary, list }: TaskPageProps) {
   return (
     <div className="task-overview task-coordination">
-      {summary && <Pulse summary={summary} />}
+      {summary && <TaskUsage summary={summary} />}
+      {summary && <AdmissionControls summary={summary} />}
       <div className="task-paper">
         {hostOwner() ? (
           <Description dir={task.dir} title={task.title} />

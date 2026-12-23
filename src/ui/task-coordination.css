@@ -150,7 +150,11 @@
 }
 .coord-limits {
   grid-column: 1/-1;
-  padding: 12px clamp(18px, 2.5cqi, 34px);
+  padding-block: var(--s3);
+  margin-bottom: var(--s5);
+  border-bottom: 1px solid var(--line);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  color: var(--fg-2);
   min-width: 0;
   &:not(:first-child) {
     border-top: 1px solid var(--line);
@@ -158,7 +162,6 @@
   &:focus-visible {
     outline: 2px solid var(--ink);
     outline-offset: -2px;
-    border-radius: 10px;
   }
 }
 .coord-bar,
@@ -181,41 +184,6 @@
 }
 .coord-actions .coord-cancel:not(:disabled):hover {
   background: color-mix(in srgb, var(--fail) 8%, transparent);
-}
-.coord-usage {
-  min-width: 0;
-  flex-basis: 100%;
-  padding-bottom: 8px;
-  color: var(--fg);
-}
-.coord-usage table {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
-  text-align: end;
-  font: 450 var(--mono)/1.5 var(--f-mono);
-  font-variant-numeric: tabular-nums;
-}
-.coord-usage th {
-  text-align: end;
-  font: 450 var(--sans-s)/1.5 var(--f-sans);
-  color: var(--fg-2);
-}
-.coord-usage tr > :first-child {
-  text-align: start;
-}
-.coord-usage th,
-.coord-usage td {
-  padding: 5px 0;
-  border-bottom: 1px solid var(--line);
-}
-.coord-usage tr > :not(:first-child) {
-  padding-inline-start: var(--s2);
-}
-.coord-usage thead th {
-  padding-top: 0;
-  border-color: var(--line-2);
-  color: var(--fg-3);
 }
 .coord-budget {
   display: grid;
@@ -367,9 +335,6 @@
   max-width: 100%;
 }
 @container (width < 510px) {
-  .coord-limits {
-    padding-inline: 12px;
-  }
   .coord-actions {
     gap: 5px;
   }
