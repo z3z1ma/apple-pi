@@ -555,7 +555,7 @@
   }
 }
 .rail:not(.rail-strip)
-  .agent-row:not(.remote-agent)
+  .agent-row
   .row.trajectory:has(.purpose):not(
     :has(.unread),
     [data-snoozed="true"],
@@ -1676,23 +1676,23 @@ button.proc:active {
     padding-left: 31px;
     text-align: left;
   }
-  .rail:not(.rail-strip) .directory-heading button:last-child {
+  .rail:not(.rail-strip) .directory-heading button:nth-child(2) {
     font: 400 19px var(--f-sans);
     color: var(--fg-3);
   }
-  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) {
+  .rail:not(.rail-strip) .agents .agent-row {
     grid-template-columns: minmax(0, 1fr);
     margin-left: var(--agent-indent);
     position: relative;
   }
-  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row-more {
+  .rail:not(.rail-strip) .agents .agent-row .row-more {
     position: absolute;
     right: 2px;
     top: 5px;
     width: 24px;
     height: 24px;
   }
-  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] {
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory[data-depth] {
     grid-template-columns: 24px minmax(0, 1fr) auto;
     grid-template-rows: 20px auto;
     align-items: center;
@@ -1714,7 +1714,7 @@ button.proc:active {
     grid-column: 2/-1 !important;
     font: 400 12px/17px var(--f-sans);
   }
-  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row.trajectory .doing,
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory .doing,
   .rail:not(.rail-strip) .agents .agent-row .row.trajectory .unread,
   .rail:not(.rail-strip) .agents .agent-row .roster-pin {
     grid-column: 3;
@@ -1730,7 +1730,7 @@ button.proc:active {
     gap: 5px;
     color: var(--a);
   }
-  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) :is(.cost, .nm .pin-glyph, .activity-detail),
+  .rail:not(.rail-strip) .agents .agent-row :is(.cost, .nm .pin-glyph, .activity-detail),
   .rail:not(.rail-strip) .agents .agent-row:is(:hover, :focus-within) :is(.doing, .roster-pin),
   .rail:not(.rail-strip) .agents .agent-row:has(.roster-pin) .doing {
     display: none;
@@ -1830,11 +1830,11 @@ button.proc:active {
     padding-left: 31px;
     letter-spacing: -0.025em;
   }
-  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] {
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory[data-depth] {
     padding-block: 9px;
     min-height: 58px;
   }
-  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .doing {
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory[data-depth] .doing {
     grid-row: 1 !important;
     grid-column: 3 !important;
     align-self: center;
@@ -1886,7 +1886,7 @@ button.proc:active {
   .rail:not(.rail-strip) .agents .directory-heading button:first-child {
     column-gap: 5px;
   }
-  .rail:not(.rail-strip) .agents .directory-heading button:last-child {
+  .rail:not(.rail-strip) .agents .directory-heading button:nth-child(2) {
     height: 24px;
     min-height: 24px;
     padding: 0;
@@ -1898,7 +1898,7 @@ button.proc:active {
   .rail:not(.rail-strip) .agents .directory-heading button:first-child {
     margin-left: -5px;
   }
-  .rail:not(.rail-strip) .agents .directory-heading button:last-child {
+  .rail:not(.rail-strip) .agents .directory-heading button:nth-child(2) {
     margin-right: -9px;
   }
 }
@@ -1944,62 +1944,70 @@ button.proc:active {
   .rail:not(.rail-strip) .agents > .rail-owner:first-child {
     display: none;
   }
-  .rail:not(.rail-strip) .agents > .rail-machine {
-    margin: 0 -10px 0;
+  /* Remote machines have a drag/keyboard boundary around the same heading.
+     Share tracks so the disclosure fills the row behind independent controls. */
+  .rail:not(.rail-strip) .agents .rail-machine {
+    margin: 0 -10px;
     padding: 0 10px;
     align-items: center;
     height: 37px;
-    grid-template-columns: minmax(0, 1fr) 92px;
+    grid-template-columns: 24px minmax(0, 1fr) auto auto 28px;
     border-bottom: 1px solid var(--line);
   }
-  .rail:not(.rail-strip) .agents > .rail-machine .machine-fold {
-    grid-column: 1/-1;
+  .rail:not(.rail-strip) .agents .rail-machine .machine-fold {
+    grid-area: 1 / 1 / 2 / -1;
+    grid-template-columns: subgrid;
+    gap: 0;
+    padding: 0;
+    height: 100%;
     font: 400 11px var(--f-mono);
     color: var(--fg-2);
-    grid-template-columns: 16px minmax(0, 1fr) 12px;
-    gap: 8px;
   }
-  .rail:not(.rail-strip) .agents > .rail-machine .machine-name {
-    grid-column: 2;
-    grid-row: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    padding-right: 37px;
-  }
-  .rail:not(.rail-strip) .agents > .rail-machine .machine-name::before {
+  .rail:not(.rail-strip) .agents .rail-machine .machine-fold::before {
     content: "";
-    position: absolute;
-    left: 14px;
+    grid-area: 1 / 1;
     width: 14px;
     height: 14px;
     background: currentColor;
     mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M1 2h14v10H1zM8 12v2m-3 0h6" stroke="black" fill="none" stroke-width="1.3"/></svg>')
       center/contain no-repeat;
   }
-  .rail:not(.rail-strip) .agents > .rail-machine .machine-chevron {
-    grid-column: 3;
+  .rail:not(.rail-strip) .agents .rail-machine .machine-name {
+    grid-area: 1 / 2;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-right: 4px;
   }
-  .rail:not(.rail-strip) .agents > .rail-machine .machine-count {
+  .rail:not(.rail-strip) .agents .rail-machine .machine-chevron {
+    grid-area: 1 / -2;
+  }
+  .rail:not(.rail-strip) .agents .rail-machine :is(.machine-count, .machine-activity, .machine-actions span) {
     display: none;
   }
-  .rail:not(.rail-strip) .agents > .rail-machine .machine-status {
-    grid-area: 1/2;
-    justify-self: end;
-    margin: 0 27px 0 0;
+  .rail:not(.rail-strip) .agents .rail-machine .machine-status {
+    grid-area: 1 / 3;
+    margin: 0;
+    padding: 0 4px;
+    white-space: nowrap;
     font: 400 11px var(--f-sans);
   }
-  .rail:not(.rail-strip) .agents > .rail-machine .machine-status::before {
+  .rail:not(.rail-strip) .agents .rail-machine[data-local] .machine-status::before {
     display: none;
   }
-  .rail:not(.rail-strip) .agents > .rail-machine .machine-fold {
-    grid-row: 1;
+  .rail:not(.rail-strip) .agents .rail-machine .machine-actions {
+    grid-area: 1 / 4;
+    margin: 0;
   }
-  .rail:not(.rail-strip) .agents > .rail-machine .machine-activity {
-    display: none;
+  .rail:not(.rail-strip) .agents .rail-machine .machine-actions button {
+    min-width: 24px;
+    min-height: 24px;
   }
-  .rail:not(.rail-strip) .agents > .rail-machine {
-    position: relative;
+  @container rail-list (width < 200px) {
+    .rail:not(.rail-strip) .remote-host .machine-status[data-status="Healthy"] .rail-label {
+      display: none;
+    }
   }
   .rail:not(.rail-strip) .rail-spine .row.go[aria-current="true"],
   .rail:not(.rail-strip) .rail-spine .rail-jump > button[aria-expanded="true"] {
@@ -2014,7 +2022,7 @@ button.proc:active {
   .rail:not(.rail-strip) .agents .directory-heading button:first-child {
     margin-left: -2px;
   }
-  .rail:not(.rail-strip) .agents .directory-heading button:last-child {
+  .rail:not(.rail-strip) .agents .directory-heading button:nth-child(2) {
     margin-right: -6px;
   }
   .rail:not(.rail-strip) .agents .directory-heading .directory-parent {
@@ -2171,18 +2179,18 @@ button.proc:active {
     font-size: 0;
     opacity: 0.78;
   }
-  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row.trajectory:has(.unread) {
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory:has(.unread) {
     grid-template-columns: 24px minmax(0, 1fr) auto auto;
   }
   .rail:not(.rail-strip) .agents .agent-row[data-secondary="true"] .row.trajectory[data-depth]:has(.unread) {
     grid-template-columns: 19px minmax(0, 1fr) auto auto;
   }
-  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row.trajectory .unread {
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory .unread {
     grid-column: 4;
     grid-row: 1;
     align-self: center;
   }
-  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent):is(:hover, :focus-within) .row.trajectory .unread {
+  .rail:not(.rail-strip) .agents .agent-row:is(:hover, :focus-within) .row.trajectory .unread {
     width: auto;
     height: auto;
     margin-right: 17px;
@@ -2203,7 +2211,7 @@ button.proc:active {
   .rail:not(.rail-strip) .agents .agent-row .row.trajectory:has(.unread) .doing {
     grid-column-end: 4;
   }
-  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row.trajectory .doing {
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory .doing {
     max-width: 75px;
   }
   .rail:not(.rail-strip)
@@ -2269,7 +2277,7 @@ button.proc:active {
       padding: 3px 1px;
       flex-wrap: nowrap;
     }
-    & .agents .directory-heading button:last-child {
+    & .agents .directory-heading button:nth-child(2) {
       margin: 0;
       min-height: 26px;
     }
@@ -2307,7 +2315,7 @@ button.proc:active {
       font-size: 11px;
       gap: 5px;
     }
-    & .agents .agent-row:not(.remote-agent) {
+    & .agents .agent-row {
       border-radius: 5px;
       min-height: var(--roster-row);
       padding: 0;
@@ -2315,7 +2323,7 @@ button.proc:active {
       grid-template-columns: minmax(0, 1fr);
       align-items: center;
     }
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] {
+    & .agents .agent-row .row.trajectory[data-depth] {
       display: flex;
       align-items: center;
       gap: 7px;
@@ -2327,10 +2335,10 @@ button.proc:active {
       border: none;
       border-radius: 5px;
     }
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth]::before {
+    & .agents .agent-row .row.trajectory[data-depth]::before {
       content: none;
     }
-    & .agents .agent-row:not(.remote-agent)[data-depth]:not([data-depth="0"])::before {
+    & .agents .agent-row[data-depth]:not([data-depth="0"])::before {
       content: "";
       position: absolute;
       left: -4px;
@@ -2340,19 +2348,19 @@ button.proc:active {
       background: var(--line);
       pointer-events: none;
     }
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .mark {
+    & .agents .agent-row .row.trajectory[data-depth] .mark {
       width: 17px;
       height: 17px;
       align-self: center;
       flex: none;
       margin: 0;
     }
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .mark::before,
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .mark::after {
+    & .agents .agent-row .row.trajectory[data-depth] .mark::before,
+    & .agents .agent-row .row.trajectory[data-depth] .mark::after {
       inset: -2px;
       border-width: 1px;
     }
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .nm {
+    & .agents .agent-row .row.trajectory[data-depth] .nm {
       display: flex;
       align-items: center;
       font: 480 12.5px/17px var(--f-sans);
@@ -2362,16 +2370,16 @@ button.proc:active {
       gap: 4px;
       padding: 0;
     }
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .who-name {
+    & .agents .agent-row .row.trajectory[data-depth] .who-name {
       min-width: 0;
       flex: 1;
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .purpose {
+    & .agents .agent-row .row.trajectory[data-depth] .purpose {
       display: none;
     }
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .roster-pin {
+    & .agents .agent-row .row.trajectory[data-depth] .roster-pin {
       order: 4;
       color: var(--fg-3);
       font-size: 0;
@@ -2379,14 +2387,14 @@ button.proc:active {
       flex: none;
       margin: 0;
     }
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .member-count {
+    & .agents .agent-row .row.trajectory[data-depth] .member-count {
       display: inline-block;
       order: 1;
       color: var(--fg-3);
       font: 400 10.5px var(--f-mono);
       margin: 0 0 0 -2px;
     }
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .doing {
+    & .agents .agent-row .row.trajectory[data-depth] .doing {
       order: 3;
       min-width: 0;
       flex: 0 1 auto;
@@ -2395,10 +2403,10 @@ button.proc:active {
       white-space: nowrap;
       letter-spacing: 0;
     }
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth][data-state="running"] .doing {
+    & .agents .agent-row .row.trajectory[data-depth][data-state="running"] .doing {
       color: var(--a);
     }
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth][data-quiet] .roster-age {
+    & .agents .agent-row .row.trajectory[data-depth][data-quiet] .roster-age {
       display: inline-block;
       margin-left: auto;
       order: 3;
@@ -2406,38 +2414,30 @@ button.proc:active {
       font: 400 10.5px/16px var(--f-mono);
       font-variant-numeric: tabular-nums;
     }
-    & .agents .agent-row[data-pinned="true"]:not(.remote-agent) .row.trajectory[data-depth] .roster-pin {
+    & .agents .agent-row[data-pinned="true"] .row.trajectory[data-depth] .roster-pin {
       margin-left: auto;
     }
-    & .agents .agent-row[data-pinned="true"]:not(.remote-agent) .row.trajectory[data-depth] .roster-age {
+    & .agents .agent-row[data-pinned="true"] .row.trajectory[data-depth] .roster-age {
       display: none;
     }
-    &
-      .agents
-      .agent-row[data-pinned="true"]:not(.remote-agent)
-      .row.trajectory[data-depth][data-state="running"]
-      .doing {
+    & .agents .agent-row[data-pinned="true"] .row.trajectory[data-depth][data-state="running"] .doing {
       display: block;
     }
-    &
-      .agents
-      .agent-row[data-pinned="true"]:not(.remote-agent)
-      .row.trajectory[data-depth][data-state="running"]
-      .roster-pin {
+    & .agents .agent-row[data-pinned="true"] .row.trajectory[data-depth][data-state="running"] .roster-pin {
       margin-left: 0;
     }
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .unread {
+    & .agents .agent-row .row.trajectory[data-depth] .unread {
       order: 5;
       align-self: center;
       margin-right: 0;
     }
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth][aria-current="true"] .who-name {
+    & .agents .agent-row .row.trajectory[data-depth][aria-current="true"] .who-name {
       font-weight: 620;
     }
-    & .agents .agent-row:not(.remote-agent) .rollup {
+    & .agents .agent-row .rollup {
       display: contents;
     }
-    & .agents .agent-row:not(.remote-agent) .rollup .fold {
+    & .agents .agent-row .rollup .fold {
       position: absolute;
       top: 0;
       left: 0;
@@ -2450,40 +2450,40 @@ button.proc:active {
       overflow: visible;
       z-index: 1;
     }
-    & .agents .agent-row:not(.remote-agent) .rollup .fold > :not(.chev) {
+    & .agents .agent-row .rollup .fold > :not(.chev) {
       display: none;
     }
-    & .agents .agent-row:not(.remote-agent) .rollup .fold:hover .chev::before {
+    & .agents .agent-row .rollup .fold:hover .chev::before {
       border-color: var(--fg);
     }
-    & .agents .agent-row:not(.remote-agent) .rollup .fold[aria-expanded="false"]:has(.rollup-asks) .chev::before {
+    & .agents .agent-row .rollup .fold[aria-expanded="false"]:has(.rollup-asks) .chev::before {
       border-color: var(--attn);
     }
-    & .agents .agent-row:not(.remote-agent) .rollup[data-here="true"] .fold .chev::before {
+    & .agents .agent-row .rollup[data-here="true"] .fold .chev::before {
       border-color: var(--cyan);
     }
-    & .agents .agent-row:not(.remote-agent) .row-more {
+    & .agents .agent-row .row-more {
       top: calc((var(--roster-row) - 24px) / 2);
       width: 23px;
       height: 24px;
     }
-    & .agents .agent-row:not(.remote-agent):is(:hover, :focus-within) .row.trajectory[data-depth] {
+    & .agents .agent-row:is(:hover, :focus-within) .row.trajectory[data-depth] {
       padding-right: 27px;
     }
     &
       .agents
-      .agent-row:not(.remote-agent):is(:hover, :focus-within)
+      .agent-row:is(:hover, :focus-within)
       .row.trajectory[data-depth]
       :is(.doing, .roster-pin, .roster-age, .member-count) {
       display: none !important;
     }
-    & .agents .agent-row:not(.remote-agent):is(:hover, :focus-within) .row.trajectory[data-depth] .unread {
+    & .agents .agent-row:is(:hover, :focus-within) .row.trajectory[data-depth] .unread {
       margin: 0 0 0 auto;
       flex: 0 0 auto;
       max-width: 64px;
       font-size: 10px;
     }
-    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth][data-search-cursor] {
+    & .agents .agent-row .row.trajectory[data-depth][data-search-cursor] {
       outline: 1px solid var(--fg-3);
       outline-offset: -1px;
       background: var(--bg-3);
@@ -2630,7 +2630,7 @@ button.proc:active {
 .rail .agents .row.trajectory:has(.match-detail) {
   position: relative;
 }
-.rail:not(.rail-strip) .roster .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth]:has(.match-detail) {
+.rail:not(.rail-strip) .roster .agents .agent-row .row.trajectory[data-depth]:has(.match-detail) {
   height: auto;
   min-height: 46px;
   padding-bottom: 17px;

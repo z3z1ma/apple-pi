@@ -90,11 +90,18 @@ export function directoryLabels(bases: Set<string>) {
 }
 
 type Node = { agent: RosterAgent; depth: number; below: Counts; parent?: Node };
+function originId(agent: RosterAgent) {
+  return agent.detached ? undefined : (agent.parent ?? agent.startedBy);
+}
+
 // One preorder pass to establish rows, then sum from the leaves. No recursion
 // or descendant arrays per ancestor, even for a very deep chain of forks.
 function branch(agents: RosterAgent[], current: string | undefined, flat: boolean) {
   const visible = new Set(agents.map((a) => a.id));
-  const parent = (a: RosterAgent) => (!flat && a.parent && visible.has(a.parent) ? a.parent : null);
+  const parent = (a: RosterAgent) => {
+    const id = originId(a);
+    return !flat && id && visible.has(id) ? id : null;
+  };
   const children = Map.groupBy(agents, parent);
   const stack: Node[] = (children.get(null) ?? []).map((agent) => ({ agent, depth: 0, below: empty() })).reverse();
   const rows: Node[] = [];
@@ -145,7 +152,8 @@ function agentRow(
   fold: Disclosure | undefined,
   all: Map<string, RosterAgent>,
 ): RosterRow {
-  const origin = agent.parent ? all.get(agent.parent) : undefined;
+  const id = originId(agent);
+  const origin = id ? all.get(id) : undefined;
   return { kind: "agent", key: `${peer}/${agent.id}`, agent, depth, fold, origin };
 }
 

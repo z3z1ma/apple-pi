@@ -14,7 +14,7 @@ import { useOwnerIssues, useOwners, type OwnerSnapshot } from "./owner-snapshots
 import { visitAgent } from "./rail-visit.ts";
 import { useRailFolds } from "./rail-folds.ts";
 import { decodePreference, numberMap } from "./preferences.ts";
-import { AgentIdentity, BranchFacts, Unread, rowStatus } from "./rail-facts.tsx";
+import { AgentIdentity, BranchFacts, DirectoryLabel, Unread, rowStatus } from "./rail-facts.tsx";
 import { machineName, useDirectory } from "./remote-directory.tsx";
 import { RemoteMenu, remoteContextMenu, remoteMenuKey } from "./remote-menu.tsx";
 import {
@@ -79,6 +79,11 @@ function machineListing(peer: NetworkPeer, owned: boolean, snapshot: OwnerSnapsh
   return owned ? withUnread(peer.id, peer.agents) : peer.agents;
 }
 
+function railName(peer: NetworkPeer, mine: Map<string, NetworkDirectory["self"][]>, owned: boolean) {
+  // A host label is enough within Mine unless two accounts share a machine.
+  return owned && mine.get(peer.host)?.length === 1 ? peer.host : machineName(peer);
+}
+
 export function machines(
   data: NetworkDirectory | undefined,
   stale: boolean,
@@ -86,12 +91,17 @@ export function machines(
   issues?: ReadonlyMap<string, StreamIssue>,
 ) {
   if (!data) return [];
+  const mine = Map.groupBy(
+    [data.self, ...data.peers].filter((peer) => peer.owner === data.self.owner),
+    (peer) => peer.host,
+  );
   return data.peers.map((peer) => {
     const owned = peer.owner === data.self.owner;
     const snapshot = owned ? owners?.get(peer.id) : undefined;
     return {
       id: peer.id,
       name: machineName(peer),
+      shortName: railName(peer, mine, owned),
       user: peer.user,
       host: peer.host,
       owner: owned ? null : peer.owner,
@@ -139,7 +149,7 @@ function listingStatus(host: Machine, a: RosterAgent) {
   const status = a.needs ? "Needs you" : a.state;
   const permission = a.visibility === "write" ? "Can write" : a.visibility === "contact" ? "Message only" : "Read only";
   return {
-    text: host.owned ? status : `${status} · ${permission}`,
+    text: host.owned ? status : status === "idle" ? permission : `${permission} · ${status}`,
     ring: a.state === "running" ? ("waiting" as const) : null,
     style: a.needs ? " attn-fact" : "",
   };
@@ -314,7 +324,7 @@ function useMachineLabel(host: Machine | undefined, count: number, open: boolean
   ]
     .filter(Boolean)
     .join(" · ");
-  return { name, label, status, activity, connected };
+  return { name: host?.shortName ?? name, label, status, activity, connected };
 }
 
 function MachineHeading({
@@ -335,7 +345,7 @@ function MachineHeading({
   const { name, label, status, activity, connected } = useMachineLabel(host, count, fold.open, hostname);
   const ref = useReveal(!!workspace);
   return (
-    <div className="rail-machine" data-here={here && !fold.open}>
+    <div className="rail-machine" data-local={!host || undefined} data-here={here && !fold.open}>
       <button
         className="machine-fold"
         title={label}
@@ -427,8 +437,7 @@ function RemoteDirectory({ row, toggle }: { row: Extract<RosterRow, { kind: "dir
         title={title}
         onClick={() => toggle(fold)}
       >
-        <span className="disclosure-chevron" aria-hidden="true" />
-        <span className="rail-label">{label}</span>
+        <DirectoryLabel cwd={cwd} label={label} count={n.count} />
         {!open && <DirectoryFacts n={n} leave={row.leave} />}
       </button>
     </div>

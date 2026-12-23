@@ -67,3 +67,23 @@ export function BranchFacts({
     </>
   );
 }
+
+export function DirectoryLabel({ cwd, label, count }: { cwd: string; label: string; count: number }) {
+  return (
+    <>
+      <svg className="folder-chevron" viewBox="0 0 12 12" aria-hidden="true">
+        <path d="m4 3 3 3-3 3" />
+      </svg>
+      <svg className="directory-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M1.5 3h5l1.5 2h6.5v8h-13z" />
+      </svg>
+      <span className="rail-label">{label}</span>
+      <span className="directory-size">{count}</span>
+      {label !== cwd && (
+        <span className="directory-parent" title={cwd} dir="rtl">
+          <bdi>{cwd.slice(0, -label.length).replace(/^\/(Users|home)\/[^/]+\//, "~/")}</bdi>
+        </span>
+      )}
+    </>
+  );
+}

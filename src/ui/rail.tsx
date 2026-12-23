@@ -33,7 +33,7 @@ import {
   type Tiers,
 } from "./attention.ts";
 import { manualArchiveBlockReasons } from "./archive-policy.ts";
-import { AgentIdentity, Unread, rowStatus, BranchFacts } from "./rail-facts.tsx";
+import { AgentIdentity, DirectoryLabel, Unread, rowStatus, BranchFacts } from "./rail-facts.tsx";
 
 import { useAllNeeds } from "./network-needs.ts";
 import { useOwners } from "./owner-snapshots.tsx";
@@ -843,19 +843,7 @@ function DirectoryHeading({
         title={`${cwd} · ${summary}`}
         onClick={toggle}
       >
-        <svg className="folder-chevron" viewBox="0 0 12 12" aria-hidden="true">
-          <path d="m4 3 3 3-3 3" />
-        </svg>
-        <svg className="directory-icon" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M1.5 3h5l1.5 2h6.5v8h-13z" />
-        </svg>
-        <span className="rail-label">{label}</span>
-        <span className="directory-size">{agents.length}</span>
-        {label !== cwd && (
-          <span className="directory-parent" title={cwd} dir="rtl">
-            <bdi>{cwd.slice(0, -label.length).replace(/^\/(Users|home)\/[^/]+\//, "~/")}</bdi>
-          </span>
-        )}
+        <DirectoryLabel cwd={cwd} label={label} count={agents.length} />
         {!open && (
           <>
             {asks > 0 && <span className="attn-fact">{asks} asks</span>}
@@ -1496,7 +1484,7 @@ function Agents({
     if (current) {
       directories.setOpen(current.cwd, true);
       const local = position.list.current?.querySelector<HTMLButtonElement>(
-        ':scope > .rail-machine .machine-fold[aria-expanded="false"]',
+        '.rail-machine[data-local] .machine-fold[aria-expanded="false"]',
       );
       local?.click();
       tree.revealPath();
