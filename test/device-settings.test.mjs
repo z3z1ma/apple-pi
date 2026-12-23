@@ -85,6 +85,16 @@ test("only a local owner can start, compare, approve and revoke a device", async
   assert.equal(await page.evaluate(() => window.applePiBack()), true);
   await page.locator("#settings[open]").waitFor({ state: "detached" });
   assert.equal(await page.evaluate(() => window.applePiBack()), false);
+  assert.equal(await page.evaluate(() => typeof window.applePiNeeds), "undefined");
+  await page.addInitScript(() => {
+    if (location.protocol !== "https:") return;
+    window.ApplePiAlerts = { postMessage: (text) => window.messages.push(text) };
+    window.addEventListener("needs", () => window.messages.push("needs"));
+  });
+  await open(origin);
+  await click("Background alerts");
+  assert.equal(await page.evaluate(() => window.applePiNeeds()), true);
+  assert.deepEqual(await page.evaluate(() => window.messages), ["settings", "needs"]);
   await page.addInitScript(() => {
     window.clipboardWrites = [];
     Object.defineProperty(navigator, "clipboard", {

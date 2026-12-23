@@ -1,4 +1,4 @@
-import { showSavedHosts } from "./mobile-shell.ts";
+import { showBackgroundAlerts, showSavedHosts } from "./mobile-shell.ts";
 import { DeviceSettings } from "./device-settings.tsx";
 import { ProviderSettings, type SignInGuard } from "./provider-settings.tsx";
 import { personalKey, session } from "./identity.ts";
@@ -69,9 +69,16 @@ function SavedHosts() {
   return (
     <section aria-label="Connection">
       <span className="device-origin">{location.host}</span>
-      <button type="button" className="btn" onClick={showSavedHosts}>
-        Saved hosts
-      </button>
+      <div className="device-actions">
+        <button type="button" className="btn" onClick={showSavedHosts}>
+          Saved hosts
+        </button>
+        {showBackgroundAlerts && (
+          <button type="button" className="btn" onClick={showBackgroundAlerts}>
+            Background alerts
+          </button>
+        )}
+      </div>
     </section>
   );
 }

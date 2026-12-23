@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { openNeeds } from "./attention.ts";
 import { dismissLayer } from "./keys.tsx";
 
 // Android installs a WebMessageListener only on the paired HTTPS origin. Never
@@ -6,6 +7,8 @@ import { dismissLayer } from "./keys.tsx";
 // from an embedded network workspace must not relaunch the enclosing host.
 type MobileWindow = Window & {
   ApplePiMobile?: { postMessage(message: "reconnect" | "ready" | "hosts"): void };
+  ApplePiAlerts?: { postMessage(message: "settings"): void };
+  applePiNeeds?: () => boolean;
   applePiBack?: () => boolean;
 };
 
@@ -23,6 +26,16 @@ const shell = window as MobileWindow;
 const bridge = shell.ApplePiMobile;
 if (bridge) shell.applePiBack = back;
 export const showSavedHosts = window === window.top && bridge ? () => bridge.postMessage("hosts") : undefined;
+
+// Detect the capability, not the user agent: an older shell may display new UI.
+const alerts = window === window.top && bridge ? shell.ApplePiAlerts : undefined;
+export const showBackgroundAlerts = alerts ? () => alerts.postMessage("settings") : undefined;
+if (alerts)
+  shell.applePiNeeds = () => {
+    // A second tap must not reset a decision form already being edited.
+    if (!document.querySelector('dialog.sheet[open][aria-label="Needs you"]')) openNeeds();
+    return true;
+  };
 
 export function useMobileShell(signedIn: boolean | undefined, loaded: boolean, retry: boolean | undefined) {
   // Only a failed, non-repeatable session exchange needs a new launch.
