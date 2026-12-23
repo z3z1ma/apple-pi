@@ -1,4 +1,4 @@
-import { markSeen, type Tiers } from "./attention.ts";
+import type { Tiers } from "./attention.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
 import { indexOf, needOf } from "./facts.ts";
 import type { OwnerSnapshot } from "./owner-snapshots.tsx";
@@ -34,6 +34,6 @@ export function nextUnread(state: HostState, tiers: Tiers, place: Place, owners:
   return choices.sort((a, b) => a.rank - b.rank)[0];
 }
 export function visitUnread({ t, peer }: Candidate) {
-  if (!peer && t.last_seq !== null) markSeen(t, t.last_seq, t.written);
+  // Leave the cursor intact for the new-since divider. Only the visible record advances it.
   go(peer ? paths.remote(`${peer}/${t.id}`) : paths.trajectory(t.name));
 }

@@ -11,7 +11,7 @@ import {
   type PeerConfig,
 } from "./network-link.ts";
 import { peerNetwork, type Attach, type Network, type Receive, type RelayStatus } from "./network-rpc.ts";
-export { readNetworkConfig, type HubConfig, type PeerConfig } from "./network-link.ts";
+export { readNetworkConfig, type PeerConfig } from "./network-link.ts";
 export type { Network } from "./network-rpc.ts";
 
 export function connectNetwork(config: PeerConfig, receive: Receive, changed?: () => void): Network {

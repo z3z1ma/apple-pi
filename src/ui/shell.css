@@ -70,7 +70,7 @@
 .hostbar {
   display: flex;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--s2);
   height: var(--bar);
   padding: 0 var(--s3) 0 0;
   min-width: 0;
@@ -114,9 +114,8 @@
   align-items: center;
   gap: var(--s2);
   height: 100%;
-  padding: 0 var(--s4);
-  border-right: 1px solid var(--line);
-  font: 720 var(--sans-l)/1 var(--f-sans);
+  padding: 0 var(--s2) 0 var(--s3);
+  font: 620 var(--sans-l)/1 var(--f-sans);
   letter-spacing: -0.035em;
   color: var(--fg);
 }
@@ -175,6 +174,7 @@
   justify-content: center;
 }
 .live-dot::before {
+  border-radius: 50%;
   content: "";
   width: 6px;
   height: 6px;
@@ -201,6 +201,29 @@
   display: grid;
   gap: var(--s3);
   position-area: bottom span-right;
+}
+@media (width > 760px) {
+  .host-facts:popover-open {
+    position-area: none;
+    inset: calc(var(--bar) - 4px) auto auto clamp(240px, var(--rail), calc(100vw - 380px));
+  }
+  .hostbar .spend {
+    display: flex;
+    min-width: auto;
+  }
+  .hostbar .do-anything {
+    margin-right: auto;
+  }
+  .hostbar .group.meters {
+    margin-left: 0;
+  }
+  .hostbar .group {
+    padding-left: 0;
+    gap: var(--s1);
+  }
+  .hostbar .group.acts :is(.notification-bell, .theme):not(:hover) {
+    border-color: transparent;
+  }
 }
 .host-facts dl {
   display: grid;
@@ -234,7 +257,6 @@
   align-items: center;
   gap: var(--s2);
   padding-left: var(--s3);
-  border-left: 1px solid var(--line);
   align-self: stretch;
 }
 
@@ -246,8 +268,8 @@
   min-width: 40px;
   justify-content: center;
   padding: 0 var(--s1) 0 var(--s2);
-  border-color: var(--line-2);
-  background: var(--bg-2);
+  background: var(--bg-3);
+  border-color: var(--line);
   color: var(--fg-3);
   font: 400 var(--sans)/1 var(--f-sans);
 }
@@ -292,13 +314,14 @@
 
 /* Needs You: a solid ink tile while anything waits; still and quiet otherwise */
 .hostbar .needs-tile {
-  min-width: 132px;
+  min-width: 112px;
   gap: 6px;
   padding: 0 var(--s1) 0 var(--s2);
   border-color: var(--line);
   color: var(--fg-3);
 }
 .needs-tile i {
+  border-radius: 50%;
   width: 6px;
   height: 6px;
   box-shadow: inset 0 0 0 1px var(--fg-3);
@@ -322,15 +345,15 @@
   visibility: hidden;
 }
 .hostbar .needs-tile[data-waiting="true"] {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--on-ink);
+  background: color-mix(in srgb, var(--attn) 6%, var(--bg));
+  border-color: color-mix(in srgb, var(--attn) 28%, var(--bg));
+  color: var(--attn);
 }
 .hostbar .needs-tile[data-waiting="true"]:hover {
-  background: color-mix(in srgb, var(--ink) 86%, var(--bg));
+  background: color-mix(in srgb, var(--attn) 14%, var(--bg));
 }
 .hostbar .needs-tile[data-waiting="true"]:focus-visible {
-  outline-color: var(--on-ink);
+  outline-color: var(--attn);
   outline-offset: -4px;
 }
 .needs-tile[data-waiting="true"] i {
@@ -339,8 +362,8 @@
 }
 .needs-tile[data-waiting="true"] .kbd {
   background: transparent;
-  color: var(--on-ink);
-  border-color: color-mix(in srgb, var(--on-ink) 40%, transparent);
+  color: inherit;
+  border-color: transparent;
 }
 .lost .needs-tile[data-waiting="true"] {
   background: var(--fg-3);
@@ -386,7 +409,7 @@
   font-variant-numeric: tabular-nums;
 }
 .bash-meter .v {
-  min-width: 9ch;
+  min-width: 5ch;
   text-align: right;
 }
 .bash-meter .queued {
@@ -401,6 +424,7 @@
   font-size: var(--mono-s);
 }
 .bash-meter .queued.none {
+  display: none;
   background: none;
   border-color: transparent;
   border-left-color: var(--line);
@@ -441,7 +465,8 @@
   height: 32px;
 }
 .hostbar .stop-all .btn {
-  border-color: var(--line-2);
+  border-color: var(--line);
+  color: var(--fg-2);
 }
 .host-tools {
   display: grid;
@@ -532,28 +557,47 @@
 }
 
 /* ---------- the host does not answer ---------- */
+.connection-speech {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .downbar {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--s1) var(--s3);
-  padding: var(--s3) var(--s5);
-  background: var(--bg-2);
-  border-bottom: 1px solid var(--line-2);
-  font: 400 var(--mono)/1.5 var(--f-mono);
-  color: var(--fg);
+  gap: 2px var(--s3);
+  padding: var(--s2) var(--s5);
+  background: color-mix(in srgb, var(--attn) 8%, var(--bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--attn) 35%, var(--line));
+  font: 450 var(--sans)/1.45 var(--f-sans);
+  overflow-wrap: anywhere;
+  max-height: 25dvh;
+  overflow-y: auto;
+  flex: none;
 }
 .downbar:focus-visible {
   outline-offset: -2px;
 }
 .downbar svg {
-  flex: none;
+  color: var(--attn);
 }
 .downbar b {
   font-weight: 600;
 }
-.downbar .what {
+.downbar .last-event {
   color: var(--fg-2);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+}
+@media (max-width: 700px) {
+  .downbar {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .downbar .last-event {
+    grid-column: 2;
+  }
 }
 
 .signed-out {
@@ -582,33 +626,48 @@
 .refusal {
   display: flex;
   gap: var(--s2);
-  align-items: baseline;
-  margin: 0 var(--s5) var(--s2);
+  align-items: flex-start;
+  min-width: 0;
+  flex: none;
   color: var(--fail);
   font: 500 var(--mono)/1.45 var(--f-mono);
+}
+.app > .refusal {
+  padding: var(--s2) var(--s3) var(--s2) var(--s5);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--fail) 6%, var(--bg));
+}
+.refusal > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: min(20dvh, 9rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-block: var(--s1);
 }
 .refusal::before {
   content: "";
   width: 7px;
   height: 7px;
   flex: none;
-  align-self: center;
+  margin-top: 10px;
+  border-radius: 50%;
   background: var(--fail);
 }
 .refusals:empty {
   display: none;
 }
-:is(.refusals, .form) > .refusal {
-  margin: 0;
-}
 .refusal .dismiss {
   margin-left: auto;
-  height: 20px;
-  padding: 0 6px;
+  width: 32px;
+  height: 32px;
+  flex: none;
   border: 1px solid transparent;
+  border-radius: 6px;
   background: none;
-  color: var(--fg-3);
-  font: inherit;
+  color: var(--fg-2);
+  font: 450 19px/1 var(--f-sans);
 }
 .refusal .dismiss:hover {
   border-color: var(--line-2);
@@ -960,26 +1019,16 @@ dialog.key-sheet[open] {
   .body.with-panel[data-place="codebase"] > .drawer > .rail {
     grid-area: 1 / 1 / -1 / 2;
   }
-  .body.with-panel[data-place="codebase"]:not([data-code-only]) {
-    grid-template-rows: auto minmax(0, 1fr);
-  }
   .body.with-panel[data-place="codebase"]:not([data-code-only]) > .main {
-    grid-row: 1 / -1;
     grid-column: var(--codebase-column);
-    display: grid;
-    grid-template-rows: subgrid;
-  }
-  .body.with-panel[data-place="codebase"]:not([data-code-only]) > .main > .codebase-notices {
-    grid-row: 1;
   }
   .body.with-panel[data-place="codebase"]:not([data-code-only]) > .main > .view {
-    grid-row: 2;
     visibility: hidden;
   }
   .body.with-panel[data-place="codebase"]:not([data-code-only]) > .panel {
     position: relative;
     inset: auto;
-    grid-row: 2;
+    grid-row: 1;
     grid-column: var(--codebase-column);
     height: auto;
     z-index: 1;
@@ -1185,7 +1234,92 @@ dialog.key-sheet[open] {
 }
 
 @media (width > 760px) {
+  :root .body:has(> .drawer > .rail[data-solo]) {
+    --rail-track: var(--spine);
+  }
+  .body:has(> .drawer > .rail[data-solo]) > .rail-edge {
+    display: none;
+  }
   :root[data-rail-folded] .body {
-    --rail-track: var(--bar);
+    --rail-track: var(--spine);
+  }
+}
+#bash-budget {
+  width: min(376px, calc(100vw - 12px));
+  overflow: auto;
+  & header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  & .bash-reading {
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  & .bash-reading dt {
+    font: 450 12px/1.5 var(--f-sans);
+  }
+  & dd {
+    color: var(--fg);
+    font: 500 15px/1.45 var(--f-mono);
+    margin: 0;
+    white-space: nowrap;
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  & [data-warn="true"] :is(dd, strong) {
+    color: var(--attn);
+  }
+  & .bash-commands > div {
+    max-height: 20dvh;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  & .bash-commands details {
+    border-top: 1px solid var(--line);
+    padding: 6px 0;
+    color: var(--fg-2);
+  }
+  & .bash-commands summary {
+    cursor: pointer;
+    padding: 3px 0;
+  }
+  & pre {
+    white-space: pre-wrap;
+    font-size: var(--mono-s);
+  }
+  & .bash-dial {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: end;
+    gap: 8px 16px;
+  }
+  & .bash-dial label:first-child {
+    grid-column: 1/-1;
+  }
+  & .budget-zoom button {
+    min-height: var(--s6);
+    min-width: 40px;
+  }
+  & [role="status"] {
+    min-height: 60px;
+  }
+  & p {
+    font: 400 13px/1.5 var(--f-sans);
+    color: var(--fg-2);
+  }
+  & .row .primary {
+    overflow-wrap: anywhere;
+    min-width: 110px;
+  }
+}
+@media (width < 600px), (height < 580px) {
+  #bash-budget {
+    inset: 0;
+    position-area: none;
+    margin: auto;
+    max-height: calc(100dvh - 16px);
   }
 }

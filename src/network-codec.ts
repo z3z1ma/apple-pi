@@ -4,7 +4,7 @@ import { deflateRaw, inflateRaw } from "node:zlib";
 
 // The first 16 bytes are the opaque call ID. Remaining fields are version,
 // kind (high bit = more), zero-based fragment index and payload length, big endian.
-export const HEADER_SIZE = 24;
+const HEADER_SIZE = 24;
 const version = 2;
 const moreBit = 0x80;
 const recordLimit = 32 * 1024 * 1024;

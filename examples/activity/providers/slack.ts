@@ -62,7 +62,7 @@ async function readMessage(
   }
   return { where, text, author };
 }
-export function messageDetails(api: Api) {
+function messageDetails(api: Api) {
   return async (reference: SlackReference, signal: AbortSignal): Promise<Details> => {
     const { where, text, author: resolvedAuthor } = await readMessage(api, reference, signal);
     const author = await authorName(api, resolvedAuthor, signal);

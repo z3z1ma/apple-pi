@@ -22,7 +22,7 @@ function mark(root: ShadowRoot, content: string, others: Viewer[]) {
 }
 
 // The server already scopes the room to one host. Send neither a file path nor raw bytes.
-export async function cursorContent(directoryIdentity: string, path: string, revision: string) {
+async function cursorContent(directoryIdentity: string, path: string, revision: string) {
   const input = new TextEncoder().encode(JSON.stringify([directoryIdentity, path, revision]));
   const digest = await crypto.subtle.digest("SHA-256", input);
   return new Uint8Array(digest).toHex();

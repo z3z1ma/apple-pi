@@ -77,6 +77,64 @@ function editingAt(writing: Writing, comments: Comment[], to: number, n: number)
   return !!writing && (writing.id ? comments.some((c) => c.id === writing.id) && writing : to === n && writing);
 }
 
+function SearchStatus({
+  jumpTo,
+  shown,
+  position,
+  count,
+  find,
+}: {
+  jumpTo: number | null;
+  shown: number[];
+  position: number;
+  count: number;
+  find: (back: boolean) => void;
+}) {
+  if (jumpTo !== null)
+    return shown.includes(jumpTo) ? (
+      <button className="link" type="button" onClick={() => find(false)}>
+        Go
+      </button>
+    ) : (
+      <span className="rv-fact" role="status">
+        No such line
+      </span>
+    );
+  return (
+    <>
+      <span className="rv-fact" role="status">
+        {!count ? "No matches" : position < 0 ? `${count} found` : `${position + 1}/${count}`}
+      </span>
+      {count > 0 &&
+        [true, false].map((back) => {
+          const text = back ? "Previous matching line" : "Next matching line";
+          return (
+            <button
+              type="button"
+              key={text}
+              className="rv-step"
+              aria-label={text}
+              title={`${text} · ${back ? "Shift+Enter" : "Enter"}`}
+              onClick={() => find(back)}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                aria-hidden="true"
+              >
+                <path d={back ? "M3 10l5-5 5 5" : "M3 6l5 5 5-5"} />
+              </svg>
+            </button>
+          );
+        })}
+    </>
+  );
+}
+
 function Lines({
   lines,
   painted,
@@ -203,16 +261,36 @@ function Lines({
     event.stopPropagation();
     act();
   };
-  const onSearch = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Escape") return root.current?.focus();
-    if (event.key !== "Enter") return;
-    event.preventDefault();
-    if (query.startsWith(":"))
-      return (go(Math.min(lines.length, Math.max(1, Number(query.slice(1)) || 1))), root.current?.focus());
+  const jumpTo = query.startsWith(":") ? Number(query.slice(1)) : null;
+  const position = hits.indexOf(hit);
+  const find = (back: boolean) => {
+    if (jumpTo !== null) {
+      if (shown.includes(jumpTo)) {
+        scroller.current?.scrollTo({ left: 0 });
+        go(jumpTo);
+        root.current?.focus({ preventScroll: true });
+      }
+      return;
+    }
     if (!hits.length) return;
-    const next = (Math.max(hit, 0) + (hit < 0 ? 0 : event.shiftKey ? hits.length - 1 : 1)) % hits.length;
-    setHit(next);
+    const next = ((position < 0 ? (back ? 0 : -1) : position) + (back ? -1 : 1) + hits.length) % hits.length;
+    setHit(hits[next]!);
     go(hits[next]!);
+    // A match may be hundreds of columns from the sticky line number.
+    reveal(root.current, '.d-row[aria-selected="true"] .hit');
+  };
+  const onSearch = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (query) setQuery("");
+      else root.current?.focus({ preventScroll: true });
+    }
+    if (!["Enter", "ArrowDown", "ArrowUp"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    find(event.key === "ArrowUp" || (event.key === "Enter" && event.shiftKey));
   };
   const saveAt = (words: string) => {
     if (writing?.id) save({ ...mine.find((c) => c.id === writing.id)!, text: words });
@@ -253,6 +331,8 @@ function Lines({
             <button
               className="d-ln"
               aria-label={`line ${n}`}
+              aria-pressed={n >= from && n <= to}
+              title={`Select line ${n} · Shift-click to extend`}
               data-head={picked?.head === n || undefined}
               onClick={(e) => pickLine(n, e.shiftKey)}
               onKeyDown={(e) => {
@@ -308,29 +388,27 @@ function Lines({
           </span>
         )
       )}
-      {picked && <PickActions label={label} onComment={comment} onAttach={() => attach(ref)} />}
       <span className="rv-tools">
         {follow && !atEnd && (
           <button className="link" onClick={toEnd}>
             end
           </button>
         )}
-        <label className="rv-find">
+        <span className="rv-find">
           <input
             ref={search}
+            type="search"
+            spellCheck={false}
+            autoComplete="off"
             value={query}
-            placeholder="find or :line"
+            placeholder="Find or :line"
             title={keyTitle(KEYS.view.find)}
             aria-label={`Find in ${name}, or :line to go to a line`}
             onChange={(e) => (setQuery(e.target.value), setHit(-1))}
             onKeyDown={onSearch}
           />
-          {needle && (
-            <span className="rv-fact">
-              {!hits.length ? "none" : hit < 0 ? `${hits.length} found` : `${hit + 1} of ${hits.length}`}
-            </span>
-          )}
-        </label>
+          {query && <SearchStatus jumpTo={jumpTo} shown={shown} position={position} count={hits.length} find={find} />}
+        </span>
         <button
           className="rv-toggle"
           role="switch"
@@ -338,9 +416,16 @@ function Lines({
           title={keyTitle(KEYS.view.wrap)}
           onClick={() => setWrap(!wrap)}
         >
-          wrap
+          Wrap
         </button>
       </span>
+      {picked && (
+        <PickActions
+          label={`${from === to ? "Line" : "Lines"} ${lineLabel(from, to)}`}
+          onComment={comment}
+          onAttach={() => attach(ref)}
+        />
+      )}
     </figcaption>
   );
 
@@ -403,12 +488,12 @@ export function Code({
       label={(a, b) => `${path.startsWith("/") ? fileName(path) : path}:${lineLabel(a, b)}`}
       name={path}
       head={
-        <>
+        <span className="rv-file-info">
           <PathName path={path} />
           <span className="rv-fact" title={file.revision}>
-            {lines.length} lines
+            {lines.length} {lines.length === 1 ? "line" : "lines"}
           </span>
-        </>
+        </span>
       }
       annotations={annotations}
       filter={filter}
@@ -496,7 +581,7 @@ function RecordedOutput({
       <span className="verb">Ran</span>
       <code className="cmd">{call?.arguments?.command ?? `command ${command}`}</code>
       <span className={`exit${end.ok ? "" : " bad"}`}>{end.label}</span>
-      <span>command {command}</span>
+      {call?.arguments?.command != null && <span>command {command}</span>}
       <button
         className="link"
         title={caller && entryLine(caller)}

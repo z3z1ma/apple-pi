@@ -13,33 +13,59 @@
   margin-bottom: var(--s3);
 }
 .feed-need {
-  border-top: 1px solid var(--line);
+  border: 1px solid var(--line);
+  margin-bottom: var(--s2);
+}
+.feed-need:has(.feed-need-toggle[aria-expanded="true"]) {
+  border-color: var(--line-2);
+}
+.feed-need-head {
+  display: flex;
+  align-items: center;
+}
+.feed-need-head > .link {
+  margin-inline-end: var(--s4);
+}
+.feed-need-toggle:hover,
+.feed-need-head:has([aria-expanded="true"]) {
+  background: var(--bg-2);
+}
+.feed-need-head:has([aria-expanded="true"]) {
+  border-bottom: 1px solid var(--line);
 }
 .feed-need-toggle {
   display: grid;
   gap: var(--s2);
   grid-template-columns: minmax(0, 1fr);
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   text-align: start;
   white-space: normal;
   background: none;
   border: 0;
-  padding: var(--s4) 0;
+  padding: var(--s3) var(--s4);
 }
 .feed-need-origin,
 .feed-need-note {
   flex-wrap: wrap;
   color: var(--fg-3);
-  font: 400 var(--mono)/1.4 var(--f-mono);
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
 }
 .feed-need-origin b {
   font: 600 var(--sans)/1.4 var(--f-sans);
   color: var(--fg);
 }
 .feed-need-action,
-.feed-need-chat {
+.feed-need-head > .link,
+.feed-need-body .feed-need-chat,
+.feed-need-note > .link {
   color: var(--fg-2);
   font: 500 var(--sans-s)/1.4 var(--f-sans);
+}
+.feed-need-head > .link,
+.feed-need-body .feed-need-chat,
+.feed-need-note > .link {
+  min-height: 24px;
 }
 .feed-need-action {
   margin-inline-start: auto;
@@ -58,14 +84,27 @@
 }
 .feed-need-body {
   container: needs-sheet / inline-size;
-  --sheet-inset: 0px;
+  --sheet-inset: clamp(var(--s3), 3cqi, var(--s5));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s3);
-  padding-bottom: var(--s5);
+  padding: var(--sheet-inset);
 }
 .feed-need-body .feed-need-chat {
   justify-self: start;
   text-align: start;
   white-space: normal;
+}
+.feed-need-note {
+  display: flex;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  padding-block: var(--s2);
+  margin-bottom: var(--s3);
+  color: var(--fg-2);
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.feed-need-note > :last-child {
+  margin-inline-start: auto;
 }

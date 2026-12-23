@@ -1,0 +1,129 @@
+.record-head {
+  position: relative;
+}
+.record-head .turn-score {
+  anchor-name: --turn-score;
+  flex: 1 1 0;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  touch-action: none;
+}
+.record-head .turn-score > svg {
+  height: 30px;
+  color: light-dark(color-mix(in srgb, var(--a) 72%, var(--fg)), var(--a));
+}
+.record-head .turn-score > svg path[opacity] {
+  stroke-linecap: round;
+}
+.record-head .turn-score > svg path[opacity="1"] {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--a) 40%, transparent));
+}
+.turn-lens {
+  position: absolute;
+  top: 100%;
+  left: min(20%, 220px);
+  left: clamp(12px, anchor(--turn-score center, 38%) - 192px, 100% - 396px);
+  z-index: 4;
+  width: 384px;
+  display: grid;
+  gap: 12px;
+  padding: 16px 17px;
+  pointer-events: none;
+  background: var(--bg-2);
+  color: var(--fg-2);
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  box-shadow: 0 12px 28px #0003;
+  font: 400 var(--mono-s)/1.45 var(--f-mono);
+}
+.turn-lens > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  min-width: 0;
+  white-space: nowrap;
+}
+.turn-lens strong {
+  margin-inline-end: auto;
+  font: 580 14px/1.4 var(--f-sans);
+  letter-spacing: -0.02em;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.turn-lens p {
+  font: 400 13px/1.55 var(--f-sans);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.turn-film {
+  height: 28px;
+  position: relative;
+  border-inline: 1px solid var(--line-2);
+  background:
+    linear-gradient(var(--line-2), var(--line-2)) center / 100% 1px no-repeat,
+    repeating-linear-gradient(90deg, var(--line-2) 0 1px, transparent 1px 5%) bottom / 100% 3px no-repeat;
+}
+.turn-film svg {
+  width: 100%;
+  height: 100%;
+  stroke-width: 1.8;
+  stroke: light-dark(color-mix(in srgb, var(--a) 72%, var(--fg)), var(--a));
+  stroke-linecap: round;
+}
+.turn-film path:last-child {
+  stroke: var(--fail);
+}
+.turn-score .score-caret {
+  stroke: var(--fg);
+}
+
+@container record (max-width: 40rem) {
+  .turn-lens {
+    width: min(384px, 100% - 16px);
+    left: 8px;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+}
+.turn-lens .lens-plot {
+  position: relative;
+  display: block;
+}
+.lens-plot > i {
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--fg) 52%, transparent);
+  transform: translateX(-0.5px);
+}
+.lens-plot > i::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: -3px;
+  width: 7px;
+  height: 5px;
+  background: var(--fg);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.turn-lens .scrub-hint {
+  color: var(--fg-3);
+  font: inherit;
+  white-space: normal;
+}
+
+.turn-lens .score-duration {
+  color: var(--fg);
+}
+.turn-lens .score-duration:empty {
+  display: none;
+}
+.turn-lens b .score-duration::before {
+  content: "· ";
+}

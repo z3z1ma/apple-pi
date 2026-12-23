@@ -1,5 +1,13 @@
 // What every review surface shares: coloring, the human's comments and their send state, and what hangs under a line.
-import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { z } from "zod";
 import type { lineNote } from "../../instruments/components/review.ts";
 import { copyEvidence } from "../evidence-menu.tsx";
@@ -126,6 +134,52 @@ export const keyOf = (event: Keyed) =>
     ? ""
     : event.key;
 
+// One tab stop per segmented control.
+export function ReviewSwitch({
+  label,
+  title,
+  options,
+  index,
+  choose,
+}: {
+  label: string;
+  title?: string | undefined;
+  options: ReactNode[];
+  index: number;
+  choose: (index: number) => void;
+}) {
+  return (
+    <span
+      className="rv-switch"
+      role="radiogroup"
+      aria-label={label}
+      title={title}
+      onKeyDown={(e) => {
+        const by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[keyOf(e)];
+        if (!by) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const next = (index + by + options.length) % options.length;
+        choose(next);
+        e.currentTarget.querySelectorAll("button")[next]?.focus();
+      }}
+    >
+      {options.map((option, i) => (
+        <button
+          key={i}
+          type="button"
+          role="radio"
+          tabIndex={i === index ? 0 : -1}
+          aria-checked={i === index}
+          onClick={() => choose(i)}
+        >
+          {option}
+        </button>
+      ))}
+    </span>
+  );
+}
+
 // The frame's width, and the height of its sticky bar as --rv-bar, so what sticks under the bar stacks below it.
 export function useFrame(root: RefObject<HTMLElement | null>, bar: RefObject<HTMLElement | null>) {
   const [width, setWidth] = useState(0);
@@ -174,11 +228,11 @@ function useSent() {
   const { dir, live, reviewReferences } = useView();
   const task = live.state?.tasks.find((t) => t.dir === dir)?.id;
   const messages = useLive(
-    reviewReferences || task === undefined ? null : () => live.read.taskMessages(task),
+    reviewReferences || task === undefined ? null : () => live.read.taskMessages(task).catch(() => null),
     `messages:${task}`,
   );
   const mentions = useLive(
-    reviewReferences ? () => live.read.mentions(reviewReferences) : null,
+    reviewReferences ? () => live.read.mentions(reviewReferences).catch(() => null) : null,
     `review:${reviewReferences}`,
   );
   return useMemo(() => {
@@ -186,6 +240,7 @@ function useSent() {
       ? (mentions?.messages ?? []).filter((m) => m.author === null && m.kind === "message")
       : (messages ?? []).filter((m) => m.sender === null && m.kind === "message");
     return {
+      unavailable: (reviewReferences ? mentions : messages) === null,
       sent: recorded.map((m): Sent => ({
         id: m.id,
         at: m.created_at,
@@ -206,7 +261,7 @@ export function useReview(dir: string) {
     (listener) => (store.listeners.add(listener), () => void store.listeners.delete(listener)),
     () => store.value,
   );
-  const { sent, latest } = useSent();
+  const { sent, latest, unavailable } = useSent();
   useEffect(() => {
     if (latest > store.value.latest) store.value = { ...store.value, latest };
   }, [latest]);
@@ -218,12 +273,14 @@ export function useReview(dir: string) {
     set((r) => ({
       ...r,
       comments: comment.id
-        ? r.comments.map((c) => (c.id === comment.id ? { ...c, text: comment.text } : c))
+        ? r.comments.map((c) =>
+            c.id === comment.id ? { ...c, text: comment.text, after: Math.max(r.latest, latest, c.after) } : c,
+          )
         : [...r.comments, { ...comment, id: ++made, after: Math.max(r.latest, latest) }],
     }));
   const remove = (id: number) => set((r) => ({ ...r, comments: r.comments.filter((c) => c.id !== id) }));
-  const drafts = value.comments.filter((c) => !sent.some((m) => m.id > c.after && m.refs.includes(c.ref)));
-  return { review: value, drafts, sent, set, save, remove };
+  const drafts = value.comments.filter((c) => !sent.some((m) => sentComment(m, c)));
+  return { review: value, drafts, sent, set, save, remove, unavailable };
 }
 
 // The comment the strip asked to show, once per ask.
@@ -248,23 +305,36 @@ export const linesOf = (fragment: string) => {
   return m ? ([Number(m[1]), Number(m[2])] as const) : null;
 };
 
-// The human's words for one comment in a sent review: the block that the draft headed with its label.
+// A numbered paragraph inside a comment is not another review item. Only
+// split at a heading followed by a quote or an image-region heading.
+function reviewBlocks(body: string) {
+  return body.split(/(?:^|\n\n)\d+\. (?=[^\n]+(?:\n> | \d+×\d+ at \d+,\d+\n))/);
+}
 export function wordsOf(body: string, label: string) {
-  const block = body.split("\n\n").find((b) => b.split("\n")[0]!.replace(/^\d+\. /, "") === label);
+  const heading = `${label}\n`;
+  const block = reviewBlocks(body).find((part) => part.startsWith(heading));
+  if (!block) return "";
   return block
-    ? block
-        .split("\n")
-        .slice(1)
-        .filter((line) => !line.startsWith("> "))
-        .join("\n")
-    : "";
+    .slice(heading.length)
+    .replace(/^(?:> [^\n]*\n)+/, "")
+    .trimEnd();
 }
 
 // The draft the strip offers: readable places and the human's words; each exact reference travels as a chip.
+function commentBlock(c: Comment) {
+  return [c.label, ...c.quote.map((line) => `> ${line}`), c.text].join("\n");
+}
+// A reused chip is not a receipt for a comment. Prefer retaining an edited
+// draft when the composer wording differs from what we handed it.
+function sentComment(message: Sent, comment: Comment) {
+  if (message.id <= comment.after || !message.refs.includes(comment.ref)) return false;
+  const block = commentBlock(comment);
+  return reviewBlocks(message.body)
+    .slice(1)
+    .some((part) => part.trimEnd() === block);
+}
 export function draftOf(comments: Comment[]) {
-  const parts = comments.map((c, i) =>
-    [`${i + 1}. ${c.label}`, ...c.quote.map((line) => `> ${line}`), c.text].join("\n"),
-  );
+  const parts = comments.map((c, i) => `${i + 1}. ${commentBlock(c)}`);
   return [`Review: ${comments.length} ${comments.length === 1 ? "comment" : "comments"}`, ...parts].join("\n\n");
 }
 
@@ -301,6 +371,7 @@ export function Editor({
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           e.stopPropagation();
+          if (e.nativeEvent.isComposing) return;
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             save();
@@ -364,11 +435,7 @@ export function AgentNote({ note, where }: { note: Note; where?: string }) {
   return (
     <div className="rv-note" style={note.author ? agentStyle(state, note.author) : undefined}>
       <p className="rv-who">
-        {note.author ? (
-          <Mark {...(state ? { state } : {})} name={note.author} size="xs" />
-        ) : (
-          <span className="rv-agent" />
-        )}
+        {note.author && <Mark {...(state ? { state } : {})} name={note.author} size="xs" />}
         <b>{note.author ?? "agent"}</b>
         {where && <span>{where}</span>}
       </p>

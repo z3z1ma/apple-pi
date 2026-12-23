@@ -203,6 +203,7 @@ export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">
     const names = Array.from({ length: 7 }, (_, d) =>
       new Date(2024, 0, 1 + d).toLocaleDateString(undefined, { weekday: "short" }),
     );
+    const monthWeeks = weeks(shown, props.items);
     return (
       <div className="calendar" onKeyDown={keys}>
         <div className="cal-head">
@@ -242,7 +243,7 @@ export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">
               </span>
             ))}
           </div>
-          {weeks(shown, props.items).map(({ days, lo, hi, placed, lanes }) => (
+          {monthWeeks.map(({ days, lo, hi, placed, lanes }) => (
             <div key={lo} className="cal-week" role="row" style={{ "--lanes": lanes } as CSSProperties}>
               {days.map((day, d) => {
                 const here = placed.filter((p) => p.from <= day && p.to >= day);
@@ -258,6 +259,11 @@ export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">
                     <span className="cal-date">
                       <span className="cal-weekday">{names[d]}</span>
                       {new Date(day).getDate()}
+                      {new Date(day).getMonth() !== m - 1 && (
+                        <span className="cal-weekday">
+                          {new Date(day).toLocaleDateString(undefined, { month: "short" })}
+                        </span>
+                      )}
                     </span>
                     {Array.from({ length: lanes }, (_, lane) => {
                       const p = here.find((p) => p.lane === lane);
@@ -270,6 +276,7 @@ export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">
             </div>
           ))}
         </div>
+        {!monthWeeks.some((w) => w.placed.length) && <p className="cal-empty empty">No events this month.</p>}
       </div>
     );
   },

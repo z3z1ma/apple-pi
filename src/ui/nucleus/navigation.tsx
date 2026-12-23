@@ -144,21 +144,50 @@ export function Navigation(props: Navigation) {
     </nav>
   );
 }
-export function Expanded({ scene, expand }: Pick<Navigation, "scene" | "expand">) {
+export function Expanded({
+  scene,
+  expand,
+  page,
+}: Pick<Navigation, "scene" | "expand"> & { page: (index: number) => void }) {
   const group = scene.groups?.find((g) => g.id === scene.expanded);
   if (!group) return null;
+  const range = scene.window;
   return (
-    <button
-      type="button"
-      className="nu-expanded"
-      aria-label={`Collapse ${group.label}`}
-      title={`Collapse ${group.label}`}
-      onClick={() => expand(null)}
-    >
-      <Icon name="group" />
-      <span>{group.label}</span>
-      {group.members.length}
-      <Icon name="close" />
-    </button>
+    <div className="nu-expanded" role="group" aria-label={group.label}>
+      <button
+        type="button"
+        title={`Collapse ${group.label}`}
+        aria-label={`Collapse ${group.label}`}
+        onClick={() => expand(null)}
+      >
+        <Icon name="group" />
+        <span>{group.label}</span>
+        {(!range || range.pages === 1) && group.members.length}
+        <Icon name="close" />
+      </button>
+      {range && range.pages > 1 && (
+        <>
+          <button
+            type="button"
+            aria-label="Previous agents"
+            title="Previous agents"
+            onClick={() => page((range.index + range.pages - 1) % range.pages)}
+          >
+            <Icon name="previous" />
+          </button>
+          <output aria-live="polite">
+            {range.start}–{range.end} / {range.total}
+          </output>
+          <button
+            type="button"
+            aria-label="Next agents"
+            title="Next agents"
+            onClick={() => page((range.index + 1) % range.pages)}
+          >
+            <Icon name="next" />
+          </button>
+        </>
+      )}
+    </div>
   );
 }

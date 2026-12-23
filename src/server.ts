@@ -7,7 +7,7 @@ import { presenceRoom } from "./presence.ts";
 import { checkProject, viewRoot } from "./view-root.ts";
 import { browserAccess, checkMemberAccess } from "./browser-access.ts";
 import { currentPerson, currentSession, withSession } from "./people.ts";
-import type { BrowserSession, Person } from "./browser-contract.ts";
+import { isCommandGeneration, type BrowserSession, type Person } from "./browser-contract.ts";
 import { browseDirectories, directoryIdentity } from "./base-directory.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -47,6 +47,7 @@ import {
   codebaseEntries,
   codebaseSearch,
   codebaseFile,
+  taskPreview,
   saveCodebaseFile,
   MAX_CODEBASE_SAVE_BODY,
 } from "./codebase-files.ts";
@@ -90,6 +91,17 @@ function decisionInteger(name: string, value: string, minimum: number) {
   const n = Number(value);
   if (!/^\d+$/.test(value) || !Number.isSafeInteger(n) || n < minimum) refuse(400, `Invalid ${name}.`);
   return n;
+}
+
+// The unqualified endpoint is also consumed by instruments, in ascending order.
+function taskMail(host: Host, id: number, params: URLSearchParams) {
+  if (!params.has("limit")) return host.store.taskMessages(id);
+  const limit = Math.min(100, decisionInteger("limit", params.get("limit")!, 1));
+  const before = decisionInteger("before", params.get("before") ?? String(Number.MAX_SAFE_INTEGER), 1);
+  const query = params.get("q")?.trim() ?? "";
+  if (query.length > 512) refuse(400, "Message search is limited to 512 characters.");
+  const rows = host.store.taskMessages(id, { before, query, limit: limit + 1 });
+  return { rows: rows.slice(0, limit), more: rows.length > limit };
 }
 
 function reviewSearch(query: URLSearchParams) {
@@ -709,7 +721,16 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       /^\/api\/messages\/(\d+)$/,
       ({ params: [id] }) => host.store.message(Number(id)) ?? refuse(404, `No message ${id}.`),
     ],
-    ["GET", /^\/api\/tasks\/(\d+)\/messages$/, ({ params: [id] }) => host.store.taskMessages(Number(id))],
+    ["GET", /^\/api\/tasks\/(\d+)\/messages$/, ({ params: [id], url }) => taskMail(host, Number(id), url.searchParams)],
+    [
+      "GET",
+      /^\/api\/tasks\/(\d+)\/file$/,
+      ({ caller, params: [id], url }) => {
+        if (caller !== null || currentPerson()?.role !== "owner")
+          return refuse(403, "A host owner session is required.");
+        return taskPreview(host.store.task(Number(id)), host.stateDir, url.searchParams.get("path") ?? "");
+      },
+    ],
     [
       "GET",
       /^\/api\/tasks\/(\d+)\/files$/,
@@ -883,7 +904,20 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       ),
     ],
     ["POST", /^\/api\/bash\/budget$/, ({ body }) => (host.setBashBudget(Number(body.total)), host.state().bash)],
-    ["POST", /^\/api\/commands\/(\d+)\/cancel$/, ({ params: [id] }) => (host.cancelCommand(Number(id)), {})],
+    // Older hosts ignored the body of /cancel. A distinct path fails closed in both upgrade directions.
+    ["POST", /^\/api\/commands\/(\d+)\/cancel$/, () => refuse(409, "Reload the page to stop a specific command run.")],
+    [
+      "POST",
+      /^\/api\/commands\/(\d+)\/cancel-generation$/,
+      ({ params: [id], body }) => {
+        const command = decisionInteger("command ID", id!, 1);
+        if (!isCommandGeneration(body?.generation) || Object.keys(body).length !== 1)
+          return refuse(400, "Expected a command generation.");
+        if (!host.cancelCommand(command, body.generation))
+          return refuse(409, "That command run ended or is already stopping. No new stop was requested.");
+        return { requested: true };
+      },
+    ],
     ["POST", /^\/api\/choices$/, ({ body }) => choose(host, body)],
     ["POST", /^\/api\/views\/errors$/, ({ body }) => reportViewError(host, body)],
     [

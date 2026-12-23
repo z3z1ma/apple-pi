@@ -11,8 +11,12 @@ export function readDesktopPreferences(stateDir: string): DesktopPreferences {
   try {
     const file = path(stateDir);
     const info = lstatSync(file);
-    if (info.isFile() && info.size <= maxPreferenceBytes)
-      return desktopPreferences.parse(JSON.parse(readFileSync(file, "utf8")));
+    if (info.isFile() && info.size <= maxPreferenceBytes) {
+      const stored = JSON.parse(readFileSync(file, "utf8"));
+      // Retiring the transcript mode must not invalidate other saved settings.
+      if (stored && typeof stored === "object") delete stored["apple-pi-chat-detail"];
+      return desktopPreferences.parse(stored);
+    }
   } catch {
     // Missing, damaged or stale preferences must not prevent sign-in.
   }

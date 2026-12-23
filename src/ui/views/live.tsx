@@ -14,12 +14,13 @@ import {
 import { namedViewer, humanAuthor } from "../identity.ts";
 import { needsOf, type Need } from "../attention.ts";
 import { activity, contextOf, dollars, elapsed, focusOf, origin, tokens, topOf, useNow } from "../facts.ts";
-import { streamingText, Tail } from "../floor.tsx";
+import { Tail } from "../agent-tail.tsx";
+import { streamingText } from "../record-facts.ts";
 import { agentStyle, HumanMark, Mark, viewTitle } from "../marks.tsx";
 import { roster } from "../rail.tsx";
 import { go, paths } from "../route.ts";
 import { When } from "../shell.tsx";
-import { Messages as Thread } from "../tasks.tsx";
+import { Messages as Thread } from "../task-history.tsx";
 import { terminalFacts, usePublicScreen } from "../terminal.tsx";
 import { Score } from "../timeline.tsx";
 import {
@@ -35,6 +36,7 @@ import {
 import { Words } from "../words.tsx";
 import { useLive, useView, type Partials } from "./host.tsx";
 import type { Renderers } from "./registry.tsx";
+import "./live.css";
 
 type Item = ReturnType<typeof itemsOf>[number];
 
@@ -102,7 +104,9 @@ function Readings({ state, t }: { state: HostState; t: TrajectoryInfo }) {
   const context = t.inference ? contextOf(t.inference.readings) : null;
   return (
     <>
-      <span className="model">{(t.model ?? state.model).split("/").pop()}</span>
+      <span className="model" title={t.model ?? state.model}>
+        {(t.model ?? state.model).split("/").pop()}
+      </span>
       <span className="ctx" title="The host's estimate of the context its last inference sent">
         <span className="bar">
           {context && <i style={{ width: `${Math.min(100, (context.used / context.window) * 100)}%` }} />}
@@ -138,8 +142,8 @@ function Desk({
     >
       <button className="live-desk-h" onClick={() => press(t.name)}>
         <Mark state={state} name={t.name} ring={doing.ring} needs={doing.needs} />
-        <span className="nm">
-          {t.name}
+        <span className="nm" title={`${t.name} · ${lineage(state, t)}`}>
+          <span>{t.name}</span>
           <span className="lin">{lineage(state, t)}</span>
         </span>
         <StateWords state={state} t={t} now={now} />
@@ -173,6 +177,7 @@ function Roster({
             key={t.name}
             role="listitem"
             className="live-row"
+            title={`${t.name} · ${doing.words}`}
             style={{ ...agentStyle(state, t.name), "--depth": depth - top } as CSSProperties}
             data-name={t.name}
             aria-current={selected === t.name || undefined}
@@ -383,15 +388,14 @@ function CommandRow({ state, c, now }: { state: HostState; c: Command; now: numb
   return (
     <article className="live-command" data-state={c.state} style={agentStyle(state, c.trajectory)}>
       <button className="live-command-h" onClick={press}>
-        <span className={`dot${c.state === "running" ? " run" : ""}`} />
         <Mark state={state} name={c.trajectory} size="xs" />
         <b>{c.trajectory}</b>
         <span className="word">{c.state === "queued" ? "queued" : c.background ? "monitor" : "running"}</span>
         <span>{elapsed(c.started_at ?? c.queued_at, now)}</span>
         <span>load {c.load}</span>
-        <span>command {c.id}</span>
+        <span title={`Command ${c.id}`}>#{c.id}</span>
       </button>
-      <code>$ {c.command}</code>
+      <code title={c.command}>$ {c.command}</code>
       {output && (output.stdout || output.stderr) && (
         <div className="tail out">
           <div className="clip">
@@ -406,7 +410,7 @@ function CommandRow({ state, c, now }: { state: HostState; c: Command; now: numb
   );
 }
 
-// The rows that hold text, at a size that fits every column in the frame's width: the terminal page's letterbox scale.
+// Fit the public grid down to the smallest readable mono size. Pan wider grids rather than shrinking further.
 function Screen({ id }: { id: string }) {
   const { live } = useView();
   const info = live.state?.terminals.find((t) => t.id === id);
@@ -419,6 +423,7 @@ function Screen({ id }: { id: string }) {
     const fit = () => {
       const style = getComputedStyle(element);
       const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      if (!frame.clientWidth || !element.offsetWidth) return;
       const ch = (element.offsetWidth - padding) / screen.cols / parseFloat(style.fontSize);
       setSize(Math.min(parseFloat(getComputedStyle(frame).fontSize), (frame.clientWidth - padding) / screen.cols / ch));
     };
@@ -442,7 +447,13 @@ function Screen({ id }: { id: string }) {
         </button>
       </figcaption>
       <div className="live-screen-frame">
-        <pre className="live-screen" ref={pre} style={{ "--cols": screen.cols, fontSize: size } as CSSProperties}>
+        <pre
+          className="live-screen"
+          ref={pre}
+          style={
+            { "--cols": screen.cols, fontSize: size ? `max(var(--mono-s), ${size}px)` : undefined } as CSSProperties
+          }
+        >
           {lines.join("\n")}
         </pre>
         {info?.private && <p className="live-private">private</p>}
@@ -489,8 +500,10 @@ function SumRows({ label, sums, state }: { label: string; sums: Map<string, Sum>
         {[...sums].map(([key, sum]) => (
           <tr key={key} style={state ? agentStyle(state, key) : undefined}>
             <td>
-              {state && <Mark state={state} name={key} size="xs" />}
-              {key}
+              <span className="live-sum-key">
+                {state && <Mark state={state} name={key} size="xs" />}
+                <span>{key}</span>
+              </span>
             </td>
             <td>{sum.responses}</td>
             <td>{tokens(sum.input)}</td>
@@ -552,6 +565,18 @@ function Over({
   );
 }
 
+function usageTotals(rows: (Omit<Sum, "responses"> & { name: string; model: string })[]) {
+  const agents = new Map<string, Sum>();
+  const models = new Map<string, Sum>();
+  let total = zero;
+  for (const row of rows) {
+    agents.set(row.name, add(agents.get(row.name), row));
+    models.set(row.model, add(models.get(row.model), row));
+    total = add(total, row);
+  }
+  return { agents, models, total };
+}
+
 function UsageView({ names }: { names?: string[] | undefined }) {
   const { live } = useView();
   const state = live.state;
@@ -571,45 +596,44 @@ function UsageView({ names }: { names?: string[] | undefined }) {
     }))
     .filter((row) => !keep || keep.has(row.name));
   if (!rows.length) return <None>No replies yet.</None>;
-  const agents = new Map<string, Sum>();
-  const models = new Map<string, Sum>();
-  let total: Sum | undefined;
-  for (const row of rows) {
-    agents.set(row.name, add(agents.get(row.name), row));
-    models.set(row.model, add(models.get(row.model), row));
-    total = add(total, row);
-  }
-  const spent = total!.cost > 0;
+  const { agents, models, total } = usageTotals(rows);
+  const spent = total.cost > 0;
   return (
     <section className="live-usage">
       <dl className="live-totals">
         <div>
           <dt className="label">spend</dt>
-          <dd>{dollars(total!.cost)}</dd>
+          <dd>{dollars(total.cost)}</dd>
         </div>
         <div>
           <dt className="label">tokens in</dt>
-          <dd>{tokens(total!.input)}</dd>
+          <dd>{tokens(total.input)}</dd>
         </div>
         <div>
           <dt className="label">cache</dt>
-          <dd>{tokens(total!.cache)}</dd>
+          <dd>{tokens(total.cache)}</dd>
         </div>
         <div>
           <dt className="label">tokens out</dt>
-          <dd>{tokens(total!.output)}</dd>
+          <dd>{tokens(total.output)}</dd>
         </div>
         <div>
           <dt className="label">replies</dt>
-          <dd>{total!.responses}</dd>
+          <dd>{total.responses}</dd>
         </div>
       </dl>
-      <p className="label">{spent ? "spend" : "tokens out"}</p>
-      <Over
-        state={state}
-        rows={rows.map((row) => ({ name: row.name, at: row.at, value: spent ? row.cost : row.output }))}
-        measure={spent ? dollars : tokens}
-      />
+      {rows[0]!.at !== rows.at(-1)!.at ? (
+        <>
+          <p className="label">{spent ? "spend" : "tokens out"}</p>
+          <Over
+            state={state}
+            rows={rows.map((row) => ({ name: row.name, at: row.at, value: spent ? row.cost : row.output }))}
+            measure={spent ? dollars : tokens}
+          />
+        </>
+      ) : (
+        <p className="live-none">Recorded at {clock(new Date(rows[0]!.at).toISOString())}</p>
+      )}
       <SumRows label="agent" sums={agents} state={state} />
       <SumRows label="model" sums={models} />
     </section>
@@ -715,7 +739,7 @@ function Origin({ state, from: came, t }: { state: HostState; from: CameFrom; t:
   return (
     <li style={agentStyle(state, t.name)} data-name={t.name}>
       <div className="origin">
-        <button className="node" onClick={() => open(`agent:${t.name}`)}>
+        <button className="node" title={t.name} onClick={() => open(`agent:${t.name}`)}>
           <Mark state={state} name={t.name} size="sm" ring={doing.ring} needs={doing.needs} />
           <b>{t.name}</b>
           <span className={doing.needs && t.state !== "running" ? "attn-fact" : doing.failed ? "fail-fact" : ""}>
@@ -1058,7 +1082,17 @@ export const live: Renderers<typeof schemas> = {
     const state = live.state;
     if (!state) return reading;
     const names = state.trajectories.filter(agentSelected(state, dir, props)).map((t) => t.name);
-    return names.length ? <Score state={state} names={names} /> : <None>No agents.</None>;
+    return names.length ? (
+      <div className="live-score">
+        <header title={names.join(", ")}>
+          <span>{names.length === 1 ? names[0] : plural(names.length, "agent")}</span>
+          <span>Last 24 hours</span>
+        </header>
+        <Score state={state} names={names} />
+      </div>
+    ) : (
+      <None>No agents.</None>
+    );
   },
   Task: ({ props }) => {
     const { live, dir } = useView();

@@ -1,7 +1,7 @@
 .code-room-editor {
   flex: 1;
   min-width: 0;
-  min-height: 0;
+  min-height: 88px;
   overflow: hidden;
   color: var(--fg);
   background: var(--bg);
@@ -11,7 +11,7 @@
   outline: none;
 }
 .code-room-editor .cm-editor .cm-scroller {
-  font: 400 var(--mono-l)/21px var(--f-mono);
+  font: 400 var(--mono-l)/22px var(--f-mono);
   font-variant-ligatures: none;
 }
 .code-room-editor .cm-content {
@@ -22,10 +22,10 @@
   padding-inline: var(--s3);
 }
 .code-room-editor .cm-gutters {
-  background: var(--bg-2);
+  background: var(--bg);
   color: var(--fg-3);
   border-right: 1px solid var(--line);
-  font-size: var(--mono);
+  font-size: var(--mono-s);
 }
 .code-room-editor .cm-lineNumbers .cm-gutterElement {
   padding-inline: var(--s4) var(--s3);
@@ -38,6 +38,7 @@
   background-color: var(--bg-3);
 }
 .code-room-editor .cm-focused .cm-activeLineGutter {
+  border-radius: 0;
   box-shadow: var(--chosen);
 }
 .code-room-editor .cm-panels {
@@ -49,6 +50,7 @@
   color: var(--fg);
   background: var(--bg);
   border: 1px solid var(--line-2);
+  border-radius: 6px;
 }
 .code-room-editor .cm-searchMatch {
   background: color-mix(in srgb, var(--attn-mark) 28%, transparent);
@@ -93,6 +95,7 @@
 .room-peer-caret b {
   position: absolute;
   bottom: 100%;
+  border-radius: 4px 4px 4px 0;
   padding: 0 5px;
   max-width: min(132px, 30vw);
   white-space: nowrap;

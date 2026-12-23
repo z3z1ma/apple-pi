@@ -1,6 +1,6 @@
 // Shared timing policy for scheduling and for informational browser estimates.
-export const QUIESCENCE_DELAY_MS = 10 * 60_000;
-export const QUIESCENCE_COOLDOWN_MS = 30 * 60_000;
+const QUIESCENCE_DELAY_MS = 10 * 60_000;
+const QUIESCENCE_COOLDOWN_MS = 30 * 60_000;
 
 const timestamp = (value: string | null) => (value === null ? -Infinity : Date.parse(value));
 

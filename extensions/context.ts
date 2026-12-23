@@ -267,7 +267,7 @@ function validateMessage(m: unknown, i: number, state: ValidationState): void {
   if (m["role"] === "toolResult") validateToolResult(m, state.pending);
   for (const block of m["content"]) validateBlock(block, m, state);
 }
-export function validateNativeContext(
+function validateNativeContext(
   messages: unknown,
   ctx?: ExtensionContext,
   original?: Message[],

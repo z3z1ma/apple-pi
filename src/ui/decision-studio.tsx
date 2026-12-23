@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Elicitation, ElicitationAnswer } from "../core/elicitation.ts";
 import { connectDecision, readProposal } from "./decision-bridge.ts";
+import { ExactAnswer } from "./decision-review.tsx";
 import { safeViews, ViewSource } from "./views/safe.tsx";
 import "./decision-studio.css";
 
@@ -108,41 +109,79 @@ function sharingHint(draft: ElicitationAnswer, sent?: string, invalid?: Elicitat
   if (invalid === draft) return "Check the draft values before sending.";
   if (!Object.keys(draft).length) return "Enter answers below to try them here.";
   return sent === JSON.stringify(draft)
-    ? "Snapshot sent. Further edits stay here."
-    : "Send answers once, without notes or rationale.";
+    ? "Snapshot sent. Later edits are not shared automatically."
+    : sent
+      ? "Draft changed. New edits have not been sent."
+      : "Send a one-time snapshot of your answers.";
+}
+
+function proposalStatus(proposal: ElicitationAnswer | null | undefined) {
+  if (proposal === null) return "Invalid proposal. Your draft is unchanged.";
+  if (!proposal) return "This view can suggest answers, not submit them.";
+  const count = Object.keys(proposal).length;
+  return `${count} ${count === 1 ? "field" : "fields"} proposed · Not applied automatically`;
 }
 
 function Simulation({ view, record, draft, onPropose }: StudioProps & { view: Presentation }) {
   const [name] = useState(() => `decision-${crypto.getRandomValues(new Uint32Array(4)).join("-")}`);
   const { frame, listening, proposal, sent, send, invalid } = usePresentation(view, record);
   const size = Object.keys(draft).length;
+  const destination = useId();
+  const afterView = useRef<HTMLDivElement>(null);
 
   return (
     <>
       {onPropose && listening !== undefined && (
         <div className="studio-exchange">
-          <span role="status">{sharingHint(draft, sent, invalid)}</span>
-          <button type="button" className="btn small" disabled={!size || !listening} onClick={() => send(draft)}>
+          <div className="studio-snapshot">
+            <div id={destination}>
+              To{" "}
+              <strong>
+                <bdi>{view.title}</bdi>
+              </strong>{" "}
+              by <bdi>{view.author}</bdi> only · No notes or rationale
+            </div>
+            <span role="status">
+              {listening ? sharingHint(draft, sent, invalid) : "This view is not accepting drafts."}
+            </span>
+            {size > 0 && (
+              <details className="decision-exact">
+                <summary>
+                  Preview snapshot · {size} {size === 1 ? "answer" : "answers"}
+                </summary>
+                <div className="studio-preview" tabIndex={0} role="region" aria-label="Exact snapshot values">
+                  <ExactAnswer answer={draft} />
+                </div>
+              </details>
+            )}
+          </div>
+          <button
+            type="button"
+            className="btn small"
+            aria-describedby={destination}
+            disabled={!size || !listening}
+            onClick={() => send(draft)}
+          >
             Send draft to view
           </button>
         </div>
+      )}
+      {onPropose && (
+        <button type="button" className="link studio-skip" onClick={() => afterView.current?.focus()}>
+          Skip interactive view
+        </button>
       )}
       <div className="studio-canvas">
         <iframe ref={frame} name={name} className="html-frame" title={view.title} sandbox="allow-scripts" />
       </div>
       {onPropose && (
-        <div className="studio-exchange">
-          <span role="status">
-            {proposal === null
-              ? "Invalid proposal. Your draft is unchanged."
-              : proposal
-                ? "Proposal from this view"
-                : "This view can suggest answers, not submit them."}
-          </span>
+        <div className="studio-exchange" ref={afterView} tabIndex={-1} role="group" aria-label="View suggestions">
+          <span role="status">{proposalStatus(proposal)}</span>
           {proposal && (
             <button
               type="button"
               className="btn small"
+              aria-haspopup="dialog"
               onClick={() => onPropose(proposal, `${view.author} · ${view.title}`)}
             >
               Compare proposal

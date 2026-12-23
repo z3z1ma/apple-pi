@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api.ts";
+import { inFront, watchVisibility } from "./reading-visibility.ts";
 import { legacyCutoff, markRead } from "./catch-up-mark.ts";
 
 type Page = api.WorkPage;
@@ -23,15 +24,16 @@ function combine(history: Page, extra: Page) {
   for (const row of extra.rows) rows.set(row.run_id, row);
   return [...rows.values()];
 }
-export function useEdition() {
-  const [pages, setPages] = useState({ history: empty, extra: empty });
-  const [busy, setBusy] = useState(true);
+export function useEdition(resume?: Awaited<ReturnType<typeof edition>>) {
+  const [pages, setPages] = useState(resume ?? { history: empty, extra: empty });
+  const [busy, setBusy] = useState(!resume);
   const [error, setError] = useState("");
-  const load = useCallback(async (history: Page, extra: Page) => {
+  const load = useCallback(async (history: Page, extra: Page, success?: () => void) => {
     setBusy(true);
     setError("");
     try {
       setPages(await edition(history, extra));
+      success?.();
     } catch (e) {
       setError(String(e));
     } finally {
@@ -39,17 +41,18 @@ export function useEdition() {
     }
   }, []);
   useEffect(() => {
-    void load(empty, empty);
-  }, [load]);
+    if (!resume) void load(empty, empty);
+  }, [load, resume]);
   const { history, extra } = pages;
   return {
-    rows: combine(history, extra),
+    pages,
+    rows: useMemo(() => combine(history, extra), [history, extra]),
     busy,
     error,
     more: history.more,
     unread: extra.more,
     next: () => void load(history, extra),
-    refresh: () => void load(empty, empty),
+    refresh: (done: () => void) => void load(empty, empty, done),
   };
 }
 
@@ -85,41 +88,58 @@ export function useReading(id: number, unread: boolean, seen: (id: number) => vo
     };
   }, [id, attempt]);
   useEffect(() => {
-    if (!row?.notification || !unread) return;
-    return watchReading(place.current!, () => {
-      void markRead(id)
-        .then(() => seen(id))
-        .catch(() => {});
-    });
+    if (!row?.notification || row.run_id !== id || !unread) return;
+    return watchReading(place.current!, id, seen);
   }, [id, row, unread, seen]);
   return { place, row, error, retry: () => retry((n) => n + 1) };
 }
-function watchReading(target: HTMLElement, read: () => void) {
+
+// Feed, expanded and popover readers all require the actual reply to stay
+// in front. A fetched result can be behind a panel or a different reader.
+export function watchReading(
+  target: HTMLElement,
+  id: number,
+  seen: (id: number) => void,
+  failed?: (message: string) => void,
+) {
   let timer = 0;
   let visible = false;
+  let pending = false;
+  let stopped = false;
+  const ready = () => !stopped && !pending && visible && inFront(target, undefined, target.parentElement!);
   function schedule() {
     clearTimeout(timer);
-    if (visible && document.visibilityState === "visible")
-      timer = window.setTimeout(() => {
-        if (document.hasFocus() && !document.querySelector(":popover-open,dialog[open]")) read();
-      }, 900);
+    if (ready()) timer = window.setTimeout(receipt, 900);
+  }
+  function receipt() {
+    if (!ready()) return;
+    pending = true;
+    void markRead(id).then(
+      () => {
+        if (stopped) return;
+        stop();
+        seen(id);
+      },
+      (error) => {
+        pending = false;
+        if (!stopped) failed?.(`Couldn’t mark as read: ${String(error)}`);
+      },
+    );
   }
   const observer = new IntersectionObserver(
-    ([entry]) => {
-      visible = entry!.intersectionRatio >= 0.75;
+    (entries) => {
+      visible = entries.at(-1)!.intersectionRatio >= 0.75;
       schedule();
     },
     { threshold: 0.75 },
   );
   observer.observe(target);
-  addEventListener("focus", schedule);
-  document.addEventListener("visibilitychange", schedule);
-  document.addEventListener("toggle", schedule, true);
-  return () => {
+  const unsubscribe = watchVisibility(schedule);
+  function stop() {
+    stopped = true;
     observer.disconnect();
     clearTimeout(timer);
-    removeEventListener("focus", schedule);
-    document.removeEventListener("visibilitychange", schedule);
-    document.removeEventListener("toggle", schedule, true);
-  };
+    unsubscribe();
+  }
+  return stop;
 }

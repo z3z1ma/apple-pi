@@ -80,7 +80,7 @@ function Score({ data: d }: { data: Turn }) {
   const index = rows.indexOf(row);
   const label = `Step ${d.steps - rows.length + index + 1} · ${row.tools.join(", ") || "No tool calls"} · ${row.output} tokens · ${dollars(row.cost)}`;
   return (
-    <section className="turn-score">
+    <section className="turn-output">
       <header>
         <h3>Output per step</h3>
         <span>

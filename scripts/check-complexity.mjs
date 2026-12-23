@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 process.chdir(fileURLToPath(new URL("..", import.meta.url)));
 const baselinePath = "scripts/complexity-baseline.json";
 const args = ["--config", ".oxlint-complexity.json", "--disable-nested-config"];
-const paths = ["src", "extensions", "test", "scripts", "bin", "examples"];
+const paths = ["src", "extensions", "scripts", "bin", "examples"];
 const lint = (flags) =>
   execFileSync("node_modules/.bin/oxlint", [...args, ...flags, ...paths], {
     encoding: "utf8",

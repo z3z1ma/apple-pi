@@ -11,7 +11,7 @@ const execFileAsync = promisify(execFile);
 
 // Prefer Git for Windows over System32's WSL launcher: a Linux guest cannot
 // inherit a native PATH or the host-private browser launcher reliably.
-export function bashExecutable() {
+function bashExecutable() {
   if (process.platform !== "win32") return "bash";
   for (const base of [
     process.env.ProgramFiles,

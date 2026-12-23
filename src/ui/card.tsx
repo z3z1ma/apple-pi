@@ -1,3 +1,4 @@
+import { session } from "./identity.ts";
 import { budgetText } from "../budgets.ts";
 // One card for any agent the chrome names: rest the pointer or focus on an element with data-agent="<name>" and the
 // card shows what the host knows about that agent, with the two things one does next.
@@ -87,14 +88,16 @@ function AgentContextMenu({
           <span>Retry</span>
         </button>
       )}
-      <button
-        role="menuitem"
-        disabled={!live}
-        aria-description={stops(state, t.name)}
-        onClick={() => (close(), api.stopTrajectory(t.name))}
-      >
-        <span>Stop</span>
-      </button>
+      {session()?.person.role === "owner" && (
+        <button
+          role="menuitem"
+          disabled={!live}
+          aria-description={stops(state, t.name)}
+          onClick={() => (close(), api.stopTrajectory(t.name))}
+        >
+          <span>Stop</span>
+        </button>
+      )}
       <AgentMenuItems
         state={state}
         t={t}
@@ -210,10 +213,10 @@ export function AgentCard({ state, needs }: { state?: HostState | undefined; nee
   const [shown, setShown] = useState<{ name: string; anchor: HTMLElement } | null>(null);
   const name = shown?.name;
   const tiers = useTiers(state, needs);
-  useEffect(() => {
+  useLayoutEffect(() => {
     let timer = 0;
     let anchor: HTMLElement | null = null;
-    const shown = () => card.current!.matches(":popover-open");
+    const shown = () => card.current?.matches(":popover-open");
     function show(target: HTMLElement) {
       clearTimeout(timer);
       if (target === anchor && shown()) return;
@@ -235,20 +238,39 @@ export function AgentCard({ state, needs }: { state?: HostState | undefined; nee
       if (now) done();
       else timer = window.setTimeout(done, LEAVE);
     }
-    function onOver(event: Event) {
-      const target = event.target as HTMLElement;
-      if (card.current!.contains(target) || document.querySelector(".agent-context-menu:popover-open"))
-        return clearTimeout(timer);
-      const named = target.closest<HTMLElement>("[data-agent]");
-      if (named && (event.type === "pointerover" || named.matches(":focus-visible"))) show(named);
-      else if (anchor || timer) hide();
+    // Rows may shift below a stationary cursor on navigation. Wait for real
+    // pointer movement before starting a hover; keep keyboard focus independent.
+    let pending: HTMLElement | null = null;
+    function overCard(target: HTMLElement) {
+      return card.current?.contains(target) || document.querySelector(".agent-context-menu:popover-open");
     }
-    const onDown = (event: Event) => !card.current!.contains(event.target as Node) && hide(true);
+    function onOver(event: Event) {
+      pending = null;
+      const target = event.target as HTMLElement;
+      if (overCard(target)) return clearTimeout(timer);
+      const named = target.closest<HTMLElement>("[data-agent]");
+      if (named && event.type === "pointerover") {
+        pending = named;
+        if (named === anchor) return clearTimeout(timer);
+      } else if (named?.matches(":focus-visible")) return show(named);
+      if (anchor || timer) hide();
+    }
+    function onMove(event: PointerEvent) {
+      if (!pending || event.buttons || event.pointerType === "touch") return;
+      show(pending);
+      pending = null;
+    }
+    const onDown = (event: Event) => {
+      pending = null;
+      if (!card.current?.contains(event.target as Node)) hide(true);
+    };
     document.addEventListener("pointerover", onOver);
+    document.addEventListener("pointermove", onMove);
     document.addEventListener("focusin", onOver);
     document.addEventListener("pointerdown", onDown);
     return () => {
       clearTimeout(timer);
+      document.removeEventListener("pointermove", onMove);
       document.removeEventListener("pointerover", onOver);
       document.removeEventListener("focusin", onOver);
       document.removeEventListener("pointerdown", onDown);

@@ -46,6 +46,12 @@
 .remote-thread .log {
   overflow-anchor: none;
 }
+.remote-page-edge {
+  height: var(--s6);
+  color: var(--fg-3);
+  text-align: center;
+  font: 400 var(--sans-s)/var(--s6) var(--f-sans);
+}
 .remote-thread .entry:focus-visible {
   outline-offset: -2px;
 }
@@ -197,5 +203,80 @@
   }
   .remote-orbit :is(.nu-top, .nu-caption) {
     padding-inline: var(--s2);
+  }
+}
+
+/* Unlike a local record, the shared header has a second line for the owner
+   and machine. Keep Find and fullscreen in the toolbar, not over those facts. */
+.remote-thread.record-view.conversation .record-head {
+  height: auto;
+  padding-block: var(--s1);
+  row-gap: var(--s1);
+}
+.remote-thread.record-view.conversation .record-head .actions:not(:has(.head-more)) {
+  gap: var(--s2);
+  padding-inline-end: 0;
+}
+.remote-thread.record-view.conversation
+  .record-toolbar
+  :is(.record-find-toggle, .chat-fullscreen[aria-expanded="false"]) {
+  position: static;
+  margin-inline-start: 0;
+}
+.remote-thread.record-view.conversation .record-toolbar .record-find-toggle.btn {
+  margin-inline-start: auto;
+  width: auto;
+  padding-inline: var(--s2);
+  font-size: var(--sans-s);
+}
+.remote-loaded,
+.remote-thread .record-find-count {
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+  font-variant-numeric: tabular-nums;
+}
+.remote-thread .record-find-controls input {
+  flex: 1 1 0;
+}
+.remote-find-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.remote-find-scope .btn {
+  flex: none;
+}
+.remote-decisions summary span {
+  color: var(--fg-2);
+  margin-inline-start: var(--s2);
+}
+.remote-decisions section {
+  padding-inline-start: var(--s3);
+  border-inline-start: 2px solid var(--line-2);
+}
+.remote-thread .remote-text,
+.remote-thread .said .md > :is(p, ul, ol) {
+  max-width: 80ch;
+}
+@container record (max-width: 30rem) {
+  .remote-thread.record-view.conversation .record-toolbar {
+    padding-inline: var(--s3);
+  }
+  .remote-thread .remote-loaded {
+    display: none;
+  }
+  .remote-thread .remote-shared {
+    flex-basis: 100%;
+  }
+  .remote-thread .composer {
+    margin: var(--s1) var(--s2) var(--s2);
+  }
+}
+@media (pointer: coarse) {
+  .remote-thread .record-find-controls :is(input, button),
+  .remote-thread .remote-views button {
+    min-height: 44px;
+    min-width: 44px;
   }
 }

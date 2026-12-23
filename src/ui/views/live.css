@@ -1,0 +1,275 @@
+/* Desks hold an integral number of lines between updates. Empty tails need no shelf. */
+.live-desk.tailed,
+.live-desks .live-desk.tailed {
+  grid-template-rows: auto 68px auto;
+}
+.live-desk.tailed:has(> .live-desk-b:empty) {
+  grid-template-rows: auto 0 auto;
+}
+.live-desk-h .nm > span:first-child,
+.live-row .model,
+.live-lineage .node b,
+.live-score header > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-desk-h .nm > span:first-child {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+.live-desk .live-desk-h {
+  gap: var(--s1) var(--s2);
+  padding-block: 10px var(--s2);
+}
+.live-desk .live-desk-f {
+  background: var(--bg-2);
+  height: 28px;
+}
+.live-desk .tail.words .md {
+  line-height: var(--lh);
+}
+.live-desk .tail.out pre,
+.live-command .tail.out pre {
+  flex: none;
+}
+.live-agents .live-row {
+  height: 36px;
+  gap: var(--s2);
+}
+.live-row .who {
+  padding-left: min(calc(var(--depth) * var(--s3)), 12cqi);
+}
+.live-group-h .title:empty {
+  display: none;
+}
+.live-group-h .title,
+.live-none,
+.live-command-h b,
+.live-request .who,
+.live-task,
+.live-lineage .came-by {
+  overflow-wrap: anywhere;
+}
+.live-agents .live-roster {
+  grid-template-columns: fit-content(32%) minmax(0, 1fr) fit-content(27%) max-content max-content;
+}
+@container (width < 56rem) {
+  .live-agents .live-roster {
+    grid-template-columns: fit-content(50%) minmax(0, 1fr) max-content;
+  }
+}
+@container (width < 30rem) {
+  .live-desk.tailed,
+  .live-desks .live-desk.tailed {
+    grid-template-rows: auto 48px auto;
+  }
+  .live-row .who {
+    padding-left: min(calc(var(--depth) * var(--s2)), 10cqi);
+  }
+}
+
+/* Preserve the record's type and ink; keep the content clear of the agent rule. */
+.live-record > .entry + .entry,
+.live-thread .task-message + .task-message {
+  border-top: 1px solid var(--line);
+}
+.live-record > .entry > .bd,
+.live-thread .task-message > .bd {
+  padding-block: var(--s2);
+  gap: 6px;
+}
+.live-record > .entry > .mg,
+.live-thread .task-message > .mg {
+  padding-block: var(--s2);
+}
+.live-thread .task-message-head .author {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+@container (width < 30rem) {
+  .live-record {
+    padding-left: var(--s3);
+  }
+  .live-thread .task-message,
+  .live-record > .entry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .live-thread .task-message > .mg,
+  .live-record > .entry > .mg {
+    display: flex;
+    flex-flow: row wrap;
+    gap: var(--s2);
+    padding-bottom: 0;
+  }
+}
+.live-request .who .when,
+.live-command-h span:last-child {
+  margin-left: auto;
+}
+.live-request .who b,
+.live-command-h b {
+  font: 600 var(--sans-s)/1.3 var(--f-sans);
+}
+.live-commands .live-command[data-state="queued"] {
+  background: var(--hatch) left / 6px 100% no-repeat var(--bg-2);
+}
+.live-command .live-command-h {
+  gap: 2px 6px;
+}
+.live-command .live-command-h .word {
+  color: var(--fg-2);
+}
+
+/* Scroll only the screen, never its Open control. */
+.live-terminal,
+.live-usage,
+.live-task {
+  grid-template-columns: minmax(0, 1fr);
+}
+.live-terminal .live-screen-frame {
+  overflow: auto;
+}
+.live-terminal .live-screen {
+  padding: var(--s2) var(--s3);
+}
+.live-terminal .live-private {
+  align-items: center;
+  justify-content: end;
+  background-color: color-mix(in srgb, var(--term-bg) 75%, transparent);
+}
+.live-terminal > figcaption {
+  column-gap: var(--s2);
+}
+@container (width < 22rem) {
+  .live-terminal figcaption .facts {
+    order: 1;
+    flex: 1 0 100%;
+  }
+  .live-terminal figcaption button {
+    margin-left: auto;
+  }
+}
+
+/* Keep numeric columns intact; names can break, and stay next to their marks. */
+.live-usage .live-totals {
+  gap: var(--s2) var(--s4);
+}
+.live-usage .live-over svg {
+  height: clamp(64px, 14cqi, 88px);
+}
+.live-usage .live-sums td:first-child {
+  display: table-cell;
+}
+.live-sum-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.live-usage .live-sums :is(th, td):not(:first-child) {
+  width: 12%;
+  white-space: nowrap;
+  padding-left: var(--s2);
+}
+.live-usage .live-sums td:last-child {
+  font-weight: 500;
+}
+@container (width < 30rem) {
+  .live-usage .live-totals {
+    display: grid;
+    grid-template-columns: auto 1fr 1fr;
+  }
+  .live-usage .live-totals div:first-child {
+    grid-row: span 2;
+    align-self: center;
+  }
+  .live-usage .live-totals div:first-child dd {
+    font-size: clamp(16px, 7cqi, var(--display));
+  }
+  .live-usage .live-sums :is(th, td):not(:first-child) {
+    width: 17%;
+  }
+}
+@container (width < 16rem) {
+  .live-usage .live-totals {
+    display: flex;
+  }
+}
+
+.live-tasks {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--s2);
+}
+.live-task .live-task-h {
+  gap: 6px;
+  padding-block: var(--s2);
+}
+.live-task .live-task-team {
+  padding-bottom: var(--s2);
+}
+.live-task .live-task-team li {
+  min-height: 22px;
+  height: auto;
+}
+.live-task .live-task-team b {
+  line-height: 1.3;
+}
+.live-task[data-status="blocked"] .status {
+  color: var(--attn);
+  border-color: currentColor;
+}
+.live-lineage .node > span:last-child {
+  flex: none;
+}
+.live-lineage .node .mark {
+  overflow: visible;
+}
+.live-lineage .origin .came-by {
+  justify-self: start;
+  text-align: left;
+}
+@container (width < 30rem) {
+  .live-lineage ol > li {
+    padding-left: 10px;
+  }
+  .live-lineage ol > li::before {
+    width: 7px;
+    height: 14px;
+  }
+}
+.live-task-team li > span:last-child {
+  flex: none;
+}
+.live-terminal[data-private] .live-screen-frame {
+  overflow: clip;
+}
+.live-score header {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin-bottom: var(--s1);
+  white-space: nowrap;
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
+  color: var(--fg-3);
+}
+.live-score header > :first-child {
+  font: 600 var(--sans-s)/1.3 var(--f-sans);
+  color: var(--fg);
+}
+.live-lineage li {
+  container-type: inline-size;
+}
+@container (width < 11rem) {
+  .live-lineage ol {
+    margin-left: 0;
+  }
+  .live-lineage ol > li {
+    padding-left: 0;
+    border: 0;
+  }
+  .live-lineage ol > li::before {
+    display: none;
+  }
+}

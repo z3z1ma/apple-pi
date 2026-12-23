@@ -1,13 +1,19 @@
 /* A writing surface: delivery above the words, draft tools and the send decision below them. */
 .composer {
-  --draft-inset: var(--s5);
+  --draft-inset: var(--s4);
   position: relative;
-  margin: 0;
-  border: 0;
-  border-top: 1px solid var(--line-2);
+  margin: var(--s2) var(--s4) var(--s4);
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  box-shadow:
+    inset 0 1px var(--shadow-lift),
+    0 2px 4px -2px var(--shadow-near);
+  transition: border-color var(--fade);
   grid-template-columns: minmax(0, 1fr);
+  /* Scroll the form, not the space between wrapped recipient and file rows. */
+  grid-auto-rows: max-content;
   overscroll-behavior: contain;
-  background: var(--bg);
+  background: var(--bg-2);
   display: grid;
   container: composer / inline-size;
   min-width: 0;
@@ -17,7 +23,16 @@
   overflow-x: hidden;
 }
 .composer:focus-within {
-  border-top-color: var(--ink);
+  border-color: var(--fg-3);
+}
+.composer[data-anchored] {
+  border-color: color-mix(in oklab, var(--a) 38%, var(--line-2));
+}
+.composer[data-anchored]:focus-within {
+  border-color: var(--a);
+}
+.composer[data-anchored] .to {
+  background: linear-gradient(105deg, color-mix(in oklab, var(--a) 10%, transparent), transparent 50%);
 }
 .composer[aria-disabled="true"] {
   opacity: 0.6;
@@ -28,13 +43,15 @@
   align-items: center;
   gap: var(--s1) var(--s2);
   min-width: 0;
-  min-height: var(--s6);
-  padding: var(--s1) var(--draft-inset);
+  min-height: 42px;
+  padding: var(--s1) var(--s2) var(--s1) var(--draft-inset);
   border-bottom: 1px solid var(--line);
-  background: var(--bg-2);
 }
 .composer .to > .label {
-  margin-inline-end: var(--s1);
+  font: 450 var(--sans-s)/1.3 var(--f-sans);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--fg-3);
 }
 .composer .to[hidden] {
   display: none;
@@ -69,16 +86,27 @@
   min-width: 0;
   max-width: 100%;
 }
-.composer .to .picked {
+.composer .to > .picked {
   border: 1px solid var(--line);
+  border-radius: 6px;
   background: var(--bg);
+}
+.composer .to > .recipient:has(.composer-anchor) {
+  background: transparent;
+  border-color: transparent;
+}
+.composer .to > .picked > :is(.addr, .remove, select) {
+  border-radius: 5px;
+}
+.composer .to > .recipient .addr {
+  font: 550 var(--sans-s)/1.3 var(--f-sans);
 }
 .composer .picked .remove {
   flex: none;
-  border: 1px solid var(--line-2);
-  border-left: 0;
-  background: var(--bg-2);
-  height: 22px;
+  border: 0;
+  background: transparent;
+  border-radius: 5px;
+  height: auto;
   width: var(--s5);
   padding: 0;
   color: var(--fg-2);
@@ -87,19 +115,12 @@
   background: var(--bg-3);
   color: var(--fg);
 }
-.composer .to .picked .remove {
-  border: 0;
+.composer .to > .picked .remove {
   border-inline-start: 1px solid var(--line);
-  background: transparent;
-  height: auto;
   align-self: stretch;
   min-height: var(--s5);
 }
-.composer .to .picked .remove:hover {
-  background: var(--bg-3);
-}
-.composer .picked .remove:active,
-.composer .to .picked .remove:active {
+.composer .picked .remove:active {
   background: var(--line);
 }
 .recipient .addr[data-tip]::after {
@@ -129,14 +150,48 @@
   flex: none;
 }
 .new-agent {
-  width: min(360px, calc(100vw - var(--s4)));
-}
-.new-agent h2 {
-  font: 600 var(--sans-l)/1.4 var(--f-sans);
+  width: min(380px, calc(100vw - var(--s4)));
+  max-height: calc(var(--app-height, 100dvh) - var(--s4));
+  border-radius: 9px;
+  position-area: top span-right;
+  position-try-fallbacks: flip-inline, flip-block, --new-agent-center;
   margin-bottom: var(--s1);
+}
+@position-try --new-agent-center {
+  position-area: none;
+  inset: 0;
+  margin: auto;
+}
+.new-agent header {
+  padding-bottom: var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+.new-agent .form h2 {
+  font-size: 16px;
+  letter-spacing: -0.03em;
+  font-weight: 580;
+}
+.new-agent .form :is(input, select) {
+  height: 36px;
+  border-radius: 6px;
+  background-color: var(--bg);
+}
+.new-agent .form label {
+  font-size: var(--sans-s);
+  color: var(--fg-2);
 }
 .new-agent .form {
   gap: var(--s3);
+}
+.new-agent .launch-done {
+  justify-self: end;
+  justify-content: center;
+  min-width: 5rem;
+  height: 34px;
+}
+.new-agent .form > .btn.small {
+  justify-content: center;
+  min-height: var(--s6);
 }
 
 .composer .drafting {
@@ -180,33 +235,42 @@
 .composer .drafting .link:first-of-type {
   margin-left: auto;
 }
-.refs-row {
+.composer .refs-row {
   display: flex;
+  flex: 1 1 14rem;
   flex-wrap: wrap;
   gap: var(--s1) var(--s2);
   align-items: center;
-  padding: var(--s2) var(--s3);
-  border-bottom: 1px solid var(--line);
   min-width: 0;
+  padding: 3px;
   max-height: calc(var(--app-height, 100dvh) * 0.2);
   overflow: auto;
+  overscroll-behavior: contain;
 }
 .composer .refs-row .picked {
   align-items: stretch;
-}
-.composer .refs-row .picked .remove {
-  height: auto;
-  border: 0;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
   border-radius: 6px;
-  margin-inline-start: 2px;
+}
+.composer .refs-row .picked > .ref {
+  flex: 0 1 auto;
+  border: 0;
+  border-radius: 5px;
+  padding-inline-end: var(--s1);
+  font-weight: 450;
+}
+.composer .refs-row .ref:not(:hover, :focus-visible) {
   background: transparent;
 }
-.composer .refs-row .picked .remove:hover {
-  background: var(--bg-3);
+.composer .refs-row .ref-copy {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.refs-row .picked > .ref {
-  flex: 0 1 auto;
-  min-width: 0;
+.composer .clear-refs {
+  color: var(--fg-3);
+  font-size: var(--sans-s);
 }
 
 /* acts a view proposed: each the call the host will make, printed as a fact with a hatched mark until the human commits */
@@ -299,18 +363,28 @@
   min-width: 0;
   resize: none;
   field-sizing: content;
-  min-height: calc(2 * var(--s6));
+  min-height: 58px;
   max-height: calc(var(--app-height, 100dvh) * 0.3);
   padding: var(--s4) var(--draft-inset) var(--s2);
-  font: 400 var(--sans-l)/1.5 var(--f-sans);
+  font: 400 var(--sans-l)/1.6 var(--f-sans);
+  letter-spacing: -0.012em;
   color: var(--fg);
+  caret-color: var(--ink);
   background: none;
   border: 0;
   cursor: text;
 }
+.composer[aria-busy] textarea:read-only {
+  cursor: progress;
+  caret-color: transparent;
+}
 .composer textarea:focus-visible {
   outline: 0;
-  box-shadow: inset 2px 0 var(--ink);
+  box-shadow: none;
+}
+.composer textarea::placeholder {
+  color: var(--fg-3);
+  opacity: 1;
 }
 .composer textarea.folded {
   max-height: calc(3 * 1.5em + var(--s3));
@@ -324,9 +398,8 @@
   justify-content: space-between;
   align-items: center;
   gap: var(--s2);
-  padding: var(--s1) var(--draft-inset) var(--s3) calc(var(--draft-inset) - var(--s2));
+  padding: var(--s1) var(--s3) var(--s3) calc(var(--draft-inset) - var(--s2));
   min-width: 0;
-  background: var(--bg);
 }
 .composer-tools,
 .composer-send-actions {
@@ -345,7 +418,8 @@
 }
 .composer .send,
 .composer .send-advance {
-  min-height: calc(var(--s6) + var(--s1));
+  min-height: 34px;
+  border-radius: 6px;
   height: auto;
   min-width: 0;
   padding: 0 var(--s3);
@@ -356,9 +430,13 @@
 .composer .send {
   min-width: min(8rem, 100%);
   gap: var(--s3);
-  font-weight: 600;
+  font-weight: 590;
+  letter-spacing: -0.015em;
   flex: 0 1 auto;
   justify-content: center;
+}
+.composer .send.primary:not(:disabled) {
+  box-shadow: 0 1px 3px var(--shadow-near);
 }
 .composer .send:not(.primary) {
   color: var(--fg-2);
@@ -386,28 +464,25 @@
   font-size: var(--sans-s);
 }
 .composer .send-advance:hover {
-  background: var(--bg-2);
+  background: var(--select);
   color: var(--fg);
   border-color: var(--line-2);
 }
 .composer .send-advance:active {
   background: var(--bg-3);
 }
-@container composer (max-width: 34rem) {
+@container composer (max-width: 41rem) {
   .composer-tool-label,
+  .finder-label,
   .mention-label {
     display: none;
   }
 }
 @container composer (max-width: 30rem) {
-  .composer .send,
-  .composer .send-advance {
+  .composer .send {
     font-size: var(--sans-s);
     padding-inline: var(--s2);
     min-width: 0;
-  }
-  .composer .send-advance {
-    white-space: normal;
   }
   .composer .composer-send-actions {
     gap: var(--s1);
@@ -416,6 +491,7 @@
 
 /* the @ list: a floating layer at the caret that never takes focus from the field */
 .mentions {
+  border-radius: 9px;
   position: fixed;
   position-area: none;
   position-try-fallbacks: none;
@@ -449,6 +525,7 @@
   min-height: var(--s6);
   padding: var(--s1) var(--s2);
   border: 1px solid transparent;
+  border-radius: 6px;
   font: 500 var(--sans)/1.2 var(--f-sans);
   color: var(--fg);
 }
@@ -524,6 +601,10 @@
 @media (max-width: 760px) {
   .composer {
     --draft-inset: var(--s3);
+    margin: var(--s1) var(--s2) var(--s2);
+  }
+  .new-agent .form :is(input, select) {
+    font-size: 16px;
   }
   .composer textarea {
     min-height: 48px;
@@ -617,6 +698,7 @@
   gap: var(--s1);
   min-width: var(--s6);
   height: var(--s6);
+  border-radius: 6px;
   padding: 0 var(--s2);
   border: 1px solid transparent;
   background: transparent;
@@ -628,7 +710,7 @@
 }
 .composer-attach:hover {
   color: var(--fg);
-  background: var(--bg-2);
+  background: var(--select);
   border-color: var(--line);
 }
 .composer-attach:active,
@@ -666,7 +748,8 @@
   min-width: 0;
   max-width: min(100%, 220px);
   border: 1px solid var(--line-2);
-  background: var(--bg-2);
+  border-radius: 6px;
+  background: var(--bg);
   padding: var(--s1);
   font: 400 var(--mono-s)/1.4 var(--f-mono);
 }
@@ -718,8 +801,10 @@
 }
 .prompt-stash {
   display: grid;
-  gap: var(--s3);
-  max-height: 25vh;
+  max-height: min(42dvh, 390px);
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  gap: 8px;
   overflow: auto;
 }
 .stash-head {
@@ -747,12 +832,115 @@
   display: grid;
   gap: var(--s1);
 }
-.parked-context,
-.parked-delivery {
-  font: 400 var(--mono-s)/1.4 var(--f-mono);
+.stash-head .stash-scope {
+  margin-left: auto;
   color: var(--fg-3);
+  font: 400 11px var(--f-sans);
+  white-space: nowrap;
+}
+.stash-head button.link {
+  font: 400 19px/1 var(--f-sans);
+  width: 26px;
+  height: 26px;
+}
+.prompt-stash > input[type="search"] {
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 13px var(--f-sans);
+}
+.stash-list {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.parked-prompt {
+  padding: 7px 5px;
+}
+.parked-prompt:has([aria-expanded="true"]) {
+  align-items: start;
+}
+.parked-summary {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  min-width: 0;
+  padding: 2px 16px 2px 0;
+  position: relative;
+  cursor: pointer;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
   overflow-wrap: anywhere;
 }
+.parked-summary:focus-visible {
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.parked-summary::after {
+  content: "›";
+  font: 400 18px/1 var(--f-sans);
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  color: var(--fg-3);
+}
+.parked-summary[aria-expanded="true"]::after {
+  transform: rotate(90deg);
+}
+.parked-summary[aria-expanded="true"] .parked-preview {
+  white-space: pre-wrap;
+  user-select: text;
+  cursor: text;
+}
+.parked-summary:hover .parked-delivery {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.parked-meta,
+.parked-detail {
+  font: 400 11px/1.5 var(--f-sans);
+  color: var(--fg-3);
+}
+.parked-detail {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.parked-detail .stash-delete {
+  color: var(--fail);
+}
+.parked-delivery {
+  font: 550 12px/1.4 var(--f-sans);
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+.parked-actions {
+  max-width: min(260px, 36cqw);
+}
+.parked-actions .link {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  font-size: 12px;
+  min-height: 28px;
+}
+.spawn-stash .parked-actions {
+  max-width: 100%;
+}
+@container composer (max-width: 30rem) {
+  .parked-actions {
+    max-width: 100%;
+  }
+}
+
 .parked-preview {
   color: var(--fg);
   font: 400 var(--sans)/1.4 var(--f-sans);
@@ -785,8 +973,8 @@
   padding: 0;
   height: var(--s6);
 }
-.model-note {
-  font-size: var(--sans-s);
+.new-agent .model-note {
+  font: 400 var(--sans-s)/1.45 var(--f-sans);
   color: var(--fg-2);
 }
 .composer > p[role="alert"],
@@ -825,8 +1013,9 @@
 .composer[data-codebase] {
   --draft-inset: var(--s4);
   grid-template-columns: minmax(0, 1fr);
+  box-shadow: none;
 }
-.composer[data-codebase] > :is(.to, .refs-row, .composer-attachments) {
+.composer[data-codebase] > :is(.to, .composer-attachments) {
   padding-inline: var(--draft-inset);
 }
 .composer[data-codebase] .to {
@@ -835,14 +1024,11 @@
   border-bottom: 0;
   background: transparent;
 }
-.composer[data-codebase] .to > .label {
-  margin-inline-end: 0;
-}
 .composer-no-recipient {
   color: var(--fg-2);
   font: 400 var(--sans-s)/1.35 var(--f-sans);
 }
-.composer[data-codebase] .to .picked {
+.composer[data-codebase] .to > .picked {
   border-color: transparent;
   background: var(--bg-2);
 }
@@ -882,24 +1068,9 @@
   width: 20px;
   font: 500 var(--sans-l)/1 var(--f-mono);
 }
-.composer-advance-glyph {
-  display: none;
-}
 @container composer (max-width: 30rem) {
   .composer[data-codebase] .composer-toolbar {
     column-gap: var(--s1);
-  }
-}
-@container composer (max-width: 23rem) {
-  .composer .send-advance {
-    justify-content: center;
-  }
-  .composer .send-advance > span {
-    display: none;
-  }
-  .composer-advance-glyph {
-    display: block;
-    flex: none;
   }
 }
 @media (max-width: 760px) {
@@ -924,9 +1095,15 @@
     min-width: 44px;
   }
   .composer .to :is(button.remove, select, button.addr),
-  .composer .refs-row button.remove {
+  .composer .refs-row :is(button.remove, button.ref, .clear-refs),
+  .composer .anchor-return,
+  .new-agent .form :is(input, select, .btn, .btn.small),
+  .composer-attachment .remove {
     min-height: 44px;
     min-width: 44px;
+  }
+  .composer .refs-row button.ref {
+    height: auto;
   }
   .mentions [role="option"] {
     min-height: 44px;
@@ -939,7 +1116,7 @@
   border-color: var(--line-2);
   background: var(--bg);
 }
-.composer .to:has(.picked) .composer-mention {
+.composer .to:has(> .picked) .composer-mention {
   border-color: transparent;
   color: var(--fg-2);
   background: none;
@@ -964,7 +1141,7 @@
 .composer .composer-tools .composer-attach {
   gap: var(--s2);
 }
-.composer:not([data-codebase]) > :is(.refs-row, .composer-attachments, .acts, .drafting, .prompt-stash, .paste-offer) {
+.composer:not([data-codebase]) > :is(.composer-attachments, .acts, .drafting, .prompt-stash, .paste-offer) {
   padding-inline: var(--draft-inset);
 }
 .composer[data-expanded="true"] {
@@ -1001,6 +1178,7 @@
   -webkit-line-clamp: 2;
 }
 .prompt-library {
+  border-radius: 9px;
   position-area: top span-right;
   margin: 0 0 var(--s1);
   width: min(460px, 100vw - var(--s4));
@@ -1028,7 +1206,7 @@
   height: var(--s6);
   background-color: var(--bg);
   border: 1px solid var(--line-2);
-  border-radius: 0;
+  border-radius: 6px;
 }
 .prompt-filter input {
   padding-inline: var(--s2);
@@ -1103,6 +1281,7 @@
   grid-column: 1 / -1;
   padding: var(--s3);
   background: var(--bg-2);
+  border-radius: 0;
   border-inline-start: 2px solid var(--ink);
   white-space: pre-wrap;
   font: 400 var(--sans-l)/1.55 var(--f-sans);
@@ -1135,7 +1314,7 @@
     gap: var(--s1);
     padding: var(--s1);
   }
-  .composer:not([data-codebase]) .to:not(:has(.picked)) .mention-label {
+  .composer:not([data-codebase]) .to:not(:has(> .picked)) .mention-label {
     display: inline;
   }
   .composer[data-codebase] .to .mention-label {
@@ -1143,7 +1322,7 @@
   }
 }
 @container composer (max-width: 21rem) {
-  .composer:not([data-codebase]) .to:not(:has(.picked)) .mention-label {
+  .composer:not([data-codebase]) .to:not(:has(> .picked)) .mention-label {
     display: none;
   }
 }
@@ -1159,23 +1338,16 @@
 .composer .composer-anchor {
   cursor: pointer;
 }
-.composer-anchor > svg {
-  flex: none;
-  color: var(--fg-2);
-}
 .composer .composer-anchor:hover,
 .composer .anchor-return:hover {
   background: var(--bg-3);
 }
-.composer .to .recipient:has(.composer-anchor[aria-pressed="true"]) {
-  border-color: var(--a, var(--ink));
+.composer .to > .recipient:has(.composer-anchor[aria-pressed="true"]) {
+  border-color: color-mix(in oklab, var(--a) 36%, var(--line));
 }
 .composer .composer-anchor[aria-pressed="true"] {
   color: var(--a);
   background: color-mix(in oklab, var(--a) 9%, var(--bg));
-}
-.composer-anchor[aria-pressed="true"] > svg {
-  color: inherit;
 }
 .anchor-state {
   font: 500 var(--sans-s)/1.3 var(--f-sans);
@@ -1188,12 +1360,524 @@
   color: var(--fg);
   background: transparent;
 }
-.anchor-hint {
-  font: 400 var(--sans-s)/1.4 var(--f-sans);
-  color: var(--fg-2);
+/* Local conversations. Focus is a change of ink, not a change of layout.
+   The direct reply uses one grid row; the same field and tools take the
+   full width when the draft needs a delivery or evidence rail. */
+.main[data-place="trajectory"] > .composer:not([data-spawn]) {
+  --draft-inset: 15px;
+  margin: 8px 16px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-2) 90%, var(--bg-3));
+  box-shadow:
+    inset 0 1px var(--shadow-lift),
+    0 3px 12px -7px var(--shadow-near);
+  transition:
+    border-color var(--fade),
+    box-shadow var(--fade);
+
+  &:focus-within {
+    border-color: color-mix(in srgb, var(--a, var(--fg-2)) 55%, var(--line-2));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--a, var(--fg-2)) 9%, transparent);
+  }
+  & .to {
+    min-height: 38px;
+    padding: 3px 9px 3px 13px;
+    gap: 7px;
+  }
+  & textarea:not(.folded) {
+    min-height: 44px;
+    padding: 10px var(--draft-inset);
+    font: 400 15px/24px var(--f-sans);
+    letter-spacing: -0.008em;
+    tab-size: 4;
+  }
+  & textarea::placeholder {
+    color: color-mix(in srgb, var(--fg-2) 28%, var(--fg-3));
+  }
+  & .composer-toolbar {
+    padding: 1px 9px 8px;
+    gap: 9px;
+  }
+  & .composer-tools {
+    gap: 2px;
+  }
+  & .composer-tools .composer-attach {
+    gap: 6px;
+    padding-inline: 6px;
+    font: 470 12px/1.3 var(--f-sans);
+    border-radius: 7px;
+  }
+  & .composer-tools svg {
+    width: 16px;
+    height: 16px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  & .composer-mention-glyph {
+    font: 480 16px/1 var(--f-sans);
+    width: 16px;
+  }
+  & .composer-send-actions {
+    gap: 4px;
+  }
+  & .send {
+    min-height: 34px;
+    min-width: 0;
+    padding: 0 12px;
+    border-radius: 8px;
+    gap: 8px;
+    font: 560 13px/1.35 var(--f-sans);
+  }
+  & .send:disabled {
+    color: var(--fg-3);
+    background: var(--bg-3);
+  }
+  & .send-advance {
+    padding-inline: 6px;
+  }
+  & .send-advance:disabled {
+    color: var(--fg-3);
+  }
+
+  &[data-inline-reply] {
+    grid-template-columns: fit-content(29%) minmax(0, 1fr) auto;
+    align-items: end;
+    padding: 6px 9px;
+    & .write {
+      display: contents;
+    }
+    & .to {
+      grid-area: 1 / 1;
+      align-self: start;
+      margin-block: 5px;
+      min-height: 32px;
+      padding: 0 7px 0 0;
+      border: 0;
+      border-inline-end: 1px solid var(--line-2);
+    }
+    & .to > .label {
+      display: none;
+    }
+    & .recipient .addr {
+      gap: 7px;
+      font-size: 13px;
+      padding-inline: 5px;
+      min-height: 30px;
+    }
+    & .composer-anchor > span:not(.mark) {
+      min-width: 0;
+    }
+    & textarea:not(.folded) {
+      grid-area: 1 / 2;
+      align-self: center;
+      min-height: 42px;
+      padding: 9px 13px;
+    }
+    & .composer-toolbar {
+      grid-area: 1 / 3;
+      padding: 4px 0;
+      flex-wrap: nowrap;
+    }
+    & .composer-send-actions {
+      position: relative;
+      padding-left: 10px;
+    }
+    & .composer-send-actions::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      height: 20px;
+      width: 1px;
+      background: var(--line-2);
+    }
+    & .composer-tool-label,
+    & .mention-label {
+      display: none;
+    }
+    & .find-context {
+      margin-inline-end: 3px;
+    }
+    & .write::after {
+      border-radius: 9px;
+    }
+  }
 }
-@container composer (max-width: 42rem) {
-  .anchor-hint {
+.main[data-place="trajectory"] > .composer[data-anchored] .to {
+  background: linear-gradient(100deg, color-mix(in srgb, var(--a) 9%, transparent), transparent 44%);
+}
+.main[data-place="trajectory"] > .composer[data-anchored] .recipient:has(.composer-anchor) {
+  border: 0;
+  background: none;
+}
+.main[data-place="trajectory"] > .composer[data-anchored] .composer-anchor {
+  background: none;
+}
+.composer[data-spawn] .stash-button,
+.composer[data-spawn] .composer-tools .composer-attach:not(.composer-mention, [popovertarget]) .composer-tool-label {
+  display: none;
+}
+@container composer (min-width:550px) {
+  .composer:not([data-codebase], [data-spawn])
+    .composer-tools
+    .composer-attach:not(.find-context, .composer-mention)
+    .composer-tool-label {
     display: none;
   }
+}
+.main[data-place="trajectory"] > .composer[data-anchored]:focus-within {
+  border-color: color-mix(in srgb, var(--a) 36%, var(--line-2));
+}
+.composer .to > .picked:has(.composer-back) {
+  background: none;
+  border: 0;
+}
+.composer .to > .recipient .composer-back {
+  color: var(--a);
+  font-weight: 500;
+  gap: 8px;
+  padding-inline-start: 1px;
+}
+.composer .composer-back .mark {
+  width: 17px;
+  height: 17px;
+}
+.composer .composer-follow {
+  border: none;
+  background: none;
+  margin-inline-start: auto;
+  font: 400 12px var(--f-sans);
+  color: var(--fg-2);
+  padding: 5px 2px;
+}
+.composer .composer-follow:hover,
+.composer .composer-back:hover {
+  text-decoration: underline;
+}
+.composer .refs-row[data-single] .clear-refs {
+  display: none;
+}
+.composer .refs-row[data-single] .anchor-review-trigger {
+  order: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .composer .refs-row[data-single]:not(:hover, :focus-within) .anchor-review-trigger {
+    opacity: 0;
+  }
+}
+.composer .refs-row[data-single] .picked {
+  background: var(--bg-2);
+  min-height: 25px;
+}
+.composer .refs-row[data-single] .picked .ref {
+  color: var(--fg-2);
+  font: 400 12px var(--f-sans);
+}
+.composer .refs-row[data-single] .picked .remove {
+  color: var(--fg-3);
+}
+/* Move tools below the editor in a split or touch pane. The actual writing
+   field keeps its recipient on the same line, even at phone widths. */
+@container composer (max-width: 830px) {
+  .main[data-place="trajectory"] > .composer[data-inline-reply]:not([data-spawn]) {
+    & textarea:not(.folded) {
+      grid-column: 2 / -1;
+    }
+    & .composer-toolbar {
+      grid-area: 2 / 1 / auto / -1;
+      padding: 3px 0 1px;
+      flex-wrap: wrap;
+    }
+    & .composer-send-actions {
+      margin-inline-start: auto;
+      padding: 0;
+    }
+    & .composer-send-actions::before {
+      content: none;
+    }
+  }
+}
+@container composer (max-width: 540px) {
+  .main[data-place="trajectory"] > .composer:not([data-spawn]) {
+    & .composer-toolbar {
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    & .composer-tools {
+      gap: 0;
+      max-width: 100%;
+      flex-wrap: wrap;
+    }
+    & .composer-tools .composer-attach {
+      padding-inline: 3px;
+    }
+    & .composer-send-actions {
+      margin-inline-start: auto;
+    }
+    & .send {
+      padding-inline: 8px;
+      gap: 4px;
+    }
+  }
+  /* Advancing submits the draft. Keep the full label or leave only the
+     primary Send button; Ctrl/⌘+Enter still works in compact panes. */
+  .composer .send-advance {
+    display: none;
+  }
+}
+@container composer (max-width: 370px) {
+  .main[data-place="trajectory"] > .composer[data-inline-reply]:not([data-spawn]) {
+    & .recipient .addr {
+      gap: 4px;
+      padding-inline: 2px;
+    }
+    & .to {
+      padding-inline-end: 4px;
+    }
+    & textarea:not(.folded) {
+      padding-inline: 9px 0;
+    }
+  }
+}
+@media (max-width: 760px) {
+  .main[data-place="trajectory"] > .composer:not([data-spawn]) {
+    margin: 4px 7px 8px;
+    & textarea:not(.folded) {
+      font-size: 16px;
+    }
+  }
+}
+@media (pointer: coarse) {
+  .main[data-place="trajectory"] > .composer:not([data-spawn]) {
+    & :is(.send, .send-advance, .composer-attach, .recipient .addr) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    &[data-inline-reply] .to {
+      margin-block: 0;
+    }
+    &[data-inline-reply] textarea:not(.folded) {
+      min-height: 46px;
+    }
+    &[data-inline-reply] .composer-toolbar {
+      padding-block: 1px;
+    }
+  }
+}
+
+/* On phones the editor's own size control belongs by the field, not
+   on a third row caused by cramming eight touch targets into two inches. */
+@media (pointer: coarse) {
+  @container composer (max-width: 420px) {
+    .main[data-place="trajectory"] > .composer[data-inline-reply]:not([data-spawn]) {
+      & .draft-size {
+        position: absolute;
+        inset: 7px 7px auto auto;
+      }
+      & textarea:not(.folded) {
+        padding-inline-end: 45px;
+      }
+    }
+  }
+}
+
+/* Leave the map visible while choosing an agent. No draft, evidence or
+   additional delivery controls are folded into the resting bar. */
+.main[data-place="nucleus"] > .composer:not([data-spawn]) {
+  width: min(680px, calc(100% - 32px));
+  background: color-mix(in srgb, var(--bg-2) 93%, transparent);
+  backdrop-filter: blur(18px);
+  border-color: color-mix(in srgb, var(--line-2) 72%, #659ac7);
+  border-radius: 12px;
+  box-shadow: 0 5px 25px -6px var(--shadow-near);
+  --draft-inset: 14px;
+}
+.main[data-place="nucleus"] > .composer:not([data-spawn]):focus-within {
+  border-color: color-mix(in srgb, var(--a, var(--fg-2)) 60%, var(--line-2));
+}
+.main[data-place="nucleus"] > .composer:not([data-spawn]) .to {
+  min-height: 36px;
+  padding: 2px 8px 2px 12px;
+}
+.main[data-place="nucleus"] > .composer:not([data-spawn]) textarea:not(.folded) {
+  min-height: 42px;
+  padding: 10px 14px 8px;
+  font: 400 14px/22px var(--f-sans);
+}
+.main[data-place="nucleus"] > .composer:not([data-spawn]) .composer-toolbar {
+  padding: 2px 8px 8px;
+  gap: 4px;
+}
+.main[data-place="nucleus"] > .composer:not([data-spawn]) .composer-tools {
+  gap: 1px;
+}
+.main[data-place="nucleus"] > .composer:not([data-spawn]) .composer-tools .composer-attach {
+  gap: 5px;
+  padding-inline: 6px;
+  font-size: 12px;
+}
+.main[data-place="nucleus"] > .composer:not([data-spawn]) .composer-tools svg {
+  width: 14px;
+  height: 14px;
+}
+.main[data-place="nucleus"] > .composer:not([data-spawn]) .composer-mention-glyph {
+  width: 14px;
+  font: 400 13px var(--f-sans);
+}
+.main[data-place="nucleus"] > .composer:not([data-spawn]) .send {
+  min-width: 0;
+  min-height: 30px;
+  padding-inline: 10px;
+  font-size: 12px;
+  gap: 6px;
+}
+.main[data-place="nucleus"] > .composer[data-seed] textarea::placeholder {
+  color: var(--fg-2);
+}
+.main[data-place="nucleus"] > .composer[data-resting] {
+  grid-template-columns: fit-content(31%) minmax(0, 1fr);
+  align-items: center;
+  padding: 4px;
+}
+.main[data-place="nucleus"] > .composer[data-resting] .to {
+  padding: 0 8px 0 3px;
+  min-height: 0;
+  border: 0;
+  border-right: 1px solid var(--line-2);
+  flex-wrap: nowrap;
+  gap: 3px;
+}
+.main[data-place="nucleus"] > .composer[data-resting] .to :is(.label, .draft-size),
+.main[data-place="nucleus"] > .composer[data-resting] .composer-send-actions,
+.main[data-place="nucleus"]
+  > .composer[data-resting]
+  .composer-tools
+  :is(.finder-label, .mention-label, .composer-tool-label) {
+  display: none;
+}
+.main[data-place="nucleus"] > .composer[data-resting] .composer-anchor > span:not(.mark) {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  min-width: 0;
+}
+.main[data-place="nucleus"] > .composer[data-resting] .write {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.main[data-place="nucleus"] > .composer[data-resting] .composer-toolbar {
+  padding: 0 4px 0 0;
+  flex-wrap: nowrap;
+}
+.main[data-place="nucleus"] > .composer[data-resting] textarea:not(.folded) {
+  field-sizing: fixed;
+  height: 40px;
+  min-height: 40px;
+  padding: 9px 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.main[data-place="nucleus"]:has(> .composer[data-resting]:not([hidden])) .nucleus:not([data-immersive="true"]) {
+  --clearance: 74px;
+}
+@container nucleus (max-width:610px) {
+  .main[data-place="nucleus"] > .composer:not([data-spawn]) {
+    width: calc(100% - 16px);
+    margin-bottom: 8px;
+  }
+  .main[data-place="nucleus"]
+    > .composer[data-resting]
+    .composer-tools
+    .composer-attach:not(.find-context, .composer-mention) {
+    display: none;
+  }
+  /* Compact panes still need a way to reach every tool before typing. */
+  .main[data-place="nucleus"] > .composer[data-resting] .to .draft-size {
+    display: inline-flex;
+    position: absolute;
+    top: 50%;
+    right: 5px;
+    transform: translateY(-50%);
+    width: 34px;
+  }
+  .main[data-place="nucleus"] > .composer[data-resting] .write {
+    padding-inline-end: 39px;
+  }
+  .main[data-place="nucleus"] > .composer[data-resting] .composer-anchor {
+    gap: 5px;
+    padding-inline: 3px;
+  }
+
+  .main[data-place="nucleus"] > .composer:not([data-spawn]) .composer-toolbar {
+    flex-wrap: wrap;
+  }
+  .main[data-place="nucleus"] > .composer:not([data-spawn]) .composer-send-actions {
+    gap: 3px;
+    margin-inline-start: auto;
+  }
+}
+@container nucleus (max-width:360px) {
+  .main[data-place="nucleus"] > .composer[data-resting] .composer-tools .composer-mention {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .prompt-stash :is(.btn, .link, input[type="search"]) {
+    min-height: 42px;
+  }
+  .prompt-stash input[type="search"] {
+    font-size: 16px;
+  }
+}
+.composer .stash-button[data-saved] {
+  color: var(--fg);
+  background: var(--bg-3);
+  border-color: var(--line-2);
+}
+.composer .act-inspect {
+  flex: 1;
+  min-width: 0;
+  padding-block: 4px;
+  overflow-wrap: anywhere;
+}
+.composer .act-inspect summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  cursor: pointer;
+}
+.composer .act-inspect summary > span:last-child {
+  margin-left: auto;
+  color: var(--fg-2);
+  font-size: var(--sans-s);
+}
+.composer .act-inspect pre,
+.composer .act-inspect .act-origin {
+  margin: var(--s2) 0;
+  white-space: pre-wrap;
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  overflow-wrap: anywhere;
+}
+.composer .act-inspect .act-origin {
+  color: var(--fg-2);
+}
+.composer .acts .act-inspect .act-refused {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.composer-check {
+  display: grid;
+  justify-items: start;
+  gap: var(--s2);
+  padding: var(--s3) 0;
+  border-block: 1px solid var(--line-2);
+  color: var(--fg-2);
+  font: 400 var(--sans)/1.45 var(--f-sans);
+  overflow-wrap: anywhere;
+}
+.composer-check strong {
+  color: var(--fg);
 }

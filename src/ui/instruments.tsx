@@ -1,3 +1,4 @@
+import { DirectControl, useSourceReview } from "./view-permission.tsx";
 import { pauseViews, safeViews, ViewSource } from "./views/safe.tsx";
 import { namedViewer, humanAuthor, recipientLabel } from "./identity.ts";
 import { useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -16,7 +17,7 @@ import {
 import * as api from "./api.ts";
 import { clock, type HostState, type Instrument, type Mentions, type TaskFile, type TaskInfo } from "./api.ts";
 import { focusOf, Live } from "./facts.ts";
-import { agentStyle, Mark, viewTitle } from "./marks.tsx";
+import { agentStyle, Mark, PinGlyph, viewTitle } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
 import { fileName, HtmlFrame, short } from "./views/evidence.tsx";
 import {
@@ -43,6 +44,9 @@ import { RefChip, refPattern, Words as Linked } from "./words.tsx";
 import { useFileMenu } from "./file-menu.tsx";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import { ViewComparison } from "./view-comparison.tsx";
+import { formatLabel, ownerLabel, PlaceLibrary } from "./place-library.tsx";
+import { When, fullTime } from "./time.tsx";
+import { Copy } from "./controls.tsx";
 import "./instruments.css";
 
 export { Linked, RefChip };
@@ -313,7 +317,9 @@ function Positions({
         if (!here.length && !silent.length) return null;
         return (
           <div key={rev} className="revision" data-revision={rev}>
-            {rev !== revision && <h3 title={rev}>earlier revision {short(rev)}</h3>}
+            <h3 title={rev}>
+              {rev === revision ? "This revision" : "Other revision"} · {short(rev)}
+            </h3>
             {here.map((p) => (
               <PositionRow key={p.key} p={p} state={state} />
             ))}
@@ -365,6 +371,9 @@ function goToView(to: string) {
   go(to);
 }
 export const openView = (task: number, path: string) => goToView(paths.task(task, path));
+export const pinPlace = (v: HostState["views"][number]) =>
+  api.operation("link", { from: "human", relation: v.pinned ? "unpinned" : "pinned", to: `file:${v.path}` });
+
 export const openPlace = (agent: string, path: string) => goToView(paths.place(agent, path));
 function leaveView(home: Home) {
   const back = cameFrom ?? (home.task ? paths.task(home.task.id) : paths.home);
@@ -842,8 +851,49 @@ function Queue(props: Choosing & { id: string }) {
   );
 }
 
-// The detail of a view, one step away: who made it, its file and revision, references to it for a message, and the
-// records that cite it.
+// A task creator or a directory owner is not necessarily the author of a particular file.
+function ViewOrigin({ home, path, revision }: { home: Home; path: string; revision: string }) {
+  const { state } = useContext(Workspace);
+  if (home.task) {
+    const task = home.task;
+    const creator = state?.trajectories.find((t) => t.id === task.created_by);
+    return (
+      <>
+        <div>
+          <dt className="label">Task</dt>
+          <dd>
+            {task.id} · {task.title}
+          </dd>
+        </div>
+        {creator && (
+          <div>
+            <dt className="label">Task creator</dt>
+            <dd>{creator.name}</dd>
+          </div>
+        )}
+      </>
+    );
+  }
+  const listing = state?.views.find((v) => v.path === path && v.revision === revision);
+  return (
+    <>
+      <div>
+        <dt className="label">Owner</dt>
+        <dd>{home.agent ?? "Shared workspace"}</dd>
+      </div>
+      {listing && (
+        <div>
+          <dt className="label">Changed</dt>
+          <dd>
+            <time dateTime={listing.changed}>{fullTime(listing.changed)}</time>
+          </dd>
+        </div>
+      )}
+    </>
+  );
+}
+
+// File, revision, attachment controls and records citing this instrument.
 function ViewInfo({
   path,
   revision,
@@ -857,11 +907,32 @@ function ViewInfo({
   options: Option[];
   children?: ReactNode;
 }) {
-  const { pick, state } = useContext(Workspace);
-  const by = home.agent ?? state?.trajectories.find((t) => t.id === home.task?.created_by)?.name;
+  const { pick } = useContext(Workspace);
   const id = `info-${useId()}`;
+  const attach = () => pick(`file:${path}@${revision}`);
   return (
     <>
+      {!home.task && revision && (
+        <button
+          className="btn small view-attach"
+          title={`Attach ${viewTitle(path)} · ${short(revision)}`}
+          onClick={attach}
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <path d="m6 9 5-5a1.4 1.4 0 1 1 2 2l-6 6a3 3 0 1 1-4.2-4.2L9 1.6M5 6l-1 1a4.5 4.5 0 0 0 6.4 6.4l4-4" />
+          </svg>
+          Attach
+        </button>
+      )}
       <button
         className="btn small view-info"
         popoverTarget={id}
@@ -875,7 +946,18 @@ function ViewInfo({
           showMenu(menu, event.currentTarget, { x: event.clientX, y: event.clientY });
         }}
       >
-        i
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.35"
+          aria-hidden="true"
+        >
+          <circle cx="8" cy="8" r="6.3" />
+          <path d="M8 7v4.3M8 4.6V6" />
+        </svg>
       </button>
       <div
         popover="auto"
@@ -886,13 +968,7 @@ function ViewInfo({
         }}
       >
         <dl className="view-facts-host">
-          <div>
-            <dt className="label">made by</dt>{" "}
-            <dd>
-              {by ?? "an agent"}
-              {home.task && ` on task ${home.task.id}`}
-            </dd>
-          </div>
+          <ViewOrigin home={home} path={path} revision={revision} />
           <div>
             <dt className="label">file</dt>{" "}
             <dd>
@@ -900,12 +976,18 @@ function ViewInfo({
             </dd>
           </div>
           <div>
-            <dt className="label">revision</dt> <dd title={revision}>{short(revision) || "not loaded"}</dd>
+            <dt className="label">revision</dt>
+            <dd>
+              <span title={revision}>{short(revision) || "not loaded"}</span>
+              {revision && (
+                <Copy key={revision} label="Copy reference to this revision" value={`file:${path}@${revision}`} />
+              )}
+            </dd>
           </div>
           <div>
             <dt className="label">attach</dt>
             <dd>
-              <button className="btn small" onClick={() => pick(`file:${path}@${revision}`)}>
+              <button className="btn small" onClick={attach}>
                 this revision
               </button>
               {options.map((o) => (
@@ -942,28 +1024,6 @@ function allowed(mentions: Mentions, revision: string) {
     .sort((a, b) => a.id - b.id)
     .at(-1);
   return last?.relation === "allows-acts";
-}
-
-// The human's one control over a revision acting without asking: it records the permission, or takes it back, as a link
-// by the human, and shows only what the host recorded.
-function DirectControl({ to, allowed }: { to: string; allowed: boolean }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <button
-      className="btn small view-direct"
-      aria-pressed={allowed}
-      aria-busy={busy || undefined}
-      title={short(to.slice(to.indexOf("@") + 1))}
-      onClick={() => (
-        setBusy(true),
-        api
-          .operation("link", { from: "human", relation: allowed ? "revokes-acts" : "allows-acts", to })
-          .finally(() => setBusy(false))
-      )}
-    >
-      Act directly
-    </button>
-  );
 }
 
 // Where words that hold a view were written: the agent's entry or message, and its author. before counts the view blocks
@@ -1016,14 +1076,97 @@ export function InlineView({ text, said, n }: { text: string; said: Said | null;
 function viewOwner(home: Home, state: HostState | undefined) {
   const maker = home.agent ?? state?.trajectories.find((t) => t.id === home.task?.created_by)?.name;
   const owner = maker && (
-    <span className="place-owner" data-agent={maker} tabIndex={0} aria-label={maker}>
+    <span className="place-owner" data-agent={maker} title={maker} tabIndex={0} aria-label={maker}>
       <Mark state={state} name={maker} size="sm" />
+      <bdi>{maker}</bdi>
     </span>
   );
   return { maker, owner };
 }
 
 const offersActs = (file: TaskFile) => file.ok && /propose/.test(file.text);
+
+function useInstrumentPermissions(path: string, state: HostState | undefined) {
+  const [mentions, setMentions] = useState<Mentions>({ messages: [], links: [] });
+  const [reload, setReload] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [verified, setVerified] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api.mentions(`file:${path}@`).then(
+      (next) => {
+        if (active) {
+          setMentions(next);
+          setUnavailable(false);
+          setVerified(true);
+        }
+      },
+      () => {
+        if (active) {
+          setVerified(false);
+          setUnavailable(true);
+        }
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [path, state, reload]);
+  const retry = () => setReload((n) => n + 1);
+  const pause = () => setPaused(true);
+  const refresh = () => {
+    setVerified(false);
+    setPaused(false);
+    retry();
+  };
+  return { mentions, verified, paused, unavailable, pause, refresh, retry };
+}
+
+type InstrumentPermissions = ReturnType<typeof useInstrumentPermissions>;
+function permissionControls(
+  path: string,
+  revision: string,
+  file: TaskFile,
+  review: boolean,
+  { mentions, verified, paused, unavailable, pause, refresh, retry }: InstrumentPermissions,
+) {
+  const granted = allowed(mentions, `file:${path}@${file.revision}`);
+  const current = revision === file.revision;
+  const ready = verified && !paused && current;
+  const show = offersActs(file) || granted || review;
+  const permission = (
+    <>
+      {show && current && (
+        <DirectControl
+          key={file.revision}
+          path={path}
+          revision={file.revision}
+          allowed={granted}
+          verified={verified}
+          pause={pause}
+          refresh={refresh}
+        />
+      )}
+      {unavailable && show && (
+        <button type="button" className="btn small" onClick={retry}>
+          Retry permission check
+        </button>
+      )}
+    </>
+  );
+  return { permission, direct: ready && granted, ready };
+}
+
+function reviewPermission(permission: ReactNode, direct: boolean, { verified, unavailable }: InstrumentPermissions) {
+  return (
+    <div className="review-permission">
+      {permission}
+      {direct && <strong>Opens with direct actions enabled.</strong>}
+      {!verified && <span>{unavailable ? "Cannot verify direct actions." : "Checking direct actions…"}</span>}
+    </div>
+  );
+}
 
 export function InstrumentView({
   path,
@@ -1044,7 +1187,6 @@ export function InstrumentView({
 }) {
   const { writeTo } = useContext(Workspace);
   const [file, setFile] = useState<TaskFile>();
-  const [mentions, setMentions] = useState<Mentions>({ messages: [], links: [] });
   const [refused, setRefused] = useState("");
   const [chose, setChose] = useState(false);
   const paged = tabs !== undefined && !beside;
@@ -1064,9 +1206,8 @@ export function InstrumentView({
       current = false;
     };
   }, [path, revision]);
-  useEffect(() => {
-    api.mentions(`file:${path}@`).then(setMentions, (error: Error) => setRefused(error.message));
-  }, [path, state]);
+  const review = useSourceReview(path, file, maker, tabs);
+  const permissions = useInstrumentPermissions(path, state);
   useEffect(() => {
     if (!paged) return;
     document.documentElement.toggleAttribute("data-view-page", true);
@@ -1107,11 +1248,13 @@ export function InstrumentView({
         </div>
       </div>
     );
+  const { mentions } = permissions;
   const { positions, asked } = recordsOf(path, mentions);
-  const direct = allowed(mentions, `file:${path}@${file.revision}`);
+  const { permission, direct, ready } = permissionControls(path, revision, file, !!review, permissions);
+  if (review) return review(reviewPermission(permission, direct, permissions), ready);
   const control = (
     <>
-      {offersActs(file) && <DirectControl to={`file:${path}@${file.revision}`} allowed={direct} />}
+      {permission}
       {comparison}
     </>
   );
@@ -1285,6 +1428,26 @@ function jsonInstrument({
   );
 }
 
+// Open the directory without leaving a view or reaching for a folded rail.
+function PlaceHeading({ view, library }: { view: HostState["views"][number]; library: string }) {
+  return (
+    <button
+      className="place-switch"
+      popoverTarget={library}
+      title="Switch instruments"
+      aria-label={`${viewTitle(view.path)} · Switch instruments`}
+    >
+      <span className="place-name">{viewTitle(view.path)}</span>
+      <svg aria-hidden="true" viewBox="0 0 16 16">
+        <path d="m4 6 4 4 4-4" />
+      </svg>
+      <span className="place-byline">
+        <bdi>{ownerLabel(view)}</bdi> · {formatLabel(view)} · <When at={view.changed} />
+      </span>
+    </button>
+  );
+}
+
 // A view in an agent's own directory as a page of the workspace: its name, then the view to the bottom.
 export function AgentPlace({
   state,
@@ -1298,6 +1461,7 @@ export function AgentPlace({
   onClose?: () => void;
 }) {
   const menu = useFileMenu();
+  const library = useId();
   const view = state.views.find((v) => v.agent === agent && paths.place(agent, v.path) === paths.place(agent, name));
   if (!view)
     return (
@@ -1309,11 +1473,23 @@ export function AgentPlace({
     <>
       <h1
         className="place-name"
+        aria-label={viewTitle(view.path)}
+        title={viewTitle(view.path)}
         onContextMenu={(event) => menu.view(event, view.path, view.revision, () => openPlace(agent, view.path))}
       >
-        {viewTitle(view.path)}
+        {onClose ? viewTitle(view.path) : <PlaceHeading view={view} library={library} />}
       </h1>
+      {!onClose && <PlaceLibrary id={library} open={openPlace} pin={pinPlace} />}
       {menu.layer}
+      <button
+        className="btn small view-pin"
+        aria-label="Pin current view"
+        aria-pressed={view.pinned}
+        title={view.pinned ? "Unpin current view" : "Pin current view"}
+        onClick={() => pinPlace(view)}
+      >
+        <PinGlyph on={view.pinned} />
+      </button>
       {onClose && (
         <button className="close" aria-label="Close the side panel" title="Close · Esc" onClick={onClose}>
           ✕

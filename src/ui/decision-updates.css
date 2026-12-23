@@ -4,6 +4,7 @@
   margin: var(--s2) 0 0;
 }
 .decision-updates li {
+  border-radius: 0;
   border-inline-start: 2px solid var(--line-2);
   padding-inline-start: var(--s3);
   margin-block-start: var(--s3);

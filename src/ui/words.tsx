@@ -213,7 +213,12 @@ function ViewBlock({
   const said = useContext(Saying);
   const raw = useContext(Raw);
   const index = useMemo(() => viewBlocks(raw).findIndex((block) => block.line === fence), [raw, fence]);
-  const checked = useMemo(() => (closed ? validateInstrument(source, true) : null), [source, closed]);
+  // Only a fence counted by the host can have a stable #view number. Markdown also accepts
+  // other forms (notably ~~~view); leave those as source without shifting recorded choices.
+  const checked = useMemo(
+    () => (closed && index >= 0 ? validateInstrument(source, true) : null),
+    [source, closed, index],
+  );
   const at = said && index >= 0 ? said : null;
   const n = (at?.before ?? 0) + index + 1;
   const path = at ? `${at.ref}#view=${n}` : "";

@@ -72,11 +72,16 @@ function MacBrowser({ onClose }: { onClose: () => void }) {
       ) : (
         <header className="browser-bar">
           <h1>Browser</h1>
-          {bridge && !failed && <LocalAccess hide={onClose} />}
-          <button className="btn" onClick={onClose} title="Hide without closing your tabs">
-            Hide
+          <button className="btn" onClick={onClose} title="Minimize without closing your tabs">
+            Minimize
           </button>
         </header>
+      )}
+      {!nativeControls && bridge && !failed && (
+        <div className="desktop-access">
+          <LocalAccess hide={onClose} />
+          <span className="desktop-profile">Agents need separate permission to use your accounts.</span>
+        </div>
       )}
       {!bridge || failed ? (
         <p role="alert" className="browser-error">

@@ -1,171 +1,107 @@
-// The views agents keep in their own directories, as places of the workspace: plain names, the current one selected,
-// the human's pins first, then the rest by when their file last changed, older ones dimmer. Those that do not fit in the
-// recent preview are in a searchable list. The preview does not shrink when the roster grows.
-import { useContext, useState, type KeyboardEvent } from "react";
-import * as api from "./api.ts";
-import type { HostState } from "./api.ts";
-import { openPlace, Workspace } from "./instruments.tsx";
-import { PinGlyph, viewTitle } from "./marks.tsx";
-import { fullTime, When } from "./shell.tsx";
-import { workspaceHref, openSplit, paths, useRoute } from "./route.ts";
-import { useFileMenu } from "./file-menu.tsx";
-import { SectionToggle, useRailList, useSection } from "./rail-layout.tsx";
-import "./places.css";
+// Pins and a short preview stay in the rail; search reaches the entire directory.
+import { useState } from "react";
+import { useDesktopRail } from "./layout.tsx";
+import { openPlace, pinPlace } from "./instruments.tsx";
+import { SectionToggle, useSection } from "./rail-layout.tsx";
+import { FindView, matching, PlaceLibrary, usePlaceRows } from "./place-library.tsx";
 
-type Place = HostState["views"][number];
+// A full desktop panel can hold more than the phone drawer's short preview.
+const PANEL_ROWS = 24;
+const DRAWER_ROWS = 5;
+const actions = { open: openPlace, pin: pinPlace };
 
-const WEEK = 7 * 864e5;
-const RECENT_VIEWS = 5;
-const pin = (v: Place) =>
-  api.operation("link", { from: "human", relation: v.pinned ? "unpinned" : "pinned", to: `file:${v.path}` });
+function visibleRows({ pinned, recent, here }: ReturnType<typeof usePlaceRows>, term: string, limit: number) {
+  const pins = matching(pinned, term);
+  const preview = term ? matching(recent, term) : recent.slice(0, limit);
+  const current = recent.find(here);
+  if (!term && current && !preview.includes(current)) preview[limit - 1] = current;
+  const count = pins.length + preview.length;
+  return { pins, preview, count };
+}
 
-export function PlacesNav() {
-  const menu = useFileMenu();
-  const all = useContext(Workspace).state?.views ?? [];
+export function PlacesNav({ dismiss }: { dismiss: () => void }) {
+  const desktop = useDesktopRail();
   const { expanded } = useSection("instruments");
-  const pinned = useRailList(
-    "pinned",
-    all.filter((v) => v.pinned),
-    (v) => v.path,
-  );
-  const recent = useRailList(
-    "recent",
-    all.filter((v) => !v.pinned),
-    (v) => v.path,
-  );
-  const views = recent.rows;
-  const { place } = useRoute();
-  const [search, setSearch] = useState("");
-  const here = (v: Place) =>
-    place.view === "place" && paths.place(place.agent, place.name) === paths.place(v.agent, v.path);
-  const current = views.find(here);
-  const preview =
-    current && !views.slice(0, RECENT_VIEWS).includes(current)
-      ? [...views.slice(0, RECENT_VIEWS - 1), current]
-      : views.slice(0, RECENT_VIEWS);
-  const rest = views.filter((view) => !preview.includes(view));
-  const query = search.trim().toLowerCase();
-  const matches = rest.filter((view) =>
-    `${viewTitle(view.path)} ${view.agent} ${view.path}`.toLowerCase().includes(query),
-  );
+  const [filter, setFilter] = useState("");
+  const directory = usePlaceRows(actions, () => setFilter(""));
+  const { all, place, link, layer, visit } = directory;
+  const browsing = place.view === "place";
+  const term = filter.trim();
+  const { pins, preview, count } = visibleRows(directory, term, desktop ? PANEL_ROWS : DRAWER_ROWS);
   if (!all.length) return null;
-  const onKey = (v: Place) => (event: KeyboardEvent) => {
-    if (event.key !== "p" || event.metaKey || event.ctrlKey || event.altKey) return;
-    event.preventDefault();
-    pin(v);
-  };
-  const link = (v: Place) => (
-    <div
-      key={v.path}
-      className="place-row"
-      data-old={(!v.pinned && Date.now() - Date.parse(v.changed) > WEEK) || undefined}
-      onContextMenu={(event) =>
-        menu.view(
-          event,
-          v.path,
-          v.revision,
-          () => {
-            document.getElementById("places-more")?.hidePopover();
-            openPlace(v.agent, v.path);
-          },
-          [
-            {
-              label: v.pinned ? "Unpin" : "Pin",
-              detail: v.pinned ? "Remove from pinned views" : "Keep in pinned views",
-              run: () => void pin(v),
-            },
-          ],
-        )
-      }
-    >
-      <a
-        className="place"
-        {...(v.pinned ? pinned : recent).drag(v, paths.place(v.agent, v.path))}
-        href={workspaceHref(paths.place(v.agent, v.path))}
-        title={`${viewTitle(v.path)} · ${v.agent} · ${fullTime(v.created)}`}
-        aria-current={here(v) ? "page" : undefined}
-        aria-keyshortcuts="p"
-        onKeyDown={onKey(v)}
-        onClick={(e) => (
-          e.preventDefault(),
-          document.getElementById("places-more")?.hidePopover(),
-          e.shiftKey ? openSplit(paths.place(v.agent, v.path)) : openPlace(v.agent, v.path)
-        )}
-      >
-        <span className="place-name rail-label">{viewTitle(v.path)}</span>
-        <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2.5 3h11v10h-11zM2.5 6h11m-7 0v7" />
-        </svg>
-        {!v.pinned && <When at={v.changed} />}
-      </a>
-      <button
-        className="pin"
-        aria-pressed={v.pinned}
-        aria-label={`${v.pinned ? "Unpin" : "Pin"} ${viewTitle(v.path)}`}
-        aria-keyshortcuts="p"
-        title={`${v.pinned ? "Unpin" : "Pin"} · p`}
-        onKeyDown={onKey(v)}
-        onClick={() => pin(v)}
-      >
-        <PinGlyph on={v.pinned} />
-      </button>
-    </div>
-  );
   return (
-    <nav className="places" aria-label="Views">
+    <nav className="places" aria-label="Views" data-browsing={browsing}>
       <h3 className="label sec-h places-heading">
-        <SectionToggle section="instruments">
-          <span className="count">{all.length}</span>
-        </SectionToggle>
+        {desktop ? (
+          <button
+            className="section-toggle"
+            data-section="instruments"
+            aria-label="Hide local instruments"
+            title="Hide local instruments"
+            onClick={() => {
+              dismiss();
+              document.querySelector<HTMLButtonElement>(".browse-instruments")?.focus({ preventScroll: true });
+            }}
+          >
+            <span className="rail-label">Instruments</span>
+            <span className="count">{all.length}</span>
+            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
+              <path
+                d="m2.5 4 3.5 3.5L9.5 4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        ) : (
+          <SectionToggle section="instruments">
+            <span className="count">{all.length}</span>
+          </SectionToggle>
+        )}
+        <button
+          className="places-browse"
+          aria-label="Browse agent and shared instruments"
+          title={`Browse all ${all.length} instruments`}
+          popoverTarget="places-more"
+        >
+          <svg aria-hidden="true" viewBox="0 0 16 16">
+            <circle cx="6.5" cy="6.5" r="4.5" />
+            <path d="m10 10 4 4" />
+          </svg>
+        </button>
       </h3>
-      {expanded && (
-        <>
-          {pinned.rows.map((v) => link(v))}
+      {(desktop || expanded) && (
+        <div className="places-preview" data-view-list="" data-filtering={!!term || undefined}>
+          <FindView
+            query={filter}
+            openFirst={(split) => visit(pins[0] ?? preview[0], split)}
+            change={setFilter}
+            count={count}
+            total={all.length}
+          />
+          {pins.map((v) => link(v))}
           <div className="places-list">{preview.map((v) => link(v))}</div>
-          {rest.length > 0 && (
-            <>
-              <button
-                className="places-more"
-                popoverTarget="places-more"
-                aria-label={`${rest.length} more views`}
-                title={`${rest.length} more views`}
-              >
-                <span className="rail-label">{rest.length} more views</span>
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="m5 6 3 3 3-3" />
-                </svg>
-              </button>
-              <div
-                popover="auto"
-                id="places-more"
-                className="places-more-layer"
-                onToggle={(event) => {
-                  if (event.newState === "open") event.currentTarget.querySelector("input")?.focus();
-                  else setSearch("");
-                }}
-              >
-                <div className="places-search form">
-                  <label htmlFor="places-search">More instruments</label>
-                  <input
-                    id="places-search"
-                    placeholder="Search by name or agent…"
-                    value={search}
-                    onChange={(event) => setSearch(event.currentTarget.value)}
-                  />
-                  <span className="fact-line" role="status">
-                    {matches.length} of {rest.length} views
-                  </span>
-                </div>
-                <div className="places-overflow-list">
-                  {matches.map((v) => link(v))}
-                  {!matches.length && <p className="fact-line">No matching views.</p>}
-                </div>
-              </div>
-            </>
+          {!count && <p className="fact-line">No matching views.</p>}
+          {!term && count < all.length && (
+            <button
+              className="places-more"
+              popoverTarget="places-more"
+              aria-label={`Browse all ${all.length} views · ${all.length - count} more views`}
+              title="Browse agent and shared instruments"
+            >
+              <span className="rail-label">Browse all {all.length} views</span>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="m5 6 3 3 3-3" />
+              </svg>
+            </button>
           )}
-          {menu.layer}
-        </>
+          {layer}
+        </div>
       )}
+      <PlaceLibrary id="places-more" {...actions} />
     </nav>
   );
 }

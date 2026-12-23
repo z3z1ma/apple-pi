@@ -114,7 +114,11 @@
   right: var(--s3);
   translate: 0 -50%;
 }
-.split-panes:is([data-direction="vertical"], [data-stacked]) > .split-row > .split-gutter > .split-fold > span {
+.split-panes:is([data-direction="vertical"], [data-stacked])
+  > .split-row
+  > .split-gutter
+  > .split-fold
+  > span:first-child {
   rotate: 90deg;
 }
 .split-panes[data-stacked][data-folded] > .split-row > .split-gutter:nth-child(2) {
@@ -128,4 +132,8 @@
   inset: 0 var(--s3) auto auto;
   width: 24px;
   translate: none;
+}
+
+.split-fold-label {
+  display: none;
 }

@@ -139,6 +139,7 @@
 }
 .live-agents [aria-current="true"] {
   background: var(--select);
+  border-radius: 0;
   box-shadow: var(--chosen);
 }
 
@@ -296,6 +297,7 @@
   grid-template-rows: auto auto;
   min-width: 0;
   outline: 1px solid var(--line);
+  border-radius: 0;
   box-shadow: inset 0 2px var(--a);
   background: var(--bg);
 }
@@ -400,6 +402,7 @@
 .live-record {
   display: grid;
   min-width: 0;
+  border-radius: 0;
   border-left: 2px solid var(--a);
 }
 .live-record > .entry {
@@ -527,6 +530,7 @@
   min-width: 0;
   padding: var(--s2) var(--s3);
   border: 1px solid var(--line);
+  border-radius: 0;
   box-shadow: inset 2px 0 var(--a);
 }
 .live-command[data-state="queued"] {
@@ -1086,24 +1090,14 @@
 }
 .d-toggle {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
   padding: 0;
   border: 0;
   background: none;
   display: grid;
   place-items: center;
-}
-.d-toggle::before {
-  content: "";
-  width: 5px;
-  height: 5px;
-  border-right: 1px solid var(--fg-2);
-  border-bottom: 1px solid var(--fg-2);
-  transform: translateY(-2px) rotate(45deg);
-}
-.d-toggle[aria-expanded="false"]::before {
-  transform: rotate(-45deg);
 }
 .d-toggle:hover {
   background: var(--bg-3);
@@ -1284,6 +1278,7 @@ button.d-ln:focus-visible {
 .d-row[data-kind="+"] .d-sign {
   color: var(--fg);
   font-weight: 700;
+  border-radius: 0;
   box-shadow: inset 1px 0 var(--ink);
 }
 .d-row[data-kind="-"] .d-sign {
@@ -1309,6 +1304,7 @@ button.d-ln:focus-visible {
 }
 .d-row[aria-selected="true"] {
   background: var(--select);
+  border-radius: 0;
   box-shadow: var(--chosen);
 }
 .d-row[aria-selected="true"] .d-ln {
@@ -1332,6 +1328,7 @@ button.d-ln:focus-visible {
   color: inherit;
 }
 .hit {
+  border-radius: 0;
   box-shadow: inset 0 -2px var(--ink);
   color: var(--fg);
 }
@@ -1461,11 +1458,13 @@ button.d-ln:focus-visible {
 }
 .rv-diff[data-captured] .d-row[aria-selected="true"] {
   background: var(--select);
+  border-radius: 0;
   box-shadow: var(--chosen);
 }
 .rv-diff[data-captured] .d-row:is([data-kind="+"], [data-kind="-"]) .d-sign {
   color: var(--edit);
   font-weight: 700;
+  border-radius: 0;
   box-shadow: inset 2px 0 currentColor;
 }
 .rv-diff[data-captured] .d-row .d-code {
@@ -1519,6 +1518,7 @@ button.d-ln:focus-visible {
 .rv-diff[data-captured] .d-row[aria-selected="true"] .d-ln[aria-pressed="true"] {
   font-weight: 650;
   color: var(--fg);
+  border-radius: 0;
   box-shadow: inset 0 -1px var(--ink);
 }
 
@@ -1590,6 +1590,7 @@ button.d-ln:focus-visible {
   display: grid;
   gap: var(--s1);
   padding: 2px 0 2px calc(var(--s3) + 4px);
+  border-radius: 0;
   box-shadow: inset 5px 0 var(--ink);
 }
 .rv-seal {

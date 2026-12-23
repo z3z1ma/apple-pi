@@ -1,13 +1,15 @@
 import { createPortal } from "react-dom";
 import { summary } from "./reply-summary.ts";
 import { useCallback, useContext, useEffect, useLayoutEffect, createContext, useRef, useState } from "react";
+import { watchReading } from "./feed-edition.ts";
 import { legacyCutoff, markRead, CatchUpSummary } from "./catch-up-mark.ts";
 import * as api from "./api.ts";
 import { type Need, useDeferredNeeds } from "./attention.ts";
 import { useAllNeeds } from "./network-needs.ts";
 import { QuickReply } from "./notification-reply.tsx";
 import { Byline, Details, Presentation, type Preview, record, resultPath, preview } from "./catch-result.tsx";
-import { CatchFeed } from "./catch-feed.tsx";
+import { CatchFeed, CatchUnavailable, ReplyListError } from "./catch-feed.tsx";
+import { navigationKey, moveRows } from "./catch-register.tsx";
 import { go, openSplit, paths, setParam } from "./route.ts";
 import { When } from "./time.tsx";
 import "./catch-up.css";
@@ -37,7 +39,7 @@ function Questions({ needs, close }: { needs: Need[]; close?: (() => void) | und
         </button>
       ))}
       {needs.length > 4 && (
-        <button className="link" onClick={() => setAll(!all)}>
+        <button className="link" aria-expanded={all} onClick={() => setAll(!all)}>
           {all ? "Show fewer" : `Show ${needs.length - 4} more`}
         </button>
       )}
@@ -50,6 +52,7 @@ function ResultRow({ state, row, open }: { state: api.HostState; row: Preview; o
     <article className="catch-row" data-unread={!!row.unread}>
       <button
         className="catch-open"
+        data-run={row.run_id}
         onClick={(event) => {
           if (event.shiftKey) openSplit(resultPath(row));
           else open(row);
@@ -78,11 +81,11 @@ export function useResult(id: number) {
     api.workReturn(id).then(
       (row) => {
         if (!active) return;
+        if (row?.run_id !== id) {
+          setResult({ id, error: "The returned reply doesn’t match the requested run." });
+          return;
+        }
         setResult({ id, row });
-        if (row.notification)
-          void markRead(id).catch((e) => {
-            if (active) setResult({ id, row, error: `Couldn't mark as read: ${String(e)}` });
-          });
       },
       (e) => {
         if (active) setResult({ id, error: String(e) });
@@ -106,7 +109,7 @@ function ReaderHeader({
 }) {
   return (
     <header className="catch-head">
-      <button className="catch-back" onClick={back}>
+      <button className="catch-back" autoFocus={!!close} onClick={back}>
         ← {close ? "Notifications" : "Catch up"}
       </button>
       {row && (
@@ -116,6 +119,9 @@ function ReaderHeader({
               className="link"
               onClick={() => {
                 close();
+                // Expanding the very same URL doesn’t reinitialize DraftDock.
+                if (document.querySelector('.main[data-place="catchUp"] > form.composer:not([hidden])'))
+                  dispatchEvent(new Event("toggle-draft"));
                 go(resultPath(row));
               }}
             >
@@ -136,6 +142,23 @@ function ReaderHeader({
     </header>
   );
 }
+function ReaderBody({ state, row }: { state: api.HostState; row: api.WorkResult }) {
+  const sight = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!row.notification) return;
+    return watchReading(sight.current!, row.run_id, () => setError(""), setError);
+  }, [row]);
+  return (
+    <>
+      {error && <p role="alert">{error}</p>}
+      <div className="feed-body">
+        <div ref={sight} aria-hidden="true" className="feed-sight" />
+        <Presentation row={row} state={state} />
+      </div>
+    </>
+  );
+}
 function Reader({
   state,
   result,
@@ -149,25 +172,32 @@ function Reader({
 }) {
   const row = result?.row;
   const active = state.trajectories.some((t) => t.id === row?.trajectory_id);
+  const reply = row && <QuickReply key={row.run_id} row={row} active={active} />;
   return (
     <>
       <ReaderHeader back={back} row={row} close={close} />
-      <div className="catch-scroll" tabIndex={0}>
+      <div className="catch-scroll" role="region" aria-label="Reply" tabIndex={0}>
         <article className="catch-reading">
-          {result?.error && <p role="alert">{result.error}</p>}
+          {result?.error && <CatchUnavailable title="Reply unavailable" error={result.error} />}
           {!result && <p role="status">Loading reply…</p>}
           {row && (
             <>
               <div className="catch-byline">
                 <Byline state={state} row={row} />
               </div>
-              <Presentation row={row} state={state} />
+              <ReaderBody row={row} state={state} />
               {!close && <Details row={row} />}
             </>
           )}
         </article>
       </div>
-      {close && row && active && <QuickReply key={row.run_id} row={row} />}
+      {close ? (
+        reply
+      ) : (
+        <div className="catch-dock" data-run={row?.run_id}>
+          {reply}
+        </div>
+      )}
     </>
   );
 }
@@ -180,70 +210,92 @@ export function resultId() {
 // One chronological stream. Fetch older unread replies separately only when
 // they would be buried behind a page of already-read conversations.
 function useReturns() {
-  const summary = useContext(CatchUpSummary);
-  const [page, setPage] = useState<api.WorkPage>({ rows: [], more: false });
+  const snapshot = useContext(CatchUpSummary)?.snapshot;
+  const [page, setPage] = useState<api.WorkPage & { count?: number | undefined }>({ rows: [], more: false });
   const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<{ error: string; before: number | undefined }>();
   const request = useRef(0);
-  const read = useCallback(async (before?: number) => {
-    const token = ++request.current;
-    setBusy(true);
-    setError("");
-    try {
-      const next = await api.workReturns(before, ...legacyCutoff());
-      if (request.current === token)
-        setPage((old) => (before ? { rows: [...old.rows, ...next.rows], more: next.more } : next));
-    } catch (e) {
-      if (request.current === token) setError(String(e));
-    } finally {
-      if (request.current === token) setBusy(false);
-    }
-  }, []);
-  useEffect(() => {
-    void read();
-  }, [read, summary]);
-  const { rows } = page;
-  const recent = rows.filter((row) => row.unread);
-  const missing = (summary?.count ?? 0) - recent.length;
-  const last = page.more ? rows.at(-1)?.run_id : undefined;
-  const { olderUnread, loadUnread } = useMoreUnread(last, missing, setError);
-  const unread = [...recent, ...(olderUnread?.rows ?? [])];
-  return { rows, unread, olderUnread, busy, error, last, read, loadUnread, loading: busy && !rows.length };
-}
-function useMoreUnread(last: number | undefined, missing: number, setError: (message: string) => void) {
-  const [olderUnread, setOlderUnread] = useState<api.WorkPage & { cursor: number }>();
-  const extra = useRef(0);
-  const loadUnread = useCallback(
-    async (before: number, append: boolean) => {
-      const token = ++extra.current;
+  const read = useCallback(
+    async (before?: number) => {
+      const token = ++request.current;
+      setBusy(true);
+      setFailure(undefined);
       try {
-        const next = await api.workReturns(before, ...legacyCutoff(), true);
-        if (token === extra.current && last)
-          setOlderUnread((old) => ({
-            cursor: last,
-            rows: append && old ? [...old.rows, ...next.rows] : next.rows,
+        const next = await api.workReturns(before, ...legacyCutoff());
+        if (request.current === token)
+          setPage((old) => ({
+            rows: before ? [...old.rows, ...next.rows] : next.rows,
             more: next.more,
+            count: snapshot?.count,
           }));
       } catch (e) {
-        if (token === extra.current && last) setError(String(e));
+        if (request.current === token) setFailure({ error: String(e), before });
+      } finally {
+        if (request.current === token) setBusy(false);
       }
     },
-    [last, setError],
+    [snapshot],
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
+    void read();
+  }, [read]);
+  const { rows } = page;
+  const recent = rows.filter((row) => row.unread);
+  const missing = page.count !== undefined && page.count > recent.length;
+  const last = page.more ? rows.at(-1)?.run_id : undefined;
+  const { olderUnread, loadUnread, olderError, fetching } = useMoreUnread(page, missing);
+  const unread = [...recent, ...(olderUnread?.rows ?? [])];
+  return {
+    rows,
+    unread,
+    olderUnread,
+    busy,
+    error: failure?.error,
+    retry: () => void read(failure?.before),
+    last,
+    read,
+    loadUnread,
+    olderError,
+    fetching,
+    loading: busy && !rows.length,
+  };
+}
+function useMoreUnread(page: api.WorkPage, missing: boolean) {
+  const [olderUnread, setOlderUnread] = useState<api.WorkPage>();
+  const [olderError, setOlderError] = useState<{ message: string; before: number }>();
+  const [fetching, setFetching] = useState(false);
+  const extra = useRef(0);
+  const loadUnread = useCallback(async (before: number) => {
+    const token = ++extra.current;
+    setFetching(true);
+    setOlderError(undefined);
+    try {
+      const next = await api.workReturns(before, ...legacyCutoff(), true);
+      if (token === extra.current)
+        setOlderUnread((old) => (old ? { rows: [...old.rows, ...next.rows], more: next.more } : next));
+    } catch (e) {
+      if (token === extra.current) setOlderError({ message: String(e), before });
+    } finally {
+      if (token === extra.current) setFetching(false);
+    }
+  }, []);
+  useLayoutEffect(() => {
     setOlderUnread(undefined);
-    if (last && missing > 0) void loadUnread(last, false);
+    setOlderError(undefined);
+    setFetching(false);
+    const last = page.more && page.rows.at(-1)?.run_id;
+    if (last && missing) void loadUnread(last);
     return () => {
       extra.current++;
     };
-  }, [last, missing, loadUnread]);
-  return { olderUnread: olderUnread?.cursor === last ? olderUnread : undefined, loadUnread };
+  }, [page, missing, loadUnread]);
+  return { olderUnread, loadUnread, olderError, fetching };
 }
 function ReadAll({ first }: { first: Preview | undefined }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const count = useContext(CatchUpSummary)?.count;
-  if (!first || !count) return null;
+  const info = useContext(CatchUpSummary);
+  if (!first || !info?.count || first.run_id !== info.latest) return null;
   return (
     <>
       <button
@@ -263,7 +315,7 @@ function ReadAll({ first }: { first: Preview | undefined }) {
       >
         Mark all as read
       </button>
-      {error && <span role="alert">{error}</span>}
+      {error && <span role="alert">Couldn’t mark all as read: {error}</span>}
     </>
   );
 }
@@ -282,12 +334,28 @@ function Unread({
     <section>
       <h2 className="label">Unread</h2>
       {rows.map(render)}
-      {feed.olderUnread?.more && (
-        <button className="link" onClick={() => void feed.loadUnread(last.run_id, true)}>
+      {feed.olderUnread?.more && !feed.olderError && (
+        <button
+          className="link"
+          disabled={feed.fetching || feed.busy}
+          onClick={() => void feed.loadUnread(last.run_id)}
+        >
           More unread ↓
         </button>
       )}
     </section>
+  );
+}
+function InboxStatus({ feed, waiting }: { feed: ReturnType<typeof useReturns>; waiting: boolean }) {
+  const info = useContext(CatchUpSummary);
+  if (!info) return <p role="status">Unread count unavailable while disconnected.</p>;
+  if (info.error) return <CatchUnavailable title="Unread count unavailable" error={info.error} retry={info.retry} />;
+  if (info.count === undefined) return <p role="status">Checking for unread replies…</p>;
+  if (feed.unread.length || waiting || feed.busy || feed.error || feed.olderError) return null;
+  return (
+    <p className="catch-clear" role="status">
+      {info.count === 0 ? "No unread replies" : `${info.count} unread`}
+    </p>
   );
 }
 function Sections({
@@ -299,21 +367,25 @@ function Sections({
   waiting: boolean;
   render: (row: Preview) => React.ReactNode;
 }) {
-  const { rows, busy, error, last, read } = feed;
+  const { rows, busy, error, last, read, olderError } = feed;
   const unread = feed.unread;
   const earlier = rows.filter((row) => !row.unread);
   return (
     <>
-      {error && (
-        <p role="alert">
-          {error}{" "}
-          <button className="link" onClick={() => void read()}>
-            Try again
-          </button>
-        </p>
+      {error && <ReplyListError rows={rows} error={error} retry={feed.retry} />}
+      {error && !!rows.length && (
+        <p className="catch-meta">Showing the last loaded replies. Read status may be out of date.</p>
       )}
+      <InboxStatus feed={feed} waiting={waiting} />
       <Unread rows={unread} feed={feed} render={render} />
-      {!unread.length && !waiting && !busy && !error && <p className="catch-clear">You’re all caught up</p>}
+      {olderError && (
+        <CatchUnavailable
+          title="Older unread replies unavailable"
+          error={olderError.message}
+          retry={() => void feed.loadUnread(olderError.before)}
+        />
+      )}
+      {feed.fetching && <p role="status">Loading older unread replies…</p>}
       {!!earlier.length && (
         <section>
           <h2 className="label">Earlier</h2>
@@ -321,13 +393,20 @@ function Sections({
         </section>
       )}
       {feed.loading && <p role="status">Loading replies…</p>}
-      {last && (
+      {last && !error && (
         <button className="link" disabled={busy} onClick={() => void read(last)}>
           Older replies ↓
         </button>
       )}
     </>
   );
+}
+function moveInInbox(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (!navigationKey(event)) return;
+  const { target, currentTarget } = event;
+  if (currentTarget.querySelector(".catch-back") || !(target instanceof HTMLElement)) return;
+  if (target !== currentTarget && !target.matches(".catch-scroll, .catch-question, .catch-open")) return;
+  moveRows(event, ".catch-question, .catch-open");
 }
 function Notifications({ state, needs, close }: { state: api.HostState; needs: Need[]; close: () => void }) {
   const feed = useReturns();
@@ -336,8 +415,19 @@ function Notifications({ state, needs, close }: { state: api.HostState; needs: N
   const scroll = useRef<HTMLDivElement>(null);
   const top = useRef(0);
   const compact = useResult(id);
+  const from = useRef(0);
   useLayoutEffect(() => {
-    if (!id) scroll.current?.scrollTo(0, top.current);
+    if (id) {
+      from.current = id;
+      return;
+    }
+    const list = scroll.current;
+    if (!list || !from.current) return;
+    list.scrollTo(0, top.current);
+    // The receipt may have moved this reply from Unread to Earlier.
+    const opener = list.querySelector<HTMLButtonElement>(`.catch-open[data-run="${from.current}"]`);
+    (opener ?? list).focus({ preventScroll: true });
+    if (opener?.matches(":focus-visible")) opener.scrollIntoView({ block: "nearest" });
   }, [id]);
   if (id) return <Reader key={id} state={state} result={compact} close={close} back={() => open(0)} />;
   const render = (row: Preview) => <ResultRow key={row.run_id} state={state} row={row} open={() => open(row.run_id)} />;
@@ -345,10 +435,13 @@ function Notifications({ state, needs, close }: { state: api.HostState; needs: N
     <>
       <header className="catch-head">
         <h1>Notifications</h1>
-        <ReadAll first={rows[0]} />
+        <ReadAll first={feed.busy || feed.error ? undefined : rows[0]} />
       </header>
       <div
         className="catch-scroll"
+        role="region"
+        aria-label="Requests and replies"
+        tabIndex={0}
         ref={scroll}
         onScroll={(event) => {
           top.current = event.currentTarget.scrollTop;
@@ -386,7 +479,8 @@ export function CatchUp({ state, needs }: { state: api.HostState; needs: Need[] 
   );
 }
 export function NotificationBell({ state, needs }: { state: api.HostState; needs: Need[] }) {
-  const count = useContext(CatchUpSummary)?.count;
+  const info = useContext(CatchUpSummary);
+  const count = info?.count;
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const close = useCallback(() => box.current?.hidePopover(), []);
@@ -400,7 +494,11 @@ export function NotificationBell({ state, needs }: { state: api.HostState; needs
       removeEventListener("popstate", close);
     };
   }, [close, open]);
-  const label = count ? `Notifications · ${count} unread ${count === 1 ? "reply" : "replies"}` : "Notifications";
+  const label = info?.error
+    ? "Notifications · unread count unavailable"
+    : count
+      ? `Notifications · ${count} unread ${count === 1 ? "reply" : "replies"}`
+      : "Notifications";
   return (
     <>
       <button
@@ -424,6 +522,7 @@ export function NotificationBell({ state, needs }: { state: api.HostState; needs
           id="notification-inbox"
           ref={box}
           tabIndex={-1}
+          onKeyDown={moveInInbox}
           onToggle={(event) => setOpen(event.newState === "open")}
         >
           {open && (

@@ -154,7 +154,22 @@ const html = (stateDir: string) => `# Views: HTML pages
 
 How views work: ${join(stateDir, "reference", "views.md")}.
 
-An .html file in instruments/ is a live page in a frame without persistent storage or direct network fetches. Embed images, fonts, audio and video as data: or blob: URLs. Network isolation beyond content security policy varies by web engine. The frame is sandboxed, but applePi.run launches ordinary OS commands with owner authority, just like JSON run sources. Calls can execute without human approval and have side effects; review author and commands before showing the page. Plain elements (headings, tables, buttons, inputs, code, links) look like the interface in light and dark; its tokens are CSS variables: --bg --bg-2 --bg-3 --fg --fg-2 --fg-3 --line --line-2 --ink --ok --fail --f-sans --f-mono --sans-s --sans --sans-l --mono-s --mono --mono-l --display --s1..--s6, and they follow the theme. The page has applePi:
+An .html file in instruments/ is a live page in a frame without persistent storage or direct network fetches. Embed images, fonts, audio and video as data: or blob: URLs. Network isolation beyond content security policy varies by web engine. The frame is sandboxed, but applePi.run launches ordinary OS commands with owner authority, just like JSON run sources. Calls can execute without human approval and have side effects; review author and commands before showing the page.
+
+## Match the interface
+
+Headings, tables, buttons, inputs, code and links follow the current palette and light/dark mode. No imports needed. The frame inherits font stacks, not the interface’s font files; allow labels to wrap when system fonts differ. For compact layouts, pi-stack spaces direct children vertically and pi-row wraps them horizontally, replacing their block margins with gaps. Example:
+
+    <main class="pi-stack">
+      <div class="pi-row"><span class="pi-label">Queued</span><strong class="pi-value">12</strong><span class="pi-muted">of 40</span></div>
+      <div class="pi-row"><button class="pi-primary">Start</button><button>Cancel</button></div>
+    </main>
+
+Override defaults with ordinary CSS. Use var(--fg) for text, var(--bg) for ground, var(--line) for rules. Other tokens: --bg-2 --bg-3 --fg-2 --fg-3 --line-2 --ink --on-ink --ok --attn --fail --f-sans --f-mono --sans-s --sans --sans-l --mono-s --mono --mono-l --display --s1..--s6. Inline <svg class="pi-svg"> defaults to currentColor fill; use stroke="var(--line-2)" for guides or fill="var(--ok)" for a positive mark. Explicit fills win.
+
+## Page API
+
+The page has applePi:
 - applePi.view: {path, revision, owner, task, dir} of this page; a path it names is relative to dir.
 - applePi.theme: "light" or "dark".
 - applePi.sql(query, params?): a promise of rows [{column: value}] from introspect, params bound to its ? placeholders; it rejects with the host's error.

@@ -47,7 +47,10 @@ const useLayout = () =>
     () => layout,
   );
 
-const toggleRail = () => save({ folded: !layout.folded });
+export const openRail = () => {
+  if (layout.folded && desktopRail.matches) save({ folded: false });
+};
+export const toggleRail = () => save({ folded: !layout.folded });
 export const toggleEven = () => save({ even: !evenSplit() });
 
 function Edge({ side }: { side: "rail" | "panel" }) {
@@ -55,11 +58,14 @@ function Edge({ side }: { side: "rail" | "panel" }) {
   const pane = () => document.querySelector(side === "rail" ? ".rail" : ".body > .panel")!;
   const width = () => Math.round(pane().getBoundingClientRect().width);
   // Report the rendered width, not the preference (which may be capped, or overridden by Even split).
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Disconnect before split teardown; a queued measurement must never look
+    // up a replacement panel (or a panel that no longer exists).
     const handle = ref.current!;
-    const update = () => handle.setAttribute("aria-valuenow", String(width()));
+    const target = pane();
+    const update = () => handle.setAttribute("aria-valuenow", String(Math.round(target.getBoundingClientRect().width)));
     const observer = new ResizeObserver(update);
-    observer.observe(pane());
+    observer.observe(target);
     update();
     return () => observer.disconnect();
   }, [side]);
@@ -113,15 +119,19 @@ function Edge({ side }: { side: "rail" | "panel" }) {
 }
 
 const desktopRail = matchMedia("(width > 760px)");
-export function useCompactRail() {
-  const { folded } = useLayout();
-  const desktop = useSyncExternalStore(
+export function useDesktopRail() {
+  return useSyncExternalStore(
     (listener) => {
       desktopRail.addEventListener("change", listener);
       return () => desktopRail.removeEventListener("change", listener);
     },
     () => desktopRail.matches,
   );
+}
+
+export function useCompactRail() {
+  const { folded } = useLayout();
+  const desktop = useDesktopRail();
   return Boolean(folded && desktop);
 }
 

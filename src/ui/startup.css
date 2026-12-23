@@ -1,0 +1,31 @@
+.startup {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  height: var(--app-height, 100dvh);
+  padding: var(--s5);
+  overflow: auto;
+  align-content: safe center;
+  gap: var(--s4);
+}
+.startup .brand-glyph {
+  width: var(--s6);
+  height: var(--s6);
+}
+.startup h1 {
+  font: 600 var(--display)/1.2 var(--f-sans);
+  letter-spacing: -0.02em;
+}
+.startup [role="status"] {
+  max-width: 38ch;
+  display: grid;
+  gap: var(--s2);
+  text-wrap: balance;
+}
+.startup p {
+  color: var(--fg-2);
+}
+.startup .btn {
+  min-height: 44px;
+  padding-inline: var(--s5);
+}

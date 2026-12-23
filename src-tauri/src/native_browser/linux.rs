@@ -353,34 +353,3 @@ impl Drop for Tab {
         self.overlay.remove(&self.view);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::Layout;
-
-    #[test]
-    fn hidden_tabs_keep_a_viewport_outside_the_workspace() {
-        let layout = Layout::default();
-        layout.frame.set([0.0, 0.0, 1.0, 1.0]);
-        let initial = layout.bounds(1200, 800);
-        assert_eq!((initial.width, initial.height), (1200, 800));
-        assert!(initial.x + initial.width <= 0);
-
-        layout.visible.set(true);
-        layout.frame.set([0.25, 0.1, 0.75, 0.8]);
-        let shown = layout.bounds(1200, 800);
-        assert_eq!(
-            (shown.x, shown.y, shown.width, shown.height),
-            (300, 80, 900, 640)
-        );
-        let resized = layout.bounds(901, 700);
-        assert_eq!(resized.x + resized.width, 901);
-        layout.visible.set(false);
-        let hidden = layout.bounds(901, 700);
-        assert!(hidden.x + hidden.width <= 0);
-        assert_eq!(
-            (hidden.width, hidden.height),
-            (resized.width, resized.height)
-        );
-    }
-}

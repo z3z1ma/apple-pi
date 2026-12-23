@@ -57,7 +57,8 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { authorizeRead } from "./sql-reader.ts";
-export { openReader, queryReadOnly } from "./sql-reader.ts";
+/** @public Used by the external workspace harness. */
+export { queryReadOnly } from "./sql-reader.ts";
 import type { Message } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { validateBudget, type BudgetTarget, type BudgetReading } from "./budgets.ts";
@@ -835,7 +836,7 @@ const beforeCanonicalWaits = 990866695;
 const beforeDetach = -1072624592;
 const beforeDecisionRequests = -1206185588;
 // Used by startup migration and the generated operator reference.
-export const recordSchemaVersions = {
+const recordSchemaVersions = {
   current: schemaId,
   legacy: [
     beforeMessageRefs,
@@ -1064,7 +1065,8 @@ function openDatabase(path: string) {
       db.prepare("SELECT schema_id FROM derived").get()?.schema_id;
     if (built !== derivedId) rebuildDerived(db);
     // Additive query indexes, independent of record and derived schema versions.
-    db.exec(`CREATE INDEX IF NOT EXISTS inferences_by_time ON inferences (created_at, id);
+    db.exec(`CREATE INDEX IF NOT EXISTS messages_by_task ON messages (task_id) WHERE task_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS inferences_by_time ON inferences (created_at, id);
       CREATE INDEX IF NOT EXISTS inferences_by_sequence ON inferences (trajectory_id, through_seq);
       CREATE INDEX IF NOT EXISTS entries_written ON entries (trajectory_id)
         WHERE source != 'human' AND type NOT IN ('model_change', 'thinking_level_change') AND coalesce(role, '') != 'system';
@@ -1116,7 +1118,7 @@ const outputPaths = (dir: string, id: number) => ({
 });
 
 // Bound both ends of the sequence index; its implicit rowid orders attempts at the same entry.
-export const retainedReadingsSql = `SELECT i.id, i.through_seq, i.readings FROM inferences i
+const retainedReadingsSql = `SELECT i.id, i.through_seq, i.readings FROM inferences i
   JOIN retained_readings r ON r.inference_id = i.id
   WHERE i.trajectory_id = ? AND i.id < ? AND i.through_seq BETWEEN ? AND ?
     AND (i.through_seq != ? OR i.stack_version_id >= ?) ORDER BY i.through_seq, i.id`;
@@ -1124,6 +1126,13 @@ export const retainedReadingsSql = `SELECT i.id, i.through_seq, i.readings FROM 
 export function openStore(path: string, writer?: DatabaseSync) {
   const people = readPeople();
   const db = writer ?? openDatabase(path);
+  db.function("message_matches", { deterministic: true, directOnly: true }, (sender, person, id, body, query) =>
+    [sender, person, `m${id}`, body].some(
+      (value) => typeof value === "string" && value.toLowerCase().includes(String(query)),
+    )
+      ? 1
+      : 0,
+  );
   const headers = recordHeaders(db);
   const systemState = systemStates(db);
   const replayReadings = db.prepare(retainedReadingsSql);
@@ -2225,8 +2234,12 @@ export function openStore(path: string, writer?: DatabaseSync) {
         )
         .all(trajectoryId) as unknown as Delivery[],
 
-    taskMessages: (taskId: number) =>
-      db
+    taskMessages: (taskId: number, page?: { before: number; query: string; limit: number }) => {
+      const match = page?.query ? "AND message_matches(s.name,p.person_name,m.id,m.body,?)" : "";
+      const params = page
+        ? [taskId, page.before, ...(page.query ? [page.query.toLowerCase()] : []), page.limit]
+        : [taskId];
+      return db
         .prepare(
           `SELECT m.id, m.kind, m.body, m.refs, m.attachments, m.answers, m.created_at, s.name AS sender, IIF(m.is_request, coalesce(r.name, 'person:' || p.responder_person_id, 'human'), NULL) AS responder,
              p.person_id,p.person_name,p.responder_person_id,pass.person_id AS dismissed_by_person_id,pass.person_name AS dismissed_by_person_name,
@@ -2241,10 +2254,11 @@ export function openStore(path: string, writer?: DatabaseSync) {
                FROM human_mail_addresses WHERE message_id=m.id AND direction='to')) AS audience
            FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
            LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN request_passes pass ON pass.message_id=m.id
-           WHERE m.task_id = ? ORDER BY m.id`,
+           WHERE m.task_id = ? ${page ? `AND m.id < ? ${match} ORDER BY m.id DESC LIMIT ?` : "ORDER BY m.id"}`,
         )
-        .all(taskId)
-        .map((row) => ({ ...row, audience: JSON.parse(row.audience as string) })) as unknown as TaskMessage[],
+        .all(...params)
+        .map((row) => ({ ...row, audience: JSON.parse(row.audience as string) })) as unknown as TaskMessage[];
+    },
 
     addTask(
       task: {

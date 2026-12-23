@@ -18,8 +18,6 @@
 // pressed in host chrome; draft and propose only put words and acts in the human's composer, where the host prints each
 // act from its operation and params, never from a view's label, and only commit (including the human's direct-act
 // grant) calls it. Run sources are separate: they execute under the owner's authority, not as proposed acts.
-// Testing: the example must validate (test/instruments-validate.test.ts checks every one); the generated reference
-// lists it in its family's part with no further work; put a browser test at the public seam in test/instruments.test.ts when it acts.
 import { z } from "zod";
 import { parameters } from "../parameters.ts";
 import { charts } from "./components/charts.ts";

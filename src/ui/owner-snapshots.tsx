@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { watchOwners, type HostState } from "./api.ts";
-import { needsOf, useDeferredNeeds, type Need, type Tiers } from "./attention.ts";
+import { PendingOwnerSnapshots, needsOf, useDeferredNeeds, type Need, type Tiers } from "./attention.ts";
 import { Live } from "./facts.ts";
 import { trackAttention } from "./notification-events.ts";
 import { playNotificationSound } from "./notification-sounds.ts";
@@ -95,6 +95,9 @@ export function OwnerSnapshots({ children }: { children: ReactNode }) {
       }),
     [],
   );
+  // A missing snapshot is transitional only for a still-authorized, online
+  // peer with no stream error. Never retain actions or expose stale needs.
+  const waiting = new Set(ids.filter((id) => !snapshots.has(id) && !issues.has(id)));
   return (
     <Issues.Provider value={issues}>
       <Owners.Provider value={snapshots}>
@@ -108,7 +111,7 @@ export function OwnerSnapshots({ children }: { children: ReactNode }) {
             )
           );
         })}
-        {children}
+        <PendingOwnerSnapshots.Provider value={waiting}>{children}</PendingOwnerSnapshots.Provider>
       </Owners.Provider>
     </Issues.Provider>
   );

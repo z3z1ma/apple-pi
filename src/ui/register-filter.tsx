@@ -1,39 +1,43 @@
 import { useEffect, useRef } from "react";
-import { Kbd, KEYS, typing } from "./keys.tsx";
+import { Kbd, KEYS, plainFilterKey } from "./keys.tsx";
 
 export function RegisterFilter({
   place,
+  placeholder,
   value,
   update,
   openFirst,
   focusResult,
 }: {
-  place: "tasks" | "observations";
+  placeholder?: string;
+  place: "tasks" | "observations" | "catchUp";
   value: string;
   update: (value: string) => void;
   openFirst: () => void;
   focusResult: (index: 0 | -1) => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
-  const label = place === "tasks" ? "Filter tasks" : "Filter loaded observations";
+  const [label, clear] = {
+    tasks: ["Filter tasks", "Clear task filter"],
+    observations: ["Filter loaded observations", "Clear observation filter"],
+    catchUp: ["Find in this feed", "Clear reply filter"],
+  }[place];
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (
-        event.key !== "f" ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        typing(event.target) ||
+        !plainFilterKey(event) ||
         document.querySelector("dialog[open], [popover]:popover-open") ||
-        event.defaultPrevented
+        !field.current?.getClientRects().length
       )
         return;
       event.preventDefault();
-      field.current?.focus();
+      field.current.focus();
     }
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, []);
+    // The agent rail also binds f. On the reply index, handle it before the rail.
+    const capture = place === "catchUp";
+    addEventListener("keydown", onKey, capture);
+    return () => removeEventListener("keydown", onKey, capture);
+  }, [place]);
 
   return (
     <div className="filter">
@@ -44,12 +48,14 @@ export function RegisterFilter({
       <input
         ref={field}
         type="search"
-        placeholder={label}
+        placeholder={placeholder ?? label}
         aria-label={label}
+        aria-keyshortcuts="f"
         value={value}
         onChange={(event) => update(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
+            event.preventDefault();
             update("");
             event.currentTarget.blur();
           }
@@ -66,7 +72,7 @@ export function RegisterFilter({
         <button
           type="button"
           className="filter-clear"
-          aria-label={place === "tasks" ? "Clear task filter" : "Clear observation filter"}
+          aria-label={clear}
           onClick={() => (update(""), field.current?.focus())}
         >
           <span aria-hidden="true">×</span>

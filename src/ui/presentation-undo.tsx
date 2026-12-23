@@ -1,5 +1,5 @@
 // A short grace period for presentation changes, never agent execution or coordination actions.
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import "./presentation-undo.css";
 
 type Undo = { label: string; undo: () => void };
@@ -21,6 +21,11 @@ export function offerUndo(label: string, undo: () => void) {
 }
 export function PresentationUndo() {
   const item = useSyncExternalStore(subscribe, () => pending);
+  useEffect(() => {
+    const dismiss = () => replace(null);
+    addEventListener("paneactivate", dismiss);
+    return () => removeEventListener("paneactivate", dismiss);
+  }, []);
   if (!item) return null;
   return (
     <div className="presentation-undo">

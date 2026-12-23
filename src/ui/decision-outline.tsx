@@ -38,22 +38,45 @@ function hint(field: ElicitationField) {
   }
 }
 
+function DraftStatus({
+  started,
+  rationale,
+  progress,
+}: {
+  started: boolean;
+  rationale: string;
+  progress: string | undefined;
+}) {
+  if (progress) return <span>{progress}</span>;
+  if (rationale.trim()) return <span>Draft with rationale · Not submitted</span>;
+  return started ? <span>Draft · Not submitted</span> : null;
+}
+
 // Use only the live spec and the page-local draft. No history read, frame, or editor per row.
 export function DecisionOutline({ record, edit }: { record: Elicitation; edit: (index: number) => void }) {
   const { spec, id, revision } = record;
-  const { draft, initialAnswer } = useDecisionDraft(`elicitation:${id}:${revision ?? 1}`, spec);
+  const { draft, initialAnswer, progress } = useDecisionDraft(`elicitation:${id}:${revision ?? 1}`, spec);
   const { answer, feedback, rationale } = draft;
   // Rich reply descriptions can contain embedded views. Never print their source in the index.
   const lead = spec.description?.split(/^\s*(?:`{3,}|~{3,})/m, 1)[0]?.trim();
   const atDefault = (field: ElicitationField) => sameAnswer(field, initialAnswer[field.id], answer[field.id]);
+  const next = spec.fields.findIndex((field) => field.required !== false && !Object.hasOwn(answer, field.id));
   const started = spec.fields.some((field) => !atDefault(field)) || Object.values(feedback).some((text) => text.trim());
   return (
     <div className="decision-outline">
       {lead && <p className="elicit-description">{lead}</p>}
       <div className="outline-heading">
         {spec.fields.length === 1 ? "1 question" : `${spec.fields.length} questions`}
-        {(started || rationale.trim()) && (
-          <span>{rationale.trim() ? "Draft with rationale" : "Draft"} · Not submitted</span>
+        <DraftStatus started={started} rationale={rationale} progress={progress} />
+        {started && next >= 0 && spec.fields.length > 4 && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => edit(next)}
+            aria-label={`Next blank required question: ${spec.fields[next]!.label}`}
+          >
+            Next blank · {String(next + 1).padStart(2, "0")}
+          </button>
         )}
       </div>
       <div className="outline-rows">

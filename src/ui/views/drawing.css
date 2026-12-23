@@ -21,9 +21,15 @@
 .drawing[data-kind="vega-lite"] .drawing-box > div > svg {
   max-width: none;
 }
+.drawing[data-interactive] .role-mark > [role="graphics-symbol"] {
+  cursor: pointer;
+}
+.drawing[data-interactive] .role-mark > [role="graphics-symbol"]:hover {
+  opacity: 0.8;
+}
 .drawing[data-kind="math"] .drawing-box {
   min-height: 0;
-  padding: var(--s2) 0;
+  padding: var(--s1) 0;
 }
 .drawing-source {
   margin: 0;
@@ -37,11 +43,17 @@
 .drawing .view-error {
   padding: 0;
 }
-.drawing-box .label {
+.drawing .label {
   font: inherit;
   letter-spacing: inherit;
   text-transform: none;
   color: inherit;
+}
+span.math {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  vertical-align: middle;
 }
 math {
   font-size: 1.1em;
@@ -49,4 +61,21 @@ math {
 }
 math[display="block"] {
   margin: 0;
+}
+
+/* The containing view already frames the graph. Leave room for node focus rings, not another box. */
+.graph[role="group"] {
+  border: 0;
+  padding: var(--s1);
+}
+.graph .graph-node {
+  padding-block: 6px;
+  white-space: normal;
+}
+.graph button.graph-node {
+  background: var(--bg-2);
+}
+.graph button.graph-node:is(:hover, :focus-visible) {
+  border-color: var(--fg-3);
+  background: var(--bg-3);
 }

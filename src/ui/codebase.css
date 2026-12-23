@@ -7,86 +7,120 @@
   overflow: auto;
   container: codebase-page / inline-size;
 }
-.codebase-bar {
-  flex: none;
+.codebase-bar,
+.codebase-explorer-head {
   display: flex;
-  gap: var(--s1) var(--s2);
   align-items: center;
-  padding: var(--s2) var(--s3);
-  min-height: 40px;
-  border-bottom: 1px solid var(--line-2);
+  flex: none;
+  min-height: 56px;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--line);
+}
+.codebase-bar {
+  padding-inline-end: var(--s3);
   flex-wrap: wrap;
 }
-.codebase-files-toggle {
+.codebase-icon {
+  flex: none;
+}
+.codebase-files-toggle,
+.codebase-tree-refresh,
+.codebase-find {
   display: inline-flex;
   align-items: center;
-  gap: var(--s1);
-  min-height: 28px;
-  padding: 0 var(--s2);
+  justify-content: center;
+  gap: var(--s2);
+  min-width: 28px;
+  min-height: 30px;
+  padding: 0;
   border: 0;
+  border-radius: 6px;
   background: transparent;
   color: var(--fg-2);
 }
-.codebase-files-toggle:is(:hover, [aria-expanded="true"]) {
+.codebase-files-toggle:hover,
+.codebase-tree-refresh:hover,
+.codebase-find:hover {
   background: var(--select);
   color: var(--fg);
 }
-.codebase-files-toggle svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentcolor;
-}
-.codebase-toolbar-find .codebase-find {
-  display: flex;
-  height: 28px;
-  align-items: center;
-  gap: var(--s2);
+.codebase-bar .codebase-files-toggle {
+  margin-inline-start: var(--s2);
 }
 .codebase-heading {
-  margin: 0;
-  padding-inline-end: var(--s3);
-  border-inline-end: 1px solid var(--line-2);
-  line-height: var(--s5);
-  color: var(--fg);
-  font-weight: 600;
+  margin-inline-end: auto;
+  font: 580 16px/1.25 var(--f-sans);
+  letter-spacing: -0.03em;
 }
 .codebase-toolbar-find,
 .codebase-toolbar-side {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  column-gap: var(--s2);
-  row-gap: var(--s1);
   min-width: 0;
 }
-.codebase-toolbar-find {
-  gap: 0;
+.codebase-explorer .codebase-toolbar-find {
+  flex-direction: column;
+  align-items: stretch;
+  padding: var(--s2);
+  border-bottom: 1px solid var(--line);
 }
-.codebase-toolbar-find .codebase-find + .codebase-find {
-  margin-inline-start: -1px;
+.codebase-explorer .codebase-find {
+  min-height: var(--s6);
+  padding-inline: var(--s2);
+  justify-content: start;
+  gap: 10px;
 }
-.codebase-toolbar-find .codebase-find:is(:hover, :focus-visible) {
-  z-index: 1;
+.codebase-find .kbd {
+  margin-inline-start: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--fg-3);
+}
+.codebase-bar .codebase-find > :not(svg) {
+  display: none;
+}
+.codebase-bar .codebase-toolbar-find {
+  margin-inline-end: var(--s2);
 }
 .codebase-toolbar-side {
+  gap: var(--s1);
   margin-inline-start: auto;
+  padding: var(--s1) 0 var(--s1) var(--s2);
+  flex-wrap: wrap;
+  justify-content: end;
 }
-.codebase-toolbar-side .btn {
-  height: 28px;
+.codebase-toolbar-side > .btn,
+.codebase-buffer-actions > .btn {
+  height: 30px;
+  border-radius: 6px;
+}
+.codebase-toolbar-side > :is(.codebase-changes, .room-control-trigger) {
+  border-color: transparent;
+  color: var(--fg-2);
+  font-weight: 450;
+}
+.codebase-toolbar-side > :is(.codebase-changes, .room-control-trigger):hover {
+  color: var(--fg);
 }
 .codebase-buffer-actions > .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
   padding: var(--s1) var(--s2);
-  min-height: var(--s5);
+  min-height: 30px;
   text-decoration: none;
-  font: 500 var(--sans-s)/1.2 var(--f-sans);
+  color: var(--fg-2);
+  font: 450 var(--sans-s)/1.2 var(--f-sans);
 }
 .codebase-buffer-actions > .link:is(:hover, [aria-pressed="true"]) {
-  background: var(--bg-3);
+  background: var(--select);
+  color: var(--fg);
 }
 .codebase-split {
   flex: 1;
-  min-height: 0;
+  /* Short landscape windows scroll the workbench instead of clipping the explorer. */
+  min-height: 320px;
 }
 .codebase-explorer,
 .codebase-buffers,
@@ -96,51 +130,27 @@
   min-width: 0;
   min-height: 0;
   height: 100%;
-  overflow: hidden;
+  overflow: auto;
 }
 .codebase-explorer {
   background: var(--bg-2);
 }
 .codebase-explorer-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  min-width: 0;
-  min-height: 34px;
-  padding: 0 var(--s3);
-  border-bottom: 1px solid var(--line);
+  padding-inline: var(--s4) var(--s2);
 }
-.codebase-tree-refresh {
-  margin-inline-start: auto;
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: var(--s5);
-  height: var(--s5);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--fg-3);
+.codebase-project {
+  padding: var(--s2) var(--s2) var(--s1);
 }
-.codebase-tree-refresh:hover {
-  background: var(--select);
-  color: var(--fg);
-}
-.codebase-tree-refresh svg {
-  width: 13px;
-  height: 13px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 1.3;
+.codebase-project .label {
+  display: block;
+  margin: var(--s1) var(--s2);
 }
 .codebase-tabs {
   display: flex;
-  align-items: stretch;
-  flex: none;
-  min-height: 34px;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-2);
+  align-self: stretch;
+  flex: 1 1 124px;
+  min-width: 0;
+  min-height: 40px;
   overflow-x: auto;
   scrollbar-width: thin;
   overscroll-behavior-inline: contain;
@@ -151,9 +161,8 @@
   align-items: center;
   min-width: 0;
   border-right: 1px solid var(--line);
-  border-top: 2px solid transparent;
   color: var(--fg-2);
-  font: var(--mono)/1.4 var(--f-mono);
+  font: 450 var(--sans-s)/1.4 var(--f-sans);
 }
 .codebase-tab:not([data-active]):hover {
   background: var(--bg-3);
@@ -161,9 +170,10 @@
 }
 .codebase-tab[data-active] {
   background: var(--bg);
-  border-top-color: var(--ink);
+  border-radius: 0;
+  box-shadow: inset 0 2px var(--ink);
   color: var(--fg);
-  font-weight: 600;
+  font-weight: 500;
 }
 .codebase-tab[data-preview] > [role="tab"] {
   font-style: italic;
@@ -178,16 +188,36 @@
   align-items: center;
   gap: var(--s2);
   height: 100%;
-  max-width: min(32ch, 75cqw);
+  max-width: min(32ch, 65cqw);
+  padding-inline-start: var(--s4);
+  border-radius: 0;
   min-width: 0;
   text-align: left;
+}
+.codebase-tab [data-kind]::before {
+  content: attr(data-kind);
+  color: var(--fg-3);
+  font: 500 var(--mono-s)/1 var(--f-mono);
+  text-transform: uppercase;
 }
 .codebase-tab [role="tab"] > span:first-child {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.codebase-tab-parent {
+  flex: 0 1 auto;
+  max-width: 48%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--mono-s)/1.3 var(--f-mono);
+  color: var(--fg-2);
+}
 .codebase-tab .codebase-tab-close {
   align-self: center;
+  margin-inline-end: var(--s2);
+  padding: 0;
+  border-radius: 6px;
   min-width: var(--s5);
   min-height: var(--s5);
   color: var(--fg-3);
@@ -215,8 +245,8 @@
   flex: none;
 }
 .codebase-dirty {
-  background: var(--hatch);
-  border-bottom: 1px solid var(--fg-2);
+  background: var(--attn-mark);
+  border-radius: 50%;
 }
 .codebase-conflict-dot {
   background: var(--attn-mark);
@@ -235,7 +265,8 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--s1);
-  padding: var(--s1) var(--s3);
+  padding: var(--s1) var(--s3) var(--s1) var(--s4);
+  min-height: 44px;
   border-bottom: 1px solid var(--line);
 }
 .codebase-buffer-path.fact-line {
@@ -243,6 +274,7 @@
   flex-wrap: nowrap;
   align-items: baseline;
   gap: var(--s1);
+  font-size: var(--mono-s);
   min-width: 92px;
   flex: 1;
   color: var(--fg-3);
@@ -267,6 +299,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
+  border-radius: 6px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -299,6 +332,9 @@
   padding: var(--s2) var(--s3);
   border-bottom: 1px solid var(--line);
 }
+.codebase-conflict {
+  background: color-mix(in srgb, var(--attn-mark) 7%, var(--bg));
+}
 .codebase-conflict > span {
   flex: 1 1 16ch;
   overflow-wrap: anywhere;
@@ -311,6 +347,20 @@
   height: var(--s2);
   margin-inline-end: var(--s2);
   background: var(--attn-mark);
+}
+.codebase-disk-conflict > span {
+  flex-basis: 38ch;
+  font: var(--sans-s)/1.45 var(--f-sans);
+}
+.codebase-disk-actions,
+.codebase-save-key {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+.codebase-disk-actions {
+  gap: var(--s2);
 }
 .codebase-error > span {
   flex: 1;
@@ -332,12 +382,14 @@
   font-size: var(--sans-s);
 }
 .codebase-update > span {
-  flex: 1;
+  flex: 1 1 22ch;
   font: var(--mono-s)/1.4 var(--f-mono);
   color: var(--fg-2);
 }
-.codebase-review-caption {
+.codebase-review-caption.fact-line {
   margin: 0;
+  font-size: var(--mono-s);
+  justify-content: space-between;
 }
 .codebase-attach-receipt:not(:empty) {
   flex: none;
@@ -351,6 +403,7 @@
   display: flex;
   align-items: center;
   font-size: var(--mono-s);
+  min-height: 35px;
   background: var(--bg-2);
   flex: none;
   padding: var(--s1) var(--s3);
@@ -375,11 +428,11 @@
   content: "";
   width: var(--s2);
   height: var(--s2);
-  background: var(--hatch);
-  border-bottom: 1px solid currentColor;
+  background: var(--attn-mark);
+  border-radius: 50%;
 }
 .codebase-buffer-foot > span + span {
-  border-inline-start: 1px solid var(--line-2);
+  border-inline-start: 1px solid var(--line);
   padding-inline-start: var(--s3);
 }
 .codebase-buffer-foot .link {
@@ -400,7 +453,7 @@
 .codebase-empty h2 {
   overflow-wrap: anywhere;
   margin: var(--s1) 0 var(--s4);
-  font: 600 var(--display)/1.25 var(--f-sans);
+  font: 560 var(--display)/1.25 var(--f-sans);
   letter-spacing: -0.02em;
 }
 .codebase-empty h3 {
@@ -414,8 +467,8 @@
   justify-content: space-between;
   gap: var(--s2);
   border: 0;
-  border-top: 1px solid var(--line);
-  padding: var(--s2) var(--s1);
+  border-radius: 6px;
+  padding: var(--s2);
   background: transparent;
   font-weight: 500;
 }
@@ -444,43 +497,74 @@
   grid-template-rows: minmax(0, 1fr);
   align-content: stretch;
 }
-.codebase-split[data-stacked] > .split-row > .split-gutter,
+/* Keep session and chat controls mounted when Files replaces the editor. */
+.codebase-split[data-stacked]:not([data-folded]) > .split-row {
+  grid-template-rows: auto minmax(0, 1fr);
+}
 .codebase-split[data-stacked]:not([data-folded]) > .split-row > .split-pane:last-child {
+  grid-row: 1;
+}
+.codebase-split[data-stacked] > .split-row > .split-gutter,
+.codebase-split[data-stacked]:not([data-folded]) .codebase-buffers > :not(.codebase-bar),
+.codebase-split[data-stacked]:not([data-folded]) .codebase-tabs {
   display: none;
 }
-
-@container codebase-page (max-width: 510px) {
+@container (width < 610px) {
+  .codebase-toolbar-side > :is(.codebase-changes, .room-control-trigger) > span:not(.count),
+  .codebase-buffer-actions .codebase-icon {
+    display: none;
+  }
   .codebase-bar {
-    gap: var(--s1);
+    padding-inline-end: var(--s2);
+    min-height: 48px;
+  }
+  .codebase-toolbar-side > .btn {
+    padding-inline: 6px;
+  }
+  .codebase-buffer-bar {
     padding-inline: var(--s2);
   }
-  .codebase-heading {
+  .codebase-buffer-actions > .link {
+    padding-inline: 6px;
+  }
+}
+@container (width < 460px) {
+  .codebase-tabs {
+    order: 1;
+    flex-basis: 100%;
+    border-top: 1px solid var(--line);
+  }
+  .codebase-toolbar-side {
+    max-width: 100%;
+  }
+  .codebase-buffer-path.fact-line {
+    min-width: 0;
+  }
+  .codebase-buffer-path > span {
     display: none;
   }
 }
-
-@container codebase-page (width < 30rem) {
-  .codebase-empty .kbd,
+@container (width < 335px) {
+  .codebase-buffer-path.fact-line {
+    flex-basis: 100%;
+  }
+  .codebase-toolbar-side .agent-picker-label {
+    max-width: 6ch;
+  }
+}
+@container (width < 195px) {
   .codebase-find .kbd {
     display: none;
   }
 }
-
-/* These controls care about the width of the editor, not the workbench. */
-@container (width < 20rem) {
-  .codebase-buffer-path.fact-line {
-    flex-basis: 100%;
-    min-width: 0;
-  }
-  .codebase-buffer-actions {
-    gap: var(--s1);
-  }
-}
-
 @media (pointer: coarse) {
   .codebase-files-toggle,
   .codebase-toolbar-find .codebase-find,
   .codebase-toolbar-side .btn,
+  .codebase-conflict .btn,
+  .codebase-error .link,
+  .codebase-update .link,
+  .codebase-buffer-foot .link,
   .codebase-buffer-actions > :is(.link, .btn),
   .codebase-empty button {
     min-height: 44px;
@@ -488,12 +572,19 @@
   .codebase-tab:not(:hover, :focus-within, [data-active]) .codebase-tab-close {
     opacity: 1;
   }
+  .codebase-files-toggle,
+  .codebase-bar .codebase-find,
   .codebase-tab .codebase-tab-close,
   .codebase-file-more,
   .codebase-tree-refresh {
     width: 44px;
+    flex: none;
     height: 44px;
   }
+  .codebase-explorer-head {
+    padding-inline: var(--s2) var(--s1);
+  }
+  .codebase-save-key,
   .codebase-empty .kbd,
   .codebase-find .kbd {
     display: none;

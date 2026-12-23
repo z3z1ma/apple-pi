@@ -1,4 +1,4 @@
-import { atlas, type Track } from "./atlas.ts";
+import { arrange, atlas, retainSeats, type Track } from "./atlas.ts";
 import { releaseDelay } from "./core.ts";
 import { Camera } from "./flight.ts";
 import type { Agent, AgentGroup, Lens, Scene } from "./model.ts";
@@ -8,14 +8,20 @@ type Pose = Point & { z: number; radius: number; alpha: number };
 export type Body = Pose & { agent: Agent; division?: number };
 type Cluster = Pose & { group: AgentGroup };
 type Plane = { rx: number; ry: number; tilt: number };
-export type Field = Point & { planes: Plane[]; radius: number; gem: number };
+export type Field = Point & { planes: Plane[]; radius: number; gem: number; gutter: number };
 export const turn = Math.PI * 2;
 export const unit = (x: number) => Math.min(1, Math.max(0, x));
 const ease = (t: number) => t * t * (3 - 2 * t);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
+// Match the desktop connection strip in strata.css against the full canvas,
+// even when the inspector opens. Reserve both sides to keep the atlas centered.
+function atlasGutter(width: number, canvasWidth: number, lens: Lens) {
+  return lens !== "orbit" && canvasWidth >= 900 ? Math.min(74, width * 0.15) : 0;
+}
+
 // Leave room for the near-side glyphs, nameplates and the core's corona.
-export function field(width: number, height: number, count: number, lens: Lens): Field {
+export function field(width: number, height: number, count: number, lens: Lens, canvasWidth = width): Field {
   const small = Math.min(width, height);
   const far = lens === "constellation";
   const gem = Math.max(
@@ -32,7 +38,14 @@ export function field(width: number, height: number, count: number, lens: Lens):
   const planes = [{ rx, ry, tilt: -tilt }];
   if (split) planes.push({ rx: rx * 0.66, ry: ry * 0.68, tilt: tilt * 0.66 });
   const scale = far ? 0.098 : split ? 0.14 : count ? 0.16 : 0.202;
-  return { x: width / 2, y: height / 2, planes, radius: Math.max(1, Math.min(168, small * scale, ry * 0.52)), gem };
+  return {
+    x: width / 2,
+    y: height / 2,
+    gutter: atlasGutter(width, canvasWidth, lens),
+    planes,
+    radius: Math.max(1, Math.min(168, small * scale, ry * 0.52)),
+    gem,
+  };
 }
 
 export function project(field: Point, plane: Plane, angle: number) {
@@ -43,16 +56,18 @@ export function project(field: Point, plane: Plane, angle: number) {
   return { x: field.x + u * c - v * s, y: field.y + u * s + v * c, z: Math.sin(angle) };
 }
 
-// Preserve seats when only activity changes.
-function ordered(scene: Scene, lens: Lens, previous: Map<string, Body>) {
-  const current = new Map(scene.agents.map((a) => [a.name, a]));
-  current.delete(scene.focus.name);
-  const names = [...new Set([...previous.keys(), ...current.keys()])].filter((n) => current.has(n));
+// Tie rank seeds the rings on entry, but a completed handoff must not
+// move a satellite (and everyone after it) to another seat or plane.
+function ordered(scene: Scene, lens: Lens, previous: string[]) {
+  const agents = scene.agents.filter((a) => a.id !== scene.focus.id);
   if (lens === "orbit") {
-    const tier = (name: string) => scene.ties?.get(current.get(name)!.id)?.rank ?? 0;
-    return names.sort((a, b) => tier(a) - tier(b));
+    const tier = (a: Agent) => scene.ties?.get(a.id)?.rank ?? 0;
+    agents.sort((a, b) => tier(a) - tier(b));
   }
-  return names;
+  return retainSeats(
+    agents.map((a) => a.name),
+    previous,
+  );
 }
 
 function seatIndex(i: number, n: number, f: Field, lens: Lens) {
@@ -111,18 +126,23 @@ export class Formation {
   private from = new Map<string, Travel>();
   private leaving: Body[] = [];
   tracks: Track[] = [];
+  private systems: NonNullable<Scene["systems"]> = [];
   private elapsed = 0;
   private source: Scene | null = null;
+  private sameGroups(groups: AgentGroup[]) {
+    return groups.length === this.clusters.length && groups.every((g, i) => this.clusters[i]!.id === g.id);
+  }
   private matches(names: string[]) {
     return names.length === this.names.length && names.every((n, i) => n === this.names[i]);
   }
   private reset(scene: Scene, lens: Lens, f: Field) {
     const previous = this.source;
     this.source = scene;
-    const names = ordered(scene, lens, this.poses);
+    this.systems = arrange(scene.systems ?? [], this.lens === lens ? this.systems : []);
     const sameFocus = this.focus === scene.focus.name && this.lens === lens;
+    const names = ordered(scene, lens, sameFocus ? this.names : []);
     const groups = (scene.groups ?? []).filter((g) => g.id !== scene.expanded);
-    const stable = groups.length === this.clusters.length && groups.every((g, i) => this.clusters[i]?.id === g.id);
+    const stable = this.sameGroups(groups);
     this.clusters = groups;
     if (sameFocus && stable && this.matches(names)) return;
     this.previousGroups = this.groups;
@@ -195,7 +215,7 @@ export class Formation {
     this.elapsed = still ? 2 : this.elapsed + dt;
     this.camera.advance(this.elapsed);
     const roster = new Map(scene.agents.map((a) => [a.name, a]));
-    const map = scene.systems && atlas(scene.systems, f, clock, scene.focus.name);
+    const map = scene.systems && atlas(this.systems, f, clock, scene.focus.name, lens === "constellation");
     this.tracks = map ? map.tracks : [];
     const focus = this.move(
       scene.focus,

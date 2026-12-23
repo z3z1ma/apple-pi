@@ -20,11 +20,15 @@ export function field(row: unknown, name: string): string | number | boolean | n
 }
 
 const grouped = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+// Keep small measurements distinct instead of rounding a whole scale to zero.
+const small = (v: number) => v !== 0 && Math.abs(v) < 0.01;
+const digits = (v: number) => (small(v) ? String(+v.toPrecision(3)) : grouped.format(v));
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export function duration(s: number) {
+  if (s !== 0 && Math.abs(s) < 0.001) return `${+(s * 1e6).toPrecision(3)}µs`;
   if (s < 1) return `${Math.round(s * 1000)}ms`;
   if (s < 60) return `${s.toFixed(s < 10 ? 1 : 0)}s`;
   const m = Math.floor(s / 60);
@@ -60,10 +64,10 @@ export function formatted(value: unknown, format?: Format): string {
 }
 
 function formattedNumber(value: number, format?: Format) {
-  if (format === "money") return dollars(value);
+  if (format === "money") return small(value) ? `$${digits(value)}` : dollars(value);
   if (format === "duration") return duration(value);
-  if (format === "percent") return `${grouped.format(value * 100)}%`;
-  return format === "number" ? grouped.format(value) : String(value);
+  if (format === "percent") return `${digits(value * 100)}%`;
+  return format === "number" ? digits(value) : String(value);
 }
 
 export function tone(status: string) {
@@ -175,6 +179,67 @@ export function useSelection(view: ViewProps<{ selected?: unknown }>, items: unk
       }
     },
   };
+}
+
+export function DataFilter({
+  noun,
+  query,
+  setQuery,
+  matches,
+  total,
+  enter,
+  children,
+}: {
+  noun: "row" | "line";
+  query: string;
+  setQuery: (value: string) => void;
+  matches: number;
+  total: number;
+  enter: () => void;
+  children?: ReactNode;
+}) {
+  const label = `Filter ${noun}s`;
+  return (
+    <div className="table-filter">
+      <label>
+        <svg aria-hidden="true" viewBox="0 0 20 20">
+          <circle cx="8.5" cy="8.5" r="5.75" />
+          <path d="m13 13 4.5 4.5" />
+        </svg>
+        <input
+          type="search"
+          placeholder={label}
+          aria-label={label}
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Escape" && query) {
+              e.preventDefault();
+              e.stopPropagation();
+              setQuery("");
+            }
+            if ((e.key === "ArrowDown" || e.key === "Enter") && matches) {
+              e.preventDefault();
+              enter();
+            }
+          }}
+        />
+      </label>
+      <span className="table-count" aria-live="polite" aria-atomic="true">
+        {query.trim() && (
+          <>
+            <b>{matches.toLocaleString()}</b> of{" "}
+          </>
+        )}
+        {total.toLocaleString()} {noun}
+        {total === 1 ? "" : "s"}
+      </span>
+      {children}
+    </div>
+  );
 }
 
 export function useWidth<E extends HTMLElement>() {

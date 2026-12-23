@@ -50,7 +50,7 @@ function share(browser: Bridge, agent: TrajectoryInfo, update: (status: string) 
     id = grant;
     await send("grant", { id, agent: agent.id });
     if (signal.aborted) return;
-    update(`Shared with ${agent.name}`);
+    update(`${agent.name} controls this tab`);
     await stream<Command>(`${path}/${id}/commands`, (event) => void execute(event).catch(fail), signal);
     stop();
   }
@@ -59,7 +59,7 @@ function share(browser: Bridge, agent: TrajectoryInfo, update: (status: string) 
 }
 
 function Sharing({ browser, agent, done }: { browser: Bridge; agent: TrajectoryInfo; done: () => void }) {
-  const [status, update] = useState("Confirm on this device…");
+  const [status, update] = useState("");
   // Hold the chosen identity across workspace state refreshes, not the live
   // trajectory object (which is replaced on every host event).
   const [selected] = useState(agent);
@@ -68,10 +68,10 @@ function Sharing({ browser, agent, done }: { browser: Bridge; agent: TrajectoryI
   return (
     <>
       <span className="browser-notice" role="status">
-        {status}
+        {status || `Confirm control for ${selected.name} on this device…`}
       </span>
-      <button className="btn stop" onClick={done}>
-        Stop sharing
+      <button type="button" className="btn stop" onClick={done}>
+        {status ? "Take back control" : "Cancel"}
       </button>
     </>
   );
@@ -107,14 +107,14 @@ export function LocalAccess({ hide }: { hide: () => void }) {
   if (nativeControls) return null;
   return (
     <>
-      <span className="browser-notice">Not shared with agents</span>
+      <span className="browser-notice">You control this tab</span>
       {bridge && (
         <div className="browser-share">
           <AgentPicker
             state={state}
             agents={agents}
-            label="Share this tab with an agent"
-            placeholder="Share tab with…"
+            label="Give control of this tab to an agent"
+            placeholder={agents.length ? "Give control…" : "No agents available"}
             selected=""
             disabled={!agents.length}
             onSelect={choose}

@@ -25,9 +25,33 @@ type Report = {
   }[];
 };
 
-function laneSummary(lane: Mux["primary"]) {
-  const rtt = lane.lastRttMs === null ? "No RTT sample" : `${lane.lastRttMs.toFixed(1)} ms RTT`;
-  return `${rtt} · ${lane.bufferedBytes.toLocaleString()} B buffered · ${lane.maxDispatchMs} ms peak dispatch`;
+function TransportLanes({ mux }: { mux: Mux }) {
+  const lanes = [{ name: "Primary", lane: mux.primary }];
+  if (mux.bulk) lanes.push({ name: "Bulk", lane: mux.secondary });
+  return (
+    <div className="usage-table-wrap" role="region" aria-label="Relay transport" tabIndex={0}>
+      <table className="usage-table">
+        <thead>
+          <tr>
+            <th scope="col">Lane</th>
+            <th scope="col">RTT</th>
+            <th scope="col">Buffered</th>
+            <th scope="col">Peak dispatch</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lanes.map(({ name, lane }) => (
+            <tr key={name}>
+              <th scope="row">{name}</th>
+              <td>{lane.lastRttMs === null ? "No sample" : `${lane.lastRttMs.toFixed(1)} ms`}</td>
+              <td>{lane.bufferedBytes.toLocaleString()} B</td>
+              <td>{lane.maxDispatchMs} ms</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 const time = (stamp: string) => new Date(stamp).toLocaleString();
 function details(peer: Report["peers"][number]): [string, string][] {
@@ -50,15 +74,13 @@ function Summary({ report, id }: { report: Report; id: string | undefined }) {
   const { mux, lastFailure } = relay;
   const peer = report.peers.find((p) => p.id === id);
   const rows: [string, string][] = [["Relay", [relay.transport, relay.state].filter(Boolean).join(" · ")]];
-  if (mux) {
-    rows.push(["Primary", laneSummary(mux.primary)], ["Reconnects", String(mux.reconnects)]);
-    if (mux.bulk) rows.push(["Bulk", laneSummary(mux.secondary)]);
-  }
+  if (mux) rows.push(["Reconnects", String(mux.reconnects)]);
   if (lastFailure) rows.push(["Last relay failure", `${lastFailure.reason} · ${time(lastFailure.at)}`]);
   if (peer) rows.push(...details(peer));
   else if (id) rows.push(["Session", "No authenticated connection"]);
   return (
     <>
+      {mux && <TransportLanes mux={mux} />}
       <dl className="network-readings">
         {rows.map(([label, value]) => (
           <div key={label}>
@@ -67,7 +89,7 @@ function Summary({ report, id }: { report: Report; id: string | undefined }) {
           </div>
         ))}
       </dl>
-      <details>
+      <details className="usage-notes">
         <summary>Transport and stream counters</summary>
         <pre>{JSON.stringify({ relay, peer }, null, 2)}</pre>
       </details>
@@ -102,8 +124,10 @@ function Diagnostics({ id, status, close }: { id: string | undefined; status: st
   }, [revision]);
   return createPortal(
     <dialog ref={ref} className="network-diagnostics" aria-label="Network diagnostics" onClose={close}>
-      <div className="form">
+      <header>
         <h2>Network · {id ?? "This machine"}</h2>
+      </header>
+      <div className="form">
         <p>{id && `Browser: ${status}. `}Counters are from this machine, not a new peer probe.</p>
         {report ? (
           <Summary report={report} id={id} />
@@ -111,15 +135,15 @@ function Diagnostics({ id, status, close }: { id: string | undefined; status: st
           <p role="status">{report === null ? "Diagnostics unavailable." : "Reading local counters…"}</p>
         )}
         <HostPerformance lost={false} />
-        <footer className="row">
-          <button className="btn" disabled={report === undefined} onClick={() => refresh((n) => n + 1)}>
-            Refresh
-          </button>
-          <button className="btn" onClick={() => ref.current?.close()}>
-            Close
-          </button>
-        </footer>
       </div>
+      <footer>
+        <button className="btn" disabled={report === undefined} onClick={() => refresh((n) => n + 1)}>
+          Refresh
+        </button>
+        <button className="btn" onClick={() => ref.current?.close()}>
+          Close
+        </button>
+      </footer>
     </dialog>,
     document.body,
   );

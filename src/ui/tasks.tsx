@@ -1,14 +1,32 @@
+import { unchangedTask, useTaskDrag } from "./task-drag.tsx";
+import { Files } from "./task-files.tsx";
+import { Pulse } from "./task-pulse.tsx";
+import { useTaskRead } from "./task-read.ts";
+import type { TaskCompletion } from "../core/task-outcome.ts";
+import { scopeResults, taskScope, TaskScopes, type TaskScope } from "./task-register-scopes.tsx";
+import {
+  CardHeading,
+  CardPeople,
+  TaskLayout,
+  StageIcon,
+  useCardFacts,
+  crossLane,
+  stageOf,
+  type CardFacts,
+} from "./task-board.tsx";
+import { GROUPS, matches, moveTask, taskWords, TaskNavigator, taskTree } from "./task-navigator.tsx";
+import { TaskEditor } from "./task-editor.tsx";
 import { taskViewQueue } from "./task-view-queue.ts";
-import { humanAuthor, recipientLabel } from "./identity.ts";
+import { paneGeneration } from "./pane.ts";
+import { session } from "./identity.ts";
 import { TaskDecisions } from "./task-decisions.tsx";
 import { quiescenceWakeEstimate } from "./attentiveness.tsx";
-import { Coordination } from "./task-coordination.tsx";
+import { ActiveWork, TaskRecords } from "./task-coordination.tsx";
 import { BlockTaskDialog, BlockerDetails } from "./task-blocker.tsx";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import { DeadlineForm } from "./deadline.tsx";
 import { namesView } from "../instruments/validate.ts";
 import {
-  Fragment,
   memo,
   useCallback,
   useContext,
@@ -23,160 +41,72 @@ import {
 } from "react";
 import { parse } from "../instruments/parse.ts";
 import {
-  bytes,
-  clock,
   instruments,
   operation,
   showRefusal,
   PAGE,
   taskFile,
-  taskFiles,
   taskLinks,
-  taskMessages,
   taskSummary,
   watchPath,
   type HostState,
   type Instrument,
   type TaskFile,
-  type TaskFiles,
   type TaskInfo,
-  type TaskLinks,
-  type TaskMessage,
   type TaskSummary,
 } from "./api.ts";
 import type { Need } from "./attention.ts";
-import { InstrumentView, Linked, openView, Path, taskHome, Workspace } from "./instruments.tsx";
+import { InstrumentView, openView, Path, taskHome, Workspace } from "./instruments.tsx";
 import { indexOf, Live, useMarkRoster } from "./facts.ts";
 import { typing } from "./keys.tsx";
 import { RegisterFilter } from "./register-filter.tsx";
 import { agentStyle, HumanMark, Mark, viewTitle } from "./marks.tsx";
 import { workspaceHref, writeRoute, go, paths, setParam } from "./route.ts";
-import { Copy, When } from "./shell.tsx";
+import { When } from "./shell.tsx";
 import { WorkspaceChip } from "./ref-chip.tsx";
 import { RefChip, Words } from "./words.tsx";
-import { SentAttachments } from "./record-attachments.tsx";
+import { TaskHistory } from "./task-history.tsx";
 import { useFileMenu } from "./file-menu.tsx";
 import "./tasks.css";
+import "./task-overview.css";
+import "./task-history.css";
 import "./tasks-index.css";
 
-function audience(message: TaskMessage) {
-  if (!message.audience.length) return "no one (task record)";
-  const groups = Object.groupBy(message.audience, (a) => a.reason);
-  return Object.entries(groups)
-    .map(
-      ([reason, list]) =>
-        `${reason} ${list!.map((a) => `${recipientLabel(a.name)}${a.delivered ? "" : " (pending)"}`).join(", ")}`,
-    )
-    .join(" · ");
-}
+// Task messages, links, decisions and coordination are shared. Workspace files,
+// instruments and task mutations require an owner (see checkMemberAccess).
+const hostOwner = () => session()?.person.role === "owner";
 
-function RequestStatus({ message }: { message: TaskMessage }) {
-  if (message.decision_id) return <RefChip value={`decision:${message.decision_id}`} />;
-  const status = message.dismissed_at
-    ? message.dismissed_by_person_id
-      ? `dismissed by ${humanAuthor({ person_id: message.dismissed_by_person_id, person_name: message.dismissed_by_person_name ?? null })}`
-      : "dismissed"
-    : message.answered_by === null
-      ? "open"
-      : `answered by m${message.answered_by}`;
+function StatusFact({ summary }: { summary: TaskSummary }) {
+  const s = summary.status;
+  if (!s) return null;
+  const result = summary.completion?.outcome;
+  const classified = result && result !== "unspecified" ? ` (${result})` : "";
+  const status = s.status === "closed" ? `Closed${classified}` : `Set ${s.status}`;
   return (
-    <span className={status === "open" ? "request open" : "request"}>
-      request to {recipientLabel(message.responder ?? "human")} · {status}
-    </span>
-  );
-}
-
-function MessageAuthor({ message, state }: { message: TaskMessage; state?: HostState | undefined }) {
-  return (
-    <p className="author">
-      {message.sender ? (
-        <Mark state={state} name={message.sender} size="xs" />
-      ) : (
-        message.kind === "message" && <span className="you-mark" aria-hidden="true" />
-      )}
-      <b>{message.sender ?? (message.kind === "message" ? humanAuthor(message) : "host")}</b>
-      <span>→ {audience(message)}</span>
-      {(message.decision_id || message.responder) && <RequestStatus message={message} />}
-      {message.answers !== null && <span>answers request m{message.answers}</span>}
+    <p className="status-fact">
+      {status} by {s.changed_by ?? "a human"} ·{" "}
+      <time dateTime={s.created_at} title={new Date(s.created_at).toLocaleString()}>
+        {new Date(s.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+      </time>
     </p>
   );
 }
 
-const messageDay = (at: string) => new Date(at).toLocaleDateString([], { dateStyle: "full" });
-
-function Messages({
-  messages,
-  state,
-  dated = false,
-}: {
-  messages: TaskMessage[];
-  state?: HostState | undefined;
-  dated?: boolean;
-}) {
+// Keep long completion reports available without pushing every view below the fold.
+function TaskOutcome({ note }: { note: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const preview = note.slice(0, 210).split("\n", 3).join("\n");
+  const long = preview.length < note.length;
   return (
-    <div className="task-messages">
-      {messages.length === 0 && <p className="empty">No messages yet</p>}
-      {messages.map((message, i) => (
-        <Fragment key={message.id}>
-          {dated &&
-            (!messages[i - 1] || messageDay(message.created_at) !== messageDay(messages[i - 1]!.created_at)) && (
-              <h3 className="task-message-day">{messageDay(message.created_at)}</h3>
-            )}
-          <MessageRow message={message} state={state} />
-        </Fragment>
-      ))}
+    <div className="task-result">
+      <p className="task-outcome">{long && !expanded ? `${preview.trimEnd()}…` : note}</p>
+      {long && (
+        <button className="link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Show less" : "Full outcome"}
+        </button>
+      )}
     </div>
   );
-}
-
-function MessageRow({ message, state }: { message: TaskMessage; state: HostState | undefined }) {
-  const printed = message.kind !== "message";
-  return (
-    <article
-      id={`m${message.id}`}
-      className="task-message"
-      data-kind={message.kind}
-      style={message.sender ? agentStyle(state, message.sender) : undefined}
-    >
-      <div className="mg">
-        <b>m{message.id}</b>
-        <time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString()}>
-          {clock(message.created_at)}
-        </time>
-        {printed && <span className="kind">{message.kind}</span>}
-      </div>
-      <div className="bd">
-        <MessageAuthor message={message} state={state} />
-        {printed ? (
-          <p className="host-note">{message.body}</p>
-        ) : (
-          <div className="said">
-            <Linked
-              text={message.body}
-              said={message.sender ? { ref: `message:${message.id}`, agent: message.sender } : null}
-            />
-            {message.refs && (
-              <p className="refs">
-                {(JSON.parse(message.refs) as string[]).map((ref, i) => (
-                  <RefChip key={i} value={ref} />
-                ))}
-              </p>
-            )}
-          </div>
-        )}
-        <SentAttachments ids={message.attachments} reference={`message:${message.id}`} />
-      </div>
-    </article>
-  );
-}
-
-function statusFact(summary: TaskSummary | undefined) {
-  const s = summary?.status;
-  if (!s) return null;
-  const result = summary?.completion?.outcome;
-  const classified = result && result !== "unspecified" ? ` (${result})` : "";
-  const status = s.status === "closed" ? `closed${classified}` : `set ${s.status}`;
-  return `${status} by ${s.changed_by ?? "you"} at ${clock(s.created_at)}`;
 }
 
 const STATUSES = ["draft", "ready", "blocked", "closed"];
@@ -190,58 +120,95 @@ const setTaskStatus = (task: TaskInfo, status: string, outcome?: string, complet
     ...(status === "closed" && completion !== "unspecified" ? { completion } : {}),
   });
 
-function CloseTaskForm({ task, done, cancel }: { task: TaskInfo; done: () => void; cancel: () => void }) {
+function TaskCloseDialog({ task, close }: { task: TaskInfo; close: () => void }) {
   const live = useContext(Live);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  const effects = useId();
   const [saving, setSaving] = useState(false);
-  const [outcome, setOutcome] = useState("Closed by the human");
+  const [error, setError] = useState("");
+  const [outcome, setOutcome] = useState("");
   const [completion, setCompletion] = useState<Completion>("unspecified");
+  const ready = live && !saving && (completion !== "unspecified" || !!outcome.trim());
+  useLayoutEffect(() => {
+    const modal = dialog.current!;
+    modal.showModal();
+    return () => {
+      if (document.hasFocus()) modal.close();
+    };
+  }, []);
   return (
-    <form
-      className="form status-form task-close-form"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (saving || !live || !outcome.trim()) return;
-        setSaving(true);
-        try {
-          if (await setTaskStatus(task, "closed", outcome.trim(), completion)) done();
-        } finally {
-          setSaving(false);
-        }
+    <dialog
+      className="confirm task-close-dialog"
+      ref={dialog}
+      aria-labelledby={title}
+      aria-describedby={effects}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
       }}
+      onKeyDown={(e) => e.stopPropagation()}
     >
-      <label>
-        Completion outcome
-        <select
-          aria-label="Completion outcome"
-          value={completion}
-          onChange={(e) => setCompletion(e.target.value as typeof completion)}
-        >
-          <option value="unspecified">Unspecified outcome</option>
-          <option value="success">Success</option>
-          <option value="failure">Failure</option>
-          <option value="cancelled">Cancelled</option>
-        </select>
-      </label>
-      <label>
-        Outcome note
-        <input
-          name="outcome"
-          aria-label="Outcome"
-          value={outcome}
-          onChange={(e) => setOutcome(e.target.value)}
-          autoFocus
-        />
-      </label>
-      <p>Closing releases task assignments and quietly notifies affected agents. Active work is not stopped.</p>
-      <div className="row">
-        <button type="button" className="btn" onClick={cancel}>
-          Keep {task.status}
-        </button>
-        <button className="btn primary" aria-busy={saving} disabled={saving || !live || !outcome.trim()}>
-          Close
-        </button>
-      </div>
-    </form>
+      <form
+        className="form task-close-form"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (!ready) return;
+          setError("");
+          setSaving(true);
+          try {
+            if (await setTaskStatus(task, "closed", outcome.trim() || undefined, completion)) {
+              if (dialog.current) close();
+            } else setError("The host refused this change. Your note is still here.");
+          } catch {
+            setError("Could not confirm closure. Check the task status before trying again.");
+          } finally {
+            setSaving(false);
+          }
+        }}
+      >
+        <h2 id={title} tabIndex={-1}>
+          Close task #{task.id}?
+        </h2>
+        <div className="task-close-fields">
+          <strong>{task.title}</strong>
+          <p id={effects}>
+            Closing ends membership and assignments and cancels pending human decisions. Active work continues. Open
+            subtasks stay open.
+          </p>
+          <label>
+            Completion outcome
+            <select value={completion} disabled={saving} onChange={(e) => setCompletion(e.target.value as Completion)}>
+              <option value="unspecified">Unspecified</option>
+              <option value="success">Success</option>
+              <option value="failure">Failure</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </label>
+          <label>
+            Outcome note {completion === "unspecified" ? "(required)" : "(optional)"}
+            <textarea
+              name="outcome"
+              rows={3}
+              required={completion === "unspecified"}
+              disabled={saving}
+              value={outcome}
+              onChange={(e) => setOutcome(e.target.value)}
+              placeholder="What changed, or why is work ending?"
+            />
+          </label>
+        </div>
+        <div className="row">
+          {(!live || error) && <p role="alert">{!live ? "Reconnect to close this task." : error}</p>}
+          <button type="button" className="btn" onClick={close}>
+            {saving ? "Dismiss" : "Keep open"}
+          </button>
+          <button type="submit" className="btn primary stop" aria-busy={saving} disabled={!ready}>
+            {saving ? "Closing…" : "Close task"}
+          </button>
+        </div>
+      </form>
+    </dialog>
   );
 }
 
@@ -250,6 +217,10 @@ function StatusControl({ task }: { task: TaskInfo }) {
   const live = useContext(Live);
   const [closing, setClosing] = useState(false);
   const [blocking, setBlocking] = useState(false);
+  useLayoutEffect(() => {
+    setClosing(false);
+    setBlocking(false);
+  }, [task.status]);
   function change(status: string) {
     if (status === "closed") setClosing(true);
     else if (status === "blocked") setBlocking(true);
@@ -257,7 +228,7 @@ function StatusControl({ task }: { task: TaskInfo }) {
   }
   return (
     <>
-      <form className="actions status-form" onSubmit={(event) => event.preventDefault()}>
+      <form className="actions status-form" data-status={task.status} onSubmit={(event) => event.preventDefault()}>
         <select
           name="status"
           aria-label="State"
@@ -266,7 +237,9 @@ function StatusControl({ task }: { task: TaskInfo }) {
           onChange={(e) => change(e.target.value)}
         >
           {STATUSES.map((s) => (
-            <option key={s}>{s}</option>
+            <option key={s} value={s}>
+              {task.status === "closed" && s !== "closed" ? `Reopen as ${s}` : s}
+            </option>
           ))}
         </select>
         {task.status === "blocked" && (
@@ -282,7 +255,7 @@ function StatusControl({ task }: { task: TaskInfo }) {
 }
 
 // Keep provenance off the face, but always one click away.
-function TaskDetail({ task, messages }: { task: TaskInfo; messages: number }) {
+function TaskDetail({ task }: { task: TaskInfo }) {
   const id = `task-${useId()}`;
   return (
     <>
@@ -308,10 +281,6 @@ function TaskDetail({ task, messages }: { task: TaskInfo; messages: number }) {
               <Path value={task.dir} />
             </dd>
           </div>
-          <div>
-            <dt className="label">Record</dt>
-            <dd>{messages} messages</dd>
-          </div>
           {task.creator && (
             <div>
               <dt className="label">Origin</dt>
@@ -327,42 +296,58 @@ function TaskDetail({ task, messages }: { task: TaskInfo; messages: number }) {
 }
 
 function Participants({ task, state }: { task: TaskInfo; state: HostState | undefined }) {
+  const [expanded, setExpanded] = useState(false);
+  const focused = task.participants.filter((p) => p.focused);
+  const others = task.participants.filter((p) => !p.focused);
+  const total = task.participants.length;
+  const limit = expanded ? total : 8;
+  const group = (label: string, members: typeof focused) =>
+    members.length > 0 && (
+      <div className="task-people">
+        <h3>{label}</h3>
+        <div>
+          {members.map((p) => (
+            <button
+              key={p.id}
+              className="participant"
+              onClick={() => go(paths.trajectory(p.id))}
+              title={p.focused ? `${p.name} · focused here` : p.name}
+            >
+              <Mark state={state} name={p.name} id={p.id} size="sm" />
+              <b>{p.name}</b>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
   return (
-    <div className="participants">
-      <dt className="label">Participants</dt>
-      <dd>
-        {task.participants.length === 0 && <span className="nobody">Nobody</span>}
-        {task.participants.map((p) => (
-          <button
-            key={p.id}
-            className="participant"
-            onClick={() => go(paths.trajectory(p.name))}
-            title={p.focused ? `${p.name} · focused here` : p.name}
-          >
-            <Mark state={state} name={p.name} id={p.id} size="sm" />
-            <b>{p.name}</b>
-            {p.focused && <span className="focus">focus</span>}
+    <section className="participants" aria-label="Participants">
+      <header className="task-section-head">
+        <h2>Participants</h2>
+        <span className="count">{total}</span>
+        {total > 8 && (
+          <button className="link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? "Show fewer" : `Show all ${total}`}
           </button>
-        ))}
-      </dd>
-    </div>
+        )}
+      </header>
+      {group("Focused here", focused.slice(0, limit))}
+      {group("Not focused here", others.slice(0, Math.max(0, limit - focused.length)))}
+    </section>
   );
 }
 
 function TaskHeader({
-  task,
   state,
+  task,
   summary,
   parentTitle,
-  messages,
 }: {
   task: TaskInfo;
-  state: HostState | undefined;
   summary: TaskSummary | undefined;
   parentTitle: string | undefined;
-  messages: number;
+  state: HostState | undefined;
 }) {
-  const status = statusFact(summary);
   return (
     <header className="viewhead task-bar">
       <nav className="task-crumbs" aria-label="Task hierarchy">
@@ -372,35 +357,22 @@ function TaskHeader({
         {task.parent_id !== null && (
           <>
             <span aria-hidden="true">/</span>
-            <button className="link" onClick={() => go(paths.task(task.parent_id!))}>
+            <button className="link" title={parentTitle} onClick={() => go(paths.task(task.parent_id!))}>
               {parentTitle ?? `Task ${task.parent_id}`}
             </button>
           </>
         )}
+        <span aria-hidden="true">/</span>
+        {state ? <TaskNavigator state={state} current={task} /> : <span className="count">#{task.id}</span>}
       </nav>
-      <div className="task-controls">
-        <StatusControl key={`${task.id}:${task.status}`} task={task} />
-        <DeadlineForm target={{ task: task.id }} deadline={task.deadline} closed={task.status === "closed"} />
-        <TaskDetail task={task} messages={messages} />
+      <div className="task-heading">
+        <h1>{task.title}</h1>
+        <TaskEditor task={task} compact />
       </div>
-      <h1>{task.title}</h1>
-      <div className="task-status-line">
-        {status && (
-          <p className="status-fact">
-            {status}
-            {summary?.status?.outcome && (
-              <>
-                {": "}
-                <span className="task-outcome">{summary.status.outcome}</span>
-              </>
-            )}
-          </p>
-        )}
-        <AdmissionNotice task={task} summary={summary} />
-      </div>
+      <TaskControls task={task} />
+      <TaskStatus task={task} summary={summary} />
       {task.status === "blocked" && <BlockerDetails task={task} />}
       <dl className="task-facts">
-        <Participants task={task} state={state} />
         {task.quiescent_since && (
           <div title={quiescenceWakeEstimate(task)}>
             <dt className="label">Quiescent since</dt>
@@ -422,22 +394,218 @@ function TaskHeader({
   );
 }
 
-function AdmissionNotice({ task, summary }: { task: TaskInfo; summary: TaskSummary | undefined }) {
-  const mode = summary?.execution.mode;
-  if (!mode || mode === "enabled") return null;
+function TaskControls({ task }: { task: TaskInfo }) {
   return (
-    <button className="link task-admission" onClick={() => go(taskPartPath(task, "coordination"))}>
-      Admission {mode}
+    <div className="task-controls">
+      {hostOwner() ? (
+        <>
+          <StatusControl key={task.id} task={task} />
+          <DeadlineForm target={{ task: task.id }} deadline={task.deadline} closed={task.status === "closed"} />
+        </>
+      ) : (
+        <>
+          <span className="task-read-status">{task.status}</span>
+          {task.deadline && <time dateTime={task.deadline}>Deadline {new Date(task.deadline).toLocaleString()}</time>}
+        </>
+      )}
+      <TaskDetail task={task} />
+    </div>
+  );
+}
+
+// The shared summary carries only the latest completion. Earlier records require
+// an owner and are read only when the history is opened, not on every update.
+function OutcomeHistory({ latest, closed }: { latest: TaskCompletion; closed: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const owner = hostOwner();
+  return (
+    <div className="task-history">
+      <div className="task-status-line">
+        <button className="link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Hide outcomes" : owner ? "Outcome history" : "Last outcome"}
+        </button>
+        {closed && owner && (
+          <p className="status-fact">Reopening keeps outcomes but won’t restore assignments or cancelled decisions.</p>
+        )}
+      </div>
+      {expanded && <OutcomeRecords latest={latest} owner={owner} />}
+    </div>
+  );
+}
+
+function OutcomeRecords({ latest, owner }: { latest: TaskCompletion; owner: boolean }) {
+  const [records, setRecords] = useState<TaskCompletion[] | null>();
+  useEffect(() => {
+    if (!owner) return;
+    let active = true;
+    operation("task_results", { task: latest.task }).then(
+      (result) => {
+        if (active) setRecords(Array.isArray(result?.completions) ? (result.completions as TaskCompletion[]) : null);
+      },
+      () => {
+        if (active) setRecords(null);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [owner, latest.task]);
+  return (
+    <>
+      {owner && !records && (
+        <p role="status">
+          {records === null ? "Earlier outcomes unavailable. Hide and show history to retry." : "Reading history…"}
+        </p>
+      )}
+      <ol aria-label="Task outcomes, newest first">
+        {(owner && records ? records : [latest]).map((record) => (
+          <li key={record.id}>
+            <p className="status-fact">
+              <strong>{record.outcome}</strong> ·{" "}
+              <time dateTime={record.completedAt}>{new Date(record.completedAt).toLocaleString()}</time> ·{" "}
+              {record.changedBy ?? "Human"}
+            </p>
+            {record.detail && <TaskOutcome note={record.detail} />}
+            {record.result != null && (
+              <details>
+                <summary>Recorded result</summary>
+                <pre>{JSON.stringify(record.result, null, 2)}</pre>
+              </details>
+            )}
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
+function TaskStatus({ task, summary }: { task: TaskInfo; summary: TaskSummary | undefined }) {
+  if (!summary) return null;
+  // The live task can change before its status record catches up.
+  const status = summary.status?.status === task.status ? summary.status : null;
+  return (
+    <>
+      <div className="task-status-line">
+        {status && <StatusFact summary={summary} />}
+        <AdmissionNotice task={task} summary={summary} />
+      </div>
+      {status?.outcome && <TaskOutcome key={status.created_at} note={status.outcome} />}
+      {summary.completion?.task === task.id && (
+        <OutcomeHistory key={summary.completion.id} latest={summary.completion} closed={task.status === "closed"} />
+      )}
+    </>
+  );
+}
+
+function workLabel(execution: TaskSummary["execution"]) {
+  const runs = execution.runs.length;
+  const commands = execution.commands.length;
+  return (
+    [
+      runs && `${runs} active ${runs === 1 ? "run" : "runs"}`,
+      commands && `${commands} ${commands === 1 ? "command" : "commands"}`,
+    ]
+      .filter(Boolean)
+      .join(" · ") || "Consultation in progress"
+  );
+}
+function revealControls(view: HTMLElement | null) {
+  const controls = view?.querySelector<HTMLElement>(".coord-limits");
+  if (!controls || !view) return false;
+  controls.focus({ preventScroll: true });
+  const tabs = view.querySelector(".tabs")?.clientHeight ?? 0;
+  view.scrollTop += controls.getBoundingClientRect().top - view.getBoundingClientRect().top - tabs - 12;
+  return true;
+}
+function useTaskViewport(part: string | null, folder: string | null, ready: boolean) {
+  const view = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (view.current) view.current.scrollTop = 0;
+  }, [part, folder]);
+  const showControls = part === "execution" && folder === null && ready;
+  useLayoutEffect(() => {
+    if (showControls) revealControls(view.current);
+  }, [showControls]);
+  return view;
+}
+function AdmissionNotice({ task, summary }: { task: TaskInfo; summary: TaskSummary }) {
+  const { execution } = summary;
+  if (execution.mode === "enabled" && execution.idle) return null;
+  return (
+    <button
+      className="link task-admission"
+      data-mode={execution.mode}
+      onClick={(event) => {
+        if (!revealControls(event.currentTarget.closest(".task-view"))) go(taskPartPath(task, "execution"));
+      }}
+    >
+      {execution.mode === "enabled" ? workLabel(summary.execution) : `Admission ${execution.mode}`}
     </button>
   );
 }
 
 function taskPartPath(task: TaskInfo, path: string | null) {
   if (path === "files") return `${paths.task(task.id)}?files=${encodeURIComponent(task.dir)}`;
-  if (path === "coordination" || path === "decisions") return `${paths.task(task.id)}?part=${path}`;
+  if (path === "execution" || path === "decisions" || path === "messages") return `${paths.task(task.id)}?part=${path}`;
   return paths.task(task.id, path ?? undefined);
 }
 
+function taskPart(instrument: string | null) {
+  const params = new URLSearchParams(location.search);
+  const folder = params.get("files");
+  if (!hostOwner() && (folder !== null || instrument !== null)) return { folder: null, part: "restricted" };
+  const part = params.get("part");
+  const requested = part === "coordination" ? "execution" : part;
+  return {
+    folder,
+    part: requested === "execution" || requested === "decisions" || requested === "messages" ? requested : null,
+  };
+}
+
+type Reading<T> = ReturnType<typeof useTaskRead<T>>;
+function TaskNotices({
+  reading,
+  views,
+  instrument,
+  toPart,
+}: {
+  reading: Reading<TaskSummary>;
+  views: Reading<Instrument[]>;
+  instrument: string | null;
+  toPart: (path: string | null) => void;
+}) {
+  const summary = reading.data;
+  const list = views.data;
+  return (
+    <>
+      {" "}
+      {reading.failed && (
+        <p className="task-retry" role="status">
+          {summary ? "Couldn’t refresh execution data." : "Execution data unavailable."}{" "}
+          <button className="link" onClick={reading.retry}>
+            Retry
+          </button>
+        </p>
+      )}
+      {views.failed && (
+        <p className="task-retry" role="status">
+          Couldn’t read instruments.{" "}
+          <button className="link" onClick={views.retry}>
+            Retry
+          </button>
+        </p>
+      )}
+      {instrument && hostOwner() && list && (
+        <p className="task-retry" role="status">
+          This instrument is no longer listed.{" "}
+          <button className="link" onClick={() => toPart(null)}>
+            Overview
+          </button>
+        </p>
+      )}
+    </>
+  );
+}
 export function TaskView({
   task,
   version: state,
@@ -450,35 +618,29 @@ export function TaskView({
   instrument: string | null;
 }) {
   const workspace = useContext(Workspace);
-  const [list, setList] = useState<Instrument[] | null>(null);
-  const [messages, setMessages] = useState<TaskMessage[]>([]);
-  const [summary, setSummary] = useState<TaskSummary>();
-  useEffect(() => {
-    instruments(task.id).then(setList, () => {});
-    taskMessages(task.id).then(setMessages, () => {});
-    taskSummary(task.id).then(setSummary, () => {});
-  }, [task.id, state]);
-  const open = list?.find((i) => i.path === instrument);
+  const views = useTaskRead(
+    state,
+    () => (hostOwner() ? instruments(task.id) : Promise.resolve([])),
+    String(task.id),
+    5000,
+  );
+  const list = views.data ?? [];
+  const reading = useTaskRead(state, () => taskSummary(task.id), String(task.id));
+  const summary = reading.data;
+  const open = list.find((i) => i.path === instrument);
   const here = {
     ...workspace,
     open: (ref: string, from?: string) =>
       /^(file|entry|message):/.test(ref) && !namesView(ref) ? setParam("panel", ref) : workspace.open(ref, from),
   };
 
-  const params = new URLSearchParams(location.search);
-  const folder = params.get("files");
-  const requestedPart = params.get("part");
-  const part = requestedPart === "coordination" || requestedPart === "decisions" ? requestedPart : null;
-  const view = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    if (view.current) view.current.scrollTop = 0;
-  }, [part, folder]);
+  const { folder, part } = taskPart(instrument);
+  const view = useTaskViewport(part, folder, !!summary);
   const toPart = (path: string | null) => go(taskPartPath(task, path));
   const tabs = (
     <Tabs
-      list={list ?? []}
-      current={open ? open.path : folder !== null ? "files" : part}
-      messages={messages.length}
+      list={list}
+      current={open ? open.path : folder !== null ? "files" : part === "execution" ? null : part}
       onOpen={toPart}
     />
   );
@@ -501,7 +663,12 @@ export function TaskView({
   }, [open, task.id, task.status]);
 
   // A view is a page of its own under the task's tabs.
-  if (instrument !== null && !list) return null;
+  if (instrument !== null && !views.data && !views.failed)
+    return (
+      <p className="empty" role="status">
+        Opening instrument…
+      </p>
+    );
   if (open)
     return (
       <Workspace.Provider value={here}>
@@ -518,86 +685,100 @@ export function TaskView({
     );
   return (
     <Workspace.Provider value={here}>
-      <section className="task-view" ref={view}>
-        <TaskHeader task={task} state={state} summary={summary} parentTitle={parentTitle} messages={messages.length} />
-        {tabs}
-        <TaskBody task={task} state={state} folder={folder} part={part} messages={messages} summary={summary} />
-      </section>
+      <div className="task-workspace">
+        <section className="task-view" ref={view}>
+          <TaskHeader state={state} task={task} summary={summary} parentTitle={parentTitle} />
+          {tabs}
+          <TaskNotices reading={reading} views={views} instrument={instrument} toPart={toPart} />
+          <TaskBody task={task} state={state} folder={folder} part={part} list={list} summary={summary} />
+        </section>
+      </div>
     </Workspace.Provider>
   );
 }
 
-function TaskBody({
-  task,
-  state,
-  folder,
-  part,
-  messages,
-  summary,
-}: {
+type TaskPageProps = {
   task: TaskInfo;
   state: HostState | undefined;
-  folder: string | null;
-  part: string | null;
-  messages: TaskMessage[];
   summary: TaskSummary | undefined;
-}) {
-  return (
-    <div className="task-body">
-      {folder !== null ? (
-        <Files key={folder} task={task} at={folder} />
-      ) : part === "coordination" ? (
-        <Coordination summary={summary} />
-      ) : part === "decisions" ? (
-        <TaskDecisions task={task.id} state={state} />
-      ) : (
-        <TaskRecord task={task} messages={messages} state={state} />
-      )}
-      <Links task={task.id} state={state} />
-    </div>
-  );
+  list: Instrument[];
+};
+function TaskBody(props: TaskPageProps & { folder: string | null; part: string | null }) {
+  const { part, folder, task, state } = props;
+  if (folder !== null) return <Files key={task.id} task={task} at={folder} />;
+  if (part === "restricted")
+    return (
+      <p className="task-record" role="status">
+        Only a host owner can open task artifacts and instrument views.
+      </p>
+    );
+  if (part === "decisions")
+    return (
+      <div className="task-body">
+        <TaskDecisions key={task.id} task={task.id} state={state} />
+      </div>
+    );
+  if (part === "messages")
+    return (
+      <div className="task-body">
+        <TaskHistory key={task.id} task={task.id} state={state} />
+      </div>
+    );
+  return <Overview {...props} />;
 }
-
-function TaskRecord({
-  task,
-  state,
-  messages,
-}: {
-  task: TaskInfo;
-  state: HostState | undefined;
-  messages: TaskMessage[];
-}) {
-  const [first, setFirst] = useState<number | null>(null);
-  const older =
-    first === null
-      ? Math.max(0, messages.length - PAGE)
-      : Math.max(
-          0,
-          messages.findIndex((message) => message.id === first),
-        );
-  useEffect(() => {
-    if (first === null && messages[older]) setFirst(messages[older].id);
-  }, [first, older, messages]);
+function Overview({ task, state, summary, list }: TaskPageProps) {
   return (
-    <div className="task-record">
-      <Description dir={task.dir} title={task.title} />
-      <Subtasks task={task.id} state={state} />
-      <section className="task-conversation" aria-label="Messages">
-        <header className="task-section-head">
-          <h2 className="label">Messages</h2>
-          <span className="count">{messages.length}</span>
-        </header>
-        {older > 0 && (
-          <button className="btn task-older" onClick={() => setFirst(messages[Math.max(0, older - PAGE)]!.id)}>
-            {older} older · show more
-          </button>
+    <div className="task-overview task-coordination">
+      {summary && <Pulse summary={summary} />}
+      <div className="task-paper">
+        {hostOwner() ? (
+          <Description dir={task.dir} title={task.title} />
+        ) : (
+          <p className="task-private">The brief is in task.md, visible only to host owners.</p>
         )}
-        <Messages messages={messages.slice(older)} state={state} dated />
-      </section>
+        {hostOwner() && <Outputs task={task} list={list} />}
+        <Subtasks task={task.id} state={state} />
+        <Links task={task.id} state={state} />
+        {summary && <TaskRecords summary={summary} />}
+      </div>
+      <aside className="task-desk" aria-label="Task activity">
+        {summary && <ActiveWork execution={summary.execution} state={state} />}
+        {task.participants.length > 0 && <Participants task={task} state={state} />}
+      </aside>
     </div>
   );
 }
-
+function Outputs({ task, list }: { task: TaskInfo; list: Instrument[] }) {
+  const [all, expand] = useState(false);
+  return (
+    <section className="task-outputs">
+      <header className="task-section-head">
+        <h2>Workspace</h2>
+        <button className="link" onClick={() => go(taskPartPath(task, "files"))}>
+          Browse artifacts →
+        </button>
+      </header>
+      <div>
+        {list.slice(0, all ? list.length : 4).map((view) => (
+          <button key={view.path} onClick={() => go(taskPartPath(task, view.path))} title={view.name}>
+            <svg viewBox="0 0 18 18" aria-hidden="true">
+              <rect x="2" y="2" width="14" height="14" rx="2" />
+              <path d="M2 6h14M8 6v10" />
+            </svg>
+            <bdi>{viewTitle(view.path)}</bdi>
+            <span>{view.path.split(".").at(-1)}</span>
+          </button>
+        ))}
+      </div>
+      {list.length > 4 && (
+        <button className="link" aria-expanded={all} onClick={() => expand(!all)}>
+          {all ? "Show fewer" : `All ${list.length} instruments`}
+        </button>
+      )}
+      {!list.length && <Path value={task.dir} />}
+    </section>
+  );
+}
 function Subtasks({ task, state }: { task: number; state: HostState | undefined }) {
   const children = state?.tasks.filter((t) => t.parent_id === task) ?? [];
   const [expanded, setExpanded] = useState(false);
@@ -627,8 +808,6 @@ function Subtasks({ task, state }: { task: number; state: HostState | undefined 
   );
 }
 
-export { Messages };
-
 // The agent that made the task, at its entry then, and the task it was focused on.
 function Origin({ task }: { task: TaskInfo }) {
   const from = task.source_task_id;
@@ -650,13 +829,41 @@ function Origin({ task }: { task: TaskInfo }) {
 // first heading that repeats the title above it.
 function Description({ dir, title }: { dir: string; title: string }) {
   const path = `${dir}/task.md`;
-  const [file, setFile] = useState<TaskFile>();
+  const [file, setFile] = useState<TaskFile | null>();
   const [changes, setChanges] = useState(0);
   useEffect(() => watchPath(dir, false, () => setChanges((n) => n + 1)), [dir]);
   useEffect(() => {
-    taskFile(path).then(setFile, () => {});
+    let active = true;
+    taskFile(path).then(
+      (result) => {
+        if (active) setFile(result);
+      },
+      () => {
+        if (active) setFile(null);
+      },
+    );
+    return () => {
+      active = false;
+    };
   }, [path, changes]);
-  if (!file?.ok || !file.text.trim()) return null;
+  if (file === undefined)
+    return (
+      <p className="task-private" role="status">
+        Reading task.md…
+      </p>
+    );
+  if (!file?.ok)
+    return (
+      <p className="task-private">
+        Brief unavailable.{" "}
+        <button className="link" onClick={() => setChanges((n) => n + 1)}>
+          Retry
+        </button>
+      </p>
+    );
+  return <Brief file={file} path={path} title={title} />;
+}
+function Brief({ file, path, title }: { file: TaskFile; path: string; title: string }) {
   let invalid = "";
   try {
     parse(file.text, "markdown");
@@ -664,121 +871,29 @@ function Description({ dir, title }: { dir: string; title: string }) {
     invalid = `front matter does not parse: ${(error as Error).message}`;
   }
   const top = /^((?:---\n[\s\S]*?\n---\n)?\s*)#[ \t]+(.*?)[ \t#]*(?:\n|$)/.exec(file.text);
+  const body =
+    top && loose(top[2] ?? "") === loose(title) ? (top[1] ?? "") + file.text.slice(top[0].length) : file.text;
   return (
     <article className="task-description">
       <header className="task-section-head">
-        <h2 className="label">Brief</h2>
-        <RefChip value={`file:${path}@${file.revision}`} />
+        <h2>Brief</h2>
+        <WorkspaceChip value={`file:${path}@${file.revision}`} ariaLabel="Open task brief at this revision">
+          task.md
+        </WorkspaceChip>
       </header>
       <div className="task-brief">
         {invalid && <p className="fail-fact fact-line">{invalid}</p>}
-        <Words
-          text={
-            top && loose(top[2] ?? "") === loose(title) ? (top[1] ?? "") + file.text.slice(top[0].length) : file.text
-          }
-        />
+        {body.trim() ? (
+          <Words text={body} />
+        ) : (
+          <p className="task-private">No brief yet. Add a description in task.md.</p>
+        )}
       </div>
     </article>
   );
 }
 
 const loose = (text: string) => text.replace(/\s+/g, "").toLowerCase();
-
-function FileCrumbs({
-  root,
-  at,
-  folder,
-  into,
-}: {
-  root: string;
-  at: string;
-  folder: TaskFiles | null;
-  into: (path: string) => void;
-}) {
-  const steps = at.slice(root.length).split("/").filter(Boolean);
-  return (
-    <nav className="fact-line crumbs" aria-label="Task directory">
-      {["Task files", ...steps].map((step, i) =>
-        i === steps.length ? (
-          <span key={i} aria-current="page">
-            {step}
-          </span>
-        ) : (
-          <button key={i} className="link" onClick={() => into([root, ...steps.slice(0, i)].join("/"))}>
-            {step}
-          </button>
-        ),
-      )}
-      {folder && (
-        <span className="count">
-          {folder.total} {folder.total === 1 ? "item" : "items"}
-        </span>
-      )}
-    </nav>
-  );
-}
-
-// One level of the task's directory at a time, folders first, read when opened and again when it changes.
-function Files({ task, at }: { task: TaskInfo; at: string }) {
-  const menu = useFileMenu();
-  const { open } = useContext(Workspace);
-  const [pages, setPages] = useState(1);
-  const [level, setLevel] = useState<TaskFiles | { error: string }>();
-  const [changes, setChanges] = useState(0);
-  useEffect(() => watchPath(at, false, () => setChanges((n) => n + 1)), [at]);
-  useEffect(() => {
-    taskFiles(task.id, at, PAGE * pages).then(setLevel, (error: Error) => setLevel({ error: error.message }));
-  }, [task.id, at, pages, changes]);
-  const into = (path: string) => go(`${paths.task(task.id)}?files=${encodeURIComponent(path)}`);
-  const folder = level && "entries" in level ? level : null;
-  return (
-    <div className="task-files">
-      <FileCrumbs root={task.dir} at={at} folder={folder} into={into} />
-      {!level && (
-        <p role="status" className="empty">
-          Reading files…
-        </p>
-      )}
-      {level && "error" in level && <p className="fail-fact fact-line">{level.error}</p>}
-      {folder && folder.total === 0 && <p className="empty">Empty folder</p>}
-      {folder && (
-        <div className="file-rows">
-          {folder.entries.map((entry) => {
-            const path = `${at}/${entry.name}`;
-            return (
-              <div
-                key={entry.name}
-                className="file-row"
-                data-dir={entry.dir || undefined}
-                onContextMenu={(event) =>
-                  menu.file(event, path, () => (entry.dir ? into(path) : open(`file:${path}`)), entry.dir)
-                }
-              >
-                <button
-                  className="name"
-                  title={entry.name}
-                  onClick={() => (entry.dir ? into(path) : open(`file:${path}`))}
-                >
-                  {entry.name}
-                  {entry.dir && "/"}
-                </button>
-                <span className="size">{entry.dir || entry.size === null ? "" : bytes(entry.size)}</span>
-                {entry.modified ? <When at={entry.modified} /> : <span />}
-                {entry.dir ? <span /> : <Copy value={`file:${path}`} />}
-              </div>
-            );
-          })}
-          {folder.total > folder.entries.length && (
-            <button className="fold more" onClick={() => setPages(pages + 1)}>
-              {folder.total - folder.entries.length} more · show more
-            </button>
-          )}
-        </div>
-      )}
-      {menu.layer}
-    </div>
-  );
-}
 
 // The other end of a link: an agent by its mark, a task by its name, a URL as a link, a record as a chip, the rest as written.
 function LinkEnd({ value, state }: { value: string; state?: HostState | undefined }) {
@@ -806,10 +921,7 @@ function LinkEnd({ value, state }: { value: string; state?: HostState | undefine
 // The links with this task at an end, newest first and a page at a time, grouped by direction and relation.
 function Links({ task, state }: { task: number; state?: HostState | undefined }) {
   const [pages, setPages] = useState(1);
-  const [read, setRead] = useState<TaskLinks>();
-  useEffect(() => {
-    taskLinks(task, PAGE * pages).then(setRead, () => {});
-  }, [task, state, pages]);
+  const { data: read } = useTaskRead(state, () => taskLinks(task, PAGE * pages), `${task}:${pages}`, 5000);
   if (!read?.total) return null;
   const older = read.total - read.links.length;
   return (
@@ -892,21 +1004,48 @@ function Fits({ className, children }: { className: string; children: ReactNode[
   );
 }
 
+// Focus alone never opens a view or starts a read. Enter/Space activates the focused tab.
+function moveView(event: KeyEvent<HTMLDivElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const tabs = Array.from(
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]:not([data-overflow], :disabled)'),
+  );
+  const at = tabs.indexOf(event.target as HTMLButtonElement);
+  if (at < 0) return;
+  const next = { ArrowLeft: at - 1, ArrowRight: (at + 1) % tabs.length, Home: 0, End: -1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  tabs.at(next)?.focus();
+}
+
 // The task's places on one line: its messages, then each view by name. What does not fit is behind one control, and the
 // open view goes first when space is tight, so it cannot be clipped while the new order is measured.
 function Tabs({
   list,
   current,
-  messages,
   onOpen,
 }: {
   list: Instrument[];
   current: string | null;
-  messages: number;
   onOpen: (path: string | null) => void;
 }) {
   const menu = useFileMenu();
   const [line, over] = useFit(list.length, current);
+  const builtins = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = builtins.current!;
+    const tab = row.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!tab) return;
+    const reveal = () => {
+      const box = row.getBoundingClientRect(),
+        active = tab.getBoundingClientRect();
+      row.scrollLeft += Math.min(0, active.left - box.left) + Math.max(0, active.right - box.right);
+    };
+    const resize = new ResizeObserver(reveal);
+    resize.observe(row);
+    reveal();
+    return () => resize.disconnect();
+  }, [current]);
   const id = `tabs-${useId()}`;
   const fit = Math.max(1, list.length - over);
   const active = list.find((view) => view.path === current);
@@ -928,8 +1067,8 @@ function Tabs({
     </button>
   );
   return (
-    <div className="tabs instruments" role="tablist" aria-label="Task views">
-      <div className="tabs-builtins">
+    <div className="tabs instruments" role="tablist" aria-label="Task views" onKeyDown={moveView}>
+      <div className="tabs-builtins" ref={builtins}>
         <button
           className="btn"
           role="tab"
@@ -937,7 +1076,16 @@ function Tabs({
           aria-current={!current}
           onClick={() => onOpen(null)}
         >
-          Messages <span className="count">{messages}</span>
+          Overview
+        </button>
+        <button
+          className="btn"
+          role="tab"
+          aria-selected={current === "messages"}
+          aria-current={current === "messages"}
+          onClick={() => onOpen("messages")}
+        >
+          Channel
         </button>
         <button
           className="btn"
@@ -948,24 +1096,23 @@ function Tabs({
         >
           Decisions
         </button>
-        <button
-          className="btn"
-          role="tab"
-          aria-selected={current === "files"}
-          aria-current={current === "files"}
-          onClick={() => onOpen("files")}
-        >
-          Files
-        </button>
-        <button
-          className="btn"
-          role="tab"
-          aria-selected={current === "coordination"}
-          aria-current={current === "coordination"}
-          onClick={() => onOpen("coordination")}
-        >
-          Coordination
-        </button>
+        {hostOwner() ? (
+          <button
+            className="btn"
+            role="tab"
+            aria-selected={current === "files"}
+            aria-current={current === "files"}
+            onClick={() => onOpen("files")}
+          >
+            Artifacts
+          </button>
+        ) : (
+          current === "restricted" && (
+            <button className="btn" role="tab" disabled aria-current="true" aria-selected="true">
+              Owner only
+            </button>
+          )
+        )}
       </div>
       <div className="tabs-extra" hidden={!list.length}>
         <div className="tabs-line" ref={line}>
@@ -1011,24 +1158,6 @@ function backToTasks(task: TaskInfo) {
   listAt = null;
 }
 
-function taskTree(tasks: TaskInfo[]): TaskInfo[] {
-  const children = new Map<number | null, TaskInfo[]>();
-  for (const task of tasks) {
-    const siblings = children.get(task.parent_id);
-    if (siblings) siblings.push(task);
-    else children.set(task.parent_id, [task]);
-  }
-  const ordered: TaskInfo[] = [];
-  const walk = (parent: number | null) => {
-    for (const task of children.get(parent) ?? []) {
-      ordered.push(task);
-      walk(task.id);
-    }
-  };
-  walk(null);
-  return ordered;
-}
-
 // Indent only through parents present in this group, preserving its preorder.
 function groupDepths(tasks: TaskInfo[]) {
   const depths = new Map<number, number>();
@@ -1038,13 +1167,6 @@ function groupDepths(tasks: TaskInfo[]) {
   }
   return depths;
 }
-
-const GROUPS = [
-  ["in work", (task: TaskInfo) => (task.status === "draft" || task.status === "ready") && task.participants.length > 0],
-  ["ready", (task: TaskInfo) => task.status === "ready" && !task.participants.length],
-  ["blocked", (task: TaskInfo) => task.status === "blocked"],
-  ["draft", (task: TaskInfo) => task.status === "draft" && !task.participants.length],
-] as const;
 
 // When a task last moved: its creation, or the latest entry of an agent whose focus it is.
 function movedAt(state: HostState, task: TaskInfo) {
@@ -1074,43 +1196,62 @@ function useTaskViews(state: HostState, tasks: TaskInfo[]) {
     return () => reads.close();
   }, []);
   useEffect(() => {
+    if (!hostOwner()) return;
     for (const task of tasks) queue.current!.request(task.id, movedAt(state, task));
   }, [tasks, state.trajectories]);
   return views;
 }
 
-// Each word matches the start of a word of the task's name, of an agent on it, of one of its views, or of its state.
-function matches(task: TaskInfo, group: string, views: Instrument[], words: string[]) {
-  if (!words.length) return true;
-  const parts = [
-    task.title,
-    ...task.participants.map((p) => p.name),
-    ...views.map((v) => viewTitle(v.path)),
-    group,
-    task.status,
-    task.blocked_reason ?? "",
-    ...(task.quiescent_since ? ["quiescent"] : []),
-  ].flatMap((part) => part.toLowerCase().split(/\W+/));
-  return words.every((word) => parts.some((part) => part.startsWith(word)));
-}
-
-function TaskCloseDialog({ task, close }: { task: TaskInfo; close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current?.showModal(), []);
-  const dismiss = () => dialog.current?.close();
-  return (
-    <dialog className="confirm task-close-dialog" ref={dialog} onClose={close}>
-      <h2>Close {task.title}?</h2>
-      <CloseTaskForm task={task} done={dismiss} cancel={dismiss} />
-    </dialog>
+// A running agent can finish while the owner types. Keep the form above the filtered rows,
+// but never apply it to a task that has changed state under us.
+type RegisterEdit = { task: TaskInfo; action: "block" | "close" };
+type BeginEdit = (edit: RegisterEdit) => void;
+function RegisterDialog({ edit, tasks, close }: { edit: RegisterEdit; tasks: TaskInfo[]; close: () => void }) {
+  const current = unchangedTask(tasks, edit.task);
+  useEffect(() => {
+    if (!current) close();
+  }, [current, close]);
+  if (!current) return null;
+  return edit.action === "block" ? (
+    <BlockTaskDialog task={current} close={close} />
+  ) : (
+    <TaskCloseDialog task={current} close={close} />
   );
 }
 
-function TaskContextMenu({ task, id, openTask }: { task: TaskInfo; id: string; openTask: (files?: boolean) => void }) {
+function TaskContextMenu({
+  task,
+  id,
+  openTask,
+  begin,
+}: {
+  task: TaskInfo;
+  id: string;
+  openTask: (files?: boolean) => void;
+  begin: BeginEdit;
+}) {
   const live = useContext(Live);
-  const [closing, setClosing] = useState(false);
-  const [blocking, setBlocking] = useState(false);
-  const close = () => document.getElementById(id)?.hidePopover();
+  const action = task.status === "closed" ? "Reopen as" : "Set";
+  // The register can move a task to another group, or fold it out of sight.
+  useLayoutEffect(() => {
+    const row = document.getElementById(id)?.closest(".task-line");
+    const list = row?.closest(".task-list");
+    const page = list?.closest(".tasks-page");
+    return () => {
+      if (!page || !list || !row?.contains(document.activeElement)) return;
+      queueMicrotask(() => {
+        if (!list.isConnected || document.activeElement !== document.body) return;
+        const moved = page.querySelector<HTMLElement>(`.task-line[data-id="${task.id}"] > .t`);
+        const fold = page.querySelector<HTMLElement>(".ended > .fold");
+        (moved ?? fold ?? page.querySelector<HTMLElement>(".filter input"))?.focus();
+      });
+    };
+  }, [id, task.id]);
+  const close = () => {
+    const menu = document.getElementById(id);
+    menu?.hidePopover();
+    menu?.parentElement?.querySelector<HTMLButtonElement>(".task-row-actions")?.focus();
+  };
   const copy = (value: string) => {
     close();
     void navigator.clipboard.writeText(value).catch((error: Error) => showRefusal(error.message));
@@ -1128,36 +1269,40 @@ function TaskContextMenu({ task, id, openTask }: { task: TaskInfo; id: string; o
         <button role="menuitem" onClick={() => (close(), openTask())}>
           <span>Open task</span>
         </button>
-        <button role="menuitem" onClick={() => (close(), openTask(true))}>
-          <span>Open files</span>
-        </button>
+        {hostOwner() && (
+          <button role="menuitem" onClick={() => (close(), openTask(true))}>
+            <span>Open files</span>
+          </button>
+        )}
         <button role="menuitem" onClick={() => copy(`task:${task.id}`)}>
           <span>Copy reference</span>
         </button>
         <button role="menuitem" onClick={() => copy(new URL(workspaceHref(paths.task(task.id)), location.href).href)}>
           <span>Copy link</span>
         </button>
-        {task.status !== "ready" && (
-          <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "ready"))}>
-            <span>Set ready</span>
-          </button>
-        )}
-        {task.status !== "draft" && (
-          <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "draft"))}>
-            <span>Set draft</span>
-          </button>
-        )}
-        <button role="menuitem" disabled={!live} onClick={() => (close(), setBlocking(true))}>
-          <span>{task.status === "blocked" ? "Edit blocker…" : "Set blocked…"}</span>
-        </button>
-        {task.status !== "closed" && (
-          <button role="menuitem" disabled={!live} onClick={() => (close(), setClosing(true))}>
-            <span>Close task…</span>
-          </button>
+        {hostOwner() && (
+          <>
+            {task.status !== "ready" && (
+              <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "ready"))}>
+                <span>{action} ready</span>
+              </button>
+            )}
+            {task.status !== "draft" && (
+              <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "draft"))}>
+                <span>{action} draft</span>
+              </button>
+            )}
+            <button role="menuitem" disabled={!live} onClick={() => (close(), begin({ task, action: "block" }))}>
+              <span>{task.status === "blocked" ? "Edit blocker…" : `${action} blocked…`}</span>
+            </button>
+            {task.status !== "closed" && (
+              <button role="menuitem" disabled={!live} onClick={() => (close(), begin({ task, action: "close" }))}>
+                <span>Close task…</span>
+              </button>
+            )}
+          </>
         )}
       </div>
-      {closing && <TaskCloseDialog task={task} close={() => setClosing(false)} />}
-      {blocking && <BlockTaskDialog task={task} close={() => setBlocking(false)} />}
     </>
   );
 }
@@ -1205,25 +1350,44 @@ function TaskLineViews({ views, task, onSelect }: { views: Instrument[]; task: n
   );
 }
 
+function LedgerRuns({ runs }: { runs: number }) {
+  return runs > 0 ? (
+    <span className="ledger-runs">
+      {runs} active {runs === 1 ? "run" : "runs"}
+    </span>
+  ) : null;
+}
+
+function rowTitle(task: TaskInfo, facts: CardFacts | null) {
+  return facts && task.participants.length
+    ? `${task.title}\nJoined: ${task.participants.map((p) => p.name).join(", ")}`
+    : task.title;
+}
 const noViews: Instrument[] = [];
 const TaskLine = memo(function TaskLine({
   state,
   task,
   depth,
   views,
-  waits,
+  pending,
   selected,
   select,
   moved,
+  facts,
+  runs,
+  begin,
 }: {
   state: HostState;
   task: TaskInfo;
   depth: number;
   views: Instrument[];
-  waits: boolean;
+  pending: Need[] | undefined;
   selected: boolean;
   select: (id: number) => void;
   moved: string;
+  facts: CardFacts | null;
+  runs: number;
+  begin: BeginEdit;
 }) {
   const onSelect = () => select(task.id);
   const menuId = useId();
@@ -1234,7 +1398,7 @@ const TaskLine = memo(function TaskLine({
   };
   return (
     <div
-      className="task-line"
+      className={facts ? "task-line task-card" : "task-line task-ledger-row"}
       data-id={task.id}
       data-status={task.status}
       aria-current={selected}
@@ -1249,29 +1413,51 @@ const TaskLine = memo(function TaskLine({
         showMenu(menu, button, { x: event.clientX, y: event.clientY });
       }}
     >
-      <button className="t" title={task.title} onFocus={onSelect} onClick={() => openTask()}>
-        {waits && <i className="need-dot" aria-label="Needs you" />}
-        <span className="task-name">{task.title}</span>
-        {(task.blocked_reason || task.quiescent_since) && (
-          <span className="task-row-note">
-            {task.blocked_reason && (
-              <small className="blocker-tag" title={task.blocked_reason}>
-                {task.blocked_reason}
-              </small>
+      <button
+        className="t"
+        title={rowTitle(task, facts)}
+        aria-description={`Task ${task.id}`}
+        onFocus={onSelect}
+        onClick={() => openTask()}
+      >
+        {facts ? (
+          <CardHeading task={task} facts={facts} />
+        ) : (
+          <>
+            {pending && <i className="need-dot" aria-label="Needs you" />}
+            <span className="task-row-title">
+              <span className="task-name">{task.title}</span>
+              <LedgerRuns runs={runs} />
+              <span className="task-row-id" aria-hidden="true">
+                #{task.id}
+              </span>
+            </span>
+            {(task.blocked_reason || task.quiescent_since) && (
+              <span className="task-row-note">
+                {task.blocked_reason && (
+                  <small className="blocker-tag" title={task.blocked_reason}>
+                    {task.blocked_reason}
+                  </small>
+                )}
+                {task.quiescent_since && <small className="quiescent-tag">quiescent</small>}
+              </span>
             )}
-            {task.quiescent_since && <small className="quiescent-tag">quiescent</small>}
-          </span>
+          </>
         )}
       </button>
       <TaskLineViews views={views} task={task.id} onSelect={onSelect} />
-      <Fits className="on">
-        {task.participants.map((p) => (
-          <span key={p.name} data-fit data-agent={p.name} title={p.name}>
-            <Mark state={state} name={p.name} size="xs" />
-            <span className="participant-name">{p.name}</span>
-          </span>
-        ))}
-      </Fits>
+      {facts ? (
+        <CardPeople task={task} facts={facts} state={state} />
+      ) : (
+        <Fits className="on">
+          {task.participants.map((p) => (
+            <span key={p.name} data-fit data-agent={p.name} title={p.name}>
+              <Mark state={state} name={p.name} size="xs" />
+              <span className="participant-name">{p.name}</span>
+            </span>
+          ))}
+        </Fits>
+      )}
       <When at={moved} />
       <button
         className="task-row-actions"
@@ -1285,10 +1471,23 @@ const TaskLine = memo(function TaskLine({
           <circle cx="13" cy="8" r="1.25" />
         </svg>
       </button>
-      <TaskContextMenu task={task} id={menuId} openTask={openTask} />
+      {pending && <TaskAttention pending={pending} />}
+      <TaskContextMenu task={task} id={menuId} openTask={openTask} begin={begin} />
     </div>
   );
 });
+
+// Link to the oldest outstanding item, without making the task title itself a different action.
+function TaskAttention({ pending }: { pending: Need[] }) {
+  const first = pending[0]!;
+  return (
+    <button className="task-attention" type="button" onClick={first.act} title={first.what}>
+      <strong>{first.kind}</strong>
+      <span>{first.what}</span>
+      {pending.length > 1 && <small className="count">+{pending.length - 1} more</small>}
+    </button>
+  );
+}
 
 function TaskListEmpty({ visible, total }: { visible: number; total: number }) {
   if (visible) return null;
@@ -1310,72 +1509,197 @@ function isTaskListKey(event: KeyEvent) {
   );
 }
 
-// Every task on one page: in work, ready, blocked and draft, each nested by parent, then the closed ones as one count that opens in
-// place. One field filters them all. The selected task and the filter are in the address, so the list returns as it was.
-export function TasksPage({ state, needs }: { state: HostState; needs: Need[] }) {
-  const params = new URLSearchParams(location.search);
-  const [filter, setFilter] = useState(params.get("q") ?? "");
-  const [at, setAt] = useState(Number(params.get("at")) || null);
-  const [closedOpen, setClosedOpen] = useState(params.get("closed") === "1");
-  const list = useRef<HTMLDivElement>(null);
-  const closedToggle = useRef<HTMLButtonElement>(null);
-  const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const roster = useMarkRoster(state);
-  const open = useMemo(() => state.tasks.filter((task) => task.status !== "closed"), [state.tasks]);
-  const views = useTaskViews(state, closedOpen ? state.tasks : open);
-  const viewsOf = (task: TaskInfo) => views.get(task.id) ?? noViews;
-  const tree = useMemo(() => taskTree(state.tasks), [state.tasks]);
-  const waiting = new Set(needs.map((need) => need.task));
+function resultCount(count: number) {
+  return `${count} ${count === 1 ? "task" : "tasks"}`;
+}
 
-  function remember(next: { q?: string; at?: number | null; closed?: boolean }) {
+// A board and a register over the same results. Keep the archive compact even in board mode.
+function laneOrder(name: TaskScope) {
+  return ["in work", "blocked", "ready", "draft", "closed"].indexOf(name);
+}
+
+function TaskGroup({
+  name,
+  group,
+  board,
+  lines,
+}: {
+  name: TaskScope;
+  group: TaskInfo[];
+  board: boolean;
+  lines: (group: TaskInfo[], cards?: boolean) => ReactNode;
+}) {
+  const stage = stageOf(name, board);
+  return (
+    <div className={stage ? "task-lane" : "task-group"} data-group={name}>
+      <h2 className="group-h label">
+        {stage && <StageIcon stage={stage} />}
+        {name} <span className="count">{group.length}</span>
+        {name === "closed" && <span className="count">by parent</span>}
+      </h2>
+      {stage ? (
+        <div className="task-cards">{lines(group, true)}</div>
+      ) : (
+        <>
+          <div className="task-column-head label" aria-hidden="true">
+            <span>Views</span>
+            <span>Agents</span>
+            <span>Updated</span>
+          </div>
+          {lines(group)}
+        </>
+      )}
+    </div>
+  );
+}
+
+// Panel navigation can change the document URL without changing this register.
+function registerAddress(params: URLSearchParams) {
+  return JSON.stringify(["q", "layout", "scope", "at", "closed"].map((key) => params.get(key)));
+}
+
+type RegisterChange = { layout?: string; scope?: TaskScope | ""; q?: string; at?: number | null; closed?: boolean };
+
+// App renders us on route/popstate (including a reused split frame). Our own
+// replace doesn't emit either event. Keep the same visit while typing or moving
+// between rows; only external navigation resets the list, its menus and scroll.
+function useRegisterRoute() {
+  const params = new URLSearchParams(location.search);
+  const address = registerAddress(params);
+  const [visit, setVisit] = useState({ address, id: 0 });
+  if (address !== visit.address) setVisit({ address, id: visit.id + 1 });
+  const remember = useCallback((next: RegisterChange) => {
+    if (location.pathname !== paths.tasks) return;
     const url = new URL(location.href);
+    const previous = registerAddress(url.searchParams);
     for (const [key, value] of Object.entries(next))
       value ? url.searchParams.set(key, value === true ? "1" : String(value)) : url.searchParams.delete(key);
+    const address = registerAddress(url.searchParams);
+    if (address === previous) return;
     writeRoute(url, true);
-  }
-  const select = useCallback((id: number | null) => (setAt(id), remember({ at: id })), []);
+    setVisit((old) => ({ ...old, address }));
+  }, []);
+  return {
+    board: params.get("layout") !== "list",
+    filter: params.get("q") ?? "",
+    at: Number(params.get("at")) || null,
+    scope: taskScope(params.get("scope")),
+    closedOpen: params.get("closed") === "1",
+    visit: `${paneGeneration()}:${visit.id}`,
+    remember,
+  };
+}
+
+export function TasksPage({ state, needs }: { state: HostState; needs: Need[] }) {
+  const { board, filter, at, scope, closedOpen, visit, remember } = useRegisterRoute();
+  // Keep the open form (and its original task) independent of the register below it.
+  const [edit, begin] = useState<RegisterEdit | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const closedToggle = useRef<HTMLButtonElement>(null);
+  const words = useMemo(() => taskWords(filter), [filter]);
+  const roster = useMarkRoster(state);
+  const open = useMemo(() => state.tasks.filter((task) => task.status !== "closed"), [state.tasks]);
+  // Reveal an unambiguous archived result immediately. Broad searches keep the archive folded
+  // until requested, avoiding hundreds of directory reads on the first keystroke.
+  const closedHits = useMemo(
+    () =>
+      words.length ? state.tasks.filter((task) => task.status === "closed" && matches(task, "closed", [], words)) : [],
+    [state.tasks, words],
+  );
+  const showFold = scope === "all" && closedHits.length !== 1;
+  const waiting = useMemo(() => Map.groupBy(needs, (need) => need.task), [needs]);
+  const tree = useMemo(() => taskTree(state.tasks), [state.tasks]);
+  const facts = useCardFacts(state, tree);
+  const running = (task: TaskInfo) => Boolean(facts.get(task.id)?.running);
+  const drag = useTaskDrag(board, state.tasks, running, (task, status) => {
+    if (status === "blocked" || status === "closed") begin({ task, action: status === "blocked" ? "block" : "close" });
+    else void setTaskStatus(task, status);
+  });
+  const viewTasks = useMemo(() => {
+    if (scope === "running") return state.tasks.filter(running);
+    if (scope === "closed" || (scope === "all" && closedOpen)) return state.tasks;
+    if (scope === "needs") return state.tasks.filter((task) => waiting.has(task.id));
+    return scope === "all" && closedHits.length === 1 ? [...open, ...closedHits] : open;
+  }, [scope, closedOpen, state.tasks, waiting, closedHits, open, facts]);
+  const views = useTaskViews(state, viewTasks);
+  const viewsOf = (task: TaskInfo) => views.get(task.id) ?? noViews;
+
+  const select = useCallback((id: number | null) => remember({ at: id }), [remember]);
   const rows = () => [...list.current!.querySelectorAll<HTMLButtonElement>(".task-line > .t")];
 
-  useEffect(() => {
-    if (at) list.current?.querySelector<HTMLElement>(`.task-line[data-id="${at}"] > .t`)?.focus();
-    list.current?.querySelector(`.task-line[data-id="${at}"]`)?.scrollIntoView({ block: "center" });
-  }, []);
+  useLayoutEffect(() => {
+    if (!at) return;
+    const row = list.current?.querySelector<HTMLElement>(`.task-line[data-id="${at}"] > .t`);
+    // Don't pull focus away from the parent tab strip, another pane or a draft.
+    if (document.hasFocus() && document.activeElement === document.body) row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [visit]);
 
   function onKeyDown(event: KeyEvent) {
-    if (event.key === "Escape" && at && isTaskListKey(event)) {
+    if (!isTaskListKey(event)) return;
+    if (event.key === "Escape" && at) {
       event.preventDefault();
       select(null);
       return;
     }
-    const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[event.key];
-    if (!step || !isTaskListKey(event)) return;
-    event.preventDefault();
-    const all = rows();
-    const now = all.indexOf(document.activeElement as HTMLButtonElement);
-    all[now < 0 ? (step > 0 ? 0 : all.length - 1) : Math.max(0, Math.min(all.length - 1, now + step))]?.focus();
+    crossLane(event);
+    moveTask(event, rows);
   }
 
-  const lines = (group: TaskInfo[]) => {
+  const lines = (group: TaskInfo[], cards = false) => {
     const depths = groupDepths(group);
-    return group.map((task) => (
+    const entries = group.map((task) => ({ task, facts: cards ? facts.get(task.id)! : null }));
+    if (cards) {
+      const rank = ({ task, facts }: (typeof entries)[number]) => (waiting.has(task.id) ? 0 : facts?.running ? 1 : 2);
+      entries.sort((a, b) => rank(a) - rank(b));
+    }
+    return entries.map(({ task, facts: card }) => (
       <TaskLine
         key={task.id}
         state={roster}
+        facts={card}
+        runs={state.taskRuns ? (facts.get(task.id)?.running ?? 0) : 0}
+        begin={begin}
         moved={movedAt(state, task)}
         task={task}
         depth={depths.get(task.id) ?? 0}
         views={viewsOf(task)}
-        waits={waiting.has(task.id)}
+        pending={waiting.get(task.id)}
         selected={at === task.id}
         select={select}
       />
     ));
   };
   const closed = tree.filter((task) => task.status === "closed" && matches(task, "closed", viewsOf(task), words));
+  // Dispatch ownership is fixed for the run. A worker can be busy on a ready or draft
+  // task that nobody has joined. Never override an explicit block or closure.
   const groups = GROUPS.map(
-    ([name, holds]) => [name, tree.filter((task) => holds(task) && matches(task, name, viewsOf(task), words))] as const,
+    ([name, holds]) =>
+      [
+        name,
+        tree.filter((task) => {
+          const dispatched = (task.status === "draft" || task.status === "ready") && running(task);
+          return (dispatched ? name === "in work" : holds(task)) && matches(task, name, viewsOf(task), words);
+        }),
+      ] as const,
   );
-  const visibleOpen = groups.reduce((sum, [, group]) => sum + group.length, 0);
+  const { visible, counts, count } = scopeResults([...groups, ["closed", closed]], waiting, scope, running);
+  const activeClosed = closed.filter(running).length;
+  const displayed = visible.filter(([name, tasks]) => tasks.length && !(name === "closed" && showFold));
+  if (board) displayed.sort(([a], [b]) => laneOrder(a) - laneOrder(b));
+  function changeLayout(next: boolean) {
+    remember({ layout: next ? "" : "list" });
+    const current = list.current;
+    current?.scrollTo(0, 0);
+    requestAnimationFrame(() => {
+      if (current?.isConnected)
+        current.querySelector(`.task-line[data-id="${at}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+  }
+  function chooseScope(next: TaskScope) {
+    remember({ scope: next === "all" ? "" : next, at: null });
+    list.current?.scrollTo(0, 0);
+  }
   function openFirstMatch() {
     const first = rows()[0];
     if (first) first.click();
@@ -1385,19 +1709,20 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
     }
   }
   function updateFilter(value: string) {
-    setFilter(value);
     remember({ q: value });
-    if (list.current?.parentElement) list.current.parentElement.scrollTop = 0;
+    list.current?.scrollTo(0, 0);
   }
 
   return (
     <section
       className="tasks-page"
+      {...drag.handlers}
+      data-layout={board ? "board" : "list"}
       onKeyDown={onKeyDown}
       onClick={(event) => {
         if (
           at &&
-          !(event.target as HTMLElement).closest("button, input, .filter, [popover], dialog") &&
+          !(event.target as HTMLElement).closest("button, input, select, .filter, [popover], dialog") &&
           !getSelection()?.toString()
         )
           select(null);
@@ -1408,53 +1733,55 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
           <h1>
             Tasks{" "}
             <span className="task-open-count" role="status">
-              {words.length ? `${visibleOpen} of ${open.length} open` : `${open.length} open`}
+              {showFold && !words.length ? `${open.length} open` : resultCount(count)}
             </span>
           </h1>
         </div>
+        <TaskLayout board={board} change={changeLayout} />
         <RegisterFilter
+          key={visit}
           place="tasks"
+          placeholder="Name, agent, view or ID…"
           value={filter}
           update={updateFilter}
           openFirst={openFirstMatch}
           focusResult={(index) => (rows().at(index) ?? closedToggle.current)?.focus()}
         />
+        <TaskEditor />
+        {drag.strip}
+        <TaskScopes legacy={!state.taskRuns} scope={scope} counts={counts} choose={chooseScope} />
       </header>
-      <div className="task-list" ref={list}>
-        <TaskListEmpty visible={visibleOpen + closed.length} total={state.tasks.length} />
-        {groups.map(
-          ([name, group]) =>
-            group.length > 0 && (
-              <div key={name} className="task-group" data-group={name}>
-                <h2 className="group-h label">
-                  {name} <span className="count">{group.length}</span>
-                </h2>
-                <div className="task-column-head label" aria-hidden="true">
-                  <span>Views</span>
-                  <span>Agents</span>
-                  <span>Updated</span>
-                </div>
-                {lines(group)}
-              </div>
-            ),
-        )}
-        {closed.length > 0 && (
+      <div key={visit} className="task-list" ref={list}>
+        <TaskListEmpty visible={count} total={state.tasks.length} />
+        {displayed.map(([name, group]) => (
+          <TaskGroup key={name} name={name} group={group} lines={lines} board={board} />
+        ))}
+        {showFold && closed.length > 0 && (
           <div className="ended">
             <button
               className="fold"
               ref={closedToggle}
               aria-expanded={closedOpen}
-              onClick={() => (setClosedOpen(!closedOpen), remember({ closed: !closedOpen }))}
+              onClick={() => remember({ closed: !closedOpen })}
             >
-              <span className="chev" aria-hidden="true">
-                {closedOpen ? "▾" : "▸"}
-              </span>
+              <svg className="archive-chevron" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="m6 3 5 5-5 5" />
+              </svg>
               <span>{closed.length} closed</span>
+              <span className="ledger-runs" hidden={!activeClosed}>
+                {activeClosed} still running
+              </span>
+              <span className="count" hidden={!closedOpen}>
+                by parent
+              </span>
             </button>
             {closedOpen && lines(closed)}
           </div>
         )}
       </div>
+      {edit && (
+        <RegisterDialog edit={edit} tasks={state.tasks} close={() => begin((open) => (open === edit ? null : open))} />
+      )}
     </section>
   );
 }

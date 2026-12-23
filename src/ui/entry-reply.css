@@ -1,0 +1,47 @@
+.entry > .bd > .entry-reply {
+  justify-self: start;
+  border: 0;
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin-inline-start: -8px;
+  font: 500 var(--sans-s)/1.4 var(--f-sans);
+  background: transparent;
+  color: var(--fg-2);
+  user-select: none;
+}
+.entry > .bd > .entry-reply:is(:hover, :focus-visible) {
+  background: var(--bg-3);
+  color: var(--fg);
+}
+@media (pointer: coarse) {
+  .entry > .bd > .entry-reply {
+    min-height: 40px;
+  }
+}
+.composer .refs-row > .picked.replying-to {
+  max-width: min(100%, 23rem);
+  border-inline-start: 2px solid var(--a, var(--fg-3));
+}
+.composer .refs-row .replying-to strong {
+  color: var(--fg);
+  font-weight: 550;
+}
+.composer .refs-row:has(.anchor-tray-toggle[aria-expanded="false"]) > .picked.replying-to {
+  display: inline-flex;
+}
+.composer .refs-row:has(.anchor-tray-toggle[aria-expanded="false"]) > .picked.replying-to::before {
+  content: none;
+}
+@container composer (max-width: 36rem) {
+  .composer .refs-row[data-single]:has(.replying-to) {
+    order: 1;
+    flex-basis: 100%;
+    max-height: none;
+  }
+  .composer .refs-row[data-single] .picked.replying-to {
+    flex: 1 1 9rem;
+  }
+  .composer .to:has(.replying-to) .draft-size {
+    margin-inline-start: auto;
+  }
+}

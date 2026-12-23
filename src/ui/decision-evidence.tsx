@@ -199,7 +199,7 @@ function Search(props: Props) {
     </>
   );
 }
-function Match({ label, query }: { label: string; query: string }) {
+export function DecisionMatch({ label, query }: { label: string; query: string }) {
   const at = label.toLowerCase().indexOf(query.toLowerCase());
   if (!query || at < 0) return label;
   const start = Math.max(0, at - 30);
@@ -256,7 +256,7 @@ function Suggestions({
           >
             <small>{source}</small>
             <span>
-              <Match label={label} query={query} />
+              <DecisionMatch label={label} query={query} />
             </span>
           </div>
         ))}

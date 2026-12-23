@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type {
   DecisionAuthor,
   DecisionContribution,
@@ -84,7 +84,9 @@ function given(entry: DecisionContribution, field: ElicitationField) {
 function comparison(fields: ElicitationField[], items: DecisionContribution[]) {
   return fields.flatMap((field) => {
     const values = items.map((entry) => given(entry, field)).filter((v) => v !== undefined);
-    return values.length ? [{ field, split: values.some((v) => !sameAnswer(field, values[0], v)) }] : [];
+    return values.length
+      ? [{ field, count: values.length, split: values.some((v) => !sameAnswer(field, values[0], v)) }]
+      : [];
   });
 }
 function Configuration({ entry, record, onPropose }: EntryProps) {
@@ -97,7 +99,9 @@ function Configuration({ entry, record, onPropose }: EntryProps) {
       <dl>
         {fields.map((field) => (
           <div key={field.id}>
-            <dt>{field.label}</dt>
+            <dt>
+              <bdi>{field.label}</bdi> · {field.id}
+            </dt>
             <dd>{formatFieldValue(field, answer[field.id]!)}</dd>
           </div>
         ))}
@@ -120,90 +124,150 @@ function Configuration({ entry, record, onPropose }: EntryProps) {
     </div>
   );
 }
-function Position({
-  entry,
-  focus,
-  record,
-}: {
-  entry: DecisionContribution;
-  focus: ElicitationField;
-  record: Elicitation;
-}) {
+function Position({ entry, focus, record, draft }: EntryProps & { focus: ElicitationField }) {
   const value = given(entry, focus);
-  const decided = record.answer && Object.hasOwn(record.answer, focus.id);
   if (value === undefined) return <small>No value suggested</small>;
+  const baseline = record.answer ?? draft;
+  const target = record.answer ? "decision" : "draft";
+  const comparable = baseline && Object.hasOwn(baseline, focus.id);
   return (
     <span className="voice-position">
       <strong>{formatFieldValue(focus, value)}</strong>
-      {decided && (
-        <small>
-          {sameAnswer(focus, value, record.answer![focus.id]) ? "Matches decision" : "Differs from decision"}
-        </small>
+      {comparable && (
+        <small>{sameAnswer(focus, value, baseline[focus.id]) ? `Matches ${target}` : `Differs from ${target}`}</small>
       )}
     </span>
   );
 }
-function Contribution(
-  props: EntryProps & { focus: ElicitationField | undefined; parent: DecisionContribution | undefined },
-) {
-  const { entry, record, state, focus, parent, archive } = props;
+function Byline({ entry, state }: EntryProps) {
+  return (
+    <span className="voice-byline">
+      <Author author={entry.author} state={state} />
+      <small>
+        #{entry.id}
+        {entry.replyTo && ` · reply to #${entry.replyTo}`}
+        {entry.refs.length > 0 && ` · ${entry.refs.length} ${entry.refs.length === 1 ? "source" : "sources"}`}
+      </small>
+    </span>
+  );
+}
+type ContributionProps = EntryProps & {
+  showRefs: boolean;
+  focus: ElicitationField | undefined;
+  parent: DecisionContribution | undefined;
+};
+function Detail(props: ContributionProps) {
+  const { entry, record, parent, archive } = props;
+  return (
+    <div className="voice-detail">
+      <div className="voice-tools">
+        {entry.author.kind === "agent" && <small>Agent · {entry.author.id}</small>}
+        <When at={entry.createdAt} />
+        {parent && (
+          <small>
+            Reply to <bdi>{parent.author.name}</bdi> ({parent.author.kind}) · #{parent.id}
+          </small>
+        )}
+      </div>
+      {parent && <blockquote>{parent.body}</blockquote>}
+      <p>{entry.body}</p>
+      <Evidence refs={entry.refs} />
+      <Configuration {...props} />
+      {entry.visual && <small>Presentation · {entry.visual.title}</small>}
+      {!archive && record.status === "pending" && <VoiceActions {...props} />}
+    </div>
+  );
+}
+function Contribution(props: ContributionProps) {
+  const { entry, focus } = props;
   const [expanded, show] = useState(false);
   return (
-    <details className="voice-entry" onToggle={(e) => show(e.currentTarget.open)}>
-      <summary>
-        <span className="voice-row" data-compare={!!focus || undefined}>
-          <Author author={entry.author} state={state} />
-          {focus && <Position entry={entry} focus={focus} record={record} />}
-          <span className="voice-excerpt">{entry.body}</span>
-        </span>
-      </summary>
-      {expanded && (
-        <div className="voice-detail">
-          <div className="voice-tools">
-            <small>#{entry.id}</small>
-            {entry.author.kind === "agent" && <small>Agent · {entry.author.id}</small>}
-            <When at={entry.createdAt} />
-            {parent && (
-              <small>
-                Reply to {parent.author.name} · #{parent.id}
-              </small>
-            )}
-          </div>
-          {parent && <blockquote>{parent.body}</blockquote>}
-          <p>{entry.body}</p>
-          <Evidence refs={entry.refs} />
-          <Configuration {...props} />
-          {entry.visual && <small>Presentation · {entry.visual.title}</small>}
-          {!archive && record.status === "pending" && <VoiceActions {...props} />}
-        </div>
+    <div className="voice-item" data-contribution={entry.id}>
+      <details className="voice-entry" onToggle={(e) => show(e.currentTarget.open)}>
+        <summary>
+          <span className="voice-row" data-compare={!!focus || undefined}>
+            <Byline {...props} />
+            {focus && <Position {...props} focus={focus} />}
+            <span className="voice-excerpt">{entry.body}</span>
+          </span>
+        </summary>
+        {expanded && <Detail {...props} />}
+      </details>
+      {!expanded && props.showRefs && <Evidence refs={entry.refs} />}
+    </div>
+  );
+}
+type Comparisons = ReturnType<typeof comparison>;
+function Compare({
+  fields,
+  current,
+  choose,
+}: {
+  fields: Comparisons;
+  current: Comparisons[number];
+  choose: (id: string) => void;
+}) {
+  const select = useRef<HTMLSelectElement>(null);
+  const differences = fields.filter((c) => c.split);
+  const next = fields.slice(fields.indexOf(current) + 1).find((c) => c.split) ?? differences[0];
+  return (
+    <>
+      <small>Compare suggestions</small>
+      {fields.length > 1 ? (
+        <select
+          ref={select}
+          aria-label="Compare suggestions"
+          value={current.field.id}
+          onChange={(e) => choose(e.target.value)}
+        >
+          {fields.map(({ field, split }) => (
+            <option key={field.id} value={field.id}>
+              {field.label} · {field.id}
+              {split ? " · different values" : ""}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <b>
+          <bdi>{current.field.label}</bdi> · {current.field.id}
+        </b>
       )}
-    </details>
+      <small role="status" className="voice-compare-status" data-split={current.split}>
+        {current.count === 1 ? "One suggestion" : current.split ? "Suggestions differ" : "Same suggested value"}
+      </small>
+      {next && (differences.length > 1 || !current.split) && (
+        <button
+          className="link"
+          type="button"
+          onClick={() => {
+            choose(next.field.id);
+            if (differences.length === 1) select.current?.focus();
+          }}
+        >
+          Next difference ({differences.length})
+        </button>
+      )}
+    </>
   );
 }
 function Perspectives(props: ThreadProps & { items: DecisionContribution[] }) {
   const { record, items } = props;
   const [chosen, setChosen] = useState("");
+  const [showRefs, toggleRefs] = useState(false);
   const comparisons = comparison(record.spec.fields, items);
-  const focus = (comparisons.find((c) => c.field.id === chosen) ?? comparisons.find((c) => c.split) ?? comparisons[0])
-    ?.field;
+  const current = comparisons.find((c) => c.field.id === chosen) ?? comparisons.find((c) => c.split) ?? comparisons[0];
   const byId = new Map(items.map((entry) => [entry.id, entry]));
+  const cited = items.some((entry) => entry.refs.length > 0);
   if (!items.length) return null;
   return (
     <div className="voice-list">
-      {focus && (
+      {(current || cited) && (
         <div className="voice-tools">
-          <small>Compare suggestions</small>
-          {comparisons.length > 1 ? (
-            <select aria-label="Compare suggestions" value={focus.id} onChange={(e) => setChosen(e.target.value)}>
-              {comparisons.map(({ field, split }) => (
-                <option key={field.id} value={field.id}>
-                  {field.label}
-                  {split ? " · different views" : ""}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <b>{focus.label}</b>
+          {current && <Compare fields={comparisons} current={current} choose={setChosen} />}
+          {cited && (
+            <button type="button" className="link" aria-pressed={showRefs} onClick={() => toggleRefs(!showRefs)}>
+              Show all evidence
+            </button>
           )}
         </div>
       )}
@@ -212,7 +276,8 @@ function Perspectives(props: ThreadProps & { items: DecisionContribution[] }) {
           key={entry.id}
           {...props}
           entry={entry}
-          focus={focus}
+          showRefs={showRefs}
+          focus={current?.field}
           parent={entry.replyTo ? byId.get(entry.replyTo) : undefined}
         />
       ))}
@@ -320,7 +385,7 @@ function Room(props: Props) {
       )}
       <div className="voice-tools">
         <span className="label">Perspectives</span>
-        <small>{countAuthors(items)}</small>
+        {items.length > 0 && <small>{countAuthors(items)}</small>}
         {items.length > 0 && (
           <button type="button" className="link" aria-expanded={!hidden} onClick={() => hide(!hidden)}>
             {hidden ? "Show advice" : "Hide advice"}
@@ -328,6 +393,7 @@ function Room(props: Props) {
         )}
         {record.status === "pending" && <VoiceActions {...props} />}
       </div>
+      <span className="voice-boundary">Advice only. Neither an invitation nor a majority counts as an answer.</span>
       {!hidden && <Perspectives {...props} items={items} />}
       <Invitations items={invites} state={state} />
       <EarlierInvite record={record} />

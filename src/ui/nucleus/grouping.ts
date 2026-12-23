@@ -61,7 +61,10 @@ function delegates(focus: Agent, ranked: Agent[]) {
 
 function branches(focus: Agent, ranked: Agent[], protectedNames: Set<string>) {
   const owners = delegates(focus, ranked);
-  const loose = ranked.filter((a) => !a.needs && !protectedNames.has(a.name));
+  // Active counts are live badges, not a page or cluster ordering key.
+  const loose = ranked
+    .filter((a) => !a.needs && !protectedNames.has(a.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
   const groups: AgentGroup[] = [];
   const folded = new Set<Agent>();
   for (const [leader, members] of Map.groupBy(loose, (a) => owners.get(a))) {
@@ -76,7 +79,7 @@ function branches(focus: Agent, ranked: Agent[], protectedNames: Set<string>) {
     if (!parent || members.length < 5) continue;
     groups.push(cluster(`forks:${parent.id}`, `${parent.name}’s forks`, "branch", members, parent.name));
   }
-  return groups.sort((a, b) => b.active - a.active || b.members.length - a.members.length);
+  return groups.sort((a, b) => b.members.length - a.members.length || a.id.localeCompare(b.id));
 }
 
 // A newly busy neighbor should not close a group a person is reading.
@@ -133,6 +136,74 @@ function order(lens: Lens, pool: Agent[], dependencies: Set<string>, limit: numb
   if (lens === "gravity") return seatsForCrews(pool, dependencies, limit);
   return lens === "constellation" ? interleave(pool, limit) : pool;
 }
+
+// Rank on entry or a real roster change. Remember only identities and the
+// seat budget, never stale agent objects, group counts, edges or tie reasons.
+export type Seating = { focus: string; lens: Lens; ids: string[]; limit: number };
+function seatingFor(pool: Agent[], focus: Agent, lens: Lens, dependencies: Set<string>, previous?: Seating) {
+  const current = new Map(pool.map((a) => [a.id, a]));
+  if (
+    previous?.focus === focus.id &&
+    previous.lens === lens &&
+    previous.ids.length === pool.length &&
+    previous.ids.every((id) => current.has(id))
+  ) {
+    const candidates = previous.ids.map((id) => current.get(id)!);
+    // A new direct wait or human request may still displace a non-urgent
+    // seat. Keep the underlying order so that resolving it restores the map.
+    const urgent = (a: Agent) => dependencies.has(a.name) || !!a.needs;
+    if (candidates.slice(previous.limit).some(urgent)) candidates.sort((a, b) => Number(urgent(b)) - Number(urgent(a)));
+    return { seating: previous, candidates };
+  }
+  const limit = capacity(lens, pool);
+  const candidates = order(lens, pool, dependencies, limit);
+  return { seating: { focus: focus.id, lens, ids: candidates.map((a) => a.id), limit }, candidates };
+}
+
+// Keep a populated family's parent in view as a landmark. Without this,
+// opening the overflow makes every child of a hidden parent look like a
+// separate system. Use only visible-roster parents outside the opened set.
+function landmarks(agents: Agent[], candidates: Agent[], limit: number) {
+  const parents = Map.groupBy(agents, (a) => a.parent);
+  const chosen = new Set(agents);
+  const count = (a: Agent) => parents.get(a.name)?.length ?? 0;
+  const hubs = candidates.filter((a) => !chosen.has(a) && count(a) > 0).sort((a, b) => count(b) - count(a));
+  agents.push(...hubs.slice(0, Math.max(0, limit + 1 - agents.length)));
+}
+
+function expandedPage(
+  open: AgentGroup,
+  focus: Agent,
+  candidates: Agent[],
+  dependencies: Set<string>,
+  limit: number,
+  page: number,
+) {
+  // Keep urgent dependencies on the map, but use the rest of the seats for
+  // just the expanded group. Don't refill its last page with unrelated agents.
+  const keep = candidates.filter((a) => a.needs || dependencies.has(a.name));
+  const reserved = new Set([focus, ...keep]);
+  const members = open.members.filter((a) => !reserved.has(a));
+  const size = Math.max(1, limit - keep.length);
+  const pages = Math.max(1, Math.ceil(members.length / size));
+  const index = Math.min(page, pages - 1);
+  const offset = index * size;
+  const agents = [...reserved, ...members.slice(offset, offset + size)];
+  const window = {
+    index,
+    pages,
+    start: offset + 1,
+    end: Math.min(members.length, offset + size),
+    total: members.length,
+  };
+  return { agents, window };
+}
+
+function clearHiddenAnchors(groups: AgentGroup[], agents: Agent[]) {
+  const visible = new Set(agents.map((a) => a.name));
+  for (const g of groups) if (g.anchor && !visible.has(g.anchor)) g.anchor = null;
+}
+
 export function population(
   all: Agent[],
   focus: Agent,
@@ -141,19 +212,21 @@ export function population(
   dependencies: Set<string>,
   records: Consultation[],
   expanded: string | null,
+  page = 0,
+  previous?: Seating,
 ) {
   const { groups, candidates: pool } = disclosures(records, all, focus, ranked, dependencies, expanded, lens);
-  const limit = capacity(lens, pool);
-  const candidates = order(lens, pool, dependencies, limit);
+  const { seating, candidates } = seatingFor(pool, focus, lens, dependencies, previous);
+  const { limit } = seating;
   // Derive disclosures *before* expansion: opening a cluster must not destroy
   // its own identity, or make the next tick promote a different set of agents.
   if (candidates.length > limit)
     groups.push(cluster(`more:${lens}:${focus.id}`, "More agents", "overflow", candidates.slice(limit), null));
   const open = groups.find((g) => g.id === expanded);
-  const raised = open?.members.filter((a) => a !== focus) ?? [];
-  const keep = candidates.filter((a) => open && (a.needs || dependencies.has(a.name)));
-  const agents = [focus, ...new Set([...keep, ...raised, ...candidates])].slice(0, limit + 1);
-  const visible = new Set(agents.map((a) => a.name));
-  for (const g of groups) if (g.anchor && !visible.has(g.anchor)) g.anchor = null;
-  return { agents, groups, expanded: open?.id ?? null };
+  const { agents, window } = open
+    ? expandedPage(open, focus, candidates, dependencies, limit, page)
+    : { agents: [focus, ...candidates.slice(0, limit)], window: undefined };
+  if (open && lens !== "orbit") landmarks(agents, candidates.slice(0, limit), limit);
+  clearHiddenAnchors(groups, agents);
+  return { agents, groups, window, seating, expanded: open?.id ?? null };
 }

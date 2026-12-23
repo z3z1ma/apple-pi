@@ -19,6 +19,7 @@
   overflow-wrap: anywhere;
 }
 .workspace-source input {
+  border-radius: 6px;
   min-width: 0;
   font: var(--mono)/1.4 var(--f-mono);
   color: var(--fg);
@@ -29,7 +30,7 @@
 /* Use the same status key on path trees and the open patch. */
 .git-workspace [data-marker="M"],
 .workspace-status[data-status="M"] {
-  color: var(--git-blue);
+  color: var(--git-teal);
 }
 .git-workspace :is([data-marker="A"], [data-marker="?"]),
 .workspace-status:is([data-status="A"], [data-status="?"]) {
@@ -57,4 +58,74 @@
 }
 .workspace-revisions .btn {
   justify-content: center;
+}
+.git-detail-summary .workspace-revisions {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 8px;
+  padding: 8px 12px;
+}
+.workspace-revisions .workspace-source {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 3px;
+}
+.workspace-revisions label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  line-height: 16px;
+}
+.workspace-revisions .workspace-source input,
+.workspace-revisions select {
+  font-size: 12px;
+  padding: 0 5px;
+  height: 30px;
+  border-radius: 3px;
+}
+.workspace-revisions select {
+  width: 56px;
+  color: var(--fg);
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+}
+.workspace-revisions .workspace-source span {
+  grid-column: 1 / -1;
+  color: var(--fg-3);
+}
+.workspace-revisions .btn {
+  margin-top: 20px;
+  height: 30px;
+}
+.workspace-revisions .git-reverse {
+  width: 30px;
+  font-size: 17px;
+}
+.git-comparison-help {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  grid-column: 1 / -1;
+  color: var(--fg-3);
+  font-size: var(--sans-s);
+}
+@container git-center (width < 640px) {
+  .git-detail-summary .workspace-revisions {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 5px;
+    padding-inline: 8px;
+  }
+  .workspace-revisions .btn.primary {
+    margin: 0;
+    grid-column: 1 / -1;
+  }
+  .git-comparison-help span:first-child {
+    display: none;
+  }
+}
+.git-comparison-result summary {
+  padding: 0 12px 8px;
+  font: var(--mono-s)/1.4 var(--f-mono);
+  color: var(--fg-2);
 }

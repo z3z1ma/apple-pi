@@ -24,13 +24,20 @@ export function useRailFolds(store: Store, filter: string) {
       if (reveal && !visit.touched.has(id) && (!visit.initial || value === undefined)) return true;
       return value === undefined ? fallback : invert ? !value : value;
     };
-    function setOpen(id: string, expanded: boolean) {
-      const next = { ...read(), [id]: invert ? !expanded : expanded };
+    function setMany(ids: string[], expanded: boolean) {
+      if (!ids.length) return;
+      const next = { ...read() };
+      const touched = new Set(visit.touched);
+      for (const id of ids) {
+        next[id] = invert ? !expanded : expanded;
+        touched.add(id);
+      }
       if (store === "apple-pi-folds") savePreference(store, next);
       else localStorage.setItem(key, JSON.stringify(next));
-      change({ ...visit, touched: new Set(visit.touched).add(id) });
+      change({ ...visit, touched });
       update(next);
     }
-    return { saved, open, setOpen };
+    const setOpen = (id: string, expanded: boolean) => setMany([id], expanded);
+    return { saved, open, setOpen, setMany };
   }, [key, store, visit, saved]);
 }

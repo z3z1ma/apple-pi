@@ -1,0 +1,137 @@
+/* A steady reading surface while the query narrows, including with a software keyboard. */
+dialog.key-sheet[open][aria-labelledby] {
+  --shortcut-edge: var(--s5);
+  --shortcut-height: min(100dvh, var(--app-height, 100dvh));
+  width: min(680px, calc(100vw - var(--s5)));
+  height: min(690px, calc(var(--shortcut-height) - var(--s6)));
+  top: var(--app-top, 0px);
+  bottom: calc(100dvh - var(--shortcut-height) - var(--app-top, 0px));
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.key-sheet .key-sheet-h {
+  padding-inline: var(--shortcut-edge);
+}
+.key-sheet .key-sheet-h .btn {
+  height: 30px;
+}
+.shortcut-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 175px 12ch;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) var(--shortcut-edge);
+  border-bottom: 1px solid var(--line);
+}
+.shortcut-field {
+  position: relative;
+}
+.shortcut-field input[type="text"],
+.shortcut-tools select {
+  width: 100%;
+  height: 34px;
+}
+.shortcut-field input[type="text"] {
+  padding-right: 34px;
+}
+.shortcut-field button {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 32px;
+  border: none;
+  background: transparent;
+  color: var(--fg-2);
+  font-size: var(--sans-l);
+}
+.shortcut-field button:hover {
+  color: var(--fg);
+  background: var(--select);
+}
+.shortcut-tools .count {
+  text-align: right;
+  white-space: nowrap;
+}
+.key-sheet .key-groups {
+  columns: auto;
+  padding: 0 var(--shortcut-edge);
+}
+.key-sheet .key-group h3 {
+  position: sticky;
+  top: 0;
+  background: var(--bg-float);
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  padding-block: var(--s3) var(--s2);
+  font-weight: 600;
+}
+.shortcut-example {
+  margin: var(--s3) 0;
+  border-radius: 0;
+  border-left: 2px solid var(--line-2);
+  padding-left: var(--s3);
+  color: var(--fg-2);
+  line-height: 1.7;
+}
+.key-sheet .key-group dl {
+  grid-template-columns: minmax(132px, 24%) minmax(0, 1fr);
+  gap: 0 var(--s4);
+}
+.key-sheet .key-group dt,
+.key-sheet .key-group dd {
+  padding-block: 5px;
+}
+.key-sheet .key-group .kbd {
+  color: var(--fg);
+  background: var(--bg-2);
+  height: 20px;
+  min-width: 20px;
+  white-space: nowrap;
+}
+.shortcut-empty {
+  padding: var(--s5) var(--shortcut-edge);
+  display: grid;
+  gap: var(--s2);
+  justify-items: start;
+}
+.shortcut-empty h3 {
+  font-weight: 600;
+}
+.shortcut-empty p {
+  color: var(--fg-2);
+}
+@media (max-width: 560px) {
+  dialog.key-sheet[open][aria-labelledby] {
+    --shortcut-edge: var(--s3);
+    width: calc(100vw - var(--s3));
+  }
+  .shortcut-tools {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 46%);
+    gap: var(--s2);
+  }
+  .shortcut-tools .count {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  .key-sheet .key-group dl {
+    grid-template-columns: 35% minmax(0, 1fr);
+    column-gap: var(--s2);
+  }
+  .key-sheet .key-sheet-h .btn,
+  .shortcut-field input[type="text"],
+  .shortcut-tools select {
+    height: 38px;
+  }
+  .shortcut-field input[type="text"] {
+    font-size: 16px;
+  }
+  .shortcut-field input:placeholder-shown {
+    padding-right: var(--s2);
+  }
+}
+@media (max-height: 440px) {
+  .key-sheet .key-sheet-h,
+  .shortcut-tools {
+    padding-block: var(--s1);
+  }
+}

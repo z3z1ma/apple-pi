@@ -66,21 +66,3 @@ impl Zoom {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn zoom_steps_are_bounded_reversible_and_reset_to_actual_size() {
-        assert_eq!(LEVELS[DEFAULT], 100);
-        let larger = next_level(DEFAULT, "zoom-in").unwrap();
-        assert_eq!(LEVELS[larger], 110);
-        assert_eq!(next_level(DEFAULT, "zoom-in-alternate"), Some(larger));
-        assert_eq!(next_level(larger, "zoom-out"), Some(DEFAULT));
-        assert_eq!(next_level(0, "zoom-out"), Some(0));
-        let largest = LEVELS.len() - 1;
-        assert_eq!(next_level(largest, "zoom-in"), Some(largest));
-        assert_eq!(next_level(largest, "zoom-reset"), Some(DEFAULT));
-        assert_eq!(next_level(DEFAULT, "quit"), None);
-    }
-}

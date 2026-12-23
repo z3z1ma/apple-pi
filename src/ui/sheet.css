@@ -1,5 +1,7 @@
 dialog.sheet {
   width: min(720px, 100vw - var(--s6));
+  background: var(--bg);
+  border-radius: 9px;
   max-width: none;
   max-height: calc(var(--app-height, 100dvh) - var(--bar) - var(--s6) * 2);
   margin: calc(var(--bar) + var(--s6)) auto auto;
@@ -8,17 +10,127 @@ dialog.sheet {
   overscroll-behavior: contain;
   container: needs-sheet / inline-size;
   --sheet-inset: var(--s6);
-  scroll-padding-block-start: calc(var(--s6) + var(--s5));
+  --sheet-head: 56px;
+  scroll-padding-top: var(--sheet-head);
+}
+/* The dialog remains the scroll root for the answer and sticky controls. */
+.sheet-reader {
+  min-width: 0;
+}
+.sheet-queue {
+  display: none;
+}
+@media (width >= 960px) and (height >= 560px) {
+  dialog.sheet[open]:has(.sheet-queue) {
+    --queue-height: min(920px, var(--app-height, 100dvh) - var(--bar) - var(--s6) * 2);
+    display: grid;
+    grid-template-columns: 245px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    width: min(1125px, 100vw - var(--s6));
+    height: var(--queue-height);
+    align-content: start;
+  }
+  .sheet-h {
+    grid-column: 1 / -1;
+  }
+  .sheet-queue {
+    position: sticky;
+    top: var(--sheet-head);
+    height: calc(var(--queue-height) - var(--sheet-head) - 2px);
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-2);
+    border-inline-end: 1px solid var(--line);
+  }
+  .sheet-queue nav {
+    position: relative;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding-block-end: var(--s3);
+    flex: 1;
+  }
+  .sheet-queue h3 {
+    display: flex;
+    gap: var(--s2);
+    align-items: center;
+    margin: var(--s3) var(--s4) var(--s2);
+    font: 560 var(--sans-s)/1.4 var(--f-sans);
+    color: var(--fg-2);
+  }
+  .sheet-queue nav button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    text-align: start;
+    background: transparent;
+    width: 100%;
+    padding: var(--s2) var(--s4) 10px;
+    gap: var(--s1);
+    border: 0;
+    border-radius: 0;
+    white-space: normal;
+  }
+  .sheet-queue nav button:hover {
+    background: var(--bg-3);
+  }
+  .sheet-queue nav button[aria-current] {
+    background: var(--select);
+    box-shadow: var(--chosen);
+  }
+  .sheet-queue nav button:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: -2px;
+  }
+  .sheet-h .queue-picker {
+    display: none;
+  }
+  .sheet-queue button > span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font: 540 var(--sans-s)/1.4 var(--f-sans);
+  }
+  .sheet-queue button > span:last-child {
+    font: 400 var(--mono-s)/1.4 var(--f-mono);
+    color: var(--fg-3);
+  }
+  .sheet-queue bdi {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sheet-queue small {
+    margin-inline-start: auto;
+    color: var(--attn);
+    font-size: var(--sans-s);
+  }
+  .sheet-queue strong {
+    font: 470 var(--sans)/1.4 var(--f-sans);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .sheet-queue footer {
+    display: flex;
+    justify-content: space-between;
+    padding: var(--s4);
+    border-top: 1px solid var(--line);
+    color: var(--fg-2);
+    font-size: var(--sans-s);
+  }
 }
 .sheet-h {
+  min-height: var(--sheet-head);
   position: sticky;
   flex-wrap: wrap;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: var(--s1) var(--s2);
-  padding: var(--s2) var(--s3) var(--s2) var(--sheet-inset);
+  padding: var(--s2) var(--s4);
   background: var(--bg-2);
   border-bottom: 1px solid var(--line);
 }
@@ -28,29 +140,51 @@ dialog.sheet {
   gap: var(--s2);
   color: var(--fg);
   margin-inline-end: auto;
+  font: 580 16px/1.35 var(--f-sans);
+  letter-spacing: -0.03em;
+  text-transform: none;
 }
 .sheet-h .count {
   white-space: nowrap;
+  color: var(--fg-2);
+  margin-inline-end: var(--s2);
+}
+.queue-step {
+  display: flex;
+  gap: var(--s1);
+}
+.sheet-h .queue-picker {
+  min-width: 0;
+  font: 500 var(--mono-s)/1.4 var(--f-mono);
+  background-color: transparent;
+}
+@media (width < 960px), (height < 560px) {
+  .sheet-h .count {
+    display: none;
+  }
 }
 .attn-sq {
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
   background: var(--attn-mark);
 }
 
 .sheet .receipt {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--s2);
   padding: var(--s3) var(--sheet-inset);
   border-bottom: 1px solid var(--line);
   background: var(--bg-2);
   font: 400 var(--mono-s)/1.4 var(--f-mono);
   color: var(--fg);
 }
-.sheet .receipt .seal {
-  flex: none;
+.sheet .receipt .link {
+  margin-inline-start: auto;
+  font: 500 var(--sans-s)/1.5 var(--f-sans);
 }
 
 .sheet .item {
@@ -68,15 +202,6 @@ dialog.sheet {
 .sheet-origin:empty {
   display: none;
 }
-.sheet-h .deferred-picker {
-  width: 9em;
-  max-width: 100%;
-  font: 500 var(--sans-s)/1.4 var(--f-sans);
-  background: var(--bg-2);
-  color: var(--fg);
-  border: 1px solid var(--line-2);
-  padding: var(--s1);
-}
 .sheet .who {
   display: flex;
   flex-wrap: wrap;
@@ -87,7 +212,7 @@ dialog.sheet {
   font-variant-numeric: tabular-nums;
 }
 .sheet .who b {
-  font-weight: 500;
+  font: 570 var(--sans)/1.5 var(--f-sans);
   color: var(--fg);
 }
 .sheet .who > :is(.link, .ref) {
@@ -131,12 +256,12 @@ dialog.sheet {
 }
 .sheet .send {
   padding: var(--s2) var(--s4);
-  font: 500 var(--sans-l)/1.3 var(--f-sans);
+  font: 550 var(--sans)/1.3 var(--f-sans);
   gap: var(--s3);
   max-width: 100%;
   white-space: normal;
   height: auto;
-  min-height: calc(var(--s6) + var(--s2));
+  min-height: calc(var(--s6) + 2px);
 }
 .sheet .clear {
   padding: var(--s6);
@@ -147,21 +272,44 @@ dialog.sheet {
 @media (max-width: 760px) {
   dialog.sheet {
     width: 100vw;
+    border-radius: 0;
     max-height: calc(var(--app-height, 100dvh) - var(--bar));
     margin-top: var(--bar);
     --sheet-inset: var(--s4);
   }
 }
-@container needs-sheet (max-width: 28rem) {
-  .sheet-h .kbd {
+@container needs-sheet (max-width: 38rem) {
+  .sheet-h :is(.kbd, .queue-hint) {
     display: none;
   }
-  .sheet-h .btn {
+  .sheet-h :is(.btn, .queue-picker) {
     min-height: var(--s6);
   }
   .sheet .receipt {
     align-items: flex-start;
     gap: var(--s2);
+  }
+}
+@container needs-sheet (max-width: 31rem) {
+  .sheet-h:has(.queue-step) {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    padding-inline: var(--s3);
+  }
+  .queue-step {
+    grid-column: 1 / 3;
+  }
+  .queue-step .btn {
+    flex: 1;
+    justify-content: center;
+  }
+  .sheet-close {
+    justify-content: center;
+  }
+}
+@media (width <= 500px) {
+  dialog.sheet:has(.queue-step) {
+    scroll-padding-top: calc(var(--sheet-head) * 2);
   }
 }
 dialog.sheet:focus-visible {
@@ -180,9 +328,13 @@ dialog.sheet:focus-visible {
   }
 }
 @media (pointer: coarse) {
+  dialog.sheet {
+    --sheet-head: 62px;
+  }
   .sheet-h .btn,
   .sheet-origin .btn,
-  .sheet-h .deferred-picker,
+  .sheet .primary-row .btn,
+  .sheet-h .queue-picker,
   .sheet .act .btn {
     min-height: 44px;
   }
@@ -194,15 +346,7 @@ dialog.sheet:has(.collaborative-decision) {
   --sheet-inset: clamp(var(--s5), 4vw, 48px);
   background: var(--bg);
 }
-.sheet:has(.collaborative-decision) .sheet-h {
-  padding: var(--s3) var(--sheet-inset);
-}
-.sheet .item:has(.collaborative-decision) {
-  padding-block-start: var(--s6);
-  gap: var(--s4);
-}
-.sheet .refusals:empty,
-.sheet-h .count:empty {
+.sheet .refusals:empty {
   display: none;
 }
 .sheet .collaborative-decision[data-surface="sheet"] {
@@ -210,10 +354,11 @@ dialog.sheet:has(.collaborative-decision) {
   gap: var(--s3);
 }
 .sheet .decision-card-heading h2 {
-  font-size: clamp(var(--display), 3cqi, 28px);
+  font-size: clamp(19px, 3cqi, 23px);
+  font-weight: 585;
   line-height: 1.22;
   letter-spacing: -0.03em;
-  text-wrap: balance;
+  text-wrap: pretty;
 }
 .sheet .decision-card-body {
   gap: var(--s5);
@@ -221,12 +366,13 @@ dialog.sheet:has(.collaborative-decision) {
   border: 0;
 }
 .sheet .decision-card-body > .elicit-description {
-  font: 400 var(--sans-l)/1.6 var(--f-sans);
+  font: 400 14px/1.6 var(--f-sans);
   text-wrap: pretty;
 }
 .sheet .decision-card-body > :is(.decision-overview, .decision-brief) {
   background: var(--bg-2);
   padding: var(--s5);
+  border-radius: 9px;
 }
 .sheet .decision-card-body .decision-brief {
   gap: var(--s4);
@@ -283,12 +429,6 @@ dialog.sheet:has(.collaborative-decision) {
   dialog.sheet:has(.collaborative-decision) {
     width: 100vw;
     --sheet-inset: var(--s4);
-  }
-  .sheet .item:has(.collaborative-decision) {
-    padding-block-start: var(--s5);
-  }
-  .sheet:has(.collaborative-decision) .sheet-h {
-    padding-block: var(--s2);
   }
   .sheet .decision-card-body > :is(.decision-overview, .decision-brief) {
     padding: var(--s4);

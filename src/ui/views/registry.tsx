@@ -66,7 +66,7 @@ export const registry: ComponentRegistry = Object.fromEntries(
           <ViewError type={type} text={props.error.issues.map((i) => `${i.path.join("/")}: ${i.message}`).join("; ")} />
         );
       return (
-        <Contained fallback={(error) => <ViewError type={type} text={error.message} />}>
+        <Contained input={props.data} fallback={(error) => <ViewError type={type} text={error.message} />}>
           <Render props={props.data as never} element={element} emit={emit} on={on} bindings={bindings}>
             {children}
           </Render>

@@ -1,7 +1,7 @@
 import { systems, workspaceEdges, type System } from "./workspace-map.ts";
 import type { Consultation } from "../../core/consultation.ts";
 import { orbit, type OrbitContext, type Tie } from "./orbit.ts";
-import { population, working } from "./grouping.ts";
+import { population, working, type Seating } from "./grouping.ts";
 import type { Command, DeliveryDetails, HostEvent, TaskInfo, TrajectoryInfo } from "../api.ts";
 
 export type Lens = "orbit" | "gravity" | "constellation";
@@ -24,7 +24,13 @@ export type Agent = {
   onLeave?: boolean;
   recession?: number;
 };
-export type Edge = { from: string; to: string; kind: "spawn" | "fork" | "wait" | "message" | "task" };
+export type Edge = {
+  task?: string;
+  at?: number;
+  from: string;
+  to: string;
+  kind: "spawn" | "fork" | "wait" | "message" | "task";
+};
 export type SceneEvent = Omit<Edge, "kind"> & {
   id: string;
   at: number;
@@ -41,10 +47,13 @@ export type AgentGroup = {
   progress?: string;
 };
 export type Scene = {
+  seating?: Seating;
+  contacts?: { from: string; to: string; at: number; delivery?: { entry: string; at: number } }[];
   systems?: System[];
   ties?: Map<string, Tie>;
   groups?: AgentGroup[];
   expanded?: string | null;
+  window?: undefined | { index: number; pages: number; start: number; end: number; total: number };
   focus: Agent;
   agents: Agent[];
   all: Agent[];
@@ -199,7 +208,7 @@ function appendLive(live: SceneEvent[], joined: Map<string, number>, events: Sce
     const route = JSON.stringify([event.from, event.to]);
     if (routes.has(route)) continue;
     routes.add(route);
-    edges.push({ from: event.from, to: event.to, kind: "message" });
+    edges.push({ from: event.from, to: event.to, kind: "message", at: event.at });
   }
 }
 
@@ -216,6 +225,8 @@ export function project(
   records: Consultation[] = [],
   expanded: string | null = null,
   context: OrbitContext = { now: Date.now() },
+  page = 0,
+  previous?: Seating,
 ): Scene {
   // Keep an explicitly opened record and the full search index. Leave removes
   // satellites before ranking or grouping, even if mail or a task still ties them.
@@ -225,8 +236,10 @@ export function project(
   const {
     agents,
     groups,
+    window,
+    seating,
     expanded: opened,
-  } = population(available, focus, lens, candidates, dependencies, records, expanded);
+  } = population(available, focus, lens, candidates, dependencies, records, expanded, page, previous);
   if (ties) explainGroups(groups, focus, ties);
   const joined = new Map(agents.map((a) => [a.name, Date.parse(a.t.created_at)]));
   const edges: Edge[] = [];
@@ -237,15 +250,18 @@ export function project(
     localSignals(a, edges, events);
   }
   appendLive(live, joined, events, edges);
-  if (lens !== "orbit") workspaceEdges(agents, edges, context);
+  const contacts = workspaceEdges(agents, edges, context, available);
   const connected = ({ from, to }: Edge) => joined.has(from) && joined.has(to);
   return {
     focus,
     ...(ties ? { ties } : { systems: systems(agents, groups, opened) }),
     groups,
+    window,
+    seating,
     expanded: opened,
     agents,
     all,
+    contacts,
     edges: edges.filter(connected),
     events: events.sort((a, b) => b.at - a.at).slice(0, 64),
   };

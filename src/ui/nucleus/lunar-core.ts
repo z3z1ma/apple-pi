@@ -74,14 +74,35 @@ function relief() {
   return tile;
 }
 
-function lens(ctx: Pen, alpha: number, spark: number) {
+// Retain the blue glass at rest. As work starts, borrow only the hue of
+// the wire, preserving each original stop's dark/light range and opacity.
+function glassHue(rim: string, heat: number) {
+  const rgb = [1, 3, 5].map((i) => parseInt(rim.slice(i, i + 2), 16));
+  const low = Math.min(...rgb);
+  const span = Math.max(1, Math.max(...rgb) - low);
+  const amount = Math.min(1, heat / 0.68);
+  return (blue: string) => {
+    const min = parseInt(blue.slice(1, 3), 16);
+    const range = parseInt(blue.slice(5, 7), 16) - min;
+    const channels = rgb.map((c, i) => {
+      const original = parseInt(blue.slice(1 + i * 2, 3 + i * 2), 16);
+      const target = min + range * ((c - low) / span);
+      return Math.round(original + amount * (target - original))
+        .toString(16)
+        .padStart(2, "0");
+    });
+    return "#" + channels.join("") + blue.slice(7);
+  };
+}
+
+function lens(ctx: Pen, alpha: number, spark: number, hue: ReturnType<typeof glassHue>) {
   const edge = ctx.createRadialGradient(0, 0, 66, 0, 0, 100);
-  edge.addColorStop(0, "#5094c900");
-  edge.addColorStop(0.62, "#31639d44");
-  edge.addColorStop(0.8, "#104f927a");
-  edge.addColorStop(0.91, "#a7efffc9");
+  edge.addColorStop(0, hue("#5094c900"));
+  edge.addColorStop(0.62, hue("#31639d44"));
+  edge.addColorStop(0.8, hue("#104f927a"));
+  edge.addColorStop(0.91, hue("#a7efffc9"));
   edge.addColorStop(0.96, "#ffffffed");
-  edge.addColorStop(1, "#4075a9");
+  edge.addColorStop(1, hue("#4075a9"));
   ctx.globalAlpha = alpha;
   disc(ctx, 100, edge);
   // A curved softbox reflection and the refracted crescent opposite it.
@@ -94,24 +115,25 @@ function lens(ctx: Pen, alpha: number, spark: number) {
   ctx.bezierCurveTo(-72, -84, -9, -109, 45, -79);
   ctx.bezierCurveTo(9, -81, -50, -28, -88, -26);
   ctx.fill();
-  ctx.fillStyle = "#e3ffffdc";
+  ctx.fillStyle = hue("#e3ffffdc");
   ctx.beginPath();
   ctx.moveTo(-24, 89);
   ctx.bezierCurveTo(28, 105, 88, 65, 92, 8);
   ctx.bezierCurveTo(78, 66, 28, 90, -24, 89);
   ctx.fill();
-  light(ctx, 51, 72, 39, "#baffff", alpha * (0.69 + spark * 0.3));
+  light(ctx, 51, 72, 39, hue("#baffff"), alpha * (0.69 + spark * 0.3));
   light(ctx, -64, -63, 29, "#ffffff", alpha);
 }
 
-export function lunar(ctx: Pen, tint: Tint, pose: Pose) {
+export function lunar(ctx: Pen, tint: Tint, pose: Pose, heat: number) {
+  const hue = glassHue(tint.rim, heat);
   const { alpha, yaw, pitch, spark } = pose;
   const body = ctx.createRadialGradient(-29, -39, 3, -6, -10, 107);
   body.addColorStop(0, "#ffffff");
-  body.addColorStop(0.44, "#edfaff");
-  body.addColorStop(0.73, "#b3dcf6");
-  body.addColorStop(0.95, "#578dc7");
-  body.addColorStop(1, "#3465ac");
+  body.addColorStop(0.44, hue("#edfaff"));
+  body.addColorStop(0.73, hue("#b3dcf6"));
+  body.addColorStop(0.95, hue("#578dc7"));
+  body.addColorStop(1, hue("#3465ac"));
   ctx.globalAlpha = alpha;
   disc(ctx, 100, body);
   ctx.clip();
@@ -129,5 +151,5 @@ export function lunar(ctx: Pen, tint: Tint, pose: Pose) {
     light(ctx, 0, pose.sweep / 0.28, 132, "#ffffff", alpha * pose.waiting * 0.8);
     ctx.restore();
   }
-  lens(ctx, alpha, spark);
+  lens(ctx, alpha, spark, hue);
 }

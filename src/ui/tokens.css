@@ -4,26 +4,28 @@
 }
 :root,
 .theme-sample {
-  --bg: light-dark(#ffffff, #0b0b0b);
-  --bg-2: light-dark(#fafafa, #141414);
-  --bg-3: light-dark(#efefef, #202020);
-  --bg-float: light-dark(#ffffff, #171717);
-  --line: light-dark(#e3e3e3, #2c2c2c);
-  --line-2: light-dark(#cccccc, #424242);
-  --fg: light-dark(#171717, #ededed);
-  --fg-2: light-dark(#525252, #bdbdbd);
-  --fg-3: light-dark(#626262, #9c9c9c);
+  --bg: light-dark(#ffffff, #0d0e10);
+  --bg-2: light-dark(#f7f8fa, #121315);
+  --bg-3: light-dark(#eceef2, #1b1d20);
+  --bg-float: light-dark(#ffffff, #191b1f);
+  --line: light-dark(#e2e4e9, #2b2d32);
+  --line-2: light-dark(#c7cad1, #41444d);
+  --fg: light-dark(#171717, #eeeeee);
+  --fg-2: light-dark(#525252, #c1c3c8);
+  --fg-3: light-dark(#626262, #9da0a8);
 
+  --gutter: light-dark(#f7f8fa, #090a0b);
+  --cyan: light-dark(#077787, #69cbd4);
   --ink: var(--fg);
   --on-ink: var(--bg);
   --select: light-dark(rgb(0 0 0 / 0.065), rgb(255 255 255 / 0.095));
-  /* a chosen row or entry: over the faint fill, an ink bar at its left edge */
+  /* Use with border-radius: 0. A one-sided inset on a rounded row curls at both ends. */
   --chosen: inset 2px 0 var(--ink);
   --meter: light-dark(#171717, #9a9a9a);
 
-  --ok: light-dark(#107d32, #45c46a);
-  --fail: light-dark(#d1242f, #ff5b4f);
-  --on-fail: light-dark(#ffffff, #0b0b0b);
+  --ok: light-dark(#107d32, #69ceab);
+  --fail: light-dark(#d1242f, #ff8c79);
+  --on-fail: light-dark(#ffffff, #0d0e10);
   --attn: light-dark(#a35200, #ffb224);
   --attn-mark: light-dark(#f5a524, #ffb224);
 }
@@ -39,7 +41,7 @@
   --scrim: light-dark(rgb(10 10 10 / 0.24), rgb(0 0 0 / 0.48));
 
   --term-bg: #0a0a0a;
-  --term-fg: #ededed;
+  --term-fg: #eeeeee;
 
   --f-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --f-mono: "Geist Mono Variable", ui-monospace, monospace;
@@ -60,9 +62,10 @@
   --s5: 24px;
   --s6: 32px;
 
-  --rail: 296px;
+  --spine: 48px;
+  --rail: 294px;
   --panel: 440px;
-  --bar: 48px;
+  --bar: 50px;
   --margin: 88px;
   --measure: 1080px;
   --prose: 72ch;

@@ -20,7 +20,7 @@ function mergeWheel(previous: Input | undefined, next: Input) {
 
 // One request in flight. Preserve key and button edges even on slow links;
 // intermediate hover positions can be replaced by the latest one.
-export function inputQueue(send: (events: Input[]) => Promise<boolean>, signal: AbortSignal) {
+function inputQueue(send: (events: Input[]) => Promise<boolean>, signal: AbortSignal) {
   const pending: Input[] = [];
   let busy = false;
   async function drain() {

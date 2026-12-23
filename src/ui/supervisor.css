@@ -113,7 +113,11 @@
   display: grid;
   align-content: center;
   gap: var(--s1);
-  padding: var(--s3) var(--s5);
+  padding: var(--s3) var(--s3) var(--s3) var(--s5);
+}
+.sv-totals .sv-key {
+  flex-wrap: wrap;
+  white-space: normal;
 }
 .sv-totals h2,
 .sv-filters h2 {
@@ -166,7 +170,8 @@
 .sv-bars button:is(:hover, :focus-visible, [aria-current="true"]) {
   color: var(--sv-ink);
   background: color-mix(in srgb, currentColor 9%, transparent);
-  box-shadow: 0 2px currentColor;
+  border-radius: 0;
+  box-shadow: inset 0 -2px currentColor;
 }
 .sv-key {
   display: inline-flex;
@@ -283,6 +288,7 @@
 }
 .sv-row[aria-current="true"] {
   background: var(--sv-wash);
+  border-radius: 0;
   box-shadow: inset 3px 0 var(--sv-ink);
 }
 .sv-subject time,
@@ -338,6 +344,7 @@
   border-bottom: 1px solid var(--line-2);
 }
 .sv-reading > header nav button {
+  border-radius: 0;
   background: none;
   border: 0;
   padding: var(--s2) 0 var(--s3);
@@ -349,7 +356,8 @@
 }
 .sv-reading > header nav [aria-pressed="true"] {
   color: var(--sv-ink);
-  box-shadow: 0 2px var(--sv-ink);
+  background: linear-gradient(currentColor, currentColor) bottom / 100% 2px no-repeat;
+  margin-bottom: -1px;
 }
 .sv-document > .md {
   gap: var(--s4);
@@ -374,32 +382,67 @@
   color: var(--fg-2);
   font-size: var(--sans);
 }
+.sv-document:not([hidden]) + .sv-steering {
+  margin-top: var(--s6);
+}
+.sv-delivery {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  border-bottom: 1px solid var(--line-2);
+  padding-bottom: var(--s2);
+  font: var(--sv-number);
+  color: var(--fg-3);
+}
+.sv-delivery h3 {
+  font: 600 var(--sans)/1.5 var(--f-sans);
+}
 .sv-message {
-  padding-block: var(--s5);
+  padding-block: var(--s4);
   border-bottom: 1px solid var(--line);
 }
-.sv-message .sv-sources {
-  margin-bottom: var(--s3);
+.sv-message-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
+}
+.sv-recipients button > span:first-child {
+  flex: none;
+  color: var(--fg-3);
+  font: var(--sv-number);
+}
+.sv-steering .sv-note {
+  margin-top: var(--s4);
+  color: var(--fg-3);
+  font-size: var(--sans-s);
 }
 .sv-recipients {
   display: flex;
   gap: var(--s2);
+  align-items: center;
   flex-wrap: wrap;
-  margin-top: var(--s4);
 }
 .sv-recipients button {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: var(--s2);
   white-space: normal;
   max-width: 100%;
   text-align: left;
-  border: 1px solid var(--line-2);
+  border: 0;
   background: none;
-  padding: var(--s2);
+  padding: var(--s1) 0;
 }
 .sv-recipients b {
-  font-weight: 550;
+  flex: none;
+  max-width: 40%;
+  font-weight: 600;
 }
 .sv-recipients span:last-child {
   font: var(--sv-number);

@@ -55,7 +55,7 @@ export interface CodebaseEditorProps extends LineEvidence {
   focusRequest?: number | undefined;
   focusLocation?: EditorLocation | undefined;
   onFocusRequestHandled?: ((request: number) => void) | undefined;
-  mode: "edit" | "diff";
+  mode: "edit" | "diff" | "view";
 }
 
 const baseOptions = {
@@ -80,6 +80,7 @@ const baseOptions = {
       text-overflow: ellipsis;
     }
     [data-diff-span], [data-separator-content] { border-radius: 0; }
+    [data-gutter] { font-size: var(--mono-s); box-shadow: inset -1px 0 var(--line); }
     [data-gutter] [data-editor-active-line] { color: var(--fg); font-weight: 600; }
     /* Pierre's unlayered widget CSS outranks this injected layer. */
     [data-selection-action-popover] {
@@ -88,7 +89,7 @@ const baseOptions = {
       --diffs-widget-shadow: var(--shadow) !important;
       --diffs-widget-border: var(--line) !important;
       --diffs-widget-bg: var(--bg-float) !important;
-      border-radius: 0 !important;
+      border-radius: 6px !important;
     }
     .codebase-selection-action {
       display: inline-flex;
@@ -524,7 +525,8 @@ function FilePane({
   );
 }
 
-function DiffPane({
+function ReadOnlyPane({
+  mode,
   path,
   text,
   baseText,
@@ -537,12 +539,22 @@ function DiffPane({
   canAttach = true,
 }: CodebaseEditorProps) {
   const theme = useThemeType();
-  const diff = useMemo(
-    () => parseDiffFromFile({ name: path, contents: baseText }, { name: path, contents: text }),
-    [path, baseText, text],
-  );
-  const [picked, setPicked] = useState<{ diff: typeof diff; range: SelectedLineRange | null } | null>(null);
-  const selection = picked?.diff === diff ? picked.range : null;
+  const source = useMemo(() => {
+    const file = { name: path, contents: text };
+    const diff = mode === "diff" ? parseDiffFromFile({ name: path, contents: baseText }, file) : null;
+    const rows = diff ? diff.additionLines.length + diff.deletionLines.length : lineEndings(text).length;
+    return { file, diff, virtualized: rows > VIRTUALIZE_AT };
+  }, [path, text, baseText, mode]);
+  const { file, diff, virtualized } = source;
+  const [picked, setPicked] = useState<{ source: typeof source; range: SelectedLineRange | null } | null>(null);
+  const selection = picked?.source === source ? picked.range : null;
+  const options = {
+    ...baseOptions,
+    themeType: theme,
+    enableLineSelection: true,
+    onLineSelected: (range: SelectedLineRange | null) => setPicked({ source, range }),
+  };
+  const title = diff ? "New file" : path;
   const chosen = newSideLines(selection);
   const nativeDiffPick = useRef(false);
   const lineMenu = useCodebaseLineMenu(text, revision, canAttach, baseText);
@@ -558,7 +570,19 @@ function DiffPane({
       evidenceGroup(lines, { onAttach, onAsk, onDiscuss, lineReference, canAttach }, () => true),
     ];
   };
-  const virtualized = diff.additionLines.length + diff.deletionLines.length > VIRTUALIZE_AT;
+  function content() {
+    if (diff && baseText === text) return <p className="codebase-editor-empty">No changes.</p>;
+    if (!diff && !text) return <p className="codebase-editor-empty">Empty file.</p>;
+    return (
+      <Viewport virtualized={virtualized}>
+        {diff ? (
+          <FileDiff fileDiff={diff} selectedLines={selection} options={{ ...options, diffStyle: "unified" }} />
+        ) : (
+          <File file={file} selectedLines={selection} options={options} />
+        )}
+      </Viewport>
+    );
+  }
   return (
     <div
       className="codebase-editor codebase-editor-diff"
@@ -574,7 +598,7 @@ function DiffPane({
         nativeDiffPick.current = false;
         if (preserveNative) return;
         const lines = readOnlyContextLines(event, chosen);
-        if (lines) lineMenu.context(event, diffScope(lines), `New file · ${lineLabel(lines)}`);
+        if (lines) lineMenu.context(event, diffScope(lines), `${title} · ${lineLabel(lines)}`);
       }}
       onKeyDown={(event) => {
         event.stopPropagation();
@@ -585,59 +609,49 @@ function DiffPane({
         }
       }}
     >
-      <div className="codebase-editor-tools">
-        <span className="label">Diff</span>
-        {chosen && (
-          <button
-            type="button"
-            className="btn small"
-            aria-haspopup="menu"
-            onClick={(event) =>
-              lineMenu.open(
-                event.currentTarget,
-                menuPoint(event.currentTarget),
-                `New file · ${lineLabel(chosen)}`,
-                diffScope(chosen),
-              )
-            }
-            onKeyDown={(event) => {
-              if (isMenuKey(event)) {
-                event.preventDefault();
+      {(diff || chosen) && (
+        <div className="codebase-editor-tools">
+          <span className="label">{diff ? "Diff" : "Selected lines"}</span>
+          {chosen && (
+            <button
+              type="button"
+              className="btn small"
+              aria-haspopup="menu"
+              onClick={(event) =>
                 lineMenu.open(
                   event.currentTarget,
                   menuPoint(event.currentTarget),
-                  `New file · ${lineLabel(chosen)}`,
+                  `${title} · ${lineLabel(chosen)}`,
                   diffScope(chosen),
-                );
+                )
               }
-            }}
-          >
-            {lineLabel(chosen)} ⋯
-          </button>
-        )}
-      </div>
-      {baseText === text ? (
-        <p className="codebase-editor-empty">No changes.</p>
-      ) : (
-        <Viewport virtualized={virtualized}>
-          <FileDiff
-            fileDiff={diff}
-            selectedLines={selection}
-            options={{
-              ...baseOptions,
-              themeType: theme,
-              diffStyle: "unified",
-              enableLineSelection: true,
-              onLineSelected: (range) => setPicked({ diff, range }),
-            }}
-          />
-        </Viewport>
+              onKeyDown={(event) => {
+                if (isMenuKey(event)) {
+                  event.preventDefault();
+                  lineMenu.open(
+                    event.currentTarget,
+                    menuPoint(event.currentTarget),
+                    `${title} · ${lineLabel(chosen)}`,
+                    diffScope(chosen),
+                  );
+                }
+              }}
+            >
+              {lineLabel(chosen)} ⋯
+            </button>
+          )}
+        </div>
       )}
+      {content()}
       {lineMenu.menu}
     </div>
   );
 }
 
 export function CodebaseEditor(props: CodebaseEditorProps) {
-  return props.mode === "diff" ? <DiffPane key={props.path} {...props} /> : <FilePane key={props.path} {...props} />;
+  return props.mode !== "edit" ? (
+    <ReadOnlyPane key={props.path} {...props} />
+  ) : (
+    <FilePane key={props.path} {...props} />
+  );
 }

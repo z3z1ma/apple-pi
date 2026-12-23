@@ -16,7 +16,7 @@
   overscroll-behavior: contain;
   flex: 1;
   min-height: 0;
-  padding: var(--s2) var(--s2) var(--s5);
+  padding: 0 var(--s2) var(--s5);
   container: rail-list / inline-size;
   display: flex;
   flex-direction: column;
@@ -29,6 +29,191 @@
 .go-to {
   display: contents;
 }
+.rail-spine {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  background: var(--bg);
+}
+.rail-jump {
+  display: none;
+}
+@media (width <= 760px) {
+  .rail-spine {
+    flex: none;
+    max-height: 45%;
+    padding: var(--s2);
+  }
+  .rail-spine .go-to {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s1);
+  }
+  .rail-spine .row.go {
+    padding: 0 4px;
+    gap: 4px;
+    font-size: var(--sans-s);
+    min-height: 40px;
+  }
+  .rail-spine .row.go svg {
+    margin: 0;
+  }
+  .rail-spine .destination:has([data-place="codebase"]),
+  .rail-spine .destination {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0;
+  }
+  .rail-spine .tasks-access,
+  .rail-spine .count {
+    display: none;
+  }
+}
+@media (width > 760px) {
+  .rail:not(.rail-strip) {
+    display: grid;
+    grid-template-columns: var(--spine) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .rail:not(.rail-strip) > .keys {
+    grid-column: 1/-1;
+    padding: var(--s1);
+    gap: 0;
+  }
+  .rail:not(.rail-strip) .library-open {
+    flex: 1;
+    justify-content: space-between;
+  }
+  .rail:not(.rail-strip) .rail-utilities {
+    gap: 0;
+  }
+  .rail:not(.rail-strip) .rail-utilities button {
+    width: 30px;
+    height: 30px;
+  }
+  .rail[data-solo] .rail-scroll,
+  .rail[data-solo] .library-open {
+    display: none;
+  }
+  .rail[data-solo] > .keys {
+    background: var(--bg);
+    justify-content: center;
+  }
+  .rail[data-solo] .rail-utilities {
+    margin: 0;
+    flex-direction: column-reverse;
+  }
+  .rail-spine {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 6px 0 var(--s2);
+    border-right: 1px solid var(--line);
+  }
+  .rail-jump {
+    display: contents;
+  }
+  .rail-jump > button:not(.browse-agents) {
+    order: 1;
+  }
+  .rail-spine .row.go[title="Split right"] {
+    order: 2;
+    margin-top: auto;
+  }
+  .rail-spine .destination {
+    position: relative;
+    display: block;
+    width: 100%;
+  }
+  .rail-spine .row.go,
+  .rail-jump > button {
+    display: flex;
+    position: relative;
+    padding: 0;
+    justify-content: center;
+    align-items: center;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    margin: auto;
+    margin-block: 0;
+    color: var(--fg-3);
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+  }
+  .rail-spine .row.go svg,
+  .rail-jump > button svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.3;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    margin: 0;
+  }
+  .rail-spine :is(.row.go, .rail-jump > button):hover {
+    background: var(--bg-3);
+    color: var(--fg);
+  }
+  .rail-spine :is(.row.go, .rail-jump > button):is([aria-current="true"], [aria-expanded="true"]) {
+    background: var(--select);
+    color: var(--fg);
+    box-shadow: inset 0 0 0 1px var(--shadow-lift);
+  }
+  .rail-spine .rail-label,
+  .rail-spine .tasks-access [aria-hidden] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .rail-spine .row.go .count {
+    position: absolute;
+    right: -3px;
+    top: -1px;
+    font: 500 var(--mono-s)/1.2 var(--f-mono);
+    padding-inline: 2px;
+    background: var(--bg);
+    color: var(--fg-2);
+    border-radius: 4px;
+  }
+  .rail-spine .row.go .need-dot {
+    position: absolute;
+    top: 1px;
+    left: 2px;
+  }
+  .rail-spine .tasks-access {
+    display: contents;
+  }
+  .rail-scroll > :first-child .sec-h,
+  .rail-scroll > .roster:first-child .roster-tools {
+    border-top: 0;
+    margin-top: 0;
+  }
+  .rail:not(.rail-strip) .roster .section-toggle {
+    text-transform: none;
+    font: 580 var(--sans-l)/1 var(--f-sans);
+    letter-spacing: -0.03em;
+    color: var(--fg);
+  }
+  .rail:not(.rail-strip) .roster .sec-h .add {
+    color: var(--fg-2);
+    background: transparent;
+  }
+  .rail:not(.rail-strip) .roster .sec-h .add:hover {
+    color: var(--fg);
+    background: var(--bg-3);
+  }
+  .rail-scroll .filter input {
+    border-color: var(--line);
+    font: 400 var(--sans-s)/1.3 var(--f-sans);
+  }
+}
 .sec-h {
   display: flex;
   align-items: center;
@@ -37,7 +222,7 @@
   font-weight: 600;
   color: var(--fg);
   padding: var(--s2) var(--s2) 0;
-  border-top: 1px solid var(--line-2);
+  border-top: 1px solid var(--line);
   min-height: var(--s6);
 }
 .rail-scroll > section:first-child .sec-h {
@@ -76,7 +261,7 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  margin-top: var(--s3);
+  margin-top: var(--s2);
 }
 .rail:not(.rail-strip) .roster .sec-h {
   height: calc(var(--s6) + var(--s2));
@@ -336,7 +521,7 @@
   text-overflow: ellipsis;
 }
 .row .doing {
-  font: 400 var(--mono-s)/1.45 var(--f-mono);
+  font: 400 var(--sans-s)/1.5 var(--f-sans);
   color: var(--fg-2);
   white-space: nowrap;
   overflow: hidden;
@@ -359,14 +544,46 @@
 .agent-row {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--s5);
+  grid-template-columns: minmax(0, 1fr) 20px;
+  border-radius: 7px;
   align-items: center;
   container: agent / inline-size;
 }
-@container agent (width < 232px) {
+@container agent (width < 196px) {
   .row .cost {
+    font-size: var(--mono-s);
+  }
+}
+.rail:not(.rail-strip)
+  .agent-row:not(.remote-agent)
+  .row.trajectory:has(.purpose):not(
+    :has(.unread),
+    [data-snoozed="true"],
+    [data-interrupted="true"],
+    [data-waiting="true"],
+    [data-pending]:not([data-pending="0"])
+  ) {
+  & .purpose {
+    grid-column-end: 3;
+  }
+  & .doing {
+    grid-row: 2;
+    grid-column: 3;
+    justify-self: end;
+    max-width: 82px;
+    text-overflow: ellipsis;
+    font: 400 var(--mono-s)/1.55 var(--f-mono);
+  }
+  & .activity-detail {
     display: none;
   }
+}
+.rail:not(.rail-strip) .row.trajectory[data-depth] {
+  padding-block: var(--s2);
+  row-gap: 1px;
+}
+.rail:not(.rail-strip) .agent-row:has([aria-current="true"]) .who-name {
+  color: var(--a, var(--fg));
 }
 
 /* the pin: a pin glyph, outlined until pinned, then solid ink */
@@ -456,14 +673,12 @@
   font-weight: 500;
 }
 .agent-row:has(.row[aria-current="true"]) {
-  background: var(--select);
+  background: color-mix(in srgb, var(--a, var(--fg)) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--a, var(--fg)) 22%, transparent);
 }
 .agent-row:has(.row[aria-current="true"]) .row {
   background: none;
-  box-shadow: var(--chosen);
-}
-.agent-row:has(.row[aria-current="true"]) .row-more {
-  opacity: 1;
+  box-shadow: none;
 }
 .row.trajectory[data-fresh="false"] .doing:not(.attn-fact, .fail-fact) {
   color: var(--fg-3);
@@ -502,8 +717,8 @@
 .rollup {
   display: flex;
   align-items: center;
-  gap: var(--s2);
-  padding-inline-start: var(--s3);
+  gap: 2px;
+  padding-inline-start: var(--s1);
   min-height: var(--s5);
 }
 .fold {
@@ -567,6 +782,13 @@
 .fold .branch-size {
   font-weight: 600;
   color: var(--fg-2);
+}
+.rail:not(.rail-strip) .rollup .fold {
+  font-family: var(--f-sans);
+  padding-left: 18px;
+}
+.rail:not(.rail-strip) .fold .branch-rest {
+  display: none;
 }
 .rollup .team {
   margin-left: auto;
@@ -634,7 +856,7 @@
   min-width: 0;
   padding: 0 var(--s6) 0 var(--s2);
   border: 1px solid var(--line-2);
-  border-radius: 0;
+  border-radius: 6px;
   background: var(--bg);
   font: 400 var(--mono-s)/1 var(--f-mono);
   appearance: none;
@@ -694,33 +916,6 @@
 .rail:not(.rail-strip) .catch-count {
   margin-left: auto;
 }
-.destination {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--s6);
-}
-.destination-split {
-  display: grid;
-  place-items: center;
-  color: var(--fg-2);
-  background: none;
-  border: none;
-  padding: 0;
-  opacity: 0;
-}
-.destination-split svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-}
-.destination:is(:hover, :focus-within) .destination-split {
-  opacity: 1;
-}
-.destination-split:hover {
-  background: var(--bg-3);
-  color: var(--fg);
-}
 .row.go {
   display: flex;
   align-items: center;
@@ -752,11 +947,13 @@
 .place[aria-current="page"] {
   border-color: transparent;
   background: var(--select);
+  border-radius: 0;
   box-shadow: var(--chosen);
 }
 .row.go[aria-current="true"]:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: -2px;
+  border-radius: 0;
   box-shadow: var(--chosen);
 }
 .row.go[aria-current="true"] {
@@ -782,16 +979,7 @@
   background: var(--attn-mark);
 }
 
-/* machine: the host's commands, terminals and browsers */
-.machine-menu {
-  position-area: bottom span-right;
-  position-try-fallbacks: flip-block;
-}
-.machine-menu button {
-  justify-content: flex-start;
-  gap: var(--s2);
-  height: var(--s6);
-}
+/* Live commands */
 .machine {
   font: 400 var(--mono-s)/1.4 var(--f-mono);
   color: var(--fg-2);
@@ -898,6 +1086,7 @@ button.proc:active {
 }
 .rail button.proc[aria-current="true"]:not(:focus-visible) {
   outline: 0;
+  border-radius: 0;
   box-shadow: var(--chosen);
 }
 .proc .x {
@@ -1039,10 +1228,6 @@ button.proc:active {
   .rail:not(.rail-strip) .agent-row {
     grid-template-columns: minmax(0, 1fr) calc(var(--s6) + var(--s2));
   }
-  .rail .destination {
-    grid-template-columns: minmax(0, 1fr) 44px;
-  }
-  .rail .destination-split,
   .rail .row-more {
     opacity: 1;
   }
@@ -1070,7 +1255,7 @@ button.proc:active {
   content: " · last known";
 }
 
-/* at narrow widths the rail is hidden but its forms stay reachable from the palette and the floor */
+/* at narrow widths the rail is hidden but its forms stay reachable from the palette and Nucleus */
 @media (max-width: 760px) {
   .rail-utilities :is(.rail-toggle, .key-sheet-open) {
     display: none;
@@ -1154,20 +1339,25 @@ button.proc:active {
   opacity: 0.5;
 }
 .rail [data-agent-drop="before"] {
+  border-radius: 0;
   box-shadow: inset 0 2px var(--fg);
 }
 .rail [data-agent-drop="after"] {
+  border-radius: 0;
   box-shadow: inset 0 -2px var(--fg);
 }
 .rail .chip[data-agent-drop="before"] {
+  border-radius: 0;
   box-shadow: inset 2px 0 var(--fg);
 }
 .rail .chip[data-agent-drop="after"] {
+  border-radius: 0;
   box-shadow: inset -2px 0 var(--fg);
 }
 
 .rail :is(.rollup, .directory-heading)[data-here="true"] {
   background: var(--select);
+  border-radius: 0;
   box-shadow: var(--chosen);
 }
 .directory-heading {
@@ -1193,8 +1383,29 @@ button.proc:active {
 }
 .directory-heading .rail-label {
   flex: 1 0 55%;
+  font: 550 var(--sans-s)/1.4 var(--f-sans);
   overflow-wrap: anywhere;
   color: var(--fg);
+}
+.directory-icon {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  fill: none;
+  stroke-linejoin: round;
+}
+.directory-parent {
+  white-space: nowrap;
+  color: var(--fg-3);
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-left: 21px;
+}
+.rail-strip :is(.directory-icon, .directory-parent) {
+  display: none;
 }
 .directory-heading button:enabled:hover {
   color: var(--fg);
@@ -1282,5 +1493,1455 @@ button.proc:active {
   }
   .rail .next-unread {
     order: 1;
+  }
+}
+/* Quiet rows need only identity and purpose. Keep status in the accessible name. */
+.rail:not(.rail-strip) .row.trajectory[data-rest] .doing {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+}
+.rail:not(.rail-strip) .agent-row .row.trajectory[data-rest] .purpose {
+  grid-column-end: -1;
+}
+@media (pointer: fine) {
+  .rail:not(.rail-strip) .agent-row .row.trajectory[data-depth] {
+    padding-block: 6px;
+  }
+  .rail:not(.rail-strip) .agent-row .row.trajectory[data-rest]:not(:has(.purpose, .unread)) {
+    align-items: center;
+    grid-template-rows: auto;
+    row-gap: 0;
+  }
+  .row.trajectory[data-rest]:not(:has(.purpose, .unread)) .mark {
+    margin-top: 0;
+    grid-row: 1;
+  }
+}
+
+/* Workspace navigation: a stable spine and one contextual column. */
+.roster-pin {
+  display: none;
+}
+@media (width > 760px) {
+  .rail:not(.rail-strip) .rail-spine {
+    background: var(--gutter);
+    padding: 7px 0;
+    gap: 4px;
+    border: 0;
+    grid-row: 1/-1;
+  }
+  .rail:not(.rail-strip) > .keys {
+    grid-column: 2;
+    padding: 0 8px;
+    height: 40px;
+  }
+  .rail:not(.rail-strip) .rail-utilities :is(.settings-open, .key-sheet-open) {
+    display: none;
+  }
+  .rail:not(.rail-strip) .rail-utilities {
+    order: -1;
+    margin: 0;
+  }
+  .rail:not(.rail-strip) .library-open button {
+    font: 400 11px var(--f-sans);
+    color: var(--fg-3);
+  }
+  .rail[data-solo] > .keys,
+  .rail[data-context] > .keys,
+  .body:has(.main > .composer[data-spawn]) .rail:not(.rail-strip) > :not(.rail-spine) {
+    display: none;
+  }
+  .rail[data-context] .rail-scroll > * {
+    display: none;
+  }
+  .rail[data-context="timeline"] .rail-scroll > #time-navigation,
+  .rail[data-context="place"] .rail-scroll > .places {
+    display: block;
+  }
+  .rail-spine .destination:has([title="Nucleus"]) {
+    order: -2;
+  }
+  .rail-spine .browse-agents {
+    order: -1;
+  }
+  .rail-spine .destination:has([data-place="codebase"]) {
+    margin-top: 13px;
+  }
+  .rail-spine .destination:has([data-place="codebase"])::before {
+    content: "";
+    position: absolute;
+    left: 13px;
+    width: 22px;
+    top: -9px;
+    border-top: 1px solid var(--line);
+  }
+  .rail-spine .rail-jump > button.spine-add {
+    order: 2;
+    margin-top: auto;
+  }
+  .rail-spine .row.go[title="Split right"] {
+    order: 3;
+    margin-top: 0;
+  }
+  .rail-spine .rail-jump > button.spine-settings {
+    order: 4;
+  }
+  .rail-spine .row.go .count,
+  .rail-spine .row.go .need-dot {
+    display: none;
+  }
+  .rail:not(.rail-strip) .rail-scroll {
+    padding: 0 10px 16px;
+  }
+  .rail:not(.rail-strip) .roster .sec-h {
+    height: 59px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    margin: 0 -10px;
+    padding: 0 14px 0 17px;
+    gap: 4px;
+  }
+  .rail:not(.rail-strip) .roster .section-toggle {
+    font: 600 15px var(--f-sans);
+    gap: 6px;
+  }
+  .rail:not(.rail-strip) .roster .section-toggle svg {
+    order: 1;
+    width: 10px;
+  }
+  .rail:not(.rail-strip) .roster .section-toggle .count {
+    display: none;
+  }
+  .rail:not(.rail-strip) .roster-tools {
+    margin: 0;
+  }
+  .rail:not(.rail-strip) .roster-tools[data-search="false"] .agent-filter {
+    display: none;
+  }
+  .roster-search {
+    position: absolute;
+    right: 29px;
+    top: 16px;
+    background: none;
+    border: 0;
+    color: var(--fg-3);
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+  }
+  .roster-search svg,
+  .local-host svg {
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.3;
+  }
+  .roster-search:hover,
+  .local-host:hover {
+    background: var(--bg-3);
+    color: var(--fg);
+  }
+  .rail:not(.rail-strip) .roster .sec-h .next-unread {
+    margin-right: 32px;
+    font-size: 11px;
+  }
+  .rail:not(.rail-strip) .agent-filter {
+    padding-top: 8px;
+  }
+  .local-host {
+    display: flex;
+    gap: 9px;
+    align-items: center;
+    background: none;
+    border: none;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    margin: 0 -10px;
+    height: 37px;
+    padding: 0 13px;
+    color: var(--fg-2);
+    font: 400 11px var(--f-mono);
+  }
+  .local-host small {
+    margin-left: auto;
+    color: var(--fg-3);
+    font: 400 11px var(--f-sans);
+  }
+  .local-host[aria-expanded="true"] svg:last-child {
+    transform: rotate(90deg);
+  }
+  .rail:not(.rail-strip) .agents .directory-heading {
+    min-height: 56px;
+    align-items: start;
+    margin: 8px 0 0;
+    padding-top: 6px;
+  }
+  .rail:not(.rail-strip) .agents .local-host + .directory-heading {
+    margin: 0;
+    border: 0;
+  }
+  .rail:not(.rail-strip) .agents .directory-heading button:first-child {
+    gap: 1px 6px;
+    font: 400 11px var(--f-mono);
+    color: var(--fg-3);
+  }
+  .rail:not(.rail-strip) .directory-heading .rail-label {
+    font: 550 13px var(--f-sans);
+  }
+  .rail:not(.rail-strip) .directory-parent {
+    padding-left: 31px;
+    text-align: left;
+  }
+  .rail:not(.rail-strip) .directory-heading button:last-child {
+    font: 400 19px var(--f-sans);
+    color: var(--fg-3);
+  }
+  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) {
+    grid-template-columns: minmax(0, 1fr);
+    margin-left: var(--agent-indent);
+    position: relative;
+  }
+  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row-more {
+    position: absolute;
+    right: 2px;
+    top: 5px;
+    width: 24px;
+    height: 24px;
+  }
+  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    grid-template-rows: 20px auto;
+    align-items: center;
+    gap: 1px 11px;
+    padding: 10px;
+    min-height: 58px;
+  }
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory[data-depth] .mark {
+    margin: 0;
+    grid-row: 1;
+    width: 23px;
+    height: 23px;
+    align-self: start;
+  }
+  .rail:not(.rail-strip) .agents .row.trajectory .nm {
+    font: 550 13.5px/20px var(--f-sans);
+  }
+  .rail:not(.rail-strip) .agents .row.trajectory .purpose {
+    grid-column: 2/-1 !important;
+    font: 400 12px/17px var(--f-sans);
+  }
+  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row.trajectory .doing,
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory .unread,
+  .rail:not(.rail-strip) .agents .agent-row .roster-pin {
+    grid-column: 3;
+    grid-row: 1;
+    font: 400 11px/16px var(--f-mono);
+    text-transform: capitalize;
+    color: var(--fg-3);
+    max-width: 82px;
+  }
+  .rail:not(.rail-strip) .agents .agent-row .roster-pin {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--a);
+  }
+  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) :is(.cost, .nm .pin-glyph, .activity-detail),
+  .rail:not(.rail-strip) .agents .agent-row:is(:hover, :focus-within) :is(.doing, .roster-pin),
+  .rail:not(.rail-strip) .agents .agent-row:has(.roster-pin) .doing {
+    display: none;
+  }
+}
+.earlier {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 14px;
+  background: none;
+  border: none;
+  font: 400 12px var(--f-sans);
+  color: var(--fg-3);
+}
+.earlier:hover {
+  background: var(--bg-3);
+  color: var(--fg);
+}
+.earlier svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+}
+.earlier[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.unread-jump,
+.team-arrow {
+  display: none;
+}
+@media (width <= 760px) {
+  .roster-search,
+  .local-host {
+    display: none;
+  }
+}
+@media (width > 760px) {
+  .rail:not(.rail-strip):not([data-context]) .rail-scroll > .machine {
+    display: none;
+  }
+  .rail:not(.rail-strip) .rail-scroll > .needs {
+    order: 2;
+  }
+  .rail:not([data-context="place"]) .rail-scroll > .places {
+    display: none;
+  }
+}
+.folder-chevron {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+}
+[aria-expanded="true"] > .folder-chevron {
+  transform: rotate(90deg);
+}
+.roster-options {
+  display: none;
+}
+@media (width > 760px) {
+  .rail:not(.rail-strip) .roster .sec-h .add {
+    display: none;
+  }
+  .rail:not(.rail-strip) .roster .sec-h .next-unread {
+    margin-right: 63px;
+  }
+  .rail:not(.rail-strip) .roster .sec-h {
+    padding-right: 4px;
+  }
+  .roster-options {
+    position: absolute;
+    right: 0;
+    top: 16px;
+    background: none;
+    border: 0;
+    color: var(--fg-3);
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+  }
+  .roster-options svg {
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+    stroke-width: 1.35;
+    stroke-linecap: round;
+  }
+  .roster-options:hover {
+    color: var(--fg);
+    background: var(--bg-3);
+  }
+  .rail:not(.rail-strip) .directory-heading .directory-parent {
+    font-size: 10.5px;
+    padding-left: 31px;
+    letter-spacing: -0.025em;
+  }
+  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] {
+    padding-block: 9px;
+    min-height: 58px;
+  }
+  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .doing {
+    grid-row: 1 !important;
+    grid-column: 3 !important;
+    align-self: center;
+    line-height: 16px;
+    text-transform: none;
+  }
+  .rail:not(.rail-strip) .agents .agent-row .doing::first-letter {
+    text-transform: uppercase;
+  }
+  .rail:not(.rail-strip) .agents .agent-row .doing.attn-fact {
+    color: var(--attn);
+  }
+  .rail:not(.rail-strip) .agents .agent-row .doing.fail-fact {
+    color: var(--fail);
+  }
+  .rail:not(.rail-strip) .agents .agent-row .mark.settled svg {
+    opacity: 1;
+  }
+  .rail:not(.rail-strip) .agents .agent-row:has([data-state="running"]) .mark:not(.inferring)::before {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border: 1px solid color-mix(in srgb, var(--a) 42%, transparent);
+    border-radius: 50%;
+  }
+  .rail:not(.rail-strip) .agents .agent-row[data-secondary="true"] .row.trajectory[data-depth] {
+    min-height: 34px;
+    padding-block: 5px;
+    grid-template-columns: 19px minmax(0, 1fr) auto;
+    column-gap: 7px;
+  }
+  .rail:not(.rail-strip) .agents .agent-row[data-secondary="true"] .row.trajectory[data-depth] .mark {
+    width: 19px;
+    height: 19px;
+  }
+  .rail:not(.rail-strip) .agents .agent-row[data-secondary="true"] .row.trajectory[data-depth] .purpose {
+    display: none;
+  }
+  .rail:not(.rail-strip) .agents .agent-row[data-secondary="true"] .row.trajectory[data-depth] .nm {
+    font-size: 13px;
+  }
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory[aria-current="true"] .purpose {
+    color: var(--fg-2);
+  }
+  .rail:not(.rail-strip) .agents .directory-heading .directory-icon {
+    width: 16px;
+    height: 16px;
+  }
+  .rail:not(.rail-strip) .agents .directory-heading button:first-child {
+    column-gap: 5px;
+  }
+  .rail:not(.rail-strip) .agents .directory-heading button:last-child {
+    height: 24px;
+    min-height: 24px;
+    padding: 0;
+  }
+  .rail:not(.rail-strip) .agents .directory-heading {
+    margin-inline: 6px;
+    padding-inline: 0;
+  }
+  .rail:not(.rail-strip) .agents .directory-heading button:first-child {
+    margin-left: -5px;
+  }
+  .rail:not(.rail-strip) .agents .directory-heading button:last-child {
+    margin-right: -9px;
+  }
+}
+@media (width > 760px) {
+  .rail:not(.rail-strip) .rail-scroll[data-custom] > #time-navigation {
+    display: none;
+  }
+  .rail .places-heading {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg-2);
+    height: 59px;
+    border: none;
+    border-bottom: 1px solid var(--line);
+    margin: 0 -10px 8px;
+    padding: 0 10px 0 17px;
+    gap: 4px;
+  }
+  .rail .places-heading .section-toggle {
+    color: var(--fg);
+    font: 600 15px var(--f-sans);
+    text-transform: none;
+    letter-spacing: -0.03em;
+    min-height: 34px;
+  }
+  .rail .places-heading .count {
+    color: var(--fg-3);
+    font: 400 11px/1 var(--f-mono);
+    letter-spacing: 0;
+  }
+  .rail:not(.rail-strip) .agents .machine-contents {
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+  .rail:not(.rail-strip) .agents .machine-contents > .directory-heading::before {
+    display: none;
+  }
+  .rail:not(.rail-strip) .agents .machine-contents:has(> .directory-heading) > :is(.agent-row, .quiet-line, .rollup) {
+    margin-left: var(--agent-indent, 0px);
+  }
+  .rail:not(.rail-strip) .agents > .rail-owner:first-child {
+    display: none;
+  }
+  .rail:not(.rail-strip) .agents > .rail-machine {
+    margin: 0 -10px 0;
+    padding: 0 10px;
+    align-items: center;
+    height: 37px;
+    grid-template-columns: minmax(0, 1fr) 92px;
+    border-bottom: 1px solid var(--line);
+  }
+  .rail:not(.rail-strip) .agents > .rail-machine .machine-fold {
+    grid-column: 1/-1;
+    font: 400 11px var(--f-mono);
+    color: var(--fg-2);
+    grid-template-columns: 16px minmax(0, 1fr) 12px;
+    gap: 8px;
+  }
+  .rail:not(.rail-strip) .agents > .rail-machine .machine-name {
+    grid-column: 2;
+    grid-row: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-right: 37px;
+  }
+  .rail:not(.rail-strip) .agents > .rail-machine .machine-name::before {
+    content: "";
+    position: absolute;
+    left: 14px;
+    width: 14px;
+    height: 14px;
+    background: currentColor;
+    mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M1 2h14v10H1zM8 12v2m-3 0h6" stroke="black" fill="none" stroke-width="1.3"/></svg>')
+      center/contain no-repeat;
+  }
+  .rail:not(.rail-strip) .agents > .rail-machine .machine-chevron {
+    grid-column: 3;
+  }
+  .rail:not(.rail-strip) .agents > .rail-machine .machine-count {
+    display: none;
+  }
+  .rail:not(.rail-strip) .agents > .rail-machine .machine-status {
+    grid-area: 1/2;
+    justify-self: end;
+    margin: 0 27px 0 0;
+    font: 400 11px var(--f-sans);
+  }
+  .rail:not(.rail-strip) .agents > .rail-machine .machine-status::before {
+    display: none;
+  }
+  .rail:not(.rail-strip) .agents > .rail-machine .machine-fold {
+    grid-row: 1;
+  }
+  .rail:not(.rail-strip) .agents > .rail-machine .machine-activity {
+    display: none;
+  }
+  .rail:not(.rail-strip) .agents > .rail-machine {
+    position: relative;
+  }
+  .rail:not(.rail-strip) .rail-spine .row.go[aria-current="true"],
+  .rail:not(.rail-strip) .rail-spine .rail-jump > button[aria-expanded="true"] {
+    background: var(--line);
+    color: var(--fg);
+  }
+}
+@media (width > 760px) {
+  .rail:not(.rail-strip) .agents .directory-heading {
+    margin-inline: 8px;
+  }
+  .rail:not(.rail-strip) .agents .directory-heading button:first-child {
+    margin-left: -2px;
+  }
+  .rail:not(.rail-strip) .agents .directory-heading button:last-child {
+    margin-right: -6px;
+  }
+  .rail:not(.rail-strip) .agents .directory-heading .directory-parent {
+    padding-left: 30px;
+  }
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory .side .roster-pin {
+    text-transform: none;
+  }
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory[data-depth] .nm {
+    min-width: 0;
+  }
+  .rail:not(.rail-strip) .roster-tools .section-toggle {
+    min-width: 0;
+    flex: 1;
+  }
+  .rail:not(.rail-strip) .roster .sec-h .next-unread {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .rail:not(.rail-strip) .roster .sec-h .next-unread .kbd {
+    display: none;
+  }
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory[data-depth] .mark {
+    align-self: center;
+  }
+  .rail:not(.rail-strip) .rail-scroll:has(+ .keys) {
+    border-bottom-left-radius: 0;
+  }
+  .rail:not(.rail-strip) > .keys {
+    border-radius: 0 0 0 10px;
+  }
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory[data-depth] .doing {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory[data-depth] .nm .from {
+    display: none;
+  }
+}
+/* A team disclosure is a separate keyboard target, never overlaid on an agent name. */
+@media (width > 760px) {
+  .rail:not(.rail-strip) .agents .rollup {
+    min-height: 24px;
+    padding: 0 4px 0 13px;
+    margin-bottom: 4px;
+    gap: 4px;
+    color: var(--fg-3);
+  }
+  .rail:not(.rail-strip) .agents .rollup .fold {
+    min-height: 24px;
+    padding: 0 5px 0 1px;
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 6px;
+    font: 400 12px/18px var(--f-sans);
+    letter-spacing: -0.01em;
+    color: var(--fg-3);
+  }
+  .rail:not(.rail-strip) .agents .rollup .fold .chev {
+    position: static;
+    width: 12px;
+    height: 12px;
+    flex: none;
+    color: transparent;
+    font-size: 0;
+  }
+  .rail:not(.rail-strip) .agents .rollup .fold .chev::before {
+    content: "";
+    width: 4px;
+    height: 4px;
+    border: solid var(--fg-3);
+    border-width: 1px 1px 0 0;
+    transform: rotate(45deg);
+  }
+  .rail:not(.rail-strip) .agents .rollup .fold[aria-expanded="true"] .chev::before {
+    transform: rotate(135deg);
+  }
+  .rail:not(.rail-strip) .agents .rollup .fold .branch-size {
+    color: inherit;
+    font-weight: 450;
+  }
+  .rail:not(.rail-strip) .agents .rollup .fold > span::before {
+    content: none;
+  }
+  .rail:not(.rail-strip) .agents .rollup .fold > span:not(.branch-size, .chev, .unread, .rollup-asks) {
+    display: none;
+  }
+  .rail:not(.rail-strip) .agents .rollup .team {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin: 0 0 0 auto;
+    padding: 0 3px;
+    min-height: 22px;
+    border: 0;
+    background: none;
+    text-decoration: none;
+    color: var(--fg-3);
+    font: 400 11px/16px var(--f-sans);
+  }
+  .rail:not(.rail-strip) .agents .rollup .team-arrow {
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.2;
+    width: 11px;
+    height: 11px;
+  }
+  .rail:not(.rail-strip) .agents .rollup .row-more {
+    width: 19px;
+    flex: none;
+  }
+  .rail:not(.rail-strip) .agents .rollup :is(.fold, .team):hover {
+    color: var(--fg);
+    background: var(--bg-3);
+  }
+  .rail:not(.rail-strip) .agents .rollup:not(:hover, :focus-within) .team {
+    opacity: 0;
+  }
+  .rail:not(.rail-strip) .agents .directory-heading button:first-child {
+    padding-right: 0;
+  }
+  .rail:not(.rail-strip) .agents .directory-heading .directory-parent {
+    padding-left: 30px;
+    margin-right: -26px;
+    flex-basis: calc(100% + 26px);
+    font: 400 10.5px/15px var(--f-mono);
+    letter-spacing: -0.02em;
+  }
+  .rail:not(.rail-strip) .agents .directory-heading {
+    margin-inline: 5px;
+    min-height: 54px;
+  }
+  .rail:not(.rail-strip) .agents .machine-contents > .directory-heading:first-child {
+    margin-top: 0;
+  }
+  .rail:not(.rail-strip) .roster .sec-h .next-unread {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    flex: none;
+    display: grid;
+    place-items: center;
+    color: var(--fg-3);
+  }
+  .rail:not(.rail-strip) .roster .sec-h .next-unread:hover {
+    background: var(--bg-3);
+    color: var(--fg);
+  }
+  .rail:not(.rail-strip) .next-unread-text {
+    display: none;
+  }
+  .rail:not(.rail-strip) .unread-jump {
+    display: block;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .rail:not(.rail-strip) .unread-jump circle {
+    fill: var(--cyan);
+    stroke: none;
+  }
+  /* Preserve the accessible count and the full hover label; only the mark is persistent. */
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory .unread,
+  .rail:not(.rail-strip) .agents :is(.fold, .directory-heading) .unread {
+    display: inline-block;
+    width: 5px;
+    height: 5px;
+    flex: none;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--cyan);
+    color: transparent;
+    font-size: 0;
+    opacity: 0.78;
+  }
+  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row.trajectory:has(.unread) {
+    grid-template-columns: 24px minmax(0, 1fr) auto auto;
+  }
+  .rail:not(.rail-strip) .agents .agent-row[data-secondary="true"] .row.trajectory[data-depth]:has(.unread) {
+    grid-template-columns: 19px minmax(0, 1fr) auto auto;
+  }
+  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row.trajectory .unread {
+    grid-column: 4;
+    grid-row: 1;
+    align-self: center;
+  }
+  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent):is(:hover, :focus-within) .row.trajectory .unread {
+    width: auto;
+    height: auto;
+    margin-right: 17px;
+    color: var(--fg-3);
+    font: 400 10.5px/16px var(--f-mono);
+    font-variant-numeric: tabular-nums;
+    text-transform: none;
+    opacity: 1;
+    border-radius: 0;
+    background: transparent;
+  }
+  .rail:not(.rail-strip)
+    .agents
+    .agent-row:not(.remote-agent):has(.other-base):is(:hover, :focus-within)
+    .row.trajectory
+    .unread {
+    margin-right: 41px;
+  }
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory[data-quiet] .doing {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .rail:not(.rail-strip) .agents .agent-row .row.trajectory:has(.unread) .doing {
+    grid-column-end: 4;
+  }
+  .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row.trajectory .doing {
+    max-width: 75px;
+  }
+  .rail:not(.rail-strip) .agents .agent-row .other-base {
+    position: absolute;
+    top: 5px;
+    right: 27px;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    font: 400 15px/1 var(--f-sans);
+    text-decoration: none;
+    background: var(--bg-2);
+    color: var(--fg-3);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .rail:not(.rail-strip) .agents .agent-row .other-base .rail-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .rail:not(.rail-strip) .agents .agent-row:is(:hover, :focus-within) .other-base {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .rail:not(.rail-strip) .agents .agent-row .other-base:hover {
+    background: var(--bg-3);
+    color: var(--fg);
+  }
+  .rail:not(.rail-strip) .agents .agent-row:has(.other-base):not(:has(.unread)):is(:hover, :focus-within) .nm {
+    padding-right: 36px;
+  }
+  .rail:not(.rail-strip)
+    .agents
+    .agent-row
+    .row.trajectory[data-state="idle"]:not([data-waiting="true"], [data-interrupted="true"], [data-snoozed="true"])
+    .doing:not(.attn-fact, .fail-fact) {
+    color: var(--fg-3);
+  }
+}
+
+/* Keep a fixed baseline for the live tree. Selection, pending mail and hover
+   controls never change a row's height or move its neighbours. */
+.member-count,
+.roster-age,
+.directory-size,
+.current-locator {
+  display: none;
+}
+.rail .agent-row > .rollup {
+  grid-column: 1/-1;
+}
+@media (width > 760px) {
+  .rail:not(.rail-strip) .roster .sec-h .section-toggle .count {
+    display: inline;
+    order: 0;
+    margin: 0 0 0 2px;
+    color: var(--fg-3);
+    font: 400 11px/1 var(--f-mono);
+    letter-spacing: 0;
+  }
+  .rail:not(.rail-strip) .roster .sec-h .section-toggle svg {
+    order: 1;
+  }
+  .rail:not(.rail-strip) .roster-tools {
+    z-index: 4;
+  }
+  .rail:not(.rail-strip) .roster[data-busy-workspace] {
+    --roster-row: 29px;
+    & .agents {
+      padding-bottom: 8px;
+    }
+    & .agents :is(.rail-machine, .local-host) {
+      height: 32px;
+    }
+    & .agents .directory-heading {
+      min-height: 32px;
+      align-items: center;
+      margin: 5px 0 2px;
+      padding: 0;
+      border-top: 1px solid var(--line);
+    }
+    & .agents .directory-heading:first-child,
+    & .agents .local-host + .directory-heading {
+      border-top: none;
+      margin-top: 1px;
+    }
+    & .agents .directory-heading button:first-child {
+      margin: 0;
+      min-height: 32px;
+      gap: 5px;
+      padding: 3px 1px;
+      flex-wrap: nowrap;
+    }
+    & .agents .directory-heading button:last-child {
+      margin: 0;
+      min-height: 26px;
+    }
+    & .agents .directory-heading .directory-parent {
+      display: none;
+    }
+    & .agents .directory-heading .directory-icon {
+      flex: none;
+      width: 15px;
+      height: 15px;
+    }
+    & .agents .directory-heading .folder-chevron {
+      flex: none;
+      width: 12px;
+      height: 12px;
+    }
+    & .agents .directory-heading .rail-label {
+      font: 540 12px/16px var(--f-sans);
+      flex: 0 1 auto;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--fg-2);
+    }
+    & .directory-size {
+      display: inline;
+      font: 400 10.5px/1 var(--f-mono);
+      color: var(--fg-3);
+      margin-left: 2px;
+    }
+    & .earlier {
+      padding: 0 2px;
+      height: 27px;
+      font-size: 11px;
+      gap: 5px;
+    }
+    & .agents .agent-row:not(.remote-agent) {
+      border-radius: 5px;
+      min-height: var(--roster-row);
+      padding: 0;
+      margin-left: var(--agent-indent, 0px);
+      grid-template-columns: minmax(0, 1fr);
+      align-items: center;
+    }
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      min-height: var(--roster-row);
+      height: var(--roster-row);
+      padding: 0 8px 0 18px;
+      white-space: nowrap;
+      border: none;
+      border-radius: 5px;
+    }
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth]::before {
+      content: none;
+    }
+    & .agents .agent-row:not(.remote-agent)[data-depth]:not([data-depth="0"])::before {
+      content: "";
+      position: absolute;
+      left: -4px;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background: var(--line);
+      pointer-events: none;
+    }
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .mark {
+      width: 17px;
+      height: 17px;
+      align-self: center;
+      flex: none;
+      margin: 0;
+    }
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .mark::before,
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .mark::after {
+      inset: -2px;
+      border-width: 1px;
+    }
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .nm {
+      display: flex;
+      align-items: center;
+      font: 480 12.5px/17px var(--f-sans);
+      letter-spacing: -0.008em;
+      min-width: 0;
+      flex: 0 1 auto;
+      gap: 4px;
+      padding: 0;
+    }
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .who-name {
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .purpose {
+      display: none;
+    }
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .roster-pin {
+      order: 4;
+      color: var(--fg-3);
+      font-size: 0;
+      gap: 0;
+      flex: none;
+      margin: 0;
+    }
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .member-count {
+      display: inline-block;
+      order: 1;
+      color: var(--fg-3);
+      font: 400 10.5px var(--f-mono);
+      margin: 0 0 0 -2px;
+    }
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .doing {
+      order: 3;
+      min-width: 0;
+      flex: 0 1 auto;
+      margin-left: auto;
+      font: 400 10.5px/16px var(--f-sans);
+      white-space: nowrap;
+      letter-spacing: 0;
+    }
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth][data-state="running"] .doing {
+      color: var(--a);
+    }
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth][data-quiet] .roster-age {
+      display: inline-block;
+      margin-left: auto;
+      order: 3;
+      color: var(--fg-3);
+      font: 400 10.5px/16px var(--f-mono);
+      font-variant-numeric: tabular-nums;
+    }
+    & .agents .agent-row[data-pinned="true"]:not(.remote-agent) .row.trajectory[data-depth] .roster-pin {
+      margin-left: auto;
+    }
+    & .agents .agent-row[data-pinned="true"]:not(.remote-agent) .row.trajectory[data-depth] .roster-age {
+      display: none;
+    }
+    &
+      .agents
+      .agent-row[data-pinned="true"]:not(.remote-agent)
+      .row.trajectory[data-depth][data-state="running"]
+      .doing {
+      display: block;
+    }
+    &
+      .agents
+      .agent-row[data-pinned="true"]:not(.remote-agent)
+      .row.trajectory[data-depth][data-state="running"]
+      .roster-pin {
+      margin-left: 0;
+    }
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth] .unread {
+      order: 5;
+      align-self: center;
+      margin-right: 0;
+    }
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth][aria-current="true"] .who-name {
+      font-weight: 620;
+    }
+    & .agents .agent-row:not(.remote-agent) .rollup {
+      display: contents;
+    }
+    & .agents .agent-row:not(.remote-agent) .rollup .fold {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 17px;
+      height: var(--roster-row);
+      padding: 0;
+      display: grid;
+      place-items: center;
+      border: 0;
+      overflow: visible;
+      z-index: 1;
+    }
+    & .agents .agent-row:not(.remote-agent) .rollup .fold > :not(.chev) {
+      display: none;
+    }
+    & .agents .agent-row:not(.remote-agent) .rollup .fold:hover .chev::before {
+      border-color: var(--fg);
+    }
+    & .agents .agent-row:not(.remote-agent) .rollup .fold[aria-expanded="false"]:has(.rollup-asks) .chev::before {
+      border-color: var(--attn);
+    }
+    & .agents .agent-row:not(.remote-agent) .rollup[data-here="true"] .fold .chev::before {
+      border-color: var(--cyan);
+    }
+    & .agents .agent-row:not(.remote-agent) :is(.row-more, .other-base) {
+      top: calc((var(--roster-row) - 24px) / 2);
+      width: 23px;
+      height: 24px;
+    }
+    & .agents .agent-row:not(.remote-agent) .rollup .team {
+      position: absolute;
+      right: 48px;
+      top: calc((var(--roster-row) - 24px) / 2);
+      width: 23px;
+      height: 24px;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+    }
+    & .agents .agent-row:not(.remote-agent) .rollup .team .rail-label {
+      display: none;
+    }
+    & .agents .agent-row:not(.remote-agent) .rollup .team .team-arrow {
+      width: 13px;
+      height: 13px;
+    }
+    & .agents .agent-row:not(.remote-agent) .rollup .row-more {
+      right: 25px;
+      color: var(--a);
+      opacity: 0;
+      pointer-events: none;
+    }
+    & .agents .agent-row:not(.remote-agent)[data-branch] .other-base {
+      right: 71px;
+    }
+    & .agents .agent-row:not(.remote-agent):is(:hover, :focus-within) .rollup :is(.row-more, .team) {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    & .agents .agent-row:not(.remote-agent):is(:hover, :focus-within) .row.trajectory[data-depth] {
+      padding-right: 27px;
+    }
+    & .agents .agent-row:not(.remote-agent):is(:hover, :focus-within):has(.other-base) .row.trajectory[data-depth] {
+      padding-right: 51px;
+    }
+    & .agents .agent-row:not(.remote-agent)[data-branch]:is(:hover, :focus-within) .row.trajectory[data-depth] {
+      padding-right: 72px;
+    }
+    &
+      .agents
+      .agent-row:not(.remote-agent)[data-branch]:is(:hover, :focus-within):has(.other-base)
+      .row.trajectory[data-depth] {
+      padding-right: 95px;
+    }
+    &
+      .agents
+      .agent-row:not(.remote-agent):is(:hover, :focus-within)
+      .row.trajectory[data-depth]
+      :is(.doing, .roster-pin, .roster-age, .member-count) {
+      display: none !important;
+    }
+    & .agents .agent-row:not(.remote-agent):is(:hover, :focus-within) .row.trajectory[data-depth] .unread {
+      margin: 0 0 0 auto;
+      flex: 0 0 auto;
+      max-width: 64px;
+      font-size: 10px;
+    }
+    & .agents .agent-row:not(.remote-agent)[data-branch]:is(:hover, :focus-within) .row.trajectory[data-depth] .unread {
+      display: none;
+    }
+    & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth][data-search-cursor] {
+      outline: 1px solid var(--fg-3);
+      outline-offset: -1px;
+      background: var(--bg-3);
+    }
+  }
+}
+@media (width > 760px) and (pointer: coarse) {
+  .rail:not(.rail-strip) .roster[data-busy-workspace] {
+    --roster-row: 40px;
+  }
+}
+@media (width > 760px) {
+  .rail:not(.rail-strip) .roster-tools[data-away] .section-toggle {
+    visibility: hidden;
+  }
+  .rail:not(.rail-strip) .roster-tools[data-away] .current-locator {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    position: absolute;
+    top: 15px;
+    left: 0;
+    max-width: calc(100% - 90px);
+    border: 0;
+    color: var(--a);
+    background: transparent;
+    height: 28px;
+    padding: 0 7px;
+    font: 540 13px/1 var(--f-sans);
+    border-radius: 5px;
+  }
+  .rail:not(.rail-strip) .roster-tools[data-away] .current-locator:hover {
+    background: color-mix(in srgb, var(--a) 12%, transparent);
+  }
+  .rail:not(.rail-strip) .current-locator > span:not(.mark) {
+    white-space: nowrap;
+    min-width: 0;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .rail:not(.rail-strip) .current-locator > svg {
+    height: 13px;
+    width: 13px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.35;
+    flex: none;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .rail:not(.rail-strip) .roster-tools[data-away="below"] .current-locator > svg {
+    transform: rotate(180deg);
+  }
+  .rail:not(.rail-strip) .agents .row.trajectory[data-search-cursor] {
+    outline: 1px solid var(--fg-3);
+    outline-offset: -1px;
+    background: var(--bg-3);
+  }
+  .rail:not(.rail-strip) .roster-tools .agent-filter .filter {
+    margin: 0 0 7px;
+  }
+  .rail:not(.rail-strip) .roster-tools .agent-filter .filter input {
+    font: 400 12px var(--f-sans);
+    height: 31px;
+  }
+  .rail:not(.rail-strip) .roster-tools[data-search="true"] .roster-search {
+    color: var(--fg);
+    background: var(--bg-3);
+    border-radius: 5px;
+  }
+  .rail:not(.rail-strip) .roster:not([data-busy-workspace]) .agent-row .rollup .row-more {
+    position: static;
+    width: 21px;
+    height: 23px;
+  }
+}
+.rail .roster-options-menu hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 4px 0;
+}
+.rail .roster-options-menu button {
+  min-height: 30px;
+  font: 450 12px/1 var(--f-sans);
+  color: var(--fg-2);
+}
+.rail .roster-options-menu button[aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--bg-3);
+}
+.rail .roster-options-menu {
+  max-height: min(460px, calc(100dvh - 115px));
+  min-width: 190px;
+}
+
+/* Status is a constraint on a search, never substituted for its text. */
+.rail-criteria {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+  font: 450 11px/22px var(--f-sans);
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.rail-criteria .remove-scope {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: color-mix(in srgb, var(--cyan) 11%, transparent);
+  color: var(--cyan);
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  font: inherit;
+}
+.rail-criteria .remove-scope span {
+  font-size: 15px;
+}
+.rail-criteria .remove-scope:hover {
+  background: var(--bg-3);
+  color: var(--fg);
+}
+.rail .roster-options[data-active="true"] {
+  color: var(--cyan);
+}
+.filter .filter-clear {
+  background: transparent;
+  inset: 3px 3px 3px auto;
+  border-radius: 4px;
+}
+.filter .filter-clear:hover {
+  background: var(--bg-3);
+}
+.rail .roster-options-menu {
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+}
+.rail .roster-options-menu button:focus-visible {
+  outline-offset: -2px;
+}
+.rail .roster-tools[data-search="true"] + .agents .row.trajectory {
+  scroll-margin-top: 142px;
+}
+.rail .agents .row.trajectory:has(.match-detail) {
+  position: relative;
+}
+.rail:not(.rail-strip) .roster .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth]:has(.match-detail) {
+  height: auto;
+  min-height: 46px;
+  padding-bottom: 17px;
+}
+.rail .match-detail {
+  position: absolute;
+  bottom: 4px;
+  left: 42px;
+  right: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font: 400 11px/15px var(--f-sans);
+  color: var(--fg-3);
+}
+.rail .match-detail mark {
+  background: transparent;
+  color: var(--cyan);
+  font-weight: 570;
+}
+@media (width <= 760px) {
+  .rail:not(.rail-strip) .roster-options {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    right: 0;
+    bottom: var(--s2);
+    width: 36px;
+    height: 32px;
+    background: none;
+    border: 0;
+    color: var(--fg-2);
+  }
+  .rail .roster-options svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+  }
+  .rail:not(.rail-strip) .agent-filter .filter {
+    margin-right: 38px;
+  }
+  .rail .roster-options-menu {
+    position-area: none;
+    inset: auto 12px 14px auto;
+    min-width: 220px;
+    max-height: calc(100dvh - 28px);
+  }
+  .rail .roster-options-menu button {
+    min-height: 40px;
+    font-size: 14px;
+  }
+  .rail-criteria .remove-scope {
+    min-height: 32px;
+  }
+  .rail .agents .row.trajectory:has(.match-detail) .purpose {
+    display: none;
+  }
+  .rail .agents .row.trajectory[data-search-cursor] {
+    background-color: var(--bg-3);
+    background-image: linear-gradient(var(--fg-2), var(--fg-2));
+    background-size: 2px calc(100% - 12px);
+    background-position: left center;
+    background-repeat: no-repeat;
+  }
+  .rail .match-detail {
+    left: 40px;
+  }
+}
+@media (width <= 760px) and (pointer: coarse) {
+  .rail:not(.rail-strip) .roster-options {
+    height: 44px;
+  }
+}
+/* Folding the navigator keeps the same strip of destinations. No second
+   icon-only roster, no displacement of the canvas or the global shortcuts. */
+.rail-spine > .rail-toggle {
+  order: 5;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--fg-3);
+}
+.rail-spine > .rail-toggle:hover {
+  color: var(--fg);
+  background: var(--bg-3);
+}
+@media (width > 760px) and (height < 756px) {
+  .rail:not(.rail-strip) .rail-spine {
+    gap: 1px;
+  }
+  .rail-spine .row.go,
+  .rail-jump > button {
+    height: clamp(28px, 4.9vh, 34px);
+  }
+}
+
+/* A route and a panel can both be active. Only the route gets the edge mark. */
+@media (width > 760px) {
+  .rail:not(.rail-strip) .rail-spine {
+    & .place-labels {
+      order: -3;
+    }
+    & .row.go[aria-current="true"] {
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--ink) 9%, transparent);
+      box-shadow: none;
+    }
+    & .row.go[aria-current="true"]::before {
+      content: "";
+      position: absolute;
+      left: -7px;
+      top: 6px;
+      bottom: 6px;
+      width: 3px;
+      border-radius: 0 2px 2px 0;
+      background: var(--ink);
+    }
+    & .rail-jump > button[aria-expanded="true"] {
+      background: var(--bg-3);
+      box-shadow: none;
+    }
+    &[data-labels] {
+      position: relative;
+      z-index: 9;
+      width: 184px;
+      border-radius: 0 10px 10px 0;
+      box-shadow:
+        0 0 0 1px var(--line),
+        8px 8px 26px rgb(0 0 0 / 18%);
+      & :is(.row.go, .rail-jump > button) {
+        width: 170px;
+        justify-content: flex-start;
+        padding: 0 8px;
+        gap: 12px;
+        font: 500 13px/1.2 var(--f-sans);
+        color: var(--fg-2);
+        white-space: nowrap;
+      }
+      & > .rail-toggle {
+        display: flex;
+        width: 170px;
+        padding-left: 8px;
+        gap: 12px;
+        font: 500 13px var(--f-sans);
+      }
+      & > .rail-toggle::after {
+        content: attr(aria-label);
+      }
+      & .rail-jump > button::after {
+        content: attr(title);
+      }
+      & .rail-label {
+        position: static;
+        width: auto;
+        height: auto;
+        clip-path: none;
+      }
+      & .place-labels {
+        font-weight: 620;
+        color: var(--fg);
+      }
+      & .destination:has([data-place="codebase"])::before {
+        width: calc(100% - 26px);
+      }
+    }
   }
 }

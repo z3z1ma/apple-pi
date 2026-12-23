@@ -1,5 +1,5 @@
 // What every chart kind shares: series looks, number formats for axes, the reading box, the legend and a word-sized line.
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 import type { z } from "zod";
 import type { charts as schemas } from "../../instruments/components/charts.ts";
 import { tint } from "../marks.tsx";
@@ -86,7 +86,7 @@ const compactNumber = new Intl.NumberFormat("en-US", { notation: "compact", maxi
 // A value short enough for an axis or a slice: 12K, 3.4M, $1.2B, 4h 05m, 42%.
 export function short(value: number, format: Format = "number"): string {
   if (format === "duration" || format === "time") return formatted(value, format);
-  if (format === "percent") return `${+(value * 100).toFixed(Math.abs(value) < 0.1 && value !== 0 ? 1 : 0)}%`;
+  if (format === "percent") return Math.abs(value) < 0.1 ? formatted(value, format) : `${Math.round(value * 100)}%`;
   if (Math.abs(value) < 10_000) return fullNumber(value, format);
   const text = compactNumber.format(value);
   return format === "money" ? (value < 0 ? `-$${text.slice(1)}` : `$${text}`) : text;
@@ -100,15 +100,51 @@ function fullNumber(value: number, format: Format) {
     : formatted(value, "number");
 }
 
-export type Reading = { name: string; value: string; look?: Look | undefined; mark?: ReactNode };
+export function dismissReading(e: KeyboardEvent, open: boolean, clear: () => void) {
+  if (e.key !== "Escape" || !open) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  clear();
+  return true;
+}
+
+export type Reading = {
+  total?: boolean;
+  active?: boolean;
+  name: string;
+  value: string;
+  look?: Look | undefined;
+  mark?: ReactNode;
+};
+
+// Keep neighbouring series around the current reading, with the total always visible.
+function readingWindow(rows: Reading[]) {
+  if (rows.length <= 5 || rows[0]?.active === undefined) return { visible: rows, position: null };
+  const active = rows.findIndex((r) => r.active);
+  const last = rows.at(-1)!;
+  const count = last.total ? rows.length - 1 : rows.length;
+  const start = Math.min(count - 3, Math.max(0, active - 1));
+  const visible = rows.slice(start, start + 3);
+  if (last.total) visible.push(last);
+  return { visible, position: active < 0 ? `${count} series` : `${active + 1} / ${count}` };
+}
 
 export function Readout({ x, width, head, rows }: { x: number; width: number; head: string; rows: Reading[] }) {
-  const side: CSSProperties = x > width / 2 ? { right: width - x + 12 } : { left: x + 12 };
+  // Keep the reading beside the mark until it would leave the plot. Percentages in translate refer
+  // to the reading's actual width, including long labels, without a measurement on every pointer move.
+  const side: CSSProperties =
+    x > width / 2
+      ? { right: width - x + 12, transform: `translateX(max(0px, 100% - ${x - 12}px))` }
+      : { left: x + 12, transform: `translateX(min(0px, ${width - x - 12}px - 100%))` };
+  const { visible, position } = readingWindow(rows);
   return (
     <div className="readout" style={side} aria-live="polite">
-      <p className="readout-head">{head}</p>
-      {rows.map((r) => (
-        <p key={r.name} className="readout-row" {...r.look}>
+      <p className="readout-head">
+        {head}
+        {position && <span>{position}</span>}
+      </p>
+      {visible.map((r, i) => (
+        <p key={i} className="readout-row" data-active={r.active || undefined} data-total={r.total} {...r.look}>
           <i aria-hidden="true" />
           <span className="readout-name">
             {r.mark}
@@ -185,7 +221,11 @@ export function Spark({ values, format, label }: { values: (number | null)[]; fo
       {label && <span className="spark-label">{label}</span>}
       <svg viewBox="-2 0 68 16" aria-hidden="true">
         <path d={path} />
-        <circle cx={x(last)} cy={y(values[last]!)} r="1.75" />
+        {values.map((v, i) =>
+          v !== null && (i === last || (values[i - 1] == null && values[i + 1] == null)) ? (
+            <circle key={i} cx={x(i)} cy={y(v)} r={i === last ? 1.75 : 1.25} />
+          ) : null,
+        )}
       </svg>
       <b>{short(values[last]!, format)}</b>
     </span>

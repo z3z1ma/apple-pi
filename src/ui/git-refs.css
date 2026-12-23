@@ -1,11 +1,41 @@
-.git-branch-actions {
-  flex: none;
+.git-refs {
+  container: git-refs / inline-size;
+}
+/* Keep the target and commands in reach even after scrolling through a long ref list. */
+.git-ref-results {
+  flex: 1 0 96px;
+  min-height: 96px;
+  overflow: auto;
+  scroll-padding-block: var(--s1);
+}
+.git-workspace .git-refs .git-branch-actions {
+  flex: 0 1 auto;
+  min-height: 62px;
   display: grid;
-  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: max(180px, 65%);
+  overflow: auto;
+  scroll-padding-block: var(--s2);
   gap: var(--s2);
   padding: var(--s2) var(--s3);
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
+}
+.git-refs .git-branch-actions:has(.git-branch-actions-buttons) {
+  min-height: 120px;
+}
+.git-branch-actions .git-search {
+  justify-self: stretch;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.git-branch-actions .git-search .btn {
+  flex: none;
+  min-width: 30px;
+  gap: 2px;
+  justify-content: center;
+  padding-inline: 6px;
 }
 .git-branch-actions-target {
   display: flex;
@@ -25,29 +55,27 @@
   gap: var(--s1);
 }
 .git-branch-form {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   align-self: stretch;
   justify-self: stretch;
   gap: var(--s2);
-  padding: var(--s2);
-  background: var(--bg);
-  border: 1px solid var(--line-2);
+  padding-block-start: var(--s2);
+  border-top: 1px solid var(--line);
   min-width: 0;
 }
 .git-branch-form h3 {
   font: 650 var(--sans-s)/1.3 var(--f-sans);
 }
-.git-branch-form label,
-.git-branch-target {
+.git-branch-form label {
   display: grid;
   min-width: 0;
   gap: var(--s1);
-}
-.git-branch-form label {
   font-size: var(--sans-s);
   color: var(--fg-2);
 }
 .git-branch-form input {
+  border-radius: 3px;
   width: 100%;
   min-width: 0;
   padding: var(--s1) var(--s2);
@@ -62,16 +90,131 @@
   font-size: var(--mono-l);
   width: var(--s4);
   text-align: center;
-  color: var(--git-blue);
+  color: var(--git-teal);
 }
 .git-refs [data-marker="◇"] {
-  color: var(--git-purple);
+  color: var(--attn);
 }
 .git-refs [data-marker="↗"] {
-  color: var(--git-teal);
+  color: var(--git-purple);
 }
 .git-refs .tree-list-row[aria-level="2"] .tree-detail,
 .git-branch-actions-target .count {
-  color: var(--git-blue);
-  font-weight: 600;
+  color: var(--git-teal);
+  font-weight: 550;
+  margin-inline-start: auto;
+  flex: none;
+}
+
+.git-branch-target {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s2);
+  font: 550 var(--mono-s)/1.4 var(--f-mono);
+}
+.git-branch-actions p {
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+  color: var(--fg-2);
+  min-width: 0;
+  white-space: normal;
+}
+.git-branch-actions [role="alert"],
+.git-branch-actions [data-branch-action="delete-branch"]:enabled {
+  color: var(--fail);
+}
+.git-branch-form input[aria-invalid="true"] {
+  border-color: var(--fail);
+}
+.git-branch-actions-buttons .btn.small {
+  height: auto;
+  min-height: 26px;
+  max-width: 100%;
+  padding: var(--s1) 6px;
+  white-space: normal;
+  border-radius: 3px;
+}
+.git-branch-actions > .git-branch-actions-buttons .btn {
+  padding-inline: 3px;
+  border-color: transparent;
+  flex: 1 0 auto;
+  justify-content: center;
+}
+.git-branch-form [data-confirm="delete-branch"]:enabled {
+  background: var(--fail);
+  border-color: var(--fail);
+  color: var(--on-fail);
+}
+.git-refs .git-ref-all {
+  border-radius: 0;
+  width: 100%;
+  margin: 0;
+}
+.git-workspace .git-refs .git-ref-results .tree-list-row[aria-selected="true"] {
+  border-radius: 0;
+  box-shadow: inset 2px 0 var(--ink);
+  font-weight: 550;
+}
+/* A ref row selects; it does not open a menu. */
+.git-workspace .git-refs .git-ref-results .tree-list-row:has([data-marker="⑂"])::after {
+  content: none;
+}
+@container git-refs (width < 205px) {
+  .git-branch-actions .git-search .btn span {
+    display: none;
+  }
+  .git-workspace .git-refs .git-search input {
+    background-image: none;
+    padding-inline: var(--s2);
+  }
+}
+@media (pointer: coarse) {
+  .git-workspace .git-refs :is(.btn.small, input, .tree-list-row, .git-ref-all, .git-ref-kinds button) {
+    min-height: 44px;
+  }
+}
+
+.git-ref-kinds {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  padding-inline: var(--s1);
+  border-bottom: 1px solid var(--line);
+}
+.git-ref-kinds button {
+  flex: 1 0 auto;
+  border: none;
+  border-radius: 0;
+  min-height: 30px;
+  padding-inline: var(--s1);
+  background: transparent;
+  color: var(--fg-2);
+  font: 500 var(--sans-s)/1.3 var(--f-sans);
+}
+.git-ref-kinds button:hover {
+  background: var(--bg-3);
+}
+.git-ref-kinds button[aria-pressed="true"] {
+  color: var(--fg);
+  box-shadow: inset 0 -2px var(--ink);
+}
+.git-ref-count {
+  flex: none;
+  color: var(--fg-2);
+  padding: var(--s1) var(--s3);
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+  font-variant-numeric: tabular-nums;
+}
+.git-branch-target code {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.git-branch-actions [data-branch-result] {
+  padding: var(--s1);
+}
+@container git-refs (width < 190px) {
+  .git-ref-kinds button {
+    flex-basis: 50%;
+  }
 }

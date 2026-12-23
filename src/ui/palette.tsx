@@ -1,25 +1,37 @@
 import { useDesktopTabs } from "./desktop-driver.ts";
 import { localBrowser } from "./local-browser.tsx";
-import { session, canReadUnderstanding } from "./identity.ts";
+import { personalKey, session, canReadUnderstanding } from "./identity.ts";
 import { useOwners } from "./owner-snapshots.tsx";
 import { machines } from "./remote-rail.tsx";
 import { useDirectory } from "./remote-directory.tsx";
 import { chooseMachine } from "./remote-start.tsx";
 import { projectDestination, projectPath, useViewRoot } from "./view-root.ts";
-import { personalKey } from "./identity.ts";
 // One field that reaches every place and every operation the human has. It only calls existing operations and
 // routes; a control that lives elsewhere is opened in its place through the URL (?open=<popover id>).
-import { Fragment, type KeyboardEvent as ReactKeyboardEvent, useContext, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type KeyboardEvent as ReactKeyboardEvent,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import * as api from "./api.ts";
 import type { HostState, Instrument } from "./api.ts";
 import { isArchived, openNeeds, useTiers, type Need, type Tiers } from "./attention.ts";
 import { releaseComposer } from "./composer-anchor.tsx";
 import { choosePrompt, startAgentIn, writeTo } from "./composer.tsx";
+import { DraftDetail, resumeReply, type DraftPreview } from "./palette-drafts.tsx";
+import { useReplyDrafts, type ReplyDraft } from "./notification-reply.tsx";
+import { focusDraft } from "./reading-composer.ts";
+import { revealCodebaseComposer } from "./codebase-compose-events.ts";
 import { listDrafts } from "./drafts.ts";
-import { activity, indexOf, stops, stopsAll, type Ring } from "./facts.ts";
+import { summary } from "./reply-summary.ts";
+import { actionTitle } from "./action-title.ts";
+import { Live, focusOf, activity, indexOf, stops, stopsAll, type Ring } from "./facts.ts";
 import {
   CatchUpGlyph,
-  FloorGlyph,
   TimeGlyph,
   TasksGlyph,
   NucleusGlyph,
@@ -36,16 +48,18 @@ import {
 import { openPlace, openView, Workspace } from "./instruments.tsx";
 import { searchAgents } from "./agent-search.ts";
 import { roster } from "./rail.tsx";
-import { Kbd, KEYS } from "./keys.tsx";
+import { Kbd, KEYS, openKeySheet } from "./keys.tsx";
 import { toggleEven } from "./layout.tsx";
 import { decodePreference, numberMap } from "./preferences.ts";
 import { usePromptRoot, usePrompts } from "./prompts.ts";
 import { writeRoute, go, chooseSplit, openSplit, paths, reopenSide, setParam, type Place } from "./route.ts";
-import { isDark, toggleTheme, When } from "./shell.tsx";
+import { fullTime, isDark, toggleTheme, When } from "./shell.tsx";
 import { paletteId } from "../core/desktop-preferences.ts";
 import { palettes } from "./palettes.ts";
-import { openSettings, setPalette } from "./settings.tsx";
-import { pane } from "./pane.ts";
+import { useRememberWork, recentWork } from "./recent-work.ts";
+import { settingsSections, openSettings, setPalette } from "./settings.tsx";
+import { pane, paneGeneration } from "./pane.ts";
+import { nextPaneFrame } from "./pane-effects.ts";
 import { openBrowser } from "./browser.tsx";
 import { openTerminal } from "./terminal.tsx";
 import type { ChosenEntry } from "./trajectory.tsx";
@@ -57,6 +71,7 @@ type Binding = { keys: string[][]; does: string };
 type Line = {
   id: string;
   group: string;
+  command?: "action" | "spell" | "launch";
   label: string;
   sub?: string | undefined;
   alias?: string;
@@ -70,9 +85,19 @@ type Line = {
   stop?: boolean;
   at?: string;
   found?: [number, number];
+  hit?: Hit;
+  draft?: DraftPreview;
+  task?: HostState["tasks"][number];
+  beside?: () => void;
   times?: number;
   run: () => void;
 };
+// Headers describe presentation, not eligibility for the Commands filter.
+const action = { group: "Do", command: "action" } as const;
+// A destination carries both navigation actions. Commands never acquire one implicitly.
+function destination(navigate: (path: string) => void, path: string) {
+  return { run: () => navigate(path), beside: () => openSplit(path) };
+}
 // Every typed character must appear in the label, in order.
 const matches = (label: string, query: string) => {
   let at = 0;
@@ -87,19 +112,64 @@ const fit = (label: string, query: string) => {
   return at === 0 ? 0 : at > 0 ? 1 : 2;
 };
 
+// Queued palette commands belong to the location that offered them. Even
+// without switching tabs, editing a filter can supersede pending navigation.
+function paletteSource() {
+  const generation = paneGeneration();
+  const href = location.href;
+  return () => generation === paneGeneration() && href === location.href;
+}
 function focusComposer() {
-  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("form.composer textarea")?.focus());
+  nextPaneFrame(() => {
+    if (!revealCodebaseComposer(true))
+      focusDraft(document.querySelector<HTMLTextAreaElement>("form.composer textarea"));
+  });
 }
 
 const RECENT = "apple-pi-recent";
-const recent = (): Record<string, number> => decodePreference(localStorage.getItem(personalKey(RECENT)), numberMap, {});
+function recent(state?: HostState): Record<string, number> {
+  const used = decodePreference(localStorage.getItem(personalKey(RECENT)), numberMap, {});
+  // Legacy preference IDs identify agents by reusable names. A visit in this
+  // session is the only reliable signal for agent and task recency.
+  for (const id of Object.keys(used)) if (workItem(id) || id.startsWith("draft:")) delete used[id];
+  if (state) for (const { id, at } of recentWork(state)) used[id] = at;
+  return used;
+}
+
+function workItem(id: string) {
+  return /^(go|task):/.test(id);
+}
+function remember(line: Line) {
+  if (line.stop || line.draft || workItem(line.id)) return;
+  const id = line.id;
+  try {
+    localStorage.setItem(personalKey(RECENT), JSON.stringify({ ...recent(), [id]: Date.now() }));
+  } catch {
+    // A full preference store shouldn't disable navigation.
+  }
+}
+
+function findRecordForm(id: string) {
+  const model = id === "model-form" || id.startsWith("model-form-");
+  const form = document.getElementById(model ? "model-form" : id);
+  if (!form) return null;
+  const facts = form.closest<HTMLElement>(".record-head .head-facts[popover]");
+  if (!facts || (model && id !== "model-form" && facts.id !== `agent-settings-${id.slice(11)}`)) return null;
+  return { model, form, facts };
+}
 
 // Opens a popover form of the page, anchored to the control that normally opens it.
 function openForm(id: string) {
-  const form = document.getElementById(id);
-  if (!form) return false;
-  const source = document.querySelector(`[popovertarget="${id}"]`);
-  (form as any).showPopover(source ? { source } : undefined);
+  // Opening the parent during a child's beforetoggle can crash the renderer.
+  // Reveal the record first, then use its ordinary button for the nested form.
+  const record = findRecordForm(id);
+  if (!record) return false;
+  const { model, form, facts } = record;
+  const trigger = facts.closest(".record-head")?.querySelector<HTMLButtonElement>(".head-more");
+  const child = facts.querySelector<HTMLButtonElement>(".model-fact");
+  if (!trigger || (model && !child)) return false;
+  if (!facts.matches(":popover-open")) trigger.click();
+  if (model && !form.matches(":popover-open")) child!.click();
   return true;
 }
 
@@ -117,8 +187,9 @@ function useOpenParam(where: string) {
   useEffect(() => {
     const id = new URLSearchParams(location.search).get("open");
     if (!id) return;
+    const current = paletteSource();
     const consume = () => {
-      if (!openForm(id)) return false;
+      if (!current() || !openForm(id)) return false;
       const url = new URL(location.href);
       url.searchParams.delete("open");
       writeRoute(url, true);
@@ -131,15 +202,81 @@ function useOpenParam(where: string) {
   }, [where]);
 }
 
+const filters = ["All", "Agents", "Tasks", "Commands", "Drafts", "Instruments"] as const;
+type Filter = (typeof filters)[number];
+// Keep workspace commands in reach even with thousands of agent-specific actions.
+function commandOrder(line: Line) {
+  if (line.stop) return 4;
+  if (line.command === "spell") return 3;
+  if (line.command === "launch") return 1;
+  return /^(model|write):/.test(line.id) ? 2 : 0;
+}
+function recentLines(ranked: Line[], used: Record<string, number>, place: Place) {
+  const here = place.view === "task" ? `task:${place.id}` : place.view === "trajectory" ? `go:${place.name}` : null;
+  return ranked
+    .filter(
+      (l) => l.id !== here && used[l.id] && l.beside && !l.ended && Number.isFinite(new Date(used[l.id]!).getTime()),
+    )
+    .sort((a, b) => used[b.id]! - used[a.id]!)
+    .slice(0, 3);
+}
+function switchLines(
+  lines: Line[],
+  query: string,
+  path: string,
+  used: Record<string, number>,
+  filter: Filter,
+  state: HostState | undefined,
+  place: Place,
+) {
+  const keep = (line: Line) => {
+    switch (filter) {
+      case "Agents":
+        return /^(go|remote|retired):/.test(line.id);
+      case "Tasks":
+        return line.id.startsWith("task:");
+      case "Commands":
+        return !!line.command;
+      case "Drafts":
+        return line.group === "Drafts";
+      case "Instruments":
+        return line.id.startsWith("view:");
+      default:
+        return true;
+    }
+  };
+  const ranked = rankedLines(lines.filter(keep), query, path, used);
+  if (filter === "Commands" && !path) return ranked.sort((a, b) => commandOrder(a) - commandOrder(b));
+  if (path || !state || (filter !== "All" && filter !== "Agents")) return ranked;
+  const agents = ranked.filter((l) => l.id.startsWith("go:") && (place.view !== "trajectory" || l.mark !== place.name));
+  const priority = (l: Line) => {
+    const t = indexOf(state).byName.get(l.label)!;
+    return (
+      Number(l.needs) * 8 + Number(t.state === "running") * 4 + Number(t.pinned === true) * 2 + Number(t.addressed)
+    );
+  };
+  const last = (l: Line) => Date.parse(indexOf(state).byName.get(l.label)?.last_entry_at ?? "") || 0;
+  agents.sort((a, b) => priority(b) - priority(a) || last(b) - last(a));
+  const recent = recentLines(ranked, used, place);
+  const focus = [...ranked.filter((l) => l.id === "needs"), ...agents.slice(0, filter === "All" ? 5 : agents.length)];
+  const top = new Set([...recent, ...focus]);
+  return [
+    ...recent.map((line) => ({ ...line, group: "Recent", at: new Date(used[line.id]!).toISOString() })),
+    ...focus.filter((line) => !recent.includes(line)).map((line) => ({ ...line, group: "In focus" })),
+    ...ranked.filter((l) => !top.has(l)),
+  ];
+}
 const GROUPS = ["Go", "Machines", "Drafts", "Spells", "Do"];
-const words = ({ label, sub, alias }: Line) => (sub || alias ? `${label} ${sub ?? alias}` : label);
+const words = ({ label, sub, alias }: Line) => (sub || alias ? `${label} ${sub ?? ""} ${alias ?? ""}` : label);
 
 // The matched line out of the text around a hit, cut so the match is in view, and where the match sits in it.
 function lineOf(hit: Hit, length: number): { text: string; found: [number, number] } {
-  const start = hit.text.lastIndexOf("\n", hit.offset - 1) + 1;
-  const end = hit.text.indexOf("\n", hit.offset + length);
+  // SQLite counts code points. String slices in the renderer count UTF-16 units.
+  const offset = Array.from(hit.text).slice(0, hit.offset).join("").length;
+  const start = hit.text.lastIndexOf("\n", offset - 1) + 1;
+  const end = hit.text.indexOf("\n", offset + length);
   let text = hit.text.slice(start, end < 0 ? undefined : end);
-  let at = hit.offset - start;
+  let at = offset - start;
   if (at > 48) [text, at] = [`…${text.slice(at - 40)}`, 41];
   return { text, found: [at, at + length] };
 }
@@ -161,18 +298,20 @@ function outputLine(hit: Hit) {
 
 // The lines a query finds for the text, read again as the text changes.
 function useQueried(text: string, query: string, params: unknown[], line: (row: any[]) => Line) {
-  const [found, setFound] = useState<Line[]>([]);
+  const [found, setFound] = useState<{ text: string; lines: Line[] } | null>(null);
   useEffect(() => {
-    setFound([]);
+    setFound(null);
     if (!text) return;
     const abort = new AbortController();
     api.introspect(query, abort.signal, params).then(
-      (result) => void ("error" in result || setFound(result.rows.map(line))),
+      (result) => {
+        if (!abort.signal.aborted && !("error" in result)) setFound({ text, lines: result.rows.map(line) });
+      },
       () => {},
     );
     return () => abort.abort();
   }, [text]);
-  return found;
+  return found?.text === text ? found.lines : [];
 }
 
 // Retired agents whose name or purpose holds the text, latest retired first.
@@ -188,7 +327,7 @@ const useRetired = (text: string, navigate: typeof go) =>
       sub: purpose ?? undefined,
       hint: `retired ${at.slice(0, 10)}`,
       ended: true,
-      run: () => navigate(paths.trajectory(id)),
+      ...destination(navigate, paths.trajectory(id)),
     }),
   );
 
@@ -205,7 +344,7 @@ const useEndedTerminals = (text: string, navigate: typeof go) =>
       label,
       hint: `ended ${at.slice(0, 10)}`,
       ended: true,
-      run: () => navigate(paths.terminal(id)),
+      ...destination(navigate, paths.terminal(id)),
     }),
   );
 
@@ -233,12 +372,31 @@ type TaskView = Instrument & { task: number };
 
 function reopenDraft(kind: string, value: string) {
   releaseComposer();
+  if (kind === "launch") return go(`${paths.home}?compose=new`);
   if (kind === "agent") return writeTo(value);
   if (kind === "codebase" || kind === "changes") go(`${paths[kind]}?${value}`);
-  else go(kind === "task" ? paths.task(Number(value)) : paths.floor);
+  else go(kind === "task" ? paths.task(Number(value)) : kind === "nucleus" ? paths.home : paths.tasks);
   focusComposer();
 }
 
+function replyLines(drafts: readonly ReplyDraft[], state: HostState | undefined): Line[] {
+  const roster = state && indexOf(state).byId;
+  return drafts.map((reply) => {
+    const mark = roster?.get(reply.trajectory)?.name;
+    const run = reply.run;
+    return {
+      id: `reply:${JSON.stringify([run, reply.trajectory, reply.entry])}`,
+      group: "Drafts",
+      label: mark ? `Reply to ${mark} · #${run}` : `Reply · run #${run}`,
+      sub: reply.text.replace(/\s+/g, " "),
+      draft: { text: reply.text, reply },
+      alias: "quick reply draft catch up",
+      hint: reply.busy ? "Sending…" : reply.retry ? "Unconfirmed" : mark ? "Reply" : "Unavailable",
+      mark,
+      run: () => resumeReply(run),
+    };
+  });
+}
 function draftLines(open: boolean): Line[] {
   return open
     ? listDrafts().map(({ context, draft }): Line => {
@@ -252,13 +410,14 @@ function draftLines(open: boolean): Line[] {
               ? `task ${value}`
               : draft.fresh
                 ? "a new agent"
-                : draft.to.join(" + ") || "the floor";
+                : [...(draft.fixedTo ?? []), ...draft.to].join(" + ") || "the workspace";
         const run = () => reopenDraft(kind, value);
         return {
           id: `draft:${context}`,
           group: "Drafts",
           label: `Draft to ${to}`,
-          hint: [draft.text.replace(/\s+/g, " "), ...draft.attachments.map((file) => file.name)]
+          draft: { text: [draft.text, ...draft.attachments.map((file) => file.name)].filter(Boolean).join("\n") },
+          sub: [draft.text.replace(/\s+/g, " "), ...draft.attachments.map((file) => file.name)]
             .filter(Boolean)
             .join(" · "),
           mark: kind === "agent" ? value : undefined,
@@ -285,7 +444,7 @@ function compareLines(picked: ChosenEntry | null, stack: Stack): Line[] {
     ? [
         {
           id: "compare",
-          group: "Do" as const,
+          ...action,
           label: `Compare the stack edit at #${picked!.seq}`,
           hint: `inference ${stack.before.id} → ${stack.after.id}`,
           run: () => setParam("panel", `compare:${stack.before!.id}:${stack.after!.id}`),
@@ -293,47 +452,80 @@ function compareLines(picked: ChosenEntry | null, stack: Stack): Line[] {
       ]
     : [];
 }
-function splitLines(split: boolean, home: string): Line[] {
-  const lines: Line[] = [];
-  if (!split)
-    lines.push(
-      { id: "side-views", group: "Go", label: "Split right", alias: "Side views", run: chooseSplit },
-      { id: "side-reopen", group: "Go", label: "Reopen closed tab", alias: "Reopen closed side view", run: reopenSide },
-    );
-  if (session()?.person.role === "member") return lines;
+function launchLines(state: HostState | undefined, live: boolean, split: boolean): Line[] {
+  if (!live || !state || session()?.person.role !== "owner") return [];
   const navigate = split ? openSplit : go;
-  if (split)
-    lines.push({
+  const group = split ? "Go" : "Do";
+  const home = state.home ?? state.cwd;
+  return [
+    {
       id: "new-terminal",
-      group: "Go",
+      group,
+      command: "launch",
       label: "New terminal",
+      hint: `${state.host.hostname} · ${home}`,
       run: async () => {
-        const id = await openTerminal(home);
-        if (id) openSplit(paths.terminal(id));
+        const current = paletteSource();
+        try {
+          const id = await openTerminal(home);
+          if (id && current()) navigate(paths.terminal(id));
+        } catch {
+          if (current()) api.showRefusal("Could not confirm launch. Check Terminals before retrying.");
+        }
       },
-    });
-  lines.push({
-    id: "new-browser",
-    group: "Go",
-    label: localBrowser ? "Open browser" : "New browser",
-    alias: localBrowser ? "New browser" : "Open Chrome",
-    run: async () => {
-      const id = await openBrowser();
-      if (id) navigate(paths.browser(id));
     },
-  });
-  return lines;
+    {
+      id: "new-browser",
+      group,
+      command: "launch",
+      ...(localBrowser
+        ? { label: "Open browser", alias: "New browser", hint: "Desktop" }
+        : { label: "New browser", alias: "Open Chrome", hint: `Shared tab · ${state.host.hostname}` }),
+      run: async () => {
+        const current = paletteSource();
+        const id = await openBrowser();
+        if (id && current()) navigate(paths.browser(id));
+      },
+    },
+  ];
+}
+function inboxLines(): Line[] {
+  const trigger = document.querySelector<HTMLButtonElement>(".inbox-button");
+  if (!trigger) return [];
+  return [
+    {
+      id: "inbox",
+      ...action,
+      label: "Inbox",
+      alias: "Mail",
+      run: () => {
+        if (document.querySelector("#inbox:popover-open")) return;
+        // The compact host bar nests Inbox inside its own popover.
+        trigger.closest<HTMLElement>("#workspace-actions[popover]")?.showPopover();
+        trigger.click();
+      },
+    },
+  ];
 }
 function sessionLines(state: HostState | undefined, navigate: (path: string) => void): Line[] {
   if (!state) return [];
   return [
+    { id: "terminals", group: "Go", label: "Terminals", ...destination(navigate, paths.terminals) },
+    { id: "browsers", group: "Go", label: "Browsers", ...destination(navigate, paths.browsers) },
+    {
+      id: "live-commands",
+      group: "Go",
+      label: "Live commands",
+      alias: "Bash processes",
+      ...destination(navigate, paths.commands),
+    },
     ...state.terminals.map((term) => ({
       id: `term:${term.id}`,
       group: "Go" as const,
       label: `Terminal ${term.opened_by} · ${term.foreground}`,
       hint: term.id.slice(0, 8),
       mark: state.trajectories.some((t) => t.name === term.opened_by) ? term.opened_by : undefined,
-      run: () => navigate(paths.terminal(term.id)),
+      ...destination(navigate, paths.terminal(term.id)),
     })),
     ...(state.browsers?.map((b) => ({
       id: `browser:${b.id}`,
@@ -341,7 +533,7 @@ function sessionLines(state: HostState | undefined, navigate: (path: string) => 
       label: `Browser ${b.opened_by} · ${b.title || b.url}`,
       hint: b.id.slice(0, b.id.startsWith("native-") ? 15 : 8),
       mark: state.trajectories.some((t) => t.name === b.opened_by) ? b.opened_by : undefined,
-      run: () => navigate(paths.browser(b.id)),
+      ...destination(navigate, paths.browser(b.id)),
     })) ?? []),
   ];
 }
@@ -352,9 +544,10 @@ function placeLines(state: HostState | undefined, views: TaskView[], split: bool
       id: `task:${task.id}`,
       group: "Go" as const,
       label: `Task ${task.id}: ${task.title}`,
+      task,
       hint: task.status,
       ended: task.status === "closed",
-      run: () => navigate(paths.task(task.id)),
+      ...destination(navigate, paths.task(task.id)),
     })) ?? []),
     ...views.map((v) => {
       const task = state?.tasks.find((t) => t.id === v.task);
@@ -378,10 +571,10 @@ function placeLines(state: HostState | undefined, views: TaskView[], split: bool
     ...(state?.commands.map((c) => ({
       id: `cmd:${c.id}`,
       group: "Go" as const,
-      label: `${c.trajectory} $ ${c.command.split("\n")[0]}`,
+      label: `${c.trajectory} · ${actionTitle({ name: "bash", arguments: { command: c.command } })}`,
       hint: c.state,
       mark: c.trajectory,
-      run: () => navigate(paths.trajectory(c.trajectory)),
+      ...destination(navigate, paths.trajectory(c.trajectory)),
     })) ?? []),
   ];
 }
@@ -394,11 +587,11 @@ function recordLines(navigate: (path: string) => void): Line[] {
             group: "Go" as const,
             label: "Supervisor",
             hint: "Reports and activity",
-            run: () => navigate(paths.supervisor()),
+            ...destination(navigate, paths.supervisor()),
           },
         ]
       : []),
-    { id: "observations", group: "Go", label: "Observations", run: () => navigate(paths.observations()) },
+    { id: "observations", group: "Go", label: "Observations", ...destination(navigate, paths.observations()) },
   ];
 }
 
@@ -428,33 +621,38 @@ function goLines(
           },
         ]
       : []),
-    { id: "catchUp", group: "Go", label: "Catch up", hint: "Results · Needs you", run: () => navigate(paths.catchUp) },
-    { id: "floor", group: "Go", label: "Floor", run: () => navigate(paths.floor) },
-    { id: "nucleus", group: "Go", label: "Nucleus", run: () => navigate(paths.nucleus()) },
+    {
+      id: "catchUp",
+      group: "Go",
+      label: "Catch up",
+      hint: "Results · Needs you",
+      ...destination(navigate, paths.catchUp),
+    },
+
+    { id: "nucleus", group: "Go", label: "Nucleus", alias: "Home map", ...destination(navigate, paths.home) },
     {
       id: "codebase",
       group: "Go",
       label: "Codebase",
       sub: "Explore and edit files",
-      run: () => navigate(projectPath(paths.codebase, projectDestination(root))),
+      ...destination(navigate, projectPath(paths.codebase, projectDestination(root))),
     },
     {
       id: "git-changes",
       group: "Go",
       label: "Git changes",
       sub: "Workspace changes",
-      run: () => navigate(projectPath(paths.changes, projectDestination(root))),
+      ...destination(navigate, projectPath(paths.changes, projectDestination(root))),
     },
-    ...splitLines(split, state?.home ?? root),
-    { id: "time", group: "Go", label: "Time", run: () => navigate(paths.timeline()) },
+    { id: "time", group: "Go", label: "Time", ...destination(navigate, paths.timeline()) },
     {
       id: "tasks",
       group: "Go",
       label: "Tasks",
       key: split ? undefined : KEYS.anywhere.tasks,
-      run: () => navigate(paths.tasks),
+      ...destination(navigate, paths.tasks),
     },
-    { id: "decisions", group: "Go", label: "Decisions", run: () => navigate(paths.decisions) },
+    { id: "decisions", group: "Go", label: "Decisions", ...destination(navigate, paths.decisions) },
     ...recordLines(navigate),
     ...(!split && waiting
       ? [
@@ -470,18 +668,19 @@ function goLines(
         ]
       : []),
     ...order.map((t) => {
-      const { words, ring, needs } = doing(t.name);
+      const { word: words, ring, needs } = doing(t.name);
       const purpose = (t as { purpose?: string | null }).purpose ?? undefined;
       return {
         id: `go:${t.name}`,
         group: "Go" as const,
         label: t.name,
-        sub: purpose,
+        sub: focusOf(state!, t.name)?.title ?? purpose,
+        alias: `${t.cwd} ${purpose ?? ""}`,
         hint: tiers && isArchived(tiers, t) ? `on leave · ${words}` : words,
         mark: t.name,
         ring,
         needs,
-        run: () => navigate(paths.trajectory(t.name)),
+        ...destination(navigate, paths.trajectory(t.name)),
       };
     }),
     ...(split ? [] : contextLines(picked, stack)),
@@ -489,29 +688,24 @@ function goLines(
   ];
 }
 function agentControlLines(state: HostState | undefined, order: Order, current: string | null): Line[] {
-  const working = (name: string) =>
-    state!.trajectories.some((t) => t.name === name && t.state === "running") ||
-    state!.commands.some((c) => c.trajectory === name);
+  if (!state || session()?.person.role !== "owner") return [];
+  const { commandsOf } = indexOf(state);
   return [
-    ...(state
-      ? [
-          {
-            id: "stop-all",
-            group: "Do" as const,
-            label: state.network ? `Stop all on ${state.host.hostname}` : "Stop all",
-            hint: stopsAll(state),
-            stop: true,
-            run: () => void api.stopAll(),
-          },
-        ]
-      : []),
+    {
+      id: "stop-all",
+      ...action,
+      label: state.network ? `Stop all on ${state.host.hostname}` : "Stop all",
+      hint: stopsAll(state),
+      stop: true,
+      run: () => void api.stopAll(),
+    },
     ...order
-      .filter((t) => working(t.name))
+      .filter((t) => t.state === "running" || commandsOf.has(t.name))
       .map((t) => ({
         id: `stop:${t.name}`,
-        group: "Do" as const,
+        ...action,
         label: `Stop ${t.name}`,
-        hint: stops(state!, t.name),
+        hint: stops(state, t.name),
         key: t.name === current ? KEYS.anywhere.stop : undefined,
         mark: t.name,
         stop: true,
@@ -519,11 +713,11 @@ function agentControlLines(state: HostState | undefined, order: Order, current: 
       })),
     ...order.map((t) => ({
       id: `model:${t.name}`,
-      group: "Do" as const,
+      ...action,
       label: `Model for ${t.name}`,
-      hint: `${(t.model ?? state!.model).split("/").pop()} · effort ${t.effort ?? "default"}`,
+      hint: `${(t.model ?? state.model).split("/").pop()} · effort ${t.effort ?? "default"}`,
       mark: t.name,
-      run: () => go(`${paths.trajectory(t.name)}?open=model-form`),
+      run: () => go(`${paths.trajectory(t.id)}?open=model-form-${t.id}`),
     })),
   ];
 }
@@ -545,7 +739,7 @@ function extensionLines(
       })();
       return {
         id: `made:${e.name}`,
-        group: "Do" as const,
+        ...action,
         label: `${e.name}${typed ? ` ${typed}` : ""}`,
         hint: e.owner ?? undefined,
         mark: e.owner ?? undefined,
@@ -554,19 +748,57 @@ function extensionLines(
       };
     });
 }
+const STRIP = "apple-pi-activity-strip";
+const stripVisible = () => localStorage.getItem(personalKey(STRIP)) === "1";
+function watchStrip(update: () => void) {
+  window.addEventListener(STRIP, update);
+  window.addEventListener("storage", update);
+  return () => {
+    window.removeEventListener(STRIP, update);
+    window.removeEventListener("storage", update);
+  };
+}
+export function useActivityStrip() {
+  return useSyncExternalStore(watchStrip, stripVisible);
+}
+function stripCommand(visible: boolean): Line {
+  return {
+    id: "activity-strip",
+    ...action,
+    label: visible ? "Hide activity strip" : "Show activity strip",
+    alias: "time timeline last 24 hours",
+    run: () => {
+      if (visible) localStorage.removeItem(personalKey(STRIP));
+      else localStorage.setItem(personalKey(STRIP), "1");
+      window.dispatchEvent(new Event(STRIP));
+    },
+  };
+}
+
+function preferenceLines(): Line[] {
+  if (pane) return [];
+  return settingsSections().map(({ id, label, jump }) => ({
+    id: `setting:${id}`,
+    ...action,
+    label,
+    hint: "Settings",
+    alias: id === "settings-sounds" ? "mute audio unmute alerts" : "Settings " + jump,
+    run: () => openSettings(id),
+  }));
+}
 function themeLines(path: string, open: boolean): Line[] {
   return [
-    { id: "themes", group: "Do", label: "Choose color theme…", run: pane?.settings ?? openSettings },
+    { id: "themes", ...action, label: "Choose color theme…", run: pane?.settings ?? openSettings },
     ...(path.length >= 3 && !pane
       ? paletteId.options.map((id) => ({
           id: `theme:${id}`,
-          group: "Do" as const,
+          ...action,
           label: `Use theme ${palettes[id].name}`,
           alias: id.replaceAll("-", " "),
           run: () => setPalette(id),
         }))
       : []),
-    { id: "theme", group: "Do", label: open && isDark() ? "Light theme" : "Dark theme", run: toggleTheme },
+    { id: "theme", ...action, label: open && isDark() ? "Light theme" : "Dark theme", run: toggleTheme },
   ];
 }
 
@@ -585,13 +817,14 @@ function doLines(
   return [
     {
       id: "start",
-      group: "Do",
+      ...action,
       label: "Start an agent",
+      alias: "New agent",
       run: () => (state?.network ? chooseMachine(() => startAgentIn({ suggested })) : startAgentIn({ suggested })),
     },
     ...searchAgents(open ? order : [], path.replace(/^write(?: to)?(?: |$)/i, ""), suggested).map(({ agent: t }) => ({
       id: `write:${t.name}`,
-      group: "Do" as const,
+      ...action,
       label: `Write to ${t.name}`,
       key: t.name === current ? KEYS.anywhere.write : undefined,
       mark: t.name,
@@ -601,14 +834,14 @@ function doLines(
       ? [
           {
             id: "fork",
-            group: "Do" as const,
+            ...action,
             label: `Fork ${picked.trajectory} from #${picked.seq}`,
             key: KEYS.record.fork,
             run: pressOnChosen(KEYS.record.fork),
           },
           {
             id: "send-entry",
-            group: "Do" as const,
+            ...action,
             label: `Send #${picked.seq} to another agent`,
             key: KEYS.record.send,
             run: pressOnChosen(KEYS.record.send),
@@ -618,10 +851,16 @@ function doLines(
     ...compareLines(picked, stack),
     ...agentControlLines(state, order, current),
     ...extensionLines(state, path, workspace),
-    { id: "settings", group: "Do", label: "Settings", run: pane?.settings ?? openSettings },
+    { id: "keyboard-shortcuts", ...action, label: "Keyboard shortcuts", alias: "help ? hotkeys", run: openKeySheet },
+    { id: "side-views", ...action, label: "Split right", alias: "Side views", run: chooseSplit },
+    { id: "side-reopen", ...action, label: "Reopen closed tab", alias: "Reopen closed side view", run: reopenSide },
+    ...inboxLines(),
+    { id: "settings", ...action, label: "Settings", alias: "Preferences", run: pane?.settings ?? openSettings },
+    ...preferenceLines(),
     ...themeLines(path, open),
+    ...(open && !pane ? [stripCommand(stripVisible())] : []),
     ...(new URLSearchParams(location.search).has("panel")
-      ? [{ id: "even", group: "Do" as const, label: "Split the page evenly with the panel", run: toggleEven }]
+      ? [{ id: "even", ...action, label: "Split the page evenly with the panel", run: toggleEven }]
       : []),
     {
       id: "search",
@@ -633,6 +872,7 @@ function doLines(
   ];
 }
 function searchLines(hits: Hit[], path: string, groups: string[], older: number, more: () => void): Line[] {
+  const order = new Map(groups.map((name, i) => [name, i]));
   const collapsed = new Map<string, Line>();
   for (const [i, hit] of hits.entries()) {
     const { text, found } = lineOf(hit, path.length);
@@ -642,21 +882,21 @@ function searchLines(hits: Hit[], path: string, groups: string[], older: number,
       same.times = (same.times ?? 1) + 1;
       continue;
     }
-    const run = () =>
-      hit.address ? go(paths.trajectory(hit.address, hit.entry!, outputLine(hit))) : go(paths.task(hit.task!));
+    const route = hit.address ? paths.trajectory(hit.address, hit.entry!, outputLine(hit)) : paths.task(hit.task!);
     collapsed.set(`${group}\n${text}`, {
       id: `hit:${i}`,
       group,
       mark: hit.agent ?? undefined,
       label: text,
       found,
-      hint: where(hit),
+      hit,
+      hint: [hit.agent && `#${hit.seq}`, where(hit)].filter(Boolean).join(" · "),
       at: hit.at,
-      run,
+      ...destination(go, route),
     });
   }
   return [
-    ...[...collapsed.values()].sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group)),
+    ...[...collapsed.values()].sort((a, b) => order.get(a.group)! - order.get(b.group)!),
     ...(older > 0
       ? [
           {
@@ -669,8 +909,14 @@ function searchLines(hits: Hit[], path: string, groups: string[], older: number,
       : []),
   ];
 }
+function exactMatch(line: Line, query: string) {
+  const text = query.toLowerCase();
+  return line.label.toLowerCase() === text || (!!line.command && line.alias?.toLowerCase() === text);
+}
 function lineFit(line: Line, query: string) {
   if (line.id === "search") return 3;
+  if (!query) return line.stop ? 2 : 0;
+  if (exactMatch(line, query)) return -1;
   const score = Math.min(fit(line.label, query), fit(words(line), query) + 1);
   if (!line.spellNames) return score;
   const exact = query.toLowerCase().trim().replace(/^\//, "");
@@ -679,15 +925,26 @@ function lineFit(line: Line, query: string) {
 }
 
 function rankedLines(lines: Line[], query: string, path: string, used: Record<string, number>): Line[] {
+  const ref = /^(?:#|task:\s*|task\s+)?(\d+)$/i.exec(path)?.[1];
+  const direct = (line: Line) => ref !== undefined && line.id === `task:${ref}`;
+  // An explicit task reference names one destination. Bare numbers still search all text.
+  if (ref && path !== ref) {
+    const task = lines.find(direct);
+    if (task) return [task];
+  }
   return lines
     .filter(
       (line) =>
-        line.id === "search" || matches(words(line), query) || line.spellNames?.some((name) => matches(name, query)),
+        !path ||
+        direct(line) ||
+        line.id === "search" ||
+        matches(words(line), query) ||
+        line.spellNames?.some((name) => matches(name, query)),
     )
     .map((line, i) => ({
       line,
       i,
-      fit: lineFit(line, query),
+      fit: direct(line) ? -2 : lineFit(line, path),
       group: GROUPS.indexOf(line.group),
     }))
     .sort(
@@ -704,6 +961,19 @@ type Mode = "go" | "search" | "split";
 function exitsSearch(key: string, query: string) {
   return key === "Escape" || (key === "Backspace" && !query);
 }
+function moveIndex(key: string, at: number, length: number, input: HTMLInputElement) {
+  if (!length) return;
+  if (key === "ArrowDown") return (at + 1) % length;
+  if (key === "ArrowUp") return (Math.max(0, at) + length - 1) % length;
+  if (key !== "PageDown" && key !== "PageUp") return;
+  const list = input.closest("dialog")!.querySelector(".palette-lines")!;
+  const height = list.querySelector('[aria-selected="true"]')?.clientHeight || 40;
+  const page = Math.max(1, Math.floor(list.clientHeight / height) - 1);
+  return Math.max(0, Math.min(at + (key === "PageDown" ? page : -page), length - 1));
+}
+function attachReply(input: HTMLInputElement) {
+  input.closest("dialog")?.querySelector<HTMLButtonElement>(".attach-reply")?.click();
+}
 function keyDown(
   e: ReactKeyboardEvent<HTMLInputElement>,
   mode: Mode,
@@ -712,30 +982,22 @@ function keyDown(
   at: number,
   setActive: (i: number) => void,
   setMode: (mode: Mode) => void,
-  run: (line: Line | undefined) => void,
+  run: (line: Line | undefined, beside?: boolean) => void,
 ) {
-  switch (e.key) {
-    case "ArrowDown":
-    case "ArrowUp":
-      e.preventDefault();
-      setActive((at + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % Math.max(1, shown.length));
-      return;
-    case "Enter":
-      e.preventDefault();
-      run(shown[at]);
-      return;
-    case "Tab":
-      if (mode !== "go" || e.shiftKey) return;
-      e.preventDefault();
-      setMode("search");
-      setActive(0);
-      return;
-    default:
-      if (mode === "search" && exitsSearch(e.key, query)) {
-        e.preventDefault();
-        setMode("go");
-        setActive(0);
-      }
+  const index = moveIndex(e.key, at, shown.length, e.currentTarget);
+  if (index !== undefined) {
+    e.preventDefault();
+    setActive(index);
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    if (e.metaKey || e.ctrlKey) attachReply(e.currentTarget);
+    else run(shown[at], e.shiftKey);
+  } else if (mode === "go" && e.key === "Tab" && !e.shiftKey) {
+    e.preventDefault();
+    setMode("search");
+  } else if (mode === "search" && exitsSearch(e.key, query)) {
+    e.preventDefault();
+    setMode("go");
   }
 }
 function SearchStatus({
@@ -749,13 +1011,15 @@ function SearchStatus({
 }) {
   return (
     <p className="palette-status" role="status">
-      {search.searching
-        ? "searching"
-        : search.error
-          ? search.error
-          : search.total === 0
-            ? "nothing found"
-            : `${search.total} ${search.total === 1 ? "entry" : "entries"} · ${groups.length}${older > 0 ? "+" : ""} ${groups.length === 1 && older === 0 ? "place" : "places"}`}
+      {!search.text
+        ? "Search agent records and task messages"
+        : search.searching
+          ? "Searching…"
+          : search.error
+            ? search.error
+            : search.total === 0
+              ? "No matching records. Try a shorter phrase."
+              : `${search.total} ${search.total === 1 ? "entry" : "entries"} · ${groups.length}${older > 0 ? "+" : ""} ${groups.length === 1 && older === 0 ? "place" : "places"}`}
     </p>
   );
 }
@@ -765,7 +1029,7 @@ function lineClass(line: Line) {
 const placeGlyphs = new Map([
   ["nucleus", NucleusGlyph],
   ["catchUp", CatchUpGlyph],
-  ["floor", FloorGlyph],
+
   ["time", TimeGlyph],
   ["tasks", TasksGlyph],
   ["decisions", DecisionsGlyph],
@@ -776,19 +1040,36 @@ const placeGlyphs = new Map([
   ["side-views", SideGlyph],
   ["side-reopen", ReopenGlyph],
 ]);
-function LineContent({ line, state, mode }: { line: Line; state: HostState | undefined; mode: Mode }) {
-  const Icon = placeGlyphs.get(line.id);
+function highlight(text: string, query: string) {
+  if (!query) return text;
+  const start = text.toLowerCase().indexOf(query.toLowerCase());
+  if (start < 0) return text;
+  const end = start + query.length;
+  return (
+    <>
+      {text.slice(0, start)}
+      <mark>{text.slice(start, end)}</mark>
+      {text.slice(end)}
+    </>
+  );
+}
+function LineContent({
+  line,
+  state,
+  mode,
+  query,
+}: {
+  line: Line;
+  state: HostState | undefined;
+  mode: Mode;
+  query: string;
+}) {
+  const Icon = line.task ? TasksGlyph : placeGlyphs.get(line.id);
   return (
     <>
       {mode !== "search" &&
         (line.mark ? (
-          <Mark
-            {...(state ? { state } : {})}
-            name={line.mark}
-            size="xs"
-            ring={line.ring ?? null}
-            needs={line.needs ?? false}
-          />
+          <Mark state={state} name={line.mark} size="xs" ring={line.ring ?? null} needs={line.needs ?? false} />
         ) : (
           <span className={`glyph${line.needs ? " needs" : ""}`}>{Icon && <Icon />}</span>
         ))}
@@ -800,13 +1081,11 @@ function LineContent({ line, state, mode }: { line: Line; state: HostState | und
           <mark>{line.label.slice(...line.found)}</mark>
           <span>{line.label.slice(line.found[1])}</span>
         </span>
-      ) : line.sub ? (
-        <span className="what">
-          {line.label}
-          <span className="sub">{line.sub}</span>
-        </span>
       ) : (
-        <span className="what">{line.label}</span>
+        <span className="what" title={line.label}>
+          {highlight(line.label, query)}
+          {line.sub && <span className="sub">{highlight(line.sub, query)}</span>}
+        </span>
       )}
     </>
   );
@@ -830,14 +1109,18 @@ function LineHeading({
           className={`label group-h${mode === "search" ? " place" : ""}`}
           data-agent={mode === "search" ? line.mark : undefined}
         >
-          {mode === "search" && line.mark && <Mark {...(state ? { state } : {})} name={line.mark} size="xs" />}
-          {line.group === "Go" ? (mode === "split" ? "Split right" : "Go to") : line.group}
+          {mode === "search" && line.mark && <Mark state={state} name={line.mark} size="xs" />}
+          <span>
+            {mode !== "search" && line.group === "Go" ? (mode === "split" ? "Split right" : "Go to") : line.group}
+          </span>
         </li>
       )}
     </>
   );
 }
 function PaletteItem({
+  query,
+  count,
   line,
   state,
   mode,
@@ -846,25 +1129,41 @@ function PaletteItem({
   setActive,
   run,
 }: {
+  query: string;
+  count: number;
   line: Line;
   state: HostState | undefined;
   mode: Mode;
   i: number;
   at: number;
   setActive: (i: number) => void;
-  run: (line: Line) => void;
+  run: (line: Line, beside?: boolean) => void;
 }) {
+  const hover = useRef(0);
+  function cancelHover() {
+    clearTimeout(hover.current);
+    hover.current = 0;
+  }
+  useEffect(() => cancelHover, [i, at, query]);
   return (
     <li
       id={`palette-line-${i}`}
       role="option"
       aria-selected={i === at}
+      aria-posinset={i + 1}
+      aria-setsize={count}
+      aria-label={line.hit ? [line.group, line.hint, line.label].filter(Boolean).join(", ") : undefined}
       data-line={line.id}
       className={lineClass(line)}
-      onMouseMove={() => setActive(i)}
-      onClick={() => run(line)}
+      onPointerMove={(event) => {
+        // A stationary pointer must not undo keyboard navigation when the list scrolls under it.
+        if (!line.stop && line.command !== "launch" && event.pointerType === "mouse" && i !== at && !hover.current)
+          hover.current = window.setTimeout(() => setActive(i), 130);
+      }}
+      onPointerLeave={cancelHover}
+      onClick={(event) => run(line, event.shiftKey)}
     >
-      <LineContent line={line} state={state} mode={mode} />
+      <LineContent line={line} state={state} mode={mode} query={query} />
       {line.hint && <span className={`hint${line.needs ? " attn-fact" : ""}`}>{line.hint}</span>}
       {line.times && <span className="times">{line.times} times</span>}
       {line.at && <When at={line.at} />}
@@ -874,18 +1173,30 @@ function PaletteItem({
 }
 
 type Navigation = {
+  query: string;
   mode: Mode;
   shown: Line[];
   at: number;
   setActive: (i: number) => void;
-  run: (line: Line | undefined) => void;
+  run: (line: Line | undefined, beside?: boolean) => void;
 };
 const fields = {
-  go: { placeholder: "Go to or do anything", label: "Go to or do" },
+  go: { placeholder: "Find an agent, task, draft or command…", label: "Go to or do" },
   search: { placeholder: "Search records", label: "Search every record" },
   split: { placeholder: "Find a destination", label: "Split right" },
 };
+function placeholder(mode: Mode, filter: Filter) {
+  if (mode === "search" || filter === "All") return fields[mode].placeholder;
+  return {
+    Agents: "Find an agent or purpose…",
+    Tasks: "Find a task by # or title…",
+    Commands: "Find a command or spell…",
+    Drafts: "Find a recipient or draft text…",
+    Instruments: "Find an instrument…",
+  }[filter];
+}
 function PaletteHead({
+  filter,
   mode,
   query,
   shown,
@@ -897,7 +1208,7 @@ function PaletteHead({
   run,
   close,
 }: Navigation & {
-  query: string;
+  filter: Filter;
   setQuery: (q: string) => void;
   setPages: (n: number) => void;
   setMode: (m: Mode) => void;
@@ -906,7 +1217,7 @@ function PaletteHead({
   const input = useRef<HTMLInputElement>(null);
   function navigate(index: number) {
     setActive(index);
-    requestAnimationFrame(() => document.getElementById(`palette-line-${index}`)?.scrollIntoView({ block: "nearest" }));
+    nextPaneFrame(() => document.getElementById(`palette-line-${index}`)?.scrollIntoView({ block: "nearest" }));
   }
   return (
     <div className="palette-head">
@@ -922,18 +1233,22 @@ function PaletteHead({
         ref={input}
         className="palette-field"
         autoComplete="off"
+        autoCapitalize="none"
+        autoCorrect="off"
+        aria-autocomplete="list"
         spellCheck={false}
-        placeholder={fields[mode].placeholder}
+        placeholder={placeholder(mode, filter)}
         value={query}
         autoFocus
         aria-label={fields[mode].label}
         role="combobox"
         aria-expanded="true"
         aria-controls="palette-lines"
-        aria-activedescendant={shown.length ? `palette-line-${at}` : undefined}
-        onChange={(e) => (setQuery(e.target.value), navigate(0), setPages(1))}
+        aria-activedescendant={at >= 0 ? `palette-line-${at}` : undefined}
+        onChange={(e) => (navigate(0), setQuery(e.target.value), setPages(1))}
         onKeyDown={(e) => {
-          if (!e.nativeEvent.isComposing) keyDown(e, mode, query, shown, at, navigate, setMode, run);
+          if (!e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229)
+            keyDown(e, mode, query, shown, at, navigate, setMode, run);
         }}
       />
       {query && (
@@ -942,9 +1257,9 @@ function PaletteHead({
           className="palette-clear"
           aria-label="Clear search"
           onClick={() => {
+            navigate(0);
             setQuery("");
             setPages(1);
-            navigate(0);
             input.current?.focus();
           }}
         >
@@ -956,9 +1271,9 @@ function PaletteHead({
           type="button"
           className="btn small palette-scope"
           aria-pressed={mode === "search"}
+          title={mode === "search" ? "Back to commands and destinations" : "Search agent records and task messages"}
           onClick={() => {
             setMode(mode === "search" ? "go" : "search");
-            navigate(0);
             input.current?.focus();
           }}
         >
@@ -971,7 +1286,7 @@ function PaletteHead({
         </button>
       )}
       <button type="button" className="palette-close" aria-label="Close command palette" onClick={close}>
-        <Kbd of={KEYS.anywhere.close} />
+        {mode !== "search" && <Kbd of={KEYS.anywhere.close} />}
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="m4 4 8 8M12 4l-8 8" />
         </svg>
@@ -979,19 +1294,40 @@ function PaletteHead({
     </div>
   );
 }
-function PaletteList({ state, mode, shown, at, setActive, run }: Navigation & { state: HostState | undefined }) {
+// Same instrument path can exist under multiple tasks. Keep preference ids intact.
+function rowKey(line: Line) {
+  if (line.hit) return JSON.stringify([line.hit.address, line.hit.task, line.hit.seq]);
+  return line.id.startsWith("view:") ? `${line.id}\n${line.hint}` : line.id;
+}
+function PaletteList({ state, mode, shown, at, setActive, run, query }: Navigation & { state: HostState | undefined }) {
   const { marker, drawn } = useGrowing<HTMLLIElement>(shown.length);
-  const listed = shown.slice(0, Math.max(drawn, at + 1));
+  const listed = shown.slice(0, Math.max(18, drawn, at + 1));
   return (
-    <ul id="palette-lines" role="listbox" className="palette-lines">
-      {mode !== "search" && shown.length === 0 && <li className="empty">Nothing matches</li>}
+    <ul id="palette-lines" role="listbox" aria-label={fields[mode].label} className="palette-lines">
+      {mode !== "search" && shown.length === 0 && (
+        <li role="presentation" className="empty">
+          <span role="status">
+            {query ? "Nothing matches. Try a shorter query or change the filter." : "No results in this filter."}
+          </span>
+        </li>
+      )}
       {listed.map((line, i) => (
-        <Fragment key={line.id}>
+        <Fragment key={rowKey(line)}>
           <LineHeading line={line} state={state} mode={mode} priorGroup={shown[i - 1]?.group} />
-          <PaletteItem line={line} state={state} mode={mode} i={i} at={at} setActive={setActive} run={run} />
+          <PaletteItem
+            query={query}
+            count={shown.length}
+            line={line}
+            state={state}
+            mode={mode}
+            i={i}
+            at={at}
+            setActive={setActive}
+            run={run}
+          />
         </Fragment>
       ))}
-      {listed.length < shown.length && <li ref={marker} role="presentation" />}
+      {drawn < shown.length && <li ref={marker} role="presentation" />}
     </ul>
   );
 }
@@ -999,16 +1335,27 @@ function useTaskViews(open: boolean, state: HostState | undefined) {
   const [views, setViews] = useState<TaskView[]>([]);
   useEffect(() => {
     if (!open || !state) return;
-    let current = true;
-    Promise.all(
-      state.tasks.map((task) =>
-        api
-          .instruments(task.id)
-          .then((list) => list.map((view) => ({ ...view, task: task.id })))
-          .catch(() => []),
-      ),
-    ).then((lists) => current && setViews(lists.flat()));
-    return () => void (current = false);
+    const queue = state.tasks.filter((task) => task.status !== "closed");
+    const controller = new AbortController();
+    async function drain() {
+      while (queue.length && !controller.signal.aborted) {
+        const task = queue.shift()!;
+        const views = await api.instruments(task.id, controller.signal).catch(() => []);
+        if (!controller.signal.aborted && views.length)
+          setViews((prev) => [
+            ...prev.filter((v) => v.task !== task.id),
+            ...views.map((view) => ({ ...view, task: task.id })),
+          ]);
+      }
+    }
+    setViews([]);
+    const timer = setTimeout(() => {
+      for (let i = 0; i < 3; i++) void drain();
+    }, 240);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [open]);
 
   return views;
@@ -1038,6 +1385,7 @@ function usePromptLines(open: boolean, mode: Mode, place: Place): Line[] {
   return (prompts ?? []).map((prompt) => ({
     id: `prompt:${prompt.id}`,
     group: "Spells",
+    command: "spell",
     label: `/${prompt.name}`,
     sub: prompt.description,
     spellNames: prompt.names.map((name) => `/${name}`),
@@ -1046,7 +1394,8 @@ function usePromptLines(open: boolean, mode: Mode, place: Place): Line[] {
   }));
 }
 
-const palettePlaceQuery = (open: boolean, mode: Mode, path: string) => (open && mode !== "search" ? path : "");
+const palettePlaceQuery = (places: boolean, filter: Filter, path: string) =>
+  places && (filter === "All" || filter === "Agents") ? path : "";
 
 function useRemoteLines(state: HostState | undefined, enabled: boolean, split: boolean): Line[] {
   const owners = useOwners();
@@ -1062,7 +1411,7 @@ function useRemoteLines(state: HostState | undefined, enabled: boolean, split: b
         label: `Open ${host.name}`,
         sub: host.id,
         hint: host.status,
-        run: () => navigate(paths.remote(host.id)),
+        ...destination(navigate, paths.remote(host.id)),
       });
     for (const a of host.agents) {
       const address = `${host.id}/${a.id}`;
@@ -1072,7 +1421,7 @@ function useRemoteLines(state: HostState | undefined, enabled: boolean, split: b
         label: `${a.name} · ${host.name}`,
         sub: `${host.label} · ${host.id}`,
         hint: host.live ? a.state : host.status,
-        run: () => navigate(paths.remote(address)),
+        ...destination(navigate, paths.remote(address)),
       });
     }
   }
@@ -1085,6 +1434,16 @@ function useDesktopDestinations(state: HostState | undefined) {
   return destinations;
 }
 
+function paletteOrder(state: HostState | undefined) {
+  return state ? roster(state).map(({ t }) => t) : [];
+}
+function usePastDestinations(places: boolean, filter: Filter, path: string, split: boolean) {
+  const placeQuery = palettePlaceQuery(places, filter, path);
+  const navigate = split ? openSplit : go;
+  const retired = useRetired(placeQuery, navigate);
+  const ended = useEndedTerminals(filter === "All" ? placeQuery : "", navigate);
+  return [...retired, ...ended];
+}
 function usePaletteLines(
   state: HostState | undefined,
   place: Place,
@@ -1095,29 +1454,45 @@ function usePaletteLines(
   mode: Mode,
   path: string,
   search: () => void,
+  filter: Filter,
 ) {
   const split = mode === "split";
   const current = place.view === "trajectory" ? place.name : null;
-  const picked = chosen && chosen.trajectory === current ? chosen : null;
+  const picked = chosen?.trajectory === current ? chosen : null;
   const stack = usePickedStack(open && !split, picked);
-  const views = useTaskViews(open, state);
+  const places = open && mode !== "search";
+  const replies = useReplyDrafts(places && mode === "go");
+  const views = useTaskViews(places && filter === "Instruments", state);
+  const live = useContext(Live);
   const prompts = usePromptLines(open, mode, place);
   const workspace = useContext(Workspace);
-  const order = state ? roster(state).map(({ t }) => t) : [];
+
   const root = useViewRoot();
   const destinations = useDesktopDestinations(state);
+  const remote = useRemoteLines(state, places, split);
+  const history = usePastDestinations(places, filter, path, split);
+  if (!places) return [];
+  const order = paletteOrder(state);
   const lines = goLines(destinations, order, path, waiting, picked, stack, views, tiers, split, root);
-  lines.push(...useRemoteLines(state, open, split));
+  lines.push(...remote);
   if (!split)
     lines.push(
+      ...replyLines(replies, state),
       ...draftLines(open),
       ...prompts,
       ...doLines(root, state, order, current, picked, stack, path, open, workspace, search),
     );
-  const placeQuery = palettePlaceQuery(open, mode, path);
-  const navigate = split ? openSplit : go;
-  lines.push(...useRetired(placeQuery, navigate), ...useEndedTerminals(placeQuery, navigate));
+  lines.push(...launchLines(state, live, split), ...history);
   return lines;
+}
+
+// An abbreviated match can help find a launcher, but may not create a session
+// without a click or explicit keyboard selection. Stop always needs selection.
+function implicitIndex(shown: Line[], active: number, path: string) {
+  const index = Math.min(active, shown.length - 1);
+  const line = shown[index];
+  if (line?.stop || (line?.command === "launch" && line.label.toLowerCase() !== path.toLowerCase())) return -1;
+  return index;
 }
 
 export function Palette({
@@ -1139,12 +1514,19 @@ export function Palette({
   waiting: number;
   needs?: Need[];
 }) {
+  useRememberWork(state, place);
   const tiers = useTiers(state, needs);
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("All");
   const [scope, setMode] = useState<Mode>("go");
   const mode = split ? "split" : scope;
-  const [active, setActive] = useState(0);
+  const [active, selectIndex] = useState(0);
+  const [selected, selectLine] = useState<string | null>(null);
+  function setActive(index: number) {
+    selectIndex(index);
+    selectLine(null);
+  }
   const [pages, setPages] = useState(1);
   useOpenParam(location.pathname + location.search);
 
@@ -1155,33 +1537,53 @@ export function Palette({
     }
     if (dialog.current!.open) dialog.current!.close();
     setQuery("");
+    setFilter("All");
     setMode("go");
     setActive(0);
     setPages(1);
   }, [open]);
 
   const path = query.trim();
-  const lines = usePaletteLines(state, place, chosen, waiting, tiers, open, mode, path, () => setMode("search"));
+  const lines = usePaletteLines(
+    state,
+    place,
+    chosen,
+    waiting,
+    tiers,
+    open,
+    mode,
+    path,
+    () => setMode("search"),
+    filter,
+  );
   const search = useSearch(mode === "search" ? path : "", api.PAGE * pages);
-  const used = recent();
   const groups = [...new Set(search.hits.map((hit) => hit.agent ?? `Task ${hit.task}`))];
   const older = search.total - search.hits.length;
   const shown = chooseLines(
     open,
     mode,
     () => searchLines(search.hits, path, groups, older, () => setPages((n) => n + 1)),
-    () => rankedLines(lines, query, path, used),
+    () => switchLines(lines, query, path, recent(state), filter, state, place),
   );
-  const at = Math.min(active, shown.length - 1);
+  // Never transfer an explicit selection to a different command when a live update
+  // removes the previous row (e.g. Stop Alice must not become Stop all).
+  // Stop is never the implicit Enter target, even for an exact query. It takes a
+  // click or an explicit movement key; incidental pointer travel cannot arm it.
+  const at = selected ? shown.findIndex((line) => rowKey(line) === selected) : implicitIndex(shown, active, path);
+  function selectRow(i: number) {
+    selectIndex(i);
+    selectLine(shown[i] ? rowKey(shown[i]) : null);
+  }
 
-  function run(line: Line | undefined) {
-    if (!line) return;
+  const current = paletteSource();
+  function run(line: Line | undefined, beside = false) {
+    if (!line || (beside && !line.beside)) return;
     if (line.id === "search") return (setMode("search"), setActive(0));
-    if (line.id === "more") return line.run();
-    if (mode === "go")
-      localStorage.setItem(personalKey(RECENT), JSON.stringify({ ...recent(), [line.id]: Date.now() }));
+    if (line.id === "more") return (setActive(at), line.run());
+    if (mode === "go") remember(line);
     onClose();
-    requestAnimationFrame(line.run);
+    const action = beside ? line.beside! : line.run;
+    requestAnimationFrame(() => current() && action());
   }
 
   return (
@@ -1190,23 +1592,263 @@ export function Palette({
       className="palette"
       data-mode={mode}
       aria-label={split ? "Split right" : "Go to or do anything"}
-      onCancel={onClose}
+      onCancel={(event) => {
+        if (mode !== "search") return onClose();
+        event.preventDefault();
+        setMode("go");
+        setActive(0);
+        event.currentTarget.querySelector<HTMLInputElement>(".palette-field")?.focus();
+      }}
       onClick={(e) => e.target === dialog.current && onClose()}
     >
       <PaletteHead
+        filter={filter}
         mode={mode}
         query={query}
         shown={shown}
         at={at}
-        setQuery={setQuery}
-        setActive={setActive}
+        setQuery={(value) => {
+          setQuery(value);
+          setActive(0);
+        }}
+        setActive={selectRow}
         setPages={setPages}
-        setMode={setMode}
+        setMode={(value) => {
+          if (filter === "Drafts" && value === "search") setQuery("");
+          setMode(value);
+          setActive(0);
+        }}
         run={run}
         close={onClose}
       />
-      {mode === "search" && path && <SearchStatus search={search} groups={groups} older={older} />}
-      <PaletteList state={state} mode={mode} shown={shown} at={at} setActive={setActive} run={run} />
+      {mode === "search" ? (
+        <SearchStatus search={search} groups={groups} older={older} />
+      ) : (
+        <div className="switch-scopes" role="group" aria-label="Filter results">
+          {filters
+            .filter((f) => !split || (f !== "Drafts" && f !== "Commands"))
+            .map((f) => (
+              <button
+                type="button"
+                key={f}
+                aria-pressed={filter === f}
+                onClick={() => {
+                  if (filter === "Drafts" && f !== filter) setQuery("");
+                  setFilter(f);
+                  setActive(0);
+                  dialog.current?.querySelector<HTMLInputElement>(".palette-field")?.focus();
+                }}
+              >
+                {f}
+              </button>
+            ))}
+        </div>
+      )}
+      <div className="switch-grid">
+        <PaletteList
+          key={`${mode}:${filter}`}
+          query={path}
+          state={state}
+          mode={mode}
+          shown={shown}
+          at={at}
+          setActive={selectRow}
+          run={run}
+        />
+        <SwitchPreview state={state} line={shown[at]} close={onClose} split={split} />
+      </div>
+      <PaletteFoot line={shown[at]} mode={mode} at={at} count={shown.length} />
     </dialog>
+  );
+}
+
+function enterLabel(line: Line, mode: Mode) {
+  if (line.id === "more") return "Show more";
+  if (line.id === "search") return "Search records";
+  if (line.stop) return line.hint;
+  if (line.hit) return line.hit.agent ? "Open entry" : "Open task";
+  if (line.command === "spell") return "Insert in draft";
+  if (line.group === "Drafts") return "Resume draft";
+  if (line.command) return line.label;
+  return mode === "split" ? "Open in split" : "Open";
+}
+function PaletteFoot({ line, mode, at, count }: { line: Line | undefined; mode: Mode; at: number; count: number }) {
+  return (
+    <div className="palette-foot">
+      {count > 0 && (
+        <small>
+          <Kbd of={KEYS.palette.choose} /> {line ? `${at + 1} / ${count}` : "Choose a result"}
+        </small>
+      )}
+      <span className={line?.stop ? "stopping" : undefined}>
+        {line && (
+          <>
+            <Kbd of={KEYS.palette.run} /> {enterLabel(line, mode)}
+          </>
+        )}
+      </span>
+      {line?.beside && mode !== "split" && (
+        <small>
+          Open in split <Kbd of={KEYS.palette.beside} />
+        </small>
+      )}
+      {mode === "search" && (
+        <small>
+          Back <Kbd of={KEYS.palette.back} />
+        </small>
+      )}
+    </div>
+  );
+}
+
+function RecordPreview({ line, hit, state }: { line: Line; hit: Hit; state: HostState | undefined }) {
+  const task = hit.task ? state?.tasks.find((t) => t.id === hit.task) : undefined;
+  const [start, end] = line.found!;
+  return (
+    <aside className="switch-preview match-preview" aria-label="Record match">
+      <header>
+        {line.mark && <Mark name={line.mark} state={state} size="sm" />}
+        <strong title={line.group}>{line.group}</strong>
+      </header>
+      {task && <b>{task.title}</b>}
+      <small>{fullTime(hit.at)}</small>
+      <div className="switch-label">
+        {hit.agent ? `Entry #${hit.seq}` : "Task message"}
+        <span>{where(hit)}</span>
+      </div>
+      <div className="match-excerpt">
+        {line.label.slice(0, start)}
+        <mark>{line.label.slice(start, end)}</mark>
+        {line.label.slice(end)}
+      </div>
+      {line.times && <small>Latest of {line.times} matching entries</small>}
+    </aside>
+  );
+}
+function TaskPreview({ task, state }: { task: NonNullable<Line["task"]>; state: HostState | undefined }) {
+  return (
+    <aside className="switch-preview match-preview" aria-label="Task details">
+      <header>
+        <strong>Task {task.id}</strong>
+        <small>{task.status}</small>
+      </header>
+      <b>{task.title}</b>
+      {task.blocked_reason && <div className="switch-blocker">{task.blocked_reason}</div>}
+      <small>Created {fullTime(task.created_at)}</small>
+      <div className="switch-label">
+        Participants<span>{task.participants.length}</span>
+      </div>
+      {task.participants.map((person) => (
+        <div key={person.id} className="switch-person">
+          <Mark state={state} name={person.name} id={person.id} size="xs" />
+          {person.name}
+          {person.focused && <small>focused</small>}
+        </div>
+      ))}
+    </aside>
+  );
+}
+function SwitchPreview({
+  state,
+  line,
+  close,
+  split,
+}: {
+  state: HostState | undefined;
+  line: Line | undefined;
+  close: () => void;
+  split: boolean;
+}) {
+  if (!line) return null;
+  if (line.draft)
+    return <DraftDetail key={line.id} state={state} label={line.label} mark={line.mark} draft={line.draft} />;
+  if (line.hit) return <RecordPreview key={rowKey(line)} state={state} line={line} hit={line.hit} />;
+  if (line.task) return <TaskPreview key={line.id} state={state} task={line.task} />;
+  if (!state || !line.id.startsWith("go:")) return null;
+  return <AgentPreview key={line.id} state={state} line={line} close={close} split={split} />;
+}
+function AgentPreview({
+  state,
+  line,
+  close,
+  split,
+}: {
+  state: HostState;
+  line: Line;
+  close: () => void;
+  split: boolean;
+}) {
+  const t = indexOf(state).byName.get(line.label)!;
+  const current = paletteSource();
+  const run = (action: () => void) => {
+    close();
+    requestAnimationFrame(() => current() && action());
+  };
+  const task = focusOf(state, t.name);
+  const reply = summary(t.last_text ?? "");
+  const ref = t.last_text_id ? `entry:${t.name}/${t.last_text_id}` : null;
+  return (
+    <aside className="switch-preview">
+      <header>
+        <Mark name={t.name} state={state} size="sm" />
+        <strong>{t.name}</strong>
+        <small>{line.hint}</small>
+      </header>
+      <small title={t.cwd}>
+        {state.host.hostname} / {t.cwd.split("/").pop()}
+      </small>
+      {task && (
+        <button className="switch-task" onClick={() => run(() => (split ? openSplit : go)(paths.task(task.id)))}>
+          #{task.id} · {task.title} ↗
+        </button>
+      )}
+      {!task && t.purpose && <p>{summary(t.purpose)}</p>}
+      {reply && (
+        <>
+          <div className="switch-label">Latest reply {t.last_text_at && <When at={t.last_text_at} />}</div>
+          <p>{reply}</p>
+        </>
+      )}
+      {!split && <AgentActions line={line} replyRef={reply ? ref : null} run={run} />}
+    </aside>
+  );
+}
+
+function AgentActions({
+  line,
+  replyRef,
+  run,
+}: {
+  line: Line;
+  replyRef: string | null;
+  run: (action: () => void) => void;
+}) {
+  const workspace = useContext(Workspace);
+  return (
+    <footer>
+      {replyRef && document.querySelector("form.composer") && (
+        <button
+          className="btn small attach-reply"
+          aria-keyshortcuts="Meta+Enter Control+Enter"
+          title="Attach reply to current draft · ⌘/Ctrl Enter"
+          onClick={() =>
+            run(() => {
+              if (!workspace.pick(replyRef)) api.showRefusal("Draft unavailable");
+              else workspace.focusComposer?.();
+            })
+          }
+        >
+          Attach reply <Kbd of={KEYS.palette.attachReply} />
+        </button>
+      )}
+      {line.beside && (
+        <button className="btn small" onClick={() => run(line.beside!)}>
+          Split
+        </button>
+      )}
+      <button className="btn small primary" onClick={() => run(() => writeTo(line.label))}>
+        Write
+      </button>
+    </footer>
   );
 }

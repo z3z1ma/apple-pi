@@ -70,7 +70,7 @@
 
 .facets {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
   gap: var(--s4) var(--s5);
 }
 .chart-cell {
@@ -198,7 +198,7 @@
 .chart-plot .flow-link {
   fill: none;
   stroke: currentColor;
-  stroke-opacity: 0.26;
+  stroke-opacity: 0.18;
   cursor: pointer;
 }
 .chart-plot .flow-link[data-hue],
@@ -216,10 +216,10 @@
   color: var(--fg-2);
 }
 .chart-plot .flow-link[data-active] {
-  stroke-opacity: 0.55;
+  stroke-opacity: 0.32;
 }
 .chart-plot .flow-link[data-picked] {
-  stroke-opacity: 0.7;
+  stroke-opacity: 0.42;
 }
 .chart-plot .flow-node {
   color: var(--fg);
@@ -231,9 +231,11 @@
   fill: currentColor;
 }
 .chart-plot .flow-node text {
-  fill: var(--fg-3);
+  pointer-events: none;
+  fill: var(--fg-2);
 }
 .chart-plot .flow-node .flow-name {
+  font-weight: 500;
   fill: var(--fg);
 }
 
@@ -243,13 +245,17 @@
   justify-items: center;
   gap: var(--s1);
   margin: 0;
-  padding: var(--s2) 0;
+  padding: var(--s1) 0;
   min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
 }
 .view-gauge svg {
   display: block;
   overflow: visible;
-  font: 400 var(--mono-s)/1 var(--f-mono);
+  max-width: 100%;
+  height: auto;
+  font: 400 var(--mono)/1 var(--f-mono);
   font-variant-numeric: tabular-nums;
 }
 .gauge-track,
@@ -258,7 +264,7 @@
   stroke-width: 8;
 }
 .gauge-track {
-  stroke: var(--bg-3);
+  stroke: var(--line);
 }
 .gauge-value {
   stroke: var(--ink);
@@ -275,12 +281,17 @@
   font: 500 var(--display)/1 var(--f-mono);
   letter-spacing: -0.02em;
 }
+.gauge-reading[data-long] {
+  font-size: var(--sans-l);
+}
 .gauge-unit {
   fill: var(--fg-3);
   font: 400 var(--mono)/1 var(--f-mono);
   letter-spacing: 0;
 }
 .view-gauge figcaption {
+  min-width: 0;
+  max-width: 100%;
   display: grid;
   justify-items: center;
   gap: 2px;
@@ -295,6 +306,9 @@
 /* a word-sized line */
 .spark {
   display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: var(--s2);
   vertical-align: middle;
@@ -305,7 +319,8 @@
 .spark svg {
   width: calc(2 * var(--s6));
   height: var(--s4);
-  flex: none;
+  flex: 0 1 auto;
+  min-width: var(--s6);
   overflow: visible;
 }
 .spark path {
@@ -327,4 +342,82 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
+}
+
+/* An identifier can be wider than the entire plot in a narrow message or facet. */
+:is(.chart, .timeline) .chart-head,
+.chart .legend button,
+.chart .readout {
+  overflow-wrap: anywhere;
+}
+.chart .legend li,
+.chart .legend button {
+  min-width: 0;
+  max-width: 100%;
+}
+.chart .legend button {
+  white-space: normal;
+  min-height: 26px;
+  border-radius: 5px;
+}
+.chart .readout {
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  width: max-content;
+  max-width: 100%;
+}
+
+/* A long reading can wrap without moving the span out from under the pointer. */
+.timeline > .chart-head {
+  padding: var(--s1) 0 0;
+}
+
+.chart > .chart-head:empty {
+  display: none;
+}
+.chart .chart-empty {
+  padding: var(--s3);
+  min-height: calc(2 * var(--s6));
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.chart .legend {
+  margin-top: var(--s1);
+}
+@container (width < 30rem) {
+  .chart .readout {
+    padding-inline: var(--s2);
+  }
+  .readout-row {
+    gap: var(--s1);
+  }
+}
+.readout-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding-bottom: var(--s1);
+  color: var(--fg);
+  font-weight: 500;
+}
+.readout-head span {
+  color: var(--fg-3);
+  white-space: nowrap;
+}
+.readout-row[data-total] {
+  margin-top: 2px;
+  padding-top: 3px;
+  border-top: 1px solid var(--line);
+}
+.readout-row[data-total] i {
+  visibility: hidden;
+}
+.chart .legend button:hover {
+  color: var(--fg);
+}
+.chart .legend button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }

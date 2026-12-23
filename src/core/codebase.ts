@@ -2,7 +2,13 @@
 // the empty path denotes its root directory.
 export type CodebaseEntry = { path: string; name: string; dir: boolean };
 export type CodebaseEntries = { entries: CodebaseEntry[]; total: number };
-export type CodebaseFile = { identity?: string; path: string; text: string; revision: string };
+export type CodebaseFile = {
+  preview?: { project: boolean; image: string | undefined; size: number };
+  identity?: string;
+  path: string;
+  text: string;
+  revision: string;
+};
 // Match offsets are zero-based Unicode code point positions in the original path.
 export type CodebaseSearch = { paths: string[]; matches: Record<string, number[]> };
 export type CodebaseSave =

@@ -2,6 +2,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: auto;
   flex: 1;
 }
 .code-room-row,
@@ -11,6 +12,7 @@
   flex: none;
   align-items: center;
   gap: var(--s2);
+  min-height: 38px;
   border-bottom: 1px solid var(--line);
   padding: var(--s1) var(--s3);
   font: 500 var(--sans-s)/1.4 var(--f-sans);
@@ -38,7 +40,8 @@
   align-items: center;
   flex: none;
   max-width: 100%;
-  gap: var(--s1);
+  gap: 6px;
+  border-radius: 6px;
   padding: var(--s1) var(--s2);
   white-space: nowrap;
   overflow: hidden;
@@ -46,9 +49,9 @@
   background: transparent;
   color: var(--fg-2);
 }
-.code-room-files button,
+.code-room-files bdi,
 .code-room-people span {
-  font: 400 var(--mono)/1.4 var(--f-mono);
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
   text-overflow: ellipsis;
   overflow: hidden;
 }
@@ -67,7 +70,7 @@
   color: var(--fg);
 }
 .code-room-files button[aria-pressed="true"] {
-  box-shadow: var(--chosen);
+  box-shadow: inset 0 0 0 1px var(--line-2);
 }
 .code-room-recovery {
   max-height: 40%;
@@ -79,6 +82,8 @@
   width: 100%;
 }
 footer.code-room-row {
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
   padding-inline-end: 80px;
 }
 
@@ -109,4 +114,12 @@ footer.code-room-row {
 .room-last-copy textarea {
   flex: 1;
   font: 400 var(--mono)/1.5 var(--f-mono);
+}
+
+@media (pointer: coarse) {
+  .code-room :is(.btn, .link, .room-path),
+  .code-room-files button,
+  .code-room-people button {
+    min-height: 44px;
+  }
 }

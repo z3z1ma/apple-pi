@@ -10,16 +10,16 @@ export const isReadingBeside = () =>
 export function useCodebaseLayout() {
   const page = useRef<HTMLElement>(null);
   const editor = useRef<HTMLElement>(null);
-  const [narrow, setNarrow] = useState(false);
+  const [width, setWidth] = useState(960);
   useLayoutEffect(() => {
     const root = page.current!;
-    const measure = () => setNarrow(root.clientWidth < STACK_CODEBASE_BELOW);
+    const measure = () => setWidth(root.clientWidth);
     const observer = new ResizeObserver(measure);
     observer.observe(root);
     measure();
     return () => observer.disconnect();
   }, []);
-  return { page, editor, narrow };
+  return { page, editor, width, narrow: width < STACK_CODEBASE_BELOW };
 }
 
 export function useExplorerPresentation(narrow: boolean, hasFile: boolean, live: boolean) {

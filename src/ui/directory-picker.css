@@ -12,49 +12,252 @@
   text-overflow: ellipsis;
   color: var(--fg-2);
 }
-#agent-directories {
-  width: min(500px, calc(100vw - var(--s4)));
+.agent-directory.addr:hover {
+  background: var(--bg-3);
 }
-#agent-directories .form {
-  grid-template-columns: minmax(0, 1fr);
+.agent-directory .path .tail,
+.folder-browser .path .tail {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.directory-options {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  max-height: 22dvh;
+
+/* A composer can be anywhere on screen. Keep both pickers inside the visual
+   viewport even when the keyboard opens or the composer is in a split pane. */
+#agent-directories,
+dialog.project-picker {
+  --folder-room: min(100dvh, var(--app-height, 100dvh));
+  position-area: none;
+  position-try-fallbacks: none;
+  inset: var(--app-top, 0px) 0 calc(100dvh - var(--folder-room) - var(--app-top, 0px));
+  margin: auto;
+  width: min(716px, calc(100vw - var(--s4)));
+  max-height: calc(var(--folder-room) - var(--s4));
+  padding: 0;
+  border-radius: 9px;
+  letter-spacing: normal;
   overflow: auto;
   overscroll-behavior: contain;
 }
-.directory-options button {
+.folder-browser {
+  display: grid;
+  grid-template-columns: minmax(0, 31%) minmax(0, 1fr);
+  grid-template-rows: auto max-content minmax(140px, 1fr) auto;
+  height: min(540px, calc(var(--folder-room) - var(--s5)));
+  background: var(--bg);
+}
+.folder-browser :is(header, nav, footer) {
+  grid-column: 1 / -1;
+}
+.folder-browser header,
+.folder-filter,
+.folder-browser footer {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s3) var(--s4);
+}
+.folder-browser header,
+.folder-browser footer,
+.folder-browser aside {
+  background: var(--bg-2);
+}
+.folder-browser header {
+  justify-content: space-between;
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+  border-bottom: 1px solid var(--line);
+}
+.folder-browser h2 {
+  flex: none;
+  font: 580 16px/1.4 var(--f-sans);
+  letter-spacing: -0.03em;
+  color: var(--fg);
+}
+.folder-browser header span,
+.folder-browser :is(button bdi, small) {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.folder-browser nav,
+.folder-browser aside,
+.directory-options {
+  padding: var(--s2);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.folder-browser nav {
+  display: flex;
+  border-bottom: 1px solid var(--line);
+}
+.folder-browser :where(nav, aside, .directory-options) button {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  min-height: var(--s6);
+  padding: var(--s1) var(--s2);
   border: 0;
+  border-radius: 0;
   background: transparent;
+  color: var(--fg);
+  text-align: start;
+}
+.folder-browser :where(nav, aside, .directory-options) button:hover {
+  background: var(--select);
+}
+.folder-browser nav button {
+  max-width: 80%;
+  flex: none;
+}
+.folder-browser nav button + button::before,
+.directory-options button::after {
+  content: "›";
+  color: var(--fg-3);
+}
+.folder-browser nav button:last-child {
+  font-weight: 550;
+  background: var(--select);
+}
+.folder-browser aside {
+  border-right: 1px solid var(--line);
+}
+.folder-browser aside button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding-block: var(--s2);
+  border-inline-start: 2px solid transparent;
+}
+.folder-browser aside button[aria-current],
+.folder-browser .directory-options button:focus-visible {
+  background: var(--select);
+  border-inline-start-color: var(--ink);
+}
+.folder-browser aside small {
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  color: var(--fg-2);
+}
+.folder-browser aside .label {
+  display: block;
+  margin: var(--s3) var(--s2) var(--s1);
+}
+.folder-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.folder-filter {
+  padding-bottom: 0;
+}
+.folder-browser input:is([type="search"], [type="text"]) {
+  min-width: 0;
+  flex: 1;
+  height: var(--s6);
+  padding: 0 var(--s2);
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  border-radius: 6px;
+}
+.folder-filter label {
   display: flex;
   align-items: center;
   gap: var(--s1);
-  padding: var(--s1);
-  min-width: 0;
-  min-height: var(--s6);
-  text-align: left;
+  color: var(--fg-2);
+}
+.folder-browser .directory-options button {
+  width: 100%;
+  border-inline-start: 2px solid transparent;
+}
+.directory-options svg {
+  flex: none;
+  color: var(--fg-2);
+}
+.folder-browser .directory-options .path {
+  display: block;
+  font-family: inherit;
+  user-select: none;
+}
+.directory-options button::after {
+  margin-inline-start: auto;
+}
+.directory-options p {
+  padding: var(--s2);
+  color: var(--fg-2);
 }
 .directory-options [role="alert"] {
   color: var(--fail);
   overflow-wrap: anywhere;
 }
-.agent-directory.addr:hover,
-.directory-options button:hover {
-  background: var(--bg-3);
+.folder-browser footer {
+  border-top: 1px solid var(--line);
 }
-.agent-directory .path .tail,
-#agent-directories .path .tail {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.folder-browser footer input {
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
 }
-#agent-directories .row {
-  display: flex;
-  gap: var(--s2);
-  align-items: center;
-  min-width: 0;
-}
-#agent-directories .btn {
+.folder-browser .btn {
   flex: none;
+  min-height: var(--s6);
+}
+@media (width < 550px) {
+  .folder-browser {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto max-content max-content minmax(120px, 1fr) auto;
+  }
+  .folder-browser header {
+    display: block;
+  }
+  .folder-browser header span {
+    display: block;
+  }
+  .folder-browser aside {
+    display: flex;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .folder-browser aside button {
+    width: auto;
+    max-width: 75%;
+    flex: none;
+    padding-block: var(--s1);
+  }
+  .folder-browser aside .label {
+    display: none;
+  }
+  .folder-browser :is(header, footer, .folder-filter) {
+    padding-inline: var(--s2);
+  }
+  .folder-browser footer {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .folder-browser footer input[type="text"] {
+    flex-basis: 100%;
+  }
+}
+@media (pointer: coarse) {
+  .folder-browser :is(button, .btn, label, input[type="text"], input[type="search"]) {
+    min-height: 44px;
+  }
+  .folder-browser input:is([type="text"], [type="search"]) {
+    font-size: 16px;
+  }
+}
+
+/* This control also lives inside the new-agent form; it isn't a text field. */
+.folder-filter label {
+  flex: none;
+  white-space: nowrap;
+  min-height: var(--s6);
+}
+#agent-directories .folder-filter input[type="checkbox"],
+.project-picker .folder-filter input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  flex: none;
+  margin: 0;
+  padding: 0;
 }

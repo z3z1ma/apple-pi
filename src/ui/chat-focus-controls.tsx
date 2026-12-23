@@ -1,24 +1,28 @@
-import { useId, useState, useEffect, type ReactNode } from "react";
+import { useContext, useRef, useId, useState, useEffect, type ReactNode, type Ref } from "react";
 import { bareName, isHumanName } from "../core/trajectory-name.ts";
-import { chatDetailPreference } from "../core/desktop-preferences.ts";
+import { z } from "zod";
 import { personalKey } from "./identity.ts";
 import { decodePreference, savePreference } from "./preferences.ts";
+import { go, paths } from "./route.ts";
 import { pane } from "./pane.ts";
 import { backgroundKind } from "./chat-focus.ts";
 import type { CommandRecord } from "./api.ts";
 import { assistantOf, callsOf, factsOf, type Item } from "./record-facts.ts";
+import { ActivityWindow, TimeJump } from "./record-score.tsx";
 import "./chat-focus.css";
+import { LedgerMemory, ToolLedger, ledgerOf, type LedgerFilter } from "./tool-ledger.tsx";
 
-export type ChatDetail = ReturnType<typeof chatDetailPreference.parse>;
-const preference = "apple-pi-chat-detail";
-export function preferredChatDetail(): ChatDetail {
-  return decodePreference(localStorage.getItem(personalKey(preference)), chatDetailPreference, "conversation");
+const widthKey = "apple-pi-chat-wide";
+export function useChatWidth() {
+  const [wide, setWide] = useState(() =>
+    decodePreference(localStorage.getItem(personalKey(widthKey)), z.boolean(), false),
+  );
+  function toggle() {
+    setWide(!wide);
+    savePreference(widthKey, !wide);
+  }
+  return { wide, toggle };
 }
-const modes = {
-  conversation: { label: "Conversation", next: "tools", rows: [] },
-  tools: { label: "Tools", next: "full", rows: [6.5, 9.5] },
-  full: { label: "Full", next: "conversation", rows: [5, 8, 11] },
-} as const;
 
 export function ChatFullscreen() {
   const [expanded, setExpanded] = useState(false);
@@ -66,36 +70,35 @@ export function ChatFullscreen() {
   );
 }
 
-export function ChatMode({ detail, onChange }: { detail: ChatDetail; onChange: (detail: ChatDetail) => void }) {
-  const { label, next, rows } = modes[detail];
-  const hint = `Record detail: ${label}. Switch to ${modes[next].label}`;
+export function ChatWidth({ wide, toggle }: ReturnType<typeof useChatWidth>) {
+  const hint = wide ? "Restore reading width" : "Use full chat width";
   return (
     <button
-      className="chat-mode"
+      className="chat-width"
       type="button"
-      value={detail}
-      aria-label={hint}
+      aria-label="Full chat width"
+      aria-pressed={wide}
       title={hint}
-      onClick={() => {
-        onChange(next);
-        savePreference(preference, next);
-      }}
+      onClick={toggle}
     >
       <svg
-        width="18"
-        height="18"
-        viewBox="0 0 18 18"
+        width="19"
+        height="19"
+        viewBox="0 0 20 20"
         fill="none"
         stroke="currentColor"
-        strokeWidth="1.2"
+        strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
       >
-        <path d="M3.5 2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7l-4 3v-3a2 2 0 0 1-1.5-2V4a2 2 0 0 1 2-2Z" />
-        {rows.map((y, i) => (
-          <line key={y} x1="5" x2={i === rows.length - 1 ? 10.5 : 13} y1={y} y2={y} />
-        ))}
+        <path
+          d={
+            wide
+              ? "M1 10h6.5M4 6.5 7.5 10 4 13.5M19 10h-6.5M16 6.5 12.5 10l3.5 3.5"
+              : "M8 10H1.5M5 6.5 1.5 10 5 13.5M12 10h6.5M15 6.5l3.5 3.5-3.5 3.5"
+          }
+        />
       </svg>
     </button>
   );
@@ -139,7 +142,7 @@ function activityCounts(messages: number, monitorLines: number, calls: number, i
   const counts = [
     messages && plural(messages, "message"),
     monitorLines && plural(monitorLines, "monitor line"),
-    calls && plural(calls, "tool call"),
+    calls && plural(calls, "call"),
   ].filter(Boolean);
   return counts.length ? counts : [plural(items, "activity entry", "activity entries")];
 }
@@ -164,19 +167,24 @@ function ActivityFacts({
       {activityCounts(messages, monitorLines, facts.calls, items).map((count) => (
         <span key={count}>{count}</span>
       ))}
+      {facts.calls > 0 && !messages && <span>{facts.took}</span>}
       {turns !== undefined && <span>{plural(turns, "turn")}</span>}
-      {facts.failed.length > 0 && <span className="fail-fact">{facts.failed.length} failed</span>}
       {(working || facts.running.length > 0) && <span className="coordination-working">working</span>}
     </>
   );
 }
 
 type ActivityFoldProps = {
+  owner: string;
   items: Item[];
   open: boolean;
   working: boolean;
   onToggle: () => void;
+  onInspect?: () => void;
+  seeking?: boolean;
   children: ReactNode;
+  tail?: ReactNode;
+  renderItem?: (item: Item) => ReactNode;
   records: Map<string, CommandRecord>;
   now: number;
 };
@@ -209,32 +217,168 @@ export function ToolActivityFold(props: ActivityFoldProps & { mixed?: boolean })
   );
 }
 
-function ActivityFold({
-  items,
-  turns,
-  label,
-  kind,
-  open,
-  working,
-  onToggle,
-  children,
-  records,
-  now,
-}: ActivityFoldProps & {
-  turns?: number | undefined;
-  label: string;
-  kind: "coordination" | "tool-activity" | "mixed-activity";
-}) {
-  const content = useId();
-  if (!items.length) return null;
+function useActivityFilter(items: Item[], seeking: boolean | undefined) {
+  const memory = useContext(LedgerMemory);
+  const [filter, setFilter] = useState<LedgerFilter>(() => {
+    for (const item of items) {
+      const saved = memory?.filters.get(item.entries[0].entry.id);
+      if (saved) return saved;
+    }
+    return "All";
+  });
+  useEffect(() => {
+    if (!memory) return;
+    for (const item of items) {
+      const id = item.entries[0].entry.id;
+      if (filter === "All") memory.filters.delete(id);
+      else memory.filters.set(id, filter);
+    }
+  }, [filter, items, memory]);
+  const [restore, setRestore] = useState<LedgerFilter | null>(null);
+  // A waveform jump can target a row hidden by the current filter.
+  if (seeking && filter !== "All") {
+    setRestore(filter);
+    setFilter("All");
+  }
+  function changeFilter(next: LedgerFilter) {
+    setRestore(null);
+    setFilter(next);
+  }
+  return { filter, restore, changeFilter };
+}
+
+function needsLedger(items: Item[], open: boolean, facts: ReturnType<typeof factsOf>) {
+  if (items.length <= 8) return facts.calls > 0;
+  return open || facts.failed.length > 0 || facts.mismatch;
+}
+
+function activitySummary({ items, records, now, open, renderItem }: ActivityFoldProps) {
   const first = items[0]!.entries[0].seq;
   const last = items.reduce((seq, item) => Math.max(seq, item.entries.at(-1)!.seq), first);
   const messages = messageCount(items);
   const monitorLines = items.filter((item) => item.entries[0].source === "watcher").length;
   const facts = factsOf(items, records, now);
+  const ledger = renderItem && needsLedger(items, open, facts) ? ledgerOf(items, records, now) : null;
+  const issues = ledger ? ledger.rows.filter((row) => row.failed).map((row) => row.item) : facts.failed;
+  const expected = ledger?.rows.filter((row) => row.expected).length ?? 0;
+  return {
+    first,
+    last,
+    messages,
+    monitorLines,
+    ledger,
+    issues,
+    expected,
+    facts,
+    toolsOnly: !messages && !monitorLines && facts.calls > 0,
+  };
+}
+
+function IssueButton({
+  owner,
+  issues,
+  ledger,
+  open,
+  filter,
+  onToggle,
+}: {
+  owner: string;
+  issues: Item[];
+  ledger: boolean;
+  open: boolean;
+  filter: LedgerFilter;
+  onToggle: (next: LedgerFilter) => void;
+}) {
+  const failure = issues[0]?.entries[0];
+  if (!failure) return null;
+  const pressed = ledger ? open && filter === "Issues" : undefined;
+  return (
+    <button
+      className="fail-fact"
+      type="button"
+      title={
+        !ledger ? `Open first issue · #${failure.seq}` : pressed ? "Show all activity" : "Show issues in this activity"
+      }
+      aria-pressed={pressed}
+      onClick={
+        !ledger ? () => go(paths.trajectory(owner, failure.entry.id)) : () => onToggle(pressed ? "All" : "Issues")
+      }
+    >
+      {plural(issues.length, "issue")} {!ledger && <span aria-hidden="true">↗</span>}
+    </button>
+  );
+}
+
+type FoldProps = ActivityFoldProps & {
+  turns?: number | undefined;
+  label: string;
+  kind: "coordination" | "tool-activity" | "mixed-activity";
+};
+
+function ActivityTrigger({
+  fold,
+  summary,
+  trigger,
+  content,
+  toggle,
+}: {
+  fold: FoldProps;
+  summary: ReturnType<typeof activitySummary>;
+  trigger: Ref<HTMLButtonElement>;
+  content: string;
+  toggle: () => void;
+}) {
+  const { kind, open, label, items, turns, working } = fold;
+  const { toolsOnly, messages, monitorLines, facts, expected } = summary;
+  return (
+    <button
+      type="button"
+      ref={trigger}
+      className={`activity-fold ${kind}-fold`}
+      aria-expanded={open}
+      aria-controls={open ? content : undefined}
+      title={open ? "Collapse activity" : "Show the entries behind this summary"}
+      onClick={toggle}
+    >
+      <span className="activity-label">
+        <b>{toolsOnly ? "Tool activity" : label}</b>
+      </span>
+      <span className="activity-facts">
+        <ActivityFacts
+          messages={messages}
+          monitorLines={monitorLines}
+          items={items.length}
+          turns={turns}
+          working={working}
+          facts={facts}
+        />
+        {!!expected && (
+          <span>
+            {expected} expected {expected === 1 ? "failure" : "failures"}
+          </span>
+        )}
+      </span>
+      <span className="activity-action">{open ? "Hide" : "Show"}</span>
+    </button>
+  );
+}
+
+function ActivityFold(props: FoldProps) {
+  const { owner, items, kind, open, onToggle, onInspect, seeking, children, renderItem, tail, records, now } = props;
+  const content = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const { filter, restore, changeFilter } = useActivityFilter(items, seeking);
+  if (!items.length) return null;
+  const summary = activitySummary(props);
+  const { first, last, ledger, issues } = summary;
+  function toggle() {
+    changeFilter("All");
+    onToggle();
+  }
   return (
     <div className={kind} data-open={open}>
       <article
+        data-activity={first}
         className={`entry activity-summary ${kind}-summary`}
         data-seq={open ? undefined : first}
         data-last={open ? undefined : last}
@@ -242,29 +386,56 @@ function ActivityFold({
         <div className="mg">
           <b>#{first}</b>
         </div>
-        <button
-          type="button"
-          className={`activity-fold ${kind}-fold`}
-          aria-expanded={open}
-          aria-controls={open ? content : undefined}
-          onClick={onToggle}
-        >
-          <span className="activity-label">
-            <b>{label}</b>
-          </span>
-          <span className="activity-facts">
-            <ActivityFacts
-              messages={messages}
-              monitorLines={monitorLines}
-              items={items.length}
-              turns={turns}
-              working={working}
-              facts={facts}
-            />
-          </span>
-        </button>
+        <div className="activity-controls">
+          <ActivityTrigger fold={props} summary={summary} trigger={trigger} content={content} toggle={toggle} />
+          <IssueButton
+            owner={owner}
+            issues={issues}
+            ledger={!!ledger}
+            open={open}
+            filter={filter}
+            onToggle={(next) => {
+              changeFilter(next);
+              if (!open) onToggle();
+              else onInspect?.();
+            }}
+          />
+          {open && restore && (
+            <button type="button" className="link" onClick={() => changeFilter(restore)}>
+              Restore {restore} filter
+            </button>
+          )}
+          <TimeJump name={owner} at={items[0]!.entries[0]} compact />
+        </div>
       </article>
-      {open && <div id={content}>{children}</div>}
+      {open && (
+        <div
+          id={content}
+          onClickCapture={(event) => {
+            if ((event.target as Element).closest(".ledger-row, .ledger-tabs button:not(.ledger-close)")) onInspect?.();
+          }}
+        >
+          <ActivityWindow items={items} records={records} now={now}>
+            {ledger && renderItem ? (
+              <>
+                <ToolLedger
+                  ledger={ledger}
+                  renderItem={renderItem}
+                  filter={filter}
+                  onFilter={changeFilter}
+                  onCollapse={() => {
+                    trigger.current?.focus({ preventScroll: true });
+                    toggle();
+                  }}
+                />
+                {tail}
+              </>
+            ) : (
+              children
+            )}
+          </ActivityWindow>
+        </div>
+      )}
     </div>
   );
 }

@@ -4,7 +4,6 @@ import type {
   ElicitationSpec,
   ElicitationAnswer,
   DecisionFeedback,
-  ElicitationField,
 } from "./elicitation.ts";
 
 export type ConsultationPhase =
@@ -74,7 +73,7 @@ export interface ConsultationContribution {
   round: "peer_review" | "contribution_review";
 }
 
-export interface ConsultationFollowup {
+interface ConsultationFollowup {
   askedBy?: DecisionPerson | undefined;
   id: number;
   fieldId: string;
@@ -133,57 +132,4 @@ export interface ConsultationFieldVotes {
   errors: number;
   missing: number;
   choices: { value: ElicitationAnswer[string]; count: number }[];
-}
-
-type ChoiceCount = { value: ElicitationAnswer[string]; count: number };
-
-function responseValue(response: ConsultationResponse, field: ElicitationField) {
-  return response.answer && Object.hasOwn(response.answer, field.id) ? response.answer[field.id] : undefined;
-}
-
-function tallyResponse(
-  field: ElicitationField,
-  response: ConsultationResponse,
-  tally: ConsultationFieldVotes,
-  counts: Map<string, ChoiceCount>,
-) {
-  if (response.error) {
-    tally.errors++;
-    return;
-  }
-  if (response.abstain || response.fieldAdvice?.[field.id]?.abstain) {
-    tally.abstentions++;
-    return;
-  }
-  const value = responseValue(response, field);
-  if (value === undefined) {
-    tally.missing++;
-    return;
-  }
-  addChoice(field, value, counts);
-}
-
-function addChoice(field: ElicitationField, value: ElicitationAnswer[string], counts: Map<string, ChoiceCount>) {
-  const normalized = field.kind === "multi_choice" && Array.isArray(value) ? [...value].sort() : value;
-  const key = JSON.stringify(normalized);
-  const previous = counts.get(key);
-  counts.set(key, { value: normalized, count: (previous?.count ?? 0) + 1 });
-}
-
-/** Count typed values, not prose. Multi-choice value sets are order-insensitive; rankings retain order. */
-export function summarizeVotes(c: Consultation, responses: ConsultationResponse[]): ConsultationFieldVotes[] {
-  return (c.elicitation?.fields ?? []).map((field) => {
-    const counts = new Map<string, ChoiceCount>();
-    const tally: ConsultationFieldVotes = {
-      fieldId: field.id,
-      participants: c.participants.length,
-      abstentions: 0,
-      errors: 0,
-      missing: c.participants.length - responses.length,
-      choices: [],
-    };
-    for (const response of responses) tallyResponse(field, response, tally, counts);
-    tally.choices = [...counts.values()];
-    return tally;
-  });
 }

@@ -28,7 +28,7 @@ export function BlockTaskDialog({ task, close }: { task: TaskInfo; close: () => 
   const [busy, setBusy] = useState(false);
   useEffect(() => dialog.current?.showModal(), []);
   const dismiss = () => {
-    dialog.current?.close();
+    if (document.hasFocus()) dialog.current?.close();
     close();
   };
   return (
@@ -63,7 +63,7 @@ export function BlockTaskDialog({ task, close }: { task: TaskInfo; close: () => 
         }}
       >
         <h2 id={title}>
-          {task.status === "blocked" ? "Edit blocker" : "Block task"} · {task.title}
+          {task.status === "blocked" ? "Edit blocker" : "Block task"} #{task.id} · {task.title}
         </h2>
         <label>
           Blocker reason

@@ -108,8 +108,10 @@ function Pending({ to, revision, comment, disabled }: Decisions) {
   if (!pending.length) return null;
   return (
     <details className="remote-decisions">
-      <summary>Pending decisions · {pending.length}</summary>
-      <p>Only the owner’s workspace can record a decision. Comments are shared messages.</p>
+      <summary>
+        Pending decisions · {pending.length} <span>{comment ? "Comment only" : "Read only"}</span>
+      </summary>
+      <p>Only the owner’s workspace can record a decision. A comment is a shared message, not an answer or approval.</p>
       {pending.map((item) => (
         <section key={`${item.type}/${item.id}`}>
           <b>{item.title}</b> · {item.type} #{item.id}
@@ -180,6 +182,7 @@ export function RemoteCompose({
       {revision !== null && <Pending to={to} revision={revision} comment={comment} disabled={draft.sending} />}
       <form
         className="composer"
+        aria-label="Collaborator message"
         onSubmit={(event) => {
           event.preventDefault();
           input.current?.focus();
@@ -189,9 +192,13 @@ export function RemoteCompose({
         <div className="to">
           <span className="label">To</span>
           <b title={`${to.peer}/${to.id}`}>{name}</b>
-          <span className="remote-shared">Visible to the owner and transcript readers · Collaborator message</span>
+          <span className="remote-shared">Collaborator message · Visible to the owner and transcript readers</span>
         </div>
-        {draft.uncertain && <p role="alert">{draft.uncertain} Retry unchanged to reuse the same delivery ID.</p>}
+        {draft.uncertain && (
+          <p role="alert">
+            {draft.uncertain} Retry unchanged to reuse the same delivery ID. Any edit starts a new message.
+          </p>
+        )}
         {draft.receipt && <p role="status">{draft.receipt}</p>}
         {draft.message.length > limit && (
           <p role="alert">Shorten the message by {draft.message.length - limit} characters before sending.</p>

@@ -46,26 +46,69 @@ export function AgentName({ name, positions }: { name: string; positions: Set<nu
   );
 }
 
-export function AgentDetails({ state, match }: { state: HostState; match: NonNullable<Row["match"]> }) {
+const matchKinds = ["Exact name", "Prefix", "In name", "Fuzzy name", "Purpose"];
+
+function relevance(match: NonNullable<Row["match"]>) {
+  return [matchKinds[match.kind], match.group, match.local && "This folder"].filter(Boolean).join(" · ");
+}
+
+function purposeExcerpt(text: string, query: string) {
+  const start = text.toLowerCase().indexOf(query.toLowerCase());
+  if (start < 0) return text;
+  const end = start + query.length;
+  const before = Array.from(text.slice(0, start));
+  return (
+    <>
+      {before.length > 10 && "…"}
+      {before.slice(-10).join("")}
+      <mark className="agent-match">{text.slice(start, end)}</mark>
+      {text.slice(end, end + 160)}
+    </>
+  );
+}
+
+function agentDescription(match: NonNullable<Row["match"]>, query: string) {
+  const { agent } = match;
+  const origin = agent.parent || agent.started_by;
+  const detail = (agent.purpose || agent.last_text || agent.cwd).slice(0, 240);
+  return (
+    <small title={detail}>
+      {query && match.kind === 4 && agent.purpose ? (
+        purposeExcerpt(agent.purpose, query)
+      ) : (
+        <>
+          {origin && `↳ ${origin} · `}
+          {detail}
+        </>
+      )}
+    </small>
+  );
+}
+
+export function AgentDetails({
+  state,
+  match,
+  query = "",
+}: {
+  state: HostState;
+  match: NonNullable<Row["match"]>;
+  query?: string;
+}) {
   const live = useContext(Live);
   const { agent, positions } = match;
   const { word, ring, needs } = activity(state, agent, Date.now());
-  const origin = agent.parent || agent.started_by;
-  const detail = (agent.purpose || agent.last_text || agent.cwd).slice(0, 240);
   return (
     <>
       <Mark state={state} name={agent.name} id={agent.id} size="sm" ring={live ? ring : null} needs={live && needs} />
       <span className="agent-picker-copy">
         <span>
-          <b>
+          <b title={agent.name}>
             <AgentName name={agent.name} positions={positions} />
           </b>
           <small>{live ? word : "offline"}</small>
         </span>
-        <small title={detail}>
-          {origin && `↳ ${origin} · `}
-          {detail}
-        </small>
+        {query && <small className="agent-relevance">{relevance(match)}</small>}
+        {agentDescription(match, query)}
       </span>
     </>
   );
@@ -84,10 +127,29 @@ function options(props: Props, query: string, root: string): Row[] {
   return query.trim() && agents[0]?.kind === 0 ? [...rows, ...persons] : [...persons, ...rows];
 }
 
+function useActiveRow(rows: Row[]) {
+  // Pin even the implicit first choice by identity. Live updates may reorder
+  // results, but only editing the query should auto-select another recipient.
+  const [active, setActive] = useState<string | null | undefined>(undefined);
+  if (active === undefined) setActive(rows[0]?.id ?? null);
+  const index = rows.findIndex((row) => row.id === active);
+  if (active != null && index < 0) setActive(null);
+  return { index, setActive };
+}
+
+function isPickerKey(event: KeyboardEvent<HTMLInputElement>) {
+  return !event.nativeEvent.isComposing && !event.altKey && !event.shiftKey && !event.metaKey && !event.ctrlKey;
+}
+
+function nextRowIndex(key: string, index: number, step: number, length: number) {
+  if (index < 0) return key === "End" || key === "ArrowUp" || key === "PageUp" ? length - 1 : 0;
+  return Math.min(length - 1, Math.max(0, index + step));
+}
+
 function Results(props: Props) {
   const root = useViewRoot();
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState("");
+  const pressed = useRef<string | null>(null);
   const [limit, setLimit] = useState(40);
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
@@ -95,24 +157,27 @@ function Results(props: Props) {
     () => options(props, query, root),
     [props.agents, props.people, props.state?.trajectories, query, root],
   );
-  const index = Math.max(
-    0,
-    rows.findIndex((row) => row.id === active),
-  );
+  const { index, setActive } = useActiveRow(rows);
+  const optionId = (row: Row) => `${id}-${encodeURIComponent(row.id)}`;
   const current = rows[index];
   const shown = Math.max(index + 1, limit);
   useLayoutEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   }, [current?.id, index]);
   function keys(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing) return;
-    const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 6, PageUp: -6 }[event.key];
+    if (!isPickerKey(event)) return;
+    const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 6, PageUp: -6, Home: -rows.length, End: rows.length }[
+      event.key
+    ];
     if (step === undefined && event.key !== "Enter") return;
     event.preventDefault();
     event.stopPropagation();
-    if (!current) return;
-    if (step === undefined) props.onSelect(current.id);
-    else setActive(rows[Math.min(rows.length - 1, Math.max(0, index + step))]!.id);
+    if (!rows.length || props.disabled) return;
+    if (step === undefined) {
+      if (current && !event.repeat) props.onSelect(current.id);
+      return;
+    }
+    setActive(rows[nextRowIndex(event.key, index, step, rows.length)]!.id);
   }
   return (
     <>
@@ -126,7 +191,7 @@ function Results(props: Props) {
           aria-expanded="true"
           aria-autocomplete="list"
           aria-controls={id}
-          aria-activedescendant={current ? `${id}-${index}` : undefined}
+          aria-activedescendant={current ? optionId(current) : undefined}
           autoComplete="off"
           spellCheck={false}
           aria-label="Find an agent"
@@ -135,7 +200,8 @@ function Results(props: Props) {
           onKeyDown={keys}
           onChange={(event) => {
             setQuery(event.target.value);
-            setActive("");
+            setActive(undefined);
+            pressed.current = null;
             setLimit(40);
             list.current?.scrollTo(0, 0);
           }}
@@ -166,21 +232,41 @@ function Results(props: Props) {
               </div>
             )}
             <div
-              id={`${id}-${i}`}
+              id={optionId(row)}
+              aria-posinset={i + 1}
+              aria-setsize={rows.length}
               role="option"
               aria-label={row.label}
-              aria-description={row.group}
+              aria-description={query.trim() && row.match ? relevance(row.match) : row.group}
               aria-selected={row === current}
               aria-current={row.id === props.selected || undefined}
+              onPointerDown={() => {
+                pressed.current = row.id;
+              }}
+              onPointerCancel={() => {
+                pressed.current = null;
+              }}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => props.onSelect(row.id)}
+              onClick={(event) => {
+                const down = pressed.current;
+                pressed.current = null;
+                // Touch capture can deliver the click to a row that moved away.
+                // Assistive activation has no pointer coordinates or click count.
+                if (
+                  event.detail &&
+                  (down !== row.id ||
+                    !event.currentTarget.contains(document.elementFromPoint(event.clientX, event.clientY)))
+                )
+                  return;
+                if (!props.disabled) props.onSelect(row.id);
+              }}
             >
               {props.state && row.match ? (
-                <AgentDetails state={props.state} match={row.match} />
+                <AgentDetails state={props.state} match={row.match} query={query.trim()} />
               ) : (
                 <>
                   <HumanMark size="sm" />
-                  <b>{row.label}</b>
+                  <b title={row.label}>{row.label}</b>
                 </>
               )}
               {row.id === props.selected && <span aria-hidden="true">✓</span>}
@@ -213,6 +299,7 @@ export function AgentPicker(props: Props) {
   const { state, label, disabled, onNew } = props;
   const id = useId();
   const layer = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const { agent, person, title } = selection(props);
   const close = () => layer.current?.hidePopover();
@@ -220,6 +307,7 @@ export function AgentPicker(props: Props) {
     <>
       <button
         type="button"
+        ref={trigger}
         className="btn small agent-picker-trigger"
         disabled={disabled}
         popoverTarget={id}
@@ -241,6 +329,13 @@ export function AgentPicker(props: Props) {
         popover="auto"
         role="region"
         aria-label={label}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+          trigger.current?.focus({ preventScroll: true });
+        }}
         onBeforeToggle={(event) => setOpen(event.newState === "open")}
         onToggle={(event) => {
           if (event.newState === "open") layer.current?.querySelector("input")?.focus({ preventScroll: true });

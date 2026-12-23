@@ -307,10 +307,11 @@ function clip(text: string, max: number) {
 function parseCommits(text: string): GitCommit[] {
   if (!text) return [];
   const fields = text.split("\0");
-  if (fields.pop() !== "" || fields.length % 6) throw new Error("Git returned incomplete commit metadata.");
+  if (fields.pop() !== "" || fields.length % 7) throw new Error("Git returned incomplete commit metadata.");
   const commits: GitCommit[] = [];
-  for (let i = 0; i < fields.length; i += 6) {
-    const [id, parentIds, subject, author, date, body] = fields.slice(i, i + 6) as [
+  for (let i = 0; i < fields.length; i += 7) {
+    const [id, parentIds, subject, author, date, committedAt, body] = fields.slice(i, i + 7) as [
+      string,
       string,
       string,
       string,
@@ -327,6 +328,7 @@ function parseCommits(text: string): GitCommit[] {
       subject: clip(subject, 1024),
       author: clip(author, 512),
       date,
+      committedAt,
       ...(body ? { body: clip(body.trimEnd(), 4000) } : {}),
     });
   }
@@ -373,7 +375,7 @@ async function readHistory(root: string, tips: string[], shallow: boolean) {
             "--topo-order",
             `--max-count=${MAX_COMMITS + 1}`,
             "-z",
-            "--format=%H%x00%P%x00%s%x00%an%x00%aI%x00%b",
+            "--format=%H%x00%P%x00%s%x00%an%x00%aI%x00%cI%x00%b",
             ...tips,
             "--",
           ],

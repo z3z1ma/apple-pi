@@ -22,18 +22,42 @@ function label(target?: Audience) {
   return `${machineName(p)} (${p.id} · ${p.owner})`;
 }
 
+// Match the access store’s complete identity regardless of directory field order.
+function audienceKey(target: Audience) {
+  if ("owner" in target) return JSON.stringify({ owner: target.owner });
+  const { id, owner, host, user } = target.peer;
+  return JSON.stringify({ peer: { id, owner, host, user } });
+}
+
 function choices(sharing: NetworkDirectory["sharing"], id: string) {
   const options = new Map<string, { target: Audience; mode: Mode }>();
   for (const peer of sharing?.peers ?? []) {
     for (const target of [{ owner: peer.owner }, { peer }])
-      options.set(JSON.stringify(target), { target, mode: "default" });
+      options.set(audienceKey(target), { target, mode: "default" });
   }
   const rules = sharing?.rules.filter((r) => r.agent === id) ?? [];
-  for (const { audience: target, visibility: mode } of rules) options.set(JSON.stringify(target), { target, mode });
+  for (const { audience: target, visibility: mode } of rules) options.set(audienceKey(target), { target, mode });
   return { options, rules };
 }
 
-function confirmSharing(name: string, next: Mode, target?: Audience) {
+function fallbackRule(
+  network: Visibility | undefined,
+  rules: NonNullable<NetworkDirectory["sharing"]>["rules"],
+  target?: Audience,
+) {
+  if (!network || !target) return;
+  const ownerRule =
+    "peer" in target && rules.find(({ audience }) => "owner" in audience && audience.owner === target.peer.owner);
+  return ownerRule ? `${labels[ownerRule.visibility]} from owner` : `${labels[network]} from network`;
+}
+
+function ruleSummary(current: Mode | undefined, fallback: string | undefined, count: number) {
+  if (fallback) return current === "default" ? `Inherited: ${fallback}` : `Override · Inherit restores ${fallback}`;
+  if (count) return `${count} ${count === 1 ? "override stays" : "overrides stay"} in effect when the default changes.`;
+  return "Applies to all other owners and their machines.";
+}
+
+function confirmSharing(name: string, next: Mode, fallback: string | undefined, target?: Audience) {
   if (next === "private") return true;
   const inherit = next === "default";
   const read = inherit || readable(next);
@@ -41,7 +65,7 @@ function confirmSharing(name: string, next: Mode, target?: Audience) {
     `${name} · ${label(target)} · ${labels[next]}?`,
     [
       inherit
-        ? "Remove this override and follow the broader rule, now and when it changes. This may allow both reading and messaging."
+        ? `Remove this override. Current fallback: ${fallback}. Future changes to the broader rule may allow both reading and messaging.`
         : "The rule applies to people and agents. A machine rule overrides its owner’s rule, which overrides the network default.",
       read
         ? "Readers see past and future messages, pending decision questions, tool calls and command output. Orbit shows active satellites’ names, states and general connections, even for private agents. Live readers also see each other’s names, pointers and reading positions unless paused. Changing access ends live prompts. Check for secrets before sharing. New forks start read-only for readers."
@@ -55,13 +79,18 @@ function confirmSharing(name: string, next: Mode, target?: Audience) {
   );
 }
 
+function agentVisibility(data: NetworkDirectory | undefined, id: string | undefined) {
+  return data?.agents.find((agent) => agent.id === id)?.visibility;
+}
+
 function useSharing(id: string) {
   const { data, error, refresh } = useDirectory();
   const live = useContext(Live);
   const [selected, choose] = useState("");
   const { options, rules } = choices(data?.sharing, id);
   const option = options.get(selected);
-  const network = data?.agents.find((agent) => agent.id === id)?.visibility;
+  const network = agentVisibility(data, id);
+  const fallback = fallbackRule(network, rules, option?.target);
   const current = selected ? option?.mode : network;
   const ready = live && !error && !!current;
   const revision = useRef(0);
@@ -84,7 +113,7 @@ function useSharing(id: string) {
   async function save(name: string, next: Mode) {
     if (!ready || current === next || saving) return;
     const before = revision.current;
-    if (!(await confirmSharing(name, next, option?.target)) || before !== revision.current) return;
+    if (!(await confirmSharing(name, next, fallback, option?.target)) || before !== revision.current) return;
     setSaving(next);
     try {
       await share(id, next, option?.target);
@@ -96,17 +125,14 @@ function useSharing(id: string) {
       refresh();
     }
   }
-  return { network, options, count: rules.length, selected, choose, current, ready, saving, save };
+  return { network, options, fallback, count: rules.length, selected, choose, current, ready, saving, save };
 }
 
-export function NetworkSharing({ info }: { info: TrajectoryInfo }) {
-  const { network, options, count, selected, choose, current, ready, saving, save } = useSharing(info.id);
-  if (!network) return null;
+function SharingAudience({ sharing }: { sharing: ReturnType<typeof useSharing> }) {
+  const { selected, saving, choose, count, current, options } = sharing;
   return (
-    <span
-      className="network-sharing"
-      title="Machine overrides owner, owner overrides network. Same-owner workspaces retain full access."
-    >
+    <label>
+      Sharing audience
       <select
         aria-label="Sharing audience"
         value={selected}
@@ -121,27 +147,67 @@ export function NetworkSharing({ info }: { info: TrajectoryInfo }) {
           </option>
         ))}
       </select>
-      <select
-        aria-label="Network sharing"
-        disabled={!ready || !!saving}
-        value={saving ?? current ?? "default"}
-        onChange={(event) => void save(info.name, event.target.value as Mode)}
-      >
-        {selected && <option value="default">Inherit</option>}
-        <option value="private">Private</option>
-        <option value="contact">Message only</option>
-        <option value="read">Read only</option>
-        <option value="write">Read &amp; write</option>
-      </select>
+    </label>
+  );
+}
+
+function SharingEffect({ sharing }: { sharing: ReturnType<typeof useSharing> }) {
+  const { options, fallback, count, selected, current, ready, saving } = sharing;
+  return (
+    <span className="sharing-effect" role="status">
+      {selected && current && <bdi>{label(options.get(selected)?.target)}</bdi>}
+      {!ready ? "Sharing unavailable" : saving ? "Saving…" : ruleSummary(current, fallback, count)}
+    </span>
+  );
+}
+
+export function NetworkSharing({ info }: { info: TrajectoryInfo }) {
+  const sharing = useSharing(info.id);
+  const { network, selected, current, ready, saving, save } = sharing;
+  if (!network) return null;
+  return (
+    <span className="network-sharing" role="group" aria-label="Network sharing">
+      <SharingAudience sharing={sharing} />
+      <label>
+        Network sharing
+        <select
+          aria-label="Network sharing"
+          disabled={!ready || !!saving}
+          value={saving ?? current ?? "default"}
+          onChange={(event) => void save(info.name, event.target.value as Mode)}
+        >
+          {selected && <option value="default">Inherit</option>}
+          <option value="private">Private</option>
+          <option value="contact">Message only</option>
+          <option value="read">Read only</option>
+          <option value="write">Read &amp; write</option>
+        </select>
+      </label>
+      <SharingEffect sharing={sharing} />
+      <span>
+        Machine rules take priority over owner rules, then the network default. Your own workspaces keep full access.
+      </span>
     </span>
   );
 }
 
 export function ForkSharing({ id }: { id: string | undefined }) {
-  const { data } = useDirectory();
-  const visibility = data?.agents.find((agent) => agent.id === id)?.visibility;
-  const readers = data?.sharing?.rules.some((r) => r.agent === id && readable(r.visibility));
-  return readers || (visibility && readable(visibility)) ? (
-    <p className="network-inheritance">Current network readers can read this fork, including your first message.</p>
+  const { data, enabled, error } = useDirectory();
+  // An empty recipient is unselected. A fork by name may have no active directory ID.
+  if (!enabled || id === "") return null;
+  const visibility = agentVisibility(data, id);
+  // Retired sources disappear from the directory, but their stored rules can still be copied.
+  if (error || !visibility || !data?.sharing)
+    return (
+      <p className="network-inheritance">
+        Sharing unknown. Network readers may see this fork, including your first message.
+      </p>
+    );
+  const readers = data.sharing.rules.some((r) => r.agent === id && readable(r.visibility));
+  return readers || readable(visibility) ? (
+    <p className="network-inheritance">
+      Network readers get read-only access to this fork, including your first message. Message-only access does not
+      carry over.
+    </p>
   ) : null;
 }

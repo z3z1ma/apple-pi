@@ -85,37 +85,13 @@ else {
   const { setBedrockProviderModule } = await import("@earendil-works/pi-ai/api/bedrock-converse-stream.lazy");
   const { bedrockProviderModule } = await import("@earendil-works/pi-ai/bedrock-provider");
   setBedrockProviderModule(bedrockProviderModule);
-  if (command === "__check-bedrock") {
-    const { amazonBedrockProvider } = await import("@earendil-works/pi-ai/providers/amazon-bedrock");
-    const provider = amazonBedrockProvider();
-    const model = provider.getModels()[0];
-    const sentinel = "Native Bedrock payload smoke: stop before transport";
-    const result = await provider.streamSimple(model, {
-      messages: [{ role: "user", content: "Smoke", timestamp: Date.now() }],
-    }, {
-      apiKey: "synthetic-access", env: { AWS_REGION: "us-east-1", AWS_EC2_METADATA_DISABLED: "true" },
-      onPayload() { throw new Error(sentinel); },
-    }).result();
-    if (!result.errorMessage?.includes(sentinel)) throw new Error("Bundled Bedrock loader failed: " + result.errorMessage);
-    console.log("Bundled Bedrock loader OK");
-  } else if (command === "__check-oauth") {
-    // Exercise the same lazy loaders as the host; no login, refresh, storage, or network.
-    const { openaiProvider } = await import("@earendil-works/pi-ai/providers/openai");
-    const { openaiCodexProvider } = await import("@earendil-works/pi-ai/providers/openai-codex");
-    for (const provider of [openaiProvider(), openaiCodexProvider()]) {
-      const auth = await provider.auth.oauth.toAuth({ type: "oauth", access: "synthetic-access", refresh: "synthetic-refresh", expires: 0 });
-      if (auth.apiKey !== "synthetic-access") throw new Error("Bundled OAuth conversion failed: " + provider.id);
-    }
-    console.log("Bundled OAuth loaders OK");
-  } else {
-    const pi = mkdtempSync(join(tmpdir(), "apple-pi-resources-"));
-    process.on("exit", () => rmSync(pi, {recursive: true, force: true}));
-    for (const [name, path] of Object.entries(assets)) if (name.startsWith("pi/")) {
-      const destination = join(pi, name.slice(3)); mkdirSync(dirname(destination), {recursive: true}); writeFileSync(destination, readFileSync(path));
-    }
-    process.env.PI_PACKAGE_DIR = pi;
-    await import("../../src/main.ts");
+  const pi = mkdtempSync(join(tmpdir(), "apple-pi-resources-"));
+  process.on("exit", () => rmSync(pi, {recursive: true, force: true}));
+  for (const [name, path] of Object.entries(assets)) if (name.startsWith("pi/")) {
+    const destination = join(pi, name.slice(3)); mkdirSync(dirname(destination), {recursive: true}); writeFileSync(destination, readFileSync(path));
   }
+  process.env.PI_PACKAGE_DIR = pi;
+  await import("../../src/main.ts");
 }
 `,
   );

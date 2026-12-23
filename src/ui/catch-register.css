@@ -1,0 +1,404 @@
+.catch-index,
+.catch-register {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.catch-index {
+  --inset: clamp(var(--s3), 1.5cqi, var(--s5));
+  border-right: 1px solid var(--line);
+  background: var(--bg-2);
+}
+.feed-head,
+.catch-source,
+.catch-wait > span:first-child,
+.catch-matches,
+.catch-scale,
+.catch-filters {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.feed-head {
+  flex-wrap: wrap;
+  padding: var(--s3) var(--inset);
+  min-height: 64px;
+}
+.feed-head h1 {
+  margin-right: auto;
+  font: 620 var(--display)/1.25 var(--f-sans);
+  letter-spacing: -0.045em;
+}
+.feed-head .catch-select,
+.feed-head .catch-next {
+  background: none;
+  display: inline-flex;
+  white-space: nowrap;
+  align-items: center;
+  gap: var(--s1);
+  padding: 0 var(--s2);
+  width: auto;
+  height: 32px;
+  font: 500 var(--sans-s)/1.4 var(--f-sans);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--fg-2);
+}
+.feed-head .catch-next {
+  color: var(--cyan);
+  background: color-mix(in srgb, var(--cyan) 8%, transparent);
+  border-color: transparent;
+}
+.feed-head .catch-select:hover,
+.feed-head .catch-next:hover {
+  background: var(--select);
+  color: var(--fg);
+}
+.catch-light {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--cyan);
+}
+.catch-progress {
+  font-size: var(--sans-s);
+  color: var(--fg-3);
+}
+.catch-activity {
+  margin: var(--s1) var(--inset) var(--s4);
+}
+.catch-scale {
+  justify-content: space-between;
+  gap: var(--s2);
+  height: 20px;
+  margin-bottom: var(--s1);
+  font: 450 var(--mono-s)/1.25 var(--f-mono);
+  color: var(--fg-3);
+  white-space: nowrap;
+}
+.catch-scale b {
+  font: 580 var(--sans)/1.3 var(--f-sans);
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.catch-scale .when {
+  margin-right: auto;
+}
+.catch-bars {
+  display: flex;
+  height: 48px;
+  align-items: stretch;
+  background: linear-gradient(to bottom, transparent calc(50% - 1px), var(--line) 0 50%, transparent 0);
+  border-bottom: 1px solid var(--line-2);
+}
+.catch-bars button {
+  flex: 1;
+  border: 0;
+  padding: 0 1px;
+  min-width: 0;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  background: transparent;
+  position: relative;
+}
+.catch-bars button span {
+  width: 100%;
+  max-width: 24px;
+  min-height: 3px;
+  background: var(--a);
+  opacity: 0.65;
+  border-radius: 3px 3px 0 0;
+}
+.catch-bars button:hover,
+.catch-bars button[aria-current] {
+  background: color-mix(in srgb, var(--a) 13%, transparent);
+}
+.catch-bars button:hover span,
+.catch-bars button[aria-current] span {
+  opacity: 1;
+}
+.catch-bars button[aria-current]::after {
+  content: "";
+  height: 2px;
+  position: absolute;
+  bottom: -4px;
+  inset-inline: 0;
+  background: var(--fg);
+}
+.catch-register {
+  flex: 1;
+}
+.catch-wait,
+.catch-item,
+.catch-filters button {
+  min-width: 0;
+  background: none;
+  border: none;
+  white-space: normal;
+  text-align: left;
+  color: inherit;
+}
+.catch-wait {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0 var(--inset) var(--s3);
+  padding: var(--s3);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--attn-mark) 7%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--attn-mark) 38%, var(--line));
+}
+.catch-wait[aria-current],
+.catch-wait:hover {
+  border-color: var(--attn-mark);
+  background: color-mix(in srgb, var(--attn-mark) 11%, var(--bg));
+}
+.catch-wait > span:first-child {
+  color: var(--attn);
+  font-weight: 600;
+}
+.catch-wait > span:first-child span {
+  margin-left: auto;
+  font-size: var(--sans-l);
+}
+.catch-search {
+  padding: 0 var(--inset);
+  border-bottom: 1px solid var(--line);
+}
+.catch-search .filter {
+  margin: 0;
+}
+.catch-search .filter input {
+  font: 400 var(--sans)/1.4 var(--f-sans);
+  height: 36px;
+  border-color: var(--line);
+  border-radius: 8px;
+}
+.catch-search .filter > svg {
+  top: 10px;
+  left: 10px;
+}
+.catch-filters {
+  justify-content: space-between;
+  gap: var(--s1);
+}
+.catch-filters button {
+  padding: var(--s3) var(--s1);
+  font: 500 var(--sans)/1.25 var(--f-sans);
+  color: var(--fg-3);
+  border-bottom: 2px solid transparent;
+}
+.catch-filters button:hover,
+.catch-filters button[aria-pressed="true"] {
+  color: var(--fg);
+}
+.catch-filters button[aria-pressed="true"] {
+  border-bottom-color: var(--ink);
+}
+.catch-filters button span {
+  margin-left: 2px;
+  font: 450 var(--mono-s)/1.25 var(--f-mono);
+  color: var(--fg-3);
+}
+.catch-matches {
+  padding-block: var(--s2);
+  justify-content: space-between;
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+}
+.catch-lines {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--s1);
+}
+.catch-lines > :is(p, .catch-unavailable, .link) {
+  margin: var(--s4) var(--inset);
+}
+.catch-lines > .link {
+  min-height: 36px;
+}
+.catch-empty {
+  color: var(--fg-2);
+}
+.catch-line {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+.catch-line:has([aria-current]),
+.catch-line[data-selected="true"] {
+  background: color-mix(in srgb, var(--a) 10%, var(--bg));
+  box-shadow: inset 3px 0 var(--a);
+}
+.catch-line:hover {
+  background-color: var(--bg-3);
+}
+.catch-line input {
+  flex: none;
+  height: 17px;
+  width: 17px;
+  margin: 0 0 0 var(--inset);
+  cursor: pointer;
+}
+.catch-item {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  padding: var(--s4) var(--inset);
+}
+.catch-source b,
+.catch-subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.catch-source b {
+  font-weight: 590;
+  font-size: 14px;
+  letter-spacing: -0.015em;
+}
+.catch-source strong {
+  font-size: var(--sans-s);
+  color: var(--fail);
+  font-weight: 550;
+}
+.catch-source .when {
+  margin-left: auto;
+  color: var(--fg-3);
+  font: 450 var(--mono-s)/1.3 var(--f-mono);
+  white-space: nowrap;
+}
+.catch-excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font: 400 var(--sans)/1.5 var(--f-sans);
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+.catch-item:is([data-unread="true"], [aria-current]) .catch-excerpt,
+.catch-wait .catch-excerpt {
+  color: var(--fg);
+  font-weight: 470;
+}
+.catch-subject {
+  font-size: var(--sans-s);
+  color: var(--fg-3);
+}
+.catch-item mark {
+  color: inherit;
+  background: color-mix(in srgb, var(--attn-mark) 34%, transparent);
+}
+@container catch (width < 780px) {
+  .catch-index {
+    --inset: var(--s4);
+    border-right: 0;
+  }
+  .catch-wait {
+    margin-bottom: var(--s3);
+  }
+  .catch-activity {
+    margin-bottom: var(--s3);
+    margin-top: 0;
+  }
+  .catch-bars {
+    height: 38px;
+  }
+  .catch-item {
+    padding-block: var(--s3);
+  }
+  .catch-filters button {
+    min-height: 44px;
+  }
+}
+@container catch (width < 350px) or (780px <= width < 1180px) {
+  .catch-index {
+    --inset: var(--s3);
+  }
+  .feed-head {
+    gap: var(--s1);
+  }
+  .feed-head h1 {
+    font-size: 20px;
+  }
+  .feed-head .catch-select,
+  .feed-head .catch-next {
+    padding-inline: 6px;
+  }
+}
+@media (height < 640px) {
+  .catch-activity {
+    display: none;
+  }
+  .catch-wait .catch-excerpt {
+    display: none;
+  }
+}
+
+@container catch (780px <= width < 1180px) or (width < 350px) {
+  .feed-head .catch-select svg {
+    display: none;
+  }
+  .feed-head .catch-select,
+  .feed-head .catch-next {
+    padding-inline: var(--s2);
+  }
+}
+.catch-index {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.catch-register {
+  min-height: 200px;
+}
+.catch-lines {
+  min-height: 84px;
+}
+
+.catch-bars button[data-issue="true"] span {
+  background: var(--fail);
+  opacity: 0.9;
+}
+.catch-bars button[data-issue="true"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: 1px;
+  height: 2px;
+  background: var(--fail);
+}
+.catch-register:has(.catch-wait) .catch-bars {
+  height: 32px;
+}
+.catch-register:has(.catch-wait) .catch-activity {
+  margin-top: 0;
+}
+.catch-search,
+.catch-wait,
+.catch-activity {
+  flex: none;
+}
+@container catch (width < 350px) or (780px <= width < 1180px) {
+  .catch-filters button {
+    font-size: var(--sans-s);
+    padding-inline: 2px;
+  }
+}
+
+.catch-bars button:focus-visible span {
+  opacity: 1;
+}
+.catch-scale > span:nth-child(2) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

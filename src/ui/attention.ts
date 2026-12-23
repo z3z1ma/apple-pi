@@ -6,7 +6,17 @@ import { deferredNeeds } from "../core/desktop-preferences.ts";
 import type { Elicitation } from "../core/elicitation.ts";
 import type { Consultation } from "../core/consultation.ts";
 import type { ZodType } from "zod";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { operation, peerOperation, showRefusal } from "./api.ts";
 import type { HostState, StoredEntry, TrajectoryInfo } from "./api.ts";
 import { below, Live, needOf, primaryAgents, quiet } from "./facts.ts";
@@ -39,7 +49,7 @@ type PendingNeed = {
   peerDeferred?: boolean;
 } & ({ services: string[] } | { elicitation: Elicitation } | { consultation: Consultation });
 
-export type Need = PendingNeed & { act: () => void };
+export type Need = PendingNeed & { identity: string; act: () => void };
 
 // The Needs You sheet opens at the item with this key, or the oldest active item before deferred ones.
 export const openNeeds = (key?: string) =>
@@ -94,7 +104,9 @@ export function needsOf(state: HostState): Need[] {
       detail: waiting.map((e) => `${e.owner} · ${e.name}`).join(" · "),
       services: waiting.map((e) => e.path),
     });
-  return needs.map((need) => ({ ...need, act: () => openNeeds(need.key) })).sort((a, b) => a.at.localeCompare(b.at));
+  return needs
+    .map((need) => ({ ...need, identity: noticeIdentity(state.host, need), act: () => openNeeds(need.key) }))
+    .sort((a, b) => a.at.localeCompare(b.at));
 }
 
 const SEEN = "apple-pi-seen";
@@ -180,15 +192,18 @@ const wrote = ({ source, entry }: StoredEntry) =>
   entry.type !== "thinking_level_change" &&
   !(entry.type === "message" && (entry.message as { role: string }).role === "system");
 
-// How many entries the agent had written through seq: the host's count at its last seq, corrected by the entries the
-// page holds between that seq and this one, as entries and state arrive apart.
+// A linked window may end far before the host's last entry. Count every unknown
+// slot after seq as a possible write: a high receipt cannot be undone by paging.
 export const writtenThrough = (t: TrajectoryInfo, entries: StoredEntry[], seq: number) => {
-  const last = t.last_seq ?? -1;
-  return (
-    t.written +
-    entries.filter((e) => wrote(e) && e.seq > last && e.seq <= seq).length -
-    entries.filter((e) => wrote(e) && e.seq > seq && e.seq <= last).length
-  );
+  // The page includes inherited history; the host counts only this fork's own entries.
+  const inherited = t.inheritedThrough ?? t.parent_seq ?? -1;
+  if (seq <= inherited) return 0;
+  const last = t.last_seq ?? inherited;
+  if (seq >= last) return t.written + entries.filter((e) => e.seq > last && e.seq <= seq && wrote(e)).length;
+  const knownThrough = entries.filter((e) => e.seq > inherited && e.seq <= seq && wrote(e)).length;
+  const exceptions = entries.filter((e) => e.seq > seq && e.seq <= last && !wrote(e)).length;
+  const possibleLater = last - seq - exceptions;
+  return Math.max(knownThrough, t.written - possibleLater);
 };
 
 export function useSeen() {
@@ -368,7 +383,8 @@ const noNeeds: Need[] = [];
 
 // Quiet additions wait for navigation. Archive additions also happen on a clock, even in a long-lived idle tab.
 // Restorations and protection changes take effect immediately. Auto archive never marks entries read.
-export function useTiers(state: HostState | undefined, needs: Need[] = noNeeds, peer?: string): Tiers | null {
+export function useTiers(state: HostState | undefined, requests?: Need[], peer?: string): Tiers | null {
+  const needs = useMemo(() => requests ?? (state ? needsOf(state) : noNeeds), [requests, state]);
   const read = useLocal(READ, numberMap, peer);
   const marked = useLocal(DONE, nullableNumberMap, peer);
   // Upgrade name-keyed preferences only when they still describe this exact record.
@@ -399,15 +415,11 @@ export function useTiers(state: HostState | undefined, needs: Need[] = noNeeds, 
   return useMemo(() => {
     if (!state) return null;
     const pins = pinsOf(state);
-    const { unseen, now } = attentionCounts(state, read);
+    const { unseen, now, protectedNames } = attentionCounts(state, read, pins, snoozed, needs);
     const previous = held.current?.at === at ? held.current : null;
     const kept = heldCandidates(held.current?.quietAt === quietAt ? held.current.quiet : undefined, now);
     const snapshot = previous?.clock === clock ? previous.auto : undefined;
-    const auto = holdArchive(
-      state,
-      archiveCandidates(state, unseen, new Set([...pins, ...snoozed.keys()]), marked, Date.now()),
-      snapshot,
-    );
+    const auto = holdArchive(state, archiveCandidates(state, unseen, protectedNames, marked, Date.now()), snapshot);
     held.current = { at, clock, quietAt, quiet: kept, auto };
 
     // Viewing an archived record exposes it in the rail without permanently undoing its archive status.
@@ -434,7 +446,13 @@ function isCurrent(at: string, t: TrajectoryInfo, peer?: string) {
   );
 }
 
-function attentionCounts(state: HostState, read: Record<string, number>) {
+function attentionCounts(
+  state: HostState,
+  read: Record<string, number>,
+  pins: Set<string>,
+  snoozed: Map<string, number>,
+  needs: Need[],
+) {
   const unseen = new Map<string, number>();
   const now = new Set<string>();
   for (const t of primaryAgents(state)) {
@@ -442,7 +460,15 @@ function attentionCounts(state: HostState, read: Record<string, number>) {
     unseen.set(t.name, count);
     if (quiet(state, t, count)) now.add(t.name);
   }
-  return { unseen, now };
+  // Activity includes direct questions, but not invitations to weigh in.
+  // Don't bury an invited agent in Quiet or let automatic aging hide it.
+  const protectedNames = new Set([...pins, ...snoozed.keys()]);
+  for (const need of needs) {
+    if (!need.who) continue;
+    now.delete(need.who);
+    protectedNames.add(need.who);
+  }
+  return { unseen, now, protectedNames };
 }
 
 function resolved(color: string) {
@@ -498,60 +524,125 @@ async function permissionFor(command: "status" | "request"): Promise<Notificatio
   }
 }
 
-function browserNotice(need: Need) {
+function browserNotice(need: Need, current: () => Need | undefined) {
   const notice = new Notification(`${need.kind}${need.who ? ` · ${need.who}` : ""}`, {
     body: need.what,
     tag: personalKey(need.key),
   });
   notice.onclick = () => {
     focus();
-    need.act();
+    const active = current();
+    if (active) active.act();
+    else unavailableNotice();
     notice.close();
   };
+  return notice;
+}
+
+function unavailableNotice() {
+  showRefusal("This notification is no longer available. Check Needs you for current requests.");
+}
+
+// A numeric key can be reused. The desktop bridge sees only a random token;
+// only a fingerprint of this identity goes in the destination URL.
+function noticeIdentity(host: HostState["host"], need: PendingNeed) {
+  const record =
+    "services" in need
+      ? need.services
+      : "elicitation" in need
+        ? [need.elicitation.requesterId, need.elicitation.revision ?? 1]
+        : need.consultation.requesterId;
+  return JSON.stringify([host.id, host.started_at, need.key, need.kind, need.at, need.who, record]);
+}
+
+export const PendingOwnerSnapshots = createContext<ReadonlySet<string>>(new Set());
+const noticePeer = (key: string) => /^peer:([^:]+):/.exec(key)?.[1];
+type NoticeTokens = Map<string, { key: string; identity: string; notice?: Notification }>;
+
+function pruneNotices(tokens: NoticeTokens, current: Map<string, Need>, waiting: ReadonlySet<string>) {
+  for (const [token, { key, identity, notice }] of tokens) {
+    const after = current.get(key);
+    if (after?.identity === identity) continue;
+    // The multiplexed stream restarts even when *another* machine joins.
+    // Hold the token, not an actionable snapshot, until a fresh read or loss.
+    const peer = noticePeer(key);
+    if (!after && peer && waiting.has(peer)) continue;
+    tokens.delete(token);
+    notice?.close();
+  }
 }
 
 // Only fresh needs while away. Keep opaque click tokens in this page, so an
 // old notification cannot accidentally open an item in another workspace.
 export function useNotifications(needs: Need[], ready: boolean, peers: string[] = []) {
+  const waiting = useContext(PendingOwnerSnapshots);
   const connected = useRef(new Set<string>());
-  const known = useRef<Set<string> | null>(null);
-  const tokens = useRef(new Map<string, string>());
-  useEffect(() => {
-    if (!native || !ready) return;
+  const known = useRef<Map<string, Need> | null>(null);
+  const tokens = useRef<NoticeTokens>(new Map());
+  useLayoutEffect(() => {
+    if (!ready) return;
     const clicked = (event: Event) => {
-      const key = tokens.current.get((event as CustomEvent<string>).detail);
-      if (key) needs.find((need) => need.key === key)?.act();
+      const token = (event as CustomEvent<string>).detail;
+      const target = tokens.current.get(token);
+      tokens.current.delete(token);
+      const item = target && known.current?.get(target.key);
+      if (item) item.act();
+      else unavailableNotice();
     };
-    addEventListener("apple-pi-notification", clicked);
-    return () => removeEventListener("apple-pi-notification", clicked);
-  }, [ready, needs]);
-  useEffect(() => {
+    if (native) addEventListener("apple-pi-notification", clicked);
+    return () => {
+      removeEventListener("apple-pi-notification", clicked);
+      known.current = null;
+      for (const target of tokens.current.values()) target.notice?.close();
+      tokens.current.clear();
+    };
+  }, [ready]);
+  useLayoutEffect(() => {
     if (!ready) return;
     // A peer's first snapshot (also after a disconnect) establishes a baseline,
     // just like the first local state. Never notify old questions as new arrivals.
-    const fresh = known.current
+    const previous = known.current;
+    const fresh = previous
       ? needs.filter(({ key }) => {
-          const peer = /^peer:([^:]+):/.exec(key)?.[1];
-          return (!peer || connected.current.has(peer)) && !known.current!.has(key);
+          const peer = noticePeer(key);
+          return (!peer || connected.current.has(peer)) && !previous.has(key);
         })
       : [];
     connected.current = new Set(peers);
-    known.current = new Set(needs.map((need) => need.key));
-    for (const [token, key] of tokens.current) if (!known.current.has(key)) tokens.current.delete(token);
+    known.current = new Map(needs.map((need) => [need.key, need]));
+    pruneNotices(tokens.current, known.current, waiting);
     const away = () => document.visibilityState !== "visible" || (native && !document.hasFocus());
     if (!fresh.length || !away()) return;
+    // Reserve tokens before waiting for permission. Once a need disappears its
+    // token stays invalid, even if a reconnect brings back the very same key.
+    const pending = fresh.map(({ key, identity }) => {
+      const token = crypto.randomUUID();
+      tokens.current.set(token, { key, identity });
+      return token;
+    });
     void permissionFor("status").then((permission) => {
-      if (permission !== "granted" || !away()) return;
-      for (const need of fresh) {
-        if (!known.current?.has(need.key)) continue;
-        if (native) {
-          const token = crypto.randomUUID();
-          tokens.current.set(token, need.key);
-          void native.postMessage(token).catch(() => tokens.current.delete(token));
-        } else browserNotice(need);
+      for (const token of pending) {
+        const target = tokens.current.get(token);
+        if (!target) continue;
+        const current = () => (tokens.current.has(token) ? known.current?.get(target.key) : undefined);
+        const need = current();
+        if (permission !== "granted" || !away() || !need) tokens.current.delete(token);
+        else if (native) void native.postMessage(token).catch(() => tokens.current.delete(token));
+        else {
+          try {
+            const notice = browserNotice(need, current);
+            target.notice = notice;
+            notice.onclose = notice.onerror = () => {
+              tokens.current.delete(token);
+            };
+          } catch {
+            // Some mobile browsers expose permission but reject the constructor.
+            tokens.current.delete(token);
+          }
+        }
       }
     });
-  }, [needs, ready, peers]);
+  }, [needs, ready, peers, waiting]);
 }
 
 export function useNotifyPermission() {

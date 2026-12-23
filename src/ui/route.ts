@@ -1,15 +1,19 @@
+import { newSlot, sideState, slotHistory, refreshSide, writeSlots, type SideSlot } from "./side-slots.ts";
 import { networkPeer } from "./network-scope.ts";
 import { personalKey } from "./identity.ts";
-// The view is the URL: / opens Nucleus, /floor the floor, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
+// The view is the URL: / opens Nucleus, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
 // terminal, /browser/<id> a shared browser, /changes the Git workspace, /files the codebase, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
 // (panel=stack:<inference> or panel=file:<reference>, repeated tab= for side tabs) and the entry or instrument to show; line=[stdout:|stderr:]<n>
 // names an output line in that entry.
 import { networkFrame, pane } from "./pane.ts";
 import type { HostState } from "./api.ts";
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 
 export type Place =
-  | { view: "floor" }
+  | { view: "terminals" }
+  | { view: "browsers" }
+  | { view: "commands" }
   | { view: "catchUp" }
   | { view: "nucleus"; name?: string }
   | { view: "trajectory"; name: string }
@@ -61,7 +65,9 @@ export function workspaceHref(path: string) {
 
 export const paths = {
   home: "/",
-  floor: "/floor",
+  terminals: "/terminal/all",
+  browsers: "/browser/all",
+  commands: "/terminal/commands",
   catchUp: "/catch-up",
   nucleus: (name?: string) => (name ? `/nucleus/${enc(name)}` : "/nucleus"),
   timeline: () => "/timeline",
@@ -90,10 +96,11 @@ export const paths = {
 };
 
 export function place(path = location.pathname): Place {
-  const [, agent, name] = /^\/view\/([^/]+)\/([^/]+)$/.exec(path) ?? [];
-  if (agent && name) return { view: "place", agent: decodeURIComponent(agent), name: decodeURIComponent(name) };
-  const [, kind, value] = /^\/(agent|t|task|terminal|browser|nucleus)\/([^/]+)$/.exec(path) ?? [];
-  if (value) return detailPlace(kind, value);
+  if (path === paths.terminals) return { view: "terminals" };
+  if (path === paths.browsers) return { view: "browsers" };
+  if (path === paths.commands) return { view: "commands" };
+  const detail = matchDetail(path);
+  if (detail) return detail;
   if (path === paths.home || path === paths.nucleus()) return { view: "nucleus" };
   return decisionPlace(path) ?? sharedPlace(path);
 }
@@ -145,7 +152,14 @@ function sharedPlace(path: string): Place {
   if (path === "/tasks") return { view: "tasks" };
   if (path === paths.codebase) return { view: "codebase" };
   if (path === paths.changes) return { view: "changes" };
-  return { view: "floor" };
+  return { view: "nucleus" };
+}
+
+function matchDetail(path: string): Place | undefined {
+  const [, agent, name] = /^\/view\/([^/]+)\/([^/]+)$/.exec(path) ?? [];
+  if (agent && name) return { view: "place", agent: decodeURIComponent(agent), name: decodeURIComponent(name) };
+  const [, kind, value] = /^\/(agent|t|task|terminal|browser|nucleus)\/([^/]+)$/.exec(path) ?? [];
+  return value ? detailPlace(kind, value) : undefined;
 }
 
 function detailPlace(kind: string | undefined, value: string): Place {
@@ -161,7 +175,7 @@ function detailPlace(kind: string | undefined, value: string): Place {
     case "terminal":
       return { view: kind, id: decodeURIComponent(value) };
     default:
-      return { view: "floor" };
+      return { view: "nucleus" };
   }
 }
 
@@ -194,26 +208,50 @@ function alreadyInProject(url: URL) {
   );
 }
 
+// A narrow workspace keeps both panes mounted. The selected surface, like
+// the active side tab, is part of the address so Back restores it too.
+const phone = "(max-width: 760px)";
+const workbench = "(max-width: 1100px)";
+function mainFlag(path: string) {
+  if (path === paths.codebase) return matchMedia(workbench).matches ? "code" : null;
+  return matchMedia(phone).matches ? "main" : null;
+}
+function surface() {
+  const params = new URLSearchParams(location.search);
+  if (pane || !params.get("panel")) return null;
+  const flag = mainFlag(location.pathname);
+  if (!flag) return null;
+  return params.get(flag) === "1" ? "main" : "side";
+}
+export const mainCovered = () => surface() === "side";
+export const sideCovered = () => surface() === "main";
+
+// For user-initiated focus, remove inert in the same gesture as focus().
+export function revealMain() {
+  const flag = mainFlag(location.pathname);
+  if (flag && mainCovered()) flushSync(() => setParam(flag, "1"));
+}
+
+function retainPanel(url: URL) {
+  const previous = new URLSearchParams(location.search);
+  const panel = previous.get("panel");
+  if (!panel || url.searchParams.has("panel")) return;
+  url.searchParams.set("panel", panel);
+  for (const tab of previous.getAll("tab")) url.searchParams.append("tab", tab);
+  if (previous.has("tabIndex")) url.searchParams.set("tabIndex", previous.get("tabIndex")!);
+  const flag = mainFlag(url.pathname);
+  if (flag) url.searchParams.set(flag, "1");
+}
+
 // Opens another view; the side panel stays open across views.
 export function go(path: string, replace = false) {
   const url = new URL(path, location.origin);
-  if (alreadyInProject(url)) return;
+  if (alreadyInProject(url)) return revealMain();
   restoreCodebaseAgent(url);
-  const previous = new URLSearchParams(location.search);
-  const panel = previous.get("panel");
-  if (panel && !url.searchParams.has("panel")) {
-    url.searchParams.set("panel", panel);
-    for (const tab of previous.getAll("tab")) url.searchParams.append("tab", tab);
-  }
+  retainPanel(url);
   if (workspaceHref(url.pathname + url.search) === location.pathname + location.search) return;
   writeRoute(url, replace);
   changed();
-}
-
-// The active address remains `panel` for existing links and single-view URLs; `tab` lists the open tabs in order.
-export function sideTabs(params = new URLSearchParams(location.search)): string[] {
-  const active = params.get("panel");
-  return active ? [...new Set([...params.getAll("tab"), active].filter(Boolean))] : [];
 }
 
 const RECENT = "apple-pi:closed-side-tabs";
@@ -238,16 +276,12 @@ function closedHistory(): ClosedTab[] {
     return [];
   }
 }
-function recentlyClosedTabs(): string[] {
-  return closedHistory().map((tab) => tab.address);
-}
 function rememberClosed(address: string, index: number) {
-  if (address === "browse:") return;
+  if (address !== "browse:") saveClosed([{ address, index }, ...closedHistory()].slice(0, 20));
+}
+function saveClosed(tabs: ClosedTab[]) {
   try {
-    sessionStorage.setItem(
-      personalKey(RECENT),
-      JSON.stringify([{ address, index }, ...closedHistory().filter((v) => v.address !== address)].slice(0, 20)),
-    );
+    sessionStorage.setItem(personalKey(RECENT), JSON.stringify(tabs));
   } catch {
     // A browser refusing session storage does not prevent navigation.
   }
@@ -259,26 +293,31 @@ function updatePairing(url: URL, pairing: string | undefined, reveal: boolean) {
   }
   if (reveal && url.pathname === paths.codebase) url.searchParams.delete("code");
 }
-function setSideTabs(tabs: string[], active: string | null, pairing?: string, reveal = false, replace = false) {
+function setSideTabs(
+  slots: SideSlot[],
+  active: SideSlot | undefined,
+  pairing?: string,
+  reveal = false,
+  replace = false,
+) {
   const url = new URL(location.href);
   updatePairing(url, pairing, reveal);
-  url.searchParams.delete("tab");
-  if (active) {
-    url.searchParams.set("panel", active);
-    if (tabs.length > 1) for (const tab of tabs) url.searchParams.append("tab", tab);
-  } else url.searchParams.delete("panel");
+  if (reveal || !active) url.searchParams.delete("main");
+  writeSlots(url, slots, active);
   if (url.search === location.search) return;
-  writeRoute(url, replace);
+  writeRoute(url, replace, slots);
   changed();
 }
 
-// Local changes are mirrored in the outer URL. Never add a second Back stop
-// in the embedded document's joint session history.
-export function writeRoute(url: URL, replace = false) {
+// A side action is not a new visit to the main reader. Preserve its opaque
+// reading tokens while recording the new order and selection in the shell.
+export function writeRoute(url: URL, replace = false, slots?: SideSlot[]) {
   const path = workspaceHref(url.pathname + url.search);
-  if (pane || networkFrame || replace) history.replaceState(null, "", path);
-  else history.pushState(null, "", path);
-  pane?.navigate(path, replace);
+  if (pane && !pane.navigate(path, replace)) return;
+  const state = { ...(slots && history.state), ...slotHistory(url, slots) };
+  if (pane || networkFrame || replace) history.replaceState(state, "", path);
+  else history.pushState(state, "", path);
+  refreshSide();
   mirror?.(path, replace);
 }
 
@@ -286,7 +325,9 @@ function splitAddress(path: string) {
   const url = new URL(path, location.origin);
   url.searchParams.delete("network");
   url.searchParams.delete("panel");
+  url.searchParams.delete("main");
   url.searchParams.delete("tab");
+  url.searchParams.delete("tabIndex");
   if (!url.search) {
     const target = place(url.pathname);
     if (target.view === "trajectory") return `agent:${target.name}`;
@@ -306,11 +347,16 @@ export function openSplit(path: string) {
 }
 
 export function navigateSplit(path: string, replace: boolean) {
-  const active = new URLSearchParams(location.search).get("panel");
+  const { slots, active } = sideState();
   if (!active) return;
-  const next = splitAddress(path);
-  const tabs = sideTabs().map((tab) => (tab === active ? next : tab));
-  setSideTabs([...new Set(tabs)], next, undefined, false, replace);
+  const next = { ...active, address: splitAddress(path) };
+  setSideTabs(
+    slots.map((slot) => (slot === active ? next : slot)),
+    next,
+    undefined,
+    false,
+    replace,
+  );
 }
 
 // Change project views in one shell history entry, including inactive side
@@ -333,16 +379,18 @@ export function switchProject(root: string): void {
   if (pane) return pane.switchProject(root);
   const url = new URL(location.href);
   retarget(url, root);
-  const active = url.searchParams.get("panel");
-  if (active) {
-    const tabs = new Set(sideTabs().map((tab) => projectTab(tab, root)));
-    url.searchParams.set("panel", projectTab(active, root));
-    url.searchParams.delete("tab");
-    if (tabs.size > 1) for (const tab of tabs) url.searchParams.append("tab", tab);
-  }
+  const { slots, active } = sideState();
+  const next = slots.map((slot) => ({ ...slot, address: projectTab(slot.address, root) }));
+  if (active) writeSlots(url, next, next[slots.indexOf(active)]);
   if (url.search === location.search) return;
-  writeRoute(url);
+  writeRoute(url, false, next);
   changed();
+}
+
+export function activateSide(id: string) {
+  const { slots } = sideState();
+  const target = slots.find((slot) => slot.id === id);
+  if (target) setSideTabs(slots, target, undefined, true);
 }
 
 export function openSide(tab: string, codebaseAgent?: string) {
@@ -352,31 +400,36 @@ export function openSide(tab: string, codebaseAgent?: string) {
   }
   if (tab === "browse:") return chooseSplit();
   if (networkPeer && tab.startsWith("agent:")) tab = `agent:${stableAgent(tab.slice(6))}`;
-  const tabs = sideTabs().filter((v) => v !== "browse:");
-  if (!tabs.includes(tab)) {
-    const at = closedHistory().find((v) => v.address === tab)?.index ?? tabs.length;
-    tabs.splice(Math.min(at, tabs.length), 0, tab);
-  }
-  setSideTabs(tabs, tab, codebaseAgent, true);
+  const { slots, active } = sideState();
+  const target = active?.address === tab ? active : slots.find((slot) => slot.address === tab);
+  const tabs = slots.filter((slot) => slot.address !== "browse:");
+  if (target) return setSideTabs(tabs, target, codebaseAgent, true);
+  insertTab(tabs, tab, codebaseAgent);
 }
 
-export function closeSide(tab = new URLSearchParams(location.search).get("panel")) {
-  if (!tab) return;
-  const tabs = sideTabs();
-  if (!tabs.includes(tab)) return;
-  rememberClosed(tab, tabs.indexOf(tab));
-  const remaining = tabs.filter((v) => v !== tab);
-  const active = new URLSearchParams(location.search).get("panel");
-  setSideTabs(
-    remaining,
-    active !== tab ? active : (remaining[Math.min(tabs.indexOf(tab), remaining.length - 1)] ?? null),
-  );
+function insertTab(tabs: SideSlot[], tab: string, pairing?: string) {
+  const recent = closedHistory();
+  const closed = recent.find((v) => v.address === tab);
+  const at = closed?.index ?? tabs.length;
+  const next = newSlot(tab);
+  tabs.splice(Math.min(at, tabs.length), 0, next);
+  setSideTabs(tabs, next, pairing, true);
+  if (closed) saveClosed(recent.filter((v) => v !== closed));
+}
+
+export function closeSide(id = sideState().active?.id) {
+  const { slots, active } = sideState();
+  const i = slots.findIndex((slot) => slot.id === id);
+  if (i < 0) return;
+  rememberClosed(slots[i]!.address, i);
+  const remaining = slots.filter((slot) => slot.id !== id);
+  setSideTabs(remaining, active?.id !== id ? active : remaining[Math.min(i, remaining.length - 1)]);
 }
 
 export function reopenSide() {
-  const last = recentlyClosedTabs().find((tab) => !sideTabs().includes(tab));
-  if (last) openSide(last);
-  else chooseSplit();
+  const last = closedHistory()[0]?.address;
+  if (!last) return chooseSplit();
+  insertTab([...sideState().slots], last);
 }
 
 export function setParam(name: string, value: string | null) {
@@ -398,8 +451,9 @@ export const codebaseOnly = () => new URLSearchParams(location.search).get("code
 export function clearCodebaseAgent(activeAgentName: string | undefined) {
   const old = new URLSearchParams(location.search).get("panel");
   if (!activeAgentName || old !== `agent:${stableAgent(activeAgentName)}`) return setParam("agent", null);
-  const tabs = sideTabs().filter((tab) => tab !== old);
-  setSideTabs(tabs, tabs.at(-1) ?? null, "");
+  const { slots, active } = sideState();
+  const tabs = slots.filter((slot) => slot !== active);
+  setSideTabs(tabs, tabs.at(-1), "");
 }
 
 export const codebaseFilePath = () => new URLSearchParams(location.search).get("file");
@@ -425,9 +479,12 @@ export function useRoute() {
   const [, render] = useState(0);
   useEffect(() => {
     const update = () => render((n) => n + 1);
+    const media = [matchMedia(phone), matchMedia(workbench)];
+    for (const query of media) query.addEventListener("change", update);
     addEventListener("popstate", update);
     addEventListener("route", update);
     return () => {
+      for (const query of media) query.removeEventListener("change", update);
       removeEventListener("popstate", update);
       removeEventListener("route", update);
     };

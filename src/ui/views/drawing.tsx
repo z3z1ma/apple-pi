@@ -83,6 +83,14 @@ function useSeen(ref: RefObject<HTMLElement | null>) {
 
 type Made = { node: Node; finalize?: () => void };
 
+type DrawingResult = { drawing: string; error: string | null };
+function drawingStatus(made: DrawingResult | undefined, drawing: string, closed: boolean, opened: boolean) {
+  const current = made?.drawing === drawing ? made : undefined;
+  const error = closed && current?.error;
+  const showSource = !closed || !!error || (opened && !current);
+  return { current, error, showSource };
+}
+
 // The source stands until the drawing is made; a block that arrives open (streaming) shows it as it grows, and one that
 // fails shows it with the library's error under it.
 function Drawn({
@@ -92,6 +100,7 @@ function Drawn({
   source,
   closed = true,
   sized = false,
+  interactive = false,
 }: {
   kind: string;
   drawing: string;
@@ -99,6 +108,7 @@ function Drawn({
   source: ReactNode;
   closed?: boolean | undefined;
   sized?: boolean;
+  interactive?: boolean;
 }) {
   const [outer, width] = useWidth<HTMLDivElement>();
   const box = useRef<HTMLDivElement>(null);
@@ -108,7 +118,7 @@ function Drawn({
   const palette = useColorPalette();
   const { report } = useView();
   const opened = useRef(!closed);
-  const [made, setMade] = useState<{ drawn: boolean; error: string | null }>({ drawn: false, error: null });
+  const [made, setMade] = useState<DrawingResult>();
   useEffect(() => {
     if (!seen || !closed || (sized && !width)) return;
     let gone = false;
@@ -118,23 +128,23 @@ function Drawn({
         box.current!.replaceChildren(next.node);
         finalize.current?.();
         finalize.current = next.finalize;
-        setMade({ drawn: true, error: null });
+        setMade({ drawing, error: null });
       },
       (error: Error) => {
         if (gone) return;
-        setMade({ drawn: false, error: error.message });
+        setMade({ drawing, error: error.message });
         report(`${kind}: ${error.message}`);
       },
     );
     return () => void (gone = true);
   }, [seen, closed, theme, palette, sized ? width : 0, drawing]);
   useEffect(() => () => finalize.current?.(), []);
-  const showSource = !closed || made.error !== null || (opened.current && !made.drawn);
+  const { current, error, showSource } = drawingStatus(made, drawing, closed, opened.current);
   return (
-    <div ref={outer} className="drawing" data-kind={kind}>
+    <div ref={outer} className="drawing" data-kind={kind} data-interactive={interactive || undefined}>
       {showSource && source}
-      {made.error !== null && <p className="view-error">{made.error}</p>}
-      <div ref={box} className="drawing-box" hidden={showSource} />
+      {error && <p className="view-error">{error}</p>}
+      <div ref={box} className="drawing-box" hidden={showSource} inert={!current} />
     </div>
   );
 }
@@ -178,9 +188,10 @@ export function Plot({
   const picked = useRef(pick);
   picked.current = pick;
   const text = typeof spec === "string" ? spec : JSON.stringify(spec, null, 2);
+  // Vega annotates input rows with tuple IDs. Give each render its own copy, never frozen view state.
   const draw = async (width: number, look: Look) =>
-    (await library("plot")).draw(typeof spec === "string" ? JSON.parse(spec) : spec, {
-      ...(data === undefined ? {} : { data }),
+    (await library("plot")).draw(JSON.parse(text), {
+      ...(data === undefined ? {} : { data: structuredClone(data) }),
       width,
       look,
       pick: (datum) => picked.current?.(datum),
@@ -191,6 +202,7 @@ export function Plot({
       drawing={JSON.stringify([text, data])}
       closed={closed}
       sized
+      interactive={!!pick}
       source={fallback ?? <Source text={text} />}
       draw={draw}
     />
@@ -208,24 +220,28 @@ export const MathBlock = ({ source, closed, fallback }: Block) => (
 );
 
 export function InlineMath({ source }: { source: string }) {
-  const [markup, setMarkup] = useState<string | null>(null);
-  const [error, setError] = useState<string>();
+  const [made, setMade] = useState<{ source: string; markup?: string; error?: string }>();
   useEffect(() => {
-    library("math").then(
-      (math) => setMarkup(math.draw(source, false)),
-      (e: Error) => setError(e.message),
-    );
+    let gone = false;
+    library("math")
+      .then((math) => {
+        if (!gone) setMade({ source, markup: math.draw(source, false) });
+      })
+      .catch((error: Error) => {
+        if (!gone) setMade({ source, error: error.message });
+      });
+    return () => void (gone = true);
   }, [source]);
-  return markup ? (
-    <span className="math" dangerouslySetInnerHTML={{ __html: markup }} />
+  const current = made?.source === source ? made : undefined;
+  return current?.markup ? (
+    <span className="math" dangerouslySetInnerHTML={{ __html: current.markup }} />
   ) : (
-    <code title={error}>{source}</code>
+    <code title={current?.error}>{source}</code>
   );
 }
 
-// The drawing as an image: an image runs no script and fetches nothing, whatever its source says.
-function picture(source: string, look: Look) {
-  const svg = "http://www.w3.org/2000/svg";
+const svg = "http://www.w3.org/2000/svg";
+function parseSvg(source: string) {
   const doc = new DOMParser().parseFromString(
     source.replace(/<svg\b(?![^>]*\sxmlns=)/, `<svg xmlns="${svg}"`),
     "image/svg+xml",
@@ -234,6 +250,12 @@ function picture(source: string, look: Look) {
   if (failed) throw new Error((failed.querySelector("div") ?? failed).textContent!.trim());
   if (doc.documentElement.namespaceURI !== svg || doc.documentElement.localName !== "svg")
     throw new Error("the source is not one <svg> element");
+  return doc;
+}
+
+// The drawing as an image: an image runs no script and fetches nothing, whatever its source says.
+function picture(source: string, look: Look) {
+  const doc = parseSvg(source);
   const style = doc.createElementNS(svg, "style");
   const { dark: _dark, sans, mono, hues: _hues, ...colors } = look;
   style.textContent = `:root{${Object.entries(colors)
@@ -241,6 +263,12 @@ function picture(source: string, look: Look) {
     .join(";")};--f-sans:${sans};--f-mono:${mono};color:${look.fg};fill:currentColor;font-family:${sans}}`;
   doc.documentElement.prepend(style);
   const image = new Image();
+  // A viewBox gives a ratio but no intrinsic size. Don't stretch a small sketch across a wide instrument.
+  const root = doc.querySelector("svg")!;
+  if (!root.hasAttribute("width") && !root.hasAttribute("height") && root.hasAttribute("viewBox")) {
+    const { width, height } = root.viewBox.baseVal;
+    if (width > 0 && height > 0) image.width = Math.ceil(Math.max(width, Math.min(240, (320 * width) / height)));
+  }
   image.alt = doc.querySelector("title")?.textContent ?? "";
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(doc))}`;
   return image;

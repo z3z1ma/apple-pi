@@ -1,18 +1,53 @@
 .network-sharing {
-  display: inline-flex;
-  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  gap: var(--s2);
+  color: var(--fg-3);
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+  overflow-wrap: anywhere;
+}
+.network-sharing label {
+  display: grid;
   gap: var(--s1);
+  flex: 1 1 10em;
+  min-width: 0;
+  color: var(--fg);
+  font-weight: 550;
+}
+.network-sharing label:first-child {
+  flex: 2 1 12em;
 }
 .network-sharing select {
-  max-width: 15em;
-  text-overflow: ellipsis;
-  font: inherit;
-  border-color: transparent;
-  background-color: transparent;
+  width: 100%;
+  min-width: 0;
+  border-radius: 0;
+  font: 450 var(--sans-s)/1.3 var(--f-sans);
 }
-.network-sharing select:hover {
-  background-color: var(--bg-3);
+.network-sharing select:enabled:hover {
+  border-color: var(--fg-3);
 }
+.network-sharing select:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.sharing-effect {
+  width: 100%;
+  color: var(--fg-2);
+}
+.sharing-effect:empty {
+  display: none;
+}
+.sharing-effect bdi {
+  display: block;
+  font: 500 var(--mono-s)/1.4 var(--f-mono);
+}
+@media (pointer: coarse) {
+  .network-sharing select {
+    min-height: 40px;
+  }
+}
+.form p.network-inheritance,
 .network-inheritance {
   font: 400 var(--sans-s)/1.5 var(--f-sans);
   color: var(--attn);

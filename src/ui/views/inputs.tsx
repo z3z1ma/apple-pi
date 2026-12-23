@@ -4,11 +4,13 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
   type CSSProperties,
   type FormEvent,
+  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -74,19 +76,21 @@ function ChoiceTiles({
             >
               {o.preview && (
                 <div className="tile-preview">
-                  <Preview path={within(dir, o.preview)} />
+                  <Preview key={o.preview} path={within(dir, o.preview)} />
                 </div>
               )}
               <button
+                type="button"
                 className="tile-press"
                 aria-pressed={o.id === chosen?.option}
                 disabled={disabled || !bound || finished}
                 onClick={() => onChoose(o.id)}
               >
-                <span className="tile-label">
-                  {o.label} <span className="tile-id">{o.id}</span>
+                <span className="tile-label">{o.label}</span>
+                <span className="tile-meta">
+                  <span className="tile-id">{o.id}</span>
+                  {o.id === chosen?.option && <span className="tile-do">recorded</span>}
                 </span>
-                {o.id === chosen?.option && <span className="tile-do">recorded</span>}
               </button>
             </div>
           ))}
@@ -94,7 +98,7 @@ function ChoiceTiles({
         {says && <p className="choose-says">{says}</p>}
       </fieldset>
       {chosen && (
-        <p className="host-mark seal" title={chosen.title}>
+        <p role="status" className="host-mark seal" title={chosen.title}>
           {chosen.seal}
         </p>
       )}
@@ -135,7 +139,9 @@ function useField(
   return {
     id,
     shown,
-    leave: () => setLeft(true),
+    leave: (e: FocusEvent) => {
+      if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setLeft(true);
+    },
     aria: { id: `${id}-c`, "aria-invalid": !!shown || undefined, "aria-describedby": shown ? `${id}-p` : undefined },
   };
 }
@@ -227,20 +233,21 @@ function comboKey<T>(
   open: boolean,
   active: number,
   matches: T[],
-  setOpen: (open: boolean) => void,
+  show: () => void,
   setActive: (active: number) => void,
   pick: (option: T) => void,
 ) {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
-    setOpen(true);
+    show();
     if (open) setActive((active + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % Math.max(matches.length, 1));
     return true;
   }
   const match = matches[active];
-  if (e.key === "Enter" && open && match) {
+  if (e.key === "Enter" && open) {
+    // A search with no results must not accidentally submit the surrounding form.
     e.preventDefault();
-    pick(match);
+    if (match) pick(match);
     return true;
   }
   return false;
@@ -251,12 +258,56 @@ type ComboOption = { id: string; label: string; detail?: string | null | undefin
 function comboAria(field: Registered, open: boolean, active: number, matches: ComboOption[]) {
   return {
     role: "combobox" as const,
+    autoComplete: "off",
     ...field.aria,
     "aria-expanded": open,
-    "aria-controls": `${field.id}-list`,
+    "aria-controls": open ? `${field.id}-list` : undefined,
     "aria-autocomplete": "list" as const,
     "aria-activedescendant": open && matches[active] ? `${field.id}-o${active}` : undefined,
   };
+}
+
+// Enter accepts the highlighted row. An exact label must beat an earlier substring match.
+function matchingOptions(options: ComboOption[], text: string | null) {
+  const query = text?.trim().toLowerCase();
+  if (!query) return { matches: options, exact: undefined };
+  const matches: ComboOption[] = [];
+  let exact: ComboOption | undefined;
+  for (const option of options) {
+    const label = option.label.toLowerCase();
+    if (!exact && label === query) exact = option;
+    else if (label.includes(query)) matches.push(option);
+  }
+  if (exact) matches.unshift(exact);
+  return { matches, exact };
+}
+
+function ComboToggle({
+  field,
+  open,
+  show,
+  close,
+}: {
+  field: Registered;
+  open: boolean;
+  show: () => void;
+  close: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="combo-toggle"
+      tabIndex={-1}
+      aria-label={open ? "Hide options" : "Show options"}
+      aria-expanded={open}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => {
+        document.getElementById(field.aria.id)?.focus();
+        if (open) close();
+        else show();
+      }}
+    />
+  );
 }
 
 function ComboList({
@@ -280,8 +331,38 @@ function ComboList({
   onActive: (index: number) => void;
   empty?: string;
 }) {
+  const list = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    // DOM focus stays on the input. Reveal the active descendant inside this list, not the surrounding chat.
+    const box = list.current!;
+    const row = box.children[active] as HTMLElement | undefined;
+    if (!row) return;
+    const bottom = row.offsetTop + row.offsetHeight;
+    if (row.offsetTop < box.scrollTop) box.scrollTop = row.offsetTop;
+    else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
+  }, [active, matches.length]);
+  // A short inline canvas clips an absolute menu. Give it just the missing space while the menu is open,
+  // without moving sibling fields or letting authored content escape the chat boundary.
+  useLayoutEffect(() => {
+    const box = list.current!;
+    const canvas = box.closest<HTMLElement>(".inline-view .canvas");
+    if (!canvas) return;
+    const reserve = () => {
+      const bottom = box.getBoundingClientRect().bottom - canvas.getBoundingClientRect().top;
+      canvas.style.minHeight = `calc(${Math.ceil(bottom)}px + var(--s3))`;
+    };
+    reserve();
+    const observer = new ResizeObserver(reserve);
+    observer.observe(box);
+    observer.observe(box.parentElement!);
+    return () => {
+      observer.disconnect();
+      canvas.style.removeProperty("min-height");
+    };
+  }, []);
   return (
     <ul
+      ref={list}
       className="combo-list"
       role="listbox"
       id={`${field.id}-list`}
@@ -297,7 +378,7 @@ function ComboList({
           data-picked={o.id === picked || undefined}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onPick(o)}
-          onPointerEnter={() => onActive(i)}
+          onPointerMove={() => onActive(i)}
         >
           <span>{o.label}</span>
           {o.detail && <span className="detail">{o.detail}</span>}
@@ -327,18 +408,29 @@ function Picker({
   const [text, setText] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const typed = (text ?? "").trim().toLowerCase();
-  const matches = options.filter((o) => o.label.toLowerCase().includes(typed));
-  const exact = options.find((o) => o.label.toLowerCase() === typed);
-  const problem = text && !exact ? "Not an option." : missing(required, !picked);
+  const { matches, exact } = matchingOptions(options, text);
+  const problem = text && !exact ? "Not an option." : missing(required, !(text === null ? picked : exact));
   const field = useField(label, picked?.label ?? null, problem);
   const pick = (o: { id: string } | undefined) => {
     onPick(o?.id);
     setText(null);
     setOpen(false);
   };
+  // A cleared input is still an edit until blur: Escape can restore the original selection.
+  const close = () => {
+    if (text === "" || exact) pick(exact);
+    else setOpen(false);
+  };
+  const show = () => {
+    if (!open) {
+      const index = matches.findIndex((o) => o.id === value);
+      setActive(Math.max(0, index));
+      setOpen(true);
+    }
+  };
   const keys = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (comboKey(e, open, active, matches, setOpen, setActive, pick)) return;
+    if (e.nativeEvent.isComposing) return;
+    if (comboKey(e, open, active, matches, show, setActive, pick)) return;
     if (e.key === "Escape" && (open || text !== null)) {
       e.preventDefault();
       setOpen(false);
@@ -351,19 +443,20 @@ function Picker({
         <input
           type="text"
           {...comboAria(field, open, active, matches)}
+          aria-required={required}
           value={text ?? picked?.label ?? ""}
           placeholder={placeholder}
           onChange={(e) => {
             setText(e.target.value);
             setOpen(true);
             setActive(0);
-            if (!e.target.value) onPick(undefined);
           }}
-          onFocus={() => setOpen(true)}
-          onClick={() => setOpen(true)}
-          onBlur={() => (text !== null && exact ? pick(exact) : setOpen(false))}
+          onFocus={show}
+          onClick={show}
+          onBlur={close}
           onKeyDown={keys}
         />
+        <ComboToggle field={field} open={open} show={show} close={close} />
         {open && (
           <ComboList
             field={field}
@@ -406,9 +499,11 @@ function RankList({ props, bindings }: ViewProps<{ label: string; items: string[
         {items.map((item, i) => (
           <li
             key={item}
+            id={i ? undefined : field.aria.id}
             tabIndex={0}
             draggable
             aria-label={`${item}, ${i + 1} of ${items.length}`}
+            aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
             title={keyTitle(KEYS.view.rank)}
             data-dragged={dragged === i || undefined}
             data-over={over === i && dragged !== null && dragged !== i ? (dragged < i ? "after" : "before") : undefined}
@@ -434,11 +529,36 @@ function RankList({ props, bindings }: ViewProps<{ label: string; items: string[
             <span className="rank">{i + 1}</span>
             <span className="grip" aria-hidden="true" />
             <span className="rank-item">{item}</span>
+            {items.length > 1 && (
+              <span className="rank-actions">
+                {[-1, 1].map((by) => (
+                  <button
+                    key={by}
+                    type="button"
+                    tabIndex={-1}
+                    disabled={i + by < 0 || i + by >= items.length}
+                    aria-label={`Move ${item} ${by < 0 ? "up" : "down"}`}
+                    title={by < 0 ? "Move up (Alt+↑)" : "Move down (Alt+↓)"}
+                    onClick={(e) => {
+                      e.currentTarget.closest("li")?.focus({ preventScroll: true });
+                      move(i, i + by);
+                    }}
+                  >
+                    {by < 0 ? "↑" : "↓"}
+                  </button>
+                ))}
+              </span>
+            )}
           </li>
         ))}
       </ol>
     </Field>
   );
+}
+
+function fileProblem(file: ReturnType<typeof useViewFile>) {
+  if (!file) return "Waiting for the file revision.";
+  return file.ok ? null : file.text;
 }
 
 // File fields carry the revision of the selected file, not its contents. The schema requires at least one file.
@@ -454,7 +574,7 @@ function useFileField(
   return useField(
     label,
     value ? fileName(value) : null,
-    missing(required, !value) ?? (value && file && !file.ok ? file.text : null),
+    value ? fileProblem(file) : missing(required, true),
     false,
     ref,
   );
@@ -593,18 +713,23 @@ export const inputs: Renderers<typeof schemas> = {
         (el) => fields.get(el.dataset.field!) ?? [],
       );
     const refused = attempted ? [...fields.values()].filter((f) => f.problem && f.step === step).length : 0;
-    const go = (to: number) => {
+    const go = (to: number, showProblems = false) => {
       moved.current = true;
-      setAttempted(false);
+      setAttempted(showProblems);
       setStep(to);
     };
     useEffect(() => {
-      if (moved.current) document.getElementById(inOrder().find((f) => f.step === step)?.control ?? "")?.focus();
+      if (!moved.current) return;
+      const current = inOrder().filter((f) => f.step === step);
+      const target = attempted ? current.find((f) => f.problem) : current[0];
+      document.getElementById(target?.control ?? "")?.focus();
     }, [step]);
     const submit = (e: FormEvent) => {
       e.preventDefault();
       setAttempted(true);
-      const failing = inOrder().find((f) => f.problem && f.step === step);
+      // Bound values and file availability can change after the human leaves a step.
+      const failing = inOrder().find((f) => f.problem && (last || f.step === step));
+      if (failing && failing.step !== step) return go(failing.step, true);
       if (failing) return document.getElementById(failing.control)?.focus();
       if (!last) return go(step + 1);
       if (submitted.bound) return ((emitting.current = { element }), submitted.emit());
@@ -729,10 +854,11 @@ export const inputs: Renderers<typeof schemas> = {
       const to = { ArrowDown: picked + 1, ArrowUp: picked - 1, Home: 0, End: props.items.length - 1 }[e.key];
       if (to === undefined || !props.items.length) return;
       e.preventDefault();
-      const item = props.items[Math.min(Math.max(to, 0), props.items.length - 1)];
+      const index = Math.min(Math.max(to, 0), props.items.length - 1);
+      const item = props.items[index];
       if (!item) return;
       select(item.id);
-      document.getElementById(`${field.id}-${item.id}`)?.scrollIntoView({ block: "nearest" });
+      document.getElementById(`${field.id}-option-${index}`)?.scrollIntoView({ block: "nearest" });
     };
     return (
       <Field field={field} label={props.label} required={props.required} group>
@@ -742,13 +868,14 @@ export const inputs: Renderers<typeof schemas> = {
           tabIndex={0}
           {...field.aria}
           aria-labelledby={`${field.id}-l`}
-          aria-activedescendant={picked < 0 ? undefined : `${field.id}-${selected}`}
+          aria-required={props.required}
+          aria-activedescendant={picked < 0 ? undefined : `${field.id}-option-${picked}`}
           onKeyDown={keys}
         >
-          {props.items.map((item) => (
+          {props.items.map((item, i) => (
             <li
               key={item.id}
-              id={`${field.id}-${item.id}`}
+              id={`${field.id}-option-${i}`}
               role="option"
               aria-selected={item.id === selected}
               onClick={() => select(item.id)}
@@ -791,6 +918,7 @@ export const inputs: Renderers<typeof schemas> = {
               key={o.id}
               type="button"
               role="radio"
+              id={i === Math.max(at, 0) ? field.aria.id : undefined}
               data-id={o.id}
               aria-checked={o.id === value}
               title={o.detail ?? undefined}
@@ -815,28 +943,41 @@ export const inputs: Renderers<typeof schemas> = {
       picked.map((o) => o.label),
       missing(props.required, !picked.length),
     );
-    const matches = props.options.filter(
-      (o) => !value?.includes(o.id) && o.label.toLowerCase().includes(text.trim().toLowerCase()),
+    const { matches } = matchingOptions(
+      props.options.filter((o) => !value?.includes(o.id)),
+      text,
     );
-    const add = (id: string) => (setValue([...(value ?? []), id]), setText(""), setActive(0));
+    const show = () => setOpen(true);
+    const add = (option: ComboOption) => (setValue([...(value ?? []), option.id]), setText(""), setActive(0));
     const keys = (e: KeyboardEvent<HTMLInputElement>) => {
-      if (comboKey(e, open, active, matches, setOpen, setActive, (option) => add(option.id))) return;
-      if (e.key === "Escape" && open) {
+      if (e.nativeEvent.isComposing) return;
+      if (comboKey(e, open, active, matches, show, setActive, add)) return;
+      if (e.key === "Escape" && (open || text)) {
         e.preventDefault();
+        setText("");
+        setActive(0);
         setOpen(false);
       } else if (e.key === "Backspace" && !text && value?.length) setValue(value.slice(0, -1));
     };
     return (
       <Field field={field} label={props.label} required={props.required}>
         <div className="combo">
-          <div className="tag-field">
+          <div
+            className="tag-field"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) document.getElementById(field.aria.id)?.focus();
+            }}
+          >
             {picked.map((o) => (
               <span key={o.id} className="tag-chip">
                 {o.label}
                 <button
                   type="button"
                   aria-label={`Remove ${o.label}`}
-                  onClick={() => setValue((value ?? []).filter((id) => id !== o.id))}
+                  onClick={() => {
+                    setValue((value ?? []).filter((id) => id !== o.id));
+                    document.getElementById(field.aria.id)?.focus();
+                  }}
                 >
                   ×
                 </button>
@@ -848,11 +989,14 @@ export const inputs: Renderers<typeof schemas> = {
               value={text}
               placeholder={picked.length ? undefined : props.placeholder}
               onChange={(e) => (setText(e.target.value), setOpen(true), setActive(0))}
-              onFocus={() => setOpen(true)}
+              aria-required={props.required}
+              onFocus={show}
+              onClick={show}
               onBlur={() => setOpen(false)}
               onKeyDown={keys}
             />
           </div>
+          <ComboToggle field={field} open={open} show={show} close={() => setOpen(false)} />
           {open && (
             <ComboList
               field={field}
@@ -860,7 +1004,7 @@ export const inputs: Renderers<typeof schemas> = {
               matches={matches}
               active={active}
               multiple
-              onPick={(o) => add(o.id)}
+              onPick={add}
               onActive={setActive}
               empty={props.options.length === picked.length ? "All chosen" : "No match"}
             />
@@ -877,24 +1021,31 @@ export const inputs: Renderers<typeof schemas> = {
     return (
       <Field field={field} label={props.label} required={props.required} group>
         <span className="date-range">
-          <input
-            type="date"
-            className="date-field"
-            {...field.aria}
-            aria-label="from"
-            value={from}
-            max={to || undefined}
-            onChange={(e) => set({ from: e.target.value, to })}
-          />
-          <input
-            type="date"
-            className="date-field"
-            aria-label="to"
-            aria-invalid={field.aria["aria-invalid"]}
-            value={to}
-            min={from || undefined}
-            onChange={(e) => set({ from, to: e.target.value })}
-          />
+          <label>
+            From
+            <input
+              type="date"
+              aria-required={props.required}
+              className="date-field"
+              {...field.aria}
+              value={from}
+              max={to || undefined}
+              onChange={(e) => set({ from: e.target.value, to })}
+            />
+          </label>
+          <label>
+            To
+            <input
+              type="date"
+              aria-required={props.required}
+              className="date-field"
+              aria-describedby={field.aria["aria-describedby"]}
+              aria-invalid={field.aria["aria-invalid"]}
+              value={to}
+              min={from || undefined}
+              onChange={(e) => set({ from, to: e.target.value })}
+            />
+          </label>
         </span>
       </Field>
     );
@@ -959,7 +1110,11 @@ export const inputs: Renderers<typeof schemas> = {
     const field = useField(props.label, said ?? null, missing(props.required, !point));
     return (
       <Field field={field} label={props.label} required={props.required} group>
-        <div className="scale" style={{ "--points": props.points.length } as CSSProperties}>
+        <div
+          className="scale"
+          data-wordy={props.points.some((p) => p.length > 5) || undefined}
+          style={{ "--points": props.points.length } as CSSProperties}
+        >
           {props.points.map((p, i) => (
             <label key={i} className="scale-point" data-selected={value === i + 1 || undefined}>
               <input
@@ -1025,11 +1180,23 @@ export const inputs: Renderers<typeof schemas> = {
     };
     return (
       <Field field={field} label={props.label} required={props.required}>
-        <div className="tag-field">
+        <div
+          className="tag-field"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) document.getElementById(field.aria.id)?.focus();
+          }}
+        >
           {tags.map((tag) => (
             <span key={tag} className="tag-chip">
               {tag}
-              <button type="button" aria-label={`Remove ${tag}`} onClick={() => setTags(tags.filter((t) => t !== tag))}>
+              <button
+                type="button"
+                aria-label={`Remove ${tag}`}
+                onClick={() => {
+                  setTags(tags.filter((t) => t !== tag));
+                  document.getElementById(field.aria.id)?.focus();
+                }}
+              >
                 ×
               </button>
             </span>
@@ -1038,10 +1205,12 @@ export const inputs: Renderers<typeof schemas> = {
             type="text"
             {...field.aria}
             value={text}
+            aria-required={props.required}
             placeholder={props.placeholder}
             onChange={(e) => setText(e.target.value)}
             onBlur={add}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
               if (e.key === "Enter" || e.key === ",") {
                 e.preventDefault();
                 add();

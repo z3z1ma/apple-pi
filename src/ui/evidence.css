@@ -48,6 +48,7 @@
 }
 .file-view .line.marked {
   background: var(--select);
+  border-radius: 0;
   box-shadow: inset 2px 0 var(--ink);
 }
 .file-view .n {

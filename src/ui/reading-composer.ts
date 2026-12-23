@@ -1,4 +1,5 @@
-import { useEffectEvent, useLayoutEffect, useState } from "react";
+import type { draftStore } from "./drafts.ts";
+import { useEffectEvent, useLayoutEffect, useState, type RefObject } from "react";
 
 const reveal = "reading-composer-reveal";
 
@@ -60,4 +61,43 @@ export function followSend(target: { name: string; last_text_id?: string } | und
   return () => {
     if (reader === current) current.follow({ before });
   };
+}
+
+// The same textarea can serve several drafts without ever losing focus. Read
+// selection changes while the *old* value is still in the field, not in an
+// effect cleanup after React has replaced it. Never refocus on navigation.
+export function useDraftRange(
+  draft: ReturnType<typeof draftStore>,
+  text: string,
+  input: RefObject<HTMLTextAreaElement | null>,
+  setCaret: (at: number) => void,
+) {
+  function remember() {
+    const area = input.current;
+    if (!area || !area.value || area !== document.activeElement || !document.hasFocus()) return;
+    draft.range = {
+      start: area.selectionStart,
+      end: area.selectionEnd,
+      direction: area.selectionDirection,
+      top: area.scrollTop,
+    };
+  }
+  useLayoutEffect(() => {
+    const area = input.current;
+    if (!area) return;
+    const saved = draft.range;
+    if (saved && saved.end <= area.value.length) {
+      area.setSelectionRange(saved.start, saved.end, saved.direction);
+      area.scrollTop = saved.top;
+    }
+    setCaret(area.selectionStart);
+    const events = ["selectionchange", "select", "input", "scroll"];
+    for (const event of events) area.addEventListener(event, remember);
+    return () => {
+      for (const event of events) area.removeEventListener(event, remember);
+    };
+  }, [draft]);
+  // React can dispatch selection events when mirroring into an unfocused
+  // textarea. Only the actual editor can replace the handoff coordinates.
+  useLayoutEffect(remember, [draft, text]);
 }

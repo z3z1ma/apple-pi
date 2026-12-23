@@ -1,0 +1,74 @@
+/* The destination must remain legible even in a split with a long agent name. */
+.composer .recipient .composer-anchor,
+.composer[data-anchored] .recipient .composer-back,
+.composer[data-anchored] .composer-follow {
+  height: auto;
+  min-height: var(--s5);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.composer .composer-anchor .anchor-name {
+  min-width: 0;
+}
+.composer .composer-anchor .anchor-state {
+  flex: none;
+  border-inline-start: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+  padding-inline-start: var(--s2);
+}
+.composer[data-anchored] .to > .recipient .composer-back {
+  padding-inline: var(--s2);
+  background: color-mix(in srgb, var(--a) 10%, var(--bg));
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--a) 32%, transparent);
+}
+.composer[data-anchored] .composer-back svg {
+  flex: none;
+}
+.composer .recipient .anchor-return {
+  white-space: nowrap;
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+}
+.anchor-guide {
+  display: none;
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+  padding-inline: var(--s2);
+}
+/* Show the collection tip only until the first reference, without widening a busy delivery row. */
+.main[data-place="trajectory"]
+  > .composer[data-anchored]
+  .to:not(:has(.refs-row, .task-chip, .recipient ~ .recipient))
+  .anchor-guide {
+  display: inline;
+}
+.anchor-touch {
+  display: none;
+}
+@container composer (max-width: 40rem) {
+  .composer .recipient:has(.anchor-guide) {
+    flex-wrap: wrap;
+  }
+  .anchor-guide {
+    padding-block-end: var(--s1);
+  }
+  .anchor-guide .anchor-key {
+    display: none;
+  }
+  .anchor-guide .anchor-touch {
+    display: inline;
+  }
+}
+@media (pointer: coarse) {
+  .composer[data-anchored] .composer-follow,
+  .composer[data-anchored] .recipient button {
+    min-height: 44px;
+  }
+  .anchor-guide .anchor-key {
+    display: none;
+  }
+  .anchor-guide .anchor-touch {
+    display: inline;
+  }
+}

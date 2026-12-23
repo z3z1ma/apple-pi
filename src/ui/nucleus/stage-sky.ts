@@ -1,6 +1,6 @@
 import { graticule } from "./graticule.ts";
 import type { Ink } from "./stage-ink.ts";
-import type { Edge, Lens, SceneEvent } from "./model.ts";
+import type { SceneEvent } from "./model.ts";
 import { project, turn, unit, type Body, type Field, type Point } from "./orbital.ts";
 
 type Pen = CanvasRenderingContext2D;
@@ -79,7 +79,7 @@ export function paths(ctx: Pen, f: Field, clock: number, opacity: number, ink: I
 }
 
 // Pull the endpoints out of the bodies so arrivals touch the visible surface.
-function arc(a: Body, b: Body, bend: number) {
+export function arc(a: Body, b: Body, bend: number) {
   const dx = b.x - a.x,
     dy = b.y - a.y,
     d = Math.max(1, Math.hypot(dx, dy));
@@ -90,65 +90,6 @@ function arc(a: Body, b: Body, bend: number) {
       k = t * (1 - t) * bend;
     return { x: a.x + dx * u - dy * k, y: a.y + dy * u + dx * k };
   };
-}
-
-function routeInk(edge: Edge, ink: Ink) {
-  if (edge.kind === "wait") return ink.wait;
-  if (edge.kind === "task") return ink.arrival;
-  if (edge.kind === "message") return ink.status.tool;
-  return ink.link;
-}
-const curvature = { wait: 0.39, task: -0.34, message: -0.13, spawn: 0.15, fork: 0.15 };
-function tether(ctx: Pen, edge: Edge, a: Body, b: Body, time: number, emphasize: boolean, ink: Ink) {
-  const wait = edge.kind === "wait";
-  const accent = ["task", "message"].includes(edge.kind);
-  const sample = arc(a, b, curvature[edge.kind]);
-  const start = sample(0),
-    end = sample(1),
-    middle = sample(0.5);
-  ctx.save();
-  ctx.globalAlpha = Math.min(a.alpha, b.alpha) * (emphasize ? 0.75 : wait || accent ? 0.64 : 0.34);
-  ctx.strokeStyle = routeInk(edge, ink);
-  ctx.lineWidth = emphasize ? 2.1 : accent ? 1.5 : 0.9;
-  if (wait) {
-    ctx.setLineDash([3, 5]);
-    ctx.lineDashOffset = -time * 7;
-  }
-  ctx.beginPath();
-  ctx.moveTo(start.x, start.y);
-  ctx.quadraticCurveTo(2 * middle.x - (start.x + end.x) * 0.5, 2 * middle.y - (start.y + end.y) * 0.5, end.x, end.y);
-  ctx.stroke();
-  if (wait) {
-    const head = sample(0.89),
-      back = sample(0.87);
-    ctx.translate(head.x, head.y);
-    ctx.rotate(Math.atan2(head.y - back.y, head.x - back.x));
-    ctx.setLineDash([]);
-    ctx.beginPath();
-    ctx.moveTo(-5, -3);
-    ctx.lineTo(0, 0);
-    ctx.lineTo(-5, 3);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-export function links(
-  ctx: Pen,
-  poses: Map<string, Body>,
-  edges: Edge[],
-  lens: Lens,
-  time: number,
-  active: string | null,
-  ink: Ink,
-) {
-  for (const e of edges) {
-    const a = poses.get(e.from),
-      b = poses.get(e.to);
-    if (!a || !b || a === b) continue;
-    const lit = active === e.from || active === e.to;
-    if (lit || e.kind === "wait" || lens !== "orbit") tether(ctx, e, a, b, time, lit, ink);
-  }
 }
 
 export function packet(ctx: Pen, a: Body, b: Body, event: SceneEvent, t: number, ink: Ink) {
@@ -195,13 +136,8 @@ export function halo(ctx: Pen, b: Body, color: string, time: number, active: boo
     ctx.stroke();
   }
   if (active) {
-    ctx.globalAlpha = b.alpha * 0.85;
-    for (let i = 0; i < 4; i++) {
-      const angle = (turn * i) / 4 + time * 0.17;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, angle, angle + 0.74);
-      ctx.stroke();
-    }
+    ctx.globalAlpha = b.alpha * 0.55;
+    light(ctx, { x: 0, y: 0 }, r * 1.35, color);
   }
   ctx.restore();
 }

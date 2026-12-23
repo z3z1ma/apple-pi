@@ -1,0 +1,90 @@
+/* Record details share space with accounting, origin and sharing controls. */
+.record-head .head-facts > span:has(> .model-fact),
+.record-head .head-facts .model-fact,
+.record-head .wake-setting {
+  width: 100%;
+}
+.record-head .head-facts .model-fact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s2);
+  border: 1px solid var(--line);
+  text-align: left;
+  text-decoration: none;
+  white-space: normal;
+}
+.record-head .head-facts .model-fact:is(:hover, :focus-visible) {
+  background: var(--select);
+  border-color: var(--line-2);
+}
+.model-summary {
+  display: grid;
+  min-width: 0;
+  gap: var(--s1);
+  color: var(--fg-2);
+}
+.model-summary > span:first-child,
+.record-head .wake-setting label {
+  color: var(--fg);
+  font: 550 var(--sans)/1.3 var(--f-sans);
+}
+.model-fact > svg {
+  width: var(--s4);
+  height: var(--s4);
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  fill: none;
+}
+.record-head .model-form {
+  width: min(360px, calc(100vw - var(--s5)));
+  margin-right: var(--s2);
+  overflow: auto;
+}
+.record-head .model-form h2 {
+  font: 580 var(--sans-l)/1.3 var(--f-sans);
+}
+.model-preview {
+  display: grid;
+  gap: var(--s1);
+  font: 400 var(--mono-s)/1.45 var(--f-mono);
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+}
+.record-head .wake-setting {
+  display: grid;
+  gap: var(--s1);
+  padding-block: var(--s2);
+  border-block: 1px solid var(--line);
+}
+.record-head .wake-setting label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+}
+.record-head .wake-setting .idle-wake-control {
+  min-width: 76px;
+  max-width: 100%;
+  border: 1px solid var(--line-2);
+  font-variant-numeric: tabular-nums;
+}
+.wake-status:empty {
+  display: none;
+}
+.wake-note {
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+  color: var(--fg-3);
+}
+@media (max-width: 480px), (max-height: 460px) {
+  .record-head .model-form {
+    position-area: none;
+    inset: 0;
+    margin: auto;
+    height: fit-content;
+    max-height: calc(min(100dvh, var(--app-height, 100dvh)) - var(--s4));
+  }
+}

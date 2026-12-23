@@ -18,5 +18,6 @@ export function buffers(root: string, split = false, peer?: string): BufferStore
 }
 // Keep drafts when switching to any other top-level view; warn on a browser reload/close.
 addEventListener("beforeunload", (event) => {
-  if ([...workspaces.values()].some((store) => store.snapshot().tabs.some(dirty))) event.preventDefault();
+  if ([...workspaces.values()].some((store) => store.snapshot().tabs.some((tab) => tab.saving || dirty(tab))))
+    event.preventDefault();
 });

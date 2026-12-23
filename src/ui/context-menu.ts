@@ -32,10 +32,16 @@ export function showMenu(menu: HTMLElement, source: HTMLElement, point?: MenuPoi
   if (point) placeMenu(menu, point);
 }
 
+// Some menus hide actions at wider breakpoints. Skip those just like disabled items.
+export function menuItems(menu: HTMLElement) {
+  const items = menu.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled):not([aria-disabled="true"])');
+  return [...items].filter((item) => item.getClientRects().length && getComputedStyle(item).visibility === "visible");
+}
+
 // Shared popovers use arrow navigation without changing the opener's own tab order.
 export function onMenuKeys(event: KeyboardEvent<HTMLElement>) {
   const menu = event.currentTarget;
-  const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled):not([aria-disabled="true"])')];
+  const items = menuItems(menu);
   if (!items.length) return;
   const at = items.indexOf(document.activeElement as HTMLElement);
   const next = {
@@ -48,4 +54,5 @@ export function onMenuKeys(event: KeyboardEvent<HTMLElement>) {
   event.preventDefault();
   event.stopPropagation();
   items[next]?.focus({ preventScroll: true });
+  items[next]?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }

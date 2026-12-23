@@ -19,7 +19,7 @@ const KEY = "apple-pi-notification-sound";
 const defaults: NotificationSoundPreferences = { muted: false, sound: "chime" };
 let fallback: NotificationSoundPreferences | undefined;
 
-export function getSoundPreferences(): NotificationSoundPreferences {
+function getSoundPreferences(): NotificationSoundPreferences {
   if (fallback) return fallback;
   try {
     return decodePreference(window.localStorage.getItem(personalKey(KEY)), schema, defaults);
@@ -37,6 +37,7 @@ export function setSoundPreferences(partial: Partial<NotificationSoundPreference
     // Preferences still work in memory when browser storage is unavailable.
     fallback = value;
   }
+  if (partial.muted === false) void unlock();
   window.dispatchEvent(new Event(KEY));
 }
 
@@ -100,14 +101,24 @@ async function unlock(): Promise<boolean> {
   }
 }
 
+// A cold AudioContext can block the first click or keystroke for over 100ms.
+// Chromium accepts sticky activation: wait for a real alert before opening
+// the device. Keep synchronous unlock on engines that require the gesture.
+let onDemand = false;
 export function installSoundUnlock(): () => void {
-  const gesture = () => {
-    void unlock();
+  const gesture = (event: Event) => {
+    if (!event.isTrusted || context?.state === "running") return;
+    if (!context && navigator.userActivation?.hasBeenActive && navigator.userAgent.includes("Chrome/")) {
+      onDemand = true;
+      return;
+    }
+    if (!getSoundPreferences().muted) void unlock();
   };
   // Keep listening: mobile audio sessions can be suspended again after backgrounding.
   window.addEventListener("click", gesture, true);
   window.addEventListener("keydown", gesture, true);
   return () => {
+    onDemand = false;
     window.removeEventListener("click", gesture, true);
     window.removeEventListener("keydown", gesture, true);
   };
@@ -137,7 +148,7 @@ function playNote(audio: AudioContext, start: number, [from, to, offset, length,
 
 function play(sound: SoundId, preview: boolean): boolean {
   try {
-    const audio = context;
+    const audio = onDemand ? audioContext() : context;
     if (!audio || audio.state !== "running") return false;
     // Coalesce bursts so multiple simultaneous notices cannot produce loud stacks.
     if (!preview && audio.currentTime < endOfChime) return false;

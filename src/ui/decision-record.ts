@@ -19,14 +19,17 @@ function activeDetail(state: HostState | undefined, type: DecisionType, id: numb
   return undefined;
 }
 
-function detailRow(detail: DecisionDetail): DecisionHistoryRow {
+function detailRow(detail: DecisionDetail): DecisionHistoryRow & { dismissed: boolean } {
   if (detail.type === "elicitation") {
     const e = detail.record;
     return {
       type: detail.type,
       id: e.id,
+      dismissed: !!e.dismissed,
       targetPerson: e.targetPerson,
       resolvedBy: e.resolvedBy,
+      requester: e.requester,
+      requesterId: e.requesterId,
       title: e.spec.title,
       revision: revisionOf(e),
       contributionCount: e.room?.contributions.length ?? e.contributionCount ?? 0,
@@ -40,8 +43,11 @@ function detailRow(detail: DecisionDetail): DecisionHistoryRow {
   return {
     type: detail.type,
     id: c.id,
+    dismissed: !!c.dismissed,
     targetPerson: c.targetPerson,
     resolvedBy: c.resolvedBy,
+    requester: c.requester,
+    requesterId: c.requesterId,
     title: c.title,
     status: consultationTerminal(c.phase) ? (c.phase as "complete" | "cancelled") : "pending",
     phase: c.phase,
@@ -49,6 +55,12 @@ function detailRow(detail: DecisionDetail): DecisionHistoryRow {
     createdAt: c.createdAt,
     resolvedAt: c.resolvedAt,
   };
+}
+
+// Reconcile mounted copies after checking a lost receipt, even if the stream lags.
+const updates = new EventTarget();
+export function reconcileDecision(detail: DecisionDetail) {
+  updates.dispatchEvent(new CustomEvent(`${detail.type}:${detail.record.id}`, { detail }));
 }
 
 function useRemoteDecision(
@@ -61,8 +73,19 @@ function useRemoteDecision(
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!needed) return;
+    const key = `${type}:${id}`;
     const abort = new AbortController();
+    const reconcile = (event: Event) => {
+      abort.abort();
+      setError("");
+      setRemote((event as CustomEvent<DecisionDetail>).detail);
+    };
+    updates.addEventListener(key, reconcile);
+    const cleanup = () => {
+      updates.removeEventListener(key, reconcile);
+      abort.abort();
+    };
+    if (!needed) return cleanup;
     setError("");
     void decisionDetail(type, id, abort.signal).then(
       (detail) => {
@@ -72,7 +95,7 @@ function useRemoteDecision(
         if (!abort.signal.aborted) setError(String(failure));
       },
     );
-    return () => abort.abort();
+    return cleanup;
   }, [needed, type, id, revision, attempt]);
   return { error, retry: () => setAttempt((n) => n + 1) };
 }
@@ -98,9 +121,14 @@ function revisionOf(record: { revision?: number }) {
   return record.revision ?? 1;
 }
 
+function settledConsultation(detail?: DecisionDetail) {
+  return detail?.type === "consultation" && consultationTerminal(detail.record.phase);
+}
+
 // An active summary never includes the room. Prefer a matching fetched detail, but
 // never show earlier advice while the new revision is loading, even for one render.
 function currentDetail(active?: DecisionDetail, remote?: DecisionDetail, lastLive?: DecisionDetail) {
+  if (settledConsultation(remote)) return remote;
   const live = active ?? lastLive;
   if (live?.type !== "elicitation") return active ?? remote ?? lastLive;
   if (remote?.type !== "elicitation") return live;

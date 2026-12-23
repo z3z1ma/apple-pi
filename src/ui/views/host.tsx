@@ -61,6 +61,7 @@ export type Partials = Record<string, AgentSessionEvent | null>;
 export const Workspace = createContext<{
   open: (ref: string, from?: string) => void;
   pick: (ref: string) => boolean | void;
+  annotate?: (text: string, refs: string[]) => boolean;
   focusComposer?: () => void;
   draft: (draft: Draft) => void;
   propose: (act: Proposal) => string | undefined;
@@ -151,11 +152,17 @@ export function useAgents() {
   };
 }
 
-export class Contained extends Component<
-  { fallback: (error: Error) => ReactNode; children: ReactNode },
-  { error?: Error }
-> {
-  override state: { error?: Error } = {};
+type BoundaryProps = { fallback: (error: Error) => ReactNode; children: ReactNode; input?: unknown };
+type BoundaryState = { error: Error | null; input?: unknown };
+
+export class Contained extends Component<BoundaryProps, BoundaryState> {
+  override state: BoundaryState = { error: null };
+  // A bad live reading must not retire a widget. Compare by value only
+  // after a failure: resolution allocates fresh props even on unrelated updates.
+  static getDerivedStateFromProps({ input }: BoundaryProps, state: BoundaryState) {
+    if (input === state.input || (state.error && JSON.stringify(input) === JSON.stringify(state.input))) return null;
+    return { input, error: null };
+  }
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
@@ -176,6 +183,7 @@ export function useLive<T>(
   subscribe: (changed: () => void) => () => void = hostChanges,
 ): T | undefined {
   const [value, setValue] = useState<{ key: string; text: string; value: T }>();
+  const enabled = !!read;
   const latest = useRef(read);
   latest.current = read;
   const again = useRef<() => void>(undefined);
@@ -190,9 +198,16 @@ export function useLive<T>(
       running = true;
       do {
         more = false;
-        const next = await latest.current!();
-        const text = JSON.stringify(next);
-        if (alive) setValue((last) => (last?.key === key && last.text === text ? last : { key, text, value: next }));
+        if (!latest.current || !alive) break;
+        try {
+          const next = await latest.current();
+          const text = JSON.stringify(next);
+          if (alive) setValue((last) => (last?.key === key && last.text === text ? last : { key, text, value: next }));
+        } catch {
+          // A failed read must not latch running forever or expose stale contents.
+          // Readers with a specific unavailable state can return it themselves.
+          if (alive) setValue(undefined);
+        }
       } while (more && alive);
       running = false;
     };
@@ -201,15 +216,16 @@ export function useLive<T>(
     const unwatch = subscribe(run);
     return () => {
       alive = false;
+      again.current = undefined;
       unwatch();
     };
-  }, [key]);
+  }, [key, enabled]);
   useEffect(() => {
     if (poked.current === poke) return;
     poked.current = poke;
     again.current?.();
   }, [poke]);
-  return value?.key === key ? value.value : undefined;
+  return enabled && value?.key === key ? value.value : undefined;
 }
 
 // A task file by its absolute path, with the revision the host read.

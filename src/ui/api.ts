@@ -93,13 +93,14 @@ if (typeof window !== "undefined")
     if (event.persisted && token !== sessionStorage.getItem(TOKEN)) location.reload();
   });
 
-let refuse = (message: string) => alert(message);
+type Refuse = (message: string, form?: HTMLFormElement) => void;
+let refuse: Refuse = (message) => alert(message);
 let signedOut = () => {};
 
 // The workspace shows host refusals in one place and a lost identity as its own screen; it installs both here.
-export const showRefusal = (message: string) => refuse(message);
+export const showRefusal: Refuse = (message, form) => refuse(message, form);
 
-export function onRefusal(handler: (message: string) => void) {
+export function onRefusal(handler: Refuse) {
   refuse = handler;
 }
 export function onSignedOut(handler: () => void) {
@@ -127,24 +128,44 @@ export async function signIn(restored: () => void) {
     token = null;
     sessionStorage.removeItem(TOKEN);
   } else if (!token) return false;
-  const response =
-    code === null
-      ? await request("/api/session")
-      : await fetch("/api/session", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ code }),
-        });
-  if (!response.ok) return false;
-  const result = await response.json();
-  bindViewer(result);
-  if (code !== null) {
-    token = result.token as string;
-    sessionStorage.setItem(TOKEN, token);
+  const signal = AbortSignal.timeout(15000);
+  try {
+    const response =
+      code === null
+        ? await request("/api/session", { signal, cache: "no-store" })
+        : await fetch("/api/session", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ code }),
+            signal,
+          });
+    if (response.status === 401) return false;
+    if (!response.ok) return { retry: !!token, detail: `The host answered HTTP ${response.status}.` };
+    await restoreSession(response, code !== null, restored);
+    return true;
+  } catch (error) {
+    // A launch link may already have been consumed. Only retry with a tab credential.
+    const detail = signal.aborted
+      ? "The host did not respond within 15 seconds."
+      : error instanceof TypeError
+        ? "Could not reach the host."
+        : "Could not read the session from the host.";
+    return { retry: !!token, detail };
   }
+}
+
+async function restoreSession(response: Response, launch: boolean, restored: () => void) {
+  const result = await response.json();
+  if (!result?.person?.id || !Array.isArray(result.people) || !result.sessionId || typeof result.cwd !== "string")
+    throw new Error("Invalid session.");
+  if (launch) {
+    if (typeof result.token !== "string" || !result.token) throw new Error("Missing session token.");
+    sessionStorage.setItem(TOKEN, result.token);
+    token = result.token;
+  }
+  bindViewer(result);
   connectPreferences(result.preferences, sendPreferences);
   restored();
-  return true;
 }
 
 export async function request(path: string, init: RequestInit = {}) {
@@ -265,7 +286,7 @@ export function onHostEvent(listener: (event: HostEvent) => void) {
 // stream's first state event is whole and each later one carries only changes, which are merged here into the whole state.
 export async function watchHost(
   onEvent: (event: HostEvent) => void,
-  onLive: (live: boolean) => void,
+  onLive: (live: boolean, issue?: string) => void,
   signal: AbortSignal,
 ) {
   await subscribe(signal, async () => {
@@ -278,10 +299,16 @@ export async function watchHost(
       onEvent(event);
       publishHostEvent(event);
     };
+    let issue = "The host closed the update stream.";
     try {
-      await stream("/api/events", receive, signal);
+      const response = await request("/api/events", { signal });
+      if (!response.ok) issue = `The host answered HTTP ${response.status}.`;
+      else await readEvents(response, receive, signal);
+    } catch (error) {
+      issue =
+        error instanceof SyntaxError ? "Could not read the host’s updates." : "Could not connect to live updates.";
     } finally {
-      onLive(false);
+      onLive(false, issue);
     }
   });
 }
@@ -486,9 +513,10 @@ export const replies = (id: string, before?: number) =>
   );
 // A window of a record: the entries after a seq, or a page of them before a seq, around an entry or at the end.
 type WindowAt = { after?: number; before?: number; around?: string; at?: number };
-const entriesPath = (name: string, at: WindowAt) =>
-  `/api/trajectories/${enc(name)}/entries?${new URLSearchParams({ count: String(PAGE), ...Object.fromEntries(Object.entries(at).map(([k, v]) => [k, String(v)])) })}`;
-export const entriesWindow = (name: string, at: WindowAt = {}) => get<StoredEntry[]>(entriesPath(name, at));
+const entriesPath = (name: string, at: WindowAt, count = PAGE) =>
+  `/api/trajectories/${enc(name)}/entries?${new URLSearchParams({ count: String(count), ...Object.fromEntries(Object.entries(at).map(([k, v]) => [k, String(v)])) })}`;
+export const entriesWindow = (name: string, at: WindowAt = {}, count = PAGE, signal?: AbortSignal) =>
+  get<StoredEntry[]>(entriesPath(name, at, count), { signal: signal ?? null });
 export async function entriesPreview(id: string, at: WindowAt, signal: AbortSignal) {
   if (!networkPeer) return;
   const response = await request(entriesPath(id, at), { signal, headers: { "x-apple-pi-preview": "1" } });
@@ -509,8 +537,6 @@ export const commandTail = (name: string, after: number, pending: number[]) =>
   get<{ rows: CommandRecord[]; views: number[] } | CommandRecord[]>(
     `/api/trajectories/${enc(name)}/commands?after=${after}${pending.length ? `&pending=${pending.join(",")}` : ""}`,
   );
-export const dismissNeed = (need: { key: string; elicitation?: { revision?: number } }) =>
-  post<{ text: string }>("/api/needs/dismiss", { key: need.key, revision: need.elicitation?.revision });
 export const viewChoices = (view: string) =>
   get<ReturnType<typeof import("../instruments/files.ts").viewChoices>>(
     `/api/choices?${new URLSearchParams({ view })}`,
@@ -554,8 +580,17 @@ export const decisionAnchors = (name: string, from: number, through: number, sig
   );
 export const decisionDetail = (type: DecisionType, id: number, signal?: AbortSignal) =>
   get<DecisionDetail>(`/api/decisions/${type}/${id}`, signal ? { signal } : undefined);
+export type TaskMailPage = { rows: TaskMessage[]; more: boolean };
+export function taskMailPage(task: number, query: string, limit: number, before?: number, signal?: AbortSignal) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (query) params.set("q", query);
+  if (before !== undefined) params.set("before", String(before));
+  return get<TaskMailPage | TaskMessage[]>(`/api/tasks/${task}/messages?${params}`, signal ? { signal } : {});
+}
 export const taskMessages = (task: number) => get<TaskMessage[]>(`/api/tasks/${task}/messages`);
 export const taskLinks = (task: number, count: number) => get<TaskLinks>(`/api/tasks/${task}/links?count=${count}`);
+export const taskPreview = (task: number, path: string) =>
+  get<ReturnType<typeof import("../codebase-files.ts").taskPreview>>(`/api/tasks/${task}/file?path=${enc(path)}`);
 export const taskFiles = (task: number, path: string, count: number) =>
   get<TaskFiles>(`/api/tasks/${task}/files?${new URLSearchParams({ path, count: String(count) })}`);
 export const terminalRecord = (id: string) => get<TerminalRecord>(`/api/terminals/${enc(id)}`);
@@ -597,8 +632,8 @@ export type PerformanceSnapshot = ReturnType<
 >;
 export const performanceSnapshot = (signal: AbortSignal) =>
   get<PerformanceSnapshot>("/api/diagnostics/performance", { signal });
-export const usageHistory = (period: UsagePeriod, group: UsageGroup) =>
-  get<UsageHistory>(`/api/usage?period=${period}&group=${group}`);
+export const usageHistory = (period: UsagePeriod, group: UsageGroup, signal: AbortSignal) =>
+  get<UsageHistory>(`/api/usage?period=${period}&group=${group}`, { signal });
 export const workspaceAttribution = (
   root: string,
   revision: string,
@@ -722,19 +757,51 @@ export async function attachmentBlob(id: string): Promise<Blob> {
 // Tools and operations called as the human.
 export const operation = (name: string, params: Record<string, unknown>) => post<Result>(operationPath(name), params);
 
+// Distinguish a host error message from an unreadable receipt. Neither guarantees rollback.
+function actRefusal(status: number, result: Record<string, unknown> | null) {
+  if (
+    status >= 400 &&
+    status < 500 &&
+    typeof result?.error === "string" &&
+    result.error.trim() &&
+    result.ref === undefined &&
+    result.text === undefined
+  )
+    return { error: result.error };
+  return null;
+}
+
 // An act a view proposed, committed by the human: the host's result, or its refusal for the act's own line.
 export async function commitAct(
   name: string,
   params: Record<string, unknown>,
   proposedBy: string,
 ): Promise<{ error: string } | { error?: undefined; text: string; ref?: string }> {
-  const response = await request(`${operationPath(name)}?proposed_by=${encodeURIComponent(proposedBy)}`, {
+  return postReceipt(`${operationPath(name)}?proposed_by=${encodeURIComponent(proposedBy)}`, params);
+}
+
+export async function postReceipt(
+  path: string,
+  params: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<{ error: string } | (Result & { error?: undefined })> {
+  const response = await request(path, {
+    signal: signal ?? null,
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify(params),
   });
-  const result = await response.json().catch(() => ({}));
-  return response.ok ? result : { error: result.error ?? `The host answered ${response.status}.` };
+  const result = await response.json();
+  const refusal = actRefusal(response.status, result);
+  if (refusal) return refusal;
+  if (
+    response.status === 200 &&
+    typeof result?.text === "string" &&
+    result.error === undefined &&
+    (result.ref === undefined || (typeof result.ref === "string" && result.ref.trim()))
+  )
+    return result;
+  throw new Error("Unconfirmed action.");
 }
 
 // How many rows a paged read asks for at a time; each "show more" asks for one page more.
@@ -805,8 +872,42 @@ export type AgentRecord = NonNullable<ReturnType<Store["record"]>>;
 export const agentRecord = (key: string) => get<AgentRecord>(`/api/trajectories/${enc(key)}`);
 export const setModel = (name: string, choice: { model: string; effort: string }) =>
   post(`/api/trajectories/${enc(name)}/model`, choice);
-export const setBashBudget = (total: number) => post<HostState["bash"]>("/api/bash/budget", { total });
-export const cancelCommand = (id: number) => post(`/api/commands/${id}/cancel`);
+export type BudgetChange =
+  | { total: number }
+  | (({ task: number } | { agent: { id: string; name: string } }) & { budget: Record<string, number> });
+
+function sameTargets(expected: Record<string, number>, actual: unknown) {
+  if (!actual || typeof actual !== "object" || Array.isArray(actual)) return false;
+  const received = Object.entries(actual);
+  return received.length === Object.keys(expected).length && received.every(([key, value]) => value === expected[key]);
+}
+
+// An agent name can be reused after retirement. Address the immutable ID,
+// then verify both the subject and limits echoed by the budget operation.
+async function setTargets(change: Exclude<BudgetChange, { total: number }>) {
+  const target = "task" in change ? { task: change.task } : { name: change.agent.id };
+  const receipt = await postReceipt(operationPath("budget"), { ...target, budget: change.budget });
+  if (receipt.error !== undefined) return receipt;
+  const matches = "task" in change ? receipt.task === change.task : receipt.id === change.agent.id;
+  if (!matches || !sameTargets(change.budget, receipt.budget)) throw new Error("Unconfirmed targets.");
+  return receipt;
+}
+export async function changeBudget(change: BudgetChange) {
+  if (!("total" in change)) return setTargets(change);
+  const response = await request("/api/bash/budget", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify(change),
+  });
+  const reading = await response.json();
+  const refusal = actRefusal(response.status, reading);
+  if (refusal) return refusal;
+  if (response.status !== 200 || reading?.total !== change.total || reading.error !== undefined)
+    throw new Error("Unconfirmed capacity.");
+  return { error: undefined };
+}
+export const cancelCommand = (id: number, generation: string) =>
+  post<{ requested: true }>(`/api/commands/${id}/cancel-generation`, { generation });
 export const rewind = (trajectory: string, entry: string) =>
   post<Record<string, never>>("/api/rewind", { trajectory, entry });
 export const stopHost = () => post("/api/host/stop");

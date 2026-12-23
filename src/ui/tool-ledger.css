@@ -1,0 +1,302 @@
+.activity-summary > .mg {
+  visibility: hidden;
+}
+.activity-summary .activity-fold {
+  gap: 10px;
+  min-height: 32px;
+  padding: 4px 0;
+  color: var(--fg-3);
+}
+.activity-summary .activity-label {
+  gap: 8px;
+}
+.activity-action {
+  order: 2;
+  color: var(--fg-2);
+  font: 500 12px/1.4 var(--f-sans);
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--bg-2);
+}
+.activity-fold:is(:hover, :focus-visible) .activity-action {
+  color: var(--fg);
+  background: var(--bg-3);
+}
+@container record (width <= 40rem) {
+  .activity-summary .activity-action {
+    display: none;
+  }
+}
+.activity-summary .activity-facts {
+  gap: 8px;
+}
+.activity-facts span + span::before {
+  content: "·";
+  margin-right: 8px;
+}
+.activity-summary .activity-fold::after {
+  order: 1;
+  opacity: 0.72;
+}
+.activity-summary .fail-fact {
+  font: 400 12px var(--f-sans);
+  border: 0;
+  background: none;
+  color: var(--fail);
+  padding: 6px 3px;
+}
+.activity-summary .fail-fact:hover {
+  background: var(--bg-3);
+}
+.activity-summary .fail-fact > span {
+  margin-inline-start: 4px;
+}
+.activity-summary .fail-fact::before {
+  content: "●";
+  font-size: 7px;
+  margin-right: 7px;
+  vertical-align: 2px;
+}
+.coordination .activity-label b {
+  font: 400 12px var(--f-mono);
+  color: var(--fg-3);
+}
+.ledger-entry .activity-controls {
+  grid-column: 2;
+  container-type: inline-size;
+}
+.ledger-cells,
+.ledger-axis {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 24px 51px 1fr 25% 72px 61px;
+  align-items: center;
+  color: var(--fg-3);
+  font: 400 11px var(--f-mono);
+  text-align: right;
+  padding: 0 7px 0 0;
+  border: none;
+  background: none;
+  height: 33px;
+}
+.tool-ledger .ledger-row {
+  --inset: 0px;
+  display: block;
+  container-type: inline-size;
+  padding: 0;
+  width: calc(100% - var(--inset));
+  margin-inline-start: var(--inset);
+  height: 33px;
+  background: transparent;
+  border: none;
+  color: var(--fg-3);
+}
+@container record (width > 40rem) {
+  .tool-ledger .ledger-row {
+    --inset: calc(var(--margin) + var(--s5) + var(--s6));
+  }
+}
+.ledger-row:is(:hover, :focus-visible) {
+  background: var(--bg-2);
+}
+.ledger-cells::before {
+  content: "";
+  border: solid currentColor;
+  width: 7px;
+  height: 7px;
+  margin-left: 5px;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.ledger-row[aria-expanded="true"] .ledger-cells::before {
+  transform: rotate(45deg);
+}
+.ledger-id,
+.ledger-title {
+  text-align: left;
+}
+.ledger-title,
+.ledger-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ledger-title {
+  color: color-mix(in srgb, var(--fg) 82%, var(--bg));
+  font: 400 13px var(--f-sans);
+  padding-right: 14px;
+}
+.ledger-axis {
+  height: 18px;
+  font-size: 10px;
+}
+.ledger-axis > div,
+.ledger-track {
+  grid-column: 4;
+  position: relative;
+}
+.ledger-axis span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+.ledger-track {
+  height: 12px;
+  --track: color-mix(in srgb, var(--line) 60%, transparent);
+  background: linear-gradient(var(--track), var(--track)) center/100% 1px no-repeat;
+  border-right: 1px solid var(--track);
+}
+.ledger-track i,
+.ledger-track b {
+  position: absolute;
+  height: 100%;
+  width: 1px;
+  background: var(--track);
+}
+.ledger-track b {
+  top: 3px;
+  height: 6px;
+  min-width: 3px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--a, var(--cyan, #69cbd4)) 60%, var(--bg));
+}
+.ledger-status {
+  color: var(--a, var(--cyan, #69cbd4));
+  font-size: 10px;
+}
+.ledger-status svg {
+  vertical-align: middle;
+}
+.ledger-row[data-failed="true"] .ledger-status {
+  color: var(--fail);
+}
+.ledger-row[data-failed="true"] b {
+  background: var(--fail);
+}
+.ledger-bottom {
+  padding-bottom: 6px;
+  margin-top: 9px;
+  border-top: 1px solid var(--line);
+}
+@container (width < 660px) {
+  .ledger-axis,
+  .ledger-track {
+    display: none;
+  }
+  .ledger-cells {
+    grid-template-columns: 22px 51px minmax(0, 1fr) 56px 51px;
+  }
+}
+@container record (width <= 40rem) {
+  .ledger-entry .activity-controls {
+    grid-column: 1/-1;
+  }
+  .activity-summary .activity-fold {
+    display: flex;
+    gap: 2px 8px;
+  }
+  .activity-summary .activity-facts {
+    padding-inline-start: 0;
+  }
+  .activity-summary .activity-controls {
+    gap: 4px;
+  }
+  .ledger-bottom {
+    padding-bottom: 10px;
+  }
+}
+
+@media (pointer: coarse) {
+  .ledger-row,
+  .ledger-cells,
+  .activity-summary .activity-fold,
+  .activity-summary .fail-fact {
+    min-height: 44px;
+  }
+}
+.ledger-pin {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  box-shadow: 0 -12px var(--bg);
+  background: var(--bg);
+}
+.ledger-tabs {
+  display: flex;
+  gap: 0 16px;
+  flex-wrap: wrap;
+  width: 100%;
+  margin-block: 2px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.ledger-tabs button {
+  color: var(--fg-3);
+  font: 500 12px var(--f-sans);
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: none;
+  border-radius: 0;
+}
+.ledger-tabs button span {
+  font: 400 11px var(--f-mono);
+  padding-left: 2px;
+}
+.ledger-tabs button[aria-pressed="true"] {
+  color: var(--fg);
+  border-color: var(--a, currentColor);
+}
+.ledger-tabs button:hover {
+  color: var(--fg);
+}
+.ledger-row[data-message="true"] .ledger-title {
+  color: var(--a, var(--fg));
+}
+.ledger-row[data-expected="true"]:not([data-failed="true"]) .ledger-status {
+  color: var(--fg-2);
+}
+.activity-summary .fail-fact {
+  white-space: nowrap;
+}
+.activity-summary .fail-fact[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--fail) 9%, transparent);
+}
+@container (width < 410px) {
+  .ledger-tabs {
+    column-gap: 12px;
+  }
+  .ledger-cells {
+    grid-template-columns: 22px 49px minmax(0, 1fr) 52px 54px;
+    padding-right: 0;
+  }
+  .ledger-title {
+    padding-right: 5px;
+  }
+}
+@media (pointer: coarse) {
+  .ledger-tabs button {
+    min-height: 44px;
+  }
+}
+.ledger-tabs .ledger-close {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  width: 28px;
+}
+.ledger-row[aria-expanded="true"] {
+  background: var(--bg-2);
+}
+.ledger-row {
+  scroll-margin-block-start: 5rem;
+}
+
+.ledger-row[data-compact="true"] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font: 400 13px var(--f-sans);
+  padding-inline: var(--s2);
+}

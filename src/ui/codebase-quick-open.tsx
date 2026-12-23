@@ -1,5 +1,5 @@
 import { useViewRoot } from "./view-root.ts";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { CodebaseSearch } from "../core/codebase.ts";
 import { codebaseFile, codebaseSearch } from "./api.ts";
 import { FinderPanel } from "./codebase-finder-panel.tsx";
@@ -32,8 +32,8 @@ function FilePreview({ path }: { path: string }) {
   }, [root, path]);
   return (
     <aside className="codebase-finder-preview" aria-label="File preview">
-      <div className="codebase-finder-preview-head" title={path}>
-        {path}
+      <div className="codebase-finder-preview-head" title={path} dir="rtl">
+        <bdi dir="ltr">{path}</bdi>
       </div>
       {text ? (
         <pre>
@@ -62,23 +62,25 @@ function MatchText({ text, matches, offset = 0 }: { text: string; matches: Reado
   return runs.map((run, i) => (run.hit ? <mark key={i}>{run.text}</mark> : run.text));
 }
 
-function FileMatch({ path, positions }: { path: string; positions?: number[] | undefined }) {
+const FileMatch = memo(function FileMatch({ path, positions }: { path: string; positions?: number[] | undefined }) {
   const at = path.lastIndexOf("/") + 1;
   const directory = path.slice(0, at);
   const matches = new Set(positions);
   return (
     <>
-      <span className="what">
+      <span className="what" title={path}>
         <MatchText text={path.slice(at)} matches={matches} offset={Array.from(directory).length} />
       </span>
       {directory && (
-        <span className="codebase-quick-path" title={path}>
-          <MatchText text={directory} matches={matches} />
+        <span className="codebase-quick-path" title={path} dir="rtl">
+          <bdi dir="ltr">
+            <MatchText text={directory} matches={matches} />
+          </bdi>
         </span>
       )}
     </>
   );
-}
+});
 
 type SearchReading = { query: string } & ({ value: CodebaseSearch } | { error: string });
 function readingFor(reading: SearchReading | undefined, query: string) {
@@ -87,11 +89,13 @@ function readingFor(reading: SearchReading | undefined, query: string) {
   return { data: reading.value, status: "No matching files" };
 }
 
-function useFindFiles(query: string, recent: readonly string[]) {
+function useFindFiles(query: string, recent: readonly string[], showRecent: boolean) {
   const root = useViewRoot();
   const [reading, setReading] = useState<SearchReading>();
-  const showRecent = !query.trim() && recent.length > 0;
   useEffect(() => {
+    // Re-entering the same query (including the empty Project list) must wait
+    // for a fresh reading. The previous paths may no longer exist.
+    setReading(undefined);
     if (showRecent) return;
     const abort = new AbortController();
     const timer = setTimeout(() => {
@@ -110,7 +114,11 @@ function useFindFiles(query: string, recent: readonly string[]) {
     };
   }, [root, query, showRecent]);
   const { data, status } = readingFor(reading, query);
-  return { results: showRecent ? recent : (data?.paths ?? []), matches: data?.matches, showRecent, status };
+  return {
+    results: showRecent ? recent : (data?.paths ?? []),
+    matches: showRecent ? undefined : data?.matches,
+    status,
+  };
 }
 
 function resultPositions(matches: CodebaseSearch["matches"] | undefined, path: string) {
@@ -129,8 +137,11 @@ export function QuickOpen({
   pick: (path: string) => void;
 }) {
   const [active, setActive] = useState(0);
-  const { results, matches, showRecent, status } = useFindFiles(query, recent);
-  const listLabel = showRecent ? "Recently opened files" : "Matching files";
+  const [browse, setBrowse] = useState(false);
+  const canBrowse = !query.trim() && recent.length > 0;
+  const showRecent = canBrowse && !browse;
+  const { results, matches, status } = useFindFiles(query, recent, showRecent);
+  const listLabel = showRecent ? "Recently opened files" : query.trim() ? "Matching files" : "Project files";
   return (
     <FinderPanel
       label="Find a file"
@@ -138,10 +149,26 @@ export function QuickOpen({
       query={query}
       change={(next) => {
         setActive(0);
+        setBrowse(false);
         change(next);
       }}
       results={results}
       listLabel={listLabel}
+      filter={
+        canBrowse ? (
+          <select
+            aria-label="Browse files"
+            value={browse ? "project" : "recent"}
+            onChange={(event) => {
+              setActive(0);
+              setBrowse(event.target.value === "project");
+            }}
+          >
+            <option value="recent">Recently opened files</option>
+            <option value="project">Project files</option>
+          </select>
+        ) : null
+      }
       status={results.length ? `${results.length} ${results.length === 1 ? "file" : "files"} shown` : status}
       active={Math.min(active, Math.max(0, results.length - 1))}
       move={setActive}
@@ -154,7 +181,7 @@ export function QuickOpen({
       preview={(path) => <FilePreview key={path} path={path} />}
       hint={
         <>
-          <code>'term</code> exact · <code>!term</code> exclude
+          <code>'term</code> exact · <code>!term</code> exclude · <code>.ts$</code> suffix
         </>
       }
     />

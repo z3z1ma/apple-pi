@@ -1,0 +1,173 @@
+/* The keyboard may shorten the visual viewport without changing a single
+   media query. Measure the chat's actual grid cell below the host bar. */
+.main[data-place="trajectory"] {
+  container: chat-pane / size;
+}
+
+/* Let a destination use the room it needs before breaking a name. Never
+   abbreviate the recipient; even a narrow split must show where Send goes. */
+@container chat-pane (max-width: 560px) {
+  .main[data-place="trajectory"] > .composer[data-inline-reply]:not([data-spawn]) {
+    grid-template-columns: fit-content(50%) minmax(0, 1fr) auto;
+  }
+}
+
+@container chat-pane (max-height: 520px) {
+  .main[data-place="trajectory"] > .composer:not([data-spawn]) {
+    margin-block: 4px 6px;
+    &[data-inline-reply] {
+      max-height: max(164px, 55%);
+    }
+    & textarea:not(.folded) {
+      max-height: clamp(46px, 23cqh, 115px);
+    }
+  }
+
+  /* Keep a plain reply one tap away during Find. Complex drafts, including
+     their delivery warnings, return as a unit when the search is closed. */
+  .main[data-place="trajectory"]:has(.record-find-local:not([hidden])) {
+    & .record-toolbar > :is(.decision-history-toggle, .turn-bar, .chat-width) {
+      display: none;
+    }
+    & > .composer:not([data-spawn], [data-inline-reply]),
+    & > .composer[data-inline-reply] .draft-size,
+    & > .composer[data-inline-reply]:not(:focus-within) .composer-toolbar {
+      display: none;
+    }
+    & > .composer[data-inline-reply] textarea:not(.folded) {
+      padding-inline-end: 9px;
+    }
+    & > .composer[data-inline-reply]:not(:focus-within) textarea:not(.folded) {
+      height: 46px;
+    }
+  }
+
+  /* Keep the transcript mounted. The toolbar gets its
+     natural height (even wrapped), the field scrolls in the remaining space. */
+  .main[data-place="trajectory"]:not(:has(.record-find-local:not([hidden]))) {
+    &:has(> .composer[data-expanded="true"]:not([hidden], [data-spawn]) .draft-size) > .view {
+      /* A covered log must not report new replies as seen. */
+      display: none;
+    }
+    & > .composer[data-expanded="true"]:not([hidden], [data-spawn]):has(.draft-size) {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      max-height: none;
+      & > * {
+        flex: none;
+      }
+      & > .write {
+        flex: 1 0 auto;
+        grid-template-rows: minmax(54px, 1fr) auto;
+      }
+      & textarea:not(.folded) {
+        height: 100%;
+        max-height: none;
+      }
+    }
+  }
+}
+
+@container chat-pane (max-height: 520px) and (max-width: 640px) {
+  .record-view.conversation .record-find-local:not([hidden]) {
+    grid-template-columns: auto minmax(0, 1fr) repeat(3, auto);
+    gap: 2px;
+    & .record-find-controls {
+      display: contents;
+    }
+    & .record-find-query {
+      grid-column: 1 / 3;
+    }
+    & input {
+      text-overflow: ellipsis;
+      font-size: 16px;
+    }
+    & .record-find-count {
+      grid-area: 2 / 1;
+      align-self: center;
+      margin: 0;
+    }
+    & .record-find-result {
+      grid-area: 2 / 2 / auto / -1;
+      min-width: 0;
+    }
+  }
+}
+@container chat-pane (max-height: 520px) and (max-width: 362px) {
+  .record-view.conversation .record-find-local .record-find-hit {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  /* Seven 44px touch targets on the smallest phone. */
+  .main[data-place="trajectory"] > .composer[data-inline-reply]:not([data-spawn]) {
+    margin-inline: 2px;
+    padding-inline: 3px;
+    & .composer-toolbar,
+    & .composer-send-actions {
+      gap: 0;
+    }
+    & .find-context {
+      margin-inline-end: 0;
+    }
+  }
+}
+@container chat-pane (max-height: 335px) {
+  .main[data-place="trajectory"] > .composer[data-inline-reply]:not([data-spawn]) textarea:not(.folded) {
+    max-height: 52px;
+  }
+  .main[data-place="trajectory"]:has(.record-find-local:not([hidden])) > .composer:not([data-spawn], :focus-within) {
+    display: none;
+  }
+}
+
+.index-inner header .index-switch {
+  display: none;
+}
+@container chat-pane (max-height: 600px) {
+  dialog.conversation-index {
+    inset-block: var(--app-top, 0px) auto;
+    margin-block: 6px;
+    height: min(660px, var(--app-height, 100dvh) - 12px);
+  }
+  @media (width < 700px) {
+    .index-inner .index-body {
+      grid-template-rows: minmax(0, 1fr);
+    }
+    .index-inner[data-preview="true"] .index-spine,
+    .index-inner[data-preview="false"] .index-paper {
+      display: none;
+    }
+    .index-inner header .index-switch {
+      display: block;
+      font: 500 13px var(--f-sans);
+      color: var(--a);
+      background: var(--bg-3);
+      white-space: nowrap;
+    }
+    .index-inner header .index-switch + button {
+      margin-left: 0;
+    }
+    .index-inner :is(header, footer) {
+      padding-block: 2px;
+    }
+    .index-inner footer button,
+    .index-inner footer {
+      padding-inline: 3px;
+    }
+    .index-filter {
+      padding: 5px 10px;
+    }
+    .index-filter > div {
+      padding-top: 3px;
+    }
+    .index-filter input {
+      font-size: 16px;
+    }
+    .index-list .index-row {
+      padding-block: 7px;
+    }
+  }
+}

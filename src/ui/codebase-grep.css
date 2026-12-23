@@ -17,6 +17,11 @@
   font-variant-numeric: tabular-nums;
   align-items: baseline;
 }
+.codebase-grep-file {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+}
 .codebase-grep-filename,
 .codebase-grep-directory,
 .codebase-grep-snippet {
@@ -35,10 +40,12 @@
   font-weight: 600;
 }
 .codebase-grep-directory {
-  margin-inline-start: var(--s2);
+  max-width: 48%;
+  margin-left: var(--s2);
   font-size: var(--mono-s);
 }
 .codebase-grep-snippet {
+  tab-size: 2;
   white-space: pre;
   color: var(--fg-2);
 }
@@ -48,6 +55,7 @@
 .codebase-grep-preview-line {
   display: grid;
   grid-template-columns: 8ch minmax(0, 1fr);
+  border-inline-start: 2px solid transparent;
   min-width: max-content;
   padding-inline-end: var(--s3);
 }
@@ -64,5 +72,22 @@
 }
 .codebase-grep-preview-line[data-match] {
   background: var(--select);
-  box-shadow: var(--chosen);
+  border-radius: 0;
+  border-inline-start-color: var(--ink);
+}
+.codebase-finder-preview p.codebase-grep-changed {
+  padding-block: var(--s2);
+  color: var(--attn);
+  border-bottom: 1px solid var(--line);
+}
+@media (max-width: 480px) {
+  .codebase-grep-location {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+  .codebase-grep-directory {
+    margin-left: 0;
+    max-width: none;
+  }
 }

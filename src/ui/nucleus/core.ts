@@ -125,16 +125,20 @@ function mix(a: string, b: string, t: number) {
   }
   return result;
 }
-function palette(heat: number, listen: number, alarm: number): Tint {
+function palette(heat: number, listen: number, alarm: number, thought: number, running: number): Tint {
   const color = (ice: string, lilac: string, coral: string, ember: string, mint: string, rose: string) => {
     const warm = heat < 0.72 ? mix(lilac, coral, (heat - 0.43) / 0.29) : mix(coral, ember, (heat - 0.72) / 0.28);
     const wire = heat < 0.43 ? mix(ice, lilac, heat / 0.43) : warm;
     return mix(mix(wire, rose, alarm), mint, listen * 0.86);
   };
+  // Activity has a hue independent of heat. Thinking and tool use are
+  // equally hot, but the iris of thought must open distinctly into amber.
+  const dye = (wire: string, iris: string, jade: string) =>
+    mix(mix(wire, iris, thought * (1 - listen)), jade, running * (1 - listen));
   return {
-    light: color("#b2fbff", "#e0e1ff", "#ffe2d9", "#ffedb2", "#d0fff5", "#ffd6ce"),
-    rim: color("#4ddcff", "#ae99ff", "#ff937a", "#ffac54", "#59ffd9", "#ff776b"),
-    base: color("#657aff", "#9466f7", "#ff5985", "#ff5561", "#3bafff", "#ff447e"),
+    light: dye(color("#b2fbff", "#e0e1ff", "#ffe2d9", "#ffedb2", "#d0fff5", "#ffd6ce"), "#e5f7ff", "#d7fff8"),
+    rim: dye(color("#4ddcff", "#ae99ff", "#ff937a", "#ffac54", "#59ffd9", "#ff776b"), "#b29bff", "#56ebc8"),
+    base: dye(color("#657aff", "#9466f7", "#ff5985", "#ff5561", "#3bafff", "#ff447e"), "#7c4eed", "#008fa3"),
   };
 }
 
@@ -194,6 +198,8 @@ export class NucleusCore {
   private heat = new Spring();
   private listen = new Spring();
   private wait = new Spring();
+  private thought = new Spring();
+  private running = new Spring();
   private alarm = new Spring();
   private beacon = new Spring();
   private detail = new Spring();
@@ -213,6 +219,8 @@ export class NucleusCore {
     this.gaze.look(f, dt);
     const heat = this.heat.step(clamp(f.heat), 3.3, dt, snap);
     const listen = this.listen.step(+f.listening, 9, dt, snap);
+    const thought = this.thought.step(+(f.mood === "thinking"), 7, dt, snap);
+    const running = this.running.step(+(f.mood === "running"), 7, dt, snap);
     const waiting = this.wait.step(+(f.mood === "waiting"), 5, dt, snap);
     const beacon = this.beacon.step(+(f.mood === "needs"), 7, dt, snap);
     const alarm = this.alarm.step(+(f.mood === "error"), 5, dt, snap);
@@ -220,15 +228,29 @@ export class NucleusCore {
     this.yaw += dt * (0.095 + heat * 0.36) * (1 - listen * 0.96) * (1 - 0.56 * waiting);
     const idle = (f.mood === "idle" || f.mood === "done") && !f.listening;
     const pose = this.gestures.step(dt, idle, still);
-    return { heat, listen, waiting, beacon, alarm, detail, pose, open: this.eyes.openness(dt, still) };
+    return {
+      heat,
+      listen,
+      waiting,
+      beacon,
+      alarm,
+      detail,
+      thought,
+      running,
+      pose,
+      open: this.eyes.openness(dt, still),
+    };
   }
 
   draw(ctx: Context, f: Frame) {
     if (f.radius <= 0) return;
-    const { heat, listen, waiting, beacon, alarm, detail, pose, open } = this.motion(f);
+    const { heat, listen, waiting, beacon, alarm, detail, thought, running, pose, open } = this.motion(f);
     const { t, tumble, fold, spark, smile } = pose;
     const concern = Math.max(alarm, pose.error);
-    const tint = palette(heat, Math.max(listen, pose.welcome), concern);
+    // The draft can stay focused throughout a reply. Keep the listening
+    // posture, but let active work own the pigment (running heat is 0.68).
+    const mint = Math.max(listen, pose.welcome) * (1 - 0.92 * clamp(heat / 0.68));
+    const tint = palette(heat, mint, concern, thought, running);
     const x = this.gaze.x.value,
       y = this.gaze.y.value;
     const wave = 0.5 + 0.5 * Math.sin(t * 2.65);
@@ -251,6 +273,8 @@ export class NucleusCore {
     ctx.scale(size * (1 - pose.stretch * 0.58), size * (1 + pose.stretch));
     ctx.rotate(0.21 + 0.055 * Math.sin(t * 0.47) + tumble * 0.45 + 0.08 * x + pose.sideways * 0.012);
     const surface = {
+      time: t,
+      thought,
       yaw: this.yaw + 0.125 * x + tumble * 0.54,
       pitch: 0.27 + 0.32 * Math.sin(t * 0.31) + 0.16 * y + tumble * 0.74,
       detail: clamp(detail + smile * 0.49),
@@ -259,7 +283,7 @@ export class NucleusCore {
       spark,
       alpha,
     };
-    if (f.lightMode) lunar(ctx, tint, surface);
+    if (f.lightMode) lunar(ctx, tint, surface, heat);
     else shell(ctx, this.body, tint, surface, f.radius);
     ctx.restore();
     ctx.translate(x * 20 + pose.sideways, y * 15 - 2 + pose.nod);

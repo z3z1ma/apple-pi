@@ -1,4 +1,5 @@
-import { useContext, type RefObject, createContext, useState, useEffect, useMemo } from "react";
+import { useCallback, useContext, type RefObject, createContext, useState, useEffect, useMemo } from "react";
+import { inFront, watchVisibility } from "./reading-visibility.ts";
 import * as api from "./api.ts";
 import { z } from "zod";
 import { personalKey } from "./identity.ts";
@@ -13,48 +14,86 @@ export async function markRead(id: number, all = false) {
   await api.readReturns({ runId: id, all });
   announce();
 }
+// A cross-tab notification is best effort, not part of saving the receipt.
+function receiptChannel(name: string) {
+  try {
+    return new BroadcastChannel(name);
+  } catch {
+    return undefined;
+  }
+}
 function announce() {
   dispatchEvent(new Event(changed));
-  const channel = new BroadcastChannel(personalKey(changed));
-  channel.postMessage(null);
-  channel.close();
+  const channel = receiptChannel(personalKey(changed));
+  try {
+    channel?.postMessage(null);
+  } catch {
+    // Other tabs will recheck on focus.
+  } finally {
+    channel?.close();
+  }
 }
 const completionSignal = (state: api.HostState) =>
   state.trajectories.map((t) => t.last_completion?.runId ?? "").join(",");
 type Summary = Awaited<ReturnType<typeof api.catchUpSummary>>;
-export const CatchUpSummary = createContext<Summary | undefined>(undefined);
-export function useCatchUpSummary(state: api.HostState | undefined) {
-  const [at, id] = legacyCutoff();
+const counts = z.object({ count: z.int().nonnegative(), latest: z.int().positive().nullable() });
+// Keep the list and its pagination stable while rechecking. Only current
+// results may supply the badge or confirm that there are no unread replies.
+type Snapshot = (Summary & { error?: never }) | { count?: never; latest?: never; error: string };
+type Status = (Snapshot | { count?: never; latest?: never; error?: never }) & {
+  retry: () => void;
+  snapshot: Snapshot | undefined;
+};
+export const CatchUpSummary = createContext<Status | undefined>(undefined);
+function useReceiptEvents() {
   const [revision, refresh] = useState(0);
+  const update = useCallback(() => refresh((n) => n + 1), []);
+  const name = personalKey(changed);
   useEffect(() => {
-    const update = () => refresh((n) => n + 1);
-    const channel = new BroadcastChannel(personalKey(changed));
-    channel.onmessage = update;
+    const channel = receiptChannel(name);
+    if (channel) channel.onmessage = update;
     addEventListener(changed, update);
     addEventListener("focus", update);
     return () => {
-      channel.close();
+      channel?.close();
       removeEventListener(changed, update);
       removeEventListener("focus", update);
     };
-  }, []);
-  const [summary, setSummary] = useState<Summary>();
+  }, [name, update]);
+  return { revision, retry: update };
+}
+export function useCatchUpSummary(state: api.HostState | undefined) {
+  const [at, id] = legacyCutoff();
+  const { revision, retry } = useReceiptEvents();
   const signal = useMemo(() => state && completionSignal(state), [state]);
+  const key = useMemo(() => ({ signal, at, id, revision }), [signal, at, id, revision]);
+  const [result, setResult] = useState<{ key: typeof key; snapshot: Snapshot }>();
   useEffect(() => {
-    if (signal === undefined) return;
+    if (key.signal === undefined) return;
     const request = new AbortController();
     api
-      .catchUpSummary(at, id, request.signal)
-      .then((value) => {
-        if (!request.signal.aborted)
-          setSummary((old) => (old?.count === value.count && old.latest === value.latest ? old : value));
+      .catchUpSummary(key.at, key.id, request.signal)
+      .then((data) => {
+        if (request.signal.aborted) return;
+        const value = counts.parse(data);
+        setResult((old) => {
+          const prior = old?.snapshot;
+          const same = prior?.count === value.count && prior.latest === value.latest;
+          return { key, snapshot: same ? prior : value };
+        });
       })
-      .catch(() => {
-        if (!request.signal.aborted) setSummary(undefined);
+      .catch((e) => {
+        // Even successive failures can follow successful receipts. Refresh the list independently.
+        if (!request.signal.aborted) setResult({ key, snapshot: { error: String(e) } });
       });
     return () => request.abort();
-  }, [signal, at, id, revision]);
-  return summary;
+  }, [key]);
+  return useMemo(() => {
+    if (key.signal === undefined) return undefined;
+    const base = { retry, snapshot: result?.snapshot };
+    if (result?.key !== key) return base;
+    return { ...base, ...result.snapshot };
+  }, [key, result, retry]);
 }
 
 // The conversation's scroll cursor counts tool activity too. A bell receipt
@@ -63,23 +102,36 @@ export function useVisibleReplies(
   log: RefObject<HTMLDivElement | null>,
   info: api.TrajectoryInfo | undefined,
   items: readonly unknown[],
-  detail: string,
+  highlight: string | null,
   folds: Record<string, boolean>,
 ) {
-  const summary = useContext(CatchUpSummary);
+  const summary = useContext(CatchUpSummary)?.snapshot;
   const trajectory = info?.id;
   useEffect(() => {
     const root = log.current;
     if (!root || !trajectory || !summary?.count) return;
     const owner = trajectory;
-    const visible = new Set<string>();
+    // A long reply can fill the log without crossing even the 10% threshold.
+    // Use intersection only to narrow the rows we measure while scrolling.
+    const intersecting = new Set<Element>();
+    const readable = (row: Element) => {
+      const rect = row.getBoundingClientRect();
+      const clip = root.getBoundingClientRect();
+      const height = Math.min(rect.bottom, clip.bottom, innerHeight) - Math.max(rect.top, clip.top, 0);
+      return height >= Math.min(24, rect.height) && inFront(row, root);
+    };
+    let exposed: Element[] = [];
     let timer = 0;
-    function schedule() {
+    const schedule = () => {
+      const next = Array.from(intersecting).filter(readable);
+      if (next.length === exposed.length && next.every((row, i) => row === exposed[i])) return;
       clearTimeout(timer);
-      if (visible.size && document.visibilityState === "visible")
+      exposed = next;
+      if (exposed.length)
         timer = window.setTimeout(() => {
-          if (!document.hasFocus() || document.querySelector(":popover-open,dialog[open]")) return;
-          const entries = Array.from(visible).slice(-32);
+          exposed = exposed.filter(readable);
+          const entries = exposed.slice(-32).map((row) => (row as HTMLElement).dataset.entry!);
+          if (!entries.length) return;
           void api
             .readReturns({ trajectory: owner, entries })
             .then((r) => {
@@ -87,14 +139,12 @@ export function useVisibleReplies(
             })
             .catch(() => {});
         }, 700);
-    }
+    };
     const observer = new IntersectionObserver(
       (changes) => {
-        for (const change of changes) {
-          const id = (change.target as HTMLElement).dataset.entry!;
-          if (change.isIntersecting && change.intersectionRect.height >= Math.min(24, change.boundingClientRect.height))
-            visible.add(id);
-          else visible.delete(id);
+        for (const { target, isIntersecting } of changes) {
+          if (isIntersecting) intersecting.add(target);
+          else intersecting.delete(target);
         }
         schedule();
       },
@@ -103,13 +153,13 @@ export function useVisibleReplies(
     root
       .querySelectorAll(".item:not(.ancestral) > article[data-entry]:has(.prose)")
       .forEach((el) => observer.observe(el));
-    addEventListener("focus", schedule);
-    document.addEventListener("visibilitychange", schedule);
+    root.addEventListener("scroll", schedule);
+    const stop = watchVisibility(schedule);
     return () => {
       clearTimeout(timer);
+      root.removeEventListener("scroll", schedule);
       observer.disconnect();
-      removeEventListener("focus", schedule);
-      document.removeEventListener("visibilitychange", schedule);
+      stop();
     };
-  }, [log, trajectory, summary, items, detail, folds]);
+  }, [log, trajectory, summary, items, highlight, folds]);
 }

@@ -7,6 +7,8 @@
 .consult-card {
   padding: var(--s3);
   border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg-2);
 }
 .consult-card > summary {
   cursor: pointer;
@@ -37,7 +39,8 @@
 }
 .consult-response h4,
 .consult-recommendation {
-  font-weight: 600;
+  margin: 0;
+  font-weight: 570;
 }
 .consult-dissent b {
   color: var(--fg-2);
@@ -54,10 +57,13 @@
   gap: var(--s3);
   padding: var(--s3);
   border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg-2);
 }
 .consult-votes h4,
 .consult-voted-fields dt {
-  font-weight: 600;
+  margin: 0;
+  font-weight: 570;
 }
 .consult-voted-fields {
   display: grid;

@@ -1,6 +1,8 @@
 import { personalKey } from "./identity.ts";
 import {
   useCallback,
+  useContext,
+  useRef,
   useLayoutEffect,
   useMemo,
   useState,
@@ -8,7 +10,8 @@ import {
   type DragEvent as ReactDragEvent,
 } from "react";
 import { operation, peerOperation, showRefusal, type HostState, type TrajectoryInfo } from "./api.ts";
-import { indexOf, originOf, primaryAgents } from "./facts.ts";
+import { ask } from "./controls.tsx";
+import { Live, indexOf, originOf, primaryAgents } from "./facts.ts";
 import { decodePreference, savePreference, stringList } from "./preferences.ts";
 import { openSplit, paths } from "./route.ts";
 
@@ -103,19 +106,61 @@ function siblingTarget(event: DragEvent, drag: HTMLElement, { peer, state, sourc
   return { row, target };
 }
 
-function railTarget(record: RecordDrag, drag: HTMLElement, event: DragEvent): Destination | undefined {
+// A drop on a root looks like a reorder, but changes the branch permanently.
+// Invalidate an outstanding confirmation if its owner or source disappears.
+function useDropDetach(state: HostState, owners: Owners) {
+  const live = useContext(Live);
+  const pending = useRef<RecordDrag | null>(null);
+  useLayoutEffect(() => {
+    const record = pending.current;
+    if (!record) return;
+    const owner = record.peer ? owners.get(record.peer) : { live, state };
+    const source = owner?.live && indexOf(owner.state).byId.get(record.source.id);
+    if (!live || !source || originOf(source) !== originOf(record.source)) pending.current = null;
+  }, [live, state, owners]);
+  useLayoutEffect(
+    () => () => {
+      pending.current = null;
+    },
+    [],
+  );
+  const confirm = useCallback(async (record: RecordDrag) => {
+    const { source, peer } = record;
+    pending.current = record;
+    const accepted = await ask(
+      `Detach ${source.name}${peer ? ` on ${peer}` : ""} from ${originOf(source)}?`,
+      "This permanently moves the branch to the top level. The parent’s Stop, Leave and Retire actions will no longer include this branch.",
+      "Detach",
+    );
+    if (pending.current !== record) {
+      if (accepted) showRefusal("Detach cancelled: the branch or connection changed. Review the current roster.");
+      return false;
+    }
+    pending.current = null;
+    return accepted && detachAgent(source, peer);
+  }, []);
+  return live ? confirm : undefined;
+}
+type DropDetach = ReturnType<typeof useDropDetach>;
+
+function railTarget(
+  record: RecordDrag,
+  drag: HTMLElement,
+  event: DragEvent,
+  confirm: DropDetach,
+): Destination | undefined {
   const sibling = siblingTarget(event, drag, record);
   if (!sibling) return;
   const { row, target } = sibling;
-  const { source, state, order, peer } = record;
+  const { source, state, order } = record;
   const detach = originOf(source) !== null && originOf(target) === null;
-  if (!detach && !sameGroup(source, target, drag, row)) return;
+  if (detach ? !confirm : !sameGroup(source, target, drag, row)) return;
   const after = insertion(event, row);
   return {
     element: row,
     cue: after ? "after" : "before",
     apply: async () => {
-      if (!detach || (await detachAgent(source, peer))) order.move(state, source, target, after);
+      if (!detach || (await confirm?.(record))) order.move(state, source, target, after);
     },
   };
 }
@@ -127,6 +172,7 @@ function dropTarget(
   drag: HTMLElement,
   record: RecordDrag | undefined,
   filtering: boolean,
+  confirm: DropDetach,
 ): Destination | undefined {
   const element = event.target as HTMLElement;
   const canvas = element.closest<HTMLElement>(".body > .main, .body > .panel");
@@ -137,12 +183,13 @@ function dropTarget(
   }
   if (!record) return;
   const heading = element.closest<HTMLElement>(".roster-tools");
-  if (heading && originOf(record.source))
-    return { element: heading, cue: "detach", apply: () => void detachAgent(record.source, record.peer) };
-  return filtering ? undefined : railTarget(record, drag, event);
+  if (heading && confirm && originOf(record.source))
+    return { element: heading, cue: "detach", apply: () => void confirm(record) };
+  return filtering ? undefined : railTarget(record, drag, event, confirm);
 }
 
 export function useRailDrag(state: HostState, filtering: boolean, order: Rail["order"], owners: Owners) {
+  const confirm = useDropDetach(state, owners);
   const [drag, setDrag] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (!drag) return;
@@ -150,11 +197,11 @@ export function useRailDrag(state: HostState, filtering: boolean, order: Rail["o
     if (!drag.isConnected || !drag.draggable || (!record && !drag.dataset.address)) return setDrag(null);
     return trackRailDrag(
       drag,
-      record && originOf(record.source) ? "nested" : "root",
-      (event) => dropTarget(event, drag, record, filtering),
+      confirm && record && originOf(record.source) ? "nested" : "root",
+      (event) => dropTarget(event, drag, record, filtering, confirm),
       () => setDrag(null),
     );
-  }, [drag, state, filtering, order, owners]);
+  }, [drag, state, filtering, order, owners, confirm]);
   return (event: ReactDragEvent) => {
     const row = (event.target as HTMLElement).closest<HTMLElement>(selector);
     if (!row?.draggable) return;

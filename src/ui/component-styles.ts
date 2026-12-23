@@ -1,13 +1,14 @@
 // Shared cascade, deliberately ordered independently of the component import graph.
 // Keep these as module imports: esbuild orders CSS @imports differently alongside component CSS imports.
 import "./marks.css";
+import "./disclosure.css";
 import "./composer.css";
 import "./places.css";
 import "@xterm/xterm/css/xterm.css";
 import "./terminal.css";
 import "./browser.css";
 import "./rail.css";
-import "./floor.css";
+import "./agent-tail.css";
 import "./record.css";
 import "./deadline.css";
 import "./budget.css";

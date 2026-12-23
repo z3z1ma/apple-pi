@@ -1,15 +1,22 @@
+import { EFFORTS } from "./model-efforts.ts";
+import { LedgerMemory, type LedgerFilter } from "./tool-ledger.tsx";
+import { Contents } from "./record-contents.tsx";
+import { ReplyAction } from "./entry-reply.tsx";
 import { AttachmentPosition } from "./composer-anchor.tsx";
 import { publicSight } from "./chat-sight.ts";
+import { inFront, watchVisibility } from "./reading-visibility.ts";
 import { useVisibleReplies } from "./catch-up-mark.ts";
 import { visibleReading } from "../core/maintenance.ts";
 import { RecordPreview } from "./record-preview.tsx";
-import { humanAuthor, myMessage } from "./identity.ts";
+import { humanAuthor, myMessage, session } from "./identity.ts";
 import { DecisionCard } from "./decision-card.tsx";
 import { DecisionHistory } from "./decision-history.tsx";
 import { RecordFind, findScope, revealHit } from "./record-find.tsx";
 import { hitLine, type RecordHit } from "./record-find-model.ts";
 import { AnnotationButton, useAnnotation } from "./annotations.tsx";
 import {
+  RECORD_DEPTH,
+  RECORD_CONTEXT,
   useRecordData,
   useDecisionAnchors,
   useRecordFolds,
@@ -21,14 +28,12 @@ import {
   type Retired,
 } from "./record-model.ts";
 import { ForkSharing, NetworkSharing } from "./network-sharing.tsx";
-import { AttentivenessControl } from "./attentiveness.tsx";
+import { agentSettingsId, AttentivenessControl } from "./attentiveness.tsx";
 import { DeadlineForm } from "./deadline.tsx";
 import {
   conversationTurns,
-  conversationItems,
   conversationGaps,
   conversationTurnWork,
-  visibleWork,
   type ConversationGapPart,
   humanFacing,
   conversationalHuman,
@@ -39,12 +44,11 @@ import {
 } from "./chat-focus.ts";
 import {
   ChatFullscreen,
-  ChatMode,
-  preferredChatDetail,
+  ChatWidth,
+  useChatWidth,
   CoordinationFold,
   ToolActivityFold,
   backgroundLabel,
-  type ChatDetail,
 } from "./chat-focus-controls.tsx";
 import { splitRefs } from "../references.ts";
 import { SendForm } from "./send-form.tsx";
@@ -53,11 +57,14 @@ import { BudgetForm } from "./budget.tsx";
 // until it settles; earlier turns fold to their head, their facts and the agent's last words. Each item has a margin
 // of host facts beside its body; a tool call and its result are one item; a run of calls without words is one group.
 import {
+  Component,
   memo,
   Fragment,
   useContext,
   useEffect,
   useId,
+  useImperativeHandle,
+  type Ref,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -67,7 +74,8 @@ import {
 } from "react";
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
-import { pane } from "./pane.ts";
+import { pane, paneSlot } from "./pane.ts";
+import { nextPaneFrame } from "./pane-effects.ts";
 import { startSideThread } from "./side-thread.ts";
 import {
   clock,
@@ -121,17 +129,19 @@ import {
   rewindPoint,
   rewindCut,
 } from "./record-facts.ts";
-export { text, blocksText, FEW } from "./record-facts.ts";
+export { text, blocksText } from "./record-facts.ts";
 import { Output, lineOf, type LineSelection, type Selecting, type End } from "./output.tsx";
 export { Output, type LineSelection } from "./output.tsx";
 import { FocusViews, Path, Workspace } from "./instruments.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
-import { Kbd, KEYS, pickedLines, typing } from "./keys.tsx";
-import { workspaceHref, go, paths, setParam, useRoute } from "./route.ts";
+import { Kbd, KEYS, pickedLines, sideTabKey, typing } from "./keys.tsx";
+import { workspaceHref, go, mainCovered, paths, setParam, useRoute } from "./route.ts";
 import { ask } from "./controls.tsx";
 import { copyEvidence, isMenuKey, menuPoint, selectionContainsPoint, useEvidenceMenu } from "./evidence-menu.tsx";
-import { clearMenuPoint, showMenu, type MenuPoint } from "./context-menu.ts";
+import { flushSync } from "react-dom";
+import { clearMenuPoint, menuItems, onMenuKeys, showMenu, type MenuPoint } from "./context-menu.ts";
 import { Copy, Glyph, When } from "./shell.tsx";
+import { CommandBar, TurnScore, TimeJump } from "./record-score.tsx";
 import { InferenceRim } from "./inference-rim.tsx";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { RefChip, RefName, Words } from "./words.tsx";
@@ -144,8 +154,10 @@ const lineRef = (name: string, s: LineSelection) =>
   `entry:${name}/${s.entry}#${s.stream ? `${s.stream}:` : ""}L${s.from}-L${s.to}`;
 
 // The address of an entry, or of lines picked in it, that opens the record there.
+const selectedLine = (s?: LineSelection | null) =>
+  s ? `${s.stream ? `${s.stream}:` : ""}${s.from}${s.to !== s.from ? `-${s.to}` : ""}` : undefined;
 const linkOf = (owner: string, entry: string, s?: LineSelection | null) =>
-  `${location.origin}${workspaceHref(paths.trajectory(owner, entry, s ? `${s.stream ? `${s.stream}:` : ""}${s.from}${s.to !== s.from ? `-${s.to}` : ""}` : undefined))}`;
+  `${location.origin}${workspaceHref(paths.trajectory(owner, entry, selectedLine(s)))}`;
 
 function CopyLink({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
@@ -367,6 +379,7 @@ function CommandTiming({ record, now }: { record: CommandRecord; now: number }) 
 function CommandFacts({ record, now }: { record: CommandRecord; now: number }) {
   return (
     <>
+      <CommandBar record={record} />
       {record.exit_code != null && (
         <span className={`exit${record.exit_code === 0 ? "" : " bad"}`}>exit {record.exit_code}</span>
       )}
@@ -849,7 +862,9 @@ function ExitPreview({ block, outcome, name }: { block: any; outcome?: Outcome |
     <>
       <OperationMessage name={name} block={block} message={message} outcome={outcome} />
       {outcome ? (
-        <span className="attn-fact">Declared outcome: {declaredOutcome(args)}</span>
+        <span className={declaredOutcome(args) === "success" ? "host-note" : "attn-fact"}>
+          Outcome: {declaredOutcome(args)}
+        </span>
       ) : (
         <span className="attn-fact">Finishing…</span>
       )}
@@ -1010,7 +1025,7 @@ function DetailedBlocks({
 function DeliveryFacts({ details, more }: { details?: DeliveryDetails | undefined; more: string[] }) {
   return (
     <>
-      {details?.messageId !== undefined && <span>message {details.messageId}</span>}
+      {details?.messageId !== undefined && <span className="message-tag">message {details.messageId}</span>}
       {details?.task != null && <span>task {details.task}</span>}
       {more.map((part) => (
         <span key={part} className={part === "response needed from human" ? "attn-fact" : undefined}>
@@ -1029,7 +1044,7 @@ function FollowWork({ entry, source, close }: { entry: StoredEntry["entry"]; sou
     <button
       type="button"
       role={close ? "menuitem" : undefined}
-      className={close ? undefined : "link"}
+      className={close ? undefined : "link follow-work"}
       onClick={() => {
         close?.();
         setParam("panel", `work:${id}`);
@@ -1183,7 +1198,8 @@ function ItemBody({ item, ctx }: { item: Item; ctx: Context }) {
   );
 }
 
-function Setup({ entries }: { entries: StoredEntry[] }) {
+function Setup({ entries, highlight }: { entries: StoredEntry[]; highlight: string | null }) {
+  const linked = entries.some(({ entry }) => entry.id === highlight);
   const first = entries[0];
   if (!first) return null;
   const parts = entries.map(({ entry }) => {
@@ -1193,7 +1209,11 @@ function Setup({ entries }: { entries: StoredEntry[] }) {
     return `system prompt and ${e.message.toolsAdded?.length ?? 0} tools`;
   });
   return (
-    <article className="entry setup" data-seq={first.seq} data-last={entries.at(-1)!.seq}>
+    <article
+      className={`entry setup${linked ? " arrived highlight" : ""}`}
+      data-seq={first.seq}
+      data-last={entries.at(-1)!.seq}
+    >
       <div className="mg">
         <b>setup</b>
         <When at={first.entry.timestamp} />
@@ -1417,8 +1437,6 @@ function TurnReadings({
   );
 }
 
-export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-
 const price = (n: number | null) => (n === null ? "?" : `$${n}`);
 
 // The model and effort fields of a form that sets or creates an agent, prefilled with an agent's choice.
@@ -1485,29 +1503,89 @@ function ModelForm({
   const ref = useRef<HTMLDivElement>(null);
   const live = useContext(Live);
   const [models, loadModels] = useModels();
+  const formKey = `${info?.id}:${info?.model}:${info?.effort}`;
+  const [draft, setDraft] = useState<{ key: string; model: string }>();
+  const choice = draft?.key === formKey ? draft.model : info?.model;
+  const selected = models.find((m) => m.model === (choice || fallback));
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
+    if (!live || form.hasAttribute("aria-busy")) return;
     const field = (key: string) => (form.elements.namedItem(key) as HTMLInputElement).value;
-    if (await busy(form, api.setModel(name, { model: field("model"), effort: field("effort") })))
-      ref.current?.hidePopover();
+    try {
+      if (await busy(form, api.setModel(name, { model: field("model"), effort: field("effort") })))
+        ref.current?.hidePopover();
+    } catch {
+      api.showRefusal(`Could not confirm the model for ${name}. Check the current settings before retrying.`);
+    }
   }
   return (
     <>
       <button className="link model-fact" popoverTarget="model-form" disabled={!live}>
-        {children}
+        <span className="model-summary">
+          <span>Model & effort · {name}</span>
+          <span>{children}</span>
+        </span>
+        <svg aria-hidden="true" viewBox="0 0 16 16">
+          <path d="m6 3 5 5-5 5" />
+        </svg>
       </button>
       <div
         popover="auto"
         id="model-form"
         className="model-form"
         ref={ref}
-        onToggle={(e) => e.newState === "open" && loadModels()}
+        role="dialog"
+        aria-label={`Model & effort for ${name}`}
+        onToggle={(event) => {
+          if (event.newState !== "open") return;
+          void loadModels();
+          event.currentTarget.querySelector<HTMLInputElement>("input")?.focus();
+        }}
       >
-        <form className="form" onSubmit={submit} key={`${info?.model}:${info?.effort}`}>
+        <form
+          className="form"
+          onSubmit={submit}
+          key={formKey}
+          onInput={({ target }) => {
+            if (target instanceof HTMLInputElement && target.name === "model")
+              setDraft({ key: formKey, model: target.value });
+          }}
+        >
+          <h2>Model & effort · {name}</h2>
           <ModelFields info={info} fallback={fallback} models={models} />
+          <div className="model-preview" role="status">
+            {!live ? (
+              "Disconnected · settings unavailable"
+            ) : selected ? (
+              <>
+                <span>
+                  {!choice && "Host default · "}
+                  {tokens(selected.context_window)} context
+                </span>
+                <span>
+                  {price(selected.input_price)} in · {price(selected.output_price)} out per M tokens
+                </span>
+              </>
+            ) : (
+              <span>Leave Model blank to use the host default.</span>
+            )}
+          </div>
           <div className="row">
-            <button className="btn primary">Set</button>
+            <button
+              type="button"
+              className="btn"
+              onClick={(event) => {
+                event.currentTarget.form?.reset();
+                setDraft(undefined);
+                ref.current?.hidePopover();
+              }}
+            >
+              Cancel
+            </button>
+            <button className="btn primary" disabled={!live}>
+              Set
+            </button>
           </div>
         </form>
       </div>
@@ -1776,6 +1854,8 @@ type Acts = {
 // The props an item is drawn from; an item is drawn again only when one of them changes.
 type ItemProps = {
   item: Item;
+  replyAgent: string | null;
+  lastAnswer: boolean;
   name: string;
   owner: string;
   people?: HostState | undefined;
@@ -1786,6 +1866,7 @@ type ItemProps = {
   picked: LineSelection | null;
   chosen: boolean;
   highlighted: boolean;
+  match: { hit: RecordHit } | null;
   inference?: Inference | undefined;
   answers: Inference[];
   orphans: Inference[];
@@ -1841,6 +1922,10 @@ function ItemContextActions({ props, controls }: Omit<ItemActionProps, "livePage
 }
 
 type ItemActionProps = { props: ItemProps; controls: ReturnType<typeof itemControls>; livePage: boolean };
+function itemReply({ item, owner, replyAgent, lastAnswer }: ItemProps, below: boolean) {
+  if (!replyAgent || lastAnswer !== below) return null;
+  return <ReplyAction item={item} owner={owner} id={replyAgent} />;
+}
 function ItemActions({ props, controls, livePage }: ItemActionProps) {
   const { chosen, act, item } = props;
   const { lines, keys, reference } = controls;
@@ -1851,6 +1936,7 @@ function ItemActions({ props, controls, livePage }: ItemActionProps) {
       aria-label={lines ? `Actions for ${lines}` : "Actions for this entry"}
     >
       {lines && <span className="sel">{lines}</span>}
+      {itemReply(props, false)}
       <ItemForkAction props={props} controls={controls} livePage={livePage} />
       <button className="pick" onClick={keys.a}>
         Attach
@@ -2027,7 +2113,13 @@ function ItemMargin({ props, ancestral }: { props: ItemProps; ancestral: boolean
       <b>
         <AttachmentPosition reference={`entry:${owner}/${first.entry.id}`} />#{first.seq}
       </b>
-      <When at={first.entry.timestamp} />
+      {props.concise ? (
+        <time dateTime={first.entry.timestamp} title={new Date(first.entry.timestamp).toLocaleString()}>
+          {clock(first.entry.timestamp).slice(0, 5)}
+        </time>
+      ) : (
+        <When at={first.entry.timestamp} />
+      )}
       {kindOf(item, records)
         .split(" · ")
         .filter((part) => !props.concise || !["you", "prose", "message"].includes(part))
@@ -2066,10 +2158,15 @@ function ItemFoot({ props, shown }: { props: ItemProps; shown: number[] }) {
 }
 
 const entrySteps: Record<string, number> = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 };
-const insideDecision = (target: EventTarget | null) =>
-  target instanceof Element && Boolean(target.closest("[data-decision-anchor]"));
+// Dialog controls (including Picture) live inside the entry. Their events still
+// bubble through it; leave them to the widget without cancelling native behavior.
+const insideEntryWidget = (target: EventTarget | null) =>
+  target instanceof Element && Boolean(target.closest("dialog, [data-decision-anchor]"));
+function handledInEntry(event: import("react").SyntheticEvent<HTMLElement>) {
+  return event.defaultPrevented || typing(event.target) || insideEntryWidget(event.target);
+}
 function modifiedEntryKey(event: import("react").KeyboardEvent<HTMLElement>) {
-  return event.metaKey || event.ctrlKey || event.altKey || typing(event.target) || insideDecision(event.target);
+  return event.metaKey || event.ctrlKey || event.altKey || handledInEntry(event);
 }
 function entrySelectionMenuKey(event: import("react").KeyboardEvent<HTMLElement>, act: Acts) {
   if (!isMenuKey(event) || !act.selectionMenu(event.currentTarget)) return false;
@@ -2077,19 +2174,39 @@ function entrySelectionMenuKey(event: import("react").KeyboardEvent<HTMLElement>
   event.stopPropagation();
   return true;
 }
+function handleEntryKey(event: import("react").KeyboardEvent<HTMLElement>, keys: Record<string, () => void>) {
+  const step = entrySteps[event.key];
+  if ((step || keys[event.key]) && revealOffscreen(event.currentTarget)) {
+    event.preventDefault();
+    return;
+  }
+  if (step) {
+    event.preventDefault();
+    const all = [...event.currentTarget.closest(".log")!.querySelectorAll<HTMLElement>("article.entry[tabindex]")];
+    const next = all[all.indexOf(event.currentTarget) + step];
+    next?.focus({ preventScroll: true });
+    next?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  const run = keys[event.key];
+  if (!run) return;
+  event.preventDefault();
+  run();
+}
 function itemEvents({ act, item, chosen }: ItemProps, keys: Record<string, () => void>) {
   return {
     onFocus: (event: import("react").FocusEvent<HTMLElement>) =>
       event.target === event.currentTarget && event.currentTarget.matches(":focus-visible") && act.choose(item),
     onClick: (event: import("react").MouseEvent<HTMLElement>) =>
-      !(event.target as HTMLElement).closest("button, a, summary, pre, input, textarea, [data-decision-anchor]") &&
+      !insideEntryWidget(event.target) &&
+      !(event.target as HTMLElement).closest("button, a, summary, pre, input, textarea") &&
       getSelection()?.isCollapsed !== false &&
       act.choose(chosen ? null : item),
     onPointerDown: (event: import("react").PointerEvent<HTMLElement>) => {
-      if (event.button === 2 && !typing(event.target) && !insideDecision(event.target)) event.preventDefault();
+      if (event.button === 2 && !typing(event.target) && !insideEntryWidget(event.target)) event.preventDefault();
     },
     onContextMenu: (event: import("react").MouseEvent<HTMLElement>) => {
-      if (event.defaultPrevented || typing(event.target) || insideDecision(event.target)) return;
+      if (handledInEntry(event)) return;
       const point = { x: event.clientX, y: event.clientY };
       if (act.selectionMenu(event.currentTarget, point)) {
         event.preventDefault();
@@ -2108,19 +2225,7 @@ function itemEvents({ act, item, chosen }: ItemProps, keys: Record<string, () =>
         event.stopPropagation();
         return act.choose(null);
       }
-      const step = entrySteps[event.key];
-      if (step) {
-        event.preventDefault();
-        const all = [...event.currentTarget.closest(".log")!.querySelectorAll<HTMLElement>("article.entry[tabindex]")];
-        const next = all[all.indexOf(event.currentTarget) + step];
-        next?.focus({ preventScroll: true });
-        next?.scrollIntoView({ block: "nearest" });
-        return;
-      }
-      const run = keys[event.key];
-      if (!run) return;
-      event.preventDefault();
-      run();
+      handleEntryKey(event, keys);
     },
   };
 }
@@ -2132,6 +2237,11 @@ const ItemView = memo(function ItemView(props: ItemProps) {
   const first = item.entries[0];
   const last = item.entries.at(-1)!;
   const ancestral = owner !== name;
+  // A collapsed group can render a failed call before expanding its complete
+  // transcript. Reveal on the mounted article, including its replacement.
+  useLayoutEffect(() => {
+    if (props.match && articleRef.current) revealHit(articleRef.current, props.match.hit);
+  }, [props.match]);
   const { ctx, shown } = useItemContext(props);
   const controls = itemControls(props, articleRef, livePage);
   const { keys } = controls;
@@ -2161,6 +2271,7 @@ const ItemView = memo(function ItemView(props: ItemProps) {
           <DecisionAnchors rows={item.decisions} state={props.decisionState} />
           {edit && <ItemEdit edit={edit} />}
           <ItemNotes props={props} livePage={livePage} />
+          {itemReply(props, true)}
         </div>
         <ItemActions props={props} controls={controls} livePage={livePage} />
       </article>
@@ -2229,13 +2340,15 @@ function sentExchange(item: Item, owner: string) {
 // Where the human was reading each record and which turns and groups they opened or folded, for this tab's session.
 
 // The items drawn in the log, top to bottom.
-const drawn = (log: HTMLElement) => [...log.querySelectorAll<HTMLElement>("article.entry[data-seq]")];
+const drawn = (log: HTMLElement) => [
+  ...log.querySelectorAll<HTMLElement>("article.entry[data-seq], button.ledger-row[data-seq]"),
+];
 function movedToOldEnd(top: number, previous: number, oldEnd: number) {
   return oldEnd > 0 && top > previous + 1 && top >= oldEnd - 8;
 }
 const scrollEnd = (log: HTMLElement) => Math.max(0, log.scrollHeight - log.clientHeight);
 function readAtEdges(log: HTMLElement, older: (() => void) | null, newer: (() => void) | null) {
-  if (log.scrollTop < log.clientHeight) older?.();
+  if (log.scrollTop < 2 * log.clientHeight) older?.();
   if (log.scrollHeight - log.scrollTop - log.clientHeight < log.clientHeight) newer?.();
 }
 // The first drawn item whose bottom is below the log's top edge.
@@ -2256,7 +2369,14 @@ const drawnAt = (log: HTMLElement, seq: number) =>
 // The last item whose top is above the log's bottom edge: what the human has had in view.
 function lastInView(log: HTMLElement) {
   const bottom = log.getBoundingClientRect().bottom;
-  return drawn(log).findLast((element) => element.getBoundingClientRect().top < bottom);
+  const all = drawn(log);
+  let [lo, hi] = [0, all.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (all[mid]!.getBoundingClientRect().top < bottom) lo = mid + 1;
+    else hi = mid;
+  }
+  return all[lo - 1];
 }
 const placeAt = (log: HTMLElement, at: { seq: number; offset: number }) => {
   const element = drawnAt(log, at.seq);
@@ -2264,6 +2384,70 @@ const placeAt = (log: HTMLElement, at: { seq: number; offset: number }) => {
   log.scrollTop += element.getBoundingClientRect().top - log.getBoundingClientRect().top - at.offset;
   return true;
 };
+
+// Keep the full index for the waveform, search, and instant return trips. Move the
+// mounted span by whole conversations, never through a call/result or a disclosure.
+const mountedTurns = 36;
+function turnWindow(parts: ReturnType<typeof conversationTurns>, center: number | null, entries: StoredEntry[]) {
+  const key = (part: (typeof parts)[number]) => (part.kind === "turn" ? part.turn.key : part.key);
+  const index = center === null ? parts.length : parts.findLastIndex((part) => key(part) <= center);
+  const start = Math.max(0, Math.min(parts.length - mountedTurns, index - mountedTurns / 2));
+  const end = start + mountedTurns;
+  const first = parts[start] ? key(parts[start]) : 0;
+  const after = parts[end] ? key(parts[end]) : Infinity;
+  return {
+    parts: parts.slice(start, end),
+    origin: start ? first : (entries[0]?.seq ?? 0),
+    includes: (seq: number) => seq >= first && seq < after,
+    earlier: start > 0,
+    later: end < parts.length,
+  };
+}
+
+type PageProps = {
+  first: number;
+  log: { current: HTMLDivElement | null };
+  anchored: (log: HTMLDivElement, row: HTMLElement) => void;
+  children: ReactNode;
+};
+type PageAnchor = { seq: number; offset: number };
+
+// Measure just before React changes the DOM, not at request time: a fast reader may
+// have moved several screens in the meantime. A slide in either direction can move
+// the same row; explicit jumps position their own destination after this correction.
+class PageBoundary extends Component<PageProps, Record<string, never>, PageAnchor[] | null> {
+  override getSnapshotBeforeUpdate(previous: PageProps) {
+    const { first, log } = this.props;
+    if (previous.first === first || !log.current) return null;
+    const top = log.current.getBoundingClientRect().top;
+    // The first group may coalesce with older work. Prefer a surviving row nearby.
+    const candidates: PageAnchor[] = [];
+    for (const row of drawn(log.current)) {
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom <= top) continue;
+      candidates.push({ seq: Number(row.dataset.seq), offset: rect.top - top });
+      if (candidates.length === 3) break;
+    }
+    return candidates;
+  }
+
+  override componentDidUpdate(_previous: PageProps, _state: Record<string, never>, snapshot: PageAnchor[] | null) {
+    const log = this.props.log.current;
+    if (!log || !snapshot?.length) return;
+    const rows = drawn(log);
+    const at = snapshot.find(({ seq }) => rows.some((row) => Number(row.dataset.seq) === seq));
+    if (!at) return;
+    // Correct the remaining displacement only; some browsers already anchor part of it.
+    const row = rows.findLast((element) => Number(element.dataset.seq) <= at.seq);
+    if (!row) return;
+    log.scrollTop += row.getBoundingClientRect().top - log.getBoundingClientRect().top - at.offset;
+    this.props.anchored(log, row);
+  }
+
+  override render() {
+    return this.props.children;
+  }
+}
 
 function FailedEndState({ info, onWrite }: { info: TrajectoryInfo; onWrite: (text: string) => void }) {
   const failure =
@@ -2390,7 +2574,7 @@ function WaitingEndState({
     );
   if (empty) return <p className="end-state">No entries yet.</p>;
   if (doing.watcher) return <p className="end-state">Waiting for a line from process {doing.watcher.pgid}</p>;
-  return <p className="end-state">Waiting for a message</p>;
+  return null;
 }
 
 function Streaming({
@@ -2427,10 +2611,6 @@ export type ChosenEntry = { trajectory: string; id: string; seq: number };
 
 const logClass = (away: number | null) => `doc log${away === null ? " following" : ""}`;
 
-function restorePlace(log: HTMLElement, name: string, entries: StoredEntry[]) {
-  const saved = savedPlace(name);
-  return Boolean(saved && !saved.follow && saved.seq <= entries.at(-1)!.seq && placeAt(log, saved));
-}
 function arrivalsSince(items: Item[], away: number | null) {
   const arrivals: Item[] = [];
   if (away === null) return arrivals;
@@ -2442,21 +2622,12 @@ function arrivalsSince(items: Item[], away: number | null) {
   return arrivals;
 }
 // While reading above the tail, distinguish coordination from messages/work the conversation actually shows.
-function compactItems(
-  part: ReturnType<typeof conversationTurns>[number],
-  records: Map<string, CommandRecord>,
-  detail: ChatDetail,
-) {
+function compactItems(part: ReturnType<typeof conversationTurns>[number], records: Map<string, CommandRecord>) {
   if (part.kind === "coordination") return part.turns.flatMap((turn) => turn.items);
   const { turn } = part;
   const background = backgroundContext(turn);
-  if (detail === "conversation") {
-    return conversationGaps(conversationTurnWork(turn), background, records).flatMap((piece) =>
-      piece.kind === "activity" ? piece.items : [],
-    );
-  }
-  return conversationItems(turn.items, background, records).flatMap((piece) =>
-    piece.kind === "coordination" ? piece.items : [],
+  return conversationGaps(conversationTurnWork(turn), background, records).flatMap((piece) =>
+    piece.kind === "activity" ? piece.items : [],
   );
 }
 
@@ -2464,12 +2635,9 @@ function arrivalSummary(
   arrivals: Item[],
   projected: ReturnType<typeof conversationTurns>,
   records: Map<string, CommandRecord>,
-  detail: ChatDetail,
   preview: Item | null,
 ) {
-  const compact = new Set(
-    detail === "full" || !arrivals.length ? [] : projected.flatMap((part) => compactItems(part, records, detail)),
-  );
+  const compact = new Set(!arrivals.length ? [] : projected.flatMap((part) => compactItems(part, records)));
   if (preview) compact.delete(preview);
   const visible = arrivals.filter((item) => !compact.has(item));
   const coordination = arrivals.length - visible.length;
@@ -2485,20 +2653,83 @@ function arrivalLabel(visible: number, coordination: number, asking: number) {
     .join(" · ");
 }
 
+// Native Tab would walk from the very first (or last) mounted entry, pages
+// away from the reading position. Skip whole off-page branches for this one
+// traversal, descending only at the viewport edges. Don't leave them inert:
+// selection, find, assistive tech and explicit j/k navigation need the history.
+function tabThroughPage(log: HTMLElement) {
+  if (mainCovered() || !log.clientHeight) return;
+  const position = log.scrollTop;
+  const { top, bottom } = log.getBoundingClientRect();
+  const skipped: HTMLElement[] = [];
+  function placement(el: HTMLElement) {
+    const box = el.getBoundingClientRect();
+    if (!box.height) return getComputedStyle(el).display === "contents" ? "edge" : "skip";
+    if (box.bottom <= top || box.top >= bottom) return "outside";
+    // Numbered output is one keyboard stop, not one per line.
+    if (el.matches("pre[data-stream]")) return "skip";
+    return box.top < top || box.bottom > bottom ? "edge" : "skip";
+  }
+  function visit(parent: HTMLElement) {
+    for (const el of parent.children) {
+      if (!(el instanceof HTMLElement) || el.inert) continue;
+      const where = placement(el);
+      if (where === "edge") visit(el);
+      else if (where === "outside" && !el.contains(document.activeElement)) skipped.push(el);
+    }
+  }
+  visit(log);
+  for (const el of skipped) el.inert = true;
+  function restore(event?: FocusEvent) {
+    document.removeEventListener("focus", restore, true);
+    clearTimeout(timer);
+    for (const el of skipped) el.inert = false;
+    // Focusing an entry shouldn't align a multi-page answer to its edge.
+    // Let the browser reveal individual controls that are partially clipped.
+    if (event?.target instanceof HTMLElement && event.target.matches("article.entry")) log.scrollTop = position;
+  }
+  // Focus is synchronous unless Tab leaves the document or is cancelled.
+  const timer = setTimeout(restore, 0);
+  document.addEventListener("focus", restore, true);
+}
+
+function focusLanding(log: HTMLElement, head: HTMLElement) {
+  if (document.activeElement === log && head.matches("article.entry[tabindex]")) head.focus({ preventScroll: true });
+}
+// An explicit choice survives scrolling. Reveal it on the first shortcut,
+// rather than attaching or forking from an entry the reader can't see.
+function entryInView(log: HTMLElement, article: HTMLElement) {
+  const box = article.getBoundingClientRect();
+  const frame = log.getBoundingClientRect();
+  const pin = article.closest(".tool-ledger")?.querySelector(".ledger-pin");
+  const top = Math.max(frame.top, pin?.getBoundingClientRect().bottom ?? frame.top);
+  return Math.min(frame.bottom, box.bottom) - Math.max(top, box.top) >= Math.min(20, box.height) && box.height > 0;
+}
+function revealOffscreen(article: HTMLElement) {
+  const log = article.closest<HTMLElement>(".log");
+  if (!log || entryInView(log, article)) return false;
+  article.scrollIntoView({ block: "center" });
+  return true;
+}
 function keyboardArticle(log: HTMLElement) {
   const picked =
     log.querySelector<HTMLElement>("article.entry.has-lines") ?? log.querySelector<HTMLElement>("article.entry.chosen");
-  return { picked, article: picked ?? [...log.querySelectorAll<HTMLElement>("article.entry[tabindex]")].at(-1) };
+  if (picked) return { picked, article: picked };
+  const entries = [...log.querySelectorAll<HTMLElement>("article.entry[tabindex]")];
+  const visible = (el: HTMLElement) => entryInView(log, el);
+  return { picked, article: log.classList.contains("following") ? entries.findLast(visible) : entries.find(visible) };
+}
+function plainRecordKey(event: globalThis.KeyboardEvent) {
+  return !event.metaKey && !event.ctrlKey && !event.altKey && !mainCovered();
 }
 function recordKey(event: globalThis.KeyboardEvent, target: HTMLElement) {
   return (
     event.key.length === 1 &&
     "jkfaswc.".includes(event.key) &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.altKey &&
+    plainRecordKey(event) &&
+    !sideTabKey(event) &&
     !typing(target) &&
-    !target.closest?.("dialog, [popover], .log article.entry[tabindex], [data-decision-anchor]")
+    !target.closest?.("dialog, [popover], .log article.entry[tabindex], .ledger-row, [data-decision-anchor]")
   );
 }
 const nodeElement = (node: Node | null) => (node instanceof Element ? node : node?.parentElement) ?? null;
@@ -2524,7 +2755,7 @@ function proseSelection(chosen: Selection, article: HTMLElement) {
 function selectedEntryArticle(chosen: Selection) {
   const a = nodeElement(chosen.anchorNode),
     b = nodeElement(chosen.focusNode);
-  if (insideDecision(a) || insideDecision(b)) return;
+  if (insideEntryWidget(a) || insideEntryWidget(b)) return;
   const article = a?.closest<HTMLElement>("article.entry[data-entry]");
   return article === b?.closest("article.entry[data-entry]") ? article : undefined;
 }
@@ -2680,12 +2911,12 @@ function ActiveFacts({
       <DeadlineForm target={{ name }} deadline={info.deadline} />
       <AttentivenessControl info={info} />
       <NetworkSharing key={info.id} info={info} />
-      <span>{entryCount} entries</span>
+      <span className="head-extra">{entryCount} entries</span>
     </>
   );
 }
-function turnClass(inProgress: boolean, open: boolean, last: boolean) {
-  return `turn${inProgress ? " working" : ""}${open ? "" : " folded"}${last ? " last" : ""}`;
+function turnClass(inProgress: boolean, open: boolean) {
+  return `turn${inProgress ? " working" : ""}${open ? "" : " folded"}`;
 }
 function turnSummary(
   turn: Turn,
@@ -2693,11 +2924,12 @@ function turnSummary(
   working: boolean,
   byCall: Map<string, CommandRecord>,
   now: number,
+  summarize = true,
 ) {
   const final = finalOf(turn);
   const work = turn.items.filter((item) => item !== turn.head && item !== final);
   const inProgress = turn === lastTurn && working;
-  const facts = work.length ? factsOf(work, byCall, now) : null;
+  const facts = summarize && work.length ? factsOf(work, byCall, now) : null;
   const end = inProgress ? now : Date.parse(turn.items.at(-1)!.entries.at(-1)!.entry.timestamp);
   return { final, work, inProgress, facts, end };
 }
@@ -2758,6 +2990,17 @@ function RecordFocus({
     </span>
   ) : null;
 }
+// Keep the identifying end of a long agent name visible when the chat is narrow.
+function RecordName({ name }: { name: string }) {
+  const letters = Array.from(name);
+  if (letters.length < 7) return name;
+  return (
+    <span className="record-name">
+      <span>{letters.slice(0, -3).join("")}</span>
+      <span>{letters.slice(-3).join("")}</span>
+    </span>
+  );
+}
 function ManageAgent({ state, info, needs }: { state: HostState; info: TrajectoryInfo; needs: Need[] }) {
   const id = useId();
   const live = useContext(Live);
@@ -2775,7 +3018,7 @@ function ManageAgent({ state, info, needs }: { state: HostState; info: Trajector
           aria-label={`Manage agent ${info.name}`}
           title={`Manage agent · ${info.name}`}
         >
-          {info.name}
+          <RecordName name={info.name} />
         </button>
       </h1>
       <div popover="auto" className="manage-agent-menu" id={id}>
@@ -2798,40 +3041,6 @@ function ManageAgent({ state, info, needs }: { state: HostState; info: Trajector
         </button>
       </div>
     </>
-  );
-}
-function RecordHeaderActions({
-  state,
-  info,
-  name,
-  facts,
-}: {
-  state: HostState | undefined;
-  info: TrajectoryInfo | undefined;
-  name: string;
-  facts: string;
-}) {
-  const live = useContext(Live);
-  return (
-    <div className="actions">
-      {info && (
-        <button
-          className="btn stop"
-          aria-label={`Stop ${name}`}
-          disabled={!live}
-          data-tip={state ? stops(state, name) : undefined}
-          onClick={() => api.stopTrajectory(name)}
-        >
-          <span>
-            Stop <span className="stop-name">{name}</span>
-          </span>{" "}
-          <Kbd of={KEYS.anywhere.stop} />
-        </button>
-      )}
-      <button className="btn head-more" popoverTarget={facts} aria-label="Record details" title="Record details">
-        ⋯
-      </button>
-    </div>
   );
 }
 function recordStatus(state: HostState | undefined, info: TrajectoryInfo | undefined, connected: boolean) {
@@ -2866,41 +3075,153 @@ function RecordMark({
     </button>
   );
 }
+// Track the entry in the header, not the entire transcript: crossing a row
+// should move the caret without repainting hundreds of entries.
+function readingIndex(turns: Turn[], seq: number | null) {
+  return Math.max(0, seq === null ? turns.length - 1 : turns.findLastIndex((turn) => turn.key <= seq));
+}
+function readingEntry(chapter: Turn | undefined, readingKey: number | null) {
+  return (
+    readingKey === null ? chapter?.items.at(-1) : chapter?.items.findLast((item) => item.entries[0].seq <= readingKey)
+  )?.entries[0];
+}
+
 function RecordHeader({
+  hasNewer,
+  replyBelow,
+  first,
   state,
   info,
   name,
   retired,
-  entryCount,
+  entries,
   needs,
+  turns,
+  byCall,
+  ownerAt,
+  cursor,
+  toTurn,
+  previousTurn,
+  coordination,
+  width,
+  jumpToHit,
+  panel,
 }: {
+  hasNewer: boolean;
+  replyBelow: boolean;
+  first: number;
   state: HostState | undefined;
   info: TrajectoryInfo | undefined;
   name: string;
   retired: Retired | undefined;
-  entryCount: number;
+  entries: StoredEntry[];
   needs: Need[];
+  turns: Turn[];
+  byCall: Map<string, CommandRecord>;
+  ownerAt: (seq: number) => string;
+  cursor: Ref<(seq: number | null) => void>;
+  toTurn: (index: number, at?: StoredEntry) => void;
+  previousTurn: () => void;
+  coordination: Map<number, BackgroundSection>;
+  width: ReturnType<typeof useChatWidth>;
+  jumpToHit: (hit: RecordHit, replace: boolean) => void;
+  panel: string | null;
 }) {
   const connected = useContext(Live);
+  const [readingKey, setReading] = useState<number | null>(null);
+  useImperativeHandle(cursor, () => setReading, []);
+  const reading = readingIndex(turns, readingKey);
+  const [previewKey, setPreviewKey] = useState<number | undefined>();
+  const preview = previewKey === undefined ? -1 : turns.findLastIndex((turn) => turn.key <= previewKey);
   const status = recordStatus(state, info, connected);
   const hasFacts = info ?? retired;
-  const facts = useId();
-  return (
-    <header className="viewhead record-head">
-      <RecordMark state={state} info={info} name={name} retired={retired} status={status} />
+  const fallbackId = useId();
+  const facts = info ? agentSettingsId(info) : fallbackId;
+  const at = readingEntry(turns[reading], readingKey);
+  const partialHistory = first > 0 || hasNewer;
+  function drawTitle() {
+    return (
       <div className="titles">
-        {state && info ? <ManageAgent state={state} info={info} needs={needs} /> : <h1 title={name}>{name}</h1>}
+        {state && info ? (
+          <ManageAgent state={state} info={info} needs={needs} />
+        ) : (
+          <h1 title={name}>
+            <RecordName name={name} />
+          </h1>
+        )}
         {hasFacts && (
           <span className="head-state" data-failed={status.failed} data-needs={status.needs}>
-            {status.word}
+            {status.word.charAt(0).toUpperCase() + status.word.slice(1)}
           </span>
         )}
+        <TurnScore
+          partial={partialHistory}
+          mark={<Mark state={state} name={name} id={retired?.id} size="sm" />}
+          turns={turns}
+          records={byCall}
+          reading={readingKey}
+          preview={previewKey}
+          onPreview={setPreviewKey}
+          onSeek={toTurn}
+        />
       </div>
-      {hasFacts && <RecordHeaderActions state={state} info={info} name={name} facts={facts} />}
-      {hasFacts && (
-        <RecordHeaderFacts state={state} info={info} name={name} entryCount={entryCount} retired={retired} id={facts} />
-      )}
-    </header>
+    );
+  }
+  function drawToolbar() {
+    const scope = findScope(retired, info);
+    return (
+      <div className="record-toolbar">
+        <ChatWidth {...width} />
+        <RecordFind entries={entries} trajectory={scope} onJump={jumpToHit} />
+        <DecisionHistory state={state} requesterId={scope} />
+        <TurnBar
+          replyBelow={replyBelow}
+          partial={partialHistory}
+          first={first}
+          name={retired?.id ?? name}
+          scope={scope}
+          turns={turns}
+          preview={preview}
+          reading={reading}
+          toTurn={toTurn}
+          previousTurn={previousTurn}
+          coordination={coordination}
+        />
+        <ChatFullscreen key={`${mainCovered()}:${panel}`} />
+      </div>
+    );
+  }
+  return (
+    <>
+      <header className="viewhead record-head">
+        <RecordMark state={state} info={info} name={name} retired={retired} status={status} />
+        {drawTitle()}
+        <div className="actions">
+          {at && <TimeJump at={at} name={ownerAt(at.seq)} />}
+          {hasFacts && (
+            <button
+              className="btn head-more"
+              popoverTarget={facts}
+              aria-label="Record details"
+              title={info ? "Record details & agent settings" : "Record details"}
+            >
+              ⋯
+            </button>
+          )}
+        </div>
+        {hasFacts && (
+          <RecordHeaderFacts
+            state={state}
+            info={info}
+            name={name}
+            entryCount={entries.length}
+            retired={retired}
+            id={facts}
+          />
+        )}
+      </header>
+      {drawToolbar()}
+    </>
   );
 }
 function RecordHeaderFacts({
@@ -2919,37 +3240,59 @@ function RecordHeaderFacts({
   id: string;
 }) {
   const active = state && info;
+  const live = useContext(Live);
   return (
-    <div popover="auto" id={id} className="fact-line head-facts">
+    <div
+      popover="auto"
+      id={id}
+      className="fact-line head-facts"
+      aria-label={`Record details for ${name}`}
+      role="dialog"
+      tabIndex={-1}
+      onToggle={({ currentTarget, newState }) => {
+        if (newState !== "open" || currentTarget.contains(document.activeElement)) return;
+        currentTarget.scrollTop = 0;
+        (currentTarget.querySelector<HTMLElement>(".model-fact:enabled") ?? currentTarget).focus({
+          preventScroll: true,
+        });
+      }}
+    >
+      {info && session()?.person.role === "owner" && (
+        <button
+          className="btn stop"
+          aria-label={`Stop ${name}`}
+          disabled={!live}
+          data-tip={state ? stops(state, name) : undefined}
+          onClick={() => api.stopTrajectory(name)}
+        >
+          <span>
+            Stop <span className="stop-name">{name}</span>
+          </span>{" "}
+          <Kbd of={KEYS.anywhere.stop} />
+        </button>
+      )}
       {active && <ActiveFacts state={state} info={info} name={name} entryCount={entryCount} />}
-      <RecordOrigin state={state} info={info} retired={retired} />
+      <span className={active ? "head-extra" : undefined}>
+        <RecordOrigin state={state} info={info} retired={retired} />
+      </span>
       <RecordFocus state={state} info={info} name={name} />
       {active && <FocusViews state={state} name={name} />}
     </div>
   );
 }
-function conversationHead(turn: Turn, focused: boolean) {
-  return focused && backgroundHead(turn.head) ? turn.items.find(conversationalHuman) : turn.head;
+function conversationHead(turn: Turn) {
+  return backgroundHead(turn.head) ? turn.items.find(conversationalHuman) : turn.head;
 }
 type BackgroundSection = { count: number; label: string };
-function TurnName({
-  turn,
-  grouped,
-  focused,
-}: {
-  turn: Turn;
-  grouped: BackgroundSection | undefined;
-  focused: boolean;
-}) {
+function TurnName({ turn, grouped }: { turn: Turn; grouped: BackgroundSection | undefined }) {
   if (grouped)
     return (
       <span>
         {grouped.label} · {grouped.count} {grouped.count === 1 ? "turn" : "turns"}
       </span>
     );
-  const head = conversationHead(turn, focused);
-  if (!head)
-    return <span>{turn.head ? backgroundLabel(backgroundKind([turn.head])) : "before the first message"}</span>;
+  const head = conversationHead(turn);
+  if (!head) return <span>{turn.head ? backgroundLabel(backgroundKind([turn.head])) : "Earlier activity"}</span>;
   return (
     <>
       <b>
@@ -2964,63 +3307,122 @@ function TurnName({
   );
 }
 function TurnBar({
+  replyBelow,
+  partial,
+  name,
+  scope,
+  first,
   turns,
   reading,
+  preview,
   toTurn,
   previousTurn,
   coordination,
-  focused,
 }: {
+  replyBelow: boolean;
   turns: Turn[];
   reading: number;
+  preview: number;
   toTurn: (index: number) => void;
   previousTurn: () => void;
   coordination: Map<number, BackgroundSection>;
-  focused: boolean;
+  name: string;
+  scope: string | undefined;
+  first: number;
+  partial: boolean;
 }) {
-  const current = turns[reading];
-  if (turns.length <= 1 || !current) return null;
-  const next = reading + 1 < turns.length;
+  const index = preview < 0 ? reading : preview;
+  const current = turns[index];
+  if (!current) return null;
+  const next =
+    reading + 1 < turns.length
+      ? { label: "Next turn", text: "Next" }
+      : replyBelow
+        ? { label: "End of reply", text: "End of reply" }
+        : { label: "End of record", text: "End" };
+  const prior = coordination.has(current.key)
+    ? turns.slice(0, index).findLast((t) => t.head && conversationalHuman(t.head))
+    : undefined;
   return (
     <nav className="turn-bar" aria-label="Turns">
-      <span className="turn-at">
-        {coordination.size ? "section" : "turn"} {reading + 1} of {turns.length}
-      </span>
+      <Contents
+        partial={partial}
+        first={first}
+        name={name}
+        scope={scope}
+        turns={turns}
+        reading={reading}
+        position={index}
+        seek={toTurn}
+      />
       <button className="turn-name" onClick={() => toTurn(reading)}>
-        <TurnName turn={current} grouped={coordination.get(current.key)} focused={focused} />
+        {preview >= 0 && <time>{clock(current.items[0]!.entries[0].entry.timestamp)}</time>}
+        {prior?.head ? (
+          <>
+            <span className="turn-words">{entryLine(prior.head.entries[0])}</span>
+            <span className="turn-followup">{coordination.get(current.key)?.label}</span>
+          </>
+        ) : (
+          <TurnName turn={current} grouped={coordination.get(current.key)} />
+        )}
       </button>
-      <button className="turn-step" aria-label="Previous turn" onClick={previousTurn}>
+      <button className="turn-step" title="Previous turn · [" aria-label="Previous turn" onClick={previousTurn}>
         <span className="turn-step-icon" aria-hidden="true">
-          ←
+          <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.4" fill="none">
+            <path d="m4 10 4-4 4 4" />
+          </svg>
         </span>
         <span className="turn-step-label">Previous</span> <Kbd of={KEYS.record.previous} />
       </button>
       <button
         className="turn-step"
-        aria-label={next ? "Next turn" : "End of record"}
+        title={`${next.label} · ]`}
+        aria-label={next.label}
         onClick={() => toTurn(reading + 1)}
       >
         <span className="turn-step-icon" aria-hidden="true">
-          {next ? "→" : "↓"}
+          <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.4" fill="none">
+            <path d="m4 6 4 4 4-4" />
+          </svg>
         </span>
-        <span className="turn-step-label">{next ? "Next" : "End"}</span> <Kbd of={KEYS.record.next} />
+        <span className="turn-step-label">{next.text}</span> <Kbd of={KEYS.record.next} />
       </button>
     </nav>
   );
 }
 
-function conversationNavigation(turns: Turn[], full: boolean, projected: ReturnType<typeof conversationTurns>) {
+function conversationNavigation(projected: ReturnType<typeof conversationTurns>) {
   const coordination = new Map<number, BackgroundSection>();
-  if (full) return { navigation: turns, coordination };
   const navigation = projected.map((part) => {
     if (part.kind === "turn") return part.turn;
+    const items = part.turns.flatMap((turn) => turn.items);
     coordination.set(part.key, {
       count: part.turns.length,
-      label: backgroundLabel(backgroundKind(part.turns.flatMap((turn) => turn.items))),
+      label: backgroundLabel(backgroundKind(items)),
     });
-    return part.turns[0]!;
+    return { ...part.turns[0]!, items };
   });
-  return { navigation, coordination };
+  // A person can interject while an agent keeps working for hours. Give each
+  // message a chapter in the reader, without inventing a run boundary, folding
+  // the current work, or changing reply attribution in the underlying record.
+  const chapters: Turn[] = [];
+  for (const turn of navigation) {
+    let start = 0;
+    for (let i = 1; i <= turn.items.length; i++) {
+      if (i !== turn.items.length && !conversationalHuman(turn.items[i]!)) continue;
+      if (!start && i === turn.items.length) chapters.push(turn);
+      else {
+        const first = turn.items[start]!;
+        chapters.push({
+          key: first.entries[0].seq,
+          head: start ? first : turn.head,
+          items: turn.items.slice(start, i),
+        });
+      }
+      start = i;
+    }
+  }
+  return { navigation: chapters, coordination };
 }
 
 // A delegated worker with no conversation yet still has a useful result to read. Keep only its latest settled reply.
@@ -3029,6 +3431,101 @@ function workerReply(info: TrajectoryInfo | undefined, turns: Turn[], projected:
   if (info?.addressed || last?.kind !== "coordination" || turns.some((turn) => turn.items.some(humanFacing)))
     return null;
   return finalOf(last.turns.at(-1)!);
+}
+
+function settledRecord(state: HostState | undefined, info: TrajectoryInfo | undefined) {
+  if (!state || !info || info.pending || info.interrupted || info.directoryError) return false;
+  if (info.last_completion && info.last_completion.outcome !== "success") return false;
+  const doing = activity(state, info, Date.now());
+  return doing.ring === "settled" && !doing.failed;
+}
+
+// Only a mounted answer qualifies, never a folded row near its sequence.
+function openingAnswer(log: HTMLElement, turn: Turn | undefined, worker: Item | null) {
+  if (!turn || !log.clientHeight) return null;
+  const reply = backgroundContext(turn) ? worker : finalOf(turn);
+  if (!reply) return null;
+  const message = assistantOf(reply);
+  if (message.stopReason !== "stop" || message.errorMessage || !wordsOf(message)) return null;
+  const seq = reply.entries[0].seq;
+  const row = log.querySelector<HTMLElement>(`article.entry.self[data-seq="${seq}"]:not([data-discarded])`);
+  if (!row || row.offsetHeight <= log.clientHeight) return null;
+  return { row, seq };
+}
+
+// The same End shortcut still goes to the tail. Give it a visible label only
+// while there really is more of the answer, not just bottom padding.
+function useReplyBelow(
+  logRef: { current: HTMLElement | null },
+  seq: number | null,
+  span: ReturnType<typeof turnWindow>,
+  folds: Record<string, boolean>,
+) {
+  const [below, setBelow] = useState(false);
+  // A prepend can join the turn to its question, remounting the same seq.
+  useLayoutEffect(() => {
+    const log = logRef.current;
+    if (!log || seq === null) return;
+    const row = log.querySelector<HTMLElement>(`article.entry.self[data-seq="${seq}"]`);
+    if (!row) return setBelow(false);
+    const measure = () => setBelow(row.getBoundingClientRect().bottom > log.getBoundingClientRect().bottom + 1);
+    measure();
+    const resize = new ResizeObserver(measure);
+    resize.observe(row);
+    resize.observe(log);
+    log.addEventListener("scroll", measure);
+    return () => {
+      resize.disconnect();
+      log.removeEventListener("scroll", measure);
+    };
+  }, [seq, span, folds]);
+  return seq !== null && below;
+}
+
+function recordIdentity(name: string, retired: Retired | undefined, state: HostState | undefined) {
+  const info = retired ? undefined : state?.trajectories.find((t) => t.name === name);
+  const key = retired?.id ?? name;
+  return { info, key, identity: info?.id ?? key };
+}
+
+// A detour to Codebase or another agent unmounts the record. Remember only
+// coordinates and filters in this document, never entry bodies or DOM nodes.
+function freshInspection() {
+  return {
+    rows: new Set<string>(),
+    filters: new Map<string, LedgerFilter>(),
+    chosen: null as { first: number; last: ChosenEntry } | null,
+    selection: null as LineSelection | null,
+  };
+}
+const inspections = new Map<string, ReturnType<typeof freshInspection>>();
+function useInspection(identity: string, linked: boolean, onChoose: (entry: ChosenEntry | null) => void) {
+  const inspection = useMemo(() => {
+    const prior = inspections.get(identity);
+    if (!prior) return freshInspection();
+    if (!linked) return prior;
+    return { ...freshInspection(), rows: new Set(prior.rows), filters: new Map(prior.filters) };
+  }, [identity, linked]);
+  const [current, setCurrent] = useState(inspection);
+  const [chosen, setChosen] = useState(inspection.chosen);
+  const [selection, select] = useState(inspection.selection);
+  if (inspection !== current) {
+    setCurrent(inspection);
+    setChosen(inspection.chosen);
+    select(inspection.selection);
+  }
+  useLayoutEffect(() => {
+    if (linked) return;
+    inspections.delete(identity);
+    inspections.set(identity, inspection);
+    if (inspections.size > 24) inspections.delete(inspections.keys().next().value!);
+  }, [identity, inspection, linked]);
+  useLayoutEffect(() => {
+    inspection.chosen = chosen;
+    inspection.selection = selection;
+  }, [inspection, chosen, selection]);
+  useLayoutEffect(() => onChoose(chosen?.last ?? null), [chosen, onChoose]);
+  return { inspection, chosen: chosen?.first, setChosen, selection, select };
 }
 
 export function TrajectoryView({
@@ -3058,17 +3555,36 @@ export function TrajectoryView({
   const { pick } = useContext(Workspace);
   const live = useContext(Live);
   const now = useNow();
-  const info = retired ? undefined : state?.trajectories.find((t) => t.name === name);
+  const { info, key, identity } = recordIdentity(name, retired, state);
   const selectionLive = selectionContextAvailable(info, live);
-  const key = retired?.id ?? name;
-  const { entries, older, newer, preview, since, inferences, calls, records, stackEdits, refresh } = useRecordData(
-    name,
-    key,
-    highlight,
-    retired,
-    info,
-  );
+  const {
+    entries,
+    older,
+    loadingOlder,
+    olderFailed,
+    newer,
+    jumpToLatest,
+    openingFailed,
+    retryOpening,
+    newerFailed,
+    windowReady,
+    preview,
+    since,
+    inferences,
+    calls,
+    records,
+    stackEdits,
+    refresh,
+  } = useRecordData(name, key, highlight, retired, info);
   const [rewinding, setRewinding] = useState(false);
+  // The confirmation dialog can outlive this record or a connection. Even a
+  // reconnect to the same agent requires a fresh confirmation.
+  const rewindSession = useRef(0);
+  useLayoutEffect(() => {
+    return () => {
+      rewindSession.current++;
+    };
+  }, [live, info?.id, name]);
   const rewinds = useMemo(
     () =>
       stackEdits.flatMap((version) => {
@@ -3079,25 +3595,26 @@ export function TrajectoryView({
   );
   const [forkAt, setForkAt] = useState<ForkPoint | null>(null);
   const [sendRef, setSendRef] = useState<string | null>(null);
-  const [chosen, setChosen] = useState<number | null>(null);
-  const [selection, select] = useState<LineSelection | null>(null);
+  const { inspection, chosen, setChosen, selection, select } = useInspection(
+    JSON.stringify([paneSlot(), identity]),
+    Boolean(highlight),
+    onChoose,
+  );
+  const [center, setCenter] = useState<number | null>(null);
   const [away, setAway] = useState<number | null>(null);
-  const [readingIndex, setReading] = useState(0);
-  const [detail, setDetail] = useState<ChatDetail>(() => (highlight ? "full" : preferredChatDetail()));
-  const full = detail === "full";
-  const [findJump, setFindJump] = useState(0);
-  const findHit = useRef<RecordHit | null>(null);
-  function jumpToHit(hit: RecordHit) {
-    findHit.current = hit;
-    setFindJump((n) => n + 1);
-    setDetail("full");
-    go(paths.trajectory(retired?.id ?? name, hit.entry, hitLine(hit)));
+  const readingKey = useRef<number | null>(null);
+  const cursor = useRef<((seq: number | null) => void) | null>(null);
+  function setReading(seq: number | null) {
+    readingKey.current = seq;
+    cursor.current?.(seq);
+  }
+  const { wide, toggle } = useChatWidth();
+  const [findJump, setFindJump] = useState<{ hit: RecordHit } | null>(null);
+  function jumpToHit(hit: RecordHit, replace: boolean) {
+    setFindJump({ hit });
+    go(paths.trajectory(key, hit.entry, hitLine(hit)), replace);
   }
   const projectionPlace = useRef<Place | null>(null);
-  // Explicit links always open the lossless record, even when the agent was already open in conversation mode.
-  useEffect(() => {
-    if (highlight) setDetail("full");
-  }, [highlight]);
   const [menu, setMenu] = useState<{ item: Item; owner: string } | null>(null);
   const [quote, setQuote] = useState<SelectedQuote | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
@@ -3110,6 +3627,7 @@ export function TrajectoryView({
   const placed = useRef(false);
   const where = useRef<Place | null>(null);
   const frame = useRef(0);
+  const pagePin = useRef<{ row: HTMLElement; offset: number; top: number } | null>(null);
   const lastTop = useRef(0);
   const lastEnd = useRef(0);
   const scrollInputUntil = useRef(0);
@@ -3126,7 +3644,9 @@ export function TrajectoryView({
     rememberScroll(log);
   };
   const resumeFollowing = (log: HTMLDivElement) => {
+    sought.current = null;
     follow.current = true;
+    setCenter(null);
     setAway(null);
     followEnd(log);
     saveReading(log);
@@ -3155,12 +3675,23 @@ export function TrajectoryView({
     anchors,
   );
   const projected = useMemo(() => conversationTurns(turns, byCall), [turns, byCall]);
+  const span = useMemo(() => turnWindow(projected, center, entries), [projected, center, entries]);
   const latestWorkerReply = useMemo(() => workerReply(info, turns, projected), [info, turns, projected]);
-  const { navigation, coordination } = conversationNavigation(turns, full, projected);
-  const reading = Math.min(readingIndex, Math.max(0, navigation.length - 1));
-  const turnIndex = new Map(turns.map((turn, index) => [turn.key, index]));
-  const turnsRef = useRef(navigation);
-  turnsRef.current = navigation;
+  const { navigation, coordination } = useMemo(() => conversationNavigation(projected), [projected]);
+  const turnIndex = useMemo(() => new Map(turns.map((turn, index) => [turn.key, index])), [turns]);
+  // Streaming text, cursor motion and roster updates should not reclassify
+  // the entire transcript, or replace the item lists under each disclosure.
+  const gaps = useMemo(() => {
+    const index = new Map<Turn, ConversationGapPart[]>();
+    for (const part of span.parts) {
+      if (part.kind !== "turn") continue;
+      const { turn } = part;
+      index.set(turn, conversationGaps(conversationTurnWork(turn), backgroundContext(turn), byCall));
+    }
+    return index;
+  }, [span, byCall]);
+  const sought = useRef<{ key: number; top: number } | null>(null);
+
   const { forks, openStack, streaming, people, ownerAt, edits } = useRecordContext(
     name,
     state,
@@ -3171,51 +3702,55 @@ export function TrajectoryView({
     entries,
     stackEdits,
   );
-  const {
-    newFrom,
-    newCount,
-    highlightItem,
-    turnOf,
-    working,
-    lastTurn,
-    opened,
-    isOpen,
-    turnOpen,
-    fold,
-    folds,
-    setFolds,
-  } = useRecordFolds(name, items, entries, turns, itemOf, since, highlight, info, partial);
-  function changeMode(next: ChatDetail) {
-    if (next === detail) return;
+  const { newFrom, newCount, highlightItem, working, lastTurn, isOpen, fold, folds, setFolds } = useRecordFolds(
+    name,
+    items,
+    entries,
+    turns,
+    itemOf,
+    since,
+    highlight,
+    info,
+    partial,
+    !newer,
+  );
+  function changeWidth() {
     const log = logRef.current;
-    const top = log && firstVisible(log);
-    if (!follow.current && top)
+    const top = log && !follow.current && firstVisible(log);
+    if (top)
       projectionPlace.current = {
         seq: Number(top.element.dataset.seq),
         offset: top.element.getBoundingClientRect().top - top.top,
         follow: false,
       };
-    choose(null);
-    select(null);
-    setDetail(next);
+    toggle();
   }
   useLayoutEffect(() => {
     const log = logRef.current;
     if (!log || !projectionPlace.current) return;
-    placeAt(log, projectionPlace.current);
+    const summary = log.querySelector<HTMLElement>(
+      `article.activity-summary[data-activity="${projectionPlace.current.seq}"]`,
+    );
+    if (summary)
+      log.scrollTop +=
+        summary.getBoundingClientRect().top - log.getBoundingClientRect().top - projectionPlace.current.offset;
+    else placeAt(log, projectionPlace.current);
     projectionPlace.current = null;
     rememberScroll(log);
     saveReading(log);
-  }, [detail, folds]);
+  }, [wide, folds]);
   function choose(item: Item | null) {
-    setChosen(item ? item.entries[0].seq : null);
     const last = item?.entries.at(-1);
-    onChoose(last ? { trajectory: name, id: last.entry.id, seq: last.seq } : null);
+    setChosen(
+      item && last
+        ? { first: item.entries[0].seq, last: { trajectory: name, id: last.entry.id, seq: last.seq } }
+        : null,
+    );
   }
   // A form for one entry opens beside it: the record first brings the entry into view and gives it focus, so the
   // form never floats away from it and Escape returns there.
   function float(id: string, item: Item) {
-    requestAnimationFrame(() => {
+    nextPaneFrame(() => {
       const log = logRef.current;
       const article = log?.querySelector<HTMLElement>(`article.entry[data-seq="${item.entries[0].seq}"]`);
       const layer = document.getElementById(id);
@@ -3334,62 +3869,113 @@ export function TrajectoryView({
       more: (item, button, point) => {
         getSelection()?.removeAllRanges();
         setQuote(null);
-        setMenu({ item, owner: latest.current.ownerAt(item.entries[0].seq) });
+        // Mount the actions before moving focus. A later frame could target another tab.
+        flushSync(() => setMenu({ item, owner: latest.current.ownerAt(item.entries[0].seq) }));
+        const menu = menuRef.current;
+        if (!menu || !button.isConnected) return;
         document.querySelector(".more[aria-expanded]")?.removeAttribute("aria-expanded");
         button.setAttribute("aria-expanded", "true");
-        requestAnimationFrame(() => {
-          if (menuRef.current) showMenu(menuRef.current, button, point);
-        });
+        showMenu(menu, button, point);
+        menu.scrollTop = 0;
+        menuItems(menu)[0]?.focus({ preventScroll: true });
       },
     }),
     [],
   );
 
-  // Opening: at a linked entry or a saved reading position, otherwise at the end.
+  // Inspecting a deep link is a detour. Back restores the original reading
+  // place, not the last excerpt inspected via a link.
+  const linked = useRef(Boolean(highlight));
   useLayoutEffect(() => {
-    const log = logRef.current;
-    if (!log || placed.current || since === undefined || !items.length || highlight) return;
-    placed.current = true;
-    // What the record holds now is not new, however much of it the window has read.
-    lastSeq.current = Math.max(entries.at(-1)!.seq, info?.last_seq ?? -1);
-    if (!restorePlace(log, key, entries)) {
-      followEnd(log);
-      saveReading(log);
-      return;
+    if (linked.current && !highlight) {
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+      placed.current = false;
+      where.current = null;
+      setFindJump(null);
+      const saved = savedPlace(key);
+      setCenter(saved && !saved.follow ? saved.seq : null);
+      arriving.current = null;
     }
+    linked.current = Boolean(highlight);
+  }, [highlight]);
+  useLayoutEffect(() => {
+    pagePin.current = null;
+  }, [wide, folds, highlight, windowReady]);
+  const [openedAnswer, setOpenedAnswer] = useState<number | null>(null);
+  function currentAnswer() {
+    if (away === null || highlight || working || span.later || newer) return null;
+    return openedAnswer === entries.at(-1)?.seq ? openedAnswer : null;
+  }
+  const replyBelow = useReplyBelow(logRef, currentAnswer(), span, folds);
+  function openLongAnswer(log: HTMLDivElement) {
+    if (working || newer || span.later) return false;
+    if (!retired && !settledRecord(state, info)) return false;
+    const answer = openingAnswer(log, lastTurn, latestWorkerReply);
+    if (!answer) return false;
+    const { row, seq } = answer;
+    const divider = row.previousElementSibling;
+    const start = divider?.matches(".new-since") ? divider : row;
+    // At fractional seams, keep the divider intact but the preceding row out of the saved place.
+    const shift = start.getBoundingClientRect().top - log.getBoundingClientRect().top;
+    log.scrollTop += start === row ? Math.ceil(shift) : Math.floor(shift);
+    follow.current = false;
+    setCenter(seq);
+    setAway(lastSeq.current);
+    setOpenedAnswer(seq);
+    anchored(log, row);
+    return true;
+  }
+  function openAboveTail(log: HTMLDivElement) {
+    // A saved follow=true is a choice too (including an explicit End jump).
+    const saved = savedPlace(key);
+    if (!saved) return openLongAnswer(log);
+    if (saved.follow || saved.seq > entries.at(-1)!.seq || !placeAt(log, saved)) return false;
     follow.current = false;
     rememberScroll(log);
     setAway(lastSeq.current);
     saveReading(log);
-  }, [items.length, since]);
+    return true;
+  }
+  // A link or saved place wins. Only cold, settled long replies start above the tail.
+  useLayoutEffect(() => {
+    const log = logRef.current;
+    if (!log || placed.current || !windowReady || since === undefined || !items.length || highlight) return;
+    placed.current = true;
+    // What the record holds now is not new, however much of it the window has read.
+    lastSeq.current = Math.max(entries.at(-1)!.seq, info?.last_seq ?? -1);
+    if (!openAboveTail(log)) resumeFollowing(log);
+  }, [items.length, since, windowReady, highlight]);
+  function highlightedArticle(log: HTMLElement, id: string | null) {
+    if (!id) return;
+    if (setup.some((row) => row.entry.id === id)) return log.querySelector<HTMLElement>("article.entry.setup");
+    const item = itemOf.get(id);
+    return item && log.querySelector<HTMLElement>(`article.entry[data-seq="${item.entries[0].seq}"]`);
+  }
   // A link to an entry opens its turn and group, then puts the entry under the header once.
   useLayoutEffect(() => {
     toHighlight.current = highlight;
   }, [highlight, findJump]);
-  useEffect(() => {
-    const turn = turnOf(highlightItem);
-    if (!highlightItem || !turn) return;
-    const work = turnSummary(turn, lastTurn, working, byCall, now).work;
-    const group = partsOf(work).find((part) => "group" in part && part.group.includes(highlightItem));
-    setFolds((all) => ({
-      ...all,
-      [`t${turn.key}`]: true,
-      ...(group && "group" in group ? { [`g${group.group[0]!.entries[0].seq}`]: true } : {}),
-    }));
-  }, [highlight, findJump, Boolean(highlightItem)]);
+  // Reveal only the path to an explicit link or search hit, never unrelated work.
+  useLayoutEffect(() => {
+    if (!toHighlight.current) return;
+    if (highlightItem) {
+      setCenter(highlightItem.entries[0].seq);
+      setSeek({ entry: highlightItem.entries[0], viaLink: true });
+    } else if (highlight && setup.some((row) => row.entry.id === highlight)) setCenter(0);
+  }, [highlight, findJump, Boolean(highlightItem), setup.length]);
   useLayoutEffect(() => {
     const log = logRef.current;
-    const item = toHighlight.current ? itemOf.get(toHighlight.current) : undefined;
-    const element = item && log?.querySelector<HTMLElement>(`article.entry[data-seq="${item.entries[0].seq}"]`);
-    if (!log || !element || since === undefined || !full) return;
-    revealHit(element, findHit.current, toHighlight.current);
+    const element = log && highlightedArticle(log, toHighlight.current);
+    if (!log || !element || since === undefined) return;
     toHighlight.current = null;
     placed.current = true;
-    lastSeq.current = Math.max(lastSeq.current, entries.at(-1)?.seq ?? -1);
+    lastSeq.current = Math.max(lastSeq.current, info?.last_seq ?? -1, entries.at(-1)?.seq ?? -1);
     follow.current = false;
     setAway(lastSeq.current);
     element.scrollIntoView({ block: "start" });
     rememberScroll(log);
+    saveReading(log);
   });
   useEffect(() => {
     pickedLines.clear = selection ? () => select(null) : null;
@@ -3399,7 +3985,7 @@ export function TrajectoryView({
   useEffect(() => {
     const [, stream = "", from, to = from] = /^(?:(stdout|stderr):)?(\d+)(?:-(\d+))?$/.exec(line ?? "") ?? [];
     if (!highlight || !from) {
-      if (findJump) {
+      if (highlight) {
         arriving.current = null;
         select(null);
       }
@@ -3437,7 +4023,8 @@ export function TrajectoryView({
     if (!log || !placed.current) return;
     // A scroll to the old bottom may still be queued when the next chunk arrives.
     if (follow.current) pinIfFollowing(log);
-    else if (movedToOldEnd(log.scrollTop, lastTop.current, lastEnd.current)) resumeFollowing(log);
+    else if (!span.later && !newer && movedToOldEnd(log.scrollTop, lastTop.current, lastEnd.current))
+      resumeFollowing(log);
     else lastEnd.current = scrollEnd(log);
   });
   // At the end the record follows what is written; above it nothing moves. When the log's width changes (the side
@@ -3445,7 +4032,16 @@ export function TrajectoryView({
   useEffect(() => {
     const log = logRef.current!;
     const grow = new ResizeObserver(() => {
-      if (placed.current) pinIfFollowing(log);
+      if (!placed.current) return;
+      if (follow.current) return pinIfFollowing(log);
+      // Older Markdown and images may settle after commit. Stop correcting as soon
+      // as the reader moves, even if the scroll event hasn't arrived yet.
+      const pin = pagePin.current;
+      if (!pin || !pin.row.isConnected || pin.top !== log.scrollTop) return;
+      const shift = pin.row.getBoundingClientRect().top - log.getBoundingClientRect().top - pin.offset;
+      if (Math.abs(shift) < 1) return;
+      log.scrollTop += shift;
+      anchored(log, pin.row);
     });
     let width = log.clientWidth,
       height = log.clientHeight;
@@ -3464,55 +4060,187 @@ export function TrajectoryView({
       resize.disconnect();
     };
   }, []);
-  useVisibleReplies(logRef, info, items, detail, folds);
-  // Seeing an entry moves the point forward, only while the page is visible.
+  useVisibleReplies(logRef, info, span.parts, highlight, folds);
+  useEffect(() => {
+    const log = logRef.current!;
+    function tab(event: KeyboardEvent) {
+      if (event.key !== "Tab" || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.shiftKey || log.contains(document.activeElement)) tabThroughPage(log);
+    }
+    document.addEventListener("keydown", tab);
+    return () => document.removeEventListener("keydown", tab);
+  }, []);
+  // Scroll intersection alone includes entries behind a phone panel or dialog.
+  // Keep the intersecting set so uncovering the log needs no scroll to catch up.
   useEffect(() => {
     const log = logRef.current;
     if (!log || !info) return;
+    const visible = new Set<Element>();
+    const read = () => {
+      let last = -1;
+      for (const row of visible) {
+        const seq = Number((row as HTMLElement).dataset.last);
+        if (seq > last && inFront(row, log)) last = seq;
+      }
+      if (last >= 0) markSeen(info, last, writtenThrough(info, entries, last));
+    };
     const observer = new IntersectionObserver(
       (changes) => {
-        if (document.visibilityState !== "visible") return;
-        const last = Math.max(
-          -1,
-          ...changes.filter((c) => c.isIntersecting).map((c) => Number((c.target as HTMLElement).dataset.last)),
-        );
-        if (last >= 0) markSeen(info, last, writtenThrough(info, entries, last));
+        for (const { target, isIntersecting } of changes) {
+          if (isIntersecting) visible.add(target);
+          else visible.delete(target);
+        }
+        read();
       },
-      { root: log },
+      { root: log, threshold: [0, 0.001] },
     );
     log.querySelectorAll("[data-last]").forEach((element) => observer.observe(element));
-    return () => observer.disconnect();
-  }, [items, folds, detail, info?.id]);
+    const stop = watchVisibility(read);
+    return () => {
+      stop();
+      observer.disconnect();
+    };
+  }, [items, span, folds, highlight, info?.id]);
 
-  // A window shorter than the view, or read back to within a view of its top, reads further back.
+  // Paint one page first. Fill a few screens in the background, one request at a time.
+  // The scroll edge always outranks idle work, even with an activity ledger open.
+  const earlierIntent = useRef(false);
+  const nearStart = (log: HTMLElement) => log.scrollTop < 2 * log.clientHeight;
+  function needsEarlierContext(log: HTMLElement) {
+    if (span.earlier) return false;
+    if (earlierIntent.current && nearStart(log)) return true;
+    if (projected.length >= 12 && log.scrollHeight > 6 * log.clientHeight) return false;
+    if (log.scrollHeight <= log.clientHeight + 2 || entries.length < RECORD_DEPTH) return true;
+    // Local runs can span thousands of tool calls. Fill until there's conversational context.
+    return entries.length < RECORD_CONTEXT && !highlight && navigation.length < 5;
+  }
+  function approachStart(log: HTMLElement) {
+    if (!placed.current || !windowReady || !nearStart(log)) return;
+    moveSpan(log);
+    if (span.earlier || !live || olderFailed) return;
+    earlierIntent.current = true;
+    if (!loadingOlder) older?.();
+  }
   useEffect(() => {
     const log = logRef.current;
-    if (
-      log &&
-      placed.current &&
-      (full || entries.length < api.PAGE * 4) &&
-      (log.scrollHeight < 2 * log.clientHeight || log.scrollTop < log.clientHeight)
-    )
-      older?.();
-  }, [entries, Boolean(older), full]);
+    if (!log || !windowReady || !older || loadingOlder || olderFailed || !live) return;
+    let timer = 0;
+    const fill = () => {
+      if (document.hidden || !log.clientHeight || !placed.current) return;
+      if (!needsEarlierContext(log)) return;
+      // A page may arrive between pointer-down and pointer-up. Hold that page in memory
+      // until the lens closes, so the exact stop under the pointer remains the target.
+      older(
+        () =>
+          Boolean(log.closest(".record-view")?.querySelector(".turn-lens")) ||
+          (!priorPage.current &&
+            !(earlierIntent.current && nearStart(log)) &&
+            (!!log.querySelector(
+              ".ledger-tabs button[aria-pressed=true]:not(:first-child), .ledger-row[aria-expanded=true]",
+            ) ||
+              getSelection()?.isCollapsed === false ||
+              performance.now() < scrollInputUntil.current)),
+      );
+    };
+    const start = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(
+        fill,
+        earlierIntent.current && nearStart(log)
+          ? 45
+          : entries.length <= api.PAGE
+            ? 100
+            : entries.length < 250
+              ? 430
+              : 1250,
+      );
+    };
+    start();
+    document.addEventListener("visibilitychange", start);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", start);
+    };
+  }, [entries[0], windowReady, highlight, loadingOlder, olderFailed, live, !!older]);
 
-  function onScroll() {
-    const log = logRef.current!;
-    if (!placed.current) return;
-    const end = scrollEnd(log);
+  // Restoring a folded conversation away from the tail can leave no
+  // scrollbar at all. Page forward until the viewport has a reading margin;
+  // don't let an older prepend or an error trigger a retry loop.
+  const lastLoaded = entries.at(-1)?.seq;
+  useEffect(() => {
+    if (span.later || !live || !windowReady || !newer || newerFailed) return;
+    const timer = window.setTimeout(() => {
+      const log = logRef.current;
+      if (
+        log &&
+        placed.current &&
+        log.clientHeight &&
+        !document.hidden &&
+        scrollEnd(log) - log.scrollTop < log.clientHeight
+      )
+        newer();
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [lastLoaded, span.later, live, windowReady, !!newer, newerFailed, highlight, folds]);
+
+  function anchored(log: HTMLDivElement, row: HTMLElement) {
+    if (!placed.current || follow.current) return;
+    pagePin.current = {
+      row,
+      offset: row.getBoundingClientRect().top - log.getBoundingClientRect().top,
+      top: log.scrollTop,
+    };
+    if (sought.current && Math.abs(sought.current.top - lastTop.current) <= 1) sought.current.top = log.scrollTop;
+    rememberScroll(log);
+    saveReading(log);
+  }
+
+  function releaseTurn(log: HTMLElement) {
+    if (sought.current && Math.abs(sought.current.top - log.scrollTop) > 1) sought.current = null;
+  }
+  function releaseScrollAnchors(log: HTMLElement) {
+    if (priorPage.current && Math.abs(log.scrollTop - priorPage.current.top) > 1) priorPage.current = null;
+    if (pagePin.current?.top !== log.scrollTop) pagePin.current = null;
+    releaseTurn(log);
+  }
+  function updateFollowing(log: HTMLDivElement, end: number) {
     if (follow.current && readingUp(log, end)) {
       follow.current = false;
       setAway(lastSeq.current);
     } else if (
       !follow.current &&
+      !sought.current &&
+      !span.later &&
+      !newer &&
       (end - log.scrollTop < 8 || movedToOldEnd(log.scrollTop, lastTop.current, lastEnd.current))
     ) {
       follow.current = true;
+      setCenter(null);
       setAway(null);
     }
+  }
+  function moveSpan(log: HTMLElement) {
+    const range = getSelection();
+    if (range && !range.isCollapsed && log.contains(range.anchorNode)) return;
+    const top = firstVisible(log);
+    if (top) setCenter(Number(top.element.dataset.seq));
+  }
+  function approachEnd(log: HTMLElement) {
+    if (!follow.current) moveSpan(log);
+    if (!span.later && !newerFailed) newer?.();
+  }
+  function onScroll() {
+    const log = logRef.current!;
+    if (!placed.current) return;
+    const end = scrollEnd(log);
+    const towardStart = log.scrollTop < lastTop.current;
+    releaseScrollAnchors(log);
+    updateFollowing(log, end);
     if (follow.current && end - log.scrollTop > 1) followEnd(log);
     else rememberScroll(log);
-    readAtEdges(log, older, newer);
+    if (!nearStart(log)) earlierIntent.current = false;
+    if (!follow.current && center === null) moveSpan(log);
+    if (windowReady) readAtEdges(log, towardStart ? () => approachStart(log) : null, () => approachEnd(log));
     saveReading(log);
   }
 
@@ -3526,72 +4254,169 @@ export function TrajectoryView({
       if (top) {
         const seq = Number(top.element.dataset.seq);
         where.current = { seq, offset: top.element.getBoundingClientRect().top - top.top, follow: follow.current };
-        savePlace(key, where.current);
-        setReading(
-          Math.max(
-            0,
-            turnsRef.current.findLastIndex((turn) => turn.key <= seq),
-          ),
-        );
+        if (!linked.current && placed.current) savePlace(key, where.current);
+
+        // A short turn near the end may not be able to align at the top. Keep
+        // the explicitly sought turn until the reader actually scrolls away.
+        releaseTurn(log);
+        const target = sought.current?.key;
+        setReading(target ?? (follow.current ? null : seq));
       }
       const seenTo = lastInView(log);
       if (seenTo) setAway((at) => (at === null ? at : Math.max(at, Number(seenTo.dataset.last))));
     });
   }
 
-  function toTurn(index: number) {
+  // Reveal just the disclosures on the target's path. Collect their keys during
+  // this render, then retain them on commit like manually opened disclosures.
+  const [seek, setSeek] = useState<{ entry: StoredEntry; viaLink?: boolean } | null>(null);
+  const seekEntry = seek?.entry;
+  const seekItem = seekEntry && itemOf.get(seekEntry.entry.id);
+  const target = seekItem?.entries[0].entry.id;
+  const ledgerMemory = useMemo(
+    () => ({ ...inspection, target, lane: highlight ? "linked" : "reading" }),
+    [inspection, target, Boolean(highlight)],
+  );
+  const revealed: Record<string, boolean> = {};
+  function reveal(key: string, list: Item[]) {
+    if (!seekItem || !list.includes(seekItem)) return false;
+    revealed[key] = true;
+    return true;
+  }
+  useLayoutEffect(() => {
+    if (!seekEntry) return;
+    setSeek(null);
+    if (!seekItem) return;
+    if (Object.keys(revealed).length) setFolds((all) => ({ ...all, ...revealed }));
+    if (!seek?.viaLink) land(seekEntry.seq, seekItem === navigation.at(-1)?.items.at(-1));
+  }, [seek]);
+  const priorPage = useRef<{ seq: number; top: number; first: number } | null>(null);
+  useLayoutEffect(() => {
+    const request = priorPage.current;
+    if (!request) return;
+    if (!windowReady || olderFailed || !live) {
+      priorPage.current = null;
+      return;
+    }
+    if ((entries[0]?.seq ?? Infinity) >= request.first) return;
+    priorPage.current = null;
+    const target = navigation.findLastIndex((t) => t.key < request.seq);
+    if (target >= 0) toTurn(target);
+  }, [entries[0], windowReady, olderFailed, live]);
+  function humanTurnStart(turn: Turn) {
+    return turn.head && conversationalHuman(turn.head) ? turn.head.entries[0] : undefined;
+  }
+  function seekTurnEntry(log: HTMLElement, target: StoredEntry, latestTurn: boolean, turn: Turn) {
+    follow.current = false;
+    const row = drawnAt(log, target.seq);
+    if (!row || row.matches(".activity-summary,.ledger-entry") || Number(row.dataset.seq) !== target.seq) {
+      setSeek({ entry: target });
+      return;
+    }
+    land(target.seq, latestTurn && target === turn.items.at(-1)?.entries[0]);
+  }
+  function toTurn(index: number, at?: StoredEntry) {
+    priorPage.current = null;
     const log = logRef.current!;
     const turn = navigation[index];
     if (index < 0) return;
-    if (!turn) return resumeFollowing(log);
-    drawnAt(log, turn.key)?.scrollIntoView({ block: "start" });
+    sought.current = null;
+    if (!turn) return newer ? latestRecord() : resumeFollowing(log);
+    const target = at ?? humanTurnStart(turn);
+    const seq = target?.seq ?? turn.key;
+    if (!span.includes(seq)) {
+      follow.current = false;
+      setCenter(seq);
+      setSeek({ entry: target ?? turn.items[0]!.entries[0] });
+      return;
+    }
+    const latestTurn = index === navigation.length - 1;
+    if (target) seekTurnEntry(log, target, latestTurn, turn);
+    else land(turn.key, latestTurn);
+  }
+  function land(seq: number, latest: boolean) {
+    const log = logRef.current!;
+    const head = drawnAt(log, seq);
+    if (!head) return;
+    head.scrollIntoView({ block: "start" });
+    if (!selection) focusLanding(log, head);
+    follow.current = latest && !newer && !span.later && scrollEnd(log) - log.scrollTop < 8;
+    if (follow.current) setCenter(null);
+    if (!follow.current) sought.current = { key: seq, top: log.scrollTop };
+    setReading(follow.current ? null : seq);
+    setAway(follow.current ? null : lastSeq.current);
+    rememberScroll(log);
+    saveReading(log);
   }
   function previousTurn() {
     const log = logRef.current!;
+    const reading = readingIndex(navigation, readingKey.current);
     const turn = navigation[reading];
     const head = turn && drawnAt(log, turn.key);
-    toTurn(head && head.getBoundingClientRect().top < log.getBoundingClientRect().top - 1 ? reading : reading - 1);
+    const above = head && head.getBoundingClientRect().top < log.getBoundingClientRect().top - 1;
+    if (above) return toTurn(reading);
+    if (!reading && turn && older && live && windowReady && entries[0]) {
+      priorPage.current = { seq: turn.key, top: log.scrollTop, first: entries[0].seq };
+      earlierIntent.current = true;
+      older();
+    } else toTurn(reading - 1);
   }
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
       const target = event.target as HTMLElement;
-      if (
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        target.closest?.("input, textarea, select, .xterm, [contenteditable], dialog")
-      )
-        return;
-      if (event.key === "[") previousTurn();
-      else if (event.key === "]") toTurn(reading + 1);
-      else return;
+      if (event.defaultPrevented || !["[", "]"].includes(event.key) || !plainRecordKey(event)) return;
+      if (target.closest?.("input, textarea, select, .xterm, [contenteditable], dialog")) return;
       event.preventDefault();
+      // Move focus off the old entry now, including across an async page load.
+      // land() only takes focus if the reader hasn't moved on in the meantime.
+      logRef.current?.focus({ preventScroll: true });
+      if (event.key === "[") previousTurn();
+      else toTurn(readingIndex(navigation, readingKey.current) + 1);
     }
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   });
-  // On a record page the record's keys win wherever focus is outside a field: they go to the entry with picked lines,
-  // else the chosen entry, else the latest; the first j or k only chooses the latest.
+  // A selected row can be behind a fold, filter or window boundary. The
+  // first shortcut reveals that exact row; never act on an unrelated entry.
+  function revealPicked(log: HTMLElement) {
+    const id = selection?.entry ?? inspection.chosen?.last.id;
+    if (!id || log.querySelector(selection ? "article.has-lines" : "article.chosen")) return false;
+    const item = itemOf.get(id);
+    if (!item) go(paths.trajectory(key, id, selectedLine(selection)));
+    else {
+      follow.current = false;
+      setCenter(item.entries[0].seq);
+      setSeek({ entry: item.entries[0] });
+    }
+    return true;
+  }
+  // With no explicit choice, start at the reading edge of the viewport.
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
       const target = event.target as HTMLElement;
       const log = logRef.current;
       if (!log || !recordKey(event, target)) return;
+      if (revealPicked(log)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       const { picked, article } = keyboardArticle(log);
       if (!article) return;
       event.preventDefault();
       event.stopPropagation();
       article.focus({ preventScroll: true });
-      if (!picked && (event.key === "j" || event.key === "k")) return article.scrollIntoView({ block: "nearest" });
+      if (!picked && (event.key === "j" || event.key === "k")) return;
       article.dispatchEvent(new KeyboardEvent("keydown", { key: event.key, bubbles: true, cancelable: true }));
     }
     addEventListener("keydown", onKey, true);
     return () => removeEventListener("keydown", onKey, true);
-  }, []);
+  });
 
   // Text selected inside one entry can be quoted into the human's message with the entry's exact reference.
   useEffect(() => {
     function offer() {
+      if (mainCovered()) return;
       const selected = quoteSelection(logRef.current);
       if (selected) setQuote(selected);
     }
@@ -3604,11 +4429,18 @@ export function TrajectoryView({
     addEventListener("pointerup", pointer);
     addEventListener("keyup", keyed);
     document.addEventListener("selectionchange", clear);
+    function resetQuote() {
+      const selection = getSelection();
+      if (selection && log.contains(selection.anchorNode)) selection.removeAllRanges();
+      setQuote(null);
+    }
+    addEventListener("paneactivate", resetQuote);
     log.addEventListener("scroll", placeQuote);
     return () => {
       removeEventListener("pointerup", pointer);
       removeEventListener("keyup", keyed);
       document.removeEventListener("selectionchange", clear);
+      removeEventListener("paneactivate", resetQuote);
       log.removeEventListener("scroll", placeQuote);
     };
   }, []);
@@ -3630,20 +4462,40 @@ export function TrajectoryView({
     placeQuote();
   }, [quote]);
 
-  const arrivals = arrivalsSince(items, away);
+  const arrivals = useMemo(() => arrivalsSince(items, away), [items, away]);
   const asking = arrivals.filter(asksHuman).length;
-  const arrival = arrivalSummary(arrivals, projected, byCall, detail, latestWorkerReply);
+  const arrival = useMemo(
+    () => arrivalSummary(arrivals, projected, byCall, latestWorkerReply),
+    [arrivals, projected, byCall, latestWorkerReply],
+  );
 
+  function itemHighlight(item: Item) {
+    const highlighted = highlight !== null && item.entries.some((e) => e.entry.id === highlight);
+    const match = highlight && findJump?.hit.entry === highlight && highlighted ? findJump : null;
+    return { highlighted, match };
+  }
+  function replyAgent(item: Item, owner: string) {
+    const first = item.entries[0];
+    if (first.source !== "self" || owner !== name || !info || rewinding || !live) return null;
+    if (rewinds.some(({ cut, end }) => first.seq > cut && first.seq <= end)) return null;
+    return info.id;
+  }
+  function lastAnswer(item: Item) {
+    if (!lastTurn || newer) return false;
+    return item === (backgroundContext(lastTurn) ? latestWorkerReply : finalOf(lastTurn));
+  }
   const draw = (item: Item, turn: number | null = null, concise = false) => {
     const first = item.entries[0];
     const last = item.entries.at(-1)!;
-    const ids = item.entries.map((e) => e.entry.id);
+    const { highlighted, match } = itemHighlight(item);
     return (
       <ItemView
         key={first.seq}
         item={item}
         name={name}
         owner={ownerAt(first.seq)}
+        replyAgent={replyAgent(item, ownerAt(first.seq))}
+        lastAnswer={lastAnswer(item)}
         people={people}
         decisionState={item.decisions?.length ? state : undefined}
         records={records}
@@ -3651,7 +4503,8 @@ export function TrajectoryView({
         live={itemLive(item, partial)}
         picked={selectionIn(item, selection)}
         chosen={chosen === first.seq}
-        highlighted={highlight !== null && ids.includes(highlight)}
+        highlighted={highlighted}
+        match={match}
         inference={sawAt(last.seq)}
         answers={byResponse.get(first.entry.id) ?? []}
         orphans={item.entries.flatMap(({ entry }) =>
@@ -3668,7 +4521,7 @@ export function TrajectoryView({
         discarded={rewinds.findLast(({ cut, end }) => first.seq > cut && first.seq <= end)?.cut ?? null}
         rewindPoint={rewinds.some(({ cut }) => first.seq === cut)}
         fresh={item === newFrom ? newCount : 0}
-        concise={concise}
+        concise={concise && !highlighted}
         turn={turn}
         act={act}
       />
@@ -3689,7 +4542,7 @@ export function TrajectoryView({
             <Group
               key={`g${key}`}
               items={part.group}
-              open={groupOpen(key)}
+              open={reveal(`g${key}`, part.group) || groupOpen(key)}
               onToggle={() => fold(`g${key}`, !groupOpen(key))}
               records={byCall}
               now={now}
@@ -3701,13 +4554,16 @@ export function TrajectoryView({
   }
   function toggleActivity(prefix: "p" | "w", key: number, open: boolean) {
     const log = logRef.current;
-    const row = log?.querySelector<HTMLElement>(`article.activity-summary[data-seq="${key}"]`);
-    if (!open && log && row) {
+    const row = log?.querySelector<HTMLElement>(`article.activity-summary[data-activity="${key}"]`);
+    if (log && row) {
       follow.current = false;
       setAway(lastSeq.current);
       projectionPlace.current = {
         seq: key,
-        offset: row.getBoundingClientRect().top - log.getBoundingClientRect().top,
+        offset: Math.max(
+          0,
+          Math.min(log.clientHeight * 0.3, row.getBoundingClientRect().top - log.getBoundingClientRect().top),
+        ),
         follow: false,
       };
     }
@@ -3721,10 +4577,11 @@ export function TrajectoryView({
     count?: number,
     fallback?: "peer" | "monitor",
   ) {
-    const open = isOpen(`p${key}`, false);
+    const open = reveal(`p${key}`, items) || isOpen(`p${key}`, false);
     return (
       <CoordinationFold
         key={`p${key}`}
+        owner={ownerAt(key)}
         items={items}
         turns={count}
         fallback={fallback}
@@ -3739,6 +4596,15 @@ export function TrajectoryView({
     );
   }
   const streamRow = <Streaming state={state} name={name} text={streaming} info={info} partial={partial} />;
+  function activityDisclosure({ key, items, activity }: Extract<ConversationGapPart, { kind: "activity" }>) {
+    const ledger = activity === "tools" && items.some((item) => callsOf(assistantOf(item)).length > 0);
+    const seeking = reveal(`w${key}`, items);
+    const inspected = items.some(
+      (item) => inspection.rows.has(item.entries[0].entry.id) || inspection.filters.has(item.entries[0].entry.id),
+    );
+    const open = seeking || isOpen(`w${key}`, inspected);
+    return { ledger, seeking, open };
+  }
   function drawConversationActivity(
     part: Extract<ConversationGapPart, { kind: "activity" }>,
     turn: Turn,
@@ -3746,18 +4612,30 @@ export function TrajectoryView({
     active: boolean,
   ) {
     const { key, items, activity } = part;
-    const open = isOpen(`w${key}`, false);
+    const { ledger, seeking, open } = activityDisclosure(part);
+    const renderItem = (item: Item) => draw(item, item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null);
+    const tail = background && active && streamRow;
     const props = {
+      renderItem,
+      seeking,
+      tail,
       items,
       open,
       working: active,
+      owner: ownerAt(key),
       onToggle: () => toggleActivity("w", key, open),
+      onInspect: () => {
+        follow.current = false;
+        setAway(lastSeq.current);
+        // Keep this disclosure open even if another call takes it past the automatic folding threshold.
+        if (!folds[`w${key}`]) fold(`w${key}`, true);
+      },
       records: byCall,
       now,
-      children: open && (
+      children: open && !ledger && (
         <>
-          {items.map((item) => draw(item, item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null))}
-          {background && active && streamRow}
+          {items.map(renderItem)}
+          {tail}
         </>
       ),
     };
@@ -3772,74 +4650,32 @@ export function TrajectoryView({
     );
   }
   function drawConversationWork(turn: Turn, background: boolean, active: boolean) {
-    return conversationGaps(conversationTurnWork(turn), background, byCall).map((part) =>
-      part.kind === "activity"
-        ? drawConversationActivity(part, turn, background, active && part.items.at(-1) === turn.items.at(-1))
-        : draw(part.item, part.item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null, true),
-    );
-  }
-  function drawToolsWork(turn: Turn, list: Item[], open: boolean, background: boolean, active: boolean) {
-    const pieces = conversationItems(list, background, byCall);
-    const nodes: ReactNode[] = [];
-    let ordinary: Item[] = [];
-    const flush = () => {
-      if (!ordinary.length) return;
-      const items = ordinary;
-      ordinary = [];
-      nodes.push(drawWork(open, items, factsOf(items, byCall, now), (key) => isOpen(`g${key}`, turn.key >= opened)));
-    };
-    for (const part of pieces) {
-      if (part.kind === "coordination") {
-        flush();
-        const streamingHere = background && active && part.items.at(-1) === turn.items.at(-1);
-        nodes.push(
-          drawCoordination(
-            part.key,
-            part.items,
-            () => (
-              <>
-                {part.items.map((item) => draw(item, item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null))}
-                {streamingHere && streamRow}
-              </>
-            ),
-            streamingHere,
-            undefined,
-            turn.head?.entries[0].source === "watcher" ? "monitor" : "peer",
-          ),
-        );
-      } else if (visibleWork(part.item, byCall, false)) {
-        flush();
-        nodes.push(draw(part.item, part.item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null, false));
-      } else ordinary.push(part.item);
-    }
-    flush();
-    return nodes;
-  }
-  function drawFocusedWork(turn: Turn, list: Item[], open: boolean, background: boolean, active: boolean) {
-    return detail === "conversation"
-      ? drawConversationWork(turn, background, active)
-      : drawToolsWork(turn, list, open, background, active);
+    return gaps
+      .get(turn)!
+      .map((part) =>
+        part.kind === "activity"
+          ? drawConversationActivity(part, turn, background, active && part.items.at(-1) === turn.items.at(-1))
+          : draw(part.item, part.item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null, true),
+      );
   }
   function drawBackgroundTurn(turn: Turn, index: number) {
     const inProgress = turn === lastTurn && working;
     return (
-      <section key={turn.key} className={turnClass(inProgress, true, turn === lastTurn)} data-turn={index}>
-        {drawFocusedWork(turn, turn.items, true, true, inProgress)}
+      <section key={turn.key} className={turnClass(inProgress, true)} data-turn={index}>
+        {drawConversationWork(turn, true, inProgress)}
       </section>
     );
   }
   function drawTurnHead(turn: Turn, index: number, focused: boolean) {
     const head = turn.head;
     if (!head) return null;
-    if (focused && backgroundHead(head))
-      return detail === "conversation" ? null : drawCoordination(turn.key, [head], () => draw(head, index + 1), false);
-    return draw(head, index + 1, focused && detail === "conversation");
+    if (focused && backgroundHead(head)) return null;
+    return draw(head, index + 1, focused);
   }
   function drawTurn(turn: Turn, index: number, expanded = false) {
-    const focused = !full && !expanded;
-    return focused && backgroundContext(turn)
+    return !expanded && backgroundContext(turn)
       ? drawBackgroundTurn(turn, index)
-      : drawOrdinaryTurn(turn, index, focused, expanded);
+      : drawOrdinaryTurn(turn, index, expanded);
   }
   function drawTurnFold(
     turn: Turn,
@@ -3861,28 +4697,28 @@ export function TrajectoryView({
       />
     );
   }
-  function drawOrdinaryTurn(turn: Turn, index: number, focused: boolean, expanded: boolean) {
-    const open = expanded ? isOpen(`t${turn.key}`, true) : turnOpen(turn);
-    const { final, work, inProgress, facts, end } = turnSummary(turn, lastTurn, working, byCall, now);
-    const concise = focused && detail === "conversation";
+  function drawOrdinaryTurn(turn: Turn, index: number, expanded: boolean) {
+    const concise = !expanded;
+    const open = concise || reveal(`t${turn.key}`, turn.items) || isOpen(`t${turn.key}`, true);
+    const { final, work, inProgress, facts, end } = turnSummary(turn, lastTurn, working, byCall, now, !concise);
     const answers = turnAnswers(turn, open && !concise, byResponse);
-    const groupOpen = (key: number) => isOpen(`g${key}`, expanded || turn.key >= opened);
+    const groupOpen = (key: number) => isOpen(`g${key}`, true);
     return (
-      <section key={turn.key} className={turnClass(inProgress, open, turn === lastTurn)} data-turn={index}>
-        {drawTurnHead(turn, index, focused)}
+      <section key={turn.key} className={turnClass(inProgress, open)} data-turn={index}>
+        {drawTurnHead(turn, index, concise)}
         {drawTurnFold(turn, concise, facts, open, inProgress, end)}
         {answers.length > 0 && <TurnReadings answered={answers} openStack={openStack} />}
-        {focused ? drawFocusedWork(turn, work, open, false, inProgress) : drawWork(open, work, facts, groupOpen)}
+        {concise ? drawConversationWork(turn, false, inProgress) : drawWork(open, work, facts, groupOpen)}
         {final && draw(final, null, concise)}
         {inProgress && streamRow}
       </section>
     );
   }
   function drawConversation() {
-    return projected.map((part) => {
+    return span.parts.map((part) => {
       if (part.kind === "turn") return drawTurn(part.turn, turnIndex.get(part.turn.key) ?? 0);
       const all = part.turns.flatMap((turn) => turn.items);
-      const open = isOpen(`p${part.key}`, false);
+      const open = reveal(`p${part.key}`, all) || isOpen(`p${part.key}`, false);
       const preview = !open && all.includes(latestWorkerReply!) ? latestWorkerReply : null;
       const grouped = preview ? all.filter((item) => item !== preview) : all;
       return (
@@ -3894,7 +4730,7 @@ export function TrajectoryView({
             part.turns.includes(lastTurn!) && working,
             part.turns.length,
           )}
-          {preview && draw(preview, null, detail === "conversation")}
+          {preview && draw(preview, null, true)}
         </Fragment>
       );
     });
@@ -3902,7 +4738,6 @@ export function TrajectoryView({
 
   function drawSetup() {
     const setupDecisions = anchors.filter((row) => row.seq === -1 || setup.some((e) => e.seq === row.seq));
-    if (detail === "conversation") return <DecisionAnchors rows={setupDecisions} state={state} />;
     return (
       <>
         {calls
@@ -3911,7 +4746,7 @@ export function TrajectoryView({
             <ScriptCallRow key={`c${call.id}`} call={call} />
           ))}
         <DecisionAnchors rows={setupDecisions.filter((row) => row.seq === -1)} state={state} />
-        {setup.length > 0 && <Setup entries={setup} />}
+        {setup.length > 0 && <Setup entries={setup} highlight={highlight} />}
         {setup.map(({ seq }) => (
           <Fragment key={seq}>
             {calls
@@ -3925,32 +4760,100 @@ export function TrajectoryView({
       </>
     );
   }
+  function drawEndState() {
+    return (
+      !retired &&
+      windowReady &&
+      !newer && (
+        <EndState
+          name={name}
+          state={state}
+          info={info}
+          empty={info?.last_seq === null && !partial}
+          anchors={anchors}
+          onWrite={onWrite}
+        />
+      )
+    );
+  }
+  function pageError(earlier: boolean) {
+    const retry = earlier ? older : newer;
+    if (!retry || !(earlier ? olderFailed : newerFailed)) return null;
+    return (
+      <div className="history-failed" role="status">
+        Couldn’t fetch {earlier ? "earlier history" : "newer entries"}.{" "}
+        <button className="btn small" type="button" onClick={() => retry()} disabled={!live}>
+          Retry
+        </button>
+      </div>
+    );
+  }
   function drawLog() {
     return (
       <div className="log-in" ref={innerRef}>
         <RecordPreview preview={preview} empty={!entries.length} live={live} />
-        {drawSetup()}
-        {!full && older && (
-          <button className="load-earlier-record" onClick={older}>
-            Load earlier entries
-          </button>
-        )}
-        {full ? turns.map((turn, index) => drawTurn(turn, index)) : drawConversation()}
-        {!turns.length && streamRow}
-        {!retired && (
-          <EndState
-            name={name}
-            state={state}
-            info={info}
-            empty={info?.last_seq === null && !partial}
-            anchors={anchors}
-            onWrite={onWrite}
-          />
-        )}
+        {!span.earlier && drawSetup()}
+        {!span.earlier && pageError(true)}
+        {drawConversation()}
+        {!turns.length && windowReady && !newer && streamRow}
+        {!span.later && pageError(false)}
+        {!span.later && drawEndState()}
       </div>
     );
   }
+  // Home on the log means the start of the record, not the start of the
+  // mounted span. Use a link so Back returns to the exact place we left.
+  const firstRequest = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => firstRequest.current?.abort(), [identity, highlight]);
+  async function firstRecord(log: HTMLDivElement) {
+    firstRequest.current?.abort();
+    const request = new AbortController();
+    firstRequest.current = request;
+    const path = location.href;
+    const top = log.scrollTop;
+    const current = () => !request.signal.aborted && path === location.href && log.scrollTop === top;
+    try {
+      const list =
+        entries[0]?.seq === 0 ? entries : await api.entriesWindow(identity, { before: 1 }, api.PAGE, request.signal);
+      if (!current()) return;
+      const id = list[0]?.entry.id;
+      if (!id) return;
+      if (id !== highlight) go(paths.trajectory(key, id));
+      else {
+        follow.current = false;
+        toHighlight.current = id;
+        setCenter(0);
+        log.scrollTop = 0;
+      }
+    } catch {
+      if (current()) api.showRefusal("Couldn’t load the beginning of this conversation. Try Home again.");
+    }
+  }
+  function latestRecord() {
+    firstRequest.current?.abort();
+    const log = logRef.current;
+    if (!log) return;
+    if (frame.current) cancelAnimationFrame(frame.current);
+    frame.current = 0;
+    where.current = null;
+    sought.current = null;
+    follow.current = true;
+    setCenter(null);
+    setAway(null);
+    savePlace(key, { seq: 0, offset: 0, follow: true });
+    if (highlight) {
+      go(paths.trajectory(key));
+    }
+    if (newer) jumpToLatest();
+    else followEnd(log);
+  }
   function drawArrivals() {
+    if (away !== null && (span.later || newer || (!arrivals.length && highlight)))
+      return (
+        <button className="arrivals record-latest" onClick={latestRecord}>
+          Latest <span aria-hidden="true">↓</span>
+        </button>
+      );
     return (
       arrivals.length > 0 && (
         <button
@@ -3967,6 +4870,7 @@ export function TrajectoryView({
   }
   async function rewindTo(target: StoredEntry) {
     if (!info || !live || rewinding) return;
+    const session = rewindSession.current;
     setRewinding(true);
     try {
       if (
@@ -3981,7 +4885,11 @@ export function TrajectoryView({
         ))
       )
         return;
-      if (await api.rewind(info.id, target.entry.id)) refresh();
+      if (session !== rewindSession.current) {
+        api.showRefusal("Rewind cancelled: the record or connection changed. Review the current record and try again.");
+        return;
+      }
+      if ((await api.rewind(info.id, target.entry.id)) && session === rewindSession.current) refresh();
     } catch (error) {
       api.showRefusal(
         `Could not confirm rewind; check the current record before retrying. ${error instanceof Error ? error.message : String(error)}`,
@@ -3989,6 +4897,11 @@ export function TrajectoryView({
     } finally {
       setRewinding(false);
     }
+  }
+  function menuReply(item: Item, owner: string, close: () => void) {
+    if (!itemOf.has(item.entries[0].entry.id)) return null;
+    const id = replyAgent(item, owner);
+    return id && <ReplyAction item={item} owner={owner} id={id} close={close} />;
   }
   function drawMenu() {
     const menuItem = menu?.item;
@@ -4013,6 +4926,11 @@ export function TrajectoryView({
         className="entry-menu"
         ref={menuRef}
         role="menu"
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === "Tab") closeMenu();
+          else onMenuKeys(event);
+        }}
         onToggle={(e) => {
           if (e.newState !== "closed") return;
           clearMenuPoint(e.currentTarget);
@@ -4025,6 +4943,7 @@ export function TrajectoryView({
             <span className="label">
               #{menu.item.entries[0].seq} · {menu.owner}
             </span>
+            {menuReply(menu.item, menu.owner, closeMenu)}
             <button
               role="menuitem"
               className="narrow"
@@ -4036,6 +4955,15 @@ export function TrajectoryView({
               }
             >
               <span>{fromHuman(menu.item) ? "Edit and fork" : "Fork"}</span>
+            </button>
+            <button
+              role="menuitem"
+              onClick={() => {
+                closeMenu();
+                go(paths.trajectory(key, menu.item.entries[0].entry.id));
+              }}
+            >
+              <span>Inspect entry</span>
             </button>
             <FollowWork entry={menu.item.entries[0].entry} source={menu.item.entries[0].source} close={closeMenu} />
             <RewindMenuItem
@@ -4089,26 +5017,63 @@ export function TrajectoryView({
       </div>
     );
   }
-  return (
-    <section className="record-view" data-detail={detail} style={agentStyle(state, name, retired?.id)}>
-      <RecordHeader state={state} info={info} name={name} retired={retired} entryCount={entries.length} needs={needs} />
-      <div className="record-toolbar">
-        <ChatMode detail={detail} onChange={changeMode} />
-        <span className="record-divider" aria-hidden="true" />
-        <RecordFind trajectory={findScope(retired, info)} onJump={jumpToHit} />
-        <DecisionHistory state={state} requesterId={findScope(retired, info)} />
-        <TurnBar
+  function drawHeader() {
+    return (
+      <>
+        <RecordHeader
+          replyBelow={replyBelow}
+          hasNewer={Boolean(newer)}
+          first={entries[0]?.seq ?? 0}
+          state={state}
+          info={info}
+          name={name}
+          retired={retired}
+          entries={entries}
+          needs={needs}
           turns={navigation}
-          reading={reading}
+          byCall={byCall}
+          ownerAt={ownerAt}
+          cursor={cursor}
           toTurn={toTurn}
           previousTurn={previousTurn}
           coordination={coordination}
-          focused={!full}
+          width={{ wide, toggle: changeWidth }}
+          jumpToHit={jumpToHit}
+          panel={panel}
         />
-        <ChatFullscreen key={panel} />
+        {!retired && <RecordForkForms from={name} at={forkAt} info={info} fallback={state?.model} />}
+        <SendForm from={name} reference={sendRef} state={state} />
+      </>
+    );
+  }
+  function drawLogStatus() {
+    return openingFailed ? (
+      <div className="history-failed record-retry" role="status">
+        {openingFailed === "missing"
+          ? "Entry not found in this record."
+          : highlight
+            ? "Couldn’t open this entry."
+            : "Couldn’t open this record."}{" "}
+        <button className="btn small" type="button" onClick={retryOpening} disabled={!live}>
+          Retry
+        </button>
+        {highlight && (
+          <button className="btn small" type="button" onClick={latestRecord}>
+            Latest
+          </button>
+        )}
       </div>
-      {!retired && <RecordForkForms from={name} at={forkAt} info={info} fallback={state?.model} />}
-      <SendForm from={name} reference={sendRef} state={state} />
+    ) : (
+      drawArrivals()
+    );
+  }
+  return (
+    <section
+      className="record-view conversation"
+      data-wide={wide || undefined}
+      style={agentStyle(state, name, retired?.id)}
+    >
+      {drawHeader()}
       <div className="log-frame">
         <Glyph className="chat-watermark">
           <InferenceRim info={info} />
@@ -4121,29 +5086,52 @@ export function TrajectoryView({
           onScroll={onScroll}
           onWheel={(event) => {
             const log = event.currentTarget;
-            if (event.deltaY < 0) noteScrollInput();
-            else if (event.deltaY > 0 && !follow.current && scrollEnd(log) - log.scrollTop < 8) resumeFollowing(log);
+            if (event.deltaY < 0) {
+              noteScrollInput();
+              approachStart(log);
+            } else if (
+              event.deltaY > 0 &&
+              !span.later &&
+              !newer &&
+              !follow.current &&
+              scrollEnd(log) - log.scrollTop < 8
+            )
+              resumeFollowing(log);
           }}
-          onTouchMove={noteScrollInput}
+          onTouchMove={(event) => {
+            noteScrollInput();
+            if (event.currentTarget.scrollTop <= 1) approachStart(event.currentTarget);
+          }}
           onPointerMove={(event) => {
             if (event.buttons) noteScrollInput();
           }}
           onKeyDown={(event) => {
-            if (event.defaultPrevented || typing(event.target)) return;
-            if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.shiftKey && event.key === " "))
+            if (handledInEntry(event)) return;
+            if (event.key === "Home" && event.target === event.currentTarget) {
+              event.preventDefault();
+              void firstRecord(event.currentTarget);
+            } else if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.shiftKey && event.key === " ")) {
               noteScrollInput();
-            else if (event.key === "End" && event.target === event.currentTarget) resumeFollowing(event.currentTarget);
+              approachStart(event.currentTarget);
+            } else if (event.key === "End" && event.target === event.currentTarget) {
+              event.preventDefault();
+              latestRecord();
+            }
           }}
-          tabIndex={-1}
+          tabIndex={0}
           onClick={(event) =>
             !(event.target as HTMLElement).closest("article.entry, button, a, input, textarea, summary") &&
             getSelection()?.isCollapsed !== false &&
             choose(null)
           }
         >
-          {drawLog()}
+          <PageBoundary first={span.origin} log={logRef} anchored={anchored}>
+            <LedgerMemory.Provider key={ledgerMemory.lane} value={ledgerMemory}>
+              {drawLog()}
+            </LedgerMemory.Provider>
+          </PageBoundary>
         </div>
-        {drawArrivals()}
+        {drawLogStatus()}
       </div>
       {drawMenu()}
       {textMenu.menu}

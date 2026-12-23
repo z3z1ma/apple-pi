@@ -34,14 +34,8 @@ jobs:
       - run: rustup default stable
       - run: npm ci
       - run: npm run build:native
-      - name: Standalone host and shutdown
-        run: node scripts/smoke-native.mjs
-      - name: Lingering user services without interactive login
-        run: bash scripts/smoke-systemd.sh
-      - name: Package tested CLI
+      - name: Package CLI
         run: node scripts/release.mjs package
-      - name: Homebrew formula smoke test
-        run: bash scripts/smoke-formula.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.release
         with:

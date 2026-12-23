@@ -1,3 +1,5 @@
+import { sideVisit, inSideVisit, refreshSide } from "./side-slots.ts";
+import { activatePane, paneGeneration, type PaneVisit } from "./pane.ts";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Peer } from "../core/network.ts";
 import { leaveNetworkArea } from "./area-focus.ts";
@@ -14,6 +16,7 @@ import "./network-window.css";
 // The machine is fixed for the lifetime of the document. Keep the document
 // (and its editor buffers) across switches, but stop the inactive host stream.
 type Frame = PaneFrame & {
+  splitVisit?: PaneVisit;
   target?: string | null;
   changed?: () => void;
   visit?: (from: string, path: string, replace: boolean) => boolean;
@@ -27,8 +30,11 @@ function PeerWindow({ peer, target, split }: { peer: Peer; target: string | null
   const [attempt, retry] = useState(0);
   const { id } = peer;
   const navigate = split ? navigateSplit : go;
+  const { slot, generation } = split ? sideVisit() : { slot: "", generation: 0 };
   useLayoutEffect(() => {
     const element = frame.current!;
+    const visit = { slot, generation };
+    if (split) element.splitVisit = visit;
     element.target = target;
     if (split) element.remoteBuffers = (root, right) => buffers(root, right, id);
     element.ready = show;
@@ -37,6 +43,7 @@ function PeerWindow({ peer, target, split }: { peer: Peer; target: string | null
       : leaveNetworkArea;
     let expected = target;
     element.visit = (from, path, replace) => {
+      if (split && !inSideVisit(visit)) return true;
       if (from !== target || !expected || !stillSelected(id, expected, split)) return true;
       const next = networkAddress(id, path);
       if (!next) return false;
@@ -55,7 +62,7 @@ function PeerWindow({ peer, target, split }: { peer: Peer; target: string | null
       delete element.ready;
       delete element.leaveArea;
     };
-  }, [target, id, attempt, navigate]);
+  }, [target, id, attempt, navigate, slot, generation]);
   function reconnect() {
     if (frame.current?.reconnect) frame.current.reconnect();
     else retry((n) => n + 1);
@@ -158,10 +165,15 @@ export function NetworkFrame({ children }: { children: ReactNode }) {
     // owned by the outer shell. Never replay matching child-originated writes.
     element.changed = () => {
       const next = element.target ?? null;
-      if (next && workspaceHref(next) !== location.pathname + location.search) {
+      const visit = element.splitVisit;
+      const switched = visit && visit.generation !== paneGeneration();
+      if (next && (switched || workspaceHref(next) !== location.pathname + location.search)) {
         history.replaceState(null, "", workspaceHref(next));
+        refreshSide();
+        if (visit) activatePane(visit);
         dispatchEvent(new Event("route"));
       }
+      if (!next && visit) activatePane(visit);
       select(next);
     };
     element.reconnect = () => restart((n) => n + 1);
@@ -182,26 +194,29 @@ export function NetworkFrame({ children }: { children: ReactNode }) {
 
 function useSelection(host: HostSnapshot, target: string) {
   const { state } = host;
-  const pending = useRef<{ from: string; path: string; replace: boolean } | null>(null);
+  const pending = useRef<{ from: string; generation: number; path: string; replace: boolean } | null>(null);
   useLayoutEffect(() => {
     if (!state) return;
     const visit = (path: string, replace: boolean) => {
       // A spawn can navigate by name before the new UUID arrives on the stream.
       // Never publish that name as an immutable outer address.
       const handled = frame().visit?.(target, workspaceHref(path), replace);
-      pending.current = handled === false ? { from: target, path, replace } : null;
+      pending.current = handled === false ? { from: target, generation: paneGeneration(), path, replace } : null;
     };
     const cleanup = bindNetworkRoutes(state, visit);
     frame().ready?.(target);
     const retry = pending.current;
-    if (retry?.from === target) visit(retry.path, retry.replace);
+    if (retry?.from === target && retry.generation === paneGeneration()) visit(retry.path, retry.replace);
     else pending.current = null;
     return cleanup;
   }, [target, state]);
   const cwd = state?.cwd;
   useEffect(() => {
     if (!cwd || !target.startsWith("/?networkNew=")) return;
-    const timer = requestAnimationFrame(() => startAgentIn({ suggested: cwd }));
+    const generation = paneGeneration();
+    const timer = requestAnimationFrame(() => {
+      if (generation === paneGeneration()) startAgentIn({ suggested: cwd });
+    });
     return () => cancelAnimationFrame(timer);
   }, [target, cwd]);
 }

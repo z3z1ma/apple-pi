@@ -61,6 +61,7 @@
 .rail-machine[data-here="true"],
 .rail-machine button[aria-current="true"] {
   background: var(--select);
+  border-radius: 0;
   box-shadow: var(--chosen);
 }
 .rail-machine svg {
@@ -298,4 +299,18 @@
   max-height: 34vh;
   overflow: auto;
   font: 400 var(--mono-s)/1.5 var(--f-mono);
+}
+/* The wide roster already draws its own rollup chevron. Keep it in the strip
+   and narrow layouts too, instead of falling back to a font triangle. */
+.rollup .chev:empty::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+  transition: transform var(--fade);
+}
+.rollup [aria-expanded="true"] .chev:empty::before {
+  transform: rotate(135deg);
 }

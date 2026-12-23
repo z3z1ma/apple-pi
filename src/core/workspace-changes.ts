@@ -40,6 +40,7 @@ export type GitCommit = {
   subject: string;
   author: string;
   date: string; // ISO author date
+  committedAt?: string; // ISO committer date; older hosts only report the author date
   body?: string;
 };
 export type GitRef = {

@@ -1,0 +1,296 @@
+/* The permalink is one continuous document. Keep only navigation pinned so
+   long requests and large presentations can use the whole reading height. */
+.decision-workspace.decision-page {
+  container: decision-page / inline-size;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.decision-page > .decision-title-meta {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: var(--s1);
+  border-bottom: 1px solid var(--line);
+  padding: var(--s1) clamp(var(--s2), 2cqi, var(--s5));
+}
+.decision-page .decision-title-meta > button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--s6);
+  padding: 0 var(--s2);
+  color: var(--fg-2);
+  font-weight: 500;
+  background: none;
+  border: none;
+  border-radius: 6px;
+}
+.decision-page .decision-title-meta > button:is(:hover, :has(+ :popover-open)) {
+  color: var(--fg);
+  background: var(--bg-3);
+}
+.decision-page .decision-title-meta > button[popovertarget]::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.decision-id {
+  margin-inline-end: auto;
+  font: 400 var(--mono)/1.5 var(--f-mono);
+  color: var(--fg-3);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.decision-id::before {
+  content: "/";
+  margin-inline-end: var(--s3);
+  color: var(--line-2);
+}
+.decision-copy-menu,
+.decision-jumps {
+  max-height: min(65dvh, 36rem);
+  padding: var(--s2);
+  overflow: auto;
+}
+.decision-copy-menu {
+  width: max-content;
+  min-width: min(15rem, 80vw);
+}
+.decision-copy-menu .decision-address {
+  justify-content: space-between;
+  padding-inline-start: var(--s2);
+  gap: var(--s4);
+  font-size: var(--mono);
+}
+.decision-copy-menu .copy {
+  min-height: var(--s6);
+  border-radius: 5px;
+  margin: 2px;
+}
+.decision-jumps .decision-index {
+  display: grid;
+  gap: 0;
+  border: 0;
+  padding: 0;
+}
+.decision-jumps .decision-index button span {
+  flex: none;
+  width: 2ch;
+}
+.decision-jumps .decision-roster {
+  padding: var(--s3) var(--s2) var(--s2);
+}
+.decision-page > .decision-workspace-content {
+  /* Keep the visually hidden studio skip link inside this scrollport. */
+  position: relative;
+  --inset: clamp(var(--s4), 5cqi, var(--s6));
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--inset) max(var(--inset), calc((100% - 860px) / 2)) var(--s6);
+  gap: var(--s4);
+  scroll-padding-block: var(--s4) var(--margin);
+}
+.decision-page .decision-workspace-content:has(> :is(.decision-studio, .decision-visual)) {
+  padding-inline: max(var(--inset), calc((100% - var(--measure)) / 2));
+}
+.decision-masthead {
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+}
+.decision-masthead h1 {
+  font: 585 clamp(21px, 3.5cqi, 32px)/1.16 var(--f-sans);
+  letter-spacing: -0.038em;
+  text-wrap: balance;
+  max-width: 45ch;
+}
+.decision-masthead h1[data-prose] strong {
+  display: block;
+  font: 585 var(--display)/1.25 var(--f-sans);
+  letter-spacing: -0.03em;
+}
+.decision-dateline,
+:is(.decision-masthead, .decision-original) .decision-origin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  color: var(--fg-3);
+}
+.decision-dateline .decision-status {
+  font: 550 var(--sans)/1.5 var(--f-sans);
+  gap: var(--s2);
+}
+.decision-dateline .decision-status[data-needs] {
+  color: var(--attn);
+}
+.decision-dateline .decision-status:is([data-status="answered"], [data-status="complete"]) {
+  color: var(--ok);
+}
+.decision-dateline .decision-revision {
+  color: inherit;
+  font-weight: 400;
+}
+:is(.decision-masthead, .decision-original) .decision-origin .when[data-kind="ago"]::after {
+  content: " ago";
+}
+:is(.decision-masthead, .decision-original) .decision-origin button {
+  color: var(--fg-2);
+  min-width: 0;
+  max-width: 100%;
+  text-decoration: none;
+}
+:is(.decision-masthead, .decision-original) .decision-origin button:hover {
+  color: var(--fg);
+  text-decoration: underline;
+}
+:is(.decision-masthead, .decision-original) .decision-origin button bdi {
+  font-weight: 550;
+  color: var(--fg);
+}
+.decision-revision-note {
+  border-inline-start: 2px solid var(--attn-mark);
+  flex: none;
+  padding: var(--s2) var(--s4);
+  background: var(--bg-2);
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+}
+.decision-page .decision-workspace-content > .elicit-description {
+  max-width: 82ch;
+  font: 400 var(--sans-l)/1.55 var(--f-sans);
+  text-wrap: pretty;
+}
+.decision-page .decision-workspace-content > .decision-brief:has(> small:only-child) {
+  display: none;
+}
+.decision-page .decision-workspace-content > .decision-brief p,
+.decision-page .decision-overview .decision-brief :is(p, .brief-position b) {
+  display: block;
+}
+.decision-page .decision-workspace-content > .decision-requester {
+  margin-block: calc(-1 * var(--s2));
+}
+.decision-page .decision-workspace-content > .decision-receipt {
+  border: 0;
+  border-inline-start: 2px solid var(--ok);
+  padding: var(--s3) var(--s4);
+  background: color-mix(in srgb, var(--ok) 5%, var(--bg));
+  border-radius: 0;
+}
+.decision-page .decision-receipt > .label {
+  color: var(--ok);
+}
+.decision-page .decision-receipt dd:not(.decision-recorded-note) {
+  font: 550 var(--sans-l)/1.5 var(--f-sans);
+}
+.decision-page .decision-exact + .decision-exact {
+  margin-top: calc(-1 * var(--s3));
+}
+.decision-page .decision-exact > summary {
+  font-size: var(--sans);
+}
+.decision-page .decision-updates {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s4);
+}
+.decision-page .decision-updates p {
+  font-size: var(--sans-l);
+}
+.decision-page .elicit-form {
+  gap: var(--s4);
+}
+.decision-page .elicit-draft-heading {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.decision-page .elicit-option-label {
+  font-size: var(--sans-l);
+}
+@container decision-page (width < 36rem) {
+  .decision-page .decision-workspace-content,
+  .decision-page .elicit-form {
+    gap: var(--s3);
+  }
+  .decision-masthead {
+    gap: var(--s2);
+  }
+  .decision-jumps {
+    width: min(320px, 70vw);
+  }
+  .decision-page .decision-title-meta > button {
+    font-size: var(--sans-s);
+    padding-inline: var(--s1);
+  }
+  .decision-id {
+    font-size: var(--mono-s);
+  }
+  .decision-id::before {
+    margin-inline-end: var(--s1);
+  }
+  .decision-page .elicit-rationale summary {
+    flex-wrap: wrap;
+    gap: var(--s1) var(--s2);
+  }
+  .decision-page .elicit-option-label {
+    font-size: var(--sans);
+  }
+}
+@container decision-page (width < 23rem) {
+  .decision-id::before {
+    content: none;
+  }
+}
+@media (pointer: coarse) {
+  .decision-page .decision-title-meta button {
+    min-height: calc(var(--s6) + var(--s2));
+  }
+}
+
+.decision-signature,
+.decision-signature > span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s2);
+  color: var(--fg-2);
+}
+.decision-signature bdi {
+  font-weight: 550;
+  color: var(--fg);
+}
+.decision-signature time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.decision-original {
+  display: grid;
+  gap: var(--s2);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+.decision-original h2 {
+  font: 585 18px/1.4 var(--f-sans);
+  letter-spacing: -0.02em;
+}
+.decision-original .elicit-description {
+  font: 400 var(--sans-l)/1.55 var(--f-sans);
+}
+@container decision-page (width < 32rem) {
+  .decision-page
+    .decision-workspace-content
+    .elicit-form[data-simple]
+    .elicit-fields
+    .decision-field
+    .elicit-options:has(input:required) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .decision-signature time {
+    margin-left: 0;
+  }
+}

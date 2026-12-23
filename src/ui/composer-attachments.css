@@ -1,0 +1,150 @@
+/* Keep the compact reply's one-line geometry; name the tool on a full toolbar. */
+@container composer (min-width: 46rem) {
+  .composer:not([data-inline-reply], [data-resting], [data-spawn])
+    .composer-tools
+    button.composer-attach.attachment-picker
+    .composer-tool-label {
+    display: inline;
+  }
+}
+
+.composer .composer-attachments {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.attachment-budget {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px var(--s3);
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+  font-variant-numeric: tabular-nums;
+}
+.attachment-budget strong {
+  color: var(--fg);
+  font-weight: 550;
+}
+.attachment-budget span:last-child {
+  margin-inline-start: auto;
+}
+@container composer (max-width: 24rem) {
+  .attachment-budget span:last-child {
+    display: none;
+  }
+}
+.composer .composer-attachments ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 6px;
+  max-height: max(54px, calc(var(--app-height, 100dvh) * 0.2));
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--s1);
+}
+.composer-attachments .composer-attachment {
+  max-width: none;
+  gap: 0;
+  padding: 0;
+  font: 400 var(--sans)/1.35 var(--f-sans);
+}
+.attachment-inspect {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  gap: var(--s2);
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  text-align: start;
+  padding: var(--s1) var(--s2);
+}
+.attachment-inspect:is(:hover, :focus-visible) {
+  background: var(--bg-2);
+}
+.attachment-inspect > svg {
+  flex: none;
+  color: var(--fg-2);
+}
+.attachment-inspect .attachment-name {
+  display: flex;
+  color: var(--fg);
+  font-weight: 540;
+}
+.attachment-inspect .attachment-name > span,
+.attachment-copy,
+.attachment-info {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.attachment-info {
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+  font-variant-numeric: tabular-nums;
+}
+.attachment-inspect:is(:hover, :focus-visible) .attachment-info {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.composer-attachments .composer-attachment .remove {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  width: 36px;
+  border-inline-start: 1px solid var(--line);
+  border-radius: 0 5px 5px 0;
+}
+.composer .composer-attachments > p {
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+  font: 400 var(--sans)/1.45 var(--f-sans);
+}
+.composer .composer-attachments > [role="alert"] {
+  color: var(--fail);
+}
+.composer-attachments > [role="alert"] .link {
+  min-height: var(--s6);
+  text-decoration: underline;
+}
+
+/* The same browser-owned image URL as the thumbnail; other files show metadata only. */
+.attachment-review[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+}
+.attachment-review > header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s3);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.attachment-review h2 {
+  font: 580 var(--sans-l)/1.4 var(--f-sans);
+  white-space: pre-wrap;
+}
+.attachment-review p {
+  margin-top: var(--s1);
+  font: 400 var(--mono)/1.45 var(--f-mono);
+  color: var(--fg-2);
+}
+.attachment-review:has(img) {
+  width: min(var(--measure), 100vw - var(--s5));
+}
+.composer-attachment .attachment-review > img {
+  width: 100%;
+  height: auto;
+  max-height: calc(var(--app-height, 100dvh) * 0.68);
+  object-fit: contain;
+}
+@media (pointer: coarse) {
+  .attachment-review .btn,
+  .composer-attachments > [role="alert"] .link {
+    min-height: 44px;
+  }
+}

@@ -36,45 +36,63 @@ function Value({ field, answer }: { field: ElicitationField; answer: Elicitation
     </>
   );
 }
+function comparison(draft: ElicitationAnswer, patch: ElicitationAnswer, id: string) {
+  if (!Object.hasOwn(draft, id)) return "New";
+  return JSON.stringify(draft[id]) === JSON.stringify(patch[id]) ? "Matches draft" : "Changed";
+}
+
 function ReviewValues({ record, review }: { record: Elicitation; review: Review }) {
   const { draft } = review;
   const proposal = review.kind === "proposal" ? review.patch : undefined;
   const fields = record.spec.fields.filter((field) => !proposal || Object.hasOwn(proposal, field.id));
   const feedback = !proposal && decisionFeedback(draft);
+  const rows = fields.map((field) => ({
+    field,
+    status: proposal ? comparison(draft.answer, proposal, field.id) : undefined,
+  }));
+  const changes = rows.filter(({ status }) => status && status !== "Matches draft").length;
   return (
-    <dl>
-      {fields.map((field) => (
-        <div key={field.id}>
-          <dt>
-            <bdi>{field.label}</bdi> <code>{field.id}</code>
-          </dt>
-          {proposal && (
-            <dd>
-              <span className="label">Current</span>
-              <Value field={field} answer={draft.answer} />
-            </dd>
-          )}
-          <dd>
-            {proposal && <span className="label">Proposed</span>}
-            <Value field={field} answer={proposal ?? draft.answer} />
-          </dd>
-          {feedback && Object.hasOwn(feedback.fields ?? {}, field.id) && (
-            <dd>
-              <span className="label">Note</span>
-              <bdi>{feedback.fields![field.id]}</bdi>
-            </dd>
-          )}
-        </div>
-      ))}
-      {feedback && feedback.rationale && (
-        <div>
-          <dt>Rationale</dt>
-          <dd>
-            <bdi>{feedback.rationale}</bdi>
-          </dd>
-        </div>
+    <>
+      {proposal && (
+        <p className="review-tally">
+          {rows.length} proposed · {changes} {changes === 1 ? "change" : "changes"}
+        </p>
       )}
-    </dl>
+      <dl>
+        {rows.map(({ field, status }) => (
+          <div key={field.id} data-comparison={status}>
+            <dt>
+              <bdi>{field.label}</bdi> <code>{field.id}</code>
+              {status && <span className="review-status">{status}</span>}
+            </dt>
+            {proposal && status !== "Matches draft" && (
+              <dd>
+                <span className="label">Current</span>
+                <Value field={field} answer={draft.answer} />
+              </dd>
+            )}
+            <dd className="review-value">
+              {proposal && status !== "Matches draft" && <span className="label">Proposed</span>}
+              <Value field={field} answer={proposal ?? draft.answer} />
+            </dd>
+            {feedback && Object.hasOwn(feedback.fields ?? {}, field.id) && (
+              <dd>
+                <span className="label">Note</span>
+                <bdi>{feedback.fields![field.id]}</bdi>
+              </dd>
+            )}
+          </div>
+        ))}
+        {feedback && feedback.rationale && (
+          <div>
+            <dt>Rationale</dt>
+            <dd>
+              <bdi>{feedback.rationale}</bdi>
+            </dd>
+          </div>
+        )}
+      </dl>
+    </>
   );
 }
 
@@ -95,6 +113,7 @@ export function DecisionReview({
   const title = useId();
   const revision = useId();
   const question = useId();
+  const decider = record.targetPerson;
   useLayoutEffect(() => {
     dialog.current!.showModal();
   }, []);
@@ -112,27 +131,42 @@ export function DecisionReview({
         close();
       }}
     >
-      <header>
-        <span id={revision} className="label">
-          Apple Pi · Decision {record.id} · Revision {record.revision ?? 1}
-        </span>
-        <h2 id={title} tabIndex={-1} autoFocus>
-          {proposal ? "Compare proposal" : "Review answer"}
-        </h2>
-        <strong id={question}>{record.spec.title}</strong>
-        {proposal ? (
-          <p>
-            From <bdi>{review.source}</bdi>. Only the fields below will change. Nothing will be submitted.
-          </p>
-        ) : (
-          <p>This records your answer and any notes for the workspace. It does not run an action.</p>
-        )}
-      </header>
-      <ReviewValues record={record} review={review} />
+      <div
+        className="review-scroll"
+        role="region"
+        aria-label={proposal ? "Proposal details" : "Answer details"}
+        tabIndex={0}
+      >
+        <header>
+          <span id={revision} className="label">
+            Apple Pi · Decision {record.id} · Revision {record.revision ?? 1}
+          </span>
+          <h2 id={title} tabIndex={-1} autoFocus>
+            {proposal ? "Compare proposal" : "Review answer"}
+          </h2>
+          <strong id={question}>{record.spec.title}</strong>
+          {decider && (
+            <span className="review-decider">
+              Decider: <bdi>{decider.name}</bdi> (person:{decider.id})
+            </span>
+          )}
+          {proposal ? (
+            <p>
+              From <bdi>{review.source}</bdi>. Apply only to the listed fields in your draft. Nothing will be submitted.
+            </p>
+          ) : (
+            <p>Submitting records your answer and notes for this revision. It does not run an action.</p>
+          )}
+        </header>
+        <ReviewValues record={record} review={review} />
+      </div>
       <footer>
         <button type="button" className="btn" onClick={() => dialog.current!.close()}>
           {proposal ? "Keep current draft" : "Back to editing"}
         </button>
+        <span className="review-scope">
+          {proposal ? "Draft only" : "Final answer"} · Revision {record.revision ?? 1}
+        </span>
         <button
           type="button"
           className="btn primary"
@@ -142,7 +176,7 @@ export function DecisionReview({
             accept();
           }}
         >
-          {proposal ? "Use draft" : "Submit answer"}
+          {proposal ? "Apply to draft" : "Submit answer"}
         </button>
       </footer>
     </dialog>

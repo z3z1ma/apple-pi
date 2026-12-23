@@ -27,6 +27,7 @@
 }
 .shared-editor > textarea:focus-visible {
   outline: none;
+  border-radius: 0;
   box-shadow: inset 2px 0 var(--ink);
 }
 .shared-overlay,

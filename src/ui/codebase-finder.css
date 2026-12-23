@@ -1,7 +1,8 @@
 /* Keep the search surface steady when a query goes from no results to many. */
 dialog.palette.codebase-finder {
-  width: min(960px, calc(100vw - var(--s4)));
-  height: min(520px, calc(var(--app-height, 100dvh) * 0.76));
+  border-radius: 9px;
+  width: min(920px, calc(100vw - var(--s4)));
+  height: min(580px, calc(var(--app-height, 100dvh) * 0.76));
   grid-template-rows: auto auto minmax(0, 1fr) auto;
 }
 .codebase-finder-head,
@@ -13,22 +14,22 @@ dialog.palette.codebase-finder {
   padding: var(--s2) var(--s4);
 }
 .codebase-finder-head {
-  padding-block: 0;
+  padding: 0 var(--s3);
   border-bottom: 1px solid var(--line);
   background: var(--bg-2);
 }
 .codebase-finder-modes {
   display: flex;
   align-items: stretch;
+  flex: none;
   gap: var(--s1);
-  min-width: 0;
 }
 .codebase-finder-modes button {
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
-  min-height: 40px;
-  padding: 0 var(--s2);
+  min-height: 46px;
+  padding: 2px var(--s2) 0;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
@@ -40,27 +41,49 @@ dialog.palette.codebase-finder {
   color: var(--fg);
 }
 .codebase-finder-modes button[aria-pressed="true"] {
-  font-weight: 600;
-  border-color: var(--ink);
+  font-weight: 550;
+  border-bottom-color: var(--ink);
   color: var(--fg);
 }
 .codebase-finder-head .codebase-file-more,
 .codebase-finder-query .codebase-file-more {
   flex: none;
 }
-.codebase-finder-head .codebase-file-more svg {
+.codebase-finder-head .codebase-file-more svg,
+.codebase-finder-root svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
+}
+.codebase-finder-root {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  color: var(--fg-2);
+  font: var(--mono-s)/1.4 var(--f-mono);
+}
+.codebase-finder-root svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.codebase-finder-root > span {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
 }
 .codebase-finder-modes button:active {
   background: var(--select);
 }
 .codebase-finder .codebase-finder-query {
   background: var(--bg-float);
+  height: 50px;
 }
 .codebase-finder .palette-head .palette-field {
-  font: 500 var(--mono-l)/1.4 var(--f-mono);
+  text-overflow: ellipsis;
+  font: 450 var(--sans-l)/1.4 var(--f-sans);
 }
 .codebase-finder-query:focus-within > svg {
   stroke: var(--ink);
@@ -70,19 +93,19 @@ dialog.palette.codebase-finder {
   grid-template-columns: minmax(0, 1fr);
   min-height: 0;
 }
-.codebase-finder-body[data-preview] {
+.codebase-finder-body[data-preview="side"] {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 .codebase-finder-results {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scroll-padding: 32px 0 var(--s2);
+  min-height: 0;
 }
 .codebase-finder-results .palette-lines {
   max-height: none;
-  padding: 0;
-  overflow: visible;
+  padding: var(--s1) 0;
+  scroll-padding: var(--s1) 0;
 }
 .codebase-finder-results .palette-lines [role="option"] {
   display: grid;
@@ -93,26 +116,52 @@ dialog.palette.codebase-finder {
   min-height: 44px;
   padding: var(--s2) var(--s4);
   border: 0;
+  border-radius: 0;
   cursor: pointer;
 }
-.codebase-finder-results .palette-lines .what {
+.codebase-finder-results .palette-lines [role="option"][aria-selected="true"] {
+  border-inline-start: 2px solid var(--ink);
+  padding-inline-start: calc(var(--s4) - 2px);
+  box-shadow: none;
+}
+.codebase-finder-results .palette-lines [role="option"] .what {
   max-width: none;
-  font: 600 var(--mono)/1.4 var(--f-mono);
+  font: 540 var(--sans)/1.4 var(--f-sans);
 }
 .codebase-finder-list-label,
 .codebase-finder-preview-head {
-  height: var(--s6);
-  padding: var(--s2) var(--s4);
+  flex: none;
+  height: 38px;
+  padding: 0 var(--s4);
 }
 .codebase-finder-list-label {
   justify-content: space-between;
-  position: sticky;
-  top: 0;
+  gap: var(--s2);
   display: flex;
   align-items: center;
-  z-index: 1;
   background: var(--bg-float);
   border-bottom: 1px solid var(--line);
+}
+.codebase-finder-list-label .count {
+  flex: none;
+}
+.codebase-finder-list-label select {
+  min-width: 0;
+  text-overflow: ellipsis;
+  margin-inline-start: calc(-1 * var(--s2));
+  font: 500 var(--mono-s)/1.4 var(--f-mono);
+  text-transform: none;
+  letter-spacing: normal;
+  border-color: transparent;
+  background-color: transparent;
+  cursor: pointer;
+}
+.codebase-finder-list-label select:hover {
+  background-color: var(--select);
+}
+/* Clip the project prefix, not the file name or its nearest parent. The path itself stays LTR. */
+.codebase-finder [dir="rtl"] {
+  text-align: left;
 }
 .codebase-quick-path {
   overflow: hidden;
@@ -123,15 +172,16 @@ dialog.palette.codebase-finder {
 }
 .codebase-finder mark {
   background: none;
-  color: var(--fg);
-  font-weight: 700;
+  color: var(--attn);
+  font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 .codebase-finder-empty {
   display: grid;
-  min-height: 100%;
-  place-content: center;
+  flex: 1;
+  overflow: auto;
+  place-content: safe center;
   padding: var(--s4);
   color: var(--fg-2);
   font: var(--mono)/1.5 var(--f-mono);
@@ -146,12 +196,11 @@ dialog.palette.codebase-finder {
   background: var(--bg-2);
 }
 .codebase-finder-preview-head {
-  flex: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   border-bottom: 1px solid var(--line);
-  font: 500 var(--mono-s)/1.4 var(--f-mono);
+  font: 500 var(--mono-s)/38px var(--f-mono);
   color: var(--fg-2);
 }
 .codebase-finder-preview p {
@@ -166,7 +215,7 @@ dialog.palette.codebase-finder {
   overflow: auto;
   overscroll-behavior: contain;
   tab-size: 4;
-  font: var(--mono)/1.55 var(--f-mono);
+  font: var(--mono-s)/1.7 var(--f-mono);
   color: var(--fg);
 }
 .codebase-quick-line {
@@ -201,15 +250,32 @@ dialog.palette.codebase-finder {
   margin-inline-start: auto;
   white-space: nowrap;
 }
-.codebase-finder-keys .kbd:not(:first-child) {
+.codebase-finder-keys > .kbd:last-child,
+.codebase-finder-page {
   margin-inline-start: var(--s2);
+}
+@media (max-width: 780px) {
+  .codebase-finder-page {
+    display: none;
+  }
 }
 @media (max-width: 680px) {
   .codebase-finder-head {
     padding-inline: var(--s2);
   }
-  .codebase-finder-hint {
+  .codebase-finder-hint,
+  .codebase-finder-modes .kbd {
     display: none;
+  }
+}
+@media (max-width: 480px), (max-height: 560px), (pointer: coarse) {
+  dialog.palette.codebase-finder {
+    margin-top: var(--s2);
+    max-height: calc(min(100dvh, var(--app-height, 100dvh)) - var(--s4));
+    height: min(640px, calc(var(--app-height, 100dvh) - var(--s4)));
+  }
+  .codebase-finder .palette-head .palette-field {
+    font-size: 16px;
   }
 }
 @media (max-width: 480px), (pointer: coarse) {
@@ -217,12 +283,61 @@ dialog.palette.codebase-finder {
   .codebase-finder-keys {
     display: none;
   }
+  .codebase-finder-help:not(:has([role="status"]:not(:empty))) {
+    display: none;
+  }
+  .codebase-finder-list-label:has(select) {
+    height: 46px;
+  }
+  .codebase-finder-list-label select {
+    height: 44px;
+    font-size: var(--mono);
+  }
+}
+@media (max-width: 420px) {
+  .codebase-finder-prefix,
+  .codebase-finder-query > svg {
+    display: none;
+  }
+  .codebase-finder-modes button > span:first-child::first-letter {
+    text-transform: uppercase;
+  }
+}
+
+.codebase-finder-body[data-preview="below"] {
+  grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+}
+.codebase-finder-body[data-preview="below"] .codebase-finder-preview {
+  border-inline-start: 0;
+  border-top: 1px solid var(--line-2);
+}
+.codebase-finder-list-label .codebase-preview-toggle {
+  flex: none;
+  margin-inline-start: auto;
+  height: 100%;
+  font: 500 var(--sans-s)/1.4 var(--f-sans);
+  color: var(--fg-2);
+}
+.codebase-finder-list-label .codebase-preview-toggle[aria-pressed="true"] {
+  color: var(--ink);
+  box-shadow: inset 0 -2px var(--ink);
+}
+@media (max-width: 420px) {
+  .codebase-finder-list-label {
+    padding-inline: var(--s2);
+    gap: var(--s1);
+  }
+}
+
+.codebase-preview-open {
+  margin-inline-start: auto;
+  flex: none;
+}
+.codebase-preview-open + .codebase-finder-keys {
+  display: none;
 }
 @media (pointer: coarse) {
-  .codebase-finder-modes button {
+  .codebase-preview-open {
     min-height: 44px;
-  }
-  .codebase-finder-help:not(:has([role="status"]:not(:empty), .codebase-finder-hint)) {
-    display: none;
   }
 }

@@ -136,6 +136,39 @@ function audience() {
     : "Other owner tabs viewing this machine’s Nucleus can see your focus and pointer. Sharing stops when you leave Nucleus. The Live bar for a shared Orbit controls network presence separately.";
 }
 
+function PeerList({
+  state,
+  peers,
+  onFollow,
+}: {
+  state: HostState;
+  peers: Viewer[] | null;
+  onFollow: (viewer: Viewer) => void;
+}) {
+  return (
+    <>
+      {!peers?.length && <p>{peers ? "No other tabs sharing on this host." : "Presence unavailable."}</p>}
+      {peers?.map((viewer) => {
+        const { label, path } = destination(state, viewer.anchor);
+        return (
+          <div className="live-person" key={viewer.key}>
+            <div>
+              <strong>{viewer.name}</strong> · {viewer.person} · tab {viewer.key.slice(0, 4)}
+              <br />
+              {label}
+            </div>
+            {path && (
+              <button className="btn small" onClick={() => onFollow(viewer)}>
+                Follow
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 function LivePeople({ state, connected }: Props) {
   const { sharing, share, peers, following, follow } = usePresence(state, connected);
   const panel = useRef<HTMLDivElement>(null);
@@ -147,7 +180,24 @@ function LivePeople({ state, connected }: Props) {
         popoverTarget="live-people"
         title={sharing ? "Sharing this tab" : "Not sharing this tab"}
       >
-        {sharing ? "●" : "○"} {peers?.length ?? "–"}
+        <svg
+          viewBox="0 0 16 16"
+          width="15"
+          height="15"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          aria-hidden="true"
+        >
+          <circle cx="6" cy="5" r="2.75" />
+          <path d="M1 14v-1a5 4 0 0 1 10 0v1M10 2.5a2.5 2.5 0 1 1 0 5M11 9q4 0 4 5" />
+        </svg>
+        <span className="presence-label">Live collaborators</span>
+        <span className="share-label">
+          {following ? `Following ${following.name}` : sharing ? "Sharing" : "Not sharing"}
+        </span>
+        {!!peers?.length && peers.length}
+        {sharing && <i className="sharing-mark" />}
       </button>
       {following && (
         <button className="btn small leave-follow" onClick={() => follow(null)}>
@@ -160,30 +210,14 @@ function LivePeople({ state, connected }: Props) {
           <input type="checkbox" checked={sharing} onChange={(e) => share(e.target.checked)} /> Share this tab
         </label>
         <p>{audience()} Split panes stay private. Following pauses location sharing.</p>
-        {!peers?.length && <p>{peers ? "No other tabs sharing on this host." : "Presence unavailable."}</p>}
-        {peers?.map((viewer) => {
-          const { label, path } = destination(state, viewer.anchor);
-          return (
-            <div className="live-person" key={viewer.key}>
-              <div>
-                <strong>{viewer.name}</strong> · {viewer.person} · tab {viewer.key.slice(0, 4)}
-                <br />
-                {label}
-              </div>
-              {path && (
-                <button
-                  className="btn small"
-                  onClick={() => {
-                    panel.current?.hidePopover();
-                    follow(viewer);
-                  }}
-                >
-                  Follow
-                </button>
-              )}
-            </div>
-          );
-        })}
+        <PeerList
+          state={state}
+          peers={peers}
+          onFollow={(viewer) => {
+            panel.current?.hidePopover();
+            follow(viewer);
+          }}
+        />
       </div>
     </>
   );

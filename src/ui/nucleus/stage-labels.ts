@@ -5,10 +5,18 @@ import type { Body, Field, Point } from "./orbital.ts";
 type Box = Point & { w: number; h: number };
 type Cluster = Point & { radius: number; alpha: number; group: AgentGroup };
 type Subject = Body | Cluster;
-type Tag = Box & { body: Subject; name: string; main: boolean; active: boolean; status: string };
+type Tag = Box & {
+  body: Subject;
+  name: string;
+  main: boolean;
+  active: boolean;
+  status: string;
+  strength: number;
+  width: number;
+};
 const overlaps = (a: Box, b: Box) => Math.abs(a.x - b.x) < a.w + b.w + 3 && Math.abs(a.y - b.y) < a.h + b.h + 3;
 const statusFont = '500 10px "Geist Mono Variable",monospace';
-const font = (main: boolean) => `${main ? "580 16" : "510 12"}px "Geist Variable",system-ui,sans-serif`;
+const font = (main: boolean) => `${main ? "580 16" : "530 12.5"}px "Geist Variable",system-ui,sans-serif`;
 
 function caption(body: Subject, expanded: boolean) {
   if ("agent" in body && body.agent.network) {
@@ -29,22 +37,22 @@ function nameplate(ctx: CanvasRenderingContext2D, f: Field, body: Subject, main:
   const max = Math.max(32, Math.min(f.x * 1.5, main ? 240 : active ? 190 : 118));
   ctx.font = font(main);
   const name = fit(ctx, title, max);
-  const w = Math.max(status.length * 3.6, ctx.measureText(name).width * 0.5 + 6);
-  const x = Math.max(w + 6, Math.min(f.x * 2 - w - 6, body.x));
+  const width = ctx.measureText(name).width;
+  const w = Math.max(status.length * 3.6, width * 0.5 + 6);
+  const x = Math.max(f.gutter + w + 6, Math.min(f.x * 2 - w - 6, body.x));
   // Reserve both lines even when only the name is visible. Otherwise the
   // expanded label can jump above the pointer, lose hover, and flicker.
   const below = body.y + body.radius + (main ? 14 : 8);
   const y = below + 43 > f.y * 2 ? body.y - body.radius - 8 - h : below + h;
-  return { x, y, w, h, name, body, main, active, status };
+  return { x, y, w, h, name, body, main, active, status, width, strength: 1 };
 }
 
 function visible(tag: Tag, boxes: Box[]) {
   const clear = () => !boxes.some((box) => overlaps(tag, box));
   if (tag.active || clear()) return true;
   if (!tag.main) {
-    // In dense maps, try the far side before dropping a remote agent's
-    // two-line identity. Hover still takes precedence over nearby labels.
-    if (!("agent" in tag.body && tag.body.agent.network)) return false;
+    // Try the far side before dropping an identity or expansion control.
+    if (tag.y < tag.body.y) return false;
     const above = tag.body.y - tag.body.radius - 8 - tag.h;
     if (above < tag.h) return false;
     tag.y = above;
@@ -73,7 +81,7 @@ function paint(ctx: CanvasRenderingContext2D, tag: Tag, alpha: number, ink: Ink)
   ctx.fillText(name, x + 5, ty);
   ctx.fillStyle = color;
   ctx.beginPath();
-  const left = x - ctx.measureText(name).width / 2 - 3;
+  const left = x - tag.width / 2 - 3;
   if ("group" in body) {
     ctx.moveTo(left - 2, ty - 4);
     ctx.lineTo(left + 3, ty);
@@ -92,16 +100,33 @@ function paint(ctx: CanvasRenderingContext2D, tag: Tag, alpha: number, ink: Ink)
 function opacity(tag: Tag) {
   const { body, active, main } = tag;
   if (main || active || "group" in body) return body.alpha;
-  return body.alpha * (1 - 0.46 * (body.agent.recession ?? 0));
+  return Math.min(1, body.alpha * (1 + 0.68 * (body.agent.recession ?? 0)));
 }
 
 function priority(tag: Tag) {
   if (tag.active) return 5;
   if (tag.main) return 4;
   if ("group" in tag.body) return 2;
-  return tag.body.agent.needs ? 3 : 1 - (tag.body.agent.recession ?? 0);
+  return tag.body.agent.needs ? 3 : tag.strength - (tag.body.agent.recession ?? 0) * 0.4;
 }
 
+type Wide = { hubs: Set<string>; cursor: Point | null };
+// Quiet satellites in a constellation only surface labels near the probe.
+function wideStrength(body: Subject, wide: Wide | undefined, probe: Point | null | undefined, f: Field) {
+  if (!wide) return 1;
+  if ("group" in body || wide.hubs.has(body.agent.name)) return 1;
+  const a = body.agent;
+  if (a.needs || a.commands.length || (a.status !== "idle" && a.status !== "done" && a.status !== "held")) return 1;
+  if (!probe) return 0;
+  const distance = Math.hypot(probe.x - body.x, probe.y - body.y);
+  return Math.min(1, (Math.min(180, f.x * 0.45) - distance) / 54);
+}
+function selected(body: Subject, active: string | null, activeGroup: string | null) {
+  return "group" in body ? body.group.id === activeGroup : body.agent.name === active;
+}
+function labelProbe(active: string | null, poses: ReadonlyMap<string, Body>, wide?: Wide) {
+  return (active && poses.get(active)) || wide?.cursor;
+}
 export class Labels {
   private tags: Tag[] = [];
   private opacity = new Map<string, number>();
@@ -126,16 +151,22 @@ export class Labels {
     groups: ReadonlyMap<string, Cluster>,
     activeGroup: string | null,
     ink: Ink,
+    wide?: Wide,
   ) {
     const all = [...poses.values(), ...groups.values()];
     const boxes: Box[] = all.map((b) => ({ x: b.x, y: b.y, w: b.radius + 2, h: b.radius + 2 }));
     const tags: Tag[] = [];
-    const previous = this.tags.find((t) => "agent" in t.body && t.body.agent.name === active);
+    const previous = this.tags.find((t) => selected(t.body, active, activeGroup));
+    const keepAbove = previous && previous.y < previous.body.y;
+    const probe = labelProbe(active, poses, wide);
     for (const body of all) {
-      const lit = "group" in body ? body.group.id === activeGroup : body.agent.name === active;
+      const lit = selected(body, active, activeGroup);
       if (!enabled && !lit) continue;
+      const strength = !lit && body !== all[0] ? wideStrength(body, wide, probe, f) : 1;
+      if (strength <= 0.03) continue;
       const tag = nameplate(ctx, f, body, body === all[0], lit);
-      if (lit && previous && previous.y < previous.body.y) tag.y = body.y - body.radius - 8 - tag.h;
+      tag.strength = strength;
+      if (lit && keepAbove) tag.y = body.y - body.radius - 8 - tag.h;
       tags.push(tag);
     }
     tags.sort((a, b) => priority(b) - priority(a));
@@ -151,11 +182,11 @@ export class Labels {
       const old = this.opacity.get(key) ?? Number(show);
       const value = old + (Number(show) - old) * (1 - Math.exp(-dt * 18));
       alpha.set(key, value);
-      if (show && b.alpha > 0.15) {
+      if (show && b.alpha > 0.15 && tag.strength > 0.18) {
         boxes.push(tag);
         this.tags.push(tag);
       }
-      if (value > 0.03) paint(ctx, tag, value * opacity(tag), ink);
+      if (value > 0.03) paint(ctx, tag, value * opacity(tag) * tag.strength, ink);
     }
     this.opacity = alpha;
   }

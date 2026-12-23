@@ -6,7 +6,8 @@ import { isAgentId, paths, place } from "./route.ts";
 function accepts(pathname: string, id?: string) {
   if (id) return isAgentId(id) && pathname === paths.trajectory(id);
   const route = place(pathname);
-  if (route.view === "floor") return pathname === paths.floor;
+  if (route.view === "nucleus" && !route.name)
+    return pathname === paths.home || pathname === paths.nucleus() || pathname === "/floor";
   return route.view !== "network" && route.view !== "trajectory";
 }
 

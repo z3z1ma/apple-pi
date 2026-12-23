@@ -1,4 +1,4 @@
-import { recentRoutes as routes } from "../../core/orbit.ts";
+import { sql as routes } from "../handoff-sample.ts";
 import { useDirectory } from "../remote-directory.tsx";
 import { networkNodes } from "./constellation.ts";
 import { useEffect, useMemo, useState } from "react";
@@ -100,15 +100,19 @@ function useContacts() {
     function load() {
       const current = ++version;
       timer = 0;
-      void introspect(routes, controller.signal)
+      const end = Date.now();
+      void introspect(routes, controller.signal, [new Date(end - 86400000).toISOString(), new Date(end).toISOString()])
         .then((result) => {
           if ("rows" in result && current === version && !controller.signal.aborted)
             set(
-              result.rows.map(([sender, recipient, at]) => ({
-                sender: String(sender),
-                recipient: String(recipient),
-                at: Date.parse(String(at)),
-              })),
+              result.rows
+                .filter((row) => row[0] !== null)
+                .map(([, sender, recipient, at, delivered, entry]) => ({
+                  delivery: { entry: String(entry), at: Date.parse(String(delivered)) },
+                  sender: String(sender),
+                  recipient: String(recipient),
+                  at: Date.parse(String(at)),
+                })),
             );
         })
         .catch(() => {});
@@ -184,6 +188,7 @@ export function useScene(
   partials: Partials,
   needs: Need[],
   expanded: string | null = null,
+  page = 0,
 ): Scene | null {
   const now = useNow();
   const tiers = useTiers(state, needs)!;
@@ -201,7 +206,8 @@ export function useScene(
   useEffect(() => {
     if (focus && !focus.network && !focusName) setInitial(focus.id);
   }, [focus, focusName]);
-  return useMemo(
+  const [seating, setSeating] = useState<Scene["seating"]>();
+  const scene = useMemo(
     () =>
       focus
         ? project(
@@ -216,8 +222,28 @@ export function useScene(
               tasks: state.tasks,
               contacts: directory?.contacts ? contacts.concat(directory.contacts) : contacts,
             },
+            page,
+            seating,
           )
         : null,
-    [all, network, directory, focus, lens, signals, asks, state.consultations, expanded, now, state.tasks, contacts],
+    [
+      all,
+      network,
+      directory,
+      focus,
+      lens,
+      signals,
+      asks,
+      state.consultations,
+      expanded,
+      page,
+      now,
+      state.tasks,
+      contacts,
+      seating,
+    ],
   );
+  const next = scene?.seating;
+  if (next !== seating) setSeating(next);
+  return scene;
 }

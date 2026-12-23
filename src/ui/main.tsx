@@ -3,7 +3,7 @@ import { useNetworkDrop } from "./network-drop.ts";
 import { OwnerSnapshots, useOwners } from "./owner-snapshots.tsx";
 import { useNetworkKeys, mainWorkspace, useArrival } from "./network-keys.ts";
 import { useAllNeeds, useNeedRouting } from "./network-needs.ts";
-import { canReadUnderstanding } from "./identity.ts";
+import { canReadUnderstanding, session } from "./identity.ts";
 import { ViewRoot, rootFor } from "./view-root.ts";
 import { namesView } from "../instruments/validate.ts";
 import "@fontsource-variable/geist/wght.css";
@@ -16,10 +16,26 @@ import "./evidence.css";
 import "./panel.css";
 import "./sheet.css";
 import "./nucleus/nucleus.css";
+import "./frame.css";
+import "./startup.css";
+import { LAUNCH } from "./drafts.ts";
+import { DraftDock } from "./draft-dock.tsx";
 import { AnnotationProvider } from "./annotations.tsx";
 import { InlineRenderer, ViewRegistry } from "./render-context.ts";
 import { registry } from "./views/registry.tsx";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { isSideThreadName } from "../core/trajectory-name.ts";
@@ -43,24 +59,38 @@ import { CatchUp, OpenReply, resultId, useResult, NotificationBell } from "./cat
 import { useDesktopDriver } from "./desktop-driver.ts";
 import { useQuickPanel } from "./quick-panel.ts";
 import { Nucleus } from "./nucleus/index.tsx";
-import { Floor } from "./floor.tsx";
+
 import { GitWorkspace } from "./git-workspace.tsx";
 import { InlineView, AgentPlace, openPlace, Workspace, type Act, type Draft, type Proposal } from "./instruments.tsx";
 import { KeySheet, typing } from "./keys.tsx";
 import { Layout, loadLayout } from "./layout.tsx";
-import { Palette } from "./palette.tsx";
+import { Palette, useActivityStrip } from "./palette.tsx";
 import { NetworkSurface, NetworkFrame, RemoteApp } from "./network-window.tsx";
 import { networkPeer } from "./network-scope.ts";
-import { networkFrame, networkNew, pane, type HostSnapshot } from "./pane.ts";
+import { nextPaneFrame } from "./pane-effects.ts";
+import {
+  networkFrame,
+  networkNew,
+  networkSplit,
+  paneGeneration,
+  activatePane,
+  paneSlot,
+  pane,
+  type PaneFrame,
+  type HostSnapshot,
+} from "./pane.ts";
 import { SharedHost } from "./workspace-pane.tsx";
 import { Panel } from "./panel.tsx";
-import { Rail } from "./rail.tsx";
+import { Rail, LiveCommands } from "./rail.tsx";
 import { NeedsSheet } from "./sheet.tsx";
 import {
   workspaceHref,
   isAgentId,
   codebaseAgent,
   codebaseOnly,
+  mainCovered,
+  sideCovered,
+  revealMain,
   go,
   openSide,
   paths,
@@ -69,12 +99,13 @@ import {
   useRoute,
   type Place,
 } from "./route.ts";
-import { applyTheme, HostBar, LostBanner, Refusal, SignedOut, StopReceipt, type Stopped } from "./shell.tsx";
+import { applyTheme, Glyph, HostBar, LostBanner, Refusal, SignedOut, StopReceipt, type Stopped } from "./shell.tsx";
 import { TasksPage, TaskView } from "./tasks.tsx";
 import { RemoteThread } from "./remote-thread.tsx";
 import { RemoteDirectory } from "./remote-directory.tsx";
 import { MachineDialog } from "./remote-start.tsx";
 import { BrowserView } from "./browser.tsx";
+import { SessionIndex } from "./session-index.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { DecisionsPage } from "./decision-history.tsx";
 import { Supervisor } from "./supervisor.tsx";
@@ -115,7 +146,8 @@ provideLibraries({
 addEventListener(
   "keydown",
   (event) => {
-    const banner = document.querySelector<HTMLElement>(".downbar");
+    const shell = pane ? window.parent.document : document;
+    const banner = shell.querySelector<HTMLElement>(".downbar");
     if (!banner || event.key === "Tab" || event.key === "Escape") return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -126,7 +158,9 @@ addEventListener(
 
 // from is where the reference was written: a view's path, or the record that holds it.
 async function openReference(place: Place, setRefusal: (message: string) => void, ref: string, from?: string) {
+  const generation = paneGeneration();
   const view = namesView(ref) ? await api.viewNamed(ref, from).catch((error: Error) => error) : null;
+  if (generation !== paneGeneration()) return;
   if (view instanceof Error && /^view:/i.test(ref)) return setRefusal(view.message);
   if (view && !(view instanceof Error)) {
     if (view.agent !== null) return openPlace(view.agent, view.path);
@@ -135,15 +169,21 @@ async function openReference(place: Place, setRefusal: (message: string) => void
   return openNonView(ref, setRefusal);
 }
 
-async function openNonView(ref: string, setRefusal: (message: string) => void) {
+function openNonView(ref: string, setRefusal: (message: string) => void) {
   const decision = decisionPath(ref);
   if (decision) return go(decision);
   if (/^observation:\d+$/.test(ref)) return go(paths.observations(Number(ref.slice(12))));
   if (/^(file|message):/.test(ref) || /^entry:.*#image=/.test(ref)) return setParam("panel", ref);
   if (ref.startsWith("task:")) return go(paths.task(Number(ref.slice("task:".length))));
   if (ref.startsWith("agent:")) return go(paths.trajectory(ref.slice("agent:".length)));
+  return openEntry(ref, setRefusal);
+}
+
+async function openEntry(ref: string, setRefusal: (message: string) => void) {
   const address = ref.slice("entry:".length).replace(/#.*$/, "");
+  const generation = paneGeneration();
   const owner = await api.entryOwner(address).catch(() => null);
+  if (generation !== paneGeneration()) return;
   if (!owner) return setRefusal(`Cannot open ${ref}: no such entry.`);
   go(
     paths.trajectory(
@@ -160,16 +200,49 @@ function paletteKey(event: KeyboardEvent) {
     !(event.target instanceof HTMLElement && event.target.closest(".xterm"))
   );
 }
+function stopKey(event: KeyboardEvent) {
+  return event.altKey && event.code === "Period" && !mainCovered() && session()?.person.role === "owner";
+}
 function needsKey(event: KeyboardEvent, waiting: number) {
   return event.key === "n" && !event.metaKey && !event.ctrlKey && !event.altKey && waiting;
 }
 function focusWriting(input: RefObject<HTMLTextAreaElement | null>) {
+  revealMain();
   if (revealCodebaseComposer(true)) return;
   const visible = mainWorkspace();
   const field =
     input.current ??
     (visible?.contentDocument ?? document).querySelector<HTMLTextAreaElement>("form.composer textarea");
   focusDraft(field, { preventScroll: true });
+}
+
+// Only the document that owns the draft can reveal it. Keep this synchronous:
+// a late mount or a pending route must never take focus from another tab.
+function useSplitWriting(composer: RefObject<HTMLTextAreaElement | null>, connected: boolean) {
+  // Returning from phone Main can expose the existing editor before its next render.
+  // The same slot and exact rendered path are safe; a sibling is not.
+  const slot = paneSlot();
+  const rendered = location.pathname + location.search;
+  useLayoutEffect(() => {
+    if (!(pane || networkSplit) || !connected) return;
+    const frame = window.frameElement as PaneFrame;
+    const matches = (expected: string) =>
+      slot === paneSlot() &&
+      frame.contentDocument === document &&
+      rendered === workspaceHref(expected) &&
+      rendered === location.pathname + location.search;
+    frame.focusWriting = (expected) => {
+      if (!matches(expected)) return false;
+      if (mainCovered() || document.querySelector("dialog[open], :popover-open, .downbar")) return false;
+      const field = composer.current;
+      if (!field?.isConnected || field.matches(":disabled, [readonly], [inert] *")) return false;
+      flushSync(() => focusWriting(composer));
+      return document.activeElement === field && document.hasFocus();
+    };
+    return () => {
+      delete frame.focusWriting;
+    };
+  }, [composer, connected, slot, rendered]);
 }
 
 function useShortcuts(
@@ -181,6 +254,7 @@ function useShortcuts(
 ) {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing) return;
       if (paletteKey(event)) {
         event.preventDefault();
         togglePalette();
@@ -188,7 +262,7 @@ function useShortcuts(
       }
       // Text fields and the terminal receive every key, so no shortcut can take one from typing.
       if (typing(event.target)) return;
-      if (event.altKey && event.code === "Period") {
+      if (stopKey(event)) {
         event.preventDefault();
         if (current && connected) api.stopTrajectory(current);
       } else if (event.key === "/") {
@@ -272,6 +346,10 @@ function renderSharedPlace(
   partials: PlaceViewProps["partials"],
   onRecipient: PlaceViewProps["onRecipient"],
 ) {
+  if (place.view === "catchUp") return <CatchUp state={state} needs={needs} />;
+  if (place.view === "commands") return <LiveCommands state={state} />;
+  if (place.view === "terminals" || place.view === "browsers")
+    return <SessionIndex key={place.view} kind={place.view} state={state} />;
   if (networkNew())
     return (
       <section className="network-welcome">
@@ -296,16 +374,11 @@ function renderSharedPlace(
         </Suspense>
       </Contained>
     );
-  if (place.view === "network" && place.address) return <RemoteThread key={place.address} address={place.address} />;
-  return renderWorkspaceRecords(place, state, needs, partials);
+  return renderWorkspaceRecords(place, state, needs);
 }
 
-function renderWorkspaceRecords(
-  place: Place,
-  state: HostState,
-  needs: PlaceViewProps["needs"],
-  partials: PlaceViewProps["partials"],
-) {
+function renderWorkspaceRecords(place: Place, state: HostState, needs: PlaceViewProps["needs"]) {
+  if (place.view === "network" && place.address) return <RemoteThread key={place.address} address={place.address} />;
   if (place.view === "decisions") return <DecisionsPage state={state} decision={place.decision} />;
   if (place.view === "supervisor")
     return canReadUnderstanding() ? (
@@ -316,7 +389,7 @@ function renderWorkspaceRecords(
   if (place.view === "timeline") return <TimelineView state={state} />;
   if (place.view === "tasks") return <TasksPage state={state} needs={needs} />;
   if (place.view === "place") return <AgentPlace state={state} agent={place.agent} name={place.name} />;
-  return <Floor state={state} partials={partials} needs={needs} />;
+  return null;
 }
 
 function renderPlace({
@@ -336,16 +409,15 @@ function renderPlace({
   onRecipient,
 }: PlaceViewProps) {
   function quoteTerminal(to: string | null, text: string) {
-    go(to ? paths.trajectory(to) : paths.floor);
-    requestAnimationFrame(() => handle.current?.insert(text));
+    go(to ? paths.trajectory(to) : paths.tasks);
+    nextPaneFrame(() => handle.current?.insert(text));
   }
 
-  if (place.view === "catchUp" && state) return <CatchUp state={state} needs={needs} />;
   if (place.view === "observations")
     return <Observations state={state} {...(place.id === undefined ? {} : { id: place.id })} />;
-  if (place.view === "browser") return <BrowserView key={place.id} id={place.id} onClose={() => go(paths.home)} />;
+  if (place.view === "browser") return <BrowserView key={place.id} id={place.id} onClose={() => go(paths.browsers)} />;
   if (place.view === "terminal")
-    return <TerminalView key={place.id} id={place.id} onClose={() => go(paths.home)} onQuote={quoteTerminal} />;
+    return <TerminalView key={place.id} id={place.id} onClose={() => go(paths.terminals)} onQuote={quoteTerminal} />;
   if (place.view === "task") return renderTask(state, task, place.id, instrument);
   if (place.view === "trajectory")
     return renderTrajectory({ current, retired, record, state, needs, partials, entry, panel, setChosen, handle });
@@ -396,22 +468,42 @@ function defaultAddressee(
   return { owner, to };
 }
 
-function useHost() {
+type StartupIssue = { retry: boolean; detail: string };
+function useSession(attempt: number) {
   const [signedIn, setSignedIn] = useState<boolean>();
+  const [issue, setIssue] = useState<StartupIssue>();
+  useEffect(() => {
+    if (signedIn !== undefined) return;
+    let active = true;
+    void api
+      .signIn(() => {
+        applyTheme();
+        loadLayout();
+      })
+      .then((result) => {
+        if (!active) return;
+        if (typeof result === "boolean") setSignedIn(result);
+        else if (networkFrame) setSignedIn(false); // RemoteApp has its own reconnect control.
+        else setIssue(result);
+      });
+    return () => {
+      active = false;
+    };
+  }, [attempt, signedIn]);
+  return { signedIn, setSignedIn, issue, setIssue };
+}
+
+function useHost() {
+  const [attempt, setAttempt] = useState(0);
+  const { signedIn, setSignedIn, issue, setIssue } = useSession(attempt);
   const [state, setState] = useState<HostState>();
   const [connected, setConnected] = useState(false);
   const [lastEvent, setLastEvent] = useState("");
   const [partials, setPartials] = useState<Record<string, AgentSessionEvent | null>>({});
   useEffect(installSoundUnlock, []);
   useEffect(() => {
-    const signIn = () =>
-      void api
-        .signIn(() => {
-          applyTheme();
-          loadLayout();
-        })
-        .then(setSignedIn, () => setSignedIn(false));
-    signIn();
+    // A 401 can arrive on the very first stream, before WorkspaceApp mounts.
+    api.onSignedOut(() => setSignedIn(false));
     // Never reuse the previous viewer’s component state or pending operations.
     const relaunch = () => {
       if (new URLSearchParams(location.hash.slice(1)).has("code")) location.reload();
@@ -421,7 +513,15 @@ function useHost() {
   }, []);
 
   useEffect(() => {
-    if (!signedIn) return;
+    if (!signedIn) {
+      if (signedIn === false) {
+        setState(undefined);
+        setConnected(false);
+        setLastEvent("");
+        setPartials({});
+      }
+      return;
+    }
     const abort = new AbortController();
     const attention = trackAttention(() => {
       if (!networkFrame) void playNotificationSound();
@@ -440,15 +540,27 @@ function useHost() {
         } else if (event.type === "entry") setPartials((p) => ({ ...p, [event.trajectory]: null }));
         else setPartials((p) => ({ ...p, [event.trajectory]: event.event }));
       },
-      (live) => {
+      (live, detail) => {
+        if (abort.signal.aborted) return;
+        if (!imported && detail) setIssue({ retry: true, detail });
         setConnected(live);
+        // The next stream replays active previews, not clears for ones that finished while away.
+        if (!live) setPartials({});
       },
       abort.signal,
     );
     return () => abort.abort();
-  }, [signedIn]);
+  }, [signedIn, attempt, setIssue]);
 
-  return { signedIn, state, connected, lastEvent, partials, setSignedIn };
+  function retry() {
+    setIssue(undefined);
+    setAttempt((value) => value + 1);
+  }
+  // Hide the previous snapshot immediately, before the stream effect cleans up.
+  const host: HostSnapshot = signedIn
+    ? { signedIn, state, connected, lastEvent, partials, setSignedIn }
+    : { signedIn, state: undefined, connected: false, lastEvent: "", partials: {}, setSignedIn };
+  return { host, issue, retry, attempt };
 }
 
 function stateProps(state: HostState | undefined) {
@@ -488,8 +600,7 @@ type AppRenderProps = {
   place: Place;
   panel: string | null;
   view: React.ReactNode;
-  refusal: string;
-  setRefusal: (message: string) => void;
+  refusal: React.ReactNode;
   anchor: ComposerAnchor | null;
   to: Addressee | null;
   task: PlaceViewProps["task"];
@@ -500,7 +611,11 @@ type AppRenderProps = {
   chosen: ChosenEntry | null;
   palette: boolean;
   split: boolean;
+  generation: number;
 };
+function ActivityStrip(props: { state: HostState; focus: string | null; entry: string | null }) {
+  return useActivityStrip() ? <Score {...props} /> : null;
+}
 function renderStatus(
   stopped: Stopped | null,
   state: HostState | undefined,
@@ -512,14 +627,14 @@ function renderStatus(
     <>
       {" "}
       {stopped && <StopReceipt stopped={stopped} />}
-      {state && place.view !== "decisions" && place.view !== "supervisor" && (
-        <Score state={state} focus={current || null} entry={entry} here={place.view === "timeline"} />
-      )}
+      {state && place.view !== "timeline" && <ActivityStrip state={state} focus={current || null} entry={entry} />}
     </>
   );
 }
 const hasComposer = (place: Place) =>
-  !["decisions", "supervisor", "terminal", "browser", "network"].includes(place.view);
+  !["decisions", "supervisor", "terminal", "browser", "terminals", "browsers", "commands", "network"].includes(
+    place.view,
+  );
 
 function codebaseDraftAgent(owner: string | null) {
   const selected = codebaseAgent();
@@ -542,7 +657,7 @@ function advanceInCodebase(state: HostState, name: string, input: RefObject<HTML
   const agent = primaryAgents(state).find((item) => item.name === name);
   if (!agent) return;
   openSide(`agent:${agent.name}`, agent.id);
-  requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+  nextPaneFrame(() => input.current?.focus({ preventScroll: true }));
 }
 
 function liveConversation(place: Place, owner: string | null, state: HostState | undefined) {
@@ -552,6 +667,13 @@ function liveConversation(place: Place, owner: string | null, state: HostState |
 // Only delivery and draft ownership follow the anchor. The page, shared chat,
 // project browser and agent controls still belong to the place being read.
 function composerTarget({ place, task, owner, state, anchor, to }: AppRenderProps) {
+  if (
+    !anchor &&
+    !networkNew() &&
+    place.view !== "codebase" &&
+    new URLSearchParams(location.search).get("compose") === "new"
+  )
+    return { to: null, context: LAUNCH, anchor, away: false, unavailable: null };
   if (!anchor) return { to, context: draftContext(place, task, owner, state), anchor, away: false, unavailable: null };
   return {
     anchor,
@@ -561,13 +683,16 @@ function composerTarget({ place, task, owner, state, anchor, to }: AppRenderProp
     unavailable: state?.trajectories.some((t) => t.id === anchor.id && t.name === anchor.name) ? null : anchor.name,
   };
 }
+// Switching results shows the quick reply, even if the last reader had
+// opened the workspace composer. Keep that composer mounted for draft actions.
+function dockPlace(place: Place) {
+  return place.view === "catchUp" ? `catchUp:${resultId()}` : place.view;
+}
+// A narrow Codebase keeps its floating composer available above the side view.
+const hideMain = (place: Place) => place.view !== "codebase" && mainCovered();
 function renderMain({
   state,
-  lost,
-  lastEvent,
   view,
-  refusal,
-  setRefusal,
   place,
   target,
   owner,
@@ -575,21 +700,9 @@ function renderMain({
   handle,
   connected,
   setActs,
-}: Pick<
-  AppRenderProps,
-  | "state"
-  | "lost"
-  | "lastEvent"
-  | "view"
-  | "refusal"
-  | "setRefusal"
-  | "place"
-  | "owner"
-  | "composer"
-  | "handle"
-  | "connected"
-  | "setActs"
-> & { target: ReturnType<typeof composerTarget> }) {
+}: Pick<AppRenderProps, "state" | "view" | "place" | "owner" | "composer" | "handle" | "connected" | "setActs"> & {
+  target: ReturnType<typeof composerTarget>;
+}) {
   const composeDock = (
     <>
       {liveConversation(place, owner, state)}
@@ -621,24 +734,19 @@ function renderMain({
         ))}
     </>
   );
-  const refusalBanner = refusal && <Refusal message={refusal} onDismiss={() => setRefusal("")} />;
-  const lostBanner = lost && <LostBanner state={state!} lastEvent={lastEvent} />;
   const codebase = place.view === "codebase";
   return (
-    <main className="main" id="main" tabIndex={-1} data-place={place.view}>
-      {codebase ? (
-        <div className="codebase-notices">
-          {lostBanner}
-          {refusalBanner}
-        </div>
-      ) : (
-        lostBanner
-      )}
+    <main className="main" inert={hideMain(place)} id="main" tabIndex={-1} data-place={place.view}>
       <div className="view">
         <NetworkSurface place={place}>{view}</NetworkSurface>
       </div>
-      {!codebase && refusalBanner}
-      {codebase ? <CodebaseComposerFloat>{composeDock}</CodebaseComposerFloat> : composeDock}
+      {codebase ? (
+        <CodebaseComposerFloat>{composeDock}</CodebaseComposerFloat>
+      ) : (
+        <DraftDock place={dockPlace(place)} ready={!!state}>
+          {composeDock}
+        </DraftDock>
+      )}
     </main>
   );
 }
@@ -678,6 +786,9 @@ function bodyFor(place: Place, panel: string | null) {
 const notificationsEnabled = (state: HostState | undefined) => !networkFrame && !pane && Boolean(state);
 const bodyClass = (panel: string | null) => (pane ? "body embedded" : panel ? "body with-panel" : "body");
 const codeOnly = (place: Place) => (place.view === "codebase" && codebaseOnly()) || undefined;
+function connectionBanner(state: HostState | undefined, lastEvent: string, lost: boolean) {
+  return !pane && state && <LostBanner state={state} lastEvent={lastEvent} lost={lost} />;
+}
 function renderApp(props: AppRenderProps) {
   const target = composerTarget(props);
   const {
@@ -692,7 +803,6 @@ function renderApp(props: AppRenderProps) {
     panel,
     view,
     refusal,
-    setRefusal,
     owner,
     composer,
     handle,
@@ -719,20 +829,23 @@ function renderApp(props: AppRenderProps) {
                 <a
                   className="skip btn"
                   href="#main"
-                  onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}
+                  onClick={(e) => (e.preventDefault(), revealMain(), document.getElementById("main")?.focus())}
                 >
                   Skip to the main view
                 </a>
                 {renderHeader(props)}
-                <div className={bodyFor(place, panel)} data-place={place.view} data-code-only={codeOnly(place)}>
+                {connectionBanner(state, lastEvent, lost)}
+                {refusal}
+                <div
+                  className={bodyFor(place, panel)}
+                  data-place={place.view}
+                  data-code-only={codeOnly(place)}
+                  data-main-only={(place.view !== "codebase" && sideCovered()) || undefined}
+                >
                   {!noChrome(place) && <Rail {...stateProps(state)} place={place} needs={needs} />}
                   {renderMain({
                     state,
-                    lost,
-                    lastEvent,
                     view,
-                    refusal,
-                    setRefusal,
                     place,
                     target,
                     owner,
@@ -747,27 +860,29 @@ function renderApp(props: AppRenderProps) {
                       place={place}
                       {...stateProps(state)}
                       onQuoteTerminal={(to, text) => {
-                        go(to ? paths.trajectory(to) : paths.floor);
-                        requestAnimationFrame(() => handle.current?.insert(text));
+                        go(to ? paths.trajectory(to) : paths.tasks);
+                        nextPaneFrame(() => handle.current?.insert(text));
                       }}
                     />
                   )}
-                  {state && <NeedsSheet state={state} needs={needs} />}
-                  <Palette
-                    {...stateProps(state)}
-                    place={place}
-                    chosen={chosen}
-                    open={palette}
-                    split={split}
-                    onClose={() => setPalette(false)}
-                    waiting={props.waiting}
-                    needs={needs}
-                  />
                   {!pane && <Layout panel={Boolean(panel)} noRail={compact(place)} />}
-                  <KeySheet />
-                  <PresentationUndo />
-                  <SnoozeDialog state={state} needs={needs} />
-                  <AgentCard {...stateProps(state)} needs={needs} />
+                  <Fragment key={props.generation}>
+                    {state && <NeedsSheet state={state} needs={needs} />}
+                    <Palette
+                      {...stateProps(state)}
+                      place={place}
+                      chosen={chosen}
+                      open={palette}
+                      split={split}
+                      onClose={() => setPalette(false)}
+                      waiting={props.waiting}
+                      needs={needs}
+                    />
+                    <KeySheet />
+                    <PresentationUndo />
+                    <SnoozeDialog state={state} needs={needs} />
+                    <AgentCard {...stateProps(state)} needs={needs} />
+                  </Fragment>
                 </div>
               </div>
             </AnnotationProvider>
@@ -811,7 +926,7 @@ function useRemoteStatus(state: HostState | undefined, current: string, connecte
   return [...useOwners()].flatMap(([id, snapshot]) => (snapshot.live ? [id] : []));
 }
 // Nucleus can focus an agent within a group. Bind that selection to an immutable
-// identity, never to the floor's single-agent fallback or a reused display name.
+// identity, never to the single-agent fallback or a reused display name.
 function useNucleusRecipient(stateRef: RefObject<HostState | undefined>) {
   const [id, setId] = useState<string | null>(null);
   const onRecipient = useCallback(
@@ -842,7 +957,9 @@ function placeTask(place: Place, state: HostState | undefined) {
 }
 function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const { signedIn, state, connected, lastEvent, partials, setSignedIn } = host;
-  const [refusal, setRefusal] = useState("");
+  const [refusal, setRefusal] = useState<{ message: string; slot: Element | null; budget: string | undefined } | null>(
+    null,
+  );
   const [chosen, setChosen] = useState<ChosenEntry | null>(null);
   const [palette, setPalette] = useState<"main" | "split" | null>(null);
   useEffect(() => {
@@ -851,6 +968,20 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
     return () => removeEventListener("split-palette", choose);
   }, []);
   const [stopped, setStopped] = useState<Stopped | null>(null);
+  // Reset only shell overlays. Keep the page and composer mounted so changing
+  // tabs cannot discard unfinished forms, uploads or an anchored draft.
+  const [generation, activate] = useState(paneGeneration);
+  useLayoutEffect(() => {
+    function reset() {
+      activate(paneGeneration());
+      setPalette(null);
+      setChosen(null);
+      setRefusal(null);
+      setStopped(null);
+    }
+    addEventListener("paneactivate", reset);
+    return () => removeEventListener("paneactivate", reset);
+  }, []);
   const [acts, setActs] = useState<Act[]>([]);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -861,10 +992,24 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const { place: address, panel, entry, instrument } = useRoute();
   // A record link can stay immutable, while the existing live record uses its current name.
   const place = resolvePlace(address, state);
+  useLayoutEffect(() => {
+    if (location.pathname !== "/floor") return;
+    const q = new URLSearchParams(location.search),
+      team = q.get("team");
+    const dest = team ? paths.nucleus(team) : q.get("density") === "runs" ? paths.timeline() : paths.home;
+    q.delete("density");
+    q.delete("team");
+    go(dest + (q.size ? `?${q}` : ""), true);
+  }, [address]);
   const current = place.view === "trajectory" ? place.name : "";
   const reply = useOpenReply(place, host);
   const { record, retired } = useRetired(current, state);
-  api.onRefusal(setRefusal);
+  api.onRefusal((message, form) => {
+    const slot = form ? form.querySelector(".refusals") : document.querySelector("dialog:modal .refusals");
+    const budget = form?.dataset.budget;
+    if (message) setRefusal({ message, slot, budget });
+    else if (budget) setRefusal((old) => (old?.budget === budget ? null : old));
+  });
   api.onSignedOut(() => setSignedIn(false));
 
   // At narrow widths the rail is a drawer, and going anywhere closes it.
@@ -883,7 +1028,10 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
       if (!before) return;
       const agents = name ? [name] : before.trajectories.filter((t) => t.state === "running").map((t) => t.name);
       const commands = before.commands.filter((c) => name === null || c.trajectory === name).length;
-      request.then((done) => done && setStopped({ agents, commands, at: new Date().toISOString() }));
+      const generation = paneGeneration();
+      request.then((done) => {
+        if (done && generation === paneGeneration()) setStopped({ agents, commands, at: new Date().toISOString() });
+      });
     }
     addEventListener("stop", onStop);
     return () => removeEventListener("stop", onStop);
@@ -892,14 +1040,16 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const lost = Boolean(state) && !connected;
   const task = placeTask(place, state);
 
-  const openRef = (ref: string, from?: string) => openReference(place, setRefusal, ref, from);
+  const openRef = (ref: string, from?: string) => openReference(place, api.showRefusal, ref, from);
   function writeTo(task: number) {
     releaseComposer();
     if (place.view !== "task" || place.id !== task) go(paths.task(task));
-    requestAnimationFrame(() => handle.current?.toParticipants(task));
+    else revealMain();
+    nextPaneFrame(() => handle.current?.toParticipants(task));
   }
   const workspace = {
     open: openRef,
+    annotate: (text: string, refs: string[]) => handle.current?.annotate(text, refs) ?? false,
     pick: (ref: string) => {
       if (!handle.current?.pick(ref)) return false;
       revealReadingComposer(composer.current);
@@ -936,6 +1086,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   useTabSignals(allNeeds.length);
   useNotifications(allNeeds, notificationsEnabled(state), useRemoteStatus(state, current, connected));
 
+  useSplitWriting(composer, connected);
   useShortcuts(current, connected, allNeeds.length, composer, () => setPalette((open) => (open ? null : "main")));
 
   if (signedIn === false) return <SignedOut />;
@@ -972,6 +1123,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
         waiting: allNeeds.length,
         bell: state && <NotificationBell state={state} needs={allNeeds} />,
         setPalette: (open) => setPalette(open ? "main" : null),
+        generation,
         split: palette === "split",
         stopped,
         current,
@@ -979,8 +1131,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
         place,
         panel,
         view,
-        refusal,
-        setRefusal,
+        refusal: refusal && <Refusal {...refusal} onDismiss={() => setRefusal(null)} />,
         anchor,
         to,
         task,
@@ -995,7 +1146,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   );
   return (
     <>
-      <MachineDialog state={state} />
+      <MachineDialog key={generation} state={state} />
       <OpenReply.Provider value={reply}>
         <OrbitScope>{shell}</OrbitScope>
       </OpenReply.Provider>
@@ -1003,10 +1154,56 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   );
 }
 
+function startupHint(signedIn: boolean, issue: StartupIssue | undefined) {
+  if (signedIn)
+    return issue ? "Signed in. Retrying automatically…" : "Signed in. Waiting for the first update from the host…";
+  if (!issue) return null;
+  return issue.retry ? "Your session is saved in this tab." : "Press Enter in the host’s terminal for a new link.";
+}
+
+function Startup({
+  signedIn,
+  issue,
+  retry,
+}: {
+  signedIn: boolean;
+  issue: StartupIssue | undefined;
+  retry: () => void;
+}) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!signedIn || issue) return;
+    const timer = setTimeout(() => setSlow(true), 6000);
+    return () => clearTimeout(timer);
+  }, [signedIn, issue]);
+  const hint = startupHint(signedIn, issue);
+  const title = signedIn
+    ? "Waiting for the workspace"
+    : issue
+      ? "Couldn’t open the session"
+      : "Connecting to Apple Pi…";
+  return (
+    <main className="startup">
+      <Glyph />
+      <div role="status">
+        <h1>{title}</h1>
+        {issue && <p>{issue.detail}</p>}
+        {hint && <p>{hint}</p>}
+      </div>
+      {(issue?.retry || slow) && (
+        <button className="btn primary" onClick={retry}>
+          Retry
+        </button>
+      )}
+    </main>
+  );
+}
+
 function Shell() {
-  const host = useHost();
+  const { host, issue, retry, attempt } = useHost();
   // Mount preference consumers only after a desktop launch has restored storage.
-  if (host.signedIn === undefined) return null;
+  if (host.signedIn === undefined || (host.signedIn && !host.state && !networkFrame))
+    return <Startup key={attempt} signedIn={!!host.signedIn} issue={issue} retry={retry} />;
   const app = (
     <SharedHost.Provider value={host}>
       <App host={host} />
@@ -1016,15 +1213,29 @@ function Shell() {
 }
 
 const root = createRoot(document.getElementById("root")!);
+function PaneReady({ generation }: { generation: number }) {
+  useLayoutEffect(() => {
+    pane?.ready(generation);
+  }, [generation]);
+  return null;
+}
 const embedded = pane;
 if (embedded) {
   embedded.receive = api.publishHostEvent;
   embedded.update = () => {
-    if (location.pathname + location.search !== workspaceHref(embedded.path)) {
+    const { visit } = embedded;
+    const switched = paneGeneration() !== visit.generation;
+    if (switched || location.pathname + location.search !== workspaceHref(embedded.path)) {
       history.replaceState(null, "", workspaceHref(embedded.path));
+      activatePane(visit);
       dispatchEvent(new Event("route"));
     }
-    root.render(<App host={embedded.host} />);
+    root.render(
+      <>
+        <App host={embedded.host} />
+        <PaneReady generation={visit.generation} />
+      </>,
+    );
   };
   embedded.update();
   addEventListener("pagehide", (event) => {

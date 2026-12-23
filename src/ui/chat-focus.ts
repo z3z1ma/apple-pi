@@ -16,8 +16,6 @@ import {
 
 type Records = ReadonlyMap<string, CommandRecord>;
 export type ConversationTurnPart = { kind: "turn"; turn: Turn } | { kind: "coordination"; key: number; turns: Turn[] };
-export type ConversationItemPart = { kind: "item"; item: Item } | { kind: "coordination"; key: number; items: Item[] };
-
 const humanName = (name: unknown) =>
   typeof name === "string" && (isHumanName(bareName(name)) || bareName(name).startsWith("person:"));
 
@@ -62,10 +60,30 @@ export function conversationalHuman(item: Item) {
   return source === "peer" && Boolean(networkSender(entry)?.endsWith("/human"));
 }
 
+// An acknowledged, empty completion has no words or evidence to add to the conversation.
+// Keep failures, pending receipts and any explicit hand-off visible.
+function emptyFinish(item: Item, call: { id: string; arguments?: Record<string, unknown> }) {
+  const args = call.arguments ?? {};
+  return (
+    Object.keys(args).every((k) => k === "outcome" && args[k] === "success") &&
+    !wordsOf(assistantOf(item)) &&
+    item.entries.some(
+      ({ entry }) =>
+        entry.type === "message" &&
+        entry.message.role === "toolResult" &&
+        entry.message.toolCallId === call.id &&
+        !entry.message.isError,
+    )
+  );
+}
+
 // True for direct human messages, human-directed sends/requests, and ambiguously routed sends.
 export const humanVisibleCalls = (item: Item) =>
   callsOf(assistantOf(item)).filter(
-    (call) => call.name === "exit" || call.name === "elicit" || (call.name === "send" && humanSend(item, call)),
+    (call) =>
+      (call.name === "exit" && !emptyFinish(item, call)) ||
+      call.name === "elicit" ||
+      (call.name === "send" && humanSend(item, call)),
   );
 export const humanFacing = (item: Item) =>
   conversationalHuman(item) || Boolean(item.decisions?.length) || humanVisibleCalls(item).length > 0;
@@ -91,7 +109,7 @@ function criticalNote({ source, entry }: StoredEntry) {
 }
 
 // Signal-bearing rows stay outside the coordination fold so the reader sees the fault or stop.
-export function conversationSignal(item: Item, records?: Records) {
+function conversationSignal(item: Item, records?: Records) {
   const message = assistantOf(item);
   if (message?.errorMessage || (message?.stopReason && !["stop", "toolUse"].includes(message.stopReason))) return true;
   if (callsOf(message).some((call) => records && endOf(records.get(call.id))?.ok === false)) return true;
@@ -119,7 +137,7 @@ export function backgroundKind(items: Item[], fallback: "peer" | "monitor" = "pe
   return monitor && peer ? "mixed" : monitor ? "monitor" : peer ? "peer" : fallback;
 }
 
-export function coordinationItem(item: Item, records?: Records) {
+function coordinationItem(item: Item, records?: Records) {
   if (humanFacing(item) || conversationSignal(item, records)) return false;
   if (backgroundHead(item)) return true;
   // Mixed assistant items are indivisible. Never hide other work just because it includes a send.
@@ -127,34 +145,17 @@ export function coordinationItem(item: Item, records?: Records) {
   return calls.length > 0 && calls.every((call) => call.name === "send");
 }
 
-export function conversationItems(items: Item[], inBackground = false, records?: Records): ConversationItemPart[] {
-  const parts: ConversationItemPart[] = [];
-  for (const item of items) {
-    const compact = inBackground
-      ? !humanFacing(item) && !conversationSignal(item, records)
-      : coordinationItem(item, records);
-    if (!compact) parts.push({ kind: "item", item });
-    else {
-      const last = parts.at(-1);
-      if (last?.kind === "coordination") last.items.push(item);
-      else parts.push({ kind: "coordination", key: item.entries[0].seq, items: [item] });
-    }
-  }
-  return parts;
-}
-
-// A conversation gap joins *all* adjacent hidden work, regardless of why it would have been
-// folded in Tools mode. Visible human-facing words (and critical non-tool signals) are the boundaries.
+// Fold adjacent background work together, leaving human-facing words and critical signals visible.
 type ActivityKind = "coordination" | "tools" | "mixed";
 export type ConversationGapPart =
   | { kind: "item"; item: Item }
   | { kind: "activity"; activity: ActivityKind; key: number; items: Item[] };
 
-export function visibleWork(item: Item, records: Records | undefined, concise: boolean) {
+function visibleWork(item: Item, records: Records | undefined) {
   return (
     humanFacing(item) ||
-    (concise && Boolean(wordsOf(assistantOf(item)))) ||
-    (conversationSignal(item, records) && (!concise || !callsOf(assistantOf(item)).length))
+    Boolean(wordsOf(assistantOf(item))) ||
+    (conversationSignal(item, records) && !callsOf(assistantOf(item)).length)
   );
 }
 
@@ -162,7 +163,7 @@ function gapKind(item: Item, inBackground: boolean, records?: Records): Activity
   const coordinated = inBackground
     ? !humanFacing(item) && !conversationSignal(item, records)
     : coordinationItem(item, records);
-  return coordinated ? "coordination" : visibleWork(item, records, true) ? null : "tools";
+  return coordinated ? "coordination" : visibleWork(item, records) ? null : "tools";
 }
 
 export function conversationGaps(items: Item[], inBackground = false, records?: Records): ConversationGapPart[] {

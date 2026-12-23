@@ -66,6 +66,7 @@
 .voice-revision,
 .voice-past,
 .voice-invites > div {
+  border-radius: 0;
   border-inline-start: 2px solid var(--line-2);
   padding-inline-start: var(--s3);
 }
@@ -76,10 +77,10 @@
 .voice-list > .voice-tools {
   padding-block-end: var(--s2);
 }
-.voice-entry {
+.voice-item {
   border-top: 1px solid var(--line);
 }
-.voice-entry:last-child {
+.voice-item:last-child {
   border-bottom: 1px solid var(--line);
 }
 .voice-entry > summary {
@@ -87,23 +88,6 @@
   gap: var(--s2);
   align-items: baseline;
   padding: var(--s2) var(--s1);
-  list-style: none;
-}
-.voice-entry > summary::-webkit-details-marker {
-  display: none;
-}
-.voice-entry > summary::before {
-  content: "";
-  width: 0.45em;
-  height: 0.45em;
-  flex: none;
-  border-right: 1px solid currentColor;
-  border-bottom: 1px solid currentColor;
-  transform: translateY(-0.12em) rotate(-45deg);
-  color: var(--fg-3);
-}
-.voice-entry[open] > summary::before {
-  transform: translateY(-0.24em) rotate(45deg);
 }
 .voice-entry > summary:hover,
 .voice-entry[open] > summary {
@@ -263,6 +247,7 @@
 .voice-results [aria-selected="true"],
 .voice-results [role="option"]:hover {
   background: var(--bg-2);
+  border-radius: 0;
   box-shadow: inset 2px 0 var(--fg);
 }
 .voice-results mark {
@@ -271,4 +256,57 @@
   font-weight: 650;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+.voice-list,
+.voice-item,
+.voice-byline {
+  min-width: 0;
+}
+.voice-byline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s1);
+}
+.voice-item > .refs {
+  margin: 0 var(--s3) var(--s2);
+}
+.voice-list > .voice-tools select {
+  text-overflow: ellipsis;
+  flex: 1 1 12rem;
+}
+.decision-voices .voice-compare-status[data-split="true"],
+.voice-tools > .link[aria-pressed="true"] {
+  font-weight: 600;
+  color: var(--fg);
+}
+.voice-tools > .link[aria-pressed="true"] {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.decision-voices :is(.voice-editor, textarea, select, .decision-exact-values) {
+  border-radius: 0;
+}
+.decision-voices summary:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: -2px;
+}
+.voice-entry[open] .voice-position strong {
+  display: block;
+  overflow: visible;
+}
+.voice-editor > .voice-tools > small {
+  flex: 1 1 12rem;
+}
+@container (max-width: 30rem) {
+  .voice-row:not([data-compare]) .voice-byline {
+    grid-column: 1/-1;
+  }
+  .voice-list > .voice-tools select {
+    flex-basis: 100%;
+  }
+}
+@container (max-width: 19rem) {
+  .voice-row[data-compare] {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

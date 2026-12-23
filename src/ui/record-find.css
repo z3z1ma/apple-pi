@@ -3,7 +3,7 @@
 }
 .record-find-toggle[aria-expanded="true"] {
   background: var(--bg-3);
-  box-shadow: inset 0 -1px var(--fg-3);
+  color: var(--fg);
 }
 .record-find {
   flex: 0 0 100%;
@@ -43,38 +43,192 @@
   color: var(--fg-3);
   font: 400 var(--mono-s)/1.4 var(--f-mono);
 }
+.record-find-local {
+  container: find-bar / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+}
+.record-find-query {
+  flex: 1 1 13rem;
+  min-width: 0;
+  display: flex;
+}
+.record-find-query select {
+  flex: none;
+  max-width: 50%;
+  border-radius: 6px 0 0 6px;
+  background-color: var(--bg-2);
+  font-size: var(--sans-s);
+}
+.record-find-query input {
+  margin-inline-start: -1px;
+  border-radius: 0 6px 6px 0;
+}
+.record-find-query :focus-visible {
+  position: relative;
+  z-index: 1;
+}
+.record-find-local .record-find-count {
+  margin-inline: var(--s1);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.record-find-local .record-find-controls button {
+  border-color: transparent;
+  font-size: var(--sans-l);
+}
+.record-find-result {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: 28px;
+  color: var(--fg-3);
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+}
+.record-find-hit,
+.record-find-refresh {
+  padding: var(--s1) var(--s2);
+  border: 0;
+  background: transparent;
+}
+.record-find-refresh {
+  margin-inline-start: auto;
+}
 .record-find-hit {
+  flex: 1;
   display: flex;
   align-items: baseline;
   gap: var(--s2);
   min-width: 0;
-  padding: var(--s2);
-  border: 1px solid var(--line);
-  background: var(--bg);
+  color: var(--fg-2);
+  background: var(--bg-2);
   text-align: left;
   overflow: hidden;
 }
-.record-find-hit:hover {
+.record-find-hit:hover,
+.record-find-refresh:hover {
+  color: var(--fg);
   background: var(--bg-3);
 }
 .record-find-location {
   flex: none;
 }
+/* Clamp the context on either side independently. A long prefix must never
+   push the highlighted text off the right edge of a narrow reader. */
 .record-find-snippet {
+  display: flex;
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
+}
+.record-find-snippet > * {
+  min-width: 0;
+  overflow: hidden;
+  white-space: pre;
   text-overflow: ellipsis;
 }
+.record-find-snippet > :first-child {
+  direction: rtl;
+}
 .record-find-snippet mark {
-  background: var(--fg);
-  color: var(--bg);
+  flex: none;
+  max-width: 100%;
+  background: var(--ink);
+  color: var(--on-ink);
+  border-radius: 2px;
 }
 .record-find-error {
+  max-height: 4.2em;
+  overflow: auto;
   overflow-wrap: anywhere;
+  color: var(--fail);
+}
+.record-find-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@container find-bar (max-width: 27rem) {
+  .record-find-query {
+    flex-basis: 100%;
+  }
+  .record-find-local .record-find-count {
+    margin-inline-end: auto;
+  }
+  .record-find-hit {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+}
+@media (pointer: coarse) {
+  .record-find-local .record-find-controls :is(input, select, button) {
+    min-height: 40px;
+  }
+  .record-find-local .record-find-controls button {
+    min-width: 40px;
+  }
+}
+.log ::highlight(record-match) {
+  background-color: var(--ink);
+  color: var(--on-ink);
 }
 
+/* Keep the match and its provenance in the sight line of the query. */
+.record-find-local {
+  border-top: 0;
+  margin-top: 0;
+  padding-block: 3px 6px;
+}
+.record-find-local .record-find-query :focus-visible {
+  outline: 1px solid var(--a, var(--cyan));
+  outline-offset: -1px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--a, var(--cyan)) 11%, transparent);
+}
+.record-find-local .record-find-hit {
+  background: transparent;
+  padding-inline-start: 0;
+}
+.record-find-local .record-find-hit:hover {
+  color: var(--fg);
+}
+.record-find-snippet mark,
 .log ::highlight(record-match) {
-  background: var(--fg);
-  color: var(--bg);
+  background-color: color-mix(in srgb, var(--attn-mark) 36%, var(--bg));
+  color: var(--fg);
+}
+.record-find-snippet > :first-child {
+  max-width: 45%;
+}
+.record-find-snippet > :last-child {
+  white-space: pre;
+}
+@container record (width > 62rem) {
+  .record-view.conversation .record-find-local {
+    grid-template-columns: minmax(414px, 43%) minmax(0, 1fr);
+    gap: 16px;
+  }
+  .record-find-local .record-find-result {
+    min-width: 0;
+  }
+}
+@container record (max-width: 40rem) {
+  .record-view.conversation .record-toolbar:has(.record-find-local:not([hidden])) > :is(.turn-bar, .chat-width) {
+    display: none;
+  }
+  .record-find-local .record-find-hit {
+    flex-direction: row;
+    gap: 8px;
+    align-items: baseline;
+  }
+  .record-find-local .record-find-query {
+    flex-basis: 9rem;
+  }
+  .record-find-local .record-find-query select {
+    max-width: 42%;
+    padding-left: 6px;
+  }
+  .record-find-local .record-find-count {
+    font-size: 11px;
+  }
 }

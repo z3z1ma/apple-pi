@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { actionTitle } from "./action-title.ts";
 import { forMe } from "./identity.ts";
 // Plain words built from host facts, shared by every area that prints them.
 import type { HostState, TrajectoryInfo } from "./api.ts";
@@ -121,8 +122,10 @@ function runningActivity(state: HostState, { foreground, inference }: ActivityDe
       `needs ${foreground.load}, ${Math.max(0, state.bash.total - state.bash.reserved)} free`,
       "waiting",
     );
-  if (foreground)
-    return status("bash", `${elapsed(foreground.started_at ?? foreground.queued_at, now)} · ${foreground.command}`);
+  if (foreground) {
+    const title = actionTitle({ name: "bash", arguments: { command: foreground.command } });
+    return status("bash", `${elapsed(foreground.started_at ?? foreground.queued_at, now)} · ${title}`);
+  }
   if (inference)
     return status("inferring", `inference ${inference.id} · ${elapsed(inference.created_at, now)}`, "inferring");
   return status("running");

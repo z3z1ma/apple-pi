@@ -6,7 +6,7 @@
   min-width: 0;
   padding: var(--decision-inset);
   overflow-wrap: anywhere;
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--line);
   background: var(--bg);
 }
 .collaborative-decision[data-compact] {
@@ -122,7 +122,9 @@
   display: grid;
   gap: var(--s3);
   padding: var(--s3);
-  border-inline-start: 1px solid var(--line-2);
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  border-radius: 9px;
 }
 .decision-receipt .elicit-recorded-fields {
   display: grid;
@@ -171,9 +173,10 @@
   min-height: var(--s6);
   resize: vertical;
   padding: var(--s2);
-  background: var(--bg);
+  background: var(--bg-2);
+  border-radius: 6px;
   color: var(--fg);
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--line);
   font: inherit;
 }
 .decision-field-feedback summary,
@@ -230,7 +233,8 @@
   gap: var(--s3);
   align-items: center;
   flex: none;
-  padding: var(--s5) var(--desk-inset);
+  padding: var(--s4) var(--desk-inset);
+  background: var(--bg-2);
   border-bottom: 1px solid var(--line);
 }
 .decision-workspace-header > div:first-child {
@@ -303,6 +307,8 @@
   overflow: auto;
 }
 .collaborative-decision[data-surface="inline"] {
+  border-radius: 9px;
+  box-shadow: inset 0 1px var(--shadow-lift);
   container: decision-card / inline-size;
 }
 @container decision-card (min-width: 36rem) {
@@ -406,44 +412,6 @@
   min-height: var(--s6);
   padding-block: var(--s1);
   font: 500 var(--sans)/1.5 var(--f-sans);
-  list-style: none;
-}
-:is(.collaborative-decision, .decision-page)
-  :is(
-    .decision-requester,
-    .df-question-detail,
-    .decision-round-disclosure,
-    .elicit-rationale,
-    .elicit-preview,
-    .decision-field-feedback,
-    .decision-updates
-  )
-  > summary::-webkit-details-marker {
-  display: none;
-}
-:is(.collaborative-decision, .decision-page)
-  :is(
-    .decision-requester,
-    .df-question-detail,
-    .decision-round-disclosure,
-    .elicit-rationale,
-    .elicit-preview,
-    .decision-field-feedback,
-    .decision-updates
-  )
-  > summary::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  flex: none;
-  margin-inline: 2px var(--s1);
-  border: solid currentColor;
-  border-width: 0 1px 1px 0;
-  transform: rotate(-45deg);
-  transition: transform var(--fade);
-}
-:is(.collaborative-decision, .decision-page) details[open] > summary::before {
-  transform: rotate(45deg);
 }
 :is(.collaborative-decision, .decision-page) summary:hover {
   color: var(--fg);
@@ -484,84 +452,11 @@
   text-align: start;
   white-space: normal;
 }
-.decision-workspace.decision-page {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  container: decision-page / inline-size;
-}
-.decision-page h1 {
-  font: 600 var(--display)/1.3 var(--f-sans);
-  letter-spacing: -0.025em;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-}
-.decision-page .decision-title-meta {
-  gap: var(--s1) var(--s3);
-}
-.decision-page .decision-workspace-header {
-  padding-block: var(--s4);
-}
-.decision-page .decision-address .copy {
-  height: var(--s5);
-}
 .decision-workspace-content > :is(.refused, [role="status"]) {
   overflow-wrap: anywhere;
 }
-@container decision-page (width < 52rem) {
-  .decision-page .decision-desk {
-    display: block;
-    overflow: auto;
-  }
-  .decision-page .decision-workspace-content,
-  .decision-page .decision-context {
-    overflow: visible;
-  }
-  .decision-page .decision-context {
-    border: 0;
-    border-bottom: 1px solid var(--line);
-    gap: var(--s2);
-  }
-  .decision-page .decision-index {
-    display: none;
-  }
-  .decision-page .decision-title-meta .decision-status {
-    padding: 0;
-    border: 0;
-  }
-  .decision-page .decision-origin {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--s1) var(--s3);
-  }
-}
-@container decision-page (width < 40rem) {
-  .decision-page h1 {
-    font-size: var(--sans-l);
-  }
-}
-.decision-page .decision-workspace-header > div {
-  width: 100%;
-}
-.decision-copy-link {
-  margin-inline-start: auto;
-}
-.decision-page .decision-workspace-content {
-  padding-block-start: var(--s4);
-  gap: var(--s4);
-}
-.decision-page .decision-context-body {
-  gap: var(--s4);
-}
 .decision-workspace .decision-context .decision-brief:has(> small:only-child) {
   display: none;
-}
-/* Without a visible brief, the requester's top rule already separates it from the index. */
-.decision-page .decision-index:has(+ .decision-brief:empty, + .decision-brief > small:only-child) {
-  border-bottom: 0;
-  padding-bottom: 0;
 }
 .decision-roster {
   display: grid;
@@ -580,18 +475,6 @@
   flex-wrap: wrap;
   gap: var(--s2) var(--s3);
   font: 500 var(--sans-s)/1.5 var(--f-sans);
-}
-.decision-revision-note {
-  font-size: var(--sans-s);
-  color: var(--fg-2);
-}
-@container decision-page (width < 52rem) {
-  .decision-page .decision-context-body {
-    gap: var(--s2);
-  }
-  .decision-page .decision-roster {
-    display: none;
-  }
 }
 @media (width <= 800px) {
   .decision-workspace .decision-roster {
@@ -781,13 +664,13 @@
   font: 400 var(--sans)/1.5 var(--f-sans);
 }
 .collaborative-decision .decision-card-heading [data-prose],
-.decision-workspace-header :is(h1, h2)[data-prose] {
+:is(.decision-masthead, .decision-workspace-header) :is(h1, h2)[data-prose] {
   font: 400 var(--sans-l)/1.5 var(--f-sans);
   letter-spacing: normal;
   text-wrap: pretty;
   white-space: pre-line;
   max-width: 92ch;
 }
-:is(.decision-card-heading, .decision-workspace-header) [data-prose] strong {
+:is(.decision-card-heading, .decision-masthead, .decision-workspace-header) [data-prose] strong {
   font-weight: 600;
 }

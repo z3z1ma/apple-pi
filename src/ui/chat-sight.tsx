@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Collaborator, Sight } from "../core/collaboration.ts";
+import { inFront, watchVisibility } from "./reading-visibility.ts";
 import "./chat-sight.css";
 
 type Row = { element: HTMLElement; first: number; last: number };
@@ -43,7 +44,7 @@ function watch(log: HTMLElement, report: Report, render: (rows: Row[], visible: 
     report(reading(shown, hover));
   }
   function update() {
-    shown = rows.filter((row) => visible.has(row.element));
+    shown = rows.filter((row) => visible.has(row.element) && inFront(row.element, log));
     publish();
     render(rows, shown);
   }
@@ -55,7 +56,7 @@ function watch(log: HTMLElement, report: Report, render: (rows: Row[], visible: 
       }
       update();
     },
-    { root: log },
+    { root: log, threshold: [0, 0.001] },
   );
   function collect() {
     const next = new Set(log.querySelectorAll<HTMLElement>(selector));
@@ -97,10 +98,15 @@ function watch(log: HTMLElement, report: Report, render: (rows: Row[], visible: 
   log.addEventListener("scroll", clear, { signal });
   log.addEventListener("focusin", clear, { signal });
   log.addEventListener("focusout", publish, { signal });
-  window.addEventListener("blur", clear, { signal });
-  document.addEventListener("visibilitychange", clear, { signal });
+  // Coverage can change without a scroll or pointerleave. Never replay a
+  // previous pointer position when this pane becomes visible again.
+  const stop = watchVisibility(() => {
+    hover = null;
+    update();
+  });
   collect();
   return () => {
+    stop();
     events.abort();
     changes.disconnect();
     observer.disconnect();

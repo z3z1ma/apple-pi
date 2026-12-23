@@ -6,6 +6,10 @@ import { isMenuKey, menuPoint } from "./evidence-menu.tsx";
 import * as api from "./api.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
 import * as local from "./attention.ts";
+import { agentSettingsId, wakeInterval } from "./attentiveness.tsx";
+import { session } from "./identity.ts";
+import { networkPeer } from "./network-scope.ts";
+import "./agent-menu.css";
 import { remoteAttention } from "./remote-attention.ts";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { detachAgent } from "./rail-drag.ts";
@@ -34,6 +38,7 @@ export function agentMenuKey(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 function focusFirst(menu: HTMLElement) {
+  menu.scrollTop = 0;
   menu
     .querySelector<HTMLButtonElement>('button:not(:disabled):not([aria-disabled="true"])')
     ?.focus({ preventScroll: true });
@@ -45,8 +50,19 @@ function menuKeys(event: KeyboardEvent<HTMLDivElement>) {
   if (event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.key === "p" || event.key === "d") {
     event.preventDefault();
-    event.currentTarget.querySelector<HTMLButtonElement>(`[aria-keyshortcuts="${event.key}"]`)?.click();
-  } else onMenuKeys(event);
+    event.currentTarget
+      .querySelector<HTMLButtonElement>(`[aria-keyshortcuts="${event.key}"]:not([aria-disabled="true"])`)
+      ?.click();
+  } else {
+    onMenuKeys(event);
+    revealMenuFocus(event);
+  }
+}
+
+function revealMenuFocus(event: KeyboardEvent<HTMLDivElement>) {
+  const focused = document.activeElement;
+  if (event.defaultPrevented && focused instanceof HTMLElement && event.currentTarget.contains(focused))
+    focused.scrollIntoView({ block: "nearest" });
 }
 
 // An owner snapshot or urgent request can change the size and enabled items
@@ -110,7 +126,14 @@ export function AgentMenuTrigger({
           } else if (!layer.contains(document.activeElement)) focusFirst(layer);
         }}
       >
-        {open && children(() => ref.current?.hidePopover())}
+        {open && (
+          <>
+            <div className="agent-action-target" aria-hidden="true" title={name}>
+              {name}
+            </div>
+            {children(() => ref.current?.hidePopover())}
+          </>
+        )}
       </div>
     </>
   );
@@ -120,7 +143,12 @@ function DetachAction({ t, close, peer }: { t: TrajectoryInfo; close: () => void
   const live = useContext(Live);
   if (t.detached || (t.parent_seq === null && !t.started_by)) return null;
   return (
-    <button role="menuitem" disabled={!live} onClick={() => (close(), void detachAgent(t, peer))}>
+    <button
+      role="menuitem"
+      disabled={!live}
+      title="Separate from the parent’s Stop, Leave and Retire actions"
+      onClick={() => (close(), void detachAgent(t, peer))}
+    >
       Detach
     </button>
   );
@@ -163,78 +191,119 @@ export function AgentMenuItems({
       <button role="menuitem" onClick={() => (close(), openSplit(record))}>
         <span>Open in split</span>
       </button>
-      {peer === undefined && <LocalAgentViews t={t} close={close} />}
-      <button role="menuitem" aria-keyshortcuts="p" onClick={() => (void actions.togglePin(t), close())}>
-        <span>{pinned ? "Unpin" : "Pin"}</span> <Kbd of={KEYS.floor.pin} />
+      {peer === undefined && <LocalAgentViews state={state} t={t} close={close} />}
+      <button
+        role="menuitem"
+        className="agent-action-break"
+        aria-keyshortcuts="p"
+        onClick={() => (void actions.togglePin(t), close())}
+      >
+        <span>{pinned ? "Unpin" : "Pin"}</span> <Kbd of={KEYS.agentMenu.pin} />
       </button>
       <DetachAction peer={peer} t={t} close={close} />
-      {!archived &&
-        (snoozed !== undefined ? (
-          <button role="menuitem" onClick={() => snooze(null)}>
-            <span>
-              Resume attention <small>Deferred until {new Date(snoozed).toLocaleString()}</small>
-            </span>
-          </button>
-        ) : (
-          <>
-            <button role="menuitem" disabled={blocked} onClick={() => snooze(Date.now() + 3600_000)}>
-              <span>Snooze for an hour {blocked && <small>Needs attention now</small>}</span>
+      {!archived && (
+        <>
+          <div className="agent-snooze-note">Snoozing won’t pause work</div>
+          {snoozed !== undefined ? (
+            <button role="menuitem" onClick={() => snooze(null)}>
+              <span>
+                Resume attention <small>Deferred until {new Date(snoozed).toLocaleString()}</small>
+              </span>
             </button>
-            <button
-              role="menuitem"
-              disabled={blocked}
-              onClick={() => {
-                const tomorrow = new Date();
-                tomorrow.setDate(tomorrow.getDate() + 1);
-                tomorrow.setHours(9, 0, 0, 0);
-                snooze(tomorrow.getTime());
-              }}
-            >
-              <span>Snooze until tomorrow, 9 am</span>
-            </button>
-            <button role="menuitem" disabled={blocked} onClick={() => (close(), openSnoozeAt(t, peer))}>
-              <span>Snooze until a time…</span>
-            </button>
-          </>
-        ))}
+          ) : (
+            <>
+              <button role="menuitem" disabled={blocked} onClick={() => snooze(Date.now() + 3600_000)}>
+                <span>Snooze for an hour {blocked && <small>Needs attention now</small>}</span>
+              </button>
+              <button
+                role="menuitem"
+                disabled={blocked}
+                onClick={() => {
+                  const tomorrow = new Date();
+                  tomorrow.setDate(tomorrow.getDate() + 1);
+                  tomorrow.setHours(9, 0, 0, 0);
+                  snooze(tomorrow.getTime());
+                }}
+              >
+                <span>Snooze until tomorrow, 9 am</span>
+              </button>
+              <button role="menuitem" disabled={blocked} onClick={() => (close(), openSnoozeAt(t, peer))}>
+                <span>Snooze until a time…</span>
+              </button>
+            </>
+          )}
+        </>
+      )}
       {archived ? (
-        <button role="menuitem" aria-keyshortcuts="d" onClick={() => (actions.notDone(t.id), close())}>
-          <span>Restore</span>
+        <button
+          role="menuitem"
+          className="agent-action-break"
+          aria-keyshortcuts="d"
+          onClick={() => (actions.notDone(t.id), close())}
+        >
+          <span>Restore</span> <Kbd of={KEYS.agentMenu.done} />
         </button>
       ) : (
         <button
           role="menuitem"
+          className="agent-action-break"
           aria-keyshortcuts="d"
           aria-disabled={Boolean(archiveReason)}
           onClick={() => (close(), actions.archiveAgent(state, t.name))}
         >
-          <span>Leave {archiveReason && <small>{archiveReason}</small>}</span> <Kbd of={KEYS.floor.done} />
+          <span>
+            Leave <small>{archiveReason ?? "Includes eligible descendants · reversible"}</small>
+          </span>{" "}
+          <Kbd of={KEYS.agentMenu.done} />
         </button>
       )}
       <button
         role="menuitem"
+        className="agent-retire-item"
         aria-disabled={Boolean(retirementReason)}
         onClick={() => (
           close(),
           retirementReason ? api.showRefusal(retirementReason) : void retireAgent(state, t, peer)
         )}
       >
-        <span>Retire {retirementReason && <small>{retirementReason}</small>}</span>
+        <span>
+          Retire <small>{retirementReason ?? "Permanent · review before retiring"}</small>
+        </span>
       </button>
     </>
   );
 }
 
-// Both the floor's visible Retry button and the agent context menu send the same request.
+// Reuse the open record when possible (including its selected entry). Otherwise
+// the palette opener waits for this exact UUID, never a new holder of the name.
+function openAgentSettings(t: TrajectoryInfo) {
+  const id = agentSettingsId(t);
+  const trigger = document.querySelector<HTMLButtonElement>(`.record-head .head-more[popovertarget="${id}"]`);
+  if (!trigger) return go(`${paths.trajectory(t.id)}?open=${id}`);
+  trigger.focus({ preventScroll: true });
+  if (!document.getElementById(id)?.matches(":popover-open")) trigger.click();
+}
+
 export const retryAgent = (name: string) => api.operation("send", { message: "Please try again.", to: [name] });
 
-function LocalAgentViews({ t, close }: { t: TrajectoryInfo; close: () => void }) {
+function LocalAgentViews({ state, t, close }: { state: HostState; t: TrajectoryInfo; close: () => void }) {
+  const live = useContext(Live);
   return (
     <>
       <button role="menuitem" onClick={() => (close(), go(paths.nucleus(t.id)))}>
         <span>Open in Nucleus</span>
       </button>
       <AnchorMenuAction agent={t} close={close} />
+      {!networkPeer && session()?.person.role === "owner" && (
+        <button role="menuitem" disabled={!live} onClick={() => (close(), openAgentSettings(t))}>
+          <span>
+            Agent settings…
+            <small>
+              {(t.model ?? state.model).split("/").pop()} · Idle wake {wakeInterval(t.idle_wake_ms)}
+            </small>
+          </span>
+        </button>
+      )}
     </>
   );
 }

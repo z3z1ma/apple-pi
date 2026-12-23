@@ -2,7 +2,6 @@ import { z } from "zod";
 
 // Only presentation controls with a closed value shape. Not an origin storage dump:
 // do not include drafts, auth, navigation history or arbitrary strings.
-export const chatDetailPreference = z.enum(["conversation", "tools", "full"]);
 export const spellLanguageId = z.enum(["verbs", "conversation", "concepts", "magic"]);
 export const paletteId = z.enum([
   "apple-pi",
@@ -42,7 +41,7 @@ export const nucleusPreference = z.strictObject({
 });
 export const desktopPreferences = z
   .strictObject({
-    "apple-pi-chat-detail": chatDetailPreference,
+    "apple-pi-chat-wide": z.boolean(),
     "apple-pi-nucleus": nucleusPreference,
     "apple-pi-workspace-report": fingerprint,
     "apple-pi-palette": paletteId,

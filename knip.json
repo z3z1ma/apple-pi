@@ -11,20 +11,13 @@
     "src/ui/views/frame.tsx",
     "src/ui/drawing/*.ts",
     "extensions/apple-pi.ts",
-    "test/*.test.ts",
-    "test/{demo,long-*,backlog,burst,crowd}.ts",
     "scripts/*.{ts,mjs}",
+    "examples/roundtable/ask.ts",
+    "examples/shared-browser/session.ts",
     "examples/activity/{collect,install,retention,view-data,review-queue}.{ts,mjs}"
   ],
-  "project": [
-    "src/**/*.{ts,tsx}",
-    "extensions/**/*.ts",
-    "test/**/*.ts",
-    "scripts/*.{ts,mjs}",
-    "examples/**/*.{ts,mjs}"
-  ],
-  "ignoreBinaries": ["clang", "cwebp", "jq", "rg", "rustc", "shellcheck", "Xvfb", "xdpyinfo"],
-  "ignore": ["test/fixtures/views/scan/**"],
+  "project": ["src/**/*.{ts,tsx}", "extensions/**/*.ts", "scripts/*.{ts,mjs}", "examples/**/*.{ts,mjs}"],
+  "ignoreBinaries": ["rustc", "shellcheck", "Xvfb"],
   "rules": {
     "cycles": "error"
   }

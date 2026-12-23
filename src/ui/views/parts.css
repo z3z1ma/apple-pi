@@ -120,6 +120,11 @@
   box-shadow: inset 1px 1px var(--line-2);
 }
 
+.json-port {
+  max-height: min(60dvh, 600px);
+  overflow: auto;
+  overflow-anchor: none;
+}
 .json {
   margin: 0;
   padding: var(--s1) 0;
@@ -134,25 +139,20 @@
   display: flex;
   gap: var(--s2);
   align-items: baseline;
-  padding: 0 var(--s2) 0 calc(var(--depth) * var(--s4) + var(--s2) + 12px);
+  padding: 0 var(--s2) 0 calc(var(--depth) * var(--s4) + var(--s2) + var(--s5));
   cursor: default;
 }
 .json li[aria-expanded] {
   position: relative;
   cursor: pointer;
+  min-height: var(--s6);
+  padding-block: 6px;
 }
 .json li[aria-expanded]::before {
-  content: "";
   position: absolute;
   left: calc(var(--depth) * var(--s4) + var(--s2));
-  top: 6px;
-  border: 4px solid transparent;
-  border-left-color: var(--fg-3);
-  border-right-width: 0;
-}
-.json li[aria-expanded="true"]::before {
-  transform: rotate(90deg);
-  transform-origin: 2px 4px;
+  top: 50%;
+  translate: 0 -50%;
 }
 .json li:hover {
   background: var(--bg-2);
@@ -213,6 +213,7 @@
 }
 .feed-item[aria-selected="true"] {
   background: var(--select);
+  border-radius: 0;
   box-shadow: var(--chosen);
 }
 .feed-item:focus-visible {
