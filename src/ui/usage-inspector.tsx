@@ -496,7 +496,7 @@ function UsageReadout({
 export function UsageInspector({ spend, lost, state }: { spend: number; lost: boolean; state: HostState }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
-  const [period, setPeriod] = useState<UsagePeriod>("24h");
+  const [period, setPeriod] = useState<UsagePeriod>("7d");
   const [group, setGroup] = useState<UsageGroup>("agent");
   const [metric, setMetric] = useState<UsageMetric>("cost");
   const { data, loading, error, refresh } = useUsageSnapshot(open, lost, period, group);
