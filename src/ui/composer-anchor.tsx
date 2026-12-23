@@ -102,12 +102,19 @@ export function AnchorMenuAction({ agent, close }: { agent: TrajectoryInfo; clos
   );
 }
 
+function identityDetail(agent: TrajectoryInfo | undefined, show: boolean) {
+  if (!show || !agent) return null;
+  const detail = agent.purpose || agent.cwd;
+  return <small title={detail}>{detail}</small>;
+}
+
 export function AnchorRecipient({
   state,
   name,
   context,
   root,
   anchored,
+  showDetail,
   away,
 }: {
   state: HostState;
@@ -115,6 +122,7 @@ export function AnchorRecipient({
   context: string;
   root: string;
   anchored: boolean;
+  showDetail: boolean;
   away: boolean;
 }) {
   const agent = state.trajectories.find((t) => t.name === name);
@@ -137,6 +145,7 @@ export function AnchorRecipient({
         <Mark state={state} name={name} size="sm" />
         <span className="anchor-name">
           <bdi>{name}</bdi>
+          {identityDetail(agent, showDetail)}
         </span>
         {anchored && <span className="anchor-state">Anchored</span>}
       </button>

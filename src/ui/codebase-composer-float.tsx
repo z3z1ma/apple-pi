@@ -1,7 +1,7 @@
 import { personalKey } from "./identity.ts";
 import { savePreference } from "./preferences.ts";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { COMPOSER_DISMISS, COMPOSER_REVEAL } from "./codebase-compose-events.ts";
+import { CodebaseAudience, COMPOSER_DISMISS, COMPOSER_REVEAL } from "./codebase-compose-events.ts";
 import { Glyph } from "./shell.tsx";
 import "./codebase-composer-float.css";
 
@@ -82,6 +82,7 @@ function useLauncherPlacement(onDrag: () => void) {
     const observer = new ResizeObserver(redraw);
     observer.observe(root.current!);
     observer.observe(card.current!);
+    observer.observe(button.current!);
     redraw();
     return () => observer.disconnect();
   }, []);
@@ -149,7 +150,10 @@ function useFloatMode() {
   return { mode, open, close, focus, hover, leave, clear };
 }
 
-export function CodebaseComposerFloat({ children }: { children: ReactNode }) {
+export function CodebaseComposerFloat({ children, unavailable }: { children: ReactNode; unavailable: string | null }) {
+  const [audience, publish] = useState("");
+  const label = unavailable ? `Unavailable · ${unavailable}` : audience;
+  const description = label || "No recipient";
   const id = useId();
   const visibility = useFloatMode();
   const { mode, open, focus, hover, leave } = visibility;
@@ -190,10 +194,11 @@ export function CodebaseComposerFloat({ children }: { children: ReactNode }) {
         type="button"
         className="codebase-compose-launcher"
         ref={launcher.button}
-        aria-label={mode === "pinned" ? "Collapse composer" : "Open composer"}
+        data-audience={Boolean(label) || undefined}
+        aria-label={`${mode === "pinned" ? "Collapse composer" : "Open composer"} · ${description}`}
         aria-expanded={mode !== "closed"}
         aria-controls={id}
-        title="Composer · drag to move, Alt+arrow keys to adjust, Alt+Home to reset"
+        title={`${description} · Drag to move, Alt+arrow keys to adjust, Alt+Home to reset`}
         onPointerDown={launcher.down}
         onPointerMove={launcher.move}
         onPointerUp={launcher.finish}
@@ -212,6 +217,7 @@ export function CodebaseComposerFloat({ children }: { children: ReactNode }) {
         }}
       >
         <Glyph className="codebase-compose-glyph" />
+        {label && <bdi>{label}</bdi>}
       </button>
       <section
         id={id}
@@ -228,7 +234,7 @@ export function CodebaseComposerFloat({ children }: { children: ReactNode }) {
             <path d="m4.5 4.5 7 7m0-7-7 7" />
           </svg>
         </button>
-        {children}
+        <CodebaseAudience value={publish}>{children}</CodebaseAudience>
       </section>
     </div>
   );

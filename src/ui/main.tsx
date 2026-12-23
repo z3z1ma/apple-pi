@@ -93,7 +93,6 @@ import {
   sideCovered,
   revealMain,
   go,
-  openSide,
   paths,
   decisionPath,
   setParam,
@@ -657,7 +656,7 @@ function draftContext(place: Place, task: AppRenderProps["task"], owner: string 
 function advanceInCodebase(state: HostState, name: string, input: RefObject<HTMLTextAreaElement | null>) {
   const agent = primaryAgents(state).find((item) => item.name === name);
   if (!agent) return;
-  openSide(`agent:${agent.name}`, agent.id);
+  setParam("agent", agent.id);
   nextPaneFrame(() => input.current?.focus({ preventScroll: true }));
 }
 
@@ -742,7 +741,7 @@ function renderMain({
         <NetworkSurface place={place}>{view}</NetworkSurface>
       </div>
       {codebase ? (
-        <CodebaseComposerFloat>{composeDock}</CodebaseComposerFloat>
+        <CodebaseComposerFloat unavailable={target.unavailable}>{composeDock}</CodebaseComposerFloat>
       ) : (
         <DraftDock place={dockPlace(place)} ready={!!state}>
           {composeDock}

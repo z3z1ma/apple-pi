@@ -117,6 +117,11 @@ export function newSideLines(selection: SelectedLineRange | null): Lines | undef
   return [Math.min(selection.start, selection.end), Math.max(selection.start, selection.end)];
 }
 
+// Task file previews share this menu, but use the task draft rather than the Codebase π composer.
+function discussionLabel(evidence: LineEvidence, suffix: string) {
+  return evidence.onAsk ? "Discuss in π" : `Discuss ${suffix}`;
+}
+
 export function evidenceGroup(lines: Lines | undefined, evidence: LineEvidence, valid: () => boolean): Group {
   const actions: Action[] = [];
   if (!lines || !evidence.canAttach) return { name: "Saved reference", actions };
@@ -131,19 +136,19 @@ export function evidenceGroup(lines: Lines | undefined, evidence: LineEvidence, 
     detail: "Add the exact saved reference to the draft without sending.",
     run: guarded(evidence.onAttach),
   });
-  if (evidence.onAsk)
-    actions.push({
-      label: `Ask about ${suffix}…`,
-      hint: "Choose context",
-      detail: "Review the saved code, then choose a new agent or a Side-Thread.",
-      run: guarded(evidence.onAsk),
-    });
   if (evidence.onDiscuss)
     actions.push({
-      label: `Discuss ${suffix}`,
-      hint: "Focus draft",
-      detail: "Attach and focus the current draft. Nothing is sent.",
+      label: discussionLabel(evidence, suffix),
+      hint: "Current draft",
+      detail: "Attach the saved reference and focus the current draft. Nothing is sent.",
       run: guarded(evidence.onDiscuss),
+    });
+  if (evidence.onAsk)
+    actions.push({
+      label: "Ask separately…",
+      hint: "New conversation",
+      detail: "Review the saved code, then choose a new agent or a Side-Thread.",
+      run: guarded(evidence.onAsk),
     });
   if (saved)
     actions.push({

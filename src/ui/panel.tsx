@@ -1063,7 +1063,10 @@ export function Panel({
           onClick={() => {
             setParam("code", "1");
             requestAnimationFrame(() =>
-              document.querySelector<HTMLButtonElement>(".codebase-return-to-panel")?.focus(),
+              (
+                document.querySelector<HTMLButtonElement>(".codebase-return-to-panel") ??
+                document.querySelector<HTMLButtonElement>(".codebase-agent-split")
+              )?.focus(),
             );
           }}
         >

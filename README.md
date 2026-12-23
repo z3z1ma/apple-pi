@@ -226,7 +226,11 @@ While recording the animation at the top of this page, we noticed an agent disap
   <a href="media/codebase.png"><img src="media/codebase.png" width="49%" alt="Codebase with the atlasGutter function selected and the menu for discussing those lines open"></a>
 </p>
 
-Select those three lines, choose **Discuss Lines** and ask, “Why do we need the width of the whole canvas here?” You can also point at a region of an image, a line in command output or a hunk of a captured Git diff and attach it to a message. When you say “this,” the other participant gets a reference to the thing you meant, even if the working tree has moved on.
+Choose an agent in the Codebase toolbar. The floating **π** composer now writes to that agent without moving the editor. Use the split button next to the name when you want to read the conversation alongside the code. Switching agents keeps each draft separate. If you pinned the composer to another agent, unanchor it first.
+
+Select those three lines, choose **Discuss in π** and ask, “Why do we need the width of the whole canvas here?” You can also point at a region of an image, a line in command output or a hunk of a captured Git diff and attach it to a message. When you say “this,” the other participant gets a reference to the thing you meant, even if the working tree has moved on.
+
+In a shared Codebase session, **Chat** is for the people in the session. Choosing an agent doesn’t share the session. Open the agent selector and choose **Loop … in** to review the scope of access and optionally draft a review request. Changing the selected agent doesn’t revoke access; use **Manage access** to remove it.
 
 ### Who has the keyboard?
 

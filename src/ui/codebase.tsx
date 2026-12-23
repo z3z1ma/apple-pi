@@ -17,22 +17,11 @@ import { BufferPane, BufferTabs, filename, parent, useBufferWatches } from "./co
 import type { EditorLocation } from "./codebase-editor.tsx";
 import { CodebaseFinder } from "./codebase-finder.tsx";
 import { Questions, useCodeQuestions } from "./codebase-questions.tsx";
-import { AgentPicker } from "./agent-picker.tsx";
-import { startAgentIn } from "./composer.tsx";
+import { CodebaseAgent } from "./codebase-agent.tsx";
 import { CodeIcon, SearchTools } from "./codebase-tools.tsx";
 import { CodebaseTree } from "./codebase-tree.tsx";
-import { primaryAgents } from "./facts.ts";
 import { Kbd, KEYS, sideTabKey } from "./keys.tsx";
-import {
-  clearCodebaseAgent,
-  codebaseAgent,
-  codebaseFilePath,
-  codebaseOnly,
-  openSide,
-  paths,
-  setParam,
-  showCodebaseFile,
-} from "./route.ts";
+import { codebaseFilePath, openSide, paths, setParam, showCodebaseFile } from "./route.ts";
 import { SplitPanes } from "./split-panes.tsx";
 
 import { pane } from "./pane.ts";
@@ -68,8 +57,8 @@ function useCodebaseAddress(store: BufferStore, onFileRequest: (ready: boolean) 
   }, [store, onFileRequest]);
 }
 
-function showBeside(tab: string, agent?: string) {
-  openSide(tab, agent);
+function showBeside(tab: string) {
+  openSide(tab);
   if (swapsCodebaseReading()) {
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".codebase-return-to-code")?.focus());
   }
@@ -84,29 +73,6 @@ function focusBufferTabs(active: boolean, filesVisible: boolean) {
         : ".codebase-find";
     document.querySelector<HTMLButtonElement>(target)?.focus();
   });
-}
-
-function Team({ state, inSession }: { state: HostState; inSession: boolean }) {
-  const root = useViewRoot();
-  const selected = codebaseAgent();
-  const agents = primaryAgents(state);
-  const fresh = selected === "new";
-  return (
-    <AgentPicker
-      label="Choose chat beside editor"
-      icon={selected ? undefined : <CodeIcon name="chat" />}
-      placeholder={fresh ? "New agent" : inSession ? "Agent chat" : "Chat"}
-      clearLabel="Clear agent beside editor"
-      onNew={() => (fresh ? startAgentIn({ suggested: root }) : setParam("agent", "new"))}
-      state={state}
-      selected={selected}
-      onSelect={(id) => {
-        if (!id) return clearCodebaseAgent(agents.find((agent) => agent.id === selected)?.name);
-        const agent = agents.find((item) => item.id === id);
-        if (agent) showBeside(`agent:${agent.name}`, id);
-      }}
-    />
-  );
 }
 
 type Finder = "file" | "grep";
@@ -227,7 +193,7 @@ function ExplorerTools({
   );
 }
 function EditorBar({
-  state,
+  agent,
   filesFolded,
   narrow,
   toggle,
@@ -237,16 +203,20 @@ function EditorBar({
   hasTabs,
   heading,
   children,
-}: CodebaseTools & { controls: ReactNode; heading: ReactNode; hasTabs: boolean; children: ReactNode }) {
+}: CodebaseTools & {
+  agent: ReactNode;
+  controls: ReactNode;
+  heading: ReactNode;
+  hasTabs: boolean;
+  children: ReactNode;
+}) {
   const root = useViewRoot();
-  const panel = new URLSearchParams(location.search).get("panel");
   return (
     <header className="codebase-bar">
       {(filesFolded || narrow) && toggle}
       {!inSession && filesFolded && <SearchTools find={setFinder} />}
       {heading ?? (hasTabs && children)}
-      <div className="codebase-toolbar-side" role="group" aria-label="Side panel">
-        {controls}
+      <div className="codebase-toolbar-side" role="group" aria-label="Workspace tools">
         {!inSession && (
           <button
             className="btn small codebase-changes"
@@ -258,12 +228,8 @@ function EditorBar({
             <span>Changes</span>
           </button>
         )}
-        <Team state={state} inSession={inSession} />
-        {panel && codebaseOnly() && (
-          <button className="btn small codebase-return-to-panel" onClick={() => showBeside(panel)}>
-            Return to side panel
-          </button>
-        )}
+        {controls}
+        {agent}
       </div>
     </header>
   );
@@ -329,10 +295,7 @@ export default function Codebase({ state }: { state: HostState }) {
   const root = useViewRoot();
   const store = workspaceBuffers(root);
   const snapshot = useSyncExternalStore(store.subscribe, store.snapshot);
-  const room = useCodeRoom(state, root, snapshot, (id) => {
-    const agent = primaryAgents(state).find((a) => a.id === id);
-    if (agent) showBeside(`agent:${agent.name}`, id);
-  });
+  const room = useCodeRoom(root, snapshot);
   const [refresh, setRefresh] = useState(0);
   const layout = useCodebaseLayout();
   const { page, editor, narrow } = layout;
@@ -436,7 +399,13 @@ export default function Codebase({ state }: { state: HostState }) {
             />
           </section>
           <section ref={editor} className="codebase-buffers" aria-label="File buffers" tabIndex={-1}>
-            <EditorBar {...tools} controls={room.controls} heading={room.heading} hasTabs={snapshot.tabs.length > 0}>
+            <EditorBar
+              {...tools}
+              agent={<CodebaseAgent key={room.seatKey} split={showBeside} state={state} session={room.access} />}
+              controls={room.controls}
+              heading={room.heading}
+              hasTabs={snapshot.tabs.length > 0}
+            >
               <BufferTabs
                 state={snapshot}
                 store={store}

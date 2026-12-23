@@ -65,6 +65,12 @@ dialog.code-question {
   padding: var(--s2);
   font: var(--mono)/1.5 var(--f-mono);
 }
+.code-question-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  justify-content: flex-end;
+}
 .code-question .form > .btn {
   justify-self: end;
 }

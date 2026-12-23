@@ -367,18 +367,6 @@ function Discussion({ actions, writable }: { actions: BufferActions; writable: b
   return (
     <>
       {" "}
-      {writable && (
-        <button
-          className="link"
-          disabled={!actions.attachable && !actions.questions}
-          onClick={() => actions.ask()}
-          title="Ask in a Side-Thread or revisit past questions"
-          aria-haspopup="dialog"
-        >
-          <CodeIcon name="ask" />
-          {actions.questions ? `Ask · ${actions.questions}` : "Ask"}
-        </button>
-      )}
       <button
         className="link"
         disabled={!actions.attachable}
@@ -390,8 +378,20 @@ function Discussion({ actions, writable }: { actions: BufferActions; writable: b
         }
       >
         <CodeIcon name="attach" />
-        Discuss
+        {writable ? "Discuss in π" : "Discuss"}
       </button>
+      {writable && (
+        <button
+          className="link"
+          disabled={!actions.attachable && !actions.questions}
+          onClick={() => actions.ask()}
+          title="Ask a new agent, start a Side-Thread or revisit past questions"
+          aria-haspopup="dialog"
+        >
+          <CodeIcon name="ask" />
+          {actions.questions ? `Ask separately · ${actions.questions}` : "Ask separately…"}
+        </button>
+      )}
     </>
   );
 }

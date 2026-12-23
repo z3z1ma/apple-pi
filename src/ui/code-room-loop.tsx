@@ -1,34 +1,32 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { RoomAction, RoomEntry } from "../core/code-room.ts";
 import type { NetworkDirectory } from "../core/network.ts";
-import { showRefusal, type HostState } from "./api.ts";
-import { searchRoster } from "./agent-search.ts";
+import { showRefusal, type TrajectoryInfo } from "./api.ts";
 import { roomAudiences, roomPrompt, prepareRoomDraft } from "./code-room-handoff.ts";
 import { useDirectory } from "./remote-directory.tsx";
 import { codebaseAgent, openSplit, paths } from "./route.ts";
 import { composerAnchor, useComposerAnchor } from "./composer-anchor.tsx";
 import { revealCodebaseComposer } from "./codebase-compose-events.ts";
 
-type Props = {
-  state: HostState;
+export type AgentSession = {
   directory: NetworkDirectory;
   current: RoomEntry;
   root: string;
   agents: { id: string; name: string }[];
   sessionPath?: string | undefined;
   sessionPeers?: string[];
+  selection?: () => string | undefined;
   close?: () => void;
-  chat: (id: string) => void;
-  act: (action: RoomAction, success?: () => void) => Promise<void>;
+  act: (action: RoomAction) => Promise<void>;
 };
 
-function AccessList({ agents, chat, act, directory }: Props) {
+function AccessList({ agents, act, directory }: AgentSession) {
   if (!agents.length) return null;
   const audience = roomAudiences(directory);
   return (
     <div className="room-access-list">
       <h3>
-        With access <span className="count">{agents.length}</span>
+        Agents with access <span className="count">{agents.length}</span>
       </h3>
       {agents.map((agent) => (
         <div key={agent.id} className="room-control-row" role="group" aria-label={agent.name}>
@@ -39,9 +37,6 @@ function AccessList({ agents, chat, act, directory }: Props) {
             <p>{audience(agent.id).label}</p>
           </div>
           <div className="room-actions">
-            <button className="btn small" onClick={() => chat(agent.id)}>
-              Open chat
-            </button>
             <button className="btn small" onClick={() => act({ type: "remove", agent: agent.id })}>
               Remove access
             </button>
@@ -52,58 +47,23 @@ function AccessList({ agents, chat, act, directory }: Props) {
   );
 }
 
-function agentChoices({ state, directory }: Props, query: string) {
-  const paired = codebaseAgent();
-  const audienceFor = roomAudiences(directory);
-  const options = searchRoster(state.trajectories, query).map(({ agent }) => {
-    const audience = audienceFor(agent.id);
-    return {
-      ...audience,
-      id: agent.id,
-      name: agent.name,
-      held: agent.held,
-      paired: agent.id === paired,
-      key: JSON.stringify([agent.id, agent.name, audience.policy]),
-    };
-  });
-  return query.trim()
-    ? options
-    : options.sort((a, b) => Number(b.paired) - Number(a.paired) || Number(b.publicChat) - Number(a.publicChat));
-}
-
-type Choice = ReturnType<typeof agentChoices>[number];
-function Candidates({ choices, selected, pick }: { choices: Choice[]; selected: string; pick: (key: string) => void }) {
+export function SessionAgents(props: AgentSession) {
   return (
-    <div className="room-machine-list" role="group" aria-label="Local agents">
-      {choices.slice(0, 40).map((item) => (
-        <label key={item.id}>
-          <input
-            type="radio"
-            name="room-agent"
-            checked={selected === item.key}
-            disabled={item.held || !item.known}
-            onChange={() => pick(item.key)}
-          />
-          <strong className="room-control-item">
-            <bdi>{item.name}</bdi>
-          </strong>
-          <span className="room-agent-visibility">
-            {item.held ? "On hold · " : item.paired ? "Beside editor · " : ""}
-            {item.label}
-          </span>
-        </label>
-      ))}
-      {!choices.length && <p>No matching local agents.</p>}
-      {choices.length > 40 && <p>Showing 40 of {choices.length}. Search to narrow the list.</p>}
-    </div>
+    <section>
+      <AccessList {...props} />
+      <p>Choose an agent in the editor toolbar, then open the selector again to grant session access.</p>
+      <SharedChats {...props} />
+    </section>
   );
 }
 
-function useReview(path: string) {
+type Choice = Pick<TrajectoryInfo, "id" | "name"> & { label: string };
+type Props = AgentSession & { close: () => void };
+function useReview(path: string, selection: string | undefined) {
   const [review, set] = useState<{ path: string; text: string }>();
   useEffect(() => {
     let active = true;
-    void roomPrompt(path).then(
+    void roomPrompt(path, selection).then(
       (text) => {
         if (active) set({ path, text });
       },
@@ -114,14 +74,14 @@ function useReview(path: string) {
     return () => {
       active = false;
     };
-  }, [path]);
+  }, [path, selection]);
   return review?.path === path ? review.text : undefined;
 }
 
-function openDraft({ root, chat }: Props, id: string, text: string) {
+function openDraft({ root, close }: Props, id: string, text: string) {
   if (composerAnchor()) throw new Error("Unanchor the composer to draft a message. Access is already granted.");
   const prepared = prepareRoomDraft(root, id, text);
-  chat(id);
+  close();
   requestAnimationFrame(() => {
     if (codebaseAgent() !== id || composerAnchor()) return;
     revealCodebaseComposer(true);
@@ -129,7 +89,7 @@ function openDraft({ root, chat }: Props, id: string, text: string) {
   });
 }
 
-function Actions({ props, agent, review }: { props: Props; agent: Choice; review: string | undefined }) {
+function Actions({ props, agent, review, run }: { props: Props; agent: Choice; review: string | undefined; run: Run }) {
   const anchor = useComposerAnchor();
   const { error } = useDirectory();
   const granted = props.agents.some((item) => item.id === agent.id);
@@ -149,7 +109,7 @@ function Actions({ props, agent, review }: { props: Props; agent: Choice; review
       if (active.current) openDraft(props, agent.id, review!);
     }
     if (granted) open();
-    else void props.act(grant, open);
+    else void run(grant, open);
   }
   return (
     <>
@@ -167,10 +127,16 @@ function Actions({ props, agent, review }: { props: Props; agent: Choice; review
           Unanchor the composer from <bdi>{anchor.name}</bdi> to draft a review.
         </p>
       )}
-      {review === "" && <p role="alert">Could not prepare a review. You can still grant access and open chat.</p>}
+      {review === "" && (
+        <p role="alert">Could not prepare a review. You can still grant access and write your own message.</p>
+      )}
       <div className="room-commit">
-        {!granted && (
-          <button className="btn small" onClick={() => props.act(grant)}>
+        {granted ? (
+          <button className="btn small" onClick={() => run({ type: "remove", agent: agent.id }, props.close)}>
+            Remove access
+          </button>
+        ) : (
+          <button className="btn small" onClick={() => run(grant, props.close)}>
             Grant access only
           </button>
         )}
@@ -189,7 +155,7 @@ function Actions({ props, agent, review }: { props: Props; agent: Choice; review
 
 // Discover chats from the authenticated directory, never a route embedded
 // in a message. A writable conversation is not evidence of a draft grant.
-function SharedChats({ directory, current, sessionPeers, close }: Props) {
+function SharedChats({ directory, current, sessionPeers, close }: AgentSession) {
   const [query, filter] = useState("");
   const machines = new Set([current.host.id, ...(sessionPeers ?? [])]);
   const hosts = directory.peers.filter(
@@ -246,29 +212,13 @@ function SharedChats({ directory, current, sessionPeers, close }: Props) {
     </details>
   );
 }
-export function AgentAccess(props: Props) {
-  const [query, filter] = useState("");
-  const options = agentChoices(props, query);
-  const [selected, pick] = useState(() => options.find((item) => item.paired)?.key ?? "");
-  const agent = options.find((item) => item.key === selected && !item.held && item.known);
+type Run = (action: RoomAction, done: () => void) => Promise<void>;
+function Permission({ props, agent, run }: { props: Props; agent: Choice; run: Run }) {
   const path = props.sessionPath ?? "";
-  const review = useReview(path);
+  const [selection] = useState(() => props.selection?.());
+  const review = useReview(path, selection);
   return (
     <section>
-      <AccessList {...props} />
-      <SharedChats {...props} />
-      <h3>Local agents</h3>
-      <input
-        type="text"
-        aria-label="Find a local agent"
-        placeholder="Search local agents…"
-        value={query}
-        onChange={(event) => {
-          filter(event.currentTarget.value);
-          pick("");
-        }}
-      />
-      <Candidates choices={options} selected={selected} pick={pick} />
       <p>
         The agent can see participants
         {props.current.repository && ", browse the entire repository"} and read and edit all current and future drafts.
@@ -280,9 +230,10 @@ export function AgentAccess(props: Props) {
         {path && (
           <code>
             <bdi>{path}</bdi>
+            {selection && ` · ${selection}`}
           </code>
         )}
-        <p>Review the message beside the editor before sending. Your existing draft won’t be replaced.</p>
+        <p>Review the draft in π before sending. Your existing draft won’t be replaced.</p>
         {review && (
           <details>
             <summary>Preview message</summary>
@@ -293,9 +244,96 @@ export function AgentAccess(props: Props) {
           </details>
         )}
       </div>
-      {agent && (
-        <Actions key={JSON.stringify([props.root, agent.key, path])} props={props} agent={agent} review={review} />
-      )}
+      <Actions
+        key={JSON.stringify([props.root, agent.id, path])}
+        props={props}
+        agent={agent}
+        review={review}
+        run={run}
+      />
     </section>
+  );
+}
+
+export function AgentAccess({
+  session,
+  agent,
+  close,
+  stale,
+}: {
+  stale: boolean;
+  session: AgentSession;
+  agent: Choice | undefined;
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState("");
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  const run: Run = async (action, done) => {
+    wait(true);
+    fail("");
+    try {
+      await session.act(action);
+      done();
+    } catch (e) {
+      fail(e instanceof Error ? e.message : String(e));
+    } finally {
+      wait(false);
+    }
+  };
+  return (
+    <dialog
+      className="room-controls room-sessions"
+      ref={dialog}
+      aria-labelledby={title}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) close();
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <header>
+        <h2 id={title}>
+          Session access
+          {agent && (
+            <>
+              {" "}
+              · <bdi>{agent.name}</bdi>
+            </>
+          )}
+        </h2>
+        <button className="btn small" disabled={busy} onClick={close}>
+          Close
+        </button>
+      </header>
+      <div className="room-control-body">
+        <fieldset disabled={busy}>
+          {stale ? (
+            <section>
+              <p role="alert">Agent or sharing settings changed. Close and choose again.</p>
+            </section>
+          ) : agent ? (
+            <Permission key={session.sessionPath} props={{ ...session, close }} agent={agent} run={run} />
+          ) : (
+            <section>
+              <AccessList {...session} act={(action) => run(action, () => {})} />
+              {!session.agents.length && (
+                <p>No agents have access. Select an agent and choose “Loop in” to grant access.</p>
+              )}
+              <SharedChats {...session} close={close} />
+            </section>
+          )}
+        </fieldset>
+      </div>
+      {(error || busy) && (
+        <footer>{error ? <p role="alert">{error}</p> : <p role="status">Updating access…</p>}</footer>
+      )}
+    </dialog>
   );
 }

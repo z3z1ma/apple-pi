@@ -67,13 +67,13 @@ import {
   useComposerAttachments,
 } from "./composer-attachments.tsx";
 import { RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./instruments.tsx";
-import { revealCodebaseComposer } from "./codebase-compose-events.ts";
+import { revealCodebaseComposer, useCodebaseAudience } from "./codebase-compose-events.ts";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
 import { Path } from "./path.tsx";
 import { type Spell, matchingPrompts, slashAt, usePrompts, usePublishPromptRoot } from "./prompts.ts";
 import { offerUndo } from "./presentation-undo.tsx";
-import { go, paths, openSide, codebaseAgent, setParam, place, revealMain } from "./route.ts";
+import { go, paths, codebaseAgent, setParam, place, revealMain } from "./route.ts";
 import { EFFORTS } from "./model-efforts.ts";
 import { FEW } from "./record-facts.ts";
 import { refPattern } from "./words.tsx";
@@ -838,6 +838,7 @@ export function Composer({
   const update = (change: Partial<Message>) => setMessage((m) => ({ ...m, ...change }));
   const { base, task, taskInfo, broadcast, agents, reached, addressed } = addressingOf(message, to, state);
   const delivery = resolveDelivery(message, agents, state, anchor, pageName);
+  useCodebaseAudience(() => audienceLabel(message.fresh, reached, task, anchor));
   const project = composerProject(message.fresh, viewRoot);
   usePublishPromptRoot(project);
   const [focused, setFocused] = useState(false);
@@ -2117,6 +2118,7 @@ export function Composer({
           name={name}
           context={context}
           root={viewRoot}
+          showDetail={Boolean(codebase)}
           anchored={Boolean(anchor)}
           away={away}
         />
@@ -2919,6 +2921,22 @@ function pickerRows(
   }));
 }
 
+function audienceNames(fresh: Fresh | null, reached: string[], task: number | null) {
+  const names = reached.map(recipientLabel);
+  if (fresh) names.unshift(fresh.name.trim() ? `New agent: ${fresh.name.trim()}` : "New agent");
+  if (task !== null) names.push(`Task ${task}`);
+  return names;
+}
+
+function audienceLabel(fresh: Fresh | null, reached: string[], task: number | null, anchor: ComposerAnchor | null) {
+  const names = audienceNames(fresh, reached, task);
+  if (anchor && names[0] !== anchor.name) return `Review anchor · ${anchor.name}`;
+  if (!names.length) return "";
+  const count = names.length - 1 + (fresh?.additionalModels?.length ?? 0);
+  const prefix = anchor ? "Anchored to " : fresh ? "" : "To ";
+  return `${prefix}${names[0]}${count ? ` +${count}` : ""}`;
+}
+
 function addressingOf(message: Message, to: Addressee | null, state: HostState | undefined) {
   const base = message.fresh || message.portable ? null : to;
   const task = base?.kind === "task" ? base.id : message.task;
@@ -3164,7 +3182,7 @@ function singleLaunch(fresh: Fresh | null) {
 }
 function followLaunch(started: string[], advance: boolean, pair: unknown) {
   if (advance || started.length !== 1) return;
-  if (typeof pair === "string") openSide(`agent:${started[0]}`, pair);
+  if (typeof pair === "string") setParam("agent", pair);
   else if (networkNew()) go(paths.trajectory(started[0]!));
 }
 // The fixed launch toolbar can still be visible when the warning explaining

@@ -167,7 +167,7 @@ function LineQuestion({ item }: { item: Question }) {
       className="code-line-question"
       contentEditable={false}
       onClick={() => open(`agent:${item.id}`)}
-      title={`Open beside code · ${item.range} · ${item.question}`}
+      title={`Open in split · ${item.range} · ${item.question}`}
     >
       <Mark state={state} name={name} size="xs" />
       <b>{name}</b>
@@ -243,7 +243,7 @@ function History({
         if (!agent) return null;
         const parent = agent.sideThread ? (agent.parent ?? "Side-Thread") : agent.name;
         return (
-          <button type="button" key={item.id} onClick={() => show(item.id)} title="Open beside code">
+          <button type="button" key={item.id} onClick={() => show(item.id)} title="Open in split">
             <span className="code-question-meta">
               <Mark name={parent} state={state} size="xs" />
               <span>{parent}</span> · {agent.state}
@@ -320,6 +320,23 @@ function QuestionNotice({ live, from }: { live: boolean; from: string }) {
   );
 }
 
+function QuestionStarted({ isNew, open, close }: { isNew: boolean; open: () => void; close: () => void }) {
+  return (
+    <div className="form">
+      <h2 role="status">{isNew ? "New agent started" : "Side-Thread started"}</h2>
+      <p>Your question is in a separate conversation. Your π draft hasn’t changed.</p>
+      <div className="code-question-actions">
+        <button type="button" className="btn" onClick={open}>
+          Open in split
+        </button>
+        <button type="button" className="btn primary" onClick={close} autoFocus>
+          Back to code
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function QuestionForm({
   target,
   root,
@@ -342,6 +359,7 @@ function QuestionForm({
   const [from, setFrom] = useState(() => defaultSource(agents, root));
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
+  const [started, setStarted] = useState("");
   const [error, setError] = useState("");
   const ready = scope && "ref" in scope ? scope : undefined;
   const source = agents.find((a) => a.id === from);
@@ -358,12 +376,13 @@ function QuestionForm({
         ? await operation("spawn", { cwd: root, message: `${opening}${ready.ref}\n\n${body}${excerpt}` })
         : await startSideThread({ from, refs: [ready.ref], question: `${body}\n\nScope: ${ready.ref}${excerpt}` });
       if (!result || typeof result.id !== "string") throw new Error("Could not start the conversation.");
-      show(result.id);
+      setStarted(result.id);
     } catch (cause) {
       setError(String(cause));
       setBusy(false);
     }
   };
+  if (started) return <QuestionStarted isNew={isNew} open={() => show(started)} close={close} />;
   return (
     <form
       className="form"
@@ -373,7 +392,7 @@ function QuestionForm({
       }}
     >
       <header>
-        <h2>Ask about code</h2>
+        <h2>Ask separately</h2>
         {historyCount > 0 && (
           <button
             type="button"
@@ -458,7 +477,7 @@ function QuestionDialog({
     open(`agent:${id}`);
   };
   return (
-    <dialog ref={dialog} aria-label="Ask about code" className="code-question" onCancel={close}>
+    <dialog ref={dialog} aria-label="Ask separately" className="code-question" onCancel={close}>
       <QuestionForm
         target={target}
         root={root}

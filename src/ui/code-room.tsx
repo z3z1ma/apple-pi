@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useReducer, useRef } from "react";
 import type { RoomAction, RoomEntry, RoomView } from "../core/code-room.ts";
 import { codeLimit } from "../core/shared-edit.ts";
-import type { HostState } from "./api.ts";
 import { dirty, type Buffers } from "./codebase-buffers.ts";
 import { type RoomClient, postRoom, scope } from "./code-room-client.ts";
 import { RoomChat, RoomChatToggle } from "./code-room-chat.tsx";
@@ -274,12 +273,24 @@ function savedFiles(root: string, snapshot: Buffers) {
 function directoryFiles(current: RoomEntry | undefined, root: string, snapshot: Buffers) {
   return current?.root && root !== current.root ? [] : savedFiles(root, snapshot);
 }
+function reviewSelection(client: RoomClient | undefined) {
+  if (!client?.doc || client.blocked || client.switching) return;
+  const { anchor, head } = client.selection;
+  if (anchor === head) return;
+  const { buffer } = client.doc;
+  const line = (end: number) => buffer.text.slice(0, end).split("\n").length;
+  const start = line(Math.min(anchor, head));
+  const end = line(Math.max(anchor, head) - 1);
+  return `${start === end ? `line ${start}` : `lines ${start}–${end}`} at revision ${buffer.revision}`;
+}
 function controlsFor(client: RoomClient | undefined) {
+  const view = client?.doc?.view;
   return {
-    sessionPath: client?.doc?.view.path,
-    sessionPeers: Array.from(new Set(client?.doc?.view.members.map((m) => m.peer))),
+    seatKey: client?.scope.tab,
+    sessionPath: view?.path,
+    sessionPeers: Array.from(new Set(view?.members.map((m) => m.peer))),
     agents: client?.agents ?? [],
-    files: client?.doc?.view.files.map((f) => f.path) ?? [],
+    files: view?.files.map((f) => f.path) ?? [],
   };
 }
 function sharedFile(action: Extract<RoomAction, { type: "add" }>, files: ReturnType<typeof savedFiles>) {
@@ -343,7 +354,7 @@ function roomTools(
     );
   return client?.ended ? null : controls;
 }
-export function useCodeRoom(state: HostState, root: string, snapshot: Buffers, chat: (id: string) => void) {
+export function useCodeRoom(root: string, snapshot: Buffers) {
   const { data, refresh } = useDirectory();
   const { room, client, active, move, join } = useRoomSeat();
   const [, render] = useReducer((n) => n + 1, 0);
@@ -371,24 +382,28 @@ export function useCodeRoom(state: HostState, root: string, snapshot: Buffers, c
       render();
     }
   }, [data, client]);
+  const info = controlsFor(client);
   const controls = data && (
     <RoomControls
-      state={state}
       directory={data}
       root={root}
       active={snapshot.active}
       available={files.map((f) => f.path)}
       rooms={data.codeRooms ?? []}
       current={current}
-      {...controlsFor(client)}
+      {...info}
       join={join}
-      chat={chat}
       act={act}
     />
   );
   const pane = (explore: Explore) =>
     client ? <Room key={client.scope.tab} client={client} leave={() => room.leave(client)} explore={explore} /> : null;
   return {
+    seatKey: info.seatKey,
+    access:
+      data && current && !client?.ended
+        ? { root, directory: data, current, ...info, act, selection: () => reviewSelection(client) }
+        : undefined,
     controls: roomTools(active, client, move, controls),
     client,
     pane,

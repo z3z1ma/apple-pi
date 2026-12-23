@@ -1,6 +1,21 @@
 .main[data-place="codebase"] {
   position: static;
 }
+/* Leave the default launcher clear of Save, comparison and file status controls.
+   The footer gets its full width on narrow editor panes. */
+.main[data-place="codebase"]:has(> .codebase-composer-float [data-audience]) {
+  --launcher-clearance: 264px;
+}
+.main[data-place="codebase"] :is(.code-room-document:only-child > footer, .codebase-buffer-foot) {
+  padding-inline-end: var(--launcher-clearance, 80px);
+}
+@container (width < 620px) {
+  .main[data-place="codebase"]:has(> .codebase-composer-float [data-audience])
+    :is(.code-room-document:only-child > footer, .codebase-buffer-foot) {
+    padding-inline-end: var(--s3);
+    padding-block-end: 66px;
+  }
+}
 .codebase-composer-float {
   position: absolute;
   inset: 0 0 0 var(--rail-track, var(--rail));
@@ -9,13 +24,16 @@
 }
 .codebase-compose-launcher {
   position: absolute;
-  inset: auto var(--s3) var(--s3) auto;
+  inset: auto;
   border-radius: 14px;
-  width: 54px;
-  height: 54px;
-  display: grid;
-  place-items: center;
-  padding: 0;
+  width: max-content;
+  max-width: min(240px, calc(100% - 24px));
+  height: 46px;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 0 var(--s3);
+  font: 550 var(--sans-s)/1.3 var(--f-sans);
   border: 1px solid var(--line-2);
   background: var(--bg-float);
   color: var(--ink);
@@ -42,8 +60,14 @@
   cursor: grabbing;
 }
 .codebase-compose-glyph {
-  width: 29px;
-  height: 29px;
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+.codebase-compose-launcher bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .codebase-compose-dock {
   position: absolute;

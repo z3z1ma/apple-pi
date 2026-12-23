@@ -1,6 +1,6 @@
 import { newSlot, sideState, slotHistory, refreshSide, writeSlots, type SideSlot } from "./side-slots.ts";
 import { networkPeer } from "./network-scope.ts";
-import { personalKey } from "./identity.ts";
+import { personalKey, session } from "./identity.ts";
 // The view is the URL: / opens Nucleus, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
 // terminal, /browser/<id> a shared browser, /changes the Git workspace, /files the codebase, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
 // (panel=stack:<inference> or panel=file:<reference>, repeated tab= for side tabs) and the entry or instrument to show; line=[stdout:|stderr:]<n>
@@ -182,11 +182,12 @@ function detailPlace(kind: string | undefined, value: string): Place {
 const changed = () => dispatchEvent(new Event("route"));
 const lastCodebaseAgents = new Map<string | null, string>();
 
+const projectKey = (params: URLSearchParams) => params.get("root") ?? session()?.cwd ?? null;
 function restoreCodebaseAgent(url: URL) {
   if (location.pathname === paths.codebase) {
-    lastCodebaseAgents.set(new URLSearchParams(location.search).get("root"), codebaseAgent());
+    lastCodebaseAgents.set(projectKey(new URLSearchParams(location.search)), codebaseAgent());
   }
-  const lastCodebaseAgent = lastCodebaseAgents.get(url.searchParams.get("root"));
+  const lastCodebaseAgent = lastCodebaseAgents.get(projectKey(url.searchParams));
   if (
     url.pathname === paths.codebase &&
     !url.searchParams.has("agent") &&
@@ -286,22 +287,10 @@ function saveClosed(tabs: ClosedTab[]) {
     // A browser refusing session storage does not prevent navigation.
   }
 }
-function updatePairing(url: URL, pairing: string | undefined, reveal: boolean) {
-  if (pairing !== undefined) {
-    if (pairing) url.searchParams.set("agent", pairing);
-    else url.searchParams.delete("agent");
-  }
-  if (reveal && url.pathname === paths.codebase) url.searchParams.delete("code");
-}
-function setSideTabs(
-  slots: SideSlot[],
-  active: SideSlot | undefined,
-  pairing?: string,
-  reveal = false,
-  replace = false,
-) {
+// Reading another conversation never changes the Codebase draft recipient.
+function setSideTabs(slots: SideSlot[], active: SideSlot | undefined, reveal = false, replace = false) {
   const url = new URL(location.href);
-  updatePairing(url, pairing, reveal);
+  if (reveal && url.pathname === paths.codebase) url.searchParams.delete("code");
   if (reveal || !active) url.searchParams.delete("main");
   writeSlots(url, slots, active);
   if (url.search === location.search) return;
@@ -353,7 +342,6 @@ export function navigateSplit(path: string, replace: boolean) {
   setSideTabs(
     slots.map((slot) => (slot === active ? next : slot)),
     next,
-    undefined,
     false,
     replace,
   );
@@ -390,30 +378,27 @@ export function switchProject(root: string): void {
 export function activateSide(id: string) {
   const { slots } = sideState();
   const target = slots.find((slot) => slot.id === id);
-  if (target) setSideTabs(slots, target, undefined, true);
+  if (target) setSideTabs(slots, target, true);
 }
 
-export function openSide(tab: string, codebaseAgent?: string) {
-  if (pane) {
-    if (codebaseAgent !== undefined) setParam("agent", codebaseAgent || null);
-    return pane.open(tab);
-  }
+export function openSide(tab: string) {
+  if (pane) return pane.open(tab);
   if (tab === "browse:") return chooseSplit();
   if (networkPeer && tab.startsWith("agent:")) tab = `agent:${stableAgent(tab.slice(6))}`;
   const { slots, active } = sideState();
   const target = active?.address === tab ? active : slots.find((slot) => slot.address === tab);
   const tabs = slots.filter((slot) => slot.address !== "browse:");
-  if (target) return setSideTabs(tabs, target, codebaseAgent, true);
-  insertTab(tabs, tab, codebaseAgent);
+  if (target) return setSideTabs(tabs, target, true);
+  insertTab(tabs, tab);
 }
 
-function insertTab(tabs: SideSlot[], tab: string, pairing?: string) {
+function insertTab(tabs: SideSlot[], tab: string) {
   const recent = closedHistory();
   const closed = recent.find((v) => v.address === tab);
   const at = closed?.index ?? tabs.length;
   const next = newSlot(tab);
   tabs.splice(Math.min(at, tabs.length), 0, next);
-  setSideTabs(tabs, next, pairing, true);
+  setSideTabs(tabs, next, true);
   if (closed) saveClosed(recent.filter((v) => v !== closed));
 }
 
@@ -447,14 +432,6 @@ export function setParam(name: string, value: string | null) {
 
 export const codebaseAgent = () => new URLSearchParams(location.search).get("agent") ?? "";
 export const codebaseOnly = () => new URLSearchParams(location.search).get("code") === "1";
-
-export function clearCodebaseAgent(activeAgentName: string | undefined) {
-  const old = new URLSearchParams(location.search).get("panel");
-  if (!activeAgentName || old !== `agent:${stableAgent(activeAgentName)}`) return setParam("agent", null);
-  const { slots, active } = sideState();
-  const tabs = slots.filter((slot) => slot !== active);
-  setSideTabs(tabs, tabs.at(-1), "");
-}
 
 export const codebaseFilePath = () => new URLSearchParams(location.search).get("file");
 

@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import type { HostState, TrajectoryInfo } from "./api.ts";
-import { searchAgents } from "./agent-search.ts";
+import { searchAgents, searchRoster } from "./agent-search.ts";
 import { activity, Live } from "./facts.ts";
 import { HumanMark, Mark } from "./marks.tsx";
 import { useViewRoot } from "./view-root.ts";
@@ -30,6 +30,9 @@ type Props = {
   icon?: ReactNode;
   onNew?: () => void;
   clearLabel?: string;
+  roster?: boolean;
+  describeAgent?: (id: string) => string;
+  footer?: (close: () => void) => ReactNode;
 };
 
 type Row = Person & { group: string; match?: ReturnType<typeof searchAgents>[number] };
@@ -89,10 +92,12 @@ export function AgentDetails({
   state,
   match,
   query = "",
+  note,
 }: {
   state: HostState;
   match: NonNullable<Row["match"]>;
   query?: string;
+  note?: string | undefined;
 }) {
   const live = useContext(Live);
   const { agent, positions } = match;
@@ -108,6 +113,7 @@ export function AgentDetails({
           <small>{live ? word : "offline"}</small>
         </span>
         {query && <small className="agent-relevance">{relevance(match)}</small>}
+        {note && <small className="agent-picker-note">{note}</small>}
         {agentDescription(match, query)}
       </span>
     </>
@@ -116,7 +122,8 @@ export function AgentDetails({
 
 function options(props: Props, query: string, root: string): Row[] {
   const people = (props.people ?? []).filter((p) => p.label.toLowerCase().includes(query.trim().toLowerCase()));
-  const agents = searchAgents(props.agents ?? props.state?.trajectories ?? [], query, root);
+  const pool = props.agents ?? props.state?.trajectories ?? [];
+  const agents = props.roster ? searchRoster(pool, query) : searchAgents(pool, query, root);
   const rows: Row[] = agents.map((match) => ({
     id: match.agent.id,
     label: match.agent.name,
@@ -155,11 +162,12 @@ function Results(props: Props) {
   const list = useRef<HTMLDivElement>(null);
   const rows = useMemo(
     () => options(props, query, root),
-    [props.agents, props.people, props.state?.trajectories, query, root],
+    [props.agents, props.roster, props.people, props.state?.trajectories, query, root],
   );
   const { index, setActive } = useActiveRow(rows);
   const optionId = (row: Row) => `${id}-${encodeURIComponent(row.id)}`;
   const current = rows[index];
+  const note = props.describeAgent ?? (() => "");
   const shown = Math.max(index + 1, limit);
   useLayoutEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
@@ -237,7 +245,9 @@ function Results(props: Props) {
               aria-setsize={rows.length}
               role="option"
               aria-label={row.label}
-              aria-description={query.trim() && row.match ? relevance(row.match) : row.group}
+              aria-description={[query.trim() && row.match ? relevance(row.match) : row.group, note(row.id)]
+                .filter(Boolean)
+                .join(" · ")}
               aria-selected={row === current}
               aria-current={row.id === props.selected || undefined}
               onPointerDown={() => {
@@ -262,7 +272,7 @@ function Results(props: Props) {
               }}
             >
               {props.state && row.match ? (
-                <AgentDetails state={props.state} match={row.match} query={query.trim()} />
+                <AgentDetails state={props.state} match={row.match} query={query.trim()} note={note(row.id)} />
               ) : (
                 <>
                   <HumanMark size="sm" />
@@ -275,18 +285,23 @@ function Results(props: Props) {
         ))}
         {!rows.length && <p role="presentation">{query ? "No matches" : "No conversations yet"}</p>}
       </div>
-      <div className="agent-picker-foot">
-        Find other agents by full name or a 4-character prefix.
-        {props.clearLabel && props.selected && (
-          <button type="button" className="link" onClick={() => props.onSelect("")}>
-            {props.clearLabel}
-          </button>
-        )}
-      </div>
+      <PickerFoot {...props} />
     </>
   );
 }
 
+function PickerFoot(props: Props) {
+  return (
+    <div className="agent-picker-foot">
+      {!props.roster && "Find other agents by full name or a 4-character prefix."}
+      {props.clearLabel && props.selected && (
+        <button type="button" className="link" onClick={() => props.onSelect("")}>
+          {props.clearLabel}
+        </button>
+      )}
+    </div>
+  );
+}
 function selection(props: Props) {
   const { state, selected, placeholder } = props;
   const agent = (props.agents ?? state?.trajectories)?.find((a) => a.id === selected);
@@ -341,6 +356,7 @@ export function AgentPicker(props: Props) {
           if (event.newState === "open") layer.current?.querySelector("input")?.focus({ preventScroll: true });
         }}
       >
+        {open && props.footer?.(close)}
         {open && (
           <Results
             {...props}

@@ -2,16 +2,14 @@ import { CodeIcon } from "./codebase-tools.tsx";
 import { useId, useRef, useState } from "react";
 import type { RoomAction, RoomEntry } from "../core/code-room.ts";
 import type { NetworkDirectory } from "../core/network.ts";
-import type { HostState } from "./api.ts";
 import { networkPeer } from "./network-scope.ts";
 import { ask } from "./controls.tsx";
-import { AgentAccess } from "./code-room-loop.tsx";
+import { SessionAgents } from "./code-room-loop.tsx";
 import { AddFile } from "./code-room-add.tsx";
 import { Start, Machine, HostAccess } from "./code-room-share.tsx";
 import "./code-room-controls.css";
 
 type Props = {
-  state: HostState;
   directory: NetworkDirectory;
   root: string;
   active: string | null;
@@ -24,7 +22,6 @@ type Props = {
   sessionPeers?: string[];
   close?: () => void;
   join: (room: RoomEntry) => void;
-  chat: (id: string) => void;
   act: (action: RoomAction) => Promise<void>;
 };
 
@@ -194,81 +191,23 @@ function Manage(props: Props & { current: RoomEntry }) {
           <p>To grant agent access, join the session from your local workspace.</p>
         </section>
       ) : (
-        <AgentAccess {...props} />
+        <SessionAgents {...props} />
       )}
     </>
   );
 }
 
 const actionNotices: Partial<Record<RoomAction["type"], string>> = {
-  grant: "Access granted. Open chat to ask the agent to join.",
   remove: "Agent access removed.",
   revoke: "Machine invite revoked.",
   invite: "Invitations sent.",
   add: "File shared with the session.",
 };
 
-type Mode = "agents" | "sessions";
-function Triggers({
-  current,
-  mode,
-  launch,
-  count,
-  availableCount,
-}: {
-  current: Props["current"];
-  mode: Mode | undefined;
-  launch: (mode: Mode) => void;
-  count: number;
-  availableCount: number;
-}) {
-  return (
-    <>
-      <button
-        className="btn small room-control-trigger"
-        aria-label="Sessions"
-        aria-description={current ? "Manage session" : `${availableCount} available sessions`}
-        aria-haspopup="dialog"
-        aria-expanded={mode === "sessions"}
-        title={current ? "Manage session" : `Code sessions · ${availableCount} available`}
-        onClick={() => launch("sessions")}
-      >
-        <CodeIcon name="sessions" />
-        <span>Sessions</span>
-        {!current && availableCount > 0 && (
-          <span className="count" aria-hidden="true">
-            {availableCount}
-          </span>
-        )}
-      </button>
-      {current && !networkPeer && (
-        <button
-          className="btn small room-control-trigger"
-          aria-label="Loop in agent"
-          aria-description={`${count} agents with access`}
-          aria-haspopup="dialog"
-          aria-expanded={mode === "agents"}
-          title="Loop in agent · Manage access"
-          onClick={() => launch("agents")}
-        >
-          <CodeIcon name="attach" />
-          <span>Loop in agent</span>
-          {count > 0 && (
-            <span className="count" aria-hidden="true">
-              {count}
-            </span>
-          )}
-        </button>
-      )}
-    </>
-  );
-}
-
 export function RoomControls(props: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
-  const [mode, show] = useState<Mode>();
-  const open = !!mode;
+  const [open, show] = useState(false);
   const [pending, wait] = useState(false);
   const [error, fail] = useState("");
   const [notice, notify] = useState("");
@@ -277,24 +216,18 @@ export function RoomControls(props: Props) {
   function close() {
     dialog.current?.close();
   }
-  function launch(next: Mode) {
+  function launch() {
     fail("");
     notify("");
-    show(next);
+    show(true);
     dialog.current?.showModal();
-    if (next === "agents" && matchMedia("(pointer: fine)").matches) {
-      requestAnimationFrame(() =>
-        dialog.current?.querySelector<HTMLInputElement>("section > input[type=text]")?.focus({ preventScroll: true }),
-      );
-    }
   }
-  async function act(action: RoomAction, success?: () => void) {
+  async function act(action: RoomAction) {
     wait(true);
     notify("");
     fail("");
     try {
       await props.act(action);
-      success?.();
       const message = actionNotices[action.type];
       if (message) notify(message);
       if (action.type === "create" || (action.type === "end" && current)) close();
@@ -304,28 +237,37 @@ export function RoomControls(props: Props) {
       wait(false);
     }
   }
-  const CurrentPanel = mode === "agents" && !networkPeer ? AgentAccess : Manage;
   return (
     <>
-      <Triggers
-        current={current}
-        mode={mode}
-        launch={launch}
-        count={props.agents.length}
-        availableCount={rooms.length}
-      />
+      <button
+        className="btn small room-control-trigger"
+        aria-label="Sessions"
+        aria-description={current ? "Manage session" : `${rooms.length} available sessions`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title={current ? "Manage session" : `Code sessions · ${rooms.length} available`}
+        onClick={launch}
+      >
+        <CodeIcon name="sessions" />
+        <span>Sessions</span>
+        {!current && rooms.length > 0 && (
+          <span className="count" aria-hidden="true">
+            {rooms.length}
+          </span>
+        )}
+      </button>
       <dialog
         className="room-controls room-sessions"
         ref={dialog}
         aria-labelledby={title}
-        onClose={() => show(undefined)}
+        onClose={() => show(false)}
         onCancel={(event) => {
           if (pending) event.preventDefault();
         }}
         onKeyDown={(event) => event.stopPropagation()}
       >
         <header>
-          <h2 id={title}>{mode === "agents" ? "Loop in agent" : "Code sessions"}</h2>
+          <h2 id={title}>Code sessions</h2>
           <button className="btn small" disabled={pending} onClick={close}>
             Close
           </button>
@@ -335,17 +277,7 @@ export function RoomControls(props: Props) {
             <div className="room-control-body" key={current?.id}>
               <fieldset disabled={pending}>
                 {current ? (
-                  <CurrentPanel
-                    {...props}
-                    key={current.id}
-                    close={close}
-                    current={current}
-                    act={act}
-                    chat={(id) => {
-                      close();
-                      props.chat(id);
-                    }}
-                  />
+                  <Manage {...props} key={current.id} close={close} current={current} act={act} />
                 ) : (
                   <Lobby
                     {...props}

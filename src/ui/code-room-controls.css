@@ -289,31 +289,10 @@ dialog.room-controls {
 .room-machine-list label {
   overflow-wrap: anywhere;
 }
-.room-agent-visibility {
-  font-size: var(--sans-s);
-  color: var(--fg-2);
-}
-.room-controls section > input[type="text"] {
-  min-width: 0;
-}
-
 .room-message-preview {
   white-space: pre-wrap;
   background: var(--bg-2);
   padding: var(--s2) var(--s3);
-}
-.room-machine-list label:has(.room-agent-visibility) {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-}
-@media (max-width: 520px) {
-  .room-machine-list label:has(.room-agent-visibility) {
-    grid-template-columns: auto minmax(0, 1fr);
-    row-gap: 0;
-  }
-  .room-agent-visibility {
-    grid-column: 2;
-  }
 }
 .room-shared-chats {
   padding-block: var(--s2);

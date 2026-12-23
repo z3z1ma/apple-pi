@@ -84,7 +84,6 @@
 footer.code-room-row {
   border-top: 1px solid var(--line);
   border-bottom: 0;
-  padding-inline-end: 80px;
 }
 
 .code-room-work {
@@ -170,4 +169,8 @@ footer.code-room-row {
 /* Keep Send clear of the draggable agent launcher at its default position. */
 .code-room .room-chat-compose {
   margin-inline-end: 72px;
+}
+.main:has(> .codebase-composer-float [data-audience]) .room-chat-compose {
+  margin-inline-end: var(--s2);
+  margin-block-end: 66px;
 }
