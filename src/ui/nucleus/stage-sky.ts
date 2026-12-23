@@ -121,23 +121,3 @@ export function packet(ctx: Pen, a: Body, b: Body, event: SceneEvent, t: number,
   ctx.fill();
   ctx.restore();
 }
-
-export function halo(ctx: Pen, b: Body, color: string, time: number, active: boolean) {
-  ctx.save();
-  ctx.translate(b.x, b.y);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1.1;
-  const r = b.radius + 7;
-  if (b.agent.needs) {
-    const p = (time * 0.49) % 1;
-    ctx.globalAlpha = b.alpha * (1 - p) * 0.93;
-    ctx.beginPath();
-    ctx.arc(0, 0, r + p * 14, 0, turn);
-    ctx.stroke();
-  }
-  if (active) {
-    ctx.globalAlpha = b.alpha * 0.55;
-    light(ctx, { x: 0, y: 0 }, r * 1.35, color);
-  }
-  ctx.restore();
-}

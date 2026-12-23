@@ -1,4 +1,3 @@
-import { expression } from "./expression.ts";
 import { corner, type Crystal } from "./crystal.ts";
 import type { Ink } from "./stage-ink.ts";
 import { light, type Tint } from "./core-mesh.ts";
@@ -155,8 +154,11 @@ export function gem(
     facets(ctx, body, radius, color, alpha);
     wires(ctx, body, radius, tint, alpha);
   }
-  companions(ctx, agent.commands.length, radius, time, ink.status[agent.status], alpha);
-  ctx.globalAlpha = alpha;
-  expression(ctx, agent.status, radius, time, ink);
+  // Keep the silhouette clean. Only human requests and faults leave a
+  // steady reflection in the glass; activity itself uses the profile hue.
+  if (agent.status === "needs" || agent.status === "error") {
+    light(ctx, 0, radius * 0.53, radius * 1.12, ink.status[agent.status], alpha * 0.6);
+  }
+  companions(ctx, agent.commands.length, radius, time, color, alpha);
   ctx.restore();
 }

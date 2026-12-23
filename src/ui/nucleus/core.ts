@@ -1,8 +1,6 @@
 import type { Crystal } from "./crystal.ts";
 import { Gestures, type Cue } from "./core-gestures.ts";
 import { light, mesh, shell, type Tint } from "./core-mesh.ts";
-import { expression, press } from "./expression.ts";
-import { chart, space } from "./stage-ink.ts";
 import { lunar } from "./lunar-core.ts";
 import type { Status } from "./model.ts";
 
@@ -200,10 +198,6 @@ function ring(ctx: Context, r: number, color: string, alpha: number, aspect = 1)
   ctx.stroke();
 }
 
-function lighting(f: Frame) {
-  return f.lightMode ? { tint: f.crystal.day, ink: chart } : { tint: f.crystal.night, ink: space };
-}
-
 export class NucleusCore {
   private body?: ReturnType<typeof mesh>;
   private gaze = new Attention();
@@ -317,11 +311,12 @@ export class NucleusCore {
     const { tumble, fold, spark } = pose;
     const smile = Math.max(pose.smile, 0.92 * content) * (1 - held) * (1 - alarm);
     const t = this.clock;
-    const tap = press(t) * tool;
+    // A brief, precise downward stroke with a long rest between presses.
+    const tap = Math.max(0, Math.sin(2.8 * t)) ** 8 * tool;
     const ask = beacon * (1 - entrance);
     const stride = running * Math.sin(2.4 * t);
     const concern = Math.max(alarm, pose.error);
-    const { tint, ink } = lighting(f);
+    const tint = f.lightMode ? f.crystal.day : f.crystal.night;
     const x = this.gaze.x.value,
       y = this.gaze.y.value;
     const wave = 0.5 + 0.5 * Math.sin(t * 2.65);
@@ -369,9 +364,6 @@ export class NucleusCore {
     if (f.lightMode) lunar(ctx, tint, surface);
     else shell(ctx, this.geometry(f.crystal), tint, surface, f.radius);
     ctx.restore();
-    // A warm reflection signals tool use without recoloring the whole agent.
-    if (tool > 0.01) light(ctx, 42, 64, 76, "#ff993d", alpha * (tool * 0.47 + tap * 0.35));
-    ctx.save();
     ctx.translate(x * 20 + pose.sideways + stride * 2, y * 15 - 2 + pose.nod + tap * 3 - 3 * beacon);
     const tilt =
       -0.12 * concern + 0.048 * x + pose.tilt - 0.16 * thought + 0.17 * beacon + 0.09 * tool - 0.08 * waiting;
@@ -402,10 +394,6 @@ export class NucleusCore {
       alpha,
       f.lightMode,
     );
-    ctx.restore();
-    ctx.globalAlpha = alpha;
-    ctx.scale(1 / r, 1 / r);
-    expression(ctx, f.mood, f.radius, t, ink, entrance);
     ctx.restore();
   }
 }

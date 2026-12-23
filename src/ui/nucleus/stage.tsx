@@ -19,7 +19,7 @@ import { Bond } from "./bond.tsx";
 import { connections, type Connection } from "./connections.ts";
 import { Strata, includes, quiet, type Layer } from "./strata.tsx";
 import { Filaments } from "./filaments.ts";
-import { halo, packet, paths, sky } from "./stage-sky.ts";
+import { packet, paths, sky } from "./stage-sky.ts";
 
 type Props = {
   layer: Layer;
@@ -238,7 +238,6 @@ class StagePainter {
     ctx.globalAlpha = b.alpha;
     const phase = a.crystal.phase;
     gem(ctx, a, b.x, b.y, b.radius, this.time + phase, lit ? 1 : this.signals.flash(a.name), ink);
-    halo(ctx, b, ink.status[a.status], this.time, lit);
     ctx.restore();
   }
   private focal(ctx: Pen, b: Body, p: Props, dt: number, still: boolean, glance: Point | null) {
@@ -263,8 +262,10 @@ class StagePainter {
       context: size?.window ? unit(size.used / size.window) : 0.36,
     });
     ctx.translate(b.x, b.y);
-    if (a.commands.length)
-      companions(ctx, Math.min(6, a.commands.length), b.radius, this.time, p.ink.status[a.status], b.alpha);
+    if (a.commands.length) {
+      const tint = p.ink.lightMode ? a.crystal.day : a.crystal.night;
+      companions(ctx, a.commands.length, b.radius, this.time, tint.rim, b.alpha);
+    }
     ctx.restore();
   }
   private clusters(ctx: Pen, ink: Ink) {
