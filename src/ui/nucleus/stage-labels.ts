@@ -39,7 +39,7 @@ function nameplate(ctx: CanvasRenderingContext2D, f: Field, body: Subject, main:
   const name = fit(ctx, title, max);
   const width = ctx.measureText(name).width;
   const w = Math.max(status.length * 3.6, width * 0.5 + 6);
-  const x = Math.max(w + 6, Math.min(f.x * 2 - w - 6, body.x));
+  const x = Math.max(f.gutter + w + 6, Math.min(f.x * 2 - w - 6, body.x));
   // Reserve both lines even when only the name is visible. Otherwise the
   // expanded label can jump above the pointer, lose hover, and flicker.
   const below = body.y + body.radius + (main ? 14 : 8);

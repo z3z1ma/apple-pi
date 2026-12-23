@@ -8,14 +8,20 @@ type Pose = Point & { z: number; radius: number; alpha: number };
 export type Body = Pose & { agent: Agent; division?: number };
 type Cluster = Pose & { group: AgentGroup };
 type Plane = { rx: number; ry: number; tilt: number };
-export type Field = Point & { planes: Plane[]; radius: number; gem: number };
+export type Field = Point & { planes: Plane[]; radius: number; gem: number; gutter: number };
 export const turn = Math.PI * 2;
 export const unit = (x: number) => Math.min(1, Math.max(0, x));
 const ease = (t: number) => t * t * (3 - 2 * t);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
+// Match the desktop connection strip in strata.css against the full canvas,
+// even when the inspector opens. Reserve both sides to keep the atlas centered.
+function atlasGutter(width: number, canvasWidth: number, lens: Lens) {
+  return lens !== "orbit" && canvasWidth >= 900 ? Math.min(74, width * 0.15) : 0;
+}
+
 // Leave room for the near-side glyphs, nameplates and the core's corona.
-export function field(width: number, height: number, count: number, lens: Lens): Field {
+export function field(width: number, height: number, count: number, lens: Lens, canvasWidth = width): Field {
   const small = Math.min(width, height);
   const far = lens === "constellation";
   const gem = Math.max(
@@ -32,7 +38,14 @@ export function field(width: number, height: number, count: number, lens: Lens):
   const planes = [{ rx, ry, tilt: -tilt }];
   if (split) planes.push({ rx: rx * 0.66, ry: ry * 0.68, tilt: tilt * 0.66 });
   const scale = far ? 0.098 : split ? 0.14 : count ? 0.16 : 0.202;
-  return { x: width / 2, y: height / 2, planes, radius: Math.max(1, Math.min(168, small * scale, ry * 0.52)), gem };
+  return {
+    x: width / 2,
+    y: height / 2,
+    gutter: atlasGutter(width, canvasWidth, lens),
+    planes,
+    radius: Math.max(1, Math.min(168, small * scale, ry * 0.52)),
+    gem,
+  };
 }
 
 export function project(field: Point, plane: Plane, angle: number) {

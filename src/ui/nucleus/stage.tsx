@@ -302,7 +302,13 @@ class StagePainter {
   draw(ctx: Pen, p: Props, w: number, h: number, dt: number, still: boolean, available: DOMRectReadOnly) {
     const { lens, scene, ink } = p;
     const count = (scene.groups ?? []).filter((g) => g.id !== scene.expanded).length;
-    const f = field(this.layout(available.width, dt, still), available.height, scene.agents.length - 1 + count, lens);
+    const f = field(
+      this.layout(available.width, dt, still),
+      available.height,
+      scene.agents.length - 1 + count,
+      lens,
+      w,
+    );
     if (!still) this.advance(f, p, dt);
     const { focus, crew: raw, fade } = this.formation.frame(scene, lens, f, this.clock, dt, still);
     const poses = (this.poses = new Map([[focus.agent.name, focus]]));

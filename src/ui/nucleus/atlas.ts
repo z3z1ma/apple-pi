@@ -47,7 +47,8 @@ function regions(systems: System[], field: Field, visit: (system: System, box: B
     return { item, aspect: 1.4, weight: item.reduce((sum, n) => sum + n.weight, 0) };
   });
   const top = Math.min(field.y * 0.18, 44);
-  partition(patches, { x: 0, y: top, w: 2 * field.x, h: 2 * field.y - top }, (nodes, box) =>
+  const inset = field.gutter;
+  partition(patches, { x: inset, y: top, w: 2 * (field.x - inset), h: 2 * field.y - top }, (nodes, box) =>
     partition(nodes, box, visit),
   );
 }
