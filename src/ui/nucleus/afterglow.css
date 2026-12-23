@@ -7,7 +7,6 @@
   overflow: hidden;
   pointer-events: none;
   user-select: none;
-  color: var(--fg);
   opacity: 0.14;
 }
 .chat-horizon {
@@ -23,15 +22,11 @@
     transition: translate 480ms ease-out;
   }
 }
-.chat-depth > :is(.chat-core, svg) {
+.chat-depth > .chat-core {
   grid-area: 1 / 1;
   width: min(640px, 104cqmin);
   height: auto;
   overflow: visible;
-}
-.chat-depth > svg {
-  width: min(296px, 48cqmin);
-  opacity: 0.68;
 }
 :root[data-palette="contrast"] .chat-depth {
   display: none;

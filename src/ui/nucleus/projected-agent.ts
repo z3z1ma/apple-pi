@@ -1,11 +1,17 @@
+import { crystal } from "./crystal.ts";
 import type { Agent } from "./model-data.ts";
 
 // Directory and shared Orbit nodes have no local transcript, billing, or
 // command stream. This adapter is for drawing only, never a workspace record.
-export function projectedAgent({ id, name, state }: { id: string; name: string; state: string }): Agent {
+export function projectedAgent(
+  { id, name, state }: { id: string; name: string; state: string },
+  seed: string,
+  creation?: number,
+): Agent {
   const status = state === "running" ? "running" : "idle";
   return {
     id,
+    crystal: crystal(seed, creation),
     name,
     status,
     activity: status === "running" ? "Running" : "Idle",

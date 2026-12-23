@@ -1,3 +1,4 @@
+import type { Crystal } from "./crystal.ts";
 import { Gestures, type Cue } from "./core-gestures.ts";
 import { light, mesh, shell, type Tint } from "./core-mesh.ts";
 import { lunar } from "./lunar-core.ts";
@@ -5,6 +6,7 @@ import type { Status } from "./model.ts";
 
 type Point = { x: number; y: number };
 type Frame = Point & {
+  crystal: Crystal;
   radius: number;
   /** Unscaled seconds, independent of the orbit's hover clock. */
   dt: number;
@@ -115,33 +117,6 @@ class Eyelids {
   }
 }
 
-// Palette in sRGB. Travel through electric lilac and peach instead of the
-// muddy grey directly between cyan and orange.
-function mix(a: string, b: string, t: number) {
-  let result = "#";
-  for (const i of [1, 3, 5]) {
-    const channel = lerp(parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), clamp(t));
-    result += Math.round(channel).toString(16).padStart(2, "0");
-  }
-  return result;
-}
-function palette(heat: number, listen: number, alarm: number, thought: number, running: number): Tint {
-  const color = (ice: string, lilac: string, coral: string, ember: string, mint: string, rose: string) => {
-    const warm = heat < 0.72 ? mix(lilac, coral, (heat - 0.43) / 0.29) : mix(coral, ember, (heat - 0.72) / 0.28);
-    const wire = heat < 0.43 ? mix(ice, lilac, heat / 0.43) : warm;
-    return mix(mix(wire, rose, alarm), mint, listen * 0.86);
-  };
-  // Activity has a hue independent of heat. Thinking and tool use are
-  // equally hot, but the iris of thought must open distinctly into amber.
-  const dye = (wire: string, iris: string, jade: string) =>
-    mix(mix(wire, iris, thought * (1 - listen)), jade, running * (1 - listen));
-  return {
-    light: dye(color("#b2fbff", "#e0e1ff", "#ffe2d9", "#ffedb2", "#d0fff5", "#ffd6ce"), "#e5f7ff", "#d7fff8"),
-    rim: dye(color("#4ddcff", "#ae99ff", "#ff937a", "#ffac54", "#59ffd9", "#ff776b"), "#b29bff", "#56ebc8"),
-    base: dye(color("#657aff", "#9466f7", "#ff5985", "#ff5561", "#3bafff", "#ff447e"), "#7c4eed", "#008fa3"),
-  };
-}
-
 function face(ctx: Context, tint: Tint, open: number, tilt: number, smile: number, alpha: number, day: boolean) {
   ctx.rotate(tilt);
   ctx.save();
@@ -192,7 +167,7 @@ function ring(ctx: Context, r: number, color: string, alpha: number, aspect = 1)
 }
 
 export class NucleusCore {
-  private body = mesh();
+  private body?: ReturnType<typeof mesh>;
   private gaze = new Attention();
   private eyes = new Eyelids();
   private heat = new Spring();
@@ -200,6 +175,7 @@ export class NucleusCore {
   private wait = new Spring();
   private thought = new Spring();
   private running = new Spring();
+  private tool = new Spring();
   private alarm = new Spring();
   private beacon = new Spring();
   private detail = new Spring();
@@ -221,6 +197,7 @@ export class NucleusCore {
     const listen = this.listen.step(+f.listening, 9, dt, snap);
     const thought = this.thought.step(+(f.mood === "thinking"), 7, dt, snap);
     const running = this.running.step(+(f.mood === "running"), 7, dt, snap);
+    const tool = this.tool.step(+(f.mood === "tool"), 8, dt, snap);
     const waiting = this.wait.step(+(f.mood === "waiting"), 5, dt, snap);
     const beacon = this.beacon.step(+(f.mood === "needs"), 7, dt, snap);
     const alarm = this.alarm.step(+(f.mood === "error"), 5, dt, snap);
@@ -237,20 +214,23 @@ export class NucleusCore {
       detail,
       thought,
       running,
+      tool,
       pose,
       open: this.eyes.openness(dt, still),
     };
   }
 
+  private geometry(identity: Crystal) {
+    if (this.body?.seed !== identity.seed) this.body = mesh(identity);
+    return this.body;
+  }
+
   draw(ctx: Context, f: Frame) {
     if (f.radius <= 0) return;
-    const { heat, listen, waiting, beacon, alarm, detail, thought, running, pose, open } = this.motion(f);
+    const { heat, listen, waiting, beacon, alarm, detail, thought, running, tool, pose, open } = this.motion(f);
     const { t, tumble, fold, spark, smile } = pose;
     const concern = Math.max(alarm, pose.error);
-    // The draft can stay focused throughout a reply. Keep the listening
-    // posture, but let active work own the pigment (running heat is 0.68).
-    const mint = Math.max(listen, pose.welcome) * (1 - 0.92 * clamp(heat / 0.68));
-    const tint = palette(heat, mint, concern, thought, running);
+    const tint = f.lightMode ? f.crystal.day : f.crystal.night;
     const x = this.gaze.x.value,
       y = this.gaze.y.value;
     const wave = 0.5 + 0.5 * Math.sin(t * 2.65);
@@ -260,9 +240,10 @@ export class NucleusCore {
     ctx.translate(f.x, f.y);
     ctx.scale(r, r);
     ctx.translate(0, Math.sin(t * 1.44) * 1.9 + listen * 3 - pose.lift);
-    if (f.lightMode) light(ctx, 4, 34, 136, "#346999", alpha * 0.54);
-    light(ctx, 0, 0, 219, tint.base, alpha * (0.28 + spark * 0.14));
-    light(ctx, 0, 0, 143, tint.rim, alpha * (0.28 + 0.08 * wave + heat * 0.06));
+    if (f.lightMode) light(ctx, 4, 34, 136, tint.base, alpha * 0.54);
+    light(ctx, 0, 0, 219, tint.base, alpha * (0.28 + spark * 0.14 + running * 0.12));
+    light(ctx, 0, 0, 143, tint.rim, alpha * (0.28 + 0.08 * wave + heat * 0.06 + 0.1 * Math.max(listen, pose.welcome)));
+    if (concern > 0.01) ring(ctx, 116, "#ff738d", alpha * concern * (0.5 + wave * 0.32));
     if (beacon > 0.01) {
       light(ctx, 0, 0, 191, "#ffac55", alpha * beacon * (0.19 + 0.34 * wave));
       ring(ctx, 110 + wave * 7, "#ffd583", alpha * beacon * (0.3 + 0.44 * wave));
@@ -270,7 +251,8 @@ export class NucleusCore {
     if (fold > 0) ring(ctx, 130 - 124 * fold, tint.light, alpha * Math.sqrt(fold), 0.31);
     ctx.save();
     const size = (1 + 0.013 * Math.sin(t * 2) + 0.04 * spark + 0.06 * pose.focus) * (1 - 0.97 * fold);
-    ctx.scale(size * (1 - pose.stretch * 0.58), size * (1 + pose.stretch));
+    const stretch = f.lightMode ? 0 : pose.stretch;
+    ctx.scale(size * (1 - stretch * 0.58), size * (1 + stretch));
     ctx.rotate(0.21 + 0.055 * Math.sin(t * 0.47) + tumble * 0.45 + 0.08 * x + pose.sideways * 0.012);
     const surface = {
       time: t,
@@ -283,9 +265,11 @@ export class NucleusCore {
       spark,
       alpha,
     };
-    if (f.lightMode) lunar(ctx, tint, surface, heat);
-    else shell(ctx, this.body, tint, surface, f.radius);
+    if (f.lightMode) lunar(ctx, tint, surface);
+    else shell(ctx, this.geometry(f.crystal), tint, surface, f.radius);
     ctx.restore();
+    // A warm reflection signals tool use without recoloring the whole agent.
+    if (tool > 0.01) light(ctx, 42, 64, 76, "#ff993d", alpha * tool * 0.72);
     ctx.translate(x * 20 + pose.sideways, y * 15 - 2 + pose.nod);
     const tilt = -0.19 * concern + 0.048 * x + pose.tilt;
     const aperture = 1 + listen * 0.12 + beacon * 0.1 + spark * 0.07 - concern * 0.18 - fold * 0.46 - pose.squint;

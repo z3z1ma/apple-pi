@@ -1,59 +1,52 @@
-// A frequency-two geodesic. Each midpoint remembers its chord, so subdivision
-// can inflate continuously without changing the identity of a single wire.
+import { corner, type Crystal } from "./crystal.ts";
+import type { pigment } from "../profile-ink.ts";
+
 type Position = { x: number; y: number; z: number };
 type Point = Position & { gleam: number };
-type Vertex = Position & { chord: number; screen: Point };
+type Vertex = Position & { bulge: number; screen: Point };
 type Wire = { a: Point; b: Point; seam: boolean };
 type Facet = [Point, Point, Point];
 
-function vertex(x: number, y: number, z: number, chord = 1): Vertex {
-  const r = Math.hypot(x, y, z);
-  return { x: x / r, y: y / r, z: z / r, chord, screen: { x: 0, y: 0, z: 0, gleam: 0 } };
+function vertex({ x, y, z }: Position, bulge = 0): Vertex {
+  return { x, y, z, bulge, screen: { x: 0, y: 0, z: 0, gleam: 0 } };
 }
 
-function corners() {
-  const phi = (1 + Math.sqrt(5)) / 2;
-  const result: Vertex[] = [];
-  for (const a of [-1, 1]) {
-    for (const b of [-phi, phi]) result.push(vertex(0, a, b), vertex(a, b, 0), vertex(b, 0, a));
+// Split each triangular face into four, sharing a single midpoint on each
+// edge. Its small radial offset lets the crystal breathe without losing its cut.
+export function mesh(c: Crystal) {
+  const vertices = Array.from({ length: 2 * c.sides + 2 }, (_, i) => vertex(corner(c, i)));
+  const wires: Wire[] = [],
+    facets: Facet[] = [];
+  const count = vertices.length;
+  const mid = new Map<number, Point>();
+  function split(i: number, j: number) {
+    const key = Math.min(i, j) * count + Math.max(i, j);
+    const found = mid.get(key);
+    if (found) return found;
+    const a = vertices[i]!,
+      b = vertices[j]!;
+    const m = vertex({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 }, 0.12);
+    vertices.push(m);
+    mid.set(key, m.screen);
+    wires.push({ a: a.screen, b: m.screen, seam: false }, { a: b.screen, b: m.screen, seam: false });
+    return m.screen;
   }
-  return result;
-}
-
-export function mesh() {
-  const primary = corners();
-  const vertices = primary.slice();
-  const wires: Wire[] = [];
-  const facets: Facet[] = [];
-  const mid = new Map<Vertex, Map<Vertex, Point>>();
-  for (const a of primary) mid.set(a, new Map());
-  for (const a of primary) {
-    for (const b of primary) {
-      if (a === b || mid.get(a)!.has(b) || a.x * b.x + a.y * b.y + a.z * b.z < 0) continue;
-      const x = a.x + b.x,
-        y = a.y + b.y,
-        z = a.z + b.z;
-      const m = vertex(x, y, z, Math.hypot(x, y, z) / 2);
-      vertices.push(m);
-      mid.get(a)!.set(b, m.screen);
-      mid.get(b)!.set(a, m.screen);
-      wires.push({ a: a.screen, b: m.screen, seam: false }, { a: b.screen, b: m.screen, seam: false });
-    }
+  function face(i: number, j: number, k: number) {
+    const a = vertices[i]!.screen,
+      b = vertices[j]!.screen,
+      d = vertices[k]!.screen;
+    const ab = split(i, j),
+      bd = split(j, k),
+      da = split(k, i);
+    facets.push([a, ab, da], [b, bd, ab], [d, da, bd], [ab, bd, da]);
+    wires.push({ a: ab, b: bd, seam: true }, { a: bd, b: da, seam: true }, { a: da, b: ab, seam: true });
   }
-  primary.forEach((a, i) => {
-    primary.slice(i + 1).forEach((b, j) => {
-      const ab = mid.get(a)!.get(b);
-      if (!ab) return;
-      for (const c of primary.slice(i + j + 2)) {
-        const ac = mid.get(a)!.get(c),
-          bc = mid.get(b)!.get(c);
-        if (!ac || !bc) continue;
-        facets.push([a.screen, ab, ac], [b.screen, ab, bc], [c.screen, ac, bc], [ab, ac, bc]);
-        wires.push({ a: ab, b: ac, seam: true }, { a: ac, b: bc, seam: true }, { a: bc, b: ab, seam: true });
-      }
-    });
-  });
-  return { vertices, wires, facets };
+  const ring = (i: number) => 2 + (i % (2 * c.sides));
+  for (let i = 0; i < 2 * c.sides; i++) {
+    face(i % 2, ring(i), ring(i + 2));
+    face(ring(i), ring(i + 1), ring(i + 2));
+  }
+  return { seed: c.seed, vertices, wires, facets };
 }
 
 type Mesh = ReturnType<typeof mesh>;
@@ -81,7 +74,7 @@ function project(body: Mesh, { yaw, pitch, detail, thought, time }: Pose) {
   for (const p of body.vertices) {
     const x = c * p.x + s * p.z,
       z = c * p.z - s * p.x;
-    const r = p.chord + (1 - p.chord) * detail;
+    const r = 1 + p.bulge * detail;
     const out = p.screen;
     out.z = (z * u + p.y * v) * r;
     const scale = (99 * r) / (1 - 0.105 * out.z);
@@ -93,13 +86,18 @@ function project(body: Mesh, { yaw, pitch, detail, thought, time }: Pose) {
 }
 
 type Context = CanvasRenderingContext2D;
-export type Tint = { rim: string; light: string; base: string };
+export type Tint = ReturnType<typeof pigment>;
+
+// The profile palette is OKLCH; status lights still use six-digit sRGB.
+function fade(color: string, alpha: "73" | "00") {
+  return color.startsWith("#") ? color + alpha : `${color.slice(0, -1)} / ${alpha === "73" ? 0.45 : 0})`;
+}
 
 export function light(ctx: Context, x: number, y: number, radius: number, color: string, alpha: number) {
   const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
   glow.addColorStop(0, color);
-  glow.addColorStop(0.33, color + "73");
-  glow.addColorStop(1, color + "00");
+  glow.addColorStop(0.33, fade(color, "73"));
+  glow.addColorStop(1, fade(color, "00"));
   ctx.globalAlpha = alpha;
   ctx.fillStyle = glow;
   ctx.fillRect(x - radius, y - radius, 2 * radius, 2 * radius);
@@ -153,7 +151,7 @@ function jewels(ctx: Context, body: Mesh, tint: Tint, pose: Pose, weight: number
   for (const p of body.vertices) {
     const { x, y, z, gleam } = p.screen;
     const facing = Math.min(1, Math.max(0, z * 2.5 + 0.6));
-    const major = p.chord === 1;
+    const major = !p.bulge;
     const power = major ? 1 : pose.detail * 0.73;
     const band = gleam + pose.waiting * Math.max(0, 1 - Math.abs(pose.sweep - y) / 34);
     const size = weight * (major ? 2.55 : 1.38) * (1 + band * 0.66 + pose.spark * 0.22);

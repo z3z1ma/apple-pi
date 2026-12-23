@@ -16,8 +16,9 @@ export function sharedScene(
   const listed = new Set(host.agents.filter((a) => readable(a.visibility)).map((a) => a.id));
   const openable = new Set([system.center.id]);
   for (const a of satellites) if (readable(a.visibility) && listed.has(a.id)) openable.add(a.id);
-  const focus = projectedAgent(system.center);
-  const others = satellites.map(projectedAgent);
+  const project = (a: Parameters<typeof projectedAgent>[0]) => projectedAgent(a, `${host.id}/${a.id}`);
+  const focus = project(system.center);
+  const others = satellites.map(project);
   const all = [focus, ...others];
   const ties = new Map(satellites.map(({ id, rank, reason }) => [id, { rank, reason }]));
   // The finder includes the overflow cluster. Give a picked agent a seat.

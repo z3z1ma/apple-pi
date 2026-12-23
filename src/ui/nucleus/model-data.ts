@@ -1,3 +1,4 @@
+import type { Crystal } from "./crystal.ts";
 import { systems, workspaceEdges, type System } from "./workspace-map.ts";
 import type { Consultation } from "../../core/consultation.ts";
 import { orbit, type OrbitContext, type Tie } from "./orbit.ts";
@@ -7,6 +8,7 @@ import type { Command, DeliveryDetails, HostEvent, TaskInfo, TrajectoryInfo } fr
 export type Lens = "orbit" | "gravity" | "constellation";
 export type Status = "running" | "thinking" | "tool" | "waiting" | "needs" | "held" | "idle" | "error" | "done";
 export type Agent = {
+  crystal: Crystal;
   network?: { host: string; label: string; name: string; address: string; owned?: boolean };
   name: string;
   id: string;

@@ -251,6 +251,7 @@ class StagePainter {
     pinch(ctx, b, this.poses);
     ctx.globalAlpha = b.alpha;
     this.core.draw(ctx, {
+      crystal: a.crystal,
       x: b.x,
       y: b.y,
       radius: b.radius,

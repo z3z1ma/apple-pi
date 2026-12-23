@@ -1,5 +1,6 @@
+import { corner, type Crystal } from "./crystal.ts";
 import type { Ink } from "./stage-ink.ts";
-import { glint, light } from "./core-mesh.ts";
+import { glint, light, type Tint } from "./core-mesh.ts";
 import type { Agent } from "./model.ts";
 import { turn, unit } from "./orbital.ts";
 
@@ -7,9 +8,8 @@ type Context = CanvasRenderingContext2D;
 type Point = { x: number; y: number; z: number };
 type Cut = { points: Point[]; faces: [Point, Point, Point][]; edges: [Point, Point][] };
 
-// Two staggered rings between polar tips. Five corners per ring gives a
-// regular icosahedron. Keep references into the projected points so the
-// renderer can reuse the same three cuts for the entire constellation.
+// Keep references into the projected points so the renderer can reuse the
+// same five triangulations for the entire constellation.
 function cut(sides: number): Cut {
   const points = Array.from({ length: 2 * sides + 2 }, () => ({ x: 0, y: 0, z: 0 }));
   const edges: Cut["edges"] = [],
@@ -25,44 +25,49 @@ function cut(sides: number): Cut {
   }
   return { points, faces, edges };
 }
-const fork = cut(4),
-  simple = cut(3),
-  complex = cut(5);
+const cuts = new Map<number, Cut>();
 
-function spin(points: Point[], time: number, r: number) {
+function spin(cut: Crystal, points: Point[], time: number, r: number) {
   const pitch = 0.38 + 0.45 * Math.sin(time * 0.29);
   const s = Math.sin(pitch),
     c = Math.cos(pitch);
+  const yaw = time * 0.56,
+    u = Math.cos(yaw),
+    v = Math.sin(yaw);
   for (const [i, p] of points.entries()) {
-    const angle = time * 0.56 + (i * turn) / (points.length - 2);
-    const side = i < 2 ? 0 : 2 / Math.sqrt(5);
-    const y = (i % 2 ? 1 : -1) * (i < 2 ? 1 : 1 / Math.sqrt(5));
-    const z = side * Math.sin(angle);
-    p.z = z * c + y * s;
+    const q = corner(cut, i);
+    const z = q.z * u - q.x * v;
+    p.z = z * c + q.y * s;
     const scale = r / (1 - 0.1 * p.z);
-    p.x = side * Math.cos(angle) * scale;
-    p.y = (y * c - z * s) * scale;
+    p.x = (q.x * u + q.z * v) * scale;
+    p.y = (q.y * c - z * s) * scale;
   }
 }
 
-function facets(ctx: Context, body: Cut, r: number, color: string, alpha: number, ink: Ink) {
-  // One stationary wash across the whole crystal. As a face rotates through
-  // the highlight, its pixels sample the same light as its neighbours.
-  if (ink.lightMode) {
-    const ice = ctx.createLinearGradient(-0.65 * r, -r, 0.65 * r, r);
-    ice.addColorStop(0, "#ffffffed");
-    ice.addColorStop(0.46, "#dff8ff80");
-    ice.addColorStop(1, "#63b9e04f");
-    ctx.fillStyle = ice;
-  } else ctx.fillStyle = color;
+function sphere(ctx: Context, r: number, tint: Tint, alpha: number) {
+  const glass = ctx.createRadialGradient(-0.3 * r, -0.4 * r, 0, 0, 0, r);
+  glass.addColorStop(0, "#ffffff");
+  glass.addColorStop(0.4, tint.light);
+  glass.addColorStop(0.84, tint.tone(0.67, 0.12));
+  glass.addColorStop(0.93, tint.light);
+  glass.addColorStop(1, tint.rim);
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = glass;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, turn);
+  ctx.fill();
+  ctx.strokeStyle = tint.rim;
+  ctx.lineWidth = 0.85;
+  ctx.stroke();
+}
+
+function facets(ctx: Context, body: Cut, r: number, color: string, alpha: number) {
+  ctx.fillStyle = color;
   for (const [a, b, c] of body.faces) {
     const front = unit((a.z + b.z + c.z) * 1.4);
     if (!front) continue;
-    if (ink.lightMode) ctx.globalAlpha = alpha * front;
-    else {
-      const key = unit(0.45 - (a.x + b.x + c.x + a.y + b.y + c.y) / (5 * r));
-      ctx.globalAlpha = alpha * front * (0.06 + 0.28 * key ** 3);
-    }
+    const key = unit(0.45 - (a.x + b.x + c.x + a.y + b.y + c.y) / (5 * r));
+    ctx.globalAlpha = alpha * front * (0.06 + 0.28 * key ** 3);
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
@@ -71,11 +76,11 @@ function facets(ctx: Context, body: Cut, r: number, color: string, alpha: number
   }
 }
 
-function wires(ctx: Context, body: Cut, r: number, color: string, alpha: number, ink: Ink) {
+function wires(ctx: Context, body: Cut, r: number, tint: Tint, alpha: number) {
   const stroke = ctx.createLinearGradient(-r * 0.35, -r, r * 0.35, r);
-  stroke.addColorStop(0, ink.lightMode ? "#4da4cd" : "#ffffff");
-  stroke.addColorStop(0.49, color);
-  stroke.addColorStop(1, color + "af");
+  stroke.addColorStop(0, tint.light);
+  stroke.addColorStop(0.49, tint.rim);
+  stroke.addColorStop(1, tint.base);
   ctx.strokeStyle = stroke;
   ctx.lineCap = "round";
   for (const [a, b] of body.edges) {
@@ -91,8 +96,8 @@ function wires(ctx: Context, body: Cut, r: number, color: string, alpha: number,
     const amount = alpha * unit(0.62 + p.z * 1.6);
     if (!amount) continue;
     const size = 0.61 + 0.034 * r;
-    light(ctx, p.x, p.y, size * 4, ink.lightMode ? "#ffffff" : color, 0.78 * amount);
-    ctx.fillStyle = ink.lightMode ? color : "#ffffff";
+    light(ctx, p.x, p.y, size * 4, tint.rim, 0.78 * amount);
+    ctx.fillStyle = "#ffffff";
     ctx.globalAlpha = amount;
     ctx.beginPath();
     ctx.arc(p.x, p.y, size, 0, turn);
@@ -131,18 +136,24 @@ export function gem(
   ink: Ink,
 ): void {
   if (radius <= 0) return;
-  const color = ink.status[agent.status];
-  const body = agent.fork ? fork : ["off", "minimal", "low"].includes(agent.t.effort ?? "") ? simple : complex;
+  const identity = agent.crystal;
+  const tint = ink.lightMode ? identity.day : identity.night;
+  const color = tint.rim;
   const alpha = ctx.globalAlpha;
   const pulse = 0.5 + 0.5 * Math.sin(time * 2.7);
   const power = 0.13 + 0.12 * agent.heat + 0.24 * highlight + (agent.needs ? 0.21 : 0.04) * pulse;
   ctx.save();
   ctx.translate(x, y);
   light(ctx, 0, 0, radius * (ink.lightMode ? 2.55 : 2.15), color, alpha * power);
-  light(ctx, 0, 0, radius * 0.76, ink.lightMode ? "#69d6ff" : color, alpha * (power + 0.08));
-  spin(body.points, time, radius);
-  facets(ctx, body, radius, color, alpha, ink);
-  wires(ctx, body, radius, color, alpha, ink);
+  light(ctx, 0, 0, radius * 0.76, color, alpha * (power + 0.08));
+  if (ink.lightMode) sphere(ctx, radius, tint, alpha);
+  else {
+    let body = cuts.get(identity.sides);
+    if (!body) cuts.set(identity.sides, (body = cut(identity.sides)));
+    spin(identity, body.points, time, radius);
+    facets(ctx, body, radius, color, alpha);
+    wires(ctx, body, radius, tint, alpha);
+  }
   if (agent.status === "thinking") {
     const x = radius * 0.48,
       y = -radius * 0.58;
@@ -151,6 +162,6 @@ export function gem(
     ctx.globalAlpha = alpha;
     glint(ctx, x, y, size);
   }
-  companions(ctx, agent.commands.length, radius, time, color, alpha);
+  companions(ctx, agent.commands.length, radius, time, ink.status[agent.status], alpha);
   ctx.restore();
 }

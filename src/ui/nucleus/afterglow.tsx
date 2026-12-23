@@ -1,18 +1,17 @@
+import { crystal } from "./crystal.ts";
 import { memo, useLayoutEffect, useRef } from "react";
 import { useTheme } from "../views/host.tsx";
 import { activity, indexOf, contextOf } from "../facts.ts";
 import type { HostState, TrajectoryInfo } from "../api.ts";
-import { InferenceRim } from "../inference-rim.tsx";
 import { acquireCore, releaseCore } from "./depth.ts";
 import { phaseOf, mood, heat, type Status } from "./model.ts";
-import { companions } from "./gems.ts";
 import { chart, space } from "./stage-ink.ts";
 import { field, type Point } from "./orbital.ts";
 import { paths, sky } from "./stage-sky.ts";
 import "./afterglow.css";
 
-type Subject = { id: string; mood: Status; commands?: number; info?: TrajectoryInfo };
-type Light = { mood: Status; commands: number; context: number; day: boolean };
+type Subject = { creation?: number | undefined; id: string; mood: Status; info?: TrajectoryInfo };
+type Light = { mood: Status; context: number; day: boolean };
 
 // Paint the distant plane once per resize, using the map’s actual star field
 // and orbit ticks. Its drift is independent of the foreground gaze springs.
@@ -43,10 +42,11 @@ function Horizon({ day }: { day: boolean }) {
 
 // A small, transparent optical layer. There is no second interactive map,
 // roster query, presence broadcast, or hit testing behind the transcript.
-function illuminate(canvas: HTMLCanvasElement, id: string, read: () => Light) {
+function illuminate(canvas: HTMLCanvasElement, id: string, creation: number | undefined, read: () => Light) {
   const pen = canvas.getContext("2d");
   if (!pen) return;
   const core = acquireCore(id);
+  const identity = crystal(id, creation);
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let cursor: Point | null = null;
   let glancing = 0;
@@ -54,8 +54,7 @@ function illuminate(canvas: HTMLCanvasElement, id: string, read: () => Light) {
   let visible = false,
     frame = 0,
     last = 0,
-    next = 0,
-    elapsed = 0;
+    next = 0;
   let previous = read().mood;
   function schedule() {
     if (visible && !frame && !document.hidden) frame = requestAnimationFrame(draw);
@@ -76,13 +75,13 @@ function illuminate(canvas: HTMLCanvasElement, id: string, read: () => Light) {
     const dt = Math.min(0.06, (now - last) / 1000);
     last = now;
     next = now + (now < glancing ? 30 : 48);
-    elapsed += dt;
-    const { day, mood, context, commands } = read();
+    const { day, mood, context } = read();
     react(mood);
     const center = canvas.width / 2;
     const radius = center / 2.2;
     pen!.clearRect(0, 0, canvas.width, canvas.height);
     core.draw(pen!, {
+      crystal: identity,
       x: center,
       y: center,
       radius,
@@ -95,11 +94,6 @@ function illuminate(canvas: HTMLCanvasElement, id: string, read: () => Light) {
       reduced,
       lightMode: day,
     });
-    if (!commands) return;
-    pen!.save();
-    pen!.translate(center, center);
-    companions(pen!, commands, radius, elapsed, (day ? chart : space).status[mood], 1);
-    pen!.restore();
   }
   function move(e: PointerEvent) {
     if (!visible || motion.matches || e.pointerType === "touch") return;
@@ -138,30 +132,25 @@ function illuminate(canvas: HTMLCanvasElement, id: string, read: () => Light) {
   };
 }
 
-export const Afterglow = memo(function Afterglow({ id, mood, commands = 0, info }: Subject) {
+export const Afterglow = memo(function Afterglow({ id, creation, mood, info }: Subject) {
   const day = useTheme() === "light";
   const canvas = useRef<HTMLCanvasElement>(null);
   const size = contextOf(info?.inference?.readings ?? "");
   const context = size?.window ? Math.min(1, size.used / size.window) : 0.36;
-  const current = useRef({ day, mood, commands, context });
+  const current = useRef({ day, mood, context });
   const loop = useRef<ReturnType<typeof illuminate>>(undefined);
   useLayoutEffect(() => {
-    current.current = { day, mood, commands, context };
+    current.current = { day, mood, context };
     loop.current?.schedule();
-  }, [day, mood, commands, context]);
+  }, [day, mood, context]);
   useLayoutEffect(() => {
-    loop.current = illuminate(canvas.current!, id, () => current.current);
+    loop.current = illuminate(canvas.current!, id, creation, () => current.current);
     return () => loop.current?.dispose();
-  }, [id]);
+  }, [id, creation]);
   return (
     <div className="chat-depth" aria-hidden="true">
       <canvas className="chat-core" width="640" height="640" ref={canvas} />
       <Horizon day={day} />
-      {info && (
-        <svg viewBox="0 0 20 20">
-          <InferenceRim info={info} />
-        </svg>
-      )}
     </div>
   );
 });
@@ -183,9 +172,9 @@ export function LocalAfterglow({
   return (
     <Afterglow
       id={info.id}
+      creation={indexOf(state).creationById.get(info.id)}
       info={info}
       mood={working ? (phaseOf(phase) ?? status) : status}
-      commands={indexOf(state).commandsOf.get(info.name)?.length ?? 0}
     />
   );
 }

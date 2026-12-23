@@ -1,4 +1,6 @@
+import { crystal } from "./crystal.ts";
 import { sql as routes } from "../handoff-sample.ts";
+import { useOwners } from "../owner-snapshots.tsx";
 import { useDirectory } from "../remote-directory.tsx";
 import { networkNodes } from "./constellation.ts";
 import { useEffect, useMemo, useState } from "react";
@@ -55,7 +57,7 @@ function headline(t: TrajectoryInfo, doing: Doing, now: number) {
 }
 
 function roster(state: HostState, now: number, needs: Need[], tiers: Tiers) {
-  const { commandsOf, roster } = indexOf(state);
+  const { commandsOf, roster, creationById } = indexOf(state);
   const tasks = new Map<string, TaskInfo>();
   for (const task of state.tasks) for (const p of task.participants) if (p.focused) tasks.set(p.id, task);
   const asks: SceneEvent[] = [];
@@ -73,6 +75,7 @@ function roster(state: HostState, now: number, needs: Need[], tiers: Tiers) {
       name: t.name,
       onLeave: isArchived(tiers, t),
       id: t.id,
+      crystal: crystal(t.id, creationById.get(t.id)),
       t,
       status,
       activity: headline(t, doing, now),
@@ -201,7 +204,15 @@ export function useScene(
   const contacts = useContacts();
   const { data, error } = useDirectory();
   const directory = lens === "constellation" && !error ? data : undefined;
-  const network = useMemo(() => networkNodes(directory), [directory]);
+  const owners = useOwners();
+  const network = useMemo(
+    () =>
+      networkNodes(directory, (host) => {
+        const owner = owners.get(host);
+        return owner && indexOf(owner.state).creationById;
+      }),
+    [directory, owners],
+  );
   const phases = phaseKey(partials);
   const all = useMemo(() => streamed(agents, phases, pulses), [agents, phases, pulses]);
   const [initial, setInitial] = useState(() => defaultFocus(agents)?.id);
