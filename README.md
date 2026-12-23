@@ -8,7 +8,7 @@ The experiment is to see how much of the harness can be left unwritten. If a mod
 
 ![Fabia and the agents building this interface, moving in Nucleus](media/nucleus.gif)
 
-*Apple Pi building Apple Pi. Follow Fabia through three views of the same workspace: Orbit, Gravity and Constellation. The recording and screenshots are cropped from a read-only view of our live development host.*
+*Apple Pi building Apple Pi. Follow Fabia through three views of the same workspace: Orbit, Gravity and Constellation. We recorded this on the live development host.*
 
 ## Get started
 
@@ -213,15 +213,35 @@ While we were working on this interface, we asked for a handful of widgets in ch
 
 [![A reply containing a performance gauge, line chart and flow diagram beside Nucleus](media/split.png)](media/split.png)
 
-*Farther down the same reply, two examples built with sample data. We opened Nucleus in a split to see the agents working on the interface. The prompt preview is hidden for privacy.*
+*Farther down the same reply, two examples built with sample data. We opened Nucleus in a split to see the agents working on the interface. We’ve hidden prompt previews for privacy.*
 
-You can point at a region of an image, a line in command output or a hunk of a captured Git diff and attach it to a message. When you say “this,” the other participant gets a reference to the thing you meant, even if the working tree has moved on.
+### What do you mean by “this”?
+
+While recording the animation at the top of this page, we noticed an agent disappear behind the controls on the left. On the left is the fix in **Git**. On the right, we’ve selected the function that makes room for those controls in **Codebase**.
+
+<p>
+  <a href="media/git.png"><img src="media/git.png" width="49%" alt="Git history and the patch that keeps agents clear of the connection controls"></a>
+  <a href="media/codebase.png"><img src="media/codebase.png" width="49%" alt="Codebase with the atlasGutter function selected and the menu for discussing those lines open"></a>
+</p>
+
+Select those three lines, choose **Discuss Lines** and ask, “Why do we need the width of the whole canvas here?” You can also point at a region of an image, a line in command output or a hunk of a captured Git diff and attach it to a message. When you say “this,” the other participant gets a reference to the thing you meant, even if the working tree has moved on.
+
+### Who has the keyboard?
 
 Open **Browser** to watch an agent’s tab, take control, or give an agent control of yours. Browser tabs can share sign-ins. On the web, the host runs Chrome with a separate, persistent profile. A Linux server without a graphical session also needs Xvfb.
 
-Sometimes you want the keyboard. You can take over a live terminal, finish an interactive step, then hand the same session back. Sometimes you want to leave for the afternoon and come back to the three questions that actually needed you.
+In **Terminal**, you can take over a running program, finish an interactive step, then hand the same session back. Here’s what you see just before you take control.
+
+<p>
+  <a href="media/browser.png"><img src="media/browser.png" width="53.3%" alt="Browser showing Hacker News in an agent-controlled tab with Take control available"></a>
+  <a href="media/terminal.png"><img src="media/terminal.png" width="44.7%" alt="Terminal showing CPU and memory in btop while Fabia has the keyboard"></a>
+</p>
+
+*For these screenshots we used the local checkout, a fresh signed-out Chrome tab and a live terminal running `btop`. Open any image for a closer look.*
 
 ### What if the most useful answer is the dissent?
+
+Sometimes you want to leave for the afternoon and come back to the three questions that actually needed you.
 
 Imagine deciding whether to change a file format. Three agents recommend the change. A fourth has spent the morning reading an importer nobody else knew existed.
 
