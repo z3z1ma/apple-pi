@@ -40,3 +40,18 @@ export function networkFile(stateDir: string, override: string | undefined, home
   if (!privateFile(file)) throw new Error(`Expected a private network file owned by you at ${path} (chmod 600).`);
   return path;
 }
+
+export function hostArguments(args: string[], desktop: boolean) {
+  let headless = false;
+  let bind: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--headless" && !headless) headless = true;
+    else if (arg === "--bind" && bind === undefined) {
+      bind = args[++i];
+      if (!bind) throw new Error("--bind requires a private IP:port, e.g. 10.0.0.1:8443.");
+    } else throw new Error(`Unknown or repeated argument ${arg}. Run apple-pi --help for usage.`);
+  }
+  if (desktop && args.length) throw new Error("Desktop mode cannot be combined with --headless or --bind.");
+  return { headless, bind };
+}

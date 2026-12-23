@@ -17,6 +17,7 @@ const pair = z.strictObject({
 });
 const claim = z.strictObject({ claim: secret });
 const device = z.strictObject({ credential: secret });
+const launch = device.extend({ webPort: z.int().min(1024).max(65535).optional() });
 const target = z.strictObject({ id: z.uuid() });
 
 // Avoid echoing JSON parser diagnostics or validation input containing secrets.
@@ -44,6 +45,10 @@ async function native(
     return registry.pair(origin, code, name);
   }
   if (path === "/api/devices/claim") return registry.claim(origin, validate(claim, input).claim);
+  if (path === "/api/devices/launch") {
+    const { credential, webPort } = validate(launch, input);
+    return registry.authenticate(origin, credential, path, response, webPort);
+  }
   return registry.authenticate(origin, validate(device, input).credential, path, response);
 }
 

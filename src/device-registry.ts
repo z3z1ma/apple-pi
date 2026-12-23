@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { BrowserSession, Person } from "./browser-contract.ts";
 import type { DeviceInvite, DeviceList } from "./core/devices.ts";
+import { bindInvitation, webScope } from "./device-binding.ts";
 import { deviceAlerts } from "./device-alerts.ts";
 import type { Host } from "./host.ts";
 import { refuse } from "./server-http.ts";
@@ -60,11 +61,11 @@ type Invitation = {
   owner: BrowserSession;
   expiresAt: number;
   stage:
-    | { code: string; notify: ((match: string) => void) | undefined }
+    | ({ notify: ((match: string) => void) | undefined } & ReturnType<typeof bindInvitation>)
     | { claim: string; name: string; match: string; approved: boolean };
 };
 
-function invitations() {
+function invitations(pinFor: (origin: string) => string | undefined) {
   const active = new Map<string, Invitation>();
   function live() {
     for (const [key, item] of active) if (item.expiresAt <= Date.now()) active.delete(key);
@@ -74,23 +75,24 @@ function invitations() {
     owner: BrowserSession,
     origin: string | undefined,
     notify?: (match: string) => void,
-    code = secret(),
+    key = secret(),
   ): DeviceInvite {
     if (!origin) return refuse(409, "Configure an HTTPS origin before pairing.");
     const id = randomUUID();
     const expiresAt = Date.now() + 5 * 60_000;
-    active.set(owner.person.id, { id, origin, owner, expiresAt, stage: { code, notify } });
-    return { id, uri: `applepi://pair?origin=${encodeURIComponent(origin)}&code=${code}`, expiresAt };
+    const bound = bindInvitation(origin, pinFor(origin), key);
+    active.set(owner.person.id, { id, origin, owner, expiresAt, stage: { ...bound, notify } });
+    return { id, uri: `applepi://pair?origin=${encodeURIComponent(origin)}&${bound.parameter}=${key}`, expiresAt };
   }
   function pair(origin: string, code: string, name: string) {
     const item = live().find((i) => i.origin === origin && "code" in i.stage && i.stage.code === code);
     if (!item || !("code" in item.stage)) return invalid();
-    const { notify } = item.stage;
+    const { notify, prove } = item.stage;
     const claim = secret();
     const match = String(randomInt(1_000_000)).padStart(6, "0");
     item.stage = { claim, name, match, approved: false };
     notify?.(match);
-    return { id: item.id, expiresAt: item.expiresAt, claim, match };
+    return { id: item.id, expiresAt: item.expiresAt, claim, match, proof: prove?.(item.id, claim, match) };
   }
   function pending(owner: BrowserSession) {
     const item = live().find((i) => i.owner === owner);
@@ -141,9 +143,10 @@ function deviceSessions(people: Person[], cwd: string) {
     sessions.delete(id);
     if (current) for (const response of current.responses) response.destroy();
   }
-  function launch(record: Device, person: Person) {
+  function launch(record: Device, person: Person, webPort?: number) {
     const code = secret();
-    grants.set(record.id, { code, origin: record.origin, person, expires: Date.now() + 60_000 });
+    const origin = webPort ? webScope(record.origin, webPort) : record.origin;
+    grants.set(record.id, { code, origin, person, expires: Date.now() + 60_000 });
     return { code };
   }
   function exchange(code: unknown, origin: string) {
@@ -167,10 +170,16 @@ function deviceSessions(people: Person[], cwd: string) {
     }
     return undefined;
   }
-  return { close, launch, exchange, lookup };
+  function activeWeb(scope: string) {
+    return (
+      [...grants.values()].some((g) => g.origin === scope && g.expires > Date.now()) ||
+      [...sessions.values()].some((s) => s.origin === scope)
+    );
+  }
+  return { close, launch, exchange, lookup, activeWeb };
 }
 
-export function deviceRegistry(host: Host) {
+export function deviceRegistry(host: Host, pinFor: (origin: string) => string | undefined) {
   const {
     stateDir,
     cwd,
@@ -178,7 +187,7 @@ export function deviceRegistry(host: Host) {
   } = host;
   const alerts = deviceAlerts(host);
   const file = deviceFile(stateDir);
-  const invites = invitations();
+  const invites = invitations(pinFor);
   const sessions = deviceSessions(people, cwd);
   function list(owner: BrowserSession, origin: string | undefined, port: number): DeviceList {
     const devices = file
@@ -194,10 +203,13 @@ export function deviceRegistry(host: Host) {
     if (!person) return { error: "Specify a valid owner ID: apple-pi pair <owner-id>." };
     if (!origin) return { error: "Configure an HTTPS origin on the host before pairing." };
     const owner = { person, people, cwd, sessionId: randomUUID() };
-    // Twenty independent Crockford symbols (100 bits), never a short PIN.
+    // Distinct lengths select the protocol before the first network request.
+    const pinned = pinFor(origin) !== undefined;
     const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    const manual = Array.from(randomBytes(20), (byte) => alphabet[byte & 31]).join("");
-    const code = createHash("sha256").update(`apple-pi/pair/v1:${manual}`).digest("base64url");
+    const manual = Array.from(randomBytes(pinned ? 24 : 20), (byte) => alphabet[byte & 31]).join("");
+    const code = createHash("sha256")
+      .update(`apple-pi/pair/${pinned ? "v2" : "v1"}:${manual}`)
+      .digest("base64url");
     const invite = invites.invite(owner, origin, notify, code);
     return { invite, manual, origin, decide: (approve: boolean) => invites.decide(owner, invite.id, approve) };
   }
@@ -209,7 +221,13 @@ export function deviceRegistry(host: Host) {
     alerts.close(id);
     return { ok: true };
   }
-  function authenticate(origin: string, credential: string, action: string, response: ServerResponse) {
+  function authenticate(
+    origin: string,
+    credential: string,
+    action: string,
+    response: ServerResponse,
+    webPort?: number,
+  ) {
     const hash = digest(credential);
     const record = file.read().find((d) => d.origin === origin && d.hash === hash);
     if (!record) return invalid();
@@ -217,8 +235,9 @@ export function deviceRegistry(host: Host) {
     const person = people.find((p) => p.id === record.personId && p.role === "owner");
     if (!person) return invalid();
     if (action === "/api/devices/alerts") return alerts.open(record, response);
+    if (!!pinFor(origin) !== !!webPort) return refuse(400, "Unsupported workspace transport.");
     file.save(file.read().map((d) => (d === record ? { ...record, lastUsedAt: Date.now() } : d)));
-    return sessions.launch(record, person);
+    return sessions.launch(record, person, webPort);
   }
   return {
     list,
@@ -231,5 +250,6 @@ export function deviceRegistry(host: Host) {
     claim: (origin: string, key: string) => invites.claim(origin, key, (record) => file.save([...file.read(), record])),
     exchange: sessions.exchange,
     lookup: sessions.lookup,
+    activeWeb: sessions.activeWeb,
   };
 }

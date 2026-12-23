@@ -199,7 +199,7 @@ async function attachedView(path: string, view: View): Promise<never> {
   process.exit(0);
 }
 
-export async function openProfile(stateDir: string, view: View | undefined) {
+export async function openProfile(stateDir: string, view: View | undefined, bind?: string) {
   const id = installationId(stateDir);
   // A Windows named pipe with default permissions is not a private Unix socket.
   // Keep the SQLite owner lock but do not expose a second-shell launch channel.
@@ -210,6 +210,7 @@ export async function openProfile(stateDir: string, view: View | undefined) {
   }
   const path = launchSocket(id);
   if (!claim(stateDir)) {
+    if (bind) throw new Refusal("Another host owns this profile. Restart it with --bind to enable private HTTPS.");
     // A supervised headless process must own the host, never send a launch link to service logs.
     if (!view) throw new Refusal("Another host owns this profile. Cannot start --headless.");
     return await attachedView(path, view);

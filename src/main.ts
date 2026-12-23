@@ -11,21 +11,20 @@ import { EFFORTS } from "./parameters.ts";
 import { createHost, findModel } from "./host.ts";
 import { serve } from "./server.ts";
 import { Refusal } from "./store.ts";
-import { networkFile, readPort, readPublicOrigin, readStateDir } from "./startup-config.ts";
+import { managedAddress } from "./host-listeners.ts";
+import { hostArguments, networkFile, readPort, readPublicOrigin, readStateDir } from "./startup-config.ts";
 import { useInstalledEngines } from "./verify.ts";
 
-const command = process.argv[2];
-const headless = command === "--headless";
-if (command !== undefined && !headless) {
-  console.error(`Unknown command ${command}. Run apple-pi --help for usage.`);
-  process.exit(1);
-}
-
 const desktop = process.env.APPLE_PI_DESKTOP === "1";
-if (headless && (desktop || process.argv.length > 3)) {
-  console.error("--headless cannot be combined with desktop mode or other arguments.");
-  process.exit(1);
-}
+const { headless, bind, privateOrigin } = (() => {
+  try {
+    const options = hostArguments(process.argv.slice(2), desktop);
+    return { ...options, privateOrigin: options.bind && managedAddress(options.bind).origin };
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exit(1);
+  }
+})();
 const cwd = process.cwd();
 const view = headless ? undefined : { cwd, desktop };
 const stateDir = readStateDir();
@@ -61,7 +60,7 @@ const refuse = (error: unknown): never => {
 // validation, but never initialize a new profile until the owner has a usable model.
 const existing =
   existsSync(join(stateDir, "profile-owner.db")) && existsSync(join(stateDir, "installation.json"))
-    ? await openProfile(stateDir, view).catch(refuse)
+    ? await openProfile(stateDir, view, bind).catch(refuse)
     : undefined;
 const modelRuntime = await ModelRuntime.create({
   authPath: join(piAgentDir, "auth.json"),
@@ -92,7 +91,7 @@ const keyNames = () =>
   findEnvKeys(provider, new Proxy({}, { get: () => "set" }))?.join(" or ") ?? `an API key for ${provider}`;
 if (!(await modelRuntime.checkAuth(provider))) unusable(`${keyNames()} is not set`);
 
-const listen = existing ?? (await openProfile(stateDir, view).catch(refuse));
+const listen = existing ?? (await openProfile(stateDir, view, bind).catch(refuse));
 
 useInstalledEngines();
 const effort = EFFORTS.find((effort) => effort === piSettings.defaultThinkingLevel);
@@ -108,7 +107,7 @@ const host = await createHost({
 }).catch(refuse);
 const server = await (async () => {
   try {
-    return await serve(host, port, () => shutdown());
+    return await serve(host, port, () => shutdown(), bind);
   } catch (error) {
     await host.stop({ startupFailed: true });
     throw error;
@@ -141,6 +140,7 @@ process.on("SIGTERM", shutdown);
 
 const { hostname, pid } = host.state().host;
 console.log(`Apple Pi host ${hostname} pid ${pid}\nState: ${stateDir}\nModel: ${modelName}\nUI: ${server.url}`);
+if (privateOrigin) console.log(`Private HTTPS: ${privateOrigin} (run apple-pi pair to connect a phone)`);
 if (view) {
   // Each view opens with a fresh single-use launch code, so a code seen later in ps or browser history is spent.
   const openView = () => {

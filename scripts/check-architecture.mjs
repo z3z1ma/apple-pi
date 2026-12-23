@@ -114,10 +114,15 @@ const packagePolicy = {
 const nodeLayers = new Set(["engine", "native", "example", "host"]);
 const sdkTypeLayers = new Set(["browser", "pure"]);
 
+const filePackages = new Map([
+  ["src/private-tls.ts", ["reflect-metadata", "@peculiar/x509"]],
+  ["src/sql-regex.ts", ["re2js"]],
+  ["src/instruments/preview.ts", ["playwright-core"]],
+]);
+
 function externalAllowed(file, specifier, typeOnly) {
   const owner = layer(file);
-  if (file === "src/sql-regex.ts" && specifier === "re2js") return true;
-  if (file === "src/instruments/preview.ts" && specifier === "playwright-core") return true;
+  if (filePackages.get(file)?.includes(specifier)) return true;
   if (isBuiltin(specifier)) return nodeLayers.has(owner);
   const pkg = packageName(specifier);
   return packagePolicy[owner].has(pkg) || (typeOnly && sdkTypeLayers.has(owner) && sdkPackages.has(pkg));

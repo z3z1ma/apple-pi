@@ -9,7 +9,7 @@ Run in a private terminal (ssh -t) as the running host's OS user, with the same 
 Named sign-in requires an owner ID. Use a five-minute device code, QR or URI, then compare and approve here.`;
 const message = z.union([
   z.object({ error: z.string() }),
-  z.object({ uri: z.string(), origin: z.string(), manual: z.string().length(20) }),
+  z.object({ uri: z.string(), origin: z.string(), manual: z.union([z.string().length(20), z.string().length(24)]) }),
   z.object({ match: z.string().regex(/^\d{6}$/) }),
   z.object({ approved: z.literal(true) }),
 ]);

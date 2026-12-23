@@ -15,6 +15,7 @@ import { hostListeners } from "./host-listeners.ts";
 import { join } from "node:path";
 import { hostPerformance } from "./host-performance.ts";
 import { eventEncoder } from "./event-encoder.ts";
+import { webScope } from "./device-binding.ts";
 import { deviceRegistry } from "./device-registry.ts";
 import { deviceApi, privateBody } from "./device-api.ts";
 import { createPublicOrigin } from "./tailscale.ts";
@@ -163,7 +164,7 @@ function decisionHistoryFilter(params: URLSearchParams): DecisionHistoryFilter {
 }
 
 // The page exchanges a person-bound launch code once; trajectories hold independent bearer tokens.
-export async function serve(host: Host, port: number, onStopRequested: () => void) {
+export async function serve(host: Host, port: number, onStopRequested: () => void, bind?: string) {
   const desktop = process.env.APPLE_PI_DESKTOP === "1";
   const people = host.store.people;
   const access = browserAccess(people);
@@ -173,7 +174,9 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
   // Never trust forwarded headers to establish the public authority.
   const explicit = readPublicOrigin();
   let publicOrigin: ReturnType<typeof createPublicOrigin>;
-  const devices = deviceRegistry(host);
+  const devices = deviceRegistry(host, (address) =>
+    listeners.managed?.origin === address ? listeners.managed.pin : undefined,
+  );
   const managers = new WeakSet<BrowserSession>();
 
   const presence = presenceRoom();
@@ -1028,26 +1031,44 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     if (token) {
       const session = access.lookup(token, source) ?? devices.lookup(token, source, response);
       if (session) return { caller: null, session };
+      if (source.startsWith("mobile:")) return refuse(401, "Device session required.");
       const caller = host.trajectoryOf(token);
       if (caller !== undefined) return { caller, session };
     }
     return refuse(401, "No valid identity: open a view from the host's terminal, or present a trajectory token.");
   }
 
+  function remoteAuthority(name: string | undefined, remote: string) {
+    const url = new URL(remote);
+    return name === url.host || (!url.port && name === `${url.host}:443`) ? remote : undefined;
+  }
+
   async function requestOrigin(name: string | undefined, direct: boolean) {
     // Only the loopback listener can ever issue a local session, regardless of Host.
     if (!direct && `http://${name}` === origin) return origin;
+    if (!direct && listeners.managed) return;
     const remote = await publicOrigin.refresh();
     if (!remote) return;
     // A discovered proxy is not an authority on the independent TLS listener.
     if (direct && remote !== (explicit ?? listeners.fallback)) return;
-    const url = new URL(remote);
-    if (name === url.host || (!url.port && name === `${url.host}:443`)) return remote;
-    return;
+    return remoteAuthority(name, remote);
+  }
+
+  function phoneScope(address: string, name: string, from: string | undefined) {
+    const port = Number(name.slice(10));
+    const scope = webScope(address, port);
+    if (name !== `127.0.0.1:${port}` || (from !== undefined && from !== `http://${name}`))
+      return refuse(403, "Invalid mobile workspace origin.");
+    if (!devices.activeWeb(scope)) return refuse(401, "Device session required.");
+    return scope;
   }
 
   async function checkOrigin(request: IncomingMessage, direct: boolean) {
-    const source = await requestOrigin(request.headers.host, direct);
+    const { host: name, origin: from } = request.headers;
+    if (direct && listeners.managed && name?.startsWith("127.0.0.1:")) {
+      return phoneScope(listeners.managed.origin, name, from);
+    }
+    const source = await requestOrigin(name, direct);
     if (!source) return refuse(403, "Unrecognized host.");
     if (request.headers.origin !== undefined && request.headers.origin !== source)
       refuse(403, `Requests from ${request.headers.origin} are refused.`);
@@ -1144,28 +1165,33 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     refuse(404, "Not found.");
   }
 
-  const listeners = await hostListeners(port, async (request, response, direct) => {
-    if (!origin) return sendJson(response, 503, { error: "Host starting." });
-    const url = URL.parse(request.url ?? "/", origin);
-    if (!url) return sendJson(response, 400, { error: "Invalid request URL." });
-    const path = url.pathname;
-    metrics.request(response, path);
-    // Both discovery and invocation default to plain text for shell callers.
-    const plain = /^\/api\/(?:tools|ops)(\/|$)/.test(path) && !acceptsJson(request);
-    try {
-      const source = await checkOrigin(request, direct);
-      if (/^\/api\/devices(?:\/|$)/.test(path)) return await deviceRequest(request, response, url, source);
-      if (await serveStatic(request, response, path)) return;
-      if (request.method === "POST" && path === "/api/session")
-        return await exchangeLaunchCode(request, response, source);
-      await dispatchRoute(request, response, url, plain, source);
-    } catch (error) {
-      sendError(response, error, plain);
-    }
-  });
+  const listeners = await hostListeners(
+    port,
+    async (request, response, direct) => {
+      if (!origin) return sendJson(response, 503, { error: "Host starting." });
+      const url = URL.parse(request.url ?? "/", origin);
+      if (!url) return sendJson(response, 400, { error: "Invalid request URL." });
+      const path = url.pathname;
+      metrics.request(response, path);
+      // Both discovery and invocation default to plain text for shell callers.
+      const plain = /^\/api\/(?:tools|ops)(\/|$)/.test(path) && !acceptsJson(request);
+      try {
+        const source = await checkOrigin(request, direct);
+        if (/^\/api\/devices(?:\/|$)/.test(path)) return await deviceRequest(request, response, url, source);
+        if (await serveStatic(request, response, path)) return;
+        if (request.method === "POST" && path === "/api/session")
+          return await exchangeLaunchCode(request, response, source);
+        await dispatchRoute(request, response, url, plain, source);
+      } catch (error) {
+        sendError(response, error, plain);
+      }
+    },
+    host.stateDir,
+    bind,
+  );
 
   origin = `http://127.0.0.1:${listeners.port}`;
-  publicOrigin = createPublicOrigin(explicit, listeners.port, listeners.fallback);
+  publicOrigin = createPublicOrigin(explicit ?? listeners.managed?.origin, listeners.port, listeners.fallback);
   metrics = hostPerformance(host);
   async function close() {
     await listeners.close();
