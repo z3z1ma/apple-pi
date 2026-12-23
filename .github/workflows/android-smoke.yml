@@ -68,6 +68,10 @@ jobs:
           adb install -t app/build/outputs/apk/debug/app-debug.apk
           adb install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           smoke() {
+            # Boot completion can precede the emulator's default route. Wait for
+            # initial network callbacks to settle before interrupting it ourselves.
+            timeout 90 adb shell 'until ip route get 10.0.2.2 >/dev/null 2>&1; do sleep 1; done'
+            sleep 5
             timeout 240 adb shell am instrument -w -e disposableAvd yes -e expectedPin "$pin" \
               -e class "com.applepi.mobile.WorkspaceSmokeTest#$1" \
               com.applepi.mobile.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$tmp/result"
