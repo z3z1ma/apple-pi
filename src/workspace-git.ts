@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -8,7 +8,7 @@ export const LIST_BYTES = 1024 * 1024;
 const TIMEOUT = 5000;
 export const oid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 
-export function gitEnv() {
+function gitEnv() {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
   return { ...env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1" };
 }
@@ -124,8 +124,75 @@ export async function tryMutationState(root: string): Promise<GitMutationState |
   }
 }
 
-export function sameMutationState(a: GitMutationState | null, b: GitMutationState | null): boolean {
-  return (
-    !!a && !!b && a.root === b.root && a.head === b.head && a.currentBranch === b.currentBranch && a.index === b.index
-  );
+// Git's usual hooks, filters, signing and repository configuration remain active. Never
+// ask for an editor/password or input from the server. The process group (on Unix) includes
+// ordinary hook children, so a hung hook does not hold a mutation slot indefinitely.
+export type Command = { args: string[]; input?: string };
+
+export function writeGit(root: string, { args, input }: Command): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      "git",
+      [
+        "--no-replace-objects",
+        "--literal-pathspecs",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "gc.auto=0",
+        ...args,
+      ],
+      {
+        cwd: root,
+        stdio: ["pipe", "pipe", "pipe"],
+        env: { ...gitEnv(), GIT_EDITOR: "false", GIT_SEQUENCE_EDITOR: "false" },
+        detached: process.platform !== "win32",
+      },
+    );
+    let limit: string | undefined;
+    let size = 0;
+    let stderr = "";
+    const stop = (reason: string) => {
+      if (limit) return;
+      limit = reason;
+      try {
+        if (process.platform === "win32" || !child.pid) child.kill("SIGKILL");
+        else process.kill(-child.pid, "SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+      // A detached or inherited child may keep the pipes open; do not wait on it.
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
+    const timer = setTimeout(() => stop("time"), 30_000);
+    const count = (bytes: Buffer) => {
+      size += bytes.length;
+      if (size > LIST_BYTES) stop("output");
+    };
+    // Git may fail before consuming a batch. Its exit/stderr is the useful refusal, not EPIPE.
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
+    child.stdout.on("data", count);
+    child.stderr.on("data", (bytes: Buffer) => {
+      if (stderr.length < 1000) stderr += bytes.toString("utf8").slice(0, 1000 - stderr.length);
+      count(bytes);
+    });
+    child.once("error", (error) => {
+      clearTimeout(timer);
+      reject(new Error(`Git action could not start: ${error.message}`));
+    });
+    child.once("close", (code) => {
+      clearTimeout(timer);
+      if (limit)
+        reject(new Error(`Git action exceeded its ${limit} limit. It may have completed; refresh before retrying.`));
+      else if (code !== 0)
+        reject(
+          new Error(`Git action failed: ${stderr.trim() || `exit ${code}`}. Refresh to check the resulting state.`),
+        );
+      else resolve();
+    });
+  });
 }

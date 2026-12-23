@@ -1,0 +1,124 @@
+.git-sync {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  margin-right: var(--s2);
+  gap: 2px;
+}
+.git-sync > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: none;
+  color: var(--fg-2);
+  padding: 0 7px;
+  height: 34px;
+  font: 500 var(--sans-s)/1.2 var(--f-sans);
+}
+.git-sync > button:hover {
+  background: var(--select);
+  color: var(--fg);
+}
+.git-sync > button:focus-visible {
+  outline-offset: -2px;
+}
+.git-sync svg {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.git-sync > button span {
+  color: var(--fg-3);
+  font: 500 11px var(--f-mono);
+}
+.git-sync > button [data-changes] {
+  color: var(--git-teal);
+  font-weight: 650;
+}
+.git-sync > .git-ellipsis {
+  padding-left: var(--s2);
+  font: 450 11px var(--f-mono);
+  color: var(--fg-3);
+}
+.git-sync > [data-notice] {
+  color: var(--git-teal);
+}
+.git-sync-dialog {
+  width: min(420px, calc(100vw - 24px));
+  margin: auto;
+  padding: 20px;
+  color: var(--fg);
+  background: var(--bg-float);
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  font: 400 var(--sans)/1.5 var(--f-sans);
+  overflow-wrap: anywhere;
+}
+.git-sync-dialog::backdrop {
+  background: var(--scrim);
+}
+.git-sync-dialog h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+.git-sync-dialog p {
+  margin-top: 8px;
+}
+.git-sync-dialog fieldset {
+  display: grid;
+  min-width: 0;
+  margin: 16px 0;
+  gap: 10px;
+  border: solid var(--line);
+  border-width: 1px 0;
+  padding: 14px 0;
+}
+.git-sync-dialog label {
+  display: grid;
+  grid-template-columns: 105px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  color: var(--fg-2);
+  font-size: var(--sans-s);
+}
+.git-sync-dialog code {
+  color: var(--fg);
+  font-size: 12px;
+  unicode-bidi: isolate;
+}
+.git-sync-dialog select {
+  min-width: 0;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: 5px;
+  padding: 5px;
+}
+.git-sync-dialog .git-prune {
+  display: flex;
+  align-items: center;
+}
+.git-sync-dialog footer {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+@container (width < 920px) {
+  .git-sync > button {
+    padding-inline: 5px;
+    gap: 3px;
+  }
+}
+@container (width < 420px) {
+  .git-sync {
+    margin: 0;
+    flex-wrap: wrap;
+  }
+  .git-sync > .git-ellipsis {
+    flex-basis: 100%;
+    padding: 0 6px 5px;
+  }
+}

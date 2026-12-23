@@ -241,6 +241,9 @@
   max-height: 25%;
   overflow: auto;
 }
+.git-worktree-feedback > .git-worktree-commit-note {
+  margin: var(--s2) var(--s3);
+}
 .git-worktree-result {
   display: flex;
   align-items: start;

@@ -51,12 +51,18 @@ export type GitRef = {
   symbolicTarget?: string;
 };
 export type WorkspaceHistory = {
+  sync?: {
+    remotes: string[];
+    upstream: { remote: string; branch: string; ahead: number | null; behind: number | null } | null;
+    token: string; // Opaque snapshot of effective config and remote-tracking refs, not an authorization.
+  };
   root: string;
   head: string | null;
   currentBranch: string | null;
   scope?: string; // resolved tip when the history is scoped to a ref/commit
   commits: GitCommit[];
   refs: GitRef[];
+  workingFiles?: Record<"staged" | "unstaged" | "untracked", WorkspaceChange[] | null>;
   workingTree: Record<"staged" | "unstaged" | "untracked", number | null>;
   mutationState: GitMutationState | null;
   truncated: boolean;
@@ -73,7 +79,19 @@ export type GitMutationState = {
   currentBranch: string | null;
   index: string;
 };
+export function sameMutationState(
+  a: GitMutationState | null | undefined,
+  b: GitMutationState | null | undefined,
+): boolean {
+  return (
+    !!a && !!b && a.root === b.root && a.head === b.head && a.currentBranch === b.currentBranch && a.index === b.index
+  );
+}
+
 export type GitMutationRequest = { expected: GitMutationState } & (
+  | { action: "fetch"; token: string; remote: string; prune?: boolean }
+  | { action: "pull" | "push" | "track"; token: string; remote: string; branch: string }
+  | { action: "publish"; token: string; remote: string }
   | { action: "stage"; source: "unstaged" | "untracked"; path: string }
   | { action: "stage-paths"; files: { path: string; source: "unstaged" | "untracked" }[] }
   | { action: "unstage"; path: string }

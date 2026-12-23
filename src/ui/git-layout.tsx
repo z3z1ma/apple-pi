@@ -113,10 +113,12 @@ function layoutTarget(target: EventTarget | undefined, root: HTMLElement) {
 }
 
 export function GitLayout({
+  sync,
   layout,
   expanded,
   restore,
 }: {
+  sync: ReactNode;
   layout: ReturnType<typeof useGitLayout>;
   expanded: boolean;
   restore: () => void;
@@ -160,6 +162,7 @@ export function GitLayout({
         </svg>
         Branches
       </button>
+      {sync}
       <span className="git-cycle" title="Cycle layouts">
         V
       </span>

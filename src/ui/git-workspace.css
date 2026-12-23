@@ -56,7 +56,6 @@
   height: 30px;
   border-radius: 6px;
 }
-.git-repo-actions .btn:last-child,
 .git-repo-actions .git-codebase-link {
   border-color: transparent;
   color: var(--fg-2);
@@ -640,11 +639,6 @@
 .git-repo-actions .count {
   margin-left: auto;
 }
-.git-workspace .git-repo-actions .btn:last-child {
-  position: absolute;
-  right: 10px;
-  top: 12px;
-}
 .git-workspace .git-codebase-link.btn.small {
   height: 29px;
   gap: 7px;
@@ -928,7 +922,7 @@
   border-radius: 4px;
   border: 1px solid var(--line-2);
 }
-.git-layout button {
+.git-layout > button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -941,7 +935,7 @@
   font: 500 var(--sans-s)/1.2 var(--f-sans);
 }
 .git-layout .git-toggle-refs {
-  margin-inline-end: auto;
+  margin-inline-end: var(--s1);
 }
 .git-layout svg {
   width: 15px;
@@ -950,21 +944,21 @@
   stroke: currentColor;
   stroke-width: 1.25;
 }
-.git-layout button:hover {
+.git-layout > button:hover {
   background: var(--select);
   color: var(--fg);
 }
-.git-layout button:focus-visible {
+.git-layout > button:focus-visible {
   outline-offset: -2px;
 }
-.git-layout button[aria-pressed="true"] {
+.git-layout > button[aria-pressed="true"] {
   box-shadow: inset 0 -2px var(--git-teal);
   color: var(--fg);
 }
 .git-layout [aria-expanded="true"] svg {
   color: var(--git-teal);
 }
-.git-layout:has(~ .git-workspace-body > .split-panes[data-stacked]) {
+.git-layout:has(~ .git-workspace-body > .split-panes[data-stacked]) > :is(button, .git-cycle) {
   display: none;
 }
 .git-center-split,

@@ -1,17 +1,17 @@
-import { spawn } from "node:child_process";
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import type { GitMutationResult, GitMutationState } from "./core/workspace-changes.ts";
+import { sameMutationState, type GitMutationResult, type GitMutationState } from "./core/workspace-changes.ts";
+import { syncGit } from "./workspace-git-sync.ts";
 import { filesAt, safeRelative } from "./workspace-changes.ts";
 import {
   git,
-  gitEnv,
+  writeGit,
+  type Command,
   LIST_BYTES,
   mutationState,
   oid,
   repoRoot,
-  sameMutationState,
   tryMutationState,
 } from "./workspace-git.ts";
 
@@ -25,7 +25,11 @@ const expected = z.strictObject({
   currentBranch: branch.nullable(),
   index: z.string().regex(/^[a-f0-9]{64}$/),
 });
+const transport = { expected, token: z.string().regex(/^[a-f0-9]{64}$/), remote: z.string().min(1).max(255) };
 const request = z.discriminatedUnion("action", [
+  z.strictObject({ ...transport, action: z.literal("fetch"), prune: z.boolean().default(false) }),
+  z.strictObject({ ...transport, action: z.literal("publish") }),
+  z.strictObject({ ...transport, action: z.enum(["pull", "push", "track"]), branch }),
   z.strictObject({ expected, action: z.literal("stage"), ...stageFile.shape }),
   z.strictObject({ expected, action: z.literal("stage-paths"), files: z.array(stageFile).min(1).max(1000) }),
   z.strictObject({ expected, action: z.literal("unstage"), path }),
@@ -42,79 +46,6 @@ const request = z.discriminatedUnion("action", [
   z.strictObject({ expected, action: z.literal("delete-branch"), name: branch, commit: id }),
 ]);
 type Request = z.infer<typeof request>;
-
-// Git's usual hooks, filters, signing and repository configuration remain active. Never
-// ask for an editor/password or input from the server. The process group (on Unix) includes
-// ordinary hook children, so a hung hook does not hold a mutation slot indefinitely.
-type Command = { args: string[]; input?: string };
-
-function writeGit(root: string, { args, input }: Command): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      "git",
-      [
-        "--no-replace-objects",
-        "--literal-pathspecs",
-        "-c",
-        "core.fsmonitor=false",
-        "-c",
-        "maintenance.auto=false",
-        "-c",
-        "gc.auto=0",
-        ...args,
-      ],
-      {
-        cwd: root,
-        stdio: ["pipe", "pipe", "pipe"],
-        env: { ...gitEnv(), GIT_EDITOR: "false", GIT_SEQUENCE_EDITOR: "false" },
-        detached: process.platform !== "win32",
-      },
-    );
-    let limit: string | undefined;
-    let size = 0;
-    let stderr = "";
-    const stop = (reason: string) => {
-      if (limit) return;
-      limit = reason;
-      try {
-        if (process.platform === "win32" || !child.pid) child.kill("SIGKILL");
-        else process.kill(-child.pid, "SIGKILL");
-      } catch {
-        child.kill("SIGKILL");
-      }
-      // A detached or inherited child may keep the pipes open; do not wait on it.
-      child.stdout.destroy();
-      child.stderr.destroy();
-    };
-    const timer = setTimeout(() => stop("time"), 30_000);
-    const count = (bytes: Buffer) => {
-      size += bytes.length;
-      if (size > LIST_BYTES) stop("output");
-    };
-    // Git may fail before consuming a batch. Its exit/stderr is the useful refusal, not EPIPE.
-    child.stdin.on("error", () => {});
-    child.stdin.end(input);
-    child.stdout.on("data", count);
-    child.stderr.on("data", (bytes: Buffer) => {
-      if (stderr.length < 1000) stderr += bytes.toString("utf8").slice(0, 1000 - stderr.length);
-      count(bytes);
-    });
-    child.once("error", (error) => {
-      clearTimeout(timer);
-      reject(new Error(`Git action could not start: ${error.message}`));
-    });
-    child.once("close", (code) => {
-      clearTimeout(timer);
-      if (limit)
-        reject(new Error(`Git action exceeded its ${limit} limit. It may have completed; refresh before retrying.`));
-      else if (code !== 0)
-        reject(
-          new Error(`Git action failed: ${stderr.trim() || `exit ${code}`}. Refresh to check the resulting state.`),
-        );
-      else resolve();
-    });
-  });
-}
 
 async function existingPath(path: string) {
   return lstat(path).catch((error: NodeJS.ErrnoException) => {
@@ -253,7 +184,7 @@ async function requireLocalRef(root: string, name: string, commit: string) {
     throw new Error("Cannot modify a symbolic local branch.");
 }
 
-async function cleanSwitch(root: string) {
+async function requireCleanTree(root: string, operation = "Switching branches") {
   const status = await git(
     root,
     ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"],
@@ -261,11 +192,11 @@ async function cleanSwitch(root: string) {
   );
   if (status)
     throw new Error(
-      "Switching branches requires a clean working tree and index (including untracked files). Commit or otherwise handle changes first.",
+      `${operation} requires a clean working tree and index (including untracked files). Commit or otherwise handle changes first.`,
     );
   const flags = (await git(root, ["ls-files", "-v", "-z"], LIST_BYTES)).split("\0");
   if (flags.some((flag) => /^[a-zS] /.test(flag)))
-    throw new Error("Switching branches with skip-worktree or assume-unchanged paths is not supported here.");
+    throw new Error(`${operation} with skip-worktree or assume-unchanged paths is not supported here.`);
 }
 
 async function notInOtherWorktree(root: string, name: string) {
@@ -287,7 +218,7 @@ async function branchArgs(root: string, action: Extract<Request, { name: string 
   }
   await requireLocalRef(root, action.name, action.commit);
   if (action.action === "switch-branch") {
-    await cleanSwitch(root);
+    await requireCleanTree(root);
     return ["switch", "--no-guess", "--no-overwrite-ignore", "--no-recurse-submodules", "--", action.name];
   }
   await notInOtherWorktree(root, action.name);
@@ -305,7 +236,7 @@ async function branchArgs(root: string, action: Extract<Request, { name: string 
   return ["branch", "-d", "--", action.name];
 }
 
-async function actionCommand(root: string, action: Request): Promise<Command> {
+async function actionCommand(root: string, action: Exclude<Request, { token: string }>): Promise<Command> {
   switch (action.action) {
     case "stage":
       return stagePaths(root, [action]);
@@ -333,6 +264,14 @@ export async function mutateWorkspaceGit(cwd: string, value: unknown): Promise<G
   if (activeRoots.has(root)) throw new Error("Another Git action is running. Refresh after it completes.");
   activeRoots.add(root);
   try {
+    if ("token" in action) {
+      await syncGit(root, action, async () => {
+        if (action.action === "pull") await requireCleanTree(root, "Pulling");
+        await ordinaryRepository(root);
+        await assertExpected(root, action.expected);
+      });
+      return { mutationState: await tryMutationState(root) };
+    }
     await assertExpected(root, action.expected);
     await ordinaryRepository(root);
     const command = await actionCommand(root, action);
@@ -340,7 +279,7 @@ export async function mutateWorkspaceGit(cwd: string, value: unknown): Promise<G
     // not a transaction with external Git processes or other agents editing the worktree.
     await assertExpected(root, action.expected);
     if ("commit" in action) await requireLocalRef(root, action.name, action.commit);
-    if (action.action === "switch-branch") await cleanSwitch(root);
+    if (action.action === "switch-branch") await requireCleanTree(root);
     await writeGit(root, command);
     return { mutationState: await tryMutationState(root) };
   } finally {

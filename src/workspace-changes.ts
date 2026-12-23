@@ -3,6 +3,7 @@ import { mkdir, lstat, realpath, readFile, writeFile, link, unlink } from "node:
 import { isAbsolute, join, relative, sep } from "node:path";
 import {
   changeSources,
+  sameMutationState,
   emptyTreeBase,
   type GitCommit,
   type GitMutationState,
@@ -15,7 +16,8 @@ import {
   type WorkspacePatch,
 } from "./core/workspace-changes.ts";
 
-import { git, repoRoot, readHead, tryMutationState, sameMutationState, oid, LIST_BYTES } from "./workspace-git.ts";
+import { workspaceSync } from "./workspace-git-sync.ts";
+import { git, repoRoot, readHead, tryMutationState, oid, LIST_BYTES } from "./workspace-git.ts";
 
 const PATCH_BYTES = 256 * 1024;
 const MAX_FILES = 1000;
@@ -388,9 +390,9 @@ async function readHistory(root: string, tips: string[], shallow: boolean) {
   return { commits: visible, truncated: commits.length > MAX_COMMITS };
 }
 
-async function countChanges(root: string, source: "staged" | "unstaged" | "untracked") {
+async function historyFiles(root: string, source: "staged" | "unstaged" | "untracked") {
   try {
-    return (await filesAt(root, source)).length;
+    return await filesAt(root, source);
   } catch {
     // A large or unreadable path list must not make its group look clean or hide the history.
     return null;
@@ -406,6 +408,20 @@ async function stableHistoryState(
   return sameMutationState(before, await tryMutationState(root)) ? before : null;
 }
 
+function workingSummary(
+  staged: WorkspaceChange[] | null,
+  unstaged: WorkspaceChange[] | null,
+  untracked: WorkspaceChange[] | null,
+) {
+  const count = (files: WorkspaceChange[] | null) => files?.length ?? null;
+  const page = (files: WorkspaceChange[] | null) => files?.slice(0, MAX_FILES) ?? null;
+  // Reuse the lists already read for the counts and covered by the same index guard.
+  return {
+    workingTree: { staged: count(staged), unstaged: count(unstaged), untracked: count(untracked) },
+    workingFiles: { staged: page(staged), unstaged: page(unstaged), untracked: page(untracked) },
+  };
+}
+
 export async function workspaceHistory(cwd: string, ref?: string): Promise<WorkspaceHistory> {
   const root = await repoRoot(cwd);
   const before = await tryMutationState(root);
@@ -414,24 +430,28 @@ export async function workspaceHistory(cwd: string, ref?: string): Promise<Works
     readRefs(root),
     git(root, ["rev-parse", "--is-shallow-repository"], 8192),
     ref === undefined ? undefined : resolveCommit(root, ref),
-    countChanges(root, "staged"),
-    countChanges(root, "unstaged"),
-    countChanges(root, "untracked"),
+    historyFiles(root, "staged"),
+    historyFiles(root, "unstaged"),
+    historyFiles(root, "untracked"),
   ]);
   const shallow = shallowText.trim() === "true";
   const allTips = new Set(refState.refs.map((ref) => ref.commit));
   if (headState.head) allTips.add(headState.head);
-  const history = await readHistory(root, scope ? [scope] : [...allTips], shallow);
+  const [history, sync] = await Promise.all([
+    readHistory(root, scope ? [scope] : [...allTips], shallow),
+    workspaceSync(root, headState).catch(() => null), // Unsupported or oversized config must not hide local history.
+  ]);
   const stable = await stableHistoryState(root, before, headState);
   return {
     root,
     ...headState,
     ...refState,
     ...history,
+    ...(sync ? { sync } : {}),
     ...(scope ? { scope } : {}),
     shallow,
     mutationState: stable,
-    workingTree: { staged, unstaged, untracked },
+    ...workingSummary(staged, unstaged, untracked),
     readAt: new Date().toISOString(),
   };
 }

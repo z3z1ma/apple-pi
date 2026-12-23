@@ -229,14 +229,15 @@ export function useChangeReadings(initial?: { pair: RevisionPair; file: string |
     },
     selectWorktree: (next: Exclude<ChangeSource, "revisions">, path: string) => {
       if (next !== source) {
-        setListing(null);
         setFilter("");
         setComparison({ source: next });
       }
-      if (next !== source || path !== file) {
-        setPatch(null);
-        setFile(path);
-      }
+      // Explicitly selecting a working file recaptures it, even when the same
+      // path is still open after an external edit or index change.
+      setListing(null);
+      setRefresh((n) => n + 1);
+      setPatch(null);
+      setFile(path);
     },
     refresh: () => {
       setListing(null);

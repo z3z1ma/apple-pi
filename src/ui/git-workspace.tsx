@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   changeSourceLabel,
+  sameMutationState,
   emptyTreeBase,
   type GitCommit,
   type RevisionPair,
@@ -9,6 +10,7 @@ import {
   type WorkspaceChangesList,
 } from "../core/workspace-changes.ts";
 import { commitPair, comparisonDraft, type StartComparison } from "./git-comparison.ts";
+import { GitSync } from "./git-sync.tsx";
 import { GitChangesSplit, GitLayout, GitSplit, useGitLayout } from "./git-layout.tsx";
 import { GitFileSwitcher } from "./git-file-switcher.tsx";
 import { ProjectFolder } from "./project-folder.tsx";
@@ -63,7 +65,48 @@ function returningReview(root: string) {
   return lastReview?.root === root && lastReview.token === history.state?.gitReview ? lastReview.reading : undefined;
 }
 
-function useHistory() {
+// Keep captured patches pinned, including open review drafts. Only an explicit
+// refresh re-captures them. Polls reuse the same read as the initial history load.
+function watchHistory(
+  root: string,
+  scope: string | undefined,
+  element: HTMLElement,
+  receive: (value?: WorkspaceHistory, error?: string) => void,
+) {
+  let current = true;
+  let reading = false;
+  let timer: number;
+  const schedule = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(poll, 15_000);
+  };
+  async function read() {
+    reading = true;
+    try {
+      const value = await workspaceHistory(root, scope);
+      if (current) receive(value);
+    } catch (error) {
+      if (current) receive(undefined, error instanceof Error ? error.message : String(error));
+    } finally {
+      reading = false;
+      if (current) schedule();
+    }
+  }
+  function poll() {
+    if (reading || !current) return;
+    if (document.hidden || !element.getClientRects().length) return schedule();
+    void read();
+  }
+  void read();
+  document.addEventListener("visibilitychange", poll);
+  return () => {
+    current = false;
+    window.clearTimeout(timer);
+    document.removeEventListener("visibilitychange", poll);
+  };
+}
+
+function useHistory(body: React.RefObject<HTMLDivElement | null>) {
   const root = useViewRoot();
   const [back] = useState(() => returningReview(root));
   const [scope, setScope] = useState(back?.scope);
@@ -73,26 +116,13 @@ function useHistory() {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(true);
   useEffect(() => {
-    let current = true;
     setBusy(true);
     setError(undefined);
-    workspaceHistory(root, scope).then(
-      (value) => {
-        if (current) {
-          setData(value);
-          setBusy(false);
-        }
-      },
-      (e: Error) => {
-        if (current) {
-          setError(e.message);
-          setBusy(false);
-        }
-      },
-    );
-    return () => {
-      current = false;
-    };
+    return watchHistory(root, scope, body.current!, (value, problem) => {
+      if (value) setData(value);
+      setError(problem);
+      setBusy(false);
+    });
   }, [root, scope, refresh]);
   return { root, back, data, error, busy, scope, setScope, trail, setTrail, refresh: () => setRefresh((n) => n + 1) };
 }
@@ -539,6 +569,13 @@ function DiffPane({
   );
 }
 
+function stagedRecapture(changes: Changes, history: WorkspaceHistory | undefined) {
+  if (changes.source !== "staged" || !changes.file || !history?.mutationState) return;
+  const previous = listingOf(changes);
+  if (!previous || sameMutationState(previous.mutationState, history.mutationState)) return;
+  return changes.refresh;
+}
+
 function GitDetails({ selection, changes }: { selection: Selection; changes: Changes }) {
   const { selected, refresh, refreshKey } = selection;
   const working = selected === GIT_WORKING_COPY_ID;
@@ -546,6 +583,9 @@ function GitDetails({ selection, changes }: { selection: Selection; changes: Cha
     <aside className="git-details" aria-label="Git selection details">
       <div className="git-detail-content" hidden={!working}>
         <GitWorkingTree
+          recapture={stagedRecapture(changes, selection.historyData)}
+          history={selection.historyData}
+          unavailable={selection.unavailable}
           active={working}
           source={changes.source}
           file={changes.file}
@@ -696,6 +736,8 @@ function useGitSelection(
     });
   };
   return {
+    historyData: data,
+    unavailable: history.busy || !!history.error,
     pane: pane ?? "Details",
     showPane,
     beforeTime,
@@ -922,7 +964,7 @@ function RepoBar({
   showHistory: () => void;
 }) {
   const { data } = history;
-  const { selected, select, refresh } = selection;
+  const { selected, select } = selection;
 
   return (
     <header className="git-repo-bar">
@@ -965,17 +1007,6 @@ function RepoBar({
                 ? "—"
                 : Object.values(data.workingTree).reduce<number>((sum, n) => sum + (n ?? 0), 0))}
           </span>
-        </button>
-        <button
-          className="btn small"
-          onClick={refresh}
-          aria-label="Refresh changes"
-          title="Refresh changes"
-          disabled={history.busy}
-        >
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
-            <path d="M14 2v5h-5M14 7a6 6 0 1 0-.5 3" />
-          </svg>
         </button>
       </div>
     </header>
@@ -1079,7 +1110,7 @@ function closeEvidence(root: HTMLElement | null) {
 export function GitWorkspace({ state }: { state: HostState }) {
   const context = useChangeContext(null);
   const body = useRef<HTMLDivElement>(null);
-  const history = useHistory();
+  const history = useHistory(body);
   const changes = useChangeReadings(history.back);
   const selection = useGitSelection(history, changes, body);
   const { selected, select, scope, all, expanded, setExpanded, layout } = selection;
@@ -1198,6 +1229,15 @@ export function GitWorkspace({ state }: { state: HostState }) {
         {switcher}
         <ChangeReview dir={context.dir} task={null} currentPatch={currentPatchOf(changes)} />
         <GitLayout
+          sync={
+            <GitSync
+              afterSync={history.refresh}
+              history={data}
+              busy={history.busy}
+              error={history.error}
+              refresh={selection.refresh}
+            />
+          }
           layout={layout}
           expanded={expanded}
           restore={() => {

@@ -872,7 +872,7 @@ export function GitHistory({
   const active = results[Math.min(matchIndex, results.length - 1)]?.id;
   useEffect(() => {
     if (selected) revealRow(frame.current, selected);
-  }, [selected, nodes, overview, Boolean(query)]);
+  }, [selected, overview, Boolean(query)]);
   useEffect(() => {
     if (active) revealRow(frame.current, active);
   }, [active, query]);

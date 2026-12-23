@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { GitRef, WorkspaceHistory } from "../core/workspace-changes.ts";
+import { sameMutationState, type GitRef, type WorkspaceHistory } from "../core/workspace-changes.ts";
 import { mutateWorkspaceGit } from "./api.ts";
 import { useViewRoot } from "./view-root.ts";
 import { GIT_WORKING_COPY_ID } from "./git-history.tsx";
@@ -337,7 +337,10 @@ function useBranchOperations({ history, selection, picked, busy, refresh, rename
   const [feedback, setFeedback] = useState<Feedback>();
   const base = selectedCommit(history, selection);
   const disabled = busy || submitting || usedSnapshot === history || !history.mutationState;
-  const stale = !!editor && (editor.history !== history || !intentMatches(editor.intent, base, picked));
+  const stale =
+    !!editor &&
+    (!sameMutationState(editor.history.mutationState, history.mutationState) ||
+      !intentMatches(editor.intent, base, picked));
   const open = (intent: BranchIntent) => {
     setFeedback(undefined);
     setEditor({ intent, history });
@@ -590,7 +593,7 @@ export function RefBrowser({ history, selection, select, all, refresh, busy = fa
     const item = row.getBoundingClientRect();
     if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
     else if (item.top < bounds.top) list.scrollTop -= bounds.top - item.top;
-  }, [picked, filtering]);
+  }, [picked?.name, filtering]);
   const pick = (name: string) => {
     const ref = matching.find((r) => r.name === name);
     if (ref) {

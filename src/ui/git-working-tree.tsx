@@ -10,10 +10,12 @@ import {
   useState,
 } from "react";
 import {
+  sameMutationState,
   type ChangeSource,
   type GitMutationRequest,
   type GitMutationState,
   type WorkspaceChange,
+  type WorkspaceHistory,
   type WorkspaceChangesList,
 } from "../core/workspace-changes.ts";
 import { mutateWorkspaceGit, workspaceChanges } from "./api.ts";
@@ -33,6 +35,17 @@ type GroupReading = { value: WorkspaceChangesList } | { error: string };
 type Snapshot = { key: number; readings: GroupReading[] };
 const listing = (reading?: GroupReading) => (reading && "value" in reading ? reading.value : undefined);
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+function historyGroups(history: WorkspaceHistory | undefined, project: string): GroupReading[] | undefined {
+  if (!history?.workingFiles) return;
+  const { workingFiles, workingTree, root, readAt, mutationState } = history;
+  return groups.map(({ source }) => {
+    const files = workingFiles[source];
+    const count = workingTree[source];
+    if (!files || count === null) return { error: `Could not read ${source} paths.` };
+    return { value: { project, root, readAt, mutationState, source, files, truncated: count > files.length } };
+  });
+}
 
 // Retain the old rows during a refresh to preserve scroll, but never use their stale guard for a mutation.
 function useWorkingTree(root: string, refreshKey: number, active: boolean) {
@@ -62,16 +75,12 @@ function useWorkingTree(root: string, refreshKey: number, active: boolean) {
   return { readings: snapshot?.readings ?? [], reading: pending || snapshot?.key !== refreshKey };
 }
 
-function sameState(a: GitMutationState, b: GitMutationState | null | undefined) {
-  return !!b && a.root === b.root && a.head === b.head && a.currentBranch === b.currentBranch && a.index === b.index;
-}
-
 function mutationBlock(readings: GroupReading[], reading: boolean, busy: string | null): string | undefined {
   if (busy) return busy;
   if (reading) return "Reading working tree…";
   if (readings.some((group) => "error" in group)) return "Could not read all changes.";
   const state = listing(readings[0])?.mutationState;
-  if (!state || !readings.every((group) => sameState(state, listing(group)?.mutationState)))
+  if (!state || !readings.every((group) => sameMutationState(state, listing(group)?.mutationState)))
     return "Could not verify the Git index.";
   if (readings.some((group) => listing(group)?.files.some((file) => file.status === "U")))
     return "Unmerged paths block staging and commits.";
@@ -507,6 +516,22 @@ function CommitHeading({
   );
 }
 
+function useDraftState(expected: GitMutationState | null | undefined, drafting: boolean) {
+  // A background refresh must never authorize a draft against a different index or checkout.
+  const [reviewed, setReviewed] = useState<GitMutationState | null>();
+
+  useEffect(() => {
+    if (!drafting) setReviewed(undefined);
+    else if (reviewed === undefined) setReviewed(expected ?? null);
+  }, [drafting, expected, reviewed]);
+  const changed = drafting && reviewed !== undefined && !sameMutationState(reviewed, expected);
+  return { changed, setReviewed };
+}
+
+function readyToCommit(staged: WorkspaceChangesList | undefined, subject: string) {
+  return !!staged?.mutationState && !staged.truncated && !!staged.files.length && !!subject.trim();
+}
+
 function CommitEditor({
   staged,
   matching,
@@ -528,8 +553,9 @@ function CommitEditor({
   const [body, setBody] = useState("");
   const [descriptionOpen, setDescriptionOpen] = useState(false);
   const expected = staged?.mutationState;
+  const { changed, setReviewed } = useDraftState(expected, !!(subject || body));
   const summary = stagedSummary(staged);
-  const canCommit = !!expected && !blocked && !staged?.truncated && !!staged?.files.length && !!subject.trim();
+  const canCommit = !changed && !blocked && readyToCommit(staged, subject);
   const commit = () => {
     if (!expected || !canCommit) return;
     run({ action: "commit", expected, message: subject.trim(), body }, "Committing staged changes…", () => {
@@ -561,6 +587,14 @@ function CommitEditor({
             toggle={() => setDescriptionOpen((old) => !old)}
             busy={busy}
           />
+          {changed && expected && (
+            <p className="git-worktree-commit-note" role="status">
+              Branch, HEAD or staged contents changed. Review the staged files.{" "}
+              <button type="button" className="link" disabled={blocked} onClick={() => setReviewed(expected)}>
+                Use updated state
+              </button>
+            </p>
+          )}
           <CommitScope id={note} staged={staged} matching={matching} show={show} />
           <button className="btn primary" type="button" aria-describedby={note} disabled={!canCommit} onClick={commit}>
             {summary.button}
@@ -572,6 +606,9 @@ function CommitEditor({
 }
 
 type WorkingTreeProps = WorktreeSelection & {
+  recapture: (() => void) | undefined;
+  history: WorkspaceHistory | undefined;
+  unavailable: boolean;
   refreshKey: number;
   onChanged: () => void;
   active?: boolean;
@@ -698,7 +735,37 @@ function WorkingControls({
   );
 }
 
+function useGroups(
+  root: string,
+  history: WorkspaceHistory | undefined,
+  refreshKey: number,
+  active: boolean,
+  unavailable: boolean,
+) {
+  const live = useMemo(() => historyGroups(history, root), [history, root]);
+  // Older hosts expose counts only. Never duplicate the three reads on a current host.
+  const fallback = useWorkingTree(root, refreshKey, active && !!history && !live);
+  const readings = live ?? fallback.readings;
+  const reading = unavailable || (!live && fallback.reading);
+  return { readings, reading };
+}
+
+function StagedSnapshot({ recapture }: Pick<WorkingTreeProps, "recapture">) {
+  if (!recapture) return null;
+  return (
+    <p className="git-worktree-commit-note" role="status">
+      The staged diff is from an older index.{" "}
+      <button type="button" className="link" onClick={recapture}>
+        Refresh staged diff
+      </button>
+    </p>
+  );
+}
+
 export function GitWorkingTree({
+  recapture,
+  history,
+  unavailable,
   refreshKey,
   onChanged,
   active = true,
@@ -707,7 +774,7 @@ export function GitWorkingTree({
   ...selection
 }: WorkingTreeProps) {
   const root = useViewRoot();
-  const { readings, reading } = useWorkingTree(root, refreshKey, active);
+  const { readings, reading } = useGroups(root, history, refreshKey, active, unavailable);
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<{ error: boolean; text: string }>();
   const inFlight = useRef(false);
@@ -776,6 +843,7 @@ export function GitWorkingTree({
         )}
       </div>
       <div className="git-worktree-feedback">
+        <StagedSnapshot recapture={recapture} />
         {readings.length > 0 && block && (
           <p className="git-worktree-hint" role="status">
             {block}
@@ -804,7 +872,7 @@ export function GitWorkingTree({
           onFilter("");
           setJump({ source: "staged", expand: true });
         }}
-        blocked={!!block}
+        blocked={!!block || !!recapture}
         busy={!!busy}
         run={run}
       />
