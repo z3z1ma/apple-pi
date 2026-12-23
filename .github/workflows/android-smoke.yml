@@ -1,0 +1,81 @@
+name: Android WebView smoke
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  webview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build only the debug app and its instrumentation APK
+        run: |
+          echo '81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Load, interrupt and reconnect over HTTPS on a disposable emulator
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          image='system-images;android-33;google_apis;x86_64'
+          sdkmanager 'emulator' 'platform-tools' "$image"
+          sudo chown "$USER" /dev/kvm
+          umask 077
+          tmp=$(mktemp -d "$RUNNER_TEMP/webview.XXXXXXXX")
+          export ANDROID_AVD_HOME="$tmp/avds" ANDROID_SERIAL=emulator-5554
+          cleanup() {
+            if [[ -n ${fixture:-} ]]; then kill "$fixture" || true; fi
+            if [[ -n ${avd:-} ]]; then kill "$avd" || true; fi
+            rm -rf "$tmp"
+          }
+          trap cleanup EXIT
+          mkdir "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n smoke -k "$image" -d pixel_4
+          adb start-server
+          emulator @smoke -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect &
+          avd=$!
+
+          # Only the public CA goes into the AVD's user store. Never modify the system store or APK.
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Disposable smoke CA' \
+            -addext 'basicConstraints=critical,CA:TRUE' -keyout "$tmp/ca.key" -out "$tmp/ca.pem"
+          openssl req -new -newkey rsa:2048 -nodes -subj '/CN=Smoke fixture' \
+            -keyout "$tmp/server.key" -out "$tmp/server.csr"
+          printf '%s\n' 'subjectAltName=IP:10.0.2.2' 'extendedKeyUsage=serverAuth' > "$tmp/ext"
+          openssl x509 -req -in "$tmp/server.csr" -CA "$tmp/ca.pem" -CAkey "$tmp/ca.key" \
+            -CAcreateserial -days 1 -extfile "$tmp/ext" -out "$tmp/server.pem"
+          rm "$tmp/ca.key"
+          node app/src/androidTest/fixture.mjs "$tmp/server.pem" "$tmp/server.key" > "$tmp/fixture.log" &
+          fixture=$!
+
+          timeout 300 adb wait-for-device shell "until [ \"\$(getprop sys.boot_completed)\" = 1 ]; do sleep 1; done"
+          adb emu avd name | tr -d '\r' | grep -Fx smoke
+          adb root
+          timeout 60 adb wait-for-device
+          store=/data/misc/user/0/cacerts-added
+          cert="$store/$(openssl x509 -in "$tmp/ca.pem" -subject_hash_old -noout).0"
+          adb shell mkdir -p "$store"
+          adb push "$tmp/ca.pem" "$cert"
+          adb shell chmod 755 "$store"
+          adb shell chmod 644 "$cert"
+          adb shell restorecon -RF "$store"
+          adb unroot
+          timeout 60 adb wait-for-device
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb install -t app/build/outputs/apk/debug/app-debug.apk
+          adb install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          timeout 240 adb shell am instrument -w -e disposableAvd yes \
+            -e class com.applepi.mobile.WorkspaceSmokeTest \
+            com.applepi.mobile.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$tmp/result"
+          cat "$tmp/fixture.log"
+          grep -Fx 'OK (1 test)' "$tmp/result"
+          grep -Fx 'Workspace: restored' "$tmp/fixture.log"
