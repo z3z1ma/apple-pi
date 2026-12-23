@@ -74,7 +74,7 @@ import {
 } from "react";
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
-import { pane, paneSlot } from "./pane.ts";
+import { networkSplit, pane, paneSlot } from "./pane.ts";
 import { nextPaneFrame } from "./pane-effects.ts";
 import { startSideThread } from "./side-thread.ts";
 import {
@@ -3049,12 +3049,29 @@ function recordStatus(state: HostState | undefined, info: TrajectoryInfo | undef
   if (connected && state && info) return activity(state, info, Date.now());
   return { word: connected ? "retired" : "last known", ring: null, needs: false, failed: false };
 }
+// Escape is a last resort. Find and full screen can be open without owning focus.
+function chatEscapeBlocked() {
+  return (
+    pane ||
+    networkSplit ||
+    pickedLines.clear ||
+    document.fullscreenElement ||
+    document.querySelector(
+      '.downbar, .record-find:not([hidden]), .chat-fullscreen[aria-expanded="true"], .composer[data-expanded="true"]',
+    )
+  );
+}
+function orbitShortcut(e: KeyboardEvent) {
+  if (e.key !== "o" && e.key !== "Escape") return false;
+  if (e.isComposing || e.keyCode === 229 || e.repeat || !plainRecordKey(e) || outside(e)) return false;
+  return e.key === "o" || (!e.shiftKey && !chatEscapeBlocked());
+}
 function useRevealOrbit(info: TrajectoryInfo | undefined) {
   const id = info && !info.sideThread && info.id !== "workspace" ? info.id : undefined;
   useEffect(() => {
     if (!id) return;
     function key(e: KeyboardEvent) {
-      if (e.key !== "o" || e.isComposing || e.repeat || !plainRecordKey(e) || outside(e)) return;
+      if (!orbitShortcut(e)) return;
       const el = e.target as HTMLElement;
       if (el !== document.body && el.id !== "main" && !el.closest(".record-view")) return;
       if (el.closest(".inline-view, [role=slider], [role=grid]")) return;
@@ -3068,18 +3085,17 @@ function useRevealOrbit(info: TrajectoryInfo | undefined) {
 }
 function RecordMark({
   state,
-  info,
+  id,
   name,
   retired,
   status,
 }: {
   state: HostState | undefined;
-  info: TrajectoryInfo | undefined;
+  id: string | undefined;
   name: string;
   retired: Retired | undefined;
   status: ReturnType<typeof recordStatus>;
 }) {
-  const id = useRevealOrbit(info);
   if (!state) return null;
   const mark = <Mark state={state} name={name} id={retired?.id} size="lg" ring={status.ring} needs={status.needs} />;
   if (!id) return mark;
@@ -3156,6 +3172,7 @@ function RecordHeader({
   const [previewKey, setPreviewKey] = useState<number | undefined>();
   const preview = previewKey === undefined ? -1 : turns.findLastIndex((turn) => turn.key <= previewKey);
   const status = recordStatus(state, info, connected);
+  const orbit = useRevealOrbit(info);
   const hasFacts = info ?? retired;
   const fallbackId = useId();
   const facts = info ? agentSettingsId(info) : fallbackId;
@@ -3189,6 +3206,27 @@ function RecordHeader({
       </div>
     );
   }
+  function drawJumps() {
+    if (!orbit && !at) return null;
+    return (
+      <div className="record-jumps">
+        {orbit && (
+          <button
+            type="button"
+            className="record-orbit"
+            title={`Reveal ${name} in Nucleus · O`}
+            aria-label={`Nucleus · Reveal ${name}`}
+            aria-keyshortcuts="o"
+            onClick={() => changeDepth(paths.nucleus(orbit))}
+          >
+            <Icon name="orbit" />
+            <span>Nucleus</span>
+          </button>
+        )}
+        {at && <TimeJump at={at} name={ownerAt(at.seq)} />}
+      </div>
+    );
+  }
   function drawToolbar() {
     const scope = findScope(retired, info);
     return (
@@ -3216,10 +3254,10 @@ function RecordHeader({
   return (
     <>
       <header className="viewhead record-head">
-        <RecordMark state={state} info={info} name={name} retired={retired} status={status} />
+        <RecordMark state={state} id={orbit} name={name} retired={retired} status={status} />
         {drawTitle()}
         <div className="actions">
-          {at && <TimeJump at={at} name={ownerAt(at.seq)} />}
+          {drawJumps()}
           {hasFacts && (
             <button
               className="btn head-more"

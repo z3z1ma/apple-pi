@@ -1,0 +1,22 @@
+.nu-peek strong {
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.nu-peek .nu-dot {
+  vertical-align: middle;
+  margin: 0 7px 2px 0;
+}
+.nu-peek > div > small {
+  flex: none;
+}
+.nu-stage .nu-peek p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.nu-stage .nu-peek p.nu-peek-reason {
+  color: var(--nu-accent);
+  -webkit-line-clamp: 2;
+}

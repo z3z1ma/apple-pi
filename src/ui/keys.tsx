@@ -91,7 +91,6 @@ export const KEYS = {
   nucleus: {
     title: "Nucleus",
     aim: { keys: [["←", "↑", "↓", "→"]], does: "use the arrow keys on the map to aim at an agent" },
-    inspect: { keys: [["i"]], does: "inspect the agent you’re aiming at" },
     center: { keys: [["c"]], does: "center the map on the agent you’re aiming at" },
     chat: { keys: [["Enter"], ["o"]], does: "open chat with the targeted or centered agent on the map" },
     split: { keys: [["⇧Enter"]], does: "open that agent’s chat in split from the map" },
@@ -104,12 +103,12 @@ export const KEYS = {
         ["↑", "↓"],
         ["Space", "⇧Space"],
       ],
-      does: "scroll details or a report by line or page",
+      does: "scroll a report by line or page",
     },
     motion: { keys: [["Space"]], does: "pause or resume motion when the text fits" },
     labels: { keys: [["l"]], does: "show or hide labels" },
-    immerse: { keys: [["i"]], does: "toggle immersive mode when not aiming" },
-    close: { keys: [["Esc"]], does: "close the reader or inspector, or leave immersive mode" },
+    immerse: { keys: [["i"]], does: "toggle immersive mode" },
+    close: { keys: [["Esc"]], does: "close the reader or leave immersive mode" },
   },
   agentMenu: {
     title: "Agent actions menu",
@@ -134,6 +133,7 @@ export const KEYS = {
   record: {
     title: "A record",
     orbit: { keys: [["o"]], does: "reveal this agent in Nucleus" },
+    leave: { keys: [["Esc"]], does: "leave the composer, then reveal this agent in Nucleus" },
     find: { keys: [[`${mod}F`]], does: "find in this record" },
     move: {
       keys: [
@@ -292,12 +292,11 @@ function sheetBinding(binding: Binding) {
     if (ownerOnly.has(binding)) return;
     if (binding === KEYS.record.find) return { ...binding, does: "find in loaded entries" };
   }
-  if (!canReadUnderstanding() && (binding === KEYS.nucleus.latest || binding === KEYS.nucleus.deck)) {
+  if (
+    !canReadUnderstanding() &&
+    (binding === KEYS.nucleus.latest || binding === KEYS.nucleus.deck || binding === KEYS.nucleus.scroll)
+  )
     return;
-  }
-  if (!canReadUnderstanding() && binding === KEYS.nucleus.scroll) {
-    return { ...binding, does: "scroll details by line or page" };
-  }
   return binding;
 }
 
@@ -329,8 +328,8 @@ function workflow(place: string) {
     case "nucleus":
       return (
         <>
-          With the map focused, use the arrow keys to aim at an agent. Press <Kbd of={KEYS.nucleus.inspect} /> to
-          inspect them or <Kbd of={KEYS.nucleus.split} /> to open their chat beside the map.
+          With the map focused, use the arrow keys to aim at an agent. Press <Kbd of={KEYS.nucleus.chat} /> to chat,{" "}
+          <Kbd of={KEYS.nucleus.center} /> to center them or <Kbd of={KEYS.nucleus.split} /> to chat beside the map.
         </>
       );
     case "tasks":
@@ -524,8 +523,8 @@ document.addEventListener("keydown", (event) => {
 });
 
 // Escape closes the topmost transient layer and nothing else: of the @ list, popovers, menus, the agent card, sheets,
-// dialogs and the drawer, the one opened last; with none open, picked lines, full screen chat, then the side panel. It never navigates
-// and never touches a draft. Dialogs and auto popovers close themselves; this only keeps the key from everything
+// dialogs and the drawer, the one opened last; with none open, picked lines, full screen chat, then the side panel. Only an unhandled
+// Escape reaches chat navigation. Dialogs and auto popovers close themselves; this only keeps the key from everything
 // beneath them, closes manual popovers, and gives focus back to the element that opened a layer.
 // The record that shows picked lines puts here how to clear them.
 export const pickedLines: { clear: (() => void) | null } = { clear: null };

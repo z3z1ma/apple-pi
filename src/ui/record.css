@@ -59,6 +59,11 @@
 .turn-score:is(:hover, :focus-visible) {
   background: var(--select);
 }
+.record-jumps {
+  display: flex;
+  align-items: center;
+}
+.record-orbit,
 .record-time {
   padding: 0 var(--s2);
   display: inline-flex;
@@ -73,7 +78,7 @@
   background: transparent;
   border-radius: 6px;
 }
-.record-time:is(:hover, :focus-visible) {
+:is(.record-time, .record-orbit):is(:hover, :focus-visible) {
   background: var(--select);
   color: var(--fg);
 }
@@ -259,7 +264,7 @@
     overflow-wrap: anywhere;
     font-size: var(--mono-s);
   }
-  .record-head .record-time {
+  .record-head :is(.record-time, .record-orbit) {
     padding: 0 6px;
   }
   .viewhead.record-head .titles {
@@ -1671,7 +1676,7 @@
   flex: none;
 }
 @container record (max-width: 52rem) {
-  .record-head .record-time span {
+  .record-head :is(.record-time, .record-orbit) span {
     display: none;
   }
 }
@@ -1948,6 +1953,14 @@
   }
 }
 
+/* The two 44px jump targets need more room than the compact desktop icons. */
+@media (pointer: coarse) {
+  @container record (width < 24rem) {
+    .record-view.conversation .record-head:has(.record-orbit) .turn-score {
+      display: none;
+    }
+  }
+}
 @container record (width < 22rem) {
   .record-view.conversation .record-head .turn-score {
     display: none;

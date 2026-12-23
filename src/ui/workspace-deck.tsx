@@ -1,6 +1,6 @@
 import { useReadReport, useUnreadReport } from "./workspace-report.ts";
 import { useReadingComposer } from "./reading-composer.ts";
-import { memo, useId, useEffect, useEffectEvent, useState, useLayoutEffect, type ReactNode } from "react";
+import { memo, useId, useEffect, useEffectEvent, useState, useLayoutEffect } from "react";
 import type { SupervisorReview } from "../browser-contract.ts";
 import type { HostState } from "./api.ts";
 import { ReadingPlace, readingPlace } from "./reading-place.ts";
@@ -15,9 +15,7 @@ import "./workspace-deck.css";
 type Props = {
   state: HostState;
   scope: string;
-  selected: string | undefined;
   close: () => void;
-  inspector: ReactNode;
 };
 
 function report(r: SupervisorReview) {
@@ -33,19 +31,19 @@ type Page = ReturnType<typeof report>;
 
 // Keep one reading in memory. Browser history only receives an opaque token,
 // never the text, subject or inline-view state.
-let last: { scope: string; selected: string | undefined; token: string; page: Page | undefined } | undefined;
+let last: { scope: string; token: string; page: Page | undefined } | undefined;
 export function returning(scope: string) {
   return last?.scope === scope && last.token === history.state?.reading ? last : undefined;
 }
 export function forgetReading() {
   last = undefined;
 }
-function useBookmark({ scope, selected }: Props, page: Page | undefined) {
+function useBookmark({ scope }: Props, page: Page | undefined) {
   useLayoutEffect(() => {
     const token = history.state?.reading ?? String(performance.now());
-    last = { scope, selected, page, token };
+    last = { scope, page, token };
     if (!history.state?.reading) history.replaceState({ ...history.state, reading: token }, "");
-  }, [scope, selected, page]);
+  }, [scope, page]);
 }
 // A short, complete bold opening sentence can carry the title even when
 // the author continued on the same line. Never detach a fragment of prose.
@@ -151,11 +149,6 @@ function useReadingWheel(ref: React.RefObject<HTMLElement | null>) {
     if (!surface) return;
     function wheel(e: WheelEvent) {
       if (!verticalWheel(e)) return;
-      if (
-        (e.target as Element).closest(".nu-stage") &&
-        getComputedStyle(ref.current!.closest(".nu-reading")!).position === "relative"
-      )
-        return;
       if ((e.target as Element).closest(".nu-pages, dialog, [popover], input, textarea, select, [contenteditable]"))
         return;
       const page = ref.current?.querySelector<HTMLElement>(".nu-pages");
@@ -180,8 +173,6 @@ function useOutsideClick(ref: React.RefObject<HTMLElement | null>, close: () => 
         return;
       // A sky click dismisses without opening the agent underneath.
       if (target.matches(".nu-stage canvas")) {
-        const reading = ref.current.closest('.nu-reading[data-size="side"]');
-        if (reading && getComputedStyle(reading).position === "relative") return;
         e.stopPropagation();
       }
       exit();
@@ -191,10 +182,10 @@ function useOutsideClick(ref: React.RefObject<HTMLElement | null>, close: () => 
   }, [ref]);
 }
 
-function useBook({ state, scope, selected }: Props) {
-  const [page, set] = useState(() => (selected ? undefined : returning(scope)?.page));
+function useBook({ state, scope }: Props) {
+  const [page, set] = useState(() => returning(scope)?.page);
   const [direction, move] = useState(0);
-  const { data, error, more, refresh } = useSupervision(state, !selected, "workspace", page?.id);
+  const { data, error, more, refresh } = useSupervision(state, true, "workspace", page?.id);
   const cards = data?.reviews.filter((r) => r.body && (r.agent ?? "workspace") === "workspace") ?? [];
   const index = cards.findIndex((r) => r.id === page?.id);
   const latest = cards[0];
@@ -246,30 +237,11 @@ function Pager({ count, index, turn }: Book) {
     </div>
   );
 }
-function Measure({ wide, toggle }: { wide: boolean; toggle: () => void }) {
-  const label = wide ? "Dock reader beside map" : "Expand reader";
-  return (
-    <button className="deck-measure" title={label} aria-label={label} onClick={toggle}>
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 16 16"
-        aria-hidden="true"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.45"
-      >
-        <path d={wide ? "M1 6h5V1m9 9h-5v5M1 1l5 5m9 9-5-5" : "M1 6V1h5m4 14h5v-5M1 1l5 5m9 9-5-5"} />
-      </svg>
-    </button>
-  );
-}
-function Header({ book, selected, close, wide, toggle }: Props & { book: Book; wide: boolean; toggle: () => void }) {
+function Header({ book, close }: Props & { book: Book }) {
   const { composerHidden, toggleComposer } = useReadingComposer();
   const label = composerHidden ? "Show composer" : "Hide composer";
   return (
     <header>
-      {selected && <span className="nu-subject">Details</span>}
       <Pager {...book} />
       <button className="deck-fold" aria-label={label} title={label} onClick={toggleComposer}>
         <svg
@@ -286,7 +258,6 @@ function Header({ book, selected, close, wide, toggle }: Props & { book: Book; w
         </svg>
         <span>{label}</span>
       </button>
-      {selected && <Measure wide={wide} toggle={toggle} />}
       <Tool icon="close" label="Close reading" hint="Close reading · Esc" action={close} />
     </header>
   );
@@ -348,7 +319,6 @@ function Article({ book }: { book: Book }) {
 export function WorkspaceDeck(props: Props) {
   const book = useBook(props);
   useBookmark(props, book.page);
-  const [wide, setWide] = useState(!props.selected);
   const enabled = book.count > 1 && book.index >= 0;
   const ref = useFlick(enabled, book.turn);
   useReadReport(props.state, book.page?.id, ref);
@@ -360,12 +330,12 @@ export function WorkspaceDeck(props: Props) {
   useKeys(ref, book);
   useOutsideClick(ref, props.close);
   return (
-    <div className="nu-reading" data-size={wide ? "large" : "side"}>
+    <div className="nu-reading">
       <section className="workspace-deck" ref={ref} aria-label="Reading" data-direction={book.direction}>
         <div className="deck-hand" tabIndex={-1}>
           <div className="nu-journal nu-reader">
-            <Header {...props} book={book} wide={wide} toggle={() => setWide(!wide)} />
-            {props.selected ? props.inspector : <Article book={book} key={book.page?.id} />}
+            <Header {...props} book={book} />
+            <Article book={book} key={book.page?.id} />
           </div>
         </div>
       </section>

@@ -67,7 +67,7 @@ function mail(roster: Agent[], edges: Edge[], context: OrbitContext) {
   const contacts = recentContacts(roster, context);
   // The journal observes recipient entries, not send attempts. A delayed
   // delivery must point the same way before and after a reload. Keep contacts
-  // themselves in send order for the inspector.
+  // themselves in send order.
   const routes = new Map(edges.filter((e) => e.kind === "message").map((e) => [JSON.stringify([e.from, e.to]), e]));
   for (const c of contacts) {
     const route = JSON.stringify([c.from, c.to]);

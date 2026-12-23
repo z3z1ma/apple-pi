@@ -54,7 +54,7 @@
 .nucleus svg {
   flex: none;
 }
-/* Keep the optical palette off workspace surfaces, including the inspector inside .nu-field. */
+/* Keep the optical palette off workspace surfaces, including the reader inside .nu-field. */
 :is(.nu-top, .nu-stage, .nu-caption, .nu-replay, .nu-empty) {
   color-scheme: var(--nu-scheme, dark);
   --nu-accent: light-dark(#00669f, #a9e6ff);

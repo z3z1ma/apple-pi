@@ -15,7 +15,7 @@ const ease = (t: number) => t * t * (3 - 2 * t);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 // Match the desktop connection strip in strata.css against the full canvas,
-// even when the inspector opens. Reserve both sides to keep the atlas centered.
+// not the projected field. Reserve both sides to keep the atlas centered.
 function atlasGutter(width: number, canvasWidth: number, lens: Lens) {
   return lens !== "orbit" && canvasWidth >= 900 ? Math.min(74, width * 0.15) : 0;
 }

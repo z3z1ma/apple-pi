@@ -40,8 +40,7 @@ const paths = {
   labels: "M3 4h10l9 9-9 9-10-10zM9 9a1 1 0 1 0-2 0 1 1 0 1 0 2 0",
   signal: "M2 12h5l3-8 4 16 3-8h5",
   search: "M16 16l5 5M18 10.5A7.5 7.5 0 1 0 3 10.5a7.5 7.5 0 0 0 15 0",
-  info: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6M12 7v.5",
-  inspect: "M4 5h16v11H9l-5 4zM8 9h8M8 12h5",
+  chat: "M4 5h16v11H9l-5 4zM8 9h8M8 12h5",
   up: "M5 12l7-7 7 7M12 5v15",
 };
 export function Icon({ name }: { name: keyof typeof paths }) {
@@ -105,7 +104,7 @@ export function Lenses({ lens, change }: { lens: Lens; change: (lens: Lens) => v
   );
 }
 
-export type Navigate = { center: (name: string) => void; inspect: (name: string | null) => void };
+export type Navigate = { center: (name: string) => void; chat: (name: string | null) => void };
 
 function results(scene: Scene, search: string) {
   const candidates = scene.all.map(({ t, task, network }) =>
@@ -145,7 +144,7 @@ function detail(a: Agent, query: string) {
 }
 
 type FinderProps = { scene: Scene; state: HostState } & Navigate;
-function Roster({ scene, state, center, inspect, close }: FinderProps & { close: () => void }) {
+function Roster({ scene, state, center, chat, close }: FinderProps & { close: () => void }) {
   // Freeze rank per query, not the agents. Keep status live, drop retired IDs,
   // and never send Enter to a replacement when the selected agent disappears.
   const [search, setSearch] = useState("");
@@ -156,10 +155,10 @@ function Roster({ scene, state, center, inspect, close }: FinderProps & { close:
   const rows = matches.filter((row) => byId.has(row.id));
   const selected = active ? byId.get(active) : undefined;
   const query = search.trim().toLowerCase();
-  function choose(agent: Agent, read = false) {
+  function choose(agent: Agent, recenter = false) {
     close();
-    if (read) inspect(agent.name);
-    else center(agent.name);
+    if (recenter) center(agent.name);
+    else chat(agent.name);
   }
   function step(delta: number) {
     if (!rows.length) return;
@@ -207,8 +206,8 @@ function Roster({ scene, state, center, inspect, close }: FinderProps & { close:
           {!query && ` · ${scene.agents.length} on map`}
           <span className="nu-announcement">{selected ? `, ${selected.name}, ${status(selected)}` : ""}</span>
         </span>
-        <span>↵ Center</span>
-        <span>⇧↵ Inspect</span>
+        <span>↵ Chat</span>
+        <span>⇧↵ Center</span>
       </div>
       <div className="nu-results" key={search} ref={list}>
         {!rows.length && <p>No matching agents</p>}
@@ -219,9 +218,9 @@ function Roster({ scene, state, center, inspect, close }: FinderProps & { close:
             <div className="nu-result" data-active={id === active || undefined} key={id}>
               <button
                 type="button"
-                aria-label={`Center ${a.name}`}
+                aria-label={`Chat with ${a.name}`}
                 aria-description={`${note} · ${status(a)}`}
-                title={`Center ${a.name}\n${note} · ${a.activity}`}
+                title={`Chat with ${a.name}\n${note} · ${a.activity}`}
                 onClick={() => choose(a)}
               >
                 {a.network ? <Icon name="constellation" /> : <Mark state={state} name={a.name} size="sm" />}
@@ -236,7 +235,7 @@ function Roster({ scene, state, center, inspect, close }: FinderProps & { close:
                   {status(a)}
                 </small>
               </button>
-              <Tool icon="info" label={`Inspect ${a.name}`} action={() => choose(a, true)} />
+              <Tool icon="orbit" label={`Center ${a.name}`} action={() => choose(a, true)} />
             </div>
           );
         })}

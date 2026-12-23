@@ -78,7 +78,7 @@ function GroupButton({ group, choose }: { group: AgentGroup; choose: () => void 
     </button>
   );
 }
-function Groups({ scene, expand, inspect }: Navigation) {
+function Groups({ scene, expand, chat }: Navigation) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [shown, show] = useState(false);
   const groups = scene.groups ?? [];
@@ -111,7 +111,7 @@ function Groups({ scene, expand, inspect }: Navigation) {
                     key={a.id}
                     onClick={() => {
                       dialog.current?.close();
-                      inspect(a.name);
+                      chat(a.name);
                     }}
                   >
                     <i className="nu-dot" data-status={a.status} />

@@ -17,7 +17,7 @@ function restore(workspace: string) {
   }
 }
 
-// Remember the camera, never a temporary inspector/composer selection. Resolve
+// Remember the camera, never a temporary keyboard target. Resolve
 // the immutable identity against the live roster before restoring a name.
 export function useView(state: HostState, name?: string) {
   const [workspace] = useState(() =>

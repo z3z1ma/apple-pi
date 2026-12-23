@@ -8,7 +8,7 @@ export function position(e: MouseEvent): Point {
 type Press = { pointer: number; body: Body; origin: Point; time: number };
 
 // Keep simple taps on the browser's native click / double-click path. A
-// captured drag, including one released off stage, never opens the inspector.
+// captured drag, including one released off stage, never opens chat.
 export function gestures(
   canvas: HTMLCanvasElement,
   sling: Sling,

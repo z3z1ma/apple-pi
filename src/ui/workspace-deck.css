@@ -388,71 +388,6 @@
     padding-bottom: 4px;
   }
 }
-@container nucleus (width >= 860px) {
-  .nu-field:has(.nu-reading[data-size="side"]) .nu-stage canvas {
-    opacity: 1;
-  }
-  .nu-reading[data-size="side"] {
-    position: relative;
-    inset: auto;
-    flex: none;
-    width: clamp(404px, 36cqi, 528px);
-    margin: 10px 12px 8px 0;
-    background: light-dark(#f8fcfff7, #0a1422f5);
-    border: 1px solid light-dark(#b9d3e9, #2c425a);
-    border-radius: 12px;
-    overflow: hidden;
-    pointer-events: auto;
-    & .nu-reader {
-      --headline: 22px;
-      padding: 9px 14px 0;
-    }
-    & .nu-overview:has(.nu-work:not(:empty) + .nu-crew) {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    & .deck-fold span {
-      display: none;
-    }
-    & .nu-reader > header {
-      gap: 2px;
-      margin-bottom: 10px;
-      border-bottom: 1px solid var(--edge);
-      padding-bottom: 6px;
-    }
-    & .nu-reader > header button {
-      padding-inline: 6px;
-      font-size: 12px;
-    }
-    & .nu-panel-content {
-      font-size: 13px;
-    }
-    & .nu-article > footer {
-      flex-wrap: wrap;
-    }
-  }
-  .main:has(> .composer[hidden]) .nucleus:has(.nu-reading[data-size="side"]) {
-    & > .nu-top {
-      display: grid;
-    }
-    & .nu-reading {
-      margin-block: 10px;
-    }
-  }
-}
-
-.nu-reader > header .deck-measure {
-  display: grid;
-  place-items: center;
-  min-width: 30px;
-}
-.nu-reader > header .deck-measure + .nu-tool {
-  margin-left: 0;
-}
-@container nucleus (width < 860px) {
-  .nu-reader > header .deck-measure {
-    display: none;
-  }
-}
 @container reader (width <= 570px) {
   .nu-reader .deck-body {
     font-size: 14px;
@@ -482,8 +417,4 @@
     padding: 0;
     justify-content: center;
   }
-}
-/* Pin the inspector controls to the bottom even for short profiles. */
-.nu-reading[data-size="side"] :is(.workspace-deck, .deck-hand, .nu-reader, .nu-article, .nu-pages) {
-  flex: 1 1 auto;
 }

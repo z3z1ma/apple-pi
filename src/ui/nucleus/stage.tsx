@@ -277,7 +277,7 @@ class StagePainter {
   }
   private available = 0;
   private layout(available: number, dt: number, still: boolean) {
-    // Opening the inspector moves the system, not the stars. Keep the backing
+    // Resizing the map moves the system, not the stars. Keep the backing
     // store full size and ease the projection into the remaining area.
     const ease = still || !this.available ? 1 : 1 - Math.exp(-dt * 15);
     this.available += (available - this.available) * ease;
@@ -352,8 +352,7 @@ class StagePainter {
   }
 }
 
-// Don't let a newly opened inspector swallow the second click on a right-hand
-// satellite. A click elsewhere or a keystroke supersedes the pending gesture.
+// Leave time for a double-click to recenter a satellite instead of opening chat.
 function interactions(canvas: HTMLCanvasElement, read: () => Props, painter: StagePainter, schedule: () => void) {
   const drag = gestures(
     canvas,
@@ -384,15 +383,15 @@ function interactions(canvas: HTMLCanvasElement, read: () => Props, painter: Sta
     return false;
   }
   function select(name: string | null, props: Props) {
-    if (!name || name === props.scene.focus.name || props.selected) {
+    if (!name || name === props.scene.focus.name) {
       props.onSelect(name);
       return;
     }
     const agent = props.scene.agents.find((a) => a.name === name);
     pending = window.setTimeout(() => {
       const current = read();
-      if (current.scene.focus.id === props.scene.focus.id && current.scene.agents.some((a) => a.id === agent?.id))
-        current.onSelect(name);
+      const target = current.scene.agents.find((a) => a.id === agent?.id);
+      if (current.scene.focus.id === props.scene.focus.id && target) current.onSelect(target.name);
     }, 235);
   }
   const click = (e: MouseEvent) => {
@@ -539,12 +538,6 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
       p.onFocus(name);
       return true;
     }
-    if (e.key === "i" && aim) {
-      e.preventDefault();
-      reset();
-      p.onSelect(name);
-      return true;
-    }
     return false;
   }
   function moveAim(e: KeyboardEvent, name: string, p: Navigable) {
@@ -685,8 +678,8 @@ function useConnections(input: StageInput) {
 }
 function stageLabel(scene: Scene) {
   return scene.systems
-    ? `${scene.agents.length} agents in ${scene.systems.length} systems. Use Find agent to inspect one.`
-    : `${scene.focus.name}, ${scene.focus.status}, ${scene.agents.length - 1} orbiting agents. Use Find agent to inspect or center one.`;
+    ? `${scene.agents.length} agents in ${scene.systems.length} systems. Use Find agent to open a chat.`
+    : `${scene.focus.name}, ${scene.focus.status}, ${scene.agents.length - 1} orbiting agents. Use Find agent to chat or center one.`;
 }
 export function Stage(input: StageInput) {
   const { all, layer, rows, row, pinned, show, step, choose } = useConnections(input);

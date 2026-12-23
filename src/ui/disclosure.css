@@ -1,12 +1,12 @@
 /* The row is the target. Keep a fixed gutter for wrapped labels without splitting
-   inline prose into flex items. Peer and usage headers carry their own status. */
+   inline prose into flex items. */
 :root {
   --disclosure-mark: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="m5.75 3.5 4.5 4.5-4.5 4.5" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>');
 }
 details > summary::-webkit-details-marker {
   display: none;
 }
-:is(details:not(.nu-peer, .nu-usage) > summary:not(.fold-summary), button.disclosure-toggle) {
+:is(details > summary:not(.fold-summary), button.disclosure-toggle) {
   position: relative;
   list-style: none;
   min-height: 36px;
@@ -44,7 +44,7 @@ details > summary::-webkit-details-marker {
 /* Dense rows reserve a real grid track or a flex item instead of a gutter. */
 :is(.turn-fold, .group-fold, .activity-label, .fold-summary, .rv-more, .d-toggle, .disclosure-toggle)::before,
 :is(.json, .view-tree) li[aria-expanded]::before,
-details:not(.nu-peer, .nu-usage) > summary::before,
+details > summary::before,
 .disclosure-chevron {
   content: "";
   display: inline-block;
@@ -62,7 +62,7 @@ details:not(.nu-peer, .nu-usage) > summary::before,
   color: var(--fg-3);
 }
 :is(.json, .view-tree) li[aria-expanded="true"]::before,
-details[open]:not(.nu-peer, .nu-usage) > summary::before,
+details[open] > summary::before,
 :is(.turn-fold, .group-fold, .rv-more, .d-toggle, .disclosure-toggle)[aria-expanded="true"]::before,
 .activity-fold[aria-expanded="true"] .activity-label::before,
 [aria-expanded="true"] > .disclosure-chevron {

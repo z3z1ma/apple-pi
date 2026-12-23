@@ -8,7 +8,13 @@ import { sharedScene } from "./remote-orbit-model.ts";
 import { go, paths } from "./route.ts";
 import { useTheme } from "./views/host.tsx";
 
-function SharedAgents({ scene, choose }: { scene: Scene; choose: (id: string) => void }) {
+function SharedAgents({
+  scene,
+  choose,
+}: {
+  scene: ReturnType<typeof sharedScene>;
+  choose: (agent: Agent, center?: boolean) => void;
+}) {
   const [query, search] = useState("");
   const matches = scene.all.filter((a) => a.name.toLowerCase().includes(query.trim().toLowerCase()));
   return (
@@ -23,7 +29,7 @@ function SharedAgents({ scene, choose }: { scene: Scene; choose: (id: string) =>
           value={query}
           onChange={(e) => search(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing && matches[0]) choose(matches[0].id);
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && matches[0]) choose(matches[0], e.shiftKey);
           }}
         />
         <form method="dialog">
@@ -35,17 +41,21 @@ function SharedAgents({ scene, choose }: { scene: Scene; choose: (id: string) =>
       <div className="nu-results">
         {!matches.length && <p>No matching agents</p>}
         {matches.map((a) => (
-          <button
-            type="button"
-            className="nu-event"
-            key={a.id}
-            aria-label={`Inspect ${a.name}`}
-            onClick={() => choose(a.id)}
-          >
-            <i className="nu-dot" data-status={a.status} />
-            <span>{a.name}</span>
-            <small>{scene.ties?.get(a.id)?.reason ?? "Center"}</small>
-          </button>
+          <div className="nu-result" key={a.id}>
+            <button
+              type="button"
+              className="nu-event"
+              aria-label={scene.openable.has(a.id) ? `Chat with ${a.name}` : `Show ${a.name} on map`}
+              onClick={() => choose(a)}
+            >
+              <i className="nu-dot" data-status={a.status} />
+              <span>{a.name}</span>
+              <small>{scene.ties?.get(a.id)?.reason ?? "Center"}</small>
+            </button>
+            {a !== scene.focus && scene.openable.has(a.id) && (
+              <Tool icon="orbit" label={`Center ${a.name}`} action={() => choose(a, true)} />
+            )}
+          </div>
         ))}
       </div>
     </>
@@ -59,7 +69,7 @@ function count(scene: Scene) {
 
 function caption(scene: Scene, agent: Agent | undefined) {
   if (agent) return scene.ties?.get(agent.id)?.reason ?? "Center";
-  return scene.all.length > 1 ? "Select a satellite to inspect it" : "No active satellites in this orbit";
+  return scene.all.length > 1 ? "Double-click a satellite to center it" : "No active satellites in this orbit";
 }
 
 export function RemoteOrbit({ host, system }: { host: NetworkPeer; system: NetworkOrbit }) {
@@ -70,12 +80,16 @@ export function RemoteOrbit({ host, system }: { host: NetworkPeer; system: Netwo
   const [hover, preview] = useState<string | null>(null);
   const [pin, select] = useState<string | null>(null);
   const scene = useMemo(() => sharedScene(host, system, pin), [host, system, pin]);
-  const selected = scene.all.find((a) => a.id === pin);
+  const selected = scene.all.find((a) => a.id === pin && !scene.openable.has(a.id));
   const agent = selected ?? scene.agents.find((a) => a.name === hover);
   const find = (name: string | null) => scene.all.find((a) => a.name === name);
   function visit(target: Agent | undefined, orbit: boolean) {
     if (!target || !scene.openable.has(target.id)) return;
     go(paths.remote(`${host.id}/${target.id}`) + (orbit ? "?lens=orbit" : ""));
+  }
+  function choose(target: Agent | undefined, center = false) {
+    if (target && scene.openable.has(target.id)) visit(target, center);
+    else select(target?.id ?? null);
   }
   const open = () => picker.current?.showModal();
   return (
@@ -97,9 +111,9 @@ export function RemoteOrbit({ host, system }: { host: NetworkPeer; system: Netwo
         <dialog className="nu-picker" aria-label="Orbit agents" ref={picker}>
           <SharedAgents
             scene={scene}
-            choose={(id) => {
+            choose={(target, center) => {
               picker.current?.close();
-              select(id);
+              choose(target, center);
             }}
           />
         </dialog>
@@ -133,7 +147,7 @@ export function RemoteOrbit({ host, system }: { host: NetworkPeer; system: Netwo
             labels={labels}
             listening={false}
             selected={selected?.name ?? null}
-            onSelect={(name) => select(find(name)?.id ?? null)}
+            onSelect={(name) => choose(find(name))}
             onFocus={(name) => visit(find(name), true)}
             onHover={preview}
             onGroup={open}
@@ -150,42 +164,13 @@ export function RemoteOrbit({ host, system }: { host: NetworkPeer; system: Netwo
           </>
         )}
         <span>{caption(scene, agent)}</span>
-        {selected && <Navigation scene={scene} selected={selected} visit={visit} clear={() => select(null)} />}
+        {selected && (
+          <div className="nu-tools">
+            <span>Map only</span>
+            <Tool icon="close" label="Clear selection" action={() => select(null)} />
+          </div>
+        )}
       </footer>
     </section>
-  );
-}
-
-function Navigation({
-  scene,
-  selected,
-  visit,
-  clear,
-}: {
-  scene: ReturnType<typeof sharedScene>;
-  selected: Agent;
-  visit: (target: Agent, orbit: boolean) => void;
-  clear: () => void;
-}) {
-  return (
-    <div className="nu-tools">
-      {scene.openable.has(selected.id) ? (
-        <>
-          {selected !== scene.focus && (
-            <button type="button" aria-label={`Center ${selected.name}`} onClick={() => visit(selected, true)}>
-              <Icon name="orbit" />
-              Center
-            </button>
-          )}
-          <button type="button" aria-label={`Open chat with ${selected.name}`} onClick={() => visit(selected, false)}>
-            <Icon name="inspect" />
-            Chat
-          </button>
-        </>
-      ) : (
-        <span>Map only</span>
-      )}
-      <Tool icon="close" label="Clear selection" action={clear} />
-    </div>
   );
 }

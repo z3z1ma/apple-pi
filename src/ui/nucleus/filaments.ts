@@ -235,7 +235,7 @@ export class Filaments {
     this.strokes = [];
     const core = poses.values().next().value;
     // Ambient marks are deliberately not targets: crossing empty space
-    // should never open an inspector. Explicit inspection reveals one route.
+    // should never open a connection. Explicit inspection reveals one route.
     if (layer === "recent" || layer === "none") {
       if (!picked) {
         if (layer === "recent") ambient(ctx, poses, rows, ink, now, core);

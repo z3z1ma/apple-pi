@@ -179,7 +179,7 @@ export function Bond({
   const { current } = messages;
   const local = !a.network && !b.network;
   const endpoint = (agent: Agent) => (
-    <button type="button" title={`Inspect ${agent.name}`} disabled={!pin} onClick={() => select(agent.name)}>
+    <button type="button" title={`Chat with ${agent.name}`} disabled={!pin} onClick={() => select(agent.name)}>
       <i className="nu-dot" data-status={agent.status} />
       <strong>{agent.name}</strong>
     </button>

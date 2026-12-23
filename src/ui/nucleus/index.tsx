@@ -17,7 +17,7 @@ import { summary } from "../reply-summary.ts";
 import { go, paths, openSplit } from "../route.ts";
 import { When } from "../time.tsx";
 import { outside, Icon, Lenses, Tool, type Navigate } from "./controls.tsx";
-import { Inspector, Peek } from "./inspector.tsx";
+import { Peek } from "./peek.tsx";
 import { useScene, type Agent, type Lens, type Scene } from "./model.ts";
 import { Navigation, Expanded } from "./navigation.tsx";
 import { useAmbient, useRemember, useView } from "./view.ts";
@@ -111,14 +111,14 @@ function useListening() {
   }, []);
   return listening;
 }
-function SupervisorShortcut({ state, agent }: { state: HostState; agent?: Agent | undefined }) {
+function SupervisorShortcut({ state }: { state: HostState }) {
   if (!canReadUnderstanding()) return null;
   const resume = state.supervisorPaused;
-  const title = resume ? "Resume Supervisor" : `Review ${agent?.name ?? "workspace"}`;
+  const title = resume ? "Resume Supervisor" : "Review workspace";
   async function request() {
     if (!(await ask(`${title}?`, "Supervisor can run commands, wake agents and start billable work.", title))) return;
     try {
-      await reviewWork(resume ? undefined : agent?.id);
+      await reviewWork();
     } catch (error) {
       window.alert(String(error));
     }
@@ -194,7 +194,7 @@ function useControls(
   );
   return { paused, immersive, labels, tools };
 }
-function Signals({ scene, inspect }: { scene: Scene; inspect: Navigate["inspect"] }) {
+function Signals({ scene, chat }: { scene: Scene; chat: Navigate["chat"] }) {
   const live = useContext(Live);
   const log = useRef<HTMLDialogElement>(null);
   const available = scene.all.filter((a) => !a.onLeave || a === scene.focus).length;
@@ -245,7 +245,7 @@ function Signals({ scene, inspect }: { scene: Scene; inspect: Navigate["inspect"
                   disabled={!subject}
                   onClick={() => {
                     log.current?.close();
-                    inspect(subject!.name);
+                    chat(subject!.name);
                   }}
                 >
                   <span>
@@ -294,7 +294,6 @@ function firstMessageHint(agent: Agent, state: HostState, project: string | unde
 function Compass({
   agent,
   state,
-  inspect,
   aiming,
   center,
   relation,
@@ -302,7 +301,6 @@ function Compass({
 }: {
   agent: Agent;
   state: HostState;
-  inspect: Navigate["inspect"];
   aiming: boolean;
   center: Agent;
   relation: string | undefined;
@@ -317,9 +315,9 @@ function Compass({
       <button
         type="button"
         className="nu-bearing"
-        onClick={() => inspect(agent.name)}
+        onClick={(e) => openChat(agent, e.shiftKey)}
         title={`${caption} · ${agent.t.cwd}\n${note}`}
-        aria-label={`Inspect ${agent.name}`}
+        aria-label={`Chat with ${agent.name}`}
       >
         <span className="nu-bearing-head">
           <i className="nu-dot" data-status={agent.status} />
@@ -354,7 +352,7 @@ function Compass({
         title="Open conversation · Enter or O · Shift-click to split"
         onClick={(e) => openChat(agent, e.shiftKey)}
       >
-        <Icon name="inspect" />
+        <Icon name="chat" />
         Chat <span>↵</span>
       </button>
     </div>
@@ -362,13 +360,13 @@ function Compass({
 }
 function navigationTip(scene: Scene, aiming: boolean) {
   if (scene.ties && scene.agents.length === 1 && !scene.groups?.length) return "No current collaborators";
-  return aiming ? "C Center · I Inspect · Esc Clear" : "Arrows Explore · [ ] Connections";
+  return aiming ? "C Center · Enter Chat · Esc Clear" : "Arrows Explore · [ ] Connections";
 }
 function Caption({
   state,
   scene,
   agent,
-  inspect,
+  chat,
   aiming,
   needs,
   reports,
@@ -379,20 +377,19 @@ function Caption({
   aiming: boolean;
   needs: Need[];
   reports: () => void;
-  inspect: Navigate["inspect"];
+  chat: Navigate["chat"];
 }) {
   const need = needs.find((n) => scene.agents.some((a) => a.name === n.who));
   const caption = useDock();
   return (
     <footer className="nu-caption" ref={caption}>
-      <Signals scene={scene} inspect={inspect} />
+      <Signals scene={scene} chat={chat} />
       <Compass
         last={scene.contacts?.find((c) => between(c, scene.focus.name, agent.name))?.delivery?.at}
         relation={scene.ties?.get(agent.id)?.reason}
         center={scene.focus}
         state={state}
         agent={agent}
-        inspect={inspect}
         aiming={aiming}
       />
       <div className="nu-corner">
@@ -408,45 +405,23 @@ function Caption({
     </footer>
   );
 }
-function useFilter(scope: string, focus: string) {
-  const filter = new URLSearchParams(location.search).get("filter");
-  function initial(): { focus: string; id: string | undefined } | null {
-    const saved = returning(scope);
-    if (saved) return { focus, id: saved.selected };
-    return filter ? { focus, id: filter } : null;
-  }
-  const [pin, setPin] = useState(initial);
-  useEffect(() => {
-    setPin(initial());
-  }, [focus, filter]);
-  return [pin, setPin] as const;
-}
-function workspaceReading(subject: { id: string | undefined } | null) {
-  return !!subject && !subject.id && canReadUnderstanding();
-}
 function useSelection(scene: Scene, onRecipient: Props["onRecipient"], scope: string) {
-  const [pin, setPin] = useFilter(scope, scene.focus.id);
+  const [reportScope, read] = useState(() => returning(scope)?.scope);
   const [hover, onHover] = useState<string | null>(null);
-  const subject = pin?.focus === scene.focus.id ? pin : null;
-  const selected = subject ? scene.all.find((a) => !a.network && a.id === subject.id) : undefined;
-  const reading = !!selected || workspaceReading(subject);
-  const target = selected ?? scene.focus;
-  useFollowSend(target.network ? undefined : target.id, subject, () => openChat(target));
+  const reading = reportScope === scope && canReadUnderstanding();
+  const target = scene.focus;
+  useFollowSend(target.network ? undefined : target.id, reading, () => openChat(target));
   useLayoutEffect(() => {
     onRecipient(target.network ? null : target.name);
   }, [target.name, target.id, onRecipient]);
   useEffect(() => {
+    read(returning(scope)?.scope);
     onHover(null);
   }, [scope]);
   function close() {
     forgetReading();
-    setPin(null);
+    read(undefined);
     onHover(null);
-    const url = new URL(location.href);
-    if (url.searchParams.has("filter")) {
-      url.searchParams.delete("filter");
-      go(url.pathname + url.search, true);
-    }
   }
   function center(name: string) {
     const agent = scene.all.find((a) => a.name === name);
@@ -454,20 +429,16 @@ function useSelection(scene: Scene, onRecipient: Props["onRecipient"], scope: st
     close();
     go(centerPath(agent));
   }
-  function inspect(name: string | null) {
+  function chat(name: string | null, beside = false) {
     const agent = scene.all.find((a) => a.name === name);
-    if (agent?.network) center(agent.name);
-    else if (agent) setPin({ focus: scene.focus.id, id: agent.id });
-    else close();
+    if (agent) openChat(agent, beside);
   }
-  const preview = reading ? undefined : scene.agents.find((a) => a.name === hover);
   return {
-    selected,
     center,
-    inspect,
-    preview,
+    chat,
+    preview: reading ? undefined : scene.agents.find((a) => a.name === hover),
     onHover,
-    reports: () => setPin({ focus: scene.focus.id, id: undefined }),
+    reports: () => read(scope),
     dismiss: reading ? close : undefined,
   };
 }
@@ -493,63 +464,15 @@ function usePlayback(scene: Scene, lens: Lens, dismiss: (() => void) | undefined
     ambient,
   };
 }
-function stageNavigation(
-  scene: Scene,
-  selected: Agent | undefined,
-  aim: string | null,
-  setAim: (name: string | null) => void,
-  enabled: boolean,
-) {
+function useAim(scene: Scene, scope: string, chat: (name: string, beside: boolean) => void, enabled: boolean) {
+  const [aim, setAim] = useState<string | null>(null);
+  useEffect(() => setAim(null), [scope, enabled]);
   const aimed = aim && enabled ? scene.agents.find((a) => a.name === aim) : undefined;
-  const navigate = enabled
-    ? {
-        onAim: setAim,
-        onOpen: (name: string, beside: boolean) => {
-          const agent = scene.agents.find((a) => a.name === name);
-          if (agent) openChat(agent, beside);
-        },
-      }
-    : {};
-  const target = aimed ?? selected;
-  return { aimed, navigate, highlighted: target?.name ?? null, captionAgent: target ?? scene.focus };
-}
-function ReadingDeck({
-  scene,
-  scope,
-  state,
-  partials,
-  needs,
-  selection,
-}: Pick<Props, "state" | "partials" | "needs"> & {
-  scene: Scene;
-  scope: string;
-  selection: ReturnType<typeof useSelection>;
-}) {
-  const { selected, dismiss, center, inspect } = selection;
-  if (!dismiss) return null;
-  return (
-    <WorkspaceDeck
-      key={`${scope}:${selected?.id}`}
-      scope={scope}
-      state={state}
-      selected={selected?.id}
-      close={dismiss}
-      inspector={
-        selected && (
-          <Inspector
-            state={state}
-            needs={needs.filter((n) => n.who === selected.name)}
-            agent={selected}
-            scene={scene}
-            partial={partials[selected.name]}
-            center={center}
-            inspect={inspect}
-            chat={openChat}
-          />
-        )
-      }
-    />
-  );
+  return {
+    selected: aimed?.name ?? null,
+    target: aimed ?? scene.focus,
+    navigate: enabled ? { onAim: setAim, onOpen: chat } : {},
+  };
 }
 function System({
   scene,
@@ -570,10 +493,7 @@ function System({
 } & Props) {
   const mode = useTheme();
   const scope = `${scene.focus.id}:${lens}`;
-  const [aim, setAim] = useState<string | null>(null);
-  useEffect(() => setAim(null), [scope]);
-  const selection = useSelection(scene, onRecipient, scope);
-  const { selected, center, inspect, preview, onHover, dismiss, reports } = selection;
+  const { center, chat, preview, onHover, dismiss, reports } = useSelection(scene, onRecipient, scope);
   const { listening, replay, showReplay, paused, immersive, labels, tools, ambient } = usePlayback(
     scene,
     lens,
@@ -581,16 +501,7 @@ function System({
     expand,
   );
 
-  useEffect(() => {
-    if (dismiss || replay) setAim(null);
-  }, [!!dismiss, !!replay]);
-  const { aimed, navigate, highlighted, captionAgent } = stageNavigation(
-    scene,
-    selected,
-    aim,
-    setAim,
-    !dismiss && !replay,
-  );
+  const { selected, target, navigate } = useAim(scene, scope, chat, !dismiss && !replay);
   function move(e: React.PointerEvent<HTMLDivElement>) {
     const node = e.currentTarget;
     node.classList.toggle("nu-right", e.nativeEvent.offsetX < node.clientWidth / 2);
@@ -609,7 +520,7 @@ function System({
       aria-label="Nucleus"
     >
       <header className="nu-top">
-        <Navigation expand={group} scene={scene} state={state} center={center} inspect={inspect} />
+        <Navigation expand={group} scene={scene} state={state} center={center} chat={chat} />
         <Lenses
           lens={lens}
           change={(next) => {
@@ -618,7 +529,7 @@ function System({
           }}
         />
         <div className="nu-tools">
-          <SupervisorShortcut state={state} agent={selected} />
+          <SupervisorShortcut state={state} />
           {tools}
         </div>
       </header>
@@ -630,34 +541,27 @@ function System({
             scene={scene}
             lens={lens}
             {...navigate}
-            paused={paused || !!aimed}
+            paused={paused || !!selected}
             listening={listening}
             labels={labels}
             ambient={ambient}
             onGroup={group}
-            selected={highlighted}
+            selected={selected}
             onFocus={center}
-            onSelect={inspect}
+            onSelect={chat}
             onHover={onHover}
           />
           {!dismiss && <Expanded scene={scene} expand={group} page={page} />}
           {preview && <Peek scene={scene} key={preview.id} agent={preview} partial={partials[preview.name]} />}
         </div>
-        <ReadingDeck
-          scene={scene}
-          scope={scope}
-          state={state}
-          partials={partials}
-          needs={needs}
-          selection={selection}
-        />
+        {dismiss && <WorkspaceDeck key={scope} scope={scope} state={state} close={dismiss} />}
       </div>
       <Caption
         state={state}
-        aiming={!!aimed}
+        aiming={!!selected}
         scene={scene}
-        agent={captionAgent}
-        inspect={inspect}
+        agent={target}
+        chat={chat}
         needs={needs}
         reports={reports}
       />

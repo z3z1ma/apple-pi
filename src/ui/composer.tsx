@@ -1510,10 +1510,9 @@ export function Composer({
       event.preventDefault();
       void send(event.metaKey || event.ctrlKey);
     } else if (event.key === "Escape") {
-      if (expanded) {
-        event.preventDefault();
-        setExpanded(false);
-      } else event.currentTarget.blur();
+      event.preventDefault();
+      if (expanded) setExpanded(false);
+      else event.currentTarget.blur();
     }
   }
 
