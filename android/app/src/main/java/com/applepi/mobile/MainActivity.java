@@ -64,6 +64,7 @@ public final class MainActivity extends ComponentActivity {
   private Vault vault;
   private FrameLayout root;
   private Workspace workspace;
+  private WorkspaceRelay relay;
   private int generation;
   private long lastReconnect;
   private Runnable resumePoll;
@@ -340,9 +341,9 @@ public final class MainActivity extends ComponentActivity {
     Page page =
         page(
             "Enter code",
-            "Run apple-pi pair on the host. Enter the address and private 20-character code it"
+            "Run apple-pi pair on the host. Enter the address and the private device code it"
                 + " prints.");
-    var origin = page.field("Host address (https://host:port)", "", false);
+    var origin = page.field("Host (IP:port or HTTPS address)", "", false);
     origin.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
     origin.setFilters(new InputFilter[] {new InputFilter.LengthFilter(2048)});
     var code = page.field("Device code", "", true);
@@ -354,7 +355,7 @@ public final class MainActivity extends ComponentActivity {
           try {
             invite = Host.inviteFromCode(origin.getText().toString(), code.getText().toString());
           } catch (IllegalArgumentException invalid) {
-            code.setError("Check the HTTPS address and 20-character device code");
+            code.setError("Check the host and enter all 5 or 6 groups of the device code");
             return;
           }
           review(invite);
@@ -401,6 +402,10 @@ public final class MainActivity extends ComponentActivity {
             "Trust this computer?",
             "Check the full address against Apple Pi on your computer before continuing.");
     page.address(invite.origin);
+    if (invite.pinned)
+      page.note(
+          "Apple Pi will verify this host using the invitation and remember its certificate. No"
+              + " installation needed.");
     page.note("Name shown on the computer");
     var name = page.field("Phone name", Build.MODEL, false);
     page.action(
@@ -624,7 +629,7 @@ public final class MainActivity extends ComponentActivity {
   }
 
   private void open(Host host) {
-    if (!Workspace.supported()) {
+    if (!Workspace.supported(host)) {
       page(
               "Update Android System WebView",
               "Opening a workspace needs a current Android System WebView or Chrome installation.")
@@ -636,11 +641,13 @@ public final class MainActivity extends ComponentActivity {
     main.removeCallbacks(networkRetry);
     busy("Opening workspace", host.origin);
     recovery.select(host);
+    WorkspaceRelay launchRelay = host.pin == null ? null : new WorkspaceRelay(host);
+    relay = launchRelay;
     task(
         network,
-        () -> Devices.CLIENT.launch(host),
+        () -> Devices.CLIENT.launch(host, launchRelay == null ? 0 : launchRelay.bind()),
         code -> {
-          workspace = new Workspace(this, host);
+          workspace = new Workspace(this, host, launchRelay);
           root.addView(workspace.view, 0);
           workspace.load(code);
         },
@@ -654,6 +661,11 @@ public final class MainActivity extends ComponentActivity {
             page.address(host.origin);
             page.action("Remove host", true, () -> remove(host));
             page.action("Back to hosts", false, this::home);
+          } else if (host.pin != null && error instanceof SSLException) {
+            offline(
+                host,
+                "Can’t verify this computer. Check the address and date. If its identity changed,"
+                    + " verify it with the owner before removing and pairing again.");
           } else if (Reconnect.interrupted(error)) {
             unreachable(host);
           } else offline(host, explain(error));
@@ -752,11 +764,14 @@ public final class MainActivity extends ComponentActivity {
   }
 
   private void closeWorkspace() {
-    if (workspace == null) return;
-    remember();
-    documents.cancel();
-    workspace.close();
-    workspace = null;
+    if (workspace != null) {
+      remember();
+      documents.cancel();
+      workspace.close();
+      workspace = null;
+    }
+    if (relay != null) relay.close();
+    relay = null;
   }
 
   @Override

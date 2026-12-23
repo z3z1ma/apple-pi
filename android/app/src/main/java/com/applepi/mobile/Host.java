@@ -15,21 +15,27 @@ import org.json.JSONObject;
 /** The origin is both the transport destination and the WebView trust boundary. */
 final class Host {
   private static final Pattern INVITE =
-      Pattern.compile("applepi://pair\\?origin=([A-Za-z0-9.%-]+)&code=([a-zA-Z0-9_-]{43})");
+      Pattern.compile("applepi://pair\\?origin=([A-Za-z0-9.%-]+)&(code|key)=([a-zA-Z0-9_-]{43})");
   private static final Pattern ADDRESS =
       Pattern.compile("(?:https://)?([a-z0-9.-]+|\\[[a-f0-9:.]+\\])(?::([1-9][0-9]{0,4}))?/?");
   private static final Pattern WORKSPACE =
       Pattern.compile(
           "/(?:(?:nucleus|task|agent|t|terminal|browser|view|decisions|supervisor|observations|network|tasks|files|floor|changes|timeline|catch-up)(?:/[^?#]*)?)?(?:\\?[^#]*)?");
 
-  final String origin, credential, route;
+  final String origin, credential, route, pin;
   final NetworkHint hint;
 
   Host(String origin, String credential, String route) {
-    this(origin, credential, route, NetworkHint.NONE);
+    this(origin, credential, route, null);
   }
 
-  private Host(String origin, String credential, String route, NetworkHint hint) {
+  Host(String origin, String credential, String route, String pin) {
+    this(origin, credential, route, pin, NetworkHint.NONE);
+  }
+
+  private Host(String origin, String credential, String route, String pin, NetworkHint hint) {
+    if (pin != null) privateEndpoint(origin);
+    this.pin = pin == null ? null : secret(pin);
     this.origin = checkOrigin(origin);
     this.credential = secret(credential);
     this.route = route(origin, origin + route);
@@ -37,11 +43,11 @@ final class Host {
   }
 
   Host withHint(NetworkHint hint) {
-    return new Host(origin, credential, route, hint);
+    return new Host(origin, credential, route, pin, hint);
   }
 
   Host withRoute(String route) {
-    return new Host(origin, credential, route, hint);
+    return new Host(origin, credential, route, pin, hint);
   }
 
   String launchUrl(String code) {
@@ -76,6 +82,24 @@ final class Host {
     return origin;
   }
 
+  // No DNS lookup: only canonical RFC1918, carrier-grade NAT and IPv6 ULA literals.
+  static HttpUrl privateEndpoint(String origin) {
+    HttpUrl endpoint = HttpUrl.get(checkOrigin(origin));
+    String ip = endpoint.host();
+    if (ip.startsWith("fc") || ip.startsWith("fd")) {
+      if (ip.indexOf(':') == 4) return endpoint;
+    }
+    if (ip.matches("[0-9.]+")) {
+      String[] parts = ip.split("\\."); // checkOrigin already validated all four octets.
+      int first = Integer.parseInt(parts[0]), second = Integer.parseInt(parts[1]);
+      if (first == 10
+          || (first == 192 && second == 168)
+          || (first == 172 && second >= 16 && second <= 31)
+          || (first == 100 && second >= 64 && second <= 127)) return endpoint;
+    }
+    throw new IllegalArgumentException();
+  }
+
   static String digest(String value) {
     try {
       byte[] bytes =
@@ -98,16 +122,24 @@ final class Host {
         "https://" + address.group(1) + (port == null || port.equals("443") ? "" : ":" + port);
     // Ignore hyphens and ASCII whitespace; accept O/I/L aliases but not U.
     String compact = code.replaceAll("[- \\t-\\r]", "");
-    if (!compact.matches("[0-9a-tA-Tv-zV-Z]{20}")) throw new IllegalArgumentException();
+    boolean pinned = compact.length() == 24;
+    if ((!pinned && compact.length() != 20) || !compact.matches("[0-9a-tA-Tv-zV-Z]+"))
+      throw new IllegalArgumentException();
     String normalized =
         compact.toUpperCase(Locale.ROOT).replace('O', '0').replace('I', '1').replace('L', '1');
-    return new Invite(checkOrigin(url), digest("apple-pi/pair/v1:" + normalized));
+    return new Invite(
+        checkOrigin(url),
+        digest((pinned ? "apple-pi/pair/v2:" : "apple-pi/pair/v1:") + normalized),
+        pinned);
   }
 
   static final class Invite {
     final String origin, code;
+    final boolean pinned;
 
-    private Invite(String origin, String code) {
+    private Invite(String origin, String code, boolean pinned) {
+      if (pinned) privateEndpoint(origin);
+      this.pinned = pinned;
       this.origin = origin;
       this.code = code;
     }
@@ -121,7 +153,9 @@ final class Host {
       } catch (java.io.UnsupportedEncodingException impossible) {
         throw new AssertionError(impossible);
       }
-      code = m.group(2);
+      pinned = m.group(2).equals("key");
+      if (pinned) privateEndpoint(origin);
+      code = m.group(3);
     }
   }
 
@@ -146,7 +180,8 @@ final class Host {
         .put("origin", origin)
         .put("credential", credential)
         .put("route", route)
-        .put("hint", hint.name());
+        .put("hint", hint.name())
+        .put("pin", pin);
   }
 
   static Host decode(JSONObject item) throws JSONException {
@@ -154,6 +189,7 @@ final class Host {
         item.getString("origin"),
         item.getString("credential"),
         item.getString("route"),
+        item.has("pin") ? item.getString("pin") : null,
         NetworkHint.parse(item.optString("hint")));
   }
 }

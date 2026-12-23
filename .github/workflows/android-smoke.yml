@@ -22,11 +22,11 @@ jobs:
           echo '81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
           export JAVA_HOME="$JAVA_HOME_17_X64"
           ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
-      - name: Load, interrupt and reconnect over HTTPS on a disposable emulator
+      - name: Pair, interrupt and reconnect with managed and direct TLS on a disposable emulator
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          image='system-images;android-33;google_apis;x86_64'
+          image='system-images;android-35;google_apis;x86_64'
           sdkmanager 'emulator' 'platform-tools' "$image"
           sudo chown "$USER" /dev/kvm
           umask 077
@@ -53,11 +53,35 @@ jobs:
           openssl x509 -req -in "$tmp/server.csr" -CA "$tmp/ca.pem" -CAkey "$tmp/ca.key" \
             -CAcreateserial -days 1 -extfile "$tmp/ext" -out "$tmp/server.pem"
           rm "$tmp/ca.key"
-          node app/src/androidTest/fixture.mjs "$tmp/server.pem" "$tmp/server.key" > "$tmp/fixture.log" &
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj '/CN=Managed fixture' \
+            -addext 'basicConstraints=critical,CA:FALSE' -addext 'subjectAltName=IP:10.0.2.2' \
+            -addext 'extendedKeyUsage=serverAuth' -keyout "$tmp/leaf.key" -out "$tmp/leaf.pem"
+          pin=$(openssl x509 -in "$tmp/leaf.pem" -outform DER | openssl dgst -sha256 -binary | openssl base64 -A | tr '+/' '-_' | tr -d '=')
+          node app/src/androidTest/fixture.mjs "$tmp/server.pem" "$tmp/server.key" \
+            "$tmp/leaf.pem" "$tmp/leaf.key" > "$tmp/fixture.log" &
           fixture=$!
 
           timeout 300 adb wait-for-device shell "until [ \"\$(getprop sys.boot_completed)\" = 1 ]; do sleep 1; done"
           adb emu avd name | tr -d '\r' | grep -Fx smoke
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb install -t app/build/outputs/apk/debug/app-debug.apk
+          adb install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          smoke() {
+            timeout 240 adb shell am instrument -w -e disposableAvd yes -e expectedPin "$pin" \
+              -e class "com.applepi.mobile.WorkspaceSmokeTest#$1" \
+              com.applepi.mobile.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$tmp/result"
+            cat "$tmp/fixture.log"
+            grep -Fx 'OK (1 test)' "$tmp/result"
+            grep -Fx "$2 session: initial" "$tmp/fixture.log"
+            grep -Fx "$2 session: restored" "$tmp/fixture.log"
+          }
+
+          # No trust store changes until the managed self-signed test is complete.
+          smoke pairsAndReconnectsWithoutUserCa Managed
+          grep -Fx 'Managed proof: tampered' "$tmp/fixture.log"
+          grep -Fx 'Managed proof: valid' "$tmp/fixture.log"
+          adb shell pm clear com.applepi.mobile.debug
           adb root
           timeout 60 adb wait-for-device
           store=/data/misc/user/0/cacerts-added
@@ -69,13 +93,4 @@ jobs:
           adb shell restorecon -RF "$store"
           adb unroot
           timeout 60 adb wait-for-device
-          adb shell input keyevent KEYCODE_WAKEUP
-          adb shell wm dismiss-keyguard
-          adb install -t app/build/outputs/apk/debug/app-debug.apk
-          adb install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          timeout 240 adb shell am instrument -w -e disposableAvd yes \
-            -e class com.applepi.mobile.WorkspaceSmokeTest \
-            com.applepi.mobile.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$tmp/result"
-          cat "$tmp/fixture.log"
-          grep -Fx 'OK (1 test)' "$tmp/result"
-          grep -Fx 'Workspace: restored' "$tmp/fixture.log"
+          smoke relaunchesCurrentRouteAfterTransportFailure Direct

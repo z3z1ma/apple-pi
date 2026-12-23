@@ -68,7 +68,9 @@ function SavedHosts() {
   if (!showSavedHosts) return null;
   return (
     <section aria-label="Connection">
-      <span className="device-origin">{location.host}</span>
+      <span className="device-origin">
+        {new URL((window as Window & { applePiPrivateOrigin?: string }).applePiPrivateOrigin ?? location.origin).host}
+      </span>
       <div className="device-actions">
         <button type="button" className="btn" onClick={showSavedHosts}>
           Saved hosts
@@ -86,6 +88,7 @@ function SavedHosts() {
 function canManageDevices() {
   return (
     !networkPeer &&
+    !showSavedHosts &&
     session()?.person.role === "owner" &&
     location.protocol === "http:" &&
     location.hostname === "127.0.0.1"

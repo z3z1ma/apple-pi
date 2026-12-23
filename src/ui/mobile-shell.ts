@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { openNeeds } from "./attention.ts";
 import { dismissLayer } from "./keys.tsx";
 
-// Android installs a WebMessageListener only on the paired HTTPS origin. Never
+// Android installs a WebMessageListener only on the paired workspace’s exact origin. Never
 // send a URL, launch code or tab token over this channel. In particular, a 401
 // from an embedded network workspace must not relaunch the enclosing host.
 type MobileWindow = Window & {

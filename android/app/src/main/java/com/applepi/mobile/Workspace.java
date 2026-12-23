@@ -28,15 +28,28 @@ final class Workspace extends WebViewClient {
   private final MainActivity activity;
   final Host host;
   final WebView view;
-  private boolean closed, ready, crashed;
+  private final String origin;
+  private volatile boolean closed;
+  private boolean ready, crashed;
   private String route;
 
   @SuppressLint("SetJavaScriptEnabled")
-  Workspace(MainActivity activity, Host host) {
+  Workspace(MainActivity activity, Host host, WorkspaceRelay relay) {
     this.activity = activity;
     this.host = host;
+    origin = relay == null ? host.origin : relay.start();
     route = host.route;
     view = new WebView(activity);
+    if (relay != null) {
+      // A random loopback port can recur. Never share browser storage or service workers
+      // across pairings, even if the process was killed without closing the old workspace.
+      WebViewCompat.setProfile(view, AlertTap.id(host));
+      WebViewCompat.getProfile(view).getCookieManager().setAcceptCookie(false);
+      WebViewCompat.addDocumentStartJavaScript(
+          view,
+          "window.applePiPrivateOrigin=" + org.json.JSONObject.quote(host.origin) + ";",
+          Collections.singleton(origin));
+    } else CookieManager.getInstance().setAcceptCookie(false);
     view.setBackgroundColor(0xff0b0b0b);
     view.setSaveEnabled(false);
     view.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
@@ -48,15 +61,13 @@ final class Workspace extends WebViewClient {
     settings.setDomStorageEnabled(true);
     settings.setJavaScriptEnabled(true);
     settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
-    CookieManager.getInstance().setAcceptCookie(false);
     view.setWebViewClient(this);
     view.setWebChromeClient(
         new WebChromeClient() {
           @Override
           public boolean onShowFileChooser(
               WebView browser, ValueCallback<Uri[]> callback, FileChooserParams params) {
-            if (!closed && ready && host.owns(browser.getUrl()))
-              activity.pickFiles(callback, params);
+            if (!closed && ready && owns(browser.getUrl())) activity.pickFiles(callback, params);
             else callback.onReceiveValue(null);
             return true;
           }
@@ -64,11 +75,11 @@ final class Workspace extends WebViewClient {
     WebViewCompat.addWebMessageListener(
         view,
         "ApplePiMobile",
-        Collections.singleton(host.origin),
+        Collections.singleton(origin),
         (browser, message, source, mainFrame, reply) -> {
           if (closed
               || !mainFrame
-              || !host.origin.equals(source.toString())
+              || !origin.equals(source.toString())
               || message.getType() != WebMessageCompat.TYPE_STRING) return;
           if ("ready".equals(message.getData())) {
             ready = true;
@@ -83,21 +94,21 @@ final class Workspace extends WebViewClient {
     WebViewCompat.addWebMessageListener(
         view,
         "ApplePiAlerts",
-        Collections.singleton(host.origin),
+        Collections.singleton(origin),
         (browser, message, source, mainFrame, reply) -> {
           if (!closed
               && ready
               && mainFrame
-              && host.origin.equals(source.toString())
+              && origin.equals(source.toString())
               && message.getType() == WebMessageCompat.TYPE_STRING
               && "settings".equals(message.getData())) activity.alerts();
         });
     WebViewCompat.addWebMessageListener(
         view,
         "ApplePiSave",
-        Collections.singleton(host.origin),
+        Collections.singleton(origin),
         (browser, message, source, mainFrame, reply) -> {
-          if (closed || !ready || !mainFrame || !host.origin.equals(source.toString())) return;
+          if (closed || !ready || !mainFrame || !origin.equals(source.toString())) return;
           if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)
               && message.getType() == WebMessageCompat.TYPE_ARRAY_BUFFER)
             activity.saveFile(message.getArrayBuffer());
@@ -105,13 +116,20 @@ final class Workspace extends WebViewClient {
         });
   }
 
-  static boolean supported() {
+  static boolean supported(Host host) {
     return WebView.getCurrentWebViewPackage() != null
-        && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER);
+        && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        && (host.pin == null
+            || (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+                && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)));
+  }
+
+  private boolean owns(String url) {
+    return url != null && url.startsWith(origin + "/");
   }
 
   void load(String code) {
-    view.loadUrl(host.launchUrl(code));
+    view.loadUrl(origin + route + "#code=" + Host.secret(code));
     view.postDelayed(
         () -> {
           if (!closed && !ready) activity.unreachable();
@@ -120,7 +138,7 @@ final class Workspace extends WebViewClient {
   }
 
   boolean showNeeds() {
-    if (!ready || !host.owns(view.getUrl())) return false;
+    if (!ready || !owns(view.getUrl())) return false;
     view.evaluateJavascript(
         "window.applePiNeeds?.() === true",
         result -> {
@@ -130,7 +148,7 @@ final class Workspace extends WebViewClient {
   }
 
   private void remember(String url) {
-    if (ready && host.owns(url)) route = Host.route(host.origin, url);
+    if (ready && owns(url)) route = Host.route(origin, url);
   }
 
   Host current() {
@@ -145,7 +163,7 @@ final class Workspace extends WebViewClient {
   @Override
   public boolean shouldOverrideUrlLoading(WebView browser, WebResourceRequest request) {
     String url = request.getUrl().toString();
-    if (host.owns(url)) return false;
+    if (owns(url)) return false;
     if (!request.isForMainFrame())
       return !url.startsWith("about:") && !url.startsWith("blob:") && !url.startsWith("data:");
     if (!closed
@@ -158,7 +176,10 @@ final class Workspace extends WebViewClient {
   // shouldOverrideUrlLoading is not called for all requests, notably form POSTs.
   @Override
   public WebResourceResponse shouldInterceptRequest(WebView browser, WebResourceRequest request) {
-    if (request.isForMainFrame() && !host.owns(request.getUrl().toString()))
+    String url = request.getUrl().toString();
+    boolean restricted =
+        request.isForMainFrame() || (host.pin != null && !url.startsWith("data:image/"));
+    if (closed || (restricted && !owns(url)))
       return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
     return null;
   }
@@ -197,7 +218,7 @@ final class Workspace extends WebViewClient {
           WebBackForwardList list = view.copyBackForwardList();
           for (int i = list.getCurrentIndex() - 1; i >= 0; i--) {
             String url = list.getItemAtIndex(i).getUrl();
-            if (host.owns(url) && url.indexOf('#') < 0) {
+            if (owns(url) && url.indexOf('#') < 0) {
               view.goBackOrForward(i - list.getCurrentIndex());
               return;
             }

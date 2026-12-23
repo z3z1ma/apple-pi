@@ -99,7 +99,7 @@ final class AlertStream {
     while (!closed) {
       long since = System.nanoTime();
       try {
-        active = CLIENT.newCall(request(host));
+        active = PinnedTls.client(CLIENT, host.origin, host.pin).newCall(request(host));
         if (closed) return;
         listen(active, update);
         if (!closed) revoked.run();
