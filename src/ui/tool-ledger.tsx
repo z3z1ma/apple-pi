@@ -1,7 +1,8 @@
 import { actionTitle } from "./action-title.ts";
 import { createContext, useContext, Fragment, useState, useEffect, useRef, type ReactNode } from "react";
 import { clock, type DeliveryDetails, type CommandRecord } from "./api.ts";
-import { assistantOf, duration, itemTiming, type Item, type endOf } from "./record-facts.ts";
+import { processExitTitle } from "./chat-focus.ts";
+import { assistantOf, blocksText, duration, itemTiming, type Item, type endOf } from "./record-facts.ts";
 import "./tool-ledger.css";
 
 function callLabel(call: Parameters<typeof actionTitle>[0]) {
@@ -28,7 +29,8 @@ function entryTitle({ entry, source }: Item["entries"][0], message: boolean, pid
     return sender ? `From ${sender}` : "Agent message";
   }
   if (source === "watcher") return pid ? `Process ${pid}` : "Monitor output";
-  return source === "note" ? "Host note" : "Record entry";
+  if (source !== "note") return "Record entry";
+  return (entry.type === "custom_message" && processExitTitle(blocksText(entry.content))) || "Host note";
 }
 
 function monitorPid({ entry, source }: Item["entries"][0]) {

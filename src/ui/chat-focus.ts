@@ -88,6 +88,10 @@ export const humanVisibleCalls = (item: Item) =>
 export const humanFacing = (item: Item) =>
   conversationalHuman(item) || Boolean(item.decisions?.length) || humanVisibleCalls(item).length > 0;
 
+// A monitor reports its exit as a separate note, with the log paths in the same entry.
+// Keep it in activity alongside the calls; the command record already supplies issue counts.
+export const processExitTitle = (text: string) => /^(?:Host: )?(Process \d+ exited with code -?\d+)\./.exec(text)?.[1];
+
 // Host notices (task updates, debt replies, context adoption) are routine traffic. The kind
 // identifies interruptions; legacy stop/error facts use stable host-generated text patterns.
 function criticalNote({ source, entry }: StoredEntry) {
@@ -99,11 +103,12 @@ function criticalNote({ source, entry }: StoredEntry) {
   const firstLine = blocksText(entry.content)
     .split("\n", 1)[0]!
     .replace(/^Host: /, "");
+  if (/^Process \d+ /.test(firstLine)) return !processExitTitle(firstLine);
   return (
     /^(?:(?:The human|[\p{L}\p{N}_.-]+) stopped |The human rewound your conversation |[\p{L}\p{N}_.-]+'s inference \d+ failed|Rejected the (?:context|model)\.json edit|The provider rejected stack version)/u.test(
       firstLine,
     ) ||
-    /^(?:Process|Command) \d+ (?!exited with code 0\.(?!.*fork point))/.test(firstLine) ||
+    /^Command \d+ (?!exited with code 0\.(?!.*fork point))/.test(firstLine) ||
     /\bnow (?:has|have) no responder\./.test(firstLine)
   );
 }
