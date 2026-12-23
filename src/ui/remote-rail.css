@@ -248,17 +248,8 @@
 .remote-host .remote-directory-counts:empty {
   display: none;
 }
-.rail:not(.rail-strip) .remote-agent[data-on-leave="true"] .remote-restore {
-  margin-inline-start: calc(var(--s5) + var(--s1));
-  justify-self: start;
-  font-size: var(--mono-s);
-}
 .rail-strip .remote-leave .fold > .rail-symbol {
   display: inline;
-}
-.remote-host .remote-restore {
-  color: var(--ink);
-  padding-bottom: var(--s1);
 }
 @media (min-height: 540px) {
   .rail:not(.rail-strip) .roster:has(.machine-filter) .agents :is(button, .rollup) {
@@ -266,7 +257,7 @@
   }
 }
 @media (pointer: coarse) {
-  .remote-host :is(.fold, .directory-heading button, .other-base.link) {
+  .remote-host :is(.fold, .directory-heading button) {
     min-height: 44px;
   }
 }

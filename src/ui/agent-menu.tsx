@@ -13,7 +13,7 @@ import "./agent-menu.css";
 import { remoteAttention } from "./remote-attention.ts";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { detachAgent } from "./rail-drag.ts";
-import { Live } from "./facts.ts";
+import { indexOf, Live } from "./facts.ts";
 import { Kbd, KEYS } from "./keys.tsx";
 import { go, openSplit, paths } from "./route.ts";
 import { openSnoozeAt } from "./snooze-dialog.tsx";
@@ -160,6 +160,35 @@ function menuScope(t: TrajectoryInfo, peer?: string) {
     : { actions: remoteAttention(peer), record: paths.remote(`${peer}/${t.id}`) };
 }
 
+// Keep cross-directory origins reachable even when the roster places them in a separate tree.
+export function OriginAction({
+  origin,
+  fork,
+  peer,
+  close,
+}: {
+  origin: { name: string; id: string; cwd?: string };
+  fork: boolean;
+  peer?: string;
+  close: () => void;
+}) {
+  const path = peer ? paths.remote(`${peer}/${origin.id}`) : paths.trajectory(origin.id);
+  return (
+    <button
+      role="menuitem"
+      title={origin.cwd}
+      onClick={(event) => {
+        close();
+        (event.shiftKey ? openSplit : go)(path);
+      }}
+    >
+      <span>
+        {fork ? "Forked from" : "Started by"} <bdi>{origin.name}</bdi>
+      </span>
+    </button>
+  );
+}
+
 export function AgentMenuItems({
   state,
   t,
@@ -190,6 +219,12 @@ export function AgentMenuItems({
     <>
       <button role="menuitem" onClick={() => (close(), openSplit(record))}>
         <span>Open in split</span>
+      </button>
+      <button
+        role="menuitem"
+        onClick={() => (close(), go(peer ? paths.remote(peer, paths.nucleus(t.id)) : paths.nucleus(t.id)))}
+      >
+        <span>Open in Nucleus</span>
       </button>
       {peer === undefined && <LocalAgentViews state={state} t={t} close={close} />}
       <button
@@ -288,11 +323,12 @@ export const retryAgent = (name: string) => api.operation("send", { message: "Pl
 
 function LocalAgentViews({ state, t, close }: { state: HostState; t: TrajectoryInfo; close: () => void }) {
   const live = useContext(Live);
+  const parent = indexOf(state).byName.get(t.parent ?? t.started_by ?? "");
   return (
     <>
-      <button role="menuitem" onClick={() => (close(), go(paths.nucleus(t.id)))}>
-        <span>Open in Nucleus</span>
-      </button>
+      {parent && !parent.sideThread && parent.cwd !== t.cwd && (
+        <OriginAction origin={parent} fork={!!t.parent} close={close} />
+      )}
       <AnchorMenuAction agent={t} close={close} />
       {!networkPeer && session()?.person.role === "owner" && (
         <button role="menuitem" disabled={!live} onClick={() => (close(), openAgentSettings(t))}>

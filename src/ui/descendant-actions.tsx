@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { AgentMenuTrigger } from "./agent-menu.tsx";
+import { go, openSplit, paths } from "./route.ts";
 import { descendantRetirement } from "./agent-retire.tsx";
 import { showRefusal, type HostState, type TrajectoryInfo } from "./api.ts";
 import { descendantLeave, isArchived, type Tiers } from "./attention.ts";
@@ -11,21 +11,8 @@ function teamMembers({ state, lead }: Team) {
   return below(state, lead.name).filter((t) => !t.sideThread);
 }
 
-export function DescendantActions({ menu, ...team }: Team & { menu?: boolean }) {
-  const { lead, peer } = team;
-  if (!menu) return <Actions {...team} />;
-  return (
-    <AgentMenuTrigger
-      id={`branch-${peer ?? ""}-${lead.id}`}
-      name={`descendants of ${lead.name}${peer ? ` on ${peer}` : ""}`}
-    >
-      {(close) => <Actions {...team} close={close} />}
-    </AgentMenuTrigger>
-  );
-}
-
 // Always use the complete team, not a filtered, collapsed or directory-local rail projection.
-function Actions({ close, ...team }: Team & { close?: () => void }) {
+export function DescendantActions({ close, ...team }: Team & { close: () => void }) {
   const { state, lead, tiers, peer } = team;
   const live = useContext(Live);
   const descendants = teamMembers(team);
@@ -33,31 +20,42 @@ function Actions({ close, ...team }: Team & { close?: () => void }) {
   const active = descendants.filter((t) => !isArchived(tiers, t));
   const leave = descendantLeave(state, lead, active, peer);
   const retire = descendantRetirement(state, lead, descendants, peer);
-  function action(label: string, hint: string, blocked: string | null, run: () => Promise<void>) {
+  function action(label: string, hint: string, blocked: string | null, run: () => Promise<void>, className?: string) {
     const reason = live ? blocked : "The host is disconnected.";
     return (
       <button
         type="button"
-        className={close ? undefined : "btn small"}
-        role={close ? "menuitem" : undefined}
+        className={className}
+        role="menuitem"
         aria-disabled={!!reason}
         title={reason ?? hint}
         data-tip={reason ?? hint}
         onClick={() => {
-          close?.();
+          close();
           if (reason) showRefusal(reason);
           else void run();
         }}
       >
         <span>
           {label}
-          {close && reason && <small>{reason}</small>}
+          {reason && <small>{reason}</small>}
         </span>
       </button>
     );
   }
+  const orbit = `${paths.nucleus(lead.id)}?lens=orbit`;
   return (
-    <>
+    <div role="group" aria-label={`Team under ${lead.name}`}>
+      <button
+        role="menuitem"
+        className="agent-action-break"
+        onClick={(event) => {
+          close();
+          (event.shiftKey ? openSplit : go)(peer ? paths.remote(peer, orbit) : orbit);
+        }}
+      >
+        <span>View team in Nucleus</span>
+      </button>
       {action(
         `Put descendants on leave (${leave.count})`,
         `Keep ${lead.name} and protected agents visible.`,
@@ -69,7 +67,8 @@ function Actions({ close, ...team }: Team & { close?: () => void }) {
         `Keep ${lead.name}. Review all descendants, including those on leave.`,
         retire.reason,
         retire.retire,
+        "agent-retire-item",
       )}
-    </>
+    </div>
   );
 }

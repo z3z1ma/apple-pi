@@ -159,6 +159,13 @@ export function CardPeople({ task, state, facts }: { task: TaskInfo; state: Host
   );
 }
 
+function adjacentLane(lane: Element, step: number) {
+  const direction = step < 0 ? "previousElementSibling" : "nextElementSibling";
+  let neighbor = lane[direction];
+  while (neighbor?.matches(".task-lane") && !neighbor.querySelector(".task-line")) neighbor = neighbor[direction];
+  return neighbor;
+}
+
 // Navigate across columns without changing the user's current scope or any task state.
 export function crossLane(event: React.KeyboardEvent) {
   const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
@@ -166,7 +173,7 @@ export function crossLane(event: React.KeyboardEvent) {
   const target = event.target as HTMLElement;
   const lane = target.closest(".task-lane");
   if (!lane || !target.matches(".t")) return;
-  const neighbor = step < 0 ? lane.previousElementSibling : lane.nextElementSibling;
+  const neighbor = adjacentLane(lane, step);
   const next = neighbor?.querySelectorAll<HTMLButtonElement>(".task-line > .t");
   if (!next?.length) return;
   event.preventDefault();

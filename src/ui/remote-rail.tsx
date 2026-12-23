@@ -15,9 +15,8 @@ import { visitAgent } from "./rail-visit.ts";
 import { useRailFolds } from "./rail-folds.ts";
 import { decodePreference, numberMap } from "./preferences.ts";
 import { AgentIdentity, BranchFacts, Unread, rowStatus } from "./rail-facts.tsx";
-import { remoteAttention } from "./remote-attention.ts";
 import { machineName, useDirectory } from "./remote-directory.tsx";
-import { RemoteDescendantMenu, RemoteMenu, remoteContextMenu, remoteMenuKey } from "./remote-menu.tsx";
+import { RemoteMenu, remoteContextMenu, remoteMenuKey } from "./remote-menu.tsx";
 import {
   matchesAgent,
   remoteRows,
@@ -173,7 +172,8 @@ function rowDetails(host: Machine, agent: RosterAgent, now: number, nestedLeave:
   const text = host.live ? status.text : `last known: ${status.text}`;
   const cost = t ? dollars(t.cost) : null;
   const details = [text, cost, agent.unread && `${agent.unread} unread`, t?.purpose].filter(Boolean).join(" · ");
-  return { text, cost, status, details, purpose: t?.purpose };
+  const hint = host.owned && host.live ? "\nDouble-click to open in Nucleus" : "";
+  return { text, cost, status, details, hint, purpose: t?.purpose };
 }
 
 function rowData(agent: RosterAgent, waiting: boolean) {
@@ -209,15 +209,17 @@ function RemoteAgent({
   host,
   current,
   filtering,
+  toggle,
 }: {
   row: AgentRow;
   host: Machine;
   current: boolean;
   filtering: boolean;
+  toggle: Toggle;
 }) {
   const { agent, depth, key: address } = row;
   const nestedLeave = !!agent.hidden && !filtering;
-  const { text, cost, status, details, purpose } = rowDetails(host, agent, useNow(), nestedLeave);
+  const { text, cost, status, details, hint, purpose } = rowDetails(host, agent, useNow(), nestedLeave);
   const ref = useReveal(current);
   return (
     <div
@@ -242,7 +244,7 @@ function RemoteAgent({
         {...networkDrop(host.id, agent.id, host.live && host.owned)}
         aria-current={current}
         aria-label={`${agent.name} on ${host.id} · ${details}`}
-        title={[agent.name, host.label, address, agent.cwd, details].filter(Boolean).join(" · ")}
+        title={[agent.name, host.label, address, agent.cwd, details].filter(Boolean).join(" · ") + hint}
         onClick={host.owned ? visitAgent(paths.remote(address), agent.id, host.id) : visit(address)}
       >
         <RemoteMark host={host} row={row} status={status} />
@@ -260,39 +262,9 @@ function RemoteAgent({
           <Unread count={agent.unread ?? 0} />
         </span>
       </button>
-      <RemoteMenu peer={host.id} agent={agent} live={host.live} />
-      {host.live && <RowLinks peer={host.id} row={row} />}
+      <RemoteMenu peer={host.id} agent={agent} live={host.live} origin={row.origin} />
+      {row.fold && <RemoteBranch row={row} fold={row.fold} toggle={toggle} />}
     </div>
-  );
-}
-
-function RowLinks({ peer, row: { agent, origin } }: { peer: string; row: AgentRow }) {
-  return (
-    <>
-      {origin && origin.cwd !== agent.cwd && (
-        <button
-          className="link other-base"
-          title={`${agent.record?.parent ? "Forked from" : "Started by"} ${origin.name} · ${origin.cwd}`}
-          onClick={visit(`${peer}/${origin.id}`)}
-        >
-          ↖{" "}
-          <span className="rail-label">
-            {agent.record?.parent ? "Forked from" : "Started by"} {origin.name}
-          </span>
-        </button>
-      )}
-      {agent.archived && (
-        <button
-          className="link other-base remote-restore"
-          title={`Restore ${agent.name} on ${peer}`}
-          aria-label={`Restore ${agent.name} on ${peer}`}
-          onClick={() => remoteAttention(peer).notDone(agent.id)}
-        >
-          <span className="rail-label">Restore</span>
-          <span className="rail-symbol">↺</span>
-        </button>
-      )}
-    </>
   );
 }
 
@@ -463,18 +435,12 @@ function RemoteDirectory({ row, toggle }: { row: Extract<RosterRow, { kind: "dir
   );
 }
 
-function RemoteBranch({ host, row, fold, toggle }: { host: Machine; row: AgentRow; fold: Disclosure; toggle: Toggle }) {
+function RemoteBranch({ row, fold, toggle }: { row: AgentRow; fold: Disclosure; toggle: Toggle }) {
   const { open, totals } = fold;
   const title = countsLabel(totals);
   const action = open ? "Fold" : "Open";
   return (
-    <div
-      onContextMenu={remoteContextMenu}
-      onKeyDown={remoteMenuKey}
-      className="rollup"
-      data-here={!open && totals.current}
-      style={indent(row.depth)}
-    >
+    <div className="rollup" data-here={!open && totals.current}>
       <button
         className="fold"
         aria-expanded={open}
@@ -485,7 +451,6 @@ function RemoteBranch({ host, row, fold, toggle }: { host: Machine; row: AgentRo
         <span className="chev" aria-hidden="true" />
         <BranchFacts {...totals} />
       </button>
-      <RemoteDescendantMenu peer={host.id} agent={row.agent} live={host.live} />
     </div>
   );
 }
@@ -500,18 +465,24 @@ function RemoteRows({ host, rows, current, filtering, toggle }: ListProps) {
   const end = Math.max(drawn * size, active + 2);
   return (
     <>
-      {rows.slice(0, end).map((row) =>
-        row.kind === "directory" ? (
-          <RemoteDirectory key={row.key} row={row} toggle={toggle} />
-        ) : row.kind === "leave" ? (
-          <Leave key={row.key} row={row} peer={host.id} toggle={toggle} />
-        ) : (
-          <Fragment key={row.key}>
-            <RemoteAgent host={host} row={row} current={current === row.key} filtering={filtering} />
-            {row.fold && <RemoteBranch host={host} row={row} fold={row.fold} toggle={toggle} />}
-          </Fragment>
-        ),
-      )}
+      {rows
+        .slice(0, end)
+        .map((row) =>
+          row.kind === "directory" ? (
+            <RemoteDirectory key={row.key} row={row} toggle={toggle} />
+          ) : row.kind === "leave" ? (
+            <Leave key={row.key} row={row} peer={host.id} toggle={toggle} />
+          ) : (
+            <RemoteAgent
+              key={row.key}
+              host={host}
+              row={row}
+              current={current === row.key}
+              filtering={filtering}
+              toggle={toggle}
+            />
+          ),
+        )}
       {end < rows.length && <p ref={marker} />}
     </>
   );

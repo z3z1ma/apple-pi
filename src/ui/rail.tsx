@@ -101,7 +101,6 @@ import "./live-commands.css";
 export const roster = (state: HostState) => indexOf(state).roster;
 
 const visit = (path: string) => (event: { shiftKey: boolean }) => (event.shiftKey ? openSplit : go)(path);
-const teamPath = (name: string) => `${paths.nucleus(name)}?lens=orbit`;
 const indent = (depth: number) => ({ "--agent-indent": `${Math.min(depth, 3) * 12}px` }) as CSSProperties;
 
 function needSummary(need: Need, expanded: boolean, deferred: boolean) {
@@ -265,8 +264,7 @@ function AgentRow({
   match,
   branch,
   teamSize,
-  archived = false,
-  snoozed,
+  tiers,
   needs,
   archiveReason,
 }: {
@@ -280,8 +278,7 @@ function AgentRow({
   match?: ReactNode;
   branch?: ReactNode;
   teamSize: number;
-  archived?: boolean;
-  snoozed: number | undefined;
+  tiers: Tiers;
   needs: Need[];
   archiveReason: string | undefined;
 }) {
@@ -289,19 +286,20 @@ function AgentRow({
   const live = useContext(Live);
   const doing = activity(state, t, now);
   const subject = agentSubject(state, t, now);
+  const snoozed = tiers.snoozed.get(t.name);
+  const onLeave = archived(tiers, t);
   return (
     <div
       className="agent-row"
       style={{ ...indent(depth), ...agentStyle(state, t.name, t.id) }}
       data-depth={depth}
-      data-branch={teamSize || undefined}
       data-pinned={pinned}
       data-secondary={t.cwd !== state.cwd && !current}
       onContextMenu={agentContextMenu}
       onKeyDown={agentMenuKey}
     >
       <button
-        title={agentTitle(t, subject, fresh, doing)}
+        title={`${agentTitle(t, subject, fresh, doing)}\nDouble-click to open in Nucleus`}
         className="row trajectory"
         draggable
         data-id={t.id}
@@ -309,8 +307,8 @@ function AgentRow({
         data-name={t.name}
         data-agent={t.name}
         data-state={t.state}
-        data-quiet={quietRow(t, doing, snoozed, archived)}
-        data-rest={resting(t, doing, snoozed, archived)}
+        data-quiet={quietRow(t, doing, snoozed, onLeave)}
+        data-rest={resting(t, doing, snoozed, onLeave)}
         data-depth={depth}
         data-fresh={fresh > 0}
         data-snoozed={snoozed !== undefined}
@@ -336,77 +334,30 @@ function AgentRow({
               {subject}
             </span>
           )}
-          <span className={`doing${rowStatus(doing, t)}`}>{agentStatus(t, doing, snoozed, archived)}</span>
+          <span className={`doing${rowStatus(doing, t)}`}>{agentStatus(t, doing, snoozed, onLeave)}</span>
         </span>
         <AgentSide t={t} pinned={pinned} doing={doing} fresh={fresh} />
         {match && <span className="match-detail">{match}</span>}
       </button>
-      <AgentRowMenu
-        state={state}
-        t={t}
-        pinned={pinned}
-        archived={archived}
-        snoozed={snoozed}
-        needs={needs}
-        archiveReason={archiveReason}
-      />
-      <OtherBase state={state} t={t} />
+      <AgentMenuTrigger name={t.name} id={t.id}>
+        {(close) => (
+          <>
+            <AgentMenuItems
+              state={state}
+              t={t}
+              pinned={pinned}
+              archived={onLeave}
+              snoozed={snoozed}
+              needs={needs}
+              archiveReason={archiveReason}
+              close={close}
+            />
+            <DescendantActions state={state} lead={t} tiers={tiers} close={close} />
+          </>
+        )}
+      </AgentMenuTrigger>
       {branch}
     </div>
-  );
-}
-
-// A different base is not a detachment. Keep the actual origin navigable without
-// putting a second copy of either trajectory in the roster.
-function OtherBase({ state, t }: { state: HostState; t: TrajectoryInfo }) {
-  const parent = indexOf(state).byName.get(t.parent ?? t.started_by ?? "");
-  if (!parent || parent.sideThread || parent.cwd === t.cwd) return null;
-  return (
-    <button
-      className="link other-base"
-      title={`${t.parent ? "Forked from" : "Started by"} ${parent.name} · ${parent.cwd}`}
-      onClick={visit(paths.trajectory(parent.name))}
-    >
-      ↖{" "}
-      <span className="rail-label">
-        {t.parent ? "Forked from" : "Started by"} {parent.name}
-      </span>
-    </button>
-  );
-}
-
-function AgentRowMenu({
-  state,
-  t,
-  pinned,
-  archived,
-  snoozed,
-  needs,
-  archiveReason,
-}: {
-  state: HostState;
-  t: TrajectoryInfo;
-  pinned: boolean;
-  archived: boolean;
-  snoozed: number | undefined;
-  needs: Need[];
-  archiveReason: string | undefined;
-}) {
-  return (
-    <AgentMenuTrigger name={t.name} id={t.id}>
-      {(close) => (
-        <AgentMenuItems
-          state={state}
-          t={t}
-          pinned={pinned}
-          archived={archived}
-          snoozed={snoozed}
-          needs={needs}
-          archiveReason={archiveReason}
-          close={close}
-        />
-      )}
-    </AgentMenuTrigger>
   );
 }
 
@@ -424,7 +375,6 @@ function rollupCounts(below: TrajectoryInfo[], tiers: Tiers, needs: Need[]) {
 
 // What a subtree holds, counted: how many work, how many are quiet, a saffron mark when any asks, and its spend.
 function RollUp({
-  state,
   t,
   below,
   tiers,
@@ -434,7 +384,6 @@ function RollUp({
   depth,
   onToggle,
 }: {
-  state: HostState;
   t: TrajectoryInfo;
   below: TrajectoryInfo[];
   tiers: Tiers;
@@ -446,14 +395,7 @@ function RollUp({
 }) {
   const { working, quiet, idle, asks, unread, spend, summary } = rollupCounts(below, tiers, needs);
   return (
-    <div
-      onContextMenu={agentContextMenu}
-      onKeyDown={agentMenuKey}
-      className="rollup"
-      data-here={here && !open}
-      style={indent(depth)}
-      data-name={t.name}
-    >
+    <div className="rollup" data-here={here && !open} style={indent(depth)} data-name={t.name}>
       <button
         className="fold"
         aria-expanded={open}
@@ -466,23 +408,6 @@ function RollUp({
         </span>
         <BranchFacts count={below.length} working={working} idle={idle} quiet={quiet} asks={asks} unread={unread} />
       </button>
-      {depth === 0 && (
-        <button
-          className="link team"
-          aria-label={`Team under ${t.name}`}
-          title={`Team under ${t.name}`}
-          onClick={visit(teamPath(t.name))}
-        >
-          <span className="rail-label">Team</span>
-          <svg className="team-arrow" viewBox="0 0 12 12" aria-hidden="true">
-            <path d="M3 9l6-6M4 3h5v5" />
-          </svg>
-          <span className="rail-symbol" aria-hidden="true">
-            ⑂
-          </span>
-        </button>
-      )}
-      <DescendantActions menu state={state} lead={t} tiers={tiers} />
     </div>
   );
 }
@@ -1519,7 +1444,6 @@ function Agents({
     const { t, depth } = item;
     const branch = item.branch && (
       <RollUp
-        state={state}
         t={t}
         below={item.branch.sub}
         tiers={tiers}
@@ -1543,8 +1467,7 @@ function Agents({
         pinned={Boolean(t.pinned)}
         under={item.under}
         match={filter.trim() && !compact ? matchDetail(state, t, filter) : undefined}
-        snoozed={tiers.snoozed.get(t.name)}
-        archived={archived(tiers, t)}
+        tiers={tiers}
         needs={needs}
         archiveReason={archiveReasons.get(t.name)}
       />

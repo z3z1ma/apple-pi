@@ -1,5 +1,5 @@
-import type { NetworkAgent } from "../core/network.ts";
-import { AgentMenuItems, AgentMenuTrigger } from "./agent-menu.tsx";
+import type { RosterAgent } from "./remote-roster.ts";
+import { AgentMenuItems, AgentMenuTrigger, OriginAction } from "./agent-menu.tsx";
 import { showRefusal } from "./api.ts";
 import { manualArchiveBlockReason } from "./archive-policy.ts";
 import { isArchived, pinsOf } from "./attention.ts";
@@ -35,9 +35,9 @@ export function useRemoteAction() {
   };
 }
 
-type Row = { peer: string; agent: NetworkAgent; live: boolean };
+type Row = { peer: string; agent: RosterAgent; live: boolean; origin: RosterAgent | undefined };
 
-function RemoteItems({ peer, agent, live, close }: Row & { close: () => void }) {
+function RemoteItems({ peer, agent, live, origin, close }: Row & { close: () => void }) {
   const owners = useOwners();
   const target = live && ownedAgent(owners.get(peer), agent.id);
   const address = `${peer}/${agent.id}`;
@@ -65,12 +65,18 @@ function RemoteItems({ peer, agent, live, close }: Row & { close: () => void }) 
           <span>Open in split{!live && <small>Machine unavailable</small>}</span>
         </button>
       )}
+      {live && origin && origin.cwd !== agent.cwd && (
+        <OriginAction origin={origin} fork={!!agent.record?.parent} peer={peer} close={close} />
+      )}
       <button role="menuitem" onClick={() => (close(), copyEvidence(address))}>
         <span>Copy agent address</span>
       </button>
       <button role="menuitem" onClick={() => (close(), copyEvidence(new URL(path, location.origin).href))}>
         <span>Copy link</span>
       </button>
+      {target && (
+        <DescendantActions peer={peer} state={target.state} lead={target.t} tiers={target.tiers} close={close} />
+      )}
     </>
   );
 }
@@ -82,11 +88,4 @@ export function RemoteMenu(row: Row) {
       {(close) => <RemoteItems {...row} close={close} />}
     </AgentMenuTrigger>
   );
-}
-
-export function RemoteDescendantMenu({ peer, agent, live }: Row) {
-  const owners = useOwners();
-  const target = live && ownedAgent(owners.get(peer), agent.id);
-  if (!target) return null;
-  return <DescendantActions menu peer={peer} state={target.state} lead={target.t} tiers={target.tiers} />;
 }

@@ -17,6 +17,7 @@ import "./panel.css";
 import "./sheet.css";
 import "./nucleus/nucleus.css";
 import "./frame.css";
+import "./desktop-material.css";
 import "./startup.css";
 import { LAUNCH } from "./drafts.ts";
 import { DraftDock } from "./draft-dock.tsx";

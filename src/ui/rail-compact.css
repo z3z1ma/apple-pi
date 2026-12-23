@@ -214,17 +214,6 @@
 .rail-strip .rollup .rollup-asks .rail-label {
   display: none;
 }
-.rail-strip .rollup .row-more {
-  display: none;
-}
-.rail-strip .rollup .team {
-  padding: 0;
-  display: grid;
-  place-items: center;
-  width: 16px;
-  min-height: 22px;
-  margin: 0;
-}
 .rail-strip .owner-h {
   justify-content: center;
   min-height: var(--s6);

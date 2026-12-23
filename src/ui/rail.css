@@ -638,7 +638,7 @@
   color: var(--fg);
 }
 .row-more:is(:focus-visible, :popover-open),
-:is(.agent-row, .rollup):is(:hover, :focus-within) .row-more,
+.agent-row:is(:hover, :focus-within) .row-more,
 .row-more:has(+ :popover-open) {
   opacity: 1;
 }
@@ -790,17 +790,6 @@
 .rail:not(.rail-strip) .fold .branch-rest {
   display: none;
 }
-.rollup .team {
-  margin-left: auto;
-  margin-right: var(--s1);
-  padding: var(--s1);
-  font: 400 var(--mono-s)/1 var(--f-mono);
-  color: var(--fg-3);
-}
-.rollup .team:hover {
-  color: var(--fg);
-}
-
 /* the quiet agents of an open subtree: marks with names on one wrapping line */
 .quiet-line {
   display: flex;
@@ -1411,15 +1400,6 @@ button.proc:active {
   color: var(--fg);
   background: var(--bg-3);
 }
-.other-base.link {
-  grid-column: 1;
-  font-size: var(--sans-s);
-  text-align: left;
-  padding-inline-start: var(--s2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .rail-strip .directory-heading {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -1780,8 +1760,7 @@ button.proc:active {
 .earlier[aria-expanded="true"] svg {
   transform: rotate(90deg);
 }
-.unread-jump,
-.team-arrow {
+.unread-jump {
   display: none;
 }
 @media (width <= 760px) {
@@ -2127,37 +2106,9 @@ button.proc:active {
   .rail:not(.rail-strip) .agents .rollup .fold > span:not(.branch-size, .chev, .unread, .rollup-asks) {
     display: none;
   }
-  .rail:not(.rail-strip) .agents .rollup .team {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    margin: 0 0 0 auto;
-    padding: 0 3px;
-    min-height: 22px;
-    border: 0;
-    background: none;
-    text-decoration: none;
-    color: var(--fg-3);
-    font: 400 11px/16px var(--f-sans);
-  }
-  .rail:not(.rail-strip) .agents .rollup .team-arrow {
-    display: block;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.2;
-    width: 11px;
-    height: 11px;
-  }
-  .rail:not(.rail-strip) .agents .rollup .row-more {
-    width: 19px;
-    flex: none;
-  }
-  .rail:not(.rail-strip) .agents .rollup :is(.fold, .team):hover {
+  .rail:not(.rail-strip) .agents .rollup .fold:hover {
     color: var(--fg);
     background: var(--bg-3);
-  }
-  .rail:not(.rail-strip) .agents .rollup:not(:hover, :focus-within) .team {
-    opacity: 0;
   }
   .rail:not(.rail-strip) .agents .directory-heading button:first-child {
     padding-right: 0;
@@ -2243,13 +2194,6 @@ button.proc:active {
     border-radius: 0;
     background: transparent;
   }
-  .rail:not(.rail-strip)
-    .agents
-    .agent-row:not(.remote-agent):has(.other-base):is(:hover, :focus-within)
-    .row.trajectory
-    .unread {
-    margin-right: 41px;
-  }
   .rail:not(.rail-strip) .agents .agent-row .row.trajectory[data-quiet] .doing {
     position: absolute;
     width: 1px;
@@ -2261,41 +2205,6 @@ button.proc:active {
   }
   .rail:not(.rail-strip) .agents .agent-row:not(.remote-agent) .row.trajectory .doing {
     max-width: 75px;
-  }
-  .rail:not(.rail-strip) .agents .agent-row .other-base {
-    position: absolute;
-    top: 5px;
-    right: 27px;
-    width: 24px;
-    height: 24px;
-    border: 0;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    font: 400 15px/1 var(--f-sans);
-    text-decoration: none;
-    background: var(--bg-2);
-    color: var(--fg-3);
-    opacity: 0;
-    pointer-events: none;
-  }
-  .rail:not(.rail-strip) .agents .agent-row .other-base .rail-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .rail:not(.rail-strip) .agents .agent-row:is(:hover, :focus-within) .other-base {
-    opacity: 1;
-    pointer-events: auto;
-  }
-  .rail:not(.rail-strip) .agents .agent-row .other-base:hover {
-    background: var(--bg-3);
-    color: var(--fg);
-  }
-  .rail:not(.rail-strip) .agents .agent-row:has(.other-base):not(:has(.unread)):is(:hover, :focus-within) .nm {
-    padding-right: 36px;
   }
   .rail:not(.rail-strip)
     .agents
@@ -2315,6 +2224,7 @@ button.proc:active {
   display: none;
 }
 .rail .agent-row > .rollup {
+  margin-left: 0;
   grid-column: 1/-1;
 }
 @media (width > 760px) {
@@ -2552,55 +2462,13 @@ button.proc:active {
     & .agents .agent-row:not(.remote-agent) .rollup[data-here="true"] .fold .chev::before {
       border-color: var(--cyan);
     }
-    & .agents .agent-row:not(.remote-agent) :is(.row-more, .other-base) {
+    & .agents .agent-row:not(.remote-agent) .row-more {
       top: calc((var(--roster-row) - 24px) / 2);
       width: 23px;
       height: 24px;
-    }
-    & .agents .agent-row:not(.remote-agent) .rollup .team {
-      position: absolute;
-      right: 48px;
-      top: calc((var(--roster-row) - 24px) / 2);
-      width: 23px;
-      height: 24px;
-      justify-content: center;
-      opacity: 0;
-      pointer-events: none;
-    }
-    & .agents .agent-row:not(.remote-agent) .rollup .team .rail-label {
-      display: none;
-    }
-    & .agents .agent-row:not(.remote-agent) .rollup .team .team-arrow {
-      width: 13px;
-      height: 13px;
-    }
-    & .agents .agent-row:not(.remote-agent) .rollup .row-more {
-      right: 25px;
-      color: var(--a);
-      opacity: 0;
-      pointer-events: none;
-    }
-    & .agents .agent-row:not(.remote-agent)[data-branch] .other-base {
-      right: 71px;
-    }
-    & .agents .agent-row:not(.remote-agent):is(:hover, :focus-within) .rollup :is(.row-more, .team) {
-      opacity: 1;
-      pointer-events: auto;
     }
     & .agents .agent-row:not(.remote-agent):is(:hover, :focus-within) .row.trajectory[data-depth] {
       padding-right: 27px;
-    }
-    & .agents .agent-row:not(.remote-agent):is(:hover, :focus-within):has(.other-base) .row.trajectory[data-depth] {
-      padding-right: 51px;
-    }
-    & .agents .agent-row:not(.remote-agent)[data-branch]:is(:hover, :focus-within) .row.trajectory[data-depth] {
-      padding-right: 72px;
-    }
-    &
-      .agents
-      .agent-row:not(.remote-agent)[data-branch]:is(:hover, :focus-within):has(.other-base)
-      .row.trajectory[data-depth] {
-      padding-right: 95px;
     }
     &
       .agents
@@ -2614,9 +2482,6 @@ button.proc:active {
       flex: 0 0 auto;
       max-width: 64px;
       font-size: 10px;
-    }
-    & .agents .agent-row:not(.remote-agent)[data-branch]:is(:hover, :focus-within) .row.trajectory[data-depth] .unread {
-      display: none;
     }
     & .agents .agent-row:not(.remote-agent) .row.trajectory[data-depth][data-search-cursor] {
       outline: 1px solid var(--fg-3);
@@ -2688,11 +2553,6 @@ button.proc:active {
     color: var(--fg);
     background: var(--bg-3);
     border-radius: 5px;
-  }
-  .rail:not(.rail-strip) .roster:not([data-busy-workspace]) .agent-row .rollup .row-more {
-    position: static;
-    width: 21px;
-    height: 23px;
   }
 }
 .rail .roster-options-menu hr {

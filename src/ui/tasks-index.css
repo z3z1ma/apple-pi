@@ -980,11 +980,11 @@
 
 /* Drag from anywhere on a card with a mouse; on touch only the dotted ID
    grip reserves panning. The header keeps even filtered-out statuses in reach. */
-.tasks-page[data-draggable] .task-card > .t {
+.tasks-page[data-draggable] :is(.task-card, .task-line > .t) {
   cursor: grab;
   user-select: none;
 }
-.tasks-page[data-draggable] .card-key b:first-child {
+.tasks-page[data-draggable] :is(.card-key b:first-child, .task-row-id) {
   display: flex;
   align-items: center;
   padding: 7px 4px;
@@ -992,7 +992,7 @@
   touch-action: none;
   -webkit-touch-callout: none;
 }
-.tasks-page[data-draggable] .card-key b:first-child::before {
+.tasks-page[data-draggable] :is(.card-key b:first-child, .task-row-id)::before {
   content: "";
   width: 8px;
   height: 12px;
@@ -1000,10 +1000,10 @@
   background: radial-gradient(circle, currentColor 1px, transparent 1.25px) 0 0 / 4px 4px;
   color: var(--fg-3);
 }
-.tasks-page .task-card:has(> [data-dragging]) {
+.tasks-page .task-line:has(> [data-dragging]) {
   opacity: 0.55;
 }
-.tasks-page .task-card > [data-dragging] {
+.tasks-page[data-draggable] .task-line > [data-dragging] {
   cursor: grabbing;
 }
 .tasks-page > .viewhead {
@@ -1060,4 +1060,30 @@
   border: 1px solid var(--ink);
   padding: var(--s2) var(--s3);
   border-radius: 8px;
+}
+@container task-register (width > 48rem) {
+  /* Empty lanes remain usable without taking as much room as active work. */
+  .task-lane:has(.task-drop-hint) {
+    flex: 0.25 1 156px;
+  }
+}
+.task-drop-hint {
+  display: grid;
+  place-items: center;
+  min-height: 82px;
+  border: 1px dashed var(--line-2);
+  border-radius: 11px;
+  color: var(--fg-3);
+  font: 450 var(--sans-s)/1.4 var(--f-sans);
+}
+.task-lane[data-drop] .task-drop-hint {
+  color: var(--fg);
+  border-color: transparent;
+}
+.task-drag-preview[data-action]:not([data-action=""])::after {
+  content: attr(data-action);
+  display: block;
+  color: var(--ink);
+  font-size: var(--mono-s);
+  text-transform: capitalize;
 }

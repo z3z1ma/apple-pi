@@ -239,6 +239,18 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let external = Arc::clone(&destination);
     let download_origin = Arc::clone(&destination);
     let builder = WebviewWindowBuilder::new(app, "workspace", WebviewUrl::App("index.html".into()));
+    // Let AppKit blur behind the chrome, not the workspace's reading surfaces.
+    // WebView2 and WebKitGTK keep their normal opaque compositor.
+    #[cfg(target_os = "macos")]
+    let builder = {
+        use tauri::window::{Effect, EffectState, EffectsBuilder};
+        builder.transparent(true).effects(
+            EffectsBuilder::new()
+                .effect(Effect::Sidebar)
+                .state(EffectState::FollowsWindowActiveState)
+                .build(),
+        )
+    };
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let builder = builder
         .initialization_script(browser_bridge::initialize(app, Arc::clone(&destination))?)
@@ -255,6 +267,14 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .incognito(true)
         // Let WebKit deliver rail drags and file drops to the page instead of consuming them as native events.
         .disable_drag_drop_handler()
+        .initialization_script(format!(
+            "if (window === window.top && location.hostname === '127.0.0.1') {{
+                document.addEventListener('DOMContentLoaded', () => {{
+                    document.documentElement.dataset.desktop = '{}';
+                }}, {{ once: true }});
+            }}",
+            std::env::consts::OS
+        ))
         .initialization_script_for_all_frames(include_str!("web-links.js"))
         .on_download(move |view, event| match event {
             DownloadEvent::Requested { url, destination } => view

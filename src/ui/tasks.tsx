@@ -1518,6 +1518,12 @@ function laneOrder(name: TaskScope) {
   return ["in work", "blocked", "ready", "draft", "closed"].indexOf(name);
 }
 
+// Keep every writable lane in place, even when the last card leaves it.
+// Never add artificial results to a search, scoped view, or empty board.
+function dropLanes(draggable: boolean, scope: TaskScope, words: string[], open: TaskInfo[]) {
+  return draggable && scope === "all" && !words.length && open.length > 0;
+}
+
 function TaskGroup({
   name,
   group,
@@ -1538,7 +1544,9 @@ function TaskGroup({
         {name === "closed" && <span className="count">by parent</span>}
       </h2>
       {stage ? (
-        <div className="task-cards">{lines(group, true)}</div>
+        <div className="task-cards">
+          {group.length ? lines(group, true) : <span className="task-drop-hint">Drag a task here</span>}
+        </div>
       ) : (
         <>
           <div className="task-column-head label" aria-hidden="true">
@@ -1685,7 +1693,11 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   );
   const { visible, counts, count } = scopeResults([...groups, ["closed", closed]], waiting, scope, running);
   const activeClosed = closed.filter(running).length;
-  const displayed = visible.filter(([name, tasks]) => tasks.length && !(name === "closed" && showFold));
+  const keepLanes = dropLanes(drag.enabled, scope, words, open);
+  const displayed = visible.filter(([name, tasks]) => {
+    if (name === "closed") return tasks.length && !showFold;
+    return tasks.length || (keepLanes && name !== "in work");
+  });
   if (board) displayed.sort(([a], [b]) => laneOrder(a) - laneOrder(b));
   function changeLayout(next: boolean) {
     remember({ layout: next ? "" : "list" });

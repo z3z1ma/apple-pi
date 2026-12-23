@@ -24,7 +24,8 @@ type Gesture = {
   x: number;
   y: number;
   dragging: boolean;
-  over?: { target: HTMLElement; status: Status } | undefined;
+  frame?: number;
+  over?: { target: HTMLElement; status: Status | undefined } | undefined;
 };
 
 // Capture keeps the pointer in this document. Hit-test under it, not on its
@@ -35,7 +36,7 @@ function destination(page: HTMLElement, event: PointerEvent, gesture: Gesture) {
   if (!target || !page.contains(target)) return;
   const name = target.matches(".ended") ? "closed" : target.dataset.group;
   const status = destinations.find((item) => item === name);
-  return status && status !== gesture.task.status ? { target, status } : undefined;
+  return { target, status: status === gesture.task.status ? undefined : status };
 }
 
 // A live update can move another lane under a stationary pointer. Only
@@ -46,19 +47,58 @@ function highlightedStatus(event: PointerEvent<HTMLElement>, gesture: Gesture) {
   return over && hit?.target === over.target && hit.status === over.status ? over.status : undefined;
 }
 
+function highlight(page: HTMLElement, event: PointerEvent, gesture: Gesture, preview: HTMLElement) {
+  const over = destination(page, event, gesture);
+  if (gesture.over?.target === over?.target) return;
+  gesture.over?.target.removeAttribute("data-drop");
+  gesture.over = over;
+  if (over?.status) {
+    over.target.setAttribute("data-drop", "");
+    preview.dataset.action = `→ ${over.status}`;
+  } else preview.dataset.action = over?.target.dataset.group === "in work" ? "Auto · joined or running" : "";
+}
+
+// Wrapped lanes share one vertical scroller. Re-hit-test only after an intentional
+// scroll, not every frame: a live update alone must never select a new target.
+function followEdge(page: HTMLElement, event: PointerEvent, gesture: Gesture, preview: HTMLElement) {
+  const list = gesture.source.closest<HTMLElement>(".task-list")!;
+  const { left, right, top, bottom, height } = list.getBoundingClientRect();
+  const { clientX: x, clientY: y } = event;
+  if (gesture.frame) cancelAnimationFrame(gesture.frame);
+  if (x < left || x > right || y < top || y > bottom) return;
+  const edge = Math.min(60, height / 5);
+  const speed = Math.max(0, y - bottom + edge) - Math.max(0, top + edge - y);
+  if (!speed) return;
+  let last = performance.now();
+  function scroll(now: number) {
+    const before = list.scrollTop;
+    list.scrollTop += (speed * Math.min(32, Math.max(4, now - last))) / 60;
+    if (before === list.scrollTop) return;
+    last = now;
+    highlight(page, event, gesture, preview);
+    gesture.frame = requestAnimationFrame(scroll);
+  }
+  gesture.frame = requestAnimationFrame(scroll);
+}
+
 function startCard(event: PointerEvent) {
   if (!event.isPrimary || event.button !== 0 || event.ctrlKey || event.defaultPrevented) return;
   const target = event.target as Element;
   // On touch screens leave the body of the card available for scrolling.
-  if (event.pointerType !== "mouse" && !target.closest(".card-key b:first-child")) return;
-  return target.closest<HTMLElement>(".task-card > .t");
+  if (event.pointerType !== "mouse" && !target.closest(".card-key b:first-child, .task-row-id")) return;
+  if (target.closest("button:not(.t), a, [popover], dialog, input, select, textarea")) return;
+  return (
+    target.closest<HTMLElement>(".task-card")?.querySelector<HTMLElement>(":scope > .t") ??
+    target.closest<HTMLElement>(".task-ledger-row > .t")
+  );
 }
 
 function DropStrip({ task, working }: { task: TaskInfo; working: boolean }) {
   return (
     <div className="task-drop-strip" aria-hidden="true">
       <span>
-        #{task.id} · Set status{working && " · Ready and Draft show under “In work”"}
+        #{task.id} · {task.status === "closed" ? "Reopen as" : "Set status"}
+        {working && " · Ready and Draft show under “In work”"}
       </span>
       {destinations.map((status) => (
         <span key={status} data-group={status} data-current={task.status === status}>
@@ -86,6 +126,7 @@ export function useTaskDrag(
   function reset() {
     const gesture = active.current;
     if (!gesture) return;
+    if (gesture.frame) cancelAnimationFrame(gesture.frame);
     gesture.source.removeAttribute("data-dragging");
     gesture.over?.target.removeAttribute("data-drop");
     active.current = null;
@@ -105,6 +146,7 @@ export function useTaskDrag(
     window.addEventListener("keydown", escape, true);
     window.addEventListener("blur", reset);
     return () => {
+      if (active.current?.frame) cancelAnimationFrame(active.current.frame);
       window.removeEventListener("keydown", escape, true);
       window.removeEventListener("blur", reset);
     };
@@ -129,17 +171,16 @@ export function useTaskDrag(
       if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 6) return;
       gesture.dragging = suppressClick.current = true;
       gesture.source.setAttribute("data-dragging", "");
+      preview.current!.dataset.action = "";
       setMoving(gesture.task);
     }
     // Follow the pointer without rebuilding the board for every pixel.
     const box = event.currentTarget.getBoundingClientRect();
     const x = Math.max(0, Math.min(event.clientX - box.left - 100, box.width - 200));
-    preview.current!.style.transform = `translate(${x}px, ${event.clientY - box.top + 16}px)`;
-    const over = destination(event.currentTarget, event, gesture);
-    if (gesture.over?.target === over?.target) return;
-    gesture.over?.target.removeAttribute("data-drop");
-    gesture.over = over;
-    over?.target.setAttribute("data-drop", "");
+    const y = event.clientY - box.top + (event.clientY > box.bottom - 86 ? -76 : 16);
+    preview.current!.style.transform = `translate(${x}px, ${y}px)`;
+    highlight(event.currentTarget, event, gesture, preview.current!);
+    followEdge(event.currentTarget, event, gesture, preview.current!);
   }
   function onPointerUp(event: PointerEvent<HTMLElement>) {
     const gesture = active.current;
@@ -155,12 +196,13 @@ export function useTaskDrag(
   }
   // A browser can synthesize a click on the captured title even after Escape.
   function onClickCapture(event: MouseEvent) {
-    if (suppressClick.current && event.detail && (event.target as Element).closest(".task-card > .t")) {
+    if (suppressClick.current && event.detail && (event.target as Element).closest(".task-line > .t")) {
       event.preventDefault();
       event.stopPropagation();
     }
   }
   return {
+    enabled,
     handlers: {
       onPointerDown,
       onPointerMove,

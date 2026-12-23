@@ -1,0 +1,36 @@
+/* One continuous surface behind the top bar and navigation spine. A solid
+   canvas under the same lighting on platforms without native vibrancy. */
+@media (width > 760px) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  :root[data-desktop]:not([data-palette="contrast"]) {
+    &[data-desktop="macos"] body:has(> #root > .app > .hostbar) {
+      background: transparent;
+      /* AppKit also honors Reduce Transparency when WebKit lacks this query. */
+      @media (prefers-reduced-transparency: reduce) {
+        background: var(--bg);
+      }
+    }
+    & .app:has(> .hostbar) {
+      background:
+        radial-gradient(ellipse 60vw 75vh at 0 0, color-mix(in srgb, var(--cyan) 9%, transparent), transparent),
+        linear-gradient(145deg, transparent 50%, color-mix(in srgb, var(--ink) 5%, transparent)),
+        color-mix(in srgb, var(--gutter) 78%, transparent);
+    }
+    & .app :is(.hostbar, .rail, .rail-spine, .rail-utilities) {
+      background: transparent;
+    }
+    /* Strengthen small labels where the material shows through most. */
+    & .app :is(.hostbar, .rail-spine) {
+      --fg-2: color-mix(in srgb, var(--fg) 90%, var(--bg));
+      --fg-3: color-mix(in srgb, var(--fg) 84%, var(--bg));
+    }
+    & .app .rail > :is(.rail-scroll, .keys) {
+      background: color-mix(in srgb, var(--bg-2) 62%, transparent);
+    }
+    & .app:has(> .hostbar) > .body::after {
+      box-shadow:
+        0 1px 3px var(--shadow-rim),
+        0 5px 15px -6px var(--shadow-near),
+        inset 0 1px var(--shadow-lift);
+    }
+  }
+}

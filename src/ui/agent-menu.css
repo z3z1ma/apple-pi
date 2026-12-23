@@ -5,6 +5,10 @@
   overscroll-behavior: contain;
   scroll-padding-block: var(--s1);
 }
+.row-menu[role="menu"] [role="group"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
 .row-menu[role="menu"] button {
   min-width: 0;
   height: auto;
