@@ -4,6 +4,7 @@ import { useTheme } from "../views/host.tsx";
 import { chart, space, type Ink } from "./stage-ink.ts";
 import { useLayoutEffect, useRef, useMemo, useState } from "react";
 import { contextOf } from "../facts.ts";
+import { acquireCore, releaseCore } from "./depth.ts";
 import { NucleusCore } from "./core.ts";
 import { cluster } from "./facet-cluster.ts";
 import { mitosis, pinch } from "./facet-division.ts";
@@ -170,7 +171,10 @@ class StagePainter {
   cables = new Filaments();
   over: string | null = null;
   private formation = new Formation();
-  private core = new NucleusCore();
+  readonly core: NucleusCore;
+  constructor(core: NucleusCore) {
+    this.core = core;
+  }
   private labels = new Labels();
   private signals = new Signals();
   private drift = { x: 0, y: 0 };
@@ -424,7 +428,7 @@ function interactions(canvas: HTMLCanvasElement, read: () => Props, painter: Sta
 }
 
 function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
-  const painter = new StagePainter();
+  const painter = new StagePainter(read().live ? acquireCore(read().scene.focus.id) : new NucleusCore());
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let raf = 0,
     last = 0,
@@ -569,10 +573,9 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
       return;
     }
     const name = aim ?? p.scene.focus.name;
-    if (e.key === "Enter" && (aim || stageTarget(e.target as HTMLElement))) {
+    if ((e.key === "Enter" || e.key === "o") && (aim || stageTarget(e.target as HTMLElement))) {
       e.preventDefault();
       if (e.repeat) return;
-      if (e.altKey) return;
       reset();
       p.onOpen(name, e.shiftKey);
       return;
@@ -637,6 +640,7 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
     schedule,
     read: () => (available ? anchor(read(), painter.pointer, painter.hover, available) : null),
     dispose() {
+      if (read().live) releaseCore(read().scene.focus.id, painter.core);
       clearTimeout(expiry);
       cancelAnimationFrame(raf);
       size.disconnect();

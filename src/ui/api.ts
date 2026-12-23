@@ -501,9 +501,6 @@ export function showView(view: string, listener: (event: SourceEvent) => void) {
 export type AgentProfile = ReturnType<typeof import("../agent-profile.ts").agentProfile>;
 export const agentProfile = (id: string, signal: AbortSignal) =>
   get<AgentProfile>(`/api/trajectories/${enc(id)}/profile`, { signal });
-export type Turn = NonNullable<ReturnType<typeof import("../turn.ts").readTurn>>;
-export const turn = (id: string, signal?: AbortSignal) =>
-  get<Turn | null>(`/api/trajectories/${enc(id)}/turn`, { signal: signal ?? null });
 export const entries = (name: string) => get<StoredEntry[]>(`/api/trajectories/${enc(name)}/entries`);
 export const mentionEntries = (name: string, query: string, signal: AbortSignal) =>
   get<EntryMention[]>(`/api/trajectories/${enc(name)}/entry-mentions?q=${enc(query)}`, { signal });
@@ -959,9 +956,6 @@ export const reviewWork = (id?: string) =>
     headers: { "content-type": "application/json" },
     body: "{}",
   });
-
-export const reviewStatus = (run: string, signal: AbortSignal) =>
-  get<{ reviewed: boolean }>(`/api/supervisor/reviewed/${enc(run)}`, { signal });
 
 export function supervision(signal?: AbortSignal, agent?: string, id?: string, before?: string) {
   const query = new URLSearchParams();

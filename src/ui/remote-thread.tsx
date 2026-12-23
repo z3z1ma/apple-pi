@@ -13,7 +13,7 @@ import { LiveChat } from "./live-chat.tsx";
 import { RemoteCompose } from "./remote-compose.tsx";
 import { machineName, useDirectory } from "./remote-directory.tsx";
 import { useSharedRecord } from "./remote-transcript.ts";
-import { Glyph } from "./shell.tsx";
+import { Afterglow } from "./nucleus/afterglow.tsx";
 import { Live, When } from "./time.tsx";
 import "./remote-thread.css";
 
@@ -234,7 +234,17 @@ function useReading(log: ReturnType<typeof useSharedRecord>) {
   return { viewport, content, following, pause, resume, edge, count };
 }
 
-function Log({ log, address, name }: { log: ReturnType<typeof useSharedRecord>; address: string; name: string }) {
+function Log({
+  log,
+  address,
+  name,
+  mood,
+}: {
+  mood: "running" | "idle";
+  log: ReturnType<typeof useSharedRecord>;
+  address: string;
+  name: string;
+}) {
   const { viewport, content, following, pause, resume, edge, count } = useReading(log);
   return (
     <>
@@ -247,7 +257,7 @@ function Log({ log, address, name }: { log: ReturnType<typeof useSharedRecord>; 
         loading={log.loading}
       />
       <div className="log-frame">
-        <Glyph className="chat-watermark" />
+        <Afterglow id={address} mood={mood} />
         <div
           className={`doc log${following ? " following" : ""}`}
           ref={viewport}
@@ -337,7 +347,9 @@ function Conversation({ target, self, refresh }: { target: Target; self: string;
       {isOrbit ? (
         <OrbitBody log={log} host={host} />
       ) : (
-        (log.authorized || !log.error) && <Log log={log} address={address} name={agent.name} />
+        (log.authorized || !log.error) && (
+          <Log log={log} mood={agent.state === "running" ? "running" : "idle"} address={address} name={agent.name} />
+        )
       )}
       {log.authorized && (
         <LiveChat orbit={isOrbit} key={agent.visibility} peer={host} name={agent.name} id={agent.id} refresh={reload} />

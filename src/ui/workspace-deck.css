@@ -38,12 +38,6 @@
 .nu-article > footer button:hover {
   background: light-dark(#fff6, #8bccff10);
 }
-.nu-journal > header > button[aria-pressed] {
-  font-weight: 600;
-}
-.nu-journal > header > button[aria-pressed]:first-child {
-  margin-left: -8px;
-}
 .deck-pager {
   margin-right: auto;
   white-space: nowrap;
@@ -105,23 +99,12 @@
   scrollbar-width: thin;
   scrollbar-color: var(--edge) transparent;
 }
-.nu-article > footer:empty {
-  display: none;
-}
 .nu-article > footer button {
   flex: none;
   max-width: 14em;
 }
 .nu-article > footer .deck-open {
   margin-left: auto;
-}
-.nu-article > footer .deck-open + .deck-open {
-  margin-left: 0;
-}
-.nu-article > footer button span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 @media (prefers-reduced-motion: no-preference) {
   .workspace-deck:not([data-pulling]) .nu-article {
@@ -155,12 +138,6 @@
   display: grid;
   place-items: center;
   margin-left: auto;
-}
-.nu-reader > header button[aria-pressed="true"] {
-  border-radius: 0;
-  color: var(--title);
-  background: light-dark(#ffffff80, #89ccff1c);
-  box-shadow: inset 0 -3px var(--accent);
 }
 .nu-caption .nu-orb {
   position: relative;
@@ -271,9 +248,6 @@
 .nu-reader > header .deck-pager {
   margin-left: auto;
   margin-right: 0;
-}
-.nu-article > footer .nu-needs {
-  color: light-dark(#824600, #ffcf86);
 }
 .nu-pages {
   min-height: 0;
@@ -414,178 +388,6 @@
     padding-bottom: 4px;
   }
 }
-/* Keep tab labels still when a turn starts or settles. */
-.nu-reader > header > button:is([data-tab="Turn"], [data-tab="Supervisor"]) {
-  position: relative;
-  padding-inline: 12px;
-}
-.nu-reader > header .nu-dot {
-  position: absolute;
-  top: calc(50% - 0.8em);
-  right: 5px;
-  width: 5px;
-  height: 5px;
-  box-shadow: none;
-  color: light-dark(#dc9800, #ffda54);
-}
-.nu-reader > header .nu-dot[data-reviewed="true"] {
-  color: light-dark(#00824a, #61e89c);
-}
-.nu-reader .deck-action,
-.nu-reader .turn-origin {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  padding: 4px 8px;
-  min-height: 30px;
-  white-space: nowrap;
-  font: 540 13px/1.4 var(--f-sans);
-}
-.nu-reader :is(.deck-action, .turn-origin):enabled:is(:hover, :focus-visible),
-.nu-reader .deck-action:has(+ :popover-open) {
-  background: var(--under);
-}
-.nu-reader .deck-action:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.nu-byline > .deck-action {
-  margin-block: -6px;
-}
-.deck-action > span,
-.turn-origin > span:first-child,
-.deck-origin-head,
-.deck-notice {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.deck-notice {
-  padding-block: 12px;
-  margin-top: 20px;
-  border-top: 1px solid var(--edge);
-  color: var(--quiet);
-  font: 450 14px/1.5 var(--f-sans);
-  flex-wrap: wrap;
-}
-.deck-notice .deck-action {
-  margin-left: auto;
-}
-.nu-reader .turn-origin {
-  margin-top: 12px;
-  max-width: 100%;
-  text-align: left;
-  white-space: normal;
-  border-radius: 0;
-  border-left: 2px solid var(--edge);
-  padding-inline: 12px;
-  gap: 12px;
-}
-.turn-origin > span:first-child {
-  flex: none;
-  max-width: min(36cqi, 380px);
-}
-.turn-excerpt {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  font: 430 15px/1.5 var(--f-sans);
-  color: var(--text);
-}
-.deck-origin[popover] {
-  width: min(580px, calc(100vw - 26px));
-  color: var(--text);
-  padding: 12px 18px 18px;
-  border-color: var(--edge);
-  overflow: auto;
-  max-height: 55dvh;
-}
-.turn-page .deck-origin {
-  position-area: bottom span-right;
-}
-.deck-origin-head strong {
-  color: var(--title);
-  margin-right: auto;
-  font: 610 14px/1.4 var(--f-sans);
-}
-.deck-origin-head > span,
-.deck-origin :is(time, small) {
-  color: var(--quiet);
-  font: 450 12px/1.5 var(--f-mono);
-  white-space: nowrap;
-}
-.deck-origin small {
-  display: block;
-  white-space: normal;
-}
-.deck-message {
-  white-space: pre-wrap;
-  margin-top: 10px;
-  max-height: 36dvh;
-  overflow: auto;
-  overscroll-behavior: contain;
-  font: 420 16px/1.5 var(--f-sans);
-}
-@supports not (position-area: bottom span-left) {
-  .deck-origin[popover] {
-    inset: 0;
-    margin: auto;
-  }
-}
-@media (width <= 700px) {
-  .deck-origin[popover] {
-    position-area: none;
-    inset: 0;
-    margin: auto;
-    padding-inline: 12px;
-  }
-}
-@container reader (width <= 600px) {
-  .nu-reader .turn-origin {
-    flex-direction: column;
-    align-items: start;
-    gap: 4px;
-  }
-  .turn-origin > span:first-child {
-    max-width: 100%;
-  }
-}
-.reply-input {
-  display: flow-root;
-  background: var(--under);
-  border-radius: 10px;
-  padding: 8px 14px 11px;
-  margin-bottom: 17px;
-  overflow-wrap: anywhere;
-}
-.reply-controls {
-  float: right;
-  margin-right: -8px;
-}
-.reply-label {
-  font: 550 12px/30px var(--f-sans);
-  color: var(--quiet);
-}
-.reply-question {
-  clear: both;
-  white-space: pre-wrap;
-  font: 430 15px/1.45 var(--f-sans);
-  color: var(--text);
-}
-.reply-input[data-mode="compact"] .reply-question {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-}
-.reply-input[data-mode="compact"] > div:nth-child(3) .reply-question {
-  -webkit-line-clamp: 2;
-}
-/* All agent tabs keep the field in place. Expand explicitly for long reads. */
 @container nucleus (width >= 860px) {
   .nu-field:has(.nu-reading[data-size="side"]) .nu-stage canvas {
     opacity: 1;
@@ -620,13 +422,6 @@
     & .nu-reader > header button {
       padding-inline: 6px;
       font-size: 12px;
-    }
-    & .nu-reader > header button[data-tab="Turn"],
-    & .nu-reader > header button[data-tab="Supervisor"] {
-      padding-inline: 10px;
-    }
-    & .nu-reader > header .nu-dot {
-      right: 3px;
     }
     & .nu-panel-content {
       font-size: 13px;
@@ -671,45 +466,14 @@
   .nu-reader > header .deck-pager button {
     min-height: 30px;
   }
-  .nu-reader > header button[data-tab] {
-    min-height: 34px;
-  }
-  .nu-reader .turn-heading h2 {
-    font-size: 18px;
-  }
-  .nu-reader .turn-heading > span {
-    font-size: 12px;
-  }
-  .nu-reader .turn-meters {
-    margin: 14px 0;
-    gap: 10px;
-  }
-  .nu-reader .turn-columns {
-    gap: 16px;
-  }
   .nu-reader .nu-byline {
     margin-bottom: 10px;
     gap: 4px;
-  }
-  .nu-reader .turn-row code {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .nu-reader .turn-row .turn-result {
-    flex: none;
   }
 }
 @container reader (width < 360px) {
   .nu-reader > header {
     gap: 0;
-  }
-  .nu-reader > header > button:is([data-tab="Turn"], [data-tab="Supervisor"]) {
-    padding-inline: 6px 10px;
-  }
-  .nu-reader > header .nu-dot {
-    right: 2px;
   }
   .nu-reader > header .nu-tool,
   .nu-reader > header .deck-fold {
@@ -719,19 +483,7 @@
     justify-content: center;
   }
 }
-/* Short pages keep the same bottom controls when paging between tabs. */
+/* Pin the inspector controls to the bottom even for short profiles. */
 .nu-reading[data-size="side"] :is(.workspace-deck, .deck-hand, .nu-reader, .nu-article, .nu-pages) {
   flex: 1 1 auto;
-}
-.nu-reading .turn-page dt {
-  font: 450 12px/1.45 var(--f-sans);
-}
-.nu-reading .turn-meters dd {
-  margin-top: 2px;
-}
-.nu-reading .turn-score-caption {
-  gap: 4px;
-}
-.nu-reading .turn-page section header {
-  gap: 4px 10px;
 }

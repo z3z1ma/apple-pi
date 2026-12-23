@@ -384,7 +384,8 @@ export function Inspector({
   partial,
   center,
   inspect,
-}: Subject & Navigate & { needs: Need[]; partial: PartialEvent }) {
+  chat,
+}: Subject & Navigate & { needs: Need[]; partial: PartialEvent; chat: (agent: Agent, beside: boolean) => void }) {
   const { focusComposer } = useContext(Workspace);
   const links = useMemo(() => connections(agent, scene, state.tasks), [agent, scene, state.tasks]);
   return (
@@ -409,7 +410,12 @@ export function Inspector({
             Center
           </button>
         )}
-        <button type="button" className="deck-open" onClick={() => go(paths.trajectory(agent.id))}>
+        <button
+          type="button"
+          className="deck-open"
+          title="Open conversation · Shift-click to split"
+          onClick={(e) => chat(agent, e.shiftKey)}
+        >
           Open conversation
           <Icon name="record" />
         </button>

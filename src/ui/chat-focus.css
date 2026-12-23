@@ -275,7 +275,7 @@
   & > .body > :is(.edge, .panel-even, .panel),
   & .record-view > .record-head,
   & .record-toolbar > :not(.chat-fullscreen, .record-find),
-  & .chat-watermark {
+  & .chat-depth {
     display: none;
   }
   & > .body {

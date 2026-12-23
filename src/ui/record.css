@@ -90,8 +90,20 @@
   background: none;
 }
 .record-nucleus {
+  position: relative;
   display: flex;
   border-radius: var(--s1);
+}
+.record-nucleus > svg {
+  position: absolute;
+  inset: auto -5px -4px auto;
+  color: var(--fg-2);
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--bg-2);
+}
+.record-nucleus:is(:hover, :focus-visible) > svg {
+  color: var(--a);
 }
 .record-nucleus:hover {
   outline: 1px solid var(--fg-2);
@@ -264,20 +276,6 @@
   min-height: 0;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
-}
-.chat-watermark {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: min(11rem, 32%, 36vh);
-  height: auto;
-  max-height: 72%;
-  aspect-ratio: 1;
-  color: color-mix(in srgb, var(--fg) 72%, transparent);
-  opacity: 0.045;
-  pointer-events: none;
-  user-select: none;
-  overflow: visible;
 }
 /* Little rim scenes are decorative and run only while the displayed agent infers. */
 .rim-orbit {
@@ -1931,9 +1929,6 @@
 }
 .record-view.conversation .record-find {
   order: 2;
-}
-.record-view.conversation .chat-watermark {
-  opacity: 0.028;
 }
 .record-view.conversation .log {
   padding-inline: 0;

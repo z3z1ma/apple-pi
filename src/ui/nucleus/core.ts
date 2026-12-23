@@ -59,7 +59,7 @@ class Attention {
       this.interest = 1.9;
     }
     if (frame.glance && this.hold < 0.38) {
-      this.event = { ...frame.glance };
+      this.event = { x: frame.glance.x, y: frame.glance.y };
       this.hold = 0.72;
     }
     this.next -= dt;

@@ -1,17 +1,10 @@
 import { useReadReport, useUnreadReport } from "./workspace-report.ts";
-import { useReadingComposer, type SentTurn } from "./reading-composer.ts";
-import { useId, useEffect, useEffectEvent, memo, useState, useLayoutEffect, type ReactNode } from "react";
+import { useReadingComposer } from "./reading-composer.ts";
+import { memo, useId, useEffect, useEffectEvent, useState, useLayoutEffect, type ReactNode } from "react";
 import type { SupervisorReview } from "../browser-contract.ts";
 import type { HostState } from "./api.ts";
-import type { Need } from "./attention.ts";
 import { ReadingPlace, readingPlace } from "./reading-place.ts";
-import { canReadUnderstanding } from "./identity.ts";
-import type { Agent } from "./nucleus/model.ts";
-import { useReviewed, useSupervision } from "./use-supervision.ts";
-import { useReplies, type Archive } from "./use-replies.ts";
-import { ReplyInput, extraWakes } from "./reply-input.tsx";
-import { TurnInput } from "./turn-input.tsx";
-import { TurnPage } from "./turn-page.tsx";
+import { useSupervision } from "./use-supervision.ts";
 import { useFlick } from "./flick.ts";
 import { Tool, outside } from "./nucleus/controls.tsx";
 import { go, paths } from "./route.ts";
@@ -22,92 +15,38 @@ import "./workspace-deck.css";
 type Props = {
   state: HostState;
   scope: string;
-  sent: SentTurn | undefined;
-  agent: Agent | undefined;
-  need: Need | undefined;
+  selected: string | undefined;
   close: () => void;
   inspector: ReactNode;
 };
 
-type Page = {
-  body: string;
-  at: string | undefined;
-  entry: string | undefined;
-  place: ReadingPlace;
-  report?: string;
-  refs?: string[];
-};
-function reply(agent: Agent | undefined): Page | undefined {
-  if (!agent?.t.last_text) return;
-  const { last_text: body, last_text_at: at, last_text_id: entry } = agent.t;
-  return { body, at, entry, place: readingPlace() };
-}
-function report(r: SupervisorReview): Page {
+function report(r: SupervisorReview) {
   return {
     body: r.body!,
     at: r.ended ?? r.started ?? r.requested,
-    entry: r.reply,
     place: readingPlace(),
-    report: r.id,
+    id: r.id,
     refs: r.refs ?? [],
   };
 }
+type Page = ReturnType<typeof report>;
 
 // Keep one reading in memory. Browser history only receives an opaque token,
 // never the text, subject or inline-view state.
-type Reading = {
-  follow?: SentTurn | undefined;
-  reply: Page | undefined;
-  report: Page | undefined;
-  archive: Archive;
-  tab: "Results" | "Turn" | "Supervisor" | "Details";
-};
-let last: { scope: string; selected: string | undefined; token: string; reading: Reading } | undefined;
+let last: { scope: string; selected: string | undefined; token: string; page: Page | undefined } | undefined;
 export function returning(scope: string) {
   return last?.scope === scope && last.token === history.state?.reading ? last : undefined;
 }
 export function forgetReading() {
   last = undefined;
 }
-function useReading({ scope, agent, sent }: Props) {
-  const [reading, set] = useState<Reading>(() => {
-    const saved = returning(scope);
-    if (saved && saved.selected === agent?.id) return saved.reading;
-    const live = agent?.t.state === "running" && new URLSearchParams(location.search).get("filter") !== agent.id;
-    return {
-      reply: live ? undefined : reply(agent),
-      report: undefined,
-      archive: { items: [], hasMore: false },
-      tab: !agent ? "Supervisor" : new URLSearchParams(location.search).has("filter") ? "Results" : "Details",
-    };
-  });
-  useLayoutEffect(() => {
-    if (sent) set((old) => ({ ...old, tab: "Turn", follow: sent }));
-  }, [sent]);
-  const past = useReplies(
-    reading.tab === "Results" ? agent?.id : undefined,
-    agent?.t.last_text_id,
-    reading.reply,
-    reading.archive,
-  );
+function useBookmark({ scope, selected }: Props, page: Page | undefined) {
   useLayoutEffect(() => {
     const token = history.state?.reading ?? String(performance.now());
-    last = { scope, selected: agent?.id, reading: { ...reading, archive: past.data }, token };
+    last = { scope, selected, page, token };
     if (!history.state?.reading) history.replaceState({ ...history.state, reading: token }, "");
-  }, [scope, agent?.id, reading, past.data]);
-  return { reading, set, past };
+  }, [scope, selected, page]);
 }
-const Body = memo(function Body({
-  text,
-  author,
-  entry,
-}: {
-  text: string;
-  author: string | undefined;
-  entry: string | undefined;
-}) {
-  return <Words text={text} said={author && entry ? { agent: author, ref: `entry:${author}/${entry}` } : null} />;
-});
 // A short, complete bold opening sentence can carry the title even when
 // the author continued on the same line. Never detach a fragment of prose.
 function lead(text: string) {
@@ -172,16 +111,8 @@ export function ReadingOrb({ state, resume }: { state: HostState; resume: () => 
     </button>
   );
 }
-function cycleTabs({ tabs, tab, show }: Book, e: KeyboardEvent) {
-  if (!tabs.length || !["[", "]"].includes(e.key)) return false;
-  e.preventDefault();
-  const step = e.key === "]" ? 1 : -1;
-  show(tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length]!);
-  return true;
-}
 function useKeys(ref: React.RefObject<HTMLElement | null>, book: Book) {
   const navigate = useEffectEvent((deck: HTMLElement, e: KeyboardEvent) => {
-    if (cycleTabs(book, e)) return;
     if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return scrollCard(deck, e);
     if (e.shiftKey && e.key === "ArrowLeft" && book.canJump) {
       e.preventDefault();
@@ -260,97 +191,47 @@ function useOutsideClick(ref: React.RefObject<HTMLElement | null>, close: () => 
   }, [ref]);
 }
 
-function inScope(r: SupervisorReview, scope: string) {
-  return r.body && ((r.agent ?? "workspace") === scope || r.subjects?.includes(scope));
-}
-function reportStatus(loaded: boolean) {
-  return loaded ? "No reports yet." : "Loading reports…";
-}
-function useReports(props: Props, active: boolean, page: Page | undefined) {
-  const scope = props.agent?.id ?? "workspace";
-  const { data, error, more, refresh } = useSupervision(props.state, active, scope, page?.report);
-  const cards = data?.reviews.filter((r) => inScope(r, scope)) ?? [];
-  const index = cards.findIndex((r) => r.id === page?.report);
-  const status = error ? "Reports unavailable. Check the connection and host version." : reportStatus(!!data);
-  return { cards, index, status, retryReports: error ? refresh : undefined, more: data?.hasMore ? more : undefined };
-}
-function readerTabs(agent: Props["agent"]): Reading["tab"][] {
-  if (!agent) return [];
-  return canReadUnderstanding() ? ["Turn", "Results", "Supervisor", "Details"] : ["Turn", "Results", "Details"];
-}
-function hasNewerReply(agent: Props["agent"], page: Page | undefined) {
-  return !!agent?.t.last_text && !!page && page.entry !== agent.t.last_text_id;
-}
-function useBook(props: Props) {
-  const { reading, set, past } = useReading(props);
-  const { agent } = props;
-  const reports = reading.tab === "Supervisor";
-  const history = useReports(props, reports, reading.report);
-  const latest = history.cards[0];
-  const browsing = reading.tab === "Results";
-  // Freeze an open page, including the first answer arriving while we wait.
-  useEffect(() => {
-    if (browsing && !reading.reply && agent?.t.last_text) set((old) => ({ ...old, reply: reply(agent) }));
-    else if (reports && !reading.report && latest) set((old) => ({ ...old, report: report(latest) }));
-  }, [reading, browsing, reports, agent, latest, set]);
+function useBook({ state, scope, selected }: Props) {
+  const [page, set] = useState(() => (selected ? undefined : returning(scope)?.page));
   const [direction, move] = useState(0);
-  function open(r: SupervisorReview, step = 0) {
+  const { data, error, more, refresh } = useSupervision(state, !selected, "workspace", page?.id);
+  const cards = data?.reviews.filter((r) => r.body && (r.agent ?? "workspace") === "workspace") ?? [];
+  const index = cards.findIndex((r) => r.id === page?.id);
+  const latest = cards[0];
+  // Freeze the displayed report even when a live refresh changes the head.
+  useEffect(() => {
+    if (!page && latest) set(report(latest));
+  }, [page, latest]);
+  function open(r: SupervisorReview | undefined, step: number) {
+    if (!r) return;
     move(step);
-    set({ ...reading, report: report(r) });
-  }
-  function turn(step: 1 | -1) {
-    if (browsing) {
-      const item = past.data.items[past.index + step];
-      if (item) {
-        move(step);
-        set({ ...reading, reply: item });
-      }
-      return;
-    }
-    const next = history.cards[history.index + step];
-    if (next) open(next, step);
-  }
-  function refresh() {
-    move(-1);
-    set({
-      ...reading,
-      tab: "Results",
-      reply: past.data.items.find((item) => item.entry === agent?.t.last_text_id) ?? reply(agent),
-    });
+    set(report(r));
   }
   return {
-    tabs: readerTabs(agent),
-    canJump: reports ? !!latest && history.index !== 0 : browsing && hasNewerReply(agent, reading.reply),
-    newest: () => {
-      if (reports && latest) open(latest, -1);
-      else if (browsing) refresh();
-    },
-    ...history,
-    ...reading,
+    page,
     direction,
-    turn,
-    reports,
-    show: (tab: Reading["tab"]) => {
-      move(0);
-      set({ ...reading, tab, follow: undefined });
-    },
-    page: reports ? reading.report : reading.reply,
-    latest,
-    index: reports ? history.index : past.index,
-    count: reports ? history.cards.length : browsing ? past.data.items.length : 0,
-    past,
-    refresh,
+    index,
+    count: cards.length,
+    canJump: !!latest && index !== 0,
+    newest: () => open(latest, -1),
+    turn: (step: 1 | -1) => open(cards[index + step], step),
+    status: error
+      ? "Reports unavailable. Check the connection and host version."
+      : data
+        ? "No reports yet."
+        : "Loading reports…",
+    retryReports: error ? refresh : undefined,
+    more: data?.hasMore ? more : undefined,
   };
 }
 type Book = ReturnType<typeof useBook>;
-function Pager({ count, index, turn, reports, past }: Book) {
+function Pager({ count, index, turn }: Book) {
   if (count < 2 || index < 0) return null;
-  const noun = reports ? "report" : "reply";
   return (
     <div className="deck-pager">
       <button
-        aria-label={`Newer ${noun}`}
-        title={`Newer ${noun} · ←   /   Latest · Shift + ←`}
+        aria-label="Newer report"
+        title="Newer report · ←   /   Latest · Shift + ←"
         disabled={index === 0}
         onClick={() => turn(-1)}
       >
@@ -358,22 +239,12 @@ function Pager({ count, index, turn, reports, past }: Book) {
       </button>
       <span>
         {index + 1} / {count}
-        {!reports && past.data.hasMore ? "+" : ""}
       </span>
-      <button
-        aria-label={`Older ${noun}`}
-        title={`Older ${noun} · →`}
-        disabled={index === count - 1}
-        onClick={() => turn(1)}
-      >
+      <button aria-label="Older report" title="Older report · →" disabled={index === count - 1} onClick={() => turn(1)}>
         →
       </button>
     </div>
   );
-}
-function reviewLabel(reviewed: boolean | undefined) {
-  if (reviewed === undefined) return "Supervisor";
-  return reviewed ? "Last turn reviewed" : "Last turn not yet reviewed";
 }
 function Measure({ wide, toggle }: { wide: boolean; toggle: () => void }) {
   const label = wide ? "Dock reader beside map" : "Expand reader";
@@ -393,36 +264,12 @@ function Measure({ wide, toggle }: { wide: boolean; toggle: () => void }) {
     </button>
   );
 }
-function Header({
-  book,
-  agent,
-  state,
-  close,
-  wide,
-  toggle,
-}: Props & { book: Book; wide: boolean; toggle: () => void }) {
+function Header({ book, selected, close, wide, toggle }: Props & { book: Book; wide: boolean; toggle: () => void }) {
   const { composerHidden, toggleComposer } = useReadingComposer();
-  const live = agent?.t.state === "running";
-  const reviewed = useReviewed(agent?.t.last_completion?.runId, state);
   const label = composerHidden ? "Show composer" : "Hide composer";
   return (
     <header>
-      {book.tabs.map((tab) => (
-        <button
-          key={tab}
-          data-tab={tab}
-          aria-pressed={book.tab === tab}
-          aria-description={tab === "Supervisor" ? reviewLabel(reviewed) : undefined}
-          title={`${tab === "Turn" && live ? "Working" : tab === "Supervisor" ? reviewLabel(reviewed) : tab} · [ ] switch tabs`}
-          onClick={() => book.show(tab)}
-        >
-          {tab === "Turn" && live && <i className="nu-dot" aria-hidden="true" />}
-          {tab === "Supervisor" && reviewed !== undefined && (
-            <i className="nu-dot" data-reviewed={reviewed} aria-hidden="true" />
-          )}
-          {tab}
-        </button>
-      ))}
+      {selected && <span className="nu-subject">Details</span>}
       <Pager {...book} />
       <button className="deck-fold" aria-label={label} title={label} onClick={toggleComposer}>
         <svg
@@ -439,30 +286,13 @@ function Header({
         </svg>
         <span>{label}</span>
       </button>
-      {agent && <Measure wide={wide} toggle={toggle} />}
+      {selected && <Measure wide={wide} toggle={toggle} />}
       <Tool icon="close" label="Close reading" hint="Close reading · Esc" action={close} />
     </header>
   );
 }
-function ReplyActions({ book }: { book: Book }) {
-  return (
-    <>
-      {book.past.error && (
-        <button title="Reply history unavailable. Check the host version and connection." onClick={book.past.retry}>
-          Retry history
-        </button>
-      )}
-      {book.canJump && (
-        <button title="Latest reply · Shift + ←" onClick={book.refresh}>
-          {book.count > 1 ? "Latest reply" : "Newer reply"}
-        </button>
-      )}
-    </>
-  );
-}
 function Actions({ book }: { book: Book }) {
   const { page } = book;
-  if (!book.reports) return <ReplyActions book={book} />;
   return (
     <>
       {book.canJump && (
@@ -472,14 +302,14 @@ function Actions({ book }: { book: Book }) {
       )}
       {book.retryReports && <button onClick={book.retryReports}>Retry reports</button>}
       {book.more && <button onClick={book.more}>Load older reports</button>}
-      <button className="deck-open" aria-label="Open Supervisor" onClick={() => go(paths.supervisor(page?.report))}>
+      <button className="deck-open" aria-label="Open Supervisor" onClick={() => go(paths.supervisor(page?.id))}>
         Open Supervisor ↗
       </button>
     </>
   );
 }
 function Sources({ page }: { page: Page }) {
-  if (!page.refs?.length) return null;
+  if (!page.refs.length) return null;
   return (
     <div className="refs">
       <span className="nu-subject">Sources</span>
@@ -489,91 +319,53 @@ function Sources({ page }: { page: Page }) {
     </div>
   );
 }
-function Byline({ subject, book }: { subject: string; book: Book }) {
-  const { page, reports } = book;
-  const item = reports ? undefined : book.past.data.items[book.index];
-  return (
-    <>
-      {item && <ReplyInput data={item} />}
-      <div className="nu-byline">
-        <span className="nu-subject">
-          {subject} / {reports ? "Supervisor" : "Results"}
-        </span>
-        {item && extraWakes(item) && <TurnInput data={item} />}
-        {page?.at && <When at={page.at} />}
-      </div>
-    </>
-  );
-}
-function Content({ book, agent }: { book: Book; agent: Agent | undefined }) {
-  const { page, reports, status } = book;
-  const subject = agent?.name ?? "Workspace";
-  return (
-    <div className="deck-body nu-pages" ref={page?.place.scroll} tabIndex={0}>
-      <Byline book={book} subject={subject} />
-      {page ? (
-        <ReadingPlace value={page.place}>
-          <Body text={page.body} author={reports ? undefined : subject} entry={page.entry} />
-          <Sources page={page} />
-        </ReadingPlace>
-      ) : (
-        <p role="status">{reports ? status : `No replies yet. ${agent?.activity ?? ""}`}</p>
-      )}
-    </div>
-  );
-}
-function Article({ book, agent, need }: Props & { book: Book }) {
-  const { page } = book;
+// The live map updates often; only reparse Markdown when the report changes.
+const ReportBody = memo(Words);
+function Article({ book }: { book: Book }) {
+  const { page, status } = book;
   return (
     <article className="nu-article" data-lead={!!lead(page?.body ?? "")}>
-      <Content book={book} agent={agent} />
+      <div className="deck-body nu-pages" ref={page?.place.scroll} tabIndex={0}>
+        <div className="nu-byline">
+          <span className="nu-subject">Workspace / Supervisor</span>
+          {page?.at && <When at={page.at} />}
+        </div>
+        {page ? (
+          <ReadingPlace value={page.place}>
+            <ReportBody text={page.body} />
+            <Sources page={page} />
+          </ReadingPlace>
+        ) : (
+          <p role="status">{status}</p>
+        )}
+      </div>
       <footer>
-        {need && (
-          <button className="nu-needs" title={need.what} onClick={need.act}>
-            Needs you
-          </button>
-        )}
         <Actions book={book} />
-        {agent && (
-          <button
-            className="deck-open"
-            aria-label="Open conversation"
-            onClick={() => go(paths.trajectory(agent.id, page?.entry))}
-          >
-            Open conversation ↗
-          </button>
-        )}
       </footer>
     </article>
   );
 }
 export function WorkspaceDeck(props: Props) {
   const book = useBook(props);
-  const [wide, setWide] = useState(!props.agent);
+  useBookmark(props, book.page);
+  const [wide, setWide] = useState(!props.selected);
   const enabled = book.count > 1 && book.index >= 0;
   const ref = useFlick(enabled, book.turn);
-  useReadReport(props.state, book.page?.report, ref);
+  useReadReport(props.state, book.page?.id, ref);
   useLayoutEffect(() => {
     if (document.activeElement?.closest(".composer")) return;
     ref.current?.querySelector<HTMLElement>(".nu-pages")?.focus({ preventScroll: true });
-  }, [ref, book.tab]);
+  }, [ref]);
   useReadingWheel(ref);
   useKeys(ref, book);
   useOutsideClick(ref, props.close);
-  const key = book.reports ? `report:${book.page?.report}` : `reply:${book.page?.entry}`;
   return (
     <div className="nu-reading" data-size={wide ? "large" : "side"}>
       <section className="workspace-deck" ref={ref} aria-label="Reading" data-direction={book.direction}>
         <div className="deck-hand" tabIndex={-1}>
           <div className="nu-journal nu-reader">
             <Header {...props} book={book} wide={wide} toggle={() => setWide(!wide)} />
-            {book.tab === "Details" ? (
-              props.inspector
-            ) : book.tab === "Turn" && props.agent ? (
-              <TurnPage follow={book.follow} agent={props.agent} need={props.need} read={book.refresh} />
-            ) : (
-              <Article {...props} book={book} key={key} />
-            )}
+            {props.selected ? props.inspector : <Article book={book} key={book.page?.id} />}
           </div>
         </div>
       </section>

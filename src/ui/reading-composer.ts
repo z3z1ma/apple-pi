@@ -40,26 +40,25 @@ export function useReadingComposer() {
   return { composerHidden: hidden, toggleComposer };
 }
 
-// Capture the pre-send reply: a fast answer can reach the roster before the
-// send acknowledgement. Only follow while the same reading is still present.
-export type SentTurn = { before: string | undefined };
-let reader: { name: string; follow: (turn: SentTurn) => void } | undefined;
-export function useFollowSend(name: string, selection: unknown, follow: (turn: SentTurn) => void) {
+// Follow only a successful, single-recipient send from the same map selection.
+// Re-selecting even the same agent invalidates any outstanding acknowledgement.
+let reader: { id: string; follow: () => void } | undefined;
+export function useFollowSend(id: string | undefined, selection: unknown, follow: () => void) {
   const sent = useEffectEvent(follow);
   useLayoutEffect(() => {
-    const current = { name, follow: (turn: SentTurn) => sent(turn) };
+    if (!id) return;
+    const current = { id, follow: () => sent() };
     reader = current;
     return () => {
       if (reader === current) reader = undefined;
     };
-  }, [name, selection]);
+  }, [id, selection]);
 }
-export function followSend(target: { name: string; last_text_id?: string } | undefined) {
+export function followSend(target: { id: string } | undefined) {
   const current = reader;
-  if (!current || target?.name !== current.name) return;
-  const before = target.last_text_id;
+  if (!current || target?.id !== current.id) return;
   return () => {
-    if (reader === current) current.follow({ before });
+    if (reader === current) current.follow();
   };
 }
 

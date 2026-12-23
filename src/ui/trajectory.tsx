@@ -140,9 +140,11 @@ import { ask } from "./controls.tsx";
 import { copyEvidence, isMenuKey, menuPoint, selectionContainsPoint, useEvidenceMenu } from "./evidence-menu.tsx";
 import { flushSync } from "react-dom";
 import { clearMenuPoint, menuItems, onMenuKeys, showMenu, type MenuPoint } from "./context-menu.ts";
-import { Copy, Glyph, When } from "./shell.tsx";
+import { Copy, When } from "./shell.tsx";
 import { CommandBar, TurnScore, TimeJump } from "./record-score.tsx";
-import { InferenceRim } from "./inference-rim.tsx";
+import { LocalAfterglow } from "./nucleus/afterglow.tsx";
+import { changeDepth } from "./nucleus/depth.ts";
+import { Icon, outside } from "./nucleus/controls.tsx";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { RefChip, RefName, Words } from "./words.tsx";
 import { viewBlocks } from "../instruments/validate.ts";
@@ -3047,6 +3049,23 @@ function recordStatus(state: HostState | undefined, info: TrajectoryInfo | undef
   if (connected && state && info) return activity(state, info, Date.now());
   return { word: connected ? "retired" : "last known", ring: null, needs: false, failed: false };
 }
+function useRevealOrbit(info: TrajectoryInfo | undefined) {
+  const id = info && !info.sideThread && info.id !== "workspace" ? info.id : undefined;
+  useEffect(() => {
+    if (!id) return;
+    function key(e: KeyboardEvent) {
+      if (e.key !== "o" || e.isComposing || e.repeat || !plainRecordKey(e) || outside(e)) return;
+      const el = e.target as HTMLElement;
+      if (el !== document.body && el.id !== "main" && !el.closest(".record-view")) return;
+      if (el.closest(".inline-view, [role=slider], [role=grid]")) return;
+      e.preventDefault();
+      changeDepth(paths.nucleus(id));
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [id]);
+  return id;
+}
 function RecordMark({
   state,
   info,
@@ -3060,18 +3079,21 @@ function RecordMark({
   retired: Retired | undefined;
   status: ReturnType<typeof recordStatus>;
 }) {
+  const id = useRevealOrbit(info);
   if (!state) return null;
   const mark = <Mark state={state} name={name} id={retired?.id} size="lg" ring={status.ring} needs={status.needs} />;
-  if (!info || info.sideThread || info.id === "workspace") return mark;
+  if (!id) return mark;
   const label = `Center ${name} in Nucleus`;
   return (
     <button
       className="record-nucleus"
       aria-label={label}
-      title={label}
-      onClick={() => go(`${paths.nucleus(info.id)}?lens=orbit`)}
+      title={`${label} · O`}
+      aria-keyshortcuts="o"
+      onClick={() => changeDepth(paths.nucleus(id))}
     >
       {mark}
+      <Icon name="orbit" />
     </button>
   );
 }
@@ -5075,9 +5097,7 @@ export function TrajectoryView({
     >
       {drawHeader()}
       <div className="log-frame">
-        <Glyph className="chat-watermark">
-          <InferenceRim info={info} />
-        </Glyph>
+        <LocalAfterglow info={info} state={state} needs={needs.some((n) => n.who === name)} phase={partial} />
         <div
           className={logClass(away)}
           role="region"

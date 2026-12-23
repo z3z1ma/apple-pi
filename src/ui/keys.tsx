@@ -93,19 +93,18 @@ export const KEYS = {
     aim: { keys: [["←", "↑", "↓", "→"]], does: "use the arrow keys on the map to aim at an agent" },
     inspect: { keys: [["i"]], does: "inspect the agent you’re aiming at" },
     center: { keys: [["c"]], does: "center the map on the agent you’re aiming at" },
-    chat: { keys: [["Enter"]], does: "open chat with the targeted or centered agent on the map" },
+    chat: { keys: [["Enter"], ["o"]], does: "open chat with the targeted or centered agent on the map" },
     split: { keys: [["⇧Enter"]], does: "open that agent’s chat in split from the map" },
     connections: { keys: [["[", "]"]], does: "previous or next connection on the map with the reader closed" },
     clear: { keys: [["Esc"]], does: "clear the aim or selected connection on the map" },
-    tabs: { keys: [["[", "]"]], does: "previous or next reader tab" },
-    latest: { keys: [["⇧←"]], does: "latest reply or report" },
-    deck: { keys: [["←", "→"]], does: "newer or older reply or report" },
+    latest: { keys: [["⇧←"]], does: "latest workspace report" },
+    deck: { keys: [["←", "→"]], does: "newer or older workspace report" },
     scroll: {
       keys: [
         ["↑", "↓"],
         ["Space", "⇧Space"],
       ],
-      does: "scroll a reply or report by line or page",
+      does: "scroll details or a report by line or page",
     },
     motion: { keys: [["Space"]], does: "pause or resume motion when the text fits" },
     labels: { keys: [["l"]], does: "show or hide labels" },
@@ -134,6 +133,7 @@ export const KEYS = {
   },
   record: {
     title: "A record",
+    orbit: { keys: [["o"]], does: "reveal this agent in Nucleus" },
     find: { keys: [[`${mod}F`]], does: "find in this record" },
     move: {
       keys: [
@@ -292,11 +292,11 @@ function sheetBinding(binding: Binding) {
     if (ownerOnly.has(binding)) return;
     if (binding === KEYS.record.find) return { ...binding, does: "find in loaded entries" };
   }
-  if (
-    !canReadUnderstanding() &&
-    (binding === KEYS.nucleus.latest || binding === KEYS.nucleus.deck || binding === KEYS.nucleus.scroll)
-  ) {
-    return { ...binding, does: binding.does.replace(" or report", "") };
+  if (!canReadUnderstanding() && (binding === KEYS.nucleus.latest || binding === KEYS.nucleus.deck)) {
+    return;
+  }
+  if (!canReadUnderstanding() && binding === KEYS.nucleus.scroll) {
+    return { ...binding, does: "scroll details by line or page" };
   }
   return binding;
 }

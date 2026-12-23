@@ -1,12 +1,11 @@
 import { createContext } from "react";
 
 // One bookmark per open page, kept only as long as its snapshot. Each inline
-// view numbers its own elements independently of the other views in the reply.
-export function readingPlace(tabs = new Map<string, string>()) {
+// view numbers its own elements independently of the other views in the report.
+export function readingPlace() {
   let top = 0;
   return {
-    tabs,
-    input: { mode: "compact" as "compact" | "full" | "hidden", texts: new Map<number, string>() },
+    tabs: new Map<string, string>(),
     scroll(this: void, body: HTMLElement | null) {
       if (!body) return;
       // Inline views and images can arrive after the scroll box. Retry a

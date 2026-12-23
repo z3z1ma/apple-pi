@@ -1,4 +1,5 @@
 import type { MouseEvent } from "react";
+import { changeDepth } from "./nucleus/depth.ts";
 import { go, openSplit, paths } from "./route.ts";
 
 // Keep single clicks immediate, but don't leave the first click's record in Back history.
@@ -11,7 +12,8 @@ export function visitAgent(record: string, id: string, peer?: string) {
     if (event.shiftKey) return openSplit(record);
     if (event.detail === 2) {
       const focus = paths.nucleus(id);
-      go(peer ? paths.remote(peer, focus) : focus, opened.has(button));
+      if (peer) go(paths.remote(peer, focus), opened.has(button));
+      else changeDepth(focus, opened.has(button));
       return;
     }
     const before = location.href;

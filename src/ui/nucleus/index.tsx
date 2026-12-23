@@ -11,7 +11,7 @@ import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { HostState } from "../api.ts";
 import { Live } from "../facts.ts";
-import { useFollowSend, type SentTurn } from "../reading-composer.ts";
+import { useFollowSend } from "../reading-composer.ts";
 import { startAgent } from "../composer.tsx";
 import { summary } from "../reply-summary.ts";
 import { go, paths, openSplit } from "../route.ts";
@@ -27,6 +27,7 @@ import { usePublishOrbit } from "../orbit-room.tsx";
 import { MapKey } from "./map-key.tsx";
 import { between } from "./connections.ts";
 import { sharedTime } from "./bond.tsx";
+import { changeDepth } from "./depth.ts";
 import { Stage } from "./stage.tsx";
 
 type Props = {
@@ -262,8 +263,10 @@ function Signals({ scene, inspect }: { scene: Scene; inspect: Navigate["inspect"
   );
 }
 function openChat(agent: Agent, beside = false) {
-  const path = agent.network ? paths.remote(agent.network.address) : paths.trajectory(agent.t.name);
-  (beside ? openSplit : go)(path);
+  const path = agent.network ? paths.remote(agent.network.address) : paths.trajectory(agent.id);
+  if (beside) openSplit(path);
+  else if (agent.network) go(path);
+  else changeDepth(path);
 }
 function bearingText(agent: Agent, state: HostState) {
   const project = agent.t.cwd.split("/").filter(Boolean).at(-1);
@@ -348,7 +351,7 @@ function Compass({
         type="button"
         className="nu-chat"
         aria-label={`Open ${agent.name} conversation`}
-        title="Open conversation · Shift-click to split"
+        title="Open conversation · Enter or O · Shift-click to split"
         onClick={(e) => openChat(agent, e.shiftKey)}
       >
         <Icon name="inspect" />
@@ -407,7 +410,7 @@ function Caption({
 }
 function useFilter(scope: string, focus: string) {
   const filter = new URLSearchParams(location.search).get("filter");
-  function initial(): { focus: string; id: string | undefined; sent?: SentTurn } | null {
+  function initial(): { focus: string; id: string | undefined } | null {
     const saved = returning(scope);
     if (saved) return { focus, id: saved.selected };
     return filter ? { focus, id: filter } : null;
@@ -428,7 +431,7 @@ function useSelection(scene: Scene, onRecipient: Props["onRecipient"], scope: st
   const selected = subject ? scene.all.find((a) => !a.network && a.id === subject.id) : undefined;
   const reading = !!selected || workspaceReading(subject);
   const target = selected ?? scene.focus;
-  useFollowSend(target.name, subject, (sent) => setPin({ focus: scene.focus.id, id: target.id, sent }));
+  useFollowSend(target.network ? undefined : target.id, subject, () => openChat(target));
   useLayoutEffect(() => {
     onRecipient(target.network ? null : target.name);
   }, [target.name, target.id, onRecipient]);
@@ -459,8 +462,6 @@ function useSelection(scene: Scene, onRecipient: Props["onRecipient"], scope: st
   }
   const preview = reading ? undefined : scene.agents.find((a) => a.name === hover);
   return {
-    sent: subject?.sent,
-
     selected,
     center,
     inspect,
@@ -524,17 +525,15 @@ function ReadingDeck({
   scope: string;
   selection: ReturnType<typeof useSelection>;
 }) {
-  const { selected, sent, dismiss, center, inspect } = selection;
+  const { selected, dismiss, center, inspect } = selection;
   if (!dismiss) return null;
   return (
     <WorkspaceDeck
       key={`${scope}:${selected?.id}`}
       scope={scope}
       state={state}
-      sent={sent}
-      agent={selected}
+      selected={selected?.id}
       close={dismiss}
-      need={needs.find((n) => n.who === selected?.name)}
       inspector={
         selected && (
           <Inspector
@@ -545,6 +544,7 @@ function ReadingDeck({
             partial={partials[selected.name]}
             center={center}
             inspect={inspect}
+            chat={openChat}
           />
         )
       }

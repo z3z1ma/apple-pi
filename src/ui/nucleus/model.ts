@@ -22,7 +22,7 @@ export type { Agent, AgentGroup, Edge, Lens, Scene, SceneEvent, Status } from ".
 
 type Doing = ReturnType<typeof activity>;
 type Partials = Record<string, AgentSessionEvent | null>;
-const heat: Record<Status, number> = {
+export const heat: Record<Status, number> = {
   thinking: 0.83,
   running: 0.68,
   tool: 1,
@@ -34,7 +34,7 @@ const heat: Record<Status, number> = {
   done: 0.04,
 };
 
-function mood(t: TrajectoryInfo, doing: Doing): Status {
+export function mood(t: TrajectoryInfo, doing: Doing): Status {
   if (t.held) return "held";
   if (doing.needs) return "needs";
   if (doing.ring === "waiting") return "waiting";
@@ -163,12 +163,16 @@ function useSignals() {
 
 // Key on *phase*, not output. Thousands of token deltas in one response should
 // not rebuild the scene or invalidate the animator's layout cache.
+export function phaseOf(event: AgentSessionEvent | null) {
+  if (event?.type === "tool_execution_update") return "tool";
+  if (event?.type === "message_update") return "thinking";
+  return null;
+}
 function phaseKey(partials: Partials) {
   return JSON.stringify(
     Object.entries(partials).flatMap(([name, event]) => {
-      if (event?.type === "tool_execution_update") return [[name, "tool"]];
-      if (event?.type === "message_update") return [[name, "thinking"]];
-      return [];
+      const phase = phaseOf(event);
+      return phase ? [[name, phase]] : [];
     }),
   );
 }
