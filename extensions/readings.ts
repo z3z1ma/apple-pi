@@ -4,7 +4,6 @@ import {
   type ExtensionContext,
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
 import type { Usage } from "@earendil-works/pi-ai";
 import { estimateStackTokens } from "../src/stack-validation.ts";
 import { contextPath } from "./context.ts";
@@ -68,8 +67,37 @@ function prefixReading(source: ContextWithSystemEvent["messages"], reading: stri
   return { messages };
 }
 
+export function diagnosticRows(group: Group) {
+  const tasks = listTasks(group);
+  function milestones(sessionId: string) {
+    return tasks
+      .flatMap((task) => [
+        ...(task.created_session_id === sessionId
+          ? [{ task: task.id, title: task.title, kind: "created", at: task.created_at }]
+          : []),
+        ...task.status_history
+          .filter((change) => change.changed_session_id === sessionId)
+          .map((change) => ({ task: task.id, title: task.title, kind: "status", at: change.changed_at, ...change })),
+      ])
+      .sort((a, b) => a.at.localeCompare(b.at));
+  }
+  return [...group.members.values()].flatMap(({ name }) => {
+    const reading = liveDiagnostics.get(group)?.get(name.toLowerCase());
+    if (!reading) return [];
+    return [
+      {
+        trajectory: name,
+        ...reading,
+        observedSinceLoad: JSON.stringify(reading.observedSinceLoad),
+        taskMilestones: JSON.stringify(milestones(reading.sessionId)),
+        scope: "since native extension load; peer message-triggered runs only; no watcher counts available",
+      },
+    ];
+  });
+}
+
 /** Install after the editable-context hook. The returned prefix is never a stack revision. */
-export function installReadings(pi: ExtensionAPI, current: TaskCurrent): void {
+export function installReadings(pi: ExtensionAPI, current: TaskCurrent) {
   let inherited = new Set<string>();
   let requests = 0;
   let started = performance.now();
@@ -124,63 +152,6 @@ export function installReadings(pi: ExtensionAPI, current: TaskCurrent): void {
     }
     return reading;
   }
-  function diagnosticTarget(ctx: ExtensionContext, trajectory?: string) {
-    const me = current();
-    const own = updateDiagnostics(ctx);
-    if (!trajectory) return { reading: own, name: me?.name ?? null };
-    const key = trajectory.replace(/^@/, "").toLowerCase();
-    const member = me?.group.members.get(key);
-    if (!me || !member) throw Error(`No diagnostics available for ${trajectory}.`);
-    const reading = key === me.name.toLowerCase() ? own : liveDiagnostics.get(me.group)?.get(key);
-    if (!reading) throw Error(`No diagnostics available for ${trajectory}.`);
-    return { reading, name: member.name };
-  }
-  function milestones(sessionId: string) {
-    const me = current();
-    if (!me) return [];
-    return listTasks(me.group)
-      .flatMap((task) => [
-        ...(task.created_session_id === sessionId
-          ? [{ task: task.id, title: task.title, kind: "created", at: task.created_at }]
-          : []),
-        ...task.status_history
-          .filter((change) => change.changed_session_id === sessionId)
-          .map((change) => ({ task: task.id, title: task.title, kind: "status", at: change.changed_at, ...change })),
-      ])
-      .sort((a, b) => a.at.localeCompare(b.at));
-  }
-  pi.registerTool({
-    name: "stats",
-    label: "Performance diagnostics",
-    description:
-      "Inspect current or named peer's observed native run/usage diagnostics and task milestones. Peer wake runs count settled native mailbox-triggered runs, not quiet message records; successful no-tool runs are candidates for unnecessary wakes, not proof. Usage is reported/estimated since current extension load. Does not wake anyone.",
-    parameters: Type.Object({ trajectory: Type.Optional(Type.String()) }, { additionalProperties: false }),
-    async execute(_id, { trajectory }, _signal, _update, ctx) {
-      const problem = profileProblem(pi, ctx);
-      if (problem) throw Error(problem);
-      const { reading, name } = diagnosticTarget(ctx, trajectory);
-      const taskMilestones = milestones(reading.sessionId);
-      return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify(
-              {
-                trajectory: name,
-                ...reading,
-                taskMilestones,
-                scope: "since native extension load; peer message-triggered runs only; no watcher counts available",
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-        details: undefined,
-      };
-    },
-  });
-
   function status(ctx: ExtensionContext, observedCost?: number) {
     if (!ctx.hasUI) return;
     if (profileProblem(pi, ctx)) {
@@ -281,4 +252,5 @@ export function installReadings(pi: ExtensionAPI, current: TaskCurrent): void {
   pi.on("session_shutdown", (_event, ctx) => {
     if (ctx.hasUI) ctx.ui.setStatus(STATUS, undefined);
   });
+  return updateDiagnostics;
 }

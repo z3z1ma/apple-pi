@@ -115,12 +115,18 @@ export interface Claim {
 
 const OBJECT = { additionalProperties: false } as const;
 const ID = Type.Integer({ minimum: 1 });
-const STATUS = Type.Union([
-  Type.Literal("draft"),
-  Type.Literal("ready"),
-  Type.Literal("blocked"),
-  Type.Literal("closed"),
-]);
+const TASK_ACTION = Type.Enum(["read", "join", "leave", "rename", "results", "draft", "ready", "block", "close"]);
+const TASK_FIELDS: Record<(typeof TASK_ACTION.enum)[number], readonly string[]> = {
+  read: [],
+  join: ["pickup"],
+  leave: [],
+  rename: ["title"],
+  results: [],
+  draft: [],
+  ready: [],
+  block: ["reason", "refs"],
+  close: ["outcome", "completion", "result"],
+};
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const now = () => new Date().toISOString();
 const lineCount = (text: string) => (text ? text.replace(/\n$/, "").split("\n").length : 0);
@@ -1106,13 +1112,63 @@ function commandError(ctx: ExtensionCommandContext, error: unknown): void {
   ctx.ui.notify(error instanceof Error ? error.message : String(error), "warning");
 }
 
+function changeStatus(group: Group, actor: Actor, id: number, status: TaskStatus, options: StatusOptions) {
+  const task = setStatus(group, actor, id, status, options);
+  const children = listTasks(group)
+    .filter((child) => child.parent_id === id && child.status !== "closed")
+    .map((child) => `${child.id} (${child.status})`);
+  const suffix = status === "closed" ? ` Tasks in it not closed: ${children.join(", ") || "none"}.` : "";
+  const completion = status === "closed" ? readTaskCompletions(group, id).completions[0] : undefined;
+  return text(
+    `Task ${id} is ${status}.${task.blocked_reason ? ` ${blockedSummary(task)}` : ""}${suffix}${completion ? ` Completion: ${completion.outcome} (id ${completion.id}).` : ""}`,
+    { task, openChildren: children, ...(completion ? { completion } : {}) },
+  );
+}
+
+const statusByAction = { draft: "draft", ready: "ready", block: "blocked", close: "closed" } as const;
+function manageTask(
+  group: Group,
+  actor: Actor,
+  id: number,
+  action: keyof typeof TASK_FIELDS,
+  options: StatusOptions & { title?: string; pickup?: boolean },
+) {
+  switch (action) {
+    case "read": {
+      const task = readTask(group, id);
+      return text(full(group, task), { task });
+    }
+    case "rename": {
+      if (options.title === undefined) throw Error("Task rename requires a title.");
+      const task = setTitle(group, id, options.title);
+      return text(`Task ${id} is titled ${task.title}.`, { task });
+    }
+    case "join": {
+      const { task, joined } = workOn(group, actor, id, options.pickup ?? false);
+      return text(
+        `${joined ? `Joined task ${id}; it is your focus.` : `Task ${id} is your focus.`}\n${summary(group, task)}`,
+        { task, joined },
+      );
+    }
+    case "leave":
+      leaveTask(group, actor, id);
+      return text(`Left task ${id}.`, { task: readTask(group, id) });
+    case "results": {
+      const result = readTaskCompletions(group, id);
+      return text(JSON.stringify(result), result);
+    }
+    default:
+      return changeStatus(group, actor, id, statusByAction[action], options);
+  }
+}
+
 /** Direct task management and quiet closure notices: no scheduling, delegation, host or SQLite. */
 export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
   pi.registerTool({
     name: "task_create",
     label: "Create task",
     description:
-      "Create a shared task with a one-line title and a directory. task.md is its full Markdown description; body writes it, while an existing task.md at path is kept. It starts as draft with no participants. parent makes it part of another task. workspace sets the cwd for opt-in namespaced peer launches (default task dir/workspace); it is not a sandbox. Creation starts no agent.",
+      "Create an unassigned draft with a one-line title. body writes task.md; an existing file at path is kept. workspace sets the opt-in launch cwd (default task dir/workspace), not a sandbox.",
     parameters: Type.Object(
       {
         title: Type.String(),
@@ -1141,53 +1197,16 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     },
   });
   pi.registerTool({
-    name: "task_rename",
-    label: "Set task title",
+    name: "task",
+    label: "Manage task",
     description:
-      "Set a shared task's one-line title. Edit task.md to change its description. This changes no participation and wakes no agent.",
-    parameters: Type.Object({ task: ID, title: Type.String() }, OBJECT),
-    async execute(_id, { task: id, title }, _signal, _update, ctx) {
-      const { group } = need(pi, current, ctx);
-      const task = setTitle(group, id, title);
-      return text(`Task ${id} is titled ${task.title}.`, { task });
-    },
-  });
-  pi.registerTool({
-    name: "task_join",
-    label: "Work on task",
-    description:
-      "Join a shared task and make it your focus; your identity is your native session ID, not a reusable display name. Other participants are unaffected. Closed tasks must be reopened before joining. With pickup, join only if it is ready and unoccupied. The result states the task's facts. No agent is started or woken.",
-    parameters: Type.Object({ task: ID, pickup: Type.Optional(Type.Boolean()) }, OBJECT),
-    async execute(_id, { task: id, pickup = false }, _signal, _update, ctx) {
-      const { group, actor } = need(pi, current, ctx);
-      const { task, joined } = workOn(group, actor, id, pickup);
-      return text(
-        `${joined ? `Joined task ${id}; it is your focus.` : `Task ${id} is your focus.`}\n${summary(group, task)}`,
-        { task, joined },
-      );
-    },
-  });
-  pi.registerTool({
-    name: "task_leave",
-    label: "Leave task",
-    description:
-      "End your participation in a shared task and clear it as your focus if applicable. Its status does not change, even when the last participant leaves.",
-    parameters: Type.Object({ task: ID }, OBJECT),
-    async execute(_id, { task: id }, _signal, _update, ctx) {
-      const { group, actor } = need(pi, current, ctx);
-      leaveTask(group, actor, id);
-      return text(`Left task ${id}.`, { task: readTask(group, id) });
-    },
-  });
-  pi.registerTool({
-    name: "task_status",
-    label: "Set task status",
-    description:
-      "Set a shared task to draft, ready, blocked or closed. Blocking requires a nonblank reason and accepts optional refs (array of strings); it does not change execution. Closing needs legacy outcome summary/reference or an explicit completion (success, failure, cancelled), with optional JSON result. Legacy closes are unspecified, not success. Closing ends participation and clears focus/default assignment for this task, with quiet notices; active runs and claims are unchanged. Draft/ready/blocked reopens without restoring assignments or erasing completion history. Setting blocked again with changed reason or refs records an update. The result names non-closed child tasks; no agent is started.",
+      "Read by id (omit id to list); join and focus (pickup requires ready and unoccupied); leave; rename with title; results returns closure history and cursor. Block needs reason, optional refs. Close needs completion (+ optional JSON result) or legacy outcome text; clears assignments, not runs or claims. Draft/ready/block reopen without restoring assignments.",
     parameters: Type.Object(
       {
-        task: ID,
-        status: STATUS,
+        action: TASK_ACTION,
+        id: Type.Optional(ID),
+        title: Type.Optional(Type.String()),
+        pickup: Type.Optional(Type.Boolean()),
         reason: Type.Optional(Type.String()),
         refs: Type.Optional(Type.Array(Type.String())),
         outcome: Type.Optional(Type.String()),
@@ -1196,37 +1215,23 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       },
       OBJECT,
     ),
-    async execute(_id, { task: id, status, ...options }, _signal, _update, ctx) {
+    async execute(_id, { action, id, ...options }, _signal, _update, ctx) {
       const { group, actor } = need(pi, current, ctx);
-      const task = setStatus(group, actor, id, status, options);
-      const children = listTasks(group)
-        .filter((child) => child.parent_id === id && child.status !== "closed")
-        .map((child) => `${child.id} (${child.status})`);
-      const suffix = status === "closed" ? ` Tasks in it not closed: ${children.join(", ") || "none"}.` : "";
-      const completion = status === "closed" ? readTaskCompletions(group, id).completions[0] : undefined;
-      return text(
-        `Task ${id} is ${status}.${task.blocked_reason ? ` ${blockedSummary(task)}` : ""}${suffix}${completion ? ` Completion: ${completion.outcome} (id ${completion.id}).` : ""}`,
-        { task, openChildren: children, ...(completion ? { completion } : {}) },
-      );
-    },
-  });
-  pi.registerTool({
-    name: "task_results",
-    label: "Read task completions",
-    description:
-      "Passively read immutable completion history for a task, newest first, with a decimal-string cursor. Use this cursor as after in task_result select to exclude prior closures, even after reopening.",
-    parameters: Type.Object({ task: ID }, OBJECT),
-    async execute(_id, { task }, _signal, _update, ctx) {
-      const { group } = need(pi, current, ctx);
-      const result = readTaskCompletions(group, task);
-      return text(JSON.stringify(result), result);
+      for (const field of Object.keys(options)) {
+        if (!TASK_FIELDS[action].includes(field)) throw Error(`${field} is not valid for task ${action}.`);
+      }
+      if (id === undefined) {
+        if (action !== "read") throw Error(`Task ${action} requires an id.`);
+        return text(listing(group), { tasks: listTasks(group), focus: focused(group) });
+      }
+      return manageTask(group, actor, id, action, options);
     },
   });
   pi.registerTool({
     name: "state",
     label: "Task state",
     description:
-      "Read or write task-local JSON state. Omit key to list; prefix matches the key and slash-delimited descendants. snapshot:true returns a cursor with the records; at reads a historical snapshot. Write value or remove:true with optional expected revision (null means absent). transaction atomically compares all entries first and then applies all writes, or none; expected-only entries act as guards. State has no built-in workflow meaning.",
+      "Task-local JSON. Omit key to list; prefix includes slash descendants. snapshot returns a cursor; at reads history. Write value or remove:true with optional expected revision (null = absent). Atomic transaction checks all revisions first; expected-only entries are guards.",
     parameters: Type.Object(
       {
         task: ID,
@@ -1264,7 +1269,7 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     name: "lock",
     label: "Claim resource",
     description:
-      "Atomically acquire exact group-wide resource names in exclusive (default) or shared mode, with optional task and lease_ms. Use resource or resources. Existing matching holdings are idempotent. release:true releases your own matching holdings; transfer_to names the recipient of a single holding. Advisory only; no OS enforcement.",
+      "Atomically claim resource or resources by exact name, group-wide. Exclusive by default, advisory and idempotent. Release your matching claims with release:true or transfer one with transfer_to.",
     parameters: Type.Object(
       {
         ...CLAIM_REQUEST_FIELDS,
@@ -1280,29 +1285,6 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       return text(JSON.stringify(result), result);
     },
   });
-  pi.registerTool({
-    name: "tasks",
-    label: "List tasks",
-    description:
-      "List this peer group's shared file-backed tasks: ID, status, title, directory, current participants and focus. This is direct inspection, not a query or scheduler.",
-    parameters: Type.Object({}, OBJECT),
-    async execute(_id, _params, _signal, _update, ctx) {
-      const { group } = need(pi, current, ctx);
-      return text(listing(group), { tasks: listTasks(group), focus: focused(group) });
-    },
-  });
-  pi.registerTool({
-    name: "read_task",
-    label: "Read task",
-    description: "Read one shared task's metadata and current task.md description, including participants and focus.",
-    parameters: Type.Object({ task: ID }, OBJECT),
-    async execute(_id, { task: id }, _signal, _update, ctx) {
-      const { group } = need(pi, current, ctx);
-      const task = readTask(group, id);
-      return text(full(group, task), { task });
-    },
-  });
-
   pi.registerCommand("ap-task-state", {
     description: "Read task-local JSON state: /ap-task-state <id>",
     handler: async (args, ctx) => {

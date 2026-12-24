@@ -5,7 +5,8 @@ import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Group } from "./peers.ts";
 import { listClaims, listTaskCompletions, listTasks, groupTaskState } from "./tasks.ts";
-import { runsByTask } from "./completions.ts";
+import { diagnosticRows } from "./readings.ts";
+import { completionHistory, runCursor, runsByTask } from "./completions.ts";
 import { taskExecution } from "./task-execution.ts";
 import { profileProblem } from "./profile.ts";
 
@@ -51,20 +52,7 @@ interface NativeLink {
 
 type Scalar = string | number | boolean | null;
 type Row = Record<string, Scalar>;
-type Source =
-  | "trajectories"
-  | "peers"
-  | "entries"
-  | "messages"
-  | "links"
-  | "tasks"
-  | "task_completions"
-  | "task_state"
-  | "task_state_events"
-  | "task_runs"
-  | "task_execution"
-  | "claims"
-  | "schema";
+type Source = (typeof SOURCES)[number];
 export interface NativeQuery {
   source: Source;
   select?: string[];
@@ -100,6 +88,9 @@ const SOURCES = [
   "task_completions",
   "task_state",
   "task_state_events",
+  "stats",
+  "run_results",
+  "run_cursors",
   "task_runs",
   "task_execution",
   "claims",
@@ -232,6 +223,37 @@ const SCHEMA: Record<Exclude<Source, "peers">, Record<string, string>> = {
     updated_session_id: "string",
     updated_at: "string",
     removed: "boolean",
+  },
+  stats: {
+    trajectory: "string",
+    sessionId: "string",
+    sampledAt: "string",
+    contextPath: "string",
+    acceptedContextRevision: "string|null",
+    lastProjectionEstimate: "number|null",
+    lastProjectionWindow: "number|null",
+    requests: "number",
+    observedSinceLoad: "json",
+    settledRuns: "number",
+    peerWakeRuns: "number",
+    peerWakeNoToolRuns: "number",
+    peerWakeNoToolCost: "number",
+    taskMilestones: "json",
+    scope: "string",
+  },
+  run_cursors: { cursor: "string" },
+  run_results: {
+    agent: "string",
+    runId: "string",
+    sessionId: "string",
+    taskId: "number|null",
+    startedAt: "string",
+    completedAt: "string",
+    outcome: "string",
+    status: "string|null",
+    message: "string|null",
+    refs: "json|null",
+    result: "json|null",
   },
   task_runs: {
     task: "number",
@@ -547,6 +569,17 @@ const ROWS: Record<Exclude<Source, "peers">, (group: Group) => Row[]> = {
       ...event,
       value: event.removed ? null : JSON.stringify(event.value),
     })),
+  stats: diagnosticRows,
+  run_cursors: (group) => [{ cursor: runCursor(group) }],
+  run_results: (group) =>
+    completionHistory(group).map((run) => ({
+      ...run,
+      taskId: run.taskId ?? null,
+      status: run.status ?? null,
+      message: run.message ?? null,
+      refs: JSON.stringify(run.refs) ?? null,
+      result: JSON.stringify(run.result) ?? null,
+    })),
   task_runs: (group) => executionRows(group, "task_runs"),
   task_execution: (group) => executionRows(group, "task_execution"),
   claims: (group) => listClaims(group) as unknown as Row[],
@@ -632,7 +665,11 @@ export function queryRecords(group: Group, query: NativeQuery): { columns: strin
  * Passive group-local records: native session inspection and attributed links. There is deliberately
  * no SQL, host API, target resolution, notification, task mutation or other execution in a query.
  */
-export function installRecords(pi: ExtensionAPI, current: () => { group: Group; name: string } | undefined): void {
+export function installRecords(
+  pi: ExtensionAPI,
+  current: () => { group: Group; name: string } | undefined,
+  refreshDiagnostics: (ctx: ExtensionContext) => void,
+): void {
   const need = (ctx: ExtensionContext) => {
     const problem = profileProblem(pi, ctx);
     if (problem) throw Error(problem);
@@ -696,7 +733,7 @@ export function installRecords(pi: ExtensionAPI, current: () => { group: Group; 
     name: "introspect",
     label: "Inspect native records",
     description:
-      "Read group-local native records with a structured, read-only query; no SQL or code is evaluated. `source` is trajectories (alias peers), entries, messages, links, tasks, task_completions, task_state, task_state_events, task_runs, task_execution, claims, or schema. Optional `where` is an object of exact column values; `select` chooses columns; `order_by`/`descending`, `offset` and `limit` (default 100, maximum 1000) shape the result. Entries and delivered messages come from native session JSONL; links are passive attributed assertions. Returns {columns,rows}.",
+      "Query local records (not SQL). source:schema lists columns; where matches exact values. Default limit 100. run_results: current sessions, newest first; run_cursors: one group-wide dispatch cursor. stats: observed since extension load. Returns {columns,rows}.",
     parameters: Type.Object(
       {
         source: Type.Enum([...SOURCES]),
@@ -713,6 +750,7 @@ export function installRecords(pi: ExtensionAPI, current: () => { group: Group; 
     ),
     async execute(_id, query, _signal, _update, ctx) {
       const { group } = need(ctx);
+      if (query.source === "stats") refreshDiagnostics(ctx);
       const result = queryRecords(group, query);
       return text(
         `{"columns":${JSON.stringify(result.columns)},"rows":[\n${result.rows.map((row) => JSON.stringify(row)).join(",\n")}\n]}`,

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { Type } from "typebox";
+import { Type, type Static } from "typebox";
+import { prepareModelSelect } from "../src/core/select.ts";
 import type { Model } from "@earendil-works/pi-ai";
 import {
   createAgentSession,
@@ -23,7 +24,6 @@ import {
   activeRun,
   beginRun,
   recordRunUsage,
-  completionHistory,
   FINISH_OUTCOME,
   interruptRuns,
   recoverRuns,
@@ -671,7 +671,7 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     name: "spawn",
     label: "Start agent",
     description:
-      "Start a fresh agent: an independent Pi session with no conversation, whose first message is `message` from you. It runs concurrently and can message you or anyone in the group. Optional task assigns its initial run owner; namespace:true with task starts in its workspace cwd (not a sandbox).",
+      "Start an independent Pi session with no history. Omit message to leave idle. task owns its initial run; namespace:true uses that task’s workspace cwd.",
     parameters: Type.Object(
       {
         name: Type.Optional(Type.String()),
@@ -697,7 +697,7 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     name: "fork",
     label: "Fork agent",
     description:
-      "Fork yourself: a new agent with your history and working context through your last complete tool batch (this call and its siblings are not copied), then `message` from you. It runs concurrently. Optional task assigns its initial run owner; namespace:true with task starts in its workspace cwd (not a sandbox).",
+      "Copy your history and context through the last complete tool batch, excluding this batch, then send message if given. task owns the initial run; namespace:true uses that task’s workspace cwd.",
     parameters: Type.Object(
       {
         name: Type.Optional(Type.String()),
@@ -739,7 +739,7 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     name: "send",
     label: "Send message",
     description:
-      "Send message to native peers. Quiet by default: the message is recorded for their next run without starting one. Set wake:true or quiet:false to trigger a run when idle. A busy peer gets mail at settlement or through select. Acceptance is not a reply.",
+      "Mail peers quietly by default. wake:true or quiet:false starts an idle peer. Busy peers receive mail at settlement or via select. Acceptance is not a reply.",
     parameters: Type.Object(
       {
         to: Type.Array(Type.String(), { minItems: 1 }),
@@ -769,8 +769,8 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
       label: operation !== "yield" ? "Finish and hand off" : "Yield run",
       description:
         operation !== "yield"
-          ? "Record explicit outcome success (default), failure, or cancelled and optional JSON result; send an optional quiet final handoff and end the current native run. Call alone; a mixed tool batch is refused. You remain available for a future waking message."
-          : "End the current native run. Call alone; a mixed tool batch is refused. You remain available for a future waking message.",
+          ? "Finish this run (default success), optionally sending a quiet handoff. Call alone. Future waking mail can start another run."
+          : "Suspend until waking mail. Call alone.",
       parameters: Type.Object(
         {
           message: Type.Optional(Type.String()),
@@ -805,23 +805,12 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
       },
     });
   pi.registerTool({
-    name: "runs",
-    label: "Read run completions",
-    description:
-      "Passively read an agent's settled run history (own by default), newest first, and the current group-wide run ID cursor. Use cursor as after in run_completion to exclude older runs.",
-    parameters: Type.Object({ agent: Type.Optional(Type.String()) }, OBJECT),
-    async execute(_id, { agent }, _signal, _update, ctx) {
-      const { group, name } = need(ctx);
-      const result = completionHistory(group, agent ?? name);
-      return { ...text(JSON.stringify(result)), details: result };
-    },
-  });
-  pi.registerTool({
     name: "select",
     label: "Wait for events",
     description:
-      "Wait within this live native session for any/all matching queued peer messages, peer idle states, task_status, state (key or prefix with after cursor), task_control, task_budget, task_result, lock_release, lock_available, run_completion ({agent,outcome?,runId? or after?}), or timeout_ms leaves. Nest nonempty {any:[...]} and {all:[...]} arbitrarily up to 32 levels; root timeout_ms is a separate deadline. No polling or inference until completion. Message matches consume direct mail into this tool result; lifecycle notices do not satisfy message waits. Escape/stop aborts; waits are not restart-durable.",
+      "Wait in this session; Escape/stop aborts, no restart recovery. Nest {any:[...]} or {all:[...]} to depth 32. Root timeout_ms races events or stands alone. Matches consume queued direct mail (including quiet), not notices. run_completion.after filters dispatch IDs, not specific requests (introspect run_cursors); task_result.after uses task results cursor.",
     parameters: SELECT_PARAMETERS,
+    prepareArguments: (args) => prepareModelSelect(args) as Static<typeof SELECT_PARAMETERS>,
     async execute(_id, params, signal, _update, ctx) {
       const { group, name } = need(ctx);
       const member = find(group, name)!;

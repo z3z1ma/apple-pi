@@ -17,9 +17,6 @@ const pureModules = new Set([
   "src/instruments/validate.ts",
   "src/instruments/parse.ts",
 ]);
-// The native Pi extension uses the standalone engine adapter, not the host's
-// runtime or storage. Keep the adapter's dependency closure independent.
-const engineModules = new Set(["src/verify.ts", "src/shell.ts", "src/layout.ts"]);
 const browserPackages = new Set([
   "react",
   "react-dom",
@@ -60,7 +57,6 @@ const packageName = (specifier) =>
 function layer(file) {
   if (file.startsWith("src/ui/")) return "browser";
   if (pureModules.has(file) || /^src\/(?:core|instruments\/components)\//.test(file)) return "pure";
-  if (engineModules.has(file)) return "engine";
   if (file === "src/stack-validation.ts") return "sdk-contract";
   if (file.startsWith("src/")) return "host";
   if (file.startsWith("extensions/")) return "native";
@@ -71,10 +67,9 @@ function layer(file) {
 const dependencies = {
   browser: ["pure"],
   pure: [],
-  engine: ["pure"],
   "sdk-contract": ["pure"],
   native: ["pure", "sdk-contract"],
-  host: ["pure", "engine", "sdk-contract"],
+  host: ["pure", "sdk-contract"],
   example: [],
 };
 
@@ -88,14 +83,12 @@ function localAllowed(file, target, typeOnly) {
   if (from === to) return sameLayer(file, target, from);
   // The UI's HTTP facade still derives endpoint return types from host methods.
   if (typeOnly && to === "host" && file === "src/ui/api.ts") return true;
-  if (from === "native" && target === "src/verify.ts") return true;
   return dependencies[from].includes(to);
 }
 
 const packagePolicy = {
   browser: new Set([...purePackages, ...browserPackages]),
   pure: purePackages,
-  engine: purePackages,
   "sdk-contract": new Set([...sdkPackages, ...purePackages]),
   native: new Set([...sdkPackages, ...purePackages]),
   example: new Set(["playwright-core"]),
@@ -111,7 +104,7 @@ const packagePolicy = {
     "fzf",
   ]),
 };
-const nodeLayers = new Set(["engine", "native", "example", "host"]);
+const nodeLayers = new Set(["native", "example", "host"]);
 const sdkTypeLayers = new Set(["browser", "pure"]);
 
 const filePackages = new Map([

@@ -197,22 +197,12 @@ export function installTaskExecution(pi: ExtensionAPI, current: TaskCurrent) {
     name: "task_control",
     label: "Task execution",
     description:
-      "Inspect, pause new mailbox admissions, resume or cancel active native task-owned runs. Direct human foreground prompts are not gated by mailbox admission. Only the task creator or human may mutate; self-cancel is refused. Cancellation is cooperative, not OS process supervision.",
+      "Status includes subtree usage and advisory budget (human-set only). Creator or human can pause mailbox admissions, resume or cooperatively cancel owned runs. No self-cancel. Direct human prompts bypass admission.",
     parameters: Type.Object({ task: id, action: Type.Optional(action) }, object),
     async execute(_id, { task, action = "status" }, _signal, _update, ctx) {
       const group = need(ctx);
       if (action !== "status") authorize(group, task, ctx, action);
       return result(changeTaskExecution(group, task, action));
-    },
-  });
-  pi.registerTool({
-    name: "task_budget",
-    label: "Task model usage target",
-    description:
-      "Read observed task-owned subtree run usage and current advisory USD and response targets. Only the human may mutate targets using /ap-task-budget. Never blocks or truncates work.",
-    parameters: Type.Object({ task: id }, object),
-    async execute(_id, { task }, _signal, _update, ctx) {
-      return result(taskExecution(need(ctx), task));
     },
   });
   pi.registerCommand("ap-task-budget", {

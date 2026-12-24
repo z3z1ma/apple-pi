@@ -102,8 +102,8 @@ const LEAF = Type.Union([
 type Leaf = Static<typeof LEAF>;
 type WaitEvent = Leaf | { any: WaitEvent[] } | { all: WaitEvent[] };
 interface Parameters {
-  any?: WaitEvent[];
-  all?: WaitEvent[];
+  events?: WaitEvent[];
+  mode?: "any" | "all";
   timeout_ms?: number;
 }
 // Some native Pi providers cannot lower recursive JSON Schema references. Advertise the
@@ -114,8 +114,8 @@ const CHILDREN = Type.Array(EVENT_SCHEMA, { minItems: 1, maxItems: 1024 });
 export const SELECT_PARAMETERS = Type.Unsafe<Parameters>(
   Type.Object(
     {
-      any: Type.Optional(CHILDREN),
-      all: Type.Optional(CHILDREN),
+      events: Type.Optional(CHILDREN),
+      mode: Type.Optional(Type.Enum(["any", "all"], { type: "string", description: "Defaults to any." })),
       timeout_ms: Type.Optional(TIMEOUT),
     },
     OBJECT,
@@ -317,9 +317,9 @@ function exposeMail(e: Envelope) {
   return { id: e.id, from: e.from, text: e.text, quiet: e.quiet, ...(e.refs ? { refs: e.refs } : {}) };
 }
 export function selectEvents(group: Group, member: Member, params: Parameters, signal?: AbortSignal) {
-  if ((params.any && params.all) || (!params.any && !params.all && params.timeout_ms === undefined))
-    throw Error("Specify any or all, or timeout_ms alone.");
-  const events = params.any ?? params.all ?? [];
+  if (!params.events && (params.mode || params.timeout_ms === undefined))
+    throw Error("Use events with optional mode, or timeout_ms alone.");
+  const events = params.events ?? [];
   validateEvents(events);
   const armedAt = performance.now();
   return new Promise<{ reason: string; matched?: IndexedEvidence[]; messages?: Omit<Envelope, "delivery">[] }>(
@@ -362,7 +362,7 @@ export function selectEvents(group: Group, member: Member, params: Parameters, s
         try {
           if (timer) clearTimeout(timer);
           const evaluation = { group, member, elapsed: performance.now() - armedAt, next: Infinity };
-          const selected = selectedEvents(evaluation, events, params.all !== undefined);
+          const selected = selectedEvents(evaluation, events, params.mode === "all");
           if (selected) complete(selected);
           else schedule(evaluation);
         } catch (error) {

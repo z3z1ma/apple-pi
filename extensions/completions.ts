@@ -109,24 +109,29 @@ export function interruptRuns(group: Group, sessionId: string) {
     if (entry.run.sessionId === sessionId && !entry.completion) finishRun(group, entry.run, { outcome: "interrupted" });
   }
 }
-export function completionHistory(group: Group, agent: string) {
-  const member = group.members.get(key(agent));
-  if (!member) throw Error(`Unknown agent ${agent}.`);
-  const sessionId = member.session?.sessionManager.getSessionId() ?? group.sessionId;
-  const journal = readJournal(group);
-  return {
-    cursor: journal.cursor,
-    completions: [...journal.entries.values()]
-      .reverse()
-      .flatMap(({ completion }) => (completion?.sessionId === sessionId ? [completion] : [])),
-  };
+export function runCursor(group: Group) {
+  return readJournal(group).cursor;
+}
+
+// Same visibility for introspection and waits: the current native session, not an earlier namesake.
+export function completionHistory(group: Group, agent?: string) {
+  const members = agent === undefined ? [...group.members.values()] : [group.members.get(key(agent))];
+  const sessions = new Set(
+    members.map((member) => {
+      if (!member) throw Error(`Unknown agent ${agent}.`);
+      return member.session?.sessionManager.getSessionId() ?? group.sessionId;
+    }),
+  );
+  return [...readJournal(group).entries.values()]
+    .reverse()
+    .flatMap(({ completion }) => (completion && sessions.has(completion.sessionId) ? [completion] : []));
 }
 export function matchCompletion(
   group: Group,
   criteria: { agent: string; outcome?: Outcome; runId?: string; after?: string },
 ) {
   if (criteria.runId !== undefined && criteria.after !== undefined) throw Error("Specify runId or after, not both.");
-  return completionHistory(group, criteria.agent).completions.find(
+  return completionHistory(group, criteria.agent).find(
     (run) =>
       (!criteria.outcome || run.outcome === criteria.outcome) &&
       (!criteria.runId || run.runId === criteria.runId) &&
