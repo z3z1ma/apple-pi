@@ -169,56 +169,11 @@ export function createCoordinationDiagnostics(db: DatabaseSync) {
 }
 
 export function coordinationReport(db: DatabaseSync, name?: string) {
-  // Only completed runs can be classified as no-tool. A no-tool reply can be valuable; this is a signal, not a score.
-  // Constrain the run scan itself for a named report (including retired namesakes).
-  // Materialize narrow flags once: otherwise SQLite repeats each JSON/entry lookup
-  // for every aggregate that references it. Only qualifying runs need a cost sum.
   const scoped = name !== undefined;
   const trajectories = db
-    .prepare(`WITH classified AS MATERIALIZED (
-    SELECT r.trajectory_id, r.start_seq, r.end_seq, r.ended_at IS NULL AS open,
-      EXISTS (SELECT 1 FROM json_each(r.wake_ids) w JOIN messages m ON m.id = w.value
-        WHERE m.kind IN ('message', 'notice') AND m.sender_id IS NOT NULL AND m.sender_id != r.trajectory_id) AS peer,
-      EXISTS (SELECT 1 FROM json_each(r.wake_ids) w JOIN messages m ON m.id = w.value
-        WHERE m.kind = 'watcher' OR m.command_id IS NOT NULL) AS watcher,
-      CASE WHEN r.ended_at IS NULL OR r.aborted IS NOT 0 THEN 0 ELSE NOT EXISTS (
-        SELECT 1 FROM entries e INDEXED BY entries_by_role
-          LEFT JOIN entry_headers h USING(trajectory_id,seq)
-        WHERE e.trajectory_id=r.trajectory_id AND e.role='assistant' AND e.seq>r.start_seq AND e.seq<=r.end_seq
-          AND CASE WHEN h.seq IS NULL THEN EXISTS (
-            SELECT 1 FROM json_each(e.entry,'$.message.content') b WHERE json_extract(b.value,'$.type')='toolCall'
-          ) ELSE h.calls IS NOT NULL END
-      ) END AS no_tools
-    FROM coordination_runs r
-    ${scoped ? "WHERE r.trajectory_id IN (SELECT id FROM trajectories WHERE name=:name)" : ""}
-  ), runs AS (
-    SELECT trajectory_id, count(*) AS recorded_runs,
-      sum(open) AS open_or_interrupted_runs,
-      sum(peer) AS peer_wake_runs, sum(watcher) AS watcher_wake_runs,
-      sum(no_tools) AS no_tool_runs,
-      sum(no_tools AND (peer OR watcher)) AS peer_or_watcher_no_tool_runs,
-      sum(CASE WHEN no_tools AND (peer OR watcher) THEN (
-        SELECT sum(u.cost) FROM entry_usage u WHERE u.trajectory_id=r.trajectory_id AND u.seq>r.start_seq AND u.seq<=r.end_seq
-      ) ELSE 0 END) AS peer_or_watcher_no_tool_cost
-    FROM classified r GROUP BY trajectory_id
-  ) SELECT u.*, t.state, coalesce(r.recorded_runs, 0) AS recorded_runs,
-    coalesce(r.open_or_interrupted_runs, 0) AS open_or_interrupted_runs,
-    coalesce(r.peer_wake_runs, 0) AS peer_wake_runs, coalesce(r.watcher_wake_runs, 0) AS watcher_wake_runs,
-    coalesce(r.no_tool_runs, 0) AS no_tool_runs, coalesce(r.peer_or_watcher_no_tool_runs, 0) AS peer_or_watcher_no_tool_runs,
-    coalesce(r.peer_or_watcher_no_tool_cost, 0) AS peer_or_watcher_no_tool_cost
-    FROM usage u JOIN trajectories t ON t.id = u.trajectory_id LEFT JOIN runs r ON r.trajectory_id = t.id
-    ${scoped ? "WHERE u.name=:name" : ""} ORDER BY u.name`)
+    .prepare(`SELECT * FROM trajectory_stats ${scoped ? "WHERE name=:name" : ""} ORDER BY name`)
     .all(scoped ? { name } : {});
   if (name && trajectories.length === 0) throw new Error(`No trajectory ${name}.`);
-  const tasks = db
-    .prepare(`SELECT t.id, t.title, t.status,
-    (SELECT count(*) FROM task_state_events e WHERE e.task_id = t.id) AS state_revisions,
-    (SELECT max(e.created_at) FROM task_state_events e WHERE e.task_id = t.id) AS last_state_revision,
-    (SELECT count(*) FROM tasks c WHERE c.parent_id = t.id) AS children,
-    (SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.status = 'closed') AS children_closed,
-    (SELECT count(*) FROM open_requests m WHERE m.task_id = t.id) AS unanswered_requests,
-    (SELECT count(*) FROM elicitations e WHERE e.task_id = t.id AND e.status='pending') AS pending_decisions
-    FROM tasks t ORDER BY t.id`)
-    .all();
+  const tasks = db.prepare("SELECT * FROM task_stats ORDER BY id").all();
   return { trajectories, tasks };
 }

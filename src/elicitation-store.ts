@@ -8,7 +8,7 @@ import {
   type DecisionFeedback,
   type ElicitationSpec,
 } from "./core/elicitation.ts";
-import { checkDecisionRevision, outstandingInvitations } from "./decision-room.ts";
+import { checkDecisionRevision } from "./decision-room.ts";
 import { consultationLink } from "./decision-history.ts";
 import { attribution } from "./decision-people.ts";
 
@@ -48,10 +48,10 @@ export function elicitationStore(
       AND json_extract(c.record,'$.phase') NOT IN ('awaiting_decision','followup')
   ) ORDER BY e.id`;
   const owners = db.prepare(`SELECT t.name AS requester,e.task_id AS task ${from} ${pending}`);
-  const projection = `SELECT e.id,e.revision,
-  (SELECT count(*) FROM decision_contributions WHERE decision_id=e.id) AS contributionCount,
-  CASE WHEN e.status='pending' THEN ${outstandingInvitations} END AS invited,
-  e.target_person,e.resolved_by,e.requester_id,t.name AS requester,e.task_id AS task,e.spec,e.status,e.answer,e.created_at AS createdAt,e.resolved_at AS resolvedAt,e.feedback,e.dismissed,(SELECT c.id FROM consultations c WHERE ${consultationLink("e.id")} LIMIT 1) AS consultationId ${from}`;
+  const projection = `SELECT e.id,e.revision,e.contribution_count AS contributionCount,e.invited_people AS invited,
+    e.target_person,e.resolved_by,e.requester_id,e.requester,e.task_id AS task,e.spec,e.status,e.answer,
+    e.created_at AS createdAt,e.resolved_at AS resolvedAt,e.feedback,e.dismissed,e.consultation_id AS consultationId
+    FROM decisions e`;
   const decode = (r: Record<string, unknown>): Elicitation => {
     const { requester_id, target_person, resolved_by, feedback, dismissed, consultationId, invited, ...row } = r;
     return {

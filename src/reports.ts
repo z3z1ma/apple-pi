@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { fallbackHeaders } from "./record-headers.ts";
+import { statsProjectionsSchema } from "./report-projections.ts";
 import { coordinationReport } from "./diagnostics.ts";
 import { inspectionReports } from "./inspection-reports.ts";
 import { usageHistory } from "./usage-history.ts";
@@ -15,6 +16,9 @@ export type ReportResult<K extends ReportName> = ReturnType<(typeof reports)[K]>
 export function openReports(path: string) {
   const db = new DatabaseSync(path, { readOnly: true });
   fallbackHeaders(db);
+  // Like missing headers, an older parent may not have installed the new views yet.
+  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='trajectory_stats'").get())
+    db.exec(statsProjectionsSchema.replaceAll("CREATE VIEW", "CREATE TEMP VIEW"));
   return (name: ReportName, args: unknown[]) => {
     if (!Object.hasOwn(reports, name)) throw new Error("Unknown report.");
     const run = reports[name] as (db: DatabaseSync, ...args: unknown[]) => unknown;

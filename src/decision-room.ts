@@ -59,14 +59,6 @@ export function installDecisionRoom(db: DatabaseSync) {
     END;`);
 }
 
-// The cursor, not timestamps, establishes that a contribution came after an invitation.
-export const outstandingInvitations = `(SELECT json_group_array(json_object('id',person,'createdAt',created_at)) FROM (
-  SELECT json_extract(i.recipient,'$.id') AS person,i.created_at,max(i.id)
-  FROM decision_invitations i WHERE i.decision_id=e.id AND json_extract(i.recipient,'$.kind')='person'
-    AND NOT EXISTS (SELECT 1 FROM decision_contributions c WHERE c.decision_id=i.decision_id AND c.id>i.after_contribution
-      AND json_extract(c.author,'$.kind')='person' AND json_extract(c.author,'$.id')=json_extract(i.recipient,'$.id'))
-  GROUP BY person ORDER BY max(i.id)))`;
-
 export function checkDecisionRevision(actual: unknown, expected: number) {
   if (actual !== expected)
     throw new Error(`Stale decision revision. Review the current revision (${actual}) before continuing.`);
