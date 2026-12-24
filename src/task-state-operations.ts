@@ -109,7 +109,7 @@ export function taskStateOperation(store: Store, changed: () => void) {
   return defineOperation({
     name: "state",
     description:
-      "Read or change lightweight task-local JSON state. Omit key to list; prefix lists a slash-delimited subtree including its exact key. Supply value (including JSON null) to write, remove:true to delete. expected is the current revision number or null for absence. transaction is an atomic array of unique-key writes/removals or expected-only guards: all comparisons must pass before any write. snapshot:true (or at:<cursor>) returns a consistent states array and global event cursor; use cursor with select state.after to watch historical changes, including deletions. Query task_state and task_state_events for records. Changes only wake matching select waits.",
+      "Task-local JSON. List all or slash prefix; read key, set value (including null) or remove:true. expected guards revision (null=absent). Atomic transaction: unique keys, writes/removals or guards. snapshot:true or at:cursor returns states and global cursor; watch changes including deletions via select state.after.",
     parameters,
     run,
   });

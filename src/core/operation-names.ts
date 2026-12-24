@@ -5,6 +5,8 @@ export const shellToolNames = ["bash", "monitor", "terminal"];
 // This is documentation, never a substitute for checking the caller at dispatch.
 export function callerScope(name: string) {
   if ([...shellToolNames, "checkpoint", "yield", "exit"].includes(name)) return "Model only";
+  if (name === "attentiveness" || name === "stats" || name === "task_usage" || name === "runs")
+    return "HTTP (human or scoped trajectory)";
   if (name === "code_room") return "Trajectory HTTP only";
   if (["task_join", "task_leave", "elicit", "decision_update", "select"].includes(name))
     return "Model or trajectory script";
@@ -25,8 +27,8 @@ export function callerScope(name: string) {
   return "Model or HTTP";
 }
 
-// The UI can also call controls and agent-defined operations by name. Only the
-// model tools with an HTTP lifecycle belong to the tools namespace.
+// The UI can also call controls and agent-defined operations by name. This
+// stable script namespace is independent of the compact model vocabulary.
 const httpTools = new Set([
   "attentiveness",
   "decision_update",
@@ -54,7 +56,6 @@ const httpTools = new Set([
   "task_status",
   "task_usage",
   "transcript",
-  "verify",
 ]);
 export function httpTool(name: string) {
   return httpTools.has(name);

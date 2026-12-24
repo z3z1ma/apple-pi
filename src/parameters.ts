@@ -7,19 +7,14 @@ import { explicitTaskOutcome } from "./core/task-outcome.ts";
 export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
 const model = {
-  model: Type.Optional(
-    Type.String({ description: "provider/id, or a unique ending of it; default: the host's model." }),
-  ),
-  effort: Type.Optional(
-    Type.Enum([...EFFORTS], { description: "Thinking effort; the nearest level the model supports is used." }),
-  ),
+  model: Type.Optional(Type.String({ description: "provider/id or unique suffix; default host model." })),
+  effort: Type.Optional(Type.Enum([...EFFORTS], { description: "Nearest supported effort." })),
 };
 
 const budgetTarget = Type.Object(
   { usd: Type.Optional(Type.Number({ minimum: 0 })), responses: Type.Optional(Type.Integer({ minimum: 0 })) },
   {
-    description:
-      "Optional advisory subtree targets from creation; not reserved or enforced. Descendants share all enclosing targets.",
+    description: "Advisory subtree targets, shared with descendants.",
   },
 );
 
@@ -36,17 +31,16 @@ export const taskBudgetTarget = Type.Object(
   },
 );
 
-const deadline = Type.String({ description: "Advisory absolute ISO 8601 deadline with timezone; not enforced." });
+const deadline = Type.String({ description: "Advisory ISO 8601 with timezone." });
 const attachments = Type.Optional(
   Type.Array(Type.String(), {
     maxItems: MAX_ATTACHMENTS,
-    description: "IDs of uploaded attachments to include with the message.",
+    description: "Upload IDs.",
   }),
 );
 const detach = Type.Optional(
   Type.Boolean({
-    description:
-      "Start detached: top-level and outside the starter’s Stop, Leave and Retire cascades. Keeps provenance, budgets and permissions.",
+    description: "Outside parent Stop/Leave/Retire cascades; keeps provenance, budgets and permissions.",
   }),
 );
 const spawn = Type.Object({
@@ -56,15 +50,12 @@ const spawn = Type.Object({
   detach,
   ...model,
   budget: Type.Optional(budgetTarget),
-  task: Type.Optional(
-    Type.Integer({ minimum: 1, description: "Assign the initial task owner; independent of membership." }),
-  ),
+  task: Type.Optional(Type.Integer({ minimum: 1, description: "Initial task owner, not membership." })),
   deadline: Type.Optional(deadline),
   cwd: Type.Optional(Type.String({ description: "Working directory; default yours." })),
   namespace: Type.Optional(
     Type.Boolean({
-      description:
-        "Use the explicit task’s workspace as cwd; cannot be combined with cwd. Shared filesystem, not a sandbox.",
+      description: "Use task workspace instead of cwd. Not a sandbox.",
     }),
   ),
 });
@@ -80,9 +71,7 @@ export const parameters = {
       }),
     ),
     message: Type.String(),
-    refs: Type.Optional(
-      Type.Array(Type.String(), { description: "Exact references to include with the fork's first message." }),
-    ),
+    refs: Type.Optional(Type.Array(Type.String(), { description: "References for first message." })),
     detach,
     sideThread: Type.Optional(
       Type.Boolean({
@@ -91,18 +80,13 @@ export const parameters = {
     ),
     ...model,
     budget: Type.Optional(budgetTarget),
-    task: Type.Optional(
-      Type.Integer({ minimum: 1, description: "Assign the initial task owner; independent of membership." }),
-    ),
+    task: Type.Optional(Type.Integer({ minimum: 1, description: "Initial task owner, not membership." })),
     deadline: Type.Optional(deadline),
-    model: Type.Optional(
-      Type.String({ description: "provider/id, or a unique ending of it; default: from's model and effort." }),
-    ),
+    model: Type.Optional(Type.String({ description: "provider/id or unique suffix; inherits from source." })),
     cwd: Type.Optional(Type.String({ description: "Working directory; default from's." })),
     namespace: Type.Optional(
       Type.Boolean({
-        description:
-          "Use the explicit task’s workspace as cwd; cannot be combined with cwd. Shared filesystem, not a sandbox.",
+        description: "Use task workspace instead of cwd. Not a sandbox.",
       }),
     ),
   }),
@@ -115,11 +99,10 @@ export const parameters = {
     to: Type.Optional(Type.Array(Type.String())),
     task: Type.Optional(Type.Integer()),
     broadcast: Type.Optional(Type.Boolean()),
-    quiet: Type.Optional(Type.Boolean({ description: "Explicit compatibility override: true queues, false wakes." })),
+    quiet: Type.Optional(Type.Boolean({ description: "Override: true queues, false wakes." })),
     wake: Type.Optional(
       Type.Boolean({
-        description:
-          "Wake the recipient for an actionable handoff; ordinary peer messages default to passive delivery.",
+        description: "Wake for handoff.",
       }),
     ),
     id: Type.Optional(Type.String()),

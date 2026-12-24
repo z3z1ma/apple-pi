@@ -51,7 +51,7 @@ export function contributeMail(
 ) {
   const agent = caller.trajectory;
   if (!agent || agent.id === "workspace") throw new Error("Only an agent can send advice to a decision.");
-  if (revision === undefined) throw new Error(`Provide the revision from elicitation_get({id:${id}}).`);
+  if (revision === undefined) throw new Error(`Provide the revision from elicit({get:${id}}).`);
   const author = { kind: "agent" as const, id: agent.id, name: agent.name };
   const contribution = store.rooms.contribute(id, revision, author, {
     body: message,

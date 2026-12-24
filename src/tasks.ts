@@ -577,7 +577,7 @@ export function createTasks({
     defineOperation({
       name: "task_create",
       description:
-        "Create a task with a one-line `title`. The task is its directory, at `path` or under the workspace state directory. task.md there is its full description, Markdown as long and detailed as the work needs: `body` writes it; a task.md already at `path` is kept. The task's other files live beside it. It starts as draft, with no participants. `parent` makes it part of another task. `workspace` optionally configures the directory for opt-in namespaced execution (default: task directory/workspace).",
+        "Create an unjoined draft in its own directory (optional path). One-line title; body writes task.md unless already present. Parent nests tasks.",
       parameters: parameters.task_create,
       run: (caller, { title, body, path, workspace, parent, deadline, budget }) => {
         const target = deadline === undefined ? null : normalizeDeadline(deadline);

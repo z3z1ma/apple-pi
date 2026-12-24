@@ -49,7 +49,7 @@ export function claimOperation(store: Store, changed: () => void) {
   return defineOperation({
     name: "lock",
     description:
-      "Atomically acquire advisory claims on exact workspace-global resource names (resource or resources). Exclusive by default; shared permits other shared owners. On contention none are acquired; blockers lists conflicting holdings. Repeated same-owner/task/mode acquisition is idempotent and does not renew or convert holdings. Optional lease_ms expires at a durable deadline. release:true releases your matching claims (human clears all); transfer_to moves one holding to an active trajectory or human, retaining mode, task and deadline. Claims survive idle runs and restarts, and retirement releases them. Use select lock_available to wait for compatible acquisition (not a reservation); lock_release waits for a completely free resource. Query active_claims and claims history.",
+      "Atomic advisory claims on exact workspace names; exclusive by default. Reacquiring never renews. Survives restarts until release:true, lease expiry or retirement. transfer_to moves one holding unchanged to an agent or human. Wait via lock_available (compatible, not reserved) or lock_release (free). See active_claims.",
     parameters,
     run(caller, args) {
       const request = normalizeClaimRequest(args);

@@ -22,7 +22,7 @@ const MONITOR_BATCH_MS = 3000;
 const timeout = Type.Optional(Type.Number({ description: "Seconds before the command is killed. No default." }));
 const load = (description: string) => Type.Optional(Type.Number({ minimum: 0, description }));
 const commandLoad = load(
-  `Units of the host's Bash budget, shown in the host line, that the command holds while it runs; default ${DEFAULT_LOAD}. A heavy command can hold more, so fewer commands run beside it. It waits for room at no cost to you.`,
+  `Bash budget units held until exit; waits for space. Default ${DEFAULT_LOAD}; raise for heavy work.`,
 );
 const strict = { additionalProperties: false };
 
@@ -33,8 +33,7 @@ const bashParameters = Type.Object(
     load: commandLoad,
     expect: Type.Optional(
       Type.Enum(["success", "failure"], {
-        description:
-          "What you predict, success (exit 0) or failure, recorded before the command runs. On a mismatch the result says so and its entry is recorded as a point to fork from.",
+        description: "Record prediction before running; mismatch marks a fork point. Success = exit 0.",
       }),
     ),
   },
@@ -47,13 +46,11 @@ const monitorParameters = Type.Object(
     wake: Type.Optional(
       Type.Enum(["exit", "event", "lines"], {
         description:
-          'Default exit: wake only on completion. Event: also wake on complete stdout JSON lines with a nonempty string "event" field (at most 50KB each). Lines: also notify on every stdout line. Notifications are batched over 3 seconds or until command completion.',
+          "Wake on exit; event also delivers stdout JSON lines with nonempty string event (≤50KB), lines delivers every stdout line. Batched for 3s or until exit.",
       }),
     ),
     timeout,
-    load: load(
-      `Units of the host's Bash budget it holds while it runs; default ${DEFAULT_LOAD}. It waits for room at no cost to you.`,
-    ),
+    load: commandLoad,
   },
   strict,
 );
@@ -438,7 +435,7 @@ export function createCommands({
     const bash = defineTool({
       name: "bash",
       label: "bash",
-      description: `Run a command with bash -c in your working directory, stdin closed, and wait for it to end. Returns stdout and stderr, each cut to its last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB with the whole stream in a file named in the result, and the exit code.`,
+      description: `Wait for bash -c in your cwd, stdin closed. Returns exit code and tail of each stream (${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB); full logs on disk.`,
       parameters: bashParameters,
       prepareArguments: (args) => coerce(bashParameters, args),
       execute: async (callId, params, signal, onUpdate) => {
@@ -465,7 +462,7 @@ export function createCommands({
       name: "monitor",
       label: "monitor",
       description:
-        "Start a command with bash -c in your working directory, stdin closed, and return with its process ID when it starts. By default only its end wakes you, with its exit status and log paths. With wake:event, complete stdout JSON lines with an event name also reach you; with wake:lines every stdout line does, as a Host: Process <pid> stdout: <line> fact. Notifications wake you in batches after 3 seconds or on completion. Both raw streams always go to files. `kill <pid>` ends it. Its commands row is identified by command ID (also in its log paths); pgid is the pid.",
+        "Background bash -c in your cwd, stdin closed. Returns pid (kill to stop) and log paths; wakes with exit status. Use command ID, not pid, for select.",
       parameters: monitorParameters,
       prepareArguments: (args) => coerce(monitorParameters, args),
       execute: async (callId, params, signal) => {
@@ -494,7 +491,7 @@ export function createCommands({
       name: "terminal",
       label: "terminal",
       description:
-        "A bash terminal (PTY) the host owns, for a program that needs a terminal or a human at the keys. Without `id` it opens one; `input` is typed into it. Returns at once with the screen, its process ID and the file its output is appended to. A human can take it over; what happens while they hold it never reaches you. `kill <pid>` ends it.",
+        "Interactive Bash PTY. Omit id to open. Returns screen, pid and log path immediately. Human takeover hides activity from you. kill <pid> ends it.",
       parameters: terminalParameters,
       prepareArguments: (args) => coerce(terminalParameters, args),
       execute: async (_callId, params, signal) => {

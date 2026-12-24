@@ -47,7 +47,7 @@ export function taskExecutionOperation(store: Store, controls: Controls) {
   return defineOperation({
     name: "task_control",
     description:
-      "Read task execution status, pause admission (existing work drains), cancel active owned runs and commands and block admissions, or resume pending work. Only the human or task creator may mutate. Controls apply to exact run ownership, never membership, lineage or child tasks. Task status and pending messages are unchanged. A caller cannot cancel its own active execution. Wait with select task_control (idle, running, paused, cancelled).",
+      "Execution status by exact task owner, not membership or descendants. Creator or human can pause admission, resume or cancel owned runs and commands and block admission. No self-cancel. Does not change task status or mail.",
     parameters: Type.Object({
       task: Type.Integer(),
       action: Type.Optional(

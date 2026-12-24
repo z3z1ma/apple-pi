@@ -59,7 +59,7 @@ export const reference = z
   .string()
   .regex(/^((entry|file|task|agent):\S+|view:\S.*)$/, "a reference: entry:, file:, task:, agent: or view:");
 
-// The operations a view can propose: every host operation except introspect and verify, which make no record to link
+// The operations a view can propose: every host operation except introspect, which makes no record to link
 // to the view; task_join and task_leave, which only an agent can call; and stop, retire, budget and deadline, which are
 // dedicated host controls. In particular a view's durable allows-acts grant must not permit budget adjustments.
 // bash is a tool, not an operation.
@@ -67,7 +67,6 @@ export const proposable = Object.keys(parameters) as [keyof typeof parameters, .
 // Reserved host operations cannot be treated as extension-defined names by either proposal path.
 export const nonProposable = new Set([
   "introspect",
-  "verify",
   "task_join",
   "task_leave",
   "stop",
