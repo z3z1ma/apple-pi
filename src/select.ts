@@ -172,6 +172,38 @@ export const selectParameters = Type.Object(
   { any: Type.Optional(events), all: Type.Optional(events), timeout_ms: Type.Optional(timeoutMs) },
   strict,
 );
+// Show the event grammar once. Keep the script API and nested any/all groups unchanged.
+export const modelSelectParameters = Type.Object(
+  {
+    events: Type.Optional(events),
+    mode: Type.Optional(Type.Enum(["any", "all"], { type: "string", description: "Defaults to any." })),
+    timeout_ms: Type.Optional(timeoutMs),
+  },
+  strict,
+);
+
+// Earlier tool calls in context can still use the script spelling. Translate only
+// the root before Pi validates it, preserving unknown fields for strict rejection.
+export function prepareModelSelect(input: unknown) {
+  if (!input || typeof input !== "object" || Array.isArray(input) || "events" in input || "mode" in input) return input;
+  const { any, all, ...rest } = input as Record<string, unknown>;
+  if (any != null && all != null) throw new Error("Use one select group with optional mode.");
+  if (all != null) return { ...rest, events: all, mode: "all" };
+  return any == null ? rest : { ...rest, events: any };
+}
+
+export function normalizeModelSelect({
+  events,
+  mode,
+  ...rest
+}: Static<typeof modelSelectParameters>): Static<typeof selectParameters> {
+  if (!events) {
+    if (mode || rest.timeout_ms === undefined) throw new Error("Use events with optional mode, or timeout_ms alone.");
+    return rest;
+  }
+  return mode === "all" ? { ...rest, all: events } : { ...rest, any: events };
+}
+
 export const yieldParameters = Type.Object({ message: Type.Optional(Type.String()) });
 export const finishParameters = Type.Object({
   ...yieldParameters.properties,
