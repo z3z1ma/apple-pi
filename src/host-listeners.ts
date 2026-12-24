@@ -9,7 +9,7 @@ import { privateTLS } from "./private-tls.ts";
 
 // A direct listener is always TLS and always additional to the private loopback API.
 // Require a literal address so a DNS or wildcard bind can't silently change its scope.
-export function directTLS(env = process.env) {
+function directTLS(env = process.env) {
   const { APPLE_PI_TLS_BIND: bind, APPLE_PI_TLS_CERT: cert, APPLE_PI_TLS_KEY: key } = env;
   if (bind === undefined && cert === undefined && key === undefined) return;
   if (!bind || !cert || !key || !isAbsolute(cert) || !isAbsolute(key))

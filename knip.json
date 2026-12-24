@@ -18,7 +18,7 @@
     "examples/activity/{collect,install,retention,view-data,review-queue}.{ts,mjs}"
   ],
   "project": ["src/**/*.{ts,tsx}", "extensions/**/*.ts", "scripts/*.{ts,mjs}", "examples/**/*.{ts,mjs}"],
-  "ignoreBinaries": ["openssl", "rustc", "shellcheck", "Xvfb"],
+  "ignoreBinaries": ["rustc", "shellcheck", "Xvfb"],
   "rules": {
     "cycles": "error"
   }
