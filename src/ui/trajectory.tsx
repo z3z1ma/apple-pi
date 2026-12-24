@@ -1,3 +1,4 @@
+import { useFollowSend } from "./reading-composer.ts";
 import { actionKey } from "./action-title.ts";
 import type { CommandIndex } from "./record-tail.ts";
 import { EFFORTS } from "./model-efforts.ts";
@@ -4842,6 +4843,9 @@ export function TrajectoryView({
       if (current()) api.showRefusal("Couldn’t load the beginning of this conversation. Try Home again.");
     }
   }
+  // The entry echo is best effort. A successful send from this chat also
+  // follows the tail when the host skipped that echo under backpressure.
+  useFollowSend(identity, highlight, latestRecord);
   function latestRecord() {
     firstRequest.current?.abort();
     const log = logRef.current;

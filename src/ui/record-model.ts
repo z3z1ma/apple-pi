@@ -54,7 +54,9 @@ function pageStalled(at: PageCursor, list: StoredEntry[], last: number | null) {
   if (at.before !== undefined && (list[0]?.seq ?? at.before) >= at.before) return true;
   return at.after !== undefined && last !== null && last > at.after && !list.length;
 }
-function newerCursor(end: number | undefined, last: number | null, whole: boolean) {
+function newerCursor(end: number | undefined, last: number | null, whole: boolean, ready: boolean) {
+  // A loaded, empty record has a valid cursor just before sequence zero.
+  if (ready && last !== null && end === undefined) return -1;
   return end !== undefined && (last !== null ? end < last : whole) ? end : undefined;
 }
 
@@ -181,7 +183,8 @@ function useRecordWindow(
     }, failed);
   };
   const end = entries.at(-1)?.seq;
-  const newer = newerCursor(end, last, whole.current);
+  const windowReady = loaded?.key === key && loaded.opening === opened;
+  const newer = newerCursor(end, last, whole.current, windowReady);
   const older = (entries[0]?.seq ?? 0) > 0;
   // The human's own message past the window's end opens the window at the end.
   const ends = useRef(end);
@@ -214,20 +217,20 @@ function useRecordWindow(
   const known = useRef(last);
   useEffect(() => {
     if (
-      end !== undefined &&
+      windowReady &&
       last !== null &&
-      end < last &&
-      (!whole.current || (known.current !== null && end >= known.current))
+      newer !== undefined &&
+      (!whole.current || (known.current !== null && newer >= known.current))
     )
-      read({ after: end });
+      read({ after: newer });
     known.current = last;
-  }, [last, end]);
+  }, [last, newer, windowReady]);
   return {
     entries,
     openingFailed,
     retryOpening: () => setAttempt((n) => n + 1),
     newerFailed,
-    windowReady: loaded?.key === key && loaded.opening === opened,
+    windowReady,
     preview,
     loadingOlder,
     olderFailed,
@@ -375,7 +378,7 @@ export function useRecordData(
     openingFailed,
     retryOpening,
     newerFailed,
-    jumpToLatest: () => jumpToLatest((n) => n + 1),
+    jumpToLatest: () => (opening === null && newerFailed ? retryOpening() : jumpToLatest((n) => n + 1)),
     preview: preview?.id === windowKey ? preview : undefined,
     since,
     inferences,

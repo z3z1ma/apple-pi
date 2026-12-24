@@ -296,6 +296,16 @@ export function onHostEvent(listener: (event: HostEvent) => void) {
   return () => void hostListeners.delete(listener);
 }
 
+// A mobile connection can go silent without closing while a separate POST
+// still succeeds. Expect activity after a send; never retry the write itself.
+type HostStream = { connection: AbortController; received: number };
+let hostStream: HostStream | undefined;
+function expectUpdate(stream: HostStream, before: number) {
+  setTimeout(() => {
+    if (hostStream === stream && stream.received === before) stream.connection.abort();
+  }, 1200);
+}
+
 // Host events for as long as the signal allows, reconnecting after a lost connection while the token is valid. A
 // stream's first state event is whole and each later one carries only changes, which are merged here into the whole state.
 export async function watchHost(
@@ -304,6 +314,16 @@ export async function watchHost(
   signal: AbortSignal,
 ) {
   await subscribe(signal, async () => {
+    const connection = new AbortController();
+    const active = { connection, received: 0 };
+    hostStream = active;
+    const current = AbortSignal.any([signal, connection.signal]);
+    let lastEvent = Date.now();
+    const resume = () => {
+      if (!document.hidden && Date.now() - lastEvent > 15000) connection.abort();
+    };
+    document.addEventListener("visibilitychange", resume, { signal: current });
+    window.addEventListener("online", resume, { signal: current });
     let state: HostState;
     const receive = (received: HostStreamEvent) => {
       const event: HostEvent =
@@ -311,19 +331,23 @@ export async function watchHost(
           ? { type: "state", state: (state = applyBrowserChanges(state, received.changes)) }
           : received;
       if (event.type === "state") state = event.state;
+      active.received++;
+      lastEvent = Date.now();
       onLive(true);
       onEvent(event);
       publishHostEvent(event);
     };
     let issue = "The host closed the update stream.";
     try {
-      const response = await request("/api/events", { signal, headers: { "apple-pi-roster": "1" } });
+      const response = await request("/api/events", { signal: current, headers: { "apple-pi-roster": "1" } });
       if (!response.ok) issue = `The host answered HTTP ${response.status}.`;
-      else await readEvents(response, receive, signal);
+      else await readEvents(response, receive, current);
     } catch (error) {
       issue =
         error instanceof SyntaxError ? "Could not read the host’s updates." : "Could not connect to live updates.";
     } finally {
+      connection.abort();
+      if (hostStream === active) hostStream = undefined;
       onLive(false, issue);
     }
   });
@@ -767,7 +791,14 @@ export async function attachmentBlob(id: string): Promise<Blob> {
 }
 
 // Tools and operations called as the human.
-export const operation = (name: string, params: Record<string, unknown>) => post<Result>(operationPath(name), params);
+export async function operation(name: string, params: Record<string, unknown>) {
+  const stream = hostStream;
+  const before = stream?.received ?? 0;
+  const result = await post<Result>(operationPath(name), params);
+  if (name === "send" && stream && (result?.status === "accepted" || result?.status === "queued"))
+    expectUpdate(stream, before);
+  return result;
+}
 
 // Distinguish a host error message from an unreadable receipt. Neither guarantees rollback.
 function actRefusal(status: number, result: Record<string, unknown> | null) {

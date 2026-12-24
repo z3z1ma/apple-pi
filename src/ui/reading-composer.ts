@@ -40,7 +40,7 @@ export function useReadingComposer() {
   return { composerHidden: hidden, toggleComposer };
 }
 
-// Follow only a successful, single-recipient send from the same map selection.
+// Follow only a successful, single-recipient send from the same chat or map selection.
 // Re-selecting even the same agent invalidates any outstanding acknowledgement.
 let reader: { id: string; follow: () => void } | undefined;
 export function useFollowSend(id: string | undefined, selection: unknown, follow: () => void) {
