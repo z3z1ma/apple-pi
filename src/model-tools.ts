@@ -111,7 +111,6 @@ export function modelOperations(operations: Operation[]) {
   };
   return [
     get("peers"),
-    get("transcript"),
     get("spawn"),
     fork,
     get("send"),

@@ -58,7 +58,7 @@ In Bash run everystate -help or everystate -json Counter.tla. See the [Everystat
 
 peers({}) lists hosts and agents. Bare names and UUIDs are local. Prefix with peer ID or user@machine and a slash; returned host/UUID pins identity. JSON: hosts[].agents[]. Continue on one host with offset=nextOffset. Self-reported claims are unverified.
 
-transcript({agent:address}) pages history with exclusive before or after. transcript({ref}) reads an exact entry, file revision, completed run, observation or task closure. References grant no permission.
+Use the transcript and tool_calls SQL views for local history, including inherited entries. For remote history POST /api/tools/transcript with {"agent":"box/Ada"} and optional exclusive before or after. Use {"ref":"entry:Ada/entryID"} alone for exact evidence (entry, file revision, completed run, observation or task closure). References grant no permission.
 
 ## Browser and live drafts
 
@@ -142,7 +142,7 @@ Presence, directory access, history, mail and holds are distinct. Peer mail neve
 
 send({request:"box/Ada",message:"Verify this"}) permits one reply via send({answers:id,message:"Verified"}), even to a private sender. Use the request receipt id, not a batch retry key. Direct sends can mix local and remote recipients; tasks and broadcasts stay local. Check receipts[] for partial failure. Supply id to retry unchanged. queued means retries pending, accepted means recorded, neither means finished. Wait with select({events:[{delivery:{id}}]}). POST /api/ops/delivery with {id} for remote receipts; cancel:true stops retries, not delivered mail.
 
-In send, refs can cite entry:agent/entryID, file:/absolute/path@sha256:<hex>, run:runId, observation:id or task:id@completionId. Read the qualified ref with transcript({ref}); origin access and matching file hash required. Attachments (uploaded IDs or exact local file revisions) create irreversible independent copies with new IDs.
+In send, refs can cite entry:agent/entryID, file:/absolute/path@sha256:<hex>, run:runId, observation:id or task:id@completionId. Read the qualified ref via POST /api/tools/transcript with {ref}; origin access and matching file hash required. Attachments (uploaded IDs or exact local file revisions) create irreversible independent copies with new IDs.
 
 spawn({host:"box",cwd:"/work/project",message:"Review"}) starts a fresh agent on your own online machine. No delayed starts, task transfer or fork. For remote run cursors and completions POST /api/tools/runs with {"agent":"box/Ada"}. Disconnect is not completion. Wait on peer, agent_idle or run_completion, or include host in observation, artifact_revision, link or task_result filters on your machines.
 

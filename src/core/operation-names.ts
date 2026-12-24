@@ -5,7 +5,7 @@ export const shellToolNames = ["bash", "monitor", "terminal"];
 // This is documentation, never a substitute for checking the caller at dispatch.
 export function callerScope(name: string) {
   if ([...shellToolNames, "checkpoint", "yield", "exit"].includes(name)) return "Model only";
-  if (name === "attentiveness" || name === "stats" || name === "task_usage" || name === "runs")
+  if (["attentiveness", "stats", "task_usage", "runs", "transcript"].includes(name))
     return "HTTP (human or scoped trajectory)";
   if (name === "code_room") return "Trajectory HTTP only";
   if (["task_join", "task_leave", "elicit", "decision_update", "select"].includes(name))
