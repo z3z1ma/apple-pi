@@ -1832,7 +1832,7 @@ function CommandSummary({ c, now, drag }: { c: LiveCommand; now: number; drag: D
   );
 }
 function commandMode(c: LiveCommand) {
-  return [c.background && "monitor", c.steer_lines && "line watcher"].filter(Boolean).join(" · ");
+  return [c.background && "pipe", c.steer_lines && "line watcher"].filter(Boolean).join(" · ");
 }
 function CommandRow({ c, now, lost, drag }: { drag: DragProps; c: LiveCommand; now: number; lost: boolean }) {
   const menu = useRef<HTMLDivElement>(null);

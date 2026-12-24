@@ -94,7 +94,7 @@ const alwaysVisible = (item: Item) =>
   Boolean(item.decisions?.length) ||
   humanVisibleCalls(item).length > 0;
 
-// A monitor reports its exit as a separate note, with the log paths in the same entry.
+// A pipe reports its exit as a separate note, with the log paths in the same entry.
 // Keep it in activity alongside the calls; the command record already supplies issue counts.
 export const processExitTitle = (text: string) => /^(?:Host: )?(Process \d+ exited with code -?\d+)\./.exec(text)?.[1];
 
@@ -139,13 +139,13 @@ export const backgroundHead = (item: Item | null) => Boolean(item && (fromPeer(i
 export const backgroundContext = (turn: Turn) => backgroundHead(turn.head) && !turn.items.some(conversationalHuman);
 
 // Label groups by their actual traffic, using the triggering context only when no traffic occurs in a piece.
-export function backgroundKind(items: Item[], fallback: "peer" | "monitor" = "peer"): "peer" | "monitor" | "mixed" {
-  const monitor = items.some(fromWatcher);
+export function backgroundKind(items: Item[], fallback: "peer" | "pipe" = "peer"): "peer" | "pipe" | "mixed" {
+  const pipe = items.some(fromWatcher);
   const peer = items.some(
     (item) =>
       fromPeer(item) || callsOf(assistantOf(item)).some((call) => call.name === "send" && !humanSend(item, call)),
   );
-  return monitor && peer ? "mixed" : monitor ? "monitor" : peer ? "peer" : fallback;
+  return pipe && peer ? "mixed" : pipe ? "pipe" : peer ? "peer" : fallback;
 }
 
 function coordinationItem(item: Item) {

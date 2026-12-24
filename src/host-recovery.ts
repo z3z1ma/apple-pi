@@ -9,10 +9,10 @@ function priorWork(store: Store, trajectory: Trajectory, hostId: string, inferen
       .openInferences(trajectory.id, hostId)
       .map((inference) => `inference ${inference.id} dispatched ${inference.created_at} (${inferenceEnd})`),
     ...store
-      .openMonitors(trajectory.id, hostId)
+      .openPipes(trajectory.id, hostId)
       .map(
         (command) =>
-          `command ${command.id} ${JSON.stringify(command.command)} (monitor) ${command.state === "queued" ? "was queued; never started" : "was running; not restored"}`,
+          `command ${command.id} ${JSON.stringify(command.command)} (pipe) ${command.state === "queued" ? "was queued; never started" : "was running; not restored"}`,
       ),
   ];
 }

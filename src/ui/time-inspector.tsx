@@ -81,7 +81,7 @@ const activityNames = new Map([
   ["work", "Inference"],
   ["edit", "Context"],
   ["fork", "Fork"],
-  ["background", "Monitor"],
+  ["background", "Pipe"],
   ["command", "Command"],
 ]);
 export function activityType(e: TimeEvent) {
@@ -138,7 +138,7 @@ export function eventLabel({ kind, label, fact }: TimeEvent) {
     if (command) return `${commandTitle(command)} · ${label}`;
   }
   if (kind === "edit") return label === "rollback" ? "Restored context" : "Updated context";
-  if (kind === "command" || kind === "background") return commandTitle(label.replace(/^monitor · /, ""));
+  if (kind === "command" || kind === "background") return commandTitle(label.replace(/^(?:pipe|monitor) · /, ""));
   if (kind !== "said" && kind !== "wait") return label;
   return quotedLabel(fact, label);
 }

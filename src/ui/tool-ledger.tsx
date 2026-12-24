@@ -28,12 +28,12 @@ function entryTitle({ entry, source }: Item["entries"][0], message: boolean, pid
     const sender = entry.type === "custom_message" ? (entry.details as DeliveryDetails | undefined)?.sender : null;
     return sender ? `From ${sender}` : "Agent message";
   }
-  if (source === "watcher") return pid ? `Process ${pid}` : "Monitor output";
+  if (source === "watcher") return pid ? `Process ${pid}` : "Pipe output";
   if (source !== "note") return "Record entry";
   return (entry.type === "custom_message" && processExitTitle(blocksText(entry.content))) || "Host note";
 }
 
-function monitorPid({ entry, source }: Item["entries"][0]) {
+function pipePid({ entry, source }: Item["entries"][0]) {
   const raw = source === "watcher" && entry.type === "custom_message" ? entry.content : null;
   return typeof raw === "string" ? /^Host: Process (\d+) stdout:/.exec(raw)?.[1] : undefined;
 }
@@ -45,7 +45,7 @@ function ledgerRow(item: Item, records: Map<string, CommandRecord>, now: number)
   let failed: string | undefined;
   let expected: string | undefined;
   let message = first.source === "peer";
-  const monitor = first.source === "watcher";
+  const pipe = first.source === "watcher";
   const labels: string[] = [];
   const timing = itemTiming(item, records, now, (call, record, status, error) => {
     const outcome = callOutcome(record, status, error);
@@ -54,7 +54,7 @@ function ledgerRow(item: Item, records: Map<string, CommandRecord>, now: number)
     if (call.name === "send") message = true;
     labels.push(callLabel(call));
   });
-  const pid = monitorPid(first);
+  const pid = pipePid(first);
   const title = labels.join(" · ") || entryTitle(first, message, pid);
   return {
     item,
@@ -64,7 +64,7 @@ function ledgerRow(item: Item, records: Map<string, CommandRecord>, now: number)
     failed,
     expected,
     message,
-    monitor,
+    pipe,
     pid,
     call: !!labels.length,
   };
@@ -290,7 +290,7 @@ const LedgerBands = memo(function LedgerBands({
   ));
 });
 
-export type LedgerFilter = "All" | "Calls" | "Messages" | "Monitor" | "Issues";
+export type LedgerFilter = "All" | "Calls" | "Messages" | "Pipe" | "Issues";
 export function ToolLedger({
   ledger,
   renderItem,
@@ -320,7 +320,7 @@ export function ToolLedger({
       All: rows,
       Calls: rows.filter((r) => r.call),
       Messages: rows.filter((r) => r.message),
-      Monitor: rows.filter((r) => r.monitor),
+      Pipe: rows.filter((r) => r.pipe),
       Issues: rows.filter((r) => r.failed),
     }),
     [rows],

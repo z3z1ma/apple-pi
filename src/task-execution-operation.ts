@@ -21,7 +21,7 @@ export function taskExecutionOperation(store: Store, controls: Controls) {
     const { runs, commands } = store.taskExecution.status(task);
     if (!id) return;
     const ownRun = runs.some((r) => r.trajectoryId === id);
-    // A script may itself be running in an old owned monitor. Reject that ambiguous self-cancellation;
+    // A script may itself be running in an old owned pipe. Reject that ambiguous self-cancellation;
     // a model running on another task may cancel its own earlier, task-owned command safely.
     const ownScriptCommand = caller.position().callId !== null && commands.some((c) => c.trajectoryId === id);
     if (ownRun || ownScriptCommand)

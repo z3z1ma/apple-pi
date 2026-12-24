@@ -54,7 +54,7 @@ export function recordTail<T extends { id: number }>(
   );
 }
 
-// A long-lived monitor must not pin the whole history. Revisit just outstanding commands,
+// A long-lived pipe must not pin the whole history. Revisit just outstanding commands,
 // including failed expectations whose fork entry is recorded separately after exit.
 export function commandActivity(
   read: (after: number, pending: number[]) => Promise<{ rows: CommandRecord[]; views: number[] } | CommandRecord[]>,
@@ -96,7 +96,7 @@ export function commandActivity(
     if (changed) publish([...byId.values()].sort((a, b) => a.id - b.id));
   }
   return coalesced(() => {
-    // Bound the URL even on hosts with unusually many simultaneous monitors.
+    // Bound the URL even on hosts with unusually many simultaneous pipes.
     return pending.size > 256 ? read(0, []) : read(after, [...pending]);
   }, merge);
 }

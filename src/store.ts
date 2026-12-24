@@ -425,7 +425,7 @@ CREATE TABLE IF NOT EXISTS messages (
   sender_id TEXT REFERENCES trajectories(id),
   task_id INTEGER REFERENCES tasks(id),
   -- message: sent with send; notice: a task membership or status change by the sender; watcher: one stdout
-  -- line of the sender's monitor or service command_id; note: a host fact, about command_id when set (its exit);
+  -- line of the sender's pipe or service command_id; note: a host fact, about command_id when set (its exit);
   -- interruption: a host fact that the trajectory's host stopped without a deliberate shutdown, or that the
   -- workspace was restored from a checkpoint.
   kind TEXT NOT NULL CHECK (kind IN ('message', 'notice', 'watcher', 'note', 'interruption')),
@@ -465,7 +465,7 @@ CREATE TABLE IF NOT EXISTS attachments (
 );
 CREATE TABLE IF NOT EXISTS commands (
   -- Every Bash launch. The id is the command's handle; pgid is its process group, the pid of its shell, once it
-  -- runs. background: a monitor call; steer_lines: its stdout lines wake its trajectory. A mismatch
+  -- runs. background: a pipe call; steer_lines: its stdout lines wake its trajectory. A mismatch
   -- between expect and the actual exit records the entry holding the result as fork_entry_id. A view's command
   -- has one row per view and source, call_id 'view:<view path>#<source>', holding its latest run and its args.
   id INTEGER PRIMARY KEY,
@@ -2145,8 +2145,8 @@ export function openStore(path: string, writer?: DatabaseSync) {
         created_at: string;
       }[],
 
-    // Monitors of the trajectory on that host that never ended.
-    openMonitors: (trajectoryId: string, hostId: string) =>
+    // Pipes of the trajectory on that host that never ended.
+    openPipes: (trajectoryId: string, hostId: string) =>
       db
         .prepare(
           "SELECT id, command, state FROM commands WHERE trajectory_id = ? AND host_id = ? AND background = 1 AND state IN ('queued', 'running') ORDER BY id",
@@ -3036,7 +3036,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
         .run(now()),
 
     // The debts whose debtor ended its last run itself, without a provider failure, is not held and waits on nothing the
-    // host knows will wake it: a pending waking message or interruption, a monitor, a service, an unanswered request, or
+    // host knows will wake it: a pending waking message or interruption, a pipe, a service, an unanswered request, or
     // an agent that owes it a word.
     brokenDebts: () =>
       db

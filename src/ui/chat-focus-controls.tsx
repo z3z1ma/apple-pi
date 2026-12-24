@@ -134,14 +134,14 @@ function messageCount(items: Item[]) {
 }
 
 export const backgroundLabel = (kind: ReturnType<typeof backgroundKind>) =>
-  ({ peer: "Agent coordination", monitor: "Monitor activity", mixed: "Background activity" })[kind];
+  ({ peer: "Agent coordination", pipe: "Pipe activity", mixed: "Background activity" })[kind];
 
 const plural = (count: number, noun: string, many = `${noun}s`) => `${count} ${count === 1 ? noun : many}`;
 
-function activityCounts(messages: number, monitorLines: number, calls: number, items: number) {
+function activityCounts(messages: number, pipeLines: number, calls: number, items: number) {
   const counts = [
     messages && plural(messages, "message"),
-    monitorLines && plural(monitorLines, "monitor line"),
+    pipeLines && plural(pipeLines, "pipe line"),
     calls && plural(calls, "call"),
   ].filter(Boolean);
   return counts.length ? counts : [plural(items, "activity entry", "activity entries")];
@@ -149,14 +149,14 @@ function activityCounts(messages: number, monitorLines: number, calls: number, i
 
 function ActivityFacts({
   messages,
-  monitorLines,
+  pipeLines,
   items,
   turns,
   working,
   facts,
 }: {
   messages: number;
-  monitorLines: number;
+  pipeLines: number;
   items: number;
   turns: number | undefined;
   working: boolean;
@@ -164,7 +164,7 @@ function ActivityFacts({
 }) {
   return (
     <>
-      {activityCounts(messages, monitorLines, facts.calls, items).map((count) => (
+      {activityCounts(messages, pipeLines, facts.calls, items).map((count) => (
         <span key={count}>{count}</span>
       ))}
       {facts.calls > 0 && !messages && <span>{facts.took}</span>}
@@ -190,7 +190,7 @@ type ActivityFoldProps = {
 
 type CoordinationFoldProps = ActivityFoldProps & {
   turns?: number | undefined;
-  fallback?: "peer" | "monitor" | undefined;
+  fallback?: "peer" | "pipe" | undefined;
 };
 
 export function CoordinationFold({ items, turns, fallback, ...props }: CoordinationFoldProps) {
@@ -255,7 +255,7 @@ function activitySummary({ items, records, now, open, renderItem }: ActivityFold
   const first = items[0]!.entries[0].seq;
   const last = items.reduce((seq, item) => Math.max(seq, item.entries.at(-1)!.seq), first);
   const messages = messageCount(items);
-  const monitorLines = items.filter((item) => item.entries[0].source === "watcher").length;
+  const pipeLines = items.filter((item) => item.entries[0].source === "watcher").length;
   const facts = factsOf(items, records, now);
   const ledger = renderItem && needsLedger(items, open, facts) ? ledgerOf(items, records, now) : null;
   const issues = ledger ? ledger.rows.filter((row) => row.failed).map((row) => row.item) : facts.failed;
@@ -264,12 +264,12 @@ function activitySummary({ items, records, now, open, renderItem }: ActivityFold
     first,
     last,
     messages,
-    monitorLines,
+    pipeLines,
     ledger,
     issues,
     expected,
     facts,
-    toolsOnly: !messages && !monitorLines && facts.calls > 0,
+    toolsOnly: !messages && !pipeLines && facts.calls > 0,
   };
 }
 
@@ -328,7 +328,7 @@ function ActivityTrigger({
   toggle: () => void;
 }) {
   const { kind, open, label, items, turns, working } = fold;
-  const { toolsOnly, messages, monitorLines, facts, expected } = summary;
+  const { toolsOnly, messages, pipeLines, facts, expected } = summary;
   return (
     <button
       type="button"
@@ -345,7 +345,7 @@ function ActivityTrigger({
       <span className="activity-facts">
         <ActivityFacts
           messages={messages}
-          monitorLines={monitorLines}
+          pipeLines={pipeLines}
           items={items.length}
           turns={turns}
           working={working}

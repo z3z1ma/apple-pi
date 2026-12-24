@@ -46,7 +46,7 @@ export function stopsAll(state: HostState) {
   const parts = [
     runs && counted(runs, "working agent", "working agents"),
     state.commands.length - background && counted(state.commands.length - background, "command", "commands"),
-    background && counted(background, "monitor", "monitors"),
+    background && counted(background, "pipe", "pipes"),
   ].filter(Boolean);
   return parts.length
     ? `stops ${parts.slice(0, -1).join(", ")}${parts.length > 1 ? " and " : ""}${parts.at(-1)}`
@@ -303,7 +303,7 @@ export function stops(state: HostState, name: string) {
   const foreground = commands.length - background;
   const parts = [
     foreground && `${foreground} command${foreground > 1 ? "s" : ""}`,
-    background && `${background} monitor${background > 1 ? "s" : ""}`,
+    background && `${background} pipe${background > 1 ? "s" : ""}`,
   ].filter(Boolean);
   return `stops ${name}${parts.length ? ` and ${parts.join(" and ")}` : ""}`;
 }

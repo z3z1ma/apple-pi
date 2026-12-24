@@ -1,3 +1,4 @@
+import { recordedCommandNames } from "../core/operation-names.ts";
 // Search the same text leaves and host word index as the workspace palette. Scope before
 // ordering/paging: a record can have matches far beyond the entries loaded in its reader.
 export const searchableFields = [
@@ -63,7 +64,7 @@ SELECT entry, seq, field, role,
   CASE WHEN field = 'command' AND path GLOB '$.message.content[[]*].arguments' THEN (
     SELECT count(*) FROM entries source JOIN json_each(source.entry, '$.message.content') b
     WHERE source.rowid = placed.sourceId AND b.type = 'object' AND b.value ->> '$.type' = 'toolCall'
-      AND b.value ->> '$.name' IN ('bash','monitor')
+      AND b.value ->> '$.name' IN (${recordedCommandNames.map((name) => `'${name}'`).join(",")})
       AND b.key < CAST(substr(placed.path, length('$.message.content[') + 1) AS INTEGER)
   ) END AS commandIndex
 FROM placed ORDER BY seq DESC`;

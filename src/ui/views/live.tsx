@@ -393,7 +393,7 @@ function CommandRow({ state, c, now }: { state: HostState; c: Command; now: numb
       <button className="live-command-h" onClick={press}>
         <Mark state={state} name={c.trajectory} size="xs" />
         <b>{c.trajectory}</b>
-        <span className="word">{c.state === "queued" ? "queued" : c.background ? "monitor" : "running"}</span>
+        <span className="word">{c.state === "queued" ? "queued" : c.background ? "pipe" : "running"}</span>
         <span>{elapsed(c.started_at ?? c.queued_at, now)}</span>
         <span>load {c.load}</span>
         <span title={`Command ${c.id}`}>#{c.id}</span>

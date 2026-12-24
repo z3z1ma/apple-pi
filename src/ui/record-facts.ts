@@ -284,7 +284,7 @@ function callPending(
   return record?.state === "queued" || record?.state === "running" || (!status && !result);
 }
 
-// A monitor's receipt may precede completion. Prefer actual process times;
+// A pipe's receipt may precede completion. Prefer actual process times;
 // tools without a command record use their call and result timestamps.
 function callTiming(
   record: CommandRecord | undefined,

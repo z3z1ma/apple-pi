@@ -1,3 +1,4 @@
+import { recordedCommandNames } from "../core/operation-names.ts";
 import type { RecordHit, TextHit } from "./record-find-model.ts";
 
 // The reader can finish fetching an older entry after Find has already closed.
@@ -13,7 +14,9 @@ export function markCurrent(hit: TextHit | null) {
 }
 
 function openCommand(article: HTMLElement, index: number) {
-  const call = article.querySelectorAll<HTMLElement>('.tool-call:is([data-tool="bash"], [data-tool="monitor"])')[index];
+  const call = article.querySelectorAll<HTMLElement>(
+    recordedCommandNames.map((name) => `.tool-call[data-tool="${name}"]`).join(","),
+  )[index];
   // The disclosure owns its state in BashCall. Never activate arbitrary matched markup.
   call?.querySelector<HTMLButtonElement>(':scope > .tool-line > button.call-open[aria-expanded="false"]')?.click();
   return call;

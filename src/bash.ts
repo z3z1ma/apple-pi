@@ -17,7 +17,7 @@ import type { Store, Trajectory } from "./store.ts";
 export const DEFAULT_LOAD = 1;
 const HUMAN_CANCEL = "by the human";
 // Fixed window from the first notification, not a debounce that could starve continuous output.
-const MONITOR_BATCH_MS = 3000;
+const PIPE_BATCH_MS = 3000;
 
 const timeout = Type.Optional(Type.Number({ description: "Seconds before the command is killed. No default." }));
 const load = (description: string) => Type.Optional(Type.Number({ minimum: 0, description }));
@@ -40,7 +40,7 @@ const bashParameters = Type.Object(
   strict,
 );
 
-const monitorParameters = Type.Object(
+const pipeParameters = Type.Object(
   {
     command: Type.String(),
     wake: Type.Optional(
@@ -67,7 +67,7 @@ export type TerminalParams = Static<typeof terminalParameters>;
 type Launch = Static<typeof bashParameters> & {
   background?: boolean;
   steer_lines?: boolean;
-  wake?: Static<typeof monitorParameters>["wake"];
+  wake?: Static<typeof pipeParameters>["wake"];
   cwd?: string;
   args?: string[];
   input?: string;
@@ -239,7 +239,7 @@ function expectationMismatch(end: RunEnd, expect: Launch["expect"]) {
   return end.state === "exited" && expect ? (end.exitCode === 0) !== (expect === "success") : null;
 }
 
-function reportMonitor(params: Launch, pid: number | undefined, signal: AbortSignal) {
+function reportPipe(params: Launch, pid: number | undefined, signal: AbortSignal) {
   return params.background && pid !== undefined && (!signal.aborted || signal.reason === HUMAN_CANCEL);
 }
 
@@ -327,7 +327,7 @@ export function createCommands({
           deliver(trajectory).catch(() => {});
           changed();
         }
-      }, MONITOR_BATCH_MS);
+      }, PIPE_BATCH_MS);
     };
     const readEvents = params.wake === "event" ? eventReader(steer) : undefined;
 
@@ -384,9 +384,9 @@ export function createCommands({
     const expectation = expectationText(id, params.expect, mismatch);
     const output = commandOutput(params, pid, paths, stdout, stderr);
     const text = [...output, status + expectation].join("\n\n");
-    // A monitor that ran reports its end to its trajectory as a waking fact, after its notifications, unless a stop
+    // A pipe that ran reports its end to its trajectory as a waking fact, after its notifications, unless a stop
     // ended it: the stop's own fact names it. One that never ran ends its call with the result.
-    const report = reportMonitor(params, pid, signal);
+    const report = reportPipe(params, pid, signal);
     const notified = store.transaction(() => {
       const notified = flush();
       store.endCommand(id, end.state, end.exitCode, mismatch);
@@ -458,13 +458,13 @@ export function createCommands({
       },
     });
 
-    const monitor = defineTool({
-      name: "monitor",
-      label: "monitor",
+    const pipe = defineTool({
+      name: "pipe",
+      label: "pipe",
       description:
-        "Background bash -c in your cwd, stdin closed. Returns pid (kill to stop) and log paths; wakes with exit status. Use command ID, not pid, for select.",
-      parameters: monitorParameters,
-      prepareArguments: (args) => coerce(monitorParameters, args),
+        "Run bash -c in the background in your cwd, stdin closed. Pipe exit status and optional stdout events or lines to your trajectory. Returns pid (kill to stop) and log paths. Use command ID, not pid, for select.",
+      parameters: pipeParameters,
+      prepareArguments: (args) => coerce(pipeParameters, args),
       execute: async (callId, params, signal) => {
         const launched = { ...params, background: true, steer_lines: params.wake === "lines" };
         const { id, ...paths } = add(trajectory, callId, launched);
@@ -503,7 +503,7 @@ export function createCommands({
       },
     });
 
-    return [bash, monitor, terminal] as ToolDefinition[];
+    return [bash, pipe, terminal] as ToolDefinition[];
   }
 
   const generation = (id: number) => active.get(id)?.generation;

@@ -1,3 +1,4 @@
+import { recordedCommandNames } from "../core/operation-names.ts";
 import { useFollowSend } from "./reading-composer.ts";
 import { actionKey } from "./action-title.ts";
 import type { CommandIndex } from "./record-tail.ts";
@@ -318,8 +319,6 @@ const ACKNOWLEDGED = new Set([
   "task_rename",
 ]);
 
-const COMMAND_TOOLS = new Set(["bash", "monitor"]);
-
 function terminalId(args: any, outcome: Outcome | undefined) {
   return args.id === undefined ? /^Terminal (\S+)/.exec(outcome?.value ?? "")?.[1] : String(args.id);
 }
@@ -370,8 +369,8 @@ function bashDetails(tool: string, outcome: Outcome | undefined): BashDetails | 
 
 function bashVerb(tool: string, record: CommandRecord | undefined, outcome: Outcome | undefined) {
   if (!record) return outcome ? `Called ${tool}` : `Calling ${tool}`;
-  if (record.background && record.state === "running") return "Monitoring";
-  if (record.background && record.state === "exited") return "Monitored";
+  if (record.background && record.state === "running") return "Running in background";
+  if (record.background && record.state === "exited") return "Ran in background";
   return VERB[record.state] ?? record.state;
 }
 
@@ -823,7 +822,7 @@ function BlockCall({
     <div className="call">
       {block.name === "terminal" ? (
         <TerminalCall args={block.arguments ?? {}} outcome={outcome} scripts={scripts} selecting={selecting} />
-      ) : COMMAND_TOOLS.has(block.name) ? (
+      ) : recordedCommandNames.includes(block.name) ? (
         <BashCall
           tool={block.name}
           args={block.arguments ?? {}}
@@ -4605,7 +4604,7 @@ export function TrajectoryView({
     render: () => ReactNode,
     active: boolean,
     count?: number,
-    fallback?: "peer" | "monitor",
+    fallback?: "peer" | "pipe",
   ) {
     const open = reveal(`p${key}`, items) || isOpen(`p${key}`, false);
     return (
@@ -4664,7 +4663,7 @@ export function TrajectoryView({
     return activity === "coordination" ? (
       <CoordinationFold
         key={`w${key}`}
-        fallback={turn.head?.entries[0].source === "watcher" ? "monitor" : "peer"}
+        fallback={turn.head?.entries[0].source === "watcher" ? "pipe" : "peer"}
         {...props}
       />
     ) : (

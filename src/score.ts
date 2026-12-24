@@ -225,7 +225,7 @@ export function readScore(
         kind: c.background ? "background" : "command",
         from: ms(c.queued_at),
         to: end,
-        words: c.background ? `monitor · ${line}` : line,
+        words: c.background ? `pipe · ${line}` : line,
       });
       const outcome = c.exit_code !== null ? `exit ${c.exit_code}` : String(c.state).replace("_", " ");
       if (["failed", "timed_out"].includes(c.state) || (c.exit_code && c.mismatch !== 0))

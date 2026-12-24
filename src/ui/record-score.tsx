@@ -19,7 +19,7 @@ import "./record-score.css";
 type Timing = { ms: number; running: boolean; command: boolean };
 type Pulse = { x: number; at: StoredEntry; timing: Timing | null; failed: boolean };
 
-// Command execution excludes the queue and can outlast a monitor's launch
+// Command execution excludes the queue and can outlast a pipe's launch
 // result. For other tools measure response latency, never the next inference.
 function callTiming(item: Item, id: string, record: CommandRecord | undefined, now: number): Timing | null {
   if (record) {
@@ -55,7 +55,7 @@ function pulseOf(item: Item, x: number, records: Map<string, CommandRecord>, now
 
 // Keep one fixed scale across sections, resizes and live updates. The log
 // maps a 50ms read, a 1s command and a minute-long job to ~7, 14 and 23px.
-// Ease into the last few pixels so minutes-long monitors still have range.
+// Ease into the last few pixels so minutes-long pipes still have range.
 function amplitude(pulse: Pulse) {
   const height = 1 + 1.35 * Math.log1p((pulse.timing?.ms ?? 0) / 22);
   return height < 9 ? height : 12 - 3 * Math.exp((9 - height) / 3);
@@ -460,7 +460,7 @@ export function TimeJump({ name, at, compact = false }: { name: string; at: Stor
 }
 
 // A single time axis for the commands in one expanded disclosure. Background
-// monitors can outlive their tool result, so include their actual end times.
+// pipes can outlive their tool result, so include their actual end times.
 const ExecutionWindow = createContext<{ start: number; end: number } | null>(null);
 
 export function ActivityWindow({

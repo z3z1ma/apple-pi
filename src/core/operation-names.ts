@@ -1,5 +1,8 @@
 // These tools have no HTTP handler. A same-named custom executable would be misleading.
-export const shellToolNames = ["bash", "monitor", "terminal"];
+export const shellToolNames = ["bash", "pipe", "terminal"];
+
+// Transcript readers also recognize the former name of pipe, never a live tool alias.
+export const recordedCommandNames: readonly string[] = ["bash", "pipe", "monitor"];
 
 // Discovery and the generated host inventory describe the same coarse authority.
 // This is documentation, never a substitute for checking the caller at dispatch.

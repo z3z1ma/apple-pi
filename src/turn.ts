@@ -1,3 +1,4 @@
+import { recordedCommandNames } from "./core/operation-names.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { entryHeaders } from "./record-headers.ts";
 import { runOrigin } from "./work-returns.ts";
@@ -154,7 +155,7 @@ function steps(db: DatabaseSync, id: string, first: number, last: number) {
 
 // Only a short cue, never raw argument objects, terminal input or message bodies.
 function cue(tool: string, args: Record<string, unknown>) {
-  if (tool === "bash" || tool === "monitor") return args.command;
+  if (recordedCommandNames.includes(tool)) return args.command;
   if (tool === "introspect") return args.query;
   if (tool === "send") return mailCue(args);
   if (tool === "elicit") return decisionCue(args);

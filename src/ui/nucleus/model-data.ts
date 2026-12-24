@@ -213,7 +213,7 @@ function localSignals(a: Agent, edges: Edge[], events: SceneEvent[]) {
       kind: "tool",
       id: `cmd:${c.id}`,
       at: Date.parse(c.started_at ?? c.queued_at),
-      label: c.background ? "monitor" : "bash",
+      label: c.background ? "pipe" : "bash",
     });
 }
 

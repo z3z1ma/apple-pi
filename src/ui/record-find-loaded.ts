@@ -1,3 +1,4 @@
+import { recordedCommandNames } from "../core/operation-names.ts";
 import type { StoredEntry } from "./api.ts";
 import type { Scope, TextHit } from "./record-find-model.ts";
 
@@ -30,7 +31,7 @@ function* blockFields(
   let command = 0;
   for (const block of content) {
     if (block.type === "text" && includeText) yield { role, field: "text", text: block.text, commandIndex: null };
-    if (block.type !== "toolCall" || !["bash", "monitor"].includes(block.name)) continue;
+    if (block.type !== "toolCall" || !recordedCommandNames.includes(block.name)) continue;
     const text = block.arguments.command;
     if (includeCommands && typeof text === "string") yield { role, field: "command", text, commandIndex: command };
     command++;

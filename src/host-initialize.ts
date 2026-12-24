@@ -40,7 +40,7 @@ Without Accept, expect plain text. With it, expect structured results or {error}
 - record → observe, link or decision_update with the corresponding fields.
 - elicit({get:42}) → elicitation_get with {"id":42}; elicit({cancel:42,revision:2}) → elicitation_cancel with {"id":42,"revision":2}. Questions and notices use elicit. See ${join(stateDir, "reference", "decisions.md")}.
 - select({events:[{agent_idle:"Ada"}],timeout_ms:30000}) → select with {"any":[{"agent_idle":"Ada"}],"timeout_ms":30000}. Use all instead of any for mode:"all". Nested groups keep any/all. A script gets {text,reason} without consuming mail, suspending execution or replacing a model wait.
-- bash, monitor, terminal, checkpoint, yield and exit have no HTTP route. HTTP also offers attentiveness ({"idle_wake_ms":60000} to wake yourself when idle, null to disable). Explicit waits, holds and admission controls take precedence.
+- bash, pipe, terminal, checkpoint, yield and exit have no HTTP route. HTTP also offers attentiveness ({"idle_wake_ms":60000} to wake yourself when idle, null to disable). Explicit waits, holds and admission controls take precedence.
 
 ## Read-only SQL
 
@@ -76,7 +76,7 @@ Put non-hidden executables directly in these directories under your stack direct
 
 An operation’s name is its filename without suffix: lowercase letters, digits and hyphens, unique and not a built-in. Its first comment line after #! describes it. POST /api/ops/<name> runs it from the parent of operations/. Validate stdin JSON yourself; APPLE_PI_CALLER identifies the caller or human. Stdout is the result; an exact final line "Recorded <reference>." (no spaces in the reference) returns a ref. Nonzero exit reports the end of stderr. A held owner cannot run an operation.
 
-Services run once HTTP and their owner are available. Removal, revision, hold or retirement cancels them; resume can restart a cancelled revision. Finished services wait for revision or host restart. Stdout lines wake an agent owner in batches like monitor with wake:lines; shared services wake nobody. After crash, human cancellation or startup with a new shared revision, human approval is needed to start that revision until it changes or the host restarts. Stop all pauses shared services. A new shared service discovered during operation can start immediately.
+Services run once HTTP and their owner are available. Removal, revision, hold or retirement cancels them; resume can restart a cancelled revision. Finished services wait for revision or host restart. Stdout lines wake an agent owner in batches like pipe with wake:lines; shared services wake nobody. After crash, human cancellation or startup with a new shared revision, human approval is needed to start that revision until it changes or the host restarts. Stop all pauses shared services. A new shared service discovered during operation can start immediately.
 `;
 
 export async function initializeStore(stateDir: string) {
