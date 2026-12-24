@@ -33,7 +33,9 @@ function Horizon({ day }: { day: boolean }) {
       if (!ctx) return;
       ctx.scale(scale, scale);
       const f = field(w, h, 0, "orbit");
-      sky(ctx, f, 0, { x: 0, y: 0 }, 0, f, ink);
+      // On paper, keep the orbital engraving but omit the map's tiny hour
+      // labels, grid and scattered dust behind the text.
+      if (!day) sky(ctx, f, 0, { x: 0, y: 0 }, 0, f, ink);
       paths(ctx, f, 0, 1, ink);
     });
     resize.observe(node);

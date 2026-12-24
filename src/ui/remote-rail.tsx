@@ -15,7 +15,15 @@ import { useOwnerIssues, useOwners, type OwnerSnapshot } from "./owner-snapshots
 import { visitAgent } from "./rail-visit.ts";
 import { useRailFolds } from "./rail-folds.ts";
 import { decodePreference, numberMap } from "./preferences.ts";
-import { AgentIdentity, BranchFacts, DirectoryLabel, Unread, rowStatus, useRowFacts } from "./rail-facts.tsx";
+import {
+  AgentIdentity,
+  BranchFacts,
+  DirectoryLabel,
+  Unread,
+  agentStatus,
+  rowStatus,
+  useRowFacts,
+} from "./rail-facts.tsx";
 import { machineName, useDirectory } from "./remote-directory.tsx";
 import { RemoteMenu, remoteContextMenu, remoteMenuKey } from "./remote-menu.tsx";
 import {
@@ -142,7 +150,12 @@ function useRemoteStatus(host: Machine, a: RosterAgent, nestedLeave: boolean) {
       t.directoryError ? "Directory unavailable" : doing.words,
       t.pending > 0 && `${t.pending} queued`,
     ].filter(Boolean);
-    return { text: words.join(" · "), ring: doing.ring, style: rowStatus(doing, t) };
+    return {
+      text: words.join(" · "),
+      label: agentStatus(t, doing, !!a.snoozed, !!a.archived && !nestedLeave),
+      ring: doing.ring,
+      style: rowStatus(doing, t),
+    };
   }
   return listingStatus(host, a);
 }
@@ -151,6 +164,7 @@ function listingStatus(host: Machine, a: RosterAgent) {
   const status = a.needs ? "Needs you" : a.state;
   const permission = a.visibility === "write" ? "Can write" : a.visibility === "contact" ? "Message only" : "Read only";
   return {
+    label: undefined,
     text: host.owned ? status : status === "idle" ? permission : `${permission} · ${status}`,
     ring: a.state === "running" ? ("waiting" as const) : null,
     style: a.needs ? " attn-fact" : "",
@@ -185,7 +199,7 @@ function useRowDetails(host: Machine, agent: RosterAgent, nestedLeave: boolean) 
   const cost = t ? dollars(t.cost) : null;
   const details = [text, cost, agent.unread && `${agent.unread} unread`, t?.purpose].filter(Boolean).join(" · ");
   const hint = host.owned && host.live ? "\nDouble-click to open in Nucleus" : "";
-  return { text, cost, status, details, hint, purpose: t?.purpose };
+  return { text: host.live ? (status.label ?? text) : text, cost, status, details, hint, purpose: t?.purpose };
 }
 
 function rowData(agent: RosterAgent, waiting: boolean) {

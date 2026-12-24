@@ -275,9 +275,10 @@
   position: relative;
 }
 .doc {
+  --doc-top: var(--s2);
   min-height: 0;
   overflow: auto;
-  padding: var(--s2) var(--s5) var(--s6) 0;
+  padding: var(--doc-top) var(--s5) var(--s6) 0;
   container-type: size;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -1050,7 +1051,8 @@
 /* narrow, by the record's own width: the margin's facts print above the body, and the actions sit beneath it */
 @container (max-width: 40rem) {
   .doc {
-    padding: 0 var(--s3) var(--s5);
+    --doc-top: 0px;
+    padding: var(--doc-top) var(--s3) var(--s5);
   }
   .entry {
     grid-template-columns: minmax(0, 1fr);

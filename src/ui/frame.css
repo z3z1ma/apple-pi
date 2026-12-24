@@ -310,7 +310,8 @@
 @media (width > 1020px) {
   .app .hostbar .inbox-button {
     font: 450 12px var(--f-sans);
-    max-width: 17ch;
+    max-width: min(15vw, 34ch);
+    flex-shrink: 0;
   }
 }
 .app .hostbar .presence-toggle {
@@ -347,7 +348,11 @@
   }
   .app .hostbar .meters .bash-meter .gauge i {
     box-shadow: none;
-    background: linear-gradient(to right, var(--fg-2) calc(var(--f) * 100%), var(--line-2) 0);
+    background: linear-gradient(
+      to right,
+      var(--fg) calc(var(--f) * 100%),
+      color-mix(in srgb, var(--fg) 27%, transparent) 0
+    );
   }
   .app .hostbar .meters .bash-meter .queued.none {
     display: none;

@@ -3,7 +3,7 @@
   --draft-inset: var(--s4);
   position: relative;
   margin: var(--s2) var(--s4) var(--s4);
-  border: 1px solid var(--line-2);
+  border: 1px solid light-dark(var(--line), var(--line-2));
   border-radius: 9px;
   box-shadow:
     inset 0 1px var(--shadow-lift),

@@ -216,9 +216,9 @@
 }
 .ledger-pin {
   position: sticky;
-  top: 0;
+  /* Pin flush with the scrollport without painting over the preceding activity controls. */
+  top: calc(-1 * var(--doc-top));
   z-index: 3;
-  box-shadow: 0 -12px var(--bg);
   background: var(--bg);
 }
 .ledger-tabs {

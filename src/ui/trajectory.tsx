@@ -908,12 +908,12 @@ function HumanCallPreview({ block, outcome, name }: { block: any; outcome?: Outc
     </>
   );
 }
-function toolDetailsLabel(message: any, ctx: Context, expanded: boolean) {
+function toolDetailsCount(message: any, ctx: Context) {
   const calls = callsOf(message);
   const failed = calls.filter(
     (call) => ctx.outcomes.get(call.id)?.message.isError || endOf(ctx.records.first.get(call.id))?.ok === false,
   ).length;
-  return `${expanded ? "Hide tool details" : "Tool details"} · ${calls.length} ${calls.length === 1 ? "call" : "calls"}${failed ? ` · ${failed} failed` : ""}`;
+  return `${calls.length} ${calls.length === 1 ? "call" : "calls"}${failed ? ` · ${failed} failed` : ""}`;
 }
 function Blocks(props: { entry: SessionEntry; seq: number; ctx: Context; stopped: boolean }) {
   const [expanded, setExpanded] = useState(false);
@@ -923,8 +923,13 @@ function Blocks(props: { entry: SessionEntry; seq: number; ctx: Context; stopped
     <>
       {expanded ? <DetailedBlocks {...props} /> : <ConciseBlocks {...props} />}
       {callsOf(message).length > 0 && (
-        <button className="link concise-details" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          {toolDetailsLabel(message, props.ctx, expanded)}
+        <button
+          type="button"
+          className="disclosure-toggle concise-details"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          Tool details <span>{toolDetailsCount(message, props.ctx)}</span>
         </button>
       )}
     </>

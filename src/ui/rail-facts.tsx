@@ -53,6 +53,31 @@ export function AgentIdentity({
   );
 }
 
+// Keep full activity descriptions in the row title, not in the narrow status slot.
+const shortStatus = new Map([
+  ["awaiting events", "waiting"],
+  ["no entries yet", "new"],
+  ["waits for a line", "waits for line"],
+]);
+
+export function agentStatus(
+  t: TrajectoryInfo,
+  doing: Pick<RowFacts["doing"], "word" | "detail" | "needs" | "failed">,
+  snoozed: boolean,
+  archived: boolean,
+) {
+  if (t.directoryError) return "Folder error";
+  if (archived) return "On leave";
+  if (snoozed) return "Snoozed";
+  if (t.pending > 0 && !doing.needs && !doing.failed) return `${t.pending} queued`;
+  return (
+    <>
+      {shortStatus.get(doing.word) ?? doing.word}
+      {doing.detail && <span className="activity-detail"> · {doing.detail}</span>}
+    </>
+  );
+}
+
 export function rowStatus(doing: Pick<ReturnType<typeof activity>, "needs" | "failed">, t: TrajectoryInfo) {
   return doing.needs && t.state !== "running" ? " attn-fact" : doing.failed ? " fail-fact" : "";
 }

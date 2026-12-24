@@ -11,6 +11,9 @@
 }
 .chat-depth[data-day] {
   opacity: 0.12;
+  & .chat-horizon {
+    opacity: 1;
+  }
 }
 .chat-horizon {
   position: absolute;

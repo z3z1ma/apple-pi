@@ -11,9 +11,17 @@
     }
     & .app:has(> .hostbar) {
       background:
-        radial-gradient(ellipse 60vw 75vh at 0 0, color-mix(in srgb, var(--cyan) 9%, transparent), transparent),
-        linear-gradient(145deg, transparent 50%, color-mix(in srgb, var(--ink) 5%, transparent)),
-        color-mix(in srgb, var(--gutter) var(--frame-opacity, 78%), transparent);
+        radial-gradient(
+          ellipse 60vw 75vh at 0 0,
+          color-mix(in srgb, light-dark(var(--bg), var(--cyan)) 9%, transparent),
+          transparent
+        ),
+        linear-gradient(
+          145deg,
+          transparent 50%,
+          color-mix(in srgb, light-dark(var(--bg-2), var(--ink)) 5%, transparent)
+        ),
+        color-mix(in srgb, light-dark(var(--bg), var(--gutter)) var(--frame-opacity, 78%), transparent);
     }
     &[data-desktop="macos"] #settings .frame-opacity {
       display: grid;
@@ -28,6 +36,20 @@
     & .app :is(.hostbar, .rail-spine) {
       --fg-2: color-mix(in srgb, var(--fg) 90%, var(--bg));
       --fg-3: color-mix(in srgb, var(--fg) 84%, var(--bg));
+    }
+    /* Pale opaque rules look backlit over a dark wallpaper. Draw edges with
+       the local foreground instead, without changing actual popover surfaces. */
+    & .app .rail-spine .place-labels .kbd,
+    & .app .hostbar :is(.host-plate, .stop-all .btn):not(:hover, :active) {
+      border-color: color-mix(in srgb, var(--fg) 16%, transparent);
+      background: color-mix(in srgb, var(--bg-2) 32%, transparent);
+    }
+    & .app .rail-spine .place-labels .kbd {
+      border-bottom-width: 1px;
+    }
+    & .app .hostbar .do-anything:not(:hover, :active) {
+      border-color: color-mix(in srgb, var(--fg) 13%, transparent);
+      background: color-mix(in srgb, light-dark(var(--bg), var(--bg-3)) 68%, transparent);
     }
     & .app .rail > :is(.rail-scroll, .keys) {
       background: color-mix(in srgb, var(--bg-2) 62%, transparent);

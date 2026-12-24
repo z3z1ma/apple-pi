@@ -226,8 +226,22 @@
 
 .concise-details {
   justify-self: start;
+  background: transparent;
+  border: 0;
+  color: var(--fg-2);
+  font: 500 var(--sans-s)/1.4 var(--f-sans);
+  text-align: start;
+  white-space: normal;
+}
+.concise-details span {
+  margin-inline-start: var(--s1);
   color: var(--fg-3);
   font: 400 var(--mono-s)/1.4 var(--f-mono);
+}
+@media (pointer: fine) {
+  button.concise-details.disclosure-toggle {
+    min-height: 26px;
+  }
 }
 
 @media (pointer: coarse) {

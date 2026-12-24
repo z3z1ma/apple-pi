@@ -39,7 +39,15 @@ import {
   type Tiers,
 } from "./attention.ts";
 import { manualArchiveBlockReasons } from "./archive-policy.ts";
-import { AgentIdentity, DirectoryLabel, Unread, rowStatus, BranchFacts, useRowFacts } from "./rail-facts.tsx";
+import {
+  AgentIdentity,
+  DirectoryLabel,
+  Unread,
+  agentStatus,
+  rowStatus,
+  BranchFacts,
+  useRowFacts,
+} from "./rail-facts.tsx";
 
 import { useAllNeeds } from "./network-needs.ts";
 import { useOwners } from "./owner-snapshots.tsx";
@@ -215,7 +223,7 @@ function agentSubject(focus: string | undefined, t: TrajectoryInfo, ago: string)
   );
 }
 function agentTitle(t: TrajectoryInfo, subject: string, fresh: number, doing: AgentActivity) {
-  return `${t.name} · ${subject}${fresh ? ` · ${fresh.toLocaleString()} unread` : ""} · ${t.cwd} · ${doing.words}${t.pending ? ` · ${t.pending} queued` : ""} · ${dollars(t.cost)}`;
+  return `${t.name} · ${subject}${fresh ? ` · ${fresh.toLocaleString()} unread` : ""} · ${t.cwd}${t.directoryError ? ` · Directory unavailable: ${t.directoryError}` : ""} · ${doing.words}${t.pending ? ` · ${t.pending} queued` : ""} · ${dollars(t.cost)}`;
 }
 function quietRow(t: TrajectoryInfo, doing: AgentActivity, snoozed: number | undefined, archived: boolean) {
   return (
@@ -232,19 +240,6 @@ function quietRow(t: TrajectoryInfo, doing: AgentActivity, snoozed: number | und
 function showPin(t: TrajectoryInfo, doing: AgentActivity) {
   return t.state !== "running" && !doing.needs && !doing.failed && !t.directoryError && !t.pending;
 }
-function agentStatus(t: TrajectoryInfo, doing: AgentActivity, snoozed: number | undefined, archived: boolean) {
-  if (t.directoryError) return "Directory unavailable";
-  if (archived) return "On leave";
-  if (snoozed) return "Snoozed";
-  if (t.pending > 0 && !doing.needs && !doing.failed) return `${t.pending} queued`;
-  return (
-    <>
-      {doing.word}
-      {doing.detail && <span className="activity-detail"> · {doing.detail}</span>}
-    </>
-  );
-}
-
 function AgentSide({
   t,
   pinned,
@@ -342,7 +337,7 @@ const AgentButton = memo(function AgentButton({
             {subject}
           </span>
         )}
-        <span className={`doing${rowStatus(doing, t)}`}>{agentStatus(t, doing, snoozed, onLeave)}</span>
+        <span className={`doing${rowStatus(doing, t)}`}>{agentStatus(t, doing, !!snoozed, onLeave)}</span>
       </span>
       <AgentSide t={t} pinned={pinned} doing={doing} fresh={fresh} />
       {match && <span className="match-detail">{match}</span>}
