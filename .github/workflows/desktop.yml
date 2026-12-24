@@ -54,14 +54,15 @@ jobs:
         run: |
           node scripts/release.mjs check "$GITHUB_REF_NAME"
           cargo build --release --locked --manifest-path hub/Cargo.toml --target-dir hub/target
-      - name: Sign embedded relay
+      - name: Sign embedded executables
         if: env.APPLE_PI_SIGN_MACOS == 'true'
         env:
           MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          bash scripts/sign-macos.sh --relay
+          bash scripts/sign-macos.sh --embedded
+          echo "APPLE_PI_SIGNED_EVERYSTATE=$RUNNER_TEMP/everystate-signed" >> "$GITHUB_ENV"
           echo "APPLE_PI_SIGNED_RELAY=$RUNNER_TEMP/apple-pi-hub-signed" >> "$GITHUB_ENV"
       - name: Build native sidecar and installer
         run: npm run build:desktop

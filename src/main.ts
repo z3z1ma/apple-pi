@@ -13,7 +13,6 @@ import { serve } from "./server.ts";
 import { Refusal } from "./store.ts";
 import { managedAddress } from "./host-listeners.ts";
 import { hostArguments, networkFile, readPort, readPublicOrigin, readStateDir } from "./startup-config.ts";
-import { useInstalledEngines } from "./verify.ts";
 
 const desktop = process.env.APPLE_PI_DESKTOP === "1";
 const { headless, bind, privateOrigin } = (() => {
@@ -93,7 +92,6 @@ if (!(await modelRuntime.checkAuth(provider))) unusable(`${keyNames()} is not se
 
 const listen = existing ?? (await openProfile(stateDir, view, bind).catch(refuse));
 
-useInstalledEngines();
 const effort = EFFORTS.find((effort) => effort === piSettings.defaultThinkingLevel);
 const host = await createHost({
   ...(network && { network }),

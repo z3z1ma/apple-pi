@@ -14,14 +14,19 @@ fail() { echo "macOS signing: $*" >&2; exit 1; }
 export -n MACOS_CERTIFICATE_BASE64 MACOS_CERTIFICATE_PASSWORD APPLE_API_KEY_BASE64
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 relay="$RUNNER_TEMP/apple-pi-hub-signed"
-if [[ $# == 1 && $1 == --relay ]]; then
+checker="$RUNNER_TEMP/everystate-signed"
+if [[ $# == 1 && $1 == --embedded ]]; then
+  arch=$(uname -m)
+  if [[ $arch == x86_64 ]]; then arch=x64; fi
+  binary="node_modules/everystate/native/darwin-$arch/everystate"
+  [[ -x $binary ]] || fail 'install everystate first'
   [[ -x hub/target/release/apple-pi-hub ]] || fail 'build the relay first'
 else
-  [[ $# == 2 ]] || fail 'expected --relay or APP_PATH CLI_PATH'
+  [[ $# == 2 ]] || fail 'expected --embedded or APP_PATH CLI_PATH'
   app=$1
   cli=$2
   sidecar="$app/Contents/MacOS/apple-pi"
-  [[ -x $cli && -x $sidecar && -x $relay ]] || fail 'missing CLI, sidecar or signed relay'
+  [[ -x $cli && -x $sidecar && -x $relay && -x $checker ]] || fail 'missing CLI, sidecar or signed executables'
   : "${APPLE_API_KEY_BASE64:?}" "${APPLE_API_KEY_ID:?}" "${APPLE_API_ISSUER:?}"
 fi
 
@@ -53,17 +58,22 @@ if [[ $# == 1 ]]; then
   sign --identifier com.apple-pi.hub "$work/relay"
   verify "$work/relay"
   mv "$work/relay" "$relay"
+  cp "$binary" "$work/everystate"
+  sign --identifier com.apple-pi.everystate "$work/everystate"
+  verify "$work/everystate"
+  mv "$work/everystate" "$checker"
   exit 0
 fi
 
-# Bun embeds the executable verbatim. Refuse a stale/unsigned relay even if
-# the outer host was built successfully without APPLE_PI_SIGNED_RELAY.
+# Refuse stale or unsigned assets even when the outer host builds successfully.
 verify "$relay"
-python3 -IS - "$relay" "$cli" <<'PY'
+verify "$checker"
+python3 -IS - "$cli" "$relay" "$checker" <<'PY'
 import mmap, pathlib, sys
-with open(sys.argv[2], 'rb') as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as host:
-    if host.find(pathlib.Path(sys.argv[1]).read_bytes()) < 0:
-        sys.exit('Signed relay missing from Bun executable')
+with open(sys.argv[1], 'rb') as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as host:
+    for asset in sys.argv[2:]:
+        if host.find(pathlib.Path(asset).read_bytes()) < 0:
+            sys.exit(f'{asset} missing from Bun executable')
 PY
 sign --identifier com.apple-pi.cli --entitlements scripts/bun-entitlements.plist "$cli"
 verify "$cli"
@@ -74,12 +84,13 @@ sign "$app"
 verify "$app"
 codesign --verify --deep --strict "$app"
 
-# Submit loose Mach-Os too: the service cannot discover the embedded relay.
+# Submit loose Mach-Os too: the service cannot discover embedded executables.
 # Only the app supports stapling; Gatekeeper fetches CLI tickets online.
 mkdir "$work/submission"
 ditto "$app" "$work/submission/Apple Pi.app"
 cp "$cli" "$work/submission/apple-pi"
 cp "$relay" "$work/submission/apple-pi-hub"
+cp "$checker" "$work/submission/everystate"
 ditto -c -k --keepParent "$work/submission" "$work/submission.zip"
 printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$work/key.p8"
 xcrun notarytool submit "$work/submission.zip" --key "$work/key.p8" \

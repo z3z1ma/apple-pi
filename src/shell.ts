@@ -23,7 +23,7 @@ function bashExecutable() {
   return "bash";
 }
 
-export function killRunning(child: ChildProcess) {
+function killRunning(child: ChildProcess) {
   if (!child.pid) return;
   if (process.platform !== "win32") return killGroup(child.pid);
   if (child.exitCode !== null || child.signalCode !== null) return;

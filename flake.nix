@@ -48,7 +48,13 @@
               app="$out/lib/apple-pi"
               mkdir -p "$app" "$out/bin"
               cp -r bin dist extensions src node_modules package.json "$app/"
-              ln -s ${hub}/bin/apple-pi-hub "$app/dist/runtime/hub-$(node -p 'process.platform + "-" + process.arch')"
+              platform=$(node -p 'process.platform + "-" + process.arch')
+              ln -s ${hub}/bin/apple-pi-hub "$app/dist/runtime/hub-$platform"
+              # Avoid stripping foreign binaries during fixup.
+              for dir in "$app"/node_modules/everystate/native/*; do
+                if [ "$(basename "$dir")" != "$platform" ]; then rm -rf "$dir"; fi
+              done
+              "$app/node_modules/everystate/native/$platform/everystate" -help >/dev/null
               makeWrapper ${pkgs.nodejs_26}/bin/node "$out/bin/apple-pi" \
                 --add-flags "$app/bin/apple-pi.js" \
                 --prefix PATH : ${lib.makeBinPath [ pkgs.nodejs_26 pkgs.bash ]}

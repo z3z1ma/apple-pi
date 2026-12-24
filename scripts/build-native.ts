@@ -35,6 +35,14 @@ try {
     }
   }
   file(relayAsset, process.env.APPLE_PI_SIGNED_RELAY || buildRelay());
+  const checker = join(root, "node_modules/everystate");
+  const checkerName = process.platform === "win32" ? "everystate.exe" : "everystate";
+  file(
+    "everystate",
+    process.env.APPLE_PI_SIGNED_EVERYSTATE ||
+      join(checker, "native", `${process.platform}-${process.arch}`, checkerName),
+  );
+  file("everystate.LICENSE", join(checker, "LICENSE"));
   file("names.txt", join(root, "src/names.txt"));
   file("ui/index.html", join(root, "src/ui/index.html"));
   for (const name of ["example.json", "live.json"]) file(`instruments/${name}`, join(root, "src/instruments", name));

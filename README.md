@@ -296,7 +296,38 @@ Take a question from the design of Apple Pi itself. A message arrives just as it
 
 You could have five agents read the scheduler. You could also have one of them write down a model of the scheduler and ask a computer to explore every interleaving in a small, finite instance.
 
-Apple Pi’s `verify` tool speaks to TLC, Apalache, Alloy and Lean. The distinction it tries to preserve is between the claim you made and the one the engine actually checked. You can give the scheduler a fixed number of peers and messages, state your scheduling assumptions, and check whether any reachable state violates your rule.
+[Everystate](https://github.com/mattzcarey/everystate) is on the agent’s Bash path. `npm ci` installs the pinned checker in a source checkout; the standalone CLI and desktop app embed the binary. No Java or separate engine setup. From a checkout outside the agent shell, use `./node_modules/.bin/everystate`.
+
+<details>
+<summary>Try a lost wake-up in three steps</summary>
+
+Model one worker and a one-slot inbox. Sending mail wakes the worker. Can the worker go idle with unread mail? In an empty directory run:
+
+```sh
+cat > Wake.tla <<'EOF'
+---- MODULE Wake ----
+VARIABLES running, pending
+Init == running = TRUE /\ pending = FALSE
+Send == ~pending /\ pending' = TRUE /\ running' = TRUE
+Finish == running /\ running' = FALSE /\ UNCHANGED pending
+Take == running /\ pending /\ pending' = FALSE /\ UNCHANGED running
+Next == Send \/ Finish \/ Take
+NotStranded == pending => running
+====
+EOF
+cat > Wake.cfg <<'EOF'
+INIT Init
+NEXT Next
+INVARIANT NotStranded
+EOF
+everystate -json Wake.tla
+```
+
+The trace starts with the worker running. `Send` fills the inbox, then `Finish` strands the mail (exit 12). Change the start of `Finish` to `Finish == ~pending /\ running` and run again. All three reachable states now satisfy `NotStranded` (exit 0).
+
+The fix assumes the inbox check and going idle are **one atomic step**. If the implementation can receive mail between them, split the step and check again. The invariant rules out an idle worker with mail, not a running worker that never reads it. Eventual delivery would need a different property and scheduling assumptions.
+
+</details>
 
 That’s a result about a finite model. It could still be perfectly true while the TypeScript implementation loses messages. Someone has to check that the code and the model agree.
 
