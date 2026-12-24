@@ -50,6 +50,7 @@ type SpawnProps = {
   setTask: (id: number | null) => void;
   directory: ReactNode;
   toolbar: ReactNode;
+  hint: string;
   children: ReactNode;
   stash: ReactNode;
   park: (() => void) | undefined;
@@ -64,7 +65,7 @@ function isSetupKey(e: KeyboardEvent<HTMLElement>) {
   // The message editor owns its shortcuts. Keep stash available from
   // the setup fields too, without intercepting picker or IME input.
   if (e.defaultPrevented || e.nativeEvent.isComposing || !(e.target instanceof Element)) return false;
-  return Boolean(e.target.closest(".spawn-details, .spawn-models")) && !e.target.closest("[popover]");
+  return Boolean(e.target.closest(".spawn-details, .spawn-models")) && !e.target.closest("[popover], dialog");
 }
 
 export function NewSpawn({
@@ -76,6 +77,7 @@ export function NewSpawn({
   directory,
   children,
   toolbar,
+  hint,
   stash,
   park,
   close,
@@ -90,70 +92,97 @@ export function NewSpawn({
   const id = useId();
   const closeLabel = separate ? "Close and keep this draft" : "Remove new agent from this draft";
   return (
-    <>
-      <header className="spawn-heading">
-        <h1>
-          {fresh ? "New agent" : "Saved prompt"}
-          {separate && <small>Draft kept in this tab</small>}
-        </h1>
-        <button
-          type="button"
-          className="btn"
-          disabled={!park}
-          onClick={park}
-          title="Stash draft (⌘/Ctrl+S)"
-          aria-keyshortcuts="Meta+S Control+S"
-        >
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
-            <path d="M1 2h14v3H1zM2 5v9h12V5M6 8h4" />
-          </svg>
-          Stash draft
-        </button>
-        <button type="button" aria-label={closeLabel} title={closeLabel} onClick={close}>
+    <section
+      className="spawn-scroll"
+      onKeyDown={(e) => {
+        if (!isSetupKey(e)) return;
+        if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault();
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
+          e.preventDefault();
+          park?.();
+        }
+      }}
+    >
+      <div className="spawn-content">
+        <header className="spawn-heading">
           <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
+            className="spawn-mark"
+            width="38"
+            height="38"
+            viewBox="-20 -20 40 40"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.4"
             aria-hidden="true"
           >
-            <path d="M3 3l10 10M3 13 13 3" />
+            {Array.from({ length: 12 }, (_, i) => (
+              <ellipse key={i} cy="-9" rx="4.2" ry="9.5" transform={`rotate(${i * 30})`} />
+            ))}
           </svg>
-        </button>
-      </header>
-      <section
-        className="spawn-scroll"
-        onKeyDown={(e) => {
-          if (!isSetupKey(e)) return;
-          if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault();
-          if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
-            e.preventDefault();
-            park?.();
-          }
-        }}
-      >
-        <div className="spawn-content">
-          <details className="spawn-compact-stash" hidden={!stashCount}>
-            <summary>
-              Prompt stash <span>{stashCount}</span>
-            </summary>
-            {stash}
-          </details>
-          {issues.task && (
-            <p className="spawn-issue" id={`${id}-task`} role="alert">
-              Task #{task} is unavailable.{" "}
-              {fresh ? (
-                "Choose another task or select No task."
-              ) : (
-                <button className="link" type="button" onClick={() => setTask(null)}>
-                  Remove task
-                </button>
-              )}
-            </p>
-          )}
-          {fresh && <Destination state={state} fresh={fresh} directory={directory} change={change} />}
+          <h1>
+            {fresh ? "New agent" : "Saved prompt"}
+            {separate && <small>Draft kept in this tab</small>}
+          </h1>
+          <button
+            type="button"
+            className="btn"
+            disabled={!park}
+            onClick={park}
+            title="Stash draft (⌘/Ctrl+S)"
+            aria-keyshortcuts="Meta+S Control+S"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+              <path d="M1 2h14v3H1zM2 5v9h12V5M6 8h4" />
+            </svg>
+            Stash draft
+          </button>
+          <button type="button" aria-label={closeLabel} title={closeLabel} onClick={close}>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              aria-hidden="true"
+            >
+              <path d="M3 3l10 10M3 13 13 3" />
+            </svg>
+          </button>
+        </header>
+        <details className="spawn-compact-stash" hidden={!stashCount}>
+          <summary>
+            Prompt stash <span>{stashCount}</span>
+          </summary>
+          {stash}
+        </details>
+        <div className="spawn-desk">
+          <div className="spawn-brief">
+            {issues.task && (
+              <p className="spawn-issue" id={`${id}-task`} role="alert">
+                Task #{task} is unavailable.{" "}
+                {fresh ? (
+                  "Choose another task or select No task."
+                ) : (
+                  <button className="link" type="button" onClick={() => setTask(null)}>
+                    Remove task
+                  </button>
+                )}
+              </p>
+            )}
+            {fresh && <Destination state={state} fresh={fresh} directory={directory} change={change} />}
+            <CopyNotice
+              fresh={fresh}
+              task={task}
+              unavailable={issues.task}
+              broadcast={broadcast}
+              blankCopy={blankCopy}
+            />
+            <div className="spawn-paper">
+              {children}
+              {toolbar}
+            </div>
+            {fresh && <p className="spawn-hint">{hint}</p>}
+          </div>
           {fresh && (
             <Setup state={state} fresh={fresh} change={change} task={task} setTask={setTask} id={id} issues={issues}>
               <SpawnModels
@@ -167,15 +196,9 @@ export function NewSpawn({
               />
             </Setup>
           )}
-          <CopyNotice fresh={fresh} task={task} unavailable={issues.task} broadcast={broadcast} blankCopy={blankCopy} />
-          <h3>{fresh ? "First message" : "Message"}</h3>
-          {children}
         </div>
-      </section>
-      <footer className="spawn-footer">
-        <div className="spawn-content">{toolbar}</div>
-      </footer>
-    </>
+      </div>
+    </section>
   );
 }
 
@@ -188,7 +211,6 @@ function CopyNotice({
 }: Pick<SpawnProps, "fresh" | "task" | "broadcast" | "blankCopy"> & { unavailable: boolean }) {
   return (
     <>
-      {" "}
       {fresh && task !== null && !unavailable && (
         <p className="spawn-model-note">
           {broadcast ? `Also send to participants of task #${task}` : `Record a copy on task #${task}`} after all agents
@@ -207,7 +229,7 @@ type SetupProps = { id: string; issues: ReturnType<typeof spawnIssues> };
 function SpawnTask({ state, task, setTask, issues, id }: Pick<SpawnProps, "state" | "task" | "setTask"> & SetupProps) {
   return (
     <label>
-      Record prompt on task
+      Copy message to task
       <select
         aria-invalid={issues.task || undefined}
         aria-describedby={issues.task ? `${id}-task` : undefined}
@@ -234,26 +256,30 @@ function SpawnTask({ state, task, setTask, issues, id }: Pick<SpawnProps, "state
 type LaunchSetup = Pick<SpawnProps, "state" | "change"> & { fresh: Fresh };
 function Destination({ state, fresh, directory, change }: LaunchSetup & Pick<SpawnProps, "directory">) {
   const machine = state.host.hostname;
+  const parts = fresh.cwd?.split("/") ?? [];
   return (
     <>
       <div className="spawn-destination">
         <div className="spawn-directory">
           <Folder />
-          <div>
-            <span>
-              Working directory
-              {(!state.network || networkPeer) && (
-                <>
-                  {" "}
-                  · <bdi>{machine}</bdi>
-                </>
-              )}
-            </span>
-            <bdi className="spawn-path">{fresh.cwd || "Choose directory"}</bdi>
-          </div>
+          <bdi className="spawn-path" title={fresh.cwd}>
+            {fresh.cwd ? (
+              <>
+                {parts.slice(0, -1).map((part, i) => (
+                  <span key={i}>
+                    {part}/<wbr />
+                  </span>
+                ))}
+                <strong>{parts.at(-1)}</strong>
+              </>
+            ) : (
+              "Choose directory"
+            )}
+          </bdi>
           <span aria-hidden="true">Change</span>
           {directory}
         </div>
+        {(!state.network || networkPeer) && <bdi>{machine}</bdi>}
         {state.network && !networkPeer && (
           <button
             type="button"
@@ -262,6 +288,10 @@ function Destination({ state, fresh, directory, change }: LaunchSetup & Pick<Spa
             aria-haspopup="dialog"
             onClick={() => chooseMachine(() => undefined)}
           >
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+              <rect x="1.5" y="2.5" width="13" height="9" rx="1.5" />
+              <path d="M8 12v2m-3 0h6" />
+            </svg>
             {machine} ▾
           </button>
         )}
@@ -291,49 +321,6 @@ function Destination({ state, fresh, directory, change }: LaunchSetup & Pick<Spa
   );
 }
 
-function SetupToggle({
-  state,
-  fresh,
-  expanded,
-  toggle,
-  id,
-}: Pick<LaunchSetup, "state" | "fresh"> & { expanded: boolean; toggle: () => void; id: string }) {
-  const extras = fresh.additionalModels?.length ?? 0;
-  return (
-    <button
-      type="button"
-      className="spawn-toggle"
-      aria-label="Agent setup"
-      aria-expanded={expanded}
-      aria-controls={`${id}-settings`}
-      onClick={toggle}
-    >
-      <span>
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          aria-hidden="true"
-        >
-          <path d="m6 3 5 5-5 5" />
-        </svg>
-        Setup
-      </span>
-      <span>
-        {fresh.name && <bdi>{fresh.name}</bdi>}
-        <bdi>{fresh.model || state.model}</bdi>
-        {fresh.effort && <bdi>{fresh.effort}</bdi>}
-        {extras > 0 && <strong>{1 + extras} agents</strong>}
-      </span>
-    </button>
-  );
-}
-function setupIssue(issues: SetupProps["issues"]) {
-  return Boolean(issues.name || issues.effort || issues.ambiguous || issues.task);
-}
 function Setup({
   state,
   fresh,
@@ -344,50 +331,40 @@ function Setup({
   id,
   children,
 }: LaunchSetup & SetupProps & Pick<SpawnProps, "task" | "setTask" | "children">) {
-  const [expanded, expand] = useState(false);
   const extras = fresh.additionalModels?.length ?? 0;
-  const invalid = setupIssue(issues);
-  // Don't collapse the controls while someone is correcting the last error.
-  useLayoutEffect(() => {
-    if (invalid) expand(true);
-  }, [invalid]);
   return (
-    <div className="spawn-setup">
-      <SetupToggle state={state} fresh={fresh} expanded={expanded} toggle={() => expand(!expanded)} id={id} />
-      <div id={`${id}-settings`} hidden={!expanded}>
-        <div className="spawn-details">
-          <label>
-            {extras ? "Name for first agent" : "Name"}
-            <input
-              name="name"
-              value={fresh.name}
-              placeholder="Automatic"
-              autoComplete="off"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              aria-invalid={Boolean(issues.name)}
-              aria-describedby={issues.name ? `${id}-name` : undefined}
-              onChange={(e) => change({ ...fresh, name: e.target.value })}
-            />
-            {issues.name && (
-              <span id={`${id}-name`} role="alert">
-                {issues.name}
-              </span>
-            )}
-          </label>
-          <SpawnTask state={state} task={task} setTask={setTask} issues={issues} id={id} />
-        </div>
-        {children}
+    <section className="spawn-setup" aria-label="Agent setup">
+      {children}
+      <div className="spawn-details">
+        <label>
+          {extras ? "Name for first agent" : "Name"}
+          <input
+            name="name"
+            value={fresh.name}
+            placeholder="Automatic"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-invalid={Boolean(issues.name)}
+            aria-describedby={issues.name ? `${id}-name` : undefined}
+            onChange={(e) => change({ ...fresh, name: e.target.value })}
+          />
+          {issues.name && (
+            <span id={`${id}-name`} role="alert">
+              {issues.name}
+            </span>
+          )}
+        </label>
+        <SpawnTask state={state} task={task} setTask={setTask} issues={issues} id={id} />
       </div>
-      {invalid && !expanded && <p role="alert">Review agent setup before starting.</p>}
       {extras > 0 && (
         <p className="spawn-model-note" role="status">
           {extras + 1} agents start in order with the same message, references and files. If one fails, earlier agents
           keep running.
         </p>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -458,7 +435,7 @@ function useSpawnModels(fresh: Fresh | null) {
     // several launches can also change the number of rows.
     const index = focusRow.current;
     focusRow.current = null;
-    if (index !== null) modelRows.current?.querySelectorAll<HTMLInputElement>(".spawn-model input")[index]?.focus();
+    if (index !== null) modelRows.current?.querySelectorAll<HTMLInputElement>(".spawn-model > input")[index]?.focus();
   }, [extras.length]);
   return { extras, modelRows, focusRow };
 }
@@ -478,31 +455,8 @@ function SpawnModels({
   >) {
   return (
     <div className="spawn-models" ref={modelRows}>
-      <div>
-        <h3>{extras.length ? "Models" : "Model"}</h3>
-        <label className="spawn-effort">
-          {extras.length ? "Shared effort" : "Effort"}
-          <select
-            aria-label="Effort for all models"
-            aria-invalid={issues.effort || undefined}
-            aria-describedby={issues.effort ? `${id}-effort` : undefined}
-            name="effort"
-            value={fresh.effort}
-            onChange={(e) => change({ ...fresh, effort: e.target.value })}
-          >
-            <option value="">Default</option>
-            {issues.effort && (
-              <option value={fresh.effort} disabled>
-                {fresh.effort} · Unavailable
-              </option>
-            )}
-            {EFFORTS.map((e) => (
-              <option key={e} value={e}>
-                {e[0]!.toUpperCase() + e.slice(1)}
-              </option>
-            ))}
-          </select>
-        </label>
+      <header>
+        <h2>{extras.length ? `${extras.length + 1} agents` : "Agent setup"}</h2>
         <button
           type="button"
           onClick={() => {
@@ -510,60 +464,195 @@ function SpawnModels({
             change({ ...fresh, additionalModels: [...extras, ""] });
           }}
         >
-          ＋ Add another agent
+          + Add agent
         </button>
-      </div>
-      <datalist id={`${id}-models`}>
-        {catalog.map((m) => (
-          <option key={m.model} value={m.model} label={modelSpecs(m)} />
-        ))}
-      </datalist>
-      {[fresh.model, ...extras].map((model, i) => (
-        <div key={i} className="spawn-model">
-          <span aria-hidden="true">{i + 1}</span>
-          <input
-            name={i ? "additional-model" : "model"}
-            aria-label={i ? `Model ${i + 1}` : "Model"}
-            aria-describedby={`${id}-model-${i}`}
-            aria-invalid={Boolean(model && matching(catalog, model).length > 1)}
-            list={`${id}-models`}
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            value={model}
-            title={model || `Host default: ${state.model}`}
-            placeholder={modelTitle(state.model)}
-            onChange={(e) =>
-              change(
-                i
-                  ? { ...fresh, additionalModels: extras.map((m, j) => (j === i - 1 ? e.target.value : m)) }
-                  : { ...fresh, model: e.target.value },
-              )
-            }
-          />
-          <div className="spawn-model-info" id={`${id}-model-${i}`}>
-            {modelInfo(catalog, model, state.model)}
+      </header>
+      {[fresh.model, ...extras].map((model, i) => {
+        const choose = (value: string) =>
+          change(
+            i
+              ? { ...fresh, additionalModels: extras.map((m, j) => (j === i - 1 ? value : m)) }
+              : { ...fresh, model: value },
+          );
+        return (
+          <div key={i} className="spawn-model">
+            <label htmlFor={`${id}-field-${i}`}>{extras.length ? `Model ${i + 1}` : "Model"}</label>
+            <ModelBrowser catalog={catalog} fallback={state.model} value={model} choose={choose} />
+
+            <input
+              name={i ? "additional-model" : "model"}
+              aria-label={i ? `Model ${i + 1}` : "Model"}
+              aria-describedby={`${id}-model-${i}`}
+              aria-invalid={Boolean(model && matching(catalog, model).length > 1)}
+              id={`${id}-field-${i}`}
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              value={model}
+              title={model || `Host default: ${state.model}`}
+              placeholder={modelTitle(state.model)}
+              onChange={(e) => choose(e.target.value)}
+            />
+            <div className="spawn-model-info" id={`${id}-model-${i}`}>
+              {modelInfo(catalog, model, state.model)}
+            </div>
+            {i > 0 && (
+              <button
+                type="button"
+                aria-label={`Remove model ${i + 1}`}
+                onClick={() => {
+                  focusRow.current = Math.min(i, extras.length - 1);
+                  change({ ...fresh, additionalModels: extras.filter((_, j) => j !== i - 1) });
+                }}
+              >
+                ×
+              </button>
+            )}
           </div>
-          {i > 0 && (
-            <button
-              type="button"
-              aria-label={`Remove model ${i + 1}`}
-              onClick={() => {
-                focusRow.current = Math.min(i, extras.length - 1);
-                change({ ...fresh, additionalModels: extras.filter((_, j) => j !== i - 1) });
-              }}
-            >
-              ×
-            </button>
+        );
+      })}
+      <label className="spawn-effort">
+        {extras.length ? "Shared effort" : "Effort"}
+        <select
+          aria-label="Effort for all models"
+          aria-invalid={issues.effort || undefined}
+          aria-describedby={issues.effort ? `${id}-effort` : undefined}
+          name="effort"
+          value={fresh.effort}
+          onChange={(e) => change({ ...fresh, effort: e.target.value })}
+        >
+          <option value="">Default</option>
+          {issues.effort && (
+            <option value={fresh.effort} disabled>
+              {fresh.effort} · Unavailable
+            </option>
           )}
-        </div>
-      ))}
+          {EFFORTS.map((e) => (
+            <option key={e} value={e}>
+              {e[0]!.toUpperCase() + e.slice(1)}
+            </option>
+          ))}
+        </select>
+      </label>
       {issues.effort && (
         <p className="spawn-issue" id={`${id}-effort`} role="alert">
           Effort “{fresh.effort}” is unavailable. Choose another level or select Default.
         </p>
       )}
     </div>
+  );
+}
+
+function catalogResults(catalog: Catalog, query: string, order: string) {
+  const filter = query.trim().toLowerCase().split(/\s+/);
+  const rows = catalog.filter((row) => filter.every((term) => row.model.toLowerCase().includes(term)));
+  return rows.sort((a, b) => {
+    if (order === "context") return b.context_window - a.context_window;
+    if (order === "input_price" || order === "output_price") return (a[order] ?? Infinity) - (b[order] ?? Infinity);
+    return a.model.localeCompare(b.model);
+  });
+}
+
+function browseKeys(
+  event: KeyboardEvent<HTMLDialogElement>,
+  pick: (model: string) => void,
+  rows: Catalog,
+  query: string,
+) {
+  if (event.nativeEvent.isComposing) return;
+  const target = event.target;
+  if (target instanceof HTMLInputElement && event.key === "Enter") {
+    event.preventDefault();
+    if (query.trim() && rows.length === 1) pick(rows[0]!.model);
+    return;
+  }
+  if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+  const fields = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("input, .spawn-results button"));
+  const i = fields.findIndex((field) => field === target);
+  if (i < 0) return;
+  event.preventDefault();
+  fields[i + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+}
+
+function ModelBrowser({
+  catalog,
+  fallback,
+  value,
+  choose,
+}: {
+  catalog: Catalog;
+  fallback: string;
+  value: string;
+  choose: (value: string) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [query, search] = useState("");
+  const [open, show] = useState(false);
+  const [order, sort] = useState("name");
+  const rows = open ? catalogResults(catalog, query, order) : [];
+  function pick(model: string) {
+    dialog.current?.close();
+    choose(model);
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="spawn-browse"
+        aria-haspopup="dialog"
+        onClick={() => {
+          search("");
+          show(true);
+          dialog.current?.showModal();
+          dialog.current?.querySelector("input")?.focus();
+        }}
+      >
+        Browse
+      </button>
+      <dialog
+        ref={dialog}
+        className="spawn-catalog"
+        aria-label="Choose model"
+        onClose={() => show(false)}
+        onKeyDown={(event) => browseKeys(event, pick, rows, query)}
+      >
+        <header>
+          <h2>Choose model</h2>
+          <button type="button" onClick={() => dialog.current?.close()}>
+            Cancel
+          </button>
+        </header>
+        <div className="spawn-filter">
+          <input
+            type="search"
+            aria-label="Filter models"
+            placeholder="Search models or providers"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+          <select aria-label="Sort models" value={order} onChange={(e) => sort(e.target.value)}>
+            <option value="name">Name: A–Z</option>
+            <option value="context">Largest context</option>
+            <option value="input_price">Lowest input price</option>
+            <option value="output_price">Lowest output price</option>
+          </select>
+        </div>
+        <div className="spawn-results" key={query + order}>
+          {!query.trim() && (
+            <button type="button" aria-current={!value} onClick={() => pick("")}>
+              Host default <small>{fallback}</small>
+            </button>
+          )}
+          {rows.map((m) => (
+            <button type="button" key={m.model} aria-current={value === m.model} onClick={() => pick(m.model)}>
+              <bdi>{m.model}</bdi>
+              <small>{modelSpecs(m)}</small>
+            </button>
+          ))}
+          {!rows.length && <p>No models listed. You can enter an ID directly in the model field.</p>}
+        </div>
+      </dialog>
+    </>
   );
 }

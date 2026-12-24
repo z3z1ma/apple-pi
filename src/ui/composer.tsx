@@ -2372,7 +2372,7 @@ export function Composer({
     if (justSaved) return "Draft parked in this tab";
     if (seed) return `What should ${seed.name} work on?`;
     if (inlineReply) return "Write a message…";
-    if (message.fresh) return spawnPage ? "What would you like to get done?" : "First message";
+    if (message.fresh) return spawnPage ? "What should this agent work on?" : "First message";
     return addressPlaceholder();
   }
   function addressPlaceholder() {
@@ -2495,17 +2495,6 @@ export function Composer({
   function renderSendActions() {
     return (
       <div className="composer-send-actions">
-        {spawnPage && message.fresh && !agents.length && task === null && (
-          <span className="spawn-audience">
-            {message.fresh?.additionalModels?.length
-              ? `${message.fresh.additionalModels.length + 1} agents · Shared effort`
-              : idleLaunch
-                ? "No first message"
-                : tapToSend
-                  ? "Enter for a new line"
-                  : "Shift + Enter for a new line"}
-          </span>
-        )}
         {renderAdvanceButton()}
         {renderSendButton()}
       </div>
@@ -2534,6 +2523,14 @@ export function Composer({
       </div>
     );
   }
+  function draftLabel() {
+    if (codebase) return "Codebase draft";
+    return spawnPage && message.fresh ? "First message" : "Message draft";
+  }
+  function launchHint() {
+    if (idleLaunch) return "Leave blank to create without starting work.";
+    return tapToSend ? "Enter for a new line" : "Enter to start · Shift + Enter for a new line";
+  }
   function writingHint() {
     if (tapToSend) return "Enter for a new line. Tap the send button to send.";
     if (inlineReply) return `${label}. Enter to send, Shift+Enter for a new line. Type @ to mention or / for spells.`;
@@ -2556,7 +2553,7 @@ export function Composer({
             aria-controls={showOptions ? "mention-list" : undefined}
             aria-activedescendant={showOptions ? `mention-${at}` : undefined}
             aria-autocomplete="list"
-            aria-label={codebase ? "Codebase draft" : "Message draft"}
+            aria-label={draftLabel()}
             aria-describedby={codebase && !addressed ? "codebase-no-recipient" : undefined}
             placeholder={placeholder()}
             aria-description={writingHint()}
@@ -2798,6 +2795,7 @@ export function Composer({
     return spawnPage && state ? (
       <NewSpawn
         toolbar={renderWritingControls()}
+        hint={launchHint()}
         catalog={catalog}
         stashCount={stash.length}
         blankCopy={idleLaunch && Boolean(agents.length || task !== null)}
@@ -3194,8 +3192,7 @@ function followLaunch(started: string[], advance: boolean, pair: unknown) {
   if (typeof pair === "string") setParam("agent", pair);
   else if (networkNew()) go(paths.trajectory(started[0]!));
 }
-// The fixed launch toolbar can still be visible when the warning explaining
-// its disabled state is offscreen. Reveal it once on mount without taking focus.
+// Bring an unconfirmed launch into view without taking focus from the draft.
 function revealLaunchCheck(node: HTMLDivElement | null) {
   node?.scrollIntoView({ block: "start" });
 }
